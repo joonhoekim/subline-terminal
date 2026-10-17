@@ -281,3 +281,28 @@ fn a_zoomed_page_thrown_slides_on_and_springs_back_from_its_edge() {
     rig.touch_more(&[&[(x + 600.0, y)]], 16, true);
     win.until("back at the edge", |s| f(&s["pan"][0]) == 0.0 && !s["scrolling"].as_bool().unwrap());
 }
+
+#[test]
+fn output_while_looking_back_is_marked_and_a_tap_on_the_mark_goes_down() {
+    let Some((mut rig, win)) = shell("unseen") else { return };
+    rig.type_text("seq 1 300\n");
+    let s = win.until("the numbers", |s| Win::has_line(s, "300") && Win::at_prompt(s));
+    rig.point(middle(&s));
+    rig.wheel(-400.0);
+    let up = win.until("looking back", |s| s["offset"].as_u64() > Some(10) && s["offset"] == s["shown_offset"]);
+    assert!(up["badge"].is_null(), "nothing new yet");
+    rig.cli(&["send", "unseen", "seq 1000 1050\r"]);
+    let marked = win.until("the mark", |s| !s["badge"].is_null());
+    rig.shot("unseen");
+    let b = &marked["badge"];
+    rig.tap((f(&b[0]) + f(&b[2]) / 2.0, f(&b[1]) + f(&b[3]) / 2.0));
+    win.until("at the bottom, unmarked", |s| s["offset"] == 0 && s["badge"].is_null() && Win::has_line(s, "1050"));
+
+    // Scrolling down by hand takes the mark away too.
+    rig.wheel(-400.0);
+    win.until("looking back", |s| s["offset"].as_u64() > Some(10));
+    rig.cli(&["send", "unseen", "seq 2000 2050\r"]);
+    win.until("the mark", |s| !s["badge"].is_null());
+    rig.wheel(1e6);
+    win.until("unmarked", |s| s["offset"] == 0 && s["badge"].is_null());
+}

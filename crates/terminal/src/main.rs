@@ -154,6 +154,8 @@ struct App {
     /// was asked for the line above too; the wheel's leftover on a full-screen program.
     offset: usize,
     asked_above: bool,
+    /// Output came while looking back, and has not been seen.
+    unseen: bool,
     scroller: scroll::Scroller,
     /// The zoomed page moved about by a finger, across and down, as paper: `px` is minus the pan.
     panner: [scroll::Scroller; 2],
@@ -218,7 +220,39 @@ impl App {
         }
     }
 
+    /// "New output" at the bottom right while looking back, buffer pixels.
+    fn badge(&self) -> Option<render::Badge> {
+        if !self.unseen || self.picker.is_some() {
+            return None;
+        }
+        let text = "새 출력 ↓".to_owned();
+        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
+        let (bw, bh) = self.buffer_size();
+        let margin = 2.0 * PAD * self.scale as f32;
+        Some(render::Badge { text, rect: (bw as f32 - w - margin, bh as f32 - h - margin, w, h) })
+    }
+
+    /// Whether a surface point falls on the badge.
+    fn on_badge(&self, (x, y): (f64, f64)) -> bool {
+        let s = self.scale as f64;
+        self.badge().is_some_and(|b| {
+            let (bx, by, bw, bh) = b.rect;
+            let (x, y) = ((x * s) as f32, (y * s) as f32);
+            x >= bx && x <= bx + bw && y >= by && y <= by + bh
+        })
+    }
+
+    /// Back to the live screen.
+    fn to_bottom(&mut self) {
+        self.scroller.reset();
+        self.follow_scroll();
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
     fn draw(&mut self, qh: &QueueHandle<Self>) {
+        let badge = self.badge();
         let grid = self.grid();
         let size = self.buffer_size();
         let layout = self.layout();
@@ -254,7 +288,7 @@ impl App {
             self.fonts.draw = self.fonts.size;
             (layout, (self.zoom, self.pan.0, self.pan.1), &mut self.fonts)
         };
-        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected, view);
+        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected, view, badge.as_ref());
         gpu.swap();
         self.frames += 1;
         self.frame_pending = true;
@@ -286,6 +320,7 @@ impl App {
                 if self.offset > 0 && screen.offset > self.offset {
                     self.scroller.px += (screen.offset - self.offset) as f64 * self.fonts.cell_height as f64;
                     self.offset = screen.offset;
+                    self.unseen = true;
                 }
                 self.screen = Some(screen);
                 self.changed(qh);
@@ -540,7 +575,10 @@ impl App {
     }
 
     /// A click or a tap at a surface point: on the picker, a choice.
-    fn tap(&mut self, (_, y): (f64, f64)) {
+    fn tap(&mut self, (x, y): (f64, f64)) {
+        if self.on_badge((x, y)) {
+            return self.to_bottom();
+        }
         let l = self.layout();
         let row = ((y * self.scale as f64 - l.pad as f64) / l.cell.1 as f64).floor();
         let Some(picker) = &mut self.picker else { return };
@@ -561,6 +599,9 @@ impl App {
     /// Asks the daemon for the lines the scroller has come to.
     fn follow_scroll(&mut self) {
         let lines = (self.scroller.px.clamp(0.0, self.max_scroll()) / self.fonts.cell_height as f64).floor() as usize;
+        if lines == 0 {
+            self.unseen = false;
+        }
         if lines != self.offset || !self.asked_above {
             self.offset = lines;
             self.asked_above = true;
@@ -751,7 +792,7 @@ impl PointerHandler for App {
             match event.kind {
                 PointerEventKind::Press { button: BTN_LEFT, serial, .. } => {
                     self.serial = serial;
-                    if self.picker.is_some() {
+                    if self.picker.is_some() || self.on_badge(event.position) {
                         self.tap(event.position);
                         continue;
                     }
@@ -1050,6 +1091,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         copied: None,
         offset: 0,
         asked_above: false,
+        unseen: false,
         scroller: scroll::Scroller::default(),
         panner: Default::default(),
         wheel: 0.0,

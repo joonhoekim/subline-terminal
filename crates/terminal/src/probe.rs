@@ -34,6 +34,8 @@ pub struct State {
     pub zoom: f32,
     pub pan: (f32, f32),
     pub sharp: bool,
+    /// "New output" shown, x, y, width, height in logical pixels.
+    pub badge: Option<(f32, f32, f32, f32)>,
     pub selection: Option<String>,
     pub copied: Option<String>,
     pub font_size: f32,
@@ -70,6 +72,10 @@ impl App {
             zoom: self.zoom,
             pan: self.pan,
             sharp: self.sharp,
+            badge: self.badge().map(|b| {
+                let s = self.scale as f32;
+                (b.rect.0 / s, b.rect.1 / s, b.rect.2 / s, b.rect.3 / s)
+            }),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.copied.as_ref().map(|(_, text)| text.clone()),
             font_size: self.font_size,

@@ -203,6 +203,12 @@ pub struct Renderer {
     vertices: Vec<f32>,
 }
 
+/// A label over the screen, buffer pixels.
+pub struct Badge {
+    pub text: String,
+    pub rect: (f32, f32, f32, f32),
+}
+
 /// Where the grid starts and how big a cell is, in buffer pixels.
 #[derive(Debug, Clone, Copy)]
 pub struct Layout {
@@ -291,6 +297,7 @@ impl Renderer {
         preedit: &str,
         selected: Option<((usize, usize), (usize, usize))>,
         view: (f32, f32, f32),
+        badge: Option<&Badge>,
     ) {
         self.vertices.clear();
         let (cw, ch) = layout.cell;
@@ -403,6 +410,34 @@ impl Renderer {
             }
             gl.draw_arrays(glow::TRIANGLES, 0, (self.vertices.len() / FLOATS) as i32);
             gl.disable(glow::SCISSOR_TEST);
+        }
+        if let Some(badge) = badge {
+            self.badge(gl, fonts, palette, badge);
+        }
+    }
+
+    /// Drawn over the screen as it is, not zoomed with it.
+    fn badge(&mut self, gl: &glow::Context, fonts: &mut Fonts, palette: &Palette, badge: &Badge) {
+        self.vertices.clear();
+        let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
+        let (x, y, w, h) = badge.rect;
+        self.rect(badge.rect, palette.cursor);
+        let text_w = unicode_width::UnicodeWidthStr::width(badge.text.as_str()) as f32 * fonts.cell_width;
+        let at = (x + (w - text_w) / 2.0, y + (h - fonts.cell_height) / 2.0);
+        let mut col = 0.0;
+        for c in badge.text.chars() {
+            self.glyphs(gl, fonts, &c.to_string(), Face { bold: true, italic: false }, (at.0 + col * fonts.cell_width, at.1), palette.background);
+            col += unicode_width::UnicodeWidthChar::width(c).unwrap_or(1) as f32;
+        }
+        fonts.draw = zoomed;
+        // Safety: the same context, program and buffer as the frame just drawn.
+        unsafe {
+            gl.uniform_3_f32(Some(&self.view), 1.0, 0.0, 0.0);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            let bytes = std::slice::from_raw_parts(self.vertices.as_ptr() as *const u8, self.vertices.len() * 4);
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes, glow::STREAM_DRAW);
+            gl.draw_arrays(glow::TRIANGLES, 0, (self.vertices.len() / FLOATS) as i32);
         }
     }
 }

@@ -324,6 +324,13 @@ impl Rig {
         self.ipc(json!({ "screenshot": { "path": path } }));
     }
 
+    /// A screenshot kept in `$RIG_SHOTS`, when it is set, to look at by eye.
+    pub fn shot(&self, name: &str) {
+        if let Some(dir) = std::env::var_os("RIG_SHOTS") {
+            self.screenshot(&Path::new(&dir).join(format!("{name}.png")));
+        }
+    }
+
     /// The clipboard's text, through wl-paste; None without it.
     pub fn paste_board(&self) -> Option<String> {
         let out = self.command("wl-paste").arg("--no-newline").output().ok()?;
