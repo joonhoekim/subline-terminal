@@ -1,0 +1,307 @@
+//! What the daemon and its clients say to each other: messages, each a little-endian u32
+//! length and then postcard, over a Unix socket that outlives the login session.
+
+use std::{
+    io::{self, Read, Write},
+    os::unix::{fs::PermissionsExt, net::UnixStream, process::CommandExt},
+    path::PathBuf,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+/// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
+pub const VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Size {
+    pub cols: u16,
+    pub rows: u16,
+    /// A cell in pixels, for programs that ask (TIOCGWINSZ).
+    pub cell_width: u16,
+    pub cell_height: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Request {
+    Hello {
+        version: u32,
+    },
+    List,
+    /// A new session, attached at once; a name taken or empty gets one of its own.
+    New {
+        name: Option<String>,
+        size: Size,
+        cwd: Option<PathBuf>,
+    },
+    Attach {
+        name: String,
+        size: Size,
+    },
+    /// Bytes for the attached session's program, as typed.
+    Input(Vec<u8>),
+    Resize(Size),
+    /// How many lines up from the bottom this client looks; 0 is the live screen.
+    Scroll {
+        offset: usize,
+    },
+    Detach,
+    /// Ends the session's program, or forgets a session that has ended.
+    Kill {
+        name: String,
+    },
+    Rename {
+        from: String,
+        to: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Notice {
+    Hello {
+        version: u32,
+    },
+    Sessions(Vec<SessionInfo>),
+    Attached {
+        name: String,
+    },
+    Screen(Screen),
+    Title(String),
+    Bell,
+    /// The attached session's program ended.
+    Exited {
+        code: Option<i32>,
+    },
+    Error(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub name: String,
+    pub title: String,
+    /// Windows showing it now.
+    pub attached: u32,
+    /// Its program ended, with this code if it exited rather than was killed.
+    pub ended: Option<Option<i32>>,
+    /// Milliseconds since the Unix epoch of the last output.
+    pub active_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Screen {
+    pub cols: u16,
+    pub rows: u16,
+    /// Row by row from the top.
+    pub cells: Vec<Cell>,
+    pub cursor: Cursor,
+    pub modes: Modes,
+    /// Lines up from the bottom this screen shows, and how many there are to scroll through.
+    pub offset: usize,
+    pub history: usize,
+}
+
+impl Screen {
+    /// The text, row by row with trailing blanks cut.
+    pub fn text(&self) -> Vec<String> {
+        self.cells
+            .chunks(self.cols.max(1) as usize)
+            .map(|row| {
+                row.iter()
+                    .filter(|c| c.flags & flags::WIDE_SPACER == 0)
+                    .map(|c| c.c)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cell {
+    pub c: char,
+    /// Combining marks after `c`.
+    pub extra: Option<String>,
+    pub fg: Color,
+    pub bg: Color,
+    pub flags: u16,
+}
+
+pub mod flags {
+    pub const BOLD: u16 = 1;
+    pub const ITALIC: u16 = 1 << 1;
+    pub const UNDERLINE: u16 = 1 << 2;
+    pub const INVERSE: u16 = 1 << 3;
+    pub const DIM: u16 = 1 << 4;
+    pub const HIDDEN: u16 = 1 << 5;
+    pub const STRIKEOUT: u16 = 1 << 6;
+    /// The left half of a double-width character; the next cell is its spacer.
+    pub const WIDE: u16 = 1 << 7;
+    pub const WIDE_SPACER: u16 = 1 << 8;
+    pub const DOUBLE_UNDERLINE: u16 = 1 << 9;
+    pub const UNDERCURL: u16 = 1 << 10;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Color {
+    /// The default foreground or background.
+    Foreground,
+    Background,
+    /// 0–255: the 16 named colours, the cube and the greys.
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cursor {
+    pub col: u16,
+    pub row: u16,
+    pub shape: CursorShape,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CursorShape {
+    Block,
+    Underline,
+    Beam,
+}
+
+/// What the program asked of the terminal that changes how keys are sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Modes {
+    pub app_cursor: bool,
+    pub app_keypad: bool,
+    pub bracketed_paste: bool,
+    pub alt_screen: bool,
+    /// The program wants clicks (and maybe motion) as escape sequences.
+    pub mouse: bool,
+    pub mouse_motion: bool,
+    pub sgr_mouse: bool,
+    pub focus_events: bool,
+}
+
+/// `$SUBLINE_TERMINAL_SOCKET`, else `$XDG_STATE_HOME/subline-terminal/sock`: not under
+/// `/run/user`, which goes when the last login session ends.
+pub fn socket_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("SUBLINE_TERMINAL_SOCKET") {
+        return path.into();
+    }
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
+        });
+    state.join("subline-terminal/sock")
+}
+
+/// The socket's folder, made if missing, readable by its owner only.
+pub fn socket_dir() -> io::Result<PathBuf> {
+    let path = socket_path();
+    let dir = path
+        .parent()
+        .ok_or_else(|| io::Error::other("socket path has no folder"))?
+        .to_owned();
+    std::fs::create_dir_all(&dir)?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    Ok(dir)
+}
+
+pub fn write<T: Serialize>(out: &mut impl Write, message: &T) -> io::Result<()> {
+    let body = postcard::to_stdvec(message).map_err(io::Error::other)?;
+    let mut frame = Vec::with_capacity(4 + body.len());
+    frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&body);
+    out.write_all(&frame)
+}
+
+/// The next message, or `None` when the other side has gone.
+pub fn read<T: DeserializeOwned>(input: &mut impl Read) -> io::Result<Option<T>> {
+    let mut len = [0u8; 4];
+    match input.read_exact(&mut len) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let len = u32::from_le_bytes(len) as usize;
+    if len > 64 << 20 {
+        return Err(io::Error::other("message too long"));
+    }
+    let mut body = vec![0; len];
+    input.read_exact(&mut body)?;
+    postcard::from_bytes(&body)
+        .map(Some)
+        .map_err(io::Error::other)
+}
+
+/// A connection to the daemon, which says hello in the same version.
+pub fn connect() -> io::Result<UnixStream> {
+    hello(UnixStream::connect(socket_path())?)
+}
+
+/// A connection to the daemon, started when none answers: `$SUBLINE_TERMINALD`, else
+/// `subline-terminald` beside this program, else on PATH.
+pub fn connect_or_start() -> io::Result<UnixStream> {
+    match UnixStream::connect(socket_path()) {
+        Ok(stream) => return hello(stream),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(e) => return Err(e),
+    }
+    start_daemon()?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match UnixStream::connect(socket_path()) {
+            Ok(stream) => return hello(stream),
+            Err(e) if Instant::now() > deadline => return Err(e),
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+fn hello(mut stream: UnixStream) -> io::Result<UnixStream> {
+    write(&mut stream, &Request::Hello { version: VERSION })?;
+    match read::<Notice>(&mut stream)? {
+        Some(Notice::Hello { version }) if version == VERSION => Ok(stream),
+        Some(Notice::Hello { version }) => Err(io::Error::other(format!(
+            "the daemon speaks version {version}, this is {VERSION}"
+        ))),
+        other => Err(io::Error::other(format!("the daemon said {other:?}"))),
+    }
+}
+
+fn daemon_program() -> PathBuf {
+    if let Some(program) = std::env::var_os("SUBLINE_TERMINALD") {
+        return program.into();
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("subline-terminald")))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| "subline-terminald".into())
+}
+
+/// Started in a session of its own with nothing open, so that the window or the shell that
+/// asked can go without it.
+fn start_daemon() -> io::Result<()> {
+    let mut command = Command::new(daemon_program());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // Safety: setsid is async-signal-safe and only changes the child.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
