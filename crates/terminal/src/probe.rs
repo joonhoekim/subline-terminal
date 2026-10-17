@@ -36,12 +36,16 @@ pub struct State {
     pub sharp: bool,
     /// "New output" shown, x, y, width, height in logical pixels.
     pub badge: Option<(f32, f32, f32, f32)>,
+    /// The title bar's close button, when the window draws a bar.
+    pub close: Option<(f32, f32, f32, f32)>,
     pub selection: Option<String>,
     pub copied: Option<String>,
     pub font_size: f32,
-    /// A cell and the padding round the grid, logical pixels.
+    pub background: String,
+    /// A cell, the padding round the grid and where the first cell is, logical pixels.
     pub cell: (f32, f32),
     pub pad: f32,
+    pub origin: (f32, f32),
     pub frames: u64,
     /// Where the pointer was last seen on the window, logical pixels.
     pub pointer: (f64, f64),
@@ -72,15 +76,18 @@ impl App {
             zoom: self.zoom,
             pan: self.pan,
             sharp: self.sharp,
-            badge: self.badge().map(|b| {
-                let s = self.scale as f32;
-                (b.rect.0 / s, b.rect.1 / s, b.rect.2 / s, b.rect.3 / s)
-            }),
+            badge: self.badge().map(|b| logical(b.rect, self.scale)),
+            close: self.bar().map(|(_, c)| logical(c.rect, self.scale)),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.copied.as_ref().map(|(_, text)| text.clone()),
             font_size: self.font_size,
+            background: self.palette.background.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect(),
             cell: (self.fonts.cell_width / self.scale as f32, self.fonts.cell_height / self.scale as f32),
             pad: crate::PAD,
+            origin: {
+                let l = self.layout();
+                (l.origin.0 / self.scale as f32, l.origin.1 / self.scale as f32)
+            },
             frames: self.frames,
             pointer: self.pointer_at,
             focused: self.focused,
@@ -88,6 +95,11 @@ impl App {
             scale: self.scale,
         }
     }
+}
+
+fn logical((x, y, w, h): (f32, f32, f32, f32), scale: i32) -> (f32, f32, f32, f32) {
+    let s = scale as f32;
+    (x / s, y / s, w / s, h / s)
 }
 
 /// Listens when the environment asks for it.

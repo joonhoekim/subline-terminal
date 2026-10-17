@@ -79,11 +79,13 @@
 
 처음 옮길 시험(모두 자동화함): 친 글이 세션에 가고 화면에 나온다, 휠과 던진 손가락이 스크롤하고 끝에서 돌아온다, 위를 보는 동안 출력이 와도 보던 줄이 그대로다, 길게 눌러 끌면 선택되고 놓으면 클립보드에 간다, 붙여넣기가 괄호에 싸여 간다, 핀치가 확대하고 두 번 탭이 돌아온다, 고르기 화면에서 탭으로 붙는다, 창을 닫으면 떨어지고 다시 열어 붙는다, 데몬 갈아타기 뒤에 창이 다시 붙는다.
 
-## T7 설정과 단축키
+## T7 설정과 단축키 (2026-10-17 됨)
 
 사람(2026-10-17): "subline처럼 subline-terminal도 설정이 가능하게 만들어서."
 
-**설정** (`$XDG_CONFIG_HOME/subline-terminal/config.toml`, 지금은 글꼴·크기·색뿐)
+됨: 설정 키마다 설명·종류·기본값이 한 표(`config.rs`의 `KNOBS`, 단축키는 `bindings.rs`의 `ACTIONS`)에 있고 `subline-terminal config schema`가 그 표를, `config check [파일]`이 경고를 보인다(경고가 있으면 실패로 끝난다). 틀린 값과 모르는 키는 경고이고 기본값을 지킨다. 열린 창은 0.5초마다 파일의 크기와 시각을 보고 바뀌면 다시 읽는다(글꼴, 크기, 색, 단축키, 창 장식). `window.decorations = "client"`면 창이 제목 표시줄(가운데 제목, 오른쪽 ×)을 직접 그리고, 끌면 창을 옮기고 ×는 창을 닫는다(세션은 산다). Ctrl+Shift+R은 고르기 화면을 열고 지금 세션의 이름 바꾸기를 시작한다. Ctrl+Shift+,는 파일이 없으면 만들고(스키마를 가리키는 한 줄) `xdg-open`으로 연다.
+
+**설정** (`$XDG_CONFIG_HOME/subline-terminal/config.toml`)
 - subline처럼: 키마다 이름, 설명, 기본값, 범위가 한 표(스키마)에 있고 `subline-terminal config schema`가 그 표를, `config check`가 파일의 경고를 보인다. 모르는 키는 경고다.
 - 파일을 고치면 열린 창이 바로 따른다(글꼴, 색, 단축키, 창 장식).
 - 창 장식 `window.decorations = "none" | "client"`, 기본 `none`(사람: "기본값은 제목표시줄 불필요(subline을 통해 종료가능)"). `client`면 제목 표시줄과 닫기 단추를 직접 그린다(GNOME처럼 장식을 주지 않는 데스크톱용).
@@ -95,20 +97,20 @@ Ctrl+글자는 앱의 것이라(셸의 Ctrl+N은 다음 명령, vim의 Ctrl+N은
 
 | 키 | 동작 | 지금 |
 | --- | --- | --- |
-| Ctrl+Shift+C, Ctrl+Insert | 복사 | Ctrl+Shift+C만 |
+| Ctrl+Shift+C, Ctrl+Insert | 복사 | 있음 |
 | Ctrl+Shift+V, Shift+Insert | 붙여넣기 | 있음 |
-| Ctrl+=, Ctrl++, Ctrl+Shift+= | 글자 크게 | Ctrl+Shift만 |
-| Ctrl+−, Ctrl+Shift+− | 글자 작게 | Ctrl+Shift만 |
-| Ctrl+0, Ctrl+Shift+0 | 글자 크기 되돌리기 | Ctrl+Shift만 |
+| Ctrl+=, Ctrl++, Ctrl+Shift+= | 글자 크게 | 있음 |
+| Ctrl+−, Ctrl+Shift+− | 글자 작게 | 있음 |
+| Ctrl+0, Ctrl+Shift+0 | 글자 크기 되돌리기 | 있음 |
 | Ctrl+Shift+N | 새 창(새 세션) | 있음 |
 | Ctrl+Shift+O | 세션 고르기 | 있음 |
-| Ctrl+Shift+W | 창 닫기(세션은 산다) | 없음 |
-| Ctrl+Shift+R | 세션 이름 바꾸기 | 고르기 화면에서만 |
-| Ctrl+Shift+F | 찾기(T10) | 없음 |
-| Ctrl+Shift+Z, Ctrl+Shift+X | 이전·다음 명령(T10) | 없음 |
-| Shift+PageUp·PageDown, Shift+Home·End | 스크롤 | 없음 |
-| Ctrl+Shift+A | 화면 전체 고르기 | 없음 |
-| Ctrl+Shift+, | 설정 파일 열기 | 없음 |
+| Ctrl+Shift+W | 창 닫기(세션은 산다) | 있음 |
+| Ctrl+Shift+R | 세션 이름 바꾸기 | 있음 |
+| Ctrl+Shift+F | 찾기(T10) | T10 |
+| Ctrl+Shift+Z, Ctrl+Shift+X | 이전·다음 명령(T10) | T10 |
+| Shift+PageUp·PageDown, Shift+Home·End | 스크롤(전체 화면 앱에서는 앱에 간다) | 있음 |
+| Ctrl+Shift+A | 화면 전체 고르기 | 있음 |
+| Ctrl+Shift+, | 설정 파일 열기 | 있음 |
 
 사람이 말한 Ctrl+N은 앱의 키와 겹쳐 기본값에서 뺐고, 설정으로 줄 수 있다 \[잠정\].
 
@@ -162,6 +164,15 @@ headless로 돌려 본 것(2026-10-17): 무작위 바이트와 2만 줄을 견�
 | 11 | titles | "훌륭해." | 됨 |
 | 12 | garbage | survived | 됨 |
 | 13 | apps | top 이상 없음 | 됨 |
+
+## 정할 것
+
+\[미결\]이거나 주인만 정할 수 있는 것. 정하기 전까지는 적힌 가장 단순한 동작으로 둔다.
+
+| 무엇 | 지금 | 질문 |
+| --- | --- | --- |
+| 설정 화면 | 없음(파일과 스키마만) | subline 설정 앱의 한 페이지로 둘지, 따로 둘지 |
+| 같은 세션 두 창의 PTY 크기 | 마지막으로 붙거나 크기를 바꾼 창 | 마지막으로 입력한 창인가, 가장 작은 창인가 |
 
 ## 나중
 

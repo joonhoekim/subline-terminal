@@ -1,6 +1,7 @@
 //! subline-terminal: a window on one session that subline-terminald keeps. Closing the window
 //! leaves the session running; `subline-terminal attach NAME` shows it again.
 
+mod bindings;
 mod clipboard;
 mod config;
 mod font;
@@ -58,8 +59,6 @@ use crate::{
 };
 
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
-/// Logical pixels, unless the settings say.
-const FONT_SIZE: f32 = 14.0;
 const FONT_STEP: f32 = 1.0;
 const PAD: f32 = 8.0;
 const DEFAULT_SIZE: (u32, u32) = (900, 560);
@@ -94,6 +93,8 @@ struct Pinch {
 }
 
 const MAX_ZOOM: f32 = 4.0;
+/// The title bar's height, logical pixels, when the window draws one.
+const BAR: f32 = 30.0;
 
 struct App {
     conn: Connection,
@@ -109,9 +110,11 @@ struct App {
     start: Option<Start>,
     gpu: Option<(Gpu, Renderer)>,
     fonts: Fonts,
-    /// Logical pixels: the settings' size, and the one Ctrl+Shift+plus and minus change.
+    /// Logical pixels: the one the font keys change.
     font_size: f32,
-    base_font_size: f32,
+    config: config::Config,
+    /// The settings file's size and time, to see it change.
+    config_stamp: String,
     palette: Palette,
     screen: Option<Screen>,
     name: String,
@@ -128,6 +131,7 @@ struct App {
     frame_pending: bool,
     focused: bool,
     modifiers: Modifiers,
+    seat: Option<wl_seat::WlSeat>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     touch: Option<wl_touch::WlTouch>,
@@ -183,7 +187,8 @@ impl App {
             _ => 0.0,
         };
         let pad = PAD * self.scale as f32;
-        Layout { origin: (pad, pad), pad, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
+        let top = self.bar_height();
+        Layout { origin: (pad, pad + top), pad, top, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
     }
 
     fn buffer_size(&self) -> (i32, i32) {
@@ -195,7 +200,7 @@ impl App {
         let (w, h) = self.buffer_size();
         let l = self.layout();
         let cols = ((w as f32 - 2.0 * l.pad) / l.cell.0).floor().max(2.0) as u16;
-        let rows = ((h as f32 - 2.0 * l.pad) / l.cell.1).floor().max(1.0) as u16;
+        let rows = ((h as f32 - 2.0 * l.pad - l.top) / l.cell.1).floor().max(1.0) as u16;
         Size { cols, rows, cell_width: l.cell.0 as u16, cell_height: l.cell.1 as u16 }
     }
 
@@ -221,7 +226,7 @@ impl App {
     }
 
     /// "New output" at the bottom right while looking back, buffer pixels.
-    fn badge(&self) -> Option<render::Badge> {
+    fn badge(&self) -> Option<render::Label> {
         if !self.unseen || self.picker.is_some() {
             return None;
         }
@@ -230,17 +235,62 @@ impl App {
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
         let (bw, bh) = self.buffer_size();
         let margin = 2.0 * PAD * self.scale as f32;
-        Some(render::Badge { text, rect: (bw as f32 - w - margin, bh as f32 - h - margin, w, h) })
+        let rect = (bw as f32 - w - margin, bh as f32 - h - margin, w, h);
+        Some(render::Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true })
     }
 
-    /// Whether a surface point falls on the badge.
-    fn on_badge(&self, (x, y): (f64, f64)) -> bool {
+    /// The title bar the window draws itself with `window.decorations = "client"`, buffer pixels.
+    fn bar_height(&self) -> f32 {
+        match self.config.decorations {
+            config::Decorations::Client => (BAR * self.scale as f32).max(self.fonts.cell_height * 1.4).round(),
+            config::Decorations::None => 0.0,
+        }
+    }
+
+    /// The title bar and its close button.
+    fn bar(&self) -> Option<(render::Label, render::Label)> {
+        let h = self.bar_height();
+        if h == 0.0 {
+            return None;
+        }
+        let (w, _) = self.buffer_size();
+        let p = &self.palette;
+        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
+        let title = render::Label { text: self.window_title.clone(), rect: (0.0, 0.0, w as f32 - h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: false };
+        let close = render::Label { text: "×".into(), rect: (w as f32 - h, 0.0, h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: true };
+        Some((title, close))
+    }
+
+    fn labels(&self) -> Vec<render::Label> {
+        let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
+        bar.chain(self.badge()).collect()
+    }
+
+    /// Whether a surface point falls in a rectangle of buffer pixels.
+    fn inside(&self, (x, y): (f64, f64), (rx, ry, rw, rh): (f32, f32, f32, f32)) -> bool {
         let s = self.scale as f64;
-        self.badge().is_some_and(|b| {
-            let (bx, by, bw, bh) = b.rect;
-            let (x, y) = ((x * s) as f32, (y * s) as f32);
-            x >= bx && x <= bx + bw && y >= by && y <= by + bh
-        })
+        let (x, y) = ((x * s) as f32, (y * s) as f32);
+        x >= rx && x <= rx + rw && y >= ry && y <= ry + rh
+    }
+
+    fn on_badge(&self, at: (f64, f64)) -> bool {
+        self.badge().is_some_and(|b| self.inside(at, b.rect))
+    }
+
+    /// A press on the title bar: closing, or moving the window. False when it is not on it.
+    fn bar_press(&mut self, at: (f64, f64), serial: u32) -> bool {
+        let Some((title, close)) = self.bar() else { return false };
+        if self.inside(at, close.rect) {
+            self.send(Request::Detach);
+            self.exit = true;
+        } else if self.inside(at, title.rect) {
+            if let Some(seat) = &self.seat {
+                self.window.move_(seat, serial);
+            }
+        } else {
+            return false;
+        }
+        true
     }
 
     /// Back to the live screen.
@@ -252,15 +302,15 @@ impl App {
     }
 
     fn draw(&mut self, qh: &QueueHandle<Self>) {
-        let badge = self.badge();
+        let labels = self.labels();
         let grid = self.grid();
         let size = self.buffer_size();
         let layout = self.layout();
         if let Some(c) = self.screen.as_ref().map(|s| s.cursor) {
             let s = self.scale as f32;
-            let x = (layout.pad + c.col as f32 * layout.cell.0) / s;
+            let x = (layout.origin.0 + c.col as f32 * layout.cell.0) / s;
             let above = self.screen.as_ref().map_or(0.0, |s| s.above as f32);
-            let y = (layout.pad + (c.row as f32 - above) * layout.cell.1 + layout.shift) / s;
+            let y = (layout.origin.1 + (c.row as f32 - above) * layout.cell.1 + layout.shift) / s;
             self.ime.set_cursor((x as i32, y as i32, (layout.cell.0 / s) as i32, (layout.cell.1 / s) as i32));
         }
         let Some((gpu, renderer)) = &mut self.gpu else {
@@ -278,6 +328,7 @@ impl App {
             let zoomed = Layout {
                 origin: (at(layout.origin.0, self.pan.0), at(layout.origin.1, self.pan.1)),
                 pad: layout.pad,
+                top: layout.top,
                 cell: (layout.cell.0 * z, layout.cell.1 * z),
                 scale: layout.scale * z,
                 shift: layout.shift * z,
@@ -288,7 +339,7 @@ impl App {
             self.fonts.draw = self.fonts.size;
             (layout, (self.zoom, self.pan.0, self.pan.1), &mut self.fonts)
         };
-        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected, view, badge.as_ref());
+        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected, view, &labels);
         gpu.swap();
         self.frames += 1;
         self.frame_pending = true;
@@ -310,6 +361,10 @@ impl App {
         };
         self.window.set_title(title.clone());
         self.window_title = title;
+        if self.bar_height() > 0.0 {
+            let qh = self.qh.clone();
+            self.changed(&qh);
+        }
     }
 
     fn notice(&mut self, notice: Notice, qh: &QueueHandle<Self>) {
@@ -446,32 +501,100 @@ impl App {
             self.changed(&qh);
             return;
         }
-        if m.ctrl && m.shift {
-            let qh = self.qh.clone();
-            match event.keysym {
-                Keysym::O | Keysym::o => self.pick(),
-                Keysym::C | Keysym::c => self.copy_selection(),
-                Keysym::N | Keysym::n => {
-                    if let Ok(exe) = std::env::current_exe() {
-                        let _ = std::process::Command::new(exe).arg("new").spawn().map(|mut c| std::thread::spawn(move || c.wait()));
-                    }
-                }
-                Keysym::plus | Keysym::equal => self.set_font_size(self.font_size + FONT_STEP, &qh),
-                Keysym::minus | Keysym::underscore => self.set_font_size(self.font_size - FONT_STEP, &qh),
-                Keysym::parenright | Keysym::_0 => self.set_font_size(self.base_font_size, &qh),
-                _ => return self.key_to_session(event),
-            }
+        if let Some(action) = self.config.keys.action(event.keysym, &m)
+            && self.perform(action)
+        {
             return;
         }
         self.key_to_session(event);
     }
 
-    fn key_to_session(&mut self, event: &KeyEvent) {
-        let m = self.modifiers;
-        if (m.ctrl && m.shift && matches!(event.keysym, Keysym::V | Keysym::v)) || (m.shift && event.keysym == Keysym::Insert) {
-            self.paste_clipboard();
+    /// Does what a key of the terminal's own asks; false leaves the key to the program.
+    fn perform(&mut self, action: bindings::Action) -> bool {
+        use bindings::Action;
+        let qh = self.qh.clone();
+        let alt_screen = self.screen.as_ref().is_some_and(|s| s.modes.alt_screen);
+        match action {
+            Action::Copy => self.copy_selection(),
+            Action::Paste => self.paste_clipboard(),
+            Action::FontBigger => self.set_font_size(self.font_size + FONT_STEP, &qh),
+            Action::FontSmaller => self.set_font_size(self.font_size - FONT_STEP, &qh),
+            Action::FontReset => self.set_font_size(self.config.size, &qh),
+            Action::NewWindow => {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe).arg("new").spawn().map(|mut c| std::thread::spawn(move || c.wait()));
+                }
+            }
+            Action::PickSession => self.pick(),
+            Action::CloseWindow => {
+                self.send(Request::Detach);
+                self.exit = true;
+            }
+            Action::RenameSession => {
+                let name = self.name.clone();
+                self.pick();
+                if let Some(picker) = &mut self.picker {
+                    picker.rename(&name);
+                }
+                self.changed(&qh);
+            }
+            Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
+            Action::ScrollPageUp | Action::ScrollPageDown => {
+                let page = self.screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
+                self.scroll(if action == Action::ScrollPageUp { -page } else { page });
+            }
+            Action::ScrollTop => {
+                self.scroller.jump(self.max_scroll(), self.max_scroll());
+                self.follow_scroll();
+                self.changed(&qh);
+            }
+            Action::ScrollBottom => self.to_bottom(),
+            Action::SelectAll => {
+                if let Some(s) = &self.screen {
+                    let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);
+                    all.head = (s.rows as usize - 1, s.cols as usize - 1);
+                    self.selection = Some(all);
+                    self.changed(&qh);
+                }
+            }
+            Action::OpenConfig => {
+                let path = config::path();
+                if !path.exists() {
+                    let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+                    let _ = std::fs::write(&path, "# subline-terminal's settings: `subline-terminal config schema` lists them.\n");
+                }
+                let _ = std::process::Command::new("xdg-open").arg(&path).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
+            }
+        }
+        true
+    }
+
+    /// The settings file changed: what it says now, at once.
+    fn reload(&mut self) {
+        let stamp = proto::stamp(&config::path());
+        if stamp == self.config_stamp {
             return;
         }
+        self.config_stamp = stamp;
+        let (config, warnings) = config::Config::load();
+        for w in &warnings {
+            eprintln!("subline-terminal: {}: {w}", config::path().display());
+        }
+        if config.font != self.config.font {
+            self.fonts = Fonts::new(config.font.as_deref(), self.font_size * self.scale as f32);
+            if let Some((gpu, renderer)) = &mut self.gpu {
+                renderer.forget_glyphs(&gpu.gl);
+            }
+        }
+        let size = if config.size != self.config.size { config.size } else { self.font_size };
+        self.palette = config.palette.clone();
+        self.config = config;
+        let qh = self.qh.clone();
+        self.set_font_size(size, &qh);
+        self.set_title();
+    }
+
+    fn key_to_session(&mut self, event: &KeyEvent) {
         let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
         let Some(bytes) = keys::encode(event.keysym, event.utf8.as_deref(), &self.modifiers, &modes) else {
             return;
@@ -540,8 +663,8 @@ impl App {
         let l = self.layout();
         let x = (x * self.scale as f64 - self.pan.0 as f64) / self.zoom as f64 / self.scale as f64;
         let y = (y * self.scale as f64 - self.pan.1 as f64) / self.zoom as f64 / self.scale as f64;
-        let col = ((x * self.scale as f64 - l.pad as f64) / l.cell.0 as f64).floor().clamp(0.0, screen.cols as f64 - 1.0);
-        let row = ((y * self.scale as f64 - l.pad as f64 - l.shift as f64) / l.cell.1 as f64).floor() + screen.above as f64;
+        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor().clamp(0.0, screen.cols as f64 - 1.0);
+        let row = ((y * self.scale as f64 - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64).floor() + screen.above as f64;
         Some((row.clamp(screen.above as f64, screen.rows as f64 - 1.0) as usize, col as usize))
     }
 
@@ -580,7 +703,7 @@ impl App {
             return self.to_bottom();
         }
         let l = self.layout();
-        let row = ((y * self.scale as f64 - l.pad as f64) / l.cell.1 as f64).floor();
+        let row = ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64).floor();
         let Some(picker) = &mut self.picker else { return };
         if row < 0.0 {
             return;
@@ -724,6 +847,7 @@ impl SeatHandler for App {
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+        self.seat.get_or_insert_with(|| seat.clone());
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             let repeat = Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| app.key(&event));
             self.keyboard = self.seats.get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), repeat).ok();
@@ -792,6 +916,9 @@ impl PointerHandler for App {
             match event.kind {
                 PointerEventKind::Press { button: BTN_LEFT, serial, .. } => {
                     self.serial = serial;
+                    if self.bar_press(event.position, serial) {
+                        continue;
+                    }
                     if self.picker.is_some() || self.on_badge(event.position) {
                         self.tap(event.position);
                         continue;
@@ -872,6 +999,9 @@ impl TouchHandler for App {
             return;
         }
         self.serial = serial;
+        if self.bar_press(position, serial) {
+            return;
+        }
         let hold = (self.picker.is_none())
             .then(|| {
                 self.loop_handle
@@ -1010,8 +1140,11 @@ fn listen(mut reader: UnixStream, notices: channel::Sender<Option<Notice>>) {
 }
 
 fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
-    let config = config::Config::load();
-    let font_size = config.size.unwrap_or(FONT_SIZE);
+    let (config, warnings) = config::Config::load();
+    for w in &warnings {
+        eprintln!("subline-terminal: {}: {w}", config::path().display());
+    }
+    let font_size = config.size;
     let daemon = proto::connect_or_start()?;
     let reader = daemon.try_clone()?;
     let conn = Connection::connect_to_env()?;
@@ -1060,8 +1193,9 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         gpu: None,
         fonts: Fonts::new(config.font.as_deref(), font_size),
         font_size,
-        base_font_size: font_size,
-        palette: config.palette(),
+        palette: config.palette.clone(),
+        config_stamp: proto::stamp(&config::path()),
+        config,
         screen: None,
         name: String::new(),
         title: String::new(),
@@ -1074,6 +1208,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         frame_pending: false,
         focused: false,
         modifiers: Modifiers::default(),
+        seat: None,
         keyboard: None,
         pointer: None,
         touch: None,
@@ -1103,6 +1238,12 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         exit: false,
     };
     probe::listen(&app.loop_handle);
+    app.loop_handle
+        .insert_source(Timer::from_duration(Duration::from_millis(500)), |_, _, app: &mut App| {
+            app.reload();
+            TimeoutAction::ToDuration(Duration::from_millis(500))
+        })
+        .map_err(|e| io::Error::other(e.to_string()))?;
     while !app.exit {
         event_loop.dispatch(Duration::from_millis(100), &mut app)?;
     }
@@ -1159,7 +1300,18 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str = "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT | upgrade]";
+const USAGE: &str = "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE]]";
+
+/// The settings file's warnings; none is success.
+fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+    let path = file.unwrap_or_else(config::path);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (_, warnings) = config::Config::parse(&text);
+    for w in &warnings {
+        println!("{}: {w}", path.display());
+    }
+    if warnings.is_empty() { Ok(()) } else { Err(format!("{} warnings", warnings.len()).into()) }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -1172,6 +1324,11 @@ fn main() {
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),
         ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
+        ["config", "schema"] => {
+            print!("{}", config::schema());
+            Ok(())
+        }
+        ["config", "check", rest @ ..] if rest.len() <= 1 => check(rest.first().map(std::path::PathBuf::from)),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);

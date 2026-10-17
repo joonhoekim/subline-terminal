@@ -1,0 +1,209 @@
+//! What the terminal does with keys of its own, and the key combinations that do it: the
+//! defaults, changed or turned off in `[keys]`.
+
+use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Copy,
+    Paste,
+    FontBigger,
+    FontSmaller,
+    FontReset,
+    NewWindow,
+    PickSession,
+    CloseWindow,
+    RenameSession,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollTop,
+    ScrollBottom,
+    SelectAll,
+    OpenConfig,
+}
+
+/// Each action's name in `[keys]`, what it does, and its keys unless the file says.
+pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
+    (Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert"]),
+    (Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert"]),
+    (Action::FontBigger, "font-bigger", "Makes the text bigger", &["Ctrl+=", "Ctrl++", "Ctrl+Shift+="]),
+    (Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Ctrl+-", "Ctrl+Shift+-"]),
+    (Action::FontReset, "font-reset", "Puts the text size back to the settings' size", &["Ctrl+0", "Ctrl+Shift+0"]),
+    (Action::NewWindow, "new-window", "Opens a window on a new session", &["Ctrl+Shift+N"]),
+    (Action::PickSession, "pick-session", "Leaves the session running and shows the sessions to choose from", &["Ctrl+Shift+O"]),
+    (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W"]),
+    (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
+    (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
+    (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
+    (Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home"]),
+    (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
+    (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
+    (Action::OpenConfig, "open-config", "Opens the settings file", &["Ctrl+Shift+,"]),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Combo {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub logo: bool,
+    pub key: Keysym,
+}
+
+/// Names a key goes by in a combination, besides its character.
+const NAMES: &[(&str, Keysym)] = &[
+    ("pageup", Keysym::Page_Up),
+    ("pagedown", Keysym::Page_Down),
+    ("home", Keysym::Home),
+    ("end", Keysym::End),
+    ("insert", Keysym::Insert),
+    ("delete", Keysym::Delete),
+    ("up", Keysym::Up),
+    ("down", Keysym::Down),
+    ("left", Keysym::Left),
+    ("right", Keysym::Right),
+    ("tab", Keysym::Tab),
+    ("enter", Keysym::Return),
+    ("return", Keysym::Return),
+    ("escape", Keysym::Escape),
+    ("esc", Keysym::Escape),
+    ("space", Keysym::space),
+    ("backspace", Keysym::BackSpace),
+    ("plus", Keysym::plus),
+    ("minus", Keysym::minus),
+    ("comma", Keysym::comma),
+];
+
+/// What a key gives with Shift on a US keyboard, for combinations written with the plain key.
+const SHIFTED: &[(char, char)] = &[
+    ('1', '!'),
+    ('2', '@'),
+    ('3', '#'),
+    ('4', '$'),
+    ('5', '%'),
+    ('6', '^'),
+    ('7', '&'),
+    ('8', '*'),
+    ('9', '('),
+    ('0', ')'),
+    ('-', '_'),
+    ('=', '+'),
+    ('[', '{'),
+    (']', '}'),
+    (';', ':'),
+    ('\'', '"'),
+    ('`', '~'),
+    ('\\', '|'),
+    (',', '<'),
+    ('.', '>'),
+    ('/', '?'),
+];
+
+fn key_named(name: &str) -> Option<Keysym> {
+    let lower = name.to_lowercase();
+    if let Some((_, k)) = NAMES.iter().find(|(n, _)| *n == lower) {
+        return Some(*k);
+    }
+    if let Some(n) = lower.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=24).contains(n)) {
+        return Some(Keysym::new(Keysym::F1.raw() + n - 1));
+    }
+    let mut chars = lower.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Some(Keysym::from_char(c)),
+        _ => None,
+    }
+}
+
+impl Combo {
+    /// `Ctrl+Shift+C`, `Shift+PageUp`, `Ctrl++`: modifiers, then one key.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let text = text.trim();
+        let (mods, key) = match text.strip_suffix("++") {
+            Some(mods) => (mods, "+"),
+            None => text.rsplit_once('+').unwrap_or(("", text)),
+        };
+        let key = key_named(key).ok_or_else(|| format!("no key {key:?} in {text:?}"))?;
+        let mut combo = Combo { ctrl: false, shift: false, alt: false, logo: false, key };
+        for m in mods.split('+').filter(|m| !m.is_empty()) {
+            match m.to_lowercase().as_str() {
+                "ctrl" | "control" => combo.ctrl = true,
+                "shift" => combo.shift = true,
+                "alt" => combo.alt = true,
+                "super" | "logo" => combo.logo = true,
+                _ => return Err(format!("no modifier {m:?} in {text:?}")),
+            }
+        }
+        Ok(combo)
+    }
+
+    pub fn matches(&self, sym: Keysym, m: &Modifiers) -> bool {
+        if (self.ctrl, self.shift, self.alt, self.logo) != (m.ctrl, m.shift, m.alt, m.logo) {
+            return false;
+        }
+        let lower = |k: Keysym| k.key_char().map(|c| c.to_lowercase().next().unwrap_or(c));
+        if sym == self.key || (lower(sym).is_some() && lower(sym) == lower(self.key)) {
+            return true;
+        }
+        // Shift+= arrives as plus.
+        self.shift && self.key.key_char().and_then(|c| SHIFTED.iter().find(|(p, _)| *p == c)).is_some_and(|(_, s)| sym.key_char() == Some(*s))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Keymap(Vec<(Combo, Action)>);
+
+impl Default for Keymap {
+    fn default() -> Self {
+        let combos = ACTIONS.iter().flat_map(|(action, _, _, keys)| keys.iter().map(move |k| (Combo::parse(k).expect("a default key"), *action)));
+        Self(combos.collect())
+    }
+}
+
+impl Keymap {
+    /// The action's keys from now on; none turns it off.
+    pub fn set(&mut self, action: Action, combos: Vec<Combo>) {
+        self.0.retain(|(_, a)| *a != action);
+        self.0.extend(combos.into_iter().map(|c| (c, action)));
+    }
+
+    pub fn action(&self, sym: Keysym, m: &Modifiers) -> Option<Action> {
+        self.0.iter().find(|(c, _)| c.matches(sym, m)).map(|(_, a)| *a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mods(ctrl: bool, shift: bool) -> Modifiers {
+        Modifiers { ctrl, shift, ..Default::default() }
+    }
+
+    #[test]
+    fn combinations_read_and_match_as_the_keys_arrive() {
+        let k = Keymap::default();
+        assert_eq!(k.action(Keysym::C, &mods(true, true)), Some(Action::Copy), "Shift makes it a capital");
+        assert_eq!(k.action(Keysym::c, &mods(true, false)), None, "Ctrl+C is the program's");
+        assert_eq!(k.action(Keysym::equal, &mods(true, false)), Some(Action::FontBigger));
+        assert_eq!(k.action(Keysym::plus, &mods(true, true)), Some(Action::FontBigger), "Ctrl+Shift+= arrives as plus");
+        assert_eq!(k.action(Keysym::plus, &mods(true, false)), Some(Action::FontBigger), "a keypad's or a layout's plus");
+        assert_eq!(k.action(Keysym::parenright, &mods(true, true)), Some(Action::FontReset));
+        assert_eq!(k.action(Keysym::underscore, &mods(true, true)), Some(Action::FontSmaller));
+        assert_eq!(k.action(Keysym::Page_Up, &mods(false, true)), Some(Action::ScrollPageUp));
+        assert_eq!(k.action(Keysym::less, &mods(true, true)), Some(Action::OpenConfig));
+        assert_eq!(Combo::parse("Ctrl++").unwrap().key, Keysym::plus);
+        assert_eq!(Combo::parse("F5").unwrap().key, Keysym::F5);
+        assert!(Combo::parse("Hyper+C").is_err());
+        assert!(Combo::parse("Ctrl+Nope").is_err());
+    }
+
+    #[test]
+    fn an_action_rebound_or_turned_off() {
+        let mut k = Keymap::default();
+        k.set(Action::NewWindow, vec![Combo::parse("Ctrl+N").unwrap()]);
+        k.set(Action::Copy, vec![]);
+        assert_eq!(k.action(Keysym::n, &mods(true, false)), Some(Action::NewWindow));
+        assert_eq!(k.action(Keysym::N, &mods(true, true)), None);
+        assert_eq!(k.action(Keysym::C, &mods(true, true)), None);
+    }
+}

@@ -93,6 +93,10 @@ impl Rig {
         std::fs::write(dir.join("cfg/subline/config.toml"), "[keyboard]\ninput_method = \"external\"\n").unwrap();
         std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
+        // What the terminal opens is written down rather than opened.
+        let opener = dir.join("bin/xdg-open");
+        std::fs::write(&opener, "#!/bin/sh\necho \"$@\" >> \"$XDG_RUNTIME_DIR/opened\"\n").unwrap();
+        std::fs::set_permissions(&opener, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let mut rig = Rig { dir: dir.clone(), subline: Command::new("true").spawn().unwrap(), ipc: PathBuf::new(), touch_us: 1_000_000, windows: 0, origin: (0.0, 0.0), display: (size.0 as f64 / scale as f64, size.1 as f64 / scale as f64), _one: one };
         let log = std::fs::File::create(dir.join("subline.log")).unwrap();
         rig.subline = rig
@@ -118,7 +122,7 @@ impl Rig {
         let d = &self.dir;
         let mut c = Command::new(program);
         c.env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("PATH", format!("{}:{}", d.join("bin").display(), std::env::var("PATH").unwrap_or_default()))
             .env("HOME", d.join("home"))
             .env("XDG_CONFIG_HOME", d.join("cfg"))
             .env("XDG_STATE_HOME", d.join("state"))
@@ -139,9 +143,22 @@ impl Rig {
 
     /// `subline-terminal ARGS`, to its end.
     pub fn cli(&self, args: &[&str]) -> String {
+        let (ok, out) = self.try_cli(args);
+        assert!(ok, "subline-terminal {args:?}: {out}");
+        out
+    }
+
+    /// `subline-terminal ARGS`: whether it succeeded, and what it wrote.
+    pub fn try_cli(&self, args: &[&str]) -> (bool, String) {
         let out = self.command(env!("CARGO_BIN_EXE_subline-terminal")).args(args).output().unwrap();
-        assert!(out.status.success(), "subline-terminal {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    }
+
+    /// Writes the terminal's settings file.
+    pub fn configure(&self, text: &str) {
+        let dir = self.dir.join("cfg/subline-terminal");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), text).unwrap();
     }
 
     /// A window: `subline-terminal ARGS`, once it has drawn.
@@ -324,9 +341,15 @@ impl Rig {
         self.ipc(json!({ "screenshot": { "path": path } }));
     }
 
+    /// Waits for subline's animations (a window opening) to end.
+    pub fn settle(&self) {
+        wait("subline to settle", || (self.ipc(json!("state"))["state"]["animating"] == false).then_some(()));
+    }
+
     /// A screenshot kept in `$RIG_SHOTS`, when it is set, to look at by eye.
     pub fn shot(&self, name: &str) {
         if let Some(dir) = std::env::var_os("RIG_SHOTS") {
+            self.settle();
             self.screenshot(&Path::new(&dir).join(format!("{name}.png")));
         }
     }
@@ -416,9 +439,9 @@ impl Win {
 
     /// The center of cell (row, col) of the screen at the bottom, logical pixels in the window.
     pub fn cell(state: &Value, row: usize, col: usize) -> (f64, f64) {
-        let pad = state["pad"].as_f64().unwrap();
+        let (x, y) = (state["origin"][0].as_f64().unwrap(), state["origin"][1].as_f64().unwrap());
         let (w, h) = (state["cell"][0].as_f64().unwrap(), state["cell"][1].as_f64().unwrap());
-        (pad + (col as f64 + 0.5) * w, pad + (row as f64 + 0.5) * h)
+        (x + (col as f64 + 0.5) * w, y + (row as f64 + 0.5) * h)
     }
 
     pub fn has_line(state: &Value, line: &str) -> bool {
@@ -451,7 +474,12 @@ pub mod key {
     pub const CTRL: u32 = 29;
     pub const SHIFT: u32 = 42;
     pub const ALT: u32 = 56;
+    pub const A: u32 = 30;
+    pub const B: u32 = 48;
     pub const C: u32 = 46;
+    pub const R: u32 = 19;
+    pub const W: u32 = 17;
+    pub const COMMA: u32 = 51;
     pub const V: u32 = 47;
     pub const Z: u32 = 44;
     pub const O: u32 = 24;

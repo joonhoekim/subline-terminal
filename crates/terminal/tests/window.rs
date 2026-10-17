@@ -306,3 +306,126 @@ fn output_while_looking_back_is_marked_and_a_tap_on_the_mark_goes_down() {
     rig.wheel(1e6);
     win.until("unmarked", |s| s["offset"] == 0 && s["badge"].is_null());
 }
+
+fn font(s: &serde_json::Value) -> f64 {
+    f(&s["font_size"])
+}
+
+#[test]
+fn the_font_keys_change_the_size_and_put_it_back() {
+    let Some((rig, win)) = shell("font") else { return };
+    let cols = win.state().unwrap()["cols"].as_u64().unwrap();
+    rig.chord(&[key::CTRL, key::EQUAL]);
+    win.until("bigger", |s| font(s) == 15.0);
+    rig.chord(&[key::CTRL, key::SHIFT, key::EQUAL]);
+    let big = win.until("bigger with Shift", |s| font(s) == 16.0);
+    assert!(big["cols"].as_u64().unwrap() < cols, "fewer columns fit");
+    rig.chord(&[key::CTRL, key::MINUS]);
+    win.until("smaller", |s| font(s) == 15.0);
+    rig.chord(&[key::CTRL, key::ZERO]);
+    win.until("back", |s| font(s) == 14.0 && s["cols"].as_u64() == Some(cols));
+}
+
+#[test]
+fn the_window_follows_the_settings_file_as_it_changes() {
+    let Some((rig, win)) = shell("reload") else { return };
+    rig.configure("size = 20\n[colors]\nbackground = \"#102030\"\n");
+    win.until("the new size and colour", |s| font(s) == 20.0 && s["background"] == "102030");
+    rig.configure("size = 20\n[keys]\nfont-bigger = \"Ctrl+Shift+B\"\n");
+    win.until("the colour back", |s| s["background"] == "1e1e2e");
+    rig.chord(&[key::CTRL, key::EQUAL]);
+    rig.chord(&[key::CTRL, key::SHIFT, key::B]);
+    win.until("the new key, the old one off", |s| font(s) == 21.0);
+    rig.chord(&[key::CTRL, key::ZERO]);
+    win.until("back to the file's size", |s| font(s) == 20.0);
+}
+
+#[test]
+fn shift_and_the_page_keys_scroll() {
+    let Some((rig, win)) = shell("pages") else { return };
+    rig.type_text("seq 1 300\n");
+    let s = win.until("the numbers", |s| Win::has_line(s, "300") && Win::at_prompt(s));
+    let rows = s["rows"].as_u64().unwrap();
+    rig.chord(&[key::SHIFT, key::PAGEUP]);
+    win.until("a page up", |s| s["offset"].as_u64() == Some(rows - 1));
+    rig.chord(&[key::SHIFT, key::HOME]);
+    win.until("the top", |s| s["offset"] == s["history"] && Win::lines(s)[0] == "$ seq 1 300");
+    rig.chord(&[key::SHIFT, key::PAGEDOWN]);
+    win.until("a page down", |s| s["offset"].as_u64() == Some(s["history"].as_u64().unwrap() - (rows - 1)));
+    rig.chord(&[key::SHIFT, key::END]);
+    win.until("the bottom", |s| s["offset"] == 0 && Win::at_prompt(s));
+}
+
+#[test]
+fn select_all_then_copy() {
+    let Some((rig, win)) = shell("all") else { return };
+    rig.type_text("echo one; echo two\n");
+    win.until("the echo", |s| Win::has_line(s, "two"));
+    rig.chord(&[key::CTRL, key::SHIFT, key::A]);
+    win.until("all selected", |s| s["selection"].as_str().is_some_and(|t| t.contains("one\ntwo\n$")));
+    rig.chord(&[key::CTRL, key::SHIFT, key::C]);
+    win.until("copied", |s| s["copied"].as_str().is_some_and(|t| t.starts_with("$ echo one; echo two\none\ntwo\n$")));
+}
+
+#[test]
+fn ctrl_shift_w_closes_the_window_and_leaves_the_session() {
+    let Some((rig, mut win)) = shell("closew") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::W]);
+    rig::wait("the window to go", || win.gone().then_some(()));
+    assert!(rig.cli(&["ls"]).lines().any(|l| l.starts_with("closew\tdetached")));
+}
+
+#[test]
+fn ctrl_shift_r_renames_the_session() {
+    let Some((rig, win)) = shell("before") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::R]);
+    win.until("the picker, renaming", |s| s["picker"].as_array().is_some_and(|r| r.iter().any(|r| r.as_str().unwrap().contains("before의 새 이름: before"))));
+    for _ in 0.."before".len() {
+        rig.chord(&[key::BACKSPACE]);
+    }
+    rig.type_text("after\n");
+    rig::wait("the new name", || rig.cli(&["ls"]).lines().any(|l| l.starts_with("after\t")).then_some(()));
+}
+
+#[test]
+fn ctrl_shift_comma_opens_the_settings_file() {
+    let Some((rig, _win)) = shell("open") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
+    let opened = rig::wait("the file opened", || std::fs::read_to_string(rig.dir.join("opened")).ok());
+    let path = rig.dir.join("cfg/subline-terminal/config.toml");
+    assert_eq!(opened.trim(), path.display().to_string());
+    assert!(std::fs::read_to_string(&path).unwrap().contains("config schema"), "made with a pointer to the schema");
+}
+
+#[test]
+fn config_check_and_schema() {
+    let Some(rig) = Rig::start("check") else { return };
+    rig.configure("size = 200\nfnt = 1\n");
+    let (ok, out) = rig.try_cli(&["config", "check"]);
+    assert!(!ok && out.contains("size: 200 is outside") && out.contains("fnt: no such setting"), "{out}");
+    rig.configure("size = 16\n[keys]\ncopy = \"Ctrl+Shift+C\"\n");
+    assert!(rig.try_cli(&["config", "check"]).0);
+    let schema = rig.cli(&["config", "schema"]);
+    assert!(schema.contains("`window.decorations`") && schema.contains("`keys.select-all`"));
+}
+
+#[test]
+fn a_title_bar_of_its_own_when_asked_and_its_button_closes() {
+    let Some(mut rig) = Rig::start("bar") else { return };
+    rig.configure("[window]\ndecorations = \"client\"\n");
+    let mut win = rig.open(&["new", "bar"]);
+    let s = win.until("the prompt", Win::at_prompt);
+    assert!(!s["close"].is_null(), "a close button");
+    let rows = s["rows"].as_u64().unwrap();
+    rig.shot("bar");
+    rig.configure("[window]\ndecorations = \"none\"\n");
+    win.until("no bar", |s| s["close"].is_null() && s["rows"].as_u64() > Some(rows));
+    rig.configure("[window]\ndecorations = \"client\"\n");
+    let s = win.until("the bar again", |s| !s["close"].is_null() && s["rows"].as_u64() == Some(rows));
+    let c = &s["close"];
+    rig.point((f(&c[0]) + f(&c[2]) / 2.0, f(&c[1]) + f(&c[3]) / 2.0));
+    rig.button(true);
+    rig.button(false);
+    rig::wait("the window to go", || win.gone().then_some(()));
+    assert!(rig.cli(&["ls"]).lines().any(|l| l.starts_with("bar\tdetached")));
+}

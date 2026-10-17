@@ -150,6 +150,11 @@ impl Picker {
         None
     }
 
+    /// Starts renaming a session, as `r` on it does.
+    pub fn rename(&mut self, name: &str) {
+        self.editing = Some((Editing::Rename(name.to_owned()), name.to_owned()));
+    }
+
     /// Typed text while a name is being edited (an input method's commit).
     pub fn typed(&mut self, text: &str) -> bool {
         match &mut self.editing {

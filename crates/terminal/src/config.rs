@@ -1,40 +1,94 @@
-//! `$XDG_CONFIG_HOME/subline-terminal/config.toml`: the font and the colours. A missing file or
-//! key keeps the default; a broken file is reported and the defaults are used.
+//! `$XDG_CONFIG_HOME/subline-terminal/config.toml`. Every key has its description, kind and
+//! default in one table (`subline-terminal config schema`); a key missing keeps its default,
+//! and one unknown, of the wrong kind or out of range is a warning (`config check`) and keeps it
+//! too: nothing in the file stops the terminal.
 //!
 //! ```toml
 //! font = "JetBrains Mono"
 //! size = 14
 //! [colors]
-//! foreground = "#cdd6f4"
 //! background = "#1e1e2e"
-//! cursor = "#f5e0dc"
-//! selection = "#b4befe"
 //! palette = ["#45475a", "#f38ba8", …]   # the 16 named colours
+//! [window]
+//! decorations = "client"
+//! [keys]
+//! new-window = "Ctrl+N"
+//! copy = ["Ctrl+Shift+C"]
+//! select-all = []                       # off
 //! ```
 
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use toml::Value;
 
-use crate::palette::{Palette, Rgb};
+use crate::{
+    bindings::{self, Combo, Keymap},
+    palette::{Palette, Rgb},
+};
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Debug, Clone, Copy)]
+pub enum Kind {
+    Number { min: f64, max: f64 },
+    Text,
+    Choice(&'static [&'static str]),
+    Color,
+    /// Up to 16 colours.
+    Colors,
+    /// One key combination or a list of them; none turns the action off.
+    Keys,
+}
+
+pub struct Knob {
+    pub key: &'static str,
+    pub about: &'static str,
+    pub kind: Kind,
+    /// As written in the file; empty when the default is chosen at run time.
+    pub default: &'static str,
+    pub unit: &'static str,
+}
+
+const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'static str, about: &'static str) -> Knob {
+    Knob { key, about, kind, default, unit }
+}
+
+pub const KNOBS: &[Knob] = &[
+    knob("font", Kind::Text, "", "", "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono"),
+    knob("size", Kind::Number { min: 6.0, max: 72.0 }, "14", "px", "The text's size, logical pixels"),
+    knob("colors.foreground", Kind::Color, "\"#cdd6f4\"", "", "Text"),
+    knob("colors.background", Kind::Color, "\"#1e1e2e\"", "", "Behind the text"),
+    knob("colors.cursor", Kind::Color, "\"#f5e0dc\"", "", "The cursor"),
+    knob("colors.selection", Kind::Color, "\"#b4befe\"", "", "Behind selected text"),
+    knob("colors.palette", Kind::Colors, "", "", "The 16 named colours, black to bright white; those left out keep theirs"),
+    knob(
+        "window.decorations",
+        Kind::Choice(&["none", "client"]),
+        "\"none\"",
+        "",
+        "none: no title bar (the window manager closes and moves windows). client: the terminal draws a title bar with a close button, for desktops that give windows none",
+    ),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Decorations {
+    #[default]
+    None,
+    Client,
+}
+
+#[derive(Debug, Clone)]
 pub struct Config {
     pub font: Option<String>,
     /// Logical pixels.
-    pub size: Option<f32>,
-    pub colors: Colors,
+    pub size: f32,
+    pub palette: Palette,
+    pub decorations: Decorations,
+    pub keys: Keymap,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Colors {
-    foreground: Option<String>,
-    background: Option<String>,
-    cursor: Option<String>,
-    selection: Option<String>,
-    palette: Vec<String>,
+impl Default for Config {
+    fn default() -> Self {
+        Self { font: None, size: 14.0, palette: Palette::default(), decorations: Decorations::None, keys: Keymap::default() }
+    }
 }
 
 pub fn path() -> PathBuf {
@@ -46,7 +100,7 @@ pub fn path() -> PathBuf {
 }
 
 fn hex(s: &str) -> Option<Rgb> {
-    let s = s.trim().trim_start_matches('#');
+    let s = s.trim().strip_prefix('#')?;
     if s.len() != 6 {
         return None;
     }
@@ -54,53 +108,188 @@ fn hex(s: &str) -> Option<Rgb> {
     Some([((v >> 16) & 0xff) as f32 / 255.0, ((v >> 8) & 0xff) as f32 / 255.0, (v & 0xff) as f32 / 255.0])
 }
 
+fn combos(value: &Value) -> Result<Vec<Combo>, String> {
+    match value {
+        Value::String(s) if s.trim().is_empty() => Ok(Vec::new()),
+        Value::String(s) => Ok(vec![Combo::parse(s)?]),
+        Value::Array(list) => list.iter().map(|v| v.as_str().ok_or("a key combination is text".to_owned()).and_then(Combo::parse)).collect(),
+        _ => Err("keys are text or a list of text".into()),
+    }
+}
+
 impl Config {
-    pub fn load() -> Self {
-        let path = path();
-        let Ok(text) = std::fs::read_to_string(&path) else { return Self::default() };
-        match Self::parse(&text) {
-            Ok(config) => config,
-            Err(err) => {
-                eprintln!("subline-terminal: {}: {err}", path.display());
-                Self::default()
-            }
+    /// The file's settings and its warnings; no file is the defaults.
+    pub fn load() -> (Self, Vec<String>) {
+        match std::fs::read_to_string(path()) {
+            Ok(text) => Self::parse(&text),
+            Err(_) => (Self::default(), Vec::new()),
         }
     }
 
-    pub fn parse(text: &str) -> Result<Self, String> {
-        toml::from_str(text).map_err(|e| e.to_string())
+    pub fn parse(text: &str) -> (Self, Vec<String>) {
+        let mut config = Self::default();
+        let mut warnings = Vec::new();
+        let table = match text.parse::<toml::Table>() {
+            Ok(table) => table,
+            Err(err) => return (config, vec![err.to_string()]),
+        };
+        let mut seen = Vec::new();
+        for (key, value) in &table {
+            match (key.as_str(), value) {
+                ("keys", Value::Table(keys)) => {
+                    for (name, value) in keys {
+                        let Some((action, ..)) = bindings::ACTIONS.iter().find(|(_, n, ..)| n == name) else {
+                            warnings.push(format!("keys.{name}: no such action"));
+                            continue;
+                        };
+                        match combos(value) {
+                            Ok(combos) => config.keys.set(*action, combos),
+                            Err(err) => warnings.push(format!("keys.{name}: {err}")),
+                        }
+                    }
+                }
+                (section, Value::Table(inner)) => {
+                    for (name, value) in inner {
+                        seen.push((format!("{section}.{name}"), value.clone()));
+                    }
+                }
+                (key, value) => seen.push((key.to_owned(), value.clone())),
+            }
+        }
+        for (key, value) in seen {
+            let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
+                warnings.push(format!("{key}: no such setting"));
+                continue;
+            };
+            if let Err(err) = config.set(knob, &value) {
+                warnings.push(format!("{key}: {err}"));
+            }
+        }
+        (config, warnings)
     }
 
-    pub fn palette(&self) -> Palette {
-        let mut p = Palette::default();
-        let c = &self.colors;
-        for (from, to) in [(&c.foreground, &mut p.foreground), (&c.background, &mut p.background), (&c.cursor, &mut p.cursor), (&c.selection, &mut p.selection)]
-        {
-            if let Some(rgb) = from.as_deref().and_then(hex) {
-                *to = rgb;
+    fn set(&mut self, knob: &Knob, value: &Value) -> Result<(), String> {
+        let p = &mut self.palette;
+        match (knob.kind, value) {
+            (Kind::Number { min, max }, Value::Integer(_) | Value::Float(_)) => {
+                let v = value.as_float().or_else(|| value.as_integer().map(|i| i as f64)).unwrap_or_default();
+                if !(min..=max).contains(&v) {
+                    return Err(format!("{v} is outside {min}~{max}"));
+                }
+                match knob.key {
+                    "size" => self.size = v as f32,
+                    _ => unreachable!("a number knob is set here"),
+                }
             }
-        }
-        for (i, s) in c.palette.iter().take(16).enumerate() {
-            if let Some(rgb) = hex(s) {
-                p.set_named(i, rgb);
+            (Kind::Text, Value::String(s)) => {
+                let s = s.trim();
+                self.font = (!s.is_empty()).then(|| s.to_owned());
             }
+            (Kind::Choice(choices), Value::String(s)) => {
+                if !choices.contains(&s.as_str()) {
+                    return Err(format!("{s:?} is not one of {}", choices.join(", ")));
+                }
+                self.decorations = if s == "client" { Decorations::Client } else { Decorations::None };
+            }
+            (Kind::Color, Value::String(s)) => {
+                let rgb = hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"))?;
+                match knob.key {
+                    "colors.foreground" => p.foreground = rgb,
+                    "colors.background" => p.background = rgb,
+                    "colors.cursor" => p.cursor = rgb,
+                    "colors.selection" => p.selection = rgb,
+                    _ => unreachable!("a colour knob is set here"),
+                }
+            }
+            (Kind::Colors, Value::Array(list)) => {
+                if list.len() > 16 {
+                    return Err(format!("{} colours, 16 at most", list.len()));
+                }
+                for (i, v) in list.iter().enumerate() {
+                    let rgb = v.as_str().and_then(hex).ok_or_else(|| format!("{v} is not #rrggbb"))?;
+                    p.set_named(i, rgb);
+                }
+            }
+            (kind, value) => return Err(format!("{} is not {}", value.type_str(), kind_text(kind))),
         }
-        p
+        Ok(())
     }
+}
+
+fn kind_text(kind: Kind) -> String {
+    match kind {
+        Kind::Number { min, max } => format!("{min}~{max}"),
+        Kind::Text => "text".into(),
+        Kind::Choice(choices) => choices.join(", "),
+        Kind::Color => "#rrggbb".into(),
+        Kind::Colors => "a list of #rrggbb".into(),
+        Kind::Keys => "a key combination or a list of them".into(),
+    }
+}
+
+/// The table `config schema` prints: settings, then `[keys]`.
+pub fn schema() -> String {
+    let mut out = String::from("| key | what it does | unit | values | default |\n| --- | --- | --- | --- | --- |\n");
+    for k in KNOBS {
+        out.push_str(&format!("| `{}` | {} | {} | {} | {} |\n", k.key, k.about, k.unit, kind_text(k.kind), k.default));
+    }
+    for (_, name, about, keys) in bindings::ACTIONS {
+        let keys: Vec<String> = keys.iter().map(|k| format!("\"{k}\"")).collect();
+        out.push_str(&format!("| `keys.{name}` | {about} |  | {} | [{}] |\n", kind_text(Kind::Keys), keys.join(", ")));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 
     #[test]
-    fn colours_and_font_from_the_file_the_rest_default() {
-        let c = Config::parse("font = \"Noto Sans Mono\"\nsize = 16\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n").unwrap();
-        assert_eq!((c.font.as_deref(), c.size), (Some("Noto Sans Mono"), Some(16.0)));
-        let p = c.palette();
-        assert_eq!(p.background, [0.0, 0.0, 0.0]);
-        assert_eq!(p.rgb(subline_terminal_proto::Color::Indexed(0)), [1.0, 0.0, 0.0]);
-        assert_eq!(p.foreground, Palette::default().foreground);
-        assert!(Config::parse("fnt = 1").is_err(), "an unknown key is an error, not silence");
+    fn the_files_settings_the_rest_default() {
+        let (c, warnings) = Config::parse("font = \"Noto Sans Mono\"\nsize = 16\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((c.font.as_deref(), c.size, c.decorations), (Some("Noto Sans Mono"), 16.0, Decorations::Client));
+        assert_eq!(c.palette.background, [0.0, 0.0, 0.0]);
+        assert_eq!(c.palette.rgb(subline_terminal_proto::Color::Indexed(0)), [1.0, 0.0, 0.0]);
+        assert_eq!(c.palette.foreground, Palette::default().foreground);
+    }
+
+    #[test]
+    fn what_is_wrong_is_a_warning_and_keeps_the_default() {
+        let (c, warnings) = Config::parse("fnt = 1\nsize = 200\n[colors]\ncursor = \"red\"\n[window]\ndecorations = \"fancy\"\n[keys]\nfly = \"Ctrl+F\"\ncopy = \"Ctrl+Nope\"\n");
+        assert_eq!(c.size, 14.0);
+        assert_eq!(c.decorations, Decorations::None);
+        assert_eq!(c.palette.cursor, Palette::default().cursor);
+        assert_eq!(c.keys.action(Keysym::C, &Modifiers { ctrl: true, shift: true, ..Default::default() }), Some(bindings::Action::Copy));
+        let text = warnings.join("\n");
+        for key in ["fnt", "size", "colors.cursor", "window.decorations", "keys.fly", "keys.copy"] {
+            assert!(text.contains(&format!("{key}:")), "{key} in {text}");
+        }
+        let (_, broken) = Config::parse("size = ");
+        assert_eq!(broken.len(), 1);
+    }
+
+    #[test]
+    fn keys_rebound_and_turned_off() {
+        let (c, warnings) = Config::parse("[keys]\nnew-window = \"Ctrl+N\"\nselect-all = []\ncopy = [\"Ctrl+Shift+C\", \"Ctrl+Shift+Y\"]\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let ctrl = Modifiers { ctrl: true, ..Default::default() };
+        let both = Modifiers { ctrl: true, shift: true, ..Default::default() };
+        assert_eq!(c.keys.action(Keysym::n, &ctrl), Some(bindings::Action::NewWindow));
+        assert_eq!(c.keys.action(Keysym::A, &both), None);
+        assert_eq!(c.keys.action(Keysym::Y, &both), Some(bindings::Action::Copy));
+        assert_eq!(c.keys.action(Keysym::Insert, &ctrl), None, "the list replaces the defaults");
+    }
+
+    #[test]
+    fn the_schema_has_every_setting_and_action() {
+        let s = schema();
+        for k in KNOBS {
+            assert!(s.contains(&format!("`{}`", k.key)));
+        }
+        for (_, name, ..) in bindings::ACTIONS {
+            assert!(s.contains(&format!("`keys.{name}`")));
+        }
     }
 }

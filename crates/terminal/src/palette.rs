@@ -9,6 +9,7 @@ const fn hex(v: u32) -> Rgb {
     [((v >> 16) & 0xff) as f32 / 255.0, ((v >> 8) & 0xff) as f32 / 255.0, (v & 0xff) as f32 / 255.0]
 }
 
+#[derive(Debug, Clone)]
 pub struct Palette {
     pub foreground: Rgb,
     pub background: Rgb,

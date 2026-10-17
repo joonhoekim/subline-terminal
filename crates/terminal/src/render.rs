@@ -203,10 +203,13 @@ pub struct Renderer {
     vertices: Vec<f32>,
 }
 
-/// A label over the screen, buffer pixels.
-pub struct Badge {
+/// Text on a patch of colour over the screen, buffer pixels.
+pub struct Label {
     pub text: String,
     pub rect: (f32, f32, f32, f32),
+    pub bg: Rgb,
+    pub fg: Rgb,
+    pub bold: bool,
 }
 
 /// Where the grid starts and how big a cell is, in buffer pixels.
@@ -216,6 +219,8 @@ pub struct Layout {
     pub origin: (f32, f32),
     /// The margin kept clear around the rows.
     pub pad: f32,
+    /// The title bar's height above it all, when the window draws one.
+    pub top: f32,
     pub cell: (f32, f32),
     pub scale: f32,
     /// How far down the rows are drawn: part of a line scrolled, or pulled past an end.
@@ -261,6 +266,17 @@ impl Renderer {
         }
     }
 
+    /// Forgets the glyphs drawn: another font is coming.
+    pub fn forget_glyphs(&mut self, gl: &glow::Context) {
+        self.atlas.slots.clear();
+        (self.atlas.x, self.atlas.y, self.atlas.row) = (0, 0, 0);
+        // Safety: the atlas texture belongs to the current context.
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.atlas.texture));
+            clear_atlas(gl);
+        }
+    }
+
     fn quad(&mut self, (x, y, w, h): (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
         let [u0, v0, u1, v1] = uv;
         for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x, y + h, u0, v1), (x + w, y, u1, v0), (x + w, y + h, u1, v1), (x, y + h, u0, v1)] {
@@ -297,7 +313,7 @@ impl Renderer {
         preedit: &str,
         selected: Option<((usize, usize), (usize, usize))>,
         view: (f32, f32, f32),
-        badge: Option<&Badge>,
+        labels: &[Label],
     ) {
         self.vertices.clear();
         let (cw, ch) = layout.cell;
@@ -388,7 +404,7 @@ impl Renderer {
             gl.clear(glow::COLOR_BUFFER_BIT);
             let pad = layout.pad as i32;
             gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(0, pad, size.0, (size.1 - 2 * pad).max(0));
+            gl.scissor(0, pad, size.0, (size.1 - 2 * pad - layout.top as i32).max(0));
             gl.enable(glow::BLEND);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
@@ -411,23 +427,29 @@ impl Renderer {
             gl.draw_arrays(glow::TRIANGLES, 0, (self.vertices.len() / FLOATS) as i32);
             gl.disable(glow::SCISSOR_TEST);
         }
-        if let Some(badge) = badge {
-            self.badge(gl, fonts, palette, badge);
+        if !labels.is_empty() {
+            self.labels(gl, fonts, labels);
         }
     }
 
     /// Drawn over the screen as it is, not zoomed with it.
-    fn badge(&mut self, gl: &glow::Context, fonts: &mut Fonts, palette: &Palette, badge: &Badge) {
+    fn labels(&mut self, gl: &glow::Context, fonts: &mut Fonts, labels: &[Label]) {
         self.vertices.clear();
         let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
-        let (x, y, w, h) = badge.rect;
-        self.rect(badge.rect, palette.cursor);
-        let text_w = unicode_width::UnicodeWidthStr::width(badge.text.as_str()) as f32 * fonts.cell_width;
-        let at = (x + (w - text_w) / 2.0, y + (h - fonts.cell_height) / 2.0);
-        let mut col = 0.0;
-        for c in badge.text.chars() {
-            self.glyphs(gl, fonts, &c.to_string(), Face { bold: true, italic: false }, (at.0 + col * fonts.cell_width, at.1), palette.background);
-            col += unicode_width::UnicodeWidthChar::width(c).unwrap_or(1) as f32;
+        for label in labels {
+            let (x, y, w, h) = label.rect;
+            self.rect(label.rect, label.bg);
+            let text_w = unicode_width::UnicodeWidthStr::width(label.text.as_str()) as f32 * fonts.cell_width;
+            let at = (x + ((w - text_w) / 2.0).max(0.0), y + (h - fonts.cell_height) / 2.0);
+            let mut col = 0.0;
+            for c in label.text.chars() {
+                let cx = at.0 + col * fonts.cell_width;
+                if cx + fonts.cell_width > x + w {
+                    break;
+                }
+                self.glyphs(gl, fonts, &c.to_string(), Face { bold: label.bold, italic: false }, (cx, at.1), label.fg);
+                col += unicode_width::UnicodeWidthChar::width(c).unwrap_or(1) as f32;
+            }
         }
         fonts.draw = zoomed;
         // Safety: the same context, program and buffer as the frame just drawn.
