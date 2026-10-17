@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -192,6 +192,8 @@ pub struct Screen {
     pub history: usize,
     /// Rows at the top that lie above the view: `rows` counts them, the cursor's row too.
     pub above: u16,
+    /// The hyperlinks' targets the cells point into.
+    pub links: Vec<String>,
 }
 
 impl Screen {
@@ -214,6 +216,8 @@ pub struct Cell {
     pub flags: u16,
     /// The underline's own colour (SGR 58), else the text's.
     pub underline: Option<Color>,
+    /// The hyperlink (OSC 8) it is part of, an index into the screen's `links`.
+    pub link: Option<u16>,
 }
 
 pub mod flags {
@@ -273,6 +277,8 @@ pub struct Modes {
     pub focus_events: bool,
     /// The kitty keyboard protocol's flags the program turned on (`kitty::*`).
     pub kitty: u8,
+    /// Motion with a button held is wanted (1002); `mouse_motion` is any motion (1003).
+    pub mouse_drag: bool,
 }
 
 /// The kitty keyboard protocol's progressive enhancements.

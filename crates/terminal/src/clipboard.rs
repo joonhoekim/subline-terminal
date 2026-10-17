@@ -10,7 +10,11 @@ use smithay_client_toolkit::{
         data_offer::{DataOfferHandler, DragOffer},
         data_source::DataSourceHandler,
     },
-    reexports::calloop::PostAction,
+    primary_selection::{device::PrimarySelectionDeviceHandler, selection::PrimarySelectionSourceHandler},
+    reexports::{
+        calloop::PostAction,
+        protocols::wp::primary_selection::zv1::client::{zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1},
+    },
 };
 use wayland_client::{
     Connection, QueueHandle,
@@ -36,6 +40,29 @@ impl App {
         let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().selection_offer()) else { return };
         let Some(mime) = offer.with_mime_types(|types| TEXT.iter().find(|t| types.iter().any(|m| m == *t)).map(|t| t.to_string())) else { return };
         let Ok(pipe) = offer.receive(mime) else { return };
+        self.paste_from(pipe);
+    }
+
+    /// Reads the primary selection's text (a middle click), then hands it to the session.
+    pub fn paste_primary(&mut self) {
+        let Some(offer) = self.primary_device.as_ref().and_then(|d| d.data().selection_offer()) else { return };
+        let Some(mime) = offer.with_mime_types(|types| TEXT.iter().find(|t| types.iter().any(|m| m == *t)).map(|t| t.to_string())) else { return };
+        let Ok(pipe) = offer.receive(mime) else { return };
+        self.paste_from(pipe);
+    }
+
+    /// The selection's text as the primary selection.
+    pub fn set_primary(&mut self, text: String) {
+        let (Some(manager), Some(device)) = (&self.primary, &self.primary_device) else { return };
+        if text.is_empty() {
+            return;
+        }
+        let source = manager.create_selection_source(&self.qh, TEXT.iter().copied());
+        source.set_selection(device, self.serial);
+        self.primary_text = Some((source, text));
+    }
+
+    fn paste_from(&mut self, pipe: smithay_client_toolkit::data_device_manager::ReadPipe) {
         let mut data = Vec::new();
         let _ = self.loop_handle.insert_source(pipe, move |_, file, app: &mut App| {
             // Safety: the file stays open; it is only read here.
@@ -55,6 +82,27 @@ impl App {
                 Err(_) => PostAction::Remove,
             }
         });
+    }
+}
+
+impl PrimarySelectionDeviceHandler for App {
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpPrimarySelectionDeviceV1) {}
+}
+
+impl PrimarySelectionSourceHandler for App {
+    fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &ZwpPrimarySelectionSourceV1, _: String, pipe: WritePipe) {
+        let Some((_, text)) = self.primary_text.as_ref().filter(|(s, _)| s.inner() == source) else { return };
+        let text = text.clone();
+        std::thread::spawn(move || {
+            let mut file = std::fs::File::from(std::os::fd::OwnedFd::from(pipe));
+            let _ = std::io::Write::write_all(&mut file, text.as_bytes());
+        });
+    }
+
+    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &ZwpPrimarySelectionSourceV1) {
+        if self.primary_text.as_ref().is_some_and(|(s, _)| s.inner() == source) {
+            self.primary_text = None;
+        }
     }
 }
 

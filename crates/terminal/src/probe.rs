@@ -40,6 +40,8 @@ pub struct State {
     pub close: Option<(f32, f32, f32, f32)>,
     pub selection: Option<String>,
     pub copied: Option<String>,
+    /// What this window made the primary selection.
+    pub primary: Option<String>,
     pub font_size: f32,
     pub background: String,
     /// A cell, the padding round the grid and where the first cell is, logical pixels.
@@ -83,6 +85,7 @@ impl App {
             close: self.bar().map(|(_, c)| logical(c.rect, self.scale)),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.copied.as_ref().map(|(_, text)| text.clone()),
+            primary: self.primary_text.as_ref().map(|(_, text)| text.clone()),
             font_size: self.font_size,
             background: self.palette.background.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect(),
             cell: (self.fonts.cell_width / self.scale as f32, self.fonts.cell_height / self.scale as f32),

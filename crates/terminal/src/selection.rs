@@ -95,7 +95,7 @@ mod tests {
                 .chars()
                 .chain(std::iter::repeat(' '))
                 .take(cols)
-                .map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None })
+                .map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None })
                 .collect();
             if wrapped.contains(&r) {
                 row[cols - 1].flags |= flags::WRAPPED;
@@ -111,6 +111,7 @@ mod tests {
             offset: 0,
             history: 0,
             above: 0,
+            links: Vec::new(),
         }
     }
 

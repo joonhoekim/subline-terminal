@@ -367,6 +367,12 @@ impl Rig {
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
+    /// The primary selection's text, through wl-paste; None without it.
+    pub fn paste_primary(&self) -> Option<String> {
+        let out = self.command("wl-paste").args(["--primary", "--no-newline"]).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
     /// Puts text on the clipboard with wl-copy; false without it.
     pub fn copy_board(&self, text: &str) -> bool {
         let Ok(mut child) = self.command("wl-copy").stdin(Stdio::piped()).spawn() else { return false };

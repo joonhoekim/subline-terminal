@@ -534,3 +534,89 @@ fn an_older_daemon_upgrades_to_this_one_keeping_its_sessions() {
     later.until("the window back, on the old build", |s| Win::has_line(s, "after-both"));
     assert!(!later.gone(), "the same process, become the other program");
 }
+
+/// cat -v showing what a program that asked for the mouse (`modes`) hears.
+fn mouse_app(rig: &Rig, win: &Win, modes: &str) {
+    rig.type_text(&format!("printf '{modes}ready\\n'; cat -v\n"));
+    win.until("cat, with the mouse", |s| Win::has_line(s, "ready"));
+}
+
+fn shows(s: &serde_json::Value, text: &str) -> bool {
+    Win::lines(s).iter().any(|l| l.contains(text))
+}
+
+#[test]
+fn a_program_that_asks_for_the_mouse_hears_clicks_drags_and_the_wheel() {
+    let Some((rig, win)) = shell("mouse") else { return };
+    mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");
+    let s = win.state().unwrap();
+    let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 2;
+    rig.point(Win::cell(&s, row, 4));
+    rig.button(true);
+    rig.point(Win::cell(&s, row, 6));
+    rig.button(false);
+    rig.wheel(60.0);
+    win.until("press, drag, release, wheel", |s| shows(s, &format!("^[[<0;5;{0}M^[[<32;7;{0}M^[[<0;7;{0}m^[[<65;7;{0}M", row + 1)));
+    assert!(win.state().unwrap()["selection"].is_null(), "the program's, not a selection");
+    // With Shift it is the terminal's.
+    rig.key(key::SHIFT, true);
+    rig.point(Win::cell(&s, 0, 2));
+    rig.button(true);
+    rig.point(Win::cell(&s, 0, 7));
+    rig.button(false);
+    rig.key(key::SHIFT, false);
+    win.until("a selection", |s| s["selection"] == "printf");
+}
+
+#[test]
+fn a_finger_on_a_program_that_asks_for_the_mouse_taps_and_wheels() {
+    let Some((mut rig, win)) = shell("mtouch") else { return };
+    mouse_app(&rig, &win, "\\e[?1000h\\e[?1006h");
+    let s = win.state().unwrap();
+    let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 4;
+    rig.tap(Win::cell(&s, row, 2));
+    win.until("a click", |s| shows(s, &format!("^[[<0;3;{0}M^[[<0;3;{0}m", row + 1)));
+    let (x, y) = Win::cell(&s, row, 10);
+    let drag: Vec<(f64, f64)> = (0..=10).map(|i| (x, y - 6.0 * i as f64)).collect();
+    rig.touch(&[&drag], 30, true);
+    win.until("the wheel, down as the finger goes up", |s| shows(s, "^[[<65;11;"));
+    assert_eq!(win.state().unwrap()["offset"], 0, "no scrolling of its own");
+}
+
+#[test]
+fn a_selection_is_the_primary_selection() {
+    let Some((rig, win)) = shell("primary") else { return };
+    rig.type_text("echo primary-text\n");
+    let s = win.until("the echo", |s| Win::has_line(s, "primary-text"));
+    let row = row_of(&s, "primary-text");
+    rig.point(Win::cell(&s, row, 0));
+    rig.button(true);
+    rig.point(Win::cell(&s, row, 11));
+    rig.button(false);
+    win.until("the primary", |s| s["primary"] == "primary-text");
+    if let Some(p) = rig.paste_primary() {
+        assert_eq!(p, "primary-text");
+    }
+}
+
+#[test]
+fn ctrl_click_and_holding_open_links() {
+    let Some((mut rig, win)) = shell("links") else { return };
+    rig.type_text("echo see https://example.com/a. ; printf '\\e]8;;https://hyper.example/\\e\\\\here\\e]8;;\\e\\\\\\n'\n");
+    let s = win.until("the links", |s| Win::has_line(s, "here"));
+    let row = row_of(&s, "see https://example.com/a.");
+    rig.key(key::CTRL, true);
+    rig.point(Win::cell(&s, row, 10));
+    rig.button(true);
+    rig.button(false);
+    rig.key(key::CTRL, false);
+    let log = rig.dir.join("opened");
+    let opened = || std::fs::read_to_string(&log).unwrap_or_default();
+    rig::wait("the address opened", || (opened().trim() == "https://example.com/a").then_some(()));
+    let here = row_of(&s, "here");
+    rig.touch(&[&[Win::cell(&s, here, 1)]], 16, false);
+    win.until("held", |s| s["selection"] == "here");
+    rig.touch_more(&[&[Win::cell(&s, here, 1)]], 16, true);
+    rig::wait("the hyperlink opened", || opened().lines().any(|l| l == "https://hyper.example/").then_some(()));
+    assert!(win.state().unwrap()["copied"].is_null(), "opened, not copied");
+}

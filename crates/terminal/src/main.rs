@@ -7,6 +7,8 @@ mod config;
 mod font;
 mod ime;
 mod keys;
+mod links;
+mod mouse;
 mod palette;
 mod picker;
 mod probe;
@@ -21,6 +23,7 @@ use smithay_client_toolkit::{
     data_device_manager::{DataDeviceManagerState, data_device::DataDevice},
     delegate_registry,
     output::{OutputHandler, OutputState},
+    primary_selection::{PrimarySelectionManagerState, device::PrimarySelectionDevice, selection::PrimarySelectionSource},
     reexports::{
         calloop::{
             EventLoop, LoopHandle, RegistrationToken, channel,
@@ -33,7 +36,7 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-        pointer::{BTN_LEFT, PointerEvent, PointerEventKind, PointerHandler},
+        pointer::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, PointerEvent, PointerEventKind, PointerHandler},
         touch::TouchHandler,
     },
     shell::{
@@ -151,6 +154,9 @@ struct App {
     selection: Option<selection::Selection>,
     /// The left button is held over the screen, selecting.
     selecting_with_pointer: bool,
+    /// A button held that the program hears of, and the cell it last heard of.
+    mouse_held: Option<mouse::Button>,
+    mouse_cell: Option<(usize, usize)>,
     pointer_at: (f64, f64),
     /// When and where the last click was, and how many came in a row there.
     last_click: Option<(std::time::Instant, selection::Point, u8)>,
@@ -170,6 +176,10 @@ struct App {
     wheel: f64,
     data_devices: Option<DataDeviceManagerState>,
     data_device: Option<DataDevice>,
+    primary: Option<PrimarySelectionManagerState>,
+    primary_device: Option<PrimarySelectionDevice>,
+    /// What this window made the primary selection, while it is.
+    primary_text: Option<(PrimarySelectionSource, String)>,
     ime: ime::Ime,
     /// Choosing a session, rather than showing one.
     picker: Option<picker::Picker>,
@@ -585,7 +595,7 @@ impl App {
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let page = self.screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
-                self.scroll(if action == Action::ScrollPageUp { -page } else { page });
+                self.scroll(if action == Action::ScrollPageUp { -page } else { page }, self.pointer_at);
             }
             Action::ScrollTop => {
                 self.scroller.jump(self.max_scroll(), self.max_scroll());
@@ -598,6 +608,7 @@ impl App {
                     let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);
                     all.head = (s.rows as usize - 1, s.cols as usize - 1);
                     self.selection = Some(all);
+                    self.selected();
                     self.changed(&qh);
                 }
             }
@@ -758,6 +769,58 @@ impl App {
         }
     }
 
+    /// A click on the screen: a selection by characters, words or lines as the clicks come.
+    fn click(&mut self, at: (f64, f64)) {
+        let Some(cell) = self.cell_at(at) else { return };
+        let now = std::time::Instant::now();
+        let count = match self.last_click {
+            Some((t, was, n)) if was == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
+            _ => 1,
+        };
+        self.last_click = Some((now, cell, count));
+        let unit = [selection::Unit::Char, selection::Unit::Word, selection::Unit::Line][count as usize - 1];
+        self.select_from(at, unit);
+        self.selecting_with_pointer = true;
+    }
+
+    /// A selection made: it is the primary selection, for a middle click to paste.
+    fn selected(&mut self) {
+        let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };
+        let text = sel.text(screen);
+        self.set_primary(text);
+    }
+
+    /// The cell under a surface point as a program counts it: on the screen shown, from 0.
+    fn screen_cell(&self, at: (f64, f64)) -> Option<(usize, usize)> {
+        let above = self.screen.as_ref()?.above as usize;
+        self.cell_at(at).map(|(row, col)| (col, row - above))
+    }
+
+    /// Tells the program of the mouse when it asked and Shift is not held; false otherwise.
+    fn report(&mut self, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
+        let Some(screen) = self.screen.as_ref().filter(|s| s.modes.mouse && self.picker.is_none() && !self.modifiers.shift) else { return false };
+        let Some(cell) = self.screen_cell(at) else { return false };
+        let m = mouse::Mods { shift: false, alt: self.modifiers.alt, ctrl: self.modifiers.ctrl };
+        match mouse::encode(button, event, cell, m, &screen.modes) {
+            Some(bytes) => {
+                self.send(Request::Input(bytes));
+                true
+            }
+            None => event != mouse::Event::Press,
+        }
+    }
+
+    fn link_at(&self, at: (f64, f64)) -> Option<String> {
+        let screen = self.screen.as_ref()?;
+        links::at(screen, self.cell_at(at)?)
+    }
+
+    fn open(&self, link: &str) {
+        if let Ok(mut child) = std::process::Command::new("xdg-open").arg(link).spawn() {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+
     /// The selection's text onto the clipboard.
     fn copy_selection(&mut self) {
         let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };
@@ -811,8 +874,18 @@ impl App {
     }
 
     /// Lines of wheel or finger: through the history, or as arrow keys to a full-screen program.
-    fn scroll(&mut self, lines: f64) {
+    fn scroll(&mut self, lines: f64, at: (f64, f64)) {
         let Some(screen) = &self.screen else { return };
+        if screen.modes.mouse && !self.modifiers.shift {
+            self.wheel += lines;
+            let whole = self.wheel.trunc();
+            self.wheel -= whole;
+            let b = if whole < 0.0 { mouse::Button::WheelUp } else { mouse::Button::WheelDown };
+            for _ in 0..whole.abs() as usize {
+                self.report(b, mouse::Event::Press, at);
+            }
+            return;
+        }
         if screen.modes.alt_screen {
             self.wheel += lines;
             let whole = self.wheel.trunc();
@@ -932,6 +1005,9 @@ impl SeatHandler for App {
             if let Some(manager) = &self.data_devices {
                 self.data_device = Some(manager.get_data_device(qh, &seat));
             }
+            if let Some(manager) = &self.primary {
+                self.primary_device = Some(manager.get_selection_device(qh, &seat));
+            }
             if let Some(manager) = &self.text_inputs {
                 self.ime.input = Some(manager.get_text_input(&seat, qh, ime::TextInputData));
             }
@@ -993,45 +1069,75 @@ impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
             self.pointer_at = event.position;
+            let button = |b: u32| match b {
+                BTN_LEFT => Some(mouse::Button::Left),
+                BTN_MIDDLE => Some(mouse::Button::Middle),
+                BTN_RIGHT => Some(mouse::Button::Right),
+                _ => None,
+            };
             match event.kind {
-                PointerEventKind::Press { button: BTN_LEFT, serial, .. } => {
+                PointerEventKind::Press { button: b, serial, .. } => {
                     self.serial = serial;
-                    if self.bar_press(event.position, serial) {
+                    let Some(b) = button(b) else { continue };
+                    if b == mouse::Button::Left && self.bar_press(event.position, serial) {
                         continue;
                     }
                     if self.picker.is_some() || self.on_badge(event.position) {
-                        self.tap(event.position);
+                        if b == mouse::Button::Left {
+                            self.tap(event.position);
+                        }
                         continue;
                     }
-                    let Some(cell) = self.cell_at(event.position) else { continue };
-                    let now = std::time::Instant::now();
-                    let count = match self.last_click {
-                        Some((t, at, n)) if at == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
-                        _ => 1,
-                    };
-                    self.last_click = Some((now, cell, count));
-                    let unit = [selection::Unit::Char, selection::Unit::Word, selection::Unit::Line][count as usize - 1];
-                    self.select_from(event.position, unit);
-                    self.selecting_with_pointer = true;
-                }
-                PointerEventKind::Motion { .. } if self.selecting_with_pointer => self.select_to(event.position),
-                PointerEventKind::Release { button: BTN_LEFT, .. } => {
-                    self.selecting_with_pointer = false;
-                    if self.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
-                        self.selection = None;
-                        let qh = self.qh.clone();
-                        self.changed(&qh);
+                    if self.report(b, mouse::Event::Press, event.position) {
+                        self.mouse_held = Some(b);
+                        continue;
+                    }
+                    match b {
+                        mouse::Button::Left if self.modifiers.ctrl => {
+                            if let Some(link) = self.link_at(event.position) {
+                                self.open(&link);
+                            }
+                        }
+                        mouse::Button::Left => self.click(event.position),
+                        mouse::Button::Middle => self.paste_primary(),
+                        _ => {}
                     }
                 }
+                PointerEventKind::Motion { .. } => {
+                    let held = self.mouse_held.unwrap_or(mouse::Button::None);
+                    let cell = self.screen_cell(event.position);
+                    if cell != self.mouse_cell && self.report(held, mouse::Event::Motion, event.position) {
+                        self.mouse_cell = cell;
+                    } else if self.selecting_with_pointer {
+                        self.select_to(event.position);
+                    }
+                }
+                PointerEventKind::Release { button: b, .. } => {
+                    let Some(b) = button(b) else { continue };
+                    if self.mouse_held == Some(b) {
+                        self.mouse_held = None;
+                        self.report(b, mouse::Event::Release, event.position);
+                        continue;
+                    }
+                    if b == mouse::Button::Left && std::mem::take(&mut self.selecting_with_pointer) {
+                        if self.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
+                            self.selection = None;
+                            let qh = self.qh.clone();
+                            self.changed(&qh);
+                        } else {
+                            self.selected();
+                        }
+                    }
+                }
+                PointerEventKind::Axis { vertical, .. } => {
+                    let lines = if vertical.discrete != 0 {
+                        vertical.discrete as f64 * 3.0
+                    } else {
+                        vertical.absolute / (self.fonts.cell_height as f64 / self.scale as f64)
+                    };
+                    self.scroll(lines, event.position);
+                }
                 _ => {}
-            }
-            if let PointerEventKind::Axis { vertical, .. } = event.kind {
-                let lines = if vertical.discrete != 0 {
-                    vertical.discrete as f64 * 3.0
-                } else {
-                    vertical.absolute / (self.fonts.cell_height as f64 / self.scale as f64)
-                };
-                self.scroll(lines);
             }
         }
     }
@@ -1111,7 +1217,19 @@ impl TouchHandler for App {
             self.loop_handle.remove(hold);
         }
         if finger.selecting {
-            self.copy_selection();
+            // Held on a link and let go where it was: the link opens.
+            match self.link_at(finger.start).filter(|_| !finger.moved) {
+                Some(link) => {
+                    self.selection = None;
+                    self.open(&link);
+                    let qh = self.qh.clone();
+                    self.changed(&qh);
+                }
+                None => {
+                    self.copy_selection();
+                    self.selected();
+                }
+            }
         } else if finger.moved && self.zoom != 1.0 {
             let now = std::time::Instant::now();
             self.panner.iter_mut().for_each(|p| p.release(time as f64 / 1000.0, now));
@@ -1134,6 +1252,14 @@ impl TouchHandler for App {
                 return;
             }
             self.last_tap = Some(now);
+            if self.picker.is_none()
+                && !self.on_badge(finger.start)
+                && self.screen.as_ref().is_some_and(|s| s.modes.mouse)
+                && self.report(mouse::Button::Left, mouse::Event::Press, finger.start)
+            {
+                self.report(mouse::Button::Left, mouse::Event::Release, finger.start);
+                return;
+            }
             self.tap(finger.start);
         }
     }
@@ -1148,6 +1274,9 @@ impl TouchHandler for App {
         }
         let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else { return };
         if f.selecting {
+            if (position.0 - f.start.0).hypot(position.1 - f.start.1) > TAP_SLOP {
+                f.moved = true;
+            }
             self.select_to(position);
             return;
         }
@@ -1174,8 +1303,8 @@ impl TouchHandler for App {
             self.changed(&qh);
             return;
         }
-        if self.screen.as_ref().is_some_and(|s| s.modes.alt_screen) {
-            self.scroll(-dy / (self.fonts.cell_height as f64 / self.scale as f64));
+        if self.screen.as_ref().is_some_and(|s| s.modes.alt_screen || s.modes.mouse) {
+            self.scroll(-dy / (self.fonts.cell_height as f64 / self.scale as f64), position);
             return;
         }
         // Pulling the page down shows what was above, as on paper.
@@ -1249,6 +1378,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
 
     let compositor = CompositorState::bind(&globals, &qh)?;
     let data_devices = DataDeviceManagerState::bind(&globals, &qh).ok();
+    let primary = PrimarySelectionManagerState::bind(&globals, &qh).ok();
     let text_inputs = globals.bind::<ZwpTextInputManagerV3, App, ime::TextInputData>(&qh, 1..=1, ime::TextInputData).ok();
     let xdg = XdgShell::bind(&globals, &qh)?;
     let surface = compositor.create_surface(&qh);
@@ -1301,6 +1431,8 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         last_tap: None,
         selection: None,
         selecting_with_pointer: false,
+        mouse_held: None,
+        mouse_cell: None,
         pointer_at: (0.0, 0.0),
         last_click: None,
         serial: 0,
@@ -1313,6 +1445,9 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         wheel: 0.0,
         data_devices,
         data_device: None,
+        primary,
+        primary_device: None,
+        primary_text: None,
         ime: ime::Ime::default(),
         picker: None,
         text_inputs,

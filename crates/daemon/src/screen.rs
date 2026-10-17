@@ -33,7 +33,7 @@ fn color(c: TermColor) -> Color {
     }
 }
 
-fn cell(c: &TermCell) -> Cell {
+fn cell(c: &TermCell, links: &mut Vec<String>) -> Cell {
     let f = c.flags;
     let mut out = 0;
     for (from, to) in [
@@ -57,7 +57,14 @@ fn cell(c: &TermCell) -> Cell {
             out |= to;
         }
     }
-    Cell { c: c.c, extra: c.zerowidth().map(|z| z.iter().collect()), fg: color(c.fg), bg: color(c.bg), flags: out, underline: c.underline_color().map(color) }
+    let link = c.hyperlink().map(|h| match links.iter().position(|l| l == h.uri()) {
+        Some(i) => i as u16,
+        None => {
+            links.push(h.uri().to_owned());
+            links.len() as u16 - 1
+        }
+    });
+    Cell { c: c.c, extra: c.zerowidth().map(|z| z.iter().collect()), fg: color(c.fg), bg: color(c.bg), flags: out, underline: c.underline_color().map(color), link }
 }
 
 /// The screen `offset` lines up from the bottom (clamped to the history there is), with `above`
@@ -69,9 +76,10 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
     let offset = offset.min(history);
     let above = above.min(history - offset);
     let mut cells = Vec::with_capacity(cols * (rows + above));
+    let mut links = Vec::new();
     for row in 0..rows + above {
         let line = &grid[Line(row as i32 - offset as i32 - above as i32)];
-        cells.extend((0..cols).map(|col| cell(&line[Column(col)])));
+        cells.extend((0..cols).map(|col| cell(&line[Column(col)], &mut links)));
     }
     let mode = *term.mode();
     let point = grid.cursor.point;
@@ -107,6 +115,7 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
         sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
         focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
         kitty,
+        mouse_drag: mode.contains(TermMode::MOUSE_DRAG),
     };
-    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes, offset, history, above: above as u16 }
+    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes, offset, history, above: above as u16, links }
 }
