@@ -30,6 +30,8 @@ pub struct Fonts {
     pub cell_width: f32,
     pub cell_height: f32,
     shaped: HashMap<(String, Face), Vec<Placed>>,
+    /// A colour emoji family, when there is one.
+    emoji: Option<String>,
 }
 
 impl Fonts {
@@ -41,10 +43,11 @@ impl Fonts {
             .map(str::to_owned)
             .or_else(|| FAMILIES.iter().find(|f| have(f, &system)).map(|f| f.to_string()))
             .unwrap_or_default();
+        let emoji = ["Noto Color Emoji", "Twemoji", "JoyPixels"].iter().find(|f| have(f, &system)).map(|f| f.to_string());
         if !family.is_empty() {
             system.db_mut().set_monospace_family(&family);
         }
-        let mut fonts = Self { system, cache: SwashCache::new(), size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
+        let mut fonts = Self { system, cache: SwashCache::new(), emoji, size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
         fonts.set_size(size);
         fonts
     }
@@ -66,7 +69,11 @@ impl Fonts {
         let key = (text.to_owned(), face);
         if !self.shaped.contains_key(&key) {
             let mut buffer = Buffer::new(&mut self.system, Metrics::new(self.size, self.cell_height));
-            let attrs = Attrs::new().family(Family::Monospace).weight(if face.bold { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
+            let family = match (&self.emoji, text.chars().next()) {
+                (Some(emoji), Some(c)) if is_emoji(c, text) => Family::Name(emoji),
+                _ => Family::Monospace,
+            };
+            let attrs = Attrs::new().family(family).weight(if face.bold { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
                 Style::Italic
             } else {
                 Style::Normal
@@ -90,6 +97,12 @@ impl Fonts {
     pub fn image(&mut self, key: CacheKey) -> Option<&SwashImage> {
         self.cache.get_image(&mut self.system, key).as_ref()
     }
+}
+
+/// Whether a cell's text is drawn as an emoji: pictographs, or a symbol asked to look like one
+/// (U+FE0F after it).
+fn is_emoji(c: char, text: &str) -> bool {
+    (0x1F000..=0x1FAFF).contains(&(c as u32)) || text.contains('\u{FE0F}')
 }
 
 /// An image as RGBA rows, and whether it carries its own colours (emoji) or is a mask to tint.

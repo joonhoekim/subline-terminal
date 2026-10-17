@@ -1,0 +1,35 @@
+#!/bin/bash
+# Screenshot of the terminal in a headless subline (GPU), apart from everything that runs:
+# its own runtime dir, home, config and daemon socket.
+#   tools/shot.sh OUT.png [TEXT...]   each TEXT is sent to the session, then a moment's wait
+# SUBLINE: the subline binary (default ~/subline/target/release/subline). SIZE: 1200x800.
+set -euo pipefail
+out=$(realpath -m "$1"); shift
+root=$(cd "$(dirname "$0")/.." && pwd)
+subline=${SUBLINE:-$HOME/subline/target/release/subline}
+term=$root/target/debug/subline-terminal
+t=$(mktemp -d /tmp/st.XXXX)
+mkdir -p "$t/home" "$t/cfg" "$t/state" "$t/data"
+[ -f "${CONFIG:-}" ] && mkdir -p "$t/cfg/subline-terminal" && cp "$CONFIG" "$t/cfg/subline-terminal/config.toml"
+export HOME=$t/home XDG_CONFIG_HOME=$t/cfg XDG_STATE_HOME=$t/state XDG_DATA_HOME=$t/data XDG_RUNTIME_DIR=$t
+export SHELL=/bin/bash SUBLINE_TERMINAL_SOCKET=$t/st.sock SUBLINE_TERMINALD=$root/target/debug/subline-terminald
+cleanup() {
+    for p in $(pgrep -u "$(id -u)"); do
+        [ "$p" = $$ ] && continue
+        { tr "\0" "\n" < /proc/$p/environ; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$t" && kill "$p" 2>/dev/null || true
+    done
+    sleep 0.5
+    rm -rf "$t" 2>/dev/null || true
+}
+trap cleanup EXIT
+"$subline" --headless="${SIZE:-1200x800}" --gpu > "$t/subline.log" 2>&1 &
+for _ in $(seq 100); do [ -S "$t/wayland-1" ] && break; sleep 0.05; done
+WAYLAND_DISPLAY=wayland-1 "$term" new shot > "$t/term.log" 2>&1 &
+for _ in $(seq 100); do "$term" ls 2>/dev/null | grep -q '^shot' && break; sleep 0.05; done
+sleep 0.5
+for text in "$@"; do
+    "$term" send shot "$text"
+    sleep 1
+done
+SUBLINE_SOCKET=$(ls "$t"/subline.wayland-1.*.sock) "$subline" msg screenshot "$out"
+cat "$t/term.log" >&2

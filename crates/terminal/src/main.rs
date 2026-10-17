@@ -2,6 +2,7 @@
 //! leaves the session running; `subline-terminal attach NAME` shows it again.
 
 mod clipboard;
+mod config;
 mod font;
 mod ime;
 mod keys;
@@ -51,8 +52,9 @@ use crate::{
 };
 
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
-/// Logical pixels.
+/// Logical pixels, unless the settings say.
 const FONT_SIZE: f32 = 14.0;
+const FONT_STEP: f32 = 1.0;
 const PAD: f32 = 8.0;
 const DEFAULT_SIZE: (u32, u32) = (900, 560);
 
@@ -76,6 +78,9 @@ struct App {
     start: Option<Start>,
     gpu: Option<(Gpu, Renderer)>,
     fonts: Fonts,
+    /// Logical pixels: the settings' size, and the one Ctrl+Shift+plus and minus change.
+    font_size: f32,
+    base_font_size: f32,
     palette: Palette,
     screen: Option<Screen>,
     name: String,
@@ -229,6 +234,13 @@ impl App {
         }
     }
 
+    fn set_font_size(&mut self, size: f32, qh: &QueueHandle<Self>) {
+        self.font_size = size.clamp(6.0, 72.0);
+        self.fonts.set_size(self.font_size * self.scale as f32);
+        self.fit();
+        self.changed(qh);
+    }
+
     fn choose(&mut self, choice: picker::Choice) {
         let size = self.grid();
         let cwd = std::env::current_dir().ok();
@@ -278,10 +290,27 @@ impl App {
             self.changed(&qh);
             return;
         }
-        if m.ctrl && m.shift && matches!(event.keysym, Keysym::O | Keysym::o) {
-            self.pick();
+        if m.ctrl && m.shift {
+            let qh = self.qh.clone();
+            match event.keysym {
+                Keysym::O | Keysym::o => self.pick(),
+                Keysym::N | Keysym::n => {
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = std::process::Command::new(exe).arg("new").spawn().map(|mut c| std::thread::spawn(move || c.wait()));
+                    }
+                }
+                Keysym::plus | Keysym::equal => self.set_font_size(self.font_size + FONT_STEP, &qh),
+                Keysym::minus | Keysym::underscore => self.set_font_size(self.font_size - FONT_STEP, &qh),
+                Keysym::parenright | Keysym::_0 => self.set_font_size(self.base_font_size, &qh),
+                _ => return self.key_to_session(event),
+            }
             return;
         }
+        self.key_to_session(event);
+    }
+
+    fn key_to_session(&mut self, event: &KeyEvent) {
+        let m = self.modifiers;
         if (m.ctrl && m.shift && matches!(event.keysym, Keysym::V | Keysym::v)) || (m.shift && event.keysym == Keysym::Insert) {
             self.paste_clipboard();
             return;
@@ -348,13 +377,11 @@ impl CompositorHandler for App {
         }
         self.scale = factor;
         surface.set_buffer_scale(factor);
-        self.fonts.set_size(FONT_SIZE * factor as f32);
         if let Some((gpu, _)) = &self.gpu {
             let (w, h) = self.buffer_size();
             gpu.resize(w, h);
         }
-        self.fit();
-        self.changed(qh);
+        self.set_font_size(self.font_size, qh);
     }
 
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
@@ -564,6 +591,8 @@ delegate_registry!(App);
 smithay_client_toolkit::delegate_dispatch2!(App);
 
 fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
+    let config = config::Config::load();
+    let font_size = config.size.unwrap_or(FONT_SIZE);
     let daemon = proto::connect_or_start()?;
     let reader = daemon.try_clone()?;
     let conn = Connection::connect_to_env()?;
@@ -615,8 +644,10 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         daemon,
         start: Some(start),
         gpu: None,
-        fonts: Fonts::new(None, FONT_SIZE),
-        palette: Palette::default(),
+        fonts: Fonts::new(config.font.as_deref(), font_size),
+        font_size,
+        base_font_size: font_size,
+        palette: config.palette(),
         screen: None,
         name: String::new(),
         title: String::new(),

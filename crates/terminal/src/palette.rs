@@ -45,6 +45,12 @@ impl Default for Palette {
 }
 
 impl Palette {
+    pub fn set_named(&mut self, i: usize, rgb: Rgb) {
+        if let Some(c) = self.named.get_mut(i) {
+            *c = rgb;
+        }
+    }
+
     pub fn rgb(&self, color: Color) -> Rgb {
         match color {
             Color::Foreground => self.foreground,
