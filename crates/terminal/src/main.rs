@@ -84,6 +84,8 @@ struct Finger {
     moved: bool,
     selecting: bool,
     hold: Option<RegistrationToken>,
+    /// Zoomed, the finger last went past the page's top or bottom into the history.
+    into_history: bool,
 }
 
 /// Two fingers zooming the view: where they are, and the zoom, pan, middle and distance when
@@ -1364,7 +1366,7 @@ impl TouchHandler for App {
                     .ok()
             })
             .flatten();
-        self.finger = Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold });
+        self.finger = Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold, into_history: false });
     }
 
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, time: u32, id: i32) {
@@ -1394,6 +1396,12 @@ impl TouchHandler for App {
         } else if finger.moved && self.zoom != 1.0 {
             let now = std::time::Instant::now();
             self.panner.iter_mut().for_each(|p| p.release(time as f64 / 1000.0, now));
+            if finger.into_history {
+                // The slide goes on in the history, the page held at its edge.
+                self.panner[1].reset();
+                self.panner[1].px = -self.pan.1 as f64;
+            }
+            self.scroller.release(time as f64 / 1000.0, now);
             let qh = self.qh.clone();
             self.changed(&qh);
         } else if finger.moved {
@@ -1451,15 +1459,32 @@ impl TouchHandler for App {
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
         if self.zoom != 1.0 {
-            // Zoomed in, a finger moves the page about, as it scrolls: past the edges it gives,
-            // and let go it slides on.
+            // Zoomed in, a finger moves the page about, as it scrolls: past the sides it gives,
+            // and let go it slides on. Past the top or bottom the history goes on scrolling,
+            // when there is one.
             let (s, t, range) = (self.scale as f64, time as f64 / 1000.0, self.pan_range());
             let pan = [self.pan.0 as f64, self.pan.1 as f64];
+            let history = self.screen.as_ref().is_some_and(|s| !s.modes.alt_screen && !s.modes.mouse);
             for (i, d) in [dx, dy].into_iter().enumerate() {
                 self.panner[i].px = -pan[i];
-                self.panner[i].drag(-d * s, range[i], t);
+                let mut by = -d * s;
+                if i == 1 && history {
+                    let to = (-pan[1] + by).clamp(0.0, range[1]);
+                    let past = -pan[1] + by - to;
+                    by = to + pan[1];
+                    if let Some(f) = &mut self.finger {
+                        f.into_history = past != 0.0;
+                    }
+                    if past != 0.0 {
+                        self.scroller.drag(-past, self.max_scroll(), t);
+                    }
+                }
+                self.panner[i].drag(by, range[i], t);
             }
             self.pan = (-self.panner[0].px as f32, -self.panner[1].px as f32);
+            if history {
+                self.follow_scroll();
+            }
             let qh = self.qh.clone();
             self.changed(&qh);
             return;

@@ -762,3 +762,27 @@ fn output_while_looking_back_with_the_history_full_leaves_the_view_still() {
     let after = win.state().unwrap();
     assert_eq!(Win::lines(&after), Win::lines(&up), "the view moved");
 }
+
+#[test]
+fn a_zoomed_page_moved_past_its_top_scrolls_the_history() {
+    let Some((mut rig, win)) = shell("zhist") else { return };
+    rig.type_text("seq 1 300\n");
+    win.until("the numbers", |s| Win::has_line(s, "300") && Win::at_prompt(s));
+    let s = zoomed(&mut rig, &win);
+    let zoom = f(&s["zoom"]);
+    let (x, y) = middle(&s);
+    // Down a long way, slowly: to the page's top, then on into the history.
+    let pull: Vec<(f64, f64)> = (0..=30).map(|i| (x, y - 300.0 + 20.0 * i as f64)).collect();
+    rig.touch(&[&pull], 40, true);
+    let up = win.until("back in the history", |s| s["offset"].as_u64() > Some(5) && !s["scrolling"].as_bool().unwrap());
+    assert_eq!(f(&up["pan"][1]), 0.0, "the page at its top");
+    assert_eq!(f(&up["zoom"]), zoom, "still zoomed");
+    // Up again: the page to its bottom, then the history down to the live screen.
+    for _ in 0..4 {
+        let (x, y) = middle(&win.state().unwrap());
+        let push: Vec<(f64, f64)> = (0..=15).map(|i| (x, y + 100.0 - 15.0 * i as f64)).collect();
+        rig.touch(&[&push], 40, true);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    win.until("the live screen", |s| s["offset"] == 0 && f(&s["scroll_px"]) == 0.0 && !s["scrolling"].as_bool().unwrap());
+}
