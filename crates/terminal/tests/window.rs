@@ -244,3 +244,40 @@ fn flood(rig: &Rig, win: &Win) {
     eprintln!("Ctrl+C to the prompt in a flood: {took:?}");
     assert!(took < Duration::from_secs(1), "took {took:?}");
 }
+
+/// Zoomed about twice by a pinch at the window's middle; the state once sharp.
+fn zoomed(rig: &mut Rig, win: &Win) -> serde_json::Value {
+    let s = win.state().unwrap();
+    let (x, y) = middle(&s);
+    let a: Vec<(f64, f64)> = (0..=10).map(|i| (x - 50.0 - 5.0 * i as f64, y)).collect();
+    let b: Vec<(f64, f64)> = (0..=10).map(|i| (x + 50.0 + 5.0 * i as f64, y)).collect();
+    rig.touch(&[&a, &b], 16, true);
+    win.until("sharp once settled", |s| s["sharp"] == true && f(&s["zoom"]) > 1.5)
+}
+
+#[test]
+fn a_zoomed_page_thrown_slides_on_and_springs_back_from_its_edge() {
+    let Some((mut rig, win)) = shell("glide") else { return };
+    rig.type_text("ls -la /\n");
+    win.until("the listing", Win::at_prompt);
+    let s = zoomed(&mut rig, &win);
+    let (x, y) = middle(&s);
+    let scale = f(&s["scale"]);
+    let start = f(&s["pan"][0]);
+    // Thrown right by 100 px in 100 ms (subline holds the first 60 ms back): the page goes
+    // further than the finger did.
+    let throw: Vec<(f64, f64)> = (0..=10).map(|i| (x + 10.0 * i as f64, y)).collect();
+    rig.touch(&[&throw], 10, true);
+    win.until("the page moving", |s| f(&s["pan"][0]) != start);
+    let rest = win.until("the slide to stop", |s| !s["scrolling"].as_bool().unwrap());
+    let moved = f(&rest["pan"][0]) - start;
+    assert!(moved > 100.0 * scale * 1.5 || f(&rest["pan"][0]) == 0.0, "slid on: {moved}");
+
+    // Pulled past the left edge: it gives, then springs back to it.
+    let pull: Vec<(f64, f64)> = (0..=20).map(|i| (x - 400.0 + 50.0 * i as f64, y)).collect();
+    rig.touch(&[&pull], 50, false);
+    let held = win.until("past the edge", |s| f(&s["pan"][0]) > 0.0);
+    assert!(f(&held["pan"][0]) < 1000.0 * scale * 0.5, "resisted: {}", held["pan"][0]);
+    rig.touch_more(&[&[(x + 600.0, y)]], 16, true);
+    win.until("back at the edge", |s| f(&s["pan"][0]) == 0.0 && !s["scrolling"].as_bool().unwrap());
+}

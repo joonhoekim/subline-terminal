@@ -155,6 +155,8 @@ struct App {
     offset: usize,
     asked_above: bool,
     scroller: scroll::Scroller,
+    /// The zoomed page moved about by a finger, across and down, as paper: `px` is minus the pan.
+    panner: [scroll::Scroller; 2],
     wheel: f64,
     data_devices: Option<DataDeviceManagerState>,
     data_device: Option<DataDevice>,
@@ -463,6 +465,13 @@ impl App {
         self.pan = ((self.pan.0).clamp(w as f32 * (1.0 - z), 0.0), (self.pan.1).clamp(h as f32 * (1.0 - z), 0.0));
     }
 
+    /// How far the zoomed page can move, across and down, buffer pixels.
+    fn pan_range(&self) -> [f64; 2] {
+        let (w, h) = self.buffer_size();
+        let z = self.zoom as f64 - 1.0;
+        [w as f64 * z, h as f64 * z]
+    }
+
     fn pinch_moved(&mut self) {
         let Some(p) = &self.pinch else { return };
         let s = self.scale as f64;
@@ -484,6 +493,7 @@ impl App {
             self.zoom = 1.0;
             self.pan = (0.0, 0.0);
         }
+        self.panner.iter_mut().for_each(scroll::Scroller::reset);
         self.sharp = self.zoom != 1.0;
         let qh = self.qh.clone();
         self.changed(&qh);
@@ -597,9 +607,18 @@ impl CompositorHandler for App {
 
     fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
+        let now = std::time::Instant::now();
         if self.scroller.is_moving() {
-            self.scroller.step(self.max_scroll(), std::time::Instant::now());
+            self.scroller.step(self.max_scroll(), now);
             self.follow_scroll();
+            self.dirty = true;
+        }
+        if self.panner.iter().any(scroll::Scroller::is_moving) {
+            let range = self.pan_range();
+            for (p, max) in self.panner.iter_mut().zip(range) {
+                p.step(max, now);
+            }
+            self.pan = (-self.panner[0].px as f32, -self.panner[1].px as f32);
             self.dirty = true;
         }
         if self.dirty {
@@ -794,6 +813,7 @@ impl TouchHandler for App {
                 }
                 let (a, b) = (f.last, position);
                 self.sharp = false;
+                self.panner.iter_mut().for_each(scroll::Scroller::reset);
                 self.pinch = Some(Pinch {
                     ids: [f.id, id],
                     at: [a, b],
@@ -841,6 +861,11 @@ impl TouchHandler for App {
         }
         if finger.selecting {
             self.copy_selection();
+        } else if finger.moved && self.zoom != 1.0 {
+            let now = std::time::Instant::now();
+            self.panner.iter_mut().for_each(|p| p.release(time as f64 / 1000.0, now));
+            let qh = self.qh.clone();
+            self.changed(&qh);
         } else if finger.moved {
             self.scroller.release(time as f64 / 1000.0, std::time::Instant::now());
             let qh = self.qh.clone();
@@ -885,10 +910,15 @@ impl TouchHandler for App {
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
         if self.zoom != 1.0 {
-            // Zoomed in, a finger moves the page about.
-            let s = self.scale as f32;
-            self.pan = (self.pan.0 + dx as f32 * s, self.pan.1 + dy as f32 * s);
-            self.clamp_pan();
+            // Zoomed in, a finger moves the page about, as it scrolls: past the edges it gives,
+            // and let go it slides on.
+            let (s, t, range) = (self.scale as f64, time as f64 / 1000.0, self.pan_range());
+            let pan = [self.pan.0 as f64, self.pan.1 as f64];
+            for (i, d) in [dx, dy].into_iter().enumerate() {
+                self.panner[i].px = -pan[i];
+                self.panner[i].drag(-d * s, range[i], t);
+            }
+            self.pan = (-self.panner[0].px as f32, -self.panner[1].px as f32);
             let qh = self.qh.clone();
             self.changed(&qh);
             return;
@@ -1021,6 +1051,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         offset: 0,
         asked_above: false,
         scroller: scroll::Scroller::default(),
+        panner: Default::default(),
         wheel: 0.0,
         data_devices,
         data_device: None,
