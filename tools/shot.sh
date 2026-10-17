@@ -4,6 +4,7 @@
 #   tools/shot.sh OUT.png [TEXT...]   each TEXT is sent to the session (a file: a subline touch
 #                                     trace, replayed), then a moment's wait
 # SUBLINE: the subline binary (default ~/subline/target/release/subline). SIZE: 1200x800.
+# CONFIG: a settings file to start with; THEMES: a folder of prompt themes (NAME.toml) for it.
 set -euo pipefail
 out=$(realpath -m "$1"); shift
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -12,6 +13,7 @@ term=$root/target/debug/subline-terminal
 t=$(mktemp -d /tmp/st.XXXX)
 mkdir -p "$t/home" "$t/cfg" "$t/state" "$t/data"
 [ -f "${CONFIG:-}" ] && mkdir -p "$t/cfg/subline-terminal" && cp "$CONFIG" "$t/cfg/subline-terminal/config.toml"
+[ -d "${THEMES:-}" ] && mkdir -p "$t/cfg/subline-terminal/themes" && cp "$THEMES"/*.toml "$t/cfg/subline-terminal/themes/"
 export HOME=$t/home XDG_CONFIG_HOME=$t/cfg XDG_STATE_HOME=$t/state XDG_DATA_HOME=$t/data XDG_RUNTIME_DIR=$t
 export SHELL=/bin/bash SUBLINE_TERMINAL_SOCKET=$t/st.sock SUBLINE_TERMINALD=$root/target/debug/subline-terminald
 cleanup() {

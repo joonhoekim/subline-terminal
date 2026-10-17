@@ -202,7 +202,7 @@ impl Daemon {
     fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>) -> io::Result<u64> {
         let id = self.next;
         self.next += 1;
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref())?;
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name)?;
         let (pid, fd) = (pty.pid(), pty.fd());
         let term = self.term(id, size);
         let (sender, reader) = self.read(id, &term, pty)?;

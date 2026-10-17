@@ -371,6 +371,38 @@ pub mod kitty {
     pub const ASSOCIATED_TEXT: u8 = 16;
 }
 
+/// bash's integration, which the daemon gives every bash it starts after the user's ~/.bashrc
+/// (and `subline-terminal shell-integration bash` prints): prompt marks (OSC 133) and the folder
+/// (OSC 7) for jumping between commands and opening new windows there; the prompt itself from
+/// `subline-terminal prompt` (the settings' prompt.theme), or as bash had it when that says
+/// nothing ("shell"); the last command's status and time for it.
+pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ -z "${__st_on:-}" ]; then
+    __st_on=1
+    __st_bin=${SUBLINE_TERMINAL_BIN:-subline-terminal}
+    __st_own=$PS1
+    __st_status() {
+        __st_s=$?
+        __st_d=
+        if [ -n "${__st_t0:-}" ]; then
+            __st_d=$(( (${EPOCHREALTIME/./} - __st_t0) / 1000 ))
+            __st_t0=
+        fi
+        printf '\e]7;file://%s%s\a' "${HOSTNAME:-}" "${PWD// /%20}"
+        return $__st_s
+    }
+    __st_prompt() {
+        local p
+        # A prompt the shell's own setup made since (as starship's does each time) is its own.
+        [ "$PS1" != "${__st_set:-}" ] && __st_own=$PS1
+        p=$("$__st_bin" prompt --status "$__st_s" --duration "${__st_d:-}" 2>/dev/null) || p=
+        PS1='\[\e]133;A\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
+        __st_set=$PS1
+    }
+    PS0='${PS1:$((__st_t0=${EPOCHREALTIME/./}, 0)):0}'"${PS0:-}"
+    PROMPT_COMMAND="__st_status${PROMPT_COMMAND:+;$PROMPT_COMMAND};__st_prompt"
+fi
+"#;
+
 /// `$SUBLINE_TERMINAL_SOCKET`, else `$XDG_STATE_HOME/subline-terminal/sock`: not under
 /// `/run/user`, which goes when the last login session ends.
 pub fn socket_path() -> PathBuf {

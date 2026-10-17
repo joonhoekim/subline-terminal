@@ -216,6 +216,11 @@ impl Settings {
                 let i = choices.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 Value::from(choices[(i + by).rem_euclid(choices.len() as i32) as usize])
             }
+            Kind::Theme => {
+                let names = crate::prompt::names();
+                let i = names.iter().position(|c| *c == now).unwrap_or(0) as i32;
+                Value::from(names[(i + by).rem_euclid(names.len() as i32) as usize].as_str())
+            }
             Kind::Bool => Value::from(now != "true"),
             _ => return None,
         };
@@ -226,7 +231,7 @@ impl Settings {
     fn edit(&mut self) -> Option<Done> {
         let e = self.chosen()?;
         match e.kind {
-            Kind::Bool | Kind::Choice(_) => self.nudge(1),
+            Kind::Bool | Kind::Choice(_) | Kind::Theme => self.nudge(1),
             Kind::Keys => {
                 self.recording = true;
                 None
@@ -470,22 +475,32 @@ impl Settings {
             let range = match e.kind {
                 Kind::Number { min, max } => format!("{min}~{max} {}", e.unit),
                 Kind::Choice(choices) => choices.join(" · "),
+                Kind::Theme => crate::prompt::names().join(" · "),
                 Kind::Bool => "켜짐 · 꺼짐".into(),
                 Kind::Color => "#rrggbb".into(),
                 Kind::Keys => "키 조합, 여럿이면 목록".into(),
                 Kind::Text | Kind::Colors => "글".into(),
             };
+            if matches!(e.kind, Kind::Theme) {
+                let now = self.shown(e).0;
+                let about = if now == "shell" { "bash가 스스로 만든 프롬프트 그대로".to_owned() } else { crate::prompt::load(&now).map_or_else(|why| why, |t| t.about) };
+                for line in wrap(&format!("{now}: {about}"), end - x) {
+                    c.put(r, x, end, &line, YELLOW, Color::Background, 0);
+                    r += 1;
+                }
+                r += 1;
+            }
             c.put(r, x, end, &format!("기본값 {}", if e.default.is_empty() { "(저절로)" } else { &e.default }), DIM, Color::Background, 0);
             r += 1;
             c.put(r, x, end, &fit(&format!("값 {range}"), end - x), DIM, Color::Background, 0);
             r += 2;
             let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
-                Kind::Number { .. } | Kind::Choice(_) => vec![("←", "줄이기", Hit::Less), ("→", "늘리기", Hit::More), ("Enter", "치기", Hit::Edit)],
+                Kind::Number { .. } | Kind::Choice(_) | Kind::Theme => vec![("←", "줄이기", Hit::Less), ("→", "늘리기", Hit::More), ("Enter", "치기", Hit::Edit)],
                 Kind::Bool => vec![("Enter", "바꾸기", Hit::Edit)],
                 Kind::Keys => vec![("Enter", "누를 키로", Hit::Edit), ("^X", "끄기", Hit::Off)],
                 _ => vec![("Enter", "고치기", Hit::Edit)],
             };
-            if matches!(e.kind, Kind::Choice(_)) {
+            if matches!(e.kind, Kind::Choice(_) | Kind::Theme) {
                 buttons[0].1 = "앞으로";
                 buttons[1].1 = "다음으로";
             }

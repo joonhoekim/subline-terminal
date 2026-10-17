@@ -1,0 +1,12 @@
+about = "The folder's name and a mark, nothing more"
+style = "text"
+separator = " "
+segments = ["dir", "status"]
+char = "›"
+dir = "base"
+
+[colors]
+dir = [12]
+status = [9]
+char = 8
+char_error = 9

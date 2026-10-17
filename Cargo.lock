@@ -1012,6 +1012,7 @@ dependencies = [
  "cosmic-text",
  "glow",
  "khronos-egl",
+ "libc",
  "libloading 0.9.0",
  "png",
  "serde",

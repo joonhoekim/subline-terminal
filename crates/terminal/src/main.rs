@@ -13,6 +13,7 @@ mod links;
 mod mouse;
 mod palette;
 mod picker;
+mod prompt;
 mod probe;
 mod render;
 mod scale;
@@ -2096,15 +2097,17 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
 const USAGE: &str =
     "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
 
-/// For `eval "$(subline-terminal shell-integration bash)"` in ~/.bashrc: the prompts marked
-/// (OSC 133) for jumping between commands and copying one's output, and the folder told
-/// (OSC 7) for new windows to open in.
-const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [[ "$PS1" != *'133;A'* ]]; then
-    __subline_terminal_cwd() { printf '\e]7;file://%s%s\a' "${HOSTNAME:-}" "${PWD// /%20}"; }
-    PROMPT_COMMAND="__subline_terminal_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
-    PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
-fi
-"#;
+
+/// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
+/// "shell", the prompt bash has.
+fn prompt_for(args: &[&str]) -> String {
+    let arg = |name: &str| args.iter().position(|a| *a == name).and_then(|i| args.get(i + 1)).copied();
+    let (config, _) = config::Config::load();
+    let Some(theme) = prompt::theme(&config.prompt_theme) else { return String::new() };
+    let status = arg("--status").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let duration = arg("--duration").and_then(|s| s.parse().ok());
+    prompt::render(&theme, &prompt::Context::here(status, duration))
+}
 
 /// The settings file's warnings; none is success.
 fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
@@ -2128,8 +2131,12 @@ fn main() {
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),
         ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
+        ["prompt", rest @ ..] => {
+            print!("{}", prompt_for(rest));
+            Ok(())
+        }
         ["shell-integration", "bash"] => {
-            print!("{BASH}");
+            print!("{}", proto::BASH);
             Ok(())
         }
         ["config", "schema"] => {

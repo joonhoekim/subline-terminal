@@ -1054,3 +1054,35 @@ fn a_name_taken_stays_as_typed_to_be_mended() {
     win.until("renamed as mended", |s| s["name"] == "taken2");
     assert!(state_of(&rig, "taken2").starts_with("attached"));
 }
+
+/// The last line with anything on it.
+fn last_line(s: &serde_json::Value) -> String {
+    Win::lines(s).into_iter().rev().find(|l| !l.is_empty()).unwrap_or_default()
+}
+
+#[test]
+fn the_prompt_is_the_themes_and_changes_with_the_setting() {
+    let Some(mut rig) = Rig::start("prompt") else { return };
+    rig.configure_raw("[prompt]\ntheme = \"minimal\"\n");
+    std::fs::create_dir_all(rig.dir.join("home/far/away")).unwrap();
+    let win = rig.open(&["new", "prompt"]);
+    win.until("the theme's prompt", |s| last_line(s).ends_with('›'));
+    rig.type_text("cd ~/far/away\n");
+    win.until("the folder in it", |s| last_line(s) == "away ›");
+    rig.type_text("false\n");
+    win.until("the failure in it", |s| last_line(s) == "away ✘ 1 ›");
+    // Another theme in the settings: the next prompt is drawn by it.
+    rig.configure_raw("[prompt]\ntheme = \"line\"\n");
+    rig.type_text("sleep 2.1\n");
+    let s = win.until("two lines, the time taken", |s| {
+        let lines = Win::lines(s);
+        let n = lines.iter().rposition(|l| !l.is_empty()).unwrap_or(0);
+        n > 0 && lines[n] == "╰─❯" && lines[n - 1].starts_with("╭─ ~/far/away") && lines[n - 1].contains("2.1s")
+    });
+    rig.shot("prompt-line");
+    // shell: the prompt bash's own setup made.
+    rig.configure_raw("[prompt]\ntheme = \"shell\"\n");
+    rig.type_text("\n");
+    win.until("the shell's own", Win::at_prompt);
+    let _ = s;
+}

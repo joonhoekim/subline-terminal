@@ -102,12 +102,16 @@ impl Rig {
         std::fs::write(dir.join("cfg/subline/config.toml"), format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n")).unwrap();
         std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
+        // Beside it, as an install has them: the daemon's bash asks it for the prompt.
+        std::fs::copy(env!("CARGO_BIN_EXE_subline-terminal"), dir.join("bin/subline-terminal")).unwrap();
         // What the terminal opens is written down rather than opened.
         for (name, log) in [("xdg-open", "opened"), ("notify-send", "notified")] {
             let fake = dir.join("bin").join(name);
             std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" >> \"$XDG_RUNTIME_DIR/{log}\"\n")).unwrap();
             std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
+        std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
+        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), "[prompt]\ntheme = \"shell\"\n").unwrap();
         let mut rig = Rig { dir: dir.clone(), subline: Command::new("true").spawn().unwrap(), ipc: PathBuf::new(), touch_us: 1_000_000, windows: 0, origin: (0.0, 0.0), display: (size.0 as f64 / scale, size.1 as f64 / scale), _one: one };
         let log = std::fs::File::create(dir.join("subline.log")).unwrap();
         rig.subline = rig
@@ -165,8 +169,14 @@ impl Rig {
         (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
     }
 
-    /// Writes the terminal's settings file.
+    /// Writes the terminal's settings file, the shell's own prompt (`$ `) kept for the tests
+    /// that look for it.
     pub fn configure(&self, text: &str) {
+        self.configure_raw(&format!("{text}\n[prompt]\ntheme = \"shell\"\n"));
+    }
+
+    /// Writes the terminal's settings file as it is given.
+    pub fn configure_raw(&self, text: &str) {
         let dir = self.dir.join("cfg/subline-terminal");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.toml"), text).unwrap();

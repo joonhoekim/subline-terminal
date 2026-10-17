@@ -1,0 +1,13 @@
+about = "Ribbons joined by arrows, as powerline draws them"
+style = "ribbon"
+segments = ["dir", "git", "status", "duration"]
+char = "❯"
+dir = "short"
+
+[colors]
+dir = [0, 12]
+git = [0, 13]
+status = [0, 9]
+duration = [0, 11]
+char = 10
+char_error = 9

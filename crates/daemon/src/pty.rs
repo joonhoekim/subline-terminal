@@ -57,8 +57,9 @@ pub fn set_cloexec(fd: RawFd, on: bool) {
 }
 
 impl Pty {
-    /// `$SHELL` (else /bin/sh) on a new PTY, in `cwd` when it is a folder.
-    pub fn spawn(size: WindowSize, cwd: Option<&Path>) -> io::Result<Self> {
+    /// `$SHELL` (else /bin/sh) on a new PTY, in `cwd` when it is a folder, for session `name`;
+    /// bash with the terminal's integration after the user's own start.
+    pub fn spawn(size: WindowSize, cwd: Option<&Path>, name: &str) -> io::Result<Self> {
         let (mut master, mut slave) = (0, 0);
         let ws = winsize(size);
         // Safety: openpty writes two fds into the integers given.
@@ -79,6 +80,15 @@ impl Pty {
         }
         let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
         let mut command = Command::new(&shell);
+        if Path::new(&shell).file_name().is_some_and(|n| n == "bash")
+            && let Some(rc) = bash_rc()
+        {
+            command.arg("--rcfile").arg(rc);
+        }
+        if let Some(bin) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("subline-terminal"))).filter(|b| b.is_file()) {
+            command.env("SUBLINE_TERMINAL_BIN", bin);
+        }
+        command.env("SUBLINE_TERMINAL_SESSION", name);
         command
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
@@ -143,6 +153,17 @@ impl Pty {
             _ => None,
         }
     }
+}
+
+/// The file bash starts with: the user's ~/.bashrc, then the terminal's integration; written
+/// anew by each daemon, next to its socket.
+fn bash_rc() -> Option<std::path::PathBuf> {
+    let path = subline_terminal_proto::socket_dir().ok()?.join("bash-rc");
+    let text = format!("# Written by subline-terminald for the bash it starts: your own ~/.bashrc, then the terminal's part.\n[ -f ~/.bashrc ] && . ~/.bashrc\n{}", subline_terminal_proto::BASH);
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        std::fs::write(&path, text).ok()?;
+    }
+    Some(path)
 }
 
 /// Whether the program has ended, reaping it when it has.

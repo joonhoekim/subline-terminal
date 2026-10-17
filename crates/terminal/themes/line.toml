@@ -1,0 +1,19 @@
+about = "Two lines in a corner: what is where above, the cursor below"
+style = "text"
+lines = 2
+separator = " · "
+start = "╭─ "
+input_start = "╰─"
+segments = ["dir", "git", "duration", "status", "time"]
+char = "❯"
+dir = "full"
+
+[colors]
+dir = [12]
+git = [13]
+duration = [11]
+status = [9]
+time = [8]
+frame = 8
+char = 10
+char_error = 9

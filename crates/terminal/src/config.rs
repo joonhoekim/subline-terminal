@@ -37,6 +37,8 @@ pub enum Kind {
     /// One key combination or a list of them; none turns the action off.
     Keys,
     Bool,
+    /// A prompt theme's name (`prompt::names`).
+    Theme,
 }
 
 pub struct Knob {
@@ -69,6 +71,13 @@ pub const KNOBS: &[Knob] = &[
         "",
         "none: no title bar (the window manager closes and moves windows). client: the terminal draws a title bar with a close button, for desktops that give windows none",
     ),
+    knob(
+        "prompt.theme",
+        Kind::Theme,
+        "\"ribbon\"",
+        "",
+        "The shell's prompt, drawn by the terminal (bash): ribbon, line or minimal; shell keeps the prompt bash's own setup makes (starship and the like)",
+    ),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob("window.opacity", Kind::Number { min: 0.1, max: 1.0 }, "1", "", "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)"),
 ];
@@ -90,6 +99,7 @@ pub struct Config {
     pub keys: Keymap,
     /// Long lines wrapped as the terminal wrapped them, or shown whole.
     pub wrap: bool,
+    pub prompt_theme: String,
     /// Times the text's size.
     pub line_height: f32,
     /// Logical pixels.
@@ -106,6 +116,7 @@ impl Default for Config {
             decorations: Decorations::None,
             keys: Keymap::default(),
             wrap: true,
+            prompt_theme: "ribbon".into(),
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -210,6 +221,12 @@ impl Config {
                 }
             }
             (Kind::Bool, Value::Boolean(b)) => self.wrap = *b,
+            (Kind::Theme, Value::String(s)) => {
+                if s != "shell" {
+                    crate::prompt::load(s)?;
+                }
+                self.prompt_theme = s.clone();
+            }
             (Kind::Text, Value::String(s)) => {
                 let s = s.trim();
                 self.font = (!s.is_empty()).then(|| s.to_owned());
@@ -218,7 +235,10 @@ impl Config {
                 if !choices.contains(&s.as_str()) {
                     return Err(format!("{s:?} is not one of {}", choices.join(", ")));
                 }
-                self.decorations = if s == "client" { Decorations::Client } else { Decorations::None };
+                match knob.key {
+                    "prompt.theme" => self.prompt_theme = s.clone(),
+                    _ => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
+                }
             }
             (Kind::Color, Value::String(s)) => {
                 let rgb = hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"))?;
@@ -254,6 +274,7 @@ fn kind_text(kind: Kind) -> String {
         Kind::Colors => "a list of #rrggbb".into(),
         Kind::Keys => "a key combination or a list of them".into(),
         Kind::Bool => "true, false".into(),
+        Kind::Theme => "a theme's name: those carried, one in themes/NAME.toml beside this file, or shell".into(),
     }
 }
 
