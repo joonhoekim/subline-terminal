@@ -642,6 +642,7 @@ impl Picker {
             ("Enter", "이 창", Some(Hit::Here)),
             ("⇧Enter", "새 창", Some(Hit::Open)),
             ("Tab", "채우기", None),
+            ("^Tab", "설정", Some(Hit::Tab(Tab::Settings))),
             ("^N", "새로", Some(Hit::New)),
             ("^R", "이름", Some(Hit::Rename)),
             ("^X", "끝내기", Some(Hit::End)),
@@ -649,7 +650,7 @@ impl Picker {
         ];
         // All with their words; else without the two the screen tells otherwise; else keys alone.
         let wide = |list: &mut dyn Iterator<Item = &(&str, &str, Option<Hit>)>| list.map(|(k, w, _)| width(k) + width(w) + 5).sum::<usize>();
-        let spare = |k: &str| k == "↑↓" || k == "Tab";
+        let spare = |k: &str| k == "↑↓" || k == "Tab" || k == "^Tab";
         let (skip, words_too) = if wide(&mut keys.iter()) <= cols {
             (false, true)
         } else if wide(&mut keys.iter().filter(|(k, ..)| !spare(k))) <= cols {

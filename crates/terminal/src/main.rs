@@ -963,7 +963,17 @@ impl App {
     fn key(&mut self, event: &KeyEvent) {
         let m = self.modifiers;
         if let Some(picker) = &mut self.picker {
-            if let Some(choice) = picker.key(event, &m) {
+            // The keys that open a page go to it while the overlay is up.
+            let page = match self.config.keys.action(event.keysym, &m) {
+                Some(bindings::Action::OpenConfig) => Some(picker::Tab::Settings),
+                Some(bindings::Action::Sessions | bindings::Action::PickSession) => Some(picker::Tab::Sessions),
+                _ => None,
+            };
+            if let Some(tab) = page {
+                if picker.tab != tab {
+                    picker.show(tab);
+                }
+            } else if let Some(choice) = picker.key(event, &m) {
                 self.choose(choice);
             }
             let qh = self.qh.clone();

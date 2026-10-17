@@ -137,3 +137,71 @@ impl<H: Copy> Canvas<H> {
     }
 }
 
+
+#[cfg(test)]
+#[test]
+fn sgr_colours_and_bold_go_to_the_cells() {
+    let mut c = Canvas::<()>::new(20, 3);
+    let next = c.put_sgr(0, 1, 20, "\x1b[1;38;5;4;48;2;1;2;3ma\x1b[0m b\n\x1b[91mc");
+    assert_eq!(next, 2);
+    let a = &c.cells[1];
+    assert_eq!((a.c, a.fg, a.bg, a.flags & flags::BOLD), ('a', Color::Indexed(4), Color::Rgb(1, 2, 3), flags::BOLD));
+    assert_eq!((c.cells[3].c, c.cells[3].fg, c.cells[3].bg), ('b', Color::Foreground, Color::Background));
+    assert_eq!((c.cells[21].c, c.cells[21].fg), ('c', Color::Indexed(9)));
+}
+
+impl<H: Copy> Canvas<H> {
+    /// Text with SGR escapes (colours, bold) from (row, col), kept before `end`; a newline goes
+    /// on to the next row at `col`. The row after the last.
+    pub fn put_sgr(&mut self, mut row: usize, col: usize, end: usize, text: &str) -> usize {
+        let (mut fg, mut bg, mut f) = (Color::Foreground, Color::Background, 0);
+        let mut at = col;
+        let mut rest = text;
+        while !rest.is_empty() {
+            if let Some(after) = rest.strip_prefix("\x1b[") {
+                let stop = after.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(after.len());
+                if after[stop..].starts_with('m') {
+                    let codes: Vec<u32> = after[..stop].split(';').map(|c| c.parse().unwrap_or(0)).collect();
+                    let mut i = 0;
+                    while i < codes.len() {
+                        match codes[i] {
+                            0 => (fg, bg, f) = (Color::Foreground, Color::Background, 0),
+                            1 => f |= flags::BOLD,
+                            22 => f &= !flags::BOLD,
+                            n @ 30..=37 => fg = Color::Indexed((n - 30) as u8),
+                            39 => fg = Color::Foreground,
+                            n @ 40..=47 => bg = Color::Indexed((n - 40) as u8),
+                            49 => bg = Color::Background,
+                            n @ 90..=97 => fg = Color::Indexed((n - 90 + 8) as u8),
+                            n @ 100..=107 => bg = Color::Indexed((n - 100 + 8) as u8),
+                            n @ (38 | 48) => {
+                                let colour = match codes.get(i + 1) {
+                                    Some(5) => codes.get(i + 2).map(|&c| (Color::Indexed(c as u8), 3)),
+                                    Some(2) if i + 4 < codes.len() => Some((Color::Rgb(codes[i + 2] as u8, codes[i + 3] as u8, codes[i + 4] as u8), 5)),
+                                    _ => None,
+                                };
+                                if let Some((colour, used)) = colour {
+                                    if n == 38 { fg = colour } else { bg = colour }
+                                    i += used - 1;
+                                }
+                            }
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                }
+                rest = &after[(stop + 1).min(after.len())..];
+                continue;
+            }
+            let c = rest.chars().next().expect("not empty");
+            rest = &rest[c.len_utf8()..];
+            if c == '\n' {
+                row += 1;
+                at = col;
+                continue;
+            }
+            at = self.put(row, at, end, &c.to_string(), fg, bg, f);
+        }
+        row + 1
+    }
+}

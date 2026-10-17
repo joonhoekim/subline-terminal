@@ -483,12 +483,25 @@ impl Settings {
             };
             if matches!(e.kind, Kind::Theme) {
                 let now = self.shown(e).0;
-                let about = if now == "shell" { "bash가 스스로 만든 프롬프트 그대로".to_owned() } else { crate::prompt::load(&now).map_or_else(|why| why, |t| t.about) };
+                let theme = crate::prompt::load(&now);
+                let about = if now == "shell" { "bash가 스스로 만든 프롬프트 그대로".to_owned() } else { theme.as_ref().map_or_else(|why| why.clone(), |t| t.about.clone()) };
                 for line in wrap(&format!("{now}: {about}"), end - x) {
                     c.put(r, x, end, &line, YELLOW, Color::Background, 0);
                     r += 1;
                 }
                 r += 1;
+                // The theme as it draws, in the moments the demo shows, as far as there is room.
+                if let Ok(t) = theme {
+                    let t = crate::prompt::Theme { space_before: false, ..t };
+                    for m in crate::prompt::moments() {
+                        let shown = crate::prompt::shown(&crate::prompt::render(&t, &m));
+                        if r + shown.matches('\n').count() + 9 >= bottom {
+                            break;
+                        }
+                        r = c.put_sgr(r, x, end, &format!("{shown}ls -l"));
+                    }
+                    r += 1;
+                }
             }
             c.put(r, x, end, &format!("기본값 {}", if e.default.is_empty() { "(저절로)" } else { &e.default }), DIM, Color::Background, 0);
             r += 1;
@@ -680,6 +693,24 @@ mod tests {
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("palette = [\"#45475a\", \"#ff0000\"]"), "{text}");
+    }
+
+    #[test]
+    fn the_theme_draws_beside_its_setting_and_follows_the_arrows() {
+        let (mut s, _) = page("");
+        choose(&mut s, "prompt.theme");
+        let drawn = |s: &Settings| {
+            let mut c = Canvas::<Hit>::new(110, 40);
+            s.draw(&mut c, 0);
+            let text: Vec<String> = c.cells.chunks(c.cols).map(|r| r.iter().map(|c| c.c).collect()).collect();
+            (text, c.cells)
+        };
+        let (text, cells) = drawn(&s);
+        assert!(text.iter().filter(|r| r.contains("ls -l")).count() >= 2, "{text:#?}");
+        assert!(cells.iter().any(|c| matches!(c.bg, Color::Indexed(_) | Color::Rgb(..)) && c.c != ' '), "the ribbon's colours");
+        key(&mut s, Keysym::Right, None, Modifiers::default());
+        let (after, _) = drawn(&s);
+        assert_ne!(text, after, "another theme");
     }
 
     #[test]

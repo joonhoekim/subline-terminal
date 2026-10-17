@@ -378,15 +378,20 @@ pub fn shown(ps1: &str) -> String {
     out
 }
 
-/// `prompt --demo [NAME…]`: each theme (all, when none is named) in the same few moments, one
-/// under another, to compare them on one screen.
-pub fn demo(wanted: &[&str]) -> String {
+/// The few moments the demo and the settings' preview show a theme in.
+pub fn moments() -> Vec<Context> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let moments = [
+    vec![
         Context { cwd: format!("{home}/git/subline-terminal/crates"), home: home.clone(), git: Some("main".into()), time: "09:41".into(), session: Some("claude".into()), ..Default::default() },
         Context { cwd: format!("{home}/git/subline-terminal/crates"), home: home.clone(), git: Some("feature/prompt".into()), status: 1, duration_ms: Some(12_300), time: "09:42".into(), session: Some("claude".into()), ..Default::default() },
         Context { cwd: "/etc/systemd/system".into(), home: home.clone(), time: "09:43".into(), host: Some("user@tablet".into()), ..Default::default() },
-    ];
+    ]
+}
+
+/// `prompt --demo [NAME…]`: each theme (all, when none is named) in the same few moments, one
+/// under another, to compare them on one screen.
+pub fn demo(wanted: &[&str]) -> String {
+    let moments = moments();
     let all = names();
     let names: Vec<String> = if wanted.is_empty() { all.into_iter().filter(|n| n != "shell").collect() } else { wanted.iter().map(|n| n.to_string()).collect() };
     let mut out = String::new();

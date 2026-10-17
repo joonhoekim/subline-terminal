@@ -392,6 +392,18 @@ fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
     let Some((mut rig, win)) = shell("settings") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
     win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    // The pages' own shortcuts go between them too.
+    rig.chord(&[key::CTRL, key::SHIFT, key::L]);
+    win.until("the sessions page", |s| picker_rows(s).iter().any(|r| r.contains("○") || r.contains("●")));
+    rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
+    win.until("the settings again", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    rig.type_text("prompt.theme");
+    rig.chord(&[key::RIGHT]);
+    win.until("the theme drawn", |s| picker_rows(s).iter().filter(|r| r.contains("ls -l")).count() >= 2);
+    rig.shot("theme-preview");
+    for _ in 0.."prompt.theme".len() {
+        rig.chord(&[key::BACKSPACE]);
+    }
     rig.type_text("size");
     win.until("found", |s| picker_rows(s).iter().any(|r| r.contains("찾기 › size")));
     rig.chord(&[key::RIGHT]);
