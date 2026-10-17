@@ -1,12 +1,16 @@
-//! Colours: the 16 named ones and the defaults (Catppuccin Mocha for now), the 6×6×6 cube and
-//! the greys.
+//! Colours: the 16 named ones and the defaults (the protocol's, Catppuccin Mocha for now), the
+//! 6×6×6 cube and the greys.
 
-use subline_terminal_proto::Color;
+use subline_terminal_proto::{Color, Colors};
 
 pub type Rgb = [f32; 3];
 
-const fn hex(v: u32) -> Rgb {
-    [((v >> 16) & 0xff) as f32 / 255.0, ((v >> 8) & 0xff) as f32 / 255.0, (v & 0xff) as f32 / 255.0]
+fn float(c: [u8; 3]) -> Rgb {
+    c.map(|v| v as f32 / 255.0)
+}
+
+fn byte(c: Rgb) -> [u8; 3] {
+    c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
 }
 
 #[derive(Debug, Clone)]
@@ -20,34 +24,17 @@ pub struct Palette {
 
 impl Default for Palette {
     fn default() -> Self {
-        Self {
-            foreground: hex(0xcdd6f4),
-            background: hex(0x1e1e2e),
-            cursor: hex(0xf5e0dc),
-            selection: hex(0xb4befe),
-            named: [
-                hex(0x45475a),
-                hex(0xf38ba8),
-                hex(0xa6e3a1),
-                hex(0xf9e2af),
-                hex(0x89b4fa),
-                hex(0xf5c2e7),
-                hex(0x94e2d5),
-                hex(0xbac2de),
-                hex(0x585b70),
-                hex(0xf38ba8),
-                hex(0xa6e3a1),
-                hex(0xf9e2af),
-                hex(0x89b4fa),
-                hex(0xf5c2e7),
-                hex(0x94e2d5),
-                hex(0xa6adc8),
-            ],
-        }
+        let c = Colors::default();
+        Self { foreground: float(c.foreground), background: float(c.background), cursor: float(c.cursor), selection: float(c.selection), named: c.named.map(float) }
     }
 }
 
 impl Palette {
+    /// As the daemon hears them, for programs that ask.
+    pub fn colors(&self) -> Colors {
+        Colors { foreground: byte(self.foreground), background: byte(self.background), cursor: byte(self.cursor), selection: byte(self.selection), named: self.named.map(byte) }
+    }
+
     pub fn set_named(&mut self, i: usize, rgb: Rgb) {
         if let Some(c) = self.named.get_mut(i) {
             *c = rgb;
@@ -60,17 +47,7 @@ impl Palette {
             Color::Background => self.background,
             Color::Rgb(r, g, b) => [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0],
             Color::Indexed(i) if i < 16 => self.named[i as usize],
-            Color::Indexed(i) if i < 232 => {
-                let i = i - 16;
-                let level = |v: u8| {
-                    if v == 0 { 0.0 } else { (55.0 + 40.0 * v as f32) / 255.0 }
-                };
-                [level(i / 36), level(i / 6 % 6), level(i % 6)]
-            }
-            Color::Indexed(i) => {
-                let v = (8.0 + 10.0 * (i - 232) as f32) / 255.0;
-                [v, v, v]
-            }
+            Color::Indexed(i) => float(Colors::default().indexed(i)),
         }
     }
 

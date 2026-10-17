@@ -28,6 +28,7 @@ const CHILD: usize = 1;
 
 pub struct Pty {
     file: File,
+    output: Output,
     pid: i32,
     signals: UnixStream,
     sig_id: SigId,
@@ -114,7 +115,14 @@ impl Pty {
         let (sender, signals) = UnixStream::pair()?;
         let sig_id = pipe::register(SIGCHLD, sender)?;
         signals.set_nonblocking(true)?;
-        Ok(Self { file: File::from(master), pid, signals, sig_id })
+        let file = File::from(master);
+        let output = Output { file: file.try_clone()?, scan: crate::notes::Scan::default(), notify: None };
+        Ok(Self { file, output, pid, signals, sig_id })
+    }
+
+    /// Where the notifications the program asks for go.
+    pub fn notify_to(&mut self, f: impl FnMut(String, String) + Send + 'static) {
+        self.output.notify = Some(Box::new(f));
     }
 
     pub fn fd(&self) -> RawFd {
@@ -161,8 +169,25 @@ impl Drop for Pty {
     }
 }
 
+/// The program's output as the terminal reads it, looked through for notifications.
+pub struct Output {
+    file: File,
+    scan: crate::notes::Scan,
+    notify: Option<Box<dyn FnMut(String, String) + Send>>,
+}
+
+impl Read for Output {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read(buf)?;
+        if let Some(notify) = &mut self.notify {
+            self.scan.feed(&buf[..n], &mut |title, body| notify(title, body));
+        }
+        Ok(n)
+    }
+}
+
 impl EventedReadWrite for Pty {
-    type Reader = File;
+    type Reader = Output;
     type Writer = File;
 
     unsafe fn register(&mut self, poll: &Arc<Poller>, mut interest: Event, mode: PollMode) -> io::Result<()> {
@@ -185,8 +210,8 @@ impl EventedReadWrite for Pty {
         poll.delete(&self.signals)
     }
 
-    fn reader(&mut self) -> &mut File {
-        &mut self.file
+    fn reader(&mut self) -> &mut Output {
+        &mut self.output
     }
 
     fn writer(&mut self) -> &mut File {

@@ -1,7 +1,154 @@
-//! A key as the bytes a program in a terminal expects (xterm's encoding).
+//! A key as the bytes a program in a terminal expects: xterm's encoding, or the kitty keyboard
+//! protocol's when the program turned it on (its flags 1, 2 and 8; alternate keys and associated
+//! text are not sent).
 
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
-use subline_terminal_proto::Modes;
+use subline_terminal_proto::{Modes, kitty};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Press,
+    Repeat,
+    Release,
+}
+
+/// A key pressed, held or let go, as the program wants it; None sends nothing.
+pub fn encode_event(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes, kind: Kind) -> Option<Vec<u8>> {
+    if modes.kitty != 0 {
+        return encode_kitty(sym, text, m, modes, kind);
+    }
+    match kind {
+        Kind::Release => None,
+        _ => encode(sym, text, m, modes),
+    }
+}
+
+/// How the kitty protocol writes a key: `CSI code u`, `CSI 1 X` or `CSI n ~`.
+enum Form {
+    U(u32),
+    Letter(char),
+    Tilde(u32),
+}
+
+/// Shift on a US keyboard, undone: the protocol names a key by its unshifted character.
+const UNSHIFTED: &[(char, char)] = &[
+    ('!', '1'),
+    ('@', '2'),
+    ('#', '3'),
+    ('$', '4'),
+    ('%', '5'),
+    ('^', '6'),
+    ('&', '7'),
+    ('*', '8'),
+    ('(', '9'),
+    (')', '0'),
+    ('_', '-'),
+    ('+', '='),
+    ('{', '['),
+    ('}', ']'),
+    (':', ';'),
+    ('"', '\''),
+    ('~', '`'),
+    ('|', '\\'),
+    ('<', ','),
+    ('>', '.'),
+    ('?', '/'),
+];
+
+fn encode_kitty(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes, kind: Kind) -> Option<Vec<u8>> {
+    let all = modes.kitty & kitty::ALL_AS_ESCAPES != 0;
+    let events = modes.kitty & kitty::EVENT_TYPES != 0;
+    if kind == Kind::Release && !events {
+        return None;
+    }
+    let mut bits = m.shift as u32 | (m.alt as u32) << 1 | (m.ctrl as u32) << 2 | (m.logo as u32) << 3;
+    if all {
+        bits |= (m.caps_lock as u32) << 6 | (m.num_lock as u32) << 7;
+    }
+    let form = match sym {
+        Keysym::Escape => Form::U(27),
+        Keysym::Return | Keysym::KP_Enter => Form::U(13),
+        Keysym::Tab | Keysym::ISO_Left_Tab => Form::U(9),
+        Keysym::BackSpace => Form::U(127),
+        Keysym::Insert | Keysym::KP_Insert => Form::Tilde(2),
+        Keysym::Delete | Keysym::KP_Delete => Form::Tilde(3),
+        Keysym::Page_Up | Keysym::KP_Page_Up => Form::Tilde(5),
+        Keysym::Page_Down | Keysym::KP_Page_Down => Form::Tilde(6),
+        Keysym::Up | Keysym::KP_Up => Form::Letter('A'),
+        Keysym::Down | Keysym::KP_Down => Form::Letter('B'),
+        Keysym::Right | Keysym::KP_Right => Form::Letter('C'),
+        Keysym::Left | Keysym::KP_Left => Form::Letter('D'),
+        Keysym::Home | Keysym::KP_Home => Form::Letter('H'),
+        Keysym::End | Keysym::KP_End => Form::Letter('F'),
+        Keysym::F1 => Form::Letter('P'),
+        Keysym::F2 => Form::Letter('Q'),
+        Keysym::F3 => Form::Tilde(13),
+        Keysym::F4 => Form::Letter('S'),
+        s if (Keysym::F5.raw()..=Keysym::F12.raw()).contains(&s.raw()) => Form::Tilde([15, 17, 18, 19, 20, 21, 23, 24][(s.raw() - Keysym::F5.raw()) as usize]),
+        s => match modifier_code(s) {
+            Some(code) if all => Form::U(code),
+            Some(_) => return None,
+            None => {
+                let c = sym.key_char().or_else(|| text.and_then(|t| t.chars().next()))?;
+                let c = c.to_lowercase().next().unwrap_or(c);
+                Form::U(UNSHIFTED.iter().find(|(s, _)| *s == c).map_or(c, |(_, u)| *u) as u32)
+            }
+        },
+    };
+    if !all {
+        // Text, and Enter, Tab and Backspace on their own, stay as they were; so does a key
+        // without modifiers that had an escape of its own.
+        let plain = bits & !1 == 0;
+        let legacy = match form {
+            Form::U(27) => false,
+            Form::U(13 | 9 | 127) => bits == 0,
+            Form::U(_) => plain && text.is_some_and(|t| !t.is_empty() && !t.chars().any(char::is_control)),
+            Form::Letter(_) | Form::Tilde(_) => bits == 0,
+        };
+        // Letting go of a key that has an escape of its own is told; of text, Enter, Tab and
+        // Backspace, only when every key is.
+        let told = events && matches!(form, Form::Letter(_) | Form::Tilde(_));
+        match kind {
+            Kind::Release if legacy && !told => return None,
+            Kind::Press | Kind::Repeat if legacy => return encode(sym, text, m, modes),
+            _ => {}
+        }
+    }
+    let param = 1 + bits;
+    let event = match kind {
+        Kind::Press => String::new(),
+        Kind::Repeat if events => ":2".into(),
+        Kind::Release => ":3".into(),
+        Kind::Repeat => String::new(),
+    };
+    let mods = if param == 1 && event.is_empty() { String::new() } else { format!(";{param}{event}") };
+    Some(
+        match form {
+            Form::U(code) => format!("\x1b[{code}{mods}u"),
+            Form::Letter(c) if mods.is_empty() => format!("\x1b[{c}"),
+            Form::Letter(c) => format!("\x1b[1{mods}{c}"),
+            Form::Tilde(n) => format!("\x1b[{n}{mods}~"),
+        }
+        .into_bytes(),
+    )
+}
+
+/// The kitty protocol's codes for the modifier keys themselves.
+fn modifier_code(sym: Keysym) -> Option<u32> {
+    Some(match sym {
+        Keysym::Caps_Lock => 57358,
+        Keysym::Num_Lock => 57360,
+        Keysym::Shift_L => 57441,
+        Keysym::Control_L => 57442,
+        Keysym::Alt_L => 57443,
+        Keysym::Super_L => 57444,
+        Keysym::Shift_R => 57447,
+        Keysym::Control_R => 57448,
+        Keysym::Alt_R => 57449,
+        Keysym::Super_R => 57450,
+        _ => return None,
+    })
+}
 
 /// xterm's modifier parameter: 1 + shift + 2·alt + 4·ctrl.
 fn param(m: &Modifiers) -> u8 {
@@ -112,5 +259,39 @@ mod tests {
         assert_eq!(encode(Keysym::space, Some(" "), &mods(true, false, false), &m).unwrap(), b"\0");
         assert_eq!(encode(Keysym::BackSpace, None, &mods(false, false, false), &m).unwrap(), b"\x7f");
         assert_eq!(encode(Keysym::Shift_L, None, &mods(false, false, true), &m), None);
+    }
+
+    fn k(flags: u8, sym: Keysym, text: Option<&str>, m: Modifiers, kind: Kind) -> String {
+        let modes = Modes { kitty: flags, ..Modes::default() };
+        encode_event(sym, text, &m, &modes, kind).map(|b| String::from_utf8(b).unwrap()).unwrap_or_default()
+    }
+
+    #[test]
+    fn kitty_disambiguates_what_xterm_cannot() {
+        let none = Modifiers::default();
+        let p = Kind::Press;
+        assert_eq!(k(1, Keysym::Return, Some("\r"), mods(false, false, true), p), "\x1b[13;2u", "Shift+Enter");
+        assert_eq!(k(1, Keysym::Return, Some("\r"), none, p), "\r", "Enter stays");
+        assert_eq!(k(1, Keysym::Escape, Some("\x1b"), none, p), "\x1b[27u");
+        assert_eq!(k(1, Keysym::c, Some("\x03"), mods(true, false, false), p), "\x1b[99;5u");
+        assert_eq!(k(1, Keysym::a, Some("a"), mods(false, true, false), p), "\x1b[97;3u");
+        assert_eq!(k(1, Keysym::A, Some("A"), mods(false, false, true), p), "A", "text stays text");
+        assert_eq!(k(1, Keysym::exclam, Some("!"), mods(true, false, true), p), "\x1b[49;6u", "named by the unshifted key");
+        assert_eq!(k(1, Keysym::Up, None, none, p), "\x1b[A");
+        assert_eq!(k(1, Keysym::Up, None, mods(true, false, false), p), "\x1b[1;5A");
+        assert_eq!(k(1, Keysym::a, Some("a"), none, Kind::Release), "", "no releases without flag 2");
+        assert_eq!(k(1, Keysym::Shift_L, None, none, p), "");
+    }
+
+    #[test]
+    fn kitty_reports_events_and_every_key_when_asked() {
+        let none = Modifiers::default();
+        assert_eq!(k(8, Keysym::a, Some("a"), none, Kind::Press), "\x1b[97u");
+        assert_eq!(k(8, Keysym::Return, Some("\r"), none, Kind::Press), "\x1b[13u");
+        assert_eq!(k(8, Keysym::Shift_L, None, mods(false, false, true), Kind::Press), "\x1b[57441;2u");
+        assert_eq!(k(10, Keysym::a, Some("a"), none, Kind::Release), "\x1b[97;1:3u");
+        assert_eq!(k(10, Keysym::a, Some("a"), none, Kind::Repeat), "\x1b[97;1:2u");
+        assert_eq!(k(3, Keysym::Up, None, none, Kind::Release), "\x1b[1;1:3A");
+        assert_eq!(k(3, Keysym::F5, None, mods(false, false, true), Kind::Press), "\x1b[15;2~");
     }
 }

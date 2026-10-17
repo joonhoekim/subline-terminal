@@ -223,7 +223,12 @@ fn an_upgrade_keeps_the_sessions_running() {
     a.send(Request::Input(b"echo before-$$\n".to_vec()));
     a.until_text("before-");
     let pid_line = a.screen.as_ref().unwrap().text().into_iter().find(|l| l.starts_with("before-")).unwrap();
+    // Asked to become the program it is, it stays; another install of it, it becomes.
     a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
+    a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
+    let program = daemon.dir.join("subline-terminald");
+    std::fs::copy(env!("CARGO_BIN_EXE_subline-terminald"), &program).unwrap();
+    a.send(Request::Upgrade { program });
     wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
         Ok(None) => Some(()),
         Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
@@ -239,4 +244,62 @@ fn an_upgrade_keeps_the_sessions_running() {
     b.until_text(&pid_line.replace("before", "after"));
     b.send(Request::Input(b"exit 4\n".to_vec()));
     b.until("the exit", |n| matches!(n, Notice::Exited { code: Some(4) }).then_some(()));
+}
+
+/// A shell attached as `name`, at its prompt.
+fn attached(daemon: &Daemon, name: &str) -> Client {
+    let mut c = daemon.client();
+    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None });
+    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    c.until_text("$");
+    c
+}
+
+/// bash reading the terminal's answer to `ask` up to `end`, then printing it visibly.
+fn answer(ask: &str, end: &str) -> Vec<u8> {
+    format!("bash -c \"printf '{ask}' > /dev/tty; IFS= read -r -s -t 2 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
+}
+
+#[test]
+fn programs_asking_for_the_windows_colours_get_them() {
+    let daemon = Daemon::start("colours");
+    let mut a = attached(&daemon, "c");
+    let mut colors = proto::Colors::default();
+    colors.background = [0x10, 0x20, 0x30];
+    colors.named[1] = [0xff, 0, 0];
+    a.send(Request::Colors(colors));
+    a.send(Request::Input(answer("\\033]11;?\\007", "\\a")));
+    a.until_text("<]11;rgb:1010/2020/3030>");
+    a.send(Request::Input(answer("\\033]4;1;?\\007", "\\a")));
+    a.until_text("<]4;1;rgb:ffff/0000/0000>");
+    // A colour the program set itself is the one it hears back.
+    a.send(Request::Input(b"printf '\\033]4;1;rgb:00/ff/00\\007'\n".to_vec()));
+    a.send(Request::Input(answer("\\033]4;1;?\\007", "\\a")));
+    a.until_text("<]4;1;rgb:0000/ffff/0000>");
+}
+
+#[test]
+fn the_cursor_and_the_terminal_answer_when_asked() {
+    let daemon = Daemon::start("answers");
+    let mut a = attached(&daemon, "q");
+    a.send(Request::Input(b"clear\n".to_vec()));
+    a.send(Request::Input(answer("\\033[6n", "R")));
+    // The prompt is before it.
+    a.until_text("<[1;3>");
+    a.send(Request::Input(answer("\\033[c", "c")));
+    a.until_text("<[?6>");
+    a.send(Request::Input(answer("\\033[>1u\\033[?u", "u")));
+    a.until_text("<[?1>");
+}
+
+#[test]
+fn osc_52_reaches_the_window_and_notifications_too() {
+    let daemon = Daemon::start("osc");
+    let mut a = attached(&daemon, "o");
+    a.send(Request::Input(b"printf '\\033]52;c;aGVsbG8=\\007'\n".to_vec()));
+    a.until("the clipboard", |n| matches!(n, Notice::Clipboard(t) if t == "hello").then_some(()));
+    a.send(Request::Input(b"printf '\\033]777;notify;Claude;waiting\\033\\\\'\n".to_vec()));
+    a.until("the notification", |n| matches!(n, Notice::Notify { title, body } if title == "Claude" && body == "waiting").then_some(()));
+    a.send(Request::Input(b"printf '\\033]9;done\\007'\n".to_vec()));
+    a.until("iTerm2's", |n| matches!(n, Notice::Notify { title, body } if title.is_empty() && body == "done").then_some(()));
 }

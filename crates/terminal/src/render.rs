@@ -310,6 +310,7 @@ impl Renderer {
         size: (i32, i32),
         layout: Layout,
         focused: bool,
+        cursor_on: bool,
         preedit: &str,
         selected: Option<((usize, usize), (usize, usize))>,
         view: (f32, f32, f32),
@@ -339,7 +340,7 @@ impl Renderer {
                     bg = palette.selection;
                 }
                 let width = if cell.flags & flags::WIDE != 0 { 2.0 } else { 1.0 };
-                let cursor_here = screen.cursor.visible && screen.cursor.row as usize * cols + screen.cursor.col as usize == i;
+                let cursor_here = screen.cursor.visible && cursor_on && screen.cursor.row as usize * cols + screen.cursor.col as usize == i;
                 let block = cursor_here && screen.cursor.shape == CursorShape::Block && focused && preedit.is_empty();
                 if block {
                     bg = palette.cursor;
@@ -373,11 +374,12 @@ impl Renderer {
                 let face = Face { bold, italic: cell.flags & flags::ITALIC != 0 };
                 self.glyphs(gl, fonts, &text, face, (x, y), fg);
                 let line = layout.scale.max(1.0).round();
+                let under = cell.underline.map_or(fg, |c| palette.rgb(c));
                 if cell.flags & (flags::UNDERLINE | flags::DOUBLE_UNDERLINE | flags::UNDERCURL) != 0 {
-                    self.rect((x, y + ch - 2.0 * line, cw * width, line), fg);
+                    self.rect((x, y + ch - 2.0 * line, cw * width, line), under);
                 }
                 if cell.flags & flags::DOUBLE_UNDERLINE != 0 {
-                    self.rect((x, y + ch - 4.0 * line, cw * width, line), fg);
+                    self.rect((x, y + ch - 4.0 * line, cw * width, line), under);
                 }
                 if cell.flags & flags::STRIKEOUT != 0 {
                     self.rect((x, y + (ch / 2.0).round(), cw * width, line), fg);

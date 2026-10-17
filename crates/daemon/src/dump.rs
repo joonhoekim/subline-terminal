@@ -57,6 +57,18 @@ fn sgr(cell: &Cell) -> String {
     }
     color(&mut out, cell.fg, true);
     color(&mut out, cell.bg, false);
+    match cell.underline_color() {
+        Some(Color::Spec(rgb)) => {
+            let _ = write!(out, ";58;2;{};{};{}", rgb.r, rgb.g, rgb.b);
+        }
+        Some(Color::Indexed(i)) => {
+            let _ = write!(out, ";58;5;{i}");
+        }
+        Some(Color::Named(n)) if (n as usize) < 16 => {
+            let _ = write!(out, ";58;5;{}", n as usize);
+        }
+        _ => {}
+    }
     out.push('m');
     out
 }
@@ -65,7 +77,7 @@ const STYLE: Flags =
     Flags::BOLD.union(Flags::DIM).union(Flags::ITALIC).union(Flags::ALL_UNDERLINES).union(Flags::INVERSE).union(Flags::HIDDEN).union(Flags::STRIKEOUT);
 
 fn same_style(a: &Cell, b: &Cell) -> bool {
-    a.fg == b.fg && a.bg == b.bg && (a.flags & STYLE) == (b.flags & STYLE)
+    a.fg == b.fg && a.bg == b.bg && (a.flags & STYLE) == (b.flags & STYLE) && a.underline_color() == b.underline_color()
 }
 
 pub fn dump<T>(term: &Term<T>, title: &str) -> Vec<u8> {
@@ -132,6 +144,19 @@ pub fn dump<T>(term: &Term<T>, title: &str) -> Vec<u8> {
             out.push_str(on);
         }
     }
+    let kitty = [
+        (TermMode::DISAMBIGUATE_ESC_CODES, 1),
+        (TermMode::REPORT_EVENT_TYPES, 2),
+        (TermMode::REPORT_ALTERNATE_KEYS, 4),
+        (TermMode::REPORT_ALL_KEYS_AS_ESC, 8),
+        (TermMode::REPORT_ASSOCIATED_TEXT, 16),
+    ]
+    .into_iter()
+    .filter(|(m, _)| mode.contains(*m))
+    .fold(0, |bits, (_, b)| bits | b);
+    if kitty != 0 {
+        let _ = write!(out, "\x1b[>{kitty}u");
+    }
     if !mode.contains(TermMode::SHOW_CURSOR) {
         out.push_str("\x1b[?25l");
     }
@@ -183,5 +208,19 @@ mod tests {
                 assert!(x.c == y.c && x.fg == y.fg && (x.flags & !Flags::WRAPLINE) == (y.flags & !Flags::WRAPLINE), "line {l} col {c}: {x:?} {y:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_keyboard_protocol_and_underline_colours_go_across() {
+        let kitty = |cols, rows, input: &[u8]| {
+            let mut t = Term::new(Config { kitty_keyboard: true, ..Config::default() }, &TermSize::new(cols, rows), VoidListener);
+            Processor::<StdSyncHandler>::new().advance(&mut t, input);
+            t
+        };
+        let a = kitty(20, 4, b"\x1b[>9u\x1b[4;58;2;255;0;0mred\x1b[0m");
+        let b = kitty(20, 4, &dump(&a, ""));
+        assert!(b.mode().contains(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC));
+        assert_eq!(b.grid()[Line(0)][Column(0)].underline_color(), a.grid()[Line(0)][Column(0)].underline_color());
+        assert!(a.grid()[Line(0)][Column(0)].underline_color().is_some());
     }
 }

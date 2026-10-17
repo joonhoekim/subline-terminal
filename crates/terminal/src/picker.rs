@@ -62,9 +62,9 @@ fn put(row: &mut [Cell], mut col: usize, text: &str, fg: Color, bg: Color, flags
         if w == 0 || col + w > row.len() {
             continue;
         }
-        row[col] = Cell { c, extra: None, fg, bg, flags: flags | if w == 2 { flags::WIDE } else { 0 } };
+        row[col] = Cell { c, extra: None, fg, bg, flags: flags | if w == 2 { flags::WIDE } else { 0 }, underline: None };
         if w == 2 {
-            row[col + 1] = Cell { c: ' ', extra: None, fg, bg, flags: flags::WIDE_SPACER };
+            row[col + 1] = Cell { c: ' ', extra: None, fg, bg, flags: flags::WIDE_SPACER, underline: None };
         }
         col += w;
     }
@@ -168,7 +168,7 @@ impl Picker {
 
     pub fn screen(&self, cols: u16, rows: u16) -> Screen {
         let (cols, rows) = (cols.max(20) as usize, rows.max(4) as usize);
-        let blank = Cell { c: ' ', extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0 };
+        let blank = Cell { c: ' ', extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None };
         let mut cells = vec![blank; cols * rows];
         let mut line = |r: usize, text: &str, fg: Color, bg: Color, f: u16| {
             if r < rows {
@@ -209,8 +209,9 @@ impl Picker {
                 row: help_row as u16,
                 shape: CursorShape::Beam,
                 visible: true,
+                blinking: false,
             },
-            None => Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false },
+            None => Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false, blinking: false },
         };
         Screen { cols: cols as u16, rows: rows as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0 }
     }

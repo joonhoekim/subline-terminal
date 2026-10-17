@@ -13,7 +13,7 @@
 | `crates/daemon` | `subline-terminald` | 세션: 자체 PTY(`pty.rs`), `alacritty_terminal::Term`, 화면 자르기(`screen.rs`), 갈아타기(`upgrade.rs`, `dump.rs`) |
 | `crates/terminal` | `subline-terminal` | 창(sctk), GLES 그리기(`render.rs`), 글꼴(`font.rs`), 키(`keys.rs`), 입력기(`ime.rs`), 클립보드, 스크롤 물리(`scroll.rs`), 선택, 고르기 화면, 설정 |
 
-프로토콜을 바꾸면 `proto::VERSION`을 올린다. `Request::Hello`와 `Notice::Hello`는 모든 버전에서 첫 변형이고 바꾸지 않는다(새 클라이언트가 옛 데몬을 갈아타게 하는 길이다). 새 변형은 enum 끝에 붙인다.
+프로토콜을 바꾸면 `proto::VERSION`을 올리고, 옛 판에서 갈아타는 시험을 돌린다(`git worktree`로 옛 판을 release로 짓고 `OLD_BUILD=그 target/release cargo test -p subline-terminal --test window older`). `Request::Hello`와 `Notice::Hello`는 모든 버전에서 첫 변형이고 바꾸지 않는다(새 클라이언트가 옛 데몬을 갈아타게 하는 길이다). 새 변형은 enum 끝에 붙인다.
 
 ## 개발 루프
 

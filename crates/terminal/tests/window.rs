@@ -429,3 +429,108 @@ fn a_title_bar_of_its_own_when_asked_and_its_button_closes() {
     rig::wait("the window to go", || win.gone().then_some(()));
     assert!(rig.cli(&["ls"]).lines().any(|l| l.starts_with("bar\tdetached")));
 }
+
+#[test]
+fn kitty_keys_when_the_program_asks_shift_enter_apart_from_enter() {
+    let Some((rig, win)) = shell("kitty") else { return };
+    rig.type_text("printf '\\e[>1uready\\n'; timeout 5 cat -v; printf '\\e[<u'\n");
+    win.until("cat with the protocol on", |s| Win::has_line(s, "ready"));
+    rig.chord(&[key::SHIFT, key::ENTER]);
+    rig.chord(&[key::CTRL, key::KEY_A]);
+    win.until("Shift+Enter and Ctrl+A as kitty writes them", |s| Win::lines(s).iter().any(|l| l.contains("^[[13;2u^[[97;5u")));
+}
+
+#[test]
+fn focus_events_and_notifications_while_another_window_has_the_keys() {
+    let Some((mut rig, first)) = shell("focus") else { return };
+    rig.type_text("printf '\\e[?1004hready\\n'; cat -v\n");
+    first.until("cat", |s| Win::has_line(s, "ready"));
+    let other = rig.open(&["new", "other"]);
+    other.until("the other prompt", Win::at_prompt);
+    first.until("told focus went", |s| !s["focused"].as_bool().unwrap() && Win::lines(s).iter().any(|l| l.contains("^[[O")));
+    rig.cli(&["send", "focus", "\x03"]);
+    first.until("the prompt again", Win::at_prompt);
+    rig.cli(&["send", "focus", "printf '\\033]777;notify;Claude;waiting\\007'\r"]);
+    let said = rig::wait("the notification", || std::fs::read_to_string(rig.dir.join("notified")).ok());
+    assert_eq!(said.trim(), "--app-name=subline-terminal -- Claude waiting");
+    // The window looked at does not notify.
+    rig.cli(&["send", "other", "\x15printf '\\033]9;seen\\007'\r"]);
+    other.until("the printf done", |s| Win::at_prompt(s) && Win::lines(s).iter().any(|l| l.contains("printf")));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!std::fs::read_to_string(rig.dir.join("notified")).unwrap().contains("seen"));
+}
+
+#[test]
+fn osc_52_puts_text_on_the_clipboard() {
+    let Some((rig, win)) = shell("osc52") else { return };
+    rig.type_text("printf '\\e]52;c;aGVsbG8gd29ybGQ=\\a'\n");
+    win.until("copied", |s| s["copied"] == "hello world");
+    if let Some(board) = rig.paste_board() {
+        assert_eq!(board, "hello world");
+    }
+}
+
+#[test]
+fn a_blinking_cursor_blinks() {
+    let Some((rig, win)) = shell("blink") else { return };
+    rig.type_text("printf '\\e[1 q'\n");
+    win.until("blinking, off", |s| s["blinking"] == true && s["cursor_on"] == false);
+    win.until("and on", |s| s["cursor_on"] == true);
+    rig.type_text("printf '\\e[2 q'\n");
+    win.until("steady", |s| s["blinking"] == false && s["cursor_on"] == true);
+}
+
+#[test]
+fn programs_asking_hear_the_windows_colours() {
+    let Some(mut rig) = Rig::start("askcolour") else { return };
+    rig.configure("[colors]\nbackground = \"#102030\"\n");
+    let win = rig.open(&["new", "askcolour"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.type_text("printf '\\e]11;?\\a' > /dev/tty; read -r -s -t 2 -d $'\\a' a; echo \"<${a#?}>\" | cat -v\n");
+    win.until("the answer", |s| Win::has_line(s, "<]11;rgb:1010/2020/3030>"));
+}
+
+/// A daemon of an earlier build (`$OLD_BUILD`: the folder with its subline-terminal and
+/// subline-terminald) hands its sessions to this one, whatever the protocol.
+#[test]
+fn an_older_daemon_upgrades_to_this_one_keeping_its_sessions() {
+    let Some(old) = std::env::var_os("OLD_BUILD").map(std::path::PathBuf::from) else {
+        eprintln!("skipped: no $OLD_BUILD");
+        return;
+    };
+    let Some(mut rig) = Rig::start("oldnew") else { return };
+    let program = rig.dir.join("bin/subline-terminald");
+    std::fs::copy(old.join("subline-terminald"), &program).unwrap();
+    let win = rig.open_with(&old.join("subline-terminal"), &["new", "kept"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.type_text("echo from-the-old-one\n");
+    win.until("the echo", |s| Win::has_line(s, "from-the-old-one"));
+    let pid = rig.daemon_pid().unwrap();
+    let new = rig.dir.join("bin/new");
+    std::fs::copy(std::path::Path::new(env!("CARGO_BIN_EXE_subline-terminal")).parent().unwrap().join("subline-terminald"), &new).unwrap();
+    std::fs::rename(&new, &program).unwrap();
+    rig.cli(&["upgrade"]);
+    assert_eq!(rig.daemon_pid(), Some(pid));
+    let again = rig.open(&["attach", "kept"]);
+    again.until("the same session", |s| Win::has_line(s, "from-the-old-one"));
+    rig.type_text("echo on\n");
+    again.until("typing on", |s| Win::has_line(s, "on"));
+
+    // The other way, with the window's program installed anew too: the window becomes the
+    // program now on disk and attaches again.
+    drop((win, again));
+    let window = rig.dir.join("bin/subline-terminal");
+    std::fs::copy(env!("CARGO_BIN_EXE_subline-terminal"), &window).unwrap();
+    let mut later = rig.open_with(&window, &["attach", "kept"]);
+    later.until("attached", |s| Win::has_line(s, "on"));
+    for (from, to) in [(old.join("subline-terminald"), &program), (old.join("subline-terminal"), &window)] {
+        std::fs::copy(from, &new).unwrap();
+        std::fs::rename(&new, to).unwrap();
+    }
+    let out = rig.command(&window).arg("upgrade").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = rig.command(&window).args(["send", "kept", "echo after-both\r"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    later.until("the window back, on the old build", |s| Win::has_line(s, "after-both"));
+    assert!(!later.gone(), "the same process, become the other program");
+}

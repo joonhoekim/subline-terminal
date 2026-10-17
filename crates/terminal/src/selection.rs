@@ -95,7 +95,7 @@ mod tests {
                 .chars()
                 .chain(std::iter::repeat(' '))
                 .take(cols)
-                .map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0 })
+                .map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None })
                 .collect();
             if wrapped.contains(&r) {
                 row[cols - 1].flags |= flags::WRAPPED;
@@ -106,7 +106,7 @@ mod tests {
             cols: cols as u16,
             rows: rows.len() as u16,
             cells,
-            cursor: Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false },
+            cursor: Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false, blinking: false },
             modes: Modes::default(),
             offset: 0,
             history: 0,

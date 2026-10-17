@@ -3,6 +3,7 @@
 //! to it gets the screen it looks at and sends what is typed.
 
 mod dump;
+mod notes;
 mod pty;
 mod screen;
 mod upgrade;
@@ -35,15 +36,24 @@ const HISTORY: usize = 10_000;
 const SETTLE: Duration = Duration::from_millis(4);
 const FRAME: Duration = Duration::from_millis(16);
 
+/// What a session tells the daemon: its terminal's events, and the notifications its program
+/// asked for.
+enum Ev {
+    Term(Event),
+    Notify(String, String),
+}
+
+type Events = mpsc::Sender<(u64, Ev)>;
+
 #[derive(Clone)]
 struct Proxy {
     session: u64,
-    events: mpsc::Sender<(u64, Event)>,
+    events: Events,
 }
 
 impl EventListener for Proxy {
     fn send_event(&self, event: Event) {
-        let _ = self.events.send((self.session, event));
+        let _ = self.events.send((self.session, Ev::Term(event)));
     }
 }
 
@@ -62,6 +72,8 @@ struct Session {
     size: Size,
     ended: Option<Option<i32>>,
     active_ms: u64,
+    /// The colours of the window that last told them, for programs that ask.
+    colors: proto::Colors,
 }
 
 impl Session {
@@ -106,7 +118,7 @@ struct Daemon {
     sessions: Vec<Session>,
     clients: HashMap<u64, Client>,
     next: u64,
-    events: mpsc::Sender<(u64, Event)>,
+    events: Events,
     listener: RawFd,
     /// The program file as it was when this daemon started, for clients to tell an older one.
     build: String,
@@ -148,13 +160,15 @@ impl Daemon {
 
     fn term(&self, id: u64, size: Size) -> Arc<FairMutex<Term<Proxy>>> {
         let proxy = Proxy { session: id, events: self.events.clone() };
-        let config = Config { scrolling_history: HISTORY, ..Config::default() };
+        let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
         Arc::new(FairMutex::new(Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy)))
     }
 
     /// Starts reading the PTY into the session's terminal.
-    fn read(&self, id: u64, term: &Arc<FairMutex<Term<Proxy>>>, pty: pty::Pty) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
+    fn read(&self, id: u64, term: &Arc<FairMutex<Term<Proxy>>>, mut pty: pty::Pty) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
         let proxy = Proxy { session: id, events: self.events.clone() };
+        let events = self.events.clone();
+        pty.notify_to(move |title, body| drop(events.send((id, Ev::Notify(title, body)))));
         let reader = EventLoop::new(term.clone(), proxy, pty, true, false)?;
         let sender = reader.channel();
         Ok((sender, reader.spawn()))
@@ -179,6 +193,7 @@ impl Daemon {
             size,
             ended: None,
             active_ms: now_ms(),
+            colors: proto::Colors::default(),
         });
         Ok(id)
     }
@@ -213,6 +228,7 @@ impl Daemon {
         };
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
+        let mut revived = Vec::new();
         for (s, stopped) in self.sessions.iter_mut().filter(|s| s.ended.is_none()).zip(stopped) {
             std::mem::forget(stopped);
             // Safety: dup of an fd this process holds open.
@@ -223,10 +239,14 @@ impl Daemon {
             // Safety: the fd was just made by dup.
             let Ok(pty) = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(fd) }, s.pid) else { continue };
             s.fd = pty.fd();
-            let proxy = Proxy { session: s.id, events: self.events.clone() };
-            if let Ok(reader) = EventLoop::new(s.term.clone(), proxy, pty, true, false) {
-                s.pty = Some(reader.channel());
-                s.reader = Some(reader.spawn());
+            revived.push((s.id, s.term.clone(), pty));
+        }
+        for (id, term, pty) in revived {
+            if let Ok((sender, reader)) = self.read(id, &term, pty)
+                && let Some(s) = self.session(id)
+            {
+                s.pty = Some(sender);
+                s.reader = Some(reader);
             }
         }
         err
@@ -250,6 +270,7 @@ impl Daemon {
                 size: v.size,
                 ended: v.ended,
                 active_ms: v.active_ms,
+                colors: proto::Colors::default(),
             };
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
@@ -378,6 +399,15 @@ impl Daemon {
                     reply(self, Notice::Error(format!("no session {from}")));
                 }
             }
+            Request::Colors(colors) => {
+                if let Some(s) = current.and_then(|id| self.session(id)) {
+                    s.colors = colors;
+                }
+            }
+            // An old window asks for the program this daemon already is: nothing to become.
+            Request::Upgrade { program } if proto::stamp(&program) == self.build => {
+                reply(self, Notice::Error(format!("already running {}", program.display())));
+            }
             Request::Upgrade { program } => {
                 let err = self.upgrade(&program);
                 reply(self, Notice::Error(format!("could not become {}: {err}", program.display())));
@@ -406,8 +436,12 @@ impl Daemon {
         }
     }
 
-    fn event(&mut self, id: u64, event: Event, dirty: &mut HashSet<u64>) {
+    fn event(&mut self, id: u64, event: Ev, dirty: &mut HashSet<u64>) {
         let Some(s) = self.session(id) else { return };
+        let event = match event {
+            Ev::Term(event) => event,
+            Ev::Notify(title, body) => return self.tell_attached(id, Notice::Notify { title, body }),
+        };
         match event {
             Event::Wakeup => {
                 s.active_ms = now_ms();
@@ -423,6 +457,20 @@ impl Daemon {
             }
             Event::Bell => self.tell_attached(id, Notice::Bell),
             Event::PtyWrite(text) => s.send(Msg::Input(text.into_bytes().into())),
+            Event::ColorRequest(index, format) => {
+                let set = s.term.lock().colors()[index];
+                let c = &s.colors;
+                let rgb = match set {
+                    Some(rgb) => [rgb.r, rgb.g, rgb.b],
+                    None if index < 256 => c.indexed(index as u8),
+                    None if index == 257 => c.background,
+                    None if index == 258 => c.cursor,
+                    None => c.foreground,
+                };
+                let text = format(alacritty_terminal::vte::ansi::Rgb { r: rgb[0], g: rgb[1], b: rgb[2] });
+                s.send(Msg::Input(text.into_bytes().into()));
+            }
+            Event::ClipboardStore(_, text) => self.tell_attached(id, Notice::Clipboard(text)),
             Event::TextAreaSizeRequest(format) => {
                 let text = format(window_size(s.size));
                 s.send(Msg::Input(text.into_bytes().into()));
@@ -439,7 +487,7 @@ impl Daemon {
 }
 
 /// Session events, shown to the clients at most once a frame and soon after output settles.
-fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Event)>) {
+fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
     let mut dirty = HashSet::new();
     let mut since: Option<Instant> = None;
     loop {

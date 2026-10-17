@@ -11,7 +11,7 @@ use alacritty_terminal::{
     },
     vte::ansi::{Color as TermColor, CursorShape as TermShape, NamedColor},
 };
-use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes, Screen, flags};
+use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes, Screen, flags, kitty};
 
 fn color(c: TermColor) -> Color {
     match c {
@@ -57,7 +57,7 @@ fn cell(c: &TermCell) -> Cell {
             out |= to;
         }
     }
-    Cell { c: c.c, extra: c.zerowidth().map(|z| z.iter().collect()), fg: color(c.fg), bg: color(c.bg), flags: out }
+    Cell { c: c.c, extra: c.zerowidth().map(|z| z.iter().collect()), fg: color(c.fg), bg: color(c.bg), flags: out, underline: c.underline_color().map(color) }
 }
 
 /// The screen `offset` lines up from the bottom (clamped to the history there is), with `above`
@@ -85,7 +85,18 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
             _ => CursorShape::Block,
         },
         visible: mode.contains(TermMode::SHOW_CURSOR) && style.shape != TermShape::Hidden && point.line.0 + (offset as i32) < rows as i32,
+        blinking: style.blinking,
     };
+    let kitty = [
+        (TermMode::DISAMBIGUATE_ESC_CODES, kitty::DISAMBIGUATE),
+        (TermMode::REPORT_EVENT_TYPES, kitty::EVENT_TYPES),
+        (TermMode::REPORT_ALTERNATE_KEYS, kitty::ALTERNATE_KEYS),
+        (TermMode::REPORT_ALL_KEYS_AS_ESC, kitty::ALL_AS_ESCAPES),
+        (TermMode::REPORT_ASSOCIATED_TEXT, kitty::ASSOCIATED_TEXT),
+    ]
+    .into_iter()
+    .filter(|(m, _)| mode.contains(*m))
+    .fold(0, |bits, (_, b)| bits | b);
     let modes = Modes {
         app_cursor: mode.contains(TermMode::APP_CURSOR),
         app_keypad: mode.contains(TermMode::APP_KEYPAD),
@@ -95,6 +106,7 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
         mouse_motion: mode.contains(TermMode::MOUSE_MOTION),
         sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
         focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
+        kitty,
     };
     Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes, offset, history, above: above as u16 }
 }

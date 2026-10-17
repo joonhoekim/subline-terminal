@@ -93,6 +93,8 @@ struct Pinch {
 }
 
 const MAX_ZOOM: f32 = 4.0;
+/// A blinking cursor's half period.
+const BLINK: Duration = Duration::from_millis(530);
 /// The title bar's height, logical pixels, when the window draws one.
 const BAR: f32 = 30.0;
 
@@ -130,6 +132,8 @@ struct App {
     dirty: bool,
     frame_pending: bool,
     focused: bool,
+    /// A blinking cursor's phase: shown or not.
+    blink_on: bool,
     modifiers: Modifiers,
     seat: Option<wl_seat::WlSeat>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -170,6 +174,8 @@ struct App {
     /// Choosing a session, rather than showing one.
     picker: Option<picker::Picker>,
     text_inputs: Option<ZwpTextInputManagerV3>,
+    /// This program's file, and its size and time when it started.
+    exe: (std::path::PathBuf, String),
     exit: bool,
 }
 
@@ -218,6 +224,7 @@ impl App {
                 Start::Attach(name) => Request::Attach { name, size },
             };
             self.send(request);
+            self.send_colors();
             self.sent = Some(size);
         } else if self.picker.is_none() && self.sent != Some(size) {
             self.send(Request::Resize(size));
@@ -339,7 +346,8 @@ impl App {
             self.fonts.draw = self.fonts.size;
             (layout, (self.zoom, self.pan.0, self.pan.1), &mut self.fonts)
         };
-        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected, view, &labels);
+        let cursor_on = self.blink_on || picked.is_some();
+        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, cursor_on, &self.ime.preedit, selected, view, &labels);
         gpu.swap();
         self.frames += 1;
         self.frame_pending = true;
@@ -409,7 +417,10 @@ impl App {
                     self.exit = true;
                 }
             }
-            Notice::Hello { .. } | Notice::Bell => {}
+            Notice::Clipboard(text) => self.set_clipboard(text),
+            Notice::Notify { title, body } => self.notify(title, body),
+            Notice::Bell => self.notify(String::new(), "벨".into()),
+            Notice::Hello { .. } => {}
         }
     }
 
@@ -427,11 +438,13 @@ impl App {
             picker::Choice::New(name) => {
                 self.picker = None;
                 self.send(Request::New { name, size, cwd });
+                self.send_colors();
                 self.sent = Some(size);
             }
             picker::Choice::Attach(name) => {
                 self.picker = None;
                 self.send(Request::Attach { name, size });
+                self.send_colors();
                 self.sent = Some(size);
             }
             picker::Choice::Kill(name) => {
@@ -451,7 +464,17 @@ impl App {
     }
 
     /// The daemon went, as an upgrade does: connect again (to the new one) and show what was shown.
+    /// When this program was installed anew too, the new one takes the window's place.
     fn reconnect(&mut self) {
+        if proto::stamp(&self.exe.0) != self.exe.1 {
+            use std::os::unix::process::CommandExt;
+            let mut again = std::process::Command::new(&self.exe.0);
+            if !self.name.is_empty() && self.picker.is_none() {
+                again.args(["attach", &self.name]);
+            }
+            let err = again.exec();
+            eprintln!("subline-terminal: could not become {}: {err}", self.exe.0.display());
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let stream = loop {
             match proto::connect_or_start() {
@@ -477,6 +500,7 @@ impl App {
         } else if !self.name.is_empty() {
             let name = self.name.clone();
             self.send(Request::Attach { name, size });
+            self.send_colors();
         }
     }
 
@@ -489,6 +513,26 @@ impl App {
         self.title.clear();
         self.set_title();
         self.send(Request::List);
+    }
+
+    /// A desktop notification for what the program asked, while the window is not looked at.
+    fn notify(&mut self, title: String, body: String) {
+        if self.focused {
+            return;
+        }
+        let title = if title.is_empty() { self.name.clone() } else { title };
+        let spawned = std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body]).spawn();
+        if let Ok(mut child) = spawned {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+
+    /// The window's colours to the session, which answers programs that ask with them.
+    fn send_colors(&mut self) {
+        if self.picker.is_none() {
+            let colors = self.palette.colors();
+            self.send(Request::Colors(colors));
+        }
     }
 
     fn key(&mut self, event: &KeyEvent) {
@@ -589,22 +633,51 @@ impl App {
         let size = if config.size != self.config.size { config.size } else { self.font_size };
         self.palette = config.palette.clone();
         self.config = config;
+        self.send_colors();
         let qh = self.qh.clone();
         self.set_font_size(size, &qh);
         self.set_title();
     }
 
     fn key_to_session(&mut self, event: &KeyEvent) {
+        self.key_as(event, keys::Kind::Press);
+    }
+
+    fn key_as(&mut self, event: &KeyEvent, kind: keys::Kind) {
         let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
-        let Some(bytes) = keys::encode(event.keysym, event.utf8.as_deref(), &self.modifiers, &modes) else {
+        let Some(bytes) = keys::encode_event(event.keysym, event.utf8.as_deref(), &self.modifiers, &modes, kind) else {
             return;
         };
-        self.typed(bytes);
+        if kind == keys::Kind::Release {
+            self.send(Request::Input(bytes));
+        } else {
+            self.typed(bytes);
+        }
+    }
+
+    /// A key held down, repeating; the terminal's own keys repeat as pressed.
+    fn key_repeat(&mut self, event: &KeyEvent) {
+        if self.picker.is_some() || self.config.keys.action(event.keysym, &self.modifiers).is_some() {
+            return self.key(event);
+        }
+        self.key_as(event, keys::Kind::Repeat);
+    }
+
+    /// Focus came or went: the program hears it when it asked to.
+    fn focus(&mut self, on: bool) {
+        self.focused = on;
+        self.blink_on = true;
+        if self.picker.is_none() && self.screen.as_ref().is_some_and(|s| s.modes.focus_events) {
+            self.send(Request::Input(if on { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() }));
+        }
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 
     /// What was typed goes to the session, and the window back to the live screen.
     fn typed(&mut self, bytes: Vec<u8>) {
         self.selection = None;
+        self.blink_on = true;
         if let Some(picker) = &mut self.picker {
             picker.typed(&String::from_utf8_lossy(&bytes));
             return;
@@ -687,8 +760,13 @@ impl App {
 
     /// The selection's text onto the clipboard.
     fn copy_selection(&mut self) {
-        let (Some(sel), Some(screen), Some(manager), Some(device)) = (&self.selection, &self.screen, &self.data_devices, &self.data_device) else { return };
+        let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };
         let text = sel.text(screen);
+        self.set_clipboard(text);
+    }
+
+    fn set_clipboard(&mut self, text: String) {
+        let (Some(manager), Some(device)) = (&self.data_devices, &self.data_device) else { return };
         if text.is_empty() {
             return;
         }
@@ -849,7 +927,7 @@ impl SeatHandler for App {
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
         self.seat.get_or_insert_with(|| seat.clone());
         if capability == Capability::Keyboard && self.keyboard.is_none() {
-            let repeat = Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| app.key(&event));
+            let repeat = Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| app.key_repeat(&event));
             self.keyboard = self.seats.get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), repeat).ok();
             if let Some(manager) = &self.data_devices {
                 self.data_device = Some(manager.get_data_device(qh, &seat));
@@ -883,14 +961,12 @@ impl SeatHandler for App {
 }
 
 impl KeyboardHandler for App {
-    fn enter(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
-        self.focused = true;
-        self.changed(qh);
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
+        self.focus(true);
     }
 
-    fn leave(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
-        self.focused = false;
-        self.changed(qh);
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
+        self.focus(false);
     }
 
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, event: KeyEvent) {
@@ -902,7 +978,11 @@ impl KeyboardHandler for App {
         self.key(&event);
     }
 
-    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+        if self.picker.is_none() {
+            self.key_as(&event, keys::Kind::Release);
+        }
+    }
 
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, modifiers: Modifiers, _: RawModifiers, _: u32) {
         self.modifiers = modifiers;
@@ -1207,6 +1287,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         dirty: true,
         frame_pending: false,
         focused: false,
+        blink_on: true,
         modifiers: Modifiers::default(),
         seat: None,
         keyboard: None,
@@ -1235,6 +1316,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         ime: ime::Ime::default(),
         picker: None,
         text_inputs,
+        exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
         exit: false,
     };
     probe::listen(&app.loop_handle);
@@ -1242,6 +1324,16 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(Timer::from_duration(Duration::from_millis(500)), |_, _, app: &mut App| {
             app.reload();
             TimeoutAction::ToDuration(Duration::from_millis(500))
+        })
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    app.loop_handle
+        .insert_source(Timer::from_duration(BLINK), |_, _, app: &mut App| {
+            if app.focused && app.screen.as_ref().is_some_and(|s| s.cursor.blinking && s.cursor.visible) {
+                app.blink_on = !app.blink_on;
+                let qh = app.qh.clone();
+                app.changed(&qh);
+            }
+            TimeoutAction::ToDuration(BLINK)
         })
         .map_err(|e| io::Error::other(e.to_string()))?;
     while !app.exit {

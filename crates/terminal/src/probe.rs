@@ -47,6 +47,9 @@ pub struct State {
     pub pad: f32,
     pub origin: (f32, f32),
     pub frames: u64,
+    /// The program asked for a blinking cursor, and whether it shows now.
+    pub blinking: bool,
+    pub cursor_on: bool,
     /// Where the pointer was last seen on the window, logical pixels.
     pub pointer: (f64, f64),
     pub focused: bool,
@@ -89,6 +92,8 @@ impl App {
                 (l.origin.0 / self.scale as f32, l.origin.1 / self.scale as f32)
             },
             frames: self.frames,
+            blinking: screen.is_some_and(|s| s.cursor.blinking),
+            cursor_on: self.blink_on,
             pointer: self.pointer_at,
             focused: self.focused,
             size: self.size,
