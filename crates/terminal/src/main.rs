@@ -6,6 +6,7 @@ mod font;
 mod ime;
 mod keys;
 mod palette;
+mod picker;
 mod render;
 
 use std::{io, os::unix::net::UnixStream, time::Duration};
@@ -25,6 +26,7 @@ use smithay_client_toolkit::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
         pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        touch::TouchHandler,
     },
     shell::{
         WaylandSurface,
@@ -38,7 +40,7 @@ use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface},
+    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
 };
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
 
@@ -55,6 +57,8 @@ const PAD: f32 = 8.0;
 const DEFAULT_SIZE: (u32, u32) = (900, 560);
 
 enum Start {
+    /// The session picker when there are sessions, else a new one.
+    Pick,
     New(Option<String>),
     Attach(String),
 }
@@ -86,12 +90,17 @@ struct App {
     modifiers: Modifiers,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
+    touch: Option<wl_touch::WlTouch>,
+    /// The finger down: where it went down, where it is, whether it has moved past a tap.
+    finger: Option<(i32, (f64, f64), (f64, f64), bool)>,
     /// Lines up from the bottom this window looks, and the wheel's leftover.
     offset: usize,
     wheel: f64,
     data_devices: Option<DataDeviceManagerState>,
     data_device: Option<DataDevice>,
     ime: ime::Ime,
+    /// Choosing a session, rather than showing one.
+    picker: Option<picker::Picker>,
     text_inputs: Option<ZwpTextInputManagerV3>,
     exit: bool,
 }
@@ -126,18 +135,24 @@ impl App {
         if let Some(start) = self.start.take() {
             let cwd = std::env::current_dir().ok();
             let request = match start {
+                Start::Pick => {
+                    self.picker = Some(picker::Picker::default());
+                    self.set_title();
+                    Request::List
+                }
                 Start::New(name) => Request::New { name, size, cwd },
                 Start::Attach(name) => Request::Attach { name, size },
             };
             self.send(request);
             self.sent = Some(size);
-        } else if self.sent != Some(size) {
+        } else if self.picker.is_none() && self.sent != Some(size) {
             self.send(Request::Resize(size));
             self.sent = Some(size);
         }
     }
 
     fn draw(&mut self, qh: &QueueHandle<Self>) {
+        let grid = self.grid();
         let size = self.buffer_size();
         let layout = self.layout();
         if let Some(c) = self.screen.as_ref().map(|s| s.cursor) {
@@ -151,7 +166,9 @@ impl App {
         };
         let surface = self.window.wl_surface();
         surface.frame(qh, FrameCallbackData(surface.clone()));
-        renderer.draw(&gpu.gl, &mut self.fonts, &self.palette, self.screen.as_ref(), size, layout, self.focused, &self.ime.preedit);
+        let picked = self.picker.as_ref().map(|p| p.screen(grid.cols, grid.rows));
+        let screen = picked.as_ref().or(self.screen.as_ref());
+        renderer.draw(&gpu.gl, &mut self.fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit);
         gpu.swap();
         self.frame_pending = true;
         self.dirty = false;
@@ -165,6 +182,10 @@ impl App {
     }
 
     fn set_title(&mut self) {
+        if self.picker.is_some() {
+            self.window.set_title("터미널 세션".to_owned());
+            return;
+        }
         let title = if self.title.is_empty() { self.name.clone() } else { format!("{} — {}", self.name, self.title) };
         self.window.set_title(title);
     }
@@ -183,19 +204,84 @@ impl App {
                 self.title = title;
                 self.set_title();
             }
-            Notice::Exited { .. } => self.exit = true,
+            Notice::Exited { .. } => {
+                // The program ending here is the session's end: it is not kept in the list.
+                let name = self.name.clone();
+                self.send(Request::Kill { name });
+                self.exit = true;
+            }
+            Notice::Sessions(sessions) => {
+                if let Some(picker) = &mut self.picker {
+                    picker.set_sessions(sessions);
+                    if !picker.worth_showing() {
+                        self.choose(picker::Choice::New(None));
+                    }
+                    self.changed(qh);
+                }
+            }
             Notice::Error(err) => {
                 eprintln!("subline-terminal: {err}");
                 if self.screen.is_none() {
                     self.exit = true;
                 }
             }
-            Notice::Hello { .. } | Notice::Sessions(_) | Notice::Bell => {}
+            Notice::Hello { .. } | Notice::Bell => {}
         }
+    }
+
+    fn choose(&mut self, choice: picker::Choice) {
+        let size = self.grid();
+        let cwd = std::env::current_dir().ok();
+        match choice {
+            picker::Choice::New(name) => {
+                self.picker = None;
+                self.send(Request::New { name, size, cwd });
+                self.sent = Some(size);
+            }
+            picker::Choice::Attach(name) => {
+                self.picker = None;
+                self.send(Request::Attach { name, size });
+                self.sent = Some(size);
+            }
+            picker::Choice::Kill(name) => {
+                self.send(Request::Kill { name });
+                self.send(Request::List);
+            }
+            picker::Choice::Rename { from, to } => {
+                self.send(Request::Rename { from, to });
+                self.send(Request::List);
+            }
+            picker::Choice::Close => self.exit = true,
+        }
+        self.offset = 0;
+        self.set_title();
+    }
+
+    /// Back to choosing, leaving the session running.
+    fn pick(&mut self) {
+        self.send(Request::Detach);
+        self.picker = Some(picker::Picker::default());
+        self.screen = None;
+        self.name.clear();
+        self.title.clear();
+        self.set_title();
+        self.send(Request::List);
     }
 
     fn key(&mut self, event: &KeyEvent) {
         let m = self.modifiers;
+        if let Some(picker) = &mut self.picker {
+            if let Some(choice) = picker.key(event) {
+                self.choose(choice);
+            }
+            let qh = self.qh.clone();
+            self.changed(&qh);
+            return;
+        }
+        if m.ctrl && m.shift && matches!(event.keysym, Keysym::O | Keysym::o) {
+            self.pick();
+            return;
+        }
         if (m.ctrl && m.shift && matches!(event.keysym, Keysym::V | Keysym::v)) || (m.shift && event.keysym == Keysym::Insert) {
             self.paste_clipboard();
             return;
@@ -209,11 +295,30 @@ impl App {
 
     /// What was typed goes to the session, and the window back to the live screen.
     fn typed(&mut self, bytes: Vec<u8>) {
+        if let Some(picker) = &mut self.picker {
+            picker.typed(&String::from_utf8_lossy(&bytes));
+            return;
+        }
         if self.offset != 0 {
             self.offset = 0;
             self.send(Request::Scroll { offset: 0 });
         }
         self.send(Request::Input(bytes));
+    }
+
+    /// A click or a tap at a surface point: on the picker, a choice.
+    fn tap(&mut self, (_, y): (f64, f64)) {
+        let l = self.layout();
+        let row = ((y * self.scale as f64 - l.pad as f64) / l.cell.1 as f64).floor();
+        let Some(picker) = &mut self.picker else { return };
+        if row < 0.0 {
+            return;
+        }
+        if let Some(choice) = picker.tap(row as usize) {
+            self.choose(choice);
+        }
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 
     /// Lines of wheel: through the history, or as arrow keys to a full-screen program.
@@ -328,6 +433,9 @@ impl SeatHandler for App {
                 self.ime.input = Some(manager.get_text_input(&seat, qh, ime::TextInputData));
             }
         }
+        if capability == Capability::Touch && self.touch.is_none() {
+            self.touch = self.seats.get_touch(qh, &seat).ok();
+        }
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seats.get_pointer(qh, &seat).ok();
         }
@@ -378,6 +486,9 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
+            if let PointerEventKind::Press { .. } = event.kind {
+                self.tap(event.position);
+            }
             if let PointerEventKind::Axis { vertical, .. } = event.kind {
                 let lines = if vertical.discrete != 0 {
                     vertical.discrete as f64 * 3.0
@@ -392,6 +503,53 @@ impl PointerHandler for App {
                 }
             }
         }
+    }
+}
+
+/// Logical pixels a finger may move and still tap.
+const TAP_SLOP: f64 = 12.0;
+
+impl TouchHandler for App {
+    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: wl_surface::WlSurface, id: i32, position: (f64, f64)) {
+        if self.finger.is_none() {
+            self.finger = Some((id, position, position, false));
+        }
+    }
+
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, id: i32) {
+        if let Some((_, start, _, false)) = self.finger.take_if(|f| f.0 == id) {
+            self.tap(start);
+        }
+    }
+
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, id: i32, position: (f64, f64)) {
+        let Some((finger, start, last, moved)) = &mut self.finger else { return };
+        if *finger != id {
+            return;
+        }
+        if !*moved && ((position.0 - start.0).powi(2) + (position.1 - start.1).powi(2)).sqrt() > TAP_SLOP {
+            *moved = true;
+        }
+        if !*moved {
+            return;
+        }
+        let dy = position.1 - last.1;
+        *last = position;
+        // Pulling the page down shows what was above, as on paper.
+        self.wheel -= dy / (self.fonts.cell_height as f64 / self.scale as f64);
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        if whole != 0.0 {
+            self.scroll(whole as i32);
+        }
+    }
+
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
+
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
+
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        self.finger = None;
     }
 }
 
@@ -471,11 +629,14 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         modifiers: Modifiers::default(),
         keyboard: None,
         pointer: None,
+        touch: None,
+        finger: None,
         offset: 0,
         wheel: 0.0,
         data_devices,
         data_device: None,
         ime: ime::Ime::default(),
+        picker: None,
         text_inputs,
         exit: false,
     };
@@ -540,7 +701,8 @@ const USAGE: &str = "usage: subline-terminal [new [NAME] | attach NAME | ls | ki
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] | ["new"] => run(Start::New(None)),
+        [] => run(Start::Pick),
+        ["new"] => run(Start::New(None)),
         ["new", name] => run(Start::New(Some(name.to_string()))),
         ["attach", name] => run(Start::Attach(name.to_string())),
         ["ls"] => list(),

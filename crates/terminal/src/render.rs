@@ -267,7 +267,9 @@ impl Renderer {
         let (cw, ch) = layout.cell;
         if let Some(screen) = screen {
             let cols = screen.cols as usize;
-            for (i, cell) in screen.cells.iter().enumerate() {
+            // Backgrounds first: a wide glyph reaches over the next cell, whose background would
+            // cover its right half.
+            for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
                 let (x, y) = (layout.pad + col * cw, layout.pad + row * ch);
                 let bold = cell.flags & flags::BOLD != 0;
@@ -286,8 +288,11 @@ impl Renderer {
                     bg = palette.cursor;
                     fg = palette.background;
                 }
-                if bg != palette.background {
-                    self.rect((x, y, cw * width, ch), bg);
+                if !front {
+                    if bg != palette.background {
+                        self.rect((x, y, cw * width, ch), bg);
+                    }
+                    continue;
                 }
                 if cursor_here && !block {
                     let t = layout.scale.max(1.0) * 2.0;
