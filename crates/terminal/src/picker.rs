@@ -39,9 +39,22 @@ pub struct Picker {
     /// The session whose end was asked once.
     confirm: Option<String>,
     seeded: bool,
-    /// What the daemon refused (a name taken), until the next key.
+    /// What the daemon refused that was not typed, until the next key.
     error: Option<String>,
+    /// Why what is being typed (a name, the search for a new one) was refused: shown beside it
+    /// while it is mended, and gone once it changes.
+    line_error: Option<String>,
+    /// A rename sent, to come back to as it was typed if the daemon refuses it.
+    sent_rename: Option<(String, String)>,
 }
+
+/// What is being typed on the search line: the new name, or the search.
+fn editing_now(p: &Picker) -> &str {
+    p.renaming.as_ref().map_or(&p.query, |(_, t)| t)
+}
+
+/// Said of a name another session has.
+const TAKEN: &str = "같은 이름의 세션이 있다 · 고쳐서 Enter";
 
 /// `query` (small letters) found in `text` in order, maybe apart: a score, higher for letters
 /// together and at a word's start, and which characters of `text` they are.
@@ -207,6 +220,9 @@ impl Picker {
     pub fn set_sessions(&mut self, sessions: Vec<SessionInfo>) {
         let chosen = self.chosen_name();
         self.sessions = sessions;
+        if self.sent_rename.as_ref().is_some_and(|(_, to)| self.taken(to)) {
+            self.sent_rename = None;
+        }
         let items = self.items();
         let first = match (chosen, std::mem::replace(&mut self.seeded, true)) {
             (Some(name), true) => Some(name),
@@ -220,9 +236,20 @@ impl Picker {
         !self.sessions.is_empty()
     }
 
-    /// What a refused request said, shown until the next key.
+    /// What a refused request said: a rename comes back as it was typed, to be mended; anything
+    /// else is shown until the next key.
     pub fn error(&mut self, text: String) {
-        self.error = Some(text);
+        match self.sent_rename.take() {
+            Some(typed) => {
+                self.renaming = Some(typed);
+                self.line_error = Some(text);
+            }
+            None => self.error = Some(text),
+        }
+    }
+
+    fn taken(&self, name: &str) -> bool {
+        self.sessions.iter().any(|s| s.name == name)
     }
 
     fn query_chars(&self) -> Vec<char> {
@@ -274,15 +301,22 @@ impl Picker {
         self.chosen_session().map(|s| s.name.clone())
     }
 
-    fn new_session(&self) -> Choice {
-        Choice::New(Some(self.query.trim().to_owned()).filter(|n| !n.is_empty()))
+    /// A new session of the name searched for; one taken is refused beside the search, to be
+    /// mended there.
+    fn new_session(&mut self) -> Option<Choice> {
+        let name = Some(self.query.trim().to_owned()).filter(|n| !n.is_empty());
+        if name.as_deref().is_some_and(|n| self.taken(n)) {
+            self.line_error = Some(TAKEN.into());
+            return None;
+        }
+        Some(Choice::New(name))
     }
 
     /// The chosen item taken up: here, or in a new window.
     fn take(&mut self, new_window: bool) -> Option<Choice> {
         self.confirm = None;
         match self.chosen_item() {
-            Item::New => Some(self.new_session()),
+            Item::New => self.new_session(),
             Item::Session(i) => {
                 let s = &self.sessions[i];
                 if s.ended.is_some() {
@@ -319,6 +353,7 @@ impl Picker {
     }
 
     fn search(&mut self, text: &str) {
+        self.line_error = None;
         self.query.push_str(text);
         self.selected = 0;
         self.confirm = None;
@@ -339,7 +374,7 @@ impl Picker {
                 None
             }
             Hit::End => self.end(),
-            Hit::New => Some(self.new_session()),
+            Hit::New => self.new_session(),
             Hit::Back => Some(Choice::Close),
         }
     }
@@ -363,16 +398,37 @@ impl Picker {
             match event.keysym {
                 Keysym::Return | Keysym::KP_Enter => {
                     let (from, to) = (from.clone(), text.trim().to_owned());
+                    if to == from {
+                        self.renaming = None;
+                        self.line_error = None;
+                        return None;
+                    }
+                    // Refused here, the name stays to be mended.
+                    if to.is_empty() {
+                        self.line_error = Some("이름이 비었다 · 쳐서 Enter".into());
+                        return None;
+                    }
+                    if self.taken(&to) {
+                        self.line_error = Some(TAKEN.into());
+                        return None;
+                    }
                     self.renaming = None;
-                    return (!to.is_empty() && to != from).then_some(Choice::Rename { from, to });
+                    self.line_error = None;
+                    self.sent_rename = Some((from.clone(), to.clone()));
+                    return Some(Choice::Rename { from, to });
                 }
-                Keysym::Escape => self.renaming = None,
+                Keysym::Escape => {
+                    self.renaming = None;
+                    self.line_error = None;
+                }
                 Keysym::BackSpace => {
                     text.pop();
+                    self.line_error = None;
                 }
                 _ => {
                     if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && t.chars().all(|c| !c.is_control())) {
                         text.push_str(t);
+                        self.line_error = None;
                     }
                 }
             }
@@ -394,11 +450,13 @@ impl Picker {
             Keysym::Escape if !self.query.is_empty() => {
                 self.query.clear();
                 self.selected = 0;
+                self.line_error = None;
             }
             Keysym::Escape => return Some(Choice::Close),
             Keysym::BackSpace => {
                 self.query.pop();
                 self.selected = 0;
+                self.line_error = None;
             }
             Keysym::Delete => return self.end(),
             // The search filled in to the best found.
@@ -408,7 +466,7 @@ impl Picker {
                     self.selected = 0;
                 }
             }
-            Keysym::n | Keysym::N if m.ctrl => return Some(self.new_session()),
+            Keysym::n | Keysym::N if m.ctrl => return self.new_session(),
             Keysym::r | Keysym::R if m.ctrl => self.start_rename(),
             Keysym::x | Keysym::X if m.ctrl => return self.end(),
             _ => {
@@ -423,7 +481,10 @@ impl Picker {
     /// Typed text (an input method's commit): into the name being edited, or the search.
     pub fn typed(&mut self, text: &str) -> bool {
         match &mut self.renaming {
-            Some((_, name)) => name.push_str(text),
+            Some((_, name)) => {
+                name.push_str(text);
+                self.line_error = None;
+            }
             None => self.search(text),
         }
         true
@@ -485,6 +546,12 @@ impl Picker {
                     c.put(1, right, cols - 1, &does, DIM, Color::Background, 0);
                 }
             }
+        }
+        if let Some(error) = &self.line_error {
+            let said = format!("⚠ {error}");
+            let at = cols.saturating_sub(2 + width(&said)).max(2 + width(editing_now(self)) + 12);
+            c.fill(1, at.saturating_sub(1), cols - 1, Color::Background);
+            c.put(1, at, cols - 1, &said, RED, Color::Background, flags::BOLD);
         }
         if let Some(error) = &self.error {
             c.fill(1, 1, cols - 1, RED);
@@ -770,5 +837,35 @@ mod tests {
         assert!(text.contains("↓ +28"), "{text}");
         let narrow = p.screen(60, 12).text();
         assert!(narrow.last().unwrap().contains("Esc") && !narrow.last().unwrap().contains("고르기"), "keys alone: {narrow:?}");
+    }
+
+    #[test]
+    fn a_name_refused_stays_as_typed_to_be_mended() {
+        let mut p = picker();
+        let typing = |p: &mut Picker, text: &str| {
+            for c in text.chars() {
+                key(p, Keysym::new(c as u32), Some(&c.to_string()), false, false);
+            }
+        };
+        key(&mut p, Keysym::r, Some("\u{12}"), true, false);
+        for _ in 0.."main".len() {
+            key(&mut p, Keysym::BackSpace, None, false, false);
+        }
+        typing(&mut p, "build");
+        assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), None, "taken, refused here");
+        let line = p.screen(100, 30).text()[1].clone();
+        assert!(line.contains("새 이름 › build") && line.contains("같은 이름"), "{line}");
+        typing(&mut p, "2");
+        assert!(!p.screen(100, 30).text()[1].contains("같은 이름"), "gone as it is mended");
+        assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::Rename { from: "main".into(), to: "build2".into() }));
+        // The daemon refuses it after all: back as typed.
+        p.error("the name \"build2\" is taken or empty".into());
+        let line = p.screen(100, 30).text()[1].clone();
+        assert!(line.contains("새 이름 › build2") && line.contains("is taken"), "{line}");
+        key(&mut p, Keysym::Escape, None, false, false);
+        // A new session of a name taken is refused beside the search, which stays.
+        typing(&mut p, "old");
+        assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), None);
+        assert!(p.screen(100, 30).text()[1].contains("찾기 › old") && p.screen(100, 30).text()[1].contains("같은 이름"));
     }
 }

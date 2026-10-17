@@ -1017,7 +1017,7 @@ fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
 }
 
 #[test]
-fn a_name_taken_is_told_on_the_list_until_a_key() {
+fn a_name_taken_stays_as_typed_to_be_mended() {
     let Some(mut rig) = Rig::start("taken") else { return };
     let mut first = rig.open(&["new", "taken"]);
     first.until("the prompt", Win::at_prompt);
@@ -1031,9 +1031,8 @@ fn a_name_taken_is_told_on_the_list_until_a_key() {
         rig.chord(&[key::BACKSPACE]);
     }
     rig.type_text("taken\n");
-    win.until("refused, said", |s| picker_rows(s).iter().any(|r| r.contains("taken") && r.contains("아무 키나")));
-    rig.chord(&[key::ESC]);
-    let s = win.until("put away", |s| !picker_rows(s).iter().any(|r| r.contains("아무 키나")));
-    assert!(!s["picker"].is_null(), "the key did nothing else");
-    assert_eq!(s["name"], "mine");
+    win.until("refused, the name kept", |s| picker_rows(s).iter().any(|r| r.contains("새 이름 › taken") && r.contains("같은 이름")));
+    rig.type_text("2\n");
+    win.until("renamed as mended", |s| s["name"] == "taken2");
+    assert!(state_of(&rig, "taken2").starts_with("attached"));
 }
