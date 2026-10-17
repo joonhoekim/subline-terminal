@@ -38,11 +38,7 @@ pub fn set(lang: Lang) {
 }
 
 pub fn t() -> &'static Words {
-    match NOW.with(Cell::get) {
-        Lang::Ko => &KO,
-        Lang::En => &EN,
-        Lang::Ja => &JA,
-    }
+    words(NOW.with(Cell::get))
 }
 
 pub struct Words {
@@ -158,6 +154,33 @@ pub struct Words {
     pub preview: &'static str,
     pub preview_on: &'static str,
     pub preview_off: &'static str,
+    pub auto_lang: &'static str,
+}
+
+/// A value of `language` in the settings' list: what it is, and words of the screens in it.
+pub fn card(value: &str) -> (String, Vec<String>) {
+    let (name, words) = match (value, resolve(value)) {
+        ("auto", lang) => (format!("{} → {}", t().auto_lang, native(lang)), words(lang)),
+        (_, lang) => (native(lang).to_owned(), words(lang)),
+    };
+    let sample = format!("{} · {} · {} · {} · {}", words.tab_sessions.trim(), words.tab_settings.trim(), words.copy, words.paste, words.new_window);
+    (name, vec![sample])
+}
+
+fn native(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Ko => "한국어",
+        Lang::En => "English",
+        Lang::Ja => "日本語",
+    }
+}
+
+fn words(lang: Lang) -> &'static Words {
+    match lang {
+        Lang::Ko => &KO,
+        Lang::En => &EN,
+        Lang::Ja => &JA,
+    }
 }
 
 pub static KO: Words = Words {
@@ -270,6 +293,7 @@ pub static KO: Words = Words {
     preview: "미리보기",
     preview_on: "미리보기 켜짐 · 고르는 대로 창에 (P 끄기)",
     preview_off: "미리보기 꺼짐 · P를 누르면 고르는 대로 창에",
+    auto_lang: "환경을 따른다(LC_ALL, LC_MESSAGES, LANG)",
 };
 
 pub static EN: Words = Words {
@@ -382,6 +406,7 @@ pub static EN: Words = Words {
     preview: "preview",
     preview_on: "Preview on · the window follows the choice (P: off)",
     preview_off: "Preview off · P shows the choice on the window",
+    auto_lang: "Follow the environment (LC_ALL, LC_MESSAGES, LANG)",
 };
 
 pub static JA: Words = Words {
@@ -494,6 +519,7 @@ pub static JA: Words = Words {
     preview: "プレビュー",
     preview_on: "プレビュー オン · 選ぶたびにウィンドウへ (P でオフ)",
     preview_off: "プレビュー オフ · P で選ぶたびにウィンドウへ",
+    auto_lang: "環境に従う(LC_ALL、LC_MESSAGES、LANG)",
 };
 
 #[cfg(test)]

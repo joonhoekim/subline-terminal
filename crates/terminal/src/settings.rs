@@ -171,15 +171,30 @@ impl Gallery {
     }
 }
 
+/// Chosen from a list of them all rather than stepped through: the themes, and choices of more
+/// than three.
+fn listed(kind: Kind) -> bool {
+    match kind {
+        Kind::Theme | Kind::Scheme => true,
+        Kind::Choice(choices) => choices.len() > 3,
+        _ => false,
+    }
+}
+
 fn names(what: Kind) -> Vec<String> {
     match what {
         Kind::Scheme => crate::schemes::names(),
+        Kind::Choice(choices) => choices.iter().map(|c| c.to_string()).collect(),
         _ => crate::prompt::names(),
     }
 }
 
-/// A theme's card in the list: its about, then how it draws, a line each.
+/// A card in the list: what it is, then how it looks, a line each.
 fn card(what: Kind, name: &str) -> (String, Vec<String>) {
+    if let Kind::Choice(choices) = what {
+        // The languages' list shows each in its own words.
+        return if choices == config::LANGUAGES { crate::lang::card(name) } else { (String::new(), Vec::new()) };
+    }
     if matches!(what, Kind::Scheme) {
         return match crate::schemes::load(name) {
             Ok(s) => (s.about.clone(), s.sample().split('\n').map(str::to_owned).collect()),
@@ -333,7 +348,7 @@ impl Settings {
     fn edit(&mut self) -> Option<Done> {
         let e = self.chosen()?;
         match e.kind {
-            Kind::Theme | Kind::Scheme => {
+            kind if listed(kind) => {
                 let now = self.shown(e).0;
                 let selected = names(e.kind).iter().position(|n| *n == now).unwrap_or(0);
                 self.gallery = Some(Gallery { what: e.kind, query: String::new(), selected, preview: false });
@@ -577,7 +592,11 @@ impl Settings {
     /// The search line's text and where its cursor is.
     pub fn line(&self) -> (String, usize) {
         if let Some(g) = &self.gallery {
-            let label = if matches!(g.what, Kind::Scheme) { t().scheme_search } else { t().theme_search };
+            let label = match g.what {
+                Kind::Scheme => t().scheme_search,
+                Kind::Theme => t().theme_search,
+                _ => t().search,
+            };
             return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
         }
         let (label, text) = match (&self.editing, self.recording) {
@@ -775,13 +794,13 @@ impl Settings {
             c.put(r, x, end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
             r += 2;
             let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
-                Kind::Theme | Kind::Scheme => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
+                kind if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
                 Kind::Number { .. } | Kind::Choice(_) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
                 Kind::Bool => vec![("Enter", t().switch, Hit::Edit)],
                 Kind::Keys => vec![("Enter", t().record, Hit::Edit), ("^X", t().turn_off, Hit::Off)],
                 _ => vec![("Enter", t().mend, Hit::Edit)],
             };
-            if matches!(e.kind, Kind::Choice(_)) {
+            if matches!(e.kind, Kind::Choice(_)) && !listed(e.kind) {
                 buttons[0].1 = t().previous;
                 buttons[1].1 = t().next;
             }
@@ -1137,6 +1156,23 @@ mod tests {
         assert_eq!(key(&mut s, Keysym::p, Some("p"), Modifiers::default()), None);
         assert_eq!(s.gallery.as_ref().unwrap().query, "rop");
         assert!(matches!(key(&mut s, Keysym::p, Some("\u{10}"), Modifiers { ctrl: true, ..Default::default() }), Some(Done::Preview(Some(_)))), "Ctrl+P always");
+    }
+
+    #[test]
+    fn a_choice_of_more_than_three_is_chosen_from_a_list_each_in_its_words() {
+        let (mut s, path) = page("[window]\ndecorations = \"none\"\n");
+        choose(&mut s, "window.decorations");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert!(s.gallery.is_none(), "two: Enter steps");
+        choose(&mut s, "language");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let mut c = Canvas::<Hit>::new(100, 40);
+        s.draw(&mut c, 3);
+        let text: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(text.contains("English") && text.contains("Sessions · Settings") && text.contains("日 本 語"), "{text}");
+        typing(&mut s, "ja");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("language = \"ja\""));
     }
 
     #[test]

@@ -56,6 +56,8 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
     Knob { key, about, kind, default, unit }
 }
 
+pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
+
 pub const KNOBS: &[Knob] = &[
     knob("font", Kind::Text, "", "", "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono"),
     knob("size", Kind::Number { min: 6.0, max: 72.0 }, "14", "px", "The text's size, logical pixels"),
@@ -81,7 +83,7 @@ pub const KNOBS: &[Knob] = &[
         "",
         "The shell's prompt (bash): shell keeps the one bash's own setup makes (starship and the like), else a theme the terminal draws (Enter on the page lists them, drawn)",
     ),
-    knob("language", Kind::Choice(&["auto", "ko", "en", "ja"]), "\"auto\"", "", "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)"),
+    knob("language", Kind::Choice(LANGUAGES), "\"auto\"", "", "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob("window.opacity", Kind::Number { min: 0.1, max: 1.0 }, "1", "", "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)"),
 ];
