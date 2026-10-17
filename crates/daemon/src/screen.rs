@@ -57,7 +57,7 @@ fn cell(c: &TermCell, links: &mut Vec<String>) -> Cell {
             out |= to;
         }
     }
-    let link = c.hyperlink().map(|h| match links.iter().position(|l| l == h.uri()) {
+    let link = c.hyperlink().filter(|h| h.uri() != crate::notes::PROMPT).map(|h| match links.iter().position(|l| l == h.uri()) {
         Some(i) => i as u16,
         None => {
             links.push(h.uri().to_owned());

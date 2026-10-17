@@ -3,6 +3,7 @@
 //! to it gets the screen it looks at and sends what is typed.
 
 mod dump;
+mod lines;
 mod notes;
 mod pty;
 mod screen;
@@ -40,7 +41,7 @@ const FRAME: Duration = Duration::from_millis(16);
 /// asked for.
 enum Ev {
     Term(Event),
-    Notify(String, String),
+    Found(notes::Found),
 }
 
 type Events = mpsc::Sender<(u64, Ev)>;
@@ -74,6 +75,8 @@ struct Session {
     active_ms: u64,
     /// The colours of the window that last told them, for programs that ask.
     colors: proto::Colors,
+    /// The folder the shell said it is in (OSC 7).
+    cwd: Option<std::path::PathBuf>,
 }
 
 impl Session {
@@ -168,7 +171,7 @@ impl Daemon {
     fn read(&self, id: u64, term: &Arc<FairMutex<Term<Proxy>>>, mut pty: pty::Pty) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
         let proxy = Proxy { session: id, events: self.events.clone() };
         let events = self.events.clone();
-        pty.notify_to(move |title, body| drop(events.send((id, Ev::Notify(title, body)))));
+        pty.found_to(move |found| drop(events.send((id, Ev::Found(found)))));
         let reader = EventLoop::new(term.clone(), proxy, pty, true, false)?;
         let sender = reader.channel();
         Ok((sender, reader.spawn()))
@@ -194,6 +197,7 @@ impl Daemon {
             ended: None,
             active_ms: now_ms(),
             colors: proto::Colors::default(),
+            cwd: None,
         });
         Ok(id)
     }
@@ -271,6 +275,7 @@ impl Daemon {
                 ended: v.ended,
                 active_ms: v.active_ms,
                 colors: proto::Colors::default(),
+                cwd: None,
             };
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
@@ -399,6 +404,23 @@ impl Daemon {
                     reply(self, Notice::Error(format!("no session {from}")));
                 }
             }
+            Request::Find { query } => {
+                let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::find(&s.term.lock(), &query));
+                reply(self, Notice::Found(found.unwrap_or_default()));
+            }
+            Request::Prompts => {
+                let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::prompts(&s.term.lock()));
+                reply(self, Notice::Prompts(found.unwrap_or_default()));
+            }
+            Request::CommandOutput { below } => {
+                let text = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::command_output(&s.term.lock(), below));
+                reply(self, Notice::CommandOutput(text.unwrap_or_default()));
+            }
+            Request::Cwd => {
+                let s = current.and_then(|id| self.sessions.iter().find(|s| s.id == id));
+                let cwd = s.and_then(|s| s.cwd.clone().or_else(|| std::fs::read_link(format!("/proc/{}/cwd", s.pid)).ok()));
+                reply(self, Notice::Cwd(cwd));
+            }
             Request::Colors(colors) => {
                 if let Some(s) = current.and_then(|id| self.session(id)) {
                     s.colors = colors;
@@ -440,7 +462,11 @@ impl Daemon {
         let Some(s) = self.session(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
-            Ev::Notify(title, body) => return self.tell_attached(id, Notice::Notify { title, body }),
+            Ev::Found(notes::Found::Notify(title, body)) => return self.tell_attached(id, Notice::Notify { title, body }),
+            Ev::Found(notes::Found::Cwd(path)) => {
+                s.cwd = Some(path);
+                return;
+            }
         };
         match event {
             Event::Wakeup => {

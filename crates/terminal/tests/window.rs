@@ -620,3 +620,70 @@ fn ctrl_click_and_holding_open_links() {
     rig::wait("the hyperlink opened", || opened().lines().any(|l| l == "https://hyper.example/").then_some(()));
     assert!(win.state().unwrap()["copied"].is_null(), "opened, not copied");
 }
+
+#[test]
+fn finding_goes_to_each_match_and_esc_stops() {
+    let Some((rig, win)) = shell("find") else { return };
+    rig.type_text("for i in 1 2 3; do echo needle-$i; seq 1 60; done\n");
+    win.until("the output", |s| Win::has_line(s, "60") && Win::at_prompt(s));
+    rig.chord(&[key::CTRL, key::SHIFT, key::F]);
+    win.until("the bar", |s| !s["find"].is_null());
+    rig.type_text("needle-");
+    // The command line has it too.
+    let s = win.until("four found", |s| s["find"][1] == 4);
+    assert_eq!(s["find"][0], "needle-");
+    let s = win.until("the newest shown", |s| s["offset"].as_u64() > Some(0) && s["offset"] == s["shown_offset"]);
+    assert!(Win::has_line(&s, "needle-3"), "{:?}", Win::lines(&s));
+    rig.chord(&[key::ENTER]);
+    win.until("the next one up", |s| s["find"][2] == 1 && Win::has_line(s, "needle-2") && s["offset"] == s["shown_offset"]);
+    rig.chord(&[key::SHIFT, key::ENTER]);
+    win.until("back down", |s| s["find"][2] == 0 && Win::has_line(s, "needle-3"));
+    rig.chord(&[key::ESC]);
+    win.until("the bar gone", |s| s["find"].is_null());
+    rig.type_text("echo typed\n");
+    win.until("keys to the shell again", |s| Win::has_line(s, "typed"));
+}
+
+#[test]
+fn prompts_marked_by_the_shell_to_jump_between_and_copy_an_output() {
+    let Some((rig, win)) = shell("prompts") else { return };
+    std::fs::write(rig.dir.join("home/int.sh"), rig.cli(&["shell-integration", "bash"])).unwrap();
+    rig.type_text(". ~/int.sh\n");
+    rig.type_text("clear\n");
+    rig.type_text("seq 1 80\n");
+    rig.type_text("echo out-a; echo out-b\n");
+    rig.type_text("seq 100 140\n");
+    win.until("the output", |s| Win::has_line(s, "140") && Win::at_prompt(s));
+    rig.chord(&[key::CTRL, key::SHIFT, key::Y]);
+    win.until("the last output copied", |s| s["copied"].as_str().is_some_and(|t| t.starts_with("100\n101\n") && t.ends_with("\n140")));
+    rig.chord(&[key::CTRL, key::SHIFT, key::Z]);
+    let s = win.until("a prompt at the top", |s| s["offset"].as_u64() > Some(0) && s["offset"] == s["shown_offset"] && Win::lines(s)[0].starts_with("$ "));
+    let first = Win::lines(&s)[0].clone();
+    assert_eq!(first, "$ seq 100 140", "the last command's prompt, just out of sight");
+    rig.chord(&[key::CTRL, key::SHIFT, key::Z]);
+    win.until("the one above", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == "$ echo out-a; echo out-b");
+    rig.chord(&[key::CTRL, key::SHIFT, key::Z]);
+    win.until("and above", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == "$ seq 1 80");
+    rig.chord(&[key::CTRL, key::SHIFT, key::X]);
+    rig.chord(&[key::CTRL, key::SHIFT, key::X]);
+    win.until("down again", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == "$ echo out-a; echo out-b");
+    rig.chord(&[key::CTRL, key::SHIFT, key::X]);
+    win.until("and down", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == first);
+    rig.chord(&[key::CTRL, key::SHIFT, key::X]);
+    win.until("at the bottom", |s| s["offset"] == 0);
+}
+
+#[test]
+fn a_new_window_opens_in_the_sessions_folder() {
+    let Some((rig, win)) = shell("cwd") else { return };
+    std::fs::create_dir_all(rig.dir.join("home/somewhere")).unwrap();
+    rig.type_text("cd ~/somewhere\n");
+    win.until("there", |s| Win::lines(s).iter().filter(|l| *l == "$").count() == 1 && Win::lines(s).iter().any(|l| l.contains("cd ~/somewhere")));
+    rig.chord(&[key::CTRL, key::SHIFT, key::N]);
+    // The new window takes the probe over.
+    win.until("the new window", |s| s["name"] != "cwd" && Win::at_prompt(s));
+    rig::wait("it to have the keys", || rig.window().map(|_| ()));
+    std::thread::sleep(Duration::from_millis(300));
+    rig.type_text("pwd\n");
+    win.until("in the same folder", |s| Win::lines(s).iter().any(|l| l.ends_with("/home/somewhere")));
+}

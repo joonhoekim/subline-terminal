@@ -39,6 +39,8 @@ pub struct State {
     /// The title bar's close button, when the window draws a bar.
     pub close: Option<(f32, f32, f32, f32)>,
     pub selection: Option<String>,
+    /// The find bar: what is looked for, how many were found, which is shown.
+    pub find: Option<(String, usize, usize)>,
     pub copied: Option<String>,
     /// What this window made the primary selection.
     pub primary: Option<String>,
@@ -83,6 +85,7 @@ impl App {
             sharp: self.sharp,
             badge: self.badge().map(|b| logical(b.rect, self.scale)),
             close: self.bar().map(|(_, c)| logical(c.rect, self.scale)),
+            find: self.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.copied.as_ref().map(|(_, text)| text.clone()),
             primary: self.primary_text.as_ref().map(|(_, text)| text.clone()),

@@ -4,6 +4,7 @@
 mod bindings;
 mod clipboard;
 mod config;
+mod find;
 mod font;
 mod ime;
 mod keys;
@@ -170,6 +171,10 @@ struct App {
     asked_above: bool,
     /// Output came while looking back, and has not been seen.
     unseen: bool,
+    /// The find bar, while it is up.
+    find: Option<find::Find>,
+    /// A jump to a prompt waiting for the daemon's prompts: up, or down.
+    pending_jump: Option<bool>,
     scroller: scroll::Scroller,
     /// The zoomed page moved about by a finger, across and down, as paper: `px` is minus the pan.
     panner: [scroll::Scroller; 2],
@@ -280,7 +285,87 @@ impl App {
 
     fn labels(&self) -> Vec<render::Label> {
         let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
-        bar.chain(self.badge()).collect()
+        bar.chain(self.badge()).chain(self.find_bar()).collect()
+    }
+
+    /// The find bar at the top right while finding.
+    fn find_bar(&self) -> Option<render::Label> {
+        let text = self.find.as_ref().filter(|_| self.picker.is_none())?.label();
+        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let (bw, _) = self.buffer_size();
+        let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 + 2.0) * cw).max(24.0 * cw).min(bw as f32);
+        let pad = PAD * self.scale as f32;
+        let p = &self.palette;
+        Some(render::Label { text, rect: (bw as f32 - w - pad, pad + self.bar_height(), w, ch * 1.6), bg: p.rgb(subline_terminal_proto::Color::Indexed(8)), fg: p.foreground, bold: false })
+    }
+
+    /// Keys while the find bar is up.
+    fn find_key(&mut self, event: &KeyEvent) {
+        let shift = self.modifiers.shift;
+        let Some(find) = &mut self.find else { return };
+        let mut search = None;
+        match event.keysym {
+            Keysym::Escape => self.find = None,
+            Keysym::Return | Keysym::KP_Enter => {
+                let n = find.matches.len();
+                if n > 0 {
+                    find.current = if shift { (find.current + n - 1) % n } else { (find.current + 1) % n };
+                }
+                self.show_found();
+            }
+            Keysym::BackSpace => {
+                find.query.pop();
+                search = Some(find.query.clone());
+            }
+            _ => {
+                if let Some(t) = event.utf8.as_deref().filter(|t| !t.is_empty() && !t.chars().any(char::is_control)) {
+                    find.query.push_str(t);
+                    search = Some(find.query.clone());
+                }
+            }
+        }
+        if let Some(query) = search {
+            self.send(Request::Find { query });
+        }
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
+    /// Scrolls to the match shown when it is out of sight.
+    fn show_found(&mut self) {
+        let Some(m) = self.find.as_ref().and_then(find::Find::shown) else { return };
+        self.show_line(m.line, false);
+    }
+
+    /// Scrolls so that line `up` (up from the bottom) is in sight: at the top when asked, else
+    /// in the middle unless it is already shown.
+    fn show_line(&mut self, up: usize, at_top: bool) {
+        let Some(screen) = &self.screen else { return };
+        let rows = (screen.rows - screen.above) as usize;
+        let offset = if at_top {
+            up.saturating_sub(rows - 1)
+        } else if up >= self.offset && up < self.offset + rows {
+            return;
+        } else {
+            up.saturating_sub(rows / 2)
+        };
+        let offset = offset.min(screen.history);
+        self.scroller.jump(offset as f64 * self.fonts.cell_height as f64 - self.scroller.px, self.max_scroll());
+        self.follow_scroll();
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
+    /// The prompts came: to the one above the view's top, or below it.
+    fn jump_to_prompt(&mut self, prompts: Vec<usize>) {
+        let (Some(up), Some(screen)) = (self.pending_jump.take(), &self.screen) else { return };
+        let top = self.offset + (screen.rows - screen.above) as usize - 1;
+        let target = if up { prompts.iter().copied().filter(|&l| l > top).min() } else { prompts.iter().copied().filter(|&l| l < top).max() };
+        match target {
+            Some(line) => self.show_line(line, true),
+            None if !up => self.to_bottom(),
+            None => {}
+        }
     }
 
     /// Whether a surface point falls in a rectangle of buffer pixels.
@@ -338,6 +423,7 @@ impl App {
         let picked = self.picker.as_ref().map(|p| p.screen(grid.cols, grid.rows));
         let screen = picked.as_ref().or(self.screen.as_ref());
         let selected = self.selection.filter(|_| picked.is_none()).zip(screen).map(|(sel, screen)| sel.span(screen));
+        let found = self.find.as_ref().zip(screen.filter(|_| picked.is_none())).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
         let sharp = self.sharp && self.pinch.is_none() && self.zoom != 1.0;
         let (layout, view, fonts) = if sharp {
             let z = self.zoom;
@@ -357,7 +443,7 @@ impl App {
             (layout, (self.zoom, self.pan.0, self.pan.1), &mut self.fonts)
         };
         let cursor_on = self.blink_on || picked.is_some();
-        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, cursor_on, &self.ime.preedit, selected, view, &labels);
+        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, cursor_on, &self.ime.preedit, selected, &found, view, &labels);
         gpu.swap();
         self.frames += 1;
         self.frame_pending = true;
@@ -428,6 +514,26 @@ impl App {
                 }
             }
             Notice::Clipboard(text) => self.set_clipboard(text),
+            Notice::Found(matches) => {
+                if let Some(find) = &mut self.find {
+                    find.matches = matches;
+                    find.current = 0;
+                    self.show_found();
+                    self.changed(qh);
+                }
+            }
+            Notice::Prompts(prompts) => self.jump_to_prompt(prompts),
+            Notice::CommandOutput(text) => self.set_clipboard(text),
+            Notice::Cwd(cwd) => {
+                let mut new = std::process::Command::new(&self.exe.0);
+                new.arg("new");
+                if let Some(cwd) = cwd.filter(|d| d.is_dir()) {
+                    new.current_dir(cwd);
+                }
+                if let Ok(mut child) = new.spawn() {
+                    std::thread::spawn(move || child.wait());
+                }
+            }
             Notice::Notify { title, body } => self.notify(title, body),
             Notice::Bell => self.notify(String::new(), "벨".into()),
             Notice::Hello { .. } => {}
@@ -555,7 +661,11 @@ impl App {
             self.changed(&qh);
             return;
         }
-        if let Some(action) = self.config.keys.action(event.keysym, &m)
+        let action = self.config.keys.action(event.keysym, &m);
+        if self.find.is_some() && action != Some(bindings::Action::Find) {
+            return self.find_key(event);
+        }
+        if let Some(action) = action
             && self.perform(action)
         {
             return;
@@ -574,10 +684,22 @@ impl App {
             Action::FontBigger => self.set_font_size(self.font_size + FONT_STEP, &qh),
             Action::FontSmaller => self.set_font_size(self.font_size - FONT_STEP, &qh),
             Action::FontReset => self.set_font_size(self.config.size, &qh),
-            Action::NewWindow => {
-                if let Ok(exe) = std::env::current_exe() {
-                    let _ = std::process::Command::new(exe).arg("new").spawn().map(|mut c| std::thread::spawn(move || c.wait()));
-                }
+            // In the session's folder, once the daemon tells it.
+            Action::NewWindow => self.send(Request::Cwd),
+            Action::Find => {
+                self.find = match self.find.take() {
+                    Some(_) => None,
+                    None => Some(find::Find::default()),
+                };
+                self.changed(&qh);
+            }
+            Action::PreviousCommand | Action::NextCommand => {
+                self.pending_jump = Some(action == Action::PreviousCommand);
+                self.send(Request::Prompts);
+            }
+            Action::CopyOutput => {
+                let below = self.offset;
+                self.send(Request::CommandOutput { below });
             }
             Action::PickSession => self.pick(),
             Action::CloseWindow => {
@@ -692,6 +814,11 @@ impl App {
         if let Some(picker) = &mut self.picker {
             picker.typed(&String::from_utf8_lossy(&bytes));
             return;
+        }
+        if let Some(find) = &mut self.find {
+            find.query.push_str(&String::from_utf8_lossy(&bytes));
+            let query = find.query.clone();
+            return self.send(Request::Find { query });
         }
         if self.offset != 0 || self.scroller.px != 0.0 {
             self.scroller.reset();
@@ -1440,6 +1567,8 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         offset: 0,
         asked_above: false,
         unseen: false,
+        find: None,
+        pending_jump: None,
         scroller: scroll::Scroller::default(),
         panner: Default::default(),
         wheel: 0.0,
@@ -1527,7 +1656,18 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str = "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE]]";
+const USAGE: &str =
+    "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
+
+/// For `eval "$(subline-terminal shell-integration bash)"` in ~/.bashrc: the prompts marked
+/// (OSC 133) for jumping between commands and copying one's output, and the folder told
+/// (OSC 7) for new windows to open in.
+const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [[ "$PS1" != *'133;A'* ]]; then
+    __subline_terminal_cwd() { printf '\e]7;file://%s%s\a' "${HOSTNAME:-}" "${PWD// /%20}"; }
+    PROMPT_COMMAND="__subline_terminal_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+    PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
+fi
+"#;
 
 /// The settings file's warnings; none is success.
 fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
@@ -1551,6 +1691,10 @@ fn main() {
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),
         ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
+        ["shell-integration", "bash"] => {
+            print!("{BASH}");
+            Ok(())
+        }
         ["config", "schema"] => {
             print!("{}", config::schema());
             Ok(())

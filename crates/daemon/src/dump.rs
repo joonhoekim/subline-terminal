@@ -90,6 +90,7 @@ pub fn dump<T>(term: &Term<T>, title: &str) -> Vec<u8> {
         out.push_str("\x1b[?1049h\x1b[H");
     }
     let mut pen = Cell::default();
+    let mut link: Option<alacritty_terminal::term::cell::Hyperlink> = None;
     out.push_str("\x1b[0m");
     let first = if mode.contains(TermMode::ALT_SCREEN) { 0 } else { -history };
     for line in first..rows as i32 {
@@ -109,16 +110,31 @@ pub fn dump<T>(term: &Term<T>, title: &str) -> Vec<u8> {
                 out.push_str(&sgr(cell));
                 pen = cell.clone();
             }
+            if cell.hyperlink() != link {
+                link = cell.hyperlink();
+                match &link {
+                    Some(h) => {
+                        let _ = write!(out, "\x1b]8;id={};{}\x1b\\", h.id(), h.uri());
+                    }
+                    None => out.push_str("\x1b]8;;\x1b\\"),
+                }
+            }
             out.push(cell.c);
             out.extend(cell.zerowidth().into_iter().flatten());
         }
         if !wrapped && line + 1 < rows as i32 {
+            if link.take().is_some() {
+                out.push_str("\x1b]8;;\x1b\\");
+            }
             if !same_style(&pen, &Cell::default()) {
                 out.push_str("\x1b[0m");
                 pen = Cell::default();
             }
             out.push_str("\r\n");
         }
+    }
+    if link.is_some() {
+        out.push_str("\x1b]8;;\x1b\\");
     }
     out.push_str("\x1b[0m");
     let cursor = grid.cursor.point;
@@ -222,5 +238,17 @@ mod tests {
         assert!(b.mode().contains(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC));
         assert_eq!(b.grid()[Line(0)][Column(0)].underline_color(), a.grid()[Line(0)][Column(0)].underline_color());
         assert!(a.grid()[Line(0)][Column(0)].underline_color().is_some());
+    }
+
+    #[test]
+    fn links_and_prompts_go_across() {
+        let a = term(30, 4, b"\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\ls \x1b]8;;https://x.org/\x1b\\x\x1b]8;;\x1b\\");
+        let b = term(30, 4, &dump(&a, ""));
+        let uri = |t: &Term<VoidListener>, c: usize| t.grid()[Line(0)][Column(c)].hyperlink().map(|h| h.uri().to_owned());
+        for c in [0, 1, 2, 5] {
+            assert_eq!(uri(&b, c), uri(&a, c), "column {c}");
+        }
+        assert_eq!(uri(&b, 0).as_deref(), Some("subline-terminal:prompt"));
+        assert_eq!(uri(&b, 5).as_deref(), Some("https://x.org/"));
     }
 }

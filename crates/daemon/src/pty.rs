@@ -85,6 +85,7 @@ impl Pty {
             .stderr(Stdio::from(slave))
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
+            .env("TERM_PROGRAM", "subline-terminal")
             .env_remove("XDG_ACTIVATION_TOKEN")
             .env_remove("DESKTOP_STARTUP_ID");
         if let Some(cwd) = cwd.filter(|d| d.is_dir()) {
@@ -116,13 +117,13 @@ impl Pty {
         let sig_id = pipe::register(SIGCHLD, sender)?;
         signals.set_nonblocking(true)?;
         let file = File::from(master);
-        let output = Output { file: file.try_clone()?, scan: crate::notes::Scan::default(), notify: None };
+        let output = Output { file: file.try_clone()?, scan: crate::notes::Scan::default(), found: None, raw: Vec::new(), pending: Vec::new() };
         Ok(Self { file, output, pid, signals, sig_id })
     }
 
-    /// Where the notifications the program asks for go.
-    pub fn notify_to(&mut self, f: impl FnMut(String, String) + Send + 'static) {
-        self.output.notify = Some(Box::new(f));
+    /// Where what the output tells beside the terminal (notifications, the folder) goes.
+    pub fn found_to(&mut self, f: impl FnMut(crate::notes::Found) + Send + 'static) {
+        self.output.found = Some(Box::new(f));
     }
 
     pub fn fd(&self) -> RawFd {
@@ -169,19 +170,35 @@ impl Drop for Pty {
     }
 }
 
-/// The program's output as the terminal reads it, looked through for notifications.
+/// The program's output as the terminal reads it, looked through by `notes::Scan`.
 pub struct Output {
     file: File,
     scan: crate::notes::Scan,
-    notify: Option<Box<dyn FnMut(String, String) + Send>>,
+    found: Option<Box<dyn FnMut(crate::notes::Found) + Send>>,
+    raw: Vec<u8>,
+    /// Scanned and not yet read by the terminal.
+    pending: Vec<u8>,
 }
 
 impl Read for Output {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.file.read(buf)?;
-        if let Some(notify) = &mut self.notify {
-            self.scan.feed(&buf[..n], &mut |title, body| notify(title, body));
+        // An escape held back whole leaves nothing to give yet: read on.
+        while self.pending.is_empty() {
+            self.raw.resize(buf.len().max(1), 0);
+            let n = self.file.read(&mut self.raw)?;
+            if n == 0 {
+                return Ok(0);
+            }
+            let found = &mut self.found;
+            self.scan.feed(&self.raw[..n], &mut self.pending, &mut |f| {
+                if let Some(found) = found {
+                    found(f);
+                }
+            });
         }
+        let n = buf.len().min(self.pending.len());
+        buf[..n].copy_from_slice(&self.pending[..n]);
+        self.pending.drain(..n);
         Ok(n)
     }
 }

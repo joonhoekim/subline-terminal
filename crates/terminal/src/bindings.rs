@@ -20,6 +20,10 @@ pub enum Action {
     ScrollBottom,
     SelectAll,
     OpenConfig,
+    Find,
+    PreviousCommand,
+    NextCommand,
+    CopyOutput,
 }
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
@@ -39,6 +43,10 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
     (Action::OpenConfig, "open-config", "Opens the settings file", &["Ctrl+Shift+,"]),
+    (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F"]),
+    (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
+    (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
+    (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,10 +168,10 @@ impl Default for Keymap {
 }
 
 impl Keymap {
-    /// The action's keys from now on; none turns it off.
+    /// The action's keys from now on, before any default that has them too; none turns it off.
     pub fn set(&mut self, action: Action, combos: Vec<Combo>) {
         self.0.retain(|(_, a)| *a != action);
-        self.0.extend(combos.into_iter().map(|c| (c, action)));
+        self.0.splice(0..0, combos.into_iter().map(|c| (c, action)));
     }
 
     pub fn action(&self, sym: Keysym, m: &Modifiers) -> Option<Action> {

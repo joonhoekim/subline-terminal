@@ -1,10 +1,23 @@
-//! Desktop notifications programs ask for, which the terminal's parser leaves alone: OSC 9
-//! (iTerm2), 777 (urxvt's `notify`) and 99 (kitty), picked out of the output as it is read.
+//! What the terminal's parser leaves alone, picked out of the output as it is read:
+//! notifications (OSC 9 of iTerm2, 777 of urxvt's `notify`, 99 of kitty), the shell's folder
+//! (OSC 7), and its prompts (OSC 133), which are written on into the stream as a hyperlink of
+//! our own so the terminal keeps them on the prompt's cells, through scrolling and reflow.
 
-/// An OSC longer than this is not a notification and is let go.
+/// An OSC longer than this is not one of ours and is let through.
 const LONGEST: usize = 4096;
 
-#[derive(Default)]
+/// The hyperlink a prompt's cells carry.
+pub const PROMPT: &str = "subline-terminal:prompt";
+const PROMPT_START: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt\x1b\\";
+const PROMPT_END: &[u8] = b"\x1b]8;;\x1b\\";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    Notify(String, String),
+    Cwd(std::path::PathBuf),
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum State {
     #[default]
     Ground,
@@ -16,59 +29,100 @@ enum State {
 #[derive(Default)]
 pub struct Scan {
     state: State,
-    osc: Vec<u8>,
+    /// The escape being read, held back until it is known whether it passes as it is.
+    held: Vec<u8>,
     /// kitty's title waiting for its body.
     title: Option<String>,
+    /// A prompt's mark is open: the shell's next mark or line ends it.
+    prompt: bool,
 }
 
 impl Scan {
-    /// Reads output on, telling each notification found as (title, body).
-    pub fn feed(&mut self, bytes: &[u8], found: &mut impl FnMut(String, String)) {
+    /// Reads output on into `out`, the stream the terminal is to see, telling what was found.
+    pub fn feed(&mut self, bytes: &[u8], out: &mut Vec<u8>, found: &mut impl FnMut(Found)) {
         for &b in bytes {
-            self.state = match (std::mem::take(&mut self.state), b) {
-                (State::Ground, 0x1b) => State::Esc,
-                (State::Ground, _) => State::Ground,
+            match (self.state, b) {
+                (State::Ground, 0x1b) => {
+                    self.held.push(b);
+                    self.state = State::Esc;
+                }
+                (State::Ground, b'\r' | b'\n') if self.prompt => {
+                    self.prompt = false;
+                    out.extend_from_slice(PROMPT_END);
+                    out.push(b);
+                }
+                (State::Ground, _) => out.push(b),
                 (State::Esc, b']') => {
-                    self.osc.clear();
-                    State::Osc
+                    self.held.push(b);
+                    self.state = State::Osc;
                 }
-                (State::Esc, 0x1b) => State::Esc,
-                (State::Esc, _) => State::Ground,
+                // Another escape begins: the first goes on alone.
+                (State::Esc, 0x1b) => out.append(&mut std::mem::replace(&mut self.held, vec![b])),
+                (State::Esc, _) => {
+                    self.held.push(b);
+                    out.append(&mut self.held);
+                    self.state = State::Ground;
+                }
                 (State::Osc, 0x07) => {
-                    self.end(found);
-                    State::Ground
+                    self.held.push(b);
+                    self.end(self.held.len() - 1, out, found);
                 }
-                (State::Osc, 0x1b) => State::OscEsc,
-                (State::Osc, 0x18 | 0x1a) => State::Ground,
-                (State::Osc, b) => {
-                    if self.osc.len() < LONGEST {
-                        self.osc.push(b);
-                        State::Osc
-                    } else {
-                        State::Ground
-                    }
+                (State::Osc, 0x1b) => {
+                    self.held.push(b);
+                    self.state = State::OscEsc;
+                }
+                (State::Osc, _) if self.held.len() < LONGEST => self.held.push(b),
+                (State::Osc, _) => {
+                    self.held.push(b);
+                    out.append(&mut self.held);
+                    self.state = State::Ground;
                 }
                 (State::OscEsc, b'\\') => {
-                    self.end(found);
-                    State::Ground
+                    self.held.push(b);
+                    self.end(self.held.len() - 2, out, found);
                 }
-                (State::OscEsc, b']') => {
-                    self.osc.clear();
-                    State::Osc
+                (State::OscEsc, _) => {
+                    // Not a string terminator: the OSC was cut short by another escape.
+                    self.held.push(b);
+                    out.append(&mut self.held);
+                    self.state = State::Ground;
                 }
-                (State::OscEsc, _) => State::Ground,
-            };
+            }
         }
     }
 
-    fn end(&mut self, found: &mut impl FnMut(String, String)) {
-        let text = String::from_utf8_lossy(&self.osc).into_owned();
-        if let Some(note) = self.parse(&text) {
-            found(note.0, note.1);
+    /// An OSC ended: the body is `held[2..body_end]`.
+    fn end(&mut self, body_end: usize, out: &mut Vec<u8>, found: &mut impl FnMut(Found)) {
+        self.state = State::Ground;
+        let text = String::from_utf8_lossy(&self.held[2..body_end]).into_owned();
+        let mut held = std::mem::take(&mut self.held);
+        match text.split_once(';').map_or((text.as_str(), ""), |(c, r)| (c, r)) {
+            ("133", rest) => {
+                let open = rest.starts_with('A');
+                if self.prompt {
+                    out.extend_from_slice(PROMPT_END);
+                }
+                if open {
+                    out.extend_from_slice(PROMPT_START);
+                }
+                self.prompt = open;
+            }
+            ("7", rest) => {
+                if let Some(path) = cwd(rest) {
+                    found(Found::Cwd(path));
+                }
+                out.append(&mut held);
+            }
+            _ => {
+                if let Some((title, body)) = self.notification(&text) {
+                    found(Found::Notify(title, body));
+                }
+                out.append(&mut held);
+            }
         }
     }
 
-    fn parse(&mut self, osc: &str) -> Option<(String, String)> {
+    fn notification(&mut self, osc: &str) -> Option<(String, String)> {
         let (code, rest) = osc.split_once(';')?;
         match code {
             // ConEmu's OSC 9 has numbered commands (9;4 is progress); iTerm2's is the text.
@@ -96,17 +150,50 @@ impl Scan {
     }
 }
 
+/// OSC 7's `file://host/path`, its %-escapes undone.
+fn cwd(url: &str) -> Option<std::path::PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let path = &rest[rest.find('/')?..];
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match (bytes[i], bytes.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok())) {
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 3;
+            }
+            (b, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    Some(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(out).into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn notes(chunks: &[&[u8]]) -> Vec<(String, String)> {
+    fn scan(chunks: &[&[u8]]) -> (Vec<u8>, Vec<Found>) {
         let mut scan = Scan::default();
-        let mut out = Vec::new();
+        let (mut out, mut found) = (Vec::new(), Vec::new());
         for c in chunks {
-            scan.feed(c, &mut |t, b| out.push((t, b)));
+            scan.feed(c, &mut out, &mut |f| found.push(f));
         }
-        out
+        (out, found)
+    }
+
+    fn notes(chunks: &[&[u8]]) -> Vec<(String, String)> {
+        scan(chunks)
+            .1
+            .into_iter()
+            .filter_map(|f| match f {
+                Found::Notify(t, b) => Some((t, b)),
+                Found::Cwd(_) => None,
+            })
+            .collect()
     }
 
     #[test]
@@ -121,5 +208,23 @@ mod tests {
     #[test]
     fn other_oscs_and_progress_are_not_notifications() {
         assert!(notes(&[b"\x1b]9;4;1;50\x07\x1b]2;title\x07\x1b]777;other;x\x07\x1b[9;1H"]).is_empty());
+    }
+
+    #[test]
+    fn everything_else_passes_as_it_was() {
+        let input: &[u8] = b"plain \x1b[1mbold\x1b[0m \x1b]2;title\x07 \x1b]8;;http://x\x1b\\x\x1b]8;;\x1b\\ \x1bc\x1b\x1b[A";
+        for split in 0..input.len() {
+            assert_eq!(scan(&[&input[..split], &input[split..]]).0, input, "split at {split}");
+        }
+    }
+
+    #[test]
+    fn prompts_become_a_mark_of_their_own_and_the_folder_is_told() {
+        let (out, found) = scan(&[b"\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(text, "\x1b]7;file://host/home/me/a%20b\x07\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\ls\r\n");
+        assert_eq!(found, [Found::Cwd("/home/me/a b".into())]);
+        let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
+        assert_eq!(String::from_utf8_lossy(&out), "\x1b]8;id=prompt;subline-terminal:prompt\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
     }
 }

@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -71,6 +71,20 @@ pub enum Request {
     },
     /// The window's colours, which the attached session answers programs' questions with.
     Colors(Colors),
+    /// Where `query` is in the attached session's lines, history and screen; small letters
+    /// alone match either case.
+    Find {
+        query: String,
+    },
+    /// The lines the shell marked as prompts (OSC 133).
+    Prompts,
+    /// The output of the last command whose prompt is at or above line `below` (lines up from
+    /// the bottom), as text.
+    CommandOutput {
+        below: usize,
+    },
+    /// The attached session's folder.
+    Cwd,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,6 +114,21 @@ pub enum Notice {
         title: String,
         body: String,
     },
+    /// What `Find` found, the newest first.
+    Found(Vec<Match>),
+    /// The prompts' lines, the newest first.
+    Prompts(Vec<usize>),
+    CommandOutput(String),
+    Cwd(Option<PathBuf>),
+}
+
+/// Text found: `line` up from the bottom of the screen (0 is its last row), `len` cells from
+/// `col`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Match {
+    pub line: usize,
+    pub col: u16,
+    pub len: u16,
 }
 
 /// sRGB, 0–255.

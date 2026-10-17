@@ -1,0 +1,154 @@
+//! A session's lines as text, history and screen together, counted up from the bottom: finding
+//! in them, the prompts the shell marked, and a command's output.
+
+use alacritty_terminal::{
+    Term,
+    grid::Dimensions,
+    index::{Column, Line},
+    term::cell::Flags,
+};
+use subline_terminal_proto::Match;
+
+use crate::notes::PROMPT;
+
+/// At most this many matches are told.
+const MOST: usize = 10_000;
+
+/// Line `up` from the bottom as the grid counts it.
+fn line<T>(term: &Term<T>, up: usize) -> Line {
+    Line(term.grid().screen_lines() as i32 - 1 - up as i32)
+}
+
+fn lines<T>(term: &Term<T>) -> usize {
+    term.grid().screen_lines() + term.grid().history_size()
+}
+
+/// A row's characters and the column each starts at (a wide one's spacer has none).
+fn row<T>(term: &Term<T>, up: usize) -> (Vec<char>, Vec<u16>) {
+    let r = &term.grid()[line(term, up)];
+    let (mut chars, mut cols) = (Vec::new(), Vec::new());
+    for c in 0..term.grid().columns() {
+        let cell = &r[Column(c)];
+        if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            continue;
+        }
+        chars.push(cell.c);
+        cols.push(c as u16);
+    }
+    (chars, cols)
+}
+
+pub fn find<T>(term: &Term<T>, query: &str) -> Vec<Match> {
+    let fold = !query.chars().any(char::is_uppercase);
+    let query: Vec<char> = query.chars().map(|c| if fold { c.to_lowercase().next().unwrap_or(c) } else { c }).collect();
+    let mut found = Vec::new();
+    if query.is_empty() {
+        return found;
+    }
+    for up in 0..lines(term) {
+        let (chars, cols) = row(term, up);
+        let chars: Vec<char> = chars.into_iter().map(|c| if fold { c.to_lowercase().next().unwrap_or(c) } else { c }).collect();
+        let mut i = 0;
+        while i + query.len() <= chars.len() {
+            if chars[i..i + query.len()] == query[..] {
+                let end = cols.get(i + query.len()).copied().unwrap_or(term.grid().columns() as u16);
+                found.push(Match { line: up, col: cols[i], len: end - cols[i] });
+                if found.len() == MOST {
+                    return found;
+                }
+                i += query.len();
+            } else {
+                i += 1;
+            }
+        }
+    }
+    found
+}
+
+pub fn prompts<T>(term: &Term<T>) -> Vec<usize> {
+    let cols = term.grid().columns();
+    (0..lines(term))
+        .filter(|&up| {
+            let r = &term.grid()[line(term, up)];
+            (0..cols).any(|c| r[Column(c)].hyperlink().is_some_and(|h| h.uri() == PROMPT))
+        })
+        .collect()
+}
+
+fn wrapped<T>(term: &Term<T>, up: usize) -> bool {
+    let cols = term.grid().columns();
+    term.grid()[line(term, up)][Column(cols - 1)].flags.contains(Flags::WRAPLINE)
+}
+
+/// The output of the newest command whose prompt is at or above `below` and that wrote any.
+pub fn command_output<T>(term: &Term<T>, below: usize) -> String {
+    let prompts = prompts(term);
+    for (i, &p) in prompts.iter().enumerate().filter(|(_, p)| **p >= below) {
+        // The prompt's line goes on through its wrapped rows; the output is after it, up to the
+        // next prompt.
+        let mut first = p;
+        while first > 0 && wrapped(term, first) {
+            first -= 1;
+        }
+        let next = if i == 0 { None } else { Some(prompts[i - 1]) };
+        let last = next.map_or(0, |n| n + 1);
+        if first == 0 || first - 1 < last {
+            continue;
+        }
+        let mut text = String::new();
+        for up in (last..first).rev() {
+            let s: String = row(term, up).0.into_iter().collect();
+            if wrapped(term, up) {
+                text.push_str(&s);
+            } else {
+                text.push_str(s.trim_end());
+                text.push('\n');
+            }
+        }
+        let text = text.trim_end_matches('\n').to_owned();
+        if !text.trim().is_empty() {
+            return text;
+        }
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::{
+        event::VoidListener,
+        term::{Config, test::TermSize},
+        vte::ansi::{Processor, StdSyncHandler},
+    };
+
+    fn term(input: &[u8]) -> Term<VoidListener> {
+        let mut scan = crate::notes::Scan::default();
+        let mut out = Vec::new();
+        scan.feed(input, &mut out, &mut |_| {});
+        let mut t = Term::new(Config { scrolling_history: 100, ..Config::default() }, &TermSize::new(10, 4), VoidListener);
+        Processor::<StdSyncHandler>::new().advance(&mut t, &out);
+        t
+    }
+
+    const P: &str = "\x1b]133;A\x07$ \x1b]133;B\x07";
+
+    #[test]
+    fn found_in_the_history_too_and_by_case_when_asked() {
+        let t = term(b"needle 1\r\nNeedle 2\r\na\r\nb\r\nc\r\nd\r\n\xed\x95\x9cneedle");
+        let all: Vec<_> = find(&t, "needle").iter().map(|m| (m.line, m.col, m.len)).collect();
+        assert_eq!(all, [(0, 2, 6), (5, 0, 6), (6, 0, 6)], "after a wide character, the column it is drawn in");
+        assert_eq!(find(&t, "Needle").len(), 1);
+    }
+
+    #[test]
+    fn prompts_and_the_output_between_them() {
+        let input = format!("{P}ls\r\none\r\ntwo\r\n{P}true\r\n{P}echo 0123456789abc\r\n0123456789abc\r\n{P}");
+        let t = term(input.as_bytes());
+        let p = prompts(&t);
+        assert_eq!(p.len(), 4);
+        assert_eq!(p[0], 0);
+        assert_eq!(command_output(&t, 0), "0123456789abc", "the newest that wrote anything");
+        assert_eq!(command_output(&t, p[1] + 1), "one\ntwo", "true wrote nothing");
+    }
+}
