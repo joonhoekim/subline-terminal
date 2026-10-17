@@ -2131,6 +2131,10 @@ fn main() {
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),
         ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
+        ["prompt", "--demo", names @ ..] => {
+            print!("{}", prompt::demo(names));
+            Ok(())
+        }
         ["prompt", rest @ ..] => {
             print!("{}", prompt_for(rest));
             Ok(())

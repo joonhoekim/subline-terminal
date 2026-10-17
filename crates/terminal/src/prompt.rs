@@ -72,6 +72,12 @@ pub struct Theme {
     pub lines: u8,
     /// Between segments: the arrow for ribbons, a space for pills, " · " for text.
     pub separator: Option<String>,
+    /// Ribbons only: the shape before the first and after the last (default: none, the arrow).
+    pub begin: Option<String>,
+    pub end: Option<String>,
+    /// A blank line above each prompt.
+    #[serde(default)]
+    pub space_before: bool,
     /// Before the first line, and before the mark on the line typed on.
     #[serde(default)]
     pub start: String,
@@ -290,6 +296,9 @@ pub fn render(theme: &Theme, c: &Context) -> String {
         .collect();
     let (frame, _) = pair(theme, "frame", 8, None);
     let mut out = String::new();
+    if theme.space_before {
+        out += "\n";
+    }
     if !theme.start.is_empty() {
         out += &format!("{}{}{}", esc(&sgr(&frame, true)), plain(&theme.start), esc("0"));
     }
@@ -298,6 +307,9 @@ pub fn render(theme: &Theme, c: &Context) -> String {
             let arrow = theme.separator.clone().unwrap_or_else(|| "\u{e0b0}".into());
             for (i, (text, fg, bg)) in segments.iter().enumerate() {
                 let bg = bg.clone().unwrap_or(Colour::Indexed(12));
+                if let (0, Some(begin)) = (i, &theme.begin) {
+                    out += &format!("{}{}", esc(&format!("0;{}", sgr(&bg, true))), plain(begin));
+                }
                 if i > 0 {
                     let prev = segments[i - 1].2.clone().unwrap_or(Colour::Indexed(12));
                     out += &format!("{}{}", esc(&format!("{};{}", sgr(&prev, true), sgr(&bg, false))), plain(&arrow));
@@ -305,7 +317,8 @@ pub fn render(theme: &Theme, c: &Context) -> String {
                 out += &format!("{} {} ", esc(&format!("0;{};{}", sgr(fg, true), sgr(&bg, false))), plain(text));
             }
             if let Some((_, _, bg)) = segments.last() {
-                out += &format!("{}{}{}", esc(&format!("0;{}", sgr(&bg.clone().unwrap_or(Colour::Indexed(12)), true))), plain(&arrow), esc("0"));
+                let end = theme.end.clone().unwrap_or_else(|| arrow.clone());
+                out += &format!("{}{}{}", esc(&format!("0;{}", sgr(&bg.clone().unwrap_or(Colour::Indexed(12)), true))), plain(&end), esc("0"));
             }
         }
         Style::Pill => {
@@ -341,32 +354,76 @@ pub fn render(theme: &Theme, c: &Context) -> String {
     out
 }
 
+/// The prompt as it shows, for looking at: bash's \[ \] markers out, its escapes undone.
+pub fn shown(ps1: &str) -> String {
+    let mut out = String::new();
+    let mut chars = ps1.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('[') | Some(']') => {}
+                Some(o) => out.push(o),
+                None => {}
+            },
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// `prompt --demo [NAME…]`: each theme (all, when none is named) in the same few moments, one
+/// under another, to compare them on one screen.
+pub fn demo(wanted: &[&str]) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let moments = [
+        Context { cwd: format!("{home}/git/subline-terminal/crates"), home: home.clone(), git: Some("main".into()), time: "09:41".into(), session: Some("claude".into()), ..Default::default() },
+        Context { cwd: format!("{home}/git/subline-terminal/crates"), home: home.clone(), git: Some("feature/prompt".into()), status: 1, duration_ms: Some(12_300), time: "09:42".into(), session: Some("claude".into()), ..Default::default() },
+        Context { cwd: "/etc/systemd/system".into(), home: home.clone(), time: "09:43".into(), host: Some("user@tablet".into()), ..Default::default() },
+    ];
+    let all = names();
+    let names: Vec<String> = if wanted.is_empty() { all.into_iter().filter(|n| n != "shell").collect() } else { wanted.iter().map(|n| n.to_string()).collect() };
+    let mut out = String::new();
+    for name in names {
+        match load(&name) {
+            Ok(t) => {
+                out += &format!("\x1b[1;38;5;12m{name}\x1b[0m \x1b[38;5;8m{}\x1b[0m\n", t.about);
+                for m in &moments {
+                    let shown = shown(&render(&Theme { space_before: false, ..t.clone() }, m));
+                    out += &format!("{shown}ls -l\n");
+                }
+                out += "\n";
+            }
+            Err(why) => out += &format!("\x1b[31m{name}: {why}\x1b[0m\n\n"),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn context() -> Context {
-        Context { cwd: "/home/me/git/sub$line".into(), home: "/home/me".into(), git: Some("main".into()), status: 0, duration_ms: Some(3200), time: "09:05".into(), session: Some("work".into()), host: None }
-    }
-
-    /// The prompt as bash would show it: escapes out, bash's escapes undone.
-    fn shown(ps1: &str) -> String {
+    /// What a person sees of a PS1: its escapes out.
+    fn visible(ps1: &str) -> String {
+        let text = shown(ps1);
         let mut out = String::new();
-        let mut hidden = false;
-        let mut chars = ps1.chars().peekable();
+        let mut chars = text.chars();
         while let Some(c) = chars.next() {
-            match (c, hidden) {
-                ('\\', _) => match chars.next() {
-                    Some('[') => hidden = true,
-                    Some(']') => hidden = false,
-                    Some(o) if !hidden => out.push(o),
-                    _ => {}
-                },
-                (_, true) => {}
-                (c, false) => out.push(c),
+            if c == '\x1b' {
+                for e in chars.by_ref() {
+                    if e.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
             }
         }
         out
+    }
+
+    fn context() -> Context {
+        Context { cwd: "/home/me/git/sub$line".into(), home: "/home/me".into(), git: Some("main".into()), status: 0, duration_ms: Some(3200), time: "09:05".into(), session: Some("work".into()), host: None }
     }
 
     #[test]
@@ -374,7 +431,7 @@ mod tests {
         for (name, _) in THEMES {
             let t = theme(name).unwrap_or_else(|| panic!("{name} reads"));
             let ps1 = render(&t, &context());
-            assert!(shown(&ps1).ends_with(&format!("{} ", t.char)), "{name}: {:?}", shown(&ps1));
+            assert!(visible(&ps1).ends_with(&format!("{} ", t.char)), "{name}: {:?}", visible(&ps1));
             assert!(!ps1.contains("sub$line"), "{name}: a $ in the path is escaped");
         }
         let names = names();
@@ -384,14 +441,14 @@ mod tests {
     #[test]
     fn segments_say_what_they_must_and_nothing_more() {
         let t = theme("ribbon").unwrap();
-        let text = shown(&render(&t, &context()));
+        let text = visible(&render(&t, &context()));
         assert!(text.contains(" ~/g/sub$line ") && text.contains(" main ") && text.contains(" 3.2s "), "{text:?}");
         assert!(!text.contains('✘'), "no status when it went well");
-        let failed = shown(&render(&t, &Context { status: 2, duration_ms: Some(100), ..context() }));
+        let failed = visible(&render(&t, &Context { status: 2, duration_ms: Some(100), ..context() }));
         assert!(failed.contains("✘ 2") && !failed.contains("0.1s"), "{failed:?}");
-        let two = shown(&render(&theme("line").unwrap(), &context()));
+        let two = visible(&render(&theme("line").unwrap(), &context()));
         assert!(two.starts_with("╭─ ~/git/sub$line · main · 3.2s · 09:05\n╰─❯ "), "{two:?}");
-        assert_eq!(shown(&render(&theme("minimal").unwrap(), &context())), "sub$line › ");
+        assert_eq!(visible(&render(&theme("minimal").unwrap(), &context())), "sub$line › ");
     }
 
     #[test]
