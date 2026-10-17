@@ -522,6 +522,7 @@ pub mod key {
     pub const W: u32 = 17;
     pub const COMMA: u32 = 51;
     pub const F: u32 = 33;
+    pub const L: u32 = 38;
     pub const N: u32 = 49;
     pub const X: u32 = 45;
     pub const Y: u32 = 21;

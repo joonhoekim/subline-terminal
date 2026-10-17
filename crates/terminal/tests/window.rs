@@ -942,3 +942,80 @@ fn a_bar_along_the_bottom_shows_where_the_view_is_along_and_drags_it() {
     win.until("back at the start", |s| f(&s["along_px"]) == 0.0);
     win.until("and the bar gone after a moment", |s| s["along_bar"].is_null());
 }
+
+fn picker_rows(s: &serde_json::Value) -> Vec<String> {
+    s["picker"].as_array().map(|r| r.iter().map(|v| v.as_str().unwrap().to_owned()).collect()).unwrap_or_default()
+}
+
+fn state_of(rig: &Rig, name: &str) -> String {
+    rig.cli(&["ls"]).lines().find(|l| l.starts_with(&format!("{name}\t"))).map(|l| l.split('\t').nth(1).unwrap().to_owned()).unwrap_or_default()
+}
+
+#[test]
+fn the_list_over_a_session_switches_this_window_or_opens_another() {
+    let Some(mut rig) = Rig::start("list") else { return };
+    let mut first = rig.open(&["new", "two"]);
+    first.until("the prompt", Win::at_prompt);
+    rig.close();
+    rig::wait("the window to go", || first.gone().then_some(()));
+    let win = rig.open(&["new", "one"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.type_text("echo in-one\n");
+    let before = win.until("the echo", |s| Win::has_line(s, "in-one"));
+
+    rig.chord(&[key::CTRL, key::SHIFT, key::L]);
+    let s = win.until("the list over it", |s| picker_rows(s).iter().any(|r| r.contains("one") && r.contains("이 창")));
+    assert_eq!(s["name"], "one", "still attached");
+    assert!(state_of(&rig, "one").starts_with("attached"));
+    rig.chord(&[key::ESC]);
+    win.until("back as it was", |s| s["picker"].is_null() && Win::lines(s) == Win::lines(&before));
+
+    // Enter on the other: this window shows it, the first is left running.
+    rig.chord(&[key::CTRL, key::SHIFT, key::L]);
+    win.until("the list", |s| !s["picker"].is_null());
+    let two = |s: &serde_json::Value| picker_rows(s).iter().position(|r| r.contains("two")).unwrap();
+    let s = win.state().unwrap();
+    let at = picker_rows(&s).iter().position(|r| r.contains("이 창")).unwrap();
+    for _ in 0..two(&s).abs_diff(at) / 2 {
+        rig.chord(&[if two(&s) < at { key::UP } else { key::DOWN }]);
+    }
+    rig.chord(&[key::ENTER]);
+    win.until("switched", |s| s["picker"].is_null() && s["name"] == "two" && Win::at_prompt(s));
+    assert_eq!(state_of(&rig, "one"), "detached");
+
+    // Shift+Enter on one opens a window of its own on it (which takes the probe over).
+    rig.chord(&[key::CTRL, key::SHIFT, key::L]);
+    let s = win.until("the list", |s| !s["picker"].is_null());
+    let one = picker_rows(&s).iter().position(|r| r.contains("one")).unwrap();
+    let at = picker_rows(&s).iter().position(|r| r.contains("이 창")).unwrap();
+    for _ in 0..at.abs_diff(one) / 2 {
+        rig.chord(&[if one < at { key::UP } else { key::DOWN }]);
+    }
+    rig.chord(&[key::SHIFT, key::ENTER]);
+    win.until("a new window on one", |s| s["name"] == "one" && s["picker"].is_null());
+    rig::wait("both shown", || (state_of(&rig, "one").starts_with("attached") && state_of(&rig, "two").starts_with("attached")).then_some(()));
+}
+
+#[test]
+fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
+    let Some(mut rig) = Rig::start("buttons") else { return };
+    let mut first = rig.open(&["new", "gone"]);
+    first.until("the prompt", Win::at_prompt);
+    rig.close();
+    rig::wait("the window to go", || first.gone().then_some(()));
+    let win = rig.open(&["new", "here"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.chord(&[key::CTRL, key::SHIFT, key::L]);
+    let s = win.until("the list", |s| picker_rows(s).iter().any(|r| r.contains("gone")));
+    let rows = picker_rows(&s);
+    let row = rows.iter().position(|r| r.contains("gone")).unwrap();
+    let col = |rows: &[String], label: &str| unicode_width::UnicodeWidthStr::width(&rows[row][..rows[row].find(label).unwrap()]) + 1;
+    rig.locate(&win);
+    rig.tap(Win::cell(&s, row, col(&rows, "[끝내기]")));
+    let s = win.until("asked", |s| picker_rows(s).get(row).is_some_and(|r| r.contains("[정말 끝내기]")));
+    let rows = picker_rows(&s);
+    rig.tap(Win::cell(&s, row, col(&rows, "[정말 끝내기]")));
+    win.until("ended", |s| !picker_rows(s).iter().any(|r| r.contains("gone")));
+    assert!(!rig.cli(&["ls"]).contains("gone"));
+    assert_eq!(win.state().unwrap()["name"], "here");
+}

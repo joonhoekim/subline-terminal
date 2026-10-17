@@ -669,11 +669,26 @@ impl App {
                 self.changed(qh);
             }
             Notice::Attached { name } => {
+                if let Some(current) = self.picker.as_mut().and_then(|p| p.current.as_mut()) {
+                    current.clone_from(&name);
+                }
                 self.name = name;
                 self.set_title();
             }
             Notice::Title(title) => {
                 self.title = title;
+                self.set_title();
+            }
+            // The session shown ended (from the list over it): the list stays, for another.
+            Notice::Exited { .. } if self.picker.is_some() => {
+                let name = std::mem::take(&mut self.name);
+                self.send(Request::Kill { name });
+                self.screen = None;
+                self.title.clear();
+                if let Some(picker) = &mut self.picker {
+                    picker.current = None;
+                }
+                self.send(Request::List);
                 self.set_title();
             }
             Notice::Exited { .. } => {
@@ -759,18 +774,31 @@ impl App {
     fn choose(&mut self, choice: picker::Choice) {
         let size = self.grid();
         let cwd = std::env::current_dir().ok();
+        let current = self.picker.as_ref().and_then(|p| p.current.clone());
         match choice {
             picker::Choice::New(name) => {
                 self.picker = None;
+                self.switched();
                 self.send(Request::New { name, size, cwd });
                 self.attached_prefs();
                 self.sent = Some(size);
             }
+            // The list over the session shown, its own chosen: back to it as it was.
+            picker::Choice::Attach(name) if current.as_ref() == Some(&name) => self.picker = None,
             picker::Choice::Attach(name) => {
                 self.picker = None;
+                self.switched();
                 self.send(Request::Attach { name, size });
                 self.attached_prefs();
                 self.sent = Some(size);
+            }
+            picker::Choice::Open(name) => {
+                if let Ok(mut child) = std::process::Command::new(&self.exe.0).args(["attach", &name]).spawn() {
+                    std::thread::spawn(move || child.wait());
+                }
+                if current.is_some() {
+                    self.picker = None;
+                }
             }
             picker::Choice::Kill(name) => {
                 self.send(Request::Kill { name });
@@ -780,12 +808,22 @@ impl App {
                 self.send(Request::Rename { from, to });
                 self.send(Request::List);
             }
+            picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,
         }
+        self.set_title();
+    }
+
+    /// Another session is coming to this window: what the window kept of the one before goes.
+    fn switched(&mut self) {
         self.offset = 0;
         self.asked_above = false;
         self.scroller.reset();
-        self.set_title();
+        self.hscroll.reset();
+        self.selection = None;
+        self.find = None;
+        self.unseen = false;
+        self.prompt_lines.clear();
     }
 
     /// The daemon went, as an upgrade does: connect again (to the new one) and show what was shown.
@@ -830,14 +868,13 @@ impl App {
     }
 
     /// Back to choosing, leaving the session running.
-    fn pick(&mut self) {
-        self.send(Request::Detach);
-        self.picker = Some(picker::Picker::default());
-        self.screen = None;
-        self.name.clear();
-        self.title.clear();
+    /// The sessions over the one shown, which stays attached until another is chosen.
+    fn sessions(&mut self) {
+        self.picker = Some(if self.name.is_empty() { picker::Picker::default() } else { picker::Picker::over(&self.name) });
         self.set_title();
         self.send(Request::List);
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 
     /// A desktop notification for what the program asked, while the window is not looked at.
@@ -904,7 +941,7 @@ impl App {
     fn key(&mut self, event: &KeyEvent) {
         let m = self.modifiers;
         if let Some(picker) = &mut self.picker {
-            if let Some(choice) = picker.key(event) {
+            if let Some(choice) = picker.key(event, m.shift) {
                 self.choose(choice);
             }
             let qh = self.qh.clone();
@@ -952,14 +989,14 @@ impl App {
                 let below = self.offset;
                 self.send(Request::CommandOutput { below });
             }
-            Action::PickSession => self.pick(),
+            Action::PickSession | Action::Sessions => self.sessions(),
             Action::CloseWindow => {
                 self.send(Request::Detach);
                 self.exit = true;
             }
             Action::RenameSession => {
                 let name = self.name.clone();
-                self.pick();
+                self.sessions();
                 if let Some(picker) = &mut self.picker {
                     picker.rename(&name);
                 }
@@ -1229,11 +1266,13 @@ impl App {
         }
         let l = self.layout();
         let row = ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64).floor();
+        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
+        let (cols, shift) = (self.grid().cols as usize, self.modifiers.shift);
         let Some(picker) = &mut self.picker else { return };
         if row < 0.0 {
             return;
         }
-        if let Some(choice) = picker.tap(row as usize) {
+        if let Some(choice) = picker.tap(row as usize, col, cols, shift) {
             self.choose(choice);
         }
         let qh = self.qh.clone();
