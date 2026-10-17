@@ -68,6 +68,14 @@ impl Client {
         loop {
             match proto::read::<Notice>(&mut self.stream) {
                 Ok(Some(n)) => {
+                    let n = match n {
+                        Notice::Rows(rows) => {
+                            let mut screen = self.screen.clone().expect("rows of a screen sent before");
+                            assert!(screen.apply(rows), "rows that fit");
+                            Notice::Screen(screen)
+                        }
+                        n => n,
+                    };
                     if let Notice::Screen(s) = &n {
                         self.screen = Some(s.clone());
                     }
@@ -302,4 +310,37 @@ fn osc_52_reaches_the_window_and_notifications_too() {
     a.until("the notification", |n| matches!(n, Notice::Notify { title, body } if title == "Claude" && body == "waiting").then_some(()));
     a.send(Request::Input(b"printf '\\033]9;done\\007'\n".to_vec()));
     a.until("iTerm2's", |n| matches!(n, Notice::Notify { title, body } if title.is_empty() && body == "done").then_some(()));
+}
+
+#[test]
+fn after_the_first_screen_only_changed_rows_go() {
+    let daemon = Daemon::start("rows");
+    let mut a = attached(&daemon, "r");
+    a.send(Request::Input(b"echo one-line\n".to_vec()));
+    a.until_text("one-line");
+    // Read off the wire, as `until` turns rows into screens.
+    let mut b = daemon.client();
+    b.send(Request::Attach { name: "r".into(), size: SIZE });
+    b.until_text("one-line");
+    b.send(Request::Input(b"echo two\n".to_vec()));
+    let mut whole = 0;
+    let mut parts = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && !b.screen.as_ref().is_some_and(|s| s.text().iter().any(|l| l == "two")) {
+        match proto::read::<Notice>(&mut b.stream) {
+            Ok(Some(Notice::Screen(s))) => {
+                whole += 1;
+                b.screen = Some(s);
+            }
+            Ok(Some(Notice::Rows(r))) => {
+                parts.push(r.rows.len());
+                let mut s = b.screen.clone().unwrap();
+                assert!(s.apply(r));
+                b.screen = Some(s);
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(whole, 0, "no whole screens once one was sent");
+    assert!(!parts.is_empty() && parts.iter().all(|&n| n <= 4), "a few rows each time: {parts:?}");
 }

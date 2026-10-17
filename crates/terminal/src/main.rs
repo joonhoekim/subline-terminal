@@ -475,6 +475,17 @@ impl App {
     }
 
     fn notice(&mut self, notice: Notice, qh: &QueueHandle<Self>) {
+        let notice = match notice {
+            // Rows of the screen shown, on it.
+            Notice::Rows(rows) => {
+                let Some(mut screen) = self.screen.take() else { return };
+                if !screen.apply(rows) {
+                    return;
+                }
+                Notice::Screen(screen)
+            }
+            n => n,
+        };
         match notice {
             Notice::Screen(screen) => {
                 // Output arrived while looking back: the daemon kept the view still by looking
@@ -539,7 +550,7 @@ impl App {
             }
             Notice::Notify { title, body } => self.notify(title, body),
             Notice::Bell => self.notify(String::new(), "벨".into()),
-            Notice::Hello { .. } => {}
+            Notice::Hello { .. } | Notice::Rows(_) => {}
         }
     }
 

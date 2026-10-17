@@ -544,17 +544,33 @@ fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
     }
 }
 
-/// Sends a client's notices in order; of screens waiting together only the last goes.
+/// Sends a client's notices in order; of screens waiting together only the last goes, and of
+/// that only the rows changed since the screen it last sent, when that is all that changed.
 fn writer(mut stream: UnixStream, notices: mpsc::Receiver<Notice>) {
+    let mut sent: Option<proto::Screen> = None;
     while let Ok(first) = notices.recv() {
         let mut batch = vec![first];
         batch.extend(notices.try_iter());
         let last_screen = batch.iter().rposition(|n| matches!(n, Notice::Screen(_)));
-        for (i, notice) in batch.iter().enumerate() {
-            if matches!(notice, Notice::Screen(_)) && Some(i) != last_screen {
-                continue;
-            }
-            if proto::write(&mut stream, notice).is_err() {
+        for (i, notice) in batch.into_iter().enumerate() {
+            let notice = match notice {
+                Notice::Screen(_) if Some(i) != last_screen => continue,
+                Notice::Screen(screen) => {
+                    let rows = sent.as_ref().and_then(|s| s.rows_to(&screen));
+                    sent = Some(screen.clone());
+                    match rows {
+                        Some(rows) => Notice::Rows(rows),
+                        None => Notice::Screen(screen),
+                    }
+                }
+                // Another session's screen comes next: whole.
+                n @ Notice::Attached { .. } => {
+                    sent = None;
+                    n
+                }
+                n => n,
+            };
+            if proto::write(&mut stream, &notice).is_err() {
                 return;
             }
         }
