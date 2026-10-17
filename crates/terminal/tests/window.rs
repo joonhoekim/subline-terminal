@@ -465,6 +465,27 @@ fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
 }
 
 #[test]
+fn a_colour_theme_from_its_list_colours_the_window_at_once() {
+    let Some((mut rig, win)) = shell("scheme") else { return };
+    rig.type_text("printf '\\e[31mred\\e[0m \\e[34mblue\\e[0m\\n'\n");
+    win.until("the colours", |s| Win::has_line(s, "red blue"));
+    rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
+    win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    rig.type_text("colors.theme");
+    rig.chord(&[key::ENTER]);
+    win.until("the colour themes", |s| picker_rows(s).iter().any(|r| r.contains("색 테마 찾기")));
+    rig.type_text("latte");
+    rig.shot("scheme-gallery");
+    rig.chord(&[key::ENTER]);
+    win.until("light at once", |s| s["background"] == "eff1f5");
+    rig.shot("scheme-light-settings");
+    rig.chord(&[key::ESC]);
+    rig.chord(&[key::ESC]);
+    win.until("back", |s| s["picker"].is_null());
+    rig.shot("scheme-light");
+}
+
+#[test]
 fn config_check_and_schema() {
     let Some(rig) = Rig::start("check") else { return };
     rig.configure("size = 200\nfnt = 1\n");

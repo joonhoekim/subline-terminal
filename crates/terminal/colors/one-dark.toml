@@ -1,0 +1,23 @@
+about = "One Dark: Atom's balanced dark, muted and even"
+background = "#282c34"
+foreground = "#abb2bf"
+cursor = "#528bff"
+selection = "#3e4451"
+palette = [
+    "#3f4451",
+    "#e06c75",
+    "#98c379",
+    "#e5c07b",
+    "#61afef",
+    "#c678dd",
+    "#56b6c2",
+    "#abb2bf",
+    "#5c6370",
+    "#e06c75",
+    "#98c379",
+    "#e5c07b",
+    "#61afef",
+    "#c678dd",
+    "#56b6c2",
+    "#ffffff",
+]

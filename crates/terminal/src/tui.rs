@@ -6,7 +6,9 @@ use unicode_width::UnicodeWidthChar;
 
 pub const ACCENT: Color = Color::Indexed(12);
 pub const DIM: Color = Color::Indexed(8);
-pub const SURFACE: Color = Color::Indexed(0);
+/// Behind what is chosen: not a colour of the palette (the window makes it from the background
+/// and the text, so it suits light themes too).
+pub const SURFACE: Color = Color::Rgb(1, 2, 3);
 pub const GREEN: Color = Color::Indexed(10);
 pub const YELLOW: Color = Color::Indexed(11);
 pub const RED: Color = Color::Indexed(9);

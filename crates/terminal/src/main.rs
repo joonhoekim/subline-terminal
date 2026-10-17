@@ -18,6 +18,7 @@ mod prompt;
 mod probe;
 mod render;
 mod scale;
+mod schemes;
 mod scroll;
 mod scrollbar;
 mod selection;
@@ -636,7 +637,19 @@ impl App {
         };
         let surface = self.window.wl_surface();
         surface.frame(qh, FrameCallbackData(surface.clone()));
-        let picked = self.picker.as_ref().map(|p| p.screen(grid.cols, grid.rows));
+        let picked = self.picker.as_ref().map(|p| {
+            let mut screen = p.screen(grid.cols, grid.rows);
+            let (b, f) = (self.palette.background, self.palette.foreground);
+            let [r, g, bl] = [0, 1, 2].map(|i| ((b[i] + (f[i] - b[i]) * 0.12) * 255.0).round() as u8);
+            for cell in &mut screen.cells {
+                for c in [&mut cell.bg, &mut cell.fg] {
+                    if *c == tui::SURFACE {
+                        *c = proto::Color::Rgb(r, g, bl);
+                    }
+                }
+            }
+            screen
+        });
         let screen = picked.as_ref().or(self.screen.as_ref());
         let selected = self.selection.filter(|_| picked.is_none()).zip(screen).map(|(sel, screen)| sel.span(screen));
         let found = self.find.as_ref().zip(screen.filter(|_| picked.is_none())).map(|(f, s)| f.on_screen(s)).unwrap_or_default();

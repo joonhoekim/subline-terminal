@@ -39,6 +39,8 @@ pub enum Kind {
     Bool,
     /// A prompt theme's name (`prompt::names`).
     Theme,
+    /// A colour theme's name.
+    Scheme,
 }
 
 pub struct Knob {
@@ -59,6 +61,7 @@ pub const KNOBS: &[Knob] = &[
     knob("size", Kind::Number { min: 6.0, max: 72.0 }, "14", "px", "The text's size, logical pixels"),
     knob("wrap", Kind::Bool, "true", "", "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Alt+Z switches a window)"),
     knob("line_height", Kind::Number { min: 1.0, max: 2.5 }, "1.3", "×", "A row's height, times the text's size"),
+    knob("colors.theme", Kind::Scheme, "\"catppuccin-mocha\"", "", "The colours as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn); the colours below go over it"),
     knob("colors.foreground", Kind::Color, "\"#cdd6f4\"", "", "Text"),
     knob("colors.background", Kind::Color, "\"#1e1e2e\"", "", "Behind the text"),
     knob("colors.cursor", Kind::Color, "\"#f5e0dc\"", "", "The cursor"),
@@ -100,6 +103,7 @@ pub struct Config {
     /// Long lines wrapped as the terminal wrapped them, or shown whole.
     pub wrap: bool,
     pub prompt_theme: String,
+    pub color_theme: String,
     /// Times the text's size.
     pub line_height: f32,
     /// Logical pixels.
@@ -117,6 +121,7 @@ impl Default for Config {
             keys: Keymap::default(),
             wrap: true,
             prompt_theme: "shell".into(),
+            color_theme: crate::schemes::DEFAULT.into(),
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -132,7 +137,7 @@ pub fn path() -> PathBuf {
     config.join("subline-terminal/config.toml")
 }
 
-fn hex(s: &str) -> Option<Rgb> {
+pub fn hex(s: &str) -> Option<Rgb> {
     let s = s.trim().strip_prefix('#')?;
     if s.len() != 6 {
         return None;
@@ -189,6 +194,8 @@ impl Config {
                 (key, value) => seen.push((key.to_owned(), value.clone())),
             }
         }
+        // The colour theme first: the colours of [colors] go over it.
+        seen.sort_by_key(|(key, _)| key != "colors.theme");
         for (key, value) in seen {
             let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
                 warnings.push(format!("{key}: no such setting"));
@@ -226,6 +233,12 @@ impl Config {
                     crate::prompt::load(s)?;
                 }
                 self.prompt_theme = s.clone();
+            }
+            (Kind::Scheme, Value::String(s)) => {
+                let opacity = self.palette.opacity;
+                self.palette = crate::schemes::load(s)?.palette_of()?;
+                self.palette.opacity = opacity;
+                self.color_theme = s.clone();
             }
             (Kind::Text, Value::String(s)) => {
                 let s = s.trim();
@@ -275,6 +288,7 @@ fn kind_text(kind: Kind) -> String {
         Kind::Keys => "a key combination or a list of them".into(),
         Kind::Bool => "true, false".into(),
         Kind::Theme => "a theme's name: those carried, one in themes/NAME.toml beside this file, or shell".into(),
+        Kind::Scheme => "a colour theme's name: those carried, or one in colors/NAME.toml beside this file".into(),
     }
 }
 
@@ -295,6 +309,17 @@ pub fn schema() -> String {
 mod tests {
     use super::*;
     use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
+
+    #[test]
+    fn the_colour_theme_goes_under_the_colours_set_whatever_the_order() {
+        let (c, warnings) = Config::parse("[colors]\nbackground = \"#000000\"\ntheme = \"nord\"\n[window]\nopacity = 0.5\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(c.palette.background, [0.0, 0.0, 0.0], "the one set wins");
+        assert_eq!(c.palette.foreground, hex("#d8dee9").unwrap(), "nord's text");
+        assert_eq!(c.palette.opacity, 0.5);
+        let (_, warnings) = Config::parse("[colors]\ntheme = \"nope\"\n");
+        assert!(warnings[0].starts_with("colors.theme: no colour theme"), "{warnings:?}");
+    }
 
     #[test]
     fn the_files_settings_the_rest_default() {

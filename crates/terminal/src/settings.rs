@@ -121,8 +121,9 @@ pub struct Settings {
     pub redrawn: Option<subline_terminal_proto::Redrawn>,
 }
 
-#[derive(Default)]
 struct Gallery {
+    /// Prompt themes or colour themes.
+    what: Kind,
     query: String,
     /// Into the themes found.
     selected: usize,
@@ -131,11 +132,11 @@ struct Gallery {
 impl Gallery {
     fn found(&self) -> Vec<String> {
         let q: Vec<char> = self.query.trim().chars().flat_map(char::to_lowercase).collect();
-        let mut found: Vec<(i32, usize, String)> = crate::prompt::names()
+        let mut found: Vec<(i32, usize, String)> = names(self.what)
             .into_iter()
             .enumerate()
             .filter_map(|(i, n)| {
-                let about = crate::prompt::load(&n).map(|t| t.about).unwrap_or_default();
+                let about = card(self.what, &n).0;
                 let s = fuzzy(&q, &n).map(|(s, _)| s + 10).max(fuzzy(&q, &about).map(|(s, _)| s))?;
                 Some((s, i, n))
             })
@@ -152,8 +153,21 @@ impl Gallery {
     }
 }
 
-/// A theme's card in the list: its name and about, then how it draws, a line each.
-fn card(name: &str) -> (String, Vec<String>) {
+fn names(what: Kind) -> Vec<String> {
+    match what {
+        Kind::Scheme => crate::schemes::names(),
+        _ => crate::prompt::names(),
+    }
+}
+
+/// A theme's card in the list: its about, then how it draws, a line each.
+fn card(what: Kind, name: &str) -> (String, Vec<String>) {
+    if matches!(what, Kind::Scheme) {
+        return match crate::schemes::load(name) {
+            Ok(s) => (s.about.clone(), s.sample().split('\n').map(str::to_owned).collect()),
+            Err(why) => (why, Vec::new()),
+        };
+    }
     match crate::prompt::load(name) {
         _ if name == "shell" => ("bash가 스스로 만든 프롬프트 그대로(.bashrc의 PS1, starship 같은 것)".into(), Vec::new()),
         Ok(t) => {
@@ -229,6 +243,12 @@ impl Settings {
         };
         match self.item(&e.key).as_ref().and_then(Item::as_value) {
             Some(v) => (text(v), true),
+            // A colour left out is the colour theme's.
+            None if e.key.starts_with("colors.") && e.key != "colors.theme" => {
+                let theme = self.item("colors.theme").and_then(|i| i.as_str().map(str::to_owned)).unwrap_or_else(|| crate::schemes::DEFAULT.into());
+                let v = crate::schemes::load(&theme).ok().and_then(|s| s.value(&e.key));
+                (v.unwrap_or_else(|| "(저절로)".into()), false)
+            }
             None => {
                 let v: Option<Value> = e.default.parse().ok();
                 (v.as_ref().map_or_else(|| "(저절로)".to_owned(), text), false)
@@ -280,8 +300,8 @@ impl Settings {
                 let i = choices.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 Value::from(choices[(i + by).rem_euclid(choices.len() as i32) as usize])
             }
-            Kind::Theme => {
-                let names = crate::prompt::names();
+            Kind::Theme | Kind::Scheme => {
+                let names = names(kind);
                 let i = names.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 Value::from(names[(i + by).rem_euclid(names.len() as i32) as usize].as_str())
             }
@@ -295,10 +315,10 @@ impl Settings {
     fn edit(&mut self) -> Option<Done> {
         let e = self.chosen()?;
         match e.kind {
-            Kind::Theme => {
+            Kind::Theme | Kind::Scheme => {
                 let now = self.shown(e).0;
-                let selected = crate::prompt::names().iter().position(|n| *n == now).unwrap_or(0);
-                self.gallery = Some(Gallery { query: String::new(), selected });
+                let selected = names(e.kind).iter().position(|n| *n == now).unwrap_or(0);
+                self.gallery = Some(Gallery { what: e.kind, query: String::new(), selected });
                 None
             }
             Kind::Bool | Kind::Choice(_) => self.nudge(1),
@@ -503,7 +523,7 @@ impl Settings {
     /// The search line's text and where its cursor is.
     pub fn line(&self) -> (String, usize) {
         if let Some(g) = &self.gallery {
-            let label = "테마 찾기 › ";
+            let label = if matches!(g.what, Kind::Scheme) { "색 테마 찾기 › " } else { "테마 찾기 › " };
             return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
         }
         let (label, text) = match (&self.editing, self.recording) {
@@ -615,7 +635,7 @@ impl Settings {
             let range = match e.kind {
                 Kind::Number { min, max } => format!("{min}~{max} {}", e.unit),
                 Kind::Choice(choices) => choices.join(" · "),
-                Kind::Theme => crate::prompt::names().join(" · "),
+                Kind::Theme | Kind::Scheme => names(e.kind).join(" · "),
                 Kind::Bool => "켜짐 · 꺼짐".into(),
                 Kind::Color => "#rrggbb".into(),
                 Kind::Keys => "키 조합, 여럿이면 목록".into(),
@@ -674,12 +694,34 @@ impl Settings {
                     }
                 }
             }
+            if matches!(e.kind, Kind::Scheme) {
+                let now = self.shown(e).0;
+                let (about, lines) = card(Kind::Scheme, &now);
+                for line in wrap(&format!("{now}: {about}"), end - x) {
+                    c.put(r, x, end, &line, YELLOW, Color::Background, 0);
+                    r += 1;
+                }
+                r += 1;
+                for line in &lines {
+                    c.put_sgr(r, x, end, line);
+                    r += 1;
+                }
+                r += 1;
+                let over = self.entries.iter().filter(|o| o.key.starts_with("colors.") && o.key != "colors.theme" && self.item(&o.key).is_some()).count();
+                if over > 0 {
+                    for line in wrap(&format!("[colors]에 따로 적은 색 {over}개가 그 위에 덮는다(그 줄에서 Del이면 테마의 색)"), end - x) {
+                        c.put(r, x, end, &line, DIM, Color::Background, 0);
+                        r += 1;
+                    }
+                    r += 1;
+                }
+            }
             c.put(r, x, end, &format!("기본값 {}", if e.default.is_empty() { "(저절로)" } else { &e.default }), DIM, Color::Background, 0);
             r += 1;
             c.put(r, x, end, &fit(&format!("값 {range}"), end - x), DIM, Color::Background, 0);
             r += 2;
             let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
-                Kind::Theme => vec![("Enter", "모두 보며 고르기", Hit::Edit), ("←", "앞으로", Hit::Less), ("→", "다음으로", Hit::More)],
+                Kind::Theme | Kind::Scheme => vec![("Enter", "모두 보며 고르기", Hit::Edit), ("←", "앞으로", Hit::Less), ("→", "다음으로", Hit::More)],
                 Kind::Number { .. } | Kind::Choice(_) => vec![("←", "줄이기", Hit::Less), ("→", "늘리기", Hit::More), ("Enter", "치기", Hit::Edit)],
                 Kind::Bool => vec![("Enter", "바꾸기", Hit::Edit)],
                 Kind::Keys => vec![("Enter", "누를 키로", Hit::Edit), ("^X", "끄기", Hit::Off)],
@@ -721,7 +763,7 @@ impl Settings {
         let found = g.found();
         let selected = g.selected.min(found.len().saturating_sub(1));
         let now = self.chosen().map(|e| self.shown(e).0).unwrap_or_default();
-        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| card(n)).collect();
+        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| card(g.what, n)).collect();
         let height = |k: usize| 2 + cards[k].1.len().max(1);
         let room = bottom - top;
         let mut first = selected;
@@ -944,7 +986,7 @@ mod tests {
         };
         let (text, cells) = drawn(&s);
         assert!(text.iter().filter(|r| r.contains("ls -l")).count() >= 2, "{text:#?}");
-        assert!(cells.iter().any(|c| matches!(c.bg, Color::Indexed(_) | Color::Rgb(..)) && c.c != ' '), "the ribbon's colours");
+        assert!(cells.iter().any(|c| c.bg != crate::tui::SURFACE && matches!(c.bg, Color::Indexed(_) | Color::Rgb(..)) && c.c != ' '), "the ribbon's colours");
         key(&mut s, Keysym::Right, None, Modifiers::default());
         let (after, _) = drawn(&s);
         assert_ne!(text, after, "another theme");
@@ -975,6 +1017,27 @@ mod tests {
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         key(&mut s, Keysym::Escape, None, Modifiers::default());
         assert!(s.gallery.is_none(), "Esc puts the list away, the page stays");
+    }
+
+    #[test]
+    fn a_colour_theme_is_chosen_from_its_list_and_its_colours_shown_as_defaults() {
+        let (mut s, path) = page("[colors]\ncursor = \"#ff0000\"\n");
+        choose(&mut s, "colors.background");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("#1e1e2e".to_owned(), false));
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        typing(&mut s, "latte");
+        let mut c = Canvas::<Hit>::new(100, 40);
+        s.draw(&mut c, 3);
+        assert!(c.cells.iter().any(|c| c.c == '█' && c.fg == Color::Rgb(0xd2, 0x0f, 0x39)), "its red drawn");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"catppuccin-latte\""));
+        let mut c = Canvas::<Hit>::new(110, 40);
+        s.draw(&mut c, 3);
+        let text: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(text.contains("1개"), "the cursor set apart is told: {text}");
+        choose(&mut s, "colors.background");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("#eff1f5".to_owned(), false), "the theme's, dim");
     }
 
     #[test]
