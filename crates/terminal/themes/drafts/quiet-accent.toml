@@ -1,0 +1,20 @@
+about = "One warm accent on the folder, the rest set small and grey between slashes"
+bold = false
+style = "text"
+separator = " / "
+segments = ["host", "dir", "git", "status", "duration"]
+char = "λ"
+dir = "base"
+
+[prefix]
+status = "✘ "
+
+[colors]
+host = [8]
+dir = ["#e0a458"]
+git = [7]
+status = [9]
+duration = [8]
+frame = 240
+char = "#e0a458"
+char_error = 9

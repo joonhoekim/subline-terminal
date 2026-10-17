@@ -1,0 +1,23 @@
+about = "A breath of space, a quiet line of where and when, and the cursor on its own"
+bold = false
+style = "text"
+lines = 2
+space_before = true
+separator = "  ·  "
+segments = ["dir", "git", "host", "duration", "status", "time"]
+char = "→"
+dir = "full"
+
+[prefix]
+status = "failed "
+
+[colors]
+dir = [12]
+git = [8]
+host = [8]
+duration = [11]
+status = [9]
+time = [8]
+frame = 238
+char = 15
+char_error = 9

@@ -1,0 +1,23 @@
+about = "Classic arrows in shades of grey inside a corner frame, the time at the end"
+style = "ribbon"
+lines = 2
+start = "╭─"
+input_start = "╰─"
+segments = ["host", "dir", "git", "duration", "status", "time"]
+char = "❯"
+dir = "full"
+
+[prefix]
+git = "⎇ "
+time = "◷ "
+
+[colors]
+host = [0, 11]
+dir = [255, 240]
+git = [12, 237]
+duration = [11, 236]
+status = [0, 1]
+time = [250, 235]
+frame = 240
+char = 10
+char_error = 9

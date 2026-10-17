@@ -1,0 +1,20 @@
+about = "Dithered handheld-console greens that fade in and out in blocks"
+style = "ribbon"
+separator = "▓▒░"
+begin = "░▒▓"
+end = "▓▒░"
+lines = 2
+input_start = "▌"
+segments = ["dir", "git", "status", "duration", "time"]
+char = "▸"
+dir = "full"
+
+[colors]
+dir = ["#0f380f", "#9bbc0f"]
+git = ["#e0f8d0", "#306230"]
+status = ["#fff0e0", "#b8312f"]
+duration = ["#0f380f", "#8bac0f"]
+time = ["#0f380f", "#cadc9f"]
+frame = "#8bac0f"
+char = "#9bbc0f"
+char_error = "#e05050"

@@ -1,0 +1,22 @@
+about = "A rounded corner holding pills of where and when, the cursor tucked below"
+style = "pill"
+lines = 2
+separator = " "
+start = "╭─"
+input_start = "╰─"
+segments = ["dir", "git", "status", "duration", "time"]
+char = "❯"
+dir = "short"
+
+[prefix]
+git = "⎇ "
+
+[colors]
+dir = [0, 12]
+git = [0, 13]
+status = [0, 9]
+duration = [0, 11]
+time = [15, 8]
+frame = 8
+char = 10
+char_error = 9

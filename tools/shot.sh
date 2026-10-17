@@ -12,6 +12,8 @@ subline=${SUBLINE:-$HOME/subline/target/release/subline}
 term=$root/target/debug/subline-terminal
 t=$(mktemp -d /tmp/st.XXXX)
 mkdir -p "$t/home" "$t/cfg" "$t/state" "$t/data"
+# No on-screen keyboard over the window in a screenshot.
+mkdir -p "$t/cfg/subline" && printf '[shell]\nosk = false\n' > "$t/cfg/subline/config.toml"
 [ -f "${CONFIG:-}" ] && mkdir -p "$t/cfg/subline-terminal" && cp "$CONFIG" "$t/cfg/subline-terminal/config.toml"
 [ -d "${THEMES:-}" ] && mkdir -p "$t/cfg/subline-terminal/themes" && cp "$THEMES"/*.toml "$t/cfg/subline-terminal/themes/"
 export HOME=$t/home XDG_CONFIG_HOME=$t/cfg XDG_STATE_HOME=$t/state XDG_DATA_HOME=$t/data XDG_RUNTIME_DIR=$t

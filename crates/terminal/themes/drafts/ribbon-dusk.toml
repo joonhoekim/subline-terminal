@@ -1,0 +1,25 @@
+about = "Rounded ribbon fading from violet to amber, the cursor on a line of its own"
+style = "ribbon"
+separator = "\uE0B4"
+begin = "\uE0B6"
+end = "\uE0B4"
+lines = 2
+space_before = true
+input_start = " "
+segments = ["host", "session", "dir", "git", "duration", "status"]
+char = "❯"
+dir = "full"
+
+[prefix]
+session = "◆ "
+git = "⎇ "
+
+[colors]
+host = ["#f3e9ff", "#3a2c57"]
+session = ["#f3e9ff", "#553a7d"]
+dir = ["#fff4f8", "#7e4282"]
+git = ["#2a1420", "#d0607a"]
+duration = ["#2a1a08", "#f0a868"]
+status = ["#ffffff", "#c62f3c"]
+char = "#f0a868"
+char_error = "#ff5a64"

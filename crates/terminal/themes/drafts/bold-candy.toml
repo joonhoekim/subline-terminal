@@ -1,0 +1,22 @@
+about = "Fat candy pills in loud fixed colours, a roomy line above and the cursor below"
+style = "pill"
+separator = "  "
+lines = 2
+space_before = true
+segments = ["dir", "git", "session", "duration", "status", "time"]
+char = "»"
+dir = "base"
+
+[prefix]
+git = "@ "
+session = "# "
+
+[colors]
+dir = ["#2a1600", "#ffbe0b"]
+git = ["#ffffff", "#fb5607"]
+session = ["#ffffff", "#8338ec"]
+duration = ["#002a26", "#2ec4b6"]
+status = ["#ffffff", "#d00045"]
+time = ["#ffffff", "#3a86ff"]
+char = "#ff006e"
+char_error = "#d00045"

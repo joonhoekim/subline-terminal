@@ -1,0 +1,27 @@
+about = "A margin bar down both lines, a blank line between, everything worth knowing above"
+style = "text"
+lines = 2
+space_before = true
+separator = "  "
+start = "▌ "
+input_start = "▌ "
+segments = ["dir", "git", "host", "session", "duration", "status", "time"]
+char = "›"
+dir = "full"
+
+[prefix]
+git = "on "
+session = "@"
+duration = "took "
+
+[colors]
+dir = [14]
+git = [13]
+host = [11]
+session = [12]
+duration = [3]
+status = [9]
+time = [8]
+frame = 12
+char = 12
+char_error = 9

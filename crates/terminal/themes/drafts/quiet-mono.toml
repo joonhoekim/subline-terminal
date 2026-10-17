@@ -1,0 +1,22 @@
+about = "Ink on paper: the path and branch in greys, red only when something failed"
+bold = false
+style = "text"
+separator = " "
+segments = ["host", "dir", "git", "duration", "status"]
+char = "$"
+dir = "short"
+
+[prefix]
+git = "on "
+duration = "took "
+status = "exit "
+
+[colors]
+host = [8]
+dir = [15]
+git = [8]
+duration = [8]
+status = [9]
+frame = 8
+char = 7
+char_error = 9

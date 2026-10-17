@@ -1,0 +1,21 @@
+about = "A square bracket with a slate ribbon on top, a plain dollar to type after"
+style = "ribbon"
+lines = 2
+begin = "\uE0B6"
+end = "\uE0B0"
+start = "┌─"
+input_start = "└─╼ "
+segments = ["dir", "git", "status", "duration", "session", "time"]
+char = "$"
+dir = "full"
+
+[colors]
+dir = ["#eceff4", "#2e3a56"]
+git = ["#ffffff", "#5b76ad"]
+status = ["#ffffff", "#bf3f4a"]
+duration = ["#2e3440", "#d8b25c"]
+session = ["#eceff4", "#77839b"]
+time = ["#d8dee9", "#3b4252"]
+frame = "#7a869e"
+char = "#a3be8c"
+char_error = "#bf616a"

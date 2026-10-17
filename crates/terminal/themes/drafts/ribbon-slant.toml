@@ -1,0 +1,20 @@
+about = "Compact ribbons cut on a slant, in the terminal's own colours"
+style = "ribbon"
+separator = "\uE0BC"
+begin = "\uE0BA"
+end = "\uE0BC"
+segments = ["host", "dir", "git", "duration", "status"]
+char = "›"
+dir = "short"
+
+[prefix]
+git = "⎇ "
+
+[colors]
+host = [0, 11]
+dir = [0, 12]
+git = [0, 10]
+duration = [0, 3]
+status = [0, 1]
+char = 12
+char_error = 9

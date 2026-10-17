@@ -1,0 +1,20 @@
+about = "Synthwave neon slabs cut on a slant, like an 80s arcade marquee"
+style = "ribbon"
+separator = ""
+begin = ""
+end = ""
+segments = ["host", "dir", "git", "duration", "status"]
+char = "▶"
+dir = "short"
+
+[prefix]
+git = "± "
+
+[colors]
+host = ["#0b2600", "#39ff14"]
+dir = ["#1a0033", "#ff2e88"]
+git = ["#ffffff", "#7b2cff"]
+duration = ["#002b36", "#00e5ff"]
+status = ["#1a0033", "#ffd23f"]
+char = "#ff2e88"
+char_error = "#ffd23f"

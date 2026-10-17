@@ -78,6 +78,9 @@ pub struct Theme {
     /// A blank line above each prompt.
     #[serde(default)]
     pub space_before: bool,
+    /// Text segments and the mark in bold (the default) or not.
+    #[serde(default = "yes")]
+    pub bold: bool,
     /// Before the first line, and before the mark on the line typed on.
     #[serde(default)]
     pub start: String,
@@ -105,6 +108,10 @@ pub enum ColourSpec {
 
 fn one() -> u8 {
     1
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What the prompt is about: where, what came of the last command, and so on.
@@ -337,7 +344,7 @@ pub fn render(theme: &Theme, c: &Context) -> String {
                 if i > 0 {
                     out += &format!("{}{}{}", esc(&sgr(&frame, true)), plain(&between), esc("0"));
                 }
-                out += &format!("{}{}{}", esc(&format!("1;{}", sgr(fg, true))), plain(text), esc("0"));
+                out += &format!("{}{}{}", esc(&format!("{}{}", if theme.bold { "1;" } else { "" }, sgr(fg, true))), plain(text), esc("0"));
             }
         }
     }
@@ -350,7 +357,7 @@ pub fn render(theme: &Theme, c: &Context) -> String {
     } else if !segments.is_empty() || !theme.start.is_empty() {
         out += " ";
     }
-    out += &format!("{}{}{} ", esc(&format!("1;{}", sgr(&mark, true))), plain(&theme.char), esc("0"));
+    out += &format!("{}{}{} ", esc(&format!("{}{}", if theme.bold { "1;" } else { "" }, sgr(&mark, true))), plain(&theme.char), esc("0"));
     out
 }
 

@@ -13,6 +13,7 @@
 | `lines` | 1: 한 줄, 2: 조각 줄 아래에 입력 줄 | 1, 2 |
 | `start`, `input_start` | 첫 줄 앞, 입력 줄의 표시 글자 앞 | 글(상자 글자 등) |
 | `space_before` | 프롬프트 위에 빈 줄 | true, false |
+| `bold` | text 조각과 표시 글자를 굵게(기본) | true, false |
 | `segments` | 조각과 그 순서 | `dir`, `git`, `status`(실패했을 때만), `duration`(2초 넘었을 때만), `time`, `session`, `host`(SSH일 때만) |
 | `dir` | 폴더 줄이기 | `full`(~/git/subline-terminal/crates), `short`(가는 길의 폴더는 앞글자만: ~/g/s/crates), `base`(마지막 폴더만: crates) |
 | `char` | 커서 앞 표시 | 글 |
