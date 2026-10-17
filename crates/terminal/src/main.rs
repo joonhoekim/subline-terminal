@@ -814,6 +814,12 @@ impl App {
                 self.send(Request::Kill { name });
                 self.send(Request::List);
             }
+            picker::Choice::KillOthers(names) => {
+                for name in names {
+                    self.send(Request::Kill { name });
+                }
+                self.send(Request::List);
+            }
             picker::Choice::Rename { from, to } => {
                 self.send(Request::Rename { from, to });
                 self.send(Request::List);

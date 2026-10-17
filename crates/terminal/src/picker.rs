@@ -24,6 +24,8 @@ pub enum Choice {
     /// A new window shows it.
     Open(String),
     Kill(String),
+    /// Every session but this window's, the ended ones too.
+    KillOthers(Vec<String>),
     Rename { from: String, to: String },
     Close,
     /// The settings file was written: read it again.
@@ -43,6 +45,8 @@ pub struct Picker {
     renaming: Option<(String, String)>,
     /// The session whose end was asked once.
     confirm: Option<String>,
+    /// The end of all the others asked once.
+    confirm_all: bool,
     seeded: bool,
     /// What the daemon refused that was not typed, until the next key.
     error: Option<String>,
@@ -79,6 +83,7 @@ enum Hit {
     Open,
     Rename,
     End,
+    EndOthers,
     New,
     Back,
 }
@@ -235,6 +240,23 @@ impl Picker {
         None
     }
 
+    fn others(&self) -> Vec<String> {
+        self.sessions.iter().filter(|s| self.current.as_ref() != Some(&s.name)).map(|s| s.name.clone()).collect()
+    }
+
+    /// The end of every other session asked: the second ask ends them.
+    fn end_others(&mut self) -> Option<Choice> {
+        let others = self.others();
+        if others.is_empty() {
+            return None;
+        }
+        if std::mem::take(&mut self.confirm_all) {
+            return Some(Choice::KillOthers(others));
+        }
+        self.confirm_all = true;
+        None
+    }
+
     fn start_rename(&mut self) {
         if let Some(name) = self.chosen_name() {
             self.renaming = Some((name.clone(), name));
@@ -273,6 +295,9 @@ impl Picker {
     }
 
     fn act(&mut self, what: Hit, shift: bool) -> Option<Choice> {
+        if what != Hit::EndOthers {
+            self.confirm_all = false;
+        }
         match what {
             Hit::Tab(tab) => {
                 self.show(tab);
@@ -292,6 +317,7 @@ impl Picker {
                 None
             }
             Hit::End => self.end(),
+            Hit::EndOthers => self.end_others(),
             Hit::New => self.new_session(),
             Hit::Back => Some(Choice::Close),
         }
@@ -367,6 +393,9 @@ impl Picker {
         if !(m.ctrl && matches!(sym, Keysym::x | Keysym::X)) && sym != Keysym::Delete {
             self.confirm = None;
         }
+        if !(m.ctrl && matches!(sym, Keysym::d | Keysym::D)) && !matches!(sym, Keysym::Control_L | Keysym::Control_R) {
+            self.confirm_all = false;
+        }
         match sym {
             Keysym::Up => self.selected = self.selected.saturating_sub(1),
             Keysym::Down => self.selected = (self.selected + 1).min(last),
@@ -397,6 +426,7 @@ impl Picker {
             Keysym::n | Keysym::N if m.ctrl => return self.new_session(),
             Keysym::r | Keysym::R if m.ctrl => self.start_rename(),
             Keysym::x | Keysym::X if m.ctrl => return self.end(),
+            Keysym::d | Keysym::D if m.ctrl => return self.end_others(),
             _ => {
                 if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !m.alt && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
                     self.search(t);
@@ -508,6 +538,12 @@ impl Picker {
             let at = cols.saturating_sub(2 + width(&said)).max(2 + width(editing_now(self)) + 12);
             c.fill(1, at.saturating_sub(1), cols - 1, Color::Background);
             c.put(1, at, cols - 1, &said, RED, Color::Background, flags::BOLD);
+        }
+        if self.confirm_all {
+            let n = self.others().len();
+            let what = if self.current.is_some() { format!("이 창 말고 세션 {n}개를 모두 끝낸다") } else { format!("세션 {n}개를 모두 끝낸다") };
+            c.fill(1, 1, cols - 1, RED);
+            c.put(1, 2, cols - 1, &fit(&format!("{what} · ^D 한 번 더 · 다른 키는 그만"), cols - 4), Color::Background, RED, flags::BOLD);
         }
         if let Some(error) = &self.error {
             c.fill(1, 1, cols - 1, RED);
@@ -646,17 +682,18 @@ impl Picker {
             ("^N", "새로", Some(Hit::New)),
             ("^R", "이름", Some(Hit::Rename)),
             ("^X", "끝내기", Some(Hit::End)),
+            ("^D", "모두", Some(Hit::EndOthers)),
             ("Esc", back, Some(Hit::Back)),
         ];
         // All with their words; else without the two the screen tells otherwise; else keys alone.
         let wide = |list: &mut dyn Iterator<Item = &(&str, &str, Option<Hit>)>| list.map(|(k, w, _)| width(k) + width(w) + 5).sum::<usize>();
-        let spare = |k: &str| k == "↑↓" || k == "Tab" || k == "^Tab";
+        let spare = |k: &str| k == "↑↓" || k == "Tab" || k == "^Tab" || k == "^D";
         let (skip, words_too) = if wide(&mut keys.iter()) <= cols {
             (false, true)
         } else if wide(&mut keys.iter().filter(|(k, ..)| !spare(k))) <= cols {
             (true, true)
         } else {
-            (false, false)
+            (true, false)
         };
         let mut col = 0;
         for (key, words, what) in keys {
@@ -727,6 +764,16 @@ mod tests {
         key(&mut p, Keysym::X, Some("X"), false, false);
         assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::Rename { from: "main".into(), to: "maiX".into() }));
         assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), Some(Choice::New(None)));
+    }
+
+    #[test]
+    fn ending_all_the_others_is_asked_twice_and_any_other_key_calls_it_off() {
+        let mut p = picker();
+        assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None);
+        assert!(p.screen(100, 30).text().join("\n").contains("이 창 말고 세션 2개를 모두 끝낸다"));
+        key(&mut p, Keysym::Down, None, false, false);
+        assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None, "asked again after Down");
+        assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillOthers(vec!["old".into(), "build".into()])));
     }
 
     #[test]

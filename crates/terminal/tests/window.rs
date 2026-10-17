@@ -1047,6 +1047,26 @@ fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
 }
 
 #[test]
+fn ctrl_d_twice_ends_every_other_session() {
+    let Some(mut rig) = Rig::start("others") else { return };
+    for name in ["a", "b"] {
+        let mut w = rig.open(&["new", name]);
+        w.until("the prompt", Win::at_prompt);
+        rig.close();
+        rig::wait("the window to go", || w.gone().then_some(()));
+    }
+    let win = rig.open(&["new", "keep"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.chord(&[key::CTRL, key::SHIFT, key::L]);
+    win.until("the list", |s| picker_rows(s).iter().any(|r| r.contains(" b ")));
+    rig.chord(&[key::CTRL, key::D]);
+    win.until("asked", |s| picker_rows(s).iter().any(|r| r.contains("세션 2개를 모두 끝낸다")));
+    rig.chord(&[key::CTRL, key::D]);
+    rig::wait("only this one", || (rig.cli(&["ls"]).lines().count() == 1).then_some(()));
+    assert!(state_of(&rig, "keep").starts_with("attached"));
+}
+
+#[test]
 fn a_name_taken_stays_as_typed_to_be_mended() {
     let Some(mut rig) = Rig::start("taken") else { return };
     let mut first = rig.open(&["new", "taken"]);
