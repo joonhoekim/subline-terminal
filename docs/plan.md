@@ -227,7 +227,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 
 됨: 데몬이 bash를 `--rcfile`(소켓 옆의 `bash-rc`: 사용자의 `~/.bashrc`, 그다음 `proto::BASH`)로 띄운다. `.bashrc`는 건드리지 않는다. 통합이 OSC 133·7을 내고(Ctrl+Shift+Z·X·Y와 새 창의 폴더가 그대로 돈다), 프롬프트마다 `subline-terminal prompt --status N --duration MS`가 테마로 PS1을 쓴다(빈 것이면 bash의 것). 걸린 시간은 PS0의 산술 확장으로 잰다(DEBUG 덫을 쓰지 않는다). 셸의 설정이 프롬프트를 바꾸면(starship처럼 매번) 그것을 셸의 것으로 기억한다. 출력 속의 프롬프트를 데몬이 갈아 끼우는 길은 버렸다: readline이 프롬프트 폭을 따로 셈해 커서가 틀어진다.
 
-테마는 데이터(`crates/terminal/themes/*.toml`, 그리고 설정 옆 `themes/NAME.toml`): 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 머리(start, input_start), 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색(팔레트 번호나 #hex), 표시 글자. 리본·알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 지금 carry: ribbon(기본), line, minimal. 설정 탭에서 ←→로 고르면 다음 프롬프트부터 바뀐다. 사람(2026-10-18): "어떻게 보이는건지 설정에서 바로 미리 볼 수 있으면" → prompt.theme 옆 칸에 그 테마를 세 상황(평소, 실패하고 오래 걸림, git 밖)으로 그린다(`prompt --demo`와 같은 것), ←→를 따라 바뀐다. "세션 리스트에서 ctrl+shift+, 단축키는 ctrl + tab 해서 설정 탭으로" → 목록이 떠 있는 동안 Ctrl+Shift+,는 설정 탭, Ctrl+Shift+L·O는 세션 탭으로 넘긴다. 시안을 볼 때: `CONFIG=… THEMES=폴더 tools/shot.sh`.
+테마는 데이터(`crates/terminal/themes/*.toml`, 그리고 설정 옆 `themes/NAME.toml`): 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 머리(start, input_start), 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색(팔레트 번호나 #hex), 표시 글자. 리본·알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 지금 carry: ribbon, line, minimal과 시안 12개 모두(사람: "뭔가 버려야 할 것이 따로 있진 않아보여. 다 이뻐!"). 기본값은 `shell`(사람: "기본값은 그냥 bash 그대로여도 괜찮아. 사용자가 바로 수정할 테니까.."). 설정 탭에서 ←→로 고르면 다음 프롬프트부터 바뀐다. 사람(2026-10-18): "어떻게 보이는건지 설정에서 바로 미리 볼 수 있으면" → prompt.theme 옆 칸에 그 테마를 세 상황(평소, 실패하고 오래 걸림, git 밖)으로 그린다(`prompt --demo`와 같은 것), ←→를 따라 바뀐다. "세션 리스트에서 ctrl+shift+, 단축키는 ctrl + tab 해서 설정 탭으로" → 목록이 떠 있는 동안 Ctrl+Shift+,는 설정 탭, Ctrl+Shift+L·O는 세션 탭으로 넘긴다. 그다음(사람: "<- -> 로 고르기엔, 점점 늘어날테니, '리스트 나열 + 미리보기 나열'이면 더 좋을 것 같긴 해."): prompt.theme에서 Enter(또는 [모두 보며 고르기])는 테마를 카드로 늘어놓는다. 카드마다 이름, 설명, 두 상황의 그림, 지금 쓰는 것에 ● 지금. 치면 이름과 설명에서 거르고, ↑↓로 고르고, Enter나 고른 카드를 한 번 더 누르면 그것으로 쓴다. Esc는 그만. ←→는 그대로 하나씩 넘긴다. 시안을 볼 때: `CONFIG=… THEMES=폴더 tools/shot.sh`.
 
 ## 나중
 
@@ -258,7 +258,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | 화면 키보드를 띄운 채 위로 스크롤 | 창이 더 들려 올라가지 않는다 |
 | 긴 줄이 있는 출력(`cat` 긴 로그)에서 Alt+Z, 손가락 가로 끌기 | 줄이 한 줄로 펼쳐지고, 옆으로 부드럽게 옮겨진다. 아래쪽 막대를 끌어도 된다. 다시 Alt+Z면 접힌다 |
 | Ctrl+Shift+L, 이름을 쳐서 거르기, Enter / Shift+Enter, 손가락으로 줄 고르고 상세의 단추 누르기, ^X 두 번, Esc | 이 창이 바뀌고 / 새 창이 열리고, 끝내기는 두 번 물으며, Esc는 보던 곳으로. 모습이 마음에 드는지 |
-| 새 세션을 열기(설치 뒤) | 리본 프롬프트(폴더·git 가지·실패한 명령의 코드·오래 걸린 시간). Ctrl+Shift+,의 prompt.theme에서 ←→로 바꾸면 옆 칸의 미리보기가 바뀌고, 다음 프롬프트부터 그것 |
+| Ctrl+Shift+,의 prompt.theme에서 Enter | 테마가 그림과 함께 늘어서고, 고르면 다음 프롬프트부터 그것(기본은 bash 그대로) |
 | 세션 목록에서 Ctrl+Shift+, / 설정 탭에서 Ctrl+Shift+L | 설정 탭으로 / 세션 탭으로 넘어간다 |
 | `tools/try.sh wrap`, 그다음 Alt+Z | 볼 것에 적힌 대로(첫 | 는 맨 오른쪽, 둘째 | 는 다음 줄 맨 앞), 펼치면 모두 한 줄씩 |
 | (셸 통합을 넣은 뒤) Ctrl+Shift+Z·X, Ctrl+Shift+Y | 프롬프트 사이를 뛰고, 마지막 명령의 출력이 복사된다 |

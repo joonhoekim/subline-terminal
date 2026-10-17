@@ -12,6 +12,18 @@ pub const THEMES: &[(&str, &str)] = &[
     ("ribbon", include_str!("../themes/ribbon.toml")),
     ("line", include_str!("../themes/line.toml")),
     ("minimal", include_str!("../themes/minimal.toml")),
+    ("ribbon-slant", include_str!("../themes/ribbon-slant.toml")),
+    ("ribbon-dusk", include_str!("../themes/ribbon-dusk.toml")),
+    ("ribbon-frame", include_str!("../themes/ribbon-frame.toml")),
+    ("frame-arc", include_str!("../themes/frame-arc.toml")),
+    ("frame-bar", include_str!("../themes/frame-bar.toml")),
+    ("frame-box", include_str!("../themes/frame-box.toml")),
+    ("quiet-mono", include_str!("../themes/quiet-mono.toml")),
+    ("quiet-accent", include_str!("../themes/quiet-accent.toml")),
+    ("quiet-margin", include_str!("../themes/quiet-margin.toml")),
+    ("bold-arcade", include_str!("../themes/bold-arcade.toml")),
+    ("bold-candy", include_str!("../themes/bold-candy.toml")),
+    ("bold-pixel", include_str!("../themes/bold-pixel.toml")),
 ];
 
 /// Where themes of one's own are: `themes/NAME.toml` beside the settings file.

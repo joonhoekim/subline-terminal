@@ -82,6 +82,8 @@ pub enum Hit {
     Off,
     File,
     Back,
+    /// A theme of the list (Enter on prompt.theme), into those found.
+    Theme(usize),
 }
 
 /// What the page asks of the window.
@@ -105,6 +107,54 @@ pub struct Settings {
     recording: bool,
     /// Why the value typed (or the change) was refused, until it changes.
     line_error: Option<String>,
+    /// The themes listed, each drawn, to choose from.
+    gallery: Option<Gallery>,
+}
+
+#[derive(Default)]
+struct Gallery {
+    query: String,
+    /// Into the themes found.
+    selected: usize,
+}
+
+impl Gallery {
+    fn found(&self) -> Vec<String> {
+        let q: Vec<char> = self.query.trim().chars().flat_map(char::to_lowercase).collect();
+        let mut found: Vec<(i32, usize, String)> = crate::prompt::names()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, n)| {
+                let about = crate::prompt::load(&n).map(|t| t.about).unwrap_or_default();
+                let s = fuzzy(&q, &n).map(|(s, _)| s + 10).max(fuzzy(&q, &about).map(|(s, _)| s))?;
+                Some((s, i, n))
+            })
+            .collect();
+        if !q.is_empty() {
+            found.sort_by_key(|&(s, i, _)| (-s, i));
+        }
+        found.into_iter().map(|(.., n)| n).collect()
+    }
+
+    fn chosen(&self) -> Option<String> {
+        let found = self.found();
+        found.get(self.selected.min(found.len().saturating_sub(1))).cloned()
+    }
+}
+
+/// A theme's card in the list: its name and about, then how it draws, a line each.
+fn card(name: &str) -> (String, Vec<String>) {
+    match crate::prompt::load(name) {
+        _ if name == "shell" => ("bash가 스스로 만든 프롬프트 그대로(.bashrc의 PS1, starship 같은 것)".into(), Vec::new()),
+        Ok(t) => {
+            let about = t.about.clone();
+            let t = crate::prompt::Theme { space_before: false, ..t };
+            let moments = crate::prompt::moments();
+            let shown = moments.iter().take(2).map(|m| format!("{}ls -l", crate::prompt::shown(&crate::prompt::render(&t, m)))).collect::<Vec<_>>().join("\n");
+            (about, shown.split('\n').map(str::to_owned).collect())
+        }
+        Err(why) => (why, Vec::new()),
+    }
 }
 
 impl Settings {
@@ -112,12 +162,12 @@ impl Settings {
     pub fn load() -> Self {
         let path = config::path();
         let doc = std::fs::read_to_string(&path).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
-        Self { path, doc, entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None }
+        Self { path, doc, entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None }
     }
 
     #[cfg(test)]
     fn at(path: PathBuf, text: &str) -> Self {
-        Self { path, doc: text.parse().unwrap(), entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None }
+        Self { path, doc: text.parse().unwrap(), entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None }
     }
 
     fn found(&self) -> Vec<usize> {
@@ -231,7 +281,13 @@ impl Settings {
     fn edit(&mut self) -> Option<Done> {
         let e = self.chosen()?;
         match e.kind {
-            Kind::Bool | Kind::Choice(_) | Kind::Theme => self.nudge(1),
+            Kind::Theme => {
+                let now = self.shown(e).0;
+                let selected = crate::prompt::names().iter().position(|n| *n == now).unwrap_or(0);
+                self.gallery = Some(Gallery { query: String::new(), selected });
+                None
+            }
+            Kind::Bool | Kind::Choice(_) => self.nudge(1),
             Kind::Keys => {
                 self.recording = true;
                 None
@@ -262,7 +318,57 @@ impl Settings {
         self.set(&key, Some(Value::Array(Default::default())))
     }
 
+    /// The theme chosen in the list, written.
+    fn pick(&mut self) -> Option<Done> {
+        let name = self.gallery.as_ref()?.chosen()?;
+        let key = self.chosen()?.key.clone();
+        let done = self.set(&key, Some(Value::from(name.as_str())));
+        if done.is_some() {
+            self.gallery = None;
+        }
+        done
+    }
+
+    fn gallery_key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Done> {
+        let g = self.gallery.as_mut()?;
+        let last = g.found().len().saturating_sub(1);
+        match event.keysym {
+            Keysym::Up | Keysym::Left => g.selected = g.selected.min(last).saturating_sub(1),
+            Keysym::Down | Keysym::Right => g.selected = (g.selected + 1).min(last),
+            Keysym::Page_Up => g.selected = g.selected.min(last).saturating_sub(5),
+            Keysym::Page_Down => g.selected = (g.selected + 5).min(last),
+            Keysym::Return | Keysym::KP_Enter => return self.pick(),
+            Keysym::Escape if !g.query.is_empty() => {
+                g.query.clear();
+                g.selected = 0;
+            }
+            Keysym::Escape => self.gallery = None,
+            Keysym::BackSpace => {
+                g.query.pop();
+                g.selected = 0;
+            }
+            _ => {
+                if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !m.alt && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
+                    g.query.push_str(t);
+                    g.selected = 0;
+                }
+            }
+        }
+        self.line_error = None;
+        None
+    }
+
     pub fn act(&mut self, what: Hit) -> Option<Done> {
+        if let Some(g) = &mut self.gallery {
+            match what {
+                Hit::Theme(i) if i == g.selected => return self.pick(),
+                Hit::Theme(i) => g.selected = i,
+                Hit::Edit => return self.pick(),
+                Hit::Back => self.gallery = None,
+                _ => {}
+            }
+            return None;
+        }
         match what {
             Hit::Entry(i) => {
                 if i == self.selected {
@@ -281,11 +387,15 @@ impl Settings {
             Hit::Off => self.off(),
             Hit::File => Some(Done::OpenFile),
             Hit::Back => Some(Done::Close),
+            Hit::Theme(_) => None,
         }
     }
 
     pub fn key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Done> {
         let sym = event.keysym;
+        if self.gallery.is_some() {
+            return self.gallery_key(event, m);
+        }
         if self.recording {
             match sym {
                 Keysym::Escape => self.recording = false,
@@ -360,6 +470,11 @@ impl Settings {
 
     /// Typed text (an input method's commit): into the value being typed, or the search.
     pub fn typed(&mut self, text: &str) {
+        if let Some(g) = &mut self.gallery {
+            g.query.push_str(text);
+            g.selected = 0;
+            return;
+        }
         match &mut self.editing {
             Some(v) => v.push_str(text),
             None => {
@@ -372,6 +487,10 @@ impl Settings {
 
     /// The search line's text and where its cursor is.
     pub fn line(&self) -> (String, usize) {
+        if let Some(g) = &self.gallery {
+            let label = "테마 찾기 › ";
+            return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
+        }
         let (label, text) = match (&self.editing, self.recording) {
             (_, true) => ("누를 키를 누르기 › ", ""),
             (Some(v), _) => ("값 › ", v.as_str()),
@@ -396,9 +515,15 @@ impl Settings {
             let said = format!("⚠ {why}");
             let at = cols.saturating_sub(2 + width(&said)).max(2 + width(&line) + 4);
             c.put(1, at, cols - 1, &said, RED, Color::Background, flags::BOLD);
+        } else if self.gallery.is_some() {
+            let hint = format!("지금 {}", self.chosen().map(|e| self.shown(e).0).unwrap_or_default());
+            c.put(1, cols.saturating_sub(2 + width(&hint)), cols - 1, &hint, DIM, Color::Background, 0);
         } else if self.editing.is_none() && !self.recording {
             let hint = format!("파일: {}", self.path.display());
             c.put(1, cols.saturating_sub(2 + width(&hint)).max(2 + width(&line) + 4), cols - 1, &fit(&hint, cols / 2), DIM, Color::Background, 0);
+        }
+        if let Some(g) = &self.gallery {
+            return self.draw_gallery(c, top, g);
         }
         let middle = if pane { format!("├{}┬{}┤", "─".repeat(split - 1), "─".repeat(cols - split - 2)) } else { format!("├{}┤", "─".repeat(cols - 2)) };
         c.put(2, 0, cols, &middle, DIM, Color::Background, 0);
@@ -508,12 +633,13 @@ impl Settings {
             c.put(r, x, end, &fit(&format!("값 {range}"), end - x), DIM, Color::Background, 0);
             r += 2;
             let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
-                Kind::Number { .. } | Kind::Choice(_) | Kind::Theme => vec![("←", "줄이기", Hit::Less), ("→", "늘리기", Hit::More), ("Enter", "치기", Hit::Edit)],
+                Kind::Theme => vec![("Enter", "모두 보며 고르기", Hit::Edit), ("←", "앞으로", Hit::Less), ("→", "다음으로", Hit::More)],
+                Kind::Number { .. } | Kind::Choice(_) => vec![("←", "줄이기", Hit::Less), ("→", "늘리기", Hit::More), ("Enter", "치기", Hit::Edit)],
                 Kind::Bool => vec![("Enter", "바꾸기", Hit::Edit)],
                 Kind::Keys => vec![("Enter", "누를 키로", Hit::Edit), ("^X", "끄기", Hit::Off)],
                 _ => vec![("Enter", "고치기", Hit::Edit)],
             };
-            if matches!(e.kind, Kind::Choice(_) | Kind::Theme) {
+            if matches!(e.kind, Kind::Choice(_)) {
                 buttons[0].1 = "앞으로";
                 buttons[1].1 = "다음으로";
             }
@@ -535,6 +661,70 @@ impl Settings {
         let full: usize = keys.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
         for (key, words, what) in keys {
             col = if full <= cols { c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from)) } else { c.key_ribbon(rows - 1, col, cols, key, what.map(H::from)) };
+        }
+    }
+}
+
+impl Settings {
+    /// The themes as cards, each drawn as the prompt would be, the chosen one marked and kept in
+    /// sight.
+    fn draw_gallery<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, g: &Gallery) {
+        let (cols, rows) = (c.cols, c.rows);
+        let bottom = rows - 2;
+        c.put(2, 0, cols, &format!("├{}┤", "─".repeat(cols - 2)), DIM, Color::Background, 0);
+        let found = g.found();
+        let selected = g.selected.min(found.len().saturating_sub(1));
+        let now = self.chosen().map(|e| self.shown(e).0).unwrap_or_default();
+        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| card(n)).collect();
+        let height = |k: usize| 2 + cards[k].1.len().max(1);
+        let room = bottom - top;
+        let mut first = selected;
+        while first > 0 && (first - 1..=selected).map(height).sum::<usize>() <= room {
+            first -= 1;
+        }
+        let mut r = top;
+        let mut last = first;
+        for (k, (name, (about, lines))) in found.iter().zip(&cards).enumerate().skip(first) {
+            if r + height(k) - 1 > bottom {
+                break;
+            }
+            last = k + 1;
+            let chosen = k == selected;
+            let rows_of = r..r + height(k) - 1;
+            c.fill(r, 1, cols - 1, if chosen { SURFACE } else { Color::Background });
+            let col = c.put(r, 3, cols - 1, name, if chosen { ACCENT } else { Color::Foreground }, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
+            let mark = if *name == now { "● 지금" } else { "" };
+            let about_end = cols.saturating_sub(3 + width(mark));
+            c.put(r, col + 2, about_end, &fit(about, about_end.saturating_sub(col + 2)), if chosen { Color::Foreground } else { DIM }, if chosen { SURFACE } else { Color::Background }, 0);
+            if !mark.is_empty() {
+                c.put(r, about_end + 1, cols - 1, mark, crate::tui::GREEN, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
+            }
+            for (n, line) in lines.iter().enumerate() {
+                c.put_sgr(r + 1 + n, 5, cols - 2, line);
+            }
+            for row in rows_of {
+                if chosen {
+                    c.put(row, 1, cols - 1, "▌", ACCENT, if row == r { SURFACE } else { Color::Background }, 0);
+                }
+                c.hit(row, 1, cols - 1, H::from(Hit::Theme(k)));
+            }
+            r += height(k);
+        }
+        if first > 0 {
+            let more = format!(" ↑ +{first} ");
+            c.put(top - 1, cols.saturating_sub(width(&more) + 2), cols - 1, &more, DIM, Color::Background, 0);
+        }
+        let below = found.len().saturating_sub(last);
+        if below > 0 {
+            let more = format!(" ↓ +{below} ");
+            c.put(bottom, cols.saturating_sub(width(&more) + 2), cols - 1, &more, DIM, Color::Background, 0);
+        }
+        if found.is_empty() {
+            c.put(top, 3, cols - 1, "그런 테마가 없다", DIM, Color::Background, 0);
+        }
+        let mut col = 0;
+        for (key, words, what) in [("↑↓", "고르기", None), ("Enter", "이것으로", Some(Hit::Edit)), ("Esc", "그만", Some(Hit::Back))] {
+            col = c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from));
         }
     }
 }
@@ -699,6 +889,7 @@ mod tests {
     fn the_theme_draws_beside_its_setting_and_follows_the_arrows() {
         let (mut s, _) = page("");
         choose(&mut s, "prompt.theme");
+        key(&mut s, Keysym::Right, None, Modifiers::default());
         let drawn = |s: &Settings| {
             let mut c = Canvas::<Hit>::new(110, 40);
             s.draw(&mut c, 0);
@@ -711,6 +902,33 @@ mod tests {
         key(&mut s, Keysym::Right, None, Modifiers::default());
         let (after, _) = drawn(&s);
         assert_ne!(text, after, "another theme");
+    }
+
+    #[test]
+    fn enter_on_the_theme_lists_them_drawn_and_one_is_chosen_from_the_list() {
+        let (mut s, path) = page("");
+        choose(&mut s, "prompt.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let text = |s: &Settings| {
+            let mut c = Canvas::<Hit>::new(100, 40);
+            s.draw(&mut c, 3);
+            c.cells.chunks(c.cols).map(|r| r.iter().map(|c| c.c).collect::<String>()).collect::<Vec<_>>()
+        };
+        let shown = text(&s);
+        assert!(shown.iter().any(|r| r.contains("shell") && r.contains("●")), "the one set now, marked: {shown:#?}");
+        assert!(shown.iter().filter(|r| r.contains("ls -l")).count() >= 4, "drawn: {shown:#?}");
+        typing(&mut s, "quiet");
+        let shown = text(&s);
+        assert!(shown[1].contains("› quiet") && !shown.iter().any(|r| r.contains("bold-candy")), "{shown:#?}");
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        let picked = s.gallery.as_ref().unwrap().chosen().unwrap();
+        assert!(picked.starts_with("quiet-"));
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(s.gallery.is_none(), "back to the page");
+        assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("theme = \"{picked}\"")));
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        key(&mut s, Keysym::Escape, None, Modifiers::default());
+        assert!(s.gallery.is_none(), "Esc puts the list away, the page stays");
     }
 
     #[test]

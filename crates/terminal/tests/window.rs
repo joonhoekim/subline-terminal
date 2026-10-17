@@ -401,6 +401,11 @@ fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
     rig.chord(&[key::RIGHT]);
     win.until("the theme drawn", |s| picker_rows(s).iter().filter(|r| r.contains("ls -l")).count() >= 2);
     rig.shot("theme-preview");
+    rig.chord(&[key::ENTER]);
+    win.until("the themes listed", |s| picker_rows(s).iter().any(|r| r.contains("테마 찾기")) && picker_rows(s).iter().filter(|r| r.contains("ls -l")).count() >= 6);
+    rig.shot("theme-gallery");
+    rig.chord(&[key::ESC]);
+    win.until("the page again", |s| picker_rows(s).iter().any(|r| r.contains("찾기 › prompt.theme")));
     for _ in 0.."prompt.theme".len() {
         rig.chord(&[key::BACKSPACE]);
     }
@@ -678,12 +683,15 @@ fn finding_goes_to_each_match_and_esc_stops() {
 fn prompts_marked_by_the_shell_to_jump_between_and_copy_an_output() {
     let Some((rig, win)) = shell("prompts") else { return };
     std::fs::write(rig.dir.join("home/int.sh"), rig.cli(&["shell-integration", "bash"])).unwrap();
+    // One at a time: typed ahead, the tty's echo lands before the next prompt.
     rig.type_text(". ~/int.sh\n");
+    win.until("sourced", |s| Win::has_line(s, "$ . ~/int.sh") && Win::at_prompt(s));
     rig.type_text("clear\n");
-    rig.type_text("seq 1 80\n");
-    rig.type_text("echo out-a; echo out-b\n");
-    rig.type_text("seq 100 140\n");
-    win.until("the output", |s| Win::has_line(s, "140") && Win::at_prompt(s));
+    win.until("cleared", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 1 && Win::at_prompt(s));
+    for (line, last) in [("seq 1 80", "80"), ("echo out-a; echo out-b", "out-b"), ("seq 100 140", "140")] {
+        rig.type_text(&format!("{line}\n"));
+        win.until(line, |s| Win::has_line(s, last) && Win::at_prompt(s));
+    }
     rig.chord(&[key::CTRL, key::SHIFT, key::Y]);
     win.until("the last output copied", |s| s["copied"].as_str().is_some_and(|t| t.starts_with("100\n101\n") && t.ends_with("\n140")));
     rig.chord(&[key::CTRL, key::SHIFT, key::Z]);
