@@ -8,6 +8,7 @@ mod ime;
 mod keys;
 mod palette;
 mod picker;
+mod probe;
 mod render;
 mod scroll;
 mod selection;
@@ -115,6 +116,10 @@ struct App {
     screen: Option<Screen>,
     name: String,
     title: String,
+    /// What the window's title was set to.
+    window_title: String,
+    /// Frames drawn.
+    frames: u64,
     /// Logical size, and the output scale.
     size: (u32, u32),
     scale: i32,
@@ -249,6 +254,7 @@ impl App {
         };
         renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected, view);
         gpu.swap();
+        self.frames += 1;
         self.frame_pending = true;
         self.dirty = false;
     }
@@ -261,12 +267,13 @@ impl App {
     }
 
     fn set_title(&mut self) {
-        if self.picker.is_some() {
-            self.window.set_title("터미널 세션".to_owned());
-            return;
-        }
-        let title = if self.title.is_empty() { self.name.clone() } else { format!("{} — {}", self.name, self.title) };
-        self.window.set_title(title);
+        let title = match () {
+            _ if self.picker.is_some() => "터미널 세션".to_owned(),
+            _ if self.title.is_empty() => self.name.clone(),
+            _ => format!("{} — {}", self.name, self.title),
+        };
+        self.window.set_title(title.clone());
+        self.window_title = title;
     }
 
     fn notice(&mut self, notice: Notice, qh: &QueueHandle<Self>) {
@@ -822,7 +829,7 @@ impl TouchHandler for App {
         self.finger = Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold });
     }
 
-    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, id: i32) {
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, time: u32, id: i32) {
         if self.pinch.as_ref().is_some_and(|p| p.ids.contains(&id)) {
             self.pinch = None;
             self.zoom_settled();
@@ -835,7 +842,7 @@ impl TouchHandler for App {
         if finger.selecting {
             self.copy_selection();
         } else if finger.moved {
-            self.scroller.release(std::time::Instant::now());
+            self.scroller.release(time as f64 / 1000.0, std::time::Instant::now());
             let qh = self.qh.clone();
             self.changed(&qh);
         } else {
@@ -855,7 +862,7 @@ impl TouchHandler for App {
         }
     }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, id: i32, position: (f64, f64)) {
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, time: u32, id: i32, position: (f64, f64)) {
         if let Some(p) = &mut self.pinch {
             if let Some(i) = p.ids.iter().position(|&f| f == id) {
                 p.at[i] = position;
@@ -891,7 +898,7 @@ impl TouchHandler for App {
             return;
         }
         // Pulling the page down shows what was above, as on paper.
-        self.scroller.drag(dy * self.scale as f64, self.max_scroll(), std::time::Instant::now());
+        self.scroller.drag(dy * self.scale as f64, self.max_scroll(), time as f64 / 1000.0);
         self.follow_scroll();
         let qh = self.qh.clone();
         self.changed(&qh);
@@ -987,6 +994,8 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         screen: None,
         name: String::new(),
         title: String::new(),
+        window_title: String::new(),
+        frames: 0,
         size: DEFAULT_SIZE,
         scale: 1,
         sent: None,
@@ -1020,6 +1029,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         text_inputs,
         exit: false,
     };
+    probe::listen(&app.loop_handle);
     while !app.exit {
         event_loop.dispatch(Duration::from_millis(100), &mut app)?;
     }

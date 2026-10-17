@@ -18,7 +18,8 @@ pub struct Scroller {
     /// springing back.
     pub px: f64,
     velocity: f64,
-    dragging: Option<Instant>,
+    /// The input's time of the finger's last move, seconds.
+    dragging: Option<f64>,
     moving: Option<Instant>,
 }
 
@@ -33,21 +34,23 @@ impl Scroller {
         self.moving.is_some()
     }
 
-    /// The finger moved `dy` buffer pixels down (the page with it), now.
-    pub fn drag(&mut self, dy: f64, max: f64, now: Instant) {
+    /// The finger moved `dy` buffer pixels down (the page with it), at the input's time `t`
+    /// in seconds.
+    pub fn drag(&mut self, dy: f64, max: f64, t: f64) {
         self.moving = None;
         let over = self.px < 0.0 || self.px > max;
         let moved = if over { dy * RESIST } else { dy };
         if let Some(last) = self.dragging {
-            let dt = now.duration_since(last).as_secs_f64().max(0.001);
+            let dt = (t - last).max(0.001);
             self.velocity = 0.6 * (dy / dt) + 0.4 * self.velocity;
         }
-        self.dragging = Some(now);
+        self.dragging = Some(t);
         self.px += moved;
     }
 
-    pub fn release(&mut self, now: Instant) {
-        if self.dragging.take().is_some_and(|last| now.duration_since(last).as_millis() > 80) {
+    /// Let go at the input's time `t`; it moves on from `now`.
+    pub fn release(&mut self, t: f64, now: Instant) {
+        if self.dragging.take().is_some_and(|last| t - last > 0.08) {
             self.velocity = 0.0;
         }
         self.moving = Some(now);
@@ -112,10 +115,10 @@ mod tests {
         let mut s = Scroller::default();
         let t = Instant::now();
         for i in 1..=5 {
-            s.drag(20.0, 10_000.0, t + Duration::from_millis(8 * i));
+            s.drag(20.0, 10_000.0, 0.008 * i as f64);
         }
         let at = s.px;
-        s.release(t + Duration::from_millis(48));
+        s.release(0.048, t + Duration::from_millis(48));
         run(&mut s, 10_000.0, t + Duration::from_millis(48));
         assert!(s.px > at + 50.0, "slid on: {at} → {}", s.px);
         assert!(!s.is_moving());
@@ -125,10 +128,10 @@ mod tests {
     fn pulled_past_the_end_it_resists_and_springs_back() {
         let mut s = Scroller::default();
         let t = Instant::now();
-        s.drag(-100.0, 500.0, t);
-        s.drag(-100.0, 500.0, t + Duration::from_millis(200));
+        s.drag(-100.0, 500.0, 0.0);
+        s.drag(-100.0, 500.0, 0.2);
         assert!(s.px > -200.0, "resisted: {}", s.px);
-        s.release(t + Duration::from_millis(400));
+        s.release(0.4, t + Duration::from_millis(400));
         run(&mut s, 500.0, t + Duration::from_millis(400));
         assert_eq!(s.px, 0.0);
     }

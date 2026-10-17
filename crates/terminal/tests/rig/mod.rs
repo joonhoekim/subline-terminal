@@ -1,0 +1,475 @@
+//! Windows in a headless subline of their own (`--gpu`), driven by its input over IPC and read
+//! back through the window's probe socket. Without subline (`$SUBLINE`, else
+//! `~/subline/target/release/subline`) the tests are skipped.
+
+#![allow(dead_code)]
+
+use std::{
+    io::{BufRead, BufReader, Write},
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+
+const WITHIN: Duration = Duration::from_secs(10);
+const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
+
+/// One rig at a time: several GPU compositors at once make timings meaningless.
+static ONE: Mutex<()> = Mutex::new(());
+
+pub struct Rig {
+    pub dir: PathBuf,
+    subline: Child,
+    ipc: PathBuf,
+    /// The touch trace's clock, microseconds, going on from one replay to the next.
+    touch_us: u64,
+    windows: usize,
+    /// The display, logical pixels.
+    pub display: (f64, f64),
+    /// Where the latest window lies on the display, logical pixels.
+    origin: (f64, f64),
+    _one: MutexGuard<'static, ()>,
+}
+
+pub struct Win {
+    pub probe: PathBuf,
+    pub child: Child,
+}
+
+fn subline() -> Option<PathBuf> {
+    let path = std::env::var_os("SUBLINE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("subline/target/release/subline"));
+    path.is_file().then_some(path)
+}
+
+fn bin(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).parent().unwrap().to_owned();
+    let path = dir.join(name);
+    if !path.is_file() {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let ok = Command::new(cargo).args(["build", "-p", name, "--bin", name]).status().is_ok_and(|s| s.success());
+        assert!(ok, "building {name}");
+    }
+    path
+}
+
+/// Polls `f` until it gives something, for up to ten seconds.
+pub fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + WITHIN;
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "waited 10 s for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+impl Rig {
+    /// None, with a word, when there is no subline to run.
+    pub fn start(name: &str) -> Option<Self> {
+        Self::start_with(name, (1200, 800), 1)
+    }
+
+    /// On a display of `size` pixels at `scale`.
+    pub fn start_with(name: &str, size: (u32, u32), scale: u32) -> Option<Self> {
+        let Some(subline) = subline() else {
+            eprintln!("skipped: no subline (set $SUBLINE)");
+            return None;
+        };
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = PathBuf::from(format!("/tmp/stw-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["home", "cfg", "state", "data", "bin"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        // Keys as typed: subline's own Hangul composition stays out of it.
+        std::fs::create_dir_all(dir.join("cfg/subline")).unwrap();
+        std::fs::write(dir.join("cfg/subline/config.toml"), "[keyboard]\ninput_method = \"external\"\n").unwrap();
+        std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
+        std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
+        let mut rig = Rig { dir: dir.clone(), subline: Command::new("true").spawn().unwrap(), ipc: PathBuf::new(), touch_us: 1_000_000, windows: 0, origin: (0.0, 0.0), display: (size.0 as f64 / scale as f64, size.1 as f64 / scale as f64), _one: one };
+        let log = std::fs::File::create(dir.join("subline.log")).unwrap();
+        rig.subline = rig
+            .command(&subline)
+            .arg(format!("--headless={}x{}@{scale}", size.0, size.1))
+            .arg("--gpu")
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        rig.ipc = wait("subline's socket", || {
+            std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+                let n = p.file_name().unwrap().to_string_lossy();
+                n.starts_with("subline.wayland-1.") && n.ends_with(".sock")
+            })
+        });
+        wait("subline's answer", || rig.try_ipc(json!("version")).ok());
+        Some(rig)
+    }
+
+    /// A command that runs inside the rig, and only sees it.
+    pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
+        let d = &self.dir;
+        let mut c = Command::new(program);
+        c.env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", d.join("home"))
+            .env("XDG_CONFIG_HOME", d.join("cfg"))
+            .env("XDG_STATE_HOME", d.join("state"))
+            .env("XDG_DATA_HOME", d.join("data"))
+            .env("XDG_RUNTIME_DIR", d)
+            .env("WAYLAND_DISPLAY", "wayland-1")
+            .env("LANG", "C.UTF-8")
+            .env("TERM", "xterm-256color")
+            .env("SHELL", "/bin/bash")
+            .env("SUBLINE_TERMINAL_SOCKET", d.join("st.sock"))
+            .env("SUBLINE_TERMINALD", d.join("bin/subline-terminald"))
+            .stdin(Stdio::null());
+        if let Some(log) = std::env::var_os("RIG_LOG") {
+            c.env("RUST_LOG", log);
+        }
+        c
+    }
+
+    /// `subline-terminal ARGS`, to its end.
+    pub fn cli(&self, args: &[&str]) -> String {
+        let out = self.command(env!("CARGO_BIN_EXE_subline-terminal")).args(args).output().unwrap();
+        assert!(out.status.success(), "subline-terminal {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// A window: `subline-terminal ARGS`, once it has drawn.
+    pub fn open(&mut self, args: &[&str]) -> Win {
+        self.windows += 1;
+        let probe = self.dir.join(format!("probe-{}.sock", self.windows));
+        let log = std::fs::File::create(self.dir.join(format!("window-{}.log", self.windows))).unwrap();
+        let child = self
+            .command(env!("CARGO_BIN_EXE_subline-terminal"))
+            .args(args)
+            .env("SUBLINE_TERMINAL_PROBE", &probe)
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let win = Win { probe, child };
+        let s = win.until("a frame", |s| s["frames"].as_u64() > Some(0));
+        wait("the window focused", || self.window().map(|_| ()));
+        // The pointer, moved onto the window's middle, tells where the window lies.
+        let (w, h) = (s["size"][0].as_f64().unwrap(), s["size"][1].as_f64().unwrap());
+        let target = (self.display.0 - w / 2.0, self.display.1 - h / 2.0);
+        self.pointer_to(target);
+        let s = win.until("the pointer seen", |s| s["pointer"][0].as_f64() != Some(0.0));
+        self.origin = (target.0 - s["pointer"][0].as_f64().unwrap(), target.1 - s["pointer"][1].as_f64().unwrap());
+        win
+    }
+
+    fn try_ipc(&self, request: Value) -> std::io::Result<Value> {
+        let mut stream = UnixStream::connect(&self.ipc)?;
+        stream.set_read_timeout(Some(WITHIN))?;
+        let mut line = request.to_string();
+        line.push('\n');
+        stream.write_all(line.as_bytes())?;
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply)?;
+        Ok(serde_json::from_str(&reply)?)
+    }
+
+    pub fn ipc(&self, request: Value) -> Value {
+        let reply = self.try_ipc(request.clone()).unwrap();
+        match reply.get("Ok") {
+            Some(v) => v.clone(),
+            None => panic!("subline {request}: {reply}"),
+        }
+    }
+
+    /// The focused terminal window's id and tile (x, y, width, height).
+    pub fn window(&self) -> Option<(u64, [f64; 4])> {
+        let state = self.ipc(json!("state"))["state"].clone();
+        let focused = state["focused_window"].as_u64()?;
+        state["workspaces"].as_array()?.iter().flat_map(|w| w["columns"].as_array().into_iter().flatten()).find_map(|c| {
+            let w = &c["window"];
+            let tile = c["tile"].as_array()?;
+            (w["id"].as_u64() == Some(focused) && w["app_id"].as_str() == Some(APP_ID))
+                .then(|| (focused, [0, 1, 2, 3].map(|i| tile[i].as_f64().unwrap_or(0.0))))
+        })
+    }
+
+    /// Display point of a point in the latest window, logical pixels.
+    fn on_display(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (self.origin.0 + x, self.origin.1 + y)
+    }
+
+    pub fn close(&self) {
+        let (id, _) = self.window().expect("a window");
+        self.ipc(json!({ "close-window": id }));
+    }
+
+    pub fn key(&self, code: u32, pressed: bool) {
+        self.ipc(json!({ "key": { "code": code, "pressed": pressed } }));
+    }
+
+    /// Presses the keys in order and lets them go the other way round.
+    pub fn chord(&self, codes: &[u32]) {
+        for &c in codes {
+            self.key(c, true);
+        }
+        for &c in codes.iter().rev() {
+            self.key(c, false);
+        }
+    }
+
+    pub fn type_text(&self, text: &str) {
+        for ch in text.chars() {
+            let (code, shift) = keycode(ch).unwrap_or_else(|| panic!("no key types {ch:?}"));
+            if shift {
+                self.chord(&[key::SHIFT, code]);
+            } else {
+                self.chord(&[code]);
+            }
+        }
+    }
+
+    /// Moves the pointer onto a point of the latest window.
+    pub fn point(&self, at: (f64, f64)) {
+        self.pointer_to(self.on_display(at));
+    }
+
+    fn pointer_to(&self, (x, y): (f64, f64)) {
+        let now = &self.ipc(json!("outputs"))["outputs"]["pointer"];
+        let (px, py) = (now[0].as_f64().unwrap(), now[1].as_f64().unwrap());
+        self.ipc(json!({ "pointer-motion": { "dx": x - px, "dy": y - py } }));
+    }
+
+    pub fn button(&self, pressed: bool) {
+        self.ipc(json!({ "pointer-button": { "pressed": pressed } }));
+    }
+
+    /// The wheel, logical pixels down.
+    pub fn wheel(&self, dy: f64) {
+        self.ipc(json!({ "pointer-axis": { "dx": 0.0, "dy": dy } }));
+    }
+
+    /// Touches played through subline's recognizer: each stroke is a finger's points in the
+    /// window, one every `step` ms, all fingers at once; `lift` says whether they leave.
+    pub fn touch(&mut self, strokes: &[&[(f64, f64)]], step: u64, lift: bool) {
+        let mut lines = vec![json!({ "subline_trace": 1, "device": "synthetic", "size_mm": null, "note": "test" })];
+        let points: Vec<Vec<(f64, f64)>> = strokes.iter().map(|s| s.iter().map(|&p| self.on_display(p)).collect()).collect();
+        let d = self.display;
+        let norm = |(x, y): (f64, f64)| (x / d.0, y / d.1);
+        let longest = points.iter().map(Vec::len).max().unwrap_or(0);
+        for i in 0..longest {
+            let t = self.touch_us;
+            for (slot, stroke) in points.iter().enumerate() {
+                let Some(&p) = stroke.get(i) else { continue };
+                let (x, y) = norm(p);
+                let kind = if i == 0 { "down" } else { "motion" };
+                lines.push(json!({ "t_us": t, "type": kind, "slot": slot, "x": x, "y": y }));
+            }
+            lines.push(json!({ "t_us": t, "type": "frame" }));
+            self.touch_us += step * 1000;
+        }
+        if lift {
+            for slot in 0..points.len() {
+                lines.push(json!({ "t_us": self.touch_us, "type": "up", "slot": slot }));
+            }
+            lines.push(json!({ "t_us": self.touch_us, "type": "frame" }));
+        }
+        self.replay(lines);
+    }
+
+    /// Fingers that are down move on and maybe leave, as `touch` goes on from where it was.
+    pub fn touch_more(&mut self, strokes: &[&[(f64, f64)]], step: u64, lift: bool) {
+        let mut lines = vec![json!({ "subline_trace": 1, "device": "synthetic", "size_mm": null })];
+        let points: Vec<Vec<(f64, f64)>> = strokes.iter().map(|s| s.iter().map(|&p| self.on_display(p)).collect()).collect();
+        let longest = points.iter().map(Vec::len).max().unwrap_or(0);
+        for i in 0..longest {
+            let t = self.touch_us;
+            for (slot, stroke) in points.iter().enumerate() {
+                let Some(&(x, y)) = stroke.get(i) else { continue };
+                lines.push(json!({ "t_us": t, "type": "motion", "slot": slot, "x": x / self.display.0, "y": y / self.display.1 }));
+            }
+            lines.push(json!({ "t_us": t, "type": "frame" }));
+            self.touch_us += step * 1000;
+        }
+        if lift {
+            for slot in 0..points.len() {
+                lines.push(json!({ "t_us": self.touch_us, "type": "up", "slot": slot }));
+            }
+            lines.push(json!({ "t_us": self.touch_us, "type": "frame" }));
+        }
+        self.replay(lines);
+    }
+
+    fn replay(&mut self, lines: Vec<Value>) {
+        let path = self.dir.join("trace.jsonl");
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&path, text).unwrap();
+        self.ipc(json!({ "replay": { "path": path } }));
+        // The trace's clock keeps up with the wall's, so holds and taps far apart read so.
+        self.touch_us += 100_000;
+    }
+
+    /// A tap on a point of the window.
+    pub fn tap(&mut self, at: (f64, f64)) {
+        self.touch(&[&[at]], 16, true);
+    }
+
+    pub fn screenshot(&self, path: &Path) {
+        self.ipc(json!({ "screenshot": { "path": path } }));
+    }
+
+    /// The clipboard's text, through wl-paste; None without it.
+    pub fn paste_board(&self) -> Option<String> {
+        let out = self.command("wl-paste").arg("--no-newline").output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// Puts text on the clipboard with wl-copy; false without it.
+    pub fn copy_board(&self, text: &str) -> bool {
+        let Ok(mut child) = self.command("wl-copy").stdin(Stdio::piped()).spawn() else { return false };
+        child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        child.wait().is_ok_and(|s| s.success())
+    }
+
+    /// Processes that run inside the rig.
+    fn inside(&self) -> Vec<i32> {
+        let marker = format!("XDG_RUNTIME_DIR={}", self.dir.display());
+        let me = std::process::id() as i32;
+        std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
+            .filter(|&pid| pid != me)
+            .filter(|pid| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| env.split(|&b| b == 0).any(|v| v == marker.as_bytes())))
+            .collect()
+    }
+
+    pub fn daemon_pid(&self) -> Option<i32> {
+        self.inside().into_iter().find(|pid| std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.split(|&b| b == 0).next().is_some_and(|a| a.ends_with(b"subline-terminald"))))
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        for pid in self.inside() {
+            unsafe { libc_kill(pid, 9) };
+        }
+        let _ = self.subline.kill();
+        let _ = self.subline.wait();
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        } else {
+            eprintln!("rig kept at {}", self.dir.display());
+        }
+    }
+}
+
+unsafe extern "C" {
+    #[link_name = "kill"]
+    fn libc_kill(pid: i32, sig: i32) -> i32;
+}
+
+impl Win {
+    pub fn state(&self) -> Option<Value> {
+        let stream = UnixStream::connect(&self.probe).ok()?;
+        stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).ok()?;
+        serde_json::from_str(&line).ok()
+    }
+
+    /// Waits for the window's state to pass `f`, and gives it.
+    pub fn until(&self, what: &str, mut f: impl FnMut(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + WITHIN;
+        let mut last = None;
+        loop {
+            if let Some(s) = self.state() {
+                if f(&s) {
+                    return s;
+                }
+                last = Some(s);
+            }
+            if Instant::now() > deadline {
+                panic!("waited 10 s for {what}; the window: {}", last.map_or("no answer".into(), |s| serde_json::to_string_pretty(&s).unwrap()));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub fn lines(state: &Value) -> Vec<String> {
+        state["lines"].as_array().map(|l| l.iter().map(|v| v.as_str().unwrap_or("").to_owned()).collect()).unwrap_or_default()
+    }
+
+    /// The center of cell (row, col) of the screen at the bottom, logical pixels in the window.
+    pub fn cell(state: &Value, row: usize, col: usize) -> (f64, f64) {
+        let pad = state["pad"].as_f64().unwrap();
+        let (w, h) = (state["cell"][0].as_f64().unwrap(), state["cell"][1].as_f64().unwrap());
+        (pad + (col as f64 + 0.5) * w, pad + (row as f64 + 0.5) * h)
+    }
+
+    pub fn has_line(state: &Value, line: &str) -> bool {
+        Self::lines(state).iter().any(|l| l == line)
+    }
+
+    /// The prompt is the last thing shown.
+    pub fn at_prompt(state: &Value) -> bool {
+        Self::lines(state).iter().rev().find(|l| !l.is_empty()).is_some_and(|l| l == "$")
+    }
+
+    pub fn gone(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
+    }
+}
+
+impl Drop for Win {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// evdev key codes.
+pub mod key {
+    pub const ESC: u32 = 1;
+    pub const BACKSPACE: u32 = 14;
+    pub const TAB: u32 = 15;
+    pub const ENTER: u32 = 28;
+    pub const CTRL: u32 = 29;
+    pub const SHIFT: u32 = 42;
+    pub const ALT: u32 = 56;
+    pub const C: u32 = 46;
+    pub const V: u32 = 47;
+    pub const Z: u32 = 44;
+    pub const O: u32 = 24;
+    pub const MINUS: u32 = 12;
+    pub const EQUAL: u32 = 13;
+    pub const ZERO: u32 = 11;
+    pub const HOME: u32 = 102;
+    pub const UP: u32 = 103;
+    pub const PAGEUP: u32 = 104;
+    pub const END: u32 = 107;
+    pub const DOWN: u32 = 108;
+    pub const PAGEDOWN: u32 = 109;
+    pub const INSERT: u32 = 110;
+}
+
+/// The key that types `ch` on a US layout, and whether with Shift.
+pub fn keycode(ch: char) -> Option<(u32, bool)> {
+    const ROWS: [(&str, &str, u32); 4] = [("1234567890-=", "!@#$%^&*()_+", 2), ("qwertyuiop[]", "QWERTYUIOP{}", 16), ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30), ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43)];
+    match ch {
+        ' ' => return Some((57, false)),
+        '\n' => return Some((key::ENTER, false)),
+        '\t' => return Some((key::TAB, false)),
+        _ => {}
+    }
+    ROWS.iter().find_map(|(plain, shifted, first)| {
+        plain.chars().position(|c| c == ch).map(|i| (first + i as u32, false)).or_else(|| shifted.chars().position(|c| c == ch).map(|i| (first + i as u32, true)))
+    })
+}

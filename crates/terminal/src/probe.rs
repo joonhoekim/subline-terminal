@@ -1,0 +1,110 @@
+//! The window's state for tests, on the socket `$SUBLINE_TERMINAL_PROBE` names: each connection
+//! is answered with one JSON line and closed.
+
+use std::{
+    io::Write,
+    os::unix::net::{UnixListener, UnixStream},
+};
+
+use serde::Serialize;
+use smithay_client_toolkit::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
+
+use crate::App;
+
+pub const ENV: &str = "SUBLINE_TERMINAL_PROBE";
+
+#[derive(Serialize)]
+pub struct State {
+    pub name: String,
+    pub title: String,
+    /// The picker's rows while it is up.
+    pub picker: Option<Vec<String>>,
+    /// The rows drawn, trailing blanks cut.
+    pub lines: Vec<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub offset: usize,
+    /// The offset of the screen the daemon last sent.
+    pub shown_offset: usize,
+    pub history: usize,
+    pub scroll_px: f64,
+    pub scrolling: bool,
+    pub alt_screen: bool,
+    pub bracketed_paste: bool,
+    pub zoom: f32,
+    pub pan: (f32, f32),
+    pub sharp: bool,
+    pub selection: Option<String>,
+    pub copied: Option<String>,
+    pub font_size: f32,
+    /// A cell and the padding round the grid, logical pixels.
+    pub cell: (f32, f32),
+    pub pad: f32,
+    pub frames: u64,
+    /// Where the pointer was last seen on the window, logical pixels.
+    pub pointer: (f64, f64),
+    pub focused: bool,
+    /// Logical size and output scale.
+    pub size: (u32, u32),
+    pub scale: i32,
+}
+
+impl App {
+    pub fn probe_state(&self) -> State {
+        let grid = self.grid();
+        let screen = self.screen.as_ref();
+        State {
+            name: self.name.clone(),
+            title: self.window_title.clone(),
+            picker: self.picker.as_ref().map(|p| p.screen(grid.cols, grid.rows).text()),
+            lines: screen.map(|s| s.text()).unwrap_or_default(),
+            cols: grid.cols,
+            rows: grid.rows,
+            offset: self.offset,
+            shown_offset: screen.map_or(0, |s| s.offset),
+            history: screen.map_or(0, |s| s.history),
+            scroll_px: self.scroller.px,
+            scrolling: self.scroller.is_moving() || self.finger.is_some(),
+            alt_screen: screen.is_some_and(|s| s.modes.alt_screen),
+            bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
+            zoom: self.zoom,
+            pan: self.pan,
+            sharp: self.sharp,
+            selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
+            copied: self.copied.as_ref().map(|(_, text)| text.clone()),
+            font_size: self.font_size,
+            cell: (self.fonts.cell_width / self.scale as f32, self.fonts.cell_height / self.scale as f32),
+            pad: crate::PAD,
+            frames: self.frames,
+            pointer: self.pointer_at,
+            focused: self.focused,
+            size: self.size,
+            scale: self.scale,
+        }
+    }
+}
+
+/// Listens when the environment asks for it.
+pub fn listen(handle: &LoopHandle<'static, App>) {
+    let Some(path) = std::env::var_os(ENV) else { return };
+    let _ = std::fs::remove_file(&path);
+    let Ok(listener) = UnixListener::bind(&path) else {
+        eprintln!("subline-terminal: cannot listen on {}", path.to_string_lossy());
+        return;
+    };
+    let _ = listener.set_nonblocking(true);
+    let _ = handle.insert_source(Generic::new(listener, Interest::READ, Mode::Level), |_, listener, app: &mut App| {
+        while let Ok((stream, _)) = listener.accept() {
+            answer(stream, app);
+        }
+        Ok(PostAction::Continue)
+    });
+}
+
+fn answer(mut stream: UnixStream, app: &App) {
+    let _ = stream.set_nonblocking(false);
+    if let Ok(mut line) = serde_json::to_string(&app.probe_state()) {
+        line.push('\n');
+        let _ = stream.write_all(line.as_bytes());
+    }
+}
