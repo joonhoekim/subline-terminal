@@ -1,0 +1,220 @@
+//! A session's PTY and its program, held by its master fd and the program's pid only, so that
+//! an upgrade can exec a new daemon that takes both over: the program stays this process's
+//! child and the fd stays open across the exec.
+
+use std::{
+    ffi::CString,
+    fs::File,
+    io::{self, Read},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+        unix::{net::UnixStream, process::CommandExt},
+    },
+    path::Path,
+    process::{Command, ExitStatus, Stdio},
+    sync::Arc,
+};
+
+use alacritty_terminal::{
+    event::{OnResize, WindowSize},
+    tty::{ChildEvent, EventedPty, EventedReadWrite},
+};
+use polling::{Event, PollMode, Poller};
+use signal_hook::{SigId, consts::SIGCHLD, low_level::pipe};
+
+// alacritty_terminal's event loop tells the PTY's two sources apart by these keys.
+const READ_WRITE: usize = 0;
+const CHILD: usize = 1;
+
+pub struct Pty {
+    file: File,
+    pid: i32,
+    signals: UnixStream,
+    sig_id: SigId,
+}
+
+fn winsize(size: WindowSize) -> libc::winsize {
+    libc::winsize { ws_row: size.num_lines, ws_col: size.num_cols, ws_xpixel: size.num_cols * size.cell_width, ws_ypixel: size.num_lines * size.cell_height }
+}
+
+fn nonblocking(fd: RawFd) {
+    // Safety: plain fcntl on an fd this process owns.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+    }
+}
+
+/// Whether `fd` closes on exec.
+pub fn set_cloexec(fd: RawFd, on: bool) {
+    // Safety: plain fcntl on an fd this process owns.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFD);
+        let flags = if on { flags | libc::FD_CLOEXEC } else { flags & !libc::FD_CLOEXEC };
+        libc::fcntl(fd, libc::F_SETFD, flags);
+    }
+}
+
+impl Pty {
+    /// `$SHELL` (else /bin/sh) on a new PTY, in `cwd` when it is a folder.
+    pub fn spawn(size: WindowSize, cwd: Option<&Path>) -> io::Result<Self> {
+        let (mut master, mut slave) = (0, 0);
+        let ws = winsize(size);
+        // Safety: openpty writes two fds into the integers given.
+        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &ws) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Safety: both fds were just opened and are owned here.
+        let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+        set_cloexec(master.as_raw_fd(), true);
+        set_cloexec(slave.as_raw_fd(), true);
+        // Safety: termios is read and written in place on the master.
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(master.as_raw_fd(), &mut t) == 0 {
+                t.c_iflag |= libc::IUTF8;
+                libc::tcsetattr(master.as_raw_fd(), libc::TCSANOW, &t);
+            }
+        }
+        let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+        let mut command = Command::new(&shell);
+        command
+            .stdin(Stdio::from(slave.try_clone()?))
+            .stdout(Stdio::from(slave.try_clone()?))
+            .stderr(Stdio::from(slave))
+            .env("TERM", "xterm-256color")
+            .env("COLORTERM", "truecolor")
+            .env_remove("XDG_ACTIVATION_TOKEN")
+            .env_remove("DESKTOP_STARTUP_ID");
+        if let Some(cwd) = cwd.filter(|d| d.is_dir()) {
+            command.current_dir(cwd);
+        }
+        // Safety: only async-signal-safe calls between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                if libc::ioctl(0, libc::TIOCSCTTY as _, 0) == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                for signal in [libc::SIGCHLD, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGALRM, libc::SIGPIPE] {
+                    libc::signal(signal, libc::SIG_DFL);
+                }
+                Ok(())
+            });
+        }
+        let child = command.spawn().map_err(|e| io::Error::new(e.kind(), format!("{shell}: {e}")))?;
+        Self::adopt(master, child.id() as i32)
+    }
+
+    /// A PTY and program this process already has (after an upgrade's exec).
+    pub fn adopt(master: OwnedFd, pid: i32) -> io::Result<Self> {
+        nonblocking(master.as_raw_fd());
+        let (sender, signals) = UnixStream::pair()?;
+        let sig_id = pipe::register(SIGCHLD, sender)?;
+        signals.set_nonblocking(true)?;
+        Ok(Self { file: File::from(master), pid, signals, sig_id })
+    }
+
+    pub fn fd(&self) -> RawFd {
+        self.file.as_raw_fd()
+    }
+
+    pub fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    /// The program's status if it has ended, reaping it.
+    fn try_wait(&self) -> Option<ExitStatus> {
+        let mut status = 0;
+        // Safety: waitpid on our own child, without blocking.
+        match unsafe { libc::waitpid(self.pid, &mut status, libc::WNOHANG) } {
+            p if p == self.pid => Some(std::os::unix::process::ExitStatusExt::from_raw(status)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the program has ended, reaping it when it has.
+pub fn exited(pid: i32) -> bool {
+    let mut status = 0;
+    // Safety: waitpid on our own child, without blocking.
+    let r = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+    r == pid || r == -1
+}
+
+/// Ends the program: the hang-up a closed terminal sends. Reaped by the next SIGCHLD check, or
+/// here when it goes at once.
+pub fn hang_up(pid: i32) {
+    // Safety: signalling and reaping our own child.
+    unsafe {
+        libc::kill(pid, libc::SIGHUP);
+        let mut status = 0;
+        libc::waitpid(pid, &mut status, libc::WNOHANG);
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        signal_hook::low_level::unregister(self.sig_id);
+    }
+}
+
+impl EventedReadWrite for Pty {
+    type Reader = File;
+    type Writer = File;
+
+    unsafe fn register(&mut self, poll: &Arc<Poller>, mut interest: Event, mode: PollMode) -> io::Result<()> {
+        interest.key = READ_WRITE;
+        // Safety: both sources live as long as this Pty, which deregisters them first.
+        unsafe {
+            poll.add_with_mode(&self.file, interest, mode)?;
+            poll.add_with_mode(&self.signals, Event::readable(CHILD), PollMode::Level)
+        }
+    }
+
+    fn reregister(&mut self, poll: &Arc<Poller>, mut interest: Event, mode: PollMode) -> io::Result<()> {
+        interest.key = READ_WRITE;
+        poll.modify_with_mode(&self.file, interest, mode)?;
+        poll.modify_with_mode(&self.signals, Event::readable(CHILD), PollMode::Level)
+    }
+
+    fn deregister(&mut self, poll: &Arc<Poller>) -> io::Result<()> {
+        poll.delete(&self.file)?;
+        poll.delete(&self.signals)
+    }
+
+    fn reader(&mut self) -> &mut File {
+        &mut self.file
+    }
+
+    fn writer(&mut self) -> &mut File {
+        &mut self.file
+    }
+}
+
+impl EventedPty for Pty {
+    fn next_child_event(&mut self) -> Option<ChildEvent> {
+        let mut buf = [0u8; 64];
+        if self.signals.read(&mut buf).is_err() {
+            return None;
+        }
+        self.try_wait().map(|status| ChildEvent::Exited(Some(status)))
+    }
+}
+
+impl OnResize for Pty {
+    fn on_resize(&mut self, size: WindowSize) {
+        let ws = winsize(size);
+        // Safety: TIOCSWINSZ reads the struct given.
+        unsafe {
+            libc::ioctl(self.file.as_raw_fd(), libc::TIOCSWINSZ, &ws as *const _);
+        }
+    }
+}
+
+/// A NUL-free C string of `s`, for exec.
+pub fn cstring(s: &std::ffi::OsStr) -> CString {
+    CString::new(std::os::unix::ffi::OsStrExt::as_bytes(s).to_vec()).unwrap_or_default()
+}

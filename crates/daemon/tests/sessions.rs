@@ -38,7 +38,7 @@ impl Daemon {
         stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
         proto::write(&mut stream, &Request::Hello { version: proto::VERSION }).unwrap();
         let mut client = Client { stream, screen: None, notices: Vec::new() };
-        client.until("hello", |n| matches!(n, Notice::Hello { version } if *version == proto::VERSION).then_some(()));
+        client.until("hello", |n| matches!(n, Notice::Hello { version, .. } if *version == proto::VERSION).then_some(()));
         client
     }
 }
@@ -213,4 +213,30 @@ fn a_view_back_in_the_history_stays_while_output_comes() {
     a.send(Request::Input(b"seq 1 10\n".to_vec()));
     a.until("more output", |n| matches!(n, Notice::Screen(s) if s.offset > 60).then_some(()));
     assert_eq!(a.screen.as_ref().unwrap().text(), seen, "the same lines shown");
+}
+
+#[test]
+fn an_upgrade_keeps_the_sessions_running() {
+    let daemon = Daemon::start("upgrade");
+    let mut a = daemon.client();
+    a.send(Request::New { name: Some("keep".into()), size: SIZE, cwd: None });
+    a.send(Request::Input(b"echo before-$$\n".to_vec()));
+    a.until_text("before-");
+    let pid_line = a.screen.as_ref().unwrap().text().into_iter().find(|l| l.starts_with("before-")).unwrap();
+    a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+
+    let mut b = daemon.client();
+    let list = b.sessions();
+    assert_eq!((list.len(), list[0].name.as_str(), list[0].ended), (1, "keep", None));
+    b.send(Request::Attach { name: "keep".into(), size: SIZE });
+    b.until_text(&pid_line);
+    b.send(Request::Input(b"echo after-$$\n".to_vec()));
+    b.until_text(&pid_line.replace("before", "after"));
+    b.send(Request::Input(b"exit 4\n".to_vec()));
+    b.until("the exit", |n| matches!(n, Notice::Exited { code: Some(4) }).then_some(()));
 }

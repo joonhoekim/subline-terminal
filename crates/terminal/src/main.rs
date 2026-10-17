@@ -91,6 +91,7 @@ struct App {
     loop_handle: LoopHandle<'static, App>,
     qh: QueueHandle<App>,
     daemon: UnixStream,
+    notices: channel::Sender<Option<Notice>>,
     start: Option<Start>,
     gpu: Option<(Gpu, Renderer)>,
     fonts: Fonts,
@@ -309,6 +310,36 @@ impl App {
         self.asked_above = false;
         self.scroller.reset();
         self.set_title();
+    }
+
+    /// The daemon went, as an upgrade does: connect again (to the new one) and show what was shown.
+    fn reconnect(&mut self) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let stream = loop {
+            match proto::connect_or_start() {
+                Ok(stream) => break stream,
+                Err(_) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+                Err(err) => {
+                    eprintln!("subline-terminal: the daemon went away: {err}");
+                    self.exit = true;
+                    return;
+                }
+            }
+        };
+        let Ok(reader) = stream.try_clone() else { return };
+        self.daemon = stream;
+        listen(reader, self.notices.clone());
+        let size = self.grid();
+        self.sent = Some(size);
+        self.offset = 0;
+        self.asked_above = false;
+        self.scroller.reset();
+        if self.picker.is_some() {
+            self.send(Request::List);
+        } else if !self.name.is_empty() {
+            let name = self.name.clone();
+            self.send(Request::Attach { name, size });
+        }
     }
 
     /// Back to choosing, leaving the session running.
@@ -762,6 +793,18 @@ impl ProvidesRegistryState for App {
 delegate_registry!(App);
 smithay_client_toolkit::delegate_dispatch2!(App);
 
+/// The daemon's notices, read on a thread of their own; `None` when it went (an upgrade).
+fn listen(mut reader: UnixStream, notices: channel::Sender<Option<Notice>>) {
+    std::thread::spawn(move || {
+        while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
+            if notices.send(Some(notice)).is_err() {
+                return;
+            }
+        }
+        let _ = notices.send(None);
+    });
+}
+
 fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let config = config::Config::load();
     let font_size = config.size.unwrap_or(FONT_SIZE);
@@ -774,21 +817,15 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let loop_handle = event_loop.handle();
     WaylandSource::new(conn.clone(), queue).insert(loop_handle.clone()).map_err(|e| e.error)?;
 
-    let (notices, received) = channel::channel::<Notice>();
-    std::thread::spawn(move || {
-        let mut reader = reader;
-        while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
-            if notices.send(notice).is_err() {
-                return;
-            }
-        }
-        let _ = notices.send(Notice::Error("the daemon went away".into()));
-    });
+    let (notices, received) = channel::channel::<Option<Notice>>();
+    listen(reader, notices.clone());
     loop_handle
         .insert_source(received, |event, _, app: &mut App| {
-            if let channel::Event::Msg(notice) = event {
-                let qh = app.qh.clone();
-                app.notice(notice, &qh);
+            let qh = app.qh.clone();
+            match event {
+                channel::Event::Msg(Some(notice)) => app.notice(notice, &qh),
+                channel::Event::Msg(None) => app.reconnect(),
+                channel::Event::Closed => {}
             }
         })
         .map_err(|e| io::Error::other(e.to_string()))?;
@@ -814,6 +851,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         loop_handle,
         qh: qh.clone(),
         daemon,
+        notices,
         start: Some(start),
         gpu: None,
         fonts: Fonts::new(config.font.as_deref(), font_size),
@@ -907,7 +945,7 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str = "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT]";
+const USAGE: &str = "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT | upgrade]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -919,6 +957,7 @@ fn main() {
         ["ls"] => list(),
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),
+        ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);

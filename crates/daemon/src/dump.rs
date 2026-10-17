@@ -1,0 +1,187 @@
+//! A terminal written out as the bytes that draw it again: every line of the history and the
+//! screen with its colours, then the cursor, the modes and the title. An upgraded daemon feeds
+//! them to a fresh terminal of the same size. A full-screen program's screen is kept; the
+//! screen under it is not (the program draws again when told the size).
+
+use std::fmt::Write;
+
+use alacritty_terminal::{
+    Term,
+    grid::Dimensions,
+    index::{Column, Line},
+    term::{
+        TermMode,
+        cell::{Cell, Flags},
+    },
+    vte::ansi::{Color, CursorShape, NamedColor},
+};
+
+fn color(out: &mut String, c: Color, fg: bool) {
+    let base = if fg { 30 } else { 40 };
+    match c {
+        Color::Named(NamedColor::Foreground) if fg => out.push_str(";39"),
+        Color::Named(NamedColor::Background) if !fg => out.push_str(";49"),
+        Color::Named(n) if (n as usize) < 8 => {
+            let _ = write!(out, ";{}", base + n as usize);
+        }
+        Color::Named(n) if (n as usize) < 16 => {
+            let _ = write!(out, ";{}", base + 60 + n as usize - 8);
+        }
+        Color::Named(_) => out.push_str(if fg { ";39" } else { ";49" }),
+        Color::Indexed(i) => {
+            let _ = write!(out, ";{};5;{i}", base + 8);
+        }
+        Color::Spec(rgb) => {
+            let _ = write!(out, ";{};2;{};{};{}", base + 8, rgb.r, rgb.g, rgb.b);
+        }
+    }
+}
+
+fn sgr(cell: &Cell) -> String {
+    let mut out = String::from("\x1b[0");
+    for (flag, code) in [
+        (Flags::BOLD, "1"),
+        (Flags::DIM, "2"),
+        (Flags::ITALIC, "3"),
+        (Flags::UNDERLINE, "4"),
+        (Flags::DOUBLE_UNDERLINE, "21"),
+        (Flags::UNDERCURL, "4:3"),
+        (Flags::INVERSE, "7"),
+        (Flags::HIDDEN, "8"),
+        (Flags::STRIKEOUT, "9"),
+    ] {
+        if cell.flags.contains(flag) {
+            out.push(';');
+            out.push_str(code);
+        }
+    }
+    color(&mut out, cell.fg, true);
+    color(&mut out, cell.bg, false);
+    out.push('m');
+    out
+}
+
+const STYLE: Flags =
+    Flags::BOLD.union(Flags::DIM).union(Flags::ITALIC).union(Flags::ALL_UNDERLINES).union(Flags::INVERSE).union(Flags::HIDDEN).union(Flags::STRIKEOUT);
+
+fn same_style(a: &Cell, b: &Cell) -> bool {
+    a.fg == b.fg && a.bg == b.bg && (a.flags & STYLE) == (b.flags & STYLE)
+}
+
+pub fn dump<T>(term: &Term<T>, title: &str) -> Vec<u8> {
+    let grid = term.grid();
+    let (cols, rows) = (grid.columns(), grid.screen_lines());
+    let history = grid.history_size() as i32;
+    let mode = *term.mode();
+    let mut out = String::new();
+    if mode.contains(TermMode::ALT_SCREEN) {
+        out.push_str("\x1b[?1049h\x1b[H");
+    }
+    let mut pen = Cell::default();
+    out.push_str("\x1b[0m");
+    let first = if mode.contains(TermMode::ALT_SCREEN) { 0 } else { -history };
+    for line in first..rows as i32 {
+        let row = &grid[Line(line)];
+        let wrapped = row[Column(cols - 1)].flags.contains(Flags::WRAPLINE);
+        let end = if wrapped {
+            cols
+        } else {
+            (0..cols).rev().find(|&c| row[Column(c)].c != ' ' || !same_style(&row[Column(c)], &Cell::default())).map_or(0, |c| c + 1)
+        };
+        for col in 0..end {
+            let cell = &row[Column(col)];
+            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                continue;
+            }
+            if !same_style(cell, &pen) {
+                out.push_str(&sgr(cell));
+                pen = cell.clone();
+            }
+            out.push(cell.c);
+            out.extend(cell.zerowidth().into_iter().flatten());
+        }
+        if !wrapped && line + 1 < rows as i32 {
+            if !same_style(&pen, &Cell::default()) {
+                out.push_str("\x1b[0m");
+                pen = Cell::default();
+            }
+            out.push_str("\r\n");
+        }
+    }
+    out.push_str("\x1b[0m");
+    let cursor = grid.cursor.point;
+    let _ = write!(out, "\x1b[{};{}H", cursor.line.0 + 1, cursor.column.0 + 1);
+    let style = term.cursor_style();
+    let shape = match style.shape {
+        CursorShape::Underline => 4,
+        CursorShape::Beam => 6,
+        _ => 2,
+    } - style.blinking as i32;
+    let _ = write!(out, "\x1b[{shape} q");
+    for (m, on) in [
+        (TermMode::APP_CURSOR, "\x1b[?1h"),
+        (TermMode::APP_KEYPAD, "\x1b="),
+        (TermMode::BRACKETED_PASTE, "\x1b[?2004h"),
+        (TermMode::MOUSE_REPORT_CLICK, "\x1b[?1000h"),
+        (TermMode::MOUSE_DRAG, "\x1b[?1002h"),
+        (TermMode::MOUSE_MOTION, "\x1b[?1003h"),
+        (TermMode::SGR_MOUSE, "\x1b[?1006h"),
+        (TermMode::FOCUS_IN_OUT, "\x1b[?1004h"),
+    ] {
+        if mode.contains(m) {
+            out.push_str(on);
+        }
+    }
+    if !mode.contains(TermMode::SHOW_CURSOR) {
+        out.push_str("\x1b[?25l");
+    }
+    if !title.is_empty() {
+        let _ = write!(out, "\x1b]2;{title}\x07");
+    }
+    out.into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::{
+        event::VoidListener,
+        term::{Config, test::TermSize},
+        vte::ansi::{Processor, StdSyncHandler},
+    };
+
+    fn term(cols: usize, rows: usize, input: &[u8]) -> Term<VoidListener> {
+        let mut t = Term::new(Config { scrolling_history: 100, ..Config::default() }, &TermSize::new(cols, rows), VoidListener);
+        let mut p: Processor<StdSyncHandler> = Processor::new();
+        p.advance(&mut t, input);
+        t
+    }
+
+    fn lines<T>(t: &Term<T>) -> Vec<String> {
+        let g = t.grid();
+        (-(g.history_size() as i32)..g.screen_lines() as i32)
+            .map(|l| (0..g.columns()).map(|c| g[Line(l)][Column(c)].c).collect::<String>().trim_end().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_dump_draws_the_same_terminal_again() {
+        let mut input = Vec::new();
+        for i in 0..30 {
+            input.extend(format!("\x1b[3{}mline {i} 한글\x1b[0m\r\n", i % 8).bytes());
+        }
+        input.extend(b"0123456789abcdefghij-wrapped\x1b[1;5H\x1b[?2004h");
+        let a = term(20, 8, &input);
+        let b = term(20, 8, &dump(&a, "t"));
+        assert_eq!(lines(&a), lines(&b));
+        assert_eq!(a.grid().cursor.point, b.grid().cursor.point);
+        assert!(b.mode().contains(TermMode::BRACKETED_PASTE));
+        let (ga, gb) = (a.grid(), b.grid());
+        for l in -(ga.history_size() as i32)..8 {
+            for c in 0..20 {
+                let (x, y) = (&ga[Line(l)][Column(c)], &gb[Line(l)][Column(c)]);
+                assert!(x.c == y.c && x.fg == y.fg && (x.flags & !Flags::WRAPLINE) == (y.flags & !Flags::WRAPLINE), "line {l} col {c}: {x:?} {y:?}");
+            }
+        }
+    }
+}

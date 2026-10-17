@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -25,6 +25,7 @@ pub struct Size {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
+    /// Stays the first request in every version, unchanged.
     Hello {
         version: u32,
     },
@@ -63,12 +64,20 @@ pub enum Request {
         from: String,
         to: String,
     },
+    /// Become `program` (a newer daemon), keeping every session; the connections close and the
+    /// clients come back.
+    Upgrade {
+        program: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Notice {
+    /// Stays the first notice in every version, unchanged: the protocol, and the daemon's
+    /// program as it was on disk when it started (see [`stamp`]).
     Hello {
         version: u32,
+        build: String,
     },
     Sessions(Vec<SessionInfo>),
     Attached {
@@ -236,38 +245,103 @@ pub fn read<T: DeserializeOwned>(input: &mut impl Read) -> io::Result<Option<T>>
 
 /// A connection to the daemon, which says hello in the same version.
 pub fn connect() -> io::Result<UnixStream> {
-    hello(UnixStream::connect(socket_path())?)
+    hello(UnixStream::connect(socket_path())?).map(|(stream, _)| stream).map_err(Into::into)
 }
 
-/// A connection to the daemon, started when none answers: `$SUBLINE_TERMINALD`, else
-/// `subline-terminald` beside this program, else on PATH.
+/// A connection to the daemon, started when none answers (`$SUBLINE_TERMINALD`, else
+/// `subline-terminald` beside this program, else on PATH) and upgraded when its program on disk
+/// is not the one running: it becomes the new one and keeps its sessions.
 pub fn connect_or_start() -> io::Result<UnixStream> {
-    match UnixStream::connect(socket_path()) {
-        Ok(stream) => return hello(stream),
-        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {}
+    let stream = match UnixStream::connect(socket_path()) {
+        Ok(stream) => stream,
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
+            start_daemon()?;
+            wait_for_daemon()?
+        }
         Err(e) => return Err(e),
+    };
+    let program = which(&daemon_program());
+    let wanted = program.as_deref().map(stamp).unwrap_or_default();
+    match hello(stream) {
+        Ok((stream, build)) if wanted.is_empty() || build == wanted => Ok(stream),
+        Ok((mut stream, _)) | Err(Mismatch::Version(_, mut stream)) => {
+            let Some(program) = program else { return Err(io::Error::other("no subline-terminald to upgrade to")) };
+            write(&mut stream, &Request::Upgrade { program })?;
+            // The daemon closes every connection as it execs.
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            while let Ok(Some(notice)) = read::<Notice>(&mut stream) {
+                if let Notice::Error(err) = notice {
+                    return Err(io::Error::other(err));
+                }
+            }
+            hello(wait_for_daemon()?).map(|(stream, _)| stream).map_err(Into::into)
+        }
+        Err(e) => Err(e.into()),
     }
-    start_daemon()?;
+}
+
+fn wait_for_daemon() -> io::Result<UnixStream> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match UnixStream::connect(socket_path()) {
-            Ok(stream) => return hello(stream),
+            Ok(stream) => return Ok(stream),
             Err(e) if Instant::now() > deadline => return Err(e),
             Err(_) => std::thread::sleep(Duration::from_millis(20)),
         }
     }
 }
 
-fn hello(mut stream: UnixStream) -> io::Result<UnixStream> {
-    write(&mut stream, &Request::Hello { version: VERSION })?;
-    match read::<Notice>(&mut stream)? {
-        Some(Notice::Hello { version }) if version == VERSION => Ok(stream),
-        Some(Notice::Hello { version }) => Err(io::Error::other(format!("the daemon speaks version {version}, this is {VERSION}"))),
-        other => Err(io::Error::other(format!("the daemon said {other:?}"))),
+pub enum Mismatch {
+    /// A daemon of another protocol that can still be asked to upgrade (3 and later).
+    Version(u32, UnixStream),
+    Other(io::Error),
+}
+
+impl From<Mismatch> for io::Error {
+    fn from(m: Mismatch) -> Self {
+        match m {
+            Mismatch::Version(v, _) => io::Error::other(format!("the daemon speaks version {v}, this is {VERSION}")),
+            Mismatch::Other(e) => e,
+        }
     }
 }
 
-fn daemon_program() -> PathBuf {
+impl From<io::Error> for Mismatch {
+    fn from(e: io::Error) -> Self {
+        Mismatch::Other(e)
+    }
+}
+
+/// Says hello; the daemon's build when it speaks this version.
+pub fn hello(mut stream: UnixStream) -> Result<(UnixStream, String), Mismatch> {
+    write(&mut stream, &Request::Hello { version: VERSION })?;
+    match read::<Notice>(&mut stream) {
+        Ok(Some(Notice::Hello { version, build })) if version == VERSION => Ok((stream, build)),
+        Ok(Some(Notice::Hello { version, .. })) if version >= 3 => Err(Mismatch::Version(version, stream)),
+        Ok(other) => Err(Mismatch::Other(io::Error::other(format!(
+            "the daemon is too old to upgrade itself ({other:?}): end its sessions (subline-terminal kill) or the daemon"
+        )))),
+        Err(_) => Err(Mismatch::Other(io::Error::other(
+            "the daemon is too old to upgrade itself: end its sessions with the old subline-terminal, or stop subline-terminald",
+        ))),
+    }
+}
+
+/// `program` as a path: itself when it has a slash, else found on PATH.
+fn which(program: &std::path::Path) -> Option<PathBuf> {
+    if program.components().count() > 1 {
+        return program.is_file().then(|| program.to_owned());
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file())
+}
+
+/// A program file's size and modification time: another install changes it.
+pub fn stamp(path: &std::path::Path) -> String {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).map(|m| format!("{}-{}.{}", m.len(), m.mtime(), m.mtime_nsec())).unwrap_or_default()
+}
+
+pub fn daemon_program() -> PathBuf {
     if let Some(program) = std::env::var_os("SUBLINE_TERMINALD") {
         return program.into();
     }

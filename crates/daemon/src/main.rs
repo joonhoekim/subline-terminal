@@ -2,12 +2,18 @@
 //! a program on a PTY whose output is read and understood here all the time; a client attached
 //! to it gets the screen it looks at and sends what is typed.
 
+mod dump;
+mod pty;
 mod screen;
+mod upgrade;
 
 use std::{
     collections::{HashMap, HashSet},
     io,
-    os::unix::net::{UnixListener, UnixStream},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+        unix::net::{UnixListener, UnixStream},
+    },
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -20,7 +26,7 @@ use alacritty_terminal::{
     grid::Dimensions,
     sync::FairMutex,
     term::{Config, test::TermSize},
-    tty,
+    vte::ansi::{Processor, StdSyncHandler},
 };
 use subline_terminal_proto::{self as proto, Notice, Request, SessionInfo, Size};
 
@@ -41,15 +47,18 @@ impl EventListener for Proxy {
     }
 }
 
-type Pty = EventLoop<tty::Pty, Proxy>;
+type Reader = EventLoop<pty::Pty, Proxy>;
 
 struct Session {
     id: u64,
     name: String,
     title: String,
     term: Arc<FairMutex<Term<Proxy>>>,
-    pty: EventLoopSender,
-    reader: Option<JoinHandle<(Pty, LoopState)>>,
+    /// While the program runs: its reader's channel and thread, its pid and its PTY's master.
+    pty: Option<EventLoopSender>,
+    reader: Option<JoinHandle<(Reader, LoopState)>>,
+    pid: i32,
+    fd: RawFd,
     size: Size,
     ended: Option<Option<i32>>,
     active_ms: u64,
@@ -66,7 +75,13 @@ impl Session {
         }
         self.size = size;
         self.term.lock().resize(TermSize::new(size.cols as usize, size.rows as usize));
-        let _ = self.pty.send(Msg::Resize(window_size(size)));
+        self.send(Msg::Resize(window_size(size)));
+    }
+
+    fn send(&self, msg: Msg) {
+        if let Some(pty) = &self.pty {
+            let _ = pty.send(msg);
+        }
     }
 }
 
@@ -92,6 +107,9 @@ struct Daemon {
     clients: HashMap<u64, Client>,
     next: u64,
     events: mpsc::Sender<(u64, Event)>,
+    listener: RawFd,
+    /// The program file as it was when this daemon started, for clients to tell an older one.
+    build: String,
 }
 
 impl Daemon {
@@ -128,24 +146,129 @@ impl Daemon {
             .expect("a free name")
     }
 
+    fn term(&self, id: u64, size: Size) -> Arc<FairMutex<Term<Proxy>>> {
+        let proxy = Proxy { session: id, events: self.events.clone() };
+        let config = Config { scrolling_history: HISTORY, ..Config::default() };
+        Arc::new(FairMutex::new(Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy)))
+    }
+
+    /// Starts reading the PTY into the session's terminal.
+    fn read(&self, id: u64, term: &Arc<FairMutex<Term<Proxy>>>, pty: pty::Pty) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
+        let proxy = Proxy { session: id, events: self.events.clone() };
+        let reader = EventLoop::new(term.clone(), proxy, pty, true, false)?;
+        let sender = reader.channel();
+        Ok((sender, reader.spawn()))
+    }
+
     fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>) -> io::Result<u64> {
         let id = self.next;
         self.next += 1;
-        let options = tty::Options {
-            shell: None,
-            working_directory: cwd.filter(|d| d.is_dir()),
-            drain_on_exit: true,
-            env: HashMap::from([("TERM".into(), "xterm-256color".into()), ("COLORTERM".into(), "truecolor".into())]),
-        };
-        let pty = tty::new(&options, window_size(size), id)?;
-        let proxy = Proxy { session: id, events: self.events.clone() };
-        let config = Config { scrolling_history: HISTORY, ..Config::default() };
-        let term = Arc::new(FairMutex::new(Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy.clone())));
-        let reader = EventLoop::new(term.clone(), proxy, pty, true, false)?;
-        let sender = reader.channel();
-        let reader = reader.spawn();
-        self.sessions.push(Session { id, name, title: String::new(), term, pty: sender, reader: Some(reader), size, ended: None, active_ms: now_ms() });
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref())?;
+        let (pid, fd) = (pty.pid(), pty.fd());
+        let term = self.term(id, size);
+        let (sender, reader) = self.read(id, &term, pty)?;
+        self.sessions.push(Session {
+            id,
+            name,
+            title: String::new(),
+            term,
+            pty: Some(sender),
+            reader: Some(reader),
+            pid,
+            fd,
+            size,
+            ended: None,
+            active_ms: now_ms(),
+        });
         Ok(id)
+    }
+
+    /// Becomes `program`, which takes every session over; returns only if it could not.
+    fn upgrade(&mut self, program: &std::path::Path) -> io::Error {
+        let mut stopped = Vec::new();
+        for s in &mut self.sessions {
+            s.send(Msg::Shutdown);
+            if let Some(reader) = s.reader.take() {
+                // The reader owns the PTY: kept, not dropped, so its fd stays open.
+                stopped.push(reader.join());
+            }
+        }
+        let saved = upgrade::Saved {
+            next: self.next,
+            sessions: self
+                .sessions
+                .iter()
+                .map(|s| upgrade::SavedSession {
+                    id: s.id,
+                    name: s.name.clone(),
+                    title: s.title.clone(),
+                    size: s.size,
+                    ended: s.ended,
+                    active_ms: s.active_ms,
+                    pid: if s.ended.is_none() { s.pid } else { -1 },
+                    fd: if s.ended.is_none() { s.fd } else { -1 },
+                    dump: dump::dump(&s.term.lock(), &s.title),
+                })
+                .collect(),
+        };
+        let err = upgrade::exec(program, &saved, self.listener);
+        // Still here: read the PTYs again, through fds of their own.
+        for (s, stopped) in self.sessions.iter_mut().filter(|s| s.ended.is_none()).zip(stopped) {
+            std::mem::forget(stopped);
+            // Safety: dup of an fd this process holds open.
+            let fd = unsafe { libc::dup(s.fd) };
+            if fd < 0 {
+                continue;
+            }
+            // Safety: the fd was just made by dup.
+            let Ok(pty) = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(fd) }, s.pid) else { continue };
+            s.fd = pty.fd();
+            let proxy = Proxy { session: s.id, events: self.events.clone() };
+            if let Ok(reader) = EventLoop::new(s.term.clone(), proxy, pty, true, false) {
+                s.pty = Some(reader.channel());
+                s.reader = Some(reader.spawn());
+            }
+        }
+        err
+    }
+
+    /// The sessions an older self left.
+    fn resume(&mut self, saved: upgrade::Saved) {
+        self.next = saved.next;
+        for v in saved.sessions {
+            let term = self.term(v.id, v.size);
+            Processor::<StdSyncHandler>::new().advance(&mut *term.lock(), &v.dump);
+            let mut session = Session {
+                id: v.id,
+                name: v.name,
+                title: v.title,
+                term,
+                pty: None,
+                reader: None,
+                pid: v.pid,
+                fd: v.fd,
+                size: v.size,
+                ended: v.ended,
+                active_ms: v.active_ms,
+            };
+            if v.fd >= 0 && v.ended.is_none() {
+                // Safety: the fd was kept open across the exec for this session alone.
+                let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);
+                match pty.and_then(|pty| self.read(v.id, &session.term, pty)) {
+                    Ok((sender, reader)) => {
+                        session.pty = Some(sender);
+                        session.reader = Some(reader);
+                        // A full-screen program draws again when told its size.
+                        session.send(Msg::Resize(window_size(v.size)));
+                    }
+                    Err(_) => session.ended = Some(None),
+                }
+                if pty::exited(v.pid) {
+                    session.ended = Some(None);
+                }
+            }
+            self.sessions.push(session);
+        }
     }
 
     /// Sends the client the screen it looks at.
@@ -196,7 +319,7 @@ impl Daemon {
         };
         let current = self.clients.get(&client).and_then(|c| c.session);
         match request {
-            Request::Hello { .. } => reply(self, Notice::Hello { version: proto::VERSION }),
+            Request::Hello { .. } => reply(self, Notice::Hello { version: proto::VERSION, build: self.build.clone() }),
             Request::List => reply(self, Notice::Sessions(self.list())),
             Request::New { name, size, cwd } => {
                 let name = self.free_name(name.as_deref());
@@ -213,13 +336,11 @@ impl Daemon {
                 if let Some(s) = current.and_then(|id| self.session(id))
                     && s.ended.is_none()
                 {
-                    let _ = s.pty.send(Msg::Input(bytes.into()));
+                    s.send(Msg::Input(bytes.into()));
                 }
             }
             Request::Send { name, bytes } => match self.by_name(&name).and_then(|id| self.session(id)) {
-                Some(s) if s.ended.is_none() => {
-                    let _ = s.pty.send(Msg::Input(bytes.into()));
-                }
+                Some(s) if s.ended.is_none() => s.send(Msg::Input(bytes.into())),
                 _ => reply(self, Notice::Error(format!("no running session {name}"))),
             },
             Request::Resize(size) => {
@@ -257,6 +378,10 @@ impl Daemon {
                     reply(self, Notice::Error(format!("no session {from}")));
                 }
             }
+            Request::Upgrade { program } => {
+                let err = self.upgrade(&program);
+                reply(self, Notice::Error(format!("could not become {}: {err}", program.display())));
+            }
         }
     }
 
@@ -266,7 +391,10 @@ impl Daemon {
             return;
         };
         let mut s = self.sessions.remove(i);
-        let _ = s.pty.send(Msg::Shutdown);
+        s.send(Msg::Shutdown);
+        if s.ended.is_none() {
+            pty::hang_up(s.pid);
+        }
         if let Some(reader) = s.reader.take() {
             thread::spawn(move || drop(reader.join()));
         }
@@ -294,12 +422,10 @@ impl Daemon {
                 self.tell_attached(id, Notice::Title(String::new()));
             }
             Event::Bell => self.tell_attached(id, Notice::Bell),
-            Event::PtyWrite(text) => {
-                let _ = s.pty.send(Msg::Input(text.into_bytes().into()));
-            }
+            Event::PtyWrite(text) => s.send(Msg::Input(text.into_bytes().into())),
             Event::TextAreaSizeRequest(format) => {
                 let text = format(window_size(s.size));
-                let _ = s.pty.send(Msg::Input(text.into_bytes().into()));
+                s.send(Msg::Input(text.into_bytes().into()));
             }
             Event::ChildExit(status) => {
                 let code = status.code();
@@ -384,16 +510,35 @@ fn listen() -> io::Result<Option<UnixListener>> {
 }
 
 fn main() {
-    let listener = match listen() {
-        Ok(Some(l)) => l,
-        Ok(None) => return,
-        Err(err) => {
-            eprintln!("subline-terminald: {}: {err}", proto::socket_path().display());
-            std::process::exit(1);
-        }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let resumed = match args.as_slice() {
+        [flag, state, listener] if flag == "--resume" => match (state.parse::<RawFd>(), listener.parse::<RawFd>()) {
+            (Ok(state), Ok(listener)) => {
+                // Safety: the listening socket was kept open across the exec for this.
+                Some((upgrade::read_state(state), unsafe { UnixListener::from_raw_fd(listener) }))
+            }
+            _ => None,
+        },
+        _ => None,
     };
+    let (saved, listener) = match resumed {
+        Some((saved, listener)) => (saved.inspect_err(|e| eprintln!("subline-terminald: the older state: {e}")).ok(), listener),
+        None => match listen() {
+            Ok(Some(l)) => (None, l),
+            Ok(None) => return,
+            Err(err) => {
+                eprintln!("subline-terminald: {}: {err}", proto::socket_path().display());
+                std::process::exit(1);
+            }
+        },
+    };
+    pty::set_cloexec(listener.as_raw_fd(), true);
+    let build = std::env::current_exe().map(|exe| proto::stamp(&exe)).unwrap_or_default();
     let (events, received) = mpsc::channel();
-    let daemon = Arc::new(Mutex::new(Daemon { sessions: Vec::new(), clients: HashMap::new(), next: 1, events }));
+    let daemon = Arc::new(Mutex::new(Daemon { sessions: Vec::new(), clients: HashMap::new(), next: 1, events, listener: listener.as_raw_fd(), build }));
+    if let Some(saved) = saved {
+        daemon.lock().unwrap().resume(saved);
+    }
     {
         let daemon = daemon.clone();
         thread::spawn(move || pump(daemon, received));
