@@ -379,7 +379,7 @@ fn ctrl_shift_w_closes_the_window_and_leaves_the_session() {
 fn ctrl_shift_r_renames_the_session() {
     let Some((rig, win)) = shell("before") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::R]);
-    win.until("the picker, renaming", |s| s["picker"].as_array().is_some_and(|r| r.iter().any(|r| r.as_str().unwrap().contains("before의 새 이름: before"))));
+    win.until("the picker, renaming", |s| s["picker"].as_array().is_some_and(|r| r.iter().any(|r| r.as_str().unwrap().contains("새 이름 › before"))));
     for _ in 0.."before".len() {
         rig.chord(&[key::BACKSPACE]);
     }
@@ -964,33 +964,25 @@ fn the_list_over_a_session_switches_this_window_or_opens_another() {
     let before = win.until("the echo", |s| Win::has_line(s, "in-one"));
 
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
-    let s = win.until("the list over it", |s| picker_rows(s).iter().any(|r| r.contains("one") && r.contains("이 창")));
+    let s = win.until("the list over it", |s| picker_rows(s).iter().any(|r| r.contains("이 창에 붙어 있음")));
     assert_eq!(s["name"], "one", "still attached");
     assert!(state_of(&rig, "one").starts_with("attached"));
     rig.chord(&[key::ESC]);
     win.until("back as it was", |s| s["picker"].is_null() && Win::lines(s) == Win::lines(&before));
 
-    // Enter on the other: this window shows it, the first is left running.
+    // Typed, the other is found; Enter shows it in this window, the first left running.
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
     win.until("the list", |s| !s["picker"].is_null());
-    let two = |s: &serde_json::Value| picker_rows(s).iter().position(|r| r.contains("two")).unwrap();
-    let s = win.state().unwrap();
-    let at = picker_rows(&s).iter().position(|r| r.contains("이 창")).unwrap();
-    for _ in 0..two(&s).abs_diff(at) / 2 {
-        rig.chord(&[if two(&s) < at { key::UP } else { key::DOWN }]);
-    }
+    rig.type_text("tw");
+    win.until("found", |s| picker_rows(s).iter().any(|r| r.contains("찾기 › tw")) && !picker_rows(s).iter().any(|r| r.contains(" one ")));
     rig.chord(&[key::ENTER]);
     win.until("switched", |s| s["picker"].is_null() && s["name"] == "two" && Win::at_prompt(s));
     assert_eq!(state_of(&rig, "one"), "detached");
 
     // Shift+Enter on one opens a window of its own on it (which takes the probe over).
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
-    let s = win.until("the list", |s| !s["picker"].is_null());
-    let one = picker_rows(&s).iter().position(|r| r.contains("one")).unwrap();
-    let at = picker_rows(&s).iter().position(|r| r.contains("이 창")).unwrap();
-    for _ in 0..at.abs_diff(one) / 2 {
-        rig.chord(&[if one < at { key::UP } else { key::DOWN }]);
-    }
+    win.until("the list", |s| !s["picker"].is_null());
+    rig.type_text("one");
     rig.chord(&[key::SHIFT, key::ENTER]);
     win.until("a new window on one", |s| s["name"] == "one" && s["picker"].is_null());
     rig::wait("both shown", || (state_of(&rig, "one").starts_with("attached") && state_of(&rig, "two").starts_with("attached")).then_some(()));
@@ -1007,14 +999,18 @@ fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
     win.until("the prompt", Win::at_prompt);
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
     let s = win.until("the list", |s| picker_rows(s).iter().any(|r| r.contains("gone")));
-    let rows = picker_rows(&s);
-    let row = rows.iter().position(|r| r.contains("gone")).unwrap();
-    let col = |rows: &[String], label: &str| unicode_width::UnicodeWidthStr::width(&rows[row][..rows[row].find(label).unwrap()]) + 1;
     rig.locate(&win);
-    rig.tap(Win::cell(&s, row, col(&rows, "[끝내기]")));
-    let s = win.until("asked", |s| picker_rows(s).get(row).is_some_and(|r| r.contains("[정말 끝내기]")));
-    let rows = picker_rows(&s);
-    rig.tap(Win::cell(&s, row, col(&rows, "[정말 끝내기]")));
+    let at = |s: &serde_json::Value, text: &str| {
+        let rows = picker_rows(s);
+        let row = rows.iter().position(|r| r.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {rows:#?}"));
+        Win::cell(s, row, unicode_width::UnicodeWidthStr::width(&rows[row][..rows[row].find(text).unwrap()]) + 1)
+    };
+    // A tap chooses the row; its details show its buttons.
+    rig.tap(at(&s, "gone"));
+    let s = win.until("gone chosen", |s| picker_rows(s).iter().any(|r| r.contains("떨어져 있음 ·")));
+    rig.tap(at(&s, "끝내기"));
+    let s = win.until("asked", |s| picker_rows(s).iter().any(|r| r.contains("정말? 한 번 더")));
+    rig.tap(at(&s, "정말?"));
     win.until("ended", |s| !picker_rows(s).iter().any(|r| r.contains("gone")));
     assert!(!rig.cli(&["ls"]).contains("gone"));
     assert_eq!(win.state().unwrap()["name"], "here");

@@ -82,6 +82,34 @@ pub fn shapes(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>>
                 out.push(Shape::Tri([(x + w, y + h), (x + w - t, y + h), (x, y)]));
             }
         }
+        0x256d..=0x2570 => {
+            // Rounded corners: a quarter ring between the two arms' lines, of their thickness.
+            let (sx, sy) = match c {
+                '╭' => (1.0, 1.0),
+                '╮' => (-1.0, 1.0),
+                '╯' => (-1.0, -1.0),
+                _ => (1.0, -1.0),
+            };
+            let t = light;
+            let (mx, my) = ((x + w / 2.0).floor() - (t / 2.0).floor() + t / 2.0, (y + h / 2.0).floor() - (t / 2.0).floor() + t / 2.0);
+            let r = (w / 2.0).min(h / 2.0).floor().max(1.0);
+            let (ox, oy) = (mx + sx * r, my + sy * r);
+            let steps = 10;
+            let at = |k: usize, rad: f32| {
+                let a = std::f32::consts::FRAC_PI_2 * k as f32 / steps as f32;
+                (ox - sx * rad * a.cos(), oy - sy * rad * a.sin())
+            };
+            for k in 0..steps {
+                let (i0, i1, o0, o1) = (at(k, r - t / 2.0), at(k + 1, r - t / 2.0), at(k, r + t / 2.0), at(k + 1, r + t / 2.0));
+                out.push(Shape::Tri([i0, o0, o1]));
+                out.push(Shape::Tri([i0, o1, i1]));
+            }
+            let (vx, hy) = (mx - t / 2.0, my - t / 2.0);
+            let (vy0, vy1) = if sy > 0.0 { (oy, y + h) } else { (y, oy) };
+            let (hx0, hx1) = if sx > 0.0 { (ox, x + w) } else { (x, ox) };
+            rect(&mut out, vx, vy0, vx + t, vy1, 1.0);
+            rect(&mut out, hx0, hy, hx1, hy + t, 1.0);
+        }
         0x2500..=0x257f => {
             let (arms, dashes) = lines(c)?;
             let (cx, cy) = ((x + w / 2.0).floor(), (y + h / 2.0).floor());
@@ -248,5 +276,14 @@ mod tests {
         assert_eq!(shapes('█', CELL).unwrap(), [Shape::Rect(10.0, 20.0, 9.0, 19.0, 1.0)]);
         assert_eq!(shapes('▒', CELL).unwrap(), [Shape::Rect(10.0, 20.0, 9.0, 19.0, 0.5)]);
         assert_eq!(shapes('▚', CELL).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn rounded_corners_reach_the_edges_their_lines_go_to() {
+        let b = bounds(&shapes('╭', CELL).unwrap());
+        assert_eq!((b.2, b.3), (19.0, 39.0), "right and down");
+        let b = bounds(&shapes('╯', CELL).unwrap());
+        assert_eq!((b.0, b.1), (10.0, 20.0), "left and up");
+        assert!(shapes('╯', CELL).unwrap().iter().any(|s| matches!(s, Shape::Tri(_))), "curved");
     }
 }

@@ -941,7 +941,7 @@ impl App {
     fn key(&mut self, event: &KeyEvent) {
         let m = self.modifiers;
         if let Some(picker) = &mut self.picker {
-            if let Some(choice) = picker.key(event, m.shift) {
+            if let Some(choice) = picker.key(event, &m) {
                 self.choose(choice);
             }
             let qh = self.qh.clone();
@@ -1267,12 +1267,12 @@ impl App {
         let l = self.layout();
         let row = ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64).floor();
         let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
-        let (cols, shift) = (self.grid().cols as usize, self.modifiers.shift);
+        let (grid, shift) = (self.grid(), self.modifiers.shift);
         let Some(picker) = &mut self.picker else { return };
         if row < 0.0 {
             return;
         }
-        if let Some(choice) = picker.tap(row as usize, col, cols, shift) {
+        if let Some(choice) = picker.tap(row as usize, col, grid.cols, grid.rows, shift) {
             self.choose(choice);
         }
         let qh = self.qh.clone();
