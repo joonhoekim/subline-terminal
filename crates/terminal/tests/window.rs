@@ -184,7 +184,7 @@ fn the_picker_attaches_on_a_tap() {
     let picker = rig.open(&[]);
     let s = picker.until("the session listed", |s| s["picker"].as_array().is_some_and(|rows| rows.iter().any(|r| r.as_str().unwrap().contains("kept"))));
     let rows: Vec<String> = s["picker"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_owned()).collect();
-    let row = rows.iter().position(|r| r.contains("kept")).unwrap();
+    let row = rows.iter().position(|r| r.contains("○ kept")).unwrap();
     rig.tap(Win::cell(&s, row, 4));
     picker.until("attached", |s| s["picker"].is_null() && s["name"] == "kept" && Win::at_prompt(s));
 }
@@ -1014,4 +1014,26 @@ fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
     win.until("ended", |s| !picker_rows(s).iter().any(|r| r.contains("gone")));
     assert!(!rig.cli(&["ls"]).contains("gone"));
     assert_eq!(win.state().unwrap()["name"], "here");
+}
+
+#[test]
+fn a_name_taken_is_told_on_the_list_until_a_key() {
+    let Some(mut rig) = Rig::start("taken") else { return };
+    let mut first = rig.open(&["new", "taken"]);
+    first.until("the prompt", Win::at_prompt);
+    rig.close();
+    rig::wait("the window to go", || first.gone().then_some(()));
+    let win = rig.open(&["new", "mine"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.chord(&[key::CTRL, key::SHIFT, key::R]);
+    win.until("renaming", |s| picker_rows(s).iter().any(|r| r.contains("새 이름 › mine")));
+    for _ in 0.."mine".len() {
+        rig.chord(&[key::BACKSPACE]);
+    }
+    rig.type_text("taken\n");
+    win.until("refused, said", |s| picker_rows(s).iter().any(|r| r.contains("taken") && r.contains("아무 키나")));
+    rig.chord(&[key::ESC]);
+    let s = win.until("put away", |s| !picker_rows(s).iter().any(|r| r.contains("아무 키나")));
+    assert!(!s["picker"].is_null(), "the key did nothing else");
+    assert_eq!(s["name"], "mine");
 }

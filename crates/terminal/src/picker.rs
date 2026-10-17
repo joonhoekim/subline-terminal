@@ -39,6 +39,32 @@ pub struct Picker {
     /// The session whose end was asked once.
     confirm: Option<String>,
     seeded: bool,
+    /// What the daemon refused (a name taken), until the next key.
+    error: Option<String>,
+}
+
+/// `query` (small letters) found in `text` in order, maybe apart: a score, higher for letters
+/// together and at a word's start, and which characters of `text` they are.
+fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
+    if query.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let chars: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
+    let (mut at, mut score, mut last, mut found) = (0, 0, None::<usize>, Vec::new());
+    for &q in query {
+        let i = (at..chars.len()).find(|&i| chars[i] == q)?;
+        score += 1;
+        if last.is_some_and(|l| l + 1 == i) {
+            score += 5;
+        }
+        if i == 0 || !chars[i - 1].is_alphanumeric() {
+            score += 3;
+        }
+        found.push(i);
+        last = Some(i);
+        at = i + 1;
+    }
+    Some((score - (found[0] as i32).min(10), found))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -159,6 +185,19 @@ impl Canvas {
     }
 }
 
+impl Canvas {
+    /// A key alone as a ribbon, when the words do not fit.
+    fn key_ribbon(&mut self, row: usize, col: usize, end: usize, key: &str, what: Option<Hit>) -> usize {
+        let start = col;
+        let col = self.put(row, col, end, &format!(" {key} "), Color::Background, DIM, flags::BOLD);
+        let col = self.put(row, col, end, &ARROW.to_string(), DIM, Color::Background, 0);
+        if let Some(what) = what {
+            self.hit(row, start, col, what);
+        }
+        col
+    }
+}
+
 impl Picker {
     /// The list over the session `current` shows, which comes first chosen.
     pub fn over(current: &str) -> Self {
@@ -181,11 +220,42 @@ impl Picker {
         !self.sessions.is_empty()
     }
 
-    /// The sessions the search finds, then a new one.
+    /// What a refused request said, shown until the next key.
+    pub fn error(&mut self, text: String) {
+        self.error = Some(text);
+    }
+
+    fn query_chars(&self) -> Vec<char> {
+        self.query.trim().chars().flat_map(char::to_lowercase).collect()
+    }
+
+    /// The sessions the search finds, best first, then a new one; with no search, those
+    /// running before those ended, each as they were made.
     fn items(&self) -> Vec<Item> {
-        let q = self.query.to_lowercase();
-        let found = self.sessions.iter().enumerate().filter(|(_, s)| q.is_empty() || s.name.to_lowercase().contains(&q) || s.title.to_lowercase().contains(&q));
-        found.map(|(i, _)| Item::Session(i)).chain([Item::New]).collect()
+        let q = self.query_chars();
+        let mut found: Vec<(i32, usize)> = self
+            .sessions
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let name = fuzzy(&q, &s.name).map(|(score, _)| score + 10);
+                let title = fuzzy(&q, &s.title).map(|(score, _)| score);
+                name.max(title).map(|score| (score, i))
+            })
+            .collect();
+        let ended = |i: usize| self.sessions[i].ended.is_some();
+        found.sort_by_key(|&(score, i)| (-score, ended(i), i));
+        found.into_iter().map(|(_, i)| Item::Session(i)).chain([Item::New]).collect()
+    }
+
+    /// What Enter does now, for the search line.
+    fn enter_does(&self) -> String {
+        match self.chosen_item() {
+            Item::New => "새로 만들기".into(),
+            Item::Session(i) if self.sessions[i].ended.is_some() => "(끝난 세션)".into(),
+            Item::Session(i) if self.current.as_ref() == Some(&self.sessions[i].name) => "이 창으로 돌아가기".into(),
+            Item::Session(i) => format!("{} 보기", self.sessions[i].name),
+        }
     }
 
     fn chosen_item(&self) -> Item {
@@ -276,12 +346,19 @@ impl Picker {
 
     /// A press on cell (row, col) of a list of `cols` × `rows`, with Shift held or not.
     pub fn tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, shift: bool) -> Option<Choice> {
+        if self.error.take().is_some() {
+            return None;
+        }
         let canvas = self.draw(cols, rows);
         let what = canvas.hits.iter().rev().find(|(r, a, z, _)| *r == row && (*a..*z).contains(&col)).map(|h| h.3)?;
         self.act(what, shift)
     }
 
     pub fn key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Choice> {
+        // A refusal shown is put away by the next key, which does nothing else.
+        if self.error.take().is_some() && !matches!(event.keysym, Keysym::Shift_L | Keysym::Shift_R | Keysym::Control_L | Keysym::Control_R) {
+            return None;
+        }
         if let Some((from, text)) = &mut self.renaming {
             match event.keysym {
                 Keysym::Return | Keysym::KP_Enter => {
@@ -324,6 +401,13 @@ impl Picker {
                 self.selected = 0;
             }
             Keysym::Delete => return self.end(),
+            // The search filled in to the best found.
+            Keysym::Tab => {
+                if let Item::Session(i) = self.items()[0] {
+                    self.query = self.sessions[i].name.clone();
+                    self.selected = 0;
+                }
+            }
             Keysym::n | Keysym::N if m.ctrl => return Some(self.new_session()),
             Keysym::r | Keysym::R if m.ctrl => self.start_rename(),
             Keysym::x | Keysym::X if m.ctrl => return self.end(),
@@ -392,10 +476,19 @@ impl Picker {
             None => {
                 let col = c.put(1, 2, cols - 1, "찾기 › ", ACCENT, Color::Background, flags::BOLD);
                 let col = c.put(1, col, cols - 1, &self.query, Color::Foreground, Color::Background, 0);
-                if self.query.is_empty() {
-                    c.put(1, col + 1, cols - 1, "이름이나 제목을 치면 걸러진다", DIM, Color::Background, 0);
+                let does = format!("Enter → {}", self.enter_does());
+                let right = cols.saturating_sub(2 + width(&does));
+                if self.query.is_empty() && col + 2 + width("이름이나 제목을 치면 걸러진다") < right {
+                    c.put(1, col + 1, right, "이름이나 제목을 치면 걸러진다", DIM, Color::Background, 0);
+                }
+                if right > col + 2 {
+                    c.put(1, right, cols - 1, &does, DIM, Color::Background, 0);
                 }
             }
+        }
+        if let Some(error) = &self.error {
+            c.fill(1, 1, cols - 1, RED);
+            c.put(1, 2, cols - 1, &fit(&format!("{error} · 아무 키나 누르면 사라진다"), cols - 4), Color::Background, RED, flags::BOLD);
         }
         // The list, two rows an item, scrolled to keep the chosen one in sight.
         let (top, left_end) = (3, split);
@@ -425,7 +518,17 @@ impl Picker {
                     let when = ago(s.active_ms);
                     let name_end = left_end.saturating_sub(width(&when) + 2);
                     let fg = if s.ended.is_some() { DIM } else { Color::Foreground };
-                    c.put(r, 5, name_end, &fit(&s.name, name_end.saturating_sub(6)), if chosen { ACCENT } else { fg }, bg, if chosen { flags::BOLD } else { 0 });
+                    let name = fit(&s.name, name_end.saturating_sub(6));
+                    let marks = fuzzy(&self.query_chars(), &s.name).map(|(_, m)| m).unwrap_or_default();
+                    let mut col = 5;
+                    for (k, ch) in name.chars().enumerate() {
+                        let (fg, f) = match (marks.contains(&k), chosen) {
+                            (true, _) => (YELLOW, flags::BOLD | flags::UNDERLINE),
+                            (false, true) => (ACCENT, flags::BOLD),
+                            (false, false) => (fg, 0),
+                        };
+                        col = c.put(r, col, name_end, &ch.to_string(), fg, bg, f);
+                    }
                     c.put(r, left_end - 1 - width(&when), left_end, &when, DIM, bg, 0);
                     let under = match (here, s.title.is_empty()) {
                         (true, true) => "이 창".to_owned(),
@@ -445,10 +548,13 @@ impl Picker {
             c.hit(r + 1, 1, left_end, Hit::Item(k));
         }
         if first > 0 {
-            c.put(top - 1, left_end.saturating_sub(4), left_end, " ▲ ", DIM, Color::Background, 0);
+            let more = format!(" ↑ +{first} ");
+            c.put(top - 1, left_end.saturating_sub(width(&more) + 1), left_end, &more, DIM, Color::Background, 0);
         }
-        if first + room < items.len() {
-            c.put(bottom, left_end.saturating_sub(4), left_end, " ▼ ", DIM, Color::Background, 0);
+        let below = items.len().saturating_sub(first + room);
+        if below > 0 {
+            let more = format!(" ↓ +{below} ");
+            c.put(bottom, left_end.saturating_sub(width(&more) + 1), left_end, &more, DIM, Color::Background, 0);
         }
         // The chosen one's details and buttons.
         if pane {
@@ -505,23 +611,40 @@ impl Picker {
                 }
             }
         }
-        // The keys, as ribbons along the bottom.
+        // The keys, as ribbons along the bottom: with their words when they fit, else the keys
+        // alone.
         let back = if self.current.is_some() { "돌아가기" } else { "닫기" };
-        let mut col = 0;
-        for (key, words, what) in [
+        let keys = [
             ("↑↓", "고르기", None),
             ("Enter", "이 창", Some(Hit::Here)),
             ("⇧Enter", "새 창", Some(Hit::Open)),
+            ("Tab", "채우기", None),
             ("^N", "새로", Some(Hit::New)),
             ("^R", "이름", Some(Hit::Rename)),
             ("^X", "끝내기", Some(Hit::End)),
             ("Esc", back, Some(Hit::Back)),
-        ] {
+        ];
+        // All with their words; else without the two the screen tells otherwise; else keys alone.
+        let wide = |list: &mut dyn Iterator<Item = &(&str, &str, Option<Hit>)>| list.map(|(k, w, _)| width(k) + width(w) + 5).sum::<usize>();
+        let spare = |k: &str| k == "↑↓" || k == "Tab";
+        let (skip, words_too) = if wide(&mut keys.iter()) <= cols {
+            (false, true)
+        } else if wide(&mut keys.iter().filter(|(k, ..)| !spare(k))) <= cols {
+            (true, true)
+        } else {
+            (false, false)
+        };
+        let mut col = 0;
+        for (key, words, what) in keys {
+            if skip && spare(key) {
+                continue;
+            }
+            let words = if words_too { words } else { "" };
             let w = width(key) + width(words) + 5;
             if col + w > cols {
                 break;
             }
-            col = c.ribbon(rows - 1, col, cols, key, words, DIM, what);
+            col = if words.is_empty() { c.key_ribbon(rows - 1, col, cols, key, what) } else { c.ribbon(rows - 1, col, cols, key, words, DIM, what) };
         }
         c
     }
@@ -612,6 +735,40 @@ mod tests {
             key(&mut p, Keysym::Down, None, false, false);
         }
         let text = p.screen(50, 12).text().join("\n");
-        assert!(text.contains("s20") && !text.contains("s1 ") && text.contains("▲"), "{text}");
+        assert!(text.contains("s20") && !text.contains("s1 ") && text.contains("↑ +"), "{text}");
+    }
+
+    #[test]
+    fn fuzzy_finds_letters_apart_best_first_and_running_before_ended() {
+        let mut p = Picker::default();
+        p.set_sessions(vec![session("x-old", 0, Some(None)), session("claude-work", 0, None), session("cargo-build", 0, None), session("misc", 0, None)]);
+        let names = |p: &Picker| p.items().iter().filter_map(|i| match i { Item::Session(s) => Some(p.sessions[*s].name.clone()), Item::New => None }).collect::<Vec<_>>();
+        assert_eq!(names(&p), ["claude-work", "cargo-build", "misc", "x-old"], "running first, as made");
+        for c in "cw".chars() {
+            key(&mut p, Keysym::new(c as u32), Some(&c.to_string()), false, false);
+        }
+        assert_eq!(names(&p), ["claude-work"], "c…w, at words' starts");
+        assert!(p.screen(100, 30).text()[1].contains("Enter → claude-work 보기"));
+        key(&mut p, Keysym::BackSpace, None, false, false);
+        assert_eq!(names(&p)[..2], ["claude-work", "cargo-build"]);
+        key(&mut p, Keysym::Tab, Some("\t"), false, false);
+        assert!(p.screen(100, 30).text()[1].contains("찾기 › claude-work"), "filled in");
+        assert_eq!(fuzzy(&['b', 'd'], "cargo-build").map(|f| f.1), Some(vec![6, 10]));
+        assert_eq!(fuzzy(&['z'], "cargo"), None);
+    }
+
+    #[test]
+    fn a_refusal_shows_until_the_next_key_and_overflow_is_counted() {
+        let mut p = Picker::default();
+        p.set_sessions((0..30).map(|i| session(&format!("s{i}"), 0, None)).collect());
+        p.error("the name \"s1\" is taken".into());
+        assert!(p.screen(100, 30).text()[1].contains("is taken"));
+        assert_eq!(key(&mut p, Keysym::Down, None, false, false), None);
+        assert!(!p.screen(100, 30).text()[1].contains("is taken"));
+        assert_eq!(p.selected, 0, "the key only put it away");
+        let text = p.screen(100, 12).text().join("\n");
+        assert!(text.contains("↓ +28"), "{text}");
+        let narrow = p.screen(60, 12).text();
+        assert!(narrow.last().unwrap().contains("Esc") && !narrow.last().unwrap().contains("고르기"), "keys alone: {narrow:?}");
     }
 }

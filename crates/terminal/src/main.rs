@@ -706,6 +706,13 @@ impl App {
                     self.changed(qh);
                 }
             }
+            // Refused while choosing (a name taken): told on the list.
+            Notice::Error(err) if self.picker.is_some() => {
+                if let Some(picker) = &mut self.picker {
+                    picker.error(err);
+                }
+                self.changed(qh);
+            }
             Notice::Error(err) => {
                 eprintln!("subline-terminal: {err}");
                 if self.screen.is_none() {
