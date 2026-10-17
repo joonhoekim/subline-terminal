@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -90,6 +90,9 @@ pub enum Request {
     Unwrap(bool),
     /// Every session's prompt drawn again now, where the shell can (the prompt theme changed).
     RedrawPrompts,
+    /// The client's environment (`KEY=value` each), for the sessions it starts: theirs, not the
+    /// daemon's, which has whatever started it first.
+    Environment(Vec<Vec<u8>>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -562,7 +565,12 @@ impl From<io::Error> for Mismatch {
 pub fn hello(mut stream: UnixStream) -> Result<(UnixStream, String), Mismatch> {
     write(&mut stream, &Request::Hello { version: VERSION })?;
     match read::<Notice>(&mut stream) {
-        Ok(Some(Notice::Hello { version, build })) if version == VERSION => Ok((stream, build)),
+        Ok(Some(Notice::Hello { version, build })) if version == VERSION => {
+            use std::os::unix::ffi::OsStrExt;
+            let env = std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=", v.as_bytes()].concat()).collect();
+            write(&mut stream, &Request::Environment(env))?;
+            Ok((stream, build))
+        }
         Ok(Some(Notice::Hello { version, .. })) if version >= 3 => Err(Mismatch::Version(version, stream)),
         Ok(other) => Err(Mismatch::Other(io::Error::other(format!(
             "the daemon is too old to upgrade itself ({other:?}): end its sessions (subline-terminal kill) or the daemon"

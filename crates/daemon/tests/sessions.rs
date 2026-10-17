@@ -26,6 +26,7 @@ impl Daemon {
             .env("SHELL", "/bin/sh")
             .env("HOME", &dir)
             .env("PS1", "$ ")
+            .env("FROM_DAEMON", "leaked")
             .spawn()
             .unwrap();
         let daemon = Self { child, dir };
@@ -368,4 +369,22 @@ fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
         Notice::Screen(s) if s.offset > 38 => Some(assert_eq!(s.text(), back)),
         _ => None,
     });
+}
+
+#[test]
+fn a_session_takes_the_environment_of_the_client_that_starts_it() {
+    let daemon = Daemon::start("env");
+    let mut a = daemon.client();
+    let env = [format!("HOME={}", daemon.dir.display()), "SHELL=/bin/sh".into(), "PS1=$ ".into(), "FROM_CLIENT=mine".into()];
+    a.send(Request::Environment(env.iter().map(|v| v.clone().into_bytes()).collect()));
+    a.send(Request::New { name: Some("told".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.send(Request::Input(b"echo \"<$FROM_DAEMON|$FROM_CLIENT|$TERM_PROGRAM>\"\n".to_vec()));
+    a.until_text("<|mine|subline-terminal>");
+    // A client that tells none: the daemon's own.
+    let mut b = daemon.client();
+    b.send(Request::New { name: Some("untold".into()), size: SIZE, cwd: None });
+    b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    b.send(Request::Input(b"echo \"<$FROM_DAEMON|$FROM_CLIENT>\"\n".to_vec()));
+    b.until_text("<leaked|>");
 }

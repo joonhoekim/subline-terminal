@@ -137,6 +137,8 @@ struct Client {
     /// shown starts on, to keep a view back in the history still.
     unwrapped: bool,
     anchor: Option<usize>,
+    /// The environment the client told, for the sessions it starts.
+    env: Option<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
 }
 
 struct Daemon {
@@ -199,10 +201,10 @@ impl Daemon {
         Ok((sender, reader.spawn()))
     }
 
-    fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>) -> io::Result<u64> {
+    fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>, env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>) -> io::Result<u64> {
         let id = self.next;
         self.next += 1;
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name)?;
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, env)?;
         let (pid, fd) = (pty.pid(), pty.fd());
         let term = self.term(id, size);
         let (sender, reader) = self.read(id, &term, pty)?;
@@ -396,7 +398,8 @@ impl Daemon {
             Request::List => reply(self, Notice::Sessions(self.list())),
             Request::New { name, size, cwd } => {
                 let name = self.free_name(name.as_deref());
-                match self.spawn(name, size, cwd) {
+                let env = self.clients.get(&client).and_then(|c| c.env.clone());
+                match self.spawn(name, size, cwd, env.as_deref()) {
                     Ok(id) => self.attach(client, id, size),
                     Err(err) => reply(self, Notice::Error(format!("could not start a shell: {err}"))),
                 }
@@ -480,6 +483,19 @@ impl Daemon {
                 let s = current.and_then(|id| self.sessions.iter().find(|s| s.id == id));
                 let cwd = s.and_then(|s| s.cwd.clone().or_else(|| std::fs::read_link(format!("/proc/{}/cwd", s.pid)).ok()));
                 reply(self, Notice::Cwd(cwd));
+            }
+            Request::Environment(vars) => {
+                use std::os::unix::ffi::OsStrExt;
+                let env = vars
+                    .iter()
+                    .filter_map(|v| {
+                        let at = v.iter().position(|&b| b == b'=')?;
+                        Some((std::ffi::OsStr::from_bytes(&v[..at]).to_owned(), std::ffi::OsStr::from_bytes(&v[at + 1..]).to_owned()))
+                    })
+                    .collect();
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.env = Some(env);
+                }
             }
             Request::RedrawPrompts => {
                 let mut done = proto::Redrawn::default();
@@ -663,7 +679,7 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None });
+    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None, env: None });
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);
     }
