@@ -1,0 +1,679 @@
+//! The settings as a page of the list's screen (Ctrl+Shift+,): every setting and key of the
+//! schema in groups, its value as the file has it, changed in place and written back at once
+//! (the file's comments and order kept), which open windows follow.
+//!
+//! ←→ steps a number or a choice and flips a switch, Enter types a value or records a key,
+//! Delete puts the default back, ^X turns a key off; typing searches. A value refused stays as
+//! typed with why beside it.
+
+use std::path::PathBuf;
+
+use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym, Modifiers};
+use subline_terminal_proto::{Color, flags};
+use toml_edit::{DocumentMut, Item, Value};
+
+use crate::{
+    bindings::{self, combo_text},
+    config::{self, Kind},
+    tui::{ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, width},
+};
+
+/// One line of the page: a setting (`colors.palette` as its 16 colours), or an action's keys.
+struct Entry {
+    key: String,
+    about: String,
+    kind: Kind,
+    default: String,
+    unit: &'static str,
+    group: &'static str,
+}
+
+const NAMED: [&str; 16] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "bright black", "bright red", "bright green", "bright yellow", "bright blue", "bright magenta", "bright cyan", "bright white"];
+
+fn group(key: &str) -> &'static str {
+    match key.split('.').next() {
+        _ if key.starts_with("keys.") => "키",
+        Some("colors") => "색",
+        Some("window") | Some("wrap") => "창",
+        Some("prompt") => "프롬프트",
+        _ => "글자",
+    }
+}
+
+fn entries() -> Vec<Entry> {
+    let mut out = Vec::new();
+    for k in config::KNOBS {
+        if matches!(k.kind, Kind::Colors) {
+            let defaults = subline_terminal_proto::Colors::default().named;
+            for (i, name) in NAMED.iter().enumerate() {
+                let [r, g, b] = defaults[i];
+                out.push(Entry { key: format!("colors.palette.{i}"), about: format!("Named colour {i}, {name}"), kind: Kind::Color, default: format!("\"#{r:02x}{g:02x}{b:02x}\""), unit: "", group: "색" });
+            }
+            continue;
+        }
+        out.push(Entry { key: k.key.to_owned(), about: k.about.to_owned(), kind: k.kind, default: k.default.to_owned(), unit: k.unit, group: group(k.key) });
+    }
+    for (_, name, about, keys) in bindings::ACTIONS {
+        let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
+        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "키" });
+    }
+    let order = ["글자", "색", "창", "프롬프트", "키"];
+    out.sort_by_key(|e| order.iter().position(|g| *g == e.group));
+    out
+}
+
+/// How far ←→ moves a number.
+fn step(key: &str) -> f64 {
+    match key {
+        "line_height" => 0.05,
+        "window.opacity" => 0.05,
+        _ => 1.0,
+    }
+}
+
+/// What a press on the page does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Hit {
+    Entry(usize),
+    Less,
+    More,
+    Edit,
+    Default,
+    Off,
+    File,
+    Back,
+}
+
+/// What the page asks of the window.
+#[derive(Debug, PartialEq)]
+pub enum Done {
+    /// The file was written: read it again now.
+    Written,
+    OpenFile,
+    Close,
+}
+
+pub struct Settings {
+    path: PathBuf,
+    doc: DocumentMut,
+    entries: Vec<Entry>,
+    query: String,
+    /// Into the entries found.
+    selected: usize,
+    /// A value being typed, or a key waited for.
+    editing: Option<String>,
+    recording: bool,
+    /// Why the value typed (or the change) was refused, until it changes.
+    line_error: Option<String>,
+}
+
+impl Settings {
+    /// The settings file as it is now (none: an empty one, made when first written).
+    pub fn load() -> Self {
+        let path = config::path();
+        let doc = std::fs::read_to_string(&path).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
+        Self { path, doc, entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None }
+    }
+
+    #[cfg(test)]
+    fn at(path: PathBuf, text: &str) -> Self {
+        Self { path, doc: text.parse().unwrap(), entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None }
+    }
+
+    fn found(&self) -> Vec<usize> {
+        let q: Vec<char> = self.query.trim().chars().flat_map(char::to_lowercase).collect();
+        let mut found: Vec<(i32, usize)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let key = fuzzy(&q, &e.key).map(|(s, _)| s + 10);
+                key.max(fuzzy(&q, &e.about).map(|(s, _)| s)).map(|s| (s, i))
+            })
+            .collect();
+        if !q.is_empty() {
+            found.sort_by_key(|&(s, i)| (-s, i));
+        }
+        found.into_iter().map(|(_, i)| i).collect()
+    }
+
+    fn chosen(&self) -> Option<&Entry> {
+        let found = self.found();
+        found.get(self.selected.min(found.len().saturating_sub(1))).map(|&i| &self.entries[i])
+    }
+
+    /// The file's item at a dotted key (a palette colour within its list).
+    fn item(&self, key: &str) -> Option<Item> {
+        if let Some(i) = key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()) {
+            return self.doc.get("colors")?.get("palette")?.as_array()?.get(i).cloned().map(Item::Value);
+        }
+        let mut item = self.doc.as_item();
+        for part in key.split('.') {
+            item = item.get(part)?;
+        }
+        Some(item.clone())
+    }
+
+    /// The value as shown: the file's, else the default (dim).
+    fn shown(&self, e: &Entry) -> (String, bool) {
+        let text = |v: &Value| match v {
+            Value::String(s) => s.value().clone(),
+            Value::Array(a) => {
+                let all: Vec<String> = a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                if all.is_empty() { "꺼짐".into() } else { all.join(", ") }
+            }
+            Value::Integer(i) => i.value().to_string(),
+            Value::Float(f) => f.value().to_string(),
+            Value::Boolean(b) => b.value().to_string(),
+            v => v.to_string().trim().to_owned(),
+        };
+        match self.item(&e.key).as_ref().and_then(Item::as_value) {
+            Some(v) => (text(v), true),
+            None => {
+                let v: Option<Value> = e.default.parse().ok();
+                (v.as_ref().map_or_else(|| "(저절로)".to_owned(), text), false)
+            }
+        }
+    }
+
+    /// The file with `key` set to `value` (none: taken out), checked and written; refused, the
+    /// file stays as it was and why is said.
+    fn set(&mut self, key: &str, value: Option<Value>) -> Option<Done> {
+        let mut doc = self.doc.clone();
+        put(&mut doc, key, value);
+        let text = doc.to_string();
+        let (_, warnings) = config::Config::parse(&text);
+        let top = key.strip_prefix("colors.palette.").map_or(key, |_| "colors.palette");
+        if let Some(w) = warnings.iter().find(|w| w.starts_with(&format!("{top}:"))) {
+            self.line_error = Some(w.split_once(": ").map_or(w.as_str(), |(_, why)| why).to_owned());
+            return None;
+        }
+        if let Some(dir) = self.path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let new = self.path.with_extension("toml.new");
+        if let Err(err) = std::fs::write(&new, &text).and_then(|_| std::fs::rename(&new, &self.path)) {
+            self.line_error = Some(err.to_string());
+            return None;
+        }
+        self.doc = doc;
+        self.line_error = None;
+        Some(Done::Written)
+    }
+
+    /// ←→: a number by a step, a choice to the next, a switch flipped.
+    fn nudge(&mut self, by: i32) -> Option<Done> {
+        let e = self.chosen()?;
+        let (key, kind) = (e.key.clone(), e.kind);
+        let (now, _) = self.shown(e);
+        let value: Value = match kind {
+            Kind::Number { min, max } => {
+                let v = now.parse::<f64>().unwrap_or(min) + by as f64 * step(&key);
+                let v = (v.clamp(min, max) * 100.0).round() / 100.0;
+                if v.fract() == 0.0 { Value::from(v as i64) } else { Value::from(v) }
+            }
+            Kind::Choice(choices) => {
+                let i = choices.iter().position(|c| *c == now).unwrap_or(0) as i32;
+                Value::from(choices[(i + by).rem_euclid(choices.len() as i32) as usize])
+            }
+            Kind::Bool => Value::from(now != "true"),
+            _ => return None,
+        };
+        self.set(&key, Some(value))
+    }
+
+    /// Enter: a switch flipped, a key waited for, or a value to type from what it is now.
+    fn edit(&mut self) -> Option<Done> {
+        let e = self.chosen()?;
+        match e.kind {
+            Kind::Bool | Kind::Choice(_) => self.nudge(1),
+            Kind::Keys => {
+                self.recording = true;
+                None
+            }
+            _ => {
+                self.editing = Some(self.shown(e).0).filter(|v| v != "(저절로)").or(Some(String::new()));
+                None
+            }
+        }
+    }
+
+    /// The value typed, as the file writes it.
+    fn typed_value(&self, e: &Entry, text: &str) -> Value {
+        match e.kind {
+            Kind::Number { .. } => text.trim().parse::<i64>().map(Value::from).or_else(|_| text.trim().parse::<f64>().map(Value::from)).unwrap_or_else(|_| Value::from(text.trim())),
+            _ => Value::from(text.trim()),
+        }
+    }
+
+    fn default(&mut self) -> Option<Done> {
+        let key = self.chosen()?.key.clone();
+        self.set(&key, None)
+    }
+
+    fn off(&mut self) -> Option<Done> {
+        let e = self.chosen().filter(|e| matches!(e.kind, Kind::Keys))?;
+        let key = e.key.clone();
+        self.set(&key, Some(Value::Array(Default::default())))
+    }
+
+    pub fn act(&mut self, what: Hit) -> Option<Done> {
+        match what {
+            Hit::Entry(i) => {
+                if i == self.selected {
+                    return self.edit();
+                }
+                self.selected = i;
+                self.editing = None;
+                self.recording = false;
+                self.line_error = None;
+                None
+            }
+            Hit::Less => self.nudge(-1),
+            Hit::More => self.nudge(1),
+            Hit::Edit => self.edit(),
+            Hit::Default => self.default(),
+            Hit::Off => self.off(),
+            Hit::File => Some(Done::OpenFile),
+            Hit::Back => Some(Done::Close),
+        }
+    }
+
+    pub fn key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Done> {
+        let sym = event.keysym;
+        if self.recording {
+            match sym {
+                Keysym::Escape => self.recording = false,
+                _ => {
+                    let Some(combo) = combo_text(sym, m) else { return None };
+                    self.recording = false;
+                    let key = self.chosen()?.key.clone();
+                    return self.set(&key, Some(Value::from(combo.as_str())));
+                }
+            }
+            return None;
+        }
+        if let Some(text) = &mut self.editing {
+            match sym {
+                Keysym::Return | Keysym::KP_Enter => {
+                    let text = text.clone();
+                    let e = self.chosen()?;
+                    let (key, value) = (e.key.clone(), self.typed_value(e, &text));
+                    let done = self.set(&key, Some(value));
+                    if done.is_some() {
+                        self.editing = None;
+                    }
+                    return done;
+                }
+                Keysym::Escape => {
+                    self.editing = None;
+                    self.line_error = None;
+                }
+                Keysym::BackSpace => {
+                    text.pop();
+                    self.line_error = None;
+                }
+                _ => {
+                    if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
+                        text.push_str(t);
+                        self.line_error = None;
+                    }
+                }
+            }
+            return None;
+        }
+        let last = self.found().len().saturating_sub(1);
+        match sym {
+            Keysym::Up => self.selected = self.selected.saturating_sub(1),
+            Keysym::Down => self.selected = (self.selected + 1).min(last),
+            Keysym::Page_Up => self.selected = self.selected.saturating_sub(10),
+            Keysym::Page_Down => self.selected = (self.selected + 10).min(last),
+            Keysym::Left => return self.nudge(-1),
+            Keysym::Right => return self.nudge(1),
+            Keysym::Return | Keysym::KP_Enter => return self.edit(),
+            Keysym::Delete => return self.default(),
+            Keysym::x | Keysym::X if m.ctrl => return self.off(),
+            Keysym::Escape if !self.query.is_empty() => {
+                self.query.clear();
+                self.selected = 0;
+            }
+            Keysym::Escape => return Some(Done::Close),
+            Keysym::BackSpace => {
+                self.query.pop();
+                self.selected = 0;
+            }
+            _ => {
+                if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !m.alt && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
+                    self.query.push_str(t);
+                    self.selected = 0;
+                }
+            }
+        }
+        self.line_error = None;
+        None
+    }
+
+    /// Typed text (an input method's commit): into the value being typed, or the search.
+    pub fn typed(&mut self, text: &str) {
+        match &mut self.editing {
+            Some(v) => v.push_str(text),
+            None => {
+                self.query.push_str(text);
+                self.selected = 0;
+            }
+        }
+        self.line_error = None;
+    }
+
+    /// The search line's text and where its cursor is.
+    pub fn line(&self) -> (String, usize) {
+        let (label, text) = match (&self.editing, self.recording) {
+            (_, true) => ("누를 키를 누르기 › ", ""),
+            (Some(v), _) => ("값 › ", v.as_str()),
+            (None, _) => ("찾기 › ", self.query.as_str()),
+        };
+        (format!("{label}{text}"), 2 + width(label) + width(text))
+    }
+
+    /// Draws the page under the frame's top (the tabs) from row `top`.
+    pub fn draw<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize) {
+        let (cols, rows) = (c.cols, c.rows);
+        let bottom = rows - 2;
+        let pane = cols >= 72;
+        let split = if pane { (cols * 11 / 20).max(30) } else { cols - 1 };
+        // The search line, or the value being typed.
+        let (line, _) = self.line();
+        let colour = if self.editing.is_some() || self.recording { YELLOW } else { ACCENT };
+        let label_end = line.find('›').map_or(0, |i| i + '›'.len_utf8());
+        let col = c.put(1, 2, cols - 1, &line[..label_end], colour, Color::Background, flags::BOLD);
+        c.put(1, col, cols - 1, &line[label_end..], Color::Foreground, Color::Background, 0);
+        if let Some(why) = &self.line_error {
+            let said = format!("⚠ {why}");
+            let at = cols.saturating_sub(2 + width(&said)).max(2 + width(&line) + 4);
+            c.put(1, at, cols - 1, &said, RED, Color::Background, flags::BOLD);
+        } else if self.editing.is_none() && !self.recording {
+            let hint = format!("파일: {}", self.path.display());
+            c.put(1, cols.saturating_sub(2 + width(&hint)).max(2 + width(&line) + 4), cols - 1, &fit(&hint, cols / 2), DIM, Color::Background, 0);
+        }
+        let middle = if pane { format!("├{}┬{}┤", "─".repeat(split - 1), "─".repeat(cols - split - 2)) } else { format!("├{}┤", "─".repeat(cols - 2)) };
+        c.put(2, 0, cols, &middle, DIM, Color::Background, 0);
+        if pane {
+            c.put(bottom, split, cols, "┴", DIM, Color::Background, 0);
+            for r in top..bottom {
+                c.put(r, split, cols, "│", DIM, Color::Background, 0);
+            }
+        }
+        // The entries, with a heading where the group changes.
+        let found = self.found();
+        let selected = self.selected.min(found.len().saturating_sub(1));
+        let mut lines: Vec<(Option<usize>, &str)> = Vec::new();
+        let mut last = "";
+        for (k, &i) in found.iter().enumerate() {
+            let g = self.entries[i].group;
+            if g != last && self.query.is_empty() {
+                lines.push((None, g));
+                last = g;
+            }
+            lines.push((Some(k), ""));
+        }
+        let room = bottom - top;
+        let at = lines.iter().position(|(k, _)| *k == Some(selected)).unwrap_or(0);
+        let first = at.saturating_sub(room.saturating_sub(2));
+        let left_end = split;
+        for (n, &(k, heading)) in lines.iter().enumerate().skip(first).take(room) {
+            let r = top + n - first;
+            let Some(k) = k else {
+                c.put(r, 2, left_end, &format!("── {heading} "), DIM, Color::Background, flags::BOLD);
+                continue;
+            };
+            let e = &self.entries[found[k]];
+            let chosen = k == selected;
+            let bg = if chosen { SURFACE } else { Color::Background };
+            c.fill(r, 1, left_end, bg);
+            if chosen {
+                c.put(r, 1, left_end, "▌", ACCENT, bg, 0);
+            }
+            let (value, set) = self.shown(e);
+            let value = if e.unit.is_empty() { value } else { format!("{value} {}", e.unit) };
+            let value = fit(&value, (left_end / 2).saturating_sub(2));
+            let vcol = left_end.saturating_sub(width(&value) + 2);
+            c.put(r, 3, vcol.saturating_sub(1), &fit(&e.key, vcol.saturating_sub(5)), if chosen { ACCENT } else { Color::Foreground }, bg, if chosen { flags::BOLD } else { 0 });
+            if let (Kind::Color, Some(rgb)) = (e.kind, hex(&self.shown(e).0)) {
+                c.put(r, vcol.saturating_sub(3), left_end, "██", rgb, bg, 0);
+            }
+            c.put(r, vcol, left_end - 1, &value, if set { Color::Foreground } else { DIM }, bg, 0);
+            c.hit(r, 1, left_end, H::from(Hit::Entry(k)));
+        }
+        if first > 0 {
+            let more = format!(" ↑ +{first} ");
+            c.put(top - 1, left_end.saturating_sub(width(&more) + 1), left_end, &more, DIM, Color::Background, 0);
+        }
+        let below = lines.len().saturating_sub(first + room);
+        if below > 0 {
+            let more = format!(" ↓ +{below} ");
+            c.put(bottom, left_end.saturating_sub(width(&more) + 1), left_end, &more, DIM, Color::Background, 0);
+        }
+        // The chosen one: what it does, its default and range, and buttons.
+        if pane && let Some(e) = self.chosen() {
+            let (x, end) = (split + 2, cols - 2);
+            let mut r = top;
+            c.put(r, x, end, &fit(&e.key, end - x), ACCENT, Color::Background, flags::BOLD);
+            r += 1;
+            for line in wrap(&e.about, end - x) {
+                if r + 8 >= bottom {
+                    break;
+                }
+                c.put(r, x, end, &line, Color::Foreground, Color::Background, 0);
+                r += 1;
+            }
+            r += 1;
+            let range = match e.kind {
+                Kind::Number { min, max } => format!("{min}~{max} {}", e.unit),
+                Kind::Choice(choices) => choices.join(" · "),
+                Kind::Bool => "켜짐 · 꺼짐".into(),
+                Kind::Color => "#rrggbb".into(),
+                Kind::Keys => "키 조합, 여럿이면 목록".into(),
+                Kind::Text | Kind::Colors => "글".into(),
+            };
+            c.put(r, x, end, &format!("기본값 {}", if e.default.is_empty() { "(저절로)" } else { &e.default }), DIM, Color::Background, 0);
+            r += 1;
+            c.put(r, x, end, &fit(&format!("값 {range}"), end - x), DIM, Color::Background, 0);
+            r += 2;
+            let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
+                Kind::Number { .. } | Kind::Choice(_) => vec![("←", "줄이기", Hit::Less), ("→", "늘리기", Hit::More), ("Enter", "치기", Hit::Edit)],
+                Kind::Bool => vec![("Enter", "바꾸기", Hit::Edit)],
+                Kind::Keys => vec![("Enter", "누를 키로", Hit::Edit), ("^X", "끄기", Hit::Off)],
+                _ => vec![("Enter", "고치기", Hit::Edit)],
+            };
+            if matches!(e.kind, Kind::Choice(_)) {
+                buttons[0].1 = "앞으로";
+                buttons[1].1 = "다음으로";
+            }
+            buttons.push(("Del", "기본값으로", Hit::Default));
+            for (key, words, what) in buttons {
+                if r + 1 >= bottom {
+                    break;
+                }
+                c.ribbon(r, x, end, key, words, ACCENT, Some(H::from(what)));
+                r += 2;
+            }
+            if r + 1 < bottom {
+                c.ribbon(r, x, end, "파일", "열기", DIM, Some(H::from(Hit::File)));
+            }
+        }
+        let back = Hit::Back;
+        let mut col = 0;
+        let keys: [(&str, &str, Option<Hit>); 6] = [("↑↓", "고르기", None), ("←→", "바꾸기", None), ("Enter", "치기", Some(Hit::Edit)), ("Del", "기본값", Some(Hit::Default)), ("^Tab", "세션", None), ("Esc", "돌아가기", Some(back))];
+        let full: usize = keys.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
+        for (key, words, what) in keys {
+            col = if full <= cols { c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from)) } else { c.key_ribbon(rows - 1, col, cols, key, what.map(H::from)) };
+        }
+    }
+}
+
+/// `key` set in `doc` (none: taken out), tables made as needed; a palette colour within its list.
+fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
+    if let Some(i) = key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()) {
+        let defaults = subline_terminal_proto::Colors::default().named;
+        let colors = doc.entry("colors").or_insert(toml_edit::table()).as_table_like_mut().expect("a table");
+        let palette = colors.entry("palette").or_insert(Item::Value(Value::Array(Default::default())));
+        if let Some(list) = palette.as_array_mut() {
+            while list.len() <= i {
+                let [r, g, b] = defaults[list.len()];
+                list.push(format!("#{r:02x}{g:02x}{b:02x}"));
+            }
+            let v = value.unwrap_or_else(|| {
+                let [r, g, b] = defaults[i];
+                Value::from(format!("#{r:02x}{g:02x}{b:02x}"))
+            });
+            list.replace(i, v);
+        }
+        return;
+    }
+    let parts: Vec<&str> = key.split('.').collect();
+    let (last, tables) = parts.split_last().expect("a key");
+    let mut table = doc.as_table_mut() as &mut dyn toml_edit::TableLike;
+    for t in tables {
+        let entry = table.entry(t).or_insert(toml_edit::table());
+        if let Some(inner) = entry.as_table_mut() {
+            inner.set_implicit(false);
+        }
+        table = entry.as_table_like_mut().expect("a table");
+    }
+    match value {
+        Some(mut v) => {
+            match table.get_mut(last) {
+                // In place, the key (and the comment before it) kept.
+                Some(item) => {
+                    if let Some(old) = item.as_value() {
+                        *v.decor_mut() = old.decor().clone();
+                    }
+                    *item = Item::Value(v);
+                }
+                None => {
+                    table.insert(last, Item::Value(v));
+                }
+            }
+        }
+        None => {
+            table.remove(last);
+        }
+    }
+}
+
+fn hex(text: &str) -> Option<Color> {
+    let s = text.trim().strip_prefix('#')?;
+    let v = u32::from_str_radix(s, 16).ok().filter(|_| s.len() == 6)?;
+    Some(Color::Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
+}
+
+/// `text` in lines of at most `w` cells, broken at spaces.
+fn wrap(text: &str, w: usize) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for word in text.split(' ') {
+        let line = out.last_mut().expect("a line");
+        if !line.is_empty() && width(line) + 1 + width(word) > w {
+            out.push(word.to_owned());
+        } else {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(s: &mut Settings, sym: Keysym, text: Option<&str>, m: Modifiers) -> Option<Done> {
+        s.key(&KeyEvent { time: 0, raw_code: 0, keysym: sym, utf8: text.map(str::to_owned) }, &m)
+    }
+
+    fn typing(s: &mut Settings, text: &str) {
+        for c in text.chars() {
+            key(s, Keysym::new(c as u32), Some(&c.to_string()), Modifiers::default());
+        }
+    }
+
+    fn page(text: &str) -> (Settings, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("st-settings-{}-{}", std::process::id(), text.len()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("config.toml");
+        (Settings::at(path.clone(), text), path)
+    }
+
+    fn choose(s: &mut Settings, wanted: &str) {
+        s.query.clear();
+        typing(s, wanted);
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some(wanted));
+    }
+
+    #[test]
+    fn steps_and_switches_write_the_file_keeping_its_comments() {
+        let (mut s, path) = page("# mine\nsize = 14 # the text\n");
+        choose(&mut s, "size");
+        assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), Some(Done::Written));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\n") && text.contains("size = 15"), "{text}");
+        choose(&mut s, "wrap");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("wrap = false"));
+        choose(&mut s, "window.decorations");
+        key(&mut s, Keysym::Right, None, Modifiers::default());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("[window]\ndecorations = \"client\""), "{}", std::fs::read_to_string(&path).unwrap());
+        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("decorations"), "back to the default");
+    }
+
+    #[test]
+    fn a_value_refused_stays_as_typed_and_keys_are_recorded() {
+        let (mut s, path) = page("");
+        choose(&mut s, "colors.background");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(s.line().0, "값 › #1e1e2e");
+        for _ in 0..7 {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(&mut s, "red");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
+        assert!(s.line_error.is_some() && s.line().0 == "값 › red", "refused, kept");
+        for _ in 0..3 {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(&mut s, "#102030");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("background = \"#102030\""));
+
+        choose(&mut s, "keys.find");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert!(s.line().0.starts_with("누를 키를"));
+        key(&mut s, Keysym::Control_L, None, Modifiers { ctrl: true, ..Default::default() });
+        key(&mut s, Keysym::f, Some("\u{6}"), Modifiers { ctrl: true, alt: true, ..Default::default() });
+        assert!(std::fs::read_to_string(&path).unwrap().contains("find = \"Ctrl+Alt+F\""));
+        key(&mut s, Keysym::x, Some("\u{18}"), Modifiers { ctrl: true, ..Default::default() });
+        assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
+
+        choose(&mut s, "colors.palette.1");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        for _ in 0..7 {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(&mut s, "#ff0000");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("palette = [\"#45475a\", \"#ff0000\"]"), "{text}");
+    }
+
+    #[test]
+    fn every_setting_and_key_is_on_the_page() {
+        let (s, _) = page("");
+        for k in config::KNOBS.iter().filter(|k| !matches!(k.kind, Kind::Colors)) {
+            assert!(s.entries.iter().any(|e| e.key == k.key), "{}", k.key);
+        }
+        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("keys.")).count(), bindings::ACTIONS.len());
+        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("colors.palette.")).count(), 16);
+    }
+}

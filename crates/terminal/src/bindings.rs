@@ -45,7 +45,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home"]),
     (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
-    (Action::OpenConfig, "open-config", "Opens the settings file", &["Ctrl+Shift+,"]),
+    (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,"]),
     (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
@@ -124,6 +124,46 @@ fn key_named(name: &str) -> Option<Keysym> {
         (Some(c), None) => Some(Keysym::from_char(c)),
         _ => None,
     }
+}
+
+/// How a key pressed with modifiers is written in `[keys]`, as `Combo::parse` reads it; none
+/// for a modifier pressed alone.
+pub fn combo_text(sym: Keysym, m: &Modifiers) -> Option<String> {
+    const SHOWN: &[(Keysym, &str)] = &[
+        (Keysym::Page_Up, "PageUp"),
+        (Keysym::Page_Down, "PageDown"),
+        (Keysym::Home, "Home"),
+        (Keysym::End, "End"),
+        (Keysym::Insert, "Insert"),
+        (Keysym::Delete, "Delete"),
+        (Keysym::Up, "Up"),
+        (Keysym::Down, "Down"),
+        (Keysym::Left, "Left"),
+        (Keysym::Right, "Right"),
+        (Keysym::Tab, "Tab"),
+        (Keysym::ISO_Left_Tab, "Tab"),
+        (Keysym::Return, "Enter"),
+        (Keysym::Escape, "Escape"),
+        (Keysym::space, "Space"),
+        (Keysym::BackSpace, "Backspace"),
+    ];
+    let key = if let Some((_, name)) = SHOWN.iter().find(|(k, _)| *k == sym) {
+        name.to_string()
+    } else if (Keysym::F1.raw()..=Keysym::F24.raw()).contains(&sym.raw()) {
+        format!("F{}", sym.raw() - Keysym::F1.raw() + 1)
+    } else {
+        let c = sym.key_char().filter(|c| !c.is_control())?;
+        let c = if m.shift { crate::keys::UNSHIFTED.iter().find(|(s, _)| *s == c).map_or(c, |(_, u)| *u) } else { c };
+        c.to_uppercase().to_string()
+    };
+    let mut out = String::new();
+    for (on, name) in [(m.ctrl, "Ctrl+"), (m.shift, "Shift+"), (m.alt, "Alt+"), (m.logo, "Super+")] {
+        if on {
+            out.push_str(name);
+        }
+    }
+    out.push_str(&key);
+    Some(out)
 }
 
 impl Combo {
@@ -217,5 +257,20 @@ mod tests {
         assert_eq!(k.action(Keysym::n, &mods(true, false)), Some(Action::NewWindow));
         assert_eq!(k.action(Keysym::N, &mods(true, true)), None);
         assert_eq!(k.action(Keysym::C, &mods(true, true)), None);
+    }
+
+    #[test]
+    fn a_key_pressed_is_written_as_it_is_read() {
+        for (sym, m, text) in [
+            (Keysym::L, mods(true, true), "Ctrl+Shift+L"),
+            (Keysym::less, mods(true, true), "Ctrl+Shift+,"),
+            (Keysym::Page_Up, Modifiers { shift: true, ..Default::default() }, "Shift+PageUp"),
+            (Keysym::F5, Modifiers::default(), "F5"),
+        ] {
+            let written = combo_text(sym, &m).unwrap();
+            assert_eq!(written, text);
+            assert!(Combo::parse(&written).unwrap().matches(sym, &m), "{written} reads back");
+        }
+        assert_eq!(combo_text(Keysym::Shift_L, &mods(false, true)), None);
     }
 }

@@ -388,13 +388,31 @@ fn ctrl_shift_r_renames_the_session() {
 }
 
 #[test]
-fn ctrl_shift_comma_opens_the_settings_file() {
-    let Some((rig, _win)) = shell("open") else { return };
+fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
+    let Some((mut rig, win)) = shell("settings") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
-    let opened = rig::wait("the file opened", || std::fs::read_to_string(rig.dir.join("opened")).ok());
+    win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    rig.type_text("size");
+    win.until("found", |s| picker_rows(s).iter().any(|r| r.contains("찾기 › size")));
+    rig.chord(&[key::RIGHT]);
+    rig.chord(&[key::RIGHT]);
+    win.until("bigger at once", |s| f(&s["font_size"]) == 16.0);
     let path = rig.dir.join("cfg/subline-terminal/config.toml");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("size = 16"));
+    // The file in the desktop's editor, from its button.
+    rig.locate(&win);
+    let s = win.state().unwrap();
+    let rows = picker_rows(&s);
+    let row = rows.iter().position(|r| r.contains("파일  열기")).unwrap_or_else(|| panic!("{rows:#?}"));
+    let col = unicode_width::UnicodeWidthStr::width(&rows[row][..rows[row].find("파일  열기").unwrap()]) + 1;
+    rig.tap(Win::cell(&s, row, col));
+    let opened = rig::wait("the file opened", || std::fs::read_to_string(rig.dir.join("opened")).ok());
     assert_eq!(opened.trim(), path.display().to_string());
-    assert!(std::fs::read_to_string(&path).unwrap().contains("config schema"), "made with a pointer to the schema");
+    // ^Tab to the sessions, Esc back to the shell, the size kept.
+    rig.chord(&[key::CTRL, key::TAB]);
+    win.until("the sessions page", |s| picker_rows(s).iter().any(|r| r.contains("○") || r.contains("●")));
+    rig.chord(&[key::ESC]);
+    win.until("back", |s| s["picker"].is_null() && f(&s["font_size"]) == 16.0);
 }
 
 #[test]

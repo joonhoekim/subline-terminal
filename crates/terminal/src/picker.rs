@@ -10,8 +10,10 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym, Modifiers};
-use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
-use unicode_width::UnicodeWidthChar;
+use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
+
+use crate::settings::{self, Settings};
+use crate::tui::{ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fuzzy, width};
 
 /// What a choice asks the window to do.
 #[derive(Debug, PartialEq)]
@@ -24,6 +26,9 @@ pub enum Choice {
     Kill(String),
     Rename { from: String, to: String },
     Close,
+    /// The settings file was written: read it again.
+    Reload,
+    OpenConfig,
 }
 
 #[derive(Default)]
@@ -46,6 +51,8 @@ pub struct Picker {
     line_error: Option<String>,
     /// A rename sent, to come back to as it was typed if the daemon refuses it.
     sent_rename: Option<(String, String)>,
+    pub tab: Tab,
+    settings: Option<Settings>,
 }
 
 /// What is being typed on the search line: the new name, or the search.
@@ -56,30 +63,6 @@ fn editing_now(p: &Picker) -> &str {
 /// Said of a name another session has.
 const TAKEN: &str = "같은 이름의 세션이 있다 · 고쳐서 Enter";
 
-/// `query` (small letters) found in `text` in order, maybe apart: a score, higher for letters
-/// together and at a word's start, and which characters of `text` they are.
-fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
-    if query.is_empty() {
-        return Some((0, Vec::new()));
-    }
-    let chars: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
-    let (mut at, mut score, mut last, mut found) = (0, 0, None::<usize>, Vec::new());
-    for &q in query {
-        let i = (at..chars.len()).find(|&i| chars[i] == q)?;
-        score += 1;
-        if last.is_some_and(|l| l + 1 == i) {
-            score += 5;
-        }
-        if i == 0 || !chars[i - 1].is_alphanumeric() {
-            score += 3;
-        }
-        found.push(i);
-        last = Some(i);
-        at = i + 1;
-    }
-    Some((score - (found[0] as i32).min(10), found))
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
     Session(usize),
@@ -89,6 +72,8 @@ enum Item {
 /// What a press on a cell does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
+    Tab(Tab),
+    Settings(settings::Hit),
     Item(usize),
     Here,
     Open,
@@ -98,14 +83,19 @@ enum Hit {
     Back,
 }
 
-const ACCENT: Color = Color::Indexed(12);
-const DIM: Color = Color::Indexed(8);
-const SURFACE: Color = Color::Indexed(0);
-const GREEN: Color = Color::Indexed(10);
-const YELLOW: Color = Color::Indexed(11);
-const RED: Color = Color::Indexed(9);
-/// Powerline's right-pointing solid triangle, drawn by the terminal itself.
-const ARROW: char = '\u{e0b0}';
+impl From<settings::Hit> for Hit {
+    fn from(h: settings::Hit) -> Self {
+        Hit::Settings(h)
+    }
+}
+
+/// The list's pages.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Tab {
+    #[default]
+    Sessions,
+    Settings,
+}
 
 fn ago(ms: u64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
@@ -115,99 +105,6 @@ fn ago(ms: u64) -> String {
         60..3600 => format!("{}분 전", s / 60),
         3600..86400 => format!("{}시간 전", s / 3600),
         _ => format!("{}일 전", s / 86400),
-    }
-}
-
-fn width(text: &str) -> usize {
-    text.chars().map(|c| c.width().unwrap_or(0)).sum()
-}
-
-/// `text` cut to `w` cells, with an ellipsis when it was longer.
-fn fit(text: &str, w: usize) -> String {
-    if width(text) <= w {
-        return text.to_owned();
-    }
-    let mut out = String::new();
-    for c in text.chars() {
-        if width(&out) + c.width().unwrap_or(0) + 1 > w {
-            break;
-        }
-        out.push(c);
-    }
-    out.push('…');
-    out
-}
-
-/// Cells being drawn, and what pressing each does.
-struct Canvas {
-    cols: usize,
-    rows: usize,
-    cells: Vec<Cell>,
-    hits: Vec<(usize, usize, usize, Hit)>,
-}
-
-impl Canvas {
-    fn blank() -> Cell {
-        Cell { c: ' ', extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }
-    }
-
-    /// `text` from (row, col) on, kept before `end`; the column after it.
-    fn put(&mut self, row: usize, mut col: usize, end: usize, text: &str, fg: Color, bg: Color, f: u16) -> usize {
-        if row >= self.rows {
-            return col;
-        }
-        let end = end.min(self.cols);
-        for c in text.chars() {
-            let w = c.width().unwrap_or(0);
-            if w == 0 || col + w > end {
-                continue;
-            }
-            let at = row * self.cols + col;
-            self.cells[at] = Cell { c, extra: None, fg, bg, flags: f | if w == 2 { flags::WIDE } else { 0 }, underline: None, link: None };
-            if w == 2 {
-                self.cells[at + 1] = Cell { c: ' ', extra: None, fg, bg, flags: flags::WIDE_SPACER, underline: None, link: None };
-            }
-            col += w;
-        }
-        col
-    }
-
-    fn fill(&mut self, row: usize, from: usize, to: usize, bg: Color) {
-        if row < self.rows {
-            for c in &mut self.cells[row * self.cols + from.min(self.cols)..row * self.cols + to.min(self.cols)] {
-                *c = Cell { bg, ..Self::blank() };
-            }
-        }
-    }
-
-    fn hit(&mut self, row: usize, from: usize, to: usize, what: Hit) {
-        self.hits.push((row, from, to, what));
-    }
-
-    /// A button as a ribbon: the key on the accent, the words after, an arrow into the
-    /// background; the column after it.
-    fn ribbon(&mut self, row: usize, col: usize, end: usize, key: &str, words: &str, colour: Color, what: Option<Hit>) -> usize {
-        let start = col;
-        let col = self.put(row, col, end, &format!(" {key} "), Color::Background, colour, flags::BOLD);
-        let col = self.put(row, col, end, &format!(" {words} "), Color::Foreground, SURFACE, 0);
-        let col = self.put(row, col, end, &ARROW.to_string(), SURFACE, Color::Background, 0);
-        if let Some(what) = what {
-            self.hit(row, start, col, what);
-        }
-        col
-    }
-}
-
-impl Canvas {
-    /// A key alone as a ribbon, when the words do not fit.
-    fn key_ribbon(&mut self, row: usize, col: usize, end: usize, key: &str, what: Option<Hit>) -> usize {
-        let start = col;
-        let col = self.put(row, col, end, &format!(" {key} "), Color::Background, DIM, flags::BOLD);
-        let col = self.put(row, col, end, &ARROW.to_string(), DIM, Color::Background, 0);
-        if let Some(what) = what {
-            self.hit(row, start, col, what);
-        }
-        col
     }
 }
 
@@ -359,8 +256,29 @@ impl Picker {
         self.confirm = None;
     }
 
+    /// Shows a page; the settings as the file has them now.
+    pub fn show(&mut self, tab: Tab) {
+        if tab == Tab::Settings {
+            self.settings = Some(Settings::load());
+        }
+        self.tab = tab;
+    }
+
+    fn settings_done(done: Option<settings::Done>) -> Option<Choice> {
+        Some(match done? {
+            settings::Done::Written => Choice::Reload,
+            settings::Done::OpenFile => Choice::OpenConfig,
+            settings::Done::Close => Choice::Close,
+        })
+    }
+
     fn act(&mut self, what: Hit, shift: bool) -> Option<Choice> {
         match what {
+            Hit::Tab(tab) => {
+                self.show(tab);
+                None
+            }
+            Hit::Settings(h) => Self::settings_done(self.settings.as_mut()?.act(h)),
             Hit::Item(i) if i == self.selected => self.take(shift),
             Hit::Item(i) => {
                 self.selected = i;
@@ -390,6 +308,16 @@ impl Picker {
     }
 
     pub fn key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Choice> {
+        // ^Tab and ^PageUp/Down go between the pages.
+        if m.ctrl && matches!(event.keysym, Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Page_Up | Keysym::Page_Down) {
+            self.show(if self.tab == Tab::Sessions { Tab::Settings } else { Tab::Sessions });
+            return None;
+        }
+        if self.tab == Tab::Settings
+            && let Some(page) = &mut self.settings
+        {
+            return Self::settings_done(page.key(event, m));
+        }
         // A refusal shown is put away by the next key, which does nothing else.
         if self.error.take().is_some() && !matches!(event.keysym, Keysym::Shift_L | Keysym::Shift_R | Keysym::Control_L | Keysym::Control_R) {
             return None;
@@ -480,6 +408,12 @@ impl Picker {
 
     /// Typed text (an input method's commit): into the name being edited, or the search.
     pub fn typed(&mut self, text: &str) -> bool {
+        if self.tab == Tab::Settings
+            && let Some(page) = &mut self.settings
+        {
+            page.typed(text);
+            return true;
+        }
         match &mut self.renaming {
             Some((_, name)) => {
                 name.push_str(text);
@@ -495,13 +429,17 @@ impl Picker {
         let (cols, rows) = (canvas.cols, canvas.rows);
         let editing = self.renaming.as_ref().map_or(&self.query, |(_, t)| t);
         let label = if self.renaming.is_some() { "새 이름 › " } else { "찾기 › " };
-        let cursor = Cursor { col: (2 + width(label) + width(editing)).min(cols - 2) as u16, row: 1, shape: CursorShape::Beam, visible: true, blinking: false };
+        let at = match (&self.settings, self.tab) {
+            (Some(page), Tab::Settings) => page.line().1,
+            _ => 2 + width(label) + width(editing),
+        };
+        let cursor = Cursor { col: at.min(cols - 2) as u16, row: 1, shape: CursorShape::Beam, visible: true, blinking: false };
         Screen { cols: cols as u16, rows: rows as u16, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: Vec::new(), scrolled: 0 }
     }
 
-    fn draw(&self, cols: u16, rows: u16) -> Canvas {
+    fn draw(&self, cols: u16, rows: u16) -> Canvas<Hit> {
         let (cols, rows) = (cols.max(24) as usize, rows.max(8) as usize);
-        let mut c = Canvas { cols, rows, cells: vec![Canvas::blank(); cols * rows], hits: Vec::new() };
+        let mut c = Canvas::new(cols, rows);
         let items = self.items();
         let selected = self.selected.min(items.len() - 1);
         // The frame: the list on the left, the chosen one's details on the right when it fits.
@@ -509,20 +447,38 @@ impl Picker {
         let split = if pane { (cols * 9 / 20).max(30) } else { cols - 1 };
         let bottom = rows - 2;
         let line = |n: usize| "─".repeat(n);
-        let title = " 터미널 세션 ";
         let count = format!(" {}개 ", self.sessions.len());
-        c.put(0, 0, cols, &format!("╭─{}{}{}─╮", " ".repeat(width(title)), line(cols.saturating_sub(5 + width(title) + width(&count))), " ".repeat(width(&count))), DIM, Color::Background, 0);
-        c.put(0, 2, cols, title, ACCENT, Color::Background, flags::BOLD);
-        c.put(0, cols - 2 - width(&count), cols, &count, DIM, Color::Background, 0);
+        c.put(0, 0, cols, &format!("╭{}╮", line(cols - 2)), DIM, Color::Background, 0);
+        // The pages as tabs on the frame's top.
+        let mut col = 2;
+        for (tab, name) in [(Tab::Sessions, " 세션 "), (Tab::Settings, " 설정 ")] {
+            let start = col;
+            col = if tab == self.tab {
+                c.put(0, col, cols, name, Color::Background, ACCENT, flags::BOLD)
+            } else {
+                c.put(0, col, cols, name, DIM, Color::Background, 0)
+            };
+            c.hit(0, start, col, Hit::Tab(tab));
+            col += 1;
+        }
+        if self.tab == Tab::Sessions {
+            c.put(0, cols - 2 - width(&count), cols, &count, DIM, Color::Background, 0);
+        }
         for r in 1..bottom {
             c.put(r, 0, cols, "│", DIM, Color::Background, 0);
             c.put(r, cols - 1, cols, "│", DIM, Color::Background, 0);
         }
+        c.put(bottom, 0, cols, &format!("╰{}╯", line(cols - 2)), DIM, Color::Background, 0);
+        if self.tab == Tab::Settings
+            && let Some(page) = &self.settings
+        {
+            page.draw(&mut c, 3);
+            return c;
+        }
         let middle = if pane { format!("├{}┬{}┤", line(split - 1), line(cols - split - 2)) } else { format!("├{}┤", line(cols - 2)) };
         c.put(2, 0, cols, &middle, DIM, Color::Background, 0);
-        let foot = if pane { format!("╰{}┴{}╯", line(split - 1), line(cols - split - 2)) } else { format!("╰{}╯", line(cols - 2)) };
-        c.put(bottom, 0, cols, &foot, DIM, Color::Background, 0);
         if pane {
+            c.put(bottom, split, cols, "┴", DIM, Color::Background, 0);
             for r in 3..bottom {
                 c.put(r, split, cols, "│", DIM, Color::Background, 0);
             }
@@ -748,7 +704,7 @@ mod tests {
     fn the_session_shown_comes_first_chosen_and_typing_searches() {
         let mut p = picker();
         let text = p.screen(100, 30).text().join("\n");
-        assert!(text.contains("이 창에 붙어 있음") && text.contains("╭─ 터미널 세션"), "{text}");
+        assert!(text.contains("이 창에 붙어 있음") && text.contains("╭─ 세션 ─ 설정"), "{text}");
         assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::Attach("main".into())));
         key(&mut p, Keysym::b, Some("b"), false, false);
         key(&mut p, Keysym::u, Some("u"), false, false);

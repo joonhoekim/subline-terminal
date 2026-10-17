@@ -19,6 +19,8 @@ mod scale;
 mod scroll;
 mod scrollbar;
 mod selection;
+mod settings;
+mod tui;
 
 use std::{io, os::unix::net::UnixStream, time::Duration};
 
@@ -815,10 +817,22 @@ impl App {
                 self.send(Request::Rename { from, to });
                 self.send(Request::List);
             }
+            picker::Choice::Reload => self.reload(),
+            picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,
         }
         self.set_title();
+    }
+
+    /// The settings file in the desktop's editor, made first if missing.
+    fn open_config_file(&self) {
+        let path = config::path();
+        if !path.exists() {
+            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+            let _ = std::fs::write(&path, "# subline-terminal's settings: `subline-terminal config schema` lists them.\n");
+        }
+        let _ = std::process::Command::new("xdg-open").arg(&path).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
     }
 
     /// Another session is coming to this window: what the window kept of the one before goes.
@@ -1030,12 +1044,11 @@ impl App {
                 }
             }
             Action::OpenConfig => {
-                let path = config::path();
-                if !path.exists() {
-                    let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
-                    let _ = std::fs::write(&path, "# subline-terminal's settings: `subline-terminal config schema` lists them.\n");
+                self.sessions();
+                if let Some(picker) = &mut self.picker {
+                    picker.show(picker::Tab::Settings);
                 }
-                let _ = std::process::Command::new("xdg-open").arg(&path).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
+                self.changed(&qh);
             }
         }
         true

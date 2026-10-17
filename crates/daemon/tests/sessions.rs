@@ -229,8 +229,11 @@ fn an_upgrade_keeps_the_sessions_running() {
     let mut a = daemon.client();
     a.send(Request::New { name: Some("keep".into()), size: SIZE, cwd: None });
     a.send(Request::Input(b"echo before-$$\n".to_vec()));
-    a.until_text("before-");
-    let pid_line = a.screen.as_ref().unwrap().text().into_iter().find(|l| l.starts_with("before-")).unwrap();
+    // The output's line, not the command's.
+    let pid_line = a.until("the echo", |n| match n {
+        Notice::Screen(s) => s.text().into_iter().find(|l| l.starts_with("before-")),
+        _ => None,
+    });
     // Asked to become the program it is, it stays; another install of it, it becomes.
     a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));

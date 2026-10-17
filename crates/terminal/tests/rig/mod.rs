@@ -385,6 +385,8 @@ impl Rig {
     pub fn shot(&self, name: &str) {
         if let Some(dir) = std::env::var_os("RIG_SHOTS") {
             self.settle();
+            // A frame or two for what the probe already says to be drawn.
+            std::thread::sleep(Duration::from_millis(150));
             self.screenshot(&Path::new(&dir).join(format!("{name}.png")));
         }
     }
@@ -535,6 +537,8 @@ pub mod key {
     pub const ZERO: u32 = 11;
     pub const HOME: u32 = 102;
     pub const UP: u32 = 103;
+    pub const LEFT: u32 = 105;
+    pub const RIGHT: u32 = 106;
     pub const PAGEUP: u32 = 104;
     pub const END: u32 = 107;
     pub const DOWN: u32 = 108;

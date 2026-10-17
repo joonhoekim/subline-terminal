@@ -31,7 +31,7 @@ enum Form {
 }
 
 /// Shift on a US keyboard, undone: the protocol names a key by its unshifted character.
-const UNSHIFTED: &[(char, char)] = &[
+pub const UNSHIFTED: &[(char, char)] = &[
     ('!', '1'),
     ('@', '2'),
     ('#', '3'),
