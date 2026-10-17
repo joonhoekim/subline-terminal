@@ -912,3 +912,33 @@ fn finding_in_long_lines_shown_whole_goes_along_to_the_match() {
     let s = win.until("found far along", |s| s["find"][1].as_u64() >= Some(1) && f(&s["along_px"]) > 0.0);
     assert!(s["screen_cols"].as_u64() > Some(250));
 }
+
+#[test]
+fn a_bar_along_the_bottom_shows_where_the_view_is_along_and_drags_it() {
+    let Some(mut rig) = Rig::start_without_keyboard("alongbar") else { return };
+    let win = rig.open(&["new", "alongbar"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.chord(&[key::ALT, key::Z]);
+    rig.type_text("printf 'a%.0s' {1..600}; echo\n");
+    let s = win.until("the long line", |s| s["screen_cols"].as_u64() >= Some(600) && Win::at_prompt(s));
+    assert!(s["along_bar"].is_null(), "none at the start");
+    rig.point(middle(&s));
+    rig.key(key::SHIFT, true);
+    rig.wheel(100.0);
+    rig.key(key::SHIFT, false);
+    let s = win.until("the bar", |s| !s["along_bar"].is_null() && f(&s["along_px"]) > 0.0);
+    let (left, width, y) = (f(&s["along_bar"][0]), f(&s["along_bar"][1]), f(&s["along_bar"][2]));
+    rig.point((left + width / 2.0, y + 3.0));
+    rig.button(true);
+    rig.point((f(&s["size"][0]) - 2.0, y + 3.0));
+    rig.button(false);
+    let far = win.until("dragged to the end", |s| f(&s["along_px"]) > 1000.0);
+    rig.point((left + width / 2.0, y + 3.0));
+    let (left, width) = (f(&far["along_bar"][0]), f(&far["along_bar"][1]));
+    rig.point((left + width / 2.0, y + 3.0));
+    rig.button(true);
+    rig.point((0.0, y + 3.0));
+    rig.button(false);
+    win.until("back at the start", |s| f(&s["along_px"]) == 0.0);
+    win.until("and the bar gone after a moment", |s| s["along_bar"].is_null());
+}

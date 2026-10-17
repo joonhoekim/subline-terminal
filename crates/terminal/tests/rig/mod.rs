@@ -76,8 +76,17 @@ impl Rig {
         Self::start_with(name, (1200, 800), 1.0)
     }
 
+    /// Without subline's on-screen keyboard, which would cover the window's bottom.
+    pub fn start_without_keyboard(name: &str) -> Option<Self> {
+        Self::start_full(name, (1200, 800), 1.0, "[shell]\nosk = false\n")
+    }
+
     /// On a display of `size` pixels at `scale`.
     pub fn start_with(name: &str, size: (u32, u32), scale: f64) -> Option<Self> {
+        Self::start_full(name, size, scale, "")
+    }
+
+    fn start_full(name: &str, size: (u32, u32), scale: f64, subline_config: &str) -> Option<Self> {
         let Some(subline) = subline() else {
             eprintln!("skipped: no subline (set $SUBLINE)");
             return None;
@@ -90,7 +99,7 @@ impl Rig {
         }
         // Keys as typed: subline's own Hangul composition stays out of it.
         std::fs::create_dir_all(dir.join("cfg/subline")).unwrap();
-        std::fs::write(dir.join("cfg/subline/config.toml"), "[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n").unwrap();
+        std::fs::write(dir.join("cfg/subline/config.toml"), format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n")).unwrap();
         std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
         // What the terminal opens is written down rather than opened.

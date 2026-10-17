@@ -39,6 +39,34 @@ impl Bar {
     }
 }
 
+/// The bar along the bottom while long lines are shown whole: `total` pixels wide, `view` of
+/// them in sight, on `track` (x, y, width, height, buffer pixels).
+#[derive(Debug, Clone, Copy)]
+pub struct Along {
+    pub track: (f32, f32, f32, f32),
+    pub total: f64,
+    pub view: f64,
+    pub min_thumb: f32,
+}
+
+impl Along {
+    /// The thumb's left and width with the view `at` pixels along.
+    pub fn thumb(&self, at: f64) -> (f32, f32) {
+        let (x, _, w, _) = self.track;
+        let width = (w as f64 * self.view / self.total.max(1.0)).max(self.min_thumb as f64).min(w as f64);
+        let room = (self.total - self.view).max(1.0);
+        (x + ((w as f64 - width) * (at / room).clamp(0.0, 1.0)) as f32, width as f32)
+    }
+
+    /// How far along the view goes with the thumb's left at `left`.
+    pub fn at(&self, left: f32) -> f64 {
+        let (x, _, w, _) = self.track;
+        let (_, width) = self.thumb(0.0);
+        let room = (w - width).max(1.0);
+        (self.total - self.view).max(0.0) * ((left - x) / room).clamp(0.0, 1.0) as f64
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,5 +83,15 @@ mod tests {
         assert!(bar.tick(399) < 11.0 && bar.tick(0) > 409.0);
         let long = Bar { history: 100_000, ..bar };
         assert_eq!(long.thumb(0.0).1, 20.0, "never thinner than its least");
+    }
+
+    #[test]
+    fn the_bar_along_follows_the_view_and_dragging_it_goes_back_there() {
+        let bar = Along { track: (10.0, 500.0, 400.0, 6.0), total: 4000.0, view: 1000.0, min_thumb: 20.0 };
+        assert_eq!(bar.thumb(0.0), (10.0, 100.0));
+        assert_eq!(bar.thumb(3000.0), (310.0, 100.0));
+        for at in [0.0, 750.0, 3000.0] {
+            assert!((bar.at(bar.thumb(at).0) - at).abs() < 1e-3);
+        }
     }
 }

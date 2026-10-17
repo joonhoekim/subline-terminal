@@ -46,6 +46,9 @@ pub struct State {
     pub selection: Option<String>,
     /// The scrollbar while it shows: the thumb's top and height, logical pixels, and its ticks.
     pub scrollbar: Option<(f32, f32, usize)>,
+    /// The bar along the bottom while it shows: the thumb's left and width, and the track's top,
+    /// logical pixels.
+    pub along_bar: Option<(f32, f32, f32)>,
     /// The find bar: what is looked for, how many were found, which is shown.
     pub find: Option<(String, usize, usize)>,
     pub copied: Option<String>,
@@ -101,6 +104,11 @@ impl App {
                 let (top, height) = bar.thumb(self.lines_up());
                 let s = self.scale as f32;
                 (top / s, height / s, self.prompt_lines.len() + self.find.as_ref().map_or(0, |f| f.matches.len()))
+            }),
+            along_bar: self.along_bar().map(|bar| {
+                let (left, width) = bar.thumb(self.hscroll.px);
+                let s = self.scale as f32;
+                (left / s, width / s, bar.track.1 / s)
             }),
             find: self.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),

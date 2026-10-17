@@ -201,6 +201,11 @@ struct App {
     unwrap: bool,
     hscroll: scroll::Scroller,
     follow_cursor: bool,
+    /// The bar along the bottom: its thumb held (this far right of its left), when it goes
+    /// away, and where the view was along when last drawn.
+    along_drag: Option<f32>,
+    along_until: Option<std::time::Instant>,
+    along_seen: f64,
     wheel: f64,
     data_devices: Option<DataDeviceManagerState>,
     data_device: Option<DataDevice>,
@@ -339,7 +344,61 @@ impl App {
         self.scroller.px.clamp(0.0, self.max_scroll()) / self.fonts.cell_height as f64
     }
 
+    /// The bar along the bottom while long lines shown whole are moved along, or a little after.
+    fn along_bar(&self) -> Option<scrollbar::Along> {
+        let max = self.max_hscroll();
+        let shown = self.hscroll.px > 0.0 || self.hscroll.is_moving() || self.along_drag.is_some() || self.along_until.is_some_and(|t| t > std::time::Instant::now());
+        if max <= 0.0 || !shown {
+            return None;
+        }
+        let s = self.scale as f32;
+        let (bw, bh) = self.buffer_size();
+        let (h, margin) = ((6.0 * s).round(), (3.0 * s).round());
+        let pad = self.config.padding * s;
+        let view = bw as f64 - 2.0 * pad as f64;
+        Some(scrollbar::Along {
+            track: (pad, bh as f32 - h - margin, bw as f32 - pad - 2.0 * margin - 6.0 * s, h),
+            total: view + max,
+            view,
+            min_thumb: 24.0 * s,
+        })
+    }
+
+    fn along_grab(&mut self, (x, y): (f64, f64)) -> bool {
+        let Some(bar) = self.along_bar() else { return false };
+        let s = self.scale;
+        let (bx, by) = ((x * s) as f32, (y * s) as f32);
+        let (tx, ty, tw, th) = bar.track;
+        if by < ty - 18.0 * s as f32 || by > ty + th || bx < tx || bx > tx + tw {
+            return false;
+        }
+        let (left, width) = bar.thumb(self.hscroll.px);
+        self.along_drag = Some(if bx >= left && bx <= left + width { bx - left } else { width / 2.0 });
+        self.along_drag_to(x);
+        true
+    }
+
+    fn along_drag_to(&mut self, x: f64) {
+        let (Some(bar), Some(grab)) = (self.along_bar(), self.along_drag) else { return };
+        let to = bar.at((x * self.scale) as f32 - grab);
+        self.hscroll.jump(to - self.hscroll.px, self.max_hscroll());
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
     fn scrollbar_labels(&self) -> Vec<render::Label> {
+        let along = self.along_bar().map(|bar| {
+            let (left, width) = bar.thumb(self.hscroll.px);
+            let (_, y, _, h) = bar.track;
+            let p = &self.palette;
+            render::Label { text: String::new(), rect: (left, y, width, h), bg: p.foreground, fg: p.foreground, bold: false, alpha: if self.along_drag.is_some() { 0.8 } else { 0.45 } }
+        });
+        let mut out = self.scrollbar_labels_up();
+        out.extend(along);
+        out
+    }
+
+    fn scrollbar_labels_up(&self) -> Vec<render::Label> {
         let Some(bar) = self.scrollbar() else { return Vec::new() };
         let p = &self.palette;
         let (x, _, w, _) = bar.track;
@@ -505,6 +564,10 @@ impl App {
     }
 
     fn draw(&mut self, qh: &QueueHandle<Self>) {
+        if self.hscroll.px != self.along_seen {
+            self.along_seen = self.hscroll.px;
+            self.along_until = Some(std::time::Instant::now() + BAR_LINGER);
+        }
         let labels = self.labels();
         let grid = self.grid();
         let size = self.buffer_size();
@@ -1410,7 +1473,7 @@ impl PointerHandler for App {
                     if b == mouse::Button::Left && self.bar_press(event.position, serial) {
                         continue;
                     }
-                    if b == mouse::Button::Left && !self.on_badge(event.position) && self.bar_grab(event.position) {
+                    if b == mouse::Button::Left && !self.on_badge(event.position) && (self.bar_grab(event.position) || self.along_grab(event.position)) {
                         continue;
                     }
                     if self.picker.is_some() || self.on_badge(event.position) {
@@ -1435,6 +1498,7 @@ impl PointerHandler for App {
                     }
                 }
                 PointerEventKind::Motion { .. } if self.bar_drag.is_some() => self.bar_drag_to(event.position.1),
+                PointerEventKind::Motion { .. } if self.along_drag.is_some() => self.along_drag_to(event.position.0),
                 PointerEventKind::Motion { .. } => {
                     let held = self.mouse_held.unwrap_or(mouse::Button::None);
                     let cell = self.screen_cell(event.position);
@@ -1444,7 +1508,7 @@ impl PointerHandler for App {
                         self.select_to(event.position);
                     }
                 }
-                PointerEventKind::Release { .. } if self.bar_drag.take().is_some() => {
+                PointerEventKind::Release { .. } if self.bar_drag.take().is_some() || self.along_drag.take().is_some() => {
                     let qh = self.qh.clone();
                     self.changed(&qh);
                 }
@@ -1532,7 +1596,7 @@ impl TouchHandler for App {
         if self.bar_press(position, serial) {
             return;
         }
-        if !self.on_badge(position) && self.bar_grab(position) {
+        if !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
             self.finger = Some(Finger { id, start: position, last: position, moved: true, selecting: false, hold: None, into_history: false, sideways: None, into_along: false });
             return;
         }
@@ -1561,7 +1625,7 @@ impl TouchHandler for App {
             return;
         }
         let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
-        if self.bar_drag.take().is_some() {
+        if self.bar_drag.take().is_some() || self.along_drag.take().is_some() {
             let qh = self.qh.clone();
             return self.changed(&qh);
         }
@@ -1641,6 +1705,9 @@ impl TouchHandler for App {
         }
         if self.bar_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
             return self.bar_drag_to(position.1);
+        }
+        if self.along_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
+            return self.along_drag_to(position.0);
         }
         let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else { return };
         if f.selecting {
@@ -1865,6 +1932,9 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         unwrap: !wrap,
         hscroll: scroll::Scroller::default(),
         follow_cursor: false,
+        along_drag: None,
+        along_until: None,
+        along_seen: 0.0,
         wheel: 0.0,
         data_devices,
         data_device: None,
@@ -1884,6 +1954,11 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
             // The scrollbar's prompts kept up while it shows, and the bar let go after it lingered.
             if app.scrollbar().is_some() {
                 app.send(Request::Prompts);
+            }
+            if app.along_until.is_some_and(|t| t <= std::time::Instant::now()) {
+                app.along_until = None;
+                let qh = app.qh.clone();
+                app.changed(&qh);
             }
             if app.bar_until.is_some_and(|t| t <= std::time::Instant::now()) {
                 app.bar_until = None;
