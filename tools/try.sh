@@ -11,7 +11,8 @@ long() { # 20 000 numbered lines at once: scrollback, flinging, the far end
 }
 
 flood() { # as fast as it comes for 5 seconds: throughput, frames dropped, keys still answered
-    timeout 5 yes "flood $(date +%s) ──────────────────────────────────────────── 끝까지" || true
+    # --foreground keeps yes in the terminal's process group, so Ctrl+C and Ctrl+Z reach it.
+    timeout --foreground 5 yes "flood $(date +%s) ──────────────────────────────────────────── 끝까지" || true
 }
 
 stream() { # a line every 50 ms for 15 s: scroll up while it comes, the view should stay still
@@ -85,7 +86,8 @@ progress() { # a bar redrawn in place with \r, and a spinner
         sleep 0.03
     done
     echo
-    for i in $(seq 1 60); do printf '\r%s working…' "$(echo '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' | cut -c$((i % 10 + 1)))"; sleep 0.05; done
+    spin='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+    for i in $(seq 1 60); do printf '\r%s working…' "${spin:$((i % 10)):1}"; sleep 0.05; done
     printf '\rdone          \n'
 }
 
@@ -131,11 +133,31 @@ run() {
     local f=${items[$1 - 1]}
     [ -n "$f" ] || return 1
     echo "── $f ──"
+    expect "$f"
     "$f"
 }
 
+expect() {
+    case $1 in
+        long) echo '볼 것: 위로 던지면 미끄러지다 서고, 맨 위(line 00001)를 넘겨 당기면 버티다 돌아온다' ;;
+        flood) echo '볼 것: 그동안 Ctrl+C로 바로 멈추고, Ctrl+Z로 멈춘 뒤 fg로 다시 이어진다' ;;
+        stream) echo '볼 것: 위로 올려 두면 보던 줄이 그대로, 아무 키나 치면 바닥으로' ;;
+        burst) echo '볼 것: 몰아칠 때 끊김 없이 따라가고, 쉴 때 마지막 줄이 보인다' ;;
+        colors) echo '볼 것: 색 띠가 고르고, 트루컬러 띠가 계단 없이 이어진다' ;;
+        attrs) echo '볼 것: 줄마다 이름대로 그려지고, hidden 줄은 글자가 보이지 않는다' ;;
+        unicode) echo '볼 것: 한글과 한자가 두 칸, 결합 문자는 한 칸, 상자는 이어진다' ;;
+        wrap) echo '볼 것: 긴 줄이 다음 줄로 이어지고, 골라 복사하면 한 줄로 붙는다' ;;
+        progress) echo '볼 것: 막대가 제자리에서 차고, 스피너가 한 칸에서 돈다' ;;
+        cursor) echo '볼 것: (1) row 2·4·6·8이 계단처럼 오른쪽으로 (2) region line이 12~16줄 안에서만 올라가고 위의 글은 그대로 (3) 2초 동안 화면이 비고 가운데쯤 ALTERNATE SCREEN만 (4) 돌아오면 (1)~(2)가 그대로' ;;
+        titles) echo '볼 것: 창 제목이 세 번 바뀌고, 벨, 밑줄 친 링크' ;;
+        garbage) echo '볼 것: 깨진 글이 쏟아진 뒤 survived the garbage, 창이 살아 있다' ;;
+        apps) echo '볼 것: 목록의 앱을 직접 띄워 그려지는지, 키가 먹는지' ;;
+    esac
+    sleep 1.5
+}
+
 case ${1:-} in
-    all) for f in "${quick[@]}"; do echo "── $f ──"; "$f"; done ;;
+    all) for f in "${quick[@]}"; do echo "── $f ──"; expect "$f"; "$f"; done ;;
     [0-9]*) run "$1" ;;
     *)
         for i in "${!items[@]}"; do
