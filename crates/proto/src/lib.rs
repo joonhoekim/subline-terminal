@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -88,6 +88,8 @@ pub enum Request {
     /// Lines the terminal wrapped shown joined back (true) or as they wrapped; offsets, finds
     /// and prompts are then counted in joined lines.
     Unwrap(bool),
+    /// Every session's prompt drawn again now, where the shell can (the prompt theme changed).
+    RedrawPrompts,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -125,6 +127,19 @@ pub enum Notice {
     Cwd(Option<PathBuf>),
     /// The screen last sent with only the rows that changed sent again.
     Rows(Rows),
+    Redrawn(Redrawn),
+}
+
+/// What [`Request::RedrawPrompts`] did, by session name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Redrawn {
+    /// Drawn again at once.
+    pub now: Vec<String>,
+    /// A program runs in front of the shell, or its integration is from before redrawing: the
+    /// prompt changes when it next comes.
+    pub next: Vec<String>,
+    /// No integration seen: the prompt stays as the shell has it.
+    pub without: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -375,11 +390,17 @@ pub mod kitty {
 /// (and `subline-terminal shell-integration bash` prints): prompt marks (OSC 133) and the folder
 /// (OSC 7) for jumping between commands and opening new windows there; the prompt itself from
 /// `subline-terminal prompt` (the settings' prompt.theme), or as bash had it when that says
-/// nothing ("shell"); the last command's status and time for it.
-pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ -z "${__st_on:-}" ]; then
-    __st_on=1
+/// nothing ("shell"); the last command's status and time for it; a key ([`REDRAW`]) to draw
+/// the prompt again.
+pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 2 ]; then
+    # Over an older integration: its hooks stay, the functions are redefined.
+    if [ -z "${__st_on:-}" ]; then
+        __st_own=$PS1
+        PS0='${PS1:$((__st_t0=${EPOCHREALTIME/./}, 0)):0}'"${PS0:-}"
+        PROMPT_COMMAND="__st_status${PROMPT_COMMAND:+;$PROMPT_COMMAND};__st_prompt"
+    fi
+    __st_on=2
     __st_bin=${SUBLINE_TERMINAL_BIN:-subline-terminal}
-    __st_own=$PS1
     __st_status() {
         __st_s=$?
         __st_d=
@@ -394,14 +415,32 @@ pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ -z "${_
         local p
         # A prompt the shell's own setup made since (as starship's does each time) is its own.
         [ "$PS1" != "${__st_set:-}" ] && __st_own=$PS1
+        # Drawn again (the terminal's key, below): the old prompt's rows go first.
+        if [ -n "${__st_again:-}" ]; then
+            local old=${__st_set@P}
+            local rows=${old//[!$'\n']/}
+            printf '\e[%dA\r\e[J' $(( ${#rows} + 1 ))
+            __st_again=
+        fi
         p=$("$__st_bin" prompt --status "$__st_s" --duration "${__st_d:-}" 2>/dev/null) || p=
-        PS1='\[\e]133;A\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
+        PS1='\[\e]133;A;redo\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
         __st_set=$PS1
     }
-    PS0='${PS1:$((__st_t0=${EPOCHREALTIME/./}, 0)):0}'"${PS0:-}"
-    PROMPT_COMMAND="__st_status${PROMPT_COMMAND:+;$PROMPT_COMMAND};__st_prompt"
+    # The terminal's key to draw the prompt again: the line typed is put aside, an empty line
+    # accepted (a new prompt), the line given back where the cursor was.
+    __st_aside() { __st_line=$READLINE_LINE __st_point=$READLINE_POINT READLINE_LINE= READLINE_POINT=0 __st_again=1; }
+    __st_back() { READLINE_LINE=$__st_line READLINE_POINT=$__st_point; }
+    for __st_m in emacs vi-insert; do
+        bind -m $__st_m -x '"\e[57401~": __st_aside' 2>/dev/null
+        bind -m $__st_m '"\e[57402~": accept-line' 2>/dev/null
+        bind -m $__st_m -x '"\e[57403~": __st_back' 2>/dev/null
+        bind -m $__st_m '"\e[57400~": "\e[57401~\e[57402~\e[57403~"' 2>/dev/null
+    done
 fi
 "#;
+
+/// What the daemon types to a shell at its prompt to have the prompt drawn again.
+pub const REDRAW: &[u8] = b"\x1b[57400~";
 
 /// `$SUBLINE_TERMINAL_SOCKET`, else `$XDG_STATE_HOME/subline-terminal/sock`: not under
 /// `/run/user`, which goes when the last login session ends.

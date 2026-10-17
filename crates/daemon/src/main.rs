@@ -481,6 +481,22 @@ impl Daemon {
                 let cwd = s.and_then(|s| s.cwd.clone().or_else(|| std::fs::read_link(format!("/proc/{}/cwd", s.pid)).ok()));
                 reply(self, Notice::Cwd(cwd));
             }
+            Request::RedrawPrompts => {
+                let mut done = proto::Redrawn::default();
+                for s in self.sessions.iter_mut().filter(|s| s.ended.is_none()) {
+                    // In front, the shell is at its prompt (or a builtin of its own runs).
+                    let front = unsafe { libc::tcgetpgrp(s.fd) } == s.pid;
+                    match lines::newest_prompt(&s.term.lock()) {
+                        Some(true) if front => {
+                            s.send(Msg::Input(proto::REDRAW.into()));
+                            done.now.push(s.name.clone());
+                        }
+                        Some(_) => done.next.push(s.name.clone()),
+                        None => done.without.push(s.name.clone()),
+                    }
+                }
+                reply(self, Notice::Redrawn(done));
+            }
             Request::Colors(colors) => {
                 if let Some(s) = current.and_then(|id| self.session(id)) {
                     s.colors = colors;

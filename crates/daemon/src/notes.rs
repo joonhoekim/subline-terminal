@@ -8,7 +8,10 @@ const LONGEST: usize = 4096;
 
 /// The hyperlink a prompt's cells carry.
 pub const PROMPT: &str = "subline-terminal:prompt";
+/// A prompt whose shell draws it again on [`subline_terminal_proto::REDRAW`].
+pub const PROMPT_REDO: &str = "subline-terminal:prompt?redo";
 const PROMPT_START: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt\x1b\\";
+const PROMPT_REDO_START: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt?redo\x1b\\";
 const PROMPT_END: &[u8] = b"\x1b]8;;\x1b\\";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +106,7 @@ impl Scan {
                     out.extend_from_slice(PROMPT_END);
                 }
                 if open {
-                    out.extend_from_slice(PROMPT_START);
+                    out.extend_from_slice(if rest.split(';').any(|p| p == "redo") { PROMPT_REDO_START } else { PROMPT_START });
                 }
                 self.prompt = open;
             }

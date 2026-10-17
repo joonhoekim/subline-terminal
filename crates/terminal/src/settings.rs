@@ -84,6 +84,8 @@ pub enum Hit {
     Back,
     /// A theme of the list (Enter on prompt.theme), into those found.
     Theme(usize),
+    /// The line that brings the integration into a shell opened without it, copied.
+    CopyIntegration,
 }
 
 /// What the page asks of the window.
@@ -91,9 +93,15 @@ pub enum Hit {
 pub enum Done {
     /// The file was written: read it again now.
     Written,
+    /// The prompt's theme was written: the open sessions' prompts are to be drawn again.
+    Prompt,
     OpenFile,
     Close,
+    Copy(String),
 }
+
+/// What brings the integration into a bash opened without it.
+const INTEGRATION: &str = "eval \"$(subline-terminal shell-integration bash)\"";
 
 pub struct Settings {
     path: PathBuf,
@@ -109,6 +117,8 @@ pub struct Settings {
     line_error: Option<String>,
     /// The themes listed, each drawn, to choose from.
     gallery: Option<Gallery>,
+    /// What the open sessions did with the theme last written.
+    pub redrawn: Option<subline_terminal_proto::Redrawn>,
 }
 
 #[derive(Default)]
@@ -162,12 +172,12 @@ impl Settings {
     pub fn load() -> Self {
         let path = config::path();
         let doc = std::fs::read_to_string(&path).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
-        Self { path, doc, entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None }
+        Self { path, doc, entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None, redrawn: None }
     }
 
     #[cfg(test)]
     fn at(path: PathBuf, text: &str) -> Self {
-        Self { path, doc: text.parse().unwrap(), entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None }
+        Self { path, doc: text.parse().unwrap(), entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None, redrawn: None }
     }
 
     fn found(&self) -> Vec<usize> {
@@ -248,6 +258,10 @@ impl Settings {
         }
         self.doc = doc;
         self.line_error = None;
+        if key == "prompt.theme" {
+            self.redrawn = None;
+            return Some(Done::Prompt);
+        }
         Some(Done::Written)
     }
 
@@ -388,6 +402,7 @@ impl Settings {
             Hit::File => Some(Done::OpenFile),
             Hit::Back => Some(Done::Close),
             Hit::Theme(_) => None,
+            Hit::CopyIntegration => Some(Done::Copy(INTEGRATION.into())),
         }
     }
 
@@ -626,6 +641,37 @@ impl Settings {
                         r = c.put_sgr(r, x, end, &format!("{shown}ls -l"));
                     }
                     r += 1;
+                }
+                // The open sessions: drawn again, at their next prompt, or without the integration.
+                match &self.redrawn {
+                    None => {
+                        c.put(r, x, end, &fit("바꾸면 열린 세션에도 곧 적용된다", end - x), DIM, Color::Background, 0);
+                        r += 2;
+                    }
+                    Some(done) => {
+                        let names = |v: &[String]| fit(&v.join(", "), end - x - 4);
+                        if !done.now.is_empty() {
+                            c.put(r, x, end, &fit(&format!("✓ 세션 {}개에 바로 적용", done.now.len()), end - x), crate::tui::GREEN, Color::Background, 0);
+                            r += 1;
+                        }
+                        if !done.next.is_empty() {
+                            c.put(r, x, end, &fit(&format!("… {}개는 다음 프롬프트부터: {}", done.next.len(), names(&done.next)), end - x), DIM, Color::Background, 0);
+                            r += 1;
+                        }
+                        if !done.without.is_empty() {
+                            c.put(r, x, end, &fit(&format!("! {}개는 셸 통합 없이 열렸다: {}", done.without.len(), names(&done.without)), end - x), YELLOW, Color::Background, 0);
+                            r += 1;
+                            c.put(r, x, end, &fit("  그 셸에서 한 번 치면 다음 프롬프트부터 따른다:", end - x), DIM, Color::Background, 0);
+                            r += 1;
+                            c.put(r, x + 2, end, &fit(INTEGRATION, end - x - 2), Color::Foreground, Color::Background, 0);
+                            r += 2;
+                            if r + 1 < bottom {
+                                c.ribbon(r, x, end, "복사", "그 줄을", DIM, Some(H::from(Hit::CopyIntegration)));
+                                r += 1;
+                            }
+                        }
+                        r += 1;
+                    }
                 }
             }
             c.put(r, x, end, &format!("기본값 {}", if e.default.is_empty() { "(저절로)" } else { &e.default }), DIM, Color::Background, 0);
@@ -923,7 +969,7 @@ mod tests {
         key(&mut s, Keysym::Down, None, Modifiers::default());
         let picked = s.gallery.as_ref().unwrap().chosen().unwrap();
         assert!(picked.starts_with("quiet-"));
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Prompt));
         assert!(s.gallery.is_none(), "back to the page");
         assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("theme = \"{picked}\"")));
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());

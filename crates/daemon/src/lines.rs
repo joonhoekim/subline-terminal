@@ -9,7 +9,7 @@ use alacritty_terminal::{
 };
 use subline_terminal_proto::Match;
 
-use crate::notes::PROMPT;
+use crate::notes::{PROMPT, PROMPT_REDO};
 
 /// At most this many matches are told.
 const MOST: usize = 10_000;
@@ -90,8 +90,15 @@ pub fn find<T>(term: &Term<T>, query: &str, joined: bool) -> Vec<Match> {
 pub fn prompts<T>(term: &Term<T>, joined: bool) -> Vec<usize> {
     let cols = term.grid().columns();
     let units = units(term, joined);
-    let marked = |(start, n): (Line, usize)| (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| h.uri() == PROMPT)));
+    let marked = |(start, n): (Line, usize)| (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| h.uri() == PROMPT || h.uri() == PROMPT_REDO)));
     (0..units.len()).filter(|&up| marked(units[units.len() - 1 - up])).collect()
+}
+
+/// The newest prompt's mark: whether its shell draws it again on the terminal's key; none when
+/// no prompt was marked.
+pub fn newest_prompt<T>(term: &Term<T>) -> Option<bool> {
+    let cols = term.grid().columns();
+    (0..lines(term)).find_map(|up| (0..cols).find_map(|c| term.grid()[line(term, up)][Column(c)].hyperlink().filter(|h| h.uri() == PROMPT || h.uri() == PROMPT_REDO).map(|h| h.uri() == PROMPT_REDO)))
 }
 
 /// Line `below` up from the bottom as rows: itself, or the lowest row of that joined line.

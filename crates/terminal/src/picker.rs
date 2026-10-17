@@ -30,7 +30,10 @@ pub enum Choice {
     Close,
     /// The settings file was written: read it again.
     Reload,
+    /// The prompt's theme written: read the settings again and have the prompts drawn again.
+    Prompt,
     OpenConfig,
+    Copy(String),
 }
 
 #[derive(Default)]
@@ -278,6 +281,12 @@ impl Picker {
         self.confirm = None;
     }
 
+    pub fn redrawn(&mut self, done: subline_terminal_proto::Redrawn) {
+        if let Some(page) = &mut self.settings {
+            page.redrawn = Some(done);
+        }
+    }
+
     /// Shows a page; the settings as the file has them now.
     pub fn show(&mut self, tab: Tab) {
         if tab == Tab::Settings {
@@ -289,6 +298,8 @@ impl Picker {
     fn settings_done(done: Option<settings::Done>) -> Option<Choice> {
         Some(match done? {
             settings::Done::Written => Choice::Reload,
+            settings::Done::Prompt => Choice::Prompt,
+            settings::Done::Copy(text) => Choice::Copy(text),
             settings::Done::OpenFile => Choice::OpenConfig,
             settings::Done::Close => Choice::Close,
         })

@@ -438,6 +438,33 @@ fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
 }
 
 #[test]
+fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
+    let Some((mut rig, win)) = shell("redraw") else { return };
+    rig.type_text("echo kept");
+    win.until("typed", |s| Win::lines(s).iter().any(|l| l == "$ echo kept"));
+    rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
+    win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    rig.type_text("prompt.theme");
+    rig.chord(&[key::RIGHT]);
+    win.until("told", |s| picker_rows(s).iter().any(|r| r.contains("세션 1개에 바로 적용")));
+    // On to line (two rows), then minimal: no row of the old prompts is left.
+    rig.chord(&[key::RIGHT]);
+    win.until("line", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 2);
+    rig.chord(&[key::RIGHT]);
+    let s = win.until("minimal", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 1);
+    assert!(Win::lines(&s)[0].ends_with("echo kept"), "{:#?}", Win::lines(&s));
+    rig.chord(&[key::LEFT]);
+    rig.chord(&[key::LEFT]);
+    rig.chord(&[key::ESC]);
+    rig.chord(&[key::ESC]);
+    let s = win.until("the new prompt, the line kept", |s| s["picker"].is_null() && Win::lines(s).iter().any(|l| l.contains('\u{e0b0}') && l.ends_with("echo kept")));
+    assert!(!Win::lines(&s).iter().any(|l| l == "$ echo kept"), "the old prompt gone: {:#?}", Win::lines(&s));
+    rig.type_text("\n");
+    let s = win.until("run", |s| Win::has_line(s, "kept"));
+    assert_eq!(Win::lines(&s).iter().filter(|l| l.ends_with("echo kept")).count(), 1, "{:#?}", Win::lines(&s));
+}
+
+#[test]
 fn config_check_and_schema() {
     let Some(rig) = Rig::start("check") else { return };
     rig.configure("size = 200\nfnt = 1\n");

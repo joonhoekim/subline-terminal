@@ -795,6 +795,12 @@ impl App {
             }
             Notice::Notify { title, body } => self.notify(title, body),
             Notice::Bell => self.notify(String::new(), "벨".into()),
+            Notice::Redrawn(done) => {
+                if let Some(picker) = &mut self.picker {
+                    picker.redrawn(done);
+                    self.changed(qh);
+                }
+            }
             Notice::Hello { .. } | Notice::Rows(_) => {}
         }
     }
@@ -871,6 +877,11 @@ impl App {
                 self.send(Request::List);
             }
             picker::Choice::Reload => self.reload(),
+            picker::Choice::Prompt => {
+                self.reload();
+                self.send(Request::RedrawPrompts);
+            }
+            picker::Choice::Copy(text) => self.set_clipboard(text),
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,
