@@ -81,6 +81,19 @@ struct Finger {
     hold: Option<RegistrationToken>,
 }
 
+/// Two fingers zooming the view: where they are, and the zoom, pan, middle and distance when
+/// they began.
+struct Pinch {
+    ids: [i32; 2],
+    at: [(f64, f64); 2],
+    zoom: f32,
+    pan: (f32, f32),
+    middle: (f64, f64),
+    distance: f64,
+}
+
+const MAX_ZOOM: f32 = 4.0;
+
 struct App {
     conn: Connection,
     registry: RegistryState,
@@ -114,6 +127,14 @@ struct App {
     pointer: Option<wl_pointer::WlPointer>,
     touch: Option<wl_touch::WlTouch>,
     finger: Option<Finger>,
+    pinch: Option<Pinch>,
+    /// The view's zoom (1 is none) and where the zoomed page sits, in buffer pixels; the PTY's
+    /// size stays as it is.
+    zoom: f32,
+    pan: (f32, f32),
+    /// Glyphs are drawn at the zoom once a pinch has settled, sharp.
+    sharp: bool,
+    last_tap: Option<std::time::Instant>,
     selection: Option<selection::Selection>,
     /// The left button is held over the screen, selecting.
     selecting_with_pointer: bool,
@@ -152,7 +173,8 @@ impl App {
             (Some(screen), None) => (self.scroller.px - screen.offset as f64 * self.fonts.cell_height as f64) as f32,
             _ => 0.0,
         };
-        Layout { pad: PAD * self.scale as f32, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
+        let pad = PAD * self.scale as f32;
+        Layout { origin: (pad, pad), pad, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
     }
 
     fn buffer_size(&self) -> (i32, i32) {
@@ -208,7 +230,24 @@ impl App {
         let picked = self.picker.as_ref().map(|p| p.screen(grid.cols, grid.rows));
         let screen = picked.as_ref().or(self.screen.as_ref());
         let selected = self.selection.filter(|_| picked.is_none()).zip(screen).map(|(sel, screen)| sel.span(screen));
-        renderer.draw(&gpu.gl, &mut self.fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected);
+        let sharp = self.sharp && self.pinch.is_none() && self.zoom != 1.0;
+        let (layout, view, fonts) = if sharp {
+            let z = self.zoom;
+            let at = |v: f32, pan: f32| v * z + pan;
+            let zoomed = Layout {
+                origin: (at(layout.origin.0, self.pan.0), at(layout.origin.1, self.pan.1)),
+                pad: layout.pad,
+                cell: (layout.cell.0 * z, layout.cell.1 * z),
+                scale: layout.scale * z,
+                shift: layout.shift * z,
+            };
+            self.fonts.draw = self.fonts.size * z;
+            (zoomed, (1.0, 0.0, 0.0), &mut self.fonts)
+        } else {
+            self.fonts.draw = self.fonts.size;
+            (layout, (self.zoom, self.pan.0, self.pan.1), &mut self.fonts)
+        };
+        renderer.draw(&gpu.gl, fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected, view);
         gpu.swap();
         self.frame_pending = true;
         self.dirty = false;
@@ -410,10 +449,45 @@ impl App {
         self.send(Request::Input(bytes));
     }
 
+    /// Keeps the zoomed page over the whole window.
+    fn clamp_pan(&mut self) {
+        let (w, h) = self.buffer_size();
+        let z = self.zoom;
+        self.pan = ((self.pan.0).clamp(w as f32 * (1.0 - z), 0.0), (self.pan.1).clamp(h as f32 * (1.0 - z), 0.0));
+    }
+
+    fn pinch_moved(&mut self) {
+        let Some(p) = &self.pinch else { return };
+        let s = self.scale as f64;
+        let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s, (p.at[0].1 + p.at[1].1) / 2.0 * s);
+        let distance = ((p.at[0].0 - p.at[1].0).hypot(p.at[0].1 - p.at[1].1)).max(1.0);
+        let z = (p.zoom as f64 * distance / p.distance).clamp(1.0, MAX_ZOOM as f64);
+        // The point of the page under the fingers' middle when they began stays under it.
+        let page = ((p.middle.0 * s - p.pan.0 as f64) / p.zoom as f64, (p.middle.1 * s - p.pan.1 as f64) / p.zoom as f64);
+        self.zoom = z as f32;
+        self.pan = ((middle.0 - page.0 * z) as f32, (middle.1 - page.1 * z) as f32);
+        self.clamp_pan();
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
+    /// After a pinch: back to none when nearly none, else the font at the zoom for sharp glyphs.
+    fn zoom_settled(&mut self) {
+        if self.zoom < 1.05 {
+            self.zoom = 1.0;
+            self.pan = (0.0, 0.0);
+        }
+        self.sharp = self.zoom != 1.0;
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
     /// The cell under a surface point, kept on the screen.
     fn cell_at(&self, (x, y): (f64, f64)) -> Option<selection::Point> {
         let screen = self.screen.as_ref()?;
         let l = self.layout();
+        let x = (x * self.scale as f64 - self.pan.0 as f64) / self.zoom as f64 / self.scale as f64;
+        let y = (y * self.scale as f64 - self.pan.1 as f64) / self.zoom as f64 / self.scale as f64;
         let col = ((x * self.scale as f64 - l.pad as f64) / l.cell.0 as f64).floor().clamp(0.0, screen.cols as f64 - 1.0);
         let row = ((y * self.scale as f64 - l.pad as f64 - l.shift as f64) / l.cell.1 as f64).floor() + screen.above as f64;
         Some((row.clamp(screen.above as f64, screen.rows as f64 - 1.0) as usize, col as usize))
@@ -706,7 +780,27 @@ impl TouchHandler for App {
         id: i32,
         position: (f64, f64),
     ) {
-        if self.finger.is_some() {
+        if let Some(f) = &mut self.finger {
+            if self.pinch.is_none() && self.picker.is_none() {
+                if let Some(hold) = f.hold.take() {
+                    self.loop_handle.remove(hold);
+                }
+                let (a, b) = (f.last, position);
+                self.sharp = false;
+                self.pinch = Some(Pinch {
+                    ids: [f.id, id],
+                    at: [a, b],
+                    zoom: self.zoom,
+                    pan: self.pan,
+                    middle: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
+                    distance: (a.0 - b.0).hypot(a.1 - b.1).max(1.0),
+                });
+                self.finger = None;
+                self.selecting_with_pointer = false;
+            }
+            return;
+        }
+        if self.pinch.is_some() {
             return;
         }
         self.serial = serial;
@@ -729,6 +823,11 @@ impl TouchHandler for App {
     }
 
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, id: i32) {
+        if self.pinch.as_ref().is_some_and(|p| p.ids.contains(&id)) {
+            self.pinch = None;
+            self.zoom_settled();
+            return;
+        }
         let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
         if let Some(hold) = finger.hold {
             self.loop_handle.remove(hold);
@@ -744,11 +843,26 @@ impl TouchHandler for App {
                 let qh = self.qh.clone();
                 self.changed(&qh);
             }
+            let now = std::time::Instant::now();
+            if self.zoom != 1.0 && self.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
+                self.zoom = 1.0;
+                self.zoom_settled();
+                self.last_tap = None;
+                return;
+            }
+            self.last_tap = Some(now);
             self.tap(finger.start);
         }
     }
 
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, id: i32, position: (f64, f64)) {
+        if let Some(p) = &mut self.pinch {
+            if let Some(i) = p.ids.iter().position(|&f| f == id) {
+                p.at[i] = position;
+                self.pinch_moved();
+            }
+            return;
+        }
         let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else { return };
         if f.selecting {
             self.select_to(position);
@@ -761,8 +875,17 @@ impl TouchHandler for App {
             }
         }
         let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
-        let dy = position.1 - f.last.1;
+        let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
+        if self.zoom != 1.0 {
+            // Zoomed in, a finger moves the page about.
+            let s = self.scale as f32;
+            self.pan = (self.pan.0 + dx as f32 * s, self.pan.1 + dy as f32 * s);
+            self.clamp_pan();
+            let qh = self.qh.clone();
+            self.changed(&qh);
+            return;
+        }
         if self.screen.as_ref().is_some_and(|s| s.modes.alt_screen) {
             self.scroll(-dy / (self.fonts.cell_height as f64 / self.scale as f64));
             return;
@@ -780,6 +903,9 @@ impl TouchHandler for App {
 
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
         self.finger = None;
+        if self.pinch.take().is_some() {
+            self.zoom_settled();
+        }
     }
 }
 
@@ -872,6 +998,11 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         pointer: None,
         touch: None,
         finger: None,
+        pinch: None,
+        zoom: 1.0,
+        pan: (0.0, 0.0),
+        sharp: false,
+        last_tap: None,
         selection: None,
         selecting_with_pointer: false,
         pointer_at: (0.0, 0.0),

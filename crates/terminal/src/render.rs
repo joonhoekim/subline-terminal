@@ -24,6 +24,7 @@ attribute vec2 uv;
 attribute vec4 color;
 attribute float mode;
 uniform vec2 screen;
+uniform vec3 view;
 varying vec2 v_uv;
 varying vec4 v_color;
 varying float v_mode;
@@ -31,7 +32,8 @@ void main() {
     v_uv = uv;
     v_color = color;
     v_mode = mode;
-    gl_Position = vec4(pos.x / screen.x * 2.0 - 1.0, 1.0 - pos.y / screen.y * 2.0, 0.0, 1.0);
+    vec2 p = pos * view.x + view.yz;
+    gl_Position = vec4(p.x / screen.x * 2.0 - 1.0, 1.0 - p.y / screen.y * 2.0, 0.0, 1.0);
 }
 "#;
 
@@ -178,6 +180,7 @@ pub struct Renderer {
     program: glow::Program,
     buffer: glow::Buffer,
     screen: glow::UniformLocation,
+    view: glow::UniformLocation,
     atlas: Atlas,
     vertices: Vec<f32>,
 }
@@ -185,6 +188,9 @@ pub struct Renderer {
 /// Where the grid starts and how big a cell is, in buffer pixels.
 #[derive(Debug, Clone, Copy)]
 pub struct Layout {
+    /// Where the first cell's corner is.
+    pub origin: (f32, f32),
+    /// The margin kept clear around the rows.
     pub pad: f32,
     pub cell: (f32, f32),
     pub scale: f32,
@@ -214,6 +220,7 @@ impl Renderer {
                 return Err(gl.get_program_info_log(program));
             }
             let screen = gl.get_uniform_location(program, "screen").ok_or("no screen uniform")?;
+            let view = gl.get_uniform_location(program, "view").ok_or("no view uniform")?;
             let buffer = gl.create_buffer()?;
             let texture = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
@@ -226,7 +233,7 @@ impl Renderer {
             ] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
             }
-            Ok(Self { program, buffer, screen, atlas: Atlas { texture, slots: HashMap::new(), x: 0, y: 0, row: 0 }, vertices: Vec::new() })
+            Ok(Self { program, buffer, screen, view, atlas: Atlas { texture, slots: HashMap::new(), x: 0, y: 0, row: 0 }, vertices: Vec::new() })
         }
     }
 
@@ -265,6 +272,7 @@ impl Renderer {
         focused: bool,
         preedit: &str,
         selected: Option<((usize, usize), (usize, usize))>,
+        view: (f32, f32, f32),
     ) {
         self.vertices.clear();
         let (cw, ch) = layout.cell;
@@ -274,7 +282,7 @@ impl Renderer {
             // cover its right half.
             for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
-                let (x, y) = (layout.pad + col * cw, layout.pad + (row - screen.above as f32) * ch + layout.shift);
+                let (x, y) = (layout.origin.0 + col * cw, layout.origin.1 + (row - screen.above as f32) * ch + layout.shift);
                 let bold = cell.flags & flags::BOLD != 0;
                 let mut fg = if bold { palette.bold(cell.fg) } else { palette.rgb(cell.fg) };
                 let mut bg = palette.rgb(cell.bg);
@@ -336,8 +344,8 @@ impl Renderer {
             }
         }
         if let Some(screen) = screen.filter(|_| !preedit.is_empty()) {
-            let mut x = layout.pad + screen.cursor.col as f32 * cw;
-            let y = layout.pad + (screen.cursor.row as f32 - screen.above as f32) * ch + layout.shift;
+            let mut x = layout.origin.0 + screen.cursor.col as f32 * cw;
+            let y = layout.origin.1 + (screen.cursor.row as f32 - screen.above as f32) * ch + layout.shift;
             let line = layout.scale.max(1.0).round();
             for c in preedit.chars() {
                 let width = unicode_width::UnicodeWidthChar::width(c).unwrap_or(1).max(1) as f32;
@@ -360,8 +368,13 @@ impl Renderer {
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
             gl.uniform_2_f32(Some(&self.screen), size.0 as f32, size.1 as f32);
+            gl.uniform_3_f32(Some(&self.view), view.0, view.1, view.2);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.atlas.texture));
+            // Glyphs stretched while a pinch goes on are smoothed; drawn at their size, sharp.
+            let filter = if view.0 != 1.0 { glow::LINEAR } else { glow::NEAREST } as i32;
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, filter);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, filter);
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
             let bytes = std::slice::from_raw_parts(self.vertices.as_ptr() as *const u8, self.vertices.len() * 4);
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes, glow::STREAM_DRAW);

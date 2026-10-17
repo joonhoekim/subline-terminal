@@ -1,0 +1,67 @@
+{"subline_trace": 1, "device": "synthetic", "size_mm": null, "note": "pinch out"}
+{"t_us": 0, "type": "down", "slot": 0, "x": 0.42, "y": 0.25}
+{"t_us": 0, "type": "down", "slot": 1, "x": 0.5, "y": 0.25}
+{"t_us": 0, "type": "frame"}
+{"t_us": 16000, "type": "motion", "slot": 0, "x": 0.414, "y": 0.25}
+{"t_us": 16000, "type": "motion", "slot": 1, "x": 0.506, "y": 0.25}
+{"t_us": 16000, "type": "frame"}
+{"t_us": 32000, "type": "motion", "slot": 0, "x": 0.408, "y": 0.25}
+{"t_us": 32000, "type": "motion", "slot": 1, "x": 0.512, "y": 0.25}
+{"t_us": 32000, "type": "frame"}
+{"t_us": 48000, "type": "motion", "slot": 0, "x": 0.40199999999999997, "y": 0.25}
+{"t_us": 48000, "type": "motion", "slot": 1, "x": 0.518, "y": 0.25}
+{"t_us": 48000, "type": "frame"}
+{"t_us": 64000, "type": "motion", "slot": 0, "x": 0.39599999999999996, "y": 0.25}
+{"t_us": 64000, "type": "motion", "slot": 1, "x": 0.524, "y": 0.25}
+{"t_us": 64000, "type": "frame"}
+{"t_us": 80000, "type": "motion", "slot": 0, "x": 0.39, "y": 0.25}
+{"t_us": 80000, "type": "motion", "slot": 1, "x": 0.53, "y": 0.25}
+{"t_us": 80000, "type": "frame"}
+{"t_us": 96000, "type": "motion", "slot": 0, "x": 0.384, "y": 0.25}
+{"t_us": 96000, "type": "motion", "slot": 1, "x": 0.536, "y": 0.25}
+{"t_us": 96000, "type": "frame"}
+{"t_us": 112000, "type": "motion", "slot": 0, "x": 0.378, "y": 0.25}
+{"t_us": 112000, "type": "motion", "slot": 1, "x": 0.542, "y": 0.25}
+{"t_us": 112000, "type": "frame"}
+{"t_us": 128000, "type": "motion", "slot": 0, "x": 0.372, "y": 0.25}
+{"t_us": 128000, "type": "motion", "slot": 1, "x": 0.548, "y": 0.25}
+{"t_us": 128000, "type": "frame"}
+{"t_us": 144000, "type": "motion", "slot": 0, "x": 0.366, "y": 0.25}
+{"t_us": 144000, "type": "motion", "slot": 1, "x": 0.554, "y": 0.25}
+{"t_us": 144000, "type": "frame"}
+{"t_us": 160000, "type": "motion", "slot": 0, "x": 0.36, "y": 0.25}
+{"t_us": 160000, "type": "motion", "slot": 1, "x": 0.56, "y": 0.25}
+{"t_us": 160000, "type": "frame"}
+{"t_us": 176000, "type": "motion", "slot": 0, "x": 0.354, "y": 0.25}
+{"t_us": 176000, "type": "motion", "slot": 1, "x": 0.5660000000000001, "y": 0.25}
+{"t_us": 176000, "type": "frame"}
+{"t_us": 192000, "type": "motion", "slot": 0, "x": 0.348, "y": 0.25}
+{"t_us": 192000, "type": "motion", "slot": 1, "x": 0.572, "y": 0.25}
+{"t_us": 192000, "type": "frame"}
+{"t_us": 208000, "type": "motion", "slot": 0, "x": 0.34199999999999997, "y": 0.25}
+{"t_us": 208000, "type": "motion", "slot": 1, "x": 0.578, "y": 0.25}
+{"t_us": 208000, "type": "frame"}
+{"t_us": 224000, "type": "motion", "slot": 0, "x": 0.33599999999999997, "y": 0.25}
+{"t_us": 224000, "type": "motion", "slot": 1, "x": 0.584, "y": 0.25}
+{"t_us": 224000, "type": "frame"}
+{"t_us": 240000, "type": "motion", "slot": 0, "x": 0.32999999999999996, "y": 0.25}
+{"t_us": 240000, "type": "motion", "slot": 1, "x": 0.59, "y": 0.25}
+{"t_us": 240000, "type": "frame"}
+{"t_us": 256000, "type": "motion", "slot": 0, "x": 0.32399999999999995, "y": 0.25}
+{"t_us": 256000, "type": "motion", "slot": 1, "x": 0.596, "y": 0.25}
+{"t_us": 256000, "type": "frame"}
+{"t_us": 272000, "type": "motion", "slot": 0, "x": 0.318, "y": 0.25}
+{"t_us": 272000, "type": "motion", "slot": 1, "x": 0.602, "y": 0.25}
+{"t_us": 272000, "type": "frame"}
+{"t_us": 288000, "type": "motion", "slot": 0, "x": 0.312, "y": 0.25}
+{"t_us": 288000, "type": "motion", "slot": 1, "x": 0.608, "y": 0.25}
+{"t_us": 288000, "type": "frame"}
+{"t_us": 304000, "type": "motion", "slot": 0, "x": 0.306, "y": 0.25}
+{"t_us": 304000, "type": "motion", "slot": 1, "x": 0.614, "y": 0.25}
+{"t_us": 304000, "type": "frame"}
+{"t_us": 320000, "type": "motion", "slot": 0, "x": 0.3, "y": 0.25}
+{"t_us": 320000, "type": "motion", "slot": 1, "x": 0.62, "y": 0.25}
+{"t_us": 320000, "type": "frame"}
+{"t_us": 336000, "type": "up", "slot": 0}
+{"t_us": 336000, "type": "up", "slot": 1}
+{"t_us": 336000, "type": "frame"}

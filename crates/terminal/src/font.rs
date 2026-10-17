@@ -29,7 +29,9 @@ pub struct Fonts {
     pub size: f32,
     pub cell_width: f32,
     pub cell_height: f32,
-    shaped: HashMap<(String, Face), Vec<Placed>>,
+    /// The size glyphs are drawn at: `size`, or larger in a zoomed view; cells keep `size`'s.
+    pub draw: f32,
+    shaped: HashMap<(String, Face, u32), Vec<Placed>>,
     /// A colour emoji family, when there is one.
     emoji: Option<String>,
 }
@@ -47,13 +49,14 @@ impl Fonts {
         if !family.is_empty() {
             system.db_mut().set_monospace_family(&family);
         }
-        let mut fonts = Self { system, cache: SwashCache::new(), emoji, size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
+        let mut fonts = Self { system, cache: SwashCache::new(), emoji, draw: size, size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
         fonts.set_size(size);
         fonts
     }
 
     pub fn set_size(&mut self, size: f32) {
         self.size = size;
+        self.draw = size;
         self.cell_height = (size * 1.3).round();
         self.shaped.clear();
         let mut buffer = Buffer::new(&mut self.system, Metrics::new(size, self.cell_height));
@@ -66,9 +69,10 @@ impl Fonts {
 
     /// `text` (one cell's character and its marks) as glyphs from the cell's corner.
     pub fn shape(&mut self, text: &str, face: Face) -> &[Placed] {
-        let key = (text.to_owned(), face);
+        let key = (text.to_owned(), face, self.draw.to_bits());
         if !self.shaped.contains_key(&key) {
-            let mut buffer = Buffer::new(&mut self.system, Metrics::new(self.size, self.cell_height));
+            let line = self.cell_height * self.draw / self.size;
+            let mut buffer = Buffer::new(&mut self.system, Metrics::new(self.draw, line));
             let family = match (&self.emoji, text.chars().next()) {
                 (Some(emoji), Some(c)) if is_emoji(c, text) => Family::Name(emoji),
                 _ => Family::Monospace,

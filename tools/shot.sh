@@ -1,7 +1,8 @@
 #!/bin/bash
 # Screenshot of the terminal in a headless subline (GPU), apart from everything that runs:
 # its own runtime dir, home, config and daemon socket.
-#   tools/shot.sh OUT.png [TEXT...]   each TEXT is sent to the session, then a moment's wait
+#   tools/shot.sh OUT.png [TEXT...]   each TEXT is sent to the session (a file: a subline touch
+#                                     trace, replayed), then a moment's wait
 # SUBLINE: the subline binary (default ~/subline/target/release/subline). SIZE: 1200x800.
 set -euo pipefail
 out=$(realpath -m "$1"); shift
@@ -28,7 +29,11 @@ WAYLAND_DISPLAY=wayland-1 "$term" new shot > "$t/term.log" 2>&1 &
 for _ in $(seq 100); do "$term" ls 2>/dev/null | grep -q '^shot' && break; sleep 0.05; done
 sleep 0.5
 for text in "$@"; do
-    "$term" send shot "$text"
+    if [ -f "$text" ]; then
+        SUBLINE_SOCKET=$(ls "$t"/subline.wayland-1.*.sock) "$subline" msg replay "$text"
+    else
+        "$term" send shot "$text"
+    fi
     sleep 1
 done
 SUBLINE_SOCKET=$(ls "$t"/subline.wayland-1.*.sock) "$subline" msg screenshot "$out"
