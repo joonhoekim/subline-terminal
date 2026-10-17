@@ -1,18 +1,36 @@
 # AGENTS.md — subline-terminal에서 일하는 에이전트를 위한 규칙
 
-설계의 기준은 [docs/design.md](docs/design.md)다. 결정 표기는 subline과 같다: \[확정\]/\[잠정\]/\[미결\].
+설계의 기준은 [docs/design.md](docs/design.md), 진행 순서와 상태는 [docs/plan.md](docs/plan.md)다(주인의 피드백 표도 거기). 결정 표기는 subline과 같다: \[확정\]/\[잠정\]/\[미결\].
 \[미결\]은 임의로 정하지 않는다. 가장 단순한 동작으로 두고 `TODO(미결)`을 달거나 사람에게 묻는다.
+
+이 레포는 2026-10-17 `~/subline`에서 돌던 세션에서 시작했다. subline(주인의 Wayland 컴포지터·셸, `~/subline`)의 일은 그 레포의 `AGENTS.md`를 따라 그쪽에서 한다(여기서 찾은 subline 버그도).
+
+## 구조
+
+| 크레이트 | 바이너리 | 하는 일 |
+| --- | --- | --- |
+| `crates/proto` | — | 메시지(postcard, 길이 접두), 소켓 경로, 데몬에 붙기·띄우기·갈아타기 요청 |
+| `crates/daemon` | `subline-terminald` | 세션: 자체 PTY(`pty.rs`), `alacritty_terminal::Term`, 화면 자르기(`screen.rs`), 갈아타기(`upgrade.rs`, `dump.rs`) |
+| `crates/terminal` | `subline-terminal` | 창(sctk), GLES 그리기(`render.rs`), 글꼴(`font.rs`), 키(`keys.rs`), 입력기(`ime.rs`), 클립보드, 스크롤 물리(`scroll.rs`), 선택, 고르기 화면, 설정 |
+
+프로토콜을 바꾸면 `proto::VERSION`을 올린다. `Request::Hello`와 `Notice::Hello`는 모든 버전에서 첫 변형이고 바꾸지 않는다(새 클라이언트가 옛 데몬을 갈아타게 하는 길이다). 새 변형은 enum 끝에 붙인다.
 
 ## 개발 루프
 
 - 작업은 태블릿에서 한다(`user@192.0.2.2:~/git/subline-terminal`). 빌드는 네이티브(aarch64), `cargo build`, `cargo test`.
-- 사람을 부르는 법, 기기의 함정, 시험 습관은 subline의 `AGENTS.md`를 따른다(notify, 사람이 봐야 하는 시험의 순서).
-- subline에 기대지 않는다: subline 레포의 크레이트를 쓸 수는 있지만(경로나 git 의존성), subline이 떠 있어야 도는 코드는 두지 않는다.
-- 경로(`/usr/...`)나 배포판 전용 명령을 코드에 박지 않는다: XDG 변수, PATH로 찾는다.
+- `cargo test`: 단위 시험, 데몬 통합 시험(`crates/daemon/tests`, 데몬을 제 소켓으로 띄운다).
+- 창을 보는 법: `tools/shot.sh OUT.png [글...|궤적.jsonl...]`. 격리한 headless subline(`--gpu`, `$SUBLINE` 또는 `~/subline/target/release/subline`)에 데몬과 창을 띄우고, 글은 세션에 보내고(`subline-terminal send`), 파일은 subline 터치 궤적으로 재생한 뒤 스크린샷을 찍는다. 예: `tools/pinch-out.jsonl`.
+- 손으로 해 보는 상황: `tools/try.sh`(터미널 안에서).
+- 기기에 설치: `tools/install.sh`(release를 짓고 `~/.local/bin`에 깔고, 돌고 있는 데몬을 세션을 살린 채 갈아탄다).
+- 셸의 `SUBLINE_SOCKET`은 살아 있는 세션을 가리킨다. 시험에서 `subline msg`를 쓸 때는 늘 덮어쓴다. 시험 프로세스는 `/proc/*/environ`의 `XDG_RUNTIME_DIR`로 찾아 끝낸다(`pkill -f`는 자기 셸까지 맞힐 수 있다).
+- 주인의 테스트 세션과 데몬은 묻지 않고 끝내도 된다. 주인이 쓰는 세션(예: Claude Code가 도는 것)은 갈아타기로 살린다.
+- 사람을 부르는 법(notify), 기기의 함정은 전역 지침과 subline의 `AGENTS.md`를 따른다. 사람이 봐야 하는 확인은 `docs/plan.md`의 "기기에서 확인할 것"에 모아 두고 한꺼번에 부탁한다.
+- subline에 기대지 않는다: subline이 떠 있어야 도는 코드는 두지 않는다(창 시험만 headless subline을 쓰고, 없으면 건너뛴다). 경로(`/usr/...`)나 배포판 전용 명령을 코드에 박지 않는다.
 
 ## 작업 규칙
 
 - 단계마다 커밋하고, 커밋 전에 staged diff를 확인한다. 원격(`origin`, GitHub 비공개)은 주인 혼자 보므로 force-push해도 된다(`--force-with-lease`).
 - 코드 주석은 기본적으로 쓰지 않는다. 코드만 읽어서는 알 수 없는 제약만 한두 줄로 쓴다. 내력과 이유는 커밋 메시지에 쓴다.
-- 설계와 다르게 구현해야 하면 설계 문서를 고치는 것부터 제안한다.
+- 설계와 다르게 구현해야 하면 설계 문서를 고치는 것부터 제안한다. 주인의 결정은 그 말을 인용해 문서에 남긴다.
+- 기능마다 시험을 함께 넣는다(T6 이후: 단위, 데몬, 창 중 맞는 층).
 - 커밋 작성자는 `Joonhoe Kim <26rote@gmail.com>`.
