@@ -51,6 +51,7 @@ fn cell(c: &TermCell) -> Cell {
         (Flags::WIDE_CHAR, flags::WIDE),
         (Flags::WIDE_CHAR_SPACER, flags::WIDE_SPACER),
         (Flags::LEADING_WIDE_CHAR_SPACER, flags::WIDE_SPACER),
+        (Flags::WRAPLINE, flags::WRAPPED),
     ] {
         if f.contains(from) {
             out |= to;

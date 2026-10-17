@@ -9,6 +9,7 @@ mod keys;
 mod palette;
 mod picker;
 mod render;
+mod selection;
 
 use std::{io, os::unix::net::UnixStream, time::Duration};
 
@@ -18,7 +19,10 @@ use smithay_client_toolkit::{
     delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::{
-        calloop::{EventLoop, LoopHandle, channel},
+        calloop::{
+            EventLoop, LoopHandle, RegistrationToken, channel,
+            timer::{TimeoutAction, Timer},
+        },
         calloop_wayland_source::WaylandSource,
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -26,7 +30,7 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        pointer::{BTN_LEFT, PointerEvent, PointerEventKind, PointerHandler},
         touch::TouchHandler,
     },
     shell::{
@@ -65,6 +69,17 @@ enum Start {
     Attach(String),
 }
 
+/// A finger on the window: where it went down and is, whether it moved past a tap, whether it
+/// has held long enough to select, and the timer that tells.
+struct Finger {
+    id: i32,
+    start: (f64, f64),
+    last: (f64, f64),
+    moved: bool,
+    selecting: bool,
+    hold: Option<RegistrationToken>,
+}
+
 struct App {
     conn: Connection,
     registry: RegistryState,
@@ -96,8 +111,17 @@ struct App {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     touch: Option<wl_touch::WlTouch>,
-    /// The finger down: where it went down, where it is, whether it has moved past a tap.
-    finger: Option<(i32, (f64, f64), (f64, f64), bool)>,
+    finger: Option<Finger>,
+    selection: Option<selection::Selection>,
+    /// The left button is held over the screen, selecting.
+    selecting_with_pointer: bool,
+    pointer_at: (f64, f64),
+    /// When and where the last click was, and how many came in a row there.
+    last_click: Option<(std::time::Instant, selection::Point, u8)>,
+    /// The latest input serial, which setting the clipboard needs.
+    serial: u32,
+    /// What this window put on the clipboard, while it is there.
+    copied: Option<(smithay_client_toolkit::data_device_manager::data_source::CopyPasteSource, String)>,
     /// Lines up from the bottom this window looks, and the wheel's leftover.
     offset: usize,
     wheel: f64,
@@ -173,7 +197,8 @@ impl App {
         surface.frame(qh, FrameCallbackData(surface.clone()));
         let picked = self.picker.as_ref().map(|p| p.screen(grid.cols, grid.rows));
         let screen = picked.as_ref().or(self.screen.as_ref());
-        renderer.draw(&gpu.gl, &mut self.fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit);
+        let selected = self.selection.filter(|_| picked.is_none()).zip(screen).map(|(sel, screen)| sel.span(screen));
+        renderer.draw(&gpu.gl, &mut self.fonts, &self.palette, screen, size, layout, self.focused, &self.ime.preedit, selected);
         gpu.swap();
         self.frame_pending = true;
         self.dirty = false;
@@ -294,6 +319,7 @@ impl App {
             let qh = self.qh.clone();
             match event.keysym {
                 Keysym::O | Keysym::o => self.pick(),
+                Keysym::C | Keysym::c => self.copy_selection(),
                 Keysym::N | Keysym::n => {
                     if let Ok(exe) = std::env::current_exe() {
                         let _ = std::process::Command::new(exe).arg("new").spawn().map(|mut c| std::thread::spawn(move || c.wait()));
@@ -324,6 +350,7 @@ impl App {
 
     /// What was typed goes to the session, and the window back to the live screen.
     fn typed(&mut self, bytes: Vec<u8>) {
+        self.selection = None;
         if let Some(picker) = &mut self.picker {
             picker.typed(&String::from_utf8_lossy(&bytes));
             return;
@@ -333,6 +360,44 @@ impl App {
             self.send(Request::Scroll { offset: 0 });
         }
         self.send(Request::Input(bytes));
+    }
+
+    /// The cell under a surface point, kept on the screen.
+    fn cell_at(&self, (x, y): (f64, f64)) -> Option<selection::Point> {
+        let screen = self.screen.as_ref()?;
+        let l = self.layout();
+        let col = ((x * self.scale as f64 - l.pad as f64) / l.cell.0 as f64).floor().clamp(0.0, screen.cols as f64 - 1.0);
+        let row = ((y * self.scale as f64 - l.pad as f64) / l.cell.1 as f64).floor().clamp(0.0, screen.rows as f64 - 1.0);
+        Some((row as usize, col as usize))
+    }
+
+    fn select_from(&mut self, at: (f64, f64), unit: selection::Unit) {
+        self.selection = self.cell_at(at).map(|cell| selection::Selection::new(cell, unit));
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
+    fn select_to(&mut self, at: (f64, f64)) {
+        let Some(cell) = self.cell_at(at) else { return };
+        if let Some(sel) = &mut self.selection
+            && sel.head != cell
+        {
+            sel.head = cell;
+            let qh = self.qh.clone();
+            self.changed(&qh);
+        }
+    }
+
+    /// The selection's text onto the clipboard.
+    fn copy_selection(&mut self) {
+        let (Some(sel), Some(screen), Some(manager), Some(device)) = (&self.selection, &self.screen, &self.data_devices, &self.data_device) else { return };
+        let text = sel.text(screen);
+        if text.is_empty() {
+            return;
+        }
+        let source = manager.create_copy_paste_source(&self.qh, clipboard::TEXT.iter().copied());
+        source.set_selection(device, self.serial);
+        self.copied = Some((source, text));
     }
 
     /// A click or a tap at a surface point: on the picker, a choice.
@@ -495,7 +560,8 @@ impl KeyboardHandler for App {
         self.changed(qh);
     }
 
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, event: KeyEvent) {
+        self.serial = serial;
         self.key(&event);
     }
 
@@ -513,8 +579,35 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
-            if let PointerEventKind::Press { .. } = event.kind {
-                self.tap(event.position);
+            self.pointer_at = event.position;
+            match event.kind {
+                PointerEventKind::Press { button: BTN_LEFT, serial, .. } => {
+                    self.serial = serial;
+                    if self.picker.is_some() {
+                        self.tap(event.position);
+                        continue;
+                    }
+                    let Some(cell) = self.cell_at(event.position) else { continue };
+                    let now = std::time::Instant::now();
+                    let count = match self.last_click {
+                        Some((t, at, n)) if at == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
+                        _ => 1,
+                    };
+                    self.last_click = Some((now, cell, count));
+                    let unit = [selection::Unit::Char, selection::Unit::Word, selection::Unit::Line][count as usize - 1];
+                    self.select_from(event.position, unit);
+                    self.selecting_with_pointer = true;
+                }
+                PointerEventKind::Motion { .. } if self.selecting_with_pointer => self.select_to(event.position),
+                PointerEventKind::Release { button: BTN_LEFT, .. } => {
+                    self.selecting_with_pointer = false;
+                    if self.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
+                        self.selection = None;
+                        let qh = self.qh.clone();
+                        self.changed(&qh);
+                    }
+                }
+                _ => {}
             }
             if let PointerEventKind::Axis { vertical, .. } = event.kind {
                 let lines = if vertical.discrete != 0 {
@@ -535,33 +628,74 @@ impl PointerHandler for App {
 
 /// Logical pixels a finger may move and still tap.
 const TAP_SLOP: f64 = 12.0;
+/// How long a finger rests before it selects.
+const HOLD: Duration = Duration::from_millis(450);
 
 impl TouchHandler for App {
-    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: wl_surface::WlSurface, id: i32, position: (f64, f64)) {
-        if self.finger.is_none() {
-            self.finger = Some((id, position, position, false));
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        serial: u32,
+        _: u32,
+        _: wl_surface::WlSurface,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        if self.finger.is_some() {
+            return;
         }
+        self.serial = serial;
+        let hold = (self.picker.is_none())
+            .then(|| {
+                self.loop_handle
+                    .insert_source(Timer::from_duration(HOLD), move |_, _, app: &mut App| {
+                        if let Some(f) = app.finger.as_mut().filter(|f| f.id == id && !f.moved) {
+                            f.selecting = true;
+                            f.hold = None;
+                            let at = f.start;
+                            app.select_from(at, selection::Unit::Word);
+                        }
+                        TimeoutAction::Drop
+                    })
+                    .ok()
+            })
+            .flatten();
+        self.finger = Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold });
     }
 
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, id: i32) {
-        if let Some((_, start, _, false)) = self.finger.take_if(|f| f.0 == id) {
-            self.tap(start);
+        let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
+        if let Some(hold) = finger.hold {
+            self.loop_handle.remove(hold);
+        }
+        if finger.selecting {
+            self.copy_selection();
+        } else if !finger.moved {
+            if self.selection.take().is_some() {
+                let qh = self.qh.clone();
+                self.changed(&qh);
+            }
+            self.tap(finger.start);
         }
     }
 
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, id: i32, position: (f64, f64)) {
-        let Some((finger, start, last, moved)) = &mut self.finger else { return };
-        if *finger != id {
+        let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else { return };
+        if f.selecting {
+            self.select_to(position);
             return;
         }
-        if !*moved && ((position.0 - start.0).powi(2) + (position.1 - start.1).powi(2)).sqrt() > TAP_SLOP {
-            *moved = true;
+        if !f.moved && ((position.0 - f.start.0).powi(2) + (position.1 - f.start.1).powi(2)).sqrt() > TAP_SLOP {
+            f.moved = true;
+            if let Some(hold) = f.hold.take() {
+                self.loop_handle.remove(hold);
+            }
         }
-        if !*moved {
-            return;
-        }
-        let dy = position.1 - last.1;
-        *last = position;
+        let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
+        let dy = position.1 - f.last.1;
+        f.last = position;
         // Pulling the page down shows what was above, as on paper.
         self.wheel -= dy / (self.fonts.cell_height as f64 / self.scale as f64);
         let whole = self.wheel.trunc();
@@ -662,6 +796,12 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         pointer: None,
         touch: None,
         finger: None,
+        selection: None,
+        selecting_with_pointer: false,
+        pointer_at: (0.0, 0.0),
+        last_click: None,
+        serial: 0,
+        copied: None,
         offset: 0,
         wheel: 0.0,
         data_devices,

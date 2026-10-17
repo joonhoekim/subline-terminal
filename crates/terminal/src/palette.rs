@@ -13,6 +13,7 @@ pub struct Palette {
     pub foreground: Rgb,
     pub background: Rgb,
     pub cursor: Rgb,
+    pub selection: Rgb,
     named: [Rgb; 16],
 }
 
@@ -22,6 +23,7 @@ impl Default for Palette {
             foreground: hex(0xcdd6f4),
             background: hex(0x1e1e2e),
             cursor: hex(0xf5e0dc),
+            selection: hex(0xb4befe),
             named: [
                 hex(0x45475a),
                 hex(0xf38ba8),

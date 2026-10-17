@@ -8,6 +8,7 @@
 //! foreground = "#cdd6f4"
 //! background = "#1e1e2e"
 //! cursor = "#f5e0dc"
+//! selection = "#b4befe"
 //! palette = ["#45475a", "#f38ba8", …]   # the 16 named colours
 //! ```
 
@@ -32,6 +33,7 @@ pub struct Colors {
     foreground: Option<String>,
     background: Option<String>,
     cursor: Option<String>,
+    selection: Option<String>,
     palette: Vec<String>,
 }
 
@@ -72,7 +74,8 @@ impl Config {
     pub fn palette(&self) -> Palette {
         let mut p = Palette::default();
         let c = &self.colors;
-        for (from, to) in [(&c.foreground, &mut p.foreground), (&c.background, &mut p.background), (&c.cursor, &mut p.cursor)] {
+        for (from, to) in [(&c.foreground, &mut p.foreground), (&c.background, &mut p.background), (&c.cursor, &mut p.cursor), (&c.selection, &mut p.selection)]
+        {
             if let Some(rgb) = from.as_deref().and_then(hex) {
                 *to = rgb;
             }

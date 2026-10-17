@@ -262,6 +262,7 @@ impl Renderer {
         layout: Layout,
         focused: bool,
         preedit: &str,
+        selected: Option<((usize, usize), (usize, usize))>,
     ) {
         self.vertices.clear();
         let (cw, ch) = layout.cell;
@@ -280,6 +281,11 @@ impl Renderer {
                 }
                 if cell.flags & flags::DIM != 0 {
                     fg = fg.map(|v| v * 0.66);
+                }
+                let at = (i / cols.max(1), i % cols.max(1));
+                if selected.is_some_and(|(a, b)| a <= at && at <= b) {
+                    fg = palette.background;
+                    bg = palette.selection;
                 }
                 let width = if cell.flags & flags::WIDE != 0 { 2.0 } else { 1.0 };
                 let cursor_here = screen.cursor.visible && screen.cursor.row as usize * cols + screen.cursor.col as usize == i;

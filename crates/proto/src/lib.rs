@@ -139,6 +139,8 @@ pub mod flags {
     pub const WIDE_SPACER: u16 = 1 << 8;
     pub const DOUBLE_UNDERLINE: u16 = 1 << 9;
     pub const UNDERCURL: u16 = 1 << 10;
+    /// The line goes on in the next row: it was wrapped, not ended.
+    pub const WRAPPED: u16 = 1 << 11;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

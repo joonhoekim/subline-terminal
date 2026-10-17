@@ -19,7 +19,7 @@ use wayland_client::{
 
 use crate::App;
 
-const TEXT: &[&str] = &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+pub const TEXT: &[&str] = &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
 impl App {
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
@@ -79,9 +79,21 @@ impl DataOfferHandler for App {
 impl DataSourceHandler for App {
     fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
 
-    fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: String, _: WritePipe) {}
+    fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, _: String, pipe: WritePipe) {
+        let Some((_, text)) = self.copied.as_ref().filter(|(s, _)| s.inner() == source) else { return };
+        let text = text.clone();
+        // Written on a thread of its own: a large selection would fill the pipe and wait for the reader.
+        std::thread::spawn(move || {
+            let mut file = std::fs::File::from(std::os::fd::OwnedFd::from(pipe));
+            let _ = std::io::Write::write_all(&mut file, text.as_bytes());
+        });
+    }
 
-    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        if self.copied.as_ref().is_some_and(|(s, _)| s.inner() == source) {
+            self.copied = None;
+        }
+    }
 
     fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
 
