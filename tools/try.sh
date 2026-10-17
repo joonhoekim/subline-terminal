@@ -76,7 +76,8 @@ wrap() { # one 2 000-character line; lines that fill the row exactly and run a c
     echo
     printf '%*s|\n' $((w - 1)) "fills the row, | in the last cell"
     printf '%*s|\n' "$w" "one cell past the row, | alone below"
-    printf '%s\n' "$(printf '한%.0s' $(seq 1 $((w / 2 + 3))))"
+    # A wide character across the row's end: an a first when the width is even.
+    printf '%s%s\n' "$( [ $((w % 2)) = 0 ] && printf a)" "$(printf '한%.0s' $(seq 1 $((w / 2 + 3))))"
 }
 
 progress() { # a bar redrawn in place with \r, and a spinner
@@ -146,7 +147,7 @@ expect() {
         colors) echo '볼 것: 색 띠가 고르고, 트루컬러 띠가 계단 없이 이어진다' ;;
         attrs) echo '볼 것: 줄마다 이름대로 그려지고, hidden 줄은 글자가 보이지 않는다' ;;
         unicode) echo '볼 것: 한글과 한자가 두 칸, 결합 문자는 한 칸, 상자는 이어진다' ;;
-        wrap) echo '볼 것: 긴 줄이 다음 줄로 이어지고(골라 복사하면 한 줄로), 첫 | 는 맨 오른쪽 칸에 있고 그 뒤 빈 줄이 없으며, 둘째 | 는 다음 줄 맨 앞에 혼자, 한글은 줄 끝에서 갈라지지 않는다. Alt+Z면 모두 한 줄씩' ;;
+        wrap) echo '볼 것: 긴 줄이 다음 줄로 이어지고(골라 복사하면 한 줄로), 첫 | 는 맨 오른쪽 칸에 있고 그 뒤 빈 줄이 없으며, 둘째 | 는 다음 줄 맨 앞에 혼자, 한글 줄은 끝에 한 칸이 비고 그 글자가 다음 줄로 통째로 간다. Alt+Z면 모두 한 줄씩' ;;
         progress) echo '볼 것: 막대가 제자리에서 차고, 스피너가 한 칸에서 돈다' ;;
         cursor) echo '볼 것: (1) row 2·4·6·8이 계단처럼 오른쪽으로 (2) region line이 12~16줄 안에서만 올라가고 위의 글은 그대로 (3) 2초 동안 화면이 비고 가운데쯤 ALTERNATE SCREEN만 (4) 돌아오면 (1)~(2)가 그대로' ;;
         titles) echo '볼 것: 창 제목이 세 번 바뀌고, 벨, 밑줄 친 링크' ;;
