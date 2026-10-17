@@ -111,7 +111,7 @@ impl Rig {
             std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
-        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), "[prompt]\ntheme = \"shell\"\n").unwrap();
+        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), "language = \"ko\"\n[prompt]\ntheme = \"shell\"\n").unwrap();
         let mut rig = Rig { dir: dir.clone(), subline: Command::new("true").spawn().unwrap(), ipc: PathBuf::new(), touch_us: 1_000_000, windows: 0, origin: (0.0, 0.0), display: (size.0 as f64 / scale, size.1 as f64 / scale), _one: one };
         let log = std::fs::File::create(dir.join("subline.log")).unwrap();
         rig.subline = rig
@@ -170,9 +170,10 @@ impl Rig {
     }
 
     /// Writes the terminal's settings file, the shell's own prompt (`$ `) kept for the tests
-    /// that look for it.
+    /// that look for it, and Korean unless it says otherwise.
     pub fn configure(&self, text: &str) {
-        self.configure_raw(&format!("{text}\n[prompt]\ntheme = \"shell\"\n"));
+        let lang = if text.contains("language") { "" } else { "language = \"ko\"\n" };
+        self.configure_raw(&format!("{lang}{text}\n[prompt]\ntheme = \"shell\"\n"));
     }
 
     /// Writes the terminal's settings file as it is given.

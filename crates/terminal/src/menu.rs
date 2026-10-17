@@ -14,10 +14,10 @@ pub enum Item {
 impl Item {
     pub fn words(&self) -> &'static str {
         match self {
-            Item::OpenLink(_) => "링크 열기",
-            Item::Copy => "복사",
-            Item::Paste => "붙여넣기",
-            Item::NewWindow => "새 창",
+            Item::OpenLink(_) => crate::lang::t().open_link,
+            Item::Copy => crate::lang::t().copy,
+            Item::Paste => crate::lang::t().paste,
+            Item::NewWindow => crate::lang::t().new_window,
         }
     }
 }

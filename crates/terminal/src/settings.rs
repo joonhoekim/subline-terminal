@@ -15,6 +15,7 @@ use toml_edit::{DocumentMut, Item, Value};
 use crate::{
     bindings::{self, combo_text},
     config::{self, Kind},
+    lang::t,
     tui::{ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, width},
 };
 
@@ -32,11 +33,23 @@ const NAMED: [&str; 16] = ["black", "red", "green", "yellow", "blue", "magenta",
 
 fn group(key: &str) -> &'static str {
     match key.split('.').next() {
-        _ if key.starts_with("keys.") => "키",
-        Some("colors") => "색",
-        Some("window") | Some("wrap") => "창",
-        Some("prompt") => "프롬프트",
-        _ => "글자",
+        _ if key.starts_with("keys.") => "keys",
+        Some("colors") => "colors",
+        Some("window") | Some("wrap") => "window",
+        Some("prompt") => "prompt",
+        Some("language") => "language",
+        _ => "text",
+    }
+}
+
+fn group_name(id: &str) -> &'static str {
+    match id {
+        "keys" => t().group_keys,
+        "colors" => t().group_colors,
+        "window" => t().group_window,
+        "prompt" => t().group_prompt,
+        "language" => t().group_language,
+        _ => t().group_text,
     }
 }
 
@@ -47,7 +60,7 @@ fn entries() -> Vec<Entry> {
             let defaults = subline_terminal_proto::Colors::default().named;
             for (i, name) in NAMED.iter().enumerate() {
                 let [r, g, b] = defaults[i];
-                out.push(Entry { key: format!("colors.palette.{i}"), about: format!("Named colour {i}, {name}"), kind: Kind::Color, default: format!("\"#{r:02x}{g:02x}{b:02x}\""), unit: "", group: "색" });
+                out.push(Entry { key: format!("colors.palette.{i}"), about: format!("Named colour {i}, {name}"), kind: Kind::Color, default: format!("\"#{r:02x}{g:02x}{b:02x}\""), unit: "", group: "colors" });
             }
             continue;
         }
@@ -55,9 +68,9 @@ fn entries() -> Vec<Entry> {
     }
     for (_, name, about, keys) in bindings::ACTIONS {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
-        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "키" });
+        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys" });
     }
-    let order = ["글자", "색", "창", "프롬프트", "키"];
+    let order = ["text", "colors", "window", "prompt", "language", "keys"];
     out.sort_by_key(|e| order.iter().position(|g| *g == e.group));
     out
 }
@@ -169,7 +182,7 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
         };
     }
     match crate::prompt::load(name) {
-        _ if name == "shell" => ("bash가 스스로 만든 프롬프트 그대로(.bashrc의 PS1, starship 같은 것)".into(), Vec::new()),
+        _ if name == "shell" => (t().shell_card.into(), Vec::new()),
         Ok(t) => {
             let about = t.about.clone();
             let t = crate::prompt::Theme { space_before: false, ..t };
@@ -234,7 +247,7 @@ impl Settings {
             Value::String(s) => s.value().clone(),
             Value::Array(a) => {
                 let all: Vec<String> = a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
-                if all.is_empty() { "꺼짐".into() } else { all.join(", ") }
+                if all.is_empty() { t().off.into() } else { all.join(", ") }
             }
             Value::Integer(i) => i.value().to_string(),
             Value::Float(f) => f.value().to_string(),
@@ -247,11 +260,11 @@ impl Settings {
             None if e.key.starts_with("colors.") && e.key != "colors.theme" => {
                 let theme = self.item("colors.theme").and_then(|i| i.as_str().map(str::to_owned)).unwrap_or_else(|| crate::schemes::DEFAULT.into());
                 let v = crate::schemes::load(&theme).ok().and_then(|s| s.value(&e.key));
-                (v.unwrap_or_else(|| "(저절로)".into()), false)
+                (v.unwrap_or_else(|| t().automatic.into()), false)
             }
             None => {
                 let v: Option<Value> = e.default.parse().ok();
-                (v.as_ref().map_or_else(|| "(저절로)".to_owned(), text), false)
+                (v.as_ref().map_or_else(|| t().automatic.to_owned(), text), false)
             }
         }
     }
@@ -327,7 +340,7 @@ impl Settings {
                 None
             }
             _ => {
-                self.editing = Some(self.shown(e).0).filter(|v| v != "(저절로)").or(Some(String::new()));
+                self.editing = Some(self.shown(e).0).filter(|v| v != t().automatic).or(Some(String::new()));
                 None
             }
         }
@@ -523,13 +536,13 @@ impl Settings {
     /// The search line's text and where its cursor is.
     pub fn line(&self) -> (String, usize) {
         if let Some(g) = &self.gallery {
-            let label = if matches!(g.what, Kind::Scheme) { "색 테마 찾기 › " } else { "테마 찾기 › " };
+            let label = if matches!(g.what, Kind::Scheme) { t().scheme_search } else { t().theme_search };
             return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
         }
         let (label, text) = match (&self.editing, self.recording) {
-            (_, true) => ("누를 키를 누르기 › ", ""),
-            (Some(v), _) => ("값 › ", v.as_str()),
-            (None, _) => ("찾기 › ", self.query.as_str()),
+            (_, true) => (t().press_key, ""),
+            (Some(v), _) => (t().value, v.as_str()),
+            (None, _) => (t().search, self.query.as_str()),
         };
         (format!("{label}{text}"), 2 + width(label) + width(text))
     }
@@ -551,10 +564,10 @@ impl Settings {
             let at = cols.saturating_sub(2 + width(&said)).max(2 + width(&line) + 4);
             c.put(1, at, cols - 1, &said, RED, Color::Background, flags::BOLD);
         } else if self.gallery.is_some() {
-            let hint = format!("지금 {}", self.chosen().map(|e| self.shown(e).0).unwrap_or_default());
+            let hint = (t().now)(&self.chosen().map(|e| self.shown(e).0).unwrap_or_default());
             c.put(1, cols.saturating_sub(2 + width(&hint)), cols - 1, &hint, DIM, Color::Background, 0);
         } else if self.editing.is_none() && !self.recording {
-            let hint = format!("파일: {}", self.path.display());
+            let hint = (t().file)(&self.path.display().to_string());
             c.put(1, cols.saturating_sub(2 + width(&hint)).max(2 + width(&line) + 4), cols - 1, &fit(&hint, cols / 2), DIM, Color::Background, 0);
         }
         if let Some(g) = &self.gallery {
@@ -588,7 +601,7 @@ impl Settings {
         for (n, &(k, heading)) in lines.iter().enumerate().skip(first).take(room) {
             let r = top + n - first;
             let Some(k) = k else {
-                c.put(r, 2, left_end, &format!("── {heading} "), DIM, Color::Background, flags::BOLD);
+                c.put(r, 2, left_end, &format!("── {} ", group_name(heading)), DIM, Color::Background, flags::BOLD);
                 continue;
             };
             let e = &self.entries[found[k]];
@@ -636,15 +649,15 @@ impl Settings {
                 Kind::Number { min, max } => format!("{min}~{max} {}", e.unit),
                 Kind::Choice(choices) => choices.join(" · "),
                 Kind::Theme | Kind::Scheme => names(e.kind).join(" · "),
-                Kind::Bool => "켜짐 · 꺼짐".into(),
+                Kind::Bool => t().on_off.into(),
                 Kind::Color => "#rrggbb".into(),
-                Kind::Keys => "키 조합, 여럿이면 목록".into(),
-                Kind::Text | Kind::Colors => "글".into(),
+                Kind::Keys => t().keys_range.into(),
+                Kind::Text | Kind::Colors => t().text_range.into(),
             };
             if matches!(e.kind, Kind::Theme) {
                 let now = self.shown(e).0;
                 let theme = crate::prompt::load(&now);
-                let about = if now == "shell" { "bash가 스스로 만든 프롬프트 그대로".to_owned() } else { theme.as_ref().map_or_else(|why| why.clone(), |t| t.about.clone()) };
+                let about = if now == "shell" { t().shell_about.to_owned() } else { theme.as_ref().map_or_else(|why| why.clone(), |t| t.about.clone()) };
                 for line in wrap(&format!("{now}: {about}"), end - x) {
                     c.put(r, x, end, &line, YELLOW, Color::Background, 0);
                     r += 1;
@@ -665,28 +678,28 @@ impl Settings {
                 // The open sessions: drawn again, at their next prompt, or without the integration.
                 match &self.redrawn {
                     None => {
-                        c.put(r, x, end, &fit("바꾸면 열린 세션에도 곧 적용된다", end - x), DIM, Color::Background, 0);
+                        c.put(r, x, end, &fit(t().applies_soon, end - x), DIM, Color::Background, 0);
                         r += 2;
                     }
                     Some(done) => {
                         let names = |v: &[String]| fit(&v.join(", "), end - x - 4);
                         if !done.now.is_empty() {
-                            c.put(r, x, end, &fit(&format!("✓ 세션 {}개에 바로 적용", done.now.len()), end - x), crate::tui::GREEN, Color::Background, 0);
+                            c.put(r, x, end, &fit(&(t().applied_now)(done.now.len()), end - x), crate::tui::GREEN, Color::Background, 0);
                             r += 1;
                         }
                         if !done.next.is_empty() {
-                            c.put(r, x, end, &fit(&format!("… {}개는 다음 프롬프트부터: {}", done.next.len(), names(&done.next)), end - x), DIM, Color::Background, 0);
+                            c.put(r, x, end, &fit(&(t().applied_next)(done.next.len(), &names(&done.next)), end - x), DIM, Color::Background, 0);
                             r += 1;
                         }
                         if !done.without.is_empty() {
-                            c.put(r, x, end, &fit(&format!("! {}개는 셸 통합 없이 열렸다: {}", done.without.len(), names(&done.without)), end - x), YELLOW, Color::Background, 0);
+                            c.put(r, x, end, &fit(&(t().without)(done.without.len(), &names(&done.without)), end - x), YELLOW, Color::Background, 0);
                             r += 1;
-                            c.put(r, x, end, &fit("  그 셸에서 한 번 치면 다음 프롬프트부터 따른다:", end - x), DIM, Color::Background, 0);
+                            c.put(r, x, end, &fit(t().without_hint, end - x), DIM, Color::Background, 0);
                             r += 1;
                             c.put(r, x + 2, end, &fit(INTEGRATION, end - x - 2), Color::Foreground, Color::Background, 0);
                             r += 2;
                             if r + 1 < bottom {
-                                c.ribbon(r, x, end, "복사", "그 줄을", DIM, Some(H::from(Hit::CopyIntegration)));
+                                c.ribbon(r, x, end, t().copy, t().that_line, DIM, Some(H::from(Hit::CopyIntegration)));
                                 r += 1;
                             }
                         }
@@ -709,29 +722,29 @@ impl Settings {
                 r += 1;
                 let over = self.entries.iter().filter(|o| o.key.starts_with("colors.") && o.key != "colors.theme" && self.item(&o.key).is_some()).count();
                 if over > 0 {
-                    for line in wrap(&format!("[colors]에 따로 적은 색 {over}개가 그 위에 덮는다(그 줄에서 Del이면 테마의 색)"), end - x) {
+                    for line in wrap(&(t().over)(over), end - x) {
                         c.put(r, x, end, &line, DIM, Color::Background, 0);
                         r += 1;
                     }
                     r += 1;
                 }
             }
-            c.put(r, x, end, &format!("기본값 {}", if e.default.is_empty() { "(저절로)" } else { &e.default }), DIM, Color::Background, 0);
+            c.put(r, x, end, &(t().default_is)(if e.default.is_empty() { t().automatic } else { &e.default }), DIM, Color::Background, 0);
             r += 1;
-            c.put(r, x, end, &fit(&format!("값 {range}"), end - x), DIM, Color::Background, 0);
+            c.put(r, x, end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
             r += 2;
             let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
-                Kind::Theme | Kind::Scheme => vec![("Enter", "모두 보며 고르기", Hit::Edit), ("←", "앞으로", Hit::Less), ("→", "다음으로", Hit::More)],
-                Kind::Number { .. } | Kind::Choice(_) => vec![("←", "줄이기", Hit::Less), ("→", "늘리기", Hit::More), ("Enter", "치기", Hit::Edit)],
-                Kind::Bool => vec![("Enter", "바꾸기", Hit::Edit)],
-                Kind::Keys => vec![("Enter", "누를 키로", Hit::Edit), ("^X", "끄기", Hit::Off)],
-                _ => vec![("Enter", "고치기", Hit::Edit)],
+                Kind::Theme | Kind::Scheme => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
+                Kind::Number { .. } | Kind::Choice(_) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
+                Kind::Bool => vec![("Enter", t().switch, Hit::Edit)],
+                Kind::Keys => vec![("Enter", t().record, Hit::Edit), ("^X", t().turn_off, Hit::Off)],
+                _ => vec![("Enter", t().mend, Hit::Edit)],
             };
             if matches!(e.kind, Kind::Choice(_)) {
-                buttons[0].1 = "앞으로";
-                buttons[1].1 = "다음으로";
+                buttons[0].1 = t().previous;
+                buttons[1].1 = t().next;
             }
-            buttons.push(("Del", "기본값으로", Hit::Default));
+            buttons.push(("Del", t().to_default, Hit::Default));
             for (key, words, what) in buttons {
                 if r + 1 >= bottom {
                     break;
@@ -740,12 +753,12 @@ impl Settings {
                 r += 2;
             }
             if r + 1 < bottom {
-                c.ribbon(r, x, end, "파일", "열기", DIM, Some(H::from(Hit::File)));
+                c.ribbon(r, x, end, t().file_button, t().open, DIM, Some(H::from(Hit::File)));
             }
         }
         let back = Hit::Back;
         let mut col = 0;
-        let keys: [(&str, &str, Option<Hit>); 6] = [("↑↓", "고르기", None), ("←→", "바꾸기", None), ("Enter", "치기", Some(Hit::Edit)), ("Del", "기본값", Some(Hit::Default)), ("^Tab", "세션", None), ("Esc", "돌아가기", Some(back))];
+        let keys: [(&str, &str, Option<Hit>); 6] = [("↑↓", t().choose, None), ("←→", t().switch, None), ("Enter", t().type_in, Some(Hit::Edit)), ("Del", t().default_short, Some(Hit::Default)), ("^Tab", t().sessions, None), ("Esc", t().back, Some(back))];
         let full: usize = keys.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
         for (key, words, what) in keys {
             col = if full <= cols { c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from)) } else { c.key_ribbon(rows - 1, col, cols, key, what.map(H::from)) };
@@ -781,7 +794,7 @@ impl Settings {
             let rows_of = r..r + height(k) - 1;
             c.fill(r, 1, cols - 1, if chosen { SURFACE } else { Color::Background });
             let col = c.put(r, 3, cols - 1, name, if chosen { ACCENT } else { Color::Foreground }, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
-            let mark = if *name == now { "● 지금" } else { "" };
+            let mark = if *name == now { t().now_mark } else { "" };
             let about_end = cols.saturating_sub(3 + width(mark));
             c.put(r, col + 2, about_end, &fit(about, about_end.saturating_sub(col + 2)), if chosen { Color::Foreground } else { DIM }, if chosen { SURFACE } else { Color::Background }, 0);
             if !mark.is_empty() {
@@ -808,10 +821,10 @@ impl Settings {
             c.put(bottom, cols.saturating_sub(width(&more) + 2), cols - 1, &more, DIM, Color::Background, 0);
         }
         if found.is_empty() {
-            c.put(top, 3, cols - 1, "그런 테마가 없다", DIM, Color::Background, 0);
+            c.put(top, 3, cols - 1, t().no_theme, DIM, Color::Background, 0);
         }
         let mut col = 0;
-        for (key, words, what) in [("↑↓", "고르기", None), ("Enter", "이것으로", Some(Hit::Edit)), ("Esc", "그만", Some(Hit::Back))] {
+        for (key, words, what) in [("↑↓", t().choose, None), ("Enter", t().this_one, Some(Hit::Edit)), ("Esc", t().stop, Some(Hit::Back))] {
             col = c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from));
         }
     }

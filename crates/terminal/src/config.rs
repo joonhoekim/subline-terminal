@@ -81,6 +81,7 @@ pub const KNOBS: &[Knob] = &[
         "",
         "The shell's prompt (bash): shell keeps the one bash's own setup makes (starship and the like), else a theme the terminal draws (Enter on the page lists them, drawn)",
     ),
+    knob("language", Kind::Choice(&["auto", "ko", "en", "ja"]), "\"auto\"", "", "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob("window.opacity", Kind::Number { min: 0.1, max: 1.0 }, "1", "", "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)"),
 ];
@@ -104,6 +105,7 @@ pub struct Config {
     pub wrap: bool,
     pub prompt_theme: String,
     pub color_theme: String,
+    pub language: String,
     /// Times the text's size.
     pub line_height: f32,
     /// Logical pixels.
@@ -122,6 +124,7 @@ impl Default for Config {
             wrap: true,
             prompt_theme: "shell".into(),
             color_theme: crate::schemes::DEFAULT.into(),
+            language: "auto".into(),
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -250,6 +253,7 @@ impl Config {
                 }
                 match knob.key {
                     "prompt.theme" => self.prompt_theme = s.clone(),
+                    "language" => self.language = s.clone(),
                     _ => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
                 }
             }

@@ -13,6 +13,7 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym, Modifiers};
 use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
 
 use crate::settings::{self, Settings};
+use crate::lang::t;
 use crate::tui::{ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fuzzy, width};
 
 /// What a choice asks the window to do.
@@ -68,7 +69,6 @@ fn editing_now(p: &Picker) -> &str {
 }
 
 /// Said of a name another session has.
-const TAKEN: &str = "같은 이름의 세션이 있다 · 고쳐서 Enter";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
@@ -109,10 +109,10 @@ fn ago(ms: u64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let s = now.saturating_sub(ms) / 1000;
     match s {
-        0..60 => "방금".into(),
-        60..3600 => format!("{}분 전", s / 60),
-        3600..86400 => format!("{}시간 전", s / 3600),
-        _ => format!("{}일 전", s / 86400),
+        0..60 => t().just_now.into(),
+        60..3600 => (t().minutes_ago)(s / 60),
+        3600..86400 => (t().hours_ago)(s / 3600),
+        _ => (t().days_ago)(s / 86400),
     }
 }
 
@@ -183,10 +183,10 @@ impl Picker {
     /// What Enter does now, for the search line.
     fn enter_does(&self) -> String {
         match self.chosen_item() {
-            Item::New => "새로 만들기".into(),
-            Item::Session(i) if self.sessions[i].ended.is_some() => "(끝난 세션)".into(),
-            Item::Session(i) if self.current.as_ref() == Some(&self.sessions[i].name) => "이 창으로 돌아가기".into(),
-            Item::Session(i) => format!("{} 보기", self.sessions[i].name),
+            Item::New => t().enter_new.into(),
+            Item::Session(i) if self.sessions[i].ended.is_some() => t().enter_ended.into(),
+            Item::Session(i) if self.current.as_ref() == Some(&self.sessions[i].name) => t().enter_back.into(),
+            Item::Session(i) => (t().enter_view)(&self.sessions[i].name),
         }
     }
 
@@ -211,7 +211,7 @@ impl Picker {
     fn new_session(&mut self) -> Option<Choice> {
         let name = Some(self.query.trim().to_owned()).filter(|n| !n.is_empty());
         if name.as_deref().is_some_and(|n| self.taken(n)) {
-            self.line_error = Some(TAKEN.into());
+            self.line_error = Some(t().taken.into());
             return None;
         }
         Some(Choice::New(name))
@@ -370,11 +370,11 @@ impl Picker {
                     }
                     // Refused here, the name stays to be mended.
                     if to.is_empty() {
-                        self.line_error = Some("이름이 비었다 · 쳐서 Enter".into());
+                        self.line_error = Some(t().name_empty.into());
                         return None;
                     }
                     if self.taken(&to) {
-                        self.line_error = Some(TAKEN.into());
+                        self.line_error = Some(t().taken.into());
                         return None;
                     }
                     self.renaming = None;
@@ -469,7 +469,7 @@ impl Picker {
         let canvas = self.draw(cols, rows);
         let (cols, rows) = (canvas.cols, canvas.rows);
         let editing = self.renaming.as_ref().map_or(&self.query, |(_, t)| t);
-        let label = if self.renaming.is_some() { "새 이름 › " } else { "찾기 › " };
+        let label = if self.renaming.is_some() { t().new_name } else { t().search };
         let at = match (&self.settings, self.tab) {
             (Some(page), Tab::Settings) => page.line().1,
             _ => 2 + width(label) + width(editing),
@@ -488,11 +488,11 @@ impl Picker {
         let split = if pane { (cols * 9 / 20).max(30) } else { cols - 1 };
         let bottom = rows - 2;
         let line = |n: usize| "─".repeat(n);
-        let count = format!(" {}개 ", self.sessions.len());
+        let count = (t().count)(self.sessions.len());
         c.put(0, 0, cols, &format!("╭{}╮", line(cols - 2)), DIM, Color::Background, 0);
         // The pages as tabs on the frame's top.
         let mut col = 2;
-        for (tab, name) in [(Tab::Sessions, " 세션 "), (Tab::Settings, " 설정 ")] {
+        for (tab, name) in [(Tab::Sessions, t().tab_sessions), (Tab::Settings, t().tab_settings)] {
             let start = col;
             col = if tab == self.tab {
                 c.put(0, col, cols, name, Color::Background, ACCENT, flags::BOLD)
@@ -527,17 +527,17 @@ impl Picker {
         // The search line, or the new name being typed.
         match &self.renaming {
             Some((from, text)) => {
-                let col = c.put(1, 2, cols - 1, "새 이름 › ", YELLOW, Color::Background, flags::BOLD);
+                let col = c.put(1, 2, cols - 1, t().new_name, YELLOW, Color::Background, flags::BOLD);
                 let col = c.put(1, col, cols - 1, text, Color::Foreground, Color::Background, 0);
-                c.put(1, col + 2, cols - 1, &format!("{from}의 새 이름 · Enter 바꾸기 · Esc 그만"), DIM, Color::Background, 0);
+                c.put(1, col + 2, cols - 1, &(t().rename_hint)(from), DIM, Color::Background, 0);
             }
             None => {
-                let col = c.put(1, 2, cols - 1, "찾기 › ", ACCENT, Color::Background, flags::BOLD);
+                let col = c.put(1, 2, cols - 1, t().search, ACCENT, Color::Background, flags::BOLD);
                 let col = c.put(1, col, cols - 1, &self.query, Color::Foreground, Color::Background, 0);
                 let does = format!("Enter → {}", self.enter_does());
                 let right = cols.saturating_sub(2 + width(&does));
-                if self.query.is_empty() && col + 2 + width("이름이나 제목을 치면 걸러진다") < right {
-                    c.put(1, col + 1, right, "이름이나 제목을 치면 걸러진다", DIM, Color::Background, 0);
+                if self.query.is_empty() && col + 2 + width(t().search_hint) < right {
+                    c.put(1, col + 1, right, t().search_hint, DIM, Color::Background, 0);
                 }
                 if right > col + 2 {
                     c.put(1, right, cols - 1, &does, DIM, Color::Background, 0);
@@ -552,13 +552,13 @@ impl Picker {
         }
         if self.confirm_all {
             let n = self.others().len();
-            let what = if self.current.is_some() { format!("이 창 말고 세션 {n}개를 모두 끝낸다") } else { format!("세션 {n}개를 모두 끝낸다") };
+            let what = if self.current.is_some() { (t().end_others)(n) } else { (t().end_all)(n) };
             c.fill(1, 1, cols - 1, RED);
-            c.put(1, 2, cols - 1, &fit(&format!("{what} · ^D 한 번 더 · 다른 키는 그만"), cols - 4), Color::Background, RED, flags::BOLD);
+            c.put(1, 2, cols - 1, &fit(&format!("{what}{}", t().end_others_hint), cols - 4), Color::Background, RED, flags::BOLD);
         }
         if let Some(error) = &self.error {
             c.fill(1, 1, cols - 1, RED);
-            c.put(1, 2, cols - 1, &fit(&format!("{error} · 아무 키나 누르면 사라진다"), cols - 4), Color::Background, RED, flags::BOLD);
+            c.put(1, 2, cols - 1, &fit(&format!("{error}{}", t().any_key), cols - 4), Color::Background, RED, flags::BOLD);
         }
         // The list, two rows an item, scrolled to keep the chosen one in sight.
         let (top, left_end) = (3, split);
@@ -601,17 +601,17 @@ impl Picker {
                     }
                     c.put(r, left_end - 1 - width(&when), left_end, &when, DIM, bg, 0);
                     let under = match (here, s.title.is_empty()) {
-                        (true, true) => "이 창".to_owned(),
-                        (true, false) => format!("이 창 · {}", s.title),
+                        (true, true) => t().this_window.to_owned(),
+                        (true, false) => format!("{} · {}", t().this_window, s.title),
                         (false, _) => s.title.clone(),
                     };
                     c.put(r + 1, 5, left_end - 1, &fit(&under, left_end.saturating_sub(7)), DIM, bg, 0);
                 }
                 Item::New => {
-                    let words = if self.query.trim().is_empty() { "새 세션".to_owned() } else { format!("새 세션 \"{}\"", self.query.trim()) };
+                    let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };
                     c.put(r, 3, left_end, "＋", ACCENT, bg, 0);
                     c.put(r, 6, left_end - 1, &fit(&words, left_end.saturating_sub(8)), if chosen { ACCENT } else { Color::Foreground }, bg, if chosen { flags::BOLD } else { 0 });
-                    c.put(r + 1, 6, left_end - 1, "Enter로 만들기", DIM, bg, 0);
+                    c.put(r + 1, 6, left_end - 1, t().enter_to_make, DIM, bg, 0);
                 }
             }
             c.hit(r, 1, left_end, Hit::Item(k));
@@ -637,11 +637,11 @@ impl Picker {
                     c.put(r, x, end, &fit(&s.name, end - x), ACCENT, Color::Background, flags::BOLD);
                     r += 1;
                     let (state, colour) = match (s.ended, here, s.attached) {
-                        (Some(Some(code)), ..) => (format!("끝남 ({code})"), RED),
-                        (Some(None), ..) => ("끝남".to_owned(), RED),
-                        (None, true, _) => ("이 창에 붙어 있음".to_owned(), GREEN),
-                        (None, false, 0) => ("떨어져 있음".to_owned(), Color::Foreground),
-                        (None, false, n) => (format!("다른 창 {n}개에 붙어 있음"), YELLOW),
+                        (Some(Some(code)), ..) => ((t().ended_code)(code), RED),
+                        (Some(None), ..) => (t().ended.to_owned(), RED),
+                        (None, true, _) => (t().attached_here.to_owned(), GREEN),
+                        (None, false, 0) => (t().detached.to_owned(), Color::Foreground),
+                        (None, false, n) => ((t().attached_other)(n), YELLOW),
                     };
                     let col = c.put(r, x, end, &state, colour, Color::Background, 0);
                     c.put(r, col, end, &format!(" · {}", ago(s.active_ms)), DIM, Color::Background, 0);
@@ -653,14 +653,14 @@ impl Picker {
                     let confirming = self.confirm.as_ref() == Some(&s.name);
                     let mut buttons = Vec::new();
                     if s.ended.is_none() {
-                        buttons.push(("Enter", if here { "이 창에서 계속" } else { "이 창에서 보기" }, ACCENT, Hit::Here));
-                        buttons.push(("⇧Enter", "새 창으로", ACCENT, Hit::Open));
-                        buttons.push(("^R", "이름 바꾸기", ACCENT, Hit::Rename));
+                        buttons.push(("Enter", if here { t().continue_here } else { t().view_here }, ACCENT, Hit::Here));
+                        buttons.push(("⇧Enter", t().to_new_window, ACCENT, Hit::Open));
+                        buttons.push(("^R", t().rename, ACCENT, Hit::Rename));
                     }
                     let end_words = match (confirming, s.ended.is_some()) {
-                        (true, _) => "정말? 한 번 더",
-                        (false, true) => "목록에서 지우기",
-                        (false, false) => "끝내기",
+                        (true, _) => t().sure,
+                        (false, true) => t().remove_from_list,
+                        (false, false) => t().end,
                     };
                     buttons.push(("^X", end_words, if confirming { RED } else { ACCENT }, Hit::End));
                     for (key, words, colour, what) in buttons {
@@ -672,28 +672,28 @@ impl Picker {
                     }
                 }
                 Item::New => {
-                    c.put(r, x, end, "새 세션", ACCENT, Color::Background, flags::BOLD);
+                    c.put(r, x, end, t().new_session, ACCENT, Color::Background, flags::BOLD);
                     r += 1;
-                    let name = if self.query.trim().is_empty() { "이름: 번호로".to_owned() } else { format!("이름: {}", self.query.trim()) };
+                    let name = if self.query.trim().is_empty() { t().name_by_number.to_owned() } else { (t().name_is)(self.query.trim()) };
                     c.put(r, x, end, &name, DIM, Color::Background, 0);
                     r += 3;
-                    c.ribbon(r, x, end, "Enter", "만들기", ACCENT, Some(Hit::New));
+                    c.ribbon(r, x, end, "Enter", t().make, ACCENT, Some(Hit::New));
                 }
             }
         }
         // The keys, as ribbons along the bottom: with their words when they fit, else the keys
         // alone.
-        let back = if self.current.is_some() { "돌아가기" } else { "닫기" };
+        let back = if self.current.is_some() { t().back } else { t().close };
         let keys = [
-            ("↑↓", "고르기", None),
-            ("Enter", "이 창", Some(Hit::Here)),
-            ("⇧Enter", "새 창", Some(Hit::Open)),
-            ("Tab", "채우기", None),
-            ("^Tab", "설정", Some(Hit::Tab(Tab::Settings))),
-            ("^N", "새로", Some(Hit::New)),
-            ("^R", "이름", Some(Hit::Rename)),
-            ("^X", "끝내기", Some(Hit::End)),
-            ("^D", "모두", Some(Hit::EndOthers)),
+            ("↑↓", t().choose, None),
+            ("Enter", t().this_window, Some(Hit::Here)),
+            ("⇧Enter", t().new_window, Some(Hit::Open)),
+            ("Tab", t().fill, None),
+            ("^Tab", t().settings, Some(Hit::Tab(Tab::Settings))),
+            ("^N", t().new_short, Some(Hit::New)),
+            ("^R", t().name_short, Some(Hit::Rename)),
+            ("^X", t().end, Some(Hit::End)),
+            ("^D", t().all_short, Some(Hit::EndOthers)),
             ("Esc", back, Some(Hit::Back)),
         ];
         // All with their words; else without the two the screen tells otherwise; else keys alone.

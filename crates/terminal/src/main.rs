@@ -9,6 +9,7 @@ mod find;
 mod font;
 mod ime;
 mod keys;
+mod lang;
 mod links;
 mod menu;
 mod mouse;
@@ -290,7 +291,7 @@ impl App {
         if !self.unseen || self.picker.is_some() {
             return None;
         }
-        let text = "새 출력 ↓".to_owned();
+        let text = lang::t().new_output.to_owned();
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
         let (bw, bh) = self.buffer_size();
@@ -688,7 +689,7 @@ impl App {
 
     fn set_title(&mut self) {
         let title = match () {
-            _ if self.picker.is_some() => "터미널 세션".to_owned(),
+            _ if self.picker.is_some() => lang::t().picker_title.to_owned(),
             _ if self.title.is_empty() => self.name.clone(),
             _ => format!("{} — {}", self.name, self.title),
         };
@@ -807,7 +808,7 @@ impl App {
                 }
             }
             Notice::Notify { title, body } => self.notify(title, body),
-            Notice::Bell => self.notify(String::new(), "벨".into()),
+            Notice::Bell => self.notify(String::new(), lang::t().bell.into()),
             Notice::Redrawn(done) => {
                 if let Some(picker) = &mut self.picker {
                     picker.redrawn(done);
@@ -1166,6 +1167,7 @@ impl App {
         self.fonts.line = config.line_height;
         let wrap = (config.wrap != self.config.wrap).then_some(!config.wrap);
         self.palette = config.palette.clone();
+        lang::set(lang::resolve(&config.language));
         self.config = config;
         self.send_colors();
         if let Some(unwrap) = wrap {
@@ -1990,6 +1992,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     for w in &warnings {
         eprintln!("subline-terminal: {}: {w}", config::path().display());
     }
+    lang::set(lang::resolve(&config.language));
     let font_size = config.size;
     let wrap = config.wrap;
     let daemon = proto::connect_or_start()?;

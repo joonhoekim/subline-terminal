@@ -486,6 +486,22 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
 }
 
 #[test]
+fn the_language_set_changes_the_words_at_once() {
+    let Some((mut rig, win)) = shell("lang") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::L]);
+    win.until("Korean", |s| picker_rows(s).iter().any(|r| r.contains("╭─ 세션 ─ 설정")));
+    rig.configure("language = \"en\"");
+    win.until("English", |s| picker_rows(s).iter().any(|r| r.contains("╭─ Sessions ─ Settings")) && picker_rows(s).iter().any(|r| r.contains("shown in this window")));
+    rig.shot("lang-en");
+    rig.chord(&[key::CTRL, key::TAB]);
+    win.until("the settings in English", |s| picker_rows(s).iter().any(|r| r.contains("── Text")));
+    rig.shot("lang-en-settings");
+    rig.configure("language = \"ja\"");
+    win.until("Japanese", |s| picker_rows(s).iter().any(|r| r.contains("セッション")));
+    rig.shot("lang-ja-settings");
+}
+
+#[test]
 fn config_check_and_schema() {
     let Some(rig) = Rig::start("check") else { return };
     rig.configure("size = 200\nfnt = 1\n");

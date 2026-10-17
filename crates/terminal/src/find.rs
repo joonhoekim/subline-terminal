@@ -14,10 +14,10 @@ impl Find {
     pub fn label(&self) -> String {
         let count = match (self.query.is_empty(), self.matches.len()) {
             (true, _) => String::new(),
-            (false, 0) => "  없음".into(),
+            (false, 0) => crate::lang::t().find_none.into(),
             (false, n) => format!("  {}/{n}", self.current + 1),
         };
-        format!("찾기: {}▏{count}", self.query)
+        (crate::lang::t().find_label)(&self.query, &count)
     }
 
     pub fn shown(&self) -> Option<Match> {
