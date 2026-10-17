@@ -210,6 +210,8 @@ pub struct Label {
     pub bg: Rgb,
     pub fg: Rgb,
     pub bold: bool,
+    /// The patch's opacity.
+    pub alpha: f32,
 }
 
 /// Where the grid starts and how big a cell is, in buffer pixels.
@@ -463,7 +465,7 @@ impl Renderer {
         let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
         for label in labels {
             let (x, y, w, h) = label.rect;
-            self.rect(label.rect, label.bg);
+            self.quad(label.rect, [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
             let text_w = unicode_width::UnicodeWidthStr::width(label.text.as_str()) as f32 * fonts.cell_width;
             let at = (x + ((w - text_w) / 2.0).max(0.0), y + (h - fonts.cell_height) / 2.0);
             let mut col = 0.0;

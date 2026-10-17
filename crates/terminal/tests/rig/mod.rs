@@ -31,7 +31,7 @@ pub struct Rig {
     /// The display, logical pixels.
     pub display: (f64, f64),
     /// Where the latest window lies on the display, logical pixels.
-    origin: (f64, f64),
+    pub origin: (f64, f64),
     _one: MutexGuard<'static, ()>,
 }
 
@@ -182,15 +182,34 @@ impl Rig {
             .spawn()
             .unwrap();
         let win = Win { probe, child };
-        let s = win.until("a frame", |s| s["frames"].as_u64() > Some(0));
+        win.until("a frame", |s| s["frames"].as_u64() > Some(0));
         wait("the window focused", || self.window().map(|_| ()));
-        // The pointer, moved onto the window's middle, tells where the window lies.
-        let (w, h) = (s["size"][0].as_f64().unwrap(), s["size"][1].as_f64().unwrap());
-        let target = (self.display.0 - w / 2.0, self.display.1 - h / 2.0);
-        self.pointer_to(target);
-        let s = win.until("the pointer seen", |s| s["pointer"][0].as_f64() != Some(0.0));
-        self.origin = (target.0 - s["pointer"][0].as_f64().unwrap(), target.1 - s["pointer"][1].as_f64().unwrap());
+        self.locate(&win);
         win
+    }
+
+    /// Where the window lies now, as the pointer moved onto its middle tells (the compositor
+    /// lifts a window whose cursor is behind the on-screen keyboard).
+    pub fn locate(&mut self, win: &Win) {
+        self.settle();
+        let s = win.state().unwrap();
+        let (w, h) = (s["size"][0].as_f64().unwrap(), s["size"][1].as_f64().unwrap());
+        let target = ((self.display.0 - w / 2.0).round(), (self.display.1 - h / 2.0).round());
+        // Off it a little and back, so the window hears a move whatever it heard last.
+        let x = |s: &Value| s["pointer"][0].as_f64().unwrap();
+        let was = x(&win.state().unwrap());
+        self.pointer_to((target.0 + 3.0, target.1));
+        let deadline = Instant::now() + Duration::from_millis(500);
+        let off = loop {
+            let s = win.state().unwrap();
+            if x(&s) != was || Instant::now() > deadline {
+                break x(&s);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        self.pointer_to(target);
+        let s = win.until("the pointer seen", |s| x(s) == off - 3.0);
+        self.origin = (target.0 - s["pointer"][0].as_f64().unwrap(), target.1 - s["pointer"][1].as_f64().unwrap());
     }
 
     fn try_ipc(&self, request: Value) -> std::io::Result<Value> {

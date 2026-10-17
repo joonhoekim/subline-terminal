@@ -17,6 +17,7 @@ mod probe;
 mod render;
 mod scale;
 mod scroll;
+mod scrollbar;
 mod selection;
 
 use std::{io, os::unix::net::UnixStream, time::Duration};
@@ -100,6 +101,8 @@ struct Pinch {
 }
 
 const MAX_ZOOM: f32 = 4.0;
+/// How long the scrollbar stays after the view stops.
+const BAR_LINGER: Duration = Duration::from_millis(1200);
 /// A blinking cursor's half period.
 const BLINK: Duration = Duration::from_millis(530);
 /// The title bar's height, logical pixels, when the window draws one.
@@ -178,6 +181,11 @@ struct App {
     unseen: bool,
     /// The find bar, while it is up.
     find: Option<find::Find>,
+    /// The prompts' lines up from the bottom, for the scrollbar's ticks.
+    prompt_lines: Vec<usize>,
+    /// The scrollbar's thumb held, this far below its top (buffer pixels); when it goes away.
+    bar_drag: Option<f32>,
+    bar_until: Option<std::time::Instant>,
     /// A jump to a prompt waiting for the daemon's prompts: up, or down.
     pending_jump: Option<bool>,
     scroller: scroll::Scroller,
@@ -263,7 +271,7 @@ impl App {
         let (bw, bh) = self.buffer_size();
         let margin = 2.0 * self.config.padding * self.scale as f32;
         let rect = (bw as f32 - w - margin, bh as f32 - h - margin, w, h);
-        Some(render::Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true })
+        Some(render::Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true, alpha: 1.0 })
     }
 
     /// The title bar the window draws itself with `window.decorations = "client"`, buffer pixels.
@@ -283,14 +291,87 @@ impl App {
         let (w, _) = self.buffer_size();
         let p = &self.palette;
         let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
-        let title = render::Label { text: self.window_title.clone(), rect: (0.0, 0.0, w as f32 - h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: false };
-        let close = render::Label { text: "×".into(), rect: (w as f32 - h, 0.0, h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: true };
+        let title = render::Label { text: self.window_title.clone(), rect: (0.0, 0.0, w as f32 - h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: false, alpha: 1.0 };
+        let close = render::Label { text: "×".into(), rect: (w as f32 - h, 0.0, h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: true, alpha: 1.0 };
         Some((title, close))
     }
 
     fn labels(&self) -> Vec<render::Label> {
         let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
-        bar.chain(self.badge()).chain(self.find_bar()).collect()
+        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.find_bar()).collect()
+    }
+
+    /// The scrollbar, while scrolling, looking back or a little after.
+    fn scrollbar(&self) -> Option<scrollbar::Bar> {
+        let screen = self.screen.as_ref().filter(|s| self.picker.is_none() && s.history > 0 && !s.modes.alt_screen)?;
+        let shown = self.offset > 0
+            || self.scroller.is_moving()
+            || self.bar_drag.is_some()
+            || self.bar_until.is_some_and(|t| t > std::time::Instant::now());
+        if !shown {
+            return None;
+        }
+        let s = self.scale as f32;
+        let (bw, bh) = self.buffer_size();
+        let (w, margin) = ((6.0 * s).round(), (3.0 * s).round());
+        let top = self.bar_height() + margin;
+        Some(scrollbar::Bar {
+            track: (bw as f32 - w - margin, top, w, bh as f32 - top - margin),
+            history: screen.history,
+            rows: (screen.rows - screen.above) as usize,
+            min_thumb: 24.0 * s,
+        })
+    }
+
+    /// The lines up the view is, part of one too.
+    fn lines_up(&self) -> f64 {
+        self.scroller.px.clamp(0.0, self.max_scroll()) / self.fonts.cell_height as f64
+    }
+
+    fn scrollbar_labels(&self) -> Vec<render::Label> {
+        let Some(bar) = self.scrollbar() else { return Vec::new() };
+        let p = &self.palette;
+        let (x, _, w, _) = bar.track;
+        let s = self.scale as f32;
+        let patch = |rect, bg, alpha| render::Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
+        let mut out = Vec::new();
+        let tick = |y: f32| (x - 3.0 * s, (y - s).round(), w + 3.0 * s, (2.0 * s).max(1.0));
+        out.extend(self.prompt_lines.iter().map(|&l| patch(tick(bar.tick(l)), p.foreground, 0.5)));
+        if let Some(find) = &self.find {
+            for (i, m) in find.matches.iter().enumerate() {
+                let current = i == find.current;
+                out.push(patch(tick(bar.tick(m.line)), if current { p.cursor } else { p.rgb(subline_terminal_proto::Color::Indexed(3)) }, 1.0));
+            }
+        }
+        let (top, height) = bar.thumb(self.lines_up());
+        out.push(patch((x, top, w, height), p.foreground, if self.bar_drag.is_some() { 0.8 } else { 0.45 }));
+        out
+    }
+
+    /// A press at a surface point on the scrollbar takes the thumb (at once to there, off it);
+    /// false when it is not on it.
+    fn bar_grab(&mut self, (x, y): (f64, f64)) -> bool {
+        let Some(bar) = self.scrollbar() else { return false };
+        let s = self.scale;
+        let (bx, by) = ((x * s) as f32, (y * s) as f32);
+        let (tx, ty, _, th) = bar.track;
+        if bx < tx - 18.0 * s as f32 || by < ty || by > ty + th {
+            return false;
+        }
+        let (top, height) = bar.thumb(self.lines_up());
+        let grab = if by >= top && by <= top + height { by - top } else { height / 2.0 };
+        self.bar_drag = Some(grab);
+        self.bar_drag_to(y);
+        true
+    }
+
+    fn bar_drag_to(&mut self, y: f64) {
+        let (Some(bar), Some(grab)) = (self.scrollbar(), self.bar_drag) else { return };
+        let up = bar.up_at((y * self.scale) as f32 - grab);
+        self.scroller.jump(up * self.fonts.cell_height as f64 - self.scroller.px, self.max_scroll());
+        self.follow_scroll();
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 
     /// The find bar at the top right while finding.
@@ -301,7 +382,7 @@ impl App {
         let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 + 2.0) * cw).max(24.0 * cw).min(bw as f32);
         let pad = self.config.padding * self.scale as f32;
         let p = &self.palette;
-        Some(render::Label { text, rect: (bw as f32 - w - pad, pad + self.bar_height(), w, ch * 1.6), bg: p.rgb(subline_terminal_proto::Color::Indexed(8)), fg: p.foreground, bold: false })
+        Some(render::Label { text, rect: (bw as f32 - w - pad, pad + self.bar_height(), w, ch * 1.6), bg: p.rgb(subline_terminal_proto::Color::Indexed(8)), fg: p.foreground, bold: false, alpha: 1.0 })
     }
 
     /// Keys while the find bar is up.
@@ -413,7 +494,10 @@ impl App {
         let grid = self.grid();
         let size = self.buffer_size();
         let layout = self.layout();
-        if let Some(c) = self.screen.as_ref().map(|s| s.cursor) {
+        // The cursor told to the input method (and the compositor, which may lift the window to
+        // keep it above an on-screen keyboard) only while it is in sight: looking back in the
+        // history it is far below the window.
+        if let Some(c) = self.screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.offset == 0) {
             let s = self.scale as f32;
             let x = (layout.origin.0 + c.col as f32 * layout.cell.0) / s;
             let above = self.screen.as_ref().map_or(0.0, |s| s.above as f32);
@@ -538,7 +622,11 @@ impl App {
                     self.changed(qh);
                 }
             }
-            Notice::Prompts(prompts) => self.jump_to_prompt(prompts),
+            Notice::Prompts(prompts) => {
+                self.prompt_lines = prompts.clone();
+                self.jump_to_prompt(prompts);
+                self.changed(qh);
+            }
             Notice::CommandOutput(text) => self.set_clipboard(text),
             Notice::Cwd(cwd) => {
                 let mut new = std::process::Command::new(&self.exe.0);
@@ -1027,6 +1115,11 @@ impl App {
 
     /// Asks the daemon for the lines the scroller has come to.
     fn follow_scroll(&mut self) {
+        if self.scrollbar().is_none() {
+            // The bar comes up: with the prompts' ticks.
+            self.send(Request::Prompts);
+        }
+        self.bar_until = Some(std::time::Instant::now() + BAR_LINGER);
         let lines = (self.scroller.px.clamp(0.0, self.max_scroll()) / self.fonts.cell_height as f64).floor() as usize;
         if lines == 0 {
             self.unseen = false;
@@ -1245,6 +1338,9 @@ impl PointerHandler for App {
                     if b == mouse::Button::Left && self.bar_press(event.position, serial) {
                         continue;
                     }
+                    if b == mouse::Button::Left && !self.on_badge(event.position) && self.bar_grab(event.position) {
+                        continue;
+                    }
                     if self.picker.is_some() || self.on_badge(event.position) {
                         if b == mouse::Button::Left {
                             self.tap(event.position);
@@ -1266,6 +1362,7 @@ impl PointerHandler for App {
                         _ => {}
                     }
                 }
+                PointerEventKind::Motion { .. } if self.bar_drag.is_some() => self.bar_drag_to(event.position.1),
                 PointerEventKind::Motion { .. } => {
                     let held = self.mouse_held.unwrap_or(mouse::Button::None);
                     let cell = self.screen_cell(event.position);
@@ -1274,6 +1371,10 @@ impl PointerHandler for App {
                     } else if self.selecting_with_pointer {
                         self.select_to(event.position);
                     }
+                }
+                PointerEventKind::Release { .. } if self.bar_drag.take().is_some() => {
+                    let qh = self.qh.clone();
+                    self.changed(&qh);
                 }
                 PointerEventKind::Release { button: b, .. } => {
                     let Some(b) = button(b) else { continue };
@@ -1330,6 +1431,7 @@ impl TouchHandler for App {
                 }
                 let (a, b) = (f.last, position);
                 self.sharp = false;
+                self.bar_drag = None;
                 self.panner.iter_mut().for_each(scroll::Scroller::reset);
                 self.pinch = Some(Pinch {
                     ids: [f.id, id],
@@ -1349,6 +1451,10 @@ impl TouchHandler for App {
         }
         self.serial = serial;
         if self.bar_press(position, serial) {
+            return;
+        }
+        if !self.on_badge(position) && self.bar_grab(position) {
+            self.finger = Some(Finger { id, start: position, last: position, moved: true, selecting: false, hold: None, into_history: false });
             return;
         }
         let hold = (self.picker.is_none())
@@ -1376,6 +1482,10 @@ impl TouchHandler for App {
             return;
         }
         let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
+        if self.bar_drag.take().is_some() {
+            let qh = self.qh.clone();
+            return self.changed(&qh);
+        }
         if let Some(hold) = finger.hold {
             self.loop_handle.remove(hold);
         }
@@ -1440,6 +1550,9 @@ impl TouchHandler for App {
                 self.pinch_moved();
             }
             return;
+        }
+        if self.bar_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
+            return self.bar_drag_to(position.1);
         }
         let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else { return };
         if f.selecting {
@@ -1633,6 +1746,9 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         asked_above: false,
         unseen: false,
         find: None,
+        prompt_lines: Vec::new(),
+        bar_drag: None,
+        bar_until: None,
         pending_jump: None,
         scroller: scroll::Scroller::default(),
         panner: Default::default(),
@@ -1652,6 +1768,15 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     app.loop_handle
         .insert_source(Timer::from_duration(Duration::from_millis(500)), |_, _, app: &mut App| {
             app.reload();
+            // The scrollbar's prompts kept up while it shows, and the bar let go after it lingered.
+            if app.scrollbar().is_some() {
+                app.send(Request::Prompts);
+            }
+            if app.bar_until.is_some_and(|t| t <= std::time::Instant::now()) {
+                app.bar_until = None;
+                let qh = app.qh.clone();
+                app.changed(&qh);
+            }
             TimeoutAction::ToDuration(Duration::from_millis(500))
         })
         .map_err(|e| io::Error::other(e.to_string()))?;

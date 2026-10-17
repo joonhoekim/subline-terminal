@@ -39,6 +39,8 @@ pub struct State {
     /// The title bar's close button, when the window draws a bar.
     pub close: Option<(f32, f32, f32, f32)>,
     pub selection: Option<String>,
+    /// The scrollbar while it shows: the thumb's top and height, logical pixels, and its ticks.
+    pub scrollbar: Option<(f32, f32, usize)>,
     /// The find bar: what is looked for, how many were found, which is shown.
     pub find: Option<(String, usize, usize)>,
     pub copied: Option<String>,
@@ -87,6 +89,11 @@ impl App {
             sharp: self.sharp,
             badge: self.badge().map(|b| logical(b.rect, self.scale)),
             close: self.bar().map(|(_, c)| logical(c.rect, self.scale)),
+            scrollbar: self.scrollbar().map(|bar| {
+                let (top, height) = bar.thumb(self.lines_up());
+                let s = self.scale as f32;
+                (top / s, height / s, self.prompt_lines.len() + self.find.as_ref().map_or(0, |f| f.matches.len()))
+            }),
             find: self.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.copied.as_ref().map(|(_, text)| text.clone()),

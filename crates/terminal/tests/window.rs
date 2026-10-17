@@ -768,21 +768,80 @@ fn a_zoomed_page_moved_past_its_top_scrolls_the_history() {
     let Some((mut rig, win)) = shell("zhist") else { return };
     rig.type_text("seq 1 300\n");
     win.until("the numbers", |s| Win::has_line(s, "300") && Win::at_prompt(s));
+    rig.locate(&win);
     let s = zoomed(&mut rig, &win);
     let zoom = f(&s["zoom"]);
     let (x, y) = middle(&s);
-    // Down a long way, slowly: to the page's top, then on into the history.
-    let pull: Vec<(f64, f64)> = (0..=30).map(|i| (x, y - 300.0 + 20.0 * i as f64)).collect();
-    rig.touch(&[&pull], 40, true);
+    // Down a long way, slowly, in the part in sight (the window may be lifted above the
+    // keyboard): to the page's top, then on into the history.
+    let top = 300.0f64.max(40.0 - rig.origin.1);
+    for _ in 0..3 {
+        let pull: Vec<(f64, f64)> = (0..=20).map(|i| (x, top + 20.0 * i as f64)).collect();
+        rig.touch(&[&pull], 40, true);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let _ = y;
     let up = win.until("back in the history", |s| s["offset"].as_u64() > Some(5) && !s["scrolling"].as_bool().unwrap());
     assert_eq!(f(&up["pan"][1]), 0.0, "the page at its top");
     assert_eq!(f(&up["zoom"]), zoom, "still zoomed");
     // Up again: the page to its bottom, then the history down to the live screen.
-    for _ in 0..4 {
-        let (x, y) = middle(&win.state().unwrap());
-        let push: Vec<(f64, f64)> = (0..=15).map(|i| (x, y + 100.0 - 15.0 * i as f64)).collect();
+    for _ in 0..10 {
+        if win.state().unwrap()["offset"] == 0 {
+            break;
+        }
+        let push: Vec<(f64, f64)> = (0..=20).map(|i| (x, top + 400.0 - 20.0 * i as f64)).collect();
         rig.touch(&[&push], 40, true);
         std::thread::sleep(Duration::from_millis(300));
     }
     win.until("the live screen", |s| s["offset"] == 0 && f(&s["scroll_px"]) == 0.0 && !s["scrolling"].as_bool().unwrap());
 }
+
+#[test]
+fn the_scrollbar_shows_where_the_view_is_and_its_thumb_drags_it() {
+    let Some((mut rig, win)) = shell("sbar") else { return };
+    std::fs::write(rig.dir.join("home/int.sh"), rig.cli(&["shell-integration", "bash"])).unwrap();
+    rig.type_text(". ~/int.sh\n");
+    rig.type_text("seq 1 200\n");
+    rig.type_text("seq 1 200\n");
+    let s = win.until("the output", |s| Win::lines(s).iter().filter(|l| *l == "200").count() == 1 && Win::at_prompt(s));
+    assert!(s["scrollbar"].is_null(), "none at the bottom, still");
+    rig.point(middle(&s));
+    rig.wheel(-400.0);
+    let up = win.until("the bar with the prompts' ticks", |s| s["scrollbar"][2].as_u64() >= Some(3));
+    let (top, height) = (f(&up["scrollbar"][0]), f(&up["scrollbar"][1]));
+    rig.shot("scrollbar");
+    // The thumb, dragged with the mouse to the top.
+    // A little in from the edge, which the compositor keeps.
+    let x = f(&up["size"][0]) - 14.0;
+    rig.point((x, top + height / 2.0));
+    rig.locate(&win);
+    rig.point((x, top + height / 2.0));
+    rig.button(true);
+    // To the top of what is in sight: the window may be lifted above the on-screen keyboard.
+    rig.point((x, 40.0 - rig.origin.1));
+    rig.button(false);
+    win.until("far up", |s| s["offset"].as_u64().unwrap() * 2 > s["history"].as_u64().unwrap() && f(&s["scrollbar"][0]) < top);
+    // A finger on the track low in sight: the thumb goes there, the view to the bottom.
+    let low = 500.0 - rig.origin.1;
+    rig.touch(&[&[(x, low - 30.0), (x, low - 15.0), (x, low), (x, low)]], 30, true);
+    let s = win.until("the bottom", |s| s["offset"] == 0);
+    assert!(!s["scrollbar"].is_null(), "still there a moment");
+    win.until("and gone after it", |s| s["scrollbar"].is_null());
+}
+
+#[test]
+fn looking_back_does_not_tell_a_cursor_out_of_sight() {
+    let Some((mut rig, win)) = shell("lift") else { return };
+    rig.type_text("seq 1 200\n");
+    win.until("x", |s| Win::at_prompt(s) && Win::has_line(s, "200"));
+    // The cursor on the bottom row lifts the window above the keyboard, as it should.
+    rig.locate(&win);
+    // The on-screen keyboard is up in the rig; a cursor told below it would lift the window,
+    // and the pointer would land elsewhere on it.
+    rig.chord(&[key::SHIFT, key::PAGEUP]);
+    win.until("looking back", |s| s["offset"].as_u64() > Some(10));
+    rig.settle();
+    rig.point((100.0, 400.0));
+    win.until("the pointer where it is", |s| s["pointer"][1] == 400.0);
+}
+
