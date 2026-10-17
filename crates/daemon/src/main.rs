@@ -56,13 +56,7 @@ struct Session {
 
 impl Session {
     fn info(&self, attached: u32) -> SessionInfo {
-        SessionInfo {
-            name: self.name.clone(),
-            title: self.title.clone(),
-            attached,
-            ended: self.ended,
-            active_ms: self.active_ms,
-        }
+        SessionInfo { name: self.name.clone(), title: self.title.clone(), attached, ended: self.ended, active_ms: self.active_ms }
     }
 
     fn resize(&mut self, size: Size) {
@@ -70,26 +64,17 @@ impl Session {
             return;
         }
         self.size = size;
-        self.term
-            .lock()
-            .resize(TermSize::new(size.cols as usize, size.rows as usize));
+        self.term.lock().resize(TermSize::new(size.cols as usize, size.rows as usize));
         let _ = self.pty.send(Msg::Resize(window_size(size)));
     }
 }
 
 fn window_size(size: Size) -> WindowSize {
-    WindowSize {
-        num_lines: size.rows,
-        num_cols: size.cols,
-        cell_width: size.cell_width,
-        cell_height: size.cell_height,
-    }
+    WindowSize { num_lines: size.rows, num_cols: size.cols, cell_width: size.cell_width, cell_height: size.cell_height }
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 struct Client {
@@ -115,17 +100,11 @@ impl Daemon {
     }
 
     fn attached(&self, id: u64) -> u32 {
-        self.clients
-            .values()
-            .filter(|c| c.session == Some(id))
-            .count() as u32
+        self.clients.values().filter(|c| c.session == Some(id)).count() as u32
     }
 
     fn list(&self) -> Vec<SessionInfo> {
-        self.sessions
-            .iter()
-            .map(|s| s.info(self.attached(s.id)))
-            .collect()
+        self.sessions.iter().map(|s| s.info(self.attached(s.id))).collect()
     }
 
     /// `wanted` if free and not empty, else the first free number.
@@ -145,51 +124,23 @@ impl Daemon {
             .expect("a free name")
     }
 
-    fn spawn(
-        &mut self,
-        name: String,
-        size: Size,
-        cwd: Option<std::path::PathBuf>,
-    ) -> io::Result<u64> {
+    fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>) -> io::Result<u64> {
         let id = self.next;
         self.next += 1;
         let options = tty::Options {
             shell: None,
             working_directory: cwd.filter(|d| d.is_dir()),
             drain_on_exit: true,
-            env: HashMap::from([
-                ("TERM".into(), "xterm-256color".into()),
-                ("COLORTERM".into(), "truecolor".into()),
-            ]),
+            env: HashMap::from([("TERM".into(), "xterm-256color".into()), ("COLORTERM".into(), "truecolor".into())]),
         };
         let pty = tty::new(&options, window_size(size), id)?;
-        let proxy = Proxy {
-            session: id,
-            events: self.events.clone(),
-        };
-        let config = Config {
-            scrolling_history: HISTORY,
-            ..Config::default()
-        };
-        let term = Arc::new(FairMutex::new(Term::new(
-            config,
-            &TermSize::new(size.cols as usize, size.rows as usize),
-            proxy.clone(),
-        )));
+        let proxy = Proxy { session: id, events: self.events.clone() };
+        let config = Config { scrolling_history: HISTORY, ..Config::default() };
+        let term = Arc::new(FairMutex::new(Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy.clone())));
         let reader = EventLoop::new(term.clone(), proxy, pty, true, false)?;
         let sender = reader.channel();
         let reader = reader.spawn();
-        self.sessions.push(Session {
-            id,
-            name,
-            title: String::new(),
-            term,
-            pty: sender,
-            reader: Some(reader),
-            size,
-            ended: None,
-            active_ms: now_ms(),
-        });
+        self.sessions.push(Session { id, name, title: String::new(), term, pty: sender, reader: Some(reader), size, ended: None, active_ms: now_ms() });
         Ok(id)
     }
 
@@ -198,10 +149,7 @@ impl Daemon {
         let Some(c) = self.clients.get(&client) else {
             return;
         };
-        let Some(s) = c
-            .session
-            .and_then(|id| self.sessions.iter().find(|s| s.id == id))
-        else {
+        let Some(s) = c.session.and_then(|id| self.sessions.iter().find(|s| s.id == id)) else {
             return;
         };
         let screen = screen::snapshot(&s.term.lock(), c.offset);
@@ -237,21 +185,13 @@ impl Daemon {
         };
         let current = self.clients.get(&client).and_then(|c| c.session);
         match request {
-            Request::Hello { .. } => reply(
-                self,
-                Notice::Hello {
-                    version: proto::VERSION,
-                },
-            ),
+            Request::Hello { .. } => reply(self, Notice::Hello { version: proto::VERSION }),
             Request::List => reply(self, Notice::Sessions(self.list())),
             Request::New { name, size, cwd } => {
                 let name = self.free_name(name.as_deref());
                 match self.spawn(name, size, cwd) {
                     Ok(id) => self.attach(client, id, size),
-                    Err(err) => reply(
-                        self,
-                        Notice::Error(format!("could not start a shell: {err}")),
-                    ),
+                    Err(err) => reply(self, Notice::Error(format!("could not start a shell: {err}"))),
                 }
             }
             Request::Attach { name, size } => match self.by_name(&name) {
@@ -265,6 +205,12 @@ impl Daemon {
                     let _ = s.pty.send(Msg::Input(bytes.into()));
                 }
             }
+            Request::Send { name, bytes } => match self.by_name(&name).and_then(|id| self.session(id)) {
+                Some(s) if s.ended.is_none() => {
+                    let _ = s.pty.send(Msg::Input(bytes.into()));
+                }
+                _ => reply(self, Notice::Error(format!("no running session {name}"))),
+            },
             Request::Resize(size) => {
                 if let Some(s) = current.and_then(|id| self.session(id)) {
                     s.resize(size);
@@ -289,10 +235,7 @@ impl Daemon {
             Request::Rename { from, to } => {
                 let to = to.trim().to_owned();
                 if to.is_empty() || self.by_name(&to).is_some() {
-                    reply(
-                        self,
-                        Notice::Error(format!("the name {to:?} is taken or empty")),
-                    );
+                    reply(self, Notice::Error(format!("the name {to:?} is taken or empty")));
                 } else if let Some(s) = self.sessions.iter_mut().find(|s| s.name == from) {
                     s.name = to.clone();
                     let id = s.id;
@@ -379,12 +322,7 @@ fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Event)>) {
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
         let d = daemon.lock().unwrap();
-        let shown: Vec<u64> = d
-            .clients
-            .iter()
-            .filter(|(_, c)| c.session.is_some_and(|s| dirty.contains(&s)))
-            .map(|(id, _)| *id)
-            .collect();
+        let shown: Vec<u64> = d.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| dirty.contains(&s))).map(|(id, _)| *id).collect();
         for client in shown {
             d.show(client);
         }
@@ -414,14 +352,7 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon.lock().unwrap().clients.insert(
-        id,
-        Client {
-            out: tx,
-            session: None,
-            offset: 0,
-        },
-    );
+    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0 });
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);
     }
@@ -444,20 +375,12 @@ fn main() {
         Ok(Some(l)) => l,
         Ok(None) => return,
         Err(err) => {
-            eprintln!(
-                "subline-terminald: {}: {err}",
-                proto::socket_path().display()
-            );
+            eprintln!("subline-terminald: {}: {err}", proto::socket_path().display());
             std::process::exit(1);
         }
     };
     let (events, received) = mpsc::channel();
-    let daemon = Arc::new(Mutex::new(Daemon {
-        sessions: Vec::new(),
-        clients: HashMap::new(),
-        next: 1,
-        events,
-    }));
+    let daemon = Arc::new(Mutex::new(Daemon { sessions: Vec::new(), clients: HashMap::new(), next: 1, events }));
     {
         let daemon = daemon.clone();
         thread::spawn(move || pump(daemon, received));

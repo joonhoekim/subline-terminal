@@ -9,12 +9,7 @@ use std::{
 
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size};
 
-const SIZE: Size = Size {
-    cols: 80,
-    rows: 24,
-    cell_width: 10,
-    cell_height: 20,
-};
+const SIZE: Size = Size { cols: 80, rows: 24, cell_width: 10, cell_height: 20 };
 
 struct Daemon {
     child: Child,
@@ -23,8 +18,7 @@ struct Daemon {
 
 impl Daemon {
     fn start(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("subline-terminal-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("subline-terminal-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_subline-terminald"))
@@ -35,32 +29,16 @@ impl Daemon {
             .spawn()
             .unwrap();
         let daemon = Self { child, dir };
-        wait("the socket", || {
-            daemon.dir.join("sock").exists().then_some(())
-        });
+        wait("the socket", || daemon.dir.join("sock").exists().then_some(()));
         daemon
     }
 
     fn client(&self) -> Client {
         let mut stream = UnixStream::connect(self.dir.join("sock")).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_millis(50)))
-            .unwrap();
-        proto::write(
-            &mut stream,
-            &Request::Hello {
-                version: proto::VERSION,
-            },
-        )
-        .unwrap();
-        let mut client = Client {
-            stream,
-            screen: None,
-            notices: Vec::new(),
-        };
-        client.until("hello", |n| {
-            matches!(n, Notice::Hello { version } if *version == proto::VERSION).then_some(())
-        });
+        stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        proto::write(&mut stream, &Request::Hello { version: proto::VERSION }).unwrap();
+        let mut client = Client { stream, screen: None, notices: Vec::new() };
+        client.until("hello", |n| matches!(n, Notice::Hello { version } if *version == proto::VERSION).then_some(()));
         client
     }
 }
@@ -100,18 +78,10 @@ impl Client {
                     }
                 }
                 Ok(None) => panic!("the daemon hung up waiting for {what}"),
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) => {}
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
                 Err(e) => panic!("{e} waiting for {what}"),
             }
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for {what}; last screen {:?}",
-                self.screen.as_ref().map(Screen::text)
-            );
+            assert!(Instant::now() < deadline, "timed out waiting for {what}; last screen {:?}", self.screen.as_ref().map(Screen::text));
         }
     }
 
@@ -146,14 +116,8 @@ fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     let daemon = Daemon::start("outlive");
     let mut a = daemon.client();
-    a.send(Request::New {
-        name: Some("work".into()),
-        size: SIZE,
-        cwd: None,
-    });
-    a.until("attached", |n| {
-        matches!(n, Notice::Attached { name } if name == "work").then_some(())
-    });
+    a.send(Request::New { name: Some("work".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "work").then_some(()));
     a.send(Request::Input(b"echo hello-$((6*7))\n".to_vec()));
     a.until_text("hello-42");
     drop(a);
@@ -161,14 +125,8 @@ fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     let mut b = daemon.client();
     let list = b.sessions();
     assert_eq!(list.len(), 1);
-    assert_eq!(
-        (list[0].name.as_str(), list[0].attached, list[0].ended),
-        ("work", 0, None)
-    );
-    b.send(Request::Attach {
-        name: "work".into(),
-        size: SIZE,
-    });
+    assert_eq!((list[0].name.as_str(), list[0].attached, list[0].ended), ("work", 0, None));
+    b.send(Request::Attach { name: "work".into(), size: SIZE });
     b.until_text("hello-42");
     b.send(Request::Input(b"echo again\n".to_vec()));
     b.until_text("again");
@@ -179,47 +137,21 @@ fn names_stay_unique_and_sessions_end() {
     let daemon = Daemon::start("names");
     let mut a = daemon.client();
     for _ in 0..2 {
-        a.send(Request::New {
-            name: Some("x".into()),
-            size: SIZE,
-            cwd: None,
-        });
-        a.until("attached", |n| {
-            matches!(n, Notice::Attached { .. }).then_some(())
-        });
+        a.send(Request::New { name: Some("x".into()), size: SIZE, cwd: None });
+        a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     }
-    a.send(Request::New {
-        name: None,
-        size: SIZE,
-        cwd: None,
-    });
-    a.until("attached", |n| {
-        matches!(n, Notice::Attached { .. }).then_some(())
-    });
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["x", "x-1", "1"]);
 
     a.send(Request::Input(b"exit 3\n".to_vec()));
-    a.until("the exit", |n| {
-        matches!(n, Notice::Exited { code: Some(3) }).then_some(())
-    });
-    let ended = a
-        .sessions()
-        .into_iter()
-        .find(|s| s.name == "1")
-        .unwrap()
-        .ended;
-    assert_eq!(
-        ended,
-        Some(Some(3)),
-        "an ended session stays listed with its code"
-    );
+    a.until("the exit", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
+    let ended = a.sessions().into_iter().find(|s| s.name == "1").unwrap().ended;
+    assert_eq!(ended, Some(Some(3)), "an ended session stays listed with its code");
 
     a.send(Request::Kill { name: "x".into() });
-    a.send(Request::Rename {
-        from: "x-1".into(),
-        to: "main".into(),
-    });
+    a.send(Request::Rename { from: "x-1".into(), to: "main".into() });
     let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["main", "1"]);
 }
@@ -228,14 +160,8 @@ fn names_stay_unique_and_sessions_end() {
 fn a_client_scrolls_through_history_on_its_own() {
     let daemon = Daemon::start("scroll");
     let mut a = daemon.client();
-    a.send(Request::New {
-        name: None,
-        size: SIZE,
-        cwd: None,
-    });
-    a.send(Request::Input(
-        b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec(),
-    ));
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
     a.until_text("line-100");
     a.send(Request::Scroll { offset: 60 });
     a.until("history", |n| match n {
@@ -244,10 +170,7 @@ fn a_client_scrolls_through_history_on_its_own() {
     });
     let text = a.screen.as_ref().unwrap().text();
     assert!(text.iter().any(|l| l == "line-30"), "{text:?}");
-    assert!(
-        !a.screen.as_ref().unwrap().cursor.visible,
-        "the cursor is below what is shown"
-    );
+    assert!(!a.screen.as_ref().unwrap().cursor.visible, "the cursor is below what is shown");
 }
 
 #[test]
@@ -268,9 +191,7 @@ fn a_client_starts_the_daemon_which_stays() {
     for entry in std::fs::read_dir("/proc").unwrap().flatten() {
         let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
         let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-        if comm.starts_with("subline-termin")
-            && environ.split(|b| *b == 0).any(|v| v == wanted.as_bytes())
-        {
+        if comm.starts_with("subline-termin") && environ.split(|b| *b == 0).any(|v| v == wanted.as_bytes()) {
             let _ = Command::new("kill").arg(entry.file_name()).status();
         }
     }

@@ -56,13 +56,7 @@ fn cell(c: &TermCell) -> Cell {
             out |= to;
         }
     }
-    Cell {
-        c: c.c,
-        extra: c.zerowidth().map(|z| z.iter().collect()),
-        fg: color(c.fg),
-        bg: color(c.bg),
-        flags: out,
-    }
+    Cell { c: c.c, extra: c.zerowidth().map(|z| z.iter().collect()), fg: color(c.fg), bg: color(c.bg), flags: out }
 }
 
 /// The screen `offset` lines up from the bottom (clamped to the history there is).
@@ -87,9 +81,7 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize) -> Screen {
             TermShape::Beam => CursorShape::Beam,
             _ => CursorShape::Block,
         },
-        visible: mode.contains(TermMode::SHOW_CURSOR)
-            && style.shape != TermShape::Hidden
-            && point.line.0 + (offset as i32) < rows as i32,
+        visible: mode.contains(TermMode::SHOW_CURSOR) && style.shape != TermShape::Hidden && point.line.0 + (offset as i32) < rows as i32,
     };
     let modes = Modes {
         app_cursor: mode.contains(TermMode::APP_CURSOR),
@@ -101,13 +93,5 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize) -> Screen {
         sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
         focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
     };
-    Screen {
-        cols: cols as u16,
-        rows: rows as u16,
-        cells,
-        cursor,
-        modes,
-        offset,
-        history,
-    }
+    Screen { cols: cols as u16, rows: rows as u16, cells, cursor, modes, offset, history }
 }

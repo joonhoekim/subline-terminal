@@ -1,0 +1,102 @@
+//! Text in cells: one monospace family (others fill in what it lacks), the cell it sets, and
+//! each cluster of a cell shaped once into glyphs placed from the cell's corner.
+
+use std::collections::HashMap;
+
+use cosmic_text::{Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight};
+
+/// Families tried in order when none is asked for.
+const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Face {
+    pub bold: bool,
+    pub italic: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Placed {
+    pub key: CacheKey,
+    /// From the cell's top left to the glyph's origin, in pixels.
+    pub x: i32,
+    pub y: i32,
+}
+
+pub struct Fonts {
+    system: FontSystem,
+    cache: SwashCache,
+    /// In pixels on the buffer.
+    pub size: f32,
+    pub cell_width: f32,
+    pub cell_height: f32,
+    shaped: HashMap<(String, Face), Vec<Placed>>,
+}
+
+impl Fonts {
+    pub fn new(family: Option<&str>, size: f32) -> Self {
+        let mut system = FontSystem::new();
+        let have = |name: &str, system: &FontSystem| system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name));
+        let family = family
+            .filter(|f| have(f, &system))
+            .map(str::to_owned)
+            .or_else(|| FAMILIES.iter().find(|f| have(f, &system)).map(|f| f.to_string()))
+            .unwrap_or_default();
+        if !family.is_empty() {
+            system.db_mut().set_monospace_family(&family);
+        }
+        let mut fonts = Self { system, cache: SwashCache::new(), size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
+        fonts.set_size(size);
+        fonts
+    }
+
+    pub fn set_size(&mut self, size: f32) {
+        self.size = size;
+        self.cell_height = (size * 1.3).round();
+        self.shaped.clear();
+        let mut buffer = Buffer::new(&mut self.system, Metrics::new(size, self.cell_height));
+        let attrs = Attrs::new().family(Family::Monospace);
+        buffer.set_text("MMMMMMMMMM", &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.system, false);
+        let width = buffer.layout_runs().next().map_or(size * 6.0, |r| r.line_w);
+        self.cell_width = (width / 10.0).round().max(1.0);
+    }
+
+    /// `text` (one cell's character and its marks) as glyphs from the cell's corner.
+    pub fn shape(&mut self, text: &str, face: Face) -> &[Placed] {
+        let key = (text.to_owned(), face);
+        if !self.shaped.contains_key(&key) {
+            let mut buffer = Buffer::new(&mut self.system, Metrics::new(self.size, self.cell_height));
+            let attrs = Attrs::new().family(Family::Monospace).weight(if face.bold { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
+                Style::Italic
+            } else {
+                Style::Normal
+            });
+            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+            buffer.shape_until_scroll(&mut self.system, false);
+            let placed = buffer
+                .layout_runs()
+                .flat_map(|run| {
+                    run.glyphs.iter().map(move |g| {
+                        let p = g.physical((0.0, run.line_y), 1.0);
+                        Placed { key: p.cache_key, x: p.x, y: p.y }
+                    })
+                })
+                .collect();
+            self.shaped.insert(key.clone(), placed);
+        }
+        &self.shaped[&key]
+    }
+
+    pub fn image(&mut self, key: CacheKey) -> Option<&SwashImage> {
+        self.cache.get_image(&mut self.system, key).as_ref()
+    }
+}
+
+/// An image as RGBA rows, and whether it carries its own colours (emoji) or is a mask to tint.
+pub fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
+    match image.content {
+        SwashContent::Mask => (image.data.iter().flat_map(|&a| [255, 255, 255, a]).collect(), false),
+        SwashContent::SubpixelMask => (image.data.chunks_exact(4).flat_map(|p| [255, 255, 255, p[0].max(p[1]).max(p[2])]).collect(), false),
+        SwashContent::Color => (image.data.clone(), true),
+    }
+}

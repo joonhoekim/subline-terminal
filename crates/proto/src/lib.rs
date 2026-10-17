@@ -41,6 +41,11 @@ pub enum Request {
     },
     /// Bytes for the attached session's program, as typed.
     Input(Vec<u8>),
+    /// Bytes for a session's program without attaching to it, as tmux's send-keys.
+    Send {
+        name: String,
+        bytes: Vec<u8>,
+    },
     Resize(Size),
     /// How many lines up from the bottom this client looks; 0 is the live screen.
     Scroll {
@@ -106,14 +111,7 @@ impl Screen {
     pub fn text(&self) -> Vec<String> {
         self.cells
             .chunks(self.cols.max(1) as usize)
-            .map(|row| {
-                row.iter()
-                    .filter(|c| c.flags & flags::WIDE_SPACER == 0)
-                    .map(|c| c.c)
-                    .collect::<String>()
-                    .trim_end()
-                    .to_owned()
-            })
+            .map(|row| row.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect::<String>().trim_end().to_owned())
             .collect()
     }
 }
@@ -191,19 +189,14 @@ pub fn socket_path() -> PathBuf {
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
-        });
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));
     state.join("subline-terminal/sock")
 }
 
 /// The socket's folder, made if missing, readable by its owner only.
 pub fn socket_dir() -> io::Result<PathBuf> {
     let path = socket_path();
-    let dir = path
-        .parent()
-        .ok_or_else(|| io::Error::other("socket path has no folder"))?
-        .to_owned();
+    let dir = path.parent().ok_or_else(|| io::Error::other("socket path has no folder"))?.to_owned();
     std::fs::create_dir_all(&dir)?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
     Ok(dir)
@@ -231,9 +224,7 @@ pub fn read<T: DeserializeOwned>(input: &mut impl Read) -> io::Result<Option<T>>
     }
     let mut body = vec![0; len];
     input.read_exact(&mut body)?;
-    postcard::from_bytes(&body)
-        .map(Some)
-        .map_err(io::Error::other)
+    postcard::from_bytes(&body).map(Some).map_err(io::Error::other)
 }
 
 /// A connection to the daemon, which says hello in the same version.
@@ -246,11 +237,7 @@ pub fn connect() -> io::Result<UnixStream> {
 pub fn connect_or_start() -> io::Result<UnixStream> {
     match UnixStream::connect(socket_path()) {
         Ok(stream) => return hello(stream),
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-            ) => {}
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {}
         Err(e) => return Err(e),
     }
     start_daemon()?;
@@ -268,9 +255,7 @@ fn hello(mut stream: UnixStream) -> io::Result<UnixStream> {
     write(&mut stream, &Request::Hello { version: VERSION })?;
     match read::<Notice>(&mut stream)? {
         Some(Notice::Hello { version }) if version == VERSION => Ok(stream),
-        Some(Notice::Hello { version }) => Err(io::Error::other(format!(
-            "the daemon speaks version {version}, this is {VERSION}"
-        ))),
+        Some(Notice::Hello { version }) => Err(io::Error::other(format!("the daemon speaks version {version}, this is {VERSION}"))),
         other => Err(io::Error::other(format!("the daemon said {other:?}"))),
     }
 }
@@ -290,10 +275,7 @@ fn daemon_program() -> PathBuf {
 /// asked can go without it.
 fn start_daemon() -> io::Result<()> {
     let mut command = Command::new(daemon_program());
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // Safety: setsid is async-signal-safe and only changes the child.
     unsafe {
         command.pre_exec(|| {
