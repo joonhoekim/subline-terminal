@@ -2,6 +2,7 @@
 //! leaves the session running; `subline-terminal attach NAME` shows it again.
 
 mod bindings;
+mod boxes;
 mod clipboard;
 mod config;
 mod find;

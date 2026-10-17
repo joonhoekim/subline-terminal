@@ -90,7 +90,7 @@ impl Rig {
         }
         // Keys as typed: subline's own Hangul composition stays out of it.
         std::fs::create_dir_all(dir.join("cfg/subline")).unwrap();
-        std::fs::write(dir.join("cfg/subline/config.toml"), "[keyboard]\ninput_method = \"external\"\n").unwrap();
+        std::fs::write(dir.join("cfg/subline/config.toml"), "[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n").unwrap();
         std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
         // What the terminal opens is written down rather than opened.

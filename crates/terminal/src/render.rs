@@ -284,6 +284,12 @@ impl Renderer {
         }
     }
 
+    fn tri(&mut self, points: [(f32, f32); 3], c: Rgb) {
+        for (px, py) in points {
+            self.vertices.extend_from_slice(&[px, py, 0.0, 0.0, c[0], c[1], c[2], 1.0, 0.0]);
+        }
+    }
+
     fn rect(&mut self, r: (f32, f32, f32, f32), c: Rgb) {
         self.quad(r, [0.0; 4], [c[0], c[1], c[2], 1.0], 0.0);
     }
@@ -369,6 +375,17 @@ impl Renderer {
                     }
                 }
                 if cell.flags & (flags::WIDE_SPACER | flags::HIDDEN) != 0 || (cell.c == ' ' && cell.extra.is_none()) {
+                    continue;
+                }
+                if cell.extra.is_none()
+                    && let Some(shapes) = crate::boxes::shapes(cell.c, (x, y, cw * width, ch))
+                {
+                    for s in shapes {
+                        match s {
+                            crate::boxes::Shape::Rect(x, y, w, h, a) => self.quad((x, y, w, h), [0.0; 4], [fg[0], fg[1], fg[2], a], 0.0),
+                            crate::boxes::Shape::Tri(p) => self.tri(p, fg),
+                        }
+                    }
                     continue;
                 }
                 let mut text = String::from(cell.c);

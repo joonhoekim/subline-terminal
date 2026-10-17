@@ -700,3 +700,20 @@ fn a_fractional_scale_draws_at_the_displays_pixels() {
     win.until("typing", |s| Win::has_line(s, "sharp"));
     rig.shot("fractional");
 }
+
+#[test]
+fn box_drawing_and_powerline_are_drawn() {
+    let Some((rig, win)) = shell("boxes") else { return };
+    std::fs::write(
+        rig.dir.join("home/boxes.txt"),
+        "┌──┬──┐ ╔══╦══╗ ┏━━┳━━┓ ╭──╮ ▁▂▃▄▅▆▇█ ░▒▓\n│ab│cd│ ║ab║cd║ ┃ab┃cd┃ │  │ ▖▗▘▙▚▛▜▝▞▟\n├──┼──┤ ╠══╬══╣ ┣━━╋━━┫ ╰──╯ ┄┅┆┇ ╱╲╳\n└──┴──┘ ╚══╩══╝ ┗━━┻━━┛  \u{e0b0}\u{e0b1}\u{e0b2}\u{e0b3}\u{e0b4}\u{e0b6} \u{e0b8}\u{e0ba}\u{e0bc}\u{e0be}\n",
+    )
+    .unwrap();
+    rig.type_text("cat ~/boxes.txt\n");
+    win.until("the boxes", |s| Win::lines(s).iter().any(|l| l.starts_with("└──┴──┘")) && Win::at_prompt(s));
+    let shot = rig.dir.join("boxes.png");
+    rig.settle();
+    rig.screenshot(&shot);
+    assert!(colours(&shot) > 2);
+    rig.shot("boxes");
+}
