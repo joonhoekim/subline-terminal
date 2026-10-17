@@ -168,6 +168,7 @@ headless로 돌려 본 것(2026-10-17): 무작위 바이트와 2만 줄을 견�
 | 1 | 확대한 채 옮기기 | "관성 패닝이 확대한 상태에선 동작하지 않아." | 고침(2026-10-17): 옮김도 스크롤처럼 가로·세로로 따로 관성과 끝의 저항·스프링을 가진다(창 시험 `a_zoomed_page_thrown_*`). 기기에서 다시 본다 |
 | 2 | flood | "ctrl + C 나 ctrl + Z 로 바로 탈출하는 건 안되네. 출력은 매우 빠르게 갱신되는 것처럼 보여." | headless에서 재 보니 Ctrl+C는 `yes`든 `timeout 5 yes`든 1초 안에 멈춘다. Ctrl+Z가 안 먹은 것은 스크립트 탓: `timeout`이 `yes`를 따로 떼어 둬서 터미널의 신호가 닿지 않았다(`--foreground`로 고침). T6의 시험이 쏟아지는 중 Ctrl+C에서 프롬프트까지를 잰다: 63~96 ms(창 시험 `ctrl_c_stops_a_flood_soon*`). 기기에서 `tools/try.sh flood`를 다시 봐야 한다 |
 | 3 | stream | "화면이 위로 올려두면 그대로 잘 있어." | 됨 |
+| 14 | stream (T6~T11 뒤) | "스트림시 고정은 안되는 걸로 보여." | 히스토리(1만 줄)가 다 찬 뒤에는 히스토리가 늘지 않아 데몬이 밀린 줄을 못 셌다. 데몬이 grid의 display offset을 1에 세워 두고 늘어난 만큼을 밀린 줄로 센다(2026-10-17 고침, 창 시험 `output_while_looking_back_with_the_history_full_*`) |
 | 4 | burst | 이상 없음 | 됨 |
 | 5 | colors | "아름답게 잘 보이는 거 같아." | 됨 |
 | 6~8 | attrs, unicode, wrap | 문제 없음 | 됨 |

@@ -748,3 +748,17 @@ fn line_height_padding_and_opacity_from_the_settings() {
         (pixel(&at, (x, y)) != [0x1e, 0x1e, 0x2e]).then_some(())
     });
 }
+
+#[test]
+fn output_while_looking_back_with_the_history_full_leaves_the_view_still() {
+    let Some((rig, win)) = shell("full") else { return };
+    rig.type_text("seq 1 12000\n");
+    let s = win.until("the numbers", |s| Win::has_line(s, "12000") && Win::at_prompt(s));
+    rig.point(middle(&s));
+    rig.wheel(-400.0);
+    let up = win.until("looking back", |s| s["offset"].as_u64() > Some(10) && s["offset"] == s["shown_offset"]);
+    rig.cli(&["send", "full", "seq 20000 20050\r"]);
+    std::thread::sleep(Duration::from_millis(1500));
+    let after = win.state().unwrap();
+    assert_eq!(Win::lines(&after), Win::lines(&up), "the view moved");
+}

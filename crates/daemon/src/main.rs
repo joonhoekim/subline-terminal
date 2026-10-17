@@ -25,7 +25,7 @@ use alacritty_terminal::{
     Term,
     event::{Event, EventListener, WindowSize},
     event_loop::{EventLoop, EventLoopSender, Msg, State as LoopState},
-    grid::Dimensions,
+    grid::{Dimensions, Scroll},
     sync::FairMutex,
     term::{Config, test::TermSize},
     vte::ansi::{Processor, StdSyncHandler},
@@ -77,6 +77,8 @@ struct Session {
     colors: proto::Colors,
     /// The folder the shell said it is in (OSC 7).
     cwd: Option<std::path::PathBuf>,
+    /// Lines scrolled into the history so far (see [`scrolled`]).
+    scrolled: u64,
 }
 
 impl Session {
@@ -100,6 +102,19 @@ impl Session {
     }
 }
 
+/// Lines the terminal has scrolled up into its history, all told, even once the history is
+/// full and the oldest go: the grid's display offset, held at 1 (the grid's own view is not
+/// used), is moved on by every line scrolled, and put back after each count.
+fn scrolled(term: &mut Term<Proxy>, total: &mut u64) -> u64 {
+    let d = term.grid().display_offset();
+    *total += d.saturating_sub(1) as u64;
+    if d != 1 && term.grid().history_size() > 0 {
+        term.scroll_display(Scroll::Bottom);
+        term.scroll_display(Scroll::Delta(1));
+    }
+    *total
+}
+
 fn window_size(size: Size) -> WindowSize {
     WindowSize { num_lines: size.rows, num_cols: size.cols, cell_width: size.cell_width, cell_height: size.cell_height }
 }
@@ -114,7 +129,9 @@ struct Client {
     offset: usize,
     above: usize,
     /// The history's length when this client was last shown it, to keep a view back in it still.
-    seen_history: usize,
+    /// The session's lines scrolled away when this client was last shown it, to keep a view
+    /// back in the history still; none when it just asked for a place.
+    seen_scrolled: Option<u64>,
 }
 
 struct Daemon {
@@ -198,6 +215,7 @@ impl Daemon {
             active_ms: now_ms(),
             colors: proto::Colors::default(),
             cwd: None,
+            scrolled: 0,
         });
         Ok(id)
     }
@@ -276,6 +294,7 @@ impl Daemon {
                 active_ms: v.active_ms,
                 colors: proto::Colors::default(),
                 cwd: None,
+                scrolled: 0,
             };
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
@@ -302,17 +321,18 @@ impl Daemon {
         let Some(c) = self.clients.get(&client) else {
             return;
         };
-        let Some(s) = c.session.and_then(|id| self.sessions.iter().find(|s| s.id == id)) else {
+        let Some(s) = c.session.and_then(|id| self.sessions.iter_mut().find(|s| s.id == id)) else {
             return;
         };
-        let term = s.term.lock();
-        let history = term.grid().history_size();
-        let offset = if c.offset > 0 { c.offset + history.saturating_sub(c.seen_history) } else { 0 };
+        let mut term = s.term.lock();
+        let scrolled = scrolled(&mut term, &mut s.scrolled);
+        let moved = c.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize);
+        let offset = if c.offset > 0 { c.offset + moved } else { 0 };
         let screen = screen::snapshot(&term, offset, c.above);
         drop(term);
         let c = self.clients.get_mut(&client).expect("looked up above");
         c.offset = screen.offset;
-        c.seen_history = screen.history;
+        c.seen_scrolled = Some(scrolled);
         let _ = c.out.send(Notice::Screen(screen));
     }
 
@@ -379,7 +399,7 @@ impl Daemon {
                 if let Some(c) = self.clients.get_mut(&client) {
                     c.offset = offset;
                     c.above = above as usize;
-                    c.seen_history = usize::MAX;
+                    c.seen_scrolled = None;
                 }
                 self.show(client);
             }
@@ -581,7 +601,7 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_history: 0 });
+    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None });
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);
     }
