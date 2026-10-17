@@ -8,7 +8,7 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 cargo build --release --manifest-path "$root/Cargo.toml"
 install -Dm755 -t "$prefix/bin" "$root/target/release/subline-terminal" "$root/target/release/subline-terminald"
 install -Dm644 "$root/tools/io.github.joonhoekim.SublineTerminal.desktop" "$data/applications/io.github.joonhoekim.SublineTerminal.desktop"
-if "$prefix/bin/subline-terminal" ls > /dev/null 2>&1 && [ -S "${SUBLINE_TERMINAL_SOCKET:-${XDG_STATE_HOME:-$HOME/.local/state}/subline-terminal/sock}" ]; then
+if pgrep -u "$(id -u)" -f "bin/subline-terminald" > /dev/null; then
     "$prefix/bin/subline-terminal" upgrade && echo "upgraded the running daemon"
 fi
 echo "installed into $prefix/bin"
