@@ -14,6 +14,7 @@ mod palette;
 mod picker;
 mod probe;
 mod render;
+mod scale;
 mod scroll;
 mod selection;
 
@@ -131,7 +132,9 @@ struct App {
     frames: u64,
     /// Logical size, and the output scale.
     size: (u32, u32),
-    scale: i32,
+    scale: f64,
+    /// Drawn at a fractional scale through a viewport, when the compositor offers it.
+    fractional: Option<scale::Fractional>,
     sent: Option<Size>,
     dirty: bool,
     frame_pending: bool,
@@ -213,7 +216,7 @@ impl App {
     }
 
     fn buffer_size(&self) -> (i32, i32) {
-        (self.size.0 as i32 * self.scale, self.size.1 as i32 * self.scale)
+        ((self.size.0 as f64 * self.scale).round() as i32, (self.size.1 as f64 * self.scale).round() as i32)
     }
 
     /// The grid that fits the window.
@@ -537,6 +540,27 @@ impl App {
             Notice::Notify { title, body } => self.notify(title, body),
             Notice::Bell => self.notify(String::new(), "벨".into()),
             Notice::Hello { .. } => {}
+        }
+    }
+
+    /// The output's scale changed: the buffer, the glyphs and the grid follow.
+    pub fn set_scale(&mut self, scale: f64, qh: &QueueHandle<Self>) {
+        if scale == self.scale || scale <= 0.0 {
+            return;
+        }
+        self.scale = scale;
+        self.resized();
+        self.set_font_size(self.font_size, qh);
+    }
+
+    /// The buffer at the window's size and scale, and the viewport showing it at the size.
+    fn resized(&mut self) {
+        let (w, h) = self.buffer_size();
+        if let Some((gpu, _)) = &self.gpu {
+            gpu.resize(w, h);
+        }
+        if let Some(f) = &self.fractional {
+            f.viewport.set_destination(self.size.0 as i32, self.size.1 as i32);
         }
     }
 
@@ -1033,16 +1057,11 @@ impl App {
 
 impl CompositorHandler for App {
     fn scale_factor_changed(&mut self, _: &Connection, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
-        if factor == self.scale || factor < 1 {
+        if self.fractional.is_some() || factor < 1 {
             return;
         }
-        self.scale = factor;
         surface.set_buffer_scale(factor);
-        if let Some((gpu, _)) = &self.gpu {
-            let (w, h) = self.buffer_size();
-            gpu.resize(w, h);
-        }
-        self.set_font_size(self.font_size, qh);
+        self.set_scale(factor as f64, qh);
     }
 
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
@@ -1096,6 +1115,9 @@ impl WindowHandler for App {
         let h = configure.new_size.1.map_or(self.size.1, |v| v.get());
         self.size = (w, h);
         let (bw, bh) = self.buffer_size();
+        if let Some(f) = &self.fractional {
+            f.viewport.set_destination(w as i32, h as i32);
+        }
         match &self.gpu {
             Some((gpu, _)) => gpu.resize(bw, bh),
             None => {
@@ -1509,6 +1531,11 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let text_inputs = globals.bind::<ZwpTextInputManagerV3, App, ime::TextInputData>(&qh, 1..=1, ime::TextInputData).ok();
     let xdg = XdgShell::bind(&globals, &qh)?;
     let surface = compositor.create_surface(&qh);
+    let fractional = globals
+        .bind::<wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, App, scale::ScaleData>(&qh, 1..=1, scale::ScaleData)
+        .ok()
+        .zip(globals.bind::<wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter, App, scale::ScaleData>(&qh, 1..=1, scale::ScaleData).ok())
+        .map(|(manager, viewporter)| scale::Fractional { _scale: manager.get_fractional_scale(&surface, &qh, scale::ScaleData), viewport: viewporter.get_viewport(&surface, &qh, scale::ScaleData) });
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
     window.set_app_id(APP_ID);
     window.set_title("subline-terminal");
@@ -1539,7 +1566,8 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         window_title: String::new(),
         frames: 0,
         size: DEFAULT_SIZE,
-        scale: 1,
+        scale: 1.0,
+        fractional,
         sent: None,
         dirty: true,
         frame_pending: false,

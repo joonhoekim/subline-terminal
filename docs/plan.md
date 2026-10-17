@@ -151,7 +151,7 @@ Ctrl+글자는 앱의 것이라(셸의 Ctrl+N은 다음 명령, vim의 Ctrl+N은
 ## T11 다듬기
 
 - 상자 그리기와 powerline 글자를 글꼴 대신 칸에 맞춰 직접 그린다(이음매 없이).
-- 분수 배율(wp_fractional_scale, viewporter): 1.25·1.5 배율 기계.
+- 분수 배율(wp_fractional_scale, viewporter): 1.25·1.5 배율 기계. 됨(2026-10-17): 컴포지터가 주면 버퍼 배율 1로 그 배율의 픽셀에 그리고 viewport로 창 크기에 맞춘다(창 시험 `a_fractional_scale_*`, 1.5배).
 - 배경 투명도, 줄 높이와 여백.
 - 화면을 바뀐 줄만 보내기(지금은 매번 보이는 칸 전부).
 

@@ -73,11 +73,11 @@ pub fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 impl Rig {
     /// None, with a word, when there is no subline to run.
     pub fn start(name: &str) -> Option<Self> {
-        Self::start_with(name, (1200, 800), 1)
+        Self::start_with(name, (1200, 800), 1.0)
     }
 
     /// On a display of `size` pixels at `scale`.
-    pub fn start_with(name: &str, size: (u32, u32), scale: u32) -> Option<Self> {
+    pub fn start_with(name: &str, size: (u32, u32), scale: f64) -> Option<Self> {
         let Some(subline) = subline() else {
             eprintln!("skipped: no subline (set $SUBLINE)");
             return None;
@@ -99,7 +99,7 @@ impl Rig {
             std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" >> \"$XDG_RUNTIME_DIR/{log}\"\n")).unwrap();
             std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
-        let mut rig = Rig { dir: dir.clone(), subline: Command::new("true").spawn().unwrap(), ipc: PathBuf::new(), touch_us: 1_000_000, windows: 0, origin: (0.0, 0.0), display: (size.0 as f64 / scale as f64, size.1 as f64 / scale as f64), _one: one };
+        let mut rig = Rig { dir: dir.clone(), subline: Command::new("true").spawn().unwrap(), ipc: PathBuf::new(), touch_us: 1_000_000, windows: 0, origin: (0.0, 0.0), display: (size.0 as f64 / scale, size.1 as f64 / scale), _one: one };
         let log = std::fs::File::create(dir.join("subline.log")).unwrap();
         rig.subline = rig
             .command(&subline)

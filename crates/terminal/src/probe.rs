@@ -59,7 +59,9 @@ pub struct State {
     pub focused: bool,
     /// Logical size and output scale.
     pub size: (u32, u32),
-    pub scale: i32,
+    pub scale: f64,
+    /// The buffer drawn, pixels.
+    pub buffer: (i32, i32),
 }
 
 impl App {
@@ -104,11 +106,12 @@ impl App {
             focused: self.focused,
             size: self.size,
             scale: self.scale,
+            buffer: self.buffer_size(),
         }
     }
 }
 
-fn logical((x, y, w, h): (f32, f32, f32, f32), scale: i32) -> (f32, f32, f32, f32) {
+fn logical((x, y, w, h): (f32, f32, f32, f32), scale: f64) -> (f32, f32, f32, f32) {
     let s = scale as f32;
     (x / s, y / s, w / s, h / s)
 }

@@ -227,7 +227,7 @@ fn ctrl_c_stops_a_flood_soon() {
 /// As on the tablet: a big display at twice the pixels.
 #[test]
 fn ctrl_c_stops_a_flood_soon_on_a_big_display() {
-    let Some(mut rig) = Rig::start_with("flood2", (2560, 1600), 2) else { return };
+    let Some(mut rig) = Rig::start_with("flood2", (2560, 1600), 2.0) else { return };
     let win = rig.open(&["new", "flood2"]);
     win.until("the prompt", Win::at_prompt);
     flood(&rig, &win);
@@ -686,4 +686,17 @@ fn a_new_window_opens_in_the_sessions_folder() {
     std::thread::sleep(Duration::from_millis(300));
     rig.type_text("pwd\n");
     win.until("in the same folder", |s| Win::lines(s).iter().any(|l| l.ends_with("/home/somewhere")));
+}
+
+#[test]
+fn a_fractional_scale_draws_at_the_displays_pixels() {
+    let Some(mut rig) = Rig::start_with("frac", (1800, 1200), 1.5) else { return };
+    let win = rig.open(&["new", "frac"]);
+    let s = win.until("the prompt at 1.5", |s| s["scale"] == 1.5 && Win::at_prompt(s));
+    let (w, h) = (f(&s["size"][0]), f(&s["size"][1]));
+    assert_eq!((f(&s["buffer"][0]), f(&s["buffer"][1])), ((w * 1.5).round(), (h * 1.5).round()));
+    assert_eq!(f(&s["cell"][1]), (14.0f64 * 1.5 * 1.3).round() / 1.5, "cells of the font at its pixels");
+    rig.type_text("echo sharp\n");
+    win.until("typing", |s| Win::has_line(s, "sharp"));
+    rig.shot("fractional");
 }
