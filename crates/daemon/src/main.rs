@@ -328,7 +328,8 @@ impl Daemon {
         let scrolled = scrolled(&mut term, &mut s.scrolled);
         let moved = c.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize);
         let offset = if c.offset > 0 { c.offset + moved } else { 0 };
-        let screen = screen::snapshot(&term, offset, c.above);
+        let mut screen = screen::snapshot(&term, offset, c.above);
+        screen.scrolled = screen.offset.saturating_sub(c.offset).min(moved);
         drop(term);
         let c = self.clients.get_mut(&client).expect("looked up above");
         c.offset = screen.offset;
@@ -572,10 +573,16 @@ fn writer(mut stream: UnixStream, notices: mpsc::Receiver<Notice>) {
         let mut batch = vec![first];
         batch.extend(notices.try_iter());
         let last_screen = batch.iter().rposition(|n| matches!(n, Notice::Screen(_)));
+        // The lines the screens left out were moved by still move the one sent.
+        let mut scrolled = 0;
         for (i, notice) in batch.into_iter().enumerate() {
             let notice = match notice {
-                Notice::Screen(_) if Some(i) != last_screen => continue,
-                Notice::Screen(screen) => {
+                Notice::Screen(s) if Some(i) != last_screen => {
+                    scrolled += s.scrolled;
+                    continue;
+                }
+                Notice::Screen(mut screen) => {
+                    screen.scrolled += std::mem::take(&mut scrolled);
                     let rows = sent.as_ref().and_then(|s| s.rows_to(&screen));
                     sent = Some(screen.clone());
                     match rows {

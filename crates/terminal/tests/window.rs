@@ -845,3 +845,24 @@ fn looking_back_does_not_tell_a_cursor_out_of_sight() {
     win.until("the pointer where it is", |s| s["pointer"][1] == 400.0);
 }
 
+
+#[test]
+fn scrolling_about_without_output_is_not_new_output() {
+    let Some((rig, win)) = shell("nonew") else { return };
+    rig.type_text("seq 1 2000\n");
+    let s = win.until("the numbers", |s| Win::has_line(s, "2000") && Win::at_prompt(s));
+    rig.point(middle(&s));
+    for _ in 0..10 {
+        rig.wheel(-300.0);
+        rig.wheel(-300.0);
+        rig.wheel(200.0);
+    }
+    for _ in 0..10 {
+        rig.wheel(300.0);
+        rig.wheel(-100.0);
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let s = win.state().unwrap();
+    assert!(s["offset"].as_u64() > Some(0));
+    assert!(s["badge"].is_null(), "no new output came");
+}

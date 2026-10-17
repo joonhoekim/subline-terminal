@@ -117,5 +117,5 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
         kitty,
         mouse_drag: mode.contains(TermMode::MOUSE_DRAG),
     };
-    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes, offset, history, above: above as u16, links }
+    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes, offset, history, above: above as u16, links, scrolled: 0 }
 }

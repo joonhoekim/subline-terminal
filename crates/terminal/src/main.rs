@@ -576,9 +576,11 @@ impl App {
             Notice::Screen(screen) => {
                 // Output arrived while looking back: the daemon kept the view still by looking
                 // further up, and the scroller follows.
-                if self.offset > 0 && screen.offset > self.offset {
-                    self.scroller.px += (screen.offset - self.offset) as f64 * self.fonts.cell_height as f64;
-                    self.offset = screen.offset;
+                // (A screen answering an older place the window has since scrolled from is no
+                // new output.)
+                if self.offset > 0 && screen.scrolled > 0 {
+                    self.scroller.px += screen.scrolled as f64 * self.fonts.cell_height as f64;
+                    self.offset += screen.scrolled;
                     self.unseen = true;
                 }
                 self.screen = Some(screen);

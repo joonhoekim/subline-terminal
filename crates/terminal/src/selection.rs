@@ -112,6 +112,7 @@ mod tests {
             history: 0,
             above: 0,
             links: Vec::new(),
+            scrolled: 0,
         }
     }
 

@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -131,6 +131,7 @@ pub struct Rows {
     pub modes: Modes,
     pub offset: usize,
     pub history: usize,
+    pub scrolled: usize,
 }
 
 impl Screen {
@@ -149,7 +150,7 @@ impl Screen {
             .filter(|(_, (a, b))| a != b)
             .map(|(i, (_, b))| (i as u16, b.to_vec()))
             .collect();
-        Some(Rows { rows, cursor: new.cursor, modes: new.modes, offset: new.offset, history: new.history })
+        Some(Rows { rows, cursor: new.cursor, modes: new.modes, offset: new.offset, history: new.history, scrolled: new.scrolled })
     }
 
     /// The rows sent again, on this screen; false when they do not fit it.
@@ -162,7 +163,7 @@ impl Screen {
             let at = i as usize * cols;
             self.cells[at..at + cols].clone_from_slice(&cells);
         }
-        (self.cursor, self.modes, self.offset, self.history) = (rows.cursor, rows.modes, rows.offset, rows.history);
+        (self.cursor, self.modes, self.offset, self.history, self.scrolled) = (rows.cursor, rows.modes, rows.offset, rows.history, rows.scrolled);
         true
     }
 }
@@ -268,6 +269,9 @@ pub struct Screen {
     pub above: u16,
     /// The hyperlinks' targets the cells point into.
     pub links: Vec<String>,
+    /// Lines new output moved this view up by since the last screen, to keep it still while it
+    /// looks back.
+    pub scrolled: usize,
 }
 
 impl Screen {
@@ -548,7 +552,7 @@ mod tests {
             .flat_map(|row| row.chars().map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }))
             .collect();
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: true, blinking: false };
-        Screen { cols, rows: text.len() as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![] }
+        Screen { cols, rows: text.len() as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 }
     }
 
     #[test]
