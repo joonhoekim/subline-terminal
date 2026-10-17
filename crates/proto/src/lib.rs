@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -85,6 +85,9 @@ pub enum Request {
     },
     /// The attached session's folder.
     Cwd,
+    /// Lines the terminal wrapped shown joined back (true) or as they wrapped; offsets, finds
+    /// and prompts are then counted in joined lines.
+    Unwrap(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

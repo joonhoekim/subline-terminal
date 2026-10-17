@@ -334,6 +334,10 @@ impl Renderer {
             for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
                 let (x, y) = (layout.origin.0 + col * cw, layout.origin.1 + (row - screen.above as f32) * ch + layout.shift);
+                // Long lines shown whole run far past the window.
+                if view.0 == 1.0 && (x + 2.0 * cw < 0.0 || x > size.0 as f32) {
+                    continue;
+                }
                 let bold = cell.flags & flags::BOLD != 0;
                 let mut fg = if bold { palette.bold(cell.fg) } else { palette.rgb(cell.fg) };
                 let mut bg = palette.rgb(cell.bg);
@@ -431,7 +435,7 @@ impl Renderer {
             gl.clear(glow::COLOR_BUFFER_BIT);
             let pad = layout.pad as i32;
             gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(0, pad, size.0, (size.1 - 2 * pad - layout.top as i32).max(0));
+            gl.scissor(pad, pad, (size.0 - 2 * pad).max(0), (size.1 - 2 * pad - layout.top as i32).max(0));
             gl.enable(glow::BLEND);
             gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));

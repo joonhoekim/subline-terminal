@@ -81,20 +81,94 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
         let line = &grid[Line(row as i32 - offset as i32 - above as i32)];
         cells.extend((0..cols).map(|col| cell(&line[Column(col)], &mut links)));
     }
-    let mode = *term.mode();
     let point = grid.cursor.point;
+    let row = (point.line.0 + offset as i32 + above as i32).clamp(0, (rows + above) as i32 - 1) as u16;
+    let shown = point.line.0 + (offset as i32) < rows as i32;
+    let cursor = cursor(term, point.column.0 as u16, row, shown);
+    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0 }
+}
+
+/// The lines as they would be with no wrapping: each run of rows the terminal wrapped, as one
+/// line from the top, by the row it starts on and how many rows it takes.
+pub fn logical<T>(term: &Term<T>) -> Vec<(Line, usize)> {
+    let grid = term.grid();
+    let (cols, rows) = (grid.columns(), grid.screen_lines() as i32);
+    let mut out: Vec<(Line, usize)> = Vec::new();
+    let mut joined = false;
+    for l in -(grid.history_size() as i32)..rows {
+        match out.last_mut() {
+            Some((_, n)) if joined => *n += 1,
+            _ => out.push((Line(l), 1)),
+        }
+        joined = grid[Line(l)][Column(cols - 1)].flags.contains(Flags::WRAPLINE);
+    }
+    out
+}
+
+/// The screen with wrapped lines joined back, `offset` of them up from the bottom and `above`
+/// more over it: as wide as its widest line (at most `widest` cells), the rows as many as the
+/// terminal's.
+pub fn unwrapped<T>(term: &Term<T>, lines: &[(Line, usize)], offset: usize, above: usize, widest: usize) -> Screen {
+    let grid = term.grid();
+    let (cols, rows) = (grid.columns(), grid.screen_lines());
+    let history = lines.len().saturating_sub(rows);
+    let offset = offset.min(history);
+    let above = above.min(history - offset);
+    // Fewer lines than rows (once joined) stand at the top, blank rows under them.
+    let shown = &lines[lines.len().saturating_sub(rows + offset + above)..lines.len() - offset];
+    let blank = TermCell::default();
+    let row_cells = |&(start, n): &(Line, usize)| {
+        (0..n).flat_map(move |k| {
+            let line = &grid[start + k as i32];
+            (0..cols).map(move |c| &line[Column(c)]).filter(|c| !c.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER))
+        })
+    };
+    let width = shown
+        .iter()
+        .map(|l| row_cells(l).enumerate().filter(|(_, c)| c.c != ' ' || c.bg != blank.bg).map(|(i, _)| i + 1).last().unwrap_or(0))
+        .max()
+        .unwrap_or(0)
+        .clamp(cols, widest.max(cols));
+    let mut cells = Vec::with_capacity(width * shown.len());
+    let mut links = Vec::new();
+    for l in shown {
+        let start = cells.len();
+        cells.extend(row_cells(l).take(width).map(|c| {
+            let mut cell = cell(c, &mut links);
+            cell.flags &= !flags::WRAPPED;
+            cell
+        }));
+        cells.resize(start + width, cell(&blank, &mut links));
+    }
+    let height = rows + above;
+    cells.resize(width * height, cell(&blank, &mut links));
+    let point = grid.cursor.point;
+    let at = shown.iter().position(|&(start, n)| point.line >= start && point.line < start + n as i32);
+    let (row, col) = match at {
+        Some(i) => (i as u16, ((point.line - shown[i].0).0 as usize * cols + point.column.0).min(width - 1) as u16),
+        None => (height as u16 - 1, 0),
+    };
+    let cursor = cursor(term, col, row, at.is_some() && offset == 0);
+    Screen { cols: width as u16, rows: height as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0 }
+}
+
+fn cursor<T>(term: &Term<T>, col: u16, row: u16, shown: bool) -> Cursor {
     let style = term.cursor_style();
-    let cursor = Cursor {
-        col: point.column.0 as u16,
-        row: (point.line.0 + offset as i32 + above as i32).clamp(0, (rows + above) as i32 - 1) as u16,
+    Cursor {
+        col,
+        row,
         shape: match style.shape {
             TermShape::Underline => CursorShape::Underline,
             TermShape::Beam => CursorShape::Beam,
             _ => CursorShape::Block,
         },
-        visible: mode.contains(TermMode::SHOW_CURSOR) && style.shape != TermShape::Hidden && point.line.0 + (offset as i32) < rows as i32,
+        visible: term.mode().contains(TermMode::SHOW_CURSOR) && style.shape != TermShape::Hidden && shown,
         blinking: style.blinking,
-    };
+    }
+}
+
+fn modes<T>(term: &Term<T>) -> Modes {
+    let mode = *term.mode();
     let kitty = [
         (TermMode::DISAMBIGUATE_ESC_CODES, kitty::DISAMBIGUATE),
         (TermMode::REPORT_EVENT_TYPES, kitty::EVENT_TYPES),
@@ -105,7 +179,7 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
     .into_iter()
     .filter(|(m, _)| mode.contains(*m))
     .fold(0, |bits, (_, b)| bits | b);
-    let modes = Modes {
+    Modes {
         app_cursor: mode.contains(TermMode::APP_CURSOR),
         app_keypad: mode.contains(TermMode::APP_KEYPAD),
         bracketed_paste: mode.contains(TermMode::BRACKETED_PASTE),
@@ -116,6 +190,43 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
         focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
         kitty,
         mouse_drag: mode.contains(TermMode::MOUSE_DRAG),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::{
+        event::VoidListener,
+        term::{Config, test::TermSize},
+        vte::ansi::{Processor, StdSyncHandler},
     };
-    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes, offset, history, above: above as u16, links, scrolled: 0 }
+
+    fn term(input: &[u8]) -> Term<VoidListener> {
+        let mut t = Term::new(Config { scrolling_history: 100, ..Config::default() }, &TermSize::new(10, 4), VoidListener);
+        Processor::<StdSyncHandler>::new().advance(&mut t, input);
+        t
+    }
+
+    #[test]
+    fn wrapped_rows_join_into_one_line_as_wide_as_it_is() {
+        let t = term(b"short\r\n0123456789abcdefghijKLM\r\n$ ");
+        let lines = logical(&t);
+        assert_eq!(lines.iter().map(|l| l.1).collect::<Vec<_>>(), [1, 3, 1]);
+        let s = unwrapped(&t, &lines, 0, 0, 1000);
+        assert_eq!(s.cols, 23);
+        assert_eq!(s.text(), ["short", "0123456789abcdefghijKLM", "$", ""]);
+        assert_eq!((s.cursor.row, s.cursor.col, s.cursor.visible), (2, 2, true));
+        assert_eq!(unwrapped(&t, &lines, 0, 0, 15).cols, 15, "no wider than asked");
+    }
+
+    #[test]
+    fn looking_back_counts_joined_lines() {
+        let t = term(b"a\r\n0123456789abcdefghij\r\nb\r\nc\r\nd\r\ne");
+        let lines = logical(&t);
+        let s = unwrapped(&t, &lines, 1, 0, 1000);
+        assert_eq!(s.history, lines.len() - 4);
+        assert_eq!(s.text(), ["0123456789abcdefghij", "b", "c", "d"]);
+        assert!(!s.cursor.visible);
+    }
 }

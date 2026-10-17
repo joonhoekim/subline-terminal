@@ -28,6 +28,11 @@ pub struct State {
     pub shown_offset: usize,
     pub history: usize,
     pub scroll_px: f64,
+    /// Long lines shown whole, how far along the view is (buffer pixels), and the screen's width
+    /// in cells.
+    pub unwrap: bool,
+    pub along_px: f64,
+    pub screen_cols: u16,
     pub scrolling: bool,
     pub alt_screen: bool,
     pub bracketed_paste: bool,
@@ -81,7 +86,10 @@ impl App {
             shown_offset: screen.map_or(0, |s| s.offset),
             history: screen.map_or(0, |s| s.history),
             scroll_px: self.scroller.px,
-            scrolling: self.scroller.is_moving() || self.panner.iter().any(crate::scroll::Scroller::is_moving) || self.finger.is_some(),
+            unwrap: self.unwrap,
+            along_px: self.hscroll.px,
+            screen_cols: screen.map_or(0, |s| s.cols),
+            scrolling: self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(crate::scroll::Scroller::is_moving) || self.finger.is_some(),
             alt_screen: screen.is_some_and(|s| s.modes.alt_screen),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
             zoom: self.zoom,

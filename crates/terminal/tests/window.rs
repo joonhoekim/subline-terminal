@@ -866,3 +866,49 @@ fn scrolling_about_without_output_is_not_new_output() {
     assert!(s["offset"].as_u64() > Some(0));
     assert!(s["badge"].is_null(), "no new output came");
 }
+
+#[test]
+fn alt_z_shows_long_lines_whole_to_move_along_sideways() {
+    let Some((mut rig, win)) = shell("unwrap") else { return };
+    rig.type_text("printf 'a%.0s' {1..300}; echo; echo short\n");
+    let s = win.until("the long line, wrapped", |s| Win::has_line(s, "short") && Win::at_prompt(s));
+    let cols = s["cols"].as_u64().unwrap() as usize;
+    assert!(Win::lines(&s).iter().any(|l| l.len() == cols && l.chars().all(|c| c == 'a')), "wrapped at {cols}");
+    rig.chord(&[key::ALT, key::Z]);
+    let s = win.until("whole", |s| s["unwrap"] == true && Win::lines(s).iter().any(|l| l.len() == 300 && l.chars().all(|c| c == 'a')));
+    assert!(s["screen_cols"].as_u64() >= Some(300));
+    rig.locate(&win);
+    let s = win.state().unwrap();
+    let (x, y) = middle(&s);
+
+    // A finger across: along the lines, the rows still.
+    let across: Vec<(f64, f64)> = (0..=10).map(|i| (x + 100.0 - 20.0 * i as f64, y + i as f64)).collect();
+    rig.touch(&[&across], 30, true);
+    let s = win.until("moved along", |s| f(&s["along_px"]) > 150.0 && !s["scrolling"].as_bool().unwrap());
+    assert_eq!(s["offset"], 0, "not up or down");
+    // Shift and the wheel go along too, and back to the start.
+    rig.point((x, y));
+    rig.key(key::SHIFT, true);
+    rig.wheel(-1e5);
+    rig.key(key::SHIFT, false);
+    win.until("back at the start", |s| f(&s["along_px"]) == 0.0);
+
+    // Typing a long line, the view follows the cursor along.
+    rig.type_text(&format!("echo {}", "b".repeat(250)));
+    win.until("along with the cursor", |s| f(&s["along_px"]) > 0.0);
+    rig.chord(&[key::CTRL, key::C]);
+    rig.chord(&[key::ALT, key::Z]);
+    win.until("wrapped again", |s| s["unwrap"] == false && f(&s["along_px"]) == 0.0 && s["screen_cols"] == s["cols"]);
+}
+
+#[test]
+fn finding_in_long_lines_shown_whole_goes_along_to_the_match() {
+    let Some((rig, win)) = shell("findlong") else { return };
+    rig.chord(&[key::ALT, key::Z]);
+    rig.type_text("printf 'a%.0s' {1..250}; echo needle; echo end\n");
+    win.until("the output", |s| Win::has_line(s, "end") && Win::at_prompt(s));
+    rig.chord(&[key::CTRL, key::SHIFT, key::F]);
+    rig.type_text("needle");
+    let s = win.until("found far along", |s| s["find"][1].as_u64() >= Some(1) && f(&s["along_px"]) > 0.0);
+    assert!(s["screen_cols"].as_u64() > Some(250));
+}

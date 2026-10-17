@@ -25,33 +25,55 @@ fn lines<T>(term: &Term<T>) -> usize {
 
 /// A row's characters and the column each starts at (a wide one's spacer has none).
 fn row<T>(term: &Term<T>, up: usize) -> (Vec<char>, Vec<u16>) {
-    let r = &term.grid()[line(term, up)];
+    text(term, (line(term, up), 1))
+}
+
+/// The characters of `n` rows from `start` as one line, and the column each starts at in it
+/// (as `screen::unwrapped` lays the cells: a wide character's leading spacer has no cell).
+fn text<T>(term: &Term<T>, (start, n): (Line, usize)) -> (Vec<char>, Vec<u16>) {
     let (mut chars, mut cols) = (Vec::new(), Vec::new());
-    for c in 0..term.grid().columns() {
-        let cell = &r[Column(c)];
-        if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-            continue;
+    let mut at = 0u16;
+    for k in 0..n {
+        let r = &term.grid()[start + k as i32];
+        for c in 0..term.grid().columns() {
+            let cell = &r[Column(c)];
+            if cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
+                continue;
+            }
+            if !cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                chars.push(cell.c);
+                cols.push(at);
+            }
+            at = at.saturating_add(1);
         }
-        chars.push(cell.c);
-        cols.push(c as u16);
     }
     (chars, cols)
 }
 
-pub fn find<T>(term: &Term<T>, query: &str) -> Vec<Match> {
+/// The lines counted from the top: each row, or each run of wrapped rows joined.
+fn units<T>(term: &Term<T>, joined: bool) -> Vec<(Line, usize)> {
+    if joined {
+        return crate::screen::logical(term);
+    }
+    (0..lines(term)).rev().map(|up| (line(term, up), 1)).collect()
+}
+
+pub fn find<T>(term: &Term<T>, query: &str, joined: bool) -> Vec<Match> {
     let fold = !query.chars().any(char::is_uppercase);
     let query: Vec<char> = query.chars().map(|c| if fold { c.to_lowercase().next().unwrap_or(c) } else { c }).collect();
     let mut found = Vec::new();
     if query.is_empty() {
         return found;
     }
-    for up in 0..lines(term) {
-        let (chars, cols) = row(term, up);
+    let units = units(term, joined);
+    for (i, &unit) in units.iter().enumerate().rev() {
+        let up = units.len() - 1 - i;
+        let (chars, cols) = text(term, unit);
         let chars: Vec<char> = chars.into_iter().map(|c| if fold { c.to_lowercase().next().unwrap_or(c) } else { c }).collect();
         let mut i = 0;
         while i + query.len() <= chars.len() {
             if chars[i..i + query.len()] == query[..] {
-                let end = cols.get(i + query.len()).copied().unwrap_or(term.grid().columns() as u16);
+                let end = cols.get(i + query.len()).copied().unwrap_or(cols[i + query.len() - 1] + 1);
                 found.push(Match { line: up, col: cols[i], len: end - cols[i] });
                 if found.len() == MOST {
                     return found;
@@ -65,14 +87,24 @@ pub fn find<T>(term: &Term<T>, query: &str) -> Vec<Match> {
     found
 }
 
-pub fn prompts<T>(term: &Term<T>) -> Vec<usize> {
+pub fn prompts<T>(term: &Term<T>, joined: bool) -> Vec<usize> {
     let cols = term.grid().columns();
-    (0..lines(term))
-        .filter(|&up| {
-            let r = &term.grid()[line(term, up)];
-            (0..cols).any(|c| r[Column(c)].hyperlink().is_some_and(|h| h.uri() == PROMPT))
-        })
-        .collect()
+    let units = units(term, joined);
+    let marked = |(start, n): (Line, usize)| (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| h.uri() == PROMPT)));
+    (0..units.len()).filter(|&up| marked(units[units.len() - 1 - up])).collect()
+}
+
+/// Line `below` up from the bottom as rows: itself, or the lowest row of that joined line.
+pub fn row_below<T>(term: &Term<T>, below: usize, joined: bool) -> usize {
+    if !joined {
+        return below;
+    }
+    let units = crate::screen::logical(term);
+    let rows = term.grid().screen_lines() as i32;
+    units.len().checked_sub(below + 1).map_or(below, |i| {
+        let (start, n) = units[i];
+        (rows - 1 - (start.0 + n as i32 - 1)).max(0) as usize
+    })
 }
 
 fn wrapped<T>(term: &Term<T>, up: usize) -> bool {
@@ -82,7 +114,7 @@ fn wrapped<T>(term: &Term<T>, up: usize) -> bool {
 
 /// The output of the newest command whose prompt is at or above `below` and that wrote any.
 pub fn command_output<T>(term: &Term<T>, below: usize) -> String {
-    let prompts = prompts(term);
+    let prompts = prompts(term, false);
     for (i, &p) in prompts.iter().enumerate().filter(|(_, p)| **p >= below) {
         // The prompt's line goes on through its wrapped rows; the output is after it, up to the
         // next prompt.
@@ -136,19 +168,29 @@ mod tests {
     #[test]
     fn found_in_the_history_too_and_by_case_when_asked() {
         let t = term(b"needle 1\r\nNeedle 2\r\na\r\nb\r\nc\r\nd\r\n\xed\x95\x9cneedle");
-        let all: Vec<_> = find(&t, "needle").iter().map(|m| (m.line, m.col, m.len)).collect();
+        let all: Vec<_> = find(&t, "needle", false).iter().map(|m| (m.line, m.col, m.len)).collect();
         assert_eq!(all, [(0, 2, 6), (5, 0, 6), (6, 0, 6)], "after a wide character, the column it is drawn in");
-        assert_eq!(find(&t, "Needle").len(), 1);
+        assert_eq!(find(&t, "Needle", false).len(), 1);
     }
 
     #[test]
     fn prompts_and_the_output_between_them() {
         let input = format!("{P}ls\r\none\r\ntwo\r\n{P}true\r\n{P}echo 0123456789abc\r\n0123456789abc\r\n{P}");
         let t = term(input.as_bytes());
-        let p = prompts(&t);
+        let p = prompts(&t, false);
         assert_eq!(p.len(), 4);
         assert_eq!(p[0], 0);
         assert_eq!(command_output(&t, 0), "0123456789abc", "the newest that wrote anything");
         assert_eq!(command_output(&t, p[1] + 1), "one\ntwo", "true wrote nothing");
+    }
+
+    #[test]
+    fn joined_lines_are_found_across_their_wrap_and_counted_as_one() {
+        let t = term(b"x\r\n0123456needle\r\ny");
+        assert!(find(&t, "needle", false).is_empty(), "split by the wrap");
+        let joined: Vec<_> = find(&t, "needle", true).iter().map(|m| (m.line, m.col, m.len)).collect();
+        assert_eq!(joined, [(1, 7, 6)]);
+        assert_eq!(row_below(&t, 1, true), 1, "the joined line's lowest row");
+        assert_eq!(row_below(&t, 2, true), 3);
     }
 }

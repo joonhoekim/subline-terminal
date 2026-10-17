@@ -36,6 +36,7 @@ pub enum Kind {
     Colors,
     /// One key combination or a list of them; none turns the action off.
     Keys,
+    Bool,
 }
 
 pub struct Knob {
@@ -54,6 +55,7 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 pub const KNOBS: &[Knob] = &[
     knob("font", Kind::Text, "", "", "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono"),
     knob("size", Kind::Number { min: 6.0, max: 72.0 }, "14", "px", "The text's size, logical pixels"),
+    knob("wrap", Kind::Bool, "true", "", "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Alt+Z switches a window)"),
     knob("line_height", Kind::Number { min: 1.0, max: 2.5 }, "1.3", "×", "A row's height, times the text's size"),
     knob("colors.foreground", Kind::Color, "\"#cdd6f4\"", "", "Text"),
     knob("colors.background", Kind::Color, "\"#1e1e2e\"", "", "Behind the text"),
@@ -86,6 +88,8 @@ pub struct Config {
     pub palette: Palette,
     pub decorations: Decorations,
     pub keys: Keymap,
+    /// Long lines wrapped as the terminal wrapped them, or shown whole.
+    pub wrap: bool,
     /// Times the text's size.
     pub line_height: f32,
     /// Logical pixels.
@@ -101,6 +105,7 @@ impl Default for Config {
             palette: Palette::default(),
             decorations: Decorations::None,
             keys: Keymap::default(),
+            wrap: true,
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -204,6 +209,7 @@ impl Config {
                     _ => unreachable!("a number knob is set here"),
                 }
             }
+            (Kind::Bool, Value::Boolean(b)) => self.wrap = *b,
             (Kind::Text, Value::String(s)) => {
                 let s = s.trim();
                 self.font = (!s.is_empty()).then(|| s.to_owned());
@@ -247,6 +253,7 @@ fn kind_text(kind: Kind) -> String {
         Kind::Color => "#rrggbb".into(),
         Kind::Colors => "a list of #rrggbb".into(),
         Kind::Keys => "a key combination or a list of them".into(),
+        Kind::Bool => "true, false".into(),
     }
 }
 

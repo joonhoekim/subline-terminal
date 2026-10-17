@@ -24,6 +24,7 @@ pub enum Action {
     PreviousCommand,
     NextCommand,
     CopyOutput,
+    ToggleWrap,
 }
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
@@ -46,6 +47,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
+    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
 ];
 

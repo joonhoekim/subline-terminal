@@ -33,6 +33,8 @@ use alacritty_terminal::{
 use subline_terminal_proto::{self as proto, Notice, Request, SessionInfo, Size};
 
 const HISTORY: usize = 10_000;
+/// A joined line is shown this many cells wide at most.
+const WIDEST: usize = 2000;
 /// Output that comes close together is shown once.
 const SETTLE: Duration = Duration::from_millis(4);
 const FRAME: Duration = Duration::from_millis(16);
@@ -128,10 +130,13 @@ struct Client {
     session: Option<u64>,
     offset: usize,
     above: usize,
-    /// The history's length when this client was last shown it, to keep a view back in it still.
     /// The session's lines scrolled away when this client was last shown it, to keep a view
     /// back in the history still; none when it just asked for a place.
     seen_scrolled: Option<u64>,
+    /// Shown with wrapped lines joined back; then the row (up from the bottom) the lowest line
+    /// shown starts on, to keep a view back in the history still.
+    unwrapped: bool,
+    anchor: Option<usize>,
 }
 
 struct Daemon {
@@ -327,14 +332,35 @@ impl Daemon {
         let mut term = s.term.lock();
         let scrolled = scrolled(&mut term, &mut s.scrolled);
         let moved = c.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize);
-        let offset = if c.offset > 0 { c.offset + moved } else { 0 };
-        let mut screen = screen::snapshot(&term, offset, c.above);
-        screen.scrolled = screen.offset.saturating_sub(c.offset).min(moved);
+        let (mut screen, anchor) = if c.unwrapped && !term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+            let lines = screen::logical(&term);
+            let rows = term.grid().screen_lines();
+            let up = |l: alacritty_terminal::index::Line| (rows as i32 - 1 - l.0) as usize;
+            let offset = match c.anchor.filter(|_| c.offset > 0) {
+                Some(a) => lines.iter().filter(|(start, _)| up(*start) < a + moved).count(),
+                None => c.offset,
+            };
+            let screen = screen::unwrapped(&term, &lines, offset, c.above, WIDEST);
+            let anchor = (screen.offset > 0).then(|| up(lines[lines.len() - 1 - screen.offset].0));
+            (screen, anchor)
+        } else {
+            let offset = if c.offset > 0 { c.offset + moved } else { 0 };
+            (screen::snapshot(&term, offset, c.above), None)
+        };
+        screen.scrolled = if moved > 0 { screen.offset.saturating_sub(c.offset) } else { 0 };
         drop(term);
         let c = self.clients.get_mut(&client).expect("looked up above");
+        c.anchor = anchor;
         c.offset = screen.offset;
         c.seen_scrolled = Some(scrolled);
         let _ = c.out.send(Notice::Screen(screen));
+    }
+
+    /// Whether the client counts in joined lines (it unwrapped them, outside a full-screen
+    /// program).
+    fn joined(&self, client: u64) -> bool {
+        let Some(c) = self.clients.get(&client).filter(|c| c.unwrapped) else { return false };
+        c.session.and_then(|id| self.sessions.iter().find(|s| s.id == id)).is_some_and(|s| !s.term.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN))
     }
 
     fn tell_attached(&self, id: u64, notice: Notice) {
@@ -401,6 +427,13 @@ impl Daemon {
                     c.offset = offset;
                     c.above = above as usize;
                     c.seen_scrolled = None;
+                    c.anchor = None;
+                }
+                self.show(client);
+            }
+            Request::Unwrap(on) => {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    (c.unwrapped, c.offset, c.anchor, c.seen_scrolled) = (on, 0, None, None);
                 }
                 self.show(client);
             }
@@ -426,15 +459,21 @@ impl Daemon {
                 }
             }
             Request::Find { query } => {
-                let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::find(&s.term.lock(), &query));
+                let joined = self.joined(client);
+                let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::find(&s.term.lock(), &query, joined));
                 reply(self, Notice::Found(found.unwrap_or_default()));
             }
             Request::Prompts => {
-                let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::prompts(&s.term.lock()));
+                let joined = self.joined(client);
+                let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::prompts(&s.term.lock(), joined));
                 reply(self, Notice::Prompts(found.unwrap_or_default()));
             }
             Request::CommandOutput { below } => {
-                let text = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::command_output(&s.term.lock(), below));
+                let joined = self.joined(client);
+                let text = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| {
+                    let term = s.term.lock();
+                    lines::command_output(&term, lines::row_below(&term, below, joined))
+                });
                 reply(self, Notice::CommandOutput(text.unwrap_or_default()));
             }
             Request::Cwd => {
@@ -608,7 +647,7 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None });
+    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None });
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);
     }

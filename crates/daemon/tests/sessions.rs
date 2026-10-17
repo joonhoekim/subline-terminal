@@ -344,3 +344,25 @@ fn after_the_first_screen_only_changed_rows_go() {
     assert_eq!(whole, 0, "no whole screens once one was sent");
     assert!(!parts.is_empty() && parts.iter().all(|&n| n <= 4), "a few rows each time: {parts:?}");
 }
+
+#[test]
+fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
+    let daemon = Daemon::start("unwrap");
+    let mut a = attached(&daemon, "u");
+    a.send(Request::Unwrap(true));
+    let long = "x".repeat(200);
+    a.send(Request::Input(format!("printf '%s\\n' {long}; seq 1 60\n").into_bytes()));
+    a.until_text("60");
+    a.send(Request::Scroll { offset: 38, above: 0 });
+    let back = a.until("looking back", |n| match n {
+        Notice::Screen(s) if s.offset == 38 => Some((s.text(), s.cols)),
+        _ => None,
+    });
+    let (back, cols) = back;
+    assert!(back.iter().any(|l| *l == long) && cols >= 200, "the long line whole: {back:?}");
+    a.send(Request::Input(b"seq 100 130\n".to_vec()));
+    a.until("more output, the view still", |n| match n {
+        Notice::Screen(s) if s.offset > 38 => Some(assert_eq!(s.text(), back)),
+        _ => None,
+    });
+}

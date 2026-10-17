@@ -87,6 +87,11 @@ struct Finger {
     hold: Option<RegistrationToken>,
     /// Zoomed, the finger last went past the page's top or bottom into the history.
     into_history: bool,
+    /// Moving along sideways (long lines shown whole) rather than up and down, as it first
+    /// went.
+    sideways: Option<bool>,
+    /// Zoomed, the finger last went past the page's side along the long lines.
+    into_along: bool,
 }
 
 /// Two fingers zooming the view: where they are, and the zoom, pan, middle and distance when
@@ -191,6 +196,11 @@ struct App {
     scroller: scroll::Scroller,
     /// The zoomed page moved about by a finger, across and down, as paper: `px` is minus the pan.
     panner: [scroll::Scroller; 2],
+    /// Long lines shown whole (the daemon joins what it wrapped), and how far along the view is,
+    /// buffer pixels; the cursor followed sideways after typing.
+    unwrap: bool,
+    hscroll: scroll::Scroller,
+    follow_cursor: bool,
     wheel: f64,
     data_devices: Option<DataDeviceManagerState>,
     data_device: Option<DataDevice>,
@@ -222,7 +232,8 @@ impl App {
         };
         let pad = self.config.padding * self.scale as f32;
         let top = self.bar_height();
-        Layout { origin: (pad, pad + top), pad, top, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
+        let along = self.hscroll.px.clamp(0.0, self.max_hscroll()) as f32;
+        Layout { origin: (pad - along, pad + top), pad, top, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
     }
 
     fn buffer_size(&self) -> (i32, i32) {
@@ -252,7 +263,7 @@ impl App {
                 Start::Attach(name) => Request::Attach { name, size },
             };
             self.send(request);
-            self.send_colors();
+            self.attached_prefs();
             self.sent = Some(size);
         } else if self.picker.is_none() && self.sent != Some(size) {
             self.send(Request::Resize(size));
@@ -421,6 +432,10 @@ impl App {
     fn show_found(&mut self) {
         let Some(m) = self.find.as_ref().and_then(find::Find::shown) else { return };
         self.show_line(m.line, false);
+        if self.unwrap {
+            self.show_col(m.col as usize + m.len as usize);
+            self.show_col(m.col as usize);
+        }
     }
 
     /// Scrolls so that line `up` (up from the bottom) is in sight: at the top when asked, else
@@ -583,7 +598,11 @@ impl App {
                     self.offset += screen.scrolled;
                     self.unseen = true;
                 }
+                let cursor = (screen.cursor.visible && screen.offset == 0).then_some(screen.cursor.col as usize);
                 self.screen = Some(screen);
+                if let Some(col) = cursor.filter(|_| std::mem::take(&mut self.follow_cursor)) {
+                    self.show_col(col);
+                }
                 self.changed(qh);
             }
             Notice::Attached { name } => {
@@ -681,13 +700,13 @@ impl App {
             picker::Choice::New(name) => {
                 self.picker = None;
                 self.send(Request::New { name, size, cwd });
-                self.send_colors();
+                self.attached_prefs();
                 self.sent = Some(size);
             }
             picker::Choice::Attach(name) => {
                 self.picker = None;
                 self.send(Request::Attach { name, size });
-                self.send_colors();
+                self.attached_prefs();
                 self.sent = Some(size);
             }
             picker::Choice::Kill(name) => {
@@ -743,7 +762,7 @@ impl App {
         } else if !self.name.is_empty() {
             let name = self.name.clone();
             self.send(Request::Attach { name, size });
-            self.send_colors();
+            self.attached_prefs();
         }
     }
 
@@ -768,6 +787,47 @@ impl App {
         if let Ok(mut child) = spawned {
             std::thread::spawn(move || child.wait());
         }
+    }
+
+    /// What the session hears of this window once it is attached: its colours and how it shows
+    /// long lines.
+    fn attached_prefs(&mut self) {
+        self.send_colors();
+        if self.unwrap && self.picker.is_none() {
+            self.send(Request::Unwrap(true));
+        }
+    }
+
+    /// Long lines whole or wrapped: the view goes back to the bottom and the left.
+    fn set_unwrap(&mut self, on: bool) {
+        self.unwrap = on;
+        self.hscroll.reset();
+        self.scroller.reset();
+        self.offset = 0;
+        self.unseen = false;
+        self.send(Request::Unwrap(on));
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
+    /// The view is moved along sideways: long lines are shown whole and are wider than it.
+    fn max_hscroll(&self) -> f64 {
+        let Some(screen) = self.screen.as_ref().filter(|s| self.unwrap && !s.modes.alt_screen && self.picker.is_none()) else { return 0.0 };
+        let (bw, _) = self.buffer_size();
+        let pad = (self.config.padding * self.scale as f32) as f64;
+        (screen.cols as f64 * self.fonts.cell_width as f64 - (bw as f64 - 2.0 * pad)).max(0.0)
+    }
+
+    /// Moves along to show `col`, when it is out of sight.
+    fn show_col(&mut self, col: usize) {
+        let (bw, _) = self.buffer_size();
+        let pad = (self.config.padding * self.scale as f32) as f64;
+        let (cw, view) = (self.fonts.cell_width as f64, bw as f64 - 2.0 * pad);
+        let (x, now) = (col as f64 * cw, self.hscroll.px);
+        let to = if x < now { (x - 4.0 * cw).max(0.0) } else if x + cw > now + view { x + 4.0 * cw - view } else { return };
+        self.hscroll.jump(to - now, self.max_hscroll());
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 
     /// The window's colours to the session, which answers programs that ask with them.
@@ -824,6 +884,7 @@ impl App {
                 self.pending_jump = Some(action == Action::PreviousCommand);
                 self.send(Request::Prompts);
             }
+            Action::ToggleWrap => self.set_unwrap(!self.unwrap),
             Action::CopyOutput => {
                 let below = self.offset;
                 self.send(Request::CommandOutput { below });
@@ -892,9 +953,13 @@ impl App {
         }
         let size = if config.size != self.config.size { config.size } else { self.font_size };
         self.fonts.line = config.line_height;
+        let wrap = (config.wrap != self.config.wrap).then_some(!config.wrap);
         self.palette = config.palette.clone();
         self.config = config;
         self.send_colors();
+        if let Some(unwrap) = wrap {
+            self.set_unwrap(unwrap);
+        }
         let qh = self.qh.clone();
         self.set_font_size(size, &qh);
         self.set_title();
@@ -939,6 +1004,7 @@ impl App {
     fn typed(&mut self, bytes: Vec<u8>) {
         self.selection = None;
         self.blink_on = true;
+        self.follow_cursor = self.unwrap;
         if let Some(picker) = &mut self.picker {
             picker.typed(&String::from_utf8_lossy(&bytes));
             return;
@@ -1183,6 +1249,10 @@ impl CompositorHandler for App {
             self.follow_scroll();
             self.dirty = true;
         }
+        if self.hscroll.is_moving() {
+            self.hscroll.step(self.max_hscroll(), now);
+            self.dirty = true;
+        }
         if self.panner.iter().any(scroll::Scroller::is_moving) {
             let range = self.pan_range();
             for (p, max) in self.panner.iter_mut().zip(range) {
@@ -1395,6 +1465,13 @@ impl PointerHandler for App {
                         }
                     }
                 }
+                PointerEventKind::Axis { horizontal, vertical, .. } if self.max_hscroll() > 0.0 && (horizontal.absolute != 0.0 || self.modifiers.shift) => {
+                    // Sideways, or Shift and the wheel, along the long lines.
+                    let by = if horizontal.absolute != 0.0 { horizontal.absolute } else { vertical.absolute } * self.scale;
+                    self.hscroll.jump(by, self.max_hscroll());
+                    let qh = self.qh.clone();
+                    self.changed(&qh);
+                }
                 PointerEventKind::Axis { vertical, .. } => {
                     let lines = if vertical.discrete != 0 {
                         vertical.discrete as f64 * 3.0
@@ -1456,7 +1533,7 @@ impl TouchHandler for App {
             return;
         }
         if !self.on_badge(position) && self.bar_grab(position) {
-            self.finger = Some(Finger { id, start: position, last: position, moved: true, selecting: false, hold: None, into_history: false });
+            self.finger = Some(Finger { id, start: position, last: position, moved: true, selecting: false, hold: None, into_history: false, sideways: None, into_along: false });
             return;
         }
         let hold = (self.picker.is_none())
@@ -1474,7 +1551,7 @@ impl TouchHandler for App {
                     .ok()
             })
             .flatten();
-        self.finger = Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold, into_history: false });
+        self.finger = Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold, into_history: false, sideways: None, into_along: false });
     }
 
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, time: u32, id: i32) {
@@ -1513,7 +1590,16 @@ impl TouchHandler for App {
                 self.panner[1].reset();
                 self.panner[1].px = -self.pan.1 as f64;
             }
+            if finger.into_along {
+                self.panner[0].reset();
+                self.panner[0].px = -self.pan.0 as f64;
+            }
             self.scroller.release(time as f64 / 1000.0, now);
+            self.hscroll.release(time as f64 / 1000.0, now);
+            let qh = self.qh.clone();
+            self.changed(&qh);
+        } else if finger.moved && finger.sideways == Some(true) {
+            self.hscroll.release(time as f64 / 1000.0, std::time::Instant::now());
             let qh = self.qh.clone();
             self.changed(&qh);
         } else if finger.moved {
@@ -1570,6 +1656,7 @@ impl TouchHandler for App {
                 self.loop_handle.remove(hold);
             }
         }
+        let hmax = self.max_hscroll();
         let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
@@ -1583,6 +1670,18 @@ impl TouchHandler for App {
             for (i, d) in [dx, dy].into_iter().enumerate() {
                 self.panner[i].px = -pan[i];
                 let mut by = -d * s;
+                if i == 0 && hmax > 0.0 {
+                    // Past the page's side, along the long lines.
+                    let to = (-pan[0] + by).clamp(0.0, range[0]);
+                    let past = -pan[0] + by - to;
+                    by = to + pan[0];
+                    if let Some(f) = &mut self.finger {
+                        f.into_along = past != 0.0;
+                    }
+                    if past != 0.0 {
+                        self.hscroll.drag(past, hmax, t);
+                    }
+                }
                 if i == 1 && history {
                     let to = (-pan[1] + by).clamp(0.0, range[1]);
                     let past = -pan[1] + by - to;
@@ -1600,6 +1699,14 @@ impl TouchHandler for App {
             if history {
                 self.follow_scroll();
             }
+            let qh = self.qh.clone();
+            self.changed(&qh);
+            return;
+        }
+        let sideways = *f.sideways.get_or_insert_with(|| hmax > 0.0 && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
+        if sideways {
+            // Along the long lines, as the finger first went: following it, sliding on.
+            self.hscroll.drag(-dx * self.scale as f64, hmax, time as f64 / 1000.0);
             let qh = self.qh.clone();
             self.changed(&qh);
             return;
@@ -1655,6 +1762,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("subline-terminal: {}: {w}", config::path().display());
     }
     let font_size = config.size;
+    let wrap = config.wrap;
     let daemon = proto::connect_or_start()?;
     let reader = daemon.try_clone()?;
     let conn = Connection::connect_to_env()?;
@@ -1754,6 +1862,9 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         pending_jump: None,
         scroller: scroll::Scroller::default(),
         panner: Default::default(),
+        unwrap: !wrap,
+        hscroll: scroll::Scroller::default(),
+        follow_cursor: false,
         wheel: 0.0,
         data_devices,
         data_device: None,
