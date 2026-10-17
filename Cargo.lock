@@ -891,6 +891,7 @@ dependencies = [
  "libloading 0.9.0",
  "smithay-client-toolkit",
  "subline-terminal-proto",
+ "unicode-width",
  "wayland-client",
  "wayland-egl",
  "wayland-protocols",

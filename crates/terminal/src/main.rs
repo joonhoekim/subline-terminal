@@ -1,7 +1,9 @@
 //! subline-terminal: a window on one session that subline-terminald keeps. Closing the window
 //! leaves the session running; `subline-terminal attach NAME` shows it again.
 
+mod clipboard;
 mod font;
+mod ime;
 mod keys;
 mod palette;
 mod render;
@@ -10,6 +12,7 @@ use std::{io, os::unix::net::UnixStream, time::Duration};
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
+    data_device_manager::{DataDeviceManagerState, data_device::DataDevice},
     delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::{
@@ -37,6 +40,7 @@ use wayland_client::{
     globals::registry_queue_init,
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface},
 };
+use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
 
 use crate::{
     font::Fonts,
@@ -85,6 +89,10 @@ struct App {
     /// Lines up from the bottom this window looks, and the wheel's leftover.
     offset: usize,
     wheel: f64,
+    data_devices: Option<DataDeviceManagerState>,
+    data_device: Option<DataDevice>,
+    ime: ime::Ime,
+    text_inputs: Option<ZwpTextInputManagerV3>,
     exit: bool,
 }
 
@@ -132,12 +140,18 @@ impl App {
     fn draw(&mut self, qh: &QueueHandle<Self>) {
         let size = self.buffer_size();
         let layout = self.layout();
+        if let Some(c) = self.screen.as_ref().map(|s| s.cursor) {
+            let s = self.scale as f32;
+            let x = (layout.pad + c.col as f32 * layout.cell.0) / s;
+            let y = (layout.pad + c.row as f32 * layout.cell.1) / s;
+            self.ime.set_cursor((x as i32, y as i32, (layout.cell.0 / s) as i32, (layout.cell.1 / s) as i32));
+        }
         let Some((gpu, renderer)) = &mut self.gpu else {
             return;
         };
         let surface = self.window.wl_surface();
         surface.frame(qh, FrameCallbackData(surface.clone()));
-        renderer.draw(&gpu.gl, &mut self.fonts, &self.palette, self.screen.as_ref(), size, layout, self.focused);
+        renderer.draw(&gpu.gl, &mut self.fonts, &self.palette, self.screen.as_ref(), size, layout, self.focused, &self.ime.preedit);
         gpu.swap();
         self.frame_pending = true;
         self.dirty = false;
@@ -181,10 +195,20 @@ impl App {
     }
 
     fn key(&mut self, event: &KeyEvent) {
+        let m = self.modifiers;
+        if (m.ctrl && m.shift && matches!(event.keysym, Keysym::V | Keysym::v)) || (m.shift && event.keysym == Keysym::Insert) {
+            self.paste_clipboard();
+            return;
+        }
         let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
         let Some(bytes) = keys::encode(event.keysym, event.utf8.as_deref(), &self.modifiers, &modes) else {
             return;
         };
+        self.typed(bytes);
+    }
+
+    /// What was typed goes to the session, and the window back to the live screen.
+    fn typed(&mut self, bytes: Vec<u8>) {
         if self.offset != 0 {
             self.offset = 0;
             self.send(Request::Scroll { offset: 0 });
@@ -297,6 +321,12 @@ impl SeatHandler for App {
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             let repeat = Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| app.key(&event));
             self.keyboard = self.seats.get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), repeat).ok();
+            if let Some(manager) = &self.data_devices {
+                self.data_device = Some(manager.get_data_device(qh, &seat));
+            }
+            if let Some(manager) = &self.text_inputs {
+                self.ime.input = Some(manager.get_text_input(&seat, qh, ime::TextInputData));
+            }
         }
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seats.get_pointer(qh, &seat).ok();
@@ -405,6 +435,8 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| io::Error::other(e.to_string()))?;
 
     let compositor = CompositorState::bind(&globals, &qh)?;
+    let data_devices = DataDeviceManagerState::bind(&globals, &qh).ok();
+    let text_inputs = globals.bind::<ZwpTextInputManagerV3, App, ime::TextInputData>(&qh, 1..=1, ime::TextInputData).ok();
     let xdg = XdgShell::bind(&globals, &qh)?;
     let surface = compositor.create_surface(&qh);
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
@@ -441,6 +473,10 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         pointer: None,
         offset: 0,
         wheel: 0.0,
+        data_devices,
+        data_device: None,
+        ime: ime::Ime::default(),
+        text_inputs,
         exit: false,
     };
     while !app.exit {

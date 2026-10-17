@@ -252,7 +252,17 @@ impl Renderer {
         }
     }
 
-    pub fn draw(&mut self, gl: &glow::Context, fonts: &mut Fonts, palette: &Palette, screen: Option<&Screen>, size: (i32, i32), layout: Layout, focused: bool) {
+    pub fn draw(
+        &mut self,
+        gl: &glow::Context,
+        fonts: &mut Fonts,
+        palette: &Palette,
+        screen: Option<&Screen>,
+        size: (i32, i32),
+        layout: Layout,
+        focused: bool,
+        preedit: &str,
+    ) {
         self.vertices.clear();
         let (cw, ch) = layout.cell;
         if let Some(screen) = screen {
@@ -271,7 +281,7 @@ impl Renderer {
                 }
                 let width = if cell.flags & flags::WIDE != 0 { 2.0 } else { 1.0 };
                 let cursor_here = screen.cursor.visible && screen.cursor.row as usize * cols + screen.cursor.col as usize == i;
-                let block = cursor_here && screen.cursor.shape == CursorShape::Block && focused;
+                let block = cursor_here && screen.cursor.shape == CursorShape::Block && focused && preedit.is_empty();
                 if block {
                     bg = palette.cursor;
                     fg = palette.background;
@@ -310,6 +320,18 @@ impl Renderer {
                 if cell.flags & flags::STRIKEOUT != 0 {
                     self.rect((x, y + (ch / 2.0).round(), cw * width, line), fg);
                 }
+            }
+        }
+        if let Some(screen) = screen.filter(|_| !preedit.is_empty()) {
+            let mut x = layout.pad + screen.cursor.col as f32 * cw;
+            let y = layout.pad + screen.cursor.row as f32 * ch;
+            let line = layout.scale.max(1.0).round();
+            for c in preedit.chars() {
+                let width = unicode_width::UnicodeWidthChar::width(c).unwrap_or(1).max(1) as f32;
+                self.rect((x, y, cw * width, ch), palette.background);
+                self.glyphs(gl, fonts, &c.to_string(), Face { bold: false, italic: false }, (x, y), palette.foreground);
+                self.rect((x, y + ch - 2.0 * line, cw * width, line), palette.cursor);
+                x += cw * width;
             }
         }
         let bg = palette.background;

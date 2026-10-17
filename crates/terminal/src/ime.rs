@@ -1,0 +1,85 @@
+//! Input methods through text-input-v3: what the compositor (or ibus, fcitx) commits goes to the
+//! session as typed, and the text being composed is drawn at the cursor until then.
+
+use smithay_client_toolkit::dispatch2::Dispatch2;
+use wayland_client::{Connection, QueueHandle};
+use wayland_protocols::wp::text_input::zv3::client::{
+    zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+    zwp_text_input_v3::{ContentHint, ContentPurpose, Event, ZwpTextInputV3},
+};
+
+use crate::App;
+
+pub struct TextInputData;
+
+#[derive(Default)]
+pub struct Ime {
+    pub input: Option<ZwpTextInputV3>,
+    active: bool,
+    pending_preedit: Option<String>,
+    pending_commit: Option<String>,
+    /// Being composed, shown at the cursor.
+    pub preedit: String,
+    cursor: Option<(i32, i32, i32, i32)>,
+}
+
+impl Ime {
+    /// Where the cursor is, in surface coordinates, for the candidate window; told when it moves.
+    pub fn set_cursor(&mut self, rect: (i32, i32, i32, i32)) {
+        if self.cursor == Some(rect) {
+            return;
+        }
+        self.cursor = Some(rect);
+        if self.active
+            && let Some(input) = &self.input
+        {
+            input.set_cursor_rectangle(rect.0, rect.1, rect.2, rect.3);
+            input.commit();
+        }
+    }
+
+    fn enable(&mut self) {
+        let Some(input) = &self.input else { return };
+        self.active = true;
+        input.enable();
+        input.set_content_type(ContentHint::None, ContentPurpose::Terminal);
+        if let Some((x, y, w, h)) = self.cursor {
+            input.set_cursor_rectangle(x, y, w, h);
+        }
+        input.commit();
+    }
+
+    fn disable(&mut self) {
+        let Some(input) = &self.input else { return };
+        self.active = false;
+        self.preedit.clear();
+        input.disable();
+        input.commit();
+    }
+}
+
+impl Dispatch2<ZwpTextInputManagerV3, App> for TextInputData {
+    fn event(&self, _: &mut App, _: &ZwpTextInputManagerV3, _: <ZwpTextInputManagerV3 as wayland_client::Proxy>::Event, _: &Connection, _: &QueueHandle<App>) {}
+}
+
+impl Dispatch2<ZwpTextInputV3, App> for TextInputData {
+    fn event(&self, app: &mut App, _: &ZwpTextInputV3, event: Event, _: &Connection, qh: &QueueHandle<App>) {
+        match event {
+            Event::Enter { .. } => app.ime.enable(),
+            Event::Leave { .. } => {
+                app.ime.disable();
+                app.changed(qh);
+            }
+            Event::PreeditString { text, .. } => app.ime.pending_preedit = Some(text.unwrap_or_default()),
+            Event::CommitString { text } => app.ime.pending_commit = text,
+            Event::Done { .. } => {
+                app.ime.preedit = app.ime.pending_preedit.take().unwrap_or_default();
+                if let Some(text) = app.ime.pending_commit.take() {
+                    app.typed(text.into_bytes());
+                }
+                app.changed(qh);
+            }
+            _ => {}
+        }
+    }
+}
