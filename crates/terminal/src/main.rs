@@ -10,6 +10,7 @@ mod font;
 mod ime;
 mod keys;
 mod links;
+mod menu;
 mod mouse;
 mod palette;
 mod picker;
@@ -171,6 +172,10 @@ struct App {
     selection: Option<selection::Selection>,
     /// The left button is held over the screen, selecting.
     selecting_with_pointer: bool,
+    /// The menu up after a hold or a right click, and the press on it (an item, or beside it)
+    /// waiting for its release.
+    menu: Option<menu::Menu>,
+    menu_press: Option<Option<menu::Item>>,
     /// A button held that the program hears of, and the cell it last heard of.
     mouse_held: Option<mouse::Button>,
     mouse_cell: Option<(usize, usize)>,
@@ -317,7 +322,48 @@ impl App {
 
     fn labels(&self) -> Vec<render::Label> {
         let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
-        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.find_bar()).collect()
+        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.find_bar()).chain(self.menu_labels()).collect()
+    }
+
+    fn menu_labels(&self) -> Vec<render::Label> {
+        let p = &self.palette;
+        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
+        self.menu.iter().flat_map(|m| &m.items).map(|(item, rect)| render::Label { text: item.words().into(), rect: *rect, bg: shade(p.background, 0.16), fg: p.foreground, bold: false, alpha: 0.97 }).collect()
+    }
+
+    /// The menu at a surface point: the link there, the selection, and what is always there.
+    fn show_menu(&mut self, at: (f64, f64), link: Option<String>) {
+        let mut items: Vec<menu::Item> = link.map(menu::Item::OpenLink).into_iter().collect();
+        if self.selection.zip(self.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
+            items.push(menu::Item::Copy);
+        }
+        items.extend([menu::Item::Paste, menu::Item::NewWindow]);
+        let (bw, bh) = self.buffer_size();
+        let s = self.scale as f32;
+        let cell = (self.fonts.cell_width, self.fonts.cell_height);
+        self.menu = Some(menu::Menu::at(items, (at.0 as f32 * s, at.1 as f32 * s), cell, (bw as f32, bh as f32), self.bar_height(), s));
+        let qh = self.qh.clone();
+        self.changed(&qh);
+    }
+
+    fn menu_item_at(&self, at: (f64, f64)) -> Option<menu::Item> {
+        let s = self.scale as f32;
+        self.menu.as_ref()?.hit((at.0 as f32 * s, at.1 as f32 * s)).cloned()
+    }
+
+    /// An item of the menu done, or (none) the menu put away with the selection.
+    fn menu_do(&mut self, item: Option<menu::Item>) {
+        self.menu = None;
+        match item {
+            Some(menu::Item::OpenLink(link)) => self.open(&link),
+            Some(menu::Item::Copy) => self.copy_selection(),
+            Some(menu::Item::Paste) => self.paste_clipboard(),
+            Some(menu::Item::NewWindow) => self.send(Request::Cwd),
+            None => {}
+        }
+        self.selection = None;
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 
     /// The scrollbar, while scrolling, looking back or a little after.
@@ -968,6 +1014,10 @@ impl App {
 
     fn key(&mut self, event: &KeyEvent) {
         let m = self.modifiers;
+        if self.menu.take().is_some() {
+            let qh = self.qh.clone();
+            self.changed(&qh);
+        }
         if let Some(picker) = &mut self.picker {
             // The keys that open a page go to it while the overlay is up.
             let page = match self.config.keys.action(event.keysym, &m) {
@@ -1536,6 +1586,10 @@ impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
             self.pointer_at = event.position;
+            if matches!(event.kind, PointerEventKind::Axis { .. }) && self.menu.take().is_some() {
+                let qh = self.qh.clone();
+                self.changed(&qh);
+            }
             let button = |b: u32| match b {
                 BTN_LEFT => Some(mouse::Button::Left),
                 BTN_MIDDLE => Some(mouse::Button::Middle),
@@ -1546,6 +1600,11 @@ impl PointerHandler for App {
                 PointerEventKind::Press { button: b, serial, .. } => {
                     self.serial = serial;
                     let Some(b) = button(b) else { continue };
+                    if self.menu.is_some() {
+                        let item = self.menu_item_at(event.position);
+                        self.menu_do(item);
+                        continue;
+                    }
                     if b == mouse::Button::Left && self.bar_press(event.position, serial) {
                         continue;
                     }
@@ -1570,6 +1629,10 @@ impl PointerHandler for App {
                         }
                         mouse::Button::Left => self.click(event.position),
                         mouse::Button::Middle => self.paste_primary(),
+                        mouse::Button::Right => {
+                            let link = self.link_at(event.position);
+                            self.show_menu(event.position, link);
+                        }
                         _ => {}
                     }
                 }
@@ -1669,6 +1732,10 @@ impl TouchHandler for App {
             return;
         }
         self.serial = serial;
+        if self.menu.is_some() {
+            self.menu_press = Some(self.menu_item_at(position));
+            return;
+        }
         if self.bar_press(position, serial) {
             return;
         }
@@ -1700,6 +1767,9 @@ impl TouchHandler for App {
             self.zoom_settled();
             return;
         }
+        if let Some(press) = self.menu_press.take() {
+            return self.menu_do(press);
+        }
         let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
         if self.bar_drag.take().is_some() || self.along_drag.take().is_some() {
             let qh = self.qh.clone();
@@ -1709,19 +1779,10 @@ impl TouchHandler for App {
             self.loop_handle.remove(hold);
         }
         if finger.selecting {
-            // Held on a link and let go where it was: the link opens.
-            match self.link_at(finger.start).filter(|_| !finger.moved) {
-                Some(link) => {
-                    self.selection = None;
-                    self.open(&link);
-                    let qh = self.qh.clone();
-                    self.changed(&qh);
-                }
-                None => {
-                    self.copy_selection();
-                    self.selected();
-                }
-            }
+            // Let go: the menu, with the link when it was held on one and not moved.
+            let link = self.link_at(finger.start).filter(|_| !finger.moved);
+            self.selected();
+            self.show_menu(if finger.moved { finger.last } else { finger.start }, link);
         } else if finger.moved && self.zoom != 1.0 {
             let now = std::time::Instant::now();
             self.panner.iter_mut().for_each(|p| p.release(time as f64 / 1000.0, now));
@@ -1790,6 +1851,7 @@ impl TouchHandler for App {
             if (position.0 - f.start.0).hypot(position.1 - f.start.1) > TAP_SLOP {
                 f.moved = true;
             }
+            f.last = position;
             self.select_to(position);
             return;
         }
@@ -1989,6 +2051,8 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         last_tap: None,
         selection: None,
         selecting_with_pointer: false,
+        menu: None,
+        menu_press: None,
         mouse_held: None,
         mouse_cell: None,
         pointer_at: (0.0, 0.0),

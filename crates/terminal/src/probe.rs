@@ -44,6 +44,8 @@ pub struct State {
     /// The title bar's close button, when the window draws a bar.
     pub close: Option<(f32, f32, f32, f32)>,
     pub selection: Option<String>,
+    /// The menu's items and where each is, logical pixels.
+    pub menu: Option<Vec<(String, (f32, f32, f32, f32))>>,
     /// The scrollbar while it shows: the thumb's top and height, logical pixels, and its ticks.
     pub scrollbar: Option<(f32, f32, usize)>,
     /// The bar along the bottom while it shows: the thumb's left and width, and the track's top,
@@ -111,6 +113,7 @@ impl App {
                 (left / s, width / s, bar.track.1 / s)
             }),
             find: self.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
+            menu: self.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, self.scale))).collect()),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.copied.as_ref().map(|(_, text)| text.clone()),
             primary: self.primary_text.as_ref().map(|(_, text)| text.clone()),

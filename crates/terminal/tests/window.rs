@@ -103,7 +103,7 @@ fn output_while_looking_back_leaves_the_view_still() {
 }
 
 #[test]
-fn holding_then_dragging_selects_and_letting_go_copies() {
+fn holding_then_dragging_selects_and_the_menu_copies() {
     let Some((mut rig, win)) = shell("select") else { return };
     rig.type_text("echo alpha beta gamma\n");
     let s = win.until("the echo", |s| Win::has_line(s, "alpha beta gamma"));
@@ -111,7 +111,12 @@ fn holding_then_dragging_selects_and_letting_go_copies() {
     rig.touch(&[&[Win::cell(&s, row, 1)]], 16, false);
     win.until("the word held", |s| s["selection"] == "alpha");
     rig.touch_more(&[&[Win::cell(&s, row, 8), Win::cell(&s, row, 14)]], 30, true);
-    win.until("copied", |s| s["copied"] == "alpha beta gamma");
+    let m = win.until("the menu", |s| !s["menu"].is_null());
+    assert_eq!(menu_words(&m), ["복사", "붙여넣기", "새 창"]);
+    assert!(m["copied"].is_null(), "nothing copied before it is asked");
+    rig.shot("menu");
+    rig.tap(menu_item(&m, "복사"));
+    win.until("copied", |s| s["copied"] == "alpha beta gamma" && s["menu"].is_null() && s["selection"].is_null());
     if let Some(board) = rig.paste_board() {
         assert_eq!(board, "alpha beta gamma");
     }
@@ -652,6 +657,9 @@ fn ctrl_click_and_holding_open_links() {
     rig.touch(&[&[Win::cell(&s, here, 1)]], 16, false);
     win.until("held", |s| s["selection"] == "here");
     rig.touch_more(&[&[Win::cell(&s, here, 1)]], 16, true);
+    let m = win.until("the menu", |s| !s["menu"].is_null());
+    assert_eq!(menu_words(&m)[0], "링크 열기");
+    rig.tap(menu_item(&m, "링크 열기"));
     rig::wait("the hyperlink opened", || opened().lines().any(|l| l == "https://hyper.example/").then_some(()));
     assert!(win.state().unwrap()["copied"].is_null(), "opened, not copied");
 }
@@ -979,6 +987,17 @@ fn a_bar_along_the_bottom_shows_where_the_view_is_along_and_drags_it() {
     rig.button(false);
     win.until("back at the start", |s| f(&s["along_px"]) == 0.0);
     win.until("and the bar gone after a moment", |s| s["along_bar"].is_null());
+}
+
+fn menu_words(s: &serde_json::Value) -> Vec<String> {
+    s["menu"].as_array().map(|m| m.iter().map(|i| i[0].as_str().unwrap().to_owned()).collect()).unwrap_or_default()
+}
+
+/// The middle of a menu item, logical pixels.
+fn menu_item(s: &serde_json::Value, words: &str) -> (f64, f64) {
+    let item = s["menu"].as_array().unwrap().iter().find(|i| i[0] == words).unwrap_or_else(|| panic!("no {words:?} in {:?}", s["menu"]));
+    let r: Vec<f64> = item[1].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
 }
 
 fn picker_rows(s: &serde_json::Value) -> Vec<String> {
