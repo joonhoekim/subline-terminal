@@ -154,6 +154,11 @@ impl Atlas {
             }
             if self.y + h + 1 > ATLAS {
                 self.slots.clear();
+                // Safety: the atlas texture is bound just below.
+                unsafe {
+                    gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+                    clear_atlas(gl);
+                }
                 self.x = 0;
                 self.y = 0;
                 self.row = 0;
@@ -173,6 +178,19 @@ impl Atlas {
         });
         self.slots.insert(key, slot);
         slot
+    }
+}
+
+/// The atlas, all transparent: a stretched glyph samples the gap around it, which must be empty
+/// or it draws a box.
+///
+/// # Safety
+/// The atlas texture is bound on the current context.
+unsafe fn clear_atlas(gl: &glow::Context) {
+    let zeros = vec![0u8; (ATLAS * ATLAS * 4) as usize];
+    // Safety: as the caller promises.
+    unsafe {
+        gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA as i32, ATLAS, ATLAS, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&zeros)));
     }
 }
 
@@ -224,7 +242,7 @@ impl Renderer {
             let buffer = gl.create_buffer()?;
             let texture = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA as i32, ATLAS, ATLAS, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
+            clear_atlas(gl);
             for (p, v) in [
                 (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
                 (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
