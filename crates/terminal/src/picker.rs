@@ -207,7 +207,7 @@ impl Picker {
             },
             None => Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false },
         };
-        Screen { cols: cols as u16, rows: rows as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0 }
+        Screen { cols: cols as u16, rows: rows as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0 }
     }
 }
 

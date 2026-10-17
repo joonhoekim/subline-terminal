@@ -188,6 +188,8 @@ pub struct Layout {
     pub pad: f32,
     pub cell: (f32, f32),
     pub scale: f32,
+    /// How far down the rows are drawn: part of a line scrolled, or pulled past an end.
+    pub shift: f32,
 }
 
 impl Renderer {
@@ -272,7 +274,7 @@ impl Renderer {
             // cover its right half.
             for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
-                let (x, y) = (layout.pad + col * cw, layout.pad + row * ch);
+                let (x, y) = (layout.pad + col * cw, layout.pad + (row - screen.above as f32) * ch + layout.shift);
                 let bold = cell.flags & flags::BOLD != 0;
                 let mut fg = if bold { palette.bold(cell.fg) } else { palette.rgb(cell.fg) };
                 let mut bg = palette.rgb(cell.bg);
@@ -335,7 +337,7 @@ impl Renderer {
         }
         if let Some(screen) = screen.filter(|_| !preedit.is_empty()) {
             let mut x = layout.pad + screen.cursor.col as f32 * cw;
-            let y = layout.pad + screen.cursor.row as f32 * ch;
+            let y = layout.pad + (screen.cursor.row as f32 - screen.above as f32) * ch + layout.shift;
             let line = layout.scale.max(1.0).round();
             for c in preedit.chars() {
                 let width = unicode_width::UnicodeWidthChar::width(c).unwrap_or(1).max(1) as f32;
@@ -351,6 +353,9 @@ impl Renderer {
             gl.viewport(0, 0, size.0, size.1);
             gl.clear_color(bg[0], bg[1], bg[2], 1.0);
             gl.clear(glow::COLOR_BUFFER_BIT);
+            let pad = layout.pad as i32;
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(0, pad, size.0, (size.1 - 2 * pad).max(0));
             gl.enable(glow::BLEND);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
@@ -366,6 +371,7 @@ impl Renderer {
                 gl.vertex_attrib_pointer_f32(i as u32, n, glow::FLOAT, false, stride, offset * 4);
             }
             gl.draw_arrays(glow::TRIANGLES, 0, (self.vertices.len() / FLOATS) as i32);
+            gl.disable(glow::SCISSOR_TEST);
         }
     }
 }

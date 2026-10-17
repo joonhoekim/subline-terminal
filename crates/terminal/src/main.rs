@@ -9,6 +9,7 @@ mod keys;
 mod palette;
 mod picker;
 mod render;
+mod scroll;
 mod selection;
 
 use std::{io, os::unix::net::UnixStream, time::Duration};
@@ -122,8 +123,11 @@ struct App {
     serial: u32,
     /// What this window put on the clipboard, while it is there.
     copied: Option<(smithay_client_toolkit::data_device_manager::data_source::CopyPasteSource, String)>,
-    /// Lines up from the bottom this window looks, and the wheel's leftover.
+    /// Lines up from the bottom this window looks, as last asked of the daemon, and whether it
+    /// was asked for the line above too; the wheel's leftover on a full-screen program.
     offset: usize,
+    asked_above: bool,
+    scroller: scroll::Scroller,
     wheel: f64,
     data_devices: Option<DataDeviceManagerState>,
     data_device: Option<DataDevice>,
@@ -143,7 +147,11 @@ impl App {
     }
 
     fn layout(&self) -> Layout {
-        Layout { pad: PAD * self.scale as f32, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32 }
+        let shift = match (&self.screen, &self.picker) {
+            (Some(screen), None) => (self.scroller.px - screen.offset as f64 * self.fonts.cell_height as f64) as f32,
+            _ => 0.0,
+        };
+        Layout { pad: PAD * self.scale as f32, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
     }
 
     fn buffer_size(&self) -> (i32, i32) {
@@ -187,7 +195,8 @@ impl App {
         if let Some(c) = self.screen.as_ref().map(|s| s.cursor) {
             let s = self.scale as f32;
             let x = (layout.pad + c.col as f32 * layout.cell.0) / s;
-            let y = (layout.pad + c.row as f32 * layout.cell.1) / s;
+            let above = self.screen.as_ref().map_or(0.0, |s| s.above as f32);
+            let y = (layout.pad + (c.row as f32 - above) * layout.cell.1 + layout.shift) / s;
             self.ime.set_cursor((x as i32, y as i32, (layout.cell.0 / s) as i32, (layout.cell.1 / s) as i32));
         }
         let Some((gpu, renderer)) = &mut self.gpu else {
@@ -223,6 +232,12 @@ impl App {
     fn notice(&mut self, notice: Notice, qh: &QueueHandle<Self>) {
         match notice {
             Notice::Screen(screen) => {
+                // Output arrived while looking back: the daemon kept the view still by looking
+                // further up, and the scroller follows.
+                if self.offset > 0 && screen.offset > self.offset {
+                    self.scroller.px += (screen.offset - self.offset) as f64 * self.fonts.cell_height as f64;
+                    self.offset = screen.offset;
+                }
                 self.screen = Some(screen);
                 self.changed(qh);
             }
@@ -291,6 +306,8 @@ impl App {
             picker::Choice::Close => self.exit = true,
         }
         self.offset = 0;
+        self.asked_above = false;
+        self.scroller.reset();
         self.set_title();
     }
 
@@ -355,9 +372,9 @@ impl App {
             picker.typed(&String::from_utf8_lossy(&bytes));
             return;
         }
-        if self.offset != 0 {
-            self.offset = 0;
-            self.send(Request::Scroll { offset: 0 });
+        if self.offset != 0 || self.scroller.px != 0.0 {
+            self.scroller.reset();
+            self.follow_scroll();
         }
         self.send(Request::Input(bytes));
     }
@@ -367,8 +384,8 @@ impl App {
         let screen = self.screen.as_ref()?;
         let l = self.layout();
         let col = ((x * self.scale as f64 - l.pad as f64) / l.cell.0 as f64).floor().clamp(0.0, screen.cols as f64 - 1.0);
-        let row = ((y * self.scale as f64 - l.pad as f64) / l.cell.1 as f64).floor().clamp(0.0, screen.rows as f64 - 1.0);
-        Some((row as usize, col as usize))
+        let row = ((y * self.scale as f64 - l.pad as f64 - l.shift as f64) / l.cell.1 as f64).floor() + screen.above as f64;
+        Some((row.clamp(screen.above as f64, screen.rows as f64 - 1.0) as usize, col as usize))
     }
 
     fn select_from(&mut self, at: (f64, f64), unit: selection::Unit) {
@@ -415,23 +432,38 @@ impl App {
         self.changed(&qh);
     }
 
-    /// Lines of wheel: through the history, or as arrow keys to a full-screen program.
-    fn scroll(&mut self, lines: i32) {
+    fn max_scroll(&self) -> f64 {
+        self.screen.as_ref().map_or(0.0, |s| s.history as f64 * self.fonts.cell_height as f64)
+    }
+
+    /// Asks the daemon for the lines the scroller has come to.
+    fn follow_scroll(&mut self) {
+        let lines = (self.scroller.px.clamp(0.0, self.max_scroll()) / self.fonts.cell_height as f64).floor() as usize;
+        if lines != self.offset || !self.asked_above {
+            self.offset = lines;
+            self.asked_above = true;
+            self.send(Request::Scroll { offset: lines, above: 1 });
+        }
+    }
+
+    /// Lines of wheel or finger: through the history, or as arrow keys to a full-screen program.
+    fn scroll(&mut self, lines: f64) {
         let Some(screen) = &self.screen else { return };
         if screen.modes.alt_screen {
-            let key = if lines < 0 { Keysym::Up } else { Keysym::Down };
-            let modes = screen.modes;
-            let bytes = keys::encode(key, None, &Modifiers::default(), &modes).unwrap_or_default();
-            for _ in 0..lines.unsigned_abs() {
+            self.wheel += lines;
+            let whole = self.wheel.trunc();
+            self.wheel -= whole;
+            let key = if whole < 0.0 { Keysym::Up } else { Keysym::Down };
+            let bytes = keys::encode(key, None, &Modifiers::default(), &screen.modes).unwrap_or_default();
+            for _ in 0..whole.abs() as usize {
                 self.send(Request::Input(bytes.clone()));
             }
             return;
         }
-        let offset = (self.offset as i64 - lines as i64).clamp(0, screen.history as i64) as usize;
-        if offset != self.offset {
-            self.offset = offset;
-            self.send(Request::Scroll { offset });
-        }
+        self.scroller.jump(-lines * self.fonts.cell_height as f64, self.max_scroll());
+        self.follow_scroll();
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 }
 
@@ -453,6 +485,11 @@ impl CompositorHandler for App {
 
     fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
+        if self.scroller.is_moving() {
+            self.scroller.step(self.max_scroll(), std::time::Instant::now());
+            self.follow_scroll();
+            self.dirty = true;
+        }
         if self.dirty {
             self.draw(qh);
         }
@@ -615,12 +652,7 @@ impl PointerHandler for App {
                 } else {
                     vertical.absolute / (self.fonts.cell_height as f64 / self.scale as f64)
                 };
-                self.wheel += lines;
-                let whole = self.wheel.trunc();
-                self.wheel -= whole;
-                if whole != 0.0 {
-                    self.scroll(whole as i32);
-                }
+                self.scroll(lines);
             }
         }
     }
@@ -672,7 +704,11 @@ impl TouchHandler for App {
         }
         if finger.selecting {
             self.copy_selection();
-        } else if !finger.moved {
+        } else if finger.moved {
+            self.scroller.release(std::time::Instant::now());
+            let qh = self.qh.clone();
+            self.changed(&qh);
+        } else {
             if self.selection.take().is_some() {
                 let qh = self.qh.clone();
                 self.changed(&qh);
@@ -696,13 +732,15 @@ impl TouchHandler for App {
         let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
         let dy = position.1 - f.last.1;
         f.last = position;
-        // Pulling the page down shows what was above, as on paper.
-        self.wheel -= dy / (self.fonts.cell_height as f64 / self.scale as f64);
-        let whole = self.wheel.trunc();
-        self.wheel -= whole;
-        if whole != 0.0 {
-            self.scroll(whole as i32);
+        if self.screen.as_ref().is_some_and(|s| s.modes.alt_screen) {
+            self.scroll(-dy / (self.fonts.cell_height as f64 / self.scale as f64));
+            return;
         }
+        // Pulling the page down shows what was above, as on paper.
+        self.scroller.drag(dy * self.scale as f64, self.max_scroll(), std::time::Instant::now());
+        self.follow_scroll();
+        let qh = self.qh.clone();
+        self.changed(&qh);
     }
 
     fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
@@ -803,6 +841,8 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         serial: 0,
         copied: None,
         offset: 0,
+        asked_above: false,
+        scroller: scroll::Scroller::default(),
         wheel: 0.0,
         data_devices,
         data_device: None,

@@ -60,15 +60,17 @@ fn cell(c: &TermCell) -> Cell {
     Cell { c: c.c, extra: c.zerowidth().map(|z| z.iter().collect()), fg: color(c.fg), bg: color(c.bg), flags: out }
 }
 
-/// The screen `offset` lines up from the bottom (clamped to the history there is).
-pub fn snapshot<T>(term: &Term<T>, offset: usize) -> Screen {
+/// The screen `offset` lines up from the bottom (clamped to the history there is), with `above`
+/// lines more over it where there are.
+pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
     let grid = term.grid();
     let (cols, rows) = (grid.columns(), grid.screen_lines());
     let history = grid.history_size();
     let offset = offset.min(history);
-    let mut cells = Vec::with_capacity(cols * rows);
-    for row in 0..rows {
-        let line = &grid[Line(row as i32 - offset as i32)];
+    let above = above.min(history - offset);
+    let mut cells = Vec::with_capacity(cols * (rows + above));
+    for row in 0..rows + above {
+        let line = &grid[Line(row as i32 - offset as i32 - above as i32)];
         cells.extend((0..cols).map(|col| cell(&line[Column(col)])));
     }
     let mode = *term.mode();
@@ -76,7 +78,7 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize) -> Screen {
     let style = term.cursor_style();
     let cursor = Cursor {
         col: point.column.0 as u16,
-        row: (point.line.0 + offset as i32).clamp(0, rows as i32 - 1) as u16,
+        row: (point.line.0 + offset as i32 + above as i32).clamp(0, (rows + above) as i32 - 1) as u16,
         shape: match style.shape {
             TermShape::Underline => CursorShape::Underline,
             TermShape::Beam => CursorShape::Beam,
@@ -94,5 +96,5 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize) -> Screen {
         sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
         focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
     };
-    Screen { cols: cols as u16, rows: rows as u16, cells, cursor, modes, offset, history }
+    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes, offset, history, above: above as u16 }
 }

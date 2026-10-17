@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -47,9 +47,12 @@ pub enum Request {
         bytes: Vec<u8>,
     },
     Resize(Size),
-    /// How many lines up from the bottom this client looks; 0 is the live screen.
+    /// How many lines up from the bottom this client looks (0 is the live screen), and how many
+    /// lines above that to send too, for a view scrolled part of a line. While it looks back,
+    /// new output does not move what it sees.
     Scroll {
         offset: usize,
+        above: u16,
     },
     Detach,
     /// Ends the session's program, or forgets a session that has ended.
@@ -104,12 +107,14 @@ pub struct Screen {
     /// Lines up from the bottom this screen shows, and how many there are to scroll through.
     pub offset: usize,
     pub history: usize,
+    /// Rows at the top that lie above the view: `rows` counts them, the cursor's row too.
+    pub above: u16,
 }
 
 impl Screen {
     /// The text, row by row with trailing blanks cut.
     pub fn text(&self) -> Vec<String> {
-        self.cells
+        self.cells[self.above as usize * self.cols as usize..]
             .chunks(self.cols.max(1) as usize)
             .map(|row| row.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect::<String>().trim_end().to_owned())
             .collect()

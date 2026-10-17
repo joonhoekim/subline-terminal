@@ -163,7 +163,7 @@ fn a_client_scrolls_through_history_on_its_own() {
     a.send(Request::New { name: None, size: SIZE, cwd: None });
     a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
     a.until_text("line-100");
-    a.send(Request::Scroll { offset: 60 });
+    a.send(Request::Scroll { offset: 60, above: 0 });
     a.until("history", |n| match n {
         Notice::Screen(s) if s.offset == 60 => Some(()),
         _ => None,
@@ -196,4 +196,21 @@ fn a_client_starts_the_daemon_which_stays() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_view_back_in_the_history_stays_while_output_comes() {
+    let daemon = Daemon::start("still");
+    let mut a = daemon.client();
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
+    a.until_text("line-100");
+    a.send(Request::Scroll { offset: 60, above: 1 });
+    a.until("history", |n| matches!(n, Notice::Screen(s) if s.offset == 60).then_some(()));
+    let before = a.screen.as_ref().unwrap();
+    assert_eq!((before.above, before.rows), (1, SIZE.rows + 1), "a line above the view");
+    let seen = before.text();
+    a.send(Request::Input(b"seq 1 10\n".to_vec()));
+    a.until("more output", |n| matches!(n, Notice::Screen(s) if s.offset > 60).then_some(()));
+    assert_eq!(a.screen.as_ref().unwrap().text(), seen, "the same lines shown");
 }

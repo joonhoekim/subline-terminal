@@ -110,6 +110,7 @@ mod tests {
             modes: Modes::default(),
             offset: 0,
             history: 0,
+            above: 0,
         }
     }
 

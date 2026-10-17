@@ -17,6 +17,7 @@ use alacritty_terminal::{
     Term,
     event::{Event, EventListener, WindowSize},
     event_loop::{EventLoop, EventLoopSender, Msg, State as LoopState},
+    grid::Dimensions,
     sync::FairMutex,
     term::{Config, test::TermSize},
     tty,
@@ -81,6 +82,9 @@ struct Client {
     out: mpsc::Sender<Notice>,
     session: Option<u64>,
     offset: usize,
+    above: usize,
+    /// The history's length when this client was last shown it, to keep a view back in it still.
+    seen_history: usize,
 }
 
 struct Daemon {
@@ -145,14 +149,21 @@ impl Daemon {
     }
 
     /// Sends the client the screen it looks at.
-    fn show(&self, client: u64) {
+    fn show(&mut self, client: u64) {
         let Some(c) = self.clients.get(&client) else {
             return;
         };
         let Some(s) = c.session.and_then(|id| self.sessions.iter().find(|s| s.id == id)) else {
             return;
         };
-        let screen = screen::snapshot(&s.term.lock(), c.offset);
+        let term = s.term.lock();
+        let history = term.grid().history_size();
+        let offset = if c.offset > 0 { c.offset + history.saturating_sub(c.seen_history) } else { 0 };
+        let screen = screen::snapshot(&term, offset, c.above);
+        drop(term);
+        let c = self.clients.get_mut(&client).expect("looked up above");
+        c.offset = screen.offset;
+        c.seen_history = screen.history;
         let _ = c.out.send(Notice::Screen(screen));
     }
 
@@ -217,9 +228,11 @@ impl Daemon {
                 }
                 self.show(client);
             }
-            Request::Scroll { offset } => {
+            Request::Scroll { offset, above } => {
                 if let Some(c) = self.clients.get_mut(&client) {
                     c.offset = offset;
+                    c.above = above as usize;
+                    c.seen_history = usize::MAX;
                 }
                 self.show(client);
             }
@@ -321,7 +334,7 @@ fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Event)>) {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        let d = daemon.lock().unwrap();
+        let mut d = daemon.lock().unwrap();
         let shown: Vec<u64> = d.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| dirty.contains(&s))).map(|(id, _)| *id).collect();
         for client in shown {
             d.show(client);
@@ -352,7 +365,7 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0 });
+    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_history: 0 });
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);
     }
