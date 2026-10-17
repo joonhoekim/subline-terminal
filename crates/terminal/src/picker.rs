@@ -35,6 +35,8 @@ pub enum Choice {
     Prompt,
     OpenConfig,
     Copy(String),
+    /// The window in this colour theme for now, or in its own again.
+    Preview(Option<String>),
 }
 
 #[derive(Default)]
@@ -300,6 +302,7 @@ impl Picker {
             settings::Done::Written => Choice::Reload,
             settings::Done::Prompt => Choice::Prompt,
             settings::Done::Copy(text) => Choice::Copy(text),
+            settings::Done::Preview(name) => Choice::Preview(name),
             settings::Done::OpenFile => Choice::OpenConfig,
             settings::Done::Close => Choice::Close,
         })
@@ -448,12 +451,11 @@ impl Picker {
     }
 
     /// Typed text (an input method's commit): into the name being edited, or the search.
-    pub fn typed(&mut self, text: &str) -> bool {
+    pub fn typed(&mut self, text: &str) -> Option<Choice> {
         if self.tab == Tab::Settings
             && let Some(page) = &mut self.settings
         {
-            page.typed(text);
-            return true;
+            return Self::settings_done(page.typed(text));
         }
         match &mut self.renaming {
             Some((_, name)) => {
@@ -462,7 +464,12 @@ impl Picker {
             }
             None => self.search(text),
         }
-        true
+        None
+    }
+
+    /// The window shows a colour theme it has not written yet.
+    pub fn previewing(&self) -> bool {
+        self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::previewing)
     }
 
     pub fn screen(&self, cols: u16, rows: u16) -> Screen {

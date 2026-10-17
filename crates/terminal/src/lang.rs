@@ -155,6 +155,9 @@ pub struct Words {
     pub no_theme: &'static str,
     pub this_one: &'static str,
     pub stop: &'static str,
+    pub preview: &'static str,
+    pub preview_on: &'static str,
+    pub preview_off: &'static str,
 }
 
 pub static KO: Words = Words {
@@ -264,6 +267,9 @@ pub static KO: Words = Words {
     no_theme: "그런 테마가 없다",
     this_one: "이것으로",
     stop: "그만",
+    preview: "미리보기",
+    preview_on: "미리보기 켜짐 · 고르는 대로 창에 (P 끄기)",
+    preview_off: "미리보기 꺼짐 · P를 누르면 고르는 대로 창에",
 };
 
 pub static EN: Words = Words {
@@ -373,6 +379,9 @@ pub static EN: Words = Words {
     no_theme: "No such theme",
     this_one: "this one",
     stop: "stop",
+    preview: "preview",
+    preview_on: "Preview on · the window follows the choice (P: off)",
+    preview_off: "Preview off · P shows the choice on the window",
 };
 
 pub static JA: Words = Words {
@@ -482,6 +491,9 @@ pub static JA: Words = Words {
     no_theme: "そんなテーマはない",
     this_one: "これにする",
     stop: "やめる",
+    preview: "プレビュー",
+    preview_on: "プレビュー オン · 選ぶたびにウィンドウへ (P でオフ)",
+    preview_off: "プレビュー オフ · P で選ぶたびにウィンドウへ",
 };
 
 #[cfg(test)]

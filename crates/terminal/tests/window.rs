@@ -474,6 +474,16 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
     rig.type_text("colors.theme");
     rig.chord(&[key::ENTER]);
     win.until("the colour themes", |s| picker_rows(s).iter().any(|r| r.contains("색 테마 찾기")));
+    // P: the window in the theme chosen as it is chosen, Esc back to its own, nothing written.
+    rig.type_text("p");
+    rig.chord(&[key::DOWN]);
+    win.until("previewed", |s| s["background"] == "eff1f5");
+    rig.shot("scheme-preview");
+    rig.chord(&[key::ESC]);
+    win.until("its own again", |s| s["background"] == "1e1e2e");
+    assert!(!std::fs::read_to_string(rig.dir.join("cfg/subline-terminal/config.toml")).unwrap().contains("latte"));
+    rig.chord(&[key::ENTER]);
+    win.until("the colour themes again", |s| picker_rows(s).iter().any(|r| r.contains("색 테마 찾기")));
     rig.type_text("latte");
     rig.shot("scheme-gallery");
     rig.chord(&[key::ENTER]);

@@ -97,6 +97,7 @@ pub enum Hit {
     Back,
     /// A theme of the list (Enter on prompt.theme), into those found.
     Theme(usize),
+    Preview,
     /// The line that brings the integration into a shell opened without it, copied.
     CopyIntegration,
 }
@@ -111,6 +112,8 @@ pub enum Done {
     OpenFile,
     Close,
     Copy(String),
+    /// The window in this colour theme for now, or (none) in its own again.
+    Preview(Option<String>),
 }
 
 /// What brings the integration into a bash opened without it.
@@ -140,6 +143,8 @@ struct Gallery {
     query: String,
     /// Into the themes found.
     selected: usize,
+    /// The colour theme chosen shown on the window as it is chosen, not yet written.
+    preview: bool,
 }
 
 impl Gallery {
@@ -331,7 +336,7 @@ impl Settings {
             Kind::Theme | Kind::Scheme => {
                 let now = self.shown(e).0;
                 let selected = names(e.kind).iter().position(|n| *n == now).unwrap_or(0);
-                self.gallery = Some(Gallery { what: e.kind, query: String::new(), selected });
+                self.gallery = Some(Gallery { what: e.kind, query: String::new(), selected, preview: false });
                 None
             }
             Kind::Bool | Kind::Choice(_) => self.nudge(1),
@@ -376,9 +381,40 @@ impl Settings {
         done
     }
 
+    /// P (with nothing searched; Ctrl+P always) in the colour themes: the preview on or off.
+    fn toggles_preview(g: &Gallery, text: &str, ctrl: bool) -> bool {
+        matches!(g.what, Kind::Scheme) && (ctrl || g.query.is_empty()) && matches!(text, "p" | "P" | "ㅔ" | "\u{10}")
+    }
+
+    fn toggle_preview(&mut self) -> Option<Done> {
+        let g = self.gallery.as_mut()?;
+        g.preview = !g.preview;
+        Some(Done::Preview(g.preview.then(|| g.chosen()).flatten()))
+    }
+
+    /// The preview following the theme chosen, when it is on.
+    fn previewed(&self) -> Option<Done> {
+        let g = self.gallery.as_ref().filter(|g| g.preview)?;
+        Some(Done::Preview(g.chosen()))
+    }
+
+    /// The list put away: the window in its own colours again if it was showing another's.
+    fn close_gallery(&mut self) -> Option<Done> {
+        let was = self.gallery.take().is_some_and(|g| g.preview);
+        was.then_some(Done::Preview(None))
+    }
+
+    pub fn previewing(&self) -> bool {
+        self.gallery.as_ref().is_some_and(|g| g.preview)
+    }
+
     fn gallery_key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Done> {
         let g = self.gallery.as_mut()?;
         let last = g.found().len().saturating_sub(1);
+        let text = event.utf8.as_deref().unwrap_or("");
+        if Self::toggles_preview(g, if m.ctrl && matches!(event.keysym, Keysym::p | Keysym::P) { "\u{10}" } else { text }, m.ctrl) {
+            return self.toggle_preview();
+        }
         match event.keysym {
             Keysym::Up | Keysym::Left => g.selected = g.selected.min(last).saturating_sub(1),
             Keysym::Down | Keysym::Right => g.selected = (g.selected + 1).min(last),
@@ -389,7 +425,7 @@ impl Settings {
                 g.query.clear();
                 g.selected = 0;
             }
-            Keysym::Escape => self.gallery = None,
+            Keysym::Escape => return self.close_gallery(),
             Keysym::BackSpace => {
                 g.query.pop();
                 g.selected = 0;
@@ -402,7 +438,7 @@ impl Settings {
             }
         }
         self.line_error = None;
-        None
+        self.previewed()
     }
 
     pub fn act(&mut self, what: Hit) -> Option<Done> {
@@ -411,10 +447,11 @@ impl Settings {
                 Hit::Theme(i) if i == g.selected => return self.pick(),
                 Hit::Theme(i) => g.selected = i,
                 Hit::Edit => return self.pick(),
-                Hit::Back => self.gallery = None,
-                _ => {}
+                Hit::Back => return self.close_gallery(),
+                Hit::Preview => return self.toggle_preview(),
+                _ => return None,
             }
-            return None;
+            return self.previewed();
         }
         match what {
             Hit::Entry(i) => {
@@ -434,7 +471,7 @@ impl Settings {
             Hit::Off => self.off(),
             Hit::File => Some(Done::OpenFile),
             Hit::Back => Some(Done::Close),
-            Hit::Theme(_) => None,
+            Hit::Theme(_) | Hit::Preview => None,
             Hit::CopyIntegration => Some(Done::Copy(INTEGRATION.into())),
         }
     }
@@ -517,11 +554,14 @@ impl Settings {
     }
 
     /// Typed text (an input method's commit): into the value being typed, or the search.
-    pub fn typed(&mut self, text: &str) {
+    pub fn typed(&mut self, text: &str) -> Option<Done> {
         if let Some(g) = &mut self.gallery {
+            if Self::toggles_preview(g, text, false) {
+                return self.toggle_preview();
+            }
             g.query.push_str(text);
             g.selected = 0;
-            return;
+            return self.previewed();
         }
         match &mut self.editing {
             Some(v) => v.push_str(text),
@@ -531,6 +571,7 @@ impl Settings {
             }
         }
         self.line_error = None;
+        None
     }
 
     /// The search line's text and where its cursor is.
@@ -773,6 +814,25 @@ impl Settings {
         let (cols, rows) = (c.cols, c.rows);
         let bottom = rows - 2;
         c.put(2, 0, cols, &format!("├{}┤", "─".repeat(cols - 2)), DIM, Color::Background, 0);
+        // Beside the colour themes, when there is room: a scene drawn in the palette's own colours,
+        // which the preview (P) shows in the theme chosen.
+        let scene = matches!(g.what, Kind::Scheme) && cols >= 100;
+        let right = if scene { cols - 50 } else { cols - 1 };
+        if scene {
+            c.put(2, right, cols, "┬", DIM, Color::Background, 0);
+            c.put(bottom, right, cols, "┴", DIM, Color::Background, 0);
+            for r in top..bottom {
+                c.put(r, right, cols, "│", DIM, Color::Background, 0);
+            }
+            let state = if g.preview { t().preview_on } else { t().preview_off };
+            c.put(top, right + 2, cols - 1, state, if g.preview { crate::tui::GREEN } else { DIM }, Color::Background, flags::BOLD);
+            for (n, line) in crate::schemes::scene().iter().enumerate() {
+                if top + 2 + n >= bottom {
+                    break;
+                }
+                c.put_sgr(top + 2 + n, right + 2, cols - 1, line);
+            }
+        }
         let found = g.found();
         let selected = g.selected.min(found.len().saturating_sub(1));
         let now = self.chosen().map(|e| self.shown(e).0).unwrap_or_default();
@@ -792,39 +852,43 @@ impl Settings {
             last = k + 1;
             let chosen = k == selected;
             let rows_of = r..r + height(k) - 1;
-            c.fill(r, 1, cols - 1, if chosen { SURFACE } else { Color::Background });
-            let col = c.put(r, 3, cols - 1, name, if chosen { ACCENT } else { Color::Foreground }, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
+            c.fill(r, 1, right, if chosen { SURFACE } else { Color::Background });
+            let col = c.put(r, 3, right, name, if chosen { ACCENT } else { Color::Foreground }, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
             let mark = if *name == now { t().now_mark } else { "" };
-            let about_end = cols.saturating_sub(3 + width(mark));
+            let about_end = right.saturating_sub(2 + width(mark));
             c.put(r, col + 2, about_end, &fit(about, about_end.saturating_sub(col + 2)), if chosen { Color::Foreground } else { DIM }, if chosen { SURFACE } else { Color::Background }, 0);
             if !mark.is_empty() {
-                c.put(r, about_end + 1, cols - 1, mark, crate::tui::GREEN, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
+                c.put(r, about_end + 1, right, mark, crate::tui::GREEN, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
             }
             for (n, line) in lines.iter().enumerate() {
-                c.put_sgr(r + 1 + n, 5, cols - 2, line);
+                c.put_sgr(r + 1 + n, 5, right - 1, line);
             }
             for row in rows_of {
                 if chosen {
-                    c.put(row, 1, cols - 1, "▌", ACCENT, if row == r { SURFACE } else { Color::Background }, 0);
+                    c.put(row, 1, right, "▌", ACCENT, if row == r { SURFACE } else { Color::Background }, 0);
                 }
-                c.hit(row, 1, cols - 1, H::from(Hit::Theme(k)));
+                c.hit(row, 1, right, H::from(Hit::Theme(k)));
             }
             r += height(k);
         }
         if first > 0 {
             let more = format!(" ↑ +{first} ");
-            c.put(top - 1, cols.saturating_sub(width(&more) + 2), cols - 1, &more, DIM, Color::Background, 0);
+            c.put(top - 1, right.saturating_sub(width(&more) + 1), right, &more, DIM, Color::Background, 0);
         }
         let below = found.len().saturating_sub(last);
         if below > 0 {
             let more = format!(" ↓ +{below} ");
-            c.put(bottom, cols.saturating_sub(width(&more) + 2), cols - 1, &more, DIM, Color::Background, 0);
+            c.put(bottom, right.saturating_sub(width(&more) + 1), right, &more, DIM, Color::Background, 0);
         }
         if found.is_empty() {
-            c.put(top, 3, cols - 1, t().no_theme, DIM, Color::Background, 0);
+            c.put(top, 3, right, t().no_theme, DIM, Color::Background, 0);
         }
         let mut col = 0;
-        for (key, words, what) in [("↑↓", t().choose, None), ("Enter", t().this_one, Some(Hit::Edit)), ("Esc", t().stop, Some(Hit::Back))] {
+        let mut keys = vec![("↑↓", t().choose, None), ("Enter", t().this_one, Some(Hit::Edit)), ("Esc", t().stop, Some(Hit::Back))];
+        if matches!(g.what, Kind::Scheme) {
+            keys.insert(2, ("P", t().preview, Some(Hit::Preview)));
+        }
+        for (key, words, what) in keys {
             col = c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from));
         }
     }
@@ -1051,6 +1115,28 @@ mod tests {
         assert!(text.contains("1개"), "the cursor set apart is told: {text}");
         choose(&mut s, "colors.background");
         assert_eq!(s.shown(s.chosen().unwrap()), ("#eff1f5".to_owned(), false), "the theme's, dim");
+    }
+
+    #[test]
+    fn p_previews_the_colour_theme_chosen_until_esc_and_writes_nothing() {
+        let (mut s, path) = page("");
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::p, Some("p"), Modifiers::default()), Some(Done::Preview(Some("catppuccin-mocha".into()))));
+        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), Some(Done::Preview(Some("catppuccin-latte".into()))));
+        let mut c = Canvas::<Hit>::new(120, 40);
+        s.draw(&mut c, 3);
+        let text: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(text.contains("cargo build") && text.contains("error[E0425]"), "the scene beside");
+        assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Preview(None)), "back to its own");
+        assert!(!std::fs::read_to_string(&path).unwrap_or_default().contains("latte"), "nothing written");
+        // Off, the arrows only choose; P while searching is searched for.
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), None);
+        typing(&mut s, "ro");
+        assert_eq!(key(&mut s, Keysym::p, Some("p"), Modifiers::default()), None);
+        assert_eq!(s.gallery.as_ref().unwrap().query, "rop");
+        assert!(matches!(key(&mut s, Keysym::p, Some("\u{10}"), Modifiers { ctrl: true, ..Default::default() }), Some(Done::Preview(Some(_)))), "Ctrl+P always");
     }
 
     #[test]

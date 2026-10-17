@@ -202,7 +202,7 @@ headless로 돌려 본 것(2026-10-17): 무작위 바이트와 2만 줄을 견�
 
 사람(2026-10-18): "터미널 자체 테마도 있으면 좋겠어. (지금 작업한 프롬프트 테마 말고.)"
 
-됨: `colors.theme`(기본 catppuccin-mocha, 지금까지의 색)이 배경·글자·커서·선택과 16색을 한꺼번에 정하고, `[colors]`에 따로 적은 색이 그 위에 덮는다(파일에서 어느 쪽이 먼저 오든). 테마는 데이터(`crates/terminal/colors/*.toml`, 설정 옆 `colors/NAME.toml`). 실어 둔 것: catppuccin-mocha·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night, one-dark, rose-pine, everforest. 설정에서 colors.theme에 Enter를 누르면 프롬프트 테마처럼 카드로 늘어선다(그 색으로 그린 글과 16색). 고르면 창이 바로 바뀐다. 따로 적지 않은 색 줄은 테마의 값을 흐리게 보이고, 덮는 색이 있으면 몇 개인지 알린다. 목록 화면에서 고른 줄의 바탕은 이제 팔레트 0번이 아니라 배경을 글자 쪽으로 12% 섞은 색이다(밝은 테마에서도 읽히게). \[잠정\]: solarized-dark의 bright black은 base01(#586e75)로 올렸다(원래 것은 배경과 같아 흐린 글이 사라진다). one-dark·gruvbox-dark의 black도 배경보다 한 단 밝게 했다.
+됨: `colors.theme`(기본 catppuccin-mocha, 지금까지의 색)이 배경·글자·커서·선택과 16색을 한꺼번에 정하고, `[colors]`에 따로 적은 색이 그 위에 덮는다(파일에서 어느 쪽이 먼저 오든). 테마는 데이터(`crates/terminal/colors/*.toml`, 설정 옆 `colors/NAME.toml`). 실어 둔 것: catppuccin-mocha·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night, one-dark, rose-pine, everforest. 설정에서 colors.theme에 Enter를 누르면 프롬프트 테마처럼 카드로 늘어선다(그 색으로 그린 글과 16색). 고르면 창이 바로 바뀐다. 따로 적지 않은 색 줄은 테마의 값을 흐리게 보이고, 덮는 색이 있으면 몇 개인지 알린다. 미리보기(사람: "해당 창에서, 키 P를 눌러서, '미리보기'를 켜고 끄는 걸 토글할 수 있게 만들고, 미리보기가 켜져있으면 방향키로 포커스를 옮겨가면서 바로 보는거지. ... 작은 패널을 하나 분리해서 실상황에서 있을만한 예시를 보여주는 것도"): 색 테마 목록에서 P(찾기가 비었을 때, Ctrl+P는 늘)가 미리보기를 켜고 끈다. 켜진 동안은 고르는 대로 창 전체(목록 화면 포함)가 그 테마의 색이 되고, 파일에는 쓰지 않는다. Enter는 그것으로 쓰고, Esc나 다른 데로 나가면 창의 색으로 돌아간다. 창이 넓으면(100칸~) 목록 오른쪽에 팔레트 번호로 칠한 예시 패널(프롬프트, ls, git diff, 컴파일 경고·오류, git log)이 미리보기 상태와 함께 붙는다. \[잠정\]: 찾기를 치는 중의 p는 찾기로 간다(Ctrl+P로 켠다). 미리보기는 `[colors]`에 따로 적은 색을 덮지 않은 테마 그대로다. 목록 화면에서 고른 줄의 바탕은 이제 팔레트 0번이 아니라 배경을 글자 쪽으로 12% 섞은 색이다(밝은 테마에서도 읽히게). \[잠정\]: solarized-dark의 bright black은 base01(#586e75)로 올렸다(원래 것은 배경과 같아 흐린 글이 사라진다). one-dark·gruvbox-dark의 black도 배경보다 한 단 밝게 했다.
 
 ## 긴 줄을 접지 않고 보기 (2026-10-17 됨)
 
@@ -276,6 +276,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | 글을 길게 눌러 끌고 놓기, 링크를 길게 눌렀다 놓기 | 그 위에 [복사]·[붙여넣기]·[새 창](링크면 [링크 열기]부터) 메뉴, 누르면 그것을 하고, 다른 데를 누르면 닫힘 |
 | 셸에서 무언가 치다가 Ctrl+Shift+, → prompt.theme을 바꾸기 | 뒤의 프롬프트가 바로 바뀌고 친 글은 그대로, 오른쪽에 "세션 N개에 바로 적용" |
 | Ctrl+Shift+,의 language를 en·ja로 | 목록·설정·메뉴의 말이 곧 그 언어로 |
+| colors.theme 목록에서 P, ↑↓ | 고르는 대로 창 전체가 그 색, 오른쪽 예시 패널, Esc면 원래 색 |
 | Ctrl+Shift+,의 colors.theme에서 Enter, 밝은 테마(latte) 고르기 | 창이 바로 그 색으로, 목록 화면의 고른 줄도 읽힌다 |
 | Ctrl+Shift+,의 prompt.theme에서 Enter | 테마가 그림과 함께 늘어서고, 고르면 다음 프롬프트부터 그것(기본은 bash 그대로) |
 | 세션 목록에서 Ctrl+Shift+, / 설정 탭에서 Ctrl+Shift+L | 설정 탭으로 / 세션 탭으로 넘어간다 |

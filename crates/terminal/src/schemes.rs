@@ -119,6 +119,40 @@ impl Scheme {
     }
 }
 
+/// What a terminal shows on an ordinary day, in the palette's own colours (SGR, a line each):
+/// the colour themes' preview draws it beside the list.
+pub fn scene() -> Vec<String> {
+    const B: &str = "\x1b[1;34m";
+    const G: &str = "\x1b[32m";
+    const R: &str = "\x1b[31m";
+    const Y: &str = "\x1b[33m";
+    const C: &str = "\x1b[36m";
+    const M: &str = "\x1b[35m";
+    const D: &str = "\x1b[90m";
+    const O: &str = "\x1b[0m";
+    let prompt = |cmd: &str| format!("{B}~/src/app{O} {M}main{O} {G}❯{O} {cmd}");
+    vec![
+        prompt("ls --color"),
+        format!("{B}src{O}  {B}target{O}  Cargo.toml  README.md  {G}\x1b[1mrun.sh{O}"),
+        prompt("git diff --stat"),
+        format!(" src/main.rs | 12 {G}+++++++{O}{R}-----{O}"),
+        format!(" 1 file, {G}7 insertions(+){O}, {R}5 deletions(-){O}"),
+        prompt("cargo build"),
+        format!("{Y}\x1b[1mwarning{O}\x1b[1m: unused variable: `x`{O}"),
+        format!("  {C}-->{O} src/main.rs:4:9"),
+        format!("{R}\x1b[1merror[E0425]{O}\x1b[1m: cannot find value `y`{O}"),
+        format!("  {C}-->{O} src/main.rs:7:5"),
+        format!("   {C}|{O}"),
+        format!(" {C}7{O} {C}|{O}     y + 1"),
+        format!("   {C}|{O}     {R}\x1b[1m^ not found{O}"),
+        prompt("git log --oneline -3"),
+        format!("{Y}a1b2c3d{O} ({C}\x1b[1mHEAD{O} -> {G}\x1b[1mmain{O}) Draw the scene"),
+        format!("{Y}9f8e7d6{O} Colour themes"),
+        format!("{Y}5a4b3c2{O} {D}# a comment, dim{O}"),
+        prompt(""),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

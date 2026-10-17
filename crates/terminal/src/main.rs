@@ -896,6 +896,11 @@ impl App {
                 self.send(Request::RedrawPrompts);
             }
             picker::Choice::Copy(text) => self.set_clipboard(text),
+            picker::Choice::Preview(name) => {
+                let previewed = name.and_then(|n| schemes::load(&n).ok()).and_then(|s| s.palette_of().ok());
+                self.palette = previewed.unwrap_or_else(|| self.config.palette.clone());
+                self.palette.opacity = self.config.palette.opacity;
+            }
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,
@@ -1037,6 +1042,14 @@ impl App {
         }
     }
 
+    /// The window's own colours again once no colour theme is being previewed (the list left
+    /// another way than its Esc: another page, or the overlay closed).
+    fn preview_kept(&mut self) {
+        if !self.picker.as_ref().is_some_and(picker::Picker::previewing) {
+            self.palette = self.config.palette.clone();
+        }
+    }
+
     fn key(&mut self, event: &KeyEvent) {
         let m = self.modifiers;
         if self.menu.take().is_some() {
@@ -1057,6 +1070,7 @@ impl App {
             } else if let Some(choice) = picker.key(event, &m) {
                 self.choose(choice);
             }
+            self.preview_kept();
             let qh = self.qh.clone();
             self.changed(&qh);
             return;
@@ -1219,8 +1233,12 @@ impl App {
         self.blink_on = true;
         self.follow_cursor = self.unwrap;
         if let Some(picker) = &mut self.picker {
-            picker.typed(&String::from_utf8_lossy(&bytes));
-            return;
+            if let Some(choice) = picker.typed(&String::from_utf8_lossy(&bytes)) {
+                self.choose(choice);
+            }
+            self.preview_kept();
+            let qh = self.qh.clone();
+            return self.changed(&qh);
         }
         if let Some(find) = &mut self.find {
             find.query.push_str(&String::from_utf8_lossy(&bytes));
@@ -1388,6 +1406,7 @@ impl App {
         if let Some(choice) = picker.tap(row as usize, col, grid.cols, grid.rows, shift) {
             self.choose(choice);
         }
+        self.preview_kept();
         let qh = self.qh.clone();
         self.changed(&qh);
     }
