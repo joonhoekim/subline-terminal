@@ -423,13 +423,15 @@ impl Renderer {
         // Safety: the buffer, program and texture belong to the current context.
         unsafe {
             gl.viewport(0, 0, size.0, size.1);
-            gl.clear_color(bg[0], bg[1], bg[2], 1.0);
+            // Wayland takes the buffer's colours premultiplied by its alpha.
+            let a = palette.opacity;
+            gl.clear_color(bg[0] * a, bg[1] * a, bg[2] * a, a);
             gl.clear(glow::COLOR_BUFFER_BIT);
             let pad = layout.pad as i32;
             gl.enable(glow::SCISSOR_TEST);
             gl.scissor(0, pad, size.0, (size.1 - 2 * pad - layout.top as i32).max(0));
             gl.enable(glow::BLEND);
-            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
             gl.uniform_2_f32(Some(&self.screen), size.0 as f32, size.1 as f32);
             gl.uniform_3_f32(Some(&self.view), view.0, view.1, view.2);

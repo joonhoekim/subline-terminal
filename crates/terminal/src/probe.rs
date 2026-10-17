@@ -94,7 +94,7 @@ impl App {
             font_size: self.font_size,
             background: self.palette.background.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect(),
             cell: (self.fonts.cell_width / self.scale as f32, self.fonts.cell_height / self.scale as f32),
-            pad: crate::PAD,
+            pad: self.config.padding,
             origin: {
                 let l = self.layout();
                 (l.origin.0 / self.scale as f32, l.origin.1 / self.scale as f32)

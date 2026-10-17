@@ -717,3 +717,34 @@ fn box_drawing_and_powerline_are_drawn() {
     assert!(colours(&shot) > 2);
     rig.shot("boxes");
 }
+
+/// The colour of a pixel of a screenshot.
+fn pixel(path: &std::path::Path, (x, y): (u32, u32)) -> [u8; 3] {
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let px = info.color_type.samples();
+    let i = (y * info.width + x) as usize * px;
+    [buf[i], buf[i + 1], buf[i + 2]]
+}
+
+#[test]
+fn line_height_padding_and_opacity_from_the_settings() {
+    let Some(mut rig) = Rig::start("looks") else { return };
+    rig.configure("line_height = 2.0\n[window]\npadding = 20\n");
+    let win = rig.open(&["new", "looks"]);
+    let s = win.until("the prompt", Win::at_prompt);
+    assert_eq!((f(&s["cell"][1]), f(&s["origin"][0]), f(&s["origin"][1])), (28.0, 20.0, 20.0));
+    let at = rig.dir.join("opaque.png");
+    rig.settle();
+    rig.screenshot(&at);
+    let (x, y) = (600, 500);
+    assert_eq!(pixel(&at, (x, y)), [0x1e, 0x1e, 0x2e], "the background as it is");
+    rig.configure("line_height = 2.0\n[window]\npadding = 20\nopacity = 0.5\n");
+    win.until("half seen through", |s| s["background"] == "1e1e2e" && s["frames"].as_u64() > Some(0));
+    rig::wait("a frame with the new opacity", || {
+        rig.screenshot(&at);
+        (pixel(&at, (x, y)) != [0x1e, 0x1e, 0x2e]).then_some(())
+    });
+}

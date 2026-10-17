@@ -66,7 +66,6 @@ use crate::{
 
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
 const FONT_STEP: f32 = 1.0;
-const PAD: f32 = 8.0;
 const DEFAULT_SIZE: (u32, u32) = (900, 560);
 
 enum Start {
@@ -211,7 +210,7 @@ impl App {
             (Some(screen), None) => (self.scroller.px - screen.offset as f64 * self.fonts.cell_height as f64) as f32,
             _ => 0.0,
         };
-        let pad = PAD * self.scale as f32;
+        let pad = self.config.padding * self.scale as f32;
         let top = self.bar_height();
         Layout { origin: (pad, pad + top), pad, top, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
     }
@@ -260,7 +259,7 @@ impl App {
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
         let (bw, bh) = self.buffer_size();
-        let margin = 2.0 * PAD * self.scale as f32;
+        let margin = 2.0 * self.config.padding * self.scale as f32;
         let rect = (bw as f32 - w - margin, bh as f32 - h - margin, w, h);
         Some(render::Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true })
     }
@@ -298,7 +297,7 @@ impl App {
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
         let (bw, _) = self.buffer_size();
         let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 + 2.0) * cw).max(24.0 * cw).min(bw as f32);
-        let pad = PAD * self.scale as f32;
+        let pad = self.config.padding * self.scale as f32;
         let p = &self.palette;
         Some(render::Label { text, rect: (bw as f32 - w - pad, pad + self.bar_height(), w, ch * 1.6), bg: p.rgb(subline_terminal_proto::Color::Indexed(8)), fg: p.foreground, bold: false })
     }
@@ -783,12 +782,13 @@ impl App {
             eprintln!("subline-terminal: {}: {w}", config::path().display());
         }
         if config.font != self.config.font {
-            self.fonts = Fonts::new(config.font.as_deref(), self.font_size * self.scale as f32);
+            self.fonts = Fonts::new(config.font.as_deref(), self.font_size * self.scale as f32, config.line_height);
             if let Some((gpu, renderer)) = &mut self.gpu {
                 renderer.forget_glyphs(&gpu.gl);
             }
         }
         let size = if config.size != self.config.size { config.size } else { self.font_size };
+        self.fonts.line = config.line_height;
         self.palette = config.palette.clone();
         self.config = config;
         self.send_colors();
@@ -1556,7 +1556,7 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         notices,
         start: Some(start),
         gpu: None,
-        fonts: Fonts::new(config.font.as_deref(), font_size),
+        fonts: Fonts::new(config.font.as_deref(), font_size, config.line_height),
         font_size,
         palette: config.palette.clone(),
         config_stamp: proto::stamp(&config::path()),

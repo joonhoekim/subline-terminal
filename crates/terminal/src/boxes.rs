@@ -90,7 +90,7 @@ pub fn shapes(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>>
             let [up, right, down, left] = arms;
             // Each arm from the middle to its edge; a double one as two lines a line apart,
             // stopped short where they would cross another arm's inside.
-            let mut seg = |out: &mut Vec<Shape>, horizontal: bool, from: f32, to: f32, at: f32, t: f32| {
+            let seg = |out: &mut Vec<Shape>, horizontal: bool, from: f32, to: f32, at: f32, t: f32| {
                 let (from, to) = (from.min(to), from.max(to));
                 let parts = if dashes > 0 { dashes as usize } else { 1 };
                 let len = (to - from) / parts as f32;

@@ -20,12 +20,14 @@ pub struct Palette {
     pub cursor: Rgb,
     pub selection: Rgb,
     named: [Rgb; 16],
+    /// The background's opacity.
+    pub opacity: f32,
 }
 
 impl Default for Palette {
     fn default() -> Self {
         let c = Colors::default();
-        Self { foreground: float(c.foreground), background: float(c.background), cursor: float(c.cursor), selection: float(c.selection), named: c.named.map(float) }
+        Self { foreground: float(c.foreground), background: float(c.background), cursor: float(c.cursor), selection: float(c.selection), named: c.named.map(float), opacity: 1.0 }
     }
 }
 

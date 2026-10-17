@@ -54,6 +54,7 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 pub const KNOBS: &[Knob] = &[
     knob("font", Kind::Text, "", "", "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono"),
     knob("size", Kind::Number { min: 6.0, max: 72.0 }, "14", "px", "The text's size, logical pixels"),
+    knob("line_height", Kind::Number { min: 1.0, max: 2.5 }, "1.3", "×", "A row's height, times the text's size"),
     knob("colors.foreground", Kind::Color, "\"#cdd6f4\"", "", "Text"),
     knob("colors.background", Kind::Color, "\"#1e1e2e\"", "", "Behind the text"),
     knob("colors.cursor", Kind::Color, "\"#f5e0dc\"", "", "The cursor"),
@@ -66,6 +67,8 @@ pub const KNOBS: &[Knob] = &[
         "",
         "none: no title bar (the window manager closes and moves windows). client: the terminal draws a title bar with a close button, for desktops that give windows none",
     ),
+    knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
+    knob("window.opacity", Kind::Number { min: 0.1, max: 1.0 }, "1", "", "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,11 +86,25 @@ pub struct Config {
     pub palette: Palette,
     pub decorations: Decorations,
     pub keys: Keymap,
+    /// Times the text's size.
+    pub line_height: f32,
+    /// Logical pixels.
+    pub padding: f32,
+    pub opacity: f32,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { font: None, size: 14.0, palette: Palette::default(), decorations: Decorations::None, keys: Keymap::default() }
+        Self {
+            font: None,
+            size: 14.0,
+            palette: Palette::default(),
+            decorations: Decorations::None,
+            keys: Keymap::default(),
+            line_height: 1.3,
+            padding: 8.0,
+            opacity: 1.0,
+        }
     }
 }
 
@@ -178,6 +195,12 @@ impl Config {
                 }
                 match knob.key {
                     "size" => self.size = v as f32,
+                    "line_height" => self.line_height = v as f32,
+                    "window.padding" => self.padding = v as f32,
+                    "window.opacity" => {
+                        self.opacity = v as f32;
+                        self.palette.opacity = v as f32;
+                    }
                     _ => unreachable!("a number knob is set here"),
                 }
             }
@@ -247,8 +270,9 @@ mod tests {
 
     #[test]
     fn the_files_settings_the_rest_default() {
-        let (c, warnings) = Config::parse("font = \"Noto Sans Mono\"\nsize = 16\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\n");
+        let (c, warnings) = Config::parse("font = \"Noto Sans Mono\"\nsize = 16\nline_height = 1.5\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\npadding = 0\nopacity = 0.8\n");
         assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((c.line_height, c.padding, c.opacity), (1.5, 0.0, 0.8));
         assert_eq!((c.font.as_deref(), c.size, c.decorations), (Some("Noto Sans Mono"), 16.0, Decorations::Client));
         assert_eq!(c.palette.background, [0.0, 0.0, 0.0]);
         assert_eq!(c.palette.rgb(subline_terminal_proto::Color::Indexed(0)), [1.0, 0.0, 0.0]);
