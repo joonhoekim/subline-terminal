@@ -28,15 +28,6 @@ use super::App;
 pub const TEXT: &[&str] = &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
 impl App {
-    /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
-    /// asked for them (an end bracket in the text is dropped so it cannot end them early).
-    pub fn paste(&mut self, text: String) {
-        let bracketed = self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
-        let bytes = if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace("\x1b[201~", "")) } else { text };
-        self.typed(bytes.into_bytes());
-    }
-
     /// Reads the clipboard's text, then hands it to the session.
     pub fn paste_clipboard(&mut self) {
         let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().selection_offer()) else { return };
@@ -53,12 +44,17 @@ impl App {
         self.paste_from(pipe);
     }
 
+    /// The text on the clipboard, offered to whoever pastes.
+    pub fn set_clipboard(&mut self, text: String) {
+        let (Some(manager), Some(device)) = (&self.data_devices, &self.data_device) else { return };
+        let source = manager.create_copy_paste_source(&self.qh, TEXT.iter().copied());
+        source.set_selection(device, self.serial);
+        self.copied = Some((source, text));
+    }
+
     /// The selection's text as the primary selection.
     pub fn set_primary(&mut self, text: String) {
         let (Some(manager), Some(device)) = (&self.primary, &self.primary_device) else { return };
-        if text.is_empty() {
-            return;
-        }
         let source = manager.create_selection_source(&self.qh, TEXT.iter().copied());
         source.set_selection(device, self.serial);
         self.primary_text = Some((source, text));
@@ -71,7 +67,8 @@ impl App {
             let mut reader = BufReader::new(unsafe { file.get_mut() });
             match reader.fill_buf() {
                 Ok([]) => {
-                    app.paste(String::from_utf8_lossy(&data).into_owned());
+                    app.view.paste(String::from_utf8_lossy(&data).into_owned());
+                    app.apply();
                     PostAction::Remove
                 }
                 Ok(buf) => {

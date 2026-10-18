@@ -5,16 +5,10 @@ use std::ffi::c_void;
 
 use glow::HasContext;
 use khronos_egl as egl;
-use subline_terminal_proto::Screen;
 use wayland_client::{Proxy, protocol::wl_surface::WlSurface};
 use wayland_egl::WlEglSurface;
 
-pub use crate::scene::{Label, Layout};
-use crate::{
-    font::Fonts,
-    palette::Palette,
-    scene::{self, ATLAS, Atlas, Content, FLOATS},
-};
+use crate::scene::{self, ATLAS, Atlas, FLOATS};
 
 const VERTEX: &str = r#"#version 100
 attribute vec2 pos;
@@ -203,24 +197,9 @@ impl Renderer {
         self.atlas.forget(&mut GlTexture { gl, texture: self.texture });
     }
 
-    pub fn draw(
-        &mut self,
-        gl: &glow::Context,
-        fonts: &mut Fonts,
-        palette: &Palette,
-        screen: Option<&Screen>,
-        size: (i32, i32),
-        layout: Layout,
-        focused: bool,
-        cursor_on: bool,
-        preedit: &str,
-        selected: Option<((usize, usize), (usize, usize))>,
-        found: &[(usize, usize, usize, bool)],
-        view: (f32, f32, f32),
-        labels: &[Label],
-    ) {
-        let content = Content { screen, size, layout, focused, cursor_on, preedit, selected, found, view, labels };
-        let frame = scene::build(&mut self.atlas, &mut GlTexture { gl, texture: self.texture }, fonts, palette, &content);
+    /// Draws the frame `build` makes, `size` buffer pixels, putting glyphs into the atlas.
+    pub fn draw(&mut self, gl: &glow::Context, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> scene::Frame) {
+        let frame = build(&mut self.atlas, &mut GlTexture { gl, texture: self.texture });
         // Safety: the buffer, program and texture belong to the current context.
         unsafe {
             gl.viewport(0, 0, size.0, size.1);

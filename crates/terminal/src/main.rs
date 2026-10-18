@@ -26,6 +26,7 @@ mod scrollbar;
 mod selection;
 mod settings;
 mod tui;
+mod view;
 
 use subline_terminal_proto::{self as proto, Notice, Request};
 

@@ -18,8 +18,6 @@ pub struct Ime {
     active: bool,
     pending_preedit: Option<String>,
     pending_commit: Option<String>,
-    /// Being composed, shown at the cursor.
-    pub preedit: String,
     cursor: Option<(i32, i32, i32, i32)>,
 }
 
@@ -52,7 +50,6 @@ impl Ime {
     fn disable(&mut self) {
         let Some(input) = &self.input else { return };
         self.active = false;
-        self.preedit.clear();
         input.disable();
         input.commit();
     }
@@ -63,21 +60,21 @@ impl Dispatch2<ZwpTextInputManagerV3, App> for TextInputData {
 }
 
 impl Dispatch2<ZwpTextInputV3, App> for TextInputData {
-    fn event(&self, app: &mut App, _: &ZwpTextInputV3, event: Event, _: &Connection, qh: &QueueHandle<App>) {
+    fn event(&self, app: &mut App, _: &ZwpTextInputV3, event: Event, _: &Connection, _: &QueueHandle<App>) {
         match event {
             Event::Enter { .. } => app.ime.enable(),
             Event::Leave { .. } => {
                 app.ime.disable();
-                app.changed(qh);
+                app.view.input_method_gone();
+                app.apply();
             }
             Event::PreeditString { text, .. } => app.ime.pending_preedit = Some(text.unwrap_or_default()),
             Event::CommitString { text } => app.ime.pending_commit = text,
             Event::Done { .. } => {
-                app.ime.preedit = app.ime.pending_preedit.take().unwrap_or_default();
-                if let Some(text) = app.ime.pending_commit.take() {
-                    app.typed(text.into_bytes());
-                }
-                app.changed(qh);
+                let preedit = app.ime.pending_preedit.take().unwrap_or_default();
+                let commit = app.ime.pending_commit.take();
+                app.view.input_method(preedit, commit);
+                app.apply();
             }
             _ => {}
         }

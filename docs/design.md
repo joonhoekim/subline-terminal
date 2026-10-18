@@ -83,7 +83,7 @@
 | --- | --- |
 | 창과 입력 | AppKit을 objc2로 직접 쓴다. winit은 쓰지 않는다 \[잠정\]: 지금의 winit(0.30)은 macOS 한글 입력이 깨져 있고(스페이스 두 번, 확정된 글자 사라짐, 첫 음절 쪼개짐), 그 아래의 `NSTextInputClient`를 바꿔 끼울 수 없다. 첫 음절 문제는 macOS 쪽에도 있어서 `insertText`·`setMarkedText`를 직접 다뤄야 피할 수 있다 |
 | Linux의 창 | 지금처럼 sctk \[확정\]. winit으로 합치면 Wayland 이벤트 시각, 핀치, primary selection, text-input-v3를 잃는다 |
-| 나누는 자리 | 창에 기대지 않는 core 크레이트(`crates/view`, 이름 \[잠정\]): 입력 이벤트를 받아 상태를 바꾸고 할 일(`Effect`: 클립보드, URL 열기, 알림, 제목, IME 커서, 프레임 요청, 새 창…)을 돌려준다. 시각은 밖에서 넣는다. 그릴 것은 사각형과 글자 목록으로 내놓고, 백엔드는 아틀라스에 올리고 그리기만 한다. 백엔드는 `subline-terminal` 안의 `linux/`, `macos/` \[잠정\] |
+| 나누는 자리 | 창에 기대지 않는 core(`subline-terminal`의 `view/`, 2026-10-18 됨; 따로 된 크레이트는 필요해지면): 입력을 받아 상태를 바꾸고 할 일(`Effect`: 다시 그리기, 클립보드, 붙여넣기 요청, URL 열기, 알림, 제목, IME 커서, 창 옮기기, 새 창, 데몬 다시 붙기, 홀드 타이머…)을 내놓는다. 시각은 밖에서 넣는다. 그릴 것은 `scene.rs`가 정점으로 내놓고(아틀라스는 `Texture` trait), 백엔드는 아틀라스에 올리고 그리기만 한다. 백엔드는 `subline-terminal` 안의 `linux/`, `macos/` \[잠정\] |
 | 그리기 | Metal(`CAMetalLayer`) \[미결\]: 처음부터 Metal인지, OpenGL 4.1을 거쳐 가는지. OpenGL은 2018년부터 deprecated다 |
 | 글자 | cosmic-text 그대로. 기본 글꼴에 SF Mono·Menlo, 이모지에 Apple Color Emoji를 더한다. 한글 대체는 cosmic-text의 macOS 목록(Apple SD Gothic Neo)이 한다 |
 | 키 | 한글 입력 상태에서도 Ctrl·단축키는 ASCII 자판으로 다시 읽는다(`UCKeyTranslate`). 조합 중에 Ctrl·Esc·화살표·Enter가 오면 먼저 확정하고 키를 보낸다. 이 순서는 macOS 백엔드가 맡고, core는 늘 "입력기를 지난 키"를 받는다. 길게 누르기 팝업은 끈다(`ApplePressAndHoldEnabled=NO`) |

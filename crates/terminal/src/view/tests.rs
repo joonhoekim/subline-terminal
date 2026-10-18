@@ -1,0 +1,158 @@
+//! The view without a window: input in, what it asks of the window and the daemon out. The
+//! daemon is the other end of a socket pair, read here.
+
+use std::{os::unix::net::UnixStream, time::Duration};
+
+use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen};
+
+use super::*;
+use crate::tui::Canvas;
+
+struct Rig {
+    view: View,
+    daemon: UnixStream,
+}
+
+impl Rig {
+    fn new(start: Start) -> Self {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        theirs.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        let mut view = View::new(start, config::Config::default(), ours, (800, 400));
+        view.set_scale(2.0);
+        Self { view, daemon: theirs }
+    }
+
+    /// The requests sent since the last look.
+    fn requests(&mut self) -> Vec<Request> {
+        let mut out = Vec::new();
+        self.daemon.set_nonblocking(true).unwrap();
+        while let Ok(Some(request)) = proto::read::<Request>(&mut self.daemon) {
+            out.push(request);
+        }
+        self.daemon.set_nonblocking(false).unwrap();
+        out
+    }
+
+    fn inputs(&mut self) -> Vec<Vec<u8>> {
+        self.requests().into_iter().filter_map(|r| if let Request::Input(bytes) = r { Some(bytes) } else { None }).collect()
+    }
+
+    /// A session attached, showing `rows`.
+    fn attached(&mut self, rows: &[&str], modes: Modes) {
+        self.view.set_size((800, 400));
+        self.view.notice(Notice::Attached { name: "s".into() });
+        self.view.notice(Notice::Screen(screen(rows, modes)));
+        self.requests();
+        self.view.effects();
+    }
+}
+
+fn screen(rows: &[&str], modes: Modes) -> Screen {
+    let cols = 20;
+    let mut canvas: Canvas<()> = Canvas::new(cols, rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        canvas.put(i, 0, cols, row, Color::Foreground, Color::Background, 0);
+    }
+    let cursor = Cursor { col: 0, row: rows.len() as u16 - 1, shape: CursorShape::Block, visible: true, blinking: false };
+    Screen { cols: cols as u16, rows: rows.len() as u16, cells: canvas.cells, cursor, modes, offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 }
+}
+
+fn key(c: char) -> Key {
+    Key { keysym: Keysym::new(c as u32), utf8: Some(c.to_string()) }
+}
+
+#[test]
+fn the_first_size_starts_the_session_and_later_ones_resize_it() {
+    let mut rig = Rig::new(Start::New(Some("a".into())));
+    rig.view.set_size((800, 400));
+    let first = rig.requests();
+    let Some(Request::New { name, size, .. }) = first.first() else { panic!("{first:?}") };
+    assert_eq!(name.as_deref(), Some("a"));
+    assert!(size.cols > 2 && size.rows > 1, "{size:?}");
+    rig.view.set_size((400, 400));
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::Resize(s) if s.cols < size.cols)));
+    assert!(matches!(rig.view.effects().first(), Some(Effect::Resized)));
+}
+
+#[test]
+fn a_typed_key_goes_to_the_session_and_the_input_method_commits_too() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.key(&key('a'));
+    rig.view.input_method("하".into(), None);
+    assert_eq!(rig.view.preedit, "하");
+    rig.view.input_method(String::new(), Some("한".into()));
+    assert_eq!(rig.inputs(), [b"a".to_vec(), "한".as_bytes().to_vec()]);
+}
+
+#[test]
+fn the_title_follows_the_session_and_a_screen_asks_for_a_frame() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.view.set_size((800, 400));
+    rig.view.effects();
+    rig.view.notice(Notice::Attached { name: "work".into() });
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Title(t) if t == "work")));
+    rig.view.notice(Notice::Title("vim".into()));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Title(t) if t == "work — vim")));
+    rig.view.notice(Notice::Screen(screen(&["hello"], Modes::default())));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Redraw)));
+    assert!(rig.view.dirty());
+}
+
+#[test]
+fn pasted_text_ends_lines_in_cr_and_is_bracketed_when_asked() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes { bracketed_paste: true, ..Modes::default() });
+    rig.view.paste("a\nb\x1b[201~".into());
+    assert_eq!(rig.inputs(), [b"\x1b[200~a\rb\x1b[201~".to_vec()]);
+}
+
+#[test]
+fn a_held_finger_selects_the_word_and_letting_go_offers_it() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["hello world"], Modes::default());
+    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let layout = rig.view.layout();
+    let at = (layout.origin.0 as f64 / 2.0 + 7.5 * cw, layout.origin.1 as f64 / 2.0 + 0.5 * ch);
+    rig.view.touch_down(1, at);
+    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
+    let (id, hold) = hold.expect("a hold asked for");
+    rig.view.hold_elapsed(id, hold);
+    rig.view.touch_up(1, 600);
+    let effects = rig.view.effects();
+    assert!(effects.iter().any(|e| matches!(e, Effect::Primary(t) if t == "world")), "{effects:?}");
+    assert!(rig.view.menu.is_some(), "the menu comes up");
+}
+
+#[test]
+fn a_hold_after_the_finger_moved_or_went_selects_nothing() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["hello world"], Modes::default());
+    rig.view.touch_down(1, (40.0, 40.0));
+    let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
+    rig.view.touch_motion(1, 10, (40.0, 120.0));
+    rig.view.hold_elapsed(id, hold);
+    assert!(rig.view.selection.is_none());
+    rig.view.touch_up(1, 20);
+    rig.view.hold_elapsed(id, hold);
+    assert!(rig.view.selection.is_none());
+}
+
+#[test]
+fn a_frame_tells_the_input_method_where_the_cursor_is_once() {
+    #[derive(Default)]
+    struct Nowhere;
+    impl scene::Texture for Nowhere {
+        fn upload(&mut self, _: i32, _: i32, _: i32, _: i32, _: &[u8]) {}
+        fn clear(&mut self) {}
+    }
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let mut atlas = scene::Atlas::default();
+    let frame = rig.view.frame(&mut atlas, &mut Nowhere);
+    assert!(!frame.screen.is_empty());
+    assert!(!rig.view.dirty());
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::ImeCursor(_))));
+    rig.view.frame(&mut atlas, &mut Nowhere);
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::ImeCursor(_))), "told once while it stays");
+}

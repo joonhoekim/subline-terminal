@@ -34,9 +34,10 @@ impl Dispatch2<WpViewport, App> for ScaleData {
 }
 
 impl Dispatch2<WpFractionalScaleV1, App> for ScaleData {
-    fn event(&self, app: &mut App, _: &WpFractionalScaleV1, event: Event, _: &Connection, qh: &QueueHandle<App>) {
+    fn event(&self, app: &mut App, _: &WpFractionalScaleV1, event: Event, _: &Connection, _: &QueueHandle<App>) {
         if let Event::PreferredScale { scale } = event {
-            app.set_scale(scale as f64 / 120.0, qh);
+            app.view.set_scale(scale as f64 / 120.0);
+            app.apply();
         }
     }
 }
