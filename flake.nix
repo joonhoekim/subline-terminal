@@ -1,0 +1,28 @@
+{
+  description = "subline-terminal: a terminal whose sessions outlive its windows";
+
+  # rust-version 1.95 and edition 2024: nixos-unstable's rustc has to be at least that.
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  # Linux only: on macOS the app is built and signed on each Mac by tools/install.sh, so the
+  # privacy permissions macOS ties to the signature last across builds.
+  outputs =
+    { self, nixpkgs }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+    in
+    {
+      packages = forAll (pkgs: rec {
+        subline-terminal = pkgs.callPackage ./nix/package.nix { };
+        default = subline-terminal;
+      });
+
+      overlays.default = final: _: { subline-terminal = final.callPackage ./nix/package.nix { }; };
+
+      checks = forAll (pkgs: { subline-terminal = self.packages.${pkgs.stdenv.hostPlatform.system}.subline-terminal; });
+    };
+}
