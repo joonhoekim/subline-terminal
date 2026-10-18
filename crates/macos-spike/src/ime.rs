@@ -2,13 +2,7 @@
 //! committed is "sent" (kept as the text shown), the text being composed is shown underlined,
 //! keys with Ctrl go past the input method as their ASCII key, and every call is logged.
 
-use std::{
-    cell::RefCell,
-    fs::File,
-    io::Write,
-    sync::{Mutex, OnceLock},
-    time::Instant,
-};
+use std::cell::RefCell;
 
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
@@ -24,7 +18,7 @@ use objc2_foundation::{
     NSString, NSUInteger, NSUserDefaults,
 };
 
-use crate::keyboard;
+use crate::{keyboard, log};
 
 const HELP: &str = "S2: type each, then look at the log.
 1 안녕하세요 Space 반갑습니다 Enter
@@ -34,19 +28,6 @@ const HELP: &str = "S2: type each, then look at the log.
 5 Option+E then E (dead key), Option+3
 6 hold a letter key down (repeats, no accent popup)
 7 switch the input source while composing (Ctrl+Space or Caps Lock)";
-
-static LOG: OnceLock<(Instant, Mutex<Option<File>>)> = OnceLock::new();
-
-fn log(line: impl AsRef<str>) {
-    let (start, file) = LOG.get_or_init(|| (Instant::now(), Mutex::new(None)));
-    let line = format!("{:8.3} {}", start.elapsed().as_secs_f64(), line.as_ref());
-    eprintln!("{line}");
-    if let Ok(mut file) = file.lock()
-        && let Some(file) = file.as_mut()
-    {
-        let _ = writeln!(file, "{line}");
-    }
-}
 
 /// The text of an NSString or NSAttributedString the input method hands over.
 fn text_of(object: &AnyObject) -> String {
@@ -340,9 +321,6 @@ fn attributes(font: &NSFont, color: &NSColor, underline: bool) -> Retained<NSDic
 }
 
 pub fn main() {
-    let path = std::env::args().nth(1).unwrap_or_else(|| "macos-spike-ime.log".into());
-    LOG.get_or_init(|| (Instant::now(), Mutex::new(File::create(&path).ok())));
-    log(format!("log in {path}"));
     let mtm = MainThreadMarker::new().expect("on the main thread");
 
     let defaults = NSUserDefaults::standardUserDefaults();
