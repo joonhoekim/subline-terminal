@@ -453,7 +453,7 @@ fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
 
 #[test]
 fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
-    let Some((mut rig, win)) = shell("redraw") else { return };
+    let Some((rig, win)) = shell("redraw") else { return };
     rig.type_text("echo kept");
     win.until("typed", |s| Win::lines(s).iter().any(|l| l == "$ echo kept"));
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
@@ -481,7 +481,7 @@ fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
 
 #[test]
 fn a_colour_theme_from_its_list_colours_the_window_at_once() {
-    let Some((mut rig, win)) = shell("scheme") else { return };
+    let Some((rig, win)) = shell("scheme") else { return };
     rig.type_text("printf '\\e[31mred\\e[0m \\e[34mblue\\e[0m\\n'\n");
     win.until("the colours", |s| Win::has_line(s, "red blue"));
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
@@ -512,7 +512,7 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
 
 #[test]
 fn the_language_set_changes_the_words_at_once() {
-    let Some((mut rig, win)) = shell("lang") else { return };
+    let Some((rig, win)) = shell("lang") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
     win.until("Korean", |s| picker_rows(s).iter().any(|r| r.contains("╭─ 세션 ─ 설정")));
     rig.configure("language = \"en\"");
