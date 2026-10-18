@@ -6,6 +6,7 @@
 #   gui-agent  a LaunchAgent in gui/$UID (the login session's)
 #   user-agent a LaunchAgent in user/$UID (the user's background session)
 # Run `tools/macos-hosting.sh all` from a terminal; `clean` stops and removes everything.
+# Whether each lives through a logout: `before-logout`, log out and in, `after-login`.
 # macOS may ask for permissions (local network, folders) on the way: whether it asks is part
 # of what this measures.
 set -euo pipefail
@@ -76,10 +77,11 @@ EOF
     launchctl bootstrap "$domain" "$plist"
 }
 
-measure() {
+# Starts the daemon `name` stands for; its program goes into $dir/daemon, its pid $dir/pid.
+start() {
     local name=$1 dir="$state/$1" daemon="$bin/subline-terminald"
     mkdir -p "$dir"
-    rm -f "$dir/result" "$dir/sock"
+    rm -f "$dir/result" "$dir/sock" "$dir/beat"
     case $name in
         terminal) SUBLINE_TERMINAL_SOCKET="$dir/sock" SUBLINE_TERMINALD="$daemon" "$bin/subline-terminal" upgrade ;;
         app)
@@ -93,11 +95,62 @@ measure() {
         *) echo "unknown: $name" >&2; return 2 ;;
     esac
     for _ in $(seq 100); do [ -S "$dir/sock" ] && break; sleep 0.1; done
-    # The daemon's own program, or the client would upgrade it to another.
-    SUBLINE_TERMINAL_SOCKET="$dir/sock" SUBLINE_TERMINALD="$daemon" "$bin/subline-terminal" run -d -- "$here" probe "$dir/result" "$lan" > /dev/null
-    for _ in $(seq 300); do [ -f "$dir/result" ] && break; sleep 0.1; done
+    echo "$daemon" > "$dir/daemon"
+    lsof -t "$dir/sock" 2> /dev/null | head -1 > "$dir/pid"
+}
+
+# `subline-terminal ARGS` on the daemon `name` started, as its own program (or the client
+# would upgrade it to another).
+client() {
+    local dir="$state/$1"
+    shift
+    SUBLINE_TERMINAL_SOCKET="$dir/sock" SUBLINE_TERMINALD="$(cat "$dir/daemon")" "$bin/subline-terminal" "$@"
+}
+
+# The probe in a session of the daemon `name` started, and what it found.
+measure_in() {
+    local name=$1 dir="$state/$1"
+    rm -f "$dir/result"
+    client "$name" run -d -- "$here" probe "$dir/result" "$lan" > /dev/null
+    # A permission macOS asks for holds the probe until it is answered.
+    for _ in $(seq 1200); do [ -f "$dir/result" ] && break; sleep 0.1; done
     echo "== $name"
     cat "$dir/result" 2> /dev/null || echo "no result"
+}
+
+measure() {
+    start "$1"
+    measure_in "$1"
+}
+
+hosts=(terminal app gui-agent user-agent)
+
+# Each daemon with a session writing the time every 5 s, to see after logging in again which
+# went on through the logout.
+before_logout() {
+    for name in "${hosts[@]}"; do
+        start "$name"
+        client "$name" run -d -- sh -c "while :; do date +%s >> '$state/$name/beat'; sleep 5; done" > /dev/null
+        echo "$name: daemon $(cat "$state/$name/pid")"
+    done
+    date +%s > "$state/logout-from"
+    echo "now log out, log in again, and run: $0 after-login"
+}
+
+after_login() {
+    local from now
+    from=$(cat "$state/logout-from")
+    for name in "${hosts[@]}"; do
+        local dir="$state/$name" pid beats gap
+        now=$(date +%s)
+        pid=$(cat "$dir/pid")
+        if kill -0 "$pid" 2> /dev/null; then echo "== $name: daemon $pid alive"; else echo "== $name: daemon $pid gone"; fi
+        # The longest silence after the logout began: 5 s means the session never stopped.
+        beats=$(awk -v from="$from" '$1 >= from' "$dir/beat" 2> /dev/null)
+        gap=$( (echo "$from"; echo "$beats"; echo "$now") | awk 'NF { if (last) { d = $1 - last; if (d > max) max = d } last = $1 } END { print max }')
+        echo "   beats since the logout: $(echo "$beats" | grep -c .), longest silence ${gap}s, last $(( now - $(tail -1 "$dir/beat" 2> /dev/null || echo 0) ))s ago"
+        if kill -0 "$pid" 2> /dev/null; then measure_in "$name" | tail -n +2 | sed 's/^/   /'; fi
+    done
 }
 
 clean() {
@@ -117,9 +170,14 @@ case ${1:-} in
     probe) probe "$2" "$3" ;;
     all)
         cargo build --release --manifest-path "$root/Cargo.toml"
-        for name in terminal app gui-agent user-agent; do measure "$name"; done
+        for name in "${hosts[@]}"; do measure "$name"; done
         ;;
     clean) clean ;;
-    "") echo "usage: $0 all | terminal | app | gui-agent | user-agent | clean" >&2; exit 2 ;;
+    before-logout)
+        cargo build --release --manifest-path "$root/Cargo.toml"
+        before_logout
+        ;;
+    after-login) after_login ;;
+    "") echo "usage: $0 all | terminal | app | gui-agent | user-agent | before-logout | after-login | clean" >&2; exit 2 ;;
     *) measure "$1" ;;
 esac
