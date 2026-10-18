@@ -1,0 +1,47 @@
+#!/bin/bash
+# Makes subline-terminal to carry to other Macs: target/subline-terminal-macos-VERSION.zip with
+# the app (Apple silicon and Intel in one program), install-app.sh and 읽어보기.txt. The app is
+# signed by the identity $SUBLINE_TERMINAL_SIGN names, ad hoc without one; neither is notarised
+# by Apple, so the Mac it goes to has to be told to trust it, which install-app.sh does.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/tools/macos-bundle.sh"
+targets=(aarch64-apple-darwin x86_64-apple-darwin)
+for target in "${targets[@]}"; do
+    if ! rustup target list --installed | grep -qx "$target"; then
+        echo "first: rustup target add $target" >&2
+        exit 1
+    fi
+    cargo build --release --manifest-path "$root/Cargo.toml" --target "$target" -p subline-terminal -p subline-terminald
+done
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
+name="subline-terminal-macos-$version"
+work=$(mktemp -d)
+mkdir "$work/bin" "$work/$name"
+for program in subline-terminal subline-terminald; do
+    builds=()
+    for target in "${targets[@]}"; do builds+=("$root/target/$target/release/$program"); done
+    lipo -create -output "$work/bin/$program" "${builds[@]}"
+done
+bundle "$work/$name/subline-terminal.app" "$work/bin"
+cp "$root/tools/macos-install-app.sh" "$work/$name/install-app.sh"
+cat > "$work/$name/읽어보기.txt" << EOF
+subline-terminal $version, macOS $MACOS_MINIMUM 이상(Apple silicon, Intel)
+
+설치: 이 폴더에서 터미널로
+
+    bash install-app.sh
+
+subline-terminal.app이 ~/Applications에 들어가고, 셸에서 쓰는 subline-terminal은
+~/.local/bin에 이어진다(그 폴더가 PATH에 있어야 한다). 이미 깔려 있으면 새 판으로
+바뀌고, 돌고 있는 세션과 창은 이어진다.
+
+Apple의 공증을 받지 않은 앱이라, 다른 맥에서 받은 그대로 열면 macOS가 막는다.
+install-app.sh가 그 표시(quarantine)를 지운다. 앱을 손으로 옮겨 열었다면 시스템 설정 →
+개인정보 보호 및 보안 → "그래도 열기".
+EOF
+mkdir -p "$root/target"
+rm -f "$root/target/$name.zip"
+ditto -c -k --keepParent "$work/$name" "$root/target/$name.zip"
+rm -rf "$work"
+echo "made target/$name.zip"

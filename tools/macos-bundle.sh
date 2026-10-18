@@ -1,0 +1,51 @@
+# The macOS app bundle, for install.sh and package-macos.sh to source.
+
+# bundle OUT.app DIR: subline-terminal.app at OUT.app from the programs in DIR, with its
+# Info.plist and icon, signed by the identity $SUBLINE_TERMINAL_SIGN names (ad hoc without one).
+bundle() {
+    local out=$1 bin=$2 root version sign=${SUBLINE_TERMINAL_SIGN:--}
+    root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
+    rm -rf "$out"
+    mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
+    cp "$bin/subline-terminal" "$bin/subline-terminald" "$out/Contents/MacOS/"
+    bundle_icon "$root/tools/io.github.joonhoekim.SublineTerminal.svg" "$out/Contents/Resources/subline-terminal.icns"
+    cat > "$out/Contents/Info.plist" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.joonhoekim.SublineTerminal</string>
+<key>CFBundleName</key><string>subline-terminal</string>
+<key>CFBundleExecutable</key><string>subline-terminal</string>
+<key>CFBundleIconFile</key><string>subline-terminal</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>LSMinimumSystemVersion</key><string>$MACOS_MINIMUM</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>Programs in the terminal's sessions reach machines on the local network.</string>
+</dict></plist>
+EOF
+    codesign --force --sign "$sign" "$out/Contents/MacOS/subline-terminald"
+    codesign --force --sign "$sign" "$out"
+}
+
+# The oldest macOS the app runs on; the programs are built for it too.
+MACOS_MINIMUM=13.0
+export MACOSX_DEPLOYMENT_TARGET=$MACOS_MINIMUM
+
+# The icon from the SVG: Quick Look draws it, sips scales it, iconutil packs it.
+bundle_icon() {
+    local svg=$1 out=$2 work
+    work=$(mktemp -d)
+    # Quick Look draws an SVG at its own size: it is made as big as the picture wanted.
+    sed 's/width="128" height="128"/width="1024" height="1024"/' "$svg" > "$work/icon.svg"
+    qlmanage -t -s 1024 -o "$work" "$work/icon.svg" > /dev/null 2>&1
+    mkdir "$work/icon.iconset"
+    for size in 16 32 128 256 512; do
+        sips -z $size $size "$work/icon.svg.png" --out "$work/icon.iconset/icon_${size}x${size}.png" > /dev/null
+        sips -z $((size * 2)) $((size * 2)) "$work/icon.svg.png" --out "$work/icon.iconset/icon_${size}x${size}@2x.png" > /dev/null
+    done
+    iconutil -c icns "$work/icon.iconset" -o "$out"
+    rm -rf "$work"
+}
