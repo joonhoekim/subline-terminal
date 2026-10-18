@@ -108,7 +108,7 @@ pub const KNOBS: &[Knob] = &[
     knob(
         "start",
         Kind::Choice(STARTS),
-        "\"new\"",
+        "\"pick\"",
         "",
         "What subline-terminal opens with no arguments: new, a new session; pick, the sessions to choose from when there are any (new, attach and run say it outright)",
     ),
@@ -170,7 +170,7 @@ impl Default for Config {
             prompt_theme: "shell".into(),
             color_theme: crate::schemes::DEFAULT.into(),
             language: "auto".into(),
-            start: "new".into(),
+            start: "pick".into(),
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -428,10 +428,10 @@ mod tests {
     }
 
     #[test]
-    fn the_start_is_a_new_session_unless_picking_is_chosen() {
-        assert_eq!(Config::parse("").0.start, "new");
-        assert_eq!(Config::parse("start = \"pick\"\n").0.start, "pick");
+    fn the_start_is_the_sessions_unless_a_new_one_is_chosen() {
+        assert_eq!(Config::parse("").0.start, "pick");
+        assert_eq!(Config::parse("start = \"new\"\n").0.start, "new");
         let (c, warnings) = Config::parse("start = \"list\"\n");
-        assert_eq!((c.start.as_str(), warnings.len()), ("new", 1));
+        assert_eq!((c.start.as_str(), warnings.len()), ("pick", 1));
     }
 }

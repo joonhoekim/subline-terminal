@@ -193,11 +193,12 @@ fn the_picker_attaches_on_a_tap() {
     first.until("the prompt", Win::at_prompt);
     rig.close();
     rig::wait("the window to go", || first.gone().then_some(()));
+    rig.configure_raw("start = \"new\"\n[prompt]\ntheme = \"shell\"\n");
     let mut fresh = rig.open(&[]);
-    fresh.until("a new session, as start says by default", |s| s["picker"].is_null() && s["name"] != "kept" && Win::at_prompt(s));
+    fresh.until("a new session, as start = new says", |s| s["picker"].is_null() && s["name"] != "kept" && Win::at_prompt(s));
     rig.close();
     rig::wait("the window to go", || fresh.gone().then_some(()));
-    rig.configure_raw("language = \"ko\"\nstart = \"pick\"\n[prompt]\ntheme = \"shell\"\n");
+    rig.configure_raw("language = \"ko\"\n[prompt]\ntheme = \"shell\"\n");
     let picker = rig.open(&[]);
     let s = picker.until("the session listed", |s| s["picker"].as_array().is_some_and(|rows| rows.iter().any(|r| r.as_str().unwrap().contains("kept"))));
     let rows: Vec<String> = s["picker"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_owned()).collect();
