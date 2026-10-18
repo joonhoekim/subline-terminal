@@ -6,9 +6,10 @@
 use std::cell::RefCell;
 
 use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, Sel},
+    sel,
 };
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView};
 use objc2_foundation::{
@@ -21,7 +22,7 @@ use super::{app, keyboard};
 use crate::{
     keys::{Key, Keysym, Modifiers},
     mouse,
-    view::Pointer,
+    view::{self as core, Pointer},
 };
 
 /// What the input method did while it had a key.
@@ -40,6 +41,12 @@ pub struct Ivars {
     taken: Option<Taken>,
     /// Where the cursor is, logical pixels in the view, for the candidates.
     cursor: (i32, i32, i32, i32),
+    /// A key given to the input method again, and the keys come since, kept in order.
+    waiting: Option<Vec<Retained<NSEvent>>>,
+    /// The key being given again.
+    again: bool,
+    /// Where the finger that two on a trackpad stand for is, while they move the page.
+    drag: Option<(f64, f64)>,
 }
 
 define_class!(
@@ -114,6 +121,18 @@ define_class!(
             self.key(event);
         }
 
+        /// The key the input method was not awake for, given to it again; then the keys since.
+        #[unsafe(method(keyAgain:))]
+        fn key_again(&self, event: &NSEvent) {
+            let since = self.ivars().borrow_mut().waiting.take().unwrap_or_default();
+            self.ivars().borrow_mut().again = true;
+            self.key(event);
+            self.ivars().borrow_mut().again = false;
+            for event in since {
+                self.key(&event);
+            }
+        }
+
         #[unsafe(method(keyUp:))]
         fn key_up(&self, event: &NSEvent) {
             let key = Self::raw_key(event, &modifiers(event.modifierFlags()));
@@ -184,6 +203,9 @@ define_class!(
 
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
+            if self.trackpad(event) {
+                return;
+            }
             let (dx, dy) = (event.scrollingDeltaX(), event.scrollingDeltaY());
             // Down the history is a positive turn, as Wayland counts it; macOS counts the other way.
             let kind = if event.hasPreciseScrollingDeltas() {
@@ -325,6 +347,44 @@ impl TermView {
         (p.x, p.y)
     }
 
+    /// Two fingers on a trackpad move the page as a finger on a screen would, and the terminal
+    /// slides it on by its own physics: macOS's own sliding after (its momentum) is left out.
+    /// False for a wheel's notches, which have no phases.
+    fn trackpad(&self, event: &NSEvent) -> bool {
+        let (phase, momentum) = (event.phase(), event.momentumPhase());
+        if !momentum.is_empty() {
+            return true;
+        }
+        if phase.is_empty() {
+            return false;
+        }
+        let time = (event.timestamp() * 1000.0) as u64 as u32;
+        let (dx, dy) = (event.scrollingDeltaX(), event.scrollingDeltaY());
+        let at = self.at(event);
+        let began = phase.intersects(NSEventPhase::Began | NSEventPhase::MayBegin);
+        let ended = phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled);
+        let mut ivars = self.ivars().borrow_mut();
+        if began {
+            ivars.drag = Some(at);
+        }
+        let Some(mut finger) = ivars.drag else { return true };
+        finger = (finger.0 + dx, finger.1 + dy);
+        ivars.drag = (!ended).then_some(finger);
+        drop(ivars);
+        app(move |app| {
+            if began && !app.view.drag_begin(at) {
+                return;
+            }
+            if dx != 0.0 || dy != 0.0 {
+                app.view.touch_motion(core::DRAG, time, finger);
+            }
+            if ended {
+                app.view.touch_up(core::DRAG, time);
+            }
+        });
+        true
+    }
+
     fn pointer(&self, event: &NSEvent, kind: Pointer) {
         let at = self.at(event);
         let m = modifiers(event.modifierFlags());
@@ -367,6 +427,10 @@ impl TermView {
     }
 
     fn key(&self, event: &NSEvent) {
+        if let Some(since) = &mut self.ivars().borrow_mut().waiting {
+            since.push(event.retain());
+            return;
+        }
         let flags = event.modifierFlags();
         let m = modifiers(flags);
         let repeat = event.isARepeat();
@@ -392,6 +456,22 @@ impl TermView {
         self.ivars().borrow_mut().taken = Some(Taken::default());
         let handled = self.inputContext().is_some_and(|input| input.handleEvent(event));
         let taken = self.ivars().borrow_mut().taken.take().unwrap_or_default();
+        // macOS's Korean input method, asleep for the first key after launch or a switch,
+        // commits that key's jamo by itself instead of composing it (안녕 came as ㅇㅏㄴ녕): the
+        // jamo is dropped and the key given to it again once it woke (winit's PR 4693 does so).
+        let jamo = |c: char| ('\u{3131}'..='\u{318e}').contains(&c);
+        if !self.ivars().borrow().again
+            && !marked_before
+            && taken.marked.is_none()
+            && !taken.inserted.is_empty()
+            && taken.inserted.chars().all(jamo)
+            && keyboard::korean()
+        {
+            self.ivars().borrow_mut().waiting = Some(Vec::new());
+            // Safety: keyAgain: is this view's, taking the event, which the run loop retains.
+            let _: () = unsafe { msg_send![self, performSelector: sel!(keyAgain:), withObject: event, afterDelay: 0.02f64] };
+            return;
+        }
         let key = Self::raw_key(event, &m);
         let one_key = !marked_before && taken.marked.as_ref().is_none_or(String::is_empty) && taken.inserted.chars().count() == 1;
         app(move |app| {

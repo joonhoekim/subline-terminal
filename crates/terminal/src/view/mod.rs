@@ -36,6 +36,8 @@ const BAR: f32 = 30.0;
 const TAP_SLOP: f64 = 12.0;
 /// How long a finger rests before it selects.
 const HOLD: Duration = Duration::from_millis(450);
+/// The finger a trackpad's two-finger scrolling stands for.
+pub const DRAG: i32 = -3;
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const MAGNIFY_SPAN: f64 = 200.0;
@@ -1964,6 +1966,19 @@ impl View {
         if self.pinch.take().is_some() {
             self.zoom_settled();
         }
+    }
+
+    /// Two fingers on a trackpad began to move the page from a surface point: as one finger on
+    /// the screen would, sliding on by the terminal's own physics when let go (`touch_motion` and
+    /// `touch_up` with `DRAG`). False when the picker is up: the wheel's way then.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn drag_begin(&mut self, at: (f64, f64)) -> bool {
+        if self.picker.is_some() || self.pinch.is_some() {
+            return false;
+        }
+        self.finger =
+            Some(Finger { id: DRAG, start: at, last: at, moved: true, selecting: false, hold: None, into_history: false, sideways: None, into_along: false });
+        true
     }
 
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it.

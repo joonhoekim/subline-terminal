@@ -55,6 +55,7 @@ type CFTypeRef = *const c_void;
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     fn TISCopyCurrentASCIICapableKeyboardLayoutInputSource() -> CFTypeRef;
+    fn TISCopyCurrentKeyboardInputSource() -> CFTypeRef;
     fn TISGetInputSourceProperty(source: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
     fn UCKeyTranslate(
         layout: *const u8,
@@ -70,6 +71,7 @@ unsafe extern "C" {
     ) -> i32;
     fn LMGetKbdType() -> u8;
     static kTISPropertyUnicodeKeyLayoutData: CFTypeRef;
+    static kTISPropertyInputSourceID: CFTypeRef;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -114,6 +116,23 @@ pub fn ascii(key: u16, shift: bool) -> Option<String> {
         }
         CFRelease(source);
         out
+    }
+}
+
+/// Whether the input source on now is a Korean one (`com.apple.inputmethod.Korean.2SetKorean`
+/// and the like).
+pub fn korean() -> bool {
+    // Safety: the input source is copied here and released below; its ID is a CFString, toll-free
+    // bridged to NSString, read while the source lives.
+    unsafe {
+        let source = TISCopyCurrentKeyboardInputSource();
+        if source.is_null() {
+            return false;
+        }
+        let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+        let korean = !id.is_null() && (*(id as *const objc2_foundation::NSString)).to_string().contains("Korean");
+        CFRelease(source);
+        korean
     }
 }
 

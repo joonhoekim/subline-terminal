@@ -156,3 +156,21 @@ fn a_frame_tells_the_input_method_where_the_cursor_is_once() {
     rig.view.frame(&mut atlas, &mut Nowhere);
     assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::ImeCursor(_))), "told once while it stays");
 }
+
+#[test]
+fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["hello world"; 2], Modes::default());
+    rig.view.magnify_begin((200.0, 100.0));
+    rig.view.magnify(1.0);
+    rig.view.magnify_end();
+    assert!(rig.view.zoom > 1.5, "{}", rig.view.zoom);
+    let pan = rig.view.pan;
+    assert!(rig.view.drag_begin((200.0, 100.0)));
+    rig.view.touch_motion(DRAG, 10, (150.0, 100.0));
+    rig.view.touch_motion(DRAG, 20, (100.0, 60.0));
+    assert!(rig.view.pan.0 < pan.0 && rig.view.pan.1 < pan.1, "left and up: {pan:?} to {:?}", rig.view.pan);
+    rig.view.touch_up(DRAG, 30);
+    assert!(rig.view.moving(), "it slides on");
+    assert!(rig.view.selection.is_none() && rig.view.menu.is_none(), "no tap, no hold");
+}
