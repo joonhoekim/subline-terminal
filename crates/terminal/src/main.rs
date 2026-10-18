@@ -10,7 +10,6 @@ mod boxes;
 mod config;
 #[cfg(target_os = "linux")]
 mod find;
-#[cfg(target_os = "linux")]
 mod font;
 mod keys;
 #[cfg(target_os = "linux")]

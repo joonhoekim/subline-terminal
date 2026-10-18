@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use cosmic_text::{Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight};
+use cosmic_text::{Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight, fontdb};
 
 /// Families tried in order when none is asked for.
-const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono"];
+const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "SF Mono", "Menlo"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Face {
@@ -40,17 +40,25 @@ pub struct Fonts {
 
 impl Fonts {
     pub fn new(family: Option<&str>, size: f32, line: f32) -> Self {
-        let mut system = FontSystem::new();
+        let system = FontSystem::new();
         let have = |name: &str, system: &FontSystem| system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name));
         let family = family
             .filter(|f| have(f, &system))
             .map(str::to_owned)
             .or_else(|| FAMILIES.iter().find(|f| have(f, &system)).map(|f| f.to_string()))
             .unwrap_or_default();
-        let emoji = ["Noto Color Emoji", "Twemoji", "JoyPixels"].iter().find(|f| have(f, &system)).map(|f| f.to_string());
-        if !family.is_empty() {
-            system.db_mut().set_monospace_family(&family);
+        let emoji = ["Noto Color Emoji", "Twemoji", "JoyPixels", "Apple Color Emoji"].iter().find(|f| have(f, &system)).map(|f| f.to_string());
+        // cosmic-text picks a monospace fallback without looking at the style: with Sarasa Mono
+        // installed, Hangul came out in its italic. Only the chosen family keeps slanted faces.
+        let (locale, mut db) = system.into_locale_and_db();
+        let slanted: Vec<_> = db.faces().filter(|f| f.style != fontdb::Style::Normal && !f.families.iter().any(|(n, _)| *n == family)).map(|f| f.id).collect();
+        for id in slanted {
+            db.remove_face(id);
         }
+        if !family.is_empty() {
+            db.set_monospace_family(&family);
+        }
+        let system = FontSystem::new_with_locale_and_db(locale, db);
         let mut fonts = Self { system, cache: SwashCache::new(), emoji, draw: size, line, size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
         fonts.set_size(size);
         fonts
@@ -117,5 +125,22 @@ pub fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
         SwashContent::Mask => (image.data.iter().flat_map(|&a| [255, 255, 255, a]).collect(), false),
         SwashContent::SubpixelMask => (image.data.chunks_exact(4).flat_map(|p| [255, 255, 255, p[0].max(p[1]).max(p[2])]).collect(), false),
         SwashContent::Color => (image.data.clone(), true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_the_family_lacks_comes_upright() {
+        let mut fonts = Fonts::new(None, 13.0, 1.2);
+        for text in ["한", "漢", "い"] {
+            let keys: Vec<_> = fonts.shape(text, Face { bold: false, italic: false }).iter().map(|p| p.key.font_id).collect();
+            for id in keys {
+                let face = fonts.system.db().face(id).unwrap();
+                assert_eq!(face.style, fontdb::Style::Normal, "{text} in {}", face.post_script_name);
+            }
+        }
     }
 }
