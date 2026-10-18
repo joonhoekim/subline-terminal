@@ -288,6 +288,10 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 - 로그아웃 (2026-10-18, `before-logout` → 로그아웃·로그인 → `after-login`): **넷 다 죽었다**. 셸·`.app`·`gui/`·`user/`(Background) 어느 데몬도 같은 프로세스로 남지 않았고, 세션의 기록은 로그아웃하던 때(서로 3초 안)에 끊겼다. 창이 띄운 보통의 데몬(세션 하나)도 없어졌다. `user/` LaunchAgent도 로그아웃과 함께 정리된다: 사용자의 launchd 영역 안에서는 로그아웃을 넘길 수 없다.
 - 그래서 macOS에서 로그아웃을 넘기는 길은 시스템 영역(root가 까는 LaunchDaemon에 `UserName`)뿐이고, 재지 않았다. 그 자리는 Background보다도 GUI에서 멀어 Keychain(Claude 로그인)이 안 될 것이다(Claude는 `claude setup-token`의 긴 토큰을 환경으로 받는 길이 있다).
 
+### 첫 음절 (2026-10-18, 사람이 기기에서 확인: "해결됐다!")
+
+띄운 직후 "안녕"이 "ㅇㅏㄴ녕"이 됐다. macOS의 한글 입력기가 처음 몇 키 동안 깨어 있지 않아, AppKit이 조합(`setMarkedText`) 대신 낱자모를 `insertText`로 확정한다(Apple의 버그, FB17460926). 창의 view가 그 낱자모를 버리고 같은 키를 20 ms마다 다시 준다(최대 15번). 그사이 친 키는 순서대로 기다린다. `SUBLINE_TERMINAL_IME_LOG=파일`이 입력기의 호출을 남긴다.
+
 ### S2, S3 (2026-10-18)
 
 `crates/macos-spike`: 버리는 실험 창. 진짜 창은 M2에서 이것을 바탕으로 새로 짠다.
