@@ -256,6 +256,22 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 - `start = "new" | "pick"`(기본 `new`): 인자 없이 열 때 새 세션인지 고르기 화면인지. 설정 화면의 "시작" 묶음.
 - 시험: 데몬(`a_session_runs_a_program_of_its_own_named_after_it`), 창(`run_opens_a_session_of_the_program`, 고르기 시험은 `start = "pick"`으로), 설정 단위 시험.
 
+## macOS (2026-10-18~)
+
+[설계](design.md#macos-2026-10-18)를 따른다. 큰 위험(데몬이 사는 자리, 한글 입력, 그리기)을 버리는 실험으로 먼저 확인하고, core 나누기는 그동안 Linux에서 한다.
+
+| # | 무엇 | 완료 기준 |
+| --- | --- | --- |
+| M0 | macOS에서 빌드: 데몬(memfd, `openpty`, `/proc`의 cwd), 데몬 시험, `subline-terminal`은 CLI(`ls`·`kill`·`send`·`new`…의 창 없는 것)만 | macOS에서 `cargo test -p subline-terminald` 통과, Linux 시험 그대로 |
+| S1 | 실험(사람과): 데몬을 Terminal / 작은 `.app` / LaunchAgent로 띄우고 세션의 Claude Code로 잰다 | 로그아웃·로그인 뒤 생존, Claude 인증(Keychain), `ssh 192.0.2.2`, `pbcopy`, `open` 표. 데몬이 사는 자리를 정한다 |
+| S2 | 실험(사람이 친다): 버리는 objc2 창에서 입력기 호출 순서를 남긴다 | "안녕하세요", 띄운 뒤 첫 음절, 조합 중 Space·Enter·Backspace·화살표, 한글 상태 Ctrl+C, Option, dead key, 길게 누르기가 맞다 |
+| S3 | 실험: S2 창에 아틀라스와 사각형을 그린다 | SF Mono·Apple SD Gothic Neo·Apple Color Emoji, 글꼴 읽는 시간, 크기 바꾸기 중 그리기, 1x↔2x 화면 옮기기 |
+| M1 | core 나누기(`crates/view`, Linux만) | 태블릿의 창 시험이 모두 그대로 통과, 동작 변화 없음 |
+| M2 | macOS 백엔드: 창 하나(키, 입력기, 스크롤, 핀치, 그리기), 다음에 창 여럿과 앱에 창 열기 요청, 앱 전체 갈아타기 | 기기에서 Claude Code를 쓴다 |
+| M3 | 클립보드, 링크, 알림, 메뉴, Cmd 단축키, Option을 Meta로, 기본 글꼴 | |
+| M4 | 셸: 로그인을 흉내 내는 bash rc, 환경 정리 | 세션에 nix의 `PATH`와 `LANG` |
+| M5 | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | |
+
 ## 나중
 
 같은 세션 두 창의 크기, 바이트 붙기(다른 기계·다른 터미널에서), subline 연동, 그림(sixel·kitty 그래픽).

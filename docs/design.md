@@ -75,6 +75,28 @@
 | 해석 | `alacritty_terminal` | 그대로 쓴다 |
 | 직렬화 | postcard, bincode | postcard |
 
+## macOS (2026-10-18)
+
+사람: "subline-terminal을 macOS에서도 쓰고 싶어." 접근을 따로 검토받았고 사람이 그 검토를 받아들였다("리뷰 수용해서 진행하도록 하자"). Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다 \[확정\].
+
+| 무엇 | 정한 것 |
+| --- | --- |
+| 창과 입력 | AppKit을 objc2로 직접 쓴다. winit은 쓰지 않는다 \[잠정\]: 지금의 winit(0.30)은 macOS 한글 입력이 깨져 있고(스페이스 두 번, 확정된 글자 사라짐, 첫 음절 쪼개짐), 그 아래의 `NSTextInputClient`를 바꿔 끼울 수 없다. 첫 음절 문제는 macOS 쪽에도 있어서 `insertText`·`setMarkedText`를 직접 다뤄야 피할 수 있다 |
+| Linux의 창 | 지금처럼 sctk \[확정\]. winit으로 합치면 Wayland 이벤트 시각, 핀치, primary selection, text-input-v3를 잃는다 |
+| 나누는 자리 | 창에 기대지 않는 core 크레이트(`crates/view`, 이름 \[잠정\]): 입력 이벤트를 받아 상태를 바꾸고 할 일(`Effect`: 클립보드, URL 열기, 알림, 제목, IME 커서, 프레임 요청, 새 창…)을 돌려준다. 시각은 밖에서 넣는다. 그릴 것은 사각형과 글자 목록으로 내놓고, 백엔드는 아틀라스에 올리고 그리기만 한다. 백엔드는 `subline-terminal` 안의 `linux/`, `macos/` \[잠정\] |
+| 그리기 | Metal(`CAMetalLayer`) \[미결\]: 처음부터 Metal인지, OpenGL 4.1을 거쳐 가는지. OpenGL은 2018년부터 deprecated다 |
+| 글자 | cosmic-text 그대로. 기본 글꼴에 SF Mono·Menlo, 이모지에 Apple Color Emoji를 더한다. 한글 대체는 cosmic-text의 macOS 목록(Apple SD Gothic Neo)이 한다 |
+| 키 | 한글 입력 상태에서도 Ctrl·단축키는 ASCII 자판으로 다시 읽는다(`UCKeyTranslate`). 조합 중에 Ctrl·Esc·화살표·Enter가 오면 먼저 확정하고 키를 보낸다. 이 순서는 macOS 백엔드가 맡고, core는 늘 "입력기를 지난 키"를 받는다. 길게 누르기 팝업은 끈다(`ApplePressAndHoldEnabled=NO`) |
+| 창 여럿 | macOS에서는 한 프로세스가 창 여럿을 띄운다 \[잠정\](창마다 프로세스면 Dock 아이콘이 창마다 생기고 Cmd+\` 창 돌기가 안 된다). 셸에서 친 `subline-terminal new`·`attach`·`run`은 떠 있는 앱에 cwd와 환경을 넘겨 창을 연다. Linux도 그렇게 할지는 \[미결\] |
+| 앱의 모양 | 메뉴 막대(Cmd 단축키가 거기서 온다), 자동 탭 끄기(탭은 두지 않는다 \[확정\]), Dock 아이콘을 누르면 `start` 설정대로 연다 |
+| 셸 | bash는 로그인 셸로 띄우지 않는다(로그인 bash는 `--rcfile`을 무시한다). 우리 rc가 로그인 셸이 하는 일(`/etc/profile`, `~/.bash_profile`·`~/.bash_login`·`~/.profile` 중 처음 것)을 먼저 하고 연동을 붙인다. Dock에서 띄운 앱의 환경에는 `LANG`이 없고 `PATH`가 짧다: `LANG`이 없으면 UTF-8로 넣고, `__CFBundleIdentifier`·`XPC_*`는 지운다. `SHELL`이 없으면 `getpwuid`의 셸. zsh 연동은 나중 |
+| 갈아타기 | 상태는 memfd 대신 소켓 폴더에 만들고 곧바로 지운 파일로 넘긴다. 설치는 새 파일에 쓰고 rename한다(Apple Silicon에서 실행 중인 서명된 바이너리를 덮어쓰면 다음 exec이 죽는다) |
+| 데몬이 사는 자리 | \[미결\]. 데몬을 누가 띄웠는지(Terminal, 이 앱, LaunchAgent)에 따라 로그아웃 뒤의 생존, Keychain(Claude Code의 로그인), 로컬 네트워크 권한(세션 안의 `ssh`), `pbcopy`·`open`이 달라진다. 기기에서 세 방식을 재 보고 정한다. 둘이 부딪히면 "로그아웃 뒤에도 산다 \[확정\]"과 Keychain 중 무엇이 먼저인지도 사람이 정한다 |
+| 서명 | \[미결\]: 안정된 서명(Apple Development 인증서) 또는 ad-hoc. 개인정보 권한은 서명으로 기억된다 |
+| 시험 | 단위와 데몬 시험은 macOS에서도 돈다. 창 시험은 core 시험(이벤트를 넣고 상태와 할 일을 본다)으로 대신하고, macOS의 진짜 창은 손으로 확인한다 |
+
+macOS에서 정할 것 \[미결\]: 기본 단축키(Cmd 바탕), Option을 Meta로(왼쪽/오른쪽/둘 다/아님), 트랙패드 관성(macOS의 것 또는 우리 물리), Cmd+Q와 마지막 창 닫기, 묶어 내놓기(nix 또는 설치 스크립트).
+
 ## 정할 것
 
 | 무엇 | 질문 |
