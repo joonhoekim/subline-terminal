@@ -15,7 +15,6 @@ pub const RED: Color = Color::Indexed(9);
 /// Powerline's right-pointing solid triangle, drawn by the terminal itself.
 pub const ARROW: char = '\u{e0b0}';
 
-
 pub fn width(text: &str) -> usize {
     text.chars().map(|c| c.width().unwrap_or(0)).sum()
 }
@@ -35,7 +34,6 @@ pub fn fit(text: &str, w: usize) -> String {
     out.push('…');
     out
 }
-
 
 /// `query` (small letters) found in `text` in order, maybe apart: a score, higher for letters
 /// together and at a word's start, and which characters of `text` they are.
@@ -60,7 +58,6 @@ pub fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
     }
     Some((score - (found[0] as i32).min(10), found))
 }
-
 
 /// Cells being drawn, and what pressing each does.
 pub struct Canvas<H> {
@@ -139,7 +136,6 @@ impl<H: Copy> Canvas<H> {
     }
 }
 
-
 #[cfg(test)]
 #[test]
 fn sgr_colours_and_bold_go_to_the_cells() {
@@ -183,7 +179,11 @@ impl<H: Copy> Canvas<H> {
                                     _ => None,
                                 };
                                 if let Some((colour, used)) = colour {
-                                    if n == 38 { fg = colour } else { bg = colour }
+                                    if n == 38 {
+                                        fg = colour
+                                    } else {
+                                        bg = colour
+                                    }
                                     i += used - 1;
                                 }
                             }

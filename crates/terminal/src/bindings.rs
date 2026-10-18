@@ -36,7 +36,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Ctrl+-", "Ctrl+Shift+-"]),
     (Action::FontReset, "font-reset", "Puts the text size back to the settings' size", &["Ctrl+0", "Ctrl+Shift+0"]),
     (Action::NewWindow, "new-window", "Opens a window on a new session", &["Ctrl+Shift+N"]),
-    (Action::Sessions, "sessions", "Shows the sessions over this one: Enter shows the one chosen here, Shift+Enter in a new window, Esc comes back", &["Ctrl+Shift+L"]),
+    (
+        Action::Sessions,
+        "sessions",
+        "Shows the sessions over this one: Enter shows the one chosen here, Shift+Enter in a new window, Esc comes back",
+        &["Ctrl+Shift+L"],
+    ),
     (Action::PickSession, "pick-session", "The same list as sessions", &["Ctrl+Shift+O"]),
     (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W"]),
     (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),

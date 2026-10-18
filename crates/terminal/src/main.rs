@@ -15,8 +15,8 @@ mod menu;
 mod mouse;
 mod palette;
 mod picker;
-mod prompt;
 mod probe;
+mod prompt;
 mod render;
 mod scale;
 mod schemes;
@@ -323,8 +323,16 @@ impl App {
         let (w, _) = self.buffer_size();
         let p = &self.palette;
         let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
-        let title = render::Label { text: self.window_title.clone(), rect: (0.0, 0.0, w as f32 - h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: false, alpha: 1.0 };
-        let close = render::Label { text: "×".into(), rect: (w as f32 - h, 0.0, h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: true, alpha: 1.0 };
+        let title = render::Label {
+            text: self.window_title.clone(),
+            rect: (0.0, 0.0, w as f32 - h, h),
+            bg: shade(p.background, 0.08),
+            fg: p.foreground,
+            bold: false,
+            alpha: 1.0,
+        };
+        let close =
+            render::Label { text: "×".into(), rect: (w as f32 - h, 0.0, h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: true, alpha: 1.0 };
         Some((title, close))
     }
 
@@ -336,7 +344,18 @@ impl App {
     fn menu_labels(&self) -> Vec<render::Label> {
         let p = &self.palette;
         let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
-        self.menu.iter().flat_map(|m| &m.items).map(|(item, rect)| render::Label { text: item.words().into(), rect: *rect, bg: shade(p.background, 0.16), fg: p.foreground, bold: false, alpha: 0.97 }).collect()
+        self.menu
+            .iter()
+            .flat_map(|m| &m.items)
+            .map(|(item, rect)| render::Label {
+                text: item.words().into(),
+                rect: *rect,
+                bg: shade(p.background, 0.16),
+                fg: p.foreground,
+                bold: false,
+                alpha: 0.97,
+            })
+            .collect()
     }
 
     /// The menu at a surface point: the link there, the selection, and what is always there.
@@ -377,10 +396,7 @@ impl App {
     /// The scrollbar, while scrolling, looking back or a little after.
     fn scrollbar(&self) -> Option<scrollbar::Bar> {
         let screen = self.screen.as_ref().filter(|s| self.picker.is_none() && s.history > 0 && !s.modes.alt_screen)?;
-        let shown = self.offset > 0
-            || self.scroller.is_moving()
-            || self.bar_drag.is_some()
-            || self.bar_until.is_some_and(|t| t > std::time::Instant::now());
+        let shown = self.offset > 0 || self.scroller.is_moving() || self.bar_drag.is_some() || self.bar_until.is_some_and(|t| t > std::time::Instant::now());
         if !shown {
             return None;
         }
@@ -404,7 +420,8 @@ impl App {
     /// The bar along the bottom while long lines shown whole are moved along, or a little after.
     fn along_bar(&self) -> Option<scrollbar::Along> {
         let max = self.max_hscroll();
-        let shown = self.hscroll.px > 0.0 || self.hscroll.is_moving() || self.along_drag.is_some() || self.along_until.is_some_and(|t| t > std::time::Instant::now());
+        let shown =
+            self.hscroll.px > 0.0 || self.hscroll.is_moving() || self.along_drag.is_some() || self.along_until.is_some_and(|t| t > std::time::Instant::now());
         if max <= 0.0 || !shown {
             return None;
         }
@@ -448,7 +465,14 @@ impl App {
             let (left, width) = bar.thumb(self.hscroll.px);
             let (_, y, _, h) = bar.track;
             let p = &self.palette;
-            render::Label { text: String::new(), rect: (left, y, width, h), bg: p.foreground, fg: p.foreground, bold: false, alpha: if self.along_drag.is_some() { 0.8 } else { 0.45 } }
+            render::Label {
+                text: String::new(),
+                rect: (left, y, width, h),
+                bg: p.foreground,
+                fg: p.foreground,
+                bold: false,
+                alpha: if self.along_drag.is_some() { 0.8 } else { 0.45 },
+            }
         });
         let mut out = self.scrollbar_labels_up();
         out.extend(along);
@@ -509,7 +533,14 @@ impl App {
         let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 + 2.0) * cw).max(24.0 * cw).min(bw as f32);
         let pad = self.config.padding * self.scale as f32;
         let p = &self.palette;
-        Some(render::Label { text, rect: (bw as f32 - w - pad, pad + self.bar_height(), w, ch * 1.6), bg: p.rgb(subline_terminal_proto::Color::Indexed(8)), fg: p.foreground, bold: false, alpha: 1.0 })
+        Some(render::Label {
+            text,
+            rect: (bw as f32 - w - pad, pad + self.bar_height(), w, ch * 1.6),
+            bg: p.rgb(subline_terminal_proto::Color::Indexed(8)),
+            fg: p.foreground,
+            bold: false,
+            alpha: 1.0,
+        })
     }
 
     /// Keys while the find bar is up.
@@ -1035,7 +1066,13 @@ impl App {
         let pad = (self.config.padding * self.scale as f32) as f64;
         let (cw, view) = (self.fonts.cell_width as f64, bw as f64 - 2.0 * pad);
         let (x, now) = (col as f64 * cw, self.hscroll.px);
-        let to = if x < now { (x - 4.0 * cw).max(0.0) } else if x + cw > now + view { x + 4.0 * cw - view } else { return };
+        let to = if x < now {
+            (x - 4.0 * cw).max(0.0)
+        } else if x + cw > now + view {
+            x + 4.0 * cw - view
+        } else {
+            return;
+        };
         self.hscroll.jump(to - now, self.max_hscroll());
         let qh = self.qh.clone();
         self.changed(&qh);
@@ -1792,7 +1829,17 @@ impl TouchHandler for App {
             return;
         }
         if !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
-            self.finger = Some(Finger { id, start: position, last: position, moved: true, selecting: false, hold: None, into_history: false, sideways: None, into_along: false });
+            self.finger = Some(Finger {
+                id,
+                start: position,
+                last: position,
+                moved: true,
+                selecting: false,
+                hold: None,
+                into_history: false,
+                sideways: None,
+                into_along: false,
+            });
             return;
         }
         let hold = (self.picker.is_none())
@@ -1810,7 +1857,8 @@ impl TouchHandler for App {
                     .ok()
             })
             .flatten();
-        self.finger = Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold, into_history: false, sideways: None, into_along: false });
+        self.finger =
+            Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold, into_history: false, sideways: None, into_along: false });
     }
 
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, time: u32, id: i32) {
@@ -2055,10 +2103,17 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let xdg = XdgShell::bind(&globals, &qh)?;
     let surface = compositor.create_surface(&qh);
     let fractional = globals
-        .bind::<wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, App, scale::ScaleData>(&qh, 1..=1, scale::ScaleData)
+        .bind::<wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, App, scale::ScaleData>(
+            &qh,
+            1..=1,
+            scale::ScaleData,
+        )
         .ok()
         .zip(globals.bind::<wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter, App, scale::ScaleData>(&qh, 1..=1, scale::ScaleData).ok())
-        .map(|(manager, viewporter)| scale::Fractional { _scale: manager.get_fractional_scale(&surface, &qh, scale::ScaleData), viewport: viewporter.get_viewport(&surface, &qh, scale::ScaleData) });
+        .map(|(manager, viewporter)| scale::Fractional {
+            _scale: manager.get_fractional_scale(&surface, &qh, scale::ScaleData),
+            viewport: viewporter.get_viewport(&surface, &qh, scale::ScaleData),
+        });
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
     window.set_app_id(APP_ID);
     window.set_title("subline-terminal");
@@ -2232,9 +2287,7 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str =
-    "usage: subline-terminal [pick | new [NAME] | attach NAME | run [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
-
+const USAGE: &str = "usage: subline-terminal [pick | new [NAME] | attach NAME | run [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.

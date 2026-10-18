@@ -64,7 +64,15 @@ fn cell(c: &TermCell, links: &mut Vec<String>) -> Cell {
             links.len() as u16 - 1
         }
     });
-    Cell { c: c.c, extra: c.zerowidth().map(|z| z.iter().collect()), fg: color(c.fg), bg: color(c.bg), flags: out, underline: c.underline_color().map(color), link }
+    Cell {
+        c: c.c,
+        extra: c.zerowidth().map(|z| z.iter().collect()),
+        fg: color(c.fg),
+        bg: color(c.bg),
+        flags: out,
+        underline: c.underline_color().map(color),
+        link,
+    }
 }
 
 /// The screen `offset` lines up from the bottom (clamped to the history there is), with `above`

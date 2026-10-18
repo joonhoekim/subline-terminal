@@ -156,7 +156,11 @@ pub fn shapes(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>>
                 if k != D {
                     let t = thick(k);
                     // Reaching over the middle by the widest crossing arm's half joins them.
-                    let over = [up, right, down, left].iter().filter(|&&o| o != N).map(|&o| if o == D { d + light / 2.0 } else { thick(o) / 2.0 }).fold(t / 2.0, f32::max);
+                    let over = [up, right, down, left]
+                        .iter()
+                        .filter(|&&o| o != N)
+                        .map(|&o| if o == D { d + light / 2.0 } else { thick(o) / 2.0 })
+                        .fold(t / 2.0, f32::max);
                     let start = if edge < center { center + over } else { center - over };
                     seg(&mut out, horizontal, start, edge, if horizontal { cy } else { cx }, t);
                     continue;
@@ -187,7 +191,9 @@ pub fn shapes(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>>
                 _ => {
                     // Quadrants: upper left, upper right, lower left, lower right.
                     let quads = [0b0010, 0b0001, 0b1000, 0b1011, 0b1001, 0b1110, 0b1101, 0b0100, 0b0110, 0b0111][(i - 0x16) as usize];
-                    for (bit, (x0, y0, x1, y1)) in [(8, (x, y, x + hw, y + hh)), (4, (x + hw, y, x + w, y + hh)), (2, (x, y + hh, x + hw, y + h)), (1, (x + hw, y + hh, x + w, y + h))] {
+                    for (bit, (x0, y0, x1, y1)) in
+                        [(8, (x, y, x + hw, y + hh)), (4, (x + hw, y, x + w, y + hh)), (2, (x, y + hh, x + hw, y + h)), (1, (x + hw, y + hh, x + w, y + h))]
+                    {
                         if quads & bit != 0 {
                             rect(&mut out, x0, y0, x1, y1, 1.0);
                         }

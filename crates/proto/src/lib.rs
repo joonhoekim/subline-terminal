@@ -171,14 +171,8 @@ impl Screen {
             return None;
         }
         let cols = self.cols.max(1) as usize;
-        let rows = self
-            .cells
-            .chunks(cols)
-            .zip(new.cells.chunks(cols))
-            .enumerate()
-            .filter(|(_, (a, b))| a != b)
-            .map(|(i, (_, b))| (i as u16, b.to_vec()))
-            .collect();
+        let rows =
+            self.cells.chunks(cols).zip(new.cells.chunks(cols)).enumerate().filter(|(_, (a, b))| a != b).map(|(i, (_, b))| (i as u16, b.to_vec())).collect();
         Some(Rows { rows, cursor: new.cursor, modes: new.modes, offset: new.offset, history: new.history, scrolled: new.scrolled })
     }
 

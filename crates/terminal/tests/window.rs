@@ -419,7 +419,9 @@ fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
     win.until("the theme drawn", |s| picker_rows(s).iter().filter(|r| r.contains("ls -l")).count() >= 2);
     rig.shot("theme-preview");
     rig.chord(&[key::ENTER]);
-    win.until("the themes listed", |s| picker_rows(s).iter().any(|r| r.contains("테마 찾기")) && picker_rows(s).iter().filter(|r| r.contains("ls -l")).count() >= 6);
+    win.until("the themes listed", |s| {
+        picker_rows(s).iter().any(|r| r.contains("테마 찾기")) && picker_rows(s).iter().filter(|r| r.contains("ls -l")).count() >= 6
+    });
     rig.shot("theme-gallery");
     rig.chord(&[key::ESC]);
     win.until("the page again", |s| picker_rows(s).iter().any(|r| r.contains("찾기 › prompt.theme")));
@@ -469,7 +471,8 @@ fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
     rig.chord(&[key::LEFT]);
     rig.chord(&[key::ESC]);
     rig.chord(&[key::ESC]);
-    let s = win.until("the new prompt, the line kept", |s| s["picker"].is_null() && Win::lines(s).iter().any(|l| l.contains('\u{e0b0}') && l.ends_with("echo kept")));
+    let s = win
+        .until("the new prompt, the line kept", |s| s["picker"].is_null() && Win::lines(s).iter().any(|l| l.contains('\u{e0b0}') && l.ends_with("echo kept")));
     assert!(!Win::lines(&s).iter().any(|l| l == "$ echo kept"), "the old prompt gone: {:#?}", Win::lines(&s));
     rig.type_text("\n");
     let s = win.until("run", |s| Win::has_line(s, "kept"));
@@ -513,7 +516,9 @@ fn the_language_set_changes_the_words_at_once() {
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
     win.until("Korean", |s| picker_rows(s).iter().any(|r| r.contains("╭─ 세션 ─ 설정")));
     rig.configure("language = \"en\"");
-    win.until("English", |s| picker_rows(s).iter().any(|r| r.contains("╭─ Sessions ─ Settings")) && picker_rows(s).iter().any(|r| r.contains("shown in this window")));
+    win.until("English", |s| {
+        picker_rows(s).iter().any(|r| r.contains("╭─ Sessions ─ Settings")) && picker_rows(s).iter().any(|r| r.contains("shown in this window"))
+    });
     rig.shot("lang-en");
     rig.chord(&[key::CTRL, key::TAB]);
     win.until("the settings in English", |s| picker_rows(s).iter().any(|r| r.contains("── Text")));
@@ -976,7 +981,6 @@ fn looking_back_does_not_tell_a_cursor_out_of_sight() {
     rig.point((100.0, 400.0));
     win.until("the pointer where it is", |s| s["pointer"][1] == 400.0);
 }
-
 
 #[test]
 fn scrolling_about_without_output_is_not_new_output() {

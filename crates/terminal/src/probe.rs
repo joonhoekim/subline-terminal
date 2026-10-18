@@ -94,7 +94,10 @@ impl App {
             unwrap: self.unwrap,
             along_px: self.hscroll.px,
             screen_cols: screen.map_or(0, |s| s.cols),
-            scrolling: self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(crate::scroll::Scroller::is_moving) || self.finger.is_some(),
+            scrolling: self.scroller.is_moving()
+                || self.hscroll.is_moving()
+                || self.panner.iter().any(crate::scroll::Scroller::is_moving)
+                || self.finger.is_some(),
             alt_screen: screen.is_some_and(|s| s.modes.alt_screen),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
             zoom: self.zoom,

@@ -99,7 +99,8 @@ impl Rig {
         }
         // Keys as typed: subline's own Hangul composition stays out of it.
         std::fs::create_dir_all(dir.join("cfg/subline")).unwrap();
-        std::fs::write(dir.join("cfg/subline/config.toml"), format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n")).unwrap();
+        std::fs::write(dir.join("cfg/subline/config.toml"), format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n"))
+            .unwrap();
         std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
         // Beside it, as an install has them: the daemon's bash asks it for the prompt.
@@ -112,7 +113,16 @@ impl Rig {
         }
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
         std::fs::write(dir.join("cfg/subline-terminal/config.toml"), "language = \"ko\"\n[prompt]\ntheme = \"shell\"\n").unwrap();
-        let mut rig = Rig { dir: dir.clone(), subline: Command::new("true").spawn().unwrap(), ipc: PathBuf::new(), touch_us: 1_000_000, windows: 0, origin: (0.0, 0.0), display: (size.0 as f64 / scale, size.1 as f64 / scale), _one: one };
+        let mut rig = Rig {
+            dir: dir.clone(),
+            subline: Command::new("true").spawn().unwrap(),
+            ipc: PathBuf::new(),
+            touch_us: 1_000_000,
+            windows: 0,
+            origin: (0.0, 0.0),
+            display: (size.0 as f64 / scale, size.1 as f64 / scale),
+            _one: one,
+        };
         let log = std::fs::File::create(dir.join("subline.log")).unwrap();
         rig.subline = rig
             .command(&subline)
@@ -193,14 +203,7 @@ impl Rig {
         self.windows += 1;
         let probe = self.dir.join(format!("probe-{}.sock", self.windows));
         let log = std::fs::File::create(self.dir.join(format!("window-{}.log", self.windows))).unwrap();
-        let child = self
-            .command(program)
-            .args(args)
-            .env("SUBLINE_TERMINAL_PROBE", &probe)
-            .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .spawn()
-            .unwrap();
+        let child = self.command(program).args(args).env("SUBLINE_TERMINAL_PROBE", &probe).stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap();
         let win = Win { probe, child };
         win.until("a frame", |s| s["frames"].as_u64() > Some(0));
         wait("the window focused", || self.window().map(|_| ()));
@@ -436,7 +439,9 @@ impl Rig {
     }
 
     pub fn daemon_pid(&self) -> Option<i32> {
-        self.inside().into_iter().find(|pid| std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.split(|&b| b == 0).next().is_some_and(|a| a.ends_with(b"subline-terminald"))))
+        self.inside().into_iter().find(|pid| {
+            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.split(|&b| b == 0).next().is_some_and(|a| a.ends_with(b"subline-terminald")))
+        })
     }
 }
 
@@ -560,7 +565,8 @@ pub mod key {
 
 /// The key that types `ch` on a US layout, and whether with Shift.
 pub fn keycode(ch: char) -> Option<(u32, bool)> {
-    const ROWS: [(&str, &str, u32); 4] = [("1234567890-=", "!@#$%^&*()_+", 2), ("qwertyuiop[]", "QWERTYUIOP{}", 16), ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30), ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43)];
+    const ROWS: [(&str, &str, u32); 4] =
+        [("1234567890-=", "!@#$%^&*()_+", 2), ("qwertyuiop[]", "QWERTYUIOP{}", 16), ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30), ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43)];
     match ch {
         ' ' => return Some((57, false)),
         '\n' => return Some((key::ENTER, false)),
@@ -568,6 +574,10 @@ pub fn keycode(ch: char) -> Option<(u32, bool)> {
         _ => {}
     }
     ROWS.iter().find_map(|(plain, shifted, first)| {
-        plain.chars().position(|c| c == ch).map(|i| (first + i as u32, false)).or_else(|| shifted.chars().position(|c| c == ch).map(|i| (first + i as u32, true)))
+        plain
+            .chars()
+            .position(|c| c == ch)
+            .map(|i| (first + i as u32, false))
+            .or_else(|| shifted.chars().position(|c| c == ch).map(|i| (first + i as u32, true)))
     })
 }

@@ -201,7 +201,14 @@ impl Daemon {
         Ok((sender, reader.spawn()))
     }
 
-    fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>, env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>, program: Option<&[String]>) -> io::Result<u64> {
+    fn spawn(
+        &mut self,
+        name: String,
+        size: Size,
+        cwd: Option<std::path::PathBuf>,
+        env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>,
+        program: Option<&[String]>,
+    ) -> io::Result<u64> {
         let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, env, program)?;
         let id = self.next;
         self.next += 1;
@@ -362,7 +369,9 @@ impl Daemon {
     /// program).
     fn joined(&self, client: u64) -> bool {
         let Some(c) = self.clients.get(&client).filter(|c| c.unwrapped) else { return false };
-        c.session.and_then(|id| self.sessions.iter().find(|s| s.id == id)).is_some_and(|s| !s.term.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN))
+        c.session
+            .and_then(|id| self.sessions.iter().find(|s| s.id == id))
+            .is_some_and(|s| !s.term.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN))
     }
 
     fn tell_attached(&self, id: u64, notice: Notice) {
@@ -691,7 +700,11 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon.lock().unwrap().clients.insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None, env: None });
+    daemon
+        .lock()
+        .unwrap()
+        .clients
+        .insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None, env: None });
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);
     }

@@ -27,14 +27,27 @@ pub struct Palette {
 impl Default for Palette {
     fn default() -> Self {
         let c = Colors::default();
-        Self { foreground: float(c.foreground), background: float(c.background), cursor: float(c.cursor), selection: float(c.selection), named: c.named.map(float), opacity: 1.0 }
+        Self {
+            foreground: float(c.foreground),
+            background: float(c.background),
+            cursor: float(c.cursor),
+            selection: float(c.selection),
+            named: c.named.map(float),
+            opacity: 1.0,
+        }
     }
 }
 
 impl Palette {
     /// As the daemon hears them, for programs that ask.
     pub fn colors(&self) -> Colors {
-        Colors { foreground: byte(self.foreground), background: byte(self.background), cursor: byte(self.cursor), selection: byte(self.selection), named: self.named.map(byte) }
+        Colors {
+            foreground: byte(self.foreground),
+            background: byte(self.background),
+            cursor: byte(self.cursor),
+            selection: byte(self.selection),
+            named: self.named.map(byte),
+        }
     }
 
     pub fn set_named(&mut self, i: usize, rgb: Rgb) {

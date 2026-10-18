@@ -61,7 +61,9 @@ pub fn load(name: &str) -> Result<Scheme, String> {
             return Err(format!("no colour theme {name:?}"));
         }
         let path = dir().join(format!("{name}.toml"));
-        let text = std::fs::read_to_string(&path).map_err(|_| format!("no colour theme {name:?} (carried: {}; or {})", SCHEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display()))?;
+        let text = std::fs::read_to_string(&path).map_err(|_| {
+            format!("no colour theme {name:?} (carried: {}; or {})", SCHEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display())
+        })?;
         toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
     };
     scheme.palette_of().map(|_| scheme)

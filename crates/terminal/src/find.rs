@@ -45,8 +45,23 @@ mod tests {
 
     #[test]
     fn matches_land_on_the_rows_shown() {
-        let f = Find { query: "x".into(), matches: vec![Match { line: 0, col: 2, len: 3 }, Match { line: 5, col: 0, len: 1 }, Match { line: 30, col: 0, len: 1 }], current: 1 };
-        let screen = Screen { cols: 10, rows: 6, cells: vec![], cursor: subline_terminal_proto::Cursor { col: 0, row: 0, shape: subline_terminal_proto::CursorShape::Block, visible: false, blinking: false }, modes: Default::default(), offset: 2, history: 40, above: 1, links: vec![], scrolled: 0 };
+        let f = Find {
+            query: "x".into(),
+            matches: vec![Match { line: 0, col: 2, len: 3 }, Match { line: 5, col: 0, len: 1 }, Match { line: 30, col: 0, len: 1 }],
+            current: 1,
+        };
+        let screen = Screen {
+            cols: 10,
+            rows: 6,
+            cells: vec![],
+            cursor: subline_terminal_proto::Cursor { col: 0, row: 0, shape: subline_terminal_proto::CursorShape::Block, visible: false, blinking: false },
+            modes: Default::default(),
+            offset: 2,
+            history: 40,
+            above: 1,
+            links: vec![],
+            scrolled: 0,
+        };
         assert_eq!(f.on_screen(&screen), [(2, 0, 0, true)]);
         assert_eq!(f.label(), "찾기: x▏  2/3");
     }

@@ -150,7 +150,8 @@ pub fn load(name: &str) -> Result<Theme, String> {
         return Err(format!("no theme {name:?}"));
     }
     let path = themes_dir().join(format!("{name}.toml"));
-    let text = std::fs::read_to_string(&path).map_err(|_| format!("no theme {name:?} (carried: {}; or {})", THEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display()))?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| format!("no theme {name:?} (carried: {}; or {})", THEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display()))?;
     toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -237,7 +238,11 @@ fn dir_text(c: &Context, style: Dir) -> String {
             parts
                 .iter()
                 .enumerate()
-                .map(|(i, p)| if i == last || p.is_empty() || *p == "~" { p.to_string() } else { p.chars().take(if p.starts_with('.') { 2 } else { 1 }).collect() })
+                .map(
+                    |(i, p)| {
+                        if i == last || p.is_empty() || *p == "~" { p.to_string() } else { p.chars().take(if p.starts_with('.') { 2 } else { 1 }).collect() }
+                    },
+                )
                 .collect::<Vec<_>>()
                 .join("/")
         }
@@ -347,7 +352,14 @@ pub fn render(theme: &Theme, c: &Context) -> String {
                 if i > 0 {
                     out += &plain(&gap);
                 }
-                out += &format!("{}\u{e0b6}{} {} {}\u{e0b4}{}", esc(&sgr(&bg, true)), esc(&format!("{};{}", sgr(fg, true), sgr(&bg, false))), plain(text), esc(&format!("0;{}", sgr(&bg, true))), esc("0"));
+                out += &format!(
+                    "{}\u{e0b6}{} {} {}\u{e0b4}{}",
+                    esc(&sgr(&bg, true)),
+                    esc(&format!("{};{}", sgr(fg, true), sgr(&bg, false))),
+                    plain(text),
+                    esc(&format!("0;{}", sgr(&bg, true))),
+                    esc("0")
+                );
             }
         }
         Style::Text => {
@@ -394,8 +406,24 @@ pub fn shown(ps1: &str) -> String {
 pub fn moments() -> Vec<Context> {
     let home = std::env::var("HOME").unwrap_or_default();
     vec![
-        Context { cwd: format!("{home}/git/subline-terminal/crates"), home: home.clone(), git: Some("main".into()), time: "09:41".into(), session: Some("claude".into()), ..Default::default() },
-        Context { cwd: format!("{home}/git/subline-terminal/crates"), home: home.clone(), git: Some("feature/prompt".into()), status: 1, duration_ms: Some(12_300), time: "09:42".into(), session: Some("claude".into()), ..Default::default() },
+        Context {
+            cwd: format!("{home}/git/subline-terminal/crates"),
+            home: home.clone(),
+            git: Some("main".into()),
+            time: "09:41".into(),
+            session: Some("claude".into()),
+            ..Default::default()
+        },
+        Context {
+            cwd: format!("{home}/git/subline-terminal/crates"),
+            home: home.clone(),
+            git: Some("feature/prompt".into()),
+            status: 1,
+            duration_ms: Some(12_300),
+            time: "09:42".into(),
+            session: Some("claude".into()),
+            ..Default::default()
+        },
         Context { cwd: "/etc/systemd/system".into(), home: home.clone(), time: "09:43".into(), host: Some("user@tablet".into()), ..Default::default() },
     ]
 }
@@ -405,7 +433,8 @@ pub fn moments() -> Vec<Context> {
 pub fn demo(wanted: &[&str]) -> String {
     let moments = moments();
     let all = names();
-    let names: Vec<String> = if wanted.is_empty() { all.into_iter().filter(|n| n != "shell").collect() } else { wanted.iter().map(|n| n.to_string()).collect() };
+    let names: Vec<String> =
+        if wanted.is_empty() { all.into_iter().filter(|n| n != "shell").collect() } else { wanted.iter().map(|n| n.to_string()).collect() };
     let mut out = String::new();
     for name in names {
         match load(&name) {
@@ -447,7 +476,16 @@ mod tests {
     }
 
     fn context() -> Context {
-        Context { cwd: "/home/me/git/sub$line".into(), home: "/home/me".into(), git: Some("main".into()), status: 0, duration_ms: Some(3200), time: "09:05".into(), session: Some("work".into()), host: None }
+        Context {
+            cwd: "/home/me/git/sub$line".into(),
+            home: "/home/me".into(),
+            git: Some("main".into()),
+            status: 0,
+            duration_ms: Some(3200),
+            time: "09:05".into(),
+            session: Some("work".into()),
+            host: None,
+        }
     }
 
     #[test]

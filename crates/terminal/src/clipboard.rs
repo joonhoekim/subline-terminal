@@ -13,7 +13,9 @@ use smithay_client_toolkit::{
     primary_selection::{device::PrimarySelectionDeviceHandler, selection::PrimarySelectionSourceHandler},
     reexports::{
         calloop::PostAction,
-        protocols::wp::primary_selection::zv1::client::{zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1},
+        protocols::wp::primary_selection::zv1::client::{
+            zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+        },
     },
 };
 use wayland_client::{

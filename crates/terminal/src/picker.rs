@@ -12,8 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym, Modifiers};
 use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
 
-use crate::settings::{self, Settings};
 use crate::lang::t;
+use crate::settings::{self, Settings};
 use crate::tui::{ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fuzzy, width};
 
 /// What a choice asks the window to do.
@@ -27,7 +27,10 @@ pub enum Choice {
     Kill(String),
     /// Every session but this window's, the ended ones too.
     KillOthers(Vec<String>),
-    Rename { from: String, to: String },
+    Rename {
+        from: String,
+        to: String,
+    },
     Close,
     /// The settings file was written: read it again.
     Reload,
@@ -135,7 +138,8 @@ impl Picker {
             (Some(name), true) => Some(name),
             _ => self.current.clone().or_else(|| self.sessions.iter().find(|s| s.ended.is_none() && s.attached == 0).map(|s| s.name.clone())),
         };
-        self.selected = first.and_then(|name| items.iter().position(|i| matches!(i, Item::Session(s) if self.sessions[*s].name == name))).unwrap_or(0).min(items.len() - 1);
+        self.selected =
+            first.and_then(|name| items.iter().position(|i| matches!(i, Item::Session(s) if self.sessions[*s].name == name))).unwrap_or(0).min(items.len() - 1);
     }
 
     /// Whether there is anything to choose besides a new session.
@@ -482,7 +486,18 @@ impl Picker {
             _ => 2 + width(label) + width(editing),
         };
         let cursor = Cursor { col: at.min(cols - 2) as u16, row: 1, shape: CursorShape::Beam, visible: true, blinking: false };
-        Screen { cols: cols as u16, rows: rows as u16, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: Vec::new(), scrolled: 0 }
+        Screen {
+            cols: cols as u16,
+            rows: rows as u16,
+            cells: canvas.cells,
+            cursor,
+            modes: Modes::default(),
+            offset: 0,
+            history: 0,
+            above: 0,
+            links: Vec::new(),
+            scrolled: 0,
+        }
     }
 
     fn draw(&self, cols: u16, rows: u16) -> Canvas<Hit> {
@@ -617,7 +632,15 @@ impl Picker {
                 Item::New => {
                     let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };
                     c.put(r, 3, left_end, "＋", ACCENT, bg, 0);
-                    c.put(r, 6, left_end - 1, &fit(&words, left_end.saturating_sub(8)), if chosen { ACCENT } else { Color::Foreground }, bg, if chosen { flags::BOLD } else { 0 });
+                    c.put(
+                        r,
+                        6,
+                        left_end - 1,
+                        &fit(&words, left_end.saturating_sub(8)),
+                        if chosen { ACCENT } else { Color::Foreground },
+                        bg,
+                        if chosen { flags::BOLD } else { 0 },
+                    );
                     c.put(r + 1, 6, left_end - 1, t().enter_to_make, DIM, bg, 0);
                 }
             }
@@ -831,7 +854,15 @@ mod tests {
     fn fuzzy_finds_letters_apart_best_first_and_running_before_ended() {
         let mut p = Picker::default();
         p.set_sessions(vec![session("x-old", 0, Some(None)), session("claude-work", 0, None), session("cargo-build", 0, None), session("misc", 0, None)]);
-        let names = |p: &Picker| p.items().iter().filter_map(|i| match i { Item::Session(s) => Some(p.sessions[*s].name.clone()), Item::New => None }).collect::<Vec<_>>();
+        let names = |p: &Picker| {
+            p.items()
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Session(s) => Some(p.sessions[*s].name.clone()),
+                    Item::New => None,
+                })
+                .collect::<Vec<_>>()
+        };
         assert_eq!(names(&p), ["claude-work", "cargo-build", "misc", "x-old"], "running first, as made");
         for c in "cw".chars() {
             key(&mut p, Keysym::new(c as u32), Some(&c.to_string()), false, false);

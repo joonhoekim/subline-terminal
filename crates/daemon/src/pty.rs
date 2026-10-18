@@ -61,7 +61,13 @@ impl Pty {
     /// with `env` (the asking client's; none: the daemon's own); bash with the terminal's
     /// integration after the user's own start. With `program` (a program and its arguments),
     /// that instead of the shell.
-    pub fn spawn(size: WindowSize, cwd: Option<&Path>, name: &str, env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>, program: Option<&[String]>) -> io::Result<Self> {
+    pub fn spawn(
+        size: WindowSize,
+        cwd: Option<&Path>,
+        name: &str,
+        env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>,
+        program: Option<&[String]>,
+    ) -> io::Result<Self> {
         let (mut master, mut slave) = (0, 0);
         let ws = winsize(size);
         // Safety: openpty writes two fds into the integers given.
@@ -173,7 +179,10 @@ impl Pty {
 /// anew by each daemon, next to its socket.
 fn bash_rc() -> Option<std::path::PathBuf> {
     let path = subline_terminal_proto::socket_dir().ok()?.join("bash-rc");
-    let text = format!("# Written by subline-terminald for the bash it starts: your own ~/.bashrc, then the terminal's part.\n[ -f ~/.bashrc ] && . ~/.bashrc\n{}", subline_terminal_proto::BASH);
+    let text = format!(
+        "# Written by subline-terminald for the bash it starts: your own ~/.bashrc, then the terminal's part.\n[ -f ~/.bashrc ] && . ~/.bashrc\n{}",
+        subline_terminal_proto::BASH
+    );
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
         std::fs::write(&path, text).ok()?;
     }

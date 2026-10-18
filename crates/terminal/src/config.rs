@@ -28,7 +28,10 @@ use crate::{
 
 #[derive(Debug, Clone, Copy)]
 pub enum Kind {
-    Number { min: f64, max: f64 },
+    Number {
+        min: f64,
+        max: f64,
+    },
     Text,
     Choice(&'static [&'static str]),
     Color,
@@ -60,11 +63,29 @@ pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
 pub const STARTS: &[&str] = &["new", "pick"];
 
 pub const KNOBS: &[Knob] = &[
-    knob("font", Kind::Text, "", "", "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono"),
+    knob(
+        "font",
+        Kind::Text,
+        "",
+        "",
+        "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono",
+    ),
     knob("size", Kind::Number { min: 6.0, max: 72.0 }, "14", "px", "The text's size, logical pixels"),
-    knob("wrap", Kind::Bool, "true", "", "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Alt+Z switches a window)"),
+    knob(
+        "wrap",
+        Kind::Bool,
+        "true",
+        "",
+        "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Alt+Z switches a window)",
+    ),
     knob("line_height", Kind::Number { min: 1.0, max: 2.5 }, "1.3", "×", "A row's height, times the text's size"),
-    knob("colors.theme", Kind::Scheme, "\"catppuccin-mocha\"", "", "The colours as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn); the colours below go over it"),
+    knob(
+        "colors.theme",
+        Kind::Scheme,
+        "\"catppuccin-mocha\"",
+        "",
+        "The colours as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn); the colours below go over it",
+    ),
     knob("colors.foreground", Kind::Color, "\"#cdd6f4\"", "", "Text"),
     knob("colors.background", Kind::Color, "\"#1e1e2e\"", "", "Behind the text"),
     knob("colors.cursor", Kind::Color, "\"#f5e0dc\"", "", "The cursor"),
@@ -84,10 +105,28 @@ pub const KNOBS: &[Knob] = &[
         "",
         "The shell's prompt (bash): shell keeps the one bash's own setup makes (starship and the like), else a theme the terminal draws (Enter on the page lists them, drawn)",
     ),
-    knob("start", Kind::Choice(STARTS), "\"new\"", "", "What subline-terminal opens with no arguments: new, a new session; pick, the sessions to choose from when there are any (new, attach and run say it outright)"),
-    knob("language", Kind::Choice(LANGUAGES), "\"auto\"", "", "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)"),
+    knob(
+        "start",
+        Kind::Choice(STARTS),
+        "\"new\"",
+        "",
+        "What subline-terminal opens with no arguments: new, a new session; pick, the sessions to choose from when there are any (new, attach and run say it outright)",
+    ),
+    knob(
+        "language",
+        Kind::Choice(LANGUAGES),
+        "\"auto\"",
+        "",
+        "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)",
+    ),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
-    knob("window.opacity", Kind::Number { min: 0.1, max: 1.0 }, "1", "", "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)"),
+    knob(
+        "window.opacity",
+        Kind::Number { min: 0.1, max: 1.0 },
+        "1",
+        "",
+        "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)",
+    ),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -335,7 +374,9 @@ mod tests {
 
     #[test]
     fn the_files_settings_the_rest_default() {
-        let (c, warnings) = Config::parse("font = \"Noto Sans Mono\"\nsize = 16\nline_height = 1.5\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\npadding = 0\nopacity = 0.8\n");
+        let (c, warnings) = Config::parse(
+            "font = \"Noto Sans Mono\"\nsize = 16\nline_height = 1.5\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\npadding = 0\nopacity = 0.8\n",
+        );
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((c.line_height, c.padding, c.opacity), (1.5, 0.0, 0.8));
         assert_eq!((c.font.as_deref(), c.size, c.decorations), (Some("Noto Sans Mono"), 16.0, Decorations::Client));
@@ -346,7 +387,9 @@ mod tests {
 
     #[test]
     fn what_is_wrong_is_a_warning_and_keeps_the_default() {
-        let (c, warnings) = Config::parse("fnt = 1\nsize = 200\n[colors]\ncursor = \"red\"\n[window]\ndecorations = \"fancy\"\n[keys]\nfly = \"Ctrl+F\"\ncopy = \"Ctrl+Nope\"\n");
+        let (c, warnings) = Config::parse(
+            "fnt = 1\nsize = 200\n[colors]\ncursor = \"red\"\n[window]\ndecorations = \"fancy\"\n[keys]\nfly = \"Ctrl+F\"\ncopy = \"Ctrl+Nope\"\n",
+        );
         assert_eq!(c.size, 14.0);
         assert_eq!(c.decorations, Decorations::None);
         assert_eq!(c.palette.cursor, Palette::default().cursor);

@@ -29,7 +29,24 @@ struct Entry {
     group: &'static str,
 }
 
-const NAMED: [&str; 16] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "bright black", "bright red", "bright green", "bright yellow", "bright blue", "bright magenta", "bright cyan", "bright white"];
+const NAMED: [&str; 16] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "bright black",
+    "bright red",
+    "bright green",
+    "bright yellow",
+    "bright blue",
+    "bright magenta",
+    "bright cyan",
+    "bright white",
+];
 
 fn group(key: &str) -> &'static str {
     match key.split('.').next() {
@@ -62,7 +79,14 @@ fn entries() -> Vec<Entry> {
             let defaults = subline_terminal_proto::Colors::default().named;
             for (i, name) in NAMED.iter().enumerate() {
                 let [r, g, b] = defaults[i];
-                out.push(Entry { key: format!("colors.palette.{i}"), about: format!("Named colour {i}, {name}"), kind: Kind::Color, default: format!("\"#{r:02x}{g:02x}{b:02x}\""), unit: "", group: "colors" });
+                out.push(Entry {
+                    key: format!("colors.palette.{i}"),
+                    about: format!("Named colour {i}, {name}"),
+                    kind: Kind::Color,
+                    default: format!("\"#{r:02x}{g:02x}{b:02x}\""),
+                    unit: "",
+                    group: "colors",
+                });
             }
             continue;
         }
@@ -225,12 +249,34 @@ impl Settings {
     pub fn load() -> Self {
         let path = config::path();
         let doc = std::fs::read_to_string(&path).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
-        Self { path, doc, entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None, redrawn: None }
+        Self {
+            path,
+            doc,
+            entries: entries(),
+            query: String::new(),
+            selected: 0,
+            editing: None,
+            recording: false,
+            line_error: None,
+            gallery: None,
+            redrawn: None,
+        }
     }
 
     #[cfg(test)]
     fn at(path: PathBuf, text: &str) -> Self {
-        Self { path, doc: text.parse().unwrap(), entries: entries(), query: String::new(), selected: 0, editing: None, recording: false, line_error: None, gallery: None, redrawn: None }
+        Self {
+            path,
+            doc: text.parse().unwrap(),
+            entries: entries(),
+            query: String::new(),
+            selected: 0,
+            editing: None,
+            recording: false,
+            line_error: None,
+            gallery: None,
+            redrawn: None,
+        }
     }
 
     fn found(&self) -> Vec<usize> {
@@ -375,7 +421,12 @@ impl Settings {
     /// The value typed, as the file writes it.
     fn typed_value(&self, e: &Entry, text: &str) -> Value {
         match e.kind {
-            Kind::Number { .. } => text.trim().parse::<i64>().map(Value::from).or_else(|_| text.trim().parse::<f64>().map(Value::from)).unwrap_or_else(|_| Value::from(text.trim())),
+            Kind::Number { .. } => text
+                .trim()
+                .parse::<i64>()
+                .map(Value::from)
+                .or_else(|_| text.trim().parse::<f64>().map(Value::from))
+                .unwrap_or_else(|_| Value::from(text.trim())),
             _ => Value::from(text.trim()),
         }
     }
@@ -639,7 +690,8 @@ impl Settings {
         if let Some(g) = &self.gallery {
             return self.draw_gallery(c, top, g);
         }
-        let middle = if pane { format!("├{}┬{}┤", "─".repeat(split - 1), "─".repeat(cols - split - 2)) } else { format!("├{}┤", "─".repeat(cols - 2)) };
+        let middle =
+            if pane { format!("├{}┬{}┤", "─".repeat(split - 1), "─".repeat(cols - split - 2)) } else { format!("├{}┤", "─".repeat(cols - 2)) };
         c.put(2, 0, cols, &middle, DIM, Color::Background, 0);
         if pane {
             c.put(bottom, split, cols, "┴", DIM, Color::Background, 0);
@@ -681,7 +733,15 @@ impl Settings {
             let value = if e.unit.is_empty() { value } else { format!("{value} {}", e.unit) };
             let value = fit(&value, (left_end / 2).saturating_sub(2));
             let vcol = left_end.saturating_sub(width(&value) + 2);
-            c.put(r, 3, vcol.saturating_sub(1), &fit(&e.key, vcol.saturating_sub(5)), if chosen { ACCENT } else { Color::Foreground }, bg, if chosen { flags::BOLD } else { 0 });
+            c.put(
+                r,
+                3,
+                vcol.saturating_sub(1),
+                &fit(&e.key, vcol.saturating_sub(5)),
+                if chosen { ACCENT } else { Color::Foreground },
+                bg,
+                if chosen { flags::BOLD } else { 0 },
+            );
             if let (Kind::Color, Some(rgb)) = (e.kind, hex(&self.shown(e).0)) {
                 c.put(r, vcol.saturating_sub(3), left_end, "██", rgb, bg, 0);
             }
@@ -824,10 +884,21 @@ impl Settings {
         }
         let back = Hit::Back;
         let mut col = 0;
-        let keys: [(&str, &str, Option<Hit>); 6] = [("↑↓", t().choose, None), ("←→", t().switch, None), ("Enter", t().type_in, Some(Hit::Edit)), ("Del", t().default_short, Some(Hit::Default)), ("^Tab", t().sessions, None), ("Esc", t().back, Some(back))];
+        let keys: [(&str, &str, Option<Hit>); 6] = [
+            ("↑↓", t().choose, None),
+            ("←→", t().switch, None),
+            ("Enter", t().type_in, Some(Hit::Edit)),
+            ("Del", t().default_short, Some(Hit::Default)),
+            ("^Tab", t().sessions, None),
+            ("Esc", t().back, Some(back)),
+        ];
         let full: usize = keys.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
         for (key, words, what) in keys {
-            col = if full <= cols { c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from)) } else { c.key_ribbon(rows - 1, col, cols, key, what.map(H::from)) };
+            col = if full <= cols {
+                c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from))
+            } else {
+                c.key_ribbon(rows - 1, col, cols, key, what.map(H::from))
+            };
         }
     }
 }
@@ -881,7 +952,15 @@ impl Settings {
             let col = c.put(r, 3, right, name, if chosen { ACCENT } else { Color::Foreground }, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
             let mark = if *name == now { t().now_mark } else { "" };
             let about_end = right.saturating_sub(2 + width(mark));
-            c.put(r, col + 2, about_end, &fit(about, about_end.saturating_sub(col + 2)), if chosen { Color::Foreground } else { DIM }, if chosen { SURFACE } else { Color::Background }, 0);
+            c.put(
+                r,
+                col + 2,
+                about_end,
+                &fit(about, about_end.saturating_sub(col + 2)),
+                if chosen { Color::Foreground } else { DIM },
+                if chosen { SURFACE } else { Color::Background },
+                0,
+            );
             if !mark.is_empty() {
                 c.put(r, about_end + 1, right, mark, crate::tui::GREEN, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
             }
@@ -1161,7 +1240,10 @@ mod tests {
         typing(&mut s, "ro");
         assert_eq!(key(&mut s, Keysym::p, Some("p"), Modifiers::default()), None);
         assert_eq!(s.gallery.as_ref().unwrap().query, "rop");
-        assert!(matches!(key(&mut s, Keysym::p, Some("\u{10}"), Modifiers { ctrl: true, ..Default::default() }), Some(Done::Preview(Some(_)))), "Ctrl+P always");
+        assert!(
+            matches!(key(&mut s, Keysym::p, Some("\u{10}"), Modifiers { ctrl: true, ..Default::default() }), Some(Done::Preview(Some(_)))),
+            "Ctrl+P always"
+        );
     }
 
     #[test]
