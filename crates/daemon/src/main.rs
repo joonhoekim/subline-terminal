@@ -502,7 +502,7 @@ impl Daemon {
             }
             Request::Cwd => {
                 let s = current.and_then(|id| self.sessions.iter().find(|s| s.id == id));
-                let cwd = s.and_then(|s| s.cwd.clone().or_else(|| std::fs::read_link(format!("/proc/{}/cwd", s.pid)).ok()));
+                let cwd = s.and_then(|s| s.cwd.clone().or_else(|| pty::cwd_of(s.pid)));
                 reply(self, Notice::Cwd(cwd));
             }
             Request::Environment(vars) => {

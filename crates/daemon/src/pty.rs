@@ -69,9 +69,9 @@ impl Pty {
         program: Option<&[String]>,
     ) -> io::Result<Self> {
         let (mut master, mut slave) = (0, 0);
-        let ws = winsize(size);
+        let mut ws = winsize(size);
         // Safety: openpty writes two fds into the integers given.
-        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &ws) } != 0 {
+        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut ws) } != 0 {
             return Err(io::Error::last_os_error());
         }
         // Safety: both fds were just opened and are owned here.
@@ -189,6 +189,29 @@ fn bash_rc() -> Option<std::path::PathBuf> {
     Some(path)
 }
 
+/// The folder a process is in.
+#[cfg(target_os = "linux")]
+pub fn cwd_of(pid: i32) -> Option<std::path::PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+}
+
+#[cfg(target_os = "macos")]
+pub fn cwd_of(pid: i32) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    // Safety: proc_pidinfo fills at most the size given of a zeroed struct of plain data.
+    let info = unsafe {
+        let mut info: libc::proc_vnodepathinfo = std::mem::zeroed();
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+        if libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, (&raw mut info).cast(), size) != size {
+            return None;
+        }
+        info
+    };
+    // Safety: vip_path is MAXPATHLEN bytes, NUL-terminated by the kernel.
+    let path = unsafe { std::ffi::CStr::from_ptr(info.pvi_cdir.vip_path.as_ptr().cast()) };
+    Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(path.to_bytes()))).filter(|p| !p.as_os_str().is_empty())
+}
+
 /// Whether the program has ended, reaping it when it has.
 pub fn exited(pid: i32) -> bool {
     let mut status = 0;
@@ -303,4 +326,13 @@ impl OnResize for Pty {
 /// A NUL-free C string of `s`, for exec.
 pub fn cstring(s: &std::ffi::OsStr) -> CString {
     CString::new(std::os::unix::ffi::OsStrExt::as_bytes(s).to_vec()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_process_is_found_in_its_folder() {
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(super::cwd_of(std::process::id() as i32).map(|p| p.canonicalize().unwrap()), Some(here));
+    }
 }

@@ -220,15 +220,30 @@ fn a_client_starts_the_daemon_which_stays() {
     let first = proto::connect_or_start().expect("started and answered");
     drop(first);
     proto::connect().expect("still there after its client went");
+    for pid in daemons_on(&sock) {
+        let _ = Command::new("kill").arg(pid).status();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(target_os = "linux")]
+fn daemons_on(sock: &std::path::Path) -> Vec<String> {
     let wanted = format!("SUBLINE_TERMINAL_SOCKET={}", sock.display());
+    let mut found = Vec::new();
     for entry in std::fs::read_dir("/proc").unwrap().flatten() {
         let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
         let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
         if comm.starts_with("subline-termin") && environ.split(|b| *b == 0).any(|v| v == wanted.as_bytes()) {
-            let _ = Command::new("kill").arg(entry.file_name()).status();
+            found.push(entry.file_name().to_string_lossy().into_owned());
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
+    found
+}
+
+#[cfg(not(target_os = "linux"))]
+fn daemons_on(sock: &std::path::Path) -> Vec<String> {
+    let out = Command::new("lsof").arg("-t").arg(sock).output().map(|o| o.stdout).unwrap_or_default();
+    String::from_utf8_lossy(&out).lines().map(str::to_owned).collect()
 }
 
 #[test]
@@ -264,6 +279,8 @@ fn an_upgrade_keeps_the_sessions_running() {
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
     let program = daemon.dir.join("subline-terminald");
     std::fs::copy(env!("CARGO_BIN_EXE_subline-terminald"), &program).unwrap();
+    // macOS's copy keeps the time, and the time tells an install from the one running.
+    std::fs::File::options().write(true).open(&program).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
     a.send(Request::Upgrade { program });
     wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
         Ok(None) => Some(()),
@@ -318,10 +335,9 @@ fn programs_asking_for_the_windows_colours_get_them() {
 fn the_cursor_and_the_terminal_answer_when_asked() {
     let daemon = Daemon::start("answers");
     let mut a = attached(&daemon, "q");
-    a.send(Request::Input(b"clear\n".to_vec()));
-    a.send(Request::Input(answer("\\033[6n", "R")));
-    // The prompt is before it.
-    a.until_text("<[1;3>");
+    // Put there first: where a shell's echo leaves the cursor differs (dash, or bash as macOS's sh).
+    a.send(Request::Input(answer("\\033[2;5H\\033[6n", "R")));
+    a.until_text("<[2;5>");
     a.send(Request::Input(answer("\\033[c", "c")));
     a.until_text("<[?6>");
     a.send(Request::Input(answer("\\033[>1u\\033[?u", "u")));

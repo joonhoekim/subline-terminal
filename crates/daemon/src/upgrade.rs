@@ -65,7 +65,8 @@ pub fn exec(program: &Path, saved: &Saved, listener: RawFd) -> io::Error {
     err
 }
 
-fn write_state(saved: &Saved) -> io::Result<File> {
+#[cfg(target_os = "linux")]
+fn state_file() -> io::Result<File> {
     let name = CString::new("subline-terminald-state").unwrap_or_default();
     // Safety: memfd_create returns a new fd or -1.
     let fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
@@ -73,7 +74,21 @@ fn write_state(saved: &Saved) -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     // Safety: the fd was just created and is owned here.
-    let mut file = unsafe { File::from_raw_fd(fd) };
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// No memfd here: a file in the socket's own folder, gone from it as soon as it is open.
+#[cfg(not(target_os = "linux"))]
+fn state_file() -> io::Result<File> {
+    let path = subline_terminal_proto::socket_dir()?.join(format!("state-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
+    std::fs::remove_file(&path)?;
+    Ok(file)
+}
+
+fn write_state(saved: &Saved) -> io::Result<File> {
+    let mut file = state_file()?;
     file.write_all(&postcard::to_stdvec(saved).map_err(io::Error::other)?)?;
     file.rewind()?;
     Ok(file)
