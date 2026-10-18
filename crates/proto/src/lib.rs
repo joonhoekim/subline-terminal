@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -93,6 +93,14 @@ pub enum Request {
     /// The client's environment (`KEY=value` each), for the sessions it starts: theirs, not the
     /// daemon's, which has whatever started it first.
     Environment(Vec<Vec<u8>>),
+    /// A new session running `command` (a program and its arguments) instead of the shell,
+    /// attached at once; named as `New` names, after the program when no name is given.
+    Run {
+        name: Option<String>,
+        size: Size,
+        cwd: Option<PathBuf>,
+        command: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -38,6 +38,7 @@ fn group(key: &str) -> &'static str {
         Some("window") | Some("wrap") => "window",
         Some("prompt") => "prompt",
         Some("language") => "language",
+        Some("start") => "start",
         _ => "text",
     }
 }
@@ -49,6 +50,7 @@ fn group_name(id: &str) -> &'static str {
         "window" => t().group_window,
         "prompt" => t().group_prompt,
         "language" => t().group_language,
+        "start" => t().group_start,
         _ => t().group_text,
     }
 }
@@ -70,7 +72,7 @@ fn entries() -> Vec<Entry> {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
         out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys" });
     }
-    let order = ["text", "colors", "window", "prompt", "language", "keys"];
+    let order = ["start", "text", "colors", "window", "prompt", "language", "keys"];
     out.sort_by_key(|e| order.iter().position(|g| *g == e.group));
     out
 }
@@ -193,7 +195,11 @@ fn names(what: Kind) -> Vec<String> {
 fn card(what: Kind, name: &str) -> (String, Vec<String>) {
     if let Kind::Choice(choices) = what {
         // The languages' list shows each in its own words.
-        return if choices == config::LANGUAGES { crate::lang::card(name) } else { (String::new(), Vec::new()) };
+        return match choices {
+            _ if choices == config::LANGUAGES => crate::lang::card(name),
+            _ if choices == config::STARTS => (if name == "pick" { t().start_pick } else { t().start_new }.to_owned(), Vec::new()),
+            _ => (String::new(), Vec::new()),
+        };
     }
     if matches!(what, Kind::Scheme) {
         return match crate::schemes::load(name) {

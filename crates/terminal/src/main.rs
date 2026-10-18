@@ -76,10 +76,14 @@ const FONT_STEP: f32 = 1.0;
 const DEFAULT_SIZE: (u32, u32) = (900, 560);
 
 enum Start {
+    /// As the settings' `start` says.
+    Chosen,
     /// The session picker when there are sessions, else a new one.
     Pick,
     New(Option<String>),
     Attach(String),
+    /// A new session running this program and its arguments.
+    Run(Vec<String>),
 }
 
 /// A finger on the window: where it went down and is, whether it moved past a tap, whether it
@@ -269,6 +273,7 @@ impl App {
         if let Some(start) = self.start.take() {
             let cwd = std::env::current_dir().ok();
             let request = match start {
+                Start::Chosen => unreachable!("chosen when the window opens"),
                 Start::Pick => {
                     self.picker = Some(picker::Picker::default());
                     self.set_title();
@@ -276,6 +281,7 @@ impl App {
                 }
                 Start::New(name) => Request::New { name, size, cwd },
                 Start::Attach(name) => Request::Attach { name, size },
+                Start::Run(command) => Request::Run { name: None, size, cwd, command },
             };
             self.send(request);
             self.attached_prefs();
@@ -936,9 +942,10 @@ impl App {
         if proto::stamp(&self.exe.0) != self.exe.1 {
             use std::os::unix::process::CommandExt;
             let mut again = std::process::Command::new(&self.exe.0);
-            if !self.name.is_empty() && self.picker.is_none() {
-                again.args(["attach", &self.name]);
-            }
+            match self.name.is_empty() || self.picker.is_some() {
+                true => again.arg("pick"),
+                false => again.args(["attach", &self.name]),
+            };
             let err = again.exec();
             eprintln!("subline-terminal: could not become {}: {err}", self.exe.0.display());
         }
@@ -2011,6 +2018,11 @@ fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     for w in &warnings {
         eprintln!("subline-terminal: {}: {w}", config::path().display());
     }
+    let start = match start {
+        Start::Chosen if config.start == "pick" => Start::Pick,
+        Start::Chosen => Start::New(None),
+        start => start,
+    };
     lang::set(lang::resolve(&config.language));
     let font_size = config.size;
     let wrap = config.wrap;
@@ -2221,7 +2233,7 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 const USAGE: &str =
-    "usage: subline-terminal [new [NAME] | attach NAME | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
+    "usage: subline-terminal [pick | new [NAME] | attach NAME | run [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
 
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
@@ -2249,10 +2261,13 @@ fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Err
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => run(Start::Pick),
+        [] => run(Start::Chosen),
+        ["pick"] => run(Start::Pick),
         ["new"] => run(Start::New(None)),
         ["new", name] => run(Start::New(Some(name.to_string()))),
         ["attach", name] => run(Start::Attach(name.to_string())),
+        ["run", "--", command @ ..] if !command.is_empty() => run(Start::Run(command.iter().map(|c| c.to_string()).collect())),
+        ["run", command @ ..] if command.first().is_some_and(|c| *c != "--") => run(Start::Run(command.iter().map(|c| c.to_string()).collect())),
         ["ls"] => list(),
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),

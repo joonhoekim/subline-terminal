@@ -201,10 +201,10 @@ impl Daemon {
         Ok((sender, reader.spawn()))
     }
 
-    fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>, env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>) -> io::Result<u64> {
+    fn spawn(&mut self, name: String, size: Size, cwd: Option<std::path::PathBuf>, env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>, program: Option<&[String]>) -> io::Result<u64> {
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, env, program)?;
         let id = self.next;
         self.next += 1;
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, env)?;
         let (pid, fd) = (pty.pid(), pty.fd());
         let term = self.term(id, size);
         let (sender, reader) = self.read(id, &term, pty)?;
@@ -399,9 +399,21 @@ impl Daemon {
             Request::New { name, size, cwd } => {
                 let name = self.free_name(name.as_deref());
                 let env = self.clients.get(&client).and_then(|c| c.env.clone());
-                match self.spawn(name, size, cwd, env.as_deref()) {
+                match self.spawn(name, size, cwd, env.as_deref(), None) {
                     Ok(id) => self.attach(client, id, size),
                     Err(err) => reply(self, Notice::Error(format!("could not start a shell: {err}"))),
+                }
+            }
+            Request::Run { name, size, cwd, command } => {
+                let program = command.first().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().into_owned());
+                let name = self.free_name(name.as_deref().or(program.as_deref()));
+                let env = self.clients.get(&client).and_then(|c| c.env.clone());
+                match command.is_empty() {
+                    true => reply(self, Notice::Error("nothing to run".into())),
+                    false => match self.spawn(name, size, cwd, env.as_deref(), Some(&command)) {
+                        Ok(id) => self.attach(client, id, size),
+                        Err(err) => reply(self, Notice::Error(format!("could not start {}: {err}", command[0]))),
+                    },
                 }
             }
             Request::Attach { name, size } => match self.by_name(&name) {

@@ -12,7 +12,7 @@
 | --- | --- |
 | `proto` | 메시지 타입, 길이를 앞에 붙인 postcard 틀, 소켓 경로, 프로토콜 버전. 데몬에 붙기(없으면 띄우기) |
 | `daemon` → `subline-terminald` | 세션: PTY와 `alacritty_terminal::Term`, 소켓 서버 |
-| `terminal` → `subline-terminal` | 창, 그리기, 입력. `subline-terminal ls`·`kill 이름` 같은 명령도 |
+| `terminal` → `subline-terminal` | 창, 그리기, 입력. `subline-terminal ls`·`kill 이름`·`run -- 프로그램` 같은 명령도 |
 
 ## T1 데몬이 세션을 쥔다 (2026-10-17 됨)
 
@@ -249,6 +249,12 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 테마는 데이터(`crates/terminal/themes/*.toml`, 그리고 설정 옆 `themes/NAME.toml`): 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 머리(start, input_start), 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색(팔레트 번호나 #hex), 표시 글자. 리본·알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 지금 carry: ribbon, line, minimal과 시안 12개 모두(사람: "뭔가 버려야 할 것이 따로 있진 않아보여. 다 이뻐!"). 기본값은 `shell`(사람: "기본값은 그냥 bash 그대로여도 괜찮아. 사용자가 바로 수정할 테니까.."). 설정 탭에서 ←→로 고르면 다음 프롬프트부터 바뀐다. 사람(2026-10-18): "어떻게 보이는건지 설정에서 바로 미리 볼 수 있으면" → prompt.theme 옆 칸에 그 테마를 세 상황(평소, 실패하고 오래 걸림, git 밖)으로 그린다(`prompt --demo`와 같은 것), ←→를 따라 바뀐다. "세션 리스트에서 ctrl+shift+, 단축키는 ctrl + tab 해서 설정 탭으로" → 목록이 떠 있는 동안 Ctrl+Shift+,는 설정 탭, Ctrl+Shift+L·O는 세션 탭으로 넘긴다. 그다음(사람: "<- -> 로 고르기엔, 점점 늘어날테니, '리스트 나열 + 미리보기 나열'이면 더 좋을 것 같긴 해."): prompt.theme에서 Enter(또는 [모두 보며 고르기])는 테마를 카드로 늘어놓는다. 카드마다 이름, 설명, 두 상황의 그림, 지금 쓰는 것에 ● 지금. 치면 이름과 설명에서 거르고, ↑↓로 고르고, Enter나 고른 카드를 한 번 더 누르면 그것으로 쓴다. Esc는 그만. ←→는 그대로 하나씩 넘긴다. 시안을 볼 때: `CONFIG=… THEMES=폴더 tools/shot.sh`.
 
 열린 세션에 적용(2026-10-18, 사람: "기존 세션에도 적용할지 물어본다거나, 안 물어보고 바로 적용한다거나, 직접 적용할 방법(가이드)를 제공"): 묻지 않고 바로 적용하고, 못 한 것은 안내한다(프로토콜 10). 설정에서 prompt.theme을 쓰면 창이 `Request::RedrawPrompts`를 보낸다. 데몬은 끝나지 않은 세션마다 보고 나눈다. 셸이 앞에 있고(`tcgetpgrp`) 마지막 프롬프트가 새 통합의 표시(`133;A;redo`)를 단 세션은 그 키(`proto::REDRAW`)를 받아 바로 다시 그린다. 프로그램이 앞에서 돌거나 옛 통합이면 다음 프롬프트부터, 표시가 없으면 통합 없음으로 센다. 통합 v2의 그 키는 readline 매크로다: 치던 줄을 치워 두고(bind -x), 빈 줄을 받아(새 프롬프트, 옛 프롬프트의 줄들은 지운다), 줄과 커서를 되돌린다. 히스토리에 남지 않고, 셸이 앞에 있을 때만 보낸다. 설정의 오른쪽 칸이 결과를 보인다(바로 적용 N개, 다음 프롬프트부터, 통합 없이 연 세션과 그 셸에서 칠 `eval "$(subline-terminal shell-integration bash)"`, [복사]). 같은 줄은 옛 통합(v1) 위에서도 v2로 올린다(훅은 그대로 두고 함수만 다시 정의한다). \[잠정\]: 여러 줄 명령을 치는 중(PS2)이면 그 줄이 하나 넘어간다(셸이 앞에 있는지만 본다).
+
+## 프로그램을 도는 세션과 시작 설정 (2026-10-18 됨, 프로토콜 12)
+
+- `subline-terminal run [--] PROGRAM [ARGS...]`(`Request::Run`): 셸 대신 그 프로그램을 도는 새 세션. subline의 터미널 앱·"터미널에서 실행"·내 명령이 이것으로 연다([설계](design.md#세션)).
+- `start = "new" | "pick"`(기본 `new`): 인자 없이 열 때 새 세션인지 고르기 화면인지. 설정 화면의 "시작" 묶음.
+- 시험: 데몬(`a_session_runs_a_program_of_its_own_named_after_it`), 창(`run_opens_a_session_of_the_program`, 고르기 시험은 `start = "pick"`으로), 설정 단위 시험.
 
 ## 나중
 

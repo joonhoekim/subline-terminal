@@ -59,8 +59,9 @@ pub fn set_cloexec(fd: RawFd, on: bool) {
 impl Pty {
     /// `$SHELL` (else /bin/sh) on a new PTY, in `cwd` when it is a folder, for session `name`,
     /// with `env` (the asking client's; none: the daemon's own); bash with the terminal's
-    /// integration after the user's own start.
-    pub fn spawn(size: WindowSize, cwd: Option<&Path>, name: &str, env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>) -> io::Result<Self> {
+    /// integration after the user's own start. With `program` (a program and its arguments),
+    /// that instead of the shell.
+    pub fn spawn(size: WindowSize, cwd: Option<&Path>, name: &str, env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>, program: Option<&[String]>) -> io::Result<Self> {
         let (mut master, mut slave) = (0, 0);
         let ws = winsize(size);
         // Safety: openpty writes two fds into the integers given.
@@ -83,12 +84,17 @@ impl Pty {
             Some(env) => env.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str().map(str::to_owned)),
             None => std::env::var(key).ok(),
         };
-        let shell = var("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+        let shell = match program {
+            Some([program, ..]) => program.clone(),
+            _ => var("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into()),
+        };
         let mut command = Command::new(&shell);
         if let Some(env) = env {
             command.env_clear().envs(env.iter().cloned());
         }
-        if Path::new(&shell).file_name().is_some_and(|n| n == "bash")
+        if let Some([_, args @ ..]) = program {
+            command.args(args);
+        } else if Path::new(&shell).file_name().is_some_and(|n| n == "bash")
             && let Some(rc) = bash_rc()
         {
             command.arg("--rcfile").arg(rc);

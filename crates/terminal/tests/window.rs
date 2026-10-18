@@ -180,12 +180,24 @@ fn colours(path: &std::path::Path) -> usize {
 }
 
 #[test]
+fn run_opens_a_session_of_the_program() {
+    let Some(mut rig) = Rig::start("run") else { return };
+    let win = rig.open(&["run", "--", "sh", "-c", "echo ran-it; sleep 30"]);
+    win.until("the program's output", |s| s["name"] == "sh" && Win::lines(s).iter().any(|l| l == "ran-it"));
+}
+
+#[test]
 fn the_picker_attaches_on_a_tap() {
     let Some(mut rig) = Rig::start("picker") else { return };
     let mut first = rig.open(&["new", "kept"]);
     first.until("the prompt", Win::at_prompt);
     rig.close();
     rig::wait("the window to go", || first.gone().then_some(()));
+    let mut fresh = rig.open(&[]);
+    fresh.until("a new session, as start says by default", |s| s["picker"].is_null() && s["name"] != "kept" && Win::at_prompt(s));
+    rig.close();
+    rig::wait("the window to go", || fresh.gone().then_some(()));
+    rig.configure_raw("language = \"ko\"\nstart = \"pick\"\n[prompt]\ntheme = \"shell\"\n");
     let picker = rig.open(&[]);
     let s = picker.until("the session listed", |s| s["picker"].as_array().is_some_and(|rows| rows.iter().any(|r| r.as_str().unwrap().contains("kept"))));
     let rows: Vec<String> = s["picker"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_owned()).collect();

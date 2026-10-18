@@ -166,6 +166,30 @@ fn names_stay_unique_and_sessions_end() {
 }
 
 #[test]
+fn a_session_runs_a_program_of_its_own_named_after_it() {
+    let daemon = Daemon::start("run");
+    let mut a = daemon.client();
+    let command = ["sh", "-c", "printf 'ran-%s\\n' \"$0\"; exit 4", "here"].map(String::from).to_vec();
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: command.clone() });
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "sh").then_some(()));
+    let (mut shown, mut exited) = (false, false);
+    a.until("the output and the exit", |n| {
+        shown |= matches!(n, Notice::Screen(s) if s.text().iter().any(|l| l == "ran-here"));
+        exited |= matches!(n, Notice::Exited { code: Some(4) });
+        (shown && exited).then_some(())
+    });
+
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()] });
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "sh-1").then_some(()));
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: Vec::new() });
+    a.until("the error", |n| matches!(n, Notice::Error(_)).then_some(()));
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: vec!["/nowhere/at-all".into()] });
+    a.until("the error", |n| matches!(n, Notice::Error(e) if e.contains("at-all")).then_some(()));
+    let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["sh", "sh-1"], "a program that did not start leaves no session");
+}
+
+#[test]
 fn a_client_scrolls_through_history_on_its_own() {
     let daemon = Daemon::start("scroll");
     let mut a = daemon.client();
