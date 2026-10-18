@@ -1086,7 +1086,10 @@ mod tests {
     }
 
     fn page(text: &str) -> (Settings, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("st-settings-{}-{}", std::process::id(), text.len()));
+        // A folder for each page: the tests run side by side.
+        static PAGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = PAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("st-settings-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("config.toml");
         (Settings::at(path.clone(), text), path)
