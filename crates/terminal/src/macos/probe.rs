@@ -1,5 +1,5 @@
 //! The window's state for tests, on the socket `$SUBLINE_TERMINAL_PROBE` names: each connection
-//! is answered with one JSON line and closed. A connection that first writes `png PATH` gets
+//! is answered with one JSON line about the first window and closed. A connection that first writes `png PATH` gets
 //! the frame drawn off screen into that file instead, and `ok` (no screen recording needed). A
 //! probed window stays behind the others and does not take the keyboard, so tests leave the
 //! desktop alone.
@@ -38,15 +38,20 @@ pub fn listen() {
             let (send, receive) = mpsc::channel();
             DispatchQueue::main().exec_async(move || {
                 app(move |app| {
+                    let primary = app.primary.clone();
+                    let Some(w) = app.windows.values_mut().next() else {
+                        let _ = send.send("no window".to_owned());
+                        return;
+                    };
                     let answer = match &png {
-                        Some(path) => match app.snapshot(path) {
+                        Some(path) => match w.snapshot(path) {
                             Ok(()) => "ok".to_owned(),
                             Err(err) => err.to_string(),
                         },
                         None => {
-                            let mut state = app.view.probe_state();
-                            state.primary = app.primary.clone();
-                            state.copied = app.copied.clone();
+                            let mut state = w.view.probe_state();
+                            state.primary = primary;
+                            state.copied = w.copied.clone();
                             serde_json::to_string(&state).unwrap_or_default()
                         }
                     };

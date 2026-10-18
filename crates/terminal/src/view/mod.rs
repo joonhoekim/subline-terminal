@@ -229,6 +229,8 @@ pub struct View {
     holds: u64,
     /// What the window is to do, in order, taken by `effects`.
     out: Vec<Effect>,
+    /// The folder new sessions start in, when not the program's.
+    cwd: Option<std::path::PathBuf>,
 }
 
 impl View {
@@ -292,6 +294,7 @@ impl View {
             ime_cursor: None,
             holds: 0,
             out: Vec::new(),
+            cwd: None,
         }
     }
 
@@ -441,7 +444,7 @@ impl View {
     pub fn fit(&mut self) {
         let size = self.grid();
         if let Some(start) = self.start.take() {
-            let cwd = std::env::current_dir().ok();
+            let cwd = self.cwd();
             let request = match start {
                 Start::Chosen => unreachable!("chosen when the window opens"),
                 Start::Pick => {
@@ -1026,7 +1029,7 @@ impl View {
 
     fn choose(&mut self, choice: picker::Choice) {
         let size = self.grid();
-        let cwd = std::env::current_dir().ok();
+        let cwd = self.cwd();
         let current = self.picker.as_ref().and_then(|p| p.current.clone());
         match choice {
             picker::Choice::New(name) => {
@@ -1109,14 +1112,30 @@ impl View {
     /// one takes the window's place; else the window connects again.
     pub fn daemon_gone(&mut self) {
         if proto::stamp(&self.exe.0) != self.exe.1 {
-            let args = match self.name.is_empty() || self.picker.is_some() {
-                true => vec!["pick".to_owned()],
-                false => vec!["attach".to_owned(), self.name.clone()],
-            };
+            let args = self.reopen_args();
             self.out.push(Effect::Become(self.exe.0.clone(), args));
             return;
         }
         self.reconnect();
+    }
+
+    /// What `subline-terminal` is given to show this window again: its session, or the picker.
+    pub fn reopen_args(&self) -> Vec<String> {
+        match self.name.is_empty() || self.picker.is_some() {
+            true => vec!["pick".to_owned()],
+            false => vec!["attach".to_owned(), self.name.clone()],
+        }
+    }
+
+    /// The folder new sessions start in: this one's own when it was given one, else the
+    /// program's.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn set_cwd(&mut self, cwd: std::path::PathBuf) {
+        self.cwd = Some(cwd);
+    }
+
+    fn cwd(&self) -> Option<std::path::PathBuf> {
+        self.cwd.clone().or_else(|| std::env::current_dir().ok())
     }
 
     /// Connects again (to the new daemon) and shows what was shown.

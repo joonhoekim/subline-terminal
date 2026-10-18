@@ -1,18 +1,28 @@
-//! The window on macOS: AppKit through objc2 for the window and its input (the view is the
-//! input method's client itself), Metal for drawing. It hands the input to the view and does
-//! what the view asks. Everything runs on the main thread; the daemon's notices and the timers
-//! come to it through the main dispatch queue.
+//! The windows on macOS: AppKit through objc2 for each window and its input (the view is the
+//! input method's client itself), Metal for drawing. One process keeps every window, each with
+//! its view (`crate::view`) and its connection to the daemon; it hands each window's input to
+//! its view and does what that view asks. Everything runs on the main thread; the daemon's
+//! notices and the timers come to it through the main dispatch queue.
+//!
+//! `subline-terminal` run while the app is up hands its window to it (`app.sock` by the daemon's
+//! socket) with the folder and the environment it was run in, and ends.
 
 mod keyboard;
 mod probe;
 mod render;
 mod view;
 
-use std::{cell::RefCell, os::unix::net::UnixStream, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    os::unix::net::{UnixListener, UnixStream},
+    path::PathBuf,
+    time::Duration,
+};
 
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::{
-    MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
     runtime::{NSObject, ProtocolObject},
     sel,
@@ -22,7 +32,8 @@ use objc2_app_kit::{
     NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
-use subline_terminal_proto::{self as proto, Notice};
+use serde::{Deserialize, Serialize};
+use subline_terminal_proto::{self as proto, Notice, Request};
 
 use crate::{
     Start, config, lang,
@@ -32,25 +43,44 @@ use render::Renderer;
 use view::TermView;
 
 const DEFAULT_SIZE: (u32, u32) = (900, 560);
+/// The windows to open as well when a new install takes the app's place: one `ARGS` a line,
+/// tab-separated.
+const REOPEN: &str = "SUBLINE_TERMINAL_REOPEN";
 
-pub struct App {
+/// A window asked of the app: `subline-terminal WORDS`, run in `cwd` with `env`.
+#[derive(Serialize, Deserialize)]
+struct Open {
+    words: Vec<String>,
+    cwd: Option<PathBuf>,
+    env: Vec<Vec<u8>>,
+}
+
+pub struct Window {
     pub view: View,
-    window: Retained<NSWindow>,
+    ns: Retained<NSWindow>,
     content: Retained<TermView>,
     renderer: Renderer,
-    /// What was last selected here: a middle click pastes it (macOS has no primary selection).
-    primary: Option<String>,
     /// What this window last put on the clipboard.
     copied: Option<String>,
     /// A frame is due to animate what moves.
     animating: bool,
+    _delegate: Retained<WindowDelegate>,
+}
+
+pub struct App {
+    windows: BTreeMap<u64, Window>,
+    next: u64,
+    /// What was last selected in any window: a middle click pastes it (macOS has no primary
+    /// selection).
+    primary: Option<String>,
+    mtm: MainThreadMarker,
 }
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-/// Runs `f` on the app, then does what the view asked. AppKit may call back into the view while
+/// Runs `f` on the app, then does what the views asked. AppKit may call back into a view while
 /// the app is busy (a window resized as its title changes): then `f` waits its turn on the main
 /// queue.
 pub fn app(f: impl FnOnce(&mut App) + Send + 'static) {
@@ -58,13 +88,22 @@ pub fn app(f: impl FnOnce(&mut App) + Send + 'static) {
         let Ok(mut slot) = cell.try_borrow_mut() else { return Err(f) };
         if let Some(app) = slot.as_mut() {
             f(app);
-            app.apply();
+            app.apply_all();
         }
         Ok(())
     });
     if let Err(f) = ran {
         DispatchQueue::main().exec_async(move || app(f));
     }
+}
+
+/// `f` on the window `id`, while it is open.
+pub fn window(id: u64, f: impl FnOnce(&mut Window) + Send + 'static) {
+    app(move |app| {
+        if let Some(w) = app.windows.get_mut(&id) {
+            f(w);
+        }
+    });
 }
 
 /// `f` on the app after `delay`.
@@ -74,99 +113,206 @@ fn after(delay: Duration, f: impl FnOnce(&mut App) + Send + 'static) {
 }
 
 impl App {
-    /// Does what the view asked, until it asks nothing more; one frame for all the redraws.
-    fn apply(&mut self) {
+    fn apply_all(&mut self) {
+        let ids: Vec<u64> = self.windows.keys().copied().collect();
+        for id in ids {
+            self.apply(id);
+        }
+    }
+
+    /// Does what the window's view asked, until it asks nothing more; one frame for all the
+    /// redraws.
+    fn apply(&mut self, id: u64) {
         let mut redraw = false;
         loop {
-            let effects = self.view.effects();
+            let Some(w) = self.windows.get_mut(&id) else { return };
+            let effects = w.view.effects();
             if effects.is_empty() {
                 break;
             }
             for effect in effects {
                 match effect {
                     Effect::Redraw => redraw = true,
-                    other => self.effect(other),
+                    other => self.effect(id, other),
                 }
             }
-            if redraw {
+            if redraw && let Some(w) = self.windows.get_mut(&id) {
                 redraw = false;
-                self.draw();
+                w.draw();
             }
         }
-        if self.view.exited() {
-            self.window.close();
+        let Some(w) = self.windows.get_mut(&id) else { return };
+        if w.view.exited() {
+            w.ns.close();
         }
-        if self.view.moving() && !self.animating {
-            self.animating = true;
-            after(Duration::from_millis(8), App::animate);
+        if w.view.moving() && !w.animating {
+            w.animating = true;
+            after(Duration::from_millis(8), move |app| {
+                if let Some(w) = app.windows.get_mut(&id) {
+                    w.animating = false;
+                    if w.view.animate(std::time::Instant::now()) {
+                        w.draw();
+                    }
+                }
+            });
         }
     }
 
-    fn animate(&mut self) {
-        self.animating = false;
-        if self.view.animate(std::time::Instant::now()) {
-            self.draw();
-        }
-    }
-
-    fn effect(&mut self, effect: Effect) {
+    fn effect(&mut self, id: u64, effect: Effect) {
         match effect {
-            Effect::Redraw => self.draw(),
-            Effect::Title(title) => self.window.setTitle(&NSString::from_str(&title)),
+            Effect::Primary(text) => return self.primary = Some(text),
+            Effect::Paste(core::Selection::Primary) => {
+                if let (Some(text), Some(w)) = (self.primary.clone(), self.windows.get_mut(&id)) {
+                    w.view.paste(text);
+                }
+                return;
+            }
+            Effect::NewWindow { args, cwd } => {
+                let words: Vec<&str> = args.iter().map(String::as_str).collect();
+                if let Some(start) = crate::window(&words)
+                    && let Err(err) = self.open(start, cwd, None)
+                {
+                    eprintln!("subline-terminal: {err}");
+                }
+                return;
+            }
+            Effect::Become(exe, args) => return self.become_(exe, args),
+            _ => {}
+        }
+        let Some(w) = self.windows.get_mut(&id) else { return };
+        match effect {
+            Effect::Redraw => w.draw(),
+            Effect::Title(title) => w.ns.setTitle(&NSString::from_str(&title)),
             Effect::Clipboard(text) => {
                 let board = NSPasteboard::generalPasteboard();
                 board.clearContents();
                 // Safety: the pasteboard type is AppKit's constant.
                 board.setString_forType(&NSString::from_str(&text), unsafe { NSPasteboardTypeString });
-                self.copied = Some(text);
+                w.copied = Some(text);
             }
-            Effect::Primary(text) => self.primary = Some(text),
-            Effect::Paste(core::Selection::Clipboard) => {
+            Effect::Paste(_) => {
                 // Safety: the pasteboard type is AppKit's constant.
                 let text = NSPasteboard::generalPasteboard().stringForType(unsafe { NSPasteboardTypeString });
                 if let Some(text) = text {
-                    self.view.paste(text.to_string());
-                }
-            }
-            Effect::Paste(core::Selection::Primary) => {
-                if let Some(text) = self.primary.clone() {
-                    self.view.paste(text);
+                    w.view.paste(text.to_string());
                 }
             }
             Effect::Open(target) => open(&target),
             Effect::Notify { title, body } => notify(&title, &body),
-            Effect::ImeCursor(rect) => self.content.set_cursor(rect),
+            Effect::ImeCursor(rect) => w.content.set_cursor(rect),
             Effect::MoveWindow => {
-                if let Some(event) = NSApplication::sharedApplication(MainThreadMarker::from(&*self.window)).currentEvent() {
-                    self.window.performWindowDragWithEvent(&event);
+                if let Some(event) = NSApplication::sharedApplication(self.mtm).currentEvent() {
+                    w.ns.performWindowDragWithEvent(&event);
                 }
             }
-            Effect::NewWindow { args, cwd } => {
-                let mut new = std::process::Command::new(self.view.program());
-                new.args(args);
-                if let Some(cwd) = cwd {
-                    new.current_dir(cwd);
+            Effect::Listen(reader) => listen(reader, id),
+            Effect::ForgetGlyphs => w.renderer.forget_glyphs(),
+            Effect::Resized => w.layer_size(),
+            Effect::Hold { id: finger, hold, after: delay } => after(delay, move |app| {
+                if let Some(w) = app.windows.get_mut(&id) {
+                    w.view.hold_elapsed(finger, hold);
                 }
-                spawn(&mut new);
-            }
-            Effect::Become(exe, args) => {
-                use std::os::unix::process::CommandExt;
-                let err = std::process::Command::new(&exe).args(args).exec();
-                eprintln!("subline-terminal: could not become {}: {err}", exe.display());
-                self.view.reconnect();
-            }
-            Effect::Listen(reader) => listen(reader),
-            Effect::ForgetGlyphs => self.renderer.forget_glyphs(),
-            Effect::Resized => self.layer_size(),
-            Effect::Hold { id, hold, after: delay } => after(delay, move |app| app.view.hold_elapsed(id, hold)),
+            }),
+            Effect::Primary(_) | Effect::NewWindow { .. } | Effect::Become(..) => {}
         }
     }
 
+    /// A new install takes the app's place: it opens this window with `args`, and the others
+    /// again as they are.
+    fn become_(&mut self, exe: PathBuf, args: Vec<String>) {
+        use std::os::unix::process::CommandExt;
+        let others: Vec<String> = self.windows.values().map(|w| w.view.reopen_args()).filter(|a| *a != args).map(|a| a.join("\t")).collect();
+        let err = std::process::Command::new(&exe).args(&args).env(REOPEN, others.join("\n")).exec();
+        eprintln!("subline-terminal: could not become {}: {err}", exe.display());
+        for w in self.windows.values_mut() {
+            w.view.reconnect();
+        }
+    }
+
+    /// A window on a new connection to the daemon: `start` in it, new sessions in `cwd` with
+    /// `env` (the program's own when not given).
+    fn open(&mut self, start: Start, cwd: Option<PathBuf>, env: Option<Vec<Vec<u8>>>) -> Result<(), Box<dyn std::error::Error>> {
+        let mtm = self.mtm;
+        let (config, warnings) = config::Config::load();
+        for w in &warnings {
+            eprintln!("subline-terminal: {}: {w}", config::path().display());
+        }
+        let start = match start {
+            Start::Chosen if config.start == "pick" => Start::Pick,
+            Start::Chosen => Start::New(None),
+            start => start,
+        };
+        lang::set(lang::resolve(&config.language));
+        let mut daemon = proto::connect_or_start()?;
+        if let Some(env) = env {
+            proto::write(&mut daemon, &Request::Environment(env))?;
+        }
+        let reader = daemon.try_clone()?;
+
+        let id = self.next;
+        self.next += 1;
+        let frame = NSRect::new(NSPoint::new(200.0, 200.0), NSSize::new(DEFAULT_SIZE.0 as f64, DEFAULT_SIZE.1 as f64));
+        // Safety: a new window, kept by the app.
+        let ns = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                frame,
+                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable | NSWindowStyleMask::Miniaturizable,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        // Safety: the app keeps the window; closing it only orders it out.
+        unsafe { ns.setReleasedWhenClosed(false) };
+        ns.setTitle(&NSString::from_str("subline-terminal"));
+        ns.setMinSize(NSSize::new(200.0, 120.0));
+        let delegate = WindowDelegate::new(mtm, id);
+        ns.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        let content = TermView::new(mtm, frame, id);
+        ns.setContentView(Some(&content));
+        ns.makeFirstResponder(Some(&content));
+        let renderer = Renderer::new()?;
+        if let Some(layer) = content.metal_layer() {
+            layer.setDevice(Some(&renderer.device));
+        }
+        let mut view = View::new(start, config, daemon, DEFAULT_SIZE);
+        if let Some(cwd) = cwd {
+            view.set_cwd(cwd);
+        }
+        view.set_scale(ns.backingScaleFactor());
+
+        // Each window below and right of the one before, as Terminal does.
+        match self.windows.values().next_back() {
+            Some(last) => {
+                let corner = last.ns.frame();
+                let top_left = NSPoint::new(corner.origin.x, corner.origin.y + corner.size.height);
+                ns.cascadeTopLeftFromPoint(ns.cascadeTopLeftFromPoint(top_left));
+            }
+            None => ns.center(),
+        }
+        let size = content.frame().size;
+        let mut w = Window { view, ns: ns.clone(), content, renderer, copied: None, animating: false, _delegate: delegate };
+        w.layer_size();
+        w.view.set_size((size.width as u32, size.height as u32));
+        self.windows.insert(id, w);
+        listen(reader, id);
+        if probe::probed() {
+            ns.orderBack(None);
+        } else {
+            ns.makeKeyAndOrderFront(None);
+            #[allow(deprecated)]
+            NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        }
+        Ok(())
+    }
+}
+
+impl Window {
     /// The layer's pixels follow the view's size and the window's scale.
     fn layer_size(&mut self) {
         let Some(layer) = self.content.metal_layer() else { return };
         let (w, h) = self.view.buffer_size();
-        layer.setContentsScale(self.window.backingScaleFactor());
+        layer.setContentsScale(self.ns.backingScaleFactor());
         layer.setDrawableSize(objc2_core_foundation::CGSize::new(w.max(1) as f64, h.max(1) as f64));
     }
 
@@ -214,24 +360,24 @@ fn notify(title: &str, body: &str) {
     spawn(std::process::Command::new("osascript").args(["-e", &script]));
 }
 
-/// The daemon's notices, read on a thread of their own and handed to the main thread; the end
-/// of them when the daemon went (an upgrade).
-fn listen(mut reader: UnixStream) {
+/// The daemon's notices to window `id`, read on a thread of their own and handed to the main
+/// thread; the end of them when the daemon went (an upgrade).
+fn listen(mut reader: UnixStream, id: u64) {
     std::thread::spawn(move || {
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
-            DispatchQueue::main().exec_async(move || app(move |app| app.view.notice(notice)));
+            DispatchQueue::main().exec_async(move || window(id, move |w| w.view.notice(notice)));
         }
-        DispatchQueue::main().exec_async(|| app(|app| app.view.daemon_gone()));
+        DispatchQueue::main().exec_async(move || window(id, |w| w.view.daemon_gone()));
     });
 }
 
 fn tick(app_: &mut App) {
-    app_.view.tick();
+    app_.windows.values_mut().for_each(|w| w.view.tick());
     after(core::TICK, tick);
 }
 
 fn blink(app_: &mut App) {
-    app_.view.blink();
+    app_.windows.values_mut().for_each(|w| w.view.blink());
     after(core::BLINK, blink);
 }
 
@@ -239,44 +385,66 @@ define_class!(
     // SAFETY: NSObject has no subclassing requirements; Delegate does not implement Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SublineTerminalDelegate"]
-    struct Delegate;
+    #[name = "SublineTerminalAppDelegate"]
+    struct AppDelegate;
 
-    unsafe impl NSObjectProtocol for Delegate {}
+    unsafe impl NSObjectProtocol for AppDelegate {}
 
-    unsafe impl NSApplicationDelegate for Delegate {
+    unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _: &NSApplication) -> bool {
             true
         }
     }
+);
 
-    unsafe impl NSWindowDelegate for Delegate {
+impl AppDelegate {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        // Safety: NSObject's init.
+        unsafe { msg_send![Self::alloc(mtm), init] }
+    }
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements; WindowDelegate does not implement Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SublineTerminalWindowDelegate"]
+    #[ivars = u64]
+    struct WindowDelegate;
+
+    unsafe impl NSObjectProtocol for WindowDelegate {}
+
+    unsafe impl NSWindowDelegate for WindowDelegate {
         #[unsafe(method(windowDidBecomeKey:))]
         fn did_become_key(&self, _: &NSNotification) {
-            app(|app| app.view.focus(true));
+            window(*self.ivars(), |w| w.view.focus(true));
         }
 
         #[unsafe(method(windowDidResignKey:))]
         fn did_resign_key(&self, _: &NSNotification) {
-            app(|app| app.view.focus(false));
+            window(*self.ivars(), |w| w.view.focus(false));
         }
 
         #[unsafe(method(windowWillClose:))]
         fn will_close(&self, _: &NSNotification) {
-            app(|app| {
-                if !app.view.exited() {
-                    app.view.close();
+            let id = *self.ivars();
+            app(move |app| {
+                if let Some(mut w) = app.windows.remove(&id)
+                    && !w.view.exited()
+                {
+                    w.view.close();
                 }
             });
         }
     }
 );
 
-impl Delegate {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+impl WindowDelegate {
+    fn new(mtm: MainThreadMarker, id: u64) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(id);
         // Safety: NSObject's init.
-        unsafe { msg_send![Self::alloc(mtm), init] }
+        unsafe { msg_send![super(this), init] }
     }
 }
 
@@ -305,19 +473,60 @@ fn menu(mtm: MainThreadMarker, app: &NSApplication) {
     app.setWindowsMenu(Some(&window_menu));
 }
 
-pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
-    let (config, warnings) = config::Config::load();
-    for w in &warnings {
-        eprintln!("subline-terminal: {}: {w}", config::path().display());
+/// The words that open `start`'s window.
+fn words(start: &Start) -> Vec<String> {
+    match start {
+        Start::Chosen => vec![],
+        Start::Pick => vec!["pick".into()],
+        Start::New(None) => vec!["new".into()],
+        Start::New(Some(name)) => vec!["new".into(), name.clone()],
+        Start::Attach(name) => vec!["attach".into(), name.clone()],
+        Start::Run(command) => ["run", "--"].into_iter().map(str::to_owned).chain(command.iter().cloned()).collect(),
     }
-    let start = match start {
-        Start::Chosen if config.start == "pick" => Start::Pick,
-        Start::Chosen => Start::New(None),
-        start => start,
-    };
-    lang::set(lang::resolve(&config.language));
-    let daemon = proto::connect_or_start()?;
-    let reader = daemon.try_clone()?;
+}
+
+fn app_socket() -> std::io::Result<PathBuf> {
+    Ok(proto::socket_dir()?.join("app.sock"))
+}
+
+/// The window to the app already up, when there is one; false when there is none.
+fn hand_over(start: &Start) -> bool {
+    let Ok(mut stream) = app_socket().and_then(UnixStream::connect) else { return false };
+    use std::os::unix::ffi::OsStrExt;
+    let env = std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=", v.as_bytes()].concat()).collect();
+    let open = Open { words: words(start), cwd: std::env::current_dir().ok(), env };
+    proto::write(&mut stream, &open).is_ok()
+}
+
+/// Windows other `subline-terminal`s hand over, opened as they come.
+fn serve() {
+    let Ok(path) = app_socket() else { return };
+    let _ = std::fs::remove_file(&path);
+    let Ok(listener) = UnixListener::bind(&path) else { return };
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let Ok(Some(open)) = proto::read::<Open>(&mut stream) else { continue };
+            DispatchQueue::main().exec_async(move || {
+                app(move |app| {
+                    let words: Vec<&str> = open.words.iter().map(String::as_str).collect();
+                    let Some(start) = crate::window(&words) else { return };
+                    if let Err(err) = app.open(start, open.cwd, Some(open.env)) {
+                        eprintln!("subline-terminal: {err}");
+                    }
+                })
+            });
+        }
+    });
+}
+
+pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
+    if hand_over(&start) {
+        return Ok(());
+    }
+    let reopen: Vec<Vec<String>> =
+        std::env::var(REOPEN).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').map(str::to_owned).collect()).collect();
+    // Safety: no other thread has started yet.
+    unsafe { std::env::remove_var(REOPEN) };
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
 
     // Held keys repeat, rather than offering accented letters.
@@ -329,58 +538,32 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
 
     let ns_app = NSApplication::sharedApplication(mtm);
     ns_app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-    let delegate = Delegate::new(mtm);
+    let delegate = AppDelegate::new(mtm);
     ns_app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     menu(mtm, &ns_app);
     NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
 
-    let frame = NSRect::new(NSPoint::new(200.0, 200.0), NSSize::new(DEFAULT_SIZE.0 as f64, DEFAULT_SIZE.1 as f64));
-    // Safety: a new window, kept by the app.
-    let window = unsafe {
-        NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(mtm),
-            frame,
-            NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable | NSWindowStyleMask::Miniaturizable,
-            NSBackingStoreType::Buffered,
-            false,
-        )
-    };
-    // Safety: the app keeps the window; closing it only orders it out.
-    unsafe { window.setReleasedWhenClosed(false) };
-    window.setTitle(&NSString::from_str("subline-terminal"));
-    window.setMinSize(NSSize::new(200.0, 120.0));
-    window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    let content = TermView::new(mtm, frame);
-    window.setContentView(Some(&content));
-    window.makeFirstResponder(Some(&content));
-
-    let renderer = Renderer::new()?;
-    if let Some(layer) = content.metal_layer() {
-        layer.setDevice(Some(&renderer.device));
-    }
-    let mut view = View::new(start, config, daemon, DEFAULT_SIZE);
-    view.set_scale(window.backingScaleFactor());
-    let size = content.frame().size;
-    APP.with(|cell| {
-        *cell.borrow_mut() = Some(App { view, window: window.clone(), content: content.clone(), renderer, primary: None, copied: None, animating: false });
+    APP.with(|cell| *cell.borrow_mut() = Some(App { windows: BTreeMap::new(), next: 0, primary: None, mtm }));
+    let opened = APP.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let app = slot.as_mut().expect("the app");
+        let first = app.open(start, None, None);
+        for words in &reopen {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            if let Some(start) = crate::window(&words)
+                && let Err(err) = app.open(start, None, None)
+            {
+                eprintln!("subline-terminal: {err}");
+            }
+        }
+        first
     });
-    listen(reader);
-    app(move |app| {
-        app.layer_size();
-        app.view.set_size((size.width as u32, size.height as u32));
-    });
+    opened?;
+    app(|_| {});
+    serve();
+    probe::listen();
     after(core::TICK, tick);
     after(core::BLINK, blink);
-
-    window.center();
-    probe::listen();
-    if probe::probed() {
-        window.orderBack(None);
-    } else {
-        window.makeKeyAndOrderFront(None);
-        #[allow(deprecated)]
-        ns_app.activateIgnoringOtherApps(true);
-    }
     ns_app.run();
     drop(delegate);
     Ok(())

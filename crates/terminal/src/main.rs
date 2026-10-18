@@ -150,22 +150,41 @@ fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Err
     if warnings.is_empty() { Ok(()) } else { Err(format!("{} warnings", warnings.len()).into()) }
 }
 
+fn is_detached(word: &str) -> bool {
+    matches!(word, "-d" | "--detached")
+}
+
+/// What a window is opened on, for the commands that open one.
+pub fn window(words: &[&str]) -> Option<Start> {
+    Some(match words {
+        [] => Start::Chosen,
+        ["pick"] => Start::Pick,
+        ["new"] => Start::New(None),
+        ["new", name] if !is_detached(name) => Start::New(Some(name.to_string())),
+        ["attach", name] => Start::Attach(name.to_string()),
+        ["run", "--", command @ ..] if !command.is_empty() => Start::Run(command.iter().map(|c| c.to_string()).collect()),
+        ["run", command @ ..] if command.first().is_some_and(|c| *c != "--" && !is_detached(c)) => Start::Run(command.iter().map(|c| c.to_string()).collect()),
+        _ => return None,
+    })
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => run(Start::Chosen),
-        ["pick"] => run(Start::Pick),
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Some(start) = window(&words) {
+        if let Err(err) = run(start) {
+            eprintln!("subline-terminal: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let result = match words.as_slice() {
         ["new", "-d" | "--detached"] => detached(None, None),
         ["new", "-d" | "--detached", name] => detached(Some(name.to_string()), None),
         ["run", "-d" | "--detached", "--", command @ ..] if !command.is_empty() => detached(None, Some(command.iter().map(|c| c.to_string()).collect())),
         ["run", "-d" | "--detached", command @ ..] if command.first().is_some_and(|c| *c != "--") => {
             detached(None, Some(command.iter().map(|c| c.to_string()).collect()))
         }
-        ["new"] => run(Start::New(None)),
-        ["new", name] => run(Start::New(Some(name.to_string()))),
-        ["attach", name] => run(Start::Attach(name.to_string())),
-        ["run", "--", command @ ..] if !command.is_empty() => run(Start::Run(command.iter().map(|c| c.to_string()).collect())),
-        ["run", command @ ..] if command.first().is_some_and(|c| *c != "--") => run(Start::Run(command.iter().map(|c| c.to_string()).collect())),
         ["ls"] => list(),
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),

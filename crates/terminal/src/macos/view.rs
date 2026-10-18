@@ -18,7 +18,7 @@ use objc2_foundation::{
 use objc2_metal::MTLPixelFormat;
 use objc2_quartz_core::CAMetalLayer;
 
-use super::{app, keyboard};
+use super::keyboard;
 use crate::{
     keys::{Key, Keysym, Modifiers},
     mouse,
@@ -37,6 +37,8 @@ struct Taken {
 
 #[derive(Default)]
 pub struct Ivars {
+    /// The window's, in the app's list.
+    id: u64,
     /// Being composed, as the input method last said.
     marked: String,
     /// While a key is with the input method.
@@ -90,7 +92,7 @@ define_class!(
             // Safety: NSView's own setFrameSize:.
             let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
             let logical = (size.width.round().max(1.0) as u32, size.height.round().max(1.0) as u32);
-            app(move |app| {
+            self.on_window(move |app| {
                 app.layer_size();
                 app.view.set_size(logical);
             });
@@ -99,7 +101,7 @@ define_class!(
         #[unsafe(method(viewDidChangeBackingProperties))]
         fn backing_changed(&self) {
             let scale = self.window().map_or(1.0, |w| w.backingScaleFactor());
-            app(move |app| {
+            self.on_window(move |app| {
                 app.view.set_scale(scale);
                 app.layer_size();
             });
@@ -143,13 +145,13 @@ define_class!(
         #[unsafe(method(keyUp:))]
         fn key_up(&self, event: &NSEvent) {
             let key = Self::raw_key(event, &modifiers(event.modifierFlags()));
-            app(move |app| app.view.key_release(&key));
+            self.on_window(move |app| app.view.key_release(&key));
         }
 
         #[unsafe(method(flagsChanged:))]
         fn flags_changed(&self, event: &NSEvent) {
             let m = modifiers(event.modifierFlags());
-            app(move |app| app.view.set_modifiers(m));
+            self.on_window(move |app| app.view.set_modifiers(m));
         }
 
         /// Cmd's keys that are not the menu's go to the terminal's own keys.
@@ -228,7 +230,7 @@ define_class!(
         fn magnify_with_event(&self, event: &NSEvent) {
             let at = self.at(event);
             let (phase, by) = (event.phase(), event.magnification());
-            app(move |app| {
+            self.on_window(move |app| {
                 if phase.contains(NSEventPhase::Began) {
                     app.view.magnify_begin(at);
                 }
@@ -241,7 +243,7 @@ define_class!(
 
         #[unsafe(method(smartMagnifyWithEvent:))]
         fn smart_magnify(&self, _event: &NSEvent) {
-            app(|app| app.view.smart_magnify());
+            self.on_window(|app| app.view.smart_magnify());
         }
     }
 
@@ -259,7 +261,7 @@ define_class!(
             }
             drop(ivars);
             // Not with a key: the candidates clicked, the emoji picker.
-            app(move |app| app.view.input_method(String::new(), Some(text)));
+            self.on_window(move |app| app.view.input_method(String::new(), Some(text)));
         }
 
         #[unsafe(method(doCommandBySelector:))]
@@ -282,7 +284,7 @@ define_class!(
                 return;
             }
             drop(ivars);
-            app(move |app| app.view.input_method(text, None));
+            self.on_window(move |app| app.view.input_method(text, None));
         }
 
         #[unsafe(method(unmarkText))]
@@ -290,7 +292,7 @@ define_class!(
             ime_log("unmarkText");
             let marked = std::mem::take(&mut self.ivars().borrow_mut().marked);
             if !marked.is_empty() {
-                app(move |app| app.view.input_method(String::new(), Some(marked)));
+                self.on_window(move |app| app.view.input_method(String::new(), Some(marked)));
             }
         }
 
@@ -336,12 +338,17 @@ define_class!(
 );
 
 impl TermView {
-    pub fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(RefCell::new(Ivars::default()));
+    pub fn new(mtm: MainThreadMarker, frame: NSRect, id: u64) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(RefCell::new(Ivars { id, ..Ivars::default() }));
         // Safety: NSView's designated initialiser.
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setWantsLayer(true);
         view
+    }
+
+    /// `f` on this view's window, then what its view asked done.
+    fn on_window(&self, f: impl FnOnce(&mut super::Window) + Send + 'static) {
+        super::window(self.ivars().borrow().id, f);
     }
 
     pub fn metal_layer(&self) -> Option<Retained<CAMetalLayer>> {
@@ -383,7 +390,7 @@ impl TermView {
         finger = (finger.0 + dx, finger.1 + dy);
         ivars.drag = (!ended).then_some(finger);
         drop(ivars);
-        app(move |app| {
+        self.on_window(move |app| {
             if began && !app.view.drag_begin(at) {
                 return;
             }
@@ -400,7 +407,7 @@ impl TermView {
     fn pointer(&self, event: &NSEvent, kind: Pointer) {
         let at = self.at(event);
         let m = modifiers(event.modifierFlags());
-        app(move |app| {
+        self.on_window(move |app| {
             app.view.set_modifiers(m);
             app.view.pointer(at, kind);
         });
@@ -431,7 +438,7 @@ impl TermView {
         }
         let m = modifiers(flags);
         let key = Self::raw_key(event, &m);
-        app(move |app| {
+        self.on_window(move |app| {
             app.view.set_modifiers(m);
             app.view.key(&key);
         });
@@ -469,7 +476,7 @@ impl TermView {
                 input.discardMarkedText();
             }
             let key = Self::raw_key(event, &m);
-            app(move |app| {
+            self.on_window(move |app| {
                 app.view.set_modifiers(m);
                 if !marked.is_empty() {
                     app.view.input_method(String::new(), Some(marked));
@@ -500,7 +507,7 @@ impl TermView {
         }
         let key = Self::raw_key(event, &m);
         let one_key = !marked_before && taken.marked.as_ref().is_none_or(String::is_empty) && taken.inserted.chars().count() == 1;
-        app(move |app| {
+        self.on_window(move |app| {
             app.view.set_modifiers(m);
             if one_key && taken.commands == 0 {
                 // A key that types its character, as the terminal's keys and the kitty protocol want.
