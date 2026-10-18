@@ -91,7 +91,7 @@
 | 앱의 모양 | 메뉴 막대(Cmd 단축키가 거기서 온다), 자동 탭 끄기(탭은 두지 않는다 \[확정\]), Dock 아이콘을 누르면 `start` 설정대로 연다 |
 | 셸 | bash는 로그인 셸로 띄우지 않는다(로그인 bash는 `--rcfile`을 무시한다). 우리 rc가 로그인 셸이 하는 일(`/etc/profile`, `~/.bash_profile`·`~/.bash_login`·`~/.profile` 중 처음 것)을 먼저 하고 연동을 붙인다. Dock에서 띄운 앱의 환경에는 `LANG`이 없고 `PATH`가 짧다: `LANG`이 없으면 UTF-8로 넣고, `__CFBundleIdentifier`·`XPC_*`는 지운다. `SHELL`이 없으면 `getpwuid`의 셸. zsh 연동은 나중 |
 | 갈아타기 | 상태는 memfd 대신 소켓 폴더에 만들고 곧바로 지운 파일로 넘긴다. 설치는 새 파일에 쓰고 rename한다(Apple Silicon에서 실행 중인 서명된 바이너리를 덮어쓰면 다음 exec이 죽는다) |
-| 데몬이 사는 자리 | \[미결\]. 데몬을 누가 띄웠는지(Terminal, 이 앱, LaunchAgent)에 따라 로그아웃 뒤의 생존, Keychain(Claude Code의 로그인), 로컬 네트워크 권한(세션 안의 `ssh`), `pbcopy`·`open`이 달라진다. 기기에서 세 방식을 재 보고 정한다. 둘이 부딪히면 "로그아웃 뒤에도 산다 \[확정\]"과 Keychain 중 무엇이 먼저인지도 사람이 정한다 |
+| 데몬이 사는 자리 | \[미결\]. 잰 것(plan.md S1): 셸·앱·`gui/`·`user/` LaunchAgent 어디서 띄워도 로그아웃하면 데몬이 죽는다. Keychain은 `user/`(Background)에서만 안 된다. 그래서 "로그아웃 뒤에도 산다 \[확정\]"은 사용자 영역에서는 macOS에서 지킬 수 없고, 남은 길은 root가 까는 LaunchDaemon(재지 않음, Keychain과 GUI에서 멀다)이다. 권하는 것: macOS에서는 창을 닫거나 앱을 끝내도 살고 로그아웃·재부팅에서 끝난다(Linux의 재부팅처럼), 데몬은 그것을 처음 띄운 창(앱)이나 셸이 띄운다 |
 | 서명 | \[미결\]. 개인정보 권한(로컬 네트워크, 폴더)은 서명으로 기억된다: ad-hoc 서명은 지을 때마다 바뀌어 다시 물을 수 있다. 사람: "xcode 설치 안한 맥에도 쓰려면, apple development 인증서를 안 쓰는 게 더 낫지?" 후보는 그 맥의 키체인에 만든 자체 서명 코드 서명 인증서(Xcode·Apple ID 없이, `codesign`은 macOS에 있다)다 |
 | 시험 | 단위와 데몬 시험은 macOS에서도 돈다. 창 시험은 core 시험(이벤트를 넣고 상태와 할 일을 본다)으로 대신하고, macOS의 진짜 창은 손으로 확인한다 |
 
