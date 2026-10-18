@@ -268,9 +268,9 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | S3 | 실험: S2 창에 아틀라스와 사각형을 그린다 | SF Mono·Apple SD Gothic Neo·Apple Color Emoji, 글꼴 읽는 시간, 크기 바꾸기 중 그리기, 1x↔2x 화면 옮기기 |
 | M1 (2026-10-18 됨) | core 나누기(`view/`, `scene.rs`) | 태블릿의 창 시험이 모두 그대로 통과, 동작 변화 없음: `macos` 브랜치(ee4bb57)의 `cargo test`가 태블릿에서 모두 통과(창 57, 단위 59, 데몬 26, CLI 1), 경고 없음 |
 | M2 (2026-10-18 됨) | macOS 백엔드: 창 하나(키, 입력기, 스크롤, 핀치, 그리기), 다음에 창 여럿과 앱에 창 열기 요청, 앱 전체 갈아타기 | 사람이 창에서 한글·트랙패드를 확인. 창 여럿: 셸의 `subline-terminal new`가 떠 있는 앱에 넘어가 그 폴더와 환경으로 창을 열고, 창 하나가 끝나도 앱은 남고 마지막 창에서 끝나는 것까지 probe와 `ls`로 확인. 앱 전체 갈아타기는 아직 재지 않음 |
-| M3 | 클립보드, 링크, 알림, 메뉴, Cmd 단축키, Option을 Meta로, 기본 글꼴 | |
+| M3 (2026-10-18 대부분 됨) | 클립보드, 링크, 알림, 메뉴, Cmd 단축키, Option을 Meta로, 기본 글꼴 | 클립보드(NSPasteboard), 링크(NSWorkspace, 파일은 `open -t`), 메뉴 막대, Cmd 단축키, 왼쪽 Option을 Meta로, 기본 글꼴 됨. 알림은 아직 osascript(번들의 UNUserNotificationCenter는 남음) |
 | M4 (2026-10-18 됨) | 셸: 로그인을 흉내 내는 bash rc, 환경 정리 | 세션에 nix의 `PATH`와 `LANG` |
-| M5 | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | |
+| M5 (2026-10-18 됨, 서명은 \[미결\]) | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | `tools/install.sh`가 macOS에서 `~/Applications/subline-terminal.app`을 만들고(아이콘, Info.plist, 서명), 옆에 지어 이름을 바꿔 넣고, 명령을 `~/.local/bin`에 잇는다. 서명은 `SUBLINE_TERMINAL_SIGN`의 이름, 없으면 ad hoc. 자체 서명 인증서 만들기: 키체인 접근 → 인증서 지원 → 인증서 생성, 이름 `subline-terminal`, 신원 유형 "자체 서명 루트", 인증서 유형 "코드 서명". 그 뒤 `SUBLINE_TERMINAL_SIGN=subline-terminal tools/install.sh` |
 
 ### S1 잰 것 (2026-10-18, macOS 27.0.1, 로그아웃 빼고)
 
