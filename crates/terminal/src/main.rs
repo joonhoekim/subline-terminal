@@ -19,6 +19,7 @@ mod mouse;
 mod palette;
 mod picker;
 mod prompt;
+mod scene;
 mod schemes;
 mod scroll;
 mod scrollbar;
