@@ -9,9 +9,10 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym, Modifiers};
+use smithay_client_toolkit::seat::keyboard::KeyEvent;
 use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
 
+use crate::keys::{Keysym, Modifiers};
 use crate::lang::t;
 use crate::settings::{self, Settings};
 use crate::tui::{ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fuzzy, width};

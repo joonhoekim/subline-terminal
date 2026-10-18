@@ -359,7 +359,7 @@ pub fn schema() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
+    use crate::keys::{Keysym, Modifiers};
 
     #[test]
     fn the_colour_theme_goes_under_the_colours_set_whatever_the_order() {

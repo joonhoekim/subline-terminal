@@ -1,7 +1,7 @@
 //! What the terminal does with keys of its own, and the key combinations that do it: the
 //! defaults, changed or turned off in `[keys]`.
 
-use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
+use crate::keys::{Keysym, Modifiers};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {

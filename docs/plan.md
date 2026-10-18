@@ -262,7 +262,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 
 | # | 무엇 | 완료 기준 |
 | --- | --- | --- |
-| M0 | macOS에서 빌드: 데몬(memfd, `openpty`, `/proc`의 cwd), 데몬 시험, `subline-terminal`은 CLI(`ls`·`kill`·`send`·`new`…의 창 없는 것)만 | macOS에서 `cargo test -p subline-terminald` 통과, Linux 시험 그대로 |
+| M0 (2026-10-18 됨) | macOS에서 빌드: 데몬(memfd, `openpty`, `/proc`의 cwd), 데몬 시험, `subline-terminal`은 CLI(`ls`·`kill`·`send`·`new`…의 창 없는 것)만 | macOS에서 `cargo test -p subline-terminald` 통과, Linux 시험 그대로 |
 | S1 | 실험(사람과): 데몬을 Terminal / 작은 `.app` / LaunchAgent로 띄우고 세션의 Claude Code로 잰다 | 로그아웃·로그인 뒤 생존, Claude 인증(Keychain), `ssh 192.0.2.2`, `pbcopy`, `open` 표. 데몬이 사는 자리를 정한다 |
 | S2 | 실험(사람이 친다): 버리는 objc2 창에서 입력기 호출 순서를 남긴다 | "안녕하세요", 띄운 뒤 첫 음절, 조합 중 Space·Enter·Backspace·화살표, 한글 상태 Ctrl+C, Option, dead key, 길게 누르기가 맞다 |
 | S3 | 실험: S2 창에 아틀라스와 사각형을 그린다 | SF Mono·Apple SD Gothic Neo·Apple Color Emoji, 글꼴 읽는 시간, 크기 바꾸기 중 그리기, 1x↔2x 화면 옮기기 |

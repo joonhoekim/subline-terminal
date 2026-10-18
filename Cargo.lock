@@ -1025,6 +1025,7 @@ dependencies = [
  "wayland-client",
  "wayland-egl",
  "wayland-protocols",
+ "xkeysym",
 ]
 
 [[package]]

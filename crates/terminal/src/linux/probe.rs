@@ -9,7 +9,7 @@ use std::{
 use serde::Serialize;
 use smithay_client_toolkit::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
 
-use crate::App;
+use super::App;
 
 pub const ENV: &str = "SUBLINE_TERMINAL_PROBE";
 

@@ -8,13 +8,14 @@
 
 use std::path::PathBuf;
 
-use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym, Modifiers};
+use smithay_client_toolkit::seat::keyboard::KeyEvent;
 use subline_terminal_proto::{Color, flags};
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::{
     bindings::{self, combo_text},
     config::{self, Kind},
+    keys::{Keysym, Modifiers},
     lang::t,
     tui::{ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, width},
 };

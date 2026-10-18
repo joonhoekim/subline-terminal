@@ -2,8 +2,19 @@
 //! protocol's when the program turned it on (its flags 1, 2 and 8; alternate keys and associated
 //! text are not sent).
 
-use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 use subline_terminal_proto::{Modes, kitty};
+pub use xkeysym::Keysym;
+
+/// The modifiers held.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub caps_lock: bool,
+    pub logo: bool,
+    pub num_lock: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

@@ -11,7 +11,7 @@ use wayland_protocols::wp::{
     viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
 };
 
-use crate::App;
+use super::App;
 
 pub struct ScaleData;
 

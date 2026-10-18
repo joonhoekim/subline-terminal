@@ -8,7 +8,7 @@ use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_v3::{ContentHint, ContentPurpose, Event, ZwpTextInputV3},
 };
 
-use crate::App;
+use super::App;
 
 pub struct TextInputData;
 

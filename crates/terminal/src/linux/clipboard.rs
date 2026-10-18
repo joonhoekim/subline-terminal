@@ -23,7 +23,7 @@ use wayland_client::{
     protocol::{wl_data_device::WlDataDevice, wl_data_device_manager::DndAction, wl_data_source::WlDataSource, wl_surface::WlSurface},
 };
 
-use crate::App;
+use super::App;
 
 pub const TEXT: &[&str] = &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
