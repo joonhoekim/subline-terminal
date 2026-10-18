@@ -286,10 +286,11 @@ impl App {
             layer.setDevice(Some(&renderer.device));
         }
         let mut view = View::new(start, config, daemon, DEFAULT_SIZE);
-        // An app opened from the Dock or Finder is in /: its sessions start at home, as
-        // Terminal's do.
+        // An app opened from the Dock or Finder, or a window asked from a key of the window
+        // manager's, is in /: its sessions start at home, as Terminal's do.
+        let at_root = |d: &PathBuf| d.parent().is_none();
         let home = || std::env::var_os("HOME").map(PathBuf::from);
-        let cwd = cwd.or_else(|| std::env::current_dir().ok().filter(|d| d.parent().is_none()).and_then(|_| home()));
+        let cwd = cwd.or_else(|| std::env::current_dir().ok()).map(|d| if at_root(&d) { home().unwrap_or(d) } else { d });
         if let Some(cwd) = cwd {
             view.set_cwd(cwd);
         }
