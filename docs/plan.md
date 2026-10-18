@@ -267,7 +267,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | S2 | 실험(사람이 친다): 버리는 objc2 창에서 입력기 호출 순서를 남긴다 | "안녕하세요", 띄운 뒤 첫 음절, 조합 중 Space·Enter·Backspace·화살표, 한글 상태 Ctrl+C, Option, dead key, 길게 누르기가 맞다 |
 | S3 | 실험: S2 창에 아틀라스와 사각형을 그린다 | SF Mono·Apple SD Gothic Neo·Apple Color Emoji, 글꼴 읽는 시간, 크기 바꾸기 중 그리기, 1x↔2x 화면 옮기기 |
 | M1 (2026-10-18 코드 됨, 창 시험 아직) | core 나누기(`view/`, `scene.rs`) | 태블릿의 창 시험이 모두 그대로 통과, 동작 변화 없음. 지금은 Linux cross `cargo check`와 macOS의 core 시험만 |
-| M2 | macOS 백엔드: 창 하나(키, 입력기, 스크롤, 핀치, 그리기), 다음에 창 여럿과 앱에 창 열기 요청, 앱 전체 갈아타기 | 기기에서 Claude Code를 쓴다 |
+| M2 (2026-10-18 창 하나 됨) | macOS 백엔드: 창 하나(키, 입력기, 스크롤, 핀치, 그리기), 다음에 창 여럿과 앱에 창 열기 요청, 앱 전체 갈아타기 | 기기에서 Claude Code를 쓴다. 창 하나는 그려지는 것까지 probe로 확인(`png PATH`), 손으로 쓰는 확인은 아직 |
 | M3 | 클립보드, 링크, 알림, 메뉴, Cmd 단축키, Option을 Meta로, 기본 글꼴 | |
 | M4 (2026-10-18 됨) | 셸: 로그인을 흉내 내는 bash rc, 환경 정리 | 세션에 nix의 `PATH`와 `LANG` |
 | M5 | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | |

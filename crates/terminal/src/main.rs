@@ -14,6 +14,8 @@ mod lang;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod menu;
 mod mouse;
 mod palette;
@@ -43,10 +45,12 @@ pub enum Start {
 
 #[cfg(target_os = "linux")]
 use linux::run;
+#[cfg(target_os = "macos")]
+use macos::run;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn run(_: Start) -> Result<(), Box<dyn std::error::Error>> {
-    Err("no window here yet: ls, kill, send and the others without one work".into())
+    Err("no window here: ls, kill, send and the others without one work".into())
 }
 
 fn list() -> Result<(), Box<dyn std::error::Error>> {

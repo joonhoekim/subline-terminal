@@ -36,6 +36,9 @@ const BAR: f32 = 30.0;
 const TAP_SLOP: f64 = 12.0;
 /// How long a finger rests before it selects.
 const HOLD: Duration = Duration::from_millis(450);
+/// The two fingers a trackpad's pinch stands for are this far apart when it begins.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MAGNIFY_SPAN: f64 = 200.0;
 
 /// A finger on the window: where it went down and is, whether it moved past a tap, whether it
 /// has held long enough to select, and the hold it waits for.
@@ -1961,5 +1964,51 @@ impl View {
         if self.pinch.take().is_some() {
             self.zoom_settled();
         }
+    }
+
+    /// A trackpad's pinch began around a surface point: as two fingers would, either side of it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn magnify_begin(&mut self, at: (f64, f64)) {
+        if self.picker.is_some() {
+            return;
+        }
+        self.sharp = false;
+        self.bar_drag = None;
+        self.finger = None;
+        self.panner.iter_mut().for_each(scroll::Scroller::reset);
+        let half = MAGNIFY_SPAN / 2.0;
+        self.pinch =
+            Some(Pinch { ids: [-1, -2], at: [(at.0 - half, at.1), (at.0 + half, at.1)], zoom: self.zoom, pan: self.pan, middle: at, distance: MAGNIFY_SPAN });
+    }
+
+    /// The pinch went on: `by` more of the size (0.1 is a tenth bigger).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn magnify(&mut self, by: f64) {
+        let Some(p) = &mut self.pinch else { return };
+        let half = ((p.at[1].0 - p.at[0].0) * (1.0 + by)).max(1.0) / 2.0;
+        p.at = [(p.middle.0 - half, p.middle.1), (p.middle.0 + half, p.middle.1)];
+        self.pinch_moved();
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn magnify_end(&mut self) {
+        if self.pinch.take().is_some() {
+            self.zoom_settled();
+        }
+    }
+
+    /// A trackpad's double tap with two fingers: a zoomed view back to its size.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn smart_magnify(&mut self) {
+        if self.zoom != 1.0 {
+            self.zoom = 1.0;
+            self.zoom_settled();
+        }
+    }
+
+    /// Whether something moves by itself, wanting frames (`animate`) until it stops.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn moving(&self) -> bool {
+        self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(scroll::Scroller::is_moving)
     }
 }
