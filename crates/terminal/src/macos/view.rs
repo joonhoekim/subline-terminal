@@ -30,6 +30,8 @@ use crate::{
 struct Taken {
     inserted: String,
     marked: Option<String>,
+    /// setMarkedText came: it composes.
+    composed: bool,
     commands: usize,
 }
 
@@ -43,8 +45,8 @@ pub struct Ivars {
     cursor: (i32, i32, i32, i32),
     /// A key given to the input method again, and the keys come since, kept in order.
     waiting: Option<Vec<Retained<NSEvent>>>,
-    /// The key being given again.
-    again: bool,
+    /// The key is being given again, the how many-th time.
+    again: Option<u32>,
     /// Where the finger that two on a trackpad stand for is, while they move the page.
     drag: Option<(f64, f64)>,
 }
@@ -121,13 +123,18 @@ define_class!(
             self.key(event);
         }
 
-        /// The key the input method was not awake for, given to it again; then the keys since.
+        /// The key the input method was not awake for, given to it again; then the keys since,
+        /// unless it is still asleep.
         #[unsafe(method(keyAgain:))]
         fn key_again(&self, event: &NSEvent) {
+            let tries = self.ivars().borrow().again.unwrap_or(0) + 1;
+            self.ivars().borrow_mut().again = Some(tries);
+            let later = self.key_now(event);
+            if later {
+                return;
+            }
+            self.ivars().borrow_mut().again = None;
             let since = self.ivars().borrow_mut().waiting.take().unwrap_or_default();
-            self.ivars().borrow_mut().again = true;
-            self.key(event);
-            self.ivars().borrow_mut().again = false;
             for event in since {
                 self.key(&event);
             }
@@ -242,6 +249,7 @@ define_class!(
         #[unsafe(method(insertText:replacementRange:))]
         fn insert_text(&self, string: &AnyObject, _replacement: NSRange) {
             let text = text_of(string);
+            ime_log(format!("insertText {text:?}"));
             let mut ivars = self.ivars().borrow_mut();
             ivars.marked.clear();
             if let Some(taken) = &mut ivars.taken {
@@ -255,7 +263,8 @@ define_class!(
         }
 
         #[unsafe(method(doCommandBySelector:))]
-        fn do_command(&self, _selector: Sel) {
+        fn do_command(&self, selector: Sel) {
+            ime_log(format!("doCommandBySelector {}", selector.name().to_string_lossy()));
             if let Some(taken) = &mut self.ivars().borrow_mut().taken {
                 taken.commands += 1;
             }
@@ -264,9 +273,11 @@ define_class!(
         #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
         fn set_marked_text(&self, string: &AnyObject, _selected: NSRange, _replacement: NSRange) {
             let text = text_of(string);
+            ime_log(format!("setMarkedText {text:?}"));
             let mut ivars = self.ivars().borrow_mut();
             ivars.marked.clone_from(&text);
             if let Some(taken) = &mut ivars.taken {
+                taken.composed = true;
                 taken.marked = Some(text);
                 return;
             }
@@ -276,6 +287,7 @@ define_class!(
 
         #[unsafe(method(unmarkText))]
         fn unmark_text(&self) {
+            ime_log("unmarkText");
             let marked = std::mem::take(&mut self.ivars().borrow_mut().marked);
             if !marked.is_empty() {
                 app(move |app| app.view.input_method(String::new(), Some(marked)));
@@ -428,9 +440,22 @@ impl TermView {
 
     fn key(&self, event: &NSEvent) {
         if let Some(since) = &mut self.ivars().borrow_mut().waiting {
+            ime_log(format!("keyDown {} waits", event.keyCode()));
             since.push(event.retain());
             return;
         }
+        self.key_now(event);
+    }
+
+    /// A key now; true when it is to be given to the input method again later.
+    fn key_now(&self, event: &NSEvent) -> bool {
+        ime_log(format!(
+            "keyDown {} {:?} again {:?} korean {}",
+            event.keyCode(),
+            event.characters().map(|c| c.to_string()).unwrap_or_default(),
+            self.ivars().borrow().again,
+            keyboard::korean()
+        ));
         let flags = event.modifierFlags();
         let m = modifiers(flags);
         let repeat = event.isARepeat();
@@ -451,26 +476,27 @@ impl TermView {
                 }
                 if repeat { app.view.key_repeat(&key) } else { app.view.key(&key) }
             });
-            return;
+            return false;
         }
         self.ivars().borrow_mut().taken = Some(Taken::default());
         let handled = self.inputContext().is_some_and(|input| input.handleEvent(event));
         let taken = self.ivars().borrow_mut().taken.take().unwrap_or_default();
-        // macOS's Korean input method, asleep for the first key after launch or a switch,
-        // commits that key's jamo by itself instead of composing it (안녕 came as ㅇㅏㄴ녕): the
-        // jamo is dropped and the key given to it again once it woke (winit's PR 4693 does so).
+        // macOS's Korean input method, asleep for the first keys after launch or a switch,
+        // commits their jamo by themselves instead of composing them (안녕 came as ㅇㅏㄴ녕): the
+        // jamo is dropped and the key given to it again until it woke (winit's PR 4693 does so).
         let jamo = |c: char| ('\u{3131}'..='\u{318e}').contains(&c);
-        if !self.ivars().borrow().again
+        if self.ivars().borrow().again.unwrap_or(0) < AWAKE_TRIES
             && !marked_before
-            && taken.marked.is_none()
+            && !taken.composed
             && !taken.inserted.is_empty()
             && taken.inserted.chars().all(jamo)
             && keyboard::korean()
         {
-            self.ivars().borrow_mut().waiting = Some(Vec::new());
+            ime_log(format!("{:?} uncomposed: again in 20 ms", taken.inserted));
+            self.ivars().borrow_mut().waiting.get_or_insert_with(Vec::new);
             // Safety: keyAgain: is this view's, taking the event, which the run loop retains.
             let _: () = unsafe { msg_send![self, performSelector: sel!(keyAgain:), withObject: event, afterDelay: 0.02f64] };
-            return;
+            return true;
         }
         let key = Self::raw_key(event, &m);
         let one_key = !marked_before && taken.marked.as_ref().is_none_or(String::is_empty) && taken.inserted.chars().count() == 1;
@@ -496,6 +522,24 @@ impl TermView {
                 if repeat { app.view.key_repeat(&key) } else { app.view.key(&key) }
             }
         });
+        false
+    }
+}
+
+/// How many times a key goes to the Korean input method again while it is asleep: 20 ms apart.
+const AWAKE_TRIES: u32 = 15;
+
+/// The input method's calls, to the file `$SUBLINE_TERMINAL_IME_LOG` names, to see what it did.
+fn ime_log(line: impl AsRef<str>) {
+    use std::io::Write;
+    static LOG: std::sync::OnceLock<Option<std::sync::Mutex<(std::fs::File, std::time::Instant)>>> = std::sync::OnceLock::new();
+    let log = LOG.get_or_init(|| {
+        let path = std::env::var_os("SUBLINE_TERMINAL_IME_LOG")?;
+        Some(std::sync::Mutex::new((std::fs::File::create(path).ok()?, std::time::Instant::now())))
+    });
+    if let Some(Ok(mut log)) = log.as_ref().map(|l| l.lock()) {
+        let elapsed = log.1.elapsed().as_secs_f64();
+        let _ = writeln!(log.0, "{elapsed:8.3} {}", line.as_ref());
     }
 }
 
