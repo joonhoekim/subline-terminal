@@ -2259,6 +2259,29 @@ fn list() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// A new session with no window on it, at 80 × 24 until one shows it; its name is printed.
+fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<(), Box<dyn std::error::Error>> {
+    let mut daemon = proto::connect_or_start()?;
+    let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
+    let cwd = std::env::current_dir().ok();
+    let request = match command {
+        Some(command) => Request::Run { name, size, cwd, command },
+        None => Request::New { name, size, cwd },
+    };
+    proto::write(&mut daemon, &request)?;
+    while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
+        match notice {
+            Notice::Error(err) => return Err(err.into()),
+            Notice::Attached { name } => {
+                println!("{name}");
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    Err("the daemon hung up".into())
+}
+
 fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut daemon = proto::connect()?;
     proto::write(&mut daemon, &Request::Kill { name: name.to_owned() })?;
@@ -2287,7 +2310,7 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [NAME] | attach NAME | run [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -2316,6 +2339,12 @@ fn main() {
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => run(Start::Chosen),
         ["pick"] => run(Start::Pick),
+        ["new", "-d" | "--detached"] => detached(None, None),
+        ["new", "-d" | "--detached", name] => detached(Some(name.to_string()), None),
+        ["run", "-d" | "--detached", "--", command @ ..] if !command.is_empty() => detached(None, Some(command.iter().map(|c| c.to_string()).collect())),
+        ["run", "-d" | "--detached", command @ ..] if command.first().is_some_and(|c| *c != "--") => {
+            detached(None, Some(command.iter().map(|c| c.to_string()).collect()))
+        }
         ["new"] => run(Start::New(None)),
         ["new", name] => run(Start::New(Some(name.to_string()))),
         ["attach", name] => run(Start::Attach(name.to_string())),
