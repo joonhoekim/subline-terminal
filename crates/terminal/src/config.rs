@@ -393,7 +393,9 @@ mod tests {
         assert_eq!(c.size, 14.0);
         assert_eq!(c.decorations, Decorations::None);
         assert_eq!(c.palette.cursor, Palette::default().cursor);
-        assert_eq!(c.keys.action(Keysym::C, &Modifiers { ctrl: true, shift: true, ..Default::default() }), Some(bindings::Action::Copy));
+        let copy = Combo::parse(bindings::ACTIONS[0].3[0]).unwrap();
+        let held = Modifiers { ctrl: copy.ctrl, shift: copy.shift, alt: copy.alt, logo: copy.logo, ..Default::default() };
+        assert_eq!(c.keys.action(copy.key, &held), Some(bindings::Action::Copy), "the default kept");
         let text = warnings.join("\n");
         for key in ["fnt", "size", "colors.cursor", "window.decorations", "keys.fly", "keys.copy"] {
             assert!(text.contains(&format!("{key}:")), "{key} in {text}");

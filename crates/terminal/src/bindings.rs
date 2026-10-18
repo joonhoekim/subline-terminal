@@ -29,6 +29,7 @@ pub enum Action {
 }
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
+#[cfg(not(target_os = "macos"))]
 pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert"]),
     (Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert"]),
@@ -56,6 +57,38 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
+];
+
+/// Each action's name in `[keys]`, what it does, and its keys unless the file says: on macOS
+/// Cmd's, as its apps have them, and Ctrl is left to the programs.
+#[cfg(target_os = "macos")]
+pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
+    (Action::Copy, "copy", "Copies the selection", &["Super+C"]),
+    (Action::Paste, "paste", "Pastes the clipboard", &["Super+V", "Shift+Insert"]),
+    (Action::FontBigger, "font-bigger", "Makes the text bigger", &["Super+=", "Super++", "Super+Shift+="]),
+    (Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Super+-", "Super+Shift+-"]),
+    (Action::FontReset, "font-reset", "Puts the text size back to the settings' size", &["Super+0"]),
+    (Action::NewWindow, "new-window", "Opens a window on a new session", &["Super+N"]),
+    (
+        Action::Sessions,
+        "sessions",
+        "Shows the sessions over this one: Enter shows the one chosen here, Shift+Enter in a new window, Esc comes back",
+        &["Super+L"],
+    ),
+    (Action::PickSession, "pick-session", "The same list as sessions", &["Super+O"]),
+    (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Super+W"]),
+    (Action::RenameSession, "rename-session", "Renames the session shown", &["Super+R"]),
+    (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
+    (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
+    (Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home", "Super+Home"]),
+    (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End", "Super+End"]),
+    (Action::SelectAll, "select-all", "Selects the whole screen", &["Super+A"]),
+    (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Super+,"]),
+    (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Super+F"]),
+    (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Super+Up"]),
+    (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Super+Down"]),
+    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
+    (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Super+Shift+C"]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,6 +269,20 @@ mod tests {
         Modifiers { ctrl, shift, ..Default::default() }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_keys_are_cmds_and_ctrl_is_the_programs() {
+        let k = Keymap::default();
+        let cmd = |shift| Modifiers { logo: true, shift, ..Default::default() };
+        assert_eq!(k.action(Keysym::c, &cmd(false)), Some(Action::Copy));
+        assert_eq!(k.action(Keysym::C, &cmd(true)), Some(Action::CopyOutput));
+        assert_eq!(k.action(Keysym::C, &mods(true, true)), None, "Ctrl+Shift+C is the program's");
+        assert_eq!(k.action(Keysym::equal, &cmd(false)), Some(Action::FontBigger));
+        assert_eq!(k.action(Keysym::Up, &cmd(false)), Some(Action::PreviousCommand));
+        assert_eq!(k.action(Keysym::Page_Up, &mods(false, true)), Some(Action::ScrollPageUp));
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn combinations_read_and_match_as_the_keys_arrive() {
         let k = Keymap::default();
