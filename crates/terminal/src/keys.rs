@@ -5,6 +5,13 @@
 use subline_terminal_proto::{Modes, kitty};
 pub use xkeysym::Keysym;
 
+/// A key as the window got it: its symbol and the text it types, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key {
+    pub keysym: Keysym,
+    pub utf8: Option<String>,
+}
+
 /// The modifiers held.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modifiers {

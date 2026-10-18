@@ -8,14 +8,13 @@
 
 use std::path::PathBuf;
 
-use smithay_client_toolkit::seat::keyboard::KeyEvent;
 use subline_terminal_proto::{Color, flags};
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::{
     bindings::{self, combo_text},
     config::{self, Kind},
-    keys::{Keysym, Modifiers},
+    keys::{Key, Keysym, Modifiers},
     lang::t,
     tui::{ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, width},
 };
@@ -481,7 +480,7 @@ impl Settings {
         self.gallery.as_ref().is_some_and(|g| g.preview)
     }
 
-    fn gallery_key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Done> {
+    fn gallery_key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let g = self.gallery.as_mut()?;
         let last = g.found().len().saturating_sub(1);
         let text = event.utf8.as_deref().unwrap_or("");
@@ -549,7 +548,7 @@ impl Settings {
         }
     }
 
-    pub fn key(&mut self, event: &KeyEvent, m: &Modifiers) -> Option<Done> {
+    pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let sym = event.keysym;
         if self.gallery.is_some() {
             return self.gallery_key(event, m);
@@ -1077,7 +1076,7 @@ mod tests {
     use super::*;
 
     fn key(s: &mut Settings, sym: Keysym, text: Option<&str>, m: Modifiers) -> Option<Done> {
-        s.key(&KeyEvent { time: 0, raw_code: 0, keysym: sym, utf8: text.map(str::to_owned) }, &m)
+        s.key(&Key { keysym: sym, utf8: text.map(str::to_owned) }, &m)
     }
 
     fn typing(s: &mut Settings, text: &str) {

@@ -1084,7 +1084,7 @@ impl App {
                 if picker.tab != tab {
                     picker.show(tab);
                 }
-            } else if let Some(choice) = picker.key(event, &m) {
+            } else if let Some(choice) = picker.key(&keys::Key { keysym: event.keysym, utf8: event.utf8.clone() }, &m) {
                 self.choose(choice);
             }
             self.preview_kept();

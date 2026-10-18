@@ -5,37 +5,25 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 mod bindings;
-#[cfg(target_os = "linux")]
 mod boxes;
 mod config;
-#[cfg(target_os = "linux")]
 mod find;
 mod font;
 mod keys;
-#[cfg(target_os = "linux")]
 mod lang;
-#[cfg(target_os = "linux")]
 mod links;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(target_os = "linux")]
 mod menu;
-#[cfg(target_os = "linux")]
 mod mouse;
 mod palette;
-#[cfg(target_os = "linux")]
 mod picker;
 mod prompt;
 mod schemes;
-#[cfg(target_os = "linux")]
 mod scroll;
-#[cfg(target_os = "linux")]
 mod scrollbar;
-#[cfg(target_os = "linux")]
 mod selection;
-#[cfg(target_os = "linux")]
 mod settings;
-#[cfg(target_os = "linux")]
 mod tui;
 
 use subline_terminal_proto::{self as proto, Notice, Request};
