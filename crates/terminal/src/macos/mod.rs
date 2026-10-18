@@ -8,6 +8,7 @@
 //! socket) with the folder and the environment it was run in, and ends.
 
 mod keyboard;
+mod notify;
 mod probe;
 mod render;
 mod view;
@@ -198,7 +199,7 @@ impl App {
                 }
             }
             Effect::Open(target) => open(&target),
-            Effect::Notify { title, body } => notify(&title, &body),
+            Effect::Notify { title, body } => notify::post(&title, &body, id),
             Effect::ImeCursor(rect) => w.content.set_cursor(rect),
             Effect::MoveWindow => {
                 if let Some(event) = NSApplication::sharedApplication(self.mtm).currentEvent() {
@@ -214,6 +215,15 @@ impl App {
                 }
             }),
             Effect::Primary(_) | Effect::NewWindow { .. } | Effect::Become(..) => {}
+        }
+    }
+
+    /// Window `id` in front, the app too.
+    fn bring(&mut self, id: u64) {
+        if let Some(w) = self.windows.get(&id) {
+            w.ns.makeKeyAndOrderFront(None);
+            #[allow(deprecated)]
+            NSApplication::sharedApplication(self.mtm).activateIgnoringOtherApps(true);
         }
     }
 
@@ -354,14 +364,6 @@ fn open(target: &str) {
     } else if let Some(url) = NSURL::URLWithString(&NSString::from_str(target)) {
         NSWorkspace::sharedWorkspace().openURL(&url);
     }
-}
-
-/// A notification through AppleScript, until there is an app bundle to post them as.
-// TODO(미결): UNUserNotificationCenter once the app is bundled and signed (M5).
-fn notify(title: &str, body: &str) {
-    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-    let script = format!("display notification {} with title {}", quote(body), quote(title));
-    spawn(std::process::Command::new("osascript").args(["-e", &script]));
 }
 
 /// The daemon's notices to window `id`, read on a thread of their own and handed to the main
@@ -566,6 +568,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     app(|_| {});
     serve();
     probe::listen();
+    notify::listen(mtm);
     after(core::TICK, tick);
     after(core::BLINK, blink);
     ns_app.run();
