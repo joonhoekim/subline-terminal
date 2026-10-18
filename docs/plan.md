@@ -272,6 +272,21 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | M4 | 셸: 로그인을 흉내 내는 bash rc, 환경 정리 | 세션에 nix의 `PATH`와 `LANG` |
 | M5 | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | |
 
+### S1 잰 것 (2026-10-18, macOS 27.0.1, 로그아웃 빼고)
+
+`tools/macos-hosting.sh all`. 세션 안에서 잰 것. LAN은 공유기의 80번 포트(`nc`), 대지는 ruler 대지, `open`은 계산기를 숨겨서.
+
+| 데몬을 띄운 것 | launchd 세션 | Claude 인증 | Keychain | LAN | 인터넷 | 대지 | open | Documents·Desktop |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 셸(Ghostty 안) | Aqua | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 |
+| ad-hoc 서명한 `.app`(`open`으로) | Aqua | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 |
+| LaunchAgent `gui/UID` | Aqua | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 |
+| LaunchAgent `user/UID`(Background) | Background | **안 됨** | **안 됨**(`security` 종료 36) | 됨 | 됨 | 됨 | 됨 | 됨 |
+
+- 재는 동안 사람의 화면에 권한 창이 네 번쯤 떴고 사람이 모두 허용했다(무엇을 물었는지는 남기지 못했다). 그래서 위의 "됨"은 허용한 뒤의 것이다. ad-hoc 서명은 빌드마다 바뀌므로, 다시 지은 `.app`에서 또 묻는지가 다음에 잴 것이다.
+- Background 세션에서는 Keychain이 열리지 않아 Claude Code가 로그인되지 않는다. 로그아웃 뒤에도 살 가능성이 가장 큰 자리가 Claude Code에는 쓸 수 없다.
+- 남은 것: 로그아웃했다 들어온 뒤 `.app`·`gui/` 데몬이 사는지(사람이 로그아웃할 수 있을 때). 살지 않으면 "로그아웃 뒤에도 산다 \[확정\]"을 macOS에서 어떻게 할지 사람이 정한다.
+
 ## 나중
 
 같은 세션 두 창의 크기, 바이트 붙기(다른 기계·다른 터미널에서), subline 연동, 그림(sixel·kitty 그래픽).
