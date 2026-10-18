@@ -428,3 +428,48 @@ fn a_session_takes_the_environment_of_the_client_that_starts_it() {
     b.send(Request::Input(b"echo \"<$FROM_DAEMON|$FROM_CLIENT>\"\n".to_vec()));
     b.until_text("<leaked|>");
 }
+
+/// A client environment for a bash session in the daemon's folder: what `PATH` finds bash with.
+#[cfg(target_os = "macos")]
+fn bash_env(daemon: &Daemon, more: &[&str]) -> Vec<Vec<u8>> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let bash = std::env::split_paths(&path).map(|d| d.join("bash")).find(|p| p.is_file()).expect("a bash");
+    let mut env = vec![format!("HOME={}", daemon.dir.display()), format!("SHELL={}", bash.display()), format!("PATH={path}")];
+    env.extend(more.iter().map(|v| v.to_string()));
+    env.into_iter().map(String::into_bytes).collect()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn on_macos_bash_reads_what_a_login_bash_reads() {
+    let daemon = Daemon::start("login");
+    std::fs::write(daemon.dir.join(".bash_profile"), "export FROM_PROFILE=profile\nPS1='$ '\n").unwrap();
+    std::fs::write(daemon.dir.join(".bashrc"), "export FROM_BASHRC=bashrc\n").unwrap();
+    let mut a = daemon.client();
+    a.send(Request::Environment(bash_env(&daemon, &[])));
+    a.send(Request::New { name: Some("login".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    // ~/.bash_profile, as Terminal's login bash; ~/.bashrc only when that reads it; then the
+    // terminal's part.
+    a.send(Request::Input(b"echo \"<$FROM_PROFILE|$FROM_BASHRC|$(type -t __st_prompt)>\"\n".to_vec()));
+    a.until_text("<profile||function>");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
+    let daemon = Daemon::start("locale");
+    let mut a = daemon.client();
+    a.send(Request::Environment(bash_env(&daemon, &["__CFBundleIdentifier=io.example.app", "XPC_SERVICE_NAME=application.io.example", "XPC_FLAGS=0x0"])));
+    a.send(Request::New { name: Some("locale".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.send(Request::Input(b"echo \"<${LANG##*.}|$__CFBundleIdentifier|$XPC_SERVICE_NAME|$XPC_FLAGS>\"\n".to_vec()));
+    a.until_text("<UTF-8|||>");
+    // A locale the client has stays.
+    let mut b = daemon.client();
+    b.send(Request::Environment(bash_env(&daemon, &["LANG=C"])));
+    b.send(Request::New { name: Some("c".into()), size: SIZE, cwd: None });
+    b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    b.send(Request::Input(b"echo \"<$LANG>\"\n".to_vec()));
+    b.until_text("<C>");
+}

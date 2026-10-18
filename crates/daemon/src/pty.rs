@@ -92,7 +92,7 @@ impl Pty {
         };
         let shell = match program {
             Some([program, ..]) => program.clone(),
-            _ => var("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into()),
+            _ => var("SHELL").filter(|s| !s.is_empty()).or_else(login_shell).unwrap_or_else(|| "/bin/sh".into()),
         };
         let mut command = Command::new(&shell);
         if let Some(env) = env {
@@ -118,6 +118,15 @@ impl Pty {
             .env("TERM_PROGRAM", "subline-terminal")
             .env_remove("XDG_ACTIVATION_TOKEN")
             .env_remove("DESKTOP_STARTUP_ID");
+        #[cfg(target_os = "macos")]
+        {
+            // An app opened from the Dock has launchd's environment: no locale, and its own
+            // bundle's variables, which programs in the session would take as theirs.
+            if ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|k| var(k).is_none_or(|v| v.is_empty())) {
+                command.env("LANG", macos::utf8_locale());
+            }
+            command.env_remove("__CFBundleIdentifier").env_remove("XPC_SERVICE_NAME").env_remove("XPC_FLAGS");
+        }
         if let Some(cwd) = cwd.filter(|d| d.is_dir()) {
             command.current_dir(cwd);
         }
@@ -177,16 +186,83 @@ impl Pty {
 
 /// The file bash starts with: the user's ~/.bashrc, then the terminal's integration; written
 /// anew by each daemon, next to its socket.
+/// What the bash it starts reads before the terminal's part: on macOS what a login bash reads, as
+/// Terminal starts one there (a login bash would not read --rcfile); elsewhere ~/.bashrc.
+#[cfg(target_os = "macos")]
+const BASH_START: &str = "# Written by subline-terminald for the bash it starts: what a login bash reads, then the terminal's part.
+[ -f /etc/profile ] && . /etc/profile
+if [ -f ~/.bash_profile ]; then . ~/.bash_profile
+elif [ -f ~/.bash_login ]; then . ~/.bash_login
+elif [ -f ~/.profile ]; then . ~/.profile
+fi
+";
+#[cfg(not(target_os = "macos"))]
+const BASH_START: &str = "# Written by subline-terminald for the bash it starts: your own ~/.bashrc, then the terminal's part.
+[ -f ~/.bashrc ] && . ~/.bashrc
+";
+
 fn bash_rc() -> Option<std::path::PathBuf> {
     let path = subline_terminal_proto::socket_dir().ok()?.join("bash-rc");
-    let text = format!(
-        "# Written by subline-terminald for the bash it starts: your own ~/.bashrc, then the terminal's part.\n[ -f ~/.bashrc ] && . ~/.bashrc\n{}",
-        subline_terminal_proto::BASH
-    );
+    let text = format!("{BASH_START}{}", subline_terminal_proto::BASH);
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
         std::fs::write(&path, text).ok()?;
     }
     Some(path)
+}
+
+/// The user's shell as the system has it, for when `SHELL` says none.
+fn login_shell() -> Option<String> {
+    // Safety: getpwuid's record is read at once, before anything else could overwrite it.
+    unsafe {
+        let entry = libc::getpwuid(libc::getuid());
+        if entry.is_null() || (*entry).pw_shell.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr((*entry).pw_shell).to_str().ok().filter(|s| !s.is_empty()).map(str::to_owned)
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::ffi::{CStr, CString, c_char, c_void};
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFLocaleCopyCurrent() -> *const c_void;
+        fn CFLocaleGetIdentifier(locale: *const c_void) -> *const c_void;
+        fn CFStringGetCString(string: *const c_void, buffer: *mut c_char, size: isize, encoding: u32) -> u8;
+        fn CFRelease(object: *const c_void);
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+
+    /// The user's locale as a UTF-8 LANG (`ko_KR.UTF-8`), as Terminal sets it; en_US.UTF-8 when
+    /// the C library has no such locale.
+    pub fn utf8_locale() -> String {
+        // Safety: the locale is copied and released here; its identifier is read before that.
+        let id = unsafe {
+            let locale = CFLocaleCopyCurrent();
+            let mut buffer = [0 as c_char; 128];
+            let ok = !locale.is_null() && CFStringGetCString(CFLocaleGetIdentifier(locale), buffer.as_mut_ptr(), buffer.len() as isize, UTF8) != 0;
+            if !locale.is_null() {
+                CFRelease(locale);
+            }
+            if ok { CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned() } else { String::new() }
+        };
+        // `en_KR@rg=krzzzz` and the like: the region's preference is not part of a locale name.
+        let wanted = format!("{}.UTF-8", id.split('@').next().unwrap_or_default());
+        let known = CString::new(wanted.as_str()).is_ok_and(|name| {
+            // Safety: newlocale only reads the name; a locale it makes is freed at once.
+            unsafe {
+                let made = libc::newlocale(libc::LC_CTYPE_MASK, name.as_ptr(), std::ptr::null_mut());
+                if !made.is_null() {
+                    libc::freelocale(made);
+                }
+                !made.is_null()
+            }
+        });
+        if known { wanted } else { "en_US.UTF-8".into() }
+    }
 }
 
 /// The folder a process is in.
