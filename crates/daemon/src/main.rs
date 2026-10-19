@@ -81,11 +81,29 @@ struct Session {
     cwd: Option<std::path::PathBuf>,
     /// Lines scrolled into the history so far (see [`scrolled`]).
     scrolled: u64,
+    /// Milliseconds since the Unix epoch it was last used (attached, typed into, given the
+    /// keys) and last shown to a window.
+    used_ms: u64,
+    seen_ms: u64,
+    /// It rang while no window showed it.
+    bell: bool,
+    /// The client whose size it has and whose bells, notifications and clipboard it is: the
+    /// one that used it last.
+    owner: Option<u64>,
 }
 
 impl Session {
     fn info(&self, attached: u32) -> SessionInfo {
-        SessionInfo { name: self.name.clone(), title: self.title.clone(), attached, ended: self.ended, active_ms: self.active_ms }
+        SessionInfo {
+            name: self.name.clone(),
+            title: self.title.clone(),
+            attached,
+            ended: self.ended,
+            active_ms: self.active_ms,
+            used_ms: self.used_ms,
+            unseen: self.active_ms > self.seen_ms,
+            bell: self.bell,
+        }
     }
 
     fn resize(&mut self, size: Size) {
@@ -139,6 +157,10 @@ struct Client {
     anchor: Option<usize>,
     /// The environment the client told, for the sessions it starts.
     env: Option<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
+    /// The size it last asked for.
+    size: Option<Size>,
+    /// It is sent the sessions whenever they change.
+    subscribed: bool,
 }
 
 struct Daemon {
@@ -149,6 +171,8 @@ struct Daemon {
     listener: RawFd,
     /// The program file as it was when this daemon started, for clients to tell an older one.
     build: String,
+    /// When the sessions were last sent to the subscribers, milliseconds since the Unix epoch.
+    pushed_ms: u64,
 }
 
 impl Daemon {
@@ -230,6 +254,10 @@ impl Daemon {
             colors: proto::Colors::default(),
             cwd: None,
             scrolled: 0,
+            used_ms: now_ms(),
+            seen_ms: now_ms(),
+            bell: false,
+            owner: None,
         });
         Ok(id)
     }
@@ -261,6 +289,7 @@ impl Daemon {
                     dump: dump::dump(&s.term.lock(), &s.title),
                 })
                 .collect(),
+            extras: self.sessions.iter().map(|s| upgrade::SavedExtra { id: s.id, used_ms: s.used_ms, seen_ms: s.seen_ms, bell: s.bell }).collect(),
         };
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
@@ -292,6 +321,7 @@ impl Daemon {
     fn resume(&mut self, saved: upgrade::Saved) {
         self.next = saved.next;
         for v in saved.sessions {
+            let extra = saved.extras.iter().find(|e| e.id == v.id).cloned();
             let term = self.term(v.id, v.size);
             Processor::<StdSyncHandler>::new().advance(&mut *term.lock(), &v.dump);
             let mut session = Session {
@@ -309,6 +339,10 @@ impl Daemon {
                 colors: proto::Colors::default(),
                 cwd: None,
                 scrolled: 0,
+                used_ms: extra.as_ref().map_or(v.active_ms, |e| e.used_ms),
+                seen_ms: extra.as_ref().map_or(v.active_ms, |e| e.seen_ms),
+                bell: extra.as_ref().is_some_and(|e| e.bell),
+                owner: None,
             };
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
@@ -338,6 +372,7 @@ impl Daemon {
         let Some(s) = c.session.and_then(|id| self.sessions.iter_mut().find(|s| s.id == id)) else {
             return;
         };
+        s.seen_ms = now_ms();
         let mut term = s.term.lock();
         let scrolled = scrolled(&mut term, &mut s.scrolled);
         let moved = c.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize);
@@ -380,9 +415,62 @@ impl Daemon {
         }
     }
 
+    /// To the window that owns the session, else to every window showing it.
+    fn tell_owner(&self, id: u64, notice: Notice) {
+        let owner = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.owner);
+        match owner.and_then(|o| self.clients.get(&o)).filter(|c| c.session == Some(id)) {
+            Some(c) => drop(c.out.send(notice)),
+            None => self.tell_attached(id, notice),
+        }
+    }
+
+    /// The sessions to the clients that subscribed.
+    fn list_changed(&mut self) {
+        self.pushed_ms = now_ms();
+        let list = self.list();
+        for c in self.clients.values().filter(|c| c.subscribed) {
+            let _ = c.out.send(Notice::Sessions(list.clone()));
+        }
+    }
+
+    /// `client` used session `id`: it owns it, and the session takes its size.
+    fn own(&mut self, client: u64, id: u64) {
+        let size = self.clients.get(&client).and_then(|c| c.size);
+        if let Some(s) = self.session(id) {
+            s.used_ms = now_ms();
+            s.owner = Some(client);
+            if let Some(size) = size {
+                s.resize(size);
+            }
+        }
+    }
+
+    /// `client` no longer shows its session: another window showing it owns it, at its size.
+    fn leave(&mut self, client: u64) {
+        let Some(id) = self.clients.get(&client).and_then(|c| c.session) else { return };
+        let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
+        if let Some(s) = self.session(id) {
+            s.used_ms = now_ms();
+            if s.owner == Some(client) {
+                s.owner = other.map(|(k, _)| k);
+                if let Some((_, Some(size))) = other {
+                    s.resize(size);
+                }
+            }
+        }
+    }
+
     fn attach(&mut self, client: u64, id: u64, size: Size) {
+        if self.session(id).is_none() {
+            return;
+        }
+        self.leave(client);
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.size = Some(size);
+        }
+        self.own(client, id);
         let Some(s) = self.session(id) else { return };
-        s.resize(size);
+        s.bell = false;
         let (name, ended) = (s.name.clone(), s.ended);
         if let Some(c) = self.clients.get_mut(&client) {
             c.session = Some(id);
@@ -393,6 +481,7 @@ impl Daemon {
             }
         }
         self.show(client);
+        self.list_changed();
     }
 
     fn handle(&mut self, client: u64, request: Request) {
@@ -430,6 +519,9 @@ impl Daemon {
                 None => reply(self, Notice::Error(format!("no session {name}"))),
             },
             Request::Input(bytes) => {
+                if let Some(id) = current {
+                    self.own(client, id);
+                }
                 if let Some(s) = current.and_then(|id| self.session(id))
                     && s.ended.is_none()
                 {
@@ -440,8 +532,14 @@ impl Daemon {
                 Some(s) if s.ended.is_none() => s.send(Msg::Input(bytes.into())),
                 _ => reply(self, Notice::Error(format!("no running session {name}"))),
             },
+            // Another window owns the session: its size stays until this one is used.
             Request::Resize(size) => {
-                if let Some(s) = current.and_then(|id| self.session(id)) {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.size = Some(size);
+                }
+                if let Some(s) = current.and_then(|id| self.session(id))
+                    && s.owner.is_none_or(|o| o == client)
+                {
                     s.resize(size);
                 }
                 self.show(client);
@@ -462,12 +560,17 @@ impl Daemon {
                 self.show(client);
             }
             Request::Detach => {
+                self.leave(client);
                 if let Some(c) = self.clients.get_mut(&client) {
                     c.session = None;
                 }
+                self.list_changed();
             }
             Request::Kill { name } => match self.by_name(&name) {
-                Some(id) => self.kill(id),
+                Some(id) => {
+                    self.kill(id);
+                    self.list_changed();
+                }
                 None => reply(self, Notice::Error(format!("no session {name}"))),
             },
             Request::Rename { from, to } => {
@@ -478,6 +581,7 @@ impl Daemon {
                     s.name = to.clone();
                     let id = s.id;
                     self.tell_attached(id, Notice::Attached { name: to });
+                    self.list_changed();
                 } else {
                     reply(self, Notice::Error(format!("no session {from}")));
                 }
@@ -499,6 +603,18 @@ impl Daemon {
                     lines::command_output(&term, lines::row_below(&term, below, joined))
                 });
                 reply(self, Notice::CommandOutput(text.unwrap_or_default()));
+            }
+            Request::Subscribe => {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.subscribed = true;
+                }
+                reply(self, Notice::Sessions(self.list()));
+            }
+            Request::Focus(focused) => {
+                if let Some(id) = current.filter(|_| focused) {
+                    self.own(client, id);
+                    self.list_changed();
+                }
             }
             Request::Peek { name, offset, rows } => {
                 let screen = self
@@ -579,10 +695,20 @@ impl Daemon {
     }
 
     fn event(&mut self, id: u64, event: Ev, dirty: &mut HashSet<u64>) {
+        let attached = self.attached(id);
         let Some(s) = self.session(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
-            Ev::Found(notes::Found::Notify(title, body)) => return self.tell_attached(id, Notice::Notify { title, body }),
+            Ev::Found(notes::Found::Notify(title, body)) => {
+                if attached == 0 {
+                    let name = s.name.clone();
+                    for c in self.clients.values().filter(|c| c.subscribed) {
+                        let _ = c.out.send(Notice::Elsewhere { name: name.clone(), title: title.clone(), body: body.clone() });
+                    }
+                    return;
+                }
+                return self.tell_owner(id, Notice::Notify { title, body });
+            }
             Ev::Found(notes::Found::Cwd(path)) => {
                 s.cwd = Some(path);
                 return;
@@ -590,18 +716,29 @@ impl Daemon {
         };
         match event {
             Event::Wakeup => {
+                let was_unseen = s.active_ms > s.seen_ms;
                 s.active_ms = now_ms();
                 dirty.insert(id);
+                // Output newly unseen, or a while since the list went: the list again.
+                if (!was_unseen && attached == 0) || now_ms() > self.pushed_ms + 5000 {
+                    self.list_changed();
+                }
             }
             Event::Title(title) => {
                 s.title = title.clone();
                 self.tell_attached(id, Notice::Title(title));
+                self.list_changed();
             }
             Event::ResetTitle => {
                 s.title.clear();
                 self.tell_attached(id, Notice::Title(String::new()));
+                self.list_changed();
             }
-            Event::Bell => self.tell_attached(id, Notice::Bell),
+            Event::Bell if attached == 0 => {
+                s.bell = true;
+                self.list_changed();
+            }
+            Event::Bell => self.tell_owner(id, Notice::Bell),
             Event::PtyWrite(text) => s.send(Msg::Input(text.into_bytes().into())),
             Event::ColorRequest(index, format) => {
                 let set = s.term.lock().colors()[index];
@@ -616,7 +753,7 @@ impl Daemon {
                 let text = format(alacritty_terminal::vte::ansi::Rgb { r: rgb[0], g: rgb[1], b: rgb[2] });
                 s.send(Msg::Input(text.into_bytes().into()));
             }
-            Event::ClipboardStore(_, text) => self.tell_attached(id, Notice::Clipboard(text)),
+            Event::ClipboardStore(_, text) => self.tell_owner(id, Notice::Clipboard(text)),
             Event::TextAreaSizeRequest(format) => {
                 let text = format(window_size(s.size));
                 s.send(Msg::Input(text.into_bytes().into()));
@@ -626,6 +763,7 @@ impl Daemon {
                 s.ended = Some(code);
                 dirty.insert(id);
                 self.tell_attached(id, Notice::Exited { code });
+                self.list_changed();
             }
             _ => {}
         }
@@ -707,15 +845,17 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon
-        .lock()
-        .unwrap()
-        .clients
-        .insert(id, Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None, env: None });
+    daemon.lock().unwrap().clients.insert(
+        id,
+        Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None, env: None, size: None, subscribed: false },
+    );
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);
     }
-    daemon.lock().unwrap().clients.remove(&id);
+    let mut d = daemon.lock().unwrap();
+    d.leave(id);
+    d.clients.remove(&id);
+    d.list_changed();
 }
 
 /// The socket, unless another daemon already answers on it.
@@ -755,7 +895,8 @@ fn main() {
     pty::set_cloexec(listener.as_raw_fd(), true);
     let build = std::env::current_exe().map(|exe| proto::stamp(&exe)).unwrap_or_default();
     let (events, received) = mpsc::channel();
-    let daemon = Arc::new(Mutex::new(Daemon { sessions: Vec::new(), clients: HashMap::new(), next: 1, events, listener: listener.as_raw_fd(), build }));
+    let daemon =
+        Arc::new(Mutex::new(Daemon { sessions: Vec::new(), clients: HashMap::new(), next: 1, events, listener: listener.as_raw_fd(), build, pushed_ms: 0 }));
     if let Some(saved) = saved {
         daemon.lock().unwrap().resume(saved);
     }

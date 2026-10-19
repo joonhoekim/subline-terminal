@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -108,6 +108,12 @@ pub enum Request {
         offset: usize,
         rows: u16,
     },
+    /// The sessions sent again whenever they change (made, ended, renamed, titled, attached,
+    /// output unseen, a bell), and notifications of sessions no window shows.
+    Subscribe,
+    /// This client has the keys (true) or lost them: the session it shows takes its size, and
+    /// its bells, notifications and clipboard go to it.
+    Focus(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -151,6 +157,12 @@ pub enum Notice {
     Peek {
         name: String,
         screen: Option<Screen>,
+    },
+    /// A notification of a session no window shows (to subscribers).
+    Elsewhere {
+        name: String,
+        title: String,
+        body: String,
     },
 }
 
@@ -288,6 +300,12 @@ pub struct SessionInfo {
     pub ended: Option<Option<i32>>,
     /// Milliseconds since the Unix epoch of the last output.
     pub active_ms: u64,
+    /// Milliseconds since the Unix epoch it was last attached, typed into or given the keys.
+    pub used_ms: u64,
+    /// Output came since a window last showed it.
+    pub unseen: bool,
+    /// It rang while no window showed it.
+    pub bell: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

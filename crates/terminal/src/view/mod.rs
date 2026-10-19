@@ -394,9 +394,6 @@ impl View {
     pub fn tick(&mut self) {
         self.reload();
         self.ask_browse();
-        if self.side_shown() > 0 {
-            self.send(Request::List);
-        }
         if self.scrollbar().is_some() {
             self.send(Request::Prompts);
         }
@@ -579,6 +576,7 @@ impl View {
     pub fn fit(&mut self) {
         let size = self.grid();
         if let Some(start) = self.start.take() {
+            self.send(Request::Subscribe);
             let cwd = self.cwd();
             let request = match start {
                 Start::Chosen => unreachable!("chosen when the window opens"),
@@ -1242,6 +1240,12 @@ impl View {
                     self.changed();
                 }
             }
+            // A session no window shows asked for a notification: told even while this window
+            // has the keys, since it is not what the window shows.
+            Notice::Elsewhere { name, title, body } => {
+                let title = if title.is_empty() { name } else { format!("{name}: {title}") };
+                self.out.push(Effect::Notify { title, body });
+            }
             Notice::Hello { .. } | Notice::Rows(_) => {}
         }
     }
@@ -1406,12 +1410,12 @@ impl View {
         self.offset = 0;
         self.asked_above = false;
         self.scroller.reset();
-        if self.picker.is_some() {
-            self.send(Request::List);
-        } else if !self.name.is_empty() {
+        self.send(Request::Subscribe);
+        if !self.name.is_empty() {
             let name = self.name.clone();
             self.send(Request::Attach { name, size });
             self.attached_prefs();
+            self.send(Request::Focus(self.focused));
         }
     }
 
@@ -1539,7 +1543,7 @@ impl View {
             .sessions
             .iter()
             .filter(|s| s.ended.is_none() && s.attached == 0 && Some(s.name.as_str()) != gone)
-            .max_by_key(|s| s.active_ms)
+            .max_by_key(|s| s.used_ms)
             .map(|s| s.name.clone());
         self.choose(match recent {
             Some(name) => picker::Choice::Attach(name),
@@ -1841,6 +1845,9 @@ impl View {
     pub fn focus(&mut self, on: bool) {
         self.focused = on;
         self.blink_on = true;
+        if !self.name.is_empty() {
+            self.send(Request::Focus(on));
+        }
         if self.picker.is_none() && self.screen.as_ref().is_some_and(|s| s.modes.focus_events) {
             self.send(Request::Input(if on { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() }));
         }

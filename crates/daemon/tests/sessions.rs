@@ -501,3 +501,59 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
     b.send(Request::Peek { name: "nothing".into(), offset: 0, rows: 5 });
     b.until("no session", |n| matches!(n, Notice::Peek { screen: None, .. }).then_some(()));
 }
+
+#[test]
+fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
+    let daemon = Daemon::start("subscribe");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    watcher.until("the sessions at once", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
+    let mut a = attached(&daemon, "a");
+    watcher.until("a made", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 1)).then_some(()));
+    a.send(Request::Detach);
+    watcher.until("a left", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 0)).then_some(()));
+    a.send(Request::Send { name: "a".into(), bytes: b"echo out\n".to_vec() });
+    watcher.until("output no window saw", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.unseen)).then_some(()));
+    a.send(Request::Send { name: "a".into(), bytes: b"printf '\\a'; printf '\\e]9;done\\a'\n".to_vec() });
+    let (mut bell, mut told) = (false, false);
+    watcher.until("the bell kept and told elsewhere", |n| {
+        bell |= matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.bell));
+        told |= matches!(n, Notice::Elsewhere { name, body, .. } if name == "a" && body == "done");
+        (bell && told).then_some(())
+    });
+    a.send(Request::Attach { name: "a".into(), size: SIZE });
+    watcher.until("seen and the bell gone once shown", |n| {
+        matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && !s.bell && s.attached == 1)).then_some(())
+    });
+    a.send(Request::Rename { from: "a".into(), to: "b".into() });
+    watcher.until("renamed", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "b")).then_some(()));
+    a.send(Request::Kill { name: "b".into() });
+    watcher.until("ended", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
+}
+
+#[test]
+fn the_window_that_used_a_session_last_has_its_size() {
+    let daemon = Daemon::start("owner");
+    let mut wide = attached(&daemon, "s");
+    let small = Size { cols: 40, rows: 12, ..SIZE };
+    let mut narrow = daemon.client();
+    narrow.send(Request::Attach { name: "s".into(), size: small });
+    narrow.until("narrow, attached last", |n| matches!(n, Notice::Screen(s) if s.cols == 40).then_some(()));
+    wide.send(Request::Resize(SIZE));
+    std::thread::sleep(Duration::from_millis(200));
+    narrow.send(Request::Input(b"tput cols\n".to_vec()));
+    narrow.until("still the narrow window's", |n| match n {
+        Notice::Screen(s) => s.text().iter().any(|l| l == "40").then_some(()),
+        _ => None,
+    });
+    wide.send(Request::Focus(true));
+    wide.send(Request::Input(b"tput cols\n".to_vec()));
+    wide.until("the wide window's once it has the keys", |n| match n {
+        Notice::Screen(s) => s.text().iter().any(|l| l == "80").then_some(()),
+        _ => None,
+    });
+    let used = wide.sessions()[0].used_ms;
+    assert!(used > 0);
+    wide.send(Request::Detach);
+    narrow.until("the one left has its size", |n| matches!(n, Notice::Screen(s) if s.cols == 40).then_some(()));
+}

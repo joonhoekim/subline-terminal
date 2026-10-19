@@ -76,7 +76,8 @@ fn the_first_size_starts_the_session_and_later_ones_resize_it() {
     let mut rig = Rig::new(Start::New(Some("a".into())));
     rig.view.set_size((800, 400));
     let first = rig.requests();
-    let Some(Request::New { name, size, .. }) = first.first() else { panic!("{first:?}") };
+    assert_eq!(first.first(), Some(&Request::Subscribe));
+    let Some(Request::New { name, size, .. }) = first.get(1) else { panic!("{first:?}") };
     assert_eq!(name.as_deref(), Some("a"));
     assert!(size.cols > 2 && size.rows > 1, "{size:?}");
     rig.view.set_size((400, 400));
@@ -215,7 +216,7 @@ fn a_key_not_the_terminals_is_left_to_the_window_system() {
 }
 
 fn info(name: &str) -> proto::SessionInfo {
-    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0 }
+    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false }
 }
 
 /// A session `s` attached beside the list, which has `s` and `names` in it.
@@ -243,7 +244,7 @@ fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows()
     let mut rig = Rig::sided(Start::Pick);
     rig.view.set_size((800, 400));
     assert!(rig.requests().contains(&Request::List));
-    let at = |name: &str, active_ms, attached, ended| proto::SessionInfo { active_ms, attached, ended, ..info(name) };
+    let at = |name: &str, used_ms, attached, ended| proto::SessionInfo { used_ms, attached, ended, ..info(name) };
     rig.view.notice(Notice::Sessions(vec![at("shown", 9, 1, None), at("old", 3, 0, None), at("used", 5, 0, None), at("gone", 8, 0, Some(None))]));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("used"));
     rig.view.notice(Notice::Sessions(vec![at("x", 1, 0, None)]));
@@ -259,7 +260,7 @@ fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows()
 fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
     let mut rig = Rig::sided(Start::New(None));
     rig.view.set_size((800, 400));
-    let size = match rig.requests().first() {
+    let size = match rig.requests().get(1) {
         Some(Request::New { size, .. }) => *size,
         other => panic!("{other:?}"),
     };

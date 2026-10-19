@@ -258,6 +258,8 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 8. 사이드바의 너비를 끌어서.
 9. 프로토콜 14: 목록 구독, `used_ms`, 안 본 출력과 벨, 크기의 주인(마지막으로 쓴 창).
 
+됨(프로토콜 14): `Subscribe`로 데몬이 목록을 바뀔 때마다 보낸다(만들기, 끝남, 이름, 제목, 붙고 떨어짐, 아무 창도 보지 않은 출력, 벨, 출력이 이어지면 5초에 한 번). 창은 더 묻지 않는다. `SessionInfo`에 `used_ms`(붙거나 치거나 키를 받은 때), `unseen`, `bell`: 목록에 `•`(안 본 출력)과 `!`(벨), 시작할 때 고르는 "최근"은 `used_ms`. `Focus(bool)`와 입력이 세션의 주인(크기를 정하고 벨·알림·클립보드를 받는 창)을 정한다. 주인이 떨어지면 남은 창의 크기로. 아무 창도 보지 않는 세션의 알림은 `Elsewhere`로 구독한 창에 가고, 창은 제 포커스와 상관없이 띄운다. 갈아타기의 상태는 끝에 `extras`를 덧붙이고, 옛 데몬의 상태(그것이 없는)도 읽는다. 옛 판에서 갈아타는 창 시험(`older`)은 태블릿에서 돌린다.
+
 태블릿에서 할 것: 창 시험 중 창 위의 목록에 기대던 여덟(`the_picker_attaches_on_a_tap`, `ctrl_shift_r_renames_the_session`, `ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once`, `the_language_set_changes_the_words_at_once`, `the_list_over_a_session_switches_this_window_or_opens_another`, `the_lists_buttons_open_a_window_and_end_a_session_asked_twice`, `ctrl_d_twice_ends_every_other_session`, `a_name_taken_stays_as_typed_to_be_mended`)은 `#[ignore]`로 두었다(맥에서는 창 시험이 돌지 않고 태블릿에 닿지 않았다). 탐침의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다. 장치(`tests/rig`)는 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를 넣어 다른 시험의 칸 좌표를 지킨다.
 
 ## 설정을 목록 화면의 탭으로 (2026-10-18 됨)

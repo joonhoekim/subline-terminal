@@ -19,6 +19,24 @@ use crate::pty::{cstring, set_cloexec};
 pub struct Saved {
     pub next: u64,
     pub sessions: Vec<SavedSession>,
+    /// What a session has besides, by id: after the rest, so an older self's state (without
+    /// it) still reads.
+    pub extras: Vec<SavedExtra>,
+}
+
+/// The state as daemons of protocol 13 and before left it.
+#[derive(Debug, Deserialize)]
+struct SavedBefore {
+    next: u64,
+    sessions: Vec<SavedSession>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedExtra {
+    pub id: u64,
+    pub used_ms: u64,
+    pub seen_ms: u64,
+    pub bell: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -100,5 +118,30 @@ pub fn read_state(fd: RawFd) -> io::Result<Saved> {
     let mut file = unsafe { File::from_raw_fd(fd) };
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    postcard::from_bytes(&bytes).map_err(io::Error::other)
+    parse(&bytes)
+}
+
+fn parse(bytes: &[u8]) -> io::Result<Saved> {
+    postcard::from_bytes(bytes).or_else(|_| {
+        let SavedBefore { next, sessions } = postcard::from_bytes(bytes).map_err(io::Error::other)?;
+        Ok(Saved { next, sessions, extras: Vec::new() })
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn an_older_selfs_state_reads_without_the_extras() {
+    #[derive(Serialize)]
+    struct Before<'a> {
+        next: u64,
+        sessions: &'a [SavedSession],
+    }
+    let size = Size { cols: 80, rows: 24, cell_width: 8, cell_height: 16 };
+    let session = SavedSession { id: 3, name: "kept".into(), title: String::new(), size, ended: None, active_ms: 7, pid: 1, fd: -1, dump: b"hi".to_vec() };
+    let old = postcard::to_stdvec(&Before { next: 4, sessions: std::slice::from_ref(&session) }).unwrap();
+    let read = parse(&old).unwrap();
+    assert_eq!((read.next, read.sessions[0].name.as_str(), read.extras.len()), (4, "kept", 0));
+    let extra = SavedExtra { id: 3, used_ms: 9, seen_ms: 8, bell: true };
+    let new = postcard::to_stdvec(&Saved { next: 4, sessions: vec![session], extras: vec![extra] }).unwrap();
+    assert_eq!(parse(&new).unwrap().extras[0].used_ms, 9);
 }

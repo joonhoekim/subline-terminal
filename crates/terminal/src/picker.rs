@@ -634,7 +634,18 @@ impl Picker {
                     };
                     c.put(r, 1, end, dot, colour, bg, 0);
                     let when = ago(s.active_ms);
-                    let name_end = end.saturating_sub(width(&when) + 2).max(4);
+                    // A bell, else output not seen, before the time.
+                    let mark = match (s.bell, s.unseen && !here) {
+                        (true, _) => Some(("!", YELLOW)),
+                        (false, true) => Some(("•", ACCENT)),
+                        _ => None,
+                    };
+                    let name_end = end.saturating_sub(width(&when) + 2 + if mark.is_some() { 2 } else { 0 }).max(4);
+                    if let Some((m, colour)) = mark
+                        && name_end + 2 + width(&when) < end
+                    {
+                        c.put(r, end - 3 - width(&when), end, m, colour, bg, flags::BOLD);
+                    }
                     let fg = match (s.ended.is_some(), here || chosen) {
                         (true, _) => DIM,
                         (false, true) => ACCENT,
@@ -695,7 +706,7 @@ mod tests {
     use super::*;
 
     fn session(name: &str, attached: u32, ended: Option<Option<i32>>) -> SessionInfo {
-        SessionInfo { name: name.into(), title: format!("{name}'s title"), attached, ended, active_ms: 0 }
+        SessionInfo { name: name.into(), title: format!("{name}'s title"), attached, ended, active_ms: 0, used_ms: 0, unseen: false, bell: false }
     }
 
     fn key(p: &mut Picker, sym: Keysym, text: Option<&str>, ctrl: bool, shift: bool) -> Option<Choice> {
