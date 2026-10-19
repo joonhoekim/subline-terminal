@@ -107,6 +107,15 @@ pub fn window(id: u64, f: impl FnOnce(&mut Window) + Send + 'static) {
     });
 }
 
+/// Whether window `id` takes `key` with `m` as its own; true while the app is busy, and the key
+/// waits its turn.
+pub fn takes_key(id: u64, key: crate::keys::Keysym, m: &crate::keys::Modifiers) -> bool {
+    APP.with(|cell| match cell.try_borrow() {
+        Ok(slot) => slot.as_ref().and_then(|app| app.windows.get(&id)).is_some_and(|w| w.view.takes_key(key, m)),
+        Err(_) => true,
+    })
+}
+
 /// `f` on the app after `delay`.
 fn after(delay: Duration, f: impl FnOnce(&mut App) + Send + 'static) {
     let when = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);

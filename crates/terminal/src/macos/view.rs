@@ -122,6 +122,12 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
+            // A Cmd key that is not the terminal's (performKeyEquivalent: left it): AppKit's.
+            if event.modifierFlags().contains(NSEventModifierFlags::Command) {
+                // Safety: NSView's own keyDown:, which hands it up the responder chain.
+                let _: () = unsafe { msg_send![super(self), keyDown: event] };
+                return;
+            }
             self.key(event);
         }
 
@@ -154,7 +160,7 @@ define_class!(
             self.on_window(move |app| app.view.set_modifiers(m));
         }
 
-        /// Cmd's keys that are not the menu's go to the terminal's own keys.
+        /// Cmd's keys that are not the menu's but the terminal's go to it.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             self.key_equivalent(event)
@@ -427,8 +433,17 @@ impl TermView {
     }
 
     fn key_equivalent(&self, event: &NSEvent) -> bool {
+        if self.window().is_none_or(|w| !w.isKeyWindow()) {
+            return false;
+        }
         let flags = event.modifierFlags();
-        if !flags.contains(NSEventModifierFlags::Command) || self.window().is_none_or(|w| !w.isKeyWindow()) {
+        let m = modifiers(flags);
+        if !flags.contains(NSEventModifierFlags::Command) {
+            // AppKit may keep Ctrl+Tab from keyDown:, to move between controls with it.
+            if m.ctrl && keyboard::special(event.keyCode()) == Some(Keysym::Tab) {
+                self.past_input_method(event, m);
+                return true;
+            }
             return false;
         }
         if let Some(menu) = objc2_app_kit::NSApplication::sharedApplication(self.mtm()).mainMenu()
@@ -436,13 +451,30 @@ impl TermView {
         {
             return true;
         }
-        let m = modifiers(flags);
+        if !super::takes_key(self.ivars().borrow().id, Self::raw_key(event, &m).keysym, &m) {
+            return false;
+        }
+        self.past_input_method(event, m);
+        true
+    }
+
+    /// A key past the input method: what it was composing goes first, then the key.
+    fn past_input_method(&self, event: &NSEvent, m: Modifiers) {
+        let marked = std::mem::take(&mut self.ivars().borrow_mut().marked);
+        if !marked.is_empty()
+            && let Some(input) = self.inputContext()
+        {
+            input.discardMarkedText();
+        }
         let key = Self::raw_key(event, &m);
+        let repeat = event.isARepeat();
         self.on_window(move |app| {
             app.view.set_modifiers(m);
-            app.view.key(&key);
+            if !marked.is_empty() {
+                app.view.input_method(String::new(), Some(marked));
+            }
+            if repeat { app.view.key_repeat(&key) } else { app.view.key(&key) }
         });
-        true
     }
 
     fn key(&self, event: &NSEvent) {
@@ -468,21 +500,7 @@ impl TermView {
         let repeat = event.isARepeat();
         let marked_before = !self.ivars().borrow().marked.is_empty();
         if m.ctrl || m.alt {
-            // Past the input method: what it was composing goes first, then the key.
-            let marked = std::mem::take(&mut self.ivars().borrow_mut().marked);
-            if !marked.is_empty()
-                && let Some(input) = self.inputContext()
-            {
-                input.discardMarkedText();
-            }
-            let key = Self::raw_key(event, &m);
-            self.on_window(move |app| {
-                app.view.set_modifiers(m);
-                if !marked.is_empty() {
-                    app.view.input_method(String::new(), Some(marked));
-                }
-                if repeat { app.view.key_repeat(&key) } else { app.view.key(&key) }
-            });
+            self.past_input_method(event, m);
             return false;
         }
         self.ivars().borrow_mut().taken = Some(Taken::default());
