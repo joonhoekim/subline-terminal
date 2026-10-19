@@ -52,7 +52,7 @@ fn group(key: &str) -> &'static str {
     match key.split('.').next() {
         _ if key.starts_with("keys.") => "keys",
         Some("colors") => "colors",
-        Some("window") | Some("wrap") => "window",
+        Some("window") | Some("wrap") | Some("sessions") => "window",
         Some("prompt") => "prompt",
         Some("language") => "language",
         Some("start") => "start",
@@ -368,6 +368,11 @@ impl Settings {
             return Some(Done::Prompt);
         }
         Some(Done::Written)
+    }
+
+    /// `key` written to the settings file as `value`; false when refused or not written.
+    pub fn write(key: &str, value: Value) -> bool {
+        Self::load().set(key, Some(value)).is_some()
     }
 
     /// ←→: a number by a step, a choice to the next, a switch flipped.

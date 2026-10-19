@@ -119,6 +119,13 @@ pub const KNOBS: &[Knob] = &[
         "",
         "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)",
     ),
+    knob(
+        "sessions.split",
+        Kind::Number { min: 20.0, max: 80.0 },
+        "45",
+        "%",
+        "Where the sessions list ends and the chosen one's pane begins, percent of the window's width (drag the line between them, or Alt+←→ and Alt+0 on the list)",
+    ),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
         "window.opacity",
@@ -156,6 +163,8 @@ pub struct Config {
     /// Logical pixels.
     pub padding: f32,
     pub opacity: f32,
+    /// Percent of the width.
+    pub split: f32,
 }
 
 impl Default for Config {
@@ -174,6 +183,7 @@ impl Default for Config {
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
+            split: 45.0,
         }
     }
 }
@@ -269,6 +279,7 @@ impl Config {
                     "size" => self.size = v as f32,
                     "line_height" => self.line_height = v as f32,
                     "window.padding" => self.padding = v as f32,
+                    "sessions.split" => self.split = v as f32,
                     "window.opacity" => {
                         self.opacity = v as f32;
                         self.palette.opacity = v as f32;

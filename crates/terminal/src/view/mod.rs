@@ -199,6 +199,8 @@ pub struct View {
     prompt_lines: Vec<usize>,
     /// The scrollbar's thumb held, this far below its top (buffer pixels); when it goes away.
     bar_drag: Option<f32>,
+    /// The line between the picker's list and pane is being dragged.
+    split_drag: bool,
     bar_until: Option<std::time::Instant>,
     /// A jump to a prompt waiting for the daemon's prompts: up, or down.
     pending_jump: Option<bool>,
@@ -279,6 +281,7 @@ impl View {
             find: None,
             prompt_lines: Vec::new(),
             bar_drag: None,
+            split_drag: false,
             bar_until: None,
             pending_jump: None,
             scroller: scroll::Scroller::default(),
@@ -452,7 +455,9 @@ impl View {
             let request = match start {
                 Start::Chosen => unreachable!("chosen when the window opens"),
                 Start::Pick => {
-                    self.picker = Some(picker::Picker::default());
+                    let mut picker = picker::Picker::default();
+                    picker.split = Some(self.config.split);
+                    self.picker = Some(picker);
                     self.set_title();
                     Request::List
                 }
@@ -900,13 +905,52 @@ impl View {
         }
     }
 
-    /// Whether a surface point is on the chosen session's screen on the picker.
-    fn on_peek(&self, (x, y): (f64, f64)) -> bool {
+    /// A surface point on the picker's cells: the row and the column, fractions of a cell too.
+    fn picker_cell(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let l = self.layout();
-        let row = ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64).floor();
-        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor();
+        ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64, (x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64)
+    }
+
+    /// Whether a surface point is on the chosen session's screen on the picker.
+    fn on_peek(&self, position: (f64, f64)) -> bool {
+        let (row, col) = self.picker_cell(position);
         let grid = self.grid();
         row >= 0.0 && col >= 0.0 && self.picker.as_ref().is_some_and(|p| p.on_peek(row as usize, col as usize, grid.cols, grid.rows))
+    }
+
+    /// A press on the line between the picker's list and pane, or `slop` columns from it, takes
+    /// it to drag.
+    fn split_press(&mut self, position: (f64, f64), slop: usize) -> bool {
+        let (row, col) = self.picker_cell(position);
+        let grid = self.grid();
+        self.split_drag = row >= 0.0 && col >= 0.0 && self.picker.as_ref().is_some_and(|p| p.on_split(row as usize, col as usize, grid.cols, grid.rows, slop));
+        self.split_drag
+    }
+
+    fn split_drag_to(&mut self, position: (f64, f64)) {
+        let (_, col) = self.picker_cell(position);
+        let cols = self.grid().cols;
+        if let Some(picker) = &mut self.picker {
+            picker.split_to(col, cols);
+        }
+        self.changed();
+    }
+
+    /// The line let go where it is: written down.
+    fn split_done(&mut self) {
+        self.split_drag = false;
+        if let Some(percent) = self.picker.as_ref().and_then(|p| p.split) {
+            self.write_split(percent);
+        }
+        self.changed();
+    }
+
+    fn write_split(&mut self, percent: f32) {
+        let percent = (percent * 10.0).round() / 10.0;
+        let value = if percent.fract() == 0.0 { toml_edit::Value::from(percent as i64) } else { toml_edit::Value::from(percent as f64) };
+        if !crate::settings::Settings::write("sessions.split", value) {
+            eprintln!("subline-terminal: cannot write sessions.split to {}", config::path().display());
+        }
     }
 
     fn set_title(&mut self) {
@@ -1115,6 +1159,7 @@ impl View {
                 self.palette.opacity = self.config.palette.opacity;
             }
             picker::Choice::OpenConfig => self.open_config_file(),
+            picker::Choice::Split(percent) => self.write_split(percent),
             picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,
         }
@@ -1207,7 +1252,9 @@ impl View {
     /// Back to choosing, leaving the session running.
     /// The sessions over the one shown, which stays attached until another is chosen.
     fn sessions(&mut self) {
-        self.picker = Some(if self.name.is_empty() { picker::Picker::default() } else { picker::Picker::over(&self.name) });
+        let mut picker = if self.name.is_empty() { picker::Picker::default() } else { picker::Picker::over(&self.name) };
+        picker.split = Some(self.config.split);
+        self.picker = Some(picker);
         self.set_title();
         self.send(Request::List);
         self.changed();
@@ -1442,6 +1489,9 @@ impl View {
         let wrap = (config.wrap != self.config.wrap).then_some(!config.wrap);
         self.palette = config.palette.clone();
         lang::set(lang::resolve(&config.language));
+        if let Some(picker) = self.picker.as_mut().filter(|_| !self.split_drag) {
+            picker.split = Some(config.split);
+        }
         self.config = config;
         self.send_colors();
         if let Some(unwrap) = wrap {
@@ -1756,6 +1806,9 @@ impl View {
                     if b == mouse::Button::Left && !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
                         return;
                     }
+                    if self.picker.is_some() && b == mouse::Button::Left && self.split_press(position, 0) {
+                        return;
+                    }
                     if self.picker.is_some() || self.on_badge(position) {
                         if b == mouse::Button::Left {
                             self.tap(position);
@@ -1782,6 +1835,7 @@ impl View {
                     }
                 }
                 Pointer::Over => {}
+                Pointer::Motion if self.split_drag => self.split_drag_to(position),
                 Pointer::Motion if self.bar_drag.is_some() => self.bar_drag_to(position.1),
                 Pointer::Motion if self.along_drag.is_some() => self.along_drag_to(position.0),
                 Pointer::Motion => {
@@ -1793,6 +1847,7 @@ impl View {
                         self.select_to(position);
                     }
                 }
+                Pointer::Release(_) if self.split_drag => self.split_done(),
                 Pointer::Release(_) if self.bar_drag.take().is_some() || self.along_drag.take().is_some() => {
                     self.changed();
                 }
@@ -1866,7 +1921,7 @@ impl View {
         if self.bar_press(position) {
             return;
         }
-        if !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
+        if (self.picker.is_some() && self.split_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
             self.finger = Some(Finger {
                 id,
                 start: position,
@@ -1910,6 +1965,9 @@ impl View {
             return self.menu_do(press);
         }
         let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
+        if self.split_drag {
+            return self.split_done();
+        }
         if self.bar_drag.take().is_some() || self.along_drag.take().is_some() {
             return self.changed();
         }
@@ -1973,6 +2031,9 @@ impl View {
                 self.pinch_moved();
             }
             return;
+        }
+        if self.split_drag && self.finger.as_ref().is_some_and(|f| f.id == id) {
+            return self.split_drag_to(position);
         }
         if self.bar_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
             return self.bar_drag_to(position.1);

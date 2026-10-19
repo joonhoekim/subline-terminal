@@ -13,6 +13,11 @@ use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionI
 
 /// The fewest rows the chosen session's screen is shown in.
 const PEEK_ROWS: usize = 3;
+/// The list and the pane beside it, in cells at the least.
+const LIST_COLS: usize = 20;
+const PANE_COLS: usize = 30;
+/// How far Alt+←→ moves the line between them, percent.
+const SPLIT_STEP: f32 = 2.5;
 
 use crate::keys::{Key, Keysym, Modifiers};
 use crate::lang::t;
@@ -43,6 +48,9 @@ pub enum Choice {
     Copy(String),
     /// The window in this colour theme for now, or in its own again.
     Preview(Option<String>),
+    /// The line between the list and the pane moved there (percent of the width): to be written
+    /// down.
+    Split(f32),
 }
 
 #[derive(Default)]
@@ -75,6 +83,8 @@ pub struct Picker {
     looking: (String, usize),
     /// What the wheel or a finger turned short of a whole line.
     wheel: f64,
+    /// Where the list ends, percent of the width (`sessions.split`); none: the default.
+    pub split: Option<f32>,
 }
 
 /// What is being typed on the search line: the new name, or the search.
@@ -363,10 +373,41 @@ impl Picker {
             return None;
         }
         let s = self.chosen_session()?;
-        let split = (cols * 9 / 20).max(30);
+        let split = self.split_at(cols);
         let (_, after) = Self::flow(&self.buttons(s), 3 + 4, split + 2, cols - 2);
         let n = (rows - 2).checked_sub(after + 1)?;
         (n >= PEEK_ROWS).then_some((after + 1, n, split + 1, cols - 1))
+    }
+
+    fn percent(&self) -> f32 {
+        self.split.unwrap_or(45.0)
+    }
+
+    /// The column of the line between the list and the pane, `cols` wide (72 or more).
+    fn split_at(&self, cols: usize) -> usize {
+        ((cols as f32 * self.percent() / 100.0).round() as usize).clamp(LIST_COLS, cols - PANE_COLS)
+    }
+
+    /// Whether cell (row, col) of a list of `cols` × `rows` is on the line between the list and
+    /// the pane, or `slop` columns from it.
+    pub fn on_split(&self, row: usize, col: usize, cols: u16, rows: u16, slop: usize) -> bool {
+        let (cols, rows) = (cols.max(24) as usize, rows.max(8) as usize);
+        self.tab == Tab::Sessions && cols >= 72 && (3..rows - 2).contains(&row) && self.split_at(cols).abs_diff(col) <= slop
+    }
+
+    /// The line between the list and the pane moved to column `col` (a fraction of one too) of
+    /// `cols`; the percent it is at.
+    pub fn split_to(&mut self, col: f64, cols: u16) -> f32 {
+        let percent = (col as f32 / cols.max(24) as f32 * 100.0).clamp(20.0, 80.0);
+        self.split = Some(percent);
+        percent
+    }
+
+    fn nudge_split(&mut self, by: f32) -> Option<Choice> {
+        let percent = if by == 0.0 { 45.0 } else { ((self.percent() + by) / SPLIT_STEP).round() * SPLIT_STEP };
+        let percent = percent.clamp(20.0, 80.0);
+        self.split = Some(percent);
+        Some(Choice::Split(percent))
     }
 
     /// What to ask the daemon for to show the chosen session's screen on a list of `cols` ×
@@ -514,6 +555,10 @@ impl Picker {
         }
         let page = self.peeked.as_ref().map_or(1, |(_, s)| s.rows.saturating_sub(1).max(1)) as f64;
         match sym {
+            // Alt's arrows move the line between the list and the pane; Alt+0 puts it back.
+            Keysym::Left if m.alt => return self.nudge_split(-SPLIT_STEP),
+            Keysym::Right if m.alt => return self.nudge_split(SPLIT_STEP),
+            Keysym::_0 if m.alt => return self.nudge_split(0.0),
             // Shift's arrows and pages look up and down the chosen session's screen.
             Keysym::Up if m.shift => self.scroll_peek(1.0),
             Keysym::Down if m.shift => self.scroll_peek(-1.0),
@@ -656,7 +701,7 @@ impl Picker {
         let selected = self.selected.min(items.len() - 1);
         // The frame: the list on the left, the chosen one's details on the right when it fits.
         let pane = cols >= 72;
-        let split = if pane { (cols * 9 / 20).max(30) } else { cols - 1 };
+        let split = if pane { self.split_at(cols) } else { cols - 1 };
         let bottom = rows - 2;
         let line = |n: usize| "─".repeat(n);
         let count = (t().count)(self.sessions.len());
@@ -1100,5 +1145,26 @@ mod tests {
         let (top, _, x, _) = p.peek_area(100, 30).unwrap();
         assert!(p.on_peek(top, x, 100, 30) && !p.on_peek(top - 1, x, 100, 30));
         assert_eq!(p.tap(top, x, 100, 30, false), Some(Choice::Attach("build".into())), "a press on the screen takes it up");
+    }
+
+    #[test]
+    fn the_line_between_the_list_and_the_pane_moves_by_alt_and_by_dragging() {
+        let mut p = picker();
+        let line = |p: &Picker| p.screen(100, 30).text()[2].chars().position(|c| c == '┬').unwrap();
+        assert_eq!(line(&p), 45);
+        assert!(p.on_split(5, 45, 100, 30, 0) && !p.on_split(5, 44, 100, 30, 0) && p.on_split(5, 44, 100, 30, 1));
+        let alt = |p: &mut Picker, sym| p.key(&Key { keysym: sym, utf8: None }, &Modifiers { alt: true, ..Default::default() });
+        assert_eq!(alt(&mut p, Keysym::Right), Some(Choice::Split(47.5)));
+        assert_eq!(line(&p), 48);
+        assert_eq!(p.split_to(30.4, 100), 30.4);
+        assert_eq!(line(&p), 30);
+        assert_eq!(p.split_to(95.0, 100), 80.0, "kept from the side");
+        assert_eq!(line(&p), 70, "and room left for the pane");
+        assert_eq!(alt(&mut p, Keysym::_0), Some(Choice::Split(45.0)));
+        assert_eq!(line(&p), 45);
+        let (_, n, x, end) = p.peek_area(100, 30).unwrap();
+        p.split_to(60.0, 100);
+        let (_, n2, x2, end2) = p.peek_area(100, 30).unwrap();
+        assert!(x2 == 61 && end2 == end && x == 46 && n2 <= n + 2, "the screen follows the line");
     }
 }
