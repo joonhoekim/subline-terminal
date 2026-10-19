@@ -237,14 +237,36 @@ impl App {
     }
 
     /// A new install takes the app's place: it opens this window with `args`, and the others
-    /// again as they are.
+    /// again as they are, and this app ends. It is a new process: AppKit exec'd in place has
+    /// died later in the system's own services (EXC_GUARD on a mach port).
     fn become_(&mut self, exe: PathBuf, args: Vec<String>) {
         use std::os::unix::process::CommandExt;
         let others: Vec<String> = self.windows.values().map(|w| w.view.reopen_args()).filter(|a| *a != args).map(|a| a.join("\t")).collect();
-        let err = std::process::Command::new(&exe).args(&args).env(REOPEN, others.join("\n")).exec();
-        eprintln!("subline-terminal: could not become {}: {err}", exe.display());
-        for w in self.windows.values_mut() {
-            w.view.reconnect();
+        // The new app is not to hand its windows over to this one.
+        if let Ok(path) = app_socket() {
+            let _ = std::fs::remove_file(path);
+        }
+        let mut new = std::process::Command::new(&exe);
+        new.args(&args).env(REOPEN, others.join("\n")).stdin(std::process::Stdio::null());
+        // Safety: setsid is async-signal-safe and only changes the child.
+        unsafe {
+            new.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        match new.spawn() {
+            Ok(_) => {
+                eprintln!("subline-terminal: {} takes over", exe.display());
+                std::process::exit(0);
+            }
+            Err(err) => {
+                eprintln!("subline-terminal: could not start {}: {err}", exe.display());
+                serve();
+                for w in self.windows.values_mut() {
+                    w.view.reconnect();
+                }
+            }
         }
     }
 
@@ -535,10 +557,48 @@ fn serve() {
     });
 }
 
+/// Where the app's own messages go when it has no terminal to say them in (opened from the
+/// Finder or the Dock): `terminal.log` beside the daemon's socket, a panic's backtrace too.
+fn log_to_file() {
+    // Safety: isatty only looks at the descriptor.
+    if unsafe { libc::isatty(2) } == 1 {
+        return;
+    }
+    let Ok(dir) = proto::socket_dir() else { return };
+    let path = dir.join("terminal.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::rename(&path, dir.join("terminal.log.old"));
+    }
+    let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
+    use std::os::fd::AsRawFd;
+    // Safety: both descriptors are open; 2 is replaced by the file.
+    unsafe { libc::dup2(file.as_raw_fd(), 2) };
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+    }));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    eprintln!("subline-terminal: started {}, pid {}, {args:?}", local_time(), std::process::id());
+}
+
+fn local_time() -> String {
+    let mut buf = [0u8; 32];
+    // Safety: a time_t and a tm of our own, and strftime writes within the buffer it is given.
+    let n = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now, &mut tm);
+        libc::strftime(buf.as_mut_ptr().cast(), buf.len(), c"%Y-%m-%d %H:%M:%S".as_ptr(), &tm)
+    };
+    String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     if hand_over(&start) {
         return Ok(());
     }
+    log_to_file();
     let reopen: Vec<Vec<String>> =
         std::env::var(REOPEN).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').map(str::to_owned).collect()).collect();
     // Safety: no other thread has started yet.

@@ -1019,9 +1019,10 @@ impl View {
                 self.send(Request::List);
                 self.set_title();
             }
-            Notice::Exited { .. } => {
+            Notice::Exited { code } => {
                 // The program ending here is the session's end: it is not kept in the list.
                 let name = self.name.clone();
+                eprintln!("subline-terminal: the program of {name} ended ({code:?}): the window closes");
                 self.send(Request::Kill { name });
                 self.exit = true;
             }
