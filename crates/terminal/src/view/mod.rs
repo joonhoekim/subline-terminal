@@ -456,6 +456,24 @@ impl View {
         if self.full_grid().cols as usize >= w + 40 { w } else { 0 }
     }
 
+    /// Where the session's pane begins across, buffer pixels: right of the sidebar, else the
+    /// window's edge. Zoom keeps to the pane, about this edge.
+    fn pane_left(&self) -> f32 {
+        let cols = if self.picker.is_none() { self.side_cols() } else { 0 };
+        if cols == 0 {
+            return 0.0;
+        }
+        self.config.padding * self.scale as f32 + cols as f32 * self.fonts.cell_width
+    }
+
+    /// The width the session's lines are shown in, buffer pixels.
+    fn pane_width(&self) -> f64 {
+        let (bw, _) = self.buffer_size();
+        let pad = (self.config.padding * self.scale as f32) as f64;
+        let side = if self.pane_left() > 0.0 { self.pane_left() as f64 - pad } else { 0.0 };
+        bw as f64 - 2.0 * pad - side
+    }
+
     /// The sidebar's place: where its first cell is, buffer pixels.
     fn side_origin(&self) -> (f32, f32) {
         let l = self.base_layout();
@@ -496,10 +514,10 @@ impl View {
     /// The grid that fits the window.
     fn full_grid(&self) -> Size {
         let (w, h) = self.buffer_size();
-        let l = self.base_layout();
-        let cols = ((w as f32 - 2.0 * l.pad) / l.cell.0).floor().max(2.0) as u16;
-        let rows = ((h as f32 - 2.0 * l.pad - l.top) / l.cell.1).floor().max(1.0) as u16;
-        Size { cols, rows, cell_width: l.cell.0 as u16, cell_height: l.cell.1 as u16 }
+        let (pad, top, cell) = (self.config.padding * self.scale as f32, self.bar_height(), (self.fonts.cell_width, self.fonts.cell_height));
+        let cols = ((w as f32 - 2.0 * pad) / cell.0).floor().max(2.0) as u16;
+        let rows = ((h as f32 - 2.0 * pad - top) / cell.1).floor().max(1.0) as u16;
+        Size { cols, rows, cell_width: cell.0 as u16, cell_height: cell.1 as u16 }
     }
 
     pub fn fit(&mut self) {
@@ -655,9 +673,10 @@ impl View {
         let (bw, bh) = self.buffer_size();
         let (h, margin) = ((6.0 * s).round(), (3.0 * s).round());
         let pad = self.config.padding * s;
-        let view = bw as f64 - 2.0 * pad as f64;
+        let left = self.pane_left().max(pad);
+        let view = self.pane_width();
         Some(scrollbar::Along {
-            track: (pad, bh as f32 - h - margin, bw as f32 - pad - 2.0 * margin - 6.0 * s, h),
+            track: (left, bh as f32 - h - margin, bw as f32 - left - 2.0 * margin - 6.0 * s, h),
             total: view + max,
             view,
             min_thumb: 24.0 * s,
@@ -883,7 +902,8 @@ impl View {
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
-        if let Some(c) = self.screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.offset == 0) {
+        let side_keys = self.side_focus && self.side_cols() > 0 && self.picker.is_none();
+        if let Some(c) = self.screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.offset == 0 && !side_keys) {
             let s = self.scale as f32;
             let x = (layout.origin.0 + c.col as f32 * layout.cell.0) / s;
             let above = self.screen.as_ref().map_or(0.0, |s| s.above as f32);
@@ -910,15 +930,25 @@ impl View {
         let side_cols = self.side_cols();
         let side =
             self.sidebar.as_ref().filter(|_| side_cols > 0 && picked.is_none()).map(|s| surface(s.side_screen(side_cols as u16, grid.rows, self.side_focus)));
+        // The sidebar has the keys: the input method composes on its search line.
+        if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys) {
+            let (s, (ox, oy), l) = (self.scale as f32, self.side_origin(), self.base_layout());
+            let rect = (((ox + c.col as f32 * l.cell.0) / s) as i32, ((oy + c.row as f32 * l.cell.1) / s) as i32, (l.cell.0 / s) as i32, (l.cell.1 / s) as i32);
+            if self.ime_cursor != Some(rect) {
+                self.ime_cursor = Some(rect);
+                self.out.push(Effect::ImeCursor(rect));
+            }
+        }
         let screen = picked.as_ref().or(self.screen.as_ref());
         let selected = self.selection.filter(|_| picked.is_none()).zip(screen).map(|(sel, screen)| sel.span(screen));
         let found = self.find.as_ref().zip(screen.filter(|_| picked.is_none())).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
         let sharp = self.sharp && self.pinch.is_none() && self.zoom != 1.0;
+        let left = self.pane_left();
         let (layout, view) = if sharp {
             let z = self.zoom;
-            let at = |v: f32, pan: f32| v * z + pan;
+            let at = |v: f32, pan: f32, from: f32| (v - from) * z + from + pan;
             let zoomed = Layout {
-                origin: (at(layout.origin.0, self.pan.0), at(layout.origin.1, self.pan.1)),
+                origin: (at(layout.origin.0, self.pan.0, left), at(layout.origin.1, self.pan.1, 0.0)),
                 pad: layout.pad,
                 top: layout.top,
                 cell: (layout.cell.0 * z, layout.cell.1 * z),
@@ -929,7 +959,7 @@ impl View {
             (zoomed, (1.0, 0.0, 0.0))
         } else {
             self.fonts.draw = self.fonts.size;
-            (layout, (self.zoom, self.pan.0, self.pan.1))
+            (layout, (self.zoom, self.pan.0 + left * (1.0 - self.zoom), self.pan.1))
         };
         let cursor_on = self.blink_on || picked.is_some();
         let side_layout = {
@@ -943,12 +973,12 @@ impl View {
             layout,
             focused,
             cursor_on,
-            preedit: &self.preedit,
+            preedit: if side_keys { "" } else { &self.preedit },
             selected,
             found: &found,
             view,
             labels: &labels,
-            side: side.as_ref().map(|s| (s, side_layout)),
+            side: side.as_ref().map(|s| (s, side_layout, if side_keys { self.preedit.as_str() } else { "" })),
         };
         let frame = scene::build(atlas, texture, &mut self.fonts, &self.palette, &content);
         self.frames += 1;
@@ -1085,6 +1115,7 @@ impl View {
                 }
                 if let Some(side) = &mut self.sidebar {
                     side.current = Some(name.clone());
+                    side.side_follow();
                     if !self.side_focus {
                         side.choose_current();
                     }
@@ -1431,6 +1462,9 @@ impl View {
                 self.perform(Action::OpenConfig);
             }
             _ => {
+                if let Some(side) = &mut self.sidebar {
+                    side.side_follow();
+                }
                 if let Some(choice) = self.sidebar.as_mut().and_then(|s| s.key(event, &m)) {
                     self.side_choose(choice);
                 }
@@ -1482,16 +1516,12 @@ impl View {
     /// The view is moved along sideways: long lines are shown whole and are wider than it.
     fn max_hscroll(&self) -> f64 {
         let Some(screen) = self.screen.as_ref().filter(|s| self.unwrap && !s.modes.alt_screen && self.picker.is_none()) else { return 0.0 };
-        let (bw, _) = self.buffer_size();
-        let pad = (self.config.padding * self.scale as f32) as f64;
-        (screen.cols as f64 * self.fonts.cell_width as f64 - (bw as f64 - 2.0 * pad)).max(0.0)
+        (screen.cols as f64 * self.fonts.cell_width as f64 - self.pane_width()).max(0.0)
     }
 
     /// Moves along to show `col`, when it is out of sight.
     fn show_col(&mut self, col: usize) {
-        let (bw, _) = self.buffer_size();
-        let pad = (self.config.padding * self.scale as f32) as f64;
-        let (cw, view) = (self.fonts.cell_width as f64, bw as f64 - 2.0 * pad);
+        let (cw, view) = (self.fonts.cell_width as f64, self.pane_width());
         let (x, now) = (col as f64 * cw, self.hscroll.px);
         let to = if x < now {
             (x - 4.0 * cw).max(0.0)
@@ -1777,25 +1807,25 @@ impl View {
     /// Keeps the zoomed page over the whole window.
     fn clamp_pan(&mut self) {
         let (w, h) = self.buffer_size();
-        let z = self.zoom;
-        self.pan = ((self.pan.0).clamp(w as f32 * (1.0 - z), 0.0), (self.pan.1).clamp(h as f32 * (1.0 - z), 0.0));
+        let (z, w) = (self.zoom, w as f32 - self.pane_left());
+        self.pan = ((self.pan.0).clamp(w * (1.0 - z), 0.0), (self.pan.1).clamp(h as f32 * (1.0 - z), 0.0));
     }
 
     /// How far the zoomed page can move, across and down, buffer pixels.
     fn pan_range(&self) -> [f64; 2] {
         let (w, h) = self.buffer_size();
         let z = self.zoom as f64 - 1.0;
-        [w as f64 * z, h as f64 * z]
+        [(w as f64 - self.pane_left() as f64) * z, h as f64 * z]
     }
 
     fn pinch_moved(&mut self) {
         let Some(p) = &self.pinch else { return };
-        let s = self.scale as f64;
-        let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s, (p.at[0].1 + p.at[1].1) / 2.0 * s);
+        let (s, left) = (self.scale as f64, self.pane_left() as f64);
+        let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s - left, (p.at[0].1 + p.at[1].1) / 2.0 * s);
         let distance = ((p.at[0].0 - p.at[1].0).hypot(p.at[0].1 - p.at[1].1)).max(1.0);
         let z = (p.zoom as f64 * distance / p.distance).clamp(1.0, MAX_ZOOM as f64);
         // The point of the page under the fingers' middle when they began stays under it.
-        let page = ((p.middle.0 * s - p.pan.0 as f64) / p.zoom as f64, (p.middle.1 * s - p.pan.1 as f64) / p.zoom as f64);
+        let page = ((p.middle.0 * s - left - p.pan.0 as f64) / p.zoom as f64, (p.middle.1 * s - p.pan.1 as f64) / p.zoom as f64);
         self.zoom = z as f32;
         self.pan = ((middle.0 - page.0 * z) as f32, (middle.1 - page.1 * z) as f32);
         self.clamp_pan();
@@ -1817,7 +1847,8 @@ impl View {
     fn cell_at(&self, (x, y): (f64, f64)) -> Option<selection::Point> {
         let screen = self.screen.as_ref()?;
         let l = self.layout();
-        let x = (x * self.scale as f64 - self.pan.0 as f64) / self.zoom as f64 / self.scale as f64;
+        let left = self.pane_left() as f64;
+        let x = ((x * self.scale as f64 - left - self.pan.0 as f64) / self.zoom as f64 + left) / self.scale as f64;
         let y = (y * self.scale as f64 - self.pan.1 as f64) / self.zoom as f64 / self.scale as f64;
         let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor().clamp(0.0, screen.cols as f64 - 1.0);
         let row = ((y * self.scale as f64 - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64).floor() + screen.above as f64;
@@ -2094,7 +2125,13 @@ impl View {
                         }
                     }
                 }
-                Pointer::Axis { .. } if self.side_cell(position).is_some() => {}
+                Pointer::Axis { vertical, discrete, .. } if self.side_cell(position).is_some() => {
+                    let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
+                    if let Some(side) = &mut self.sidebar {
+                        side.scroll_side(lines);
+                    }
+                    self.changed();
+                }
                 Pointer::Axis { vertical, discrete, .. } if self.on_peek(position) => {
                     let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
                     if let Some(picker) = &mut self.picker {
@@ -2120,8 +2157,9 @@ impl View {
 impl View {
     /// A finger down at a surface point.
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
+        let on_side = self.side_cell(position).is_some() || self.finger.as_ref().is_some_and(|f| self.side_cell(f.start).is_some());
         if let Some(f) = &mut self.finger {
-            if self.pinch.is_none() && self.picker.is_none() {
+            if self.pinch.is_none() && self.picker.is_none() && !on_side {
                 let (a, b) = (f.last, position);
                 self.sharp = false;
                 self.bar_drag = None;
@@ -2374,7 +2412,7 @@ impl View {
     /// `touch_up` with `DRAG`). False when the picker is up: the wheel's way then.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn drag_begin(&mut self, at: (f64, f64)) -> bool {
-        if self.picker.is_some() || self.pinch.is_some() {
+        if self.picker.is_some() || self.pinch.is_some() || self.side_cell(at).is_some() {
             return false;
         }
         self.finger =
@@ -2385,7 +2423,7 @@ impl View {
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn magnify_begin(&mut self, at: (f64, f64)) {
-        if self.picker.is_some() {
+        if self.picker.is_some() || self.side_cell(at).is_some() {
             return;
         }
         self.sharp = false;

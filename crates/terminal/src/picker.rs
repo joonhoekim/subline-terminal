@@ -85,6 +85,10 @@ pub struct Picker {
     wheel: f64,
     /// Where the list ends, percent of the width (`sessions.split`); none: the default.
     pub split: Option<f32>,
+    /// The sidebar's first item shown, as the wheel left it; none: as the chosen one needs.
+    side_top: Option<usize>,
+    /// The first item the sidebar last showed.
+    pub side_first: std::cell::Cell<usize>,
 }
 
 /// What is being typed on the search line: the new name, or the search.
@@ -672,6 +676,20 @@ impl Picker {
         }
     }
 
+    /// The sidebar turned `lines` down (less than 0: up) by the wheel, two rows an item.
+    pub fn scroll_side(&mut self, lines: f64) {
+        self.wheel += lines / 2.0;
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        let top = self.side_top.unwrap_or(self.side_first.get()) as f64 + whole;
+        self.side_top = Some(top.clamp(0.0, (self.items().len() - 1) as f64) as usize);
+    }
+
+    /// The sidebar scrolled to keep the chosen item in sight again.
+    pub fn side_follow(&mut self) {
+        self.side_top = None;
+    }
+
     /// A press on cell (row, col) of the sidebar, `cols` × `rows`: a session pressed is taken up
     /// at once.
     pub fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, shift: bool) -> Option<Choice> {
@@ -746,7 +764,11 @@ impl Picker {
         let selected = self.selected.min(items.len() - 1);
         let (top, bottom) = (3, rows - 1);
         let room = ((bottom - top) / 2).max(1);
-        let first = selected.saturating_sub(room - 1);
+        let first = match self.side_top {
+            Some(t) => t.min(items.len().saturating_sub(room)),
+            None => selected.saturating_sub(room - 1),
+        };
+        self.side_first.set(first);
         for (k, &item) in items.iter().enumerate().skip(first).take(room) {
             let r = top + 2 * (k - first);
             let chosen = focused && k == selected;

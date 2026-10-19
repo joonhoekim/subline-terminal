@@ -312,3 +312,67 @@ fn the_sidebar_key_works_over_the_list_too() {
     assert!(rig.view.sidebar.is_some() && rig.view.picker.is_none(), "over a session: the list goes");
     assert!(rig.requests().iter().any(|r| matches!(r, Request::Resize(s) if s.cols < full)));
 }
+
+/// A session attached beside the sidebar, which lists `names`.
+fn beside_sidebar(names: &[&str]) -> Rig {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('B'));
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.notice(Notice::Sessions(names.iter().map(|n| info(n)).collect()));
+    rig.requests();
+    rig.view.effects();
+    rig
+}
+
+#[test]
+fn beside_the_sidebar_long_lines_and_the_zoomed_page_keep_to_the_pane() {
+    let mut rig = beside_sidebar(&["s"]);
+    let left = rig.view.pane_left() as f64;
+    assert!(left > 0.0);
+    let (bw, _) = rig.view.buffer_size();
+    let pad = (rig.view.config.padding * rig.view.scale as f32) as f64;
+    assert_eq!(rig.view.pane_width(), bw as f64 - pad - left);
+    rig.view.unwrap = true;
+    let wide = "x".repeat(300);
+    let mut long = screen(&["$ "], Modes::default());
+    long.cols = 300;
+    long.cells = (0..300).map(|i| proto::Cell { c: wide.as_bytes()[i] as char, ..Canvas::<()>::blank() }).collect();
+    rig.view.notice(Notice::Screen(long));
+    let cw = rig.view.fonts.cell_width as f64;
+    assert_eq!(rig.view.max_hscroll(), 300.0 * cw - rig.view.pane_width(), "the last cells can be reached");
+    rig.view.zoom = 2.0;
+    assert_eq!(rig.view.pan_range()[0], bw as f64 - left, "the zoomed page moves over the pane only");
+    rig.view.pan = (-10_000.0, 0.0);
+    rig.view.clamp_pan();
+    assert_eq!(rig.view.pan.0 as f64, -(bw as f64 - left));
+}
+
+#[test]
+fn beside_the_sidebar_the_wheel_turns_the_list_and_the_input_method_follows_the_keys() {
+    let mut rig = beside_sidebar(&["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"]);
+    let (ox, oy) = rig.view.side_origin();
+    let at = (ox as f64 / 2.0 + 5.0, oy as f64 / 2.0 + 60.0);
+    rig.view.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: 3 });
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Scroll { .. })), "not the session");
+    let rows = rig.view.full_grid().rows;
+    let side = rig.view.sidebar.as_ref().unwrap();
+    side.side_screen(28, rows, false);
+    assert!(side.side_first.get() > 0, "turned down");
+
+    struct Nowhere;
+    impl scene::Texture for Nowhere {
+        fn upload(&mut self, _: i32, _: i32, _: i32, _: i32, _: &[u8]) {}
+        fn clear(&mut self) {}
+    }
+    let mut atlas = scene::Atlas::default();
+    rig.view.frame(&mut atlas, &mut Nowhere);
+    rig.view.effects();
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.frame(&mut atlas, &mut Nowhere);
+    let rect = rig.view.effects().into_iter().find_map(|e| if let Effect::ImeCursor(r) = e { Some(r) } else { None });
+    let left = (rig.view.pane_left() / 2.0) as i32;
+    assert!(rect.is_some_and(|r| r.0 < left), "on the sidebar's search: {rect:?}");
+}
