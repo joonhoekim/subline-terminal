@@ -11,6 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
 
+/// The fewest rows the chosen session's screen is shown in.
+const PEEK_ROWS: usize = 3;
+
 use crate::keys::{Key, Keysym, Modifiers};
 use crate::lang::t;
 use crate::settings::{self, Settings};
@@ -66,6 +69,12 @@ pub struct Picker {
     sent_rename: Option<(String, String)>,
     pub tab: Tab,
     settings: Option<Settings>,
+    /// The chosen session's screen as the daemon last showed it.
+    peeked: Option<(String, Screen)>,
+    /// How far up a session's screen is looked at: another chosen starts at the bottom.
+    looking: (String, usize),
+    /// What the wheel or a finger turned short of a whole line.
+    wheel: f64,
 }
 
 /// What is being typed on the search line: the new name, or the search.
@@ -312,6 +321,95 @@ impl Picker {
         })
     }
 
+    /// The chosen session's buttons.
+    fn buttons(&self, s: &SessionInfo) -> Vec<(&'static str, &'static str, Color, Hit)> {
+        let here = self.current.as_ref() == Some(&s.name);
+        let confirming = self.confirm.as_ref() == Some(&s.name);
+        let mut buttons = Vec::new();
+        if s.ended.is_none() {
+            buttons.push(("Enter", if here { t().continue_here } else { t().view_here }, ACCENT, Hit::Here));
+            buttons.push(("⇧Enter", t().to_new_window, ACCENT, Hit::Open));
+            buttons.push(("^R", t().rename, ACCENT, Hit::Rename));
+        }
+        let end_words = match (confirming, s.ended.is_some()) {
+            (true, _) => t().sure,
+            (false, true) => t().remove_from_list,
+            (false, false) => t().end,
+        };
+        buttons.push(("^X", end_words, if confirming { RED } else { ACCENT }, Hit::End));
+        buttons
+    }
+
+    /// The buttons laid along from (`row`, `x`) before `end`, a row between rows of them: where
+    /// each goes, and the row after them.
+    fn flow(buttons: &[(&str, &str, Color, Hit)], row: usize, x: usize, end: usize) -> (Vec<(usize, usize)>, usize) {
+        let (mut r, mut col, mut at) = (row, x, Vec::new());
+        for (key, words, ..) in buttons {
+            let w = width(key) + width(words) + 5;
+            if col > x && col + w > end {
+                (r, col) = (r + 2, x);
+            }
+            at.push((r, col));
+            col += w + 1;
+        }
+        (at, r + 2)
+    }
+
+    /// Where the chosen session's screen goes on a list of `cols` × `rows`: the first row, how
+    /// many, and the columns; none when the list is narrow or short, or no session is chosen.
+    fn peek_area(&self, cols: u16, rows: u16) -> Option<(usize, usize, usize, usize)> {
+        let (cols, rows) = (cols.max(24) as usize, rows.max(8) as usize);
+        if self.tab != Tab::Sessions || cols < 72 {
+            return None;
+        }
+        let s = self.chosen_session()?;
+        let split = (cols * 9 / 20).max(30);
+        let (_, after) = Self::flow(&self.buttons(s), 3 + 4, split + 2, cols - 2);
+        let n = (rows - 2).checked_sub(after + 1)?;
+        (n >= PEEK_ROWS).then_some((after + 1, n, split + 1, cols - 1))
+    }
+
+    /// What to ask the daemon for to show the chosen session's screen on a list of `cols` ×
+    /// `rows`: its name, how far up and how many rows.
+    pub fn peek_wanted(&self, cols: u16, rows: u16) -> Option<(String, usize, u16)> {
+        let (_, n, ..) = self.peek_area(cols, rows)?;
+        let name = self.chosen_name()?;
+        let offset = if self.looking.0 == name { self.looking.1 } else { 0 };
+        Some((name, offset, n as u16))
+    }
+
+    /// A session's screen as the daemon showed it.
+    pub fn peeked(&mut self, name: String, screen: Option<Screen>) {
+        let Some(screen) = screen else {
+            self.peeked = None;
+            return;
+        };
+        // Looked further up than there is: back to the top there is, and not again.
+        if self.looking.0 == name {
+            self.looking.1 = self.looking.1.min(screen.history);
+        }
+        self.peeked = Some((name, screen));
+    }
+
+    /// Whether cell (row, col) of a list of `cols` × `rows` is on the chosen session's screen.
+    pub fn on_peek(&self, row: usize, col: usize, cols: u16, rows: u16) -> bool {
+        self.peek_area(cols, rows).is_some_and(|(top, n, x, end)| (top..top + n).contains(&row) && (x..end).contains(&col))
+    }
+
+    /// The chosen session's screen looked at `lines` further up (down when less than 0).
+    pub fn scroll_peek(&mut self, lines: f64) {
+        let Some(name) = self.chosen_name() else { return };
+        if self.looking.0 != name {
+            self.looking = (name.clone(), 0);
+            self.wheel = 0.0;
+        }
+        self.wheel += lines;
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        let most = self.peeked.as_ref().filter(|(n, _)| *n == name).map_or(0, |(_, s)| s.history);
+        self.looking.1 = (self.looking.1 as f64 + whole).clamp(0.0, most as f64) as usize;
+    }
+
     fn act(&mut self, what: Hit, shift: bool) -> Option<Choice> {
         if what != Hit::EndOthers {
             self.confirm_all = false;
@@ -414,7 +512,15 @@ impl Picker {
         if !(m.ctrl && matches!(sym, Keysym::d | Keysym::D)) && !matches!(sym, Keysym::Control_L | Keysym::Control_R) {
             self.confirm_all = false;
         }
+        let page = self.peeked.as_ref().map_or(1, |(_, s)| s.rows.saturating_sub(1).max(1)) as f64;
         match sym {
+            // Shift's arrows and pages look up and down the chosen session's screen.
+            Keysym::Up if m.shift => self.scroll_peek(1.0),
+            Keysym::Down if m.shift => self.scroll_peek(-1.0),
+            Keysym::Page_Up if m.shift => self.scroll_peek(page),
+            Keysym::Page_Down if m.shift => self.scroll_peek(-page),
+            Keysym::Home if m.shift => self.scroll_peek(f64::from(u32::MAX)),
+            Keysym::End if m.shift => self.scroll_peek(-f64::from(u32::MAX)),
             Keysym::Up => self.selected = self.selected.saturating_sub(1),
             Keysym::Down => self.selected = (self.selected + 1).min(last),
             Keysym::Page_Up => self.selected = self.selected.saturating_sub(5),
@@ -507,6 +613,39 @@ impl Picker {
             above: 0,
             links: Vec::new(),
             scrolled: 0,
+        }
+    }
+
+    /// The chosen session's screen in `area` under a line across the pane from `split`, as much
+    /// of it as fits from its left; a press on it takes the session up.
+    fn draw_peek(&self, c: &mut Canvas<Hit>, (top, n, x, end): (usize, usize, usize, usize), split: usize, name: &str) {
+        let cols = c.cols;
+        c.put(top - 1, split, cols, &format!("├{}┤", "─".repeat(cols - split - 2)), DIM, Color::Background, 0);
+        let screen = self.peeked.as_ref().filter(|(n, _)| n == name).map(|(_, s)| s);
+        let offset = screen.map_or(0, |s| s.offset);
+        let label = if offset > 0 { format!(" {} · {} ", t().peek, (t().peek_up)(offset)) } else { format!(" {} ", t().peek) };
+        let col = c.put(top - 1, split + 2, end, &label, if offset > 0 { YELLOW } else { DIM }, Color::Background, 0);
+        let keys = format!(" {} ", t().peek_keys);
+        if col + width(&keys) + 1 < end {
+            c.put(top - 1, end - 1 - width(&keys), end, &keys, DIM, Color::Background, 0);
+        }
+        for r in top..top + n {
+            c.hit(r, x, end, Hit::Here);
+        }
+        let Some(screen) = screen else { return };
+        let (w, scols) = (end - x, screen.cols as usize);
+        for i in 0..n.min(screen.rows as usize) {
+            for j in 0..w.min(scols) {
+                let mut cell = screen.cells[i * scols + j].clone();
+                cell.link = None;
+                if cell.flags & flags::WIDE != 0 && j + 1 == w {
+                    cell = Canvas::<Hit>::blank();
+                }
+                if screen.cursor.visible && (i, j) == (screen.cursor.row as usize, screen.cursor.col as usize) {
+                    cell.flags ^= flags::INVERSE;
+                }
+                c.cells[(top + i) * cols + x + j] = cell;
+            }
         }
     }
 
@@ -690,25 +829,16 @@ impl Picker {
                         c.put(r, x, end, &fit(&s.title, end - x), DIM, Color::Background, 0);
                     }
                     r += 2;
-                    let confirming = self.confirm.as_ref() == Some(&s.name);
-                    let mut buttons = Vec::new();
-                    if s.ended.is_none() {
-                        buttons.push(("Enter", if here { t().continue_here } else { t().view_here }, ACCENT, Hit::Here));
-                        buttons.push(("⇧Enter", t().to_new_window, ACCENT, Hit::Open));
-                        buttons.push(("^R", t().rename, ACCENT, Hit::Rename));
-                    }
-                    let end_words = match (confirming, s.ended.is_some()) {
-                        (true, _) => t().sure,
-                        (false, true) => t().remove_from_list,
-                        (false, false) => t().end,
-                    };
-                    buttons.push(("^X", end_words, if confirming { RED } else { ACCENT }, Hit::End));
-                    for (key, words, colour, what) in buttons {
+                    let buttons = self.buttons(s);
+                    let (at, _) = Self::flow(&buttons, r, x, end);
+                    for ((key, words, colour, what), (r, col)) in buttons.into_iter().zip(at) {
                         if r + 1 >= bottom {
                             break;
                         }
-                        c.ribbon(r, x, end, key, words, colour, Some(what));
-                        r += 2;
+                        c.ribbon(r, col, end, key, words, colour, Some(what));
+                    }
+                    if let Some(area) = self.peek_area(cols as u16, rows as u16) {
+                        self.draw_peek(&mut c, area, split, &s.name);
                     }
                 }
                 Item::New => {
@@ -930,5 +1060,45 @@ mod tests {
         typing(&mut p, "old");
         assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), None);
         assert!(p.screen(100, 30).text()[1].contains("찾기 › old") && p.screen(100, 30).text()[1].contains("같은 이름"));
+    }
+
+    fn screen_of(lines: &[&str], offset: usize, history: usize) -> Screen {
+        let cols = 120;
+        let cells = lines
+            .iter()
+            .flat_map(|l| format!("{l:<cols$}").chars().map(|c| subline_terminal_proto::Cell { c, ..Canvas::<Hit>::blank() }).collect::<Vec<_>>())
+            .collect();
+        let cursor = Cursor { col: 2, row: lines.len() as u16 - 1, shape: CursorShape::Block, visible: offset == 0, blinking: false };
+        Screen { cols: cols as u16, rows: lines.len() as u16, cells, cursor, modes: Modes::default(), offset, history, above: 0, links: vec![], scrolled: 0 }
+    }
+
+    #[test]
+    fn the_chosen_sessions_screen_shows_beside_the_list_and_shift_looks_up_it() {
+        let mut p = picker();
+        let (name, offset, rows) = p.peek_wanted(100, 30).expect("room for it");
+        assert_eq!((name.as_str(), offset), ("main", 0));
+        assert!(rows >= 10, "most of the pane: {rows}");
+        assert_eq!(p.peek_wanted(60, 30), None, "narrow: no pane");
+        p.peeked("main".into(), Some(screen_of(&["line-1", "line-2", "$ ls"], 0, 40)));
+        let text = p.screen(100, 30).text().join("\n");
+        assert!(text.contains("line-2") && text.contains("$ ls") && text.contains("화면"), "{text}");
+        key(&mut p, Keysym::Up, None, false, true);
+        assert_eq!(p.peek_wanted(100, 30).unwrap().1, 1, "Shift+Up: a line up");
+        key(&mut p, Keysym::Page_Up, None, false, true);
+        assert_eq!(p.peek_wanted(100, 30).unwrap().1, 3, "Shift+PageUp: a page (of the rows shown) up");
+        key(&mut p, Keysym::Home, None, false, true);
+        assert_eq!(p.peek_wanted(100, 30).unwrap().1, 40, "Shift+Home: as far up as there is");
+        p.peeked("main".into(), Some(screen_of(&["line-1", "line-2", "line-3"], 40, 40)));
+        assert!(p.screen(100, 30).text().join("\n").contains("↑ 40줄 위"));
+        p.scroll_peek(-2.5);
+        assert_eq!(p.peek_wanted(100, 30).unwrap().1, 38, "the wheel, by whole lines");
+        key(&mut p, Keysym::End, None, false, true);
+        assert_eq!(p.peek_wanted(100, 30).unwrap().1, 0);
+        key(&mut p, Keysym::Up, None, false, true);
+        key(&mut p, Keysym::Down, None, false, false);
+        assert_eq!(p.peek_wanted(100, 30), Some(("build".into(), 0, rows)), "another chosen: from its bottom");
+        let (top, _, x, _) = p.peek_area(100, 30).unwrap();
+        assert!(p.on_peek(top, x, 100, 30) && !p.on_peek(top - 1, x, 100, 30));
+        assert_eq!(p.tap(top, x, 100, 30, false), Some(Choice::Attach("build".into())), "a press on the screen takes it up");
     }
 }

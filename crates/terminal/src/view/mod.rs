@@ -218,6 +218,8 @@ pub struct View {
     wheel: f64,
     /// Choosing a session, rather than showing one.
     picker: Option<picker::Picker>,
+    /// The session's screen last asked for to show on the picker.
+    peek_asked: Option<(String, usize, u16)>,
     /// This program's file, and its size and time when it started.
     exe: (std::path::PathBuf, String),
     exit: bool,
@@ -288,6 +290,7 @@ impl View {
             along_seen: 0.0,
             wheel: 0.0,
             picker: None,
+            peek_asked: None,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
             preedit: String::new(),
@@ -365,6 +368,7 @@ impl View {
     /// up while it shows, and the bars let go after they lingered.
     pub fn tick(&mut self) {
         self.reload();
+        self.ask_peek(true);
         if self.scrollbar().is_some() {
             self.send(Request::Prompts);
         }
@@ -878,6 +882,31 @@ impl View {
     pub fn changed(&mut self) {
         self.dirty = true;
         self.out.push(Effect::Redraw);
+        self.ask_peek(false);
+    }
+
+    /// Asks for the chosen session's screen the picker shows when it wants another, or `again`
+    /// for what came since.
+    fn ask_peek(&mut self, again: bool) {
+        let grid = self.grid();
+        let Some(want) = self.picker.as_ref().and_then(|p| p.peek_wanted(grid.cols, grid.rows)) else {
+            self.peek_asked = None;
+            return;
+        };
+        if again || self.peek_asked.as_ref() != Some(&want) {
+            let (name, offset, rows) = want.clone();
+            self.peek_asked = Some(want);
+            self.send(Request::Peek { name, offset, rows });
+        }
+    }
+
+    /// Whether a surface point is on the chosen session's screen on the picker.
+    fn on_peek(&self, (x, y): (f64, f64)) -> bool {
+        let l = self.layout();
+        let row = ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64).floor();
+        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor();
+        let grid = self.grid();
+        row >= 0.0 && col >= 0.0 && self.picker.as_ref().is_some_and(|p| p.on_peek(row as usize, col as usize, grid.cols, grid.rows))
     }
 
     fn set_title(&mut self) {
@@ -995,6 +1024,12 @@ impl View {
             Notice::Redrawn(done) => {
                 if let Some(picker) = &mut self.picker {
                     picker.redrawn(done);
+                    self.changed();
+                }
+            }
+            Notice::Peek { name, screen } => {
+                if let Some(picker) = &mut self.picker {
+                    picker.peeked(name, screen);
                     self.changed();
                 }
             }
@@ -1777,6 +1812,13 @@ impl View {
                         }
                     }
                 }
+                Pointer::Axis { vertical, discrete, .. } if self.on_peek(position) => {
+                    let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
+                    if let Some(picker) = &mut self.picker {
+                        picker.scroll_peek(-lines);
+                    }
+                    self.changed();
+                }
                 Pointer::Axis { horizontal, vertical, .. } if self.max_hscroll() > 0.0 && (horizontal != 0.0 || self.modifiers.shift) => {
                     // Sideways, or Shift and the wheel, along the long lines.
                     let by = if horizontal != 0.0 { horizontal } else { vertical } * self.scale;
@@ -1876,6 +1918,8 @@ impl View {
             let link = self.link_at(finger.start).filter(|_| !finger.moved);
             self.selected();
             self.show_menu(if finger.moved { finger.last } else { finger.start }, link);
+        } else if finger.moved && self.picker.is_some() {
+            self.changed();
         } else if finger.moved && self.zoom != 1.0 {
             let now = std::time::Instant::now();
             self.panner.iter_mut().for_each(|p| p.release(time as f64 / 1000.0, now));
@@ -1953,6 +1997,19 @@ impl View {
         let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
+        if self.picker.is_some() {
+            // On the picker a finger moves only the chosen session's screen, pulled down to see
+            // what was above.
+            let start = f.start;
+            if self.on_peek(start) {
+                let lines = dy / (self.fonts.cell_height as f64 / self.scale as f64);
+                if let Some(picker) = &mut self.picker {
+                    picker.scroll_peek(lines);
+                }
+                self.changed();
+            }
+            return;
+        }
         if self.zoom != 1.0 {
             // Zoomed in, a finger moves the page about, as it scrolls: past the sides it gives,
             // and let go it slides on. Past the top or bottom the history goes on scrolling,

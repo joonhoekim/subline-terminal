@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -101,6 +101,13 @@ pub enum Request {
         cwd: Option<PathBuf>,
         command: Vec<String>,
     },
+    /// A look at a session without attaching to it: `rows` lines ending `offset` lines above
+    /// the bottom of what it shows (its blank rows under the cursor left out).
+    Peek {
+        name: String,
+        offset: usize,
+        rows: u16,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -139,6 +146,12 @@ pub enum Notice {
     /// The screen last sent with only the rows that changed sent again.
     Rows(Rows),
     Redrawn(Redrawn),
+    /// What [`Request::Peek`] saw: the screen's `offset` is where it looked, clamped, and its
+    /// `history` how far up it can look; None when there is no such session.
+    Peek {
+        name: String,
+        screen: Option<Screen>,
+    },
 }
 
 /// What [`Request::RedrawPrompts`] did, by session name.

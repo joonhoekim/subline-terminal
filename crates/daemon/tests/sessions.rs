@@ -473,3 +473,31 @@ fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
     b.send(Request::Input(b"echo \"<$LANG>\"\n".to_vec()));
     b.until_text("<C>");
 }
+
+#[test]
+fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
+    let daemon = Daemon::start("peek");
+    let mut a = attached(&daemon, "busy");
+    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
+    a.until_text("line-100");
+    let mut b = daemon.client();
+    let mut peek = |offset| {
+        b.send(Request::Peek { name: "busy".into(), offset, rows: 5 });
+        b.until("a peek", |n| match n {
+            Notice::Peek { screen, .. } => Some(screen.clone().expect("the session is there")),
+            _ => None,
+        })
+    };
+    let now = peek(0);
+    assert_eq!(now.text()[2..], ["line-99", "line-100", "$"], "the last lines, not the blank rows under them");
+    assert!(now.cursor.visible && now.cursor.row == 4);
+    let back = peek(50);
+    assert_eq!((back.offset, back.text()[4].as_str()), (50, "line-51"));
+    assert!(!back.cursor.visible);
+    let top = peek(10_000);
+    assert_eq!((top.offset, top.history), (top.history, top.history), "clamped to the history");
+    assert!(top.text()[0].starts_with("for i in") || top.text()[0].starts_with("$"), "{:?}", top.text());
+    assert!(!daemon.client().sessions().iter().any(|s| s.attached > 1), "peeking attaches nothing");
+    b.send(Request::Peek { name: "nothing".into(), offset: 0, rows: 5 });
+    b.until("no session", |n| matches!(n, Notice::Peek { screen: None, .. }).then_some(()));
+}

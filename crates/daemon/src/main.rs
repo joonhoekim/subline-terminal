@@ -500,6 +500,13 @@ impl Daemon {
                 });
                 reply(self, Notice::CommandOutput(text.unwrap_or_default()));
             }
+            Request::Peek { name, offset, rows } => {
+                let screen = self
+                    .by_name(&name)
+                    .and_then(|id| self.sessions.iter().find(|s| s.id == id))
+                    .map(|s| screen::peek(&s.term.lock(), offset, rows.max(1) as usize));
+                reply(self, Notice::Peek { name, screen });
+            }
             Request::Cwd => {
                 let s = current.and_then(|id| self.sessions.iter().find(|s| s.id == id));
                 let cwd = s.and_then(|s| s.cwd.clone().or_else(|| pty::cwd_of(s.pid)));

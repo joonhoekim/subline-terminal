@@ -96,6 +96,51 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
     Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0 }
 }
 
+/// `rows` lines of the screen ending `offset` lines up from its last that has something on it
+/// (or the cursor), clamped to the history; fewer lines than that stand at the top. `offset` in
+/// the screen is the one used, `history` the most there is.
+pub fn peek<T>(term: &Term<T>, offset: usize, rows: usize) -> Screen {
+    let grid = term.grid();
+    let (cols, screen_rows) = (grid.columns(), grid.screen_lines() as i32);
+    let history = grid.history_size() as i32;
+    let point = grid.cursor.point;
+    let blank = TermCell::default();
+    let filled = |l: i32| {
+        (0..cols).any(|c| {
+            let cell = &grid[Line(l)][Column(c)];
+            cell.c != ' ' || cell.bg != blank.bg
+        })
+    };
+    let last = (point.line.0..screen_rows).rev().find(|&l| filled(l)).unwrap_or(point.line.0);
+    let most = (last + history + 1 - rows as i32).max(0);
+    let offset = (offset as i32).min(most);
+    let top = (last - offset - rows as i32 + 1).max(-history);
+    let mut cells = Vec::with_capacity(cols * rows);
+    let mut links = Vec::new();
+    for l in top..top + rows as i32 {
+        if l < screen_rows {
+            cells.extend((0..cols).map(|col| cell(&grid[Line(l)][Column(col)], &mut links)));
+        } else {
+            cells.extend((0..cols).map(|_| cell(&blank, &mut links)));
+        }
+    }
+    let row = point.line.0 - top;
+    let shown = (0..rows as i32).contains(&row);
+    let cursor = cursor(term, point.column.0 as u16, row.clamp(0, rows as i32 - 1) as u16, shown);
+    Screen {
+        cols: cols as u16,
+        rows: rows as u16,
+        cells,
+        cursor,
+        modes: modes(term),
+        offset: offset as usize,
+        history: most as usize,
+        above: 0,
+        links,
+        scrolled: 0,
+    }
+}
+
 /// The lines as they would be with no wrapping: each run of rows the terminal wrapped, as one
 /// line from the top, by the row it starts on and how many rows it takes.
 pub fn logical<T>(term: &Term<T>) -> Vec<(Line, usize)> {
