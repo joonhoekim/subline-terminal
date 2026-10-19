@@ -8,8 +8,16 @@ use super::View;
 pub struct State {
     pub name: String,
     pub title: String,
-    /// The picker's rows while it is up.
+    /// The settings' page's rows while it is up.
     pub picker: Option<Vec<String>>,
+    /// The list's rows while it is shown, beside the session or over it; whether it has the
+    /// keys; the session looked at from it; the session shown ended, with its code.
+    pub sidebar: Option<Vec<String>>,
+    pub side_focus: bool,
+    pub browse: Option<String>,
+    pub ended: Option<Option<i32>>,
+    /// The list's first cell, logical pixels.
+    pub side_origin: (f32, f32),
     /// The rows drawn, trailing blanks cut.
     pub lines: Vec<String>,
     pub cols: u16,
@@ -76,7 +84,13 @@ impl View {
         State {
             name: self.name.clone(),
             title: self.window_title.clone(),
-            picker: self.picker.as_ref().map(|p| p.screen(grid.cols, grid.rows).text()),
+            picker: self.picker.as_ref().map(|p| p.screen(self.full_grid().cols, grid.rows).text()),
+            sidebar: (self.side_shown() > 0 && self.picker.is_none())
+                .then(|| self.list.side_screen(self.side_shown() as u16, grid.rows, self.side_focus).text()),
+            side_focus: self.side_focus,
+            browse: self.browse.as_ref().map(|(n, _)| n.clone()),
+            ended: self.ended,
+            side_origin: (self.side_origin().0 / self.scale as f32, self.side_origin().1 / self.scale as f32),
             lines: screen.map(|s| s.text()).unwrap_or_default(),
             cols: grid.cols,
             rows: grid.rows,

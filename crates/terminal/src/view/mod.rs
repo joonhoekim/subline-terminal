@@ -199,8 +199,8 @@ pub struct View {
     prompt_lines: Vec<usize>,
     /// The scrollbar's thumb held, this far below its top (buffer pixels); when it goes away.
     bar_drag: Option<f32>,
-    /// The line between the picker's list and pane is being dragged.
-    split_drag: bool,
+    /// The list's right edge is being dragged.
+    edge_drag: bool,
     bar_until: Option<std::time::Instant>,
     /// A jump to a prompt waiting for the daemon's prompts: up, or down.
     pending_jump: Option<bool>,
@@ -296,7 +296,7 @@ impl View {
             find: None,
             prompt_lines: Vec::new(),
             bar_drag: None,
-            split_drag: false,
+            edge_drag: false,
             bar_until: None,
             pending_jump: None,
             scroller: scroll::Scroller::default(),
@@ -393,7 +393,6 @@ impl View {
     /// up while it shows, and the bars let go after they lingered.
     pub fn tick(&mut self) {
         self.reload();
-        self.ask_peek(true);
         self.ask_browse();
         if self.side_shown() > 0 {
             self.send(Request::List);
@@ -497,6 +496,38 @@ impl View {
         let pad = (self.config.padding * self.scale as f32) as f64;
         let side = if self.pane_left() > 0.0 { self.pane_left() as f64 - pad } else { 0.0 };
         bw as f64 - 2.0 * pad - side
+    }
+
+    /// The list's column across from a surface point, a fraction of one too.
+    fn side_col(&self, x: f64) -> f64 {
+        (x * self.scale - (self.config.padding * self.scale as f32) as f64) / self.fonts.cell_width as f64
+    }
+
+    /// A press on the list's right edge, or `slop` columns from it, takes it to drag.
+    fn edge_press(&mut self, (x, y): (f64, f64), slop: usize) -> bool {
+        let cols = self.side_cols();
+        let row = (y * self.scale - self.side_origin().1 as f64) / self.fonts.cell_height as f64;
+        let col = self.side_col(x);
+        self.edge_drag = cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop;
+        self.edge_drag
+    }
+
+    /// The edge dragged across: the list follows, the session keeps its size until let go.
+    fn edge_drag_to(&mut self, (x, _): (f64, f64)) {
+        let full = self.full_grid().cols as f64;
+        self.config.sidebar_width = (self.side_col(x) + 0.5).round().clamp(16.0, 60.0_f64.min(full - 40.0).max(16.0)) as f32;
+        self.changed();
+    }
+
+    /// The edge let go: the session takes the rest, and the width is written down.
+    fn edge_done(&mut self) {
+        self.edge_drag = false;
+        self.fit();
+        let width = self.config.sidebar_width as i64;
+        if !crate::settings::Settings::write("sessions.sidebar_width", toml_edit::Value::from(width)) {
+            eprintln!("subline-terminal: cannot write sessions.sidebar_width to {}", config::path().display());
+        }
+        self.changed();
     }
 
     /// The sidebar's place: where its first cell is, buffer pixels.
@@ -1071,22 +1102,6 @@ impl View {
     pub fn changed(&mut self) {
         self.dirty = true;
         self.out.push(Effect::Redraw);
-        self.ask_peek(false);
-    }
-
-    /// Asks for the chosen session's screen the picker shows when it wants another, or `again`
-    /// for what came since.
-    fn ask_peek(&mut self, again: bool) {
-        let grid = self.full_grid();
-        let Some(want) = self.picker.as_ref().and_then(|p| p.peek_wanted(grid.cols, grid.rows)) else {
-            self.peek_asked = None;
-            return;
-        };
-        if again || self.peek_asked.as_ref() != Some(&want) {
-            let (name, offset, rows) = want.clone();
-            self.peek_asked = Some(want);
-            self.send(Request::Peek { name, offset, rows });
-        }
     }
 
     /// A press on the sidebar's cell: the keys come to it, and a session pressed is shown here.
@@ -1097,54 +1112,6 @@ impl View {
             self.side_choose(choice);
         }
         self.changed();
-    }
-
-    /// A surface point on the picker's cells: the row and the column, fractions of a cell too.
-    fn picker_cell(&self, (x, y): (f64, f64)) -> (f64, f64) {
-        let l = self.layout();
-        ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64, (x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64)
-    }
-
-    /// Whether a surface point is on the chosen session's screen on the picker.
-    fn on_peek(&self, position: (f64, f64)) -> bool {
-        let (row, col) = self.picker_cell(position);
-        let grid = self.full_grid();
-        row >= 0.0 && col >= 0.0 && self.picker.as_ref().is_some_and(|p| p.on_peek(row as usize, col as usize, grid.cols, grid.rows))
-    }
-
-    /// A press on the line between the picker's list and pane, or `slop` columns from it, takes
-    /// it to drag.
-    fn split_press(&mut self, position: (f64, f64), slop: usize) -> bool {
-        let (row, col) = self.picker_cell(position);
-        let grid = self.full_grid();
-        self.split_drag = row >= 0.0 && col >= 0.0 && self.picker.as_ref().is_some_and(|p| p.on_split(row as usize, col as usize, grid.cols, grid.rows, slop));
-        self.split_drag
-    }
-
-    fn split_drag_to(&mut self, position: (f64, f64)) {
-        let (_, col) = self.picker_cell(position);
-        let cols = self.full_grid().cols;
-        if let Some(picker) = &mut self.picker {
-            picker.split_to(col, cols);
-        }
-        self.changed();
-    }
-
-    /// The line let go where it is: written down.
-    fn split_done(&mut self) {
-        self.split_drag = false;
-        if let Some(percent) = self.picker.as_ref().and_then(|p| p.split) {
-            self.write_split(percent);
-        }
-        self.changed();
-    }
-
-    fn write_split(&mut self, percent: f32) {
-        let percent = (percent * 10.0).round() / 10.0;
-        let value = if percent.fract() == 0.0 { toml_edit::Value::from(percent as i64) } else { toml_edit::Value::from(percent as f64) };
-        if !crate::settings::Settings::write("sessions.split", value) {
-            eprintln!("subline-terminal: cannot write sessions.split to {}", config::path().display());
-        }
     }
 
     fn set_title(&mut self) {
@@ -1270,13 +1237,8 @@ impl View {
                 }
             }
             Notice::Peek { name, screen } => {
-                if let Some((browsed, shown)) = self.browse.as_mut().filter(|(n, _)| *n == name) {
-                    *shown = screen.clone();
-                    let _ = browsed;
-                    self.changed();
-                }
-                if let Some(picker) = &mut self.picker {
-                    picker.peeked(name, screen);
+                if let Some((_, shown)) = self.browse.as_mut().filter(|(n, _)| *n == name) {
+                    *shown = screen;
                     self.changed();
                 }
             }
@@ -1362,7 +1324,6 @@ impl View {
                 self.palette.opacity = self.config.palette.opacity;
             }
             picker::Choice::OpenConfig => self.open_config_file(),
-            picker::Choice::Split(percent) => self.write_split(percent),
             picker::Choice::Settings => self.open_settings(),
             picker::Choice::Collapse => self.toggle_expanded(),
             picker::Choice::Close if current.is_some() => self.picker = None,
@@ -1827,7 +1788,7 @@ impl View {
             return;
         }
         self.config_stamp = stamp;
-        let (config, warnings) = config::Config::load();
+        let (mut config, warnings) = config::Config::load();
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", config::path().display());
         }
@@ -1840,8 +1801,8 @@ impl View {
         let wrap = (config.wrap != self.config.wrap).then_some(!config.wrap);
         self.palette = config.palette.clone();
         lang::set(lang::resolve(&config.language));
-        if let Some(picker) = self.picker.as_mut().filter(|_| !self.split_drag) {
-            picker.split = Some(config.split);
+        if self.edge_drag {
+            config.sidebar_width = self.config.sidebar_width;
         }
         self.config = config;
         self.send_colors();
@@ -2177,7 +2138,7 @@ impl View {
                     if b == mouse::Button::Left && !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
                         return;
                     }
-                    if self.picker.is_some() && b == mouse::Button::Left && self.split_press(position, 0) {
+                    if self.picker.is_none() && b == mouse::Button::Left && self.edge_press(position, 0) {
                         return;
                     }
                     if let Some((row, col)) = self.side_cell(position) {
@@ -2220,7 +2181,7 @@ impl View {
                     }
                 }
                 Pointer::Over => {}
-                Pointer::Motion if self.split_drag => self.split_drag_to(position),
+                Pointer::Motion if self.edge_drag => self.edge_drag_to(position),
                 Pointer::Motion if self.bar_drag.is_some() => self.bar_drag_to(position.1),
                 Pointer::Motion if self.along_drag.is_some() => self.along_drag_to(position.0),
                 Pointer::Motion => {
@@ -2232,7 +2193,7 @@ impl View {
                         self.select_to(position);
                     }
                 }
-                Pointer::Release(_) if self.split_drag => self.split_done(),
+                Pointer::Release(_) if self.edge_drag => self.edge_done(),
                 Pointer::Release(_) if self.bar_drag.take().is_some() || self.along_drag.take().is_some() => {
                     self.changed();
                 }
@@ -2255,13 +2216,6 @@ impl View {
                 Pointer::Axis { vertical, discrete, .. } if self.side_cell(position).is_some() => {
                     let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
                     self.list.scroll_side(lines);
-                    self.changed();
-                }
-                Pointer::Axis { vertical, discrete, .. } if self.on_peek(position) => {
-                    let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
-                    if let Some(picker) = &mut self.picker {
-                        picker.scroll_peek(-lines);
-                    }
                     self.changed();
                 }
                 Pointer::Axis { horizontal, vertical, .. } if self.max_hscroll() > 0.0 && (horizontal != 0.0 || self.modifiers.shift) => {
@@ -2312,7 +2266,7 @@ impl View {
         if self.bar_press(position) {
             return;
         }
-        if (self.picker.is_some() && self.split_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
+        if (self.picker.is_none() && self.edge_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
             self.finger = Some(Finger {
                 id,
                 start: position,
@@ -2356,8 +2310,8 @@ impl View {
             return self.menu_do(press);
         }
         let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
-        if self.split_drag {
-            return self.split_done();
+        if self.edge_drag {
+            return self.edge_done();
         }
         if self.bar_drag.take().is_some() || self.along_drag.take().is_some() {
             return self.changed();
@@ -2423,8 +2377,8 @@ impl View {
             }
             return;
         }
-        if self.split_drag && self.finger.as_ref().is_some_and(|f| f.id == id) {
-            return self.split_drag_to(position);
+        if self.edge_drag && self.finger.as_ref().is_some_and(|f| f.id == id) {
+            return self.edge_drag_to(position);
         }
         if self.bar_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
             return self.bar_drag_to(position.1);
@@ -2452,17 +2406,7 @@ impl View {
         let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
-        let start = f.start;
         if self.picker.is_some() {
-            // On the picker a finger moves only the chosen session's screen, pulled down to see
-            // what was above.
-            if self.on_peek(start) {
-                let lines = dy / (self.fonts.cell_height as f64 / self.scale as f64);
-                if let Some(picker) = &mut self.picker {
-                    picker.scroll_peek(lines);
-                }
-                self.changed();
-            }
             return;
         }
         if self.zoom != 1.0 {

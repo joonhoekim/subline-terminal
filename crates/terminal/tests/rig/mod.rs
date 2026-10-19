@@ -21,6 +21,9 @@ const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
 /// One rig at a time: several GPU compositors at once make timings meaningless.
 static ONE: Mutex<()> = Mutex::new(());
 
+/// The windows of most tests show the session alone, at the cells they count on.
+const SESSION_ALONE: &str = "sessions.sidebar = false\n";
+
 pub struct Rig {
     pub dir: PathBuf,
     subline: Child,
@@ -112,7 +115,7 @@ impl Rig {
             std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
-        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), "language = \"ko\"\n[prompt]\ntheme = \"shell\"\n").unwrap();
+        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n")).unwrap();
         let mut rig = Rig {
             dir: dir.clone(),
             subline: Command::new("true").spawn().unwrap(),
@@ -186,11 +189,13 @@ impl Rig {
         self.configure_raw(&format!("{lang}{text}\n[prompt]\ntheme = \"shell\"\n"));
     }
 
-    /// Writes the terminal's settings file as it is given.
+    /// Writes the terminal's settings file as it is given, the session alone in its windows
+    /// unless it says so.
     pub fn configure_raw(&self, text: &str) {
         let dir = self.dir.join("cfg/subline-terminal");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("config.toml"), text).unwrap();
+        let alone = if text.contains("sidebar") { "" } else { SESSION_ALONE };
+        std::fs::write(dir.join("config.toml"), format!("{alone}{text}")).unwrap();
     }
 
     /// A window: `subline-terminal ARGS`, once it has drawn.

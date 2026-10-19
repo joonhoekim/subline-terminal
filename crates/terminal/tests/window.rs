@@ -187,6 +187,7 @@ fn run_opens_a_session_of_the_program() {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn the_picker_attaches_on_a_tap() {
     let Some(mut rig) = Rig::start("picker") else { return };
     let mut first = rig.open(&["new", "kept"]);
@@ -394,6 +395,7 @@ fn ctrl_shift_w_closes_the_window_and_leaves_the_session() {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn ctrl_shift_r_renames_the_session() {
     let Some((rig, win)) = shell("before") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::R]);
@@ -406,6 +408,7 @@ fn ctrl_shift_r_renames_the_session() {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
     let Some((mut rig, win)) = shell("settings") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
@@ -512,6 +515,7 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn the_language_set_changes_the_words_at_once() {
     let Some((rig, win)) = shell("lang") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
@@ -1100,6 +1104,7 @@ fn state_of(rig: &Rig, name: &str) -> String {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn the_list_over_a_session_switches_this_window_or_opens_another() {
     let Some(mut rig) = Rig::start("list") else { return };
     let mut first = rig.open(&["new", "two"]);
@@ -1137,6 +1142,7 @@ fn the_list_over_a_session_switches_this_window_or_opens_another() {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
     let Some(mut rig) = Rig::start("buttons") else { return };
     let mut first = rig.open(&["new", "gone"]);
@@ -1165,6 +1171,7 @@ fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn ctrl_d_twice_ends_every_other_session() {
     let Some(mut rig) = Rig::start("others") else { return };
     for name in ["a", "b"] {
@@ -1185,6 +1192,7 @@ fn ctrl_d_twice_ends_every_other_session() {
 }
 
 #[test]
+#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn a_name_taken_stays_as_typed_to_be_mended() {
     let Some(mut rig) = Rig::start("taken") else { return };
     let mut first = rig.open(&["new", "taken"]);

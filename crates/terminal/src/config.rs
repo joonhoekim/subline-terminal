@@ -62,6 +62,9 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
 pub const STARTS: &[&str] = &["recent", "new"];
 
+/// Settings there were, read and left alone: files that have them stay without warnings.
+const RETIRED: &[&str] = &["sessions.split"];
+
 pub const KNOBS: &[Knob] = &[
     knob(
         "font",
@@ -120,13 +123,6 @@ pub const KNOBS: &[Knob] = &[
         "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)",
     ),
     knob(
-        "sessions.split",
-        Kind::Number { min: 20.0, max: 80.0 },
-        "45",
-        "%",
-        "Where the sessions list ends and the chosen one's pane begins, percent of the window's width (drag the line between them, or Alt+←→ and Alt+0 on the list)",
-    ),
-    knob(
         "sessions.sidebar",
         Kind::Bool,
         "true",
@@ -171,8 +167,6 @@ pub struct Config {
     /// Logical pixels.
     pub padding: f32,
     pub opacity: f32,
-    /// Percent of the width.
-    pub split: f32,
     pub sidebar: bool,
     /// Cells.
     pub sidebar_width: f32,
@@ -194,7 +188,6 @@ impl Default for Config {
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
-            split: 45.0,
             sidebar: true,
             sidebar_width: 28.0,
         }
@@ -274,7 +267,9 @@ impl Config {
         seen.sort_by_key(|(key, _)| key != "colors.theme");
         for (key, value) in seen {
             let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
-                warnings.push(format!("{key}: no such setting"));
+                if !RETIRED.contains(&key.as_str()) {
+                    warnings.push(format!("{key}: no such setting"));
+                }
                 continue;
             };
             if let Err(err) = config.set(knob, &value) {
@@ -296,7 +291,6 @@ impl Config {
                     "size" => self.size = v as f32,
                     "line_height" => self.line_height = v as f32,
                     "window.padding" => self.padding = v as f32,
-                    "sessions.split" => self.split = v as f32,
                     "sessions.sidebar_width" => self.sidebar_width = v as f32,
                     "window.opacity" => {
                         self.opacity = v as f32;
@@ -466,6 +460,7 @@ mod tests {
         assert_eq!(Config::parse("").0.start, "recent");
         assert_eq!(Config::parse("start = \"new\"\n").0.start, "new");
         assert_eq!(Config::parse("start = \"pick\"\n").0.start, "recent", "the old name");
+        assert!(Config::parse("[sessions]\nsplit = 20\n").1.is_empty(), "a retired setting says nothing");
         let (c, warnings) = Config::parse("start = \"list\"\n");
         assert_eq!((c.start.as_str(), warnings.len()), ("recent", 1));
     }
