@@ -1580,6 +1580,16 @@ impl View {
             Some(action @ (Action::NewWindow | Action::CloseWindow | Action::Paste | Action::FontBigger | Action::FontSmaller | Action::FontReset)) => {
                 self.perform(action);
             }
+            // Shown over a session, the list goes and the sidebar stays beside it; with none
+            // yet, the sidebar comes once one is chosen.
+            Some(Action::Sidebar) => {
+                self.toggle_sidebar(true);
+                if self.sidebar.is_some() && self.picker.as_ref().is_some_and(|p| p.current.is_some()) {
+                    self.picker = None;
+                    self.fit();
+                    self.set_title();
+                }
+            }
             _ => {
                 if let Some(choice) = self.picker.as_mut().and_then(|p| p.key(event, &m)) {
                     self.choose(choice);

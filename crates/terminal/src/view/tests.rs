@@ -290,3 +290,25 @@ fn beside_the_sidebar_a_program_that_ends_leaves_the_list_up() {
 fn info(name: &str) -> proto::SessionInfo {
     proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0 }
 }
+
+#[test]
+fn the_sidebar_key_works_over_the_list_too() {
+    let mut rig = Rig::new(Start::Pick);
+    rig.view.set_size((800, 400));
+    rig.view.notice(Notice::Sessions(vec![info("s")]));
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('B'));
+    assert!(rig.view.sidebar.is_some() && rig.view.picker.is_some(), "no session yet: the list stays");
+    rig.view.key(&key('B'));
+    assert!(rig.view.sidebar.is_none());
+
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let full = rig.view.grid().cols;
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    assert!(rig.view.picker.is_some());
+    rig.view.key(&key('B'));
+    assert!(rig.view.sidebar.is_some() && rig.view.picker.is_none(), "over a session: the list goes");
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::Resize(s) if s.cols < full)));
+}
