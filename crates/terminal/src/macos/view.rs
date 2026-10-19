@@ -354,7 +354,10 @@ impl TermView {
 
     /// `f` on this view's window, then what its view asked done.
     fn on_window(&self, f: impl FnOnce(&mut super::Window) + Send + 'static) {
-        super::window(self.ivars().borrow().id, f);
+        // Not borrowed through the call: what the view asks done borrows it again (the input
+        // method's cursor).
+        let id = self.ivars().borrow().id;
+        super::window(id, f);
     }
 
     pub fn metal_layer(&self) -> Option<Retained<CAMetalLayer>> {
