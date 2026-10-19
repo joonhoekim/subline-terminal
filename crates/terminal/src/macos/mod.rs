@@ -17,7 +17,7 @@ use std::{
     cell::RefCell,
     collections::BTreeMap,
     os::unix::net::{UnixListener, UnixStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -262,7 +262,11 @@ impl App {
             }
             Err(err) => {
                 eprintln!("subline-terminal: could not start {}: {err}", exe.display());
-                serve();
+                if let Ok(path) = app_socket()
+                    && let Claim::App(Some(listener)) = claim_at(&path, || false)
+                {
+                    serve(listener);
+                }
                 for w in self.windows.values_mut() {
                     w.view.reconnect();
                 }
@@ -528,19 +532,44 @@ fn app_socket() -> std::io::Result<PathBuf> {
 }
 
 /// The window to the app already up, when there is one; false when there is none.
-fn hand_over(start: &Start) -> bool {
-    let Ok(mut stream) = app_socket().and_then(UnixStream::connect) else { return false };
+fn hand_over(path: &Path, start: &Start) -> bool {
+    let Ok(mut stream) = UnixStream::connect(path) else { return false };
     use std::os::unix::ffi::OsStrExt;
     let env = std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=", v.as_bytes()].concat()).collect();
     let open = Open { words: words(start), cwd: std::env::current_dir().ok(), env };
     proto::write(&mut stream, &open).is_ok()
 }
 
+enum Claim {
+    HandedOver,
+    App(Option<UnixListener>),
+}
+
+/// This process becomes the app, its socket bound before any window opens, or it hands its window
+/// to the app already up.
+fn claim(start: &Start) -> Claim {
+    let Ok(path) = app_socket() else { return Claim::App(None) };
+    claim_at(&path, || hand_over(&path, start))
+}
+
+/// Of processes started together, one binds and the others find it bound: the check and the bind
+/// are one step under a lock beside the socket.
+fn claim_at(path: &Path, hand_over: impl FnOnce() -> bool) -> Claim {
+    use std::os::fd::AsRawFd;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock"));
+    if let Ok(file) = &lock {
+        // Safety: a descriptor of our own; the lock goes when the file is dropped.
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+    }
+    if hand_over() {
+        return Claim::HandedOver;
+    }
+    let _ = std::fs::remove_file(path);
+    Claim::App(UnixListener::bind(path).ok())
+}
+
 /// Windows other `subline-terminal`s hand over, opened as they come.
-fn serve() {
-    let Ok(path) = app_socket() else { return };
-    let _ = std::fs::remove_file(&path);
-    let Ok(listener) = UnixListener::bind(&path) else { return };
+fn serve(listener: UnixListener) {
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let Ok(Some(open)) = proto::read::<Open>(&mut stream) else { continue };
@@ -595,9 +624,10 @@ fn local_time() -> String {
 }
 
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
-    if hand_over(&start) {
-        return Ok(());
-    }
+    let listener = match claim(&start) {
+        Claim::HandedOver => return Ok(()),
+        Claim::App(listener) => listener,
+    };
     log_to_file();
     let reopen: Vec<Vec<String>> =
         std::env::var(REOPEN).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').map(str::to_owned).collect()).collect();
@@ -636,7 +666,9 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     });
     opened?;
     app(|_| {});
-    serve();
+    if let Some(listener) = listener {
+        serve(listener);
+    }
     probe::listen();
     notify::listen(mtm);
     after(core::TICK, tick);
@@ -644,4 +676,30 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     ns_app.run();
     drop(delegate);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn of_processes_started_together_one_becomes_the_app() {
+        let dir = std::env::temp_dir().join(format!("subline-terminal-claim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("app.sock");
+        let claims: Vec<Claim> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || claim_at(&path, || UnixStream::connect(&path).is_ok()))
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .collect();
+        let apps = claims.iter().filter(|c| matches!(c, Claim::App(Some(_)))).count();
+        let handed = claims.iter().filter(|c| matches!(c, Claim::HandedOver)).count();
+        assert_eq!((apps, handed), (1, 7));
+        drop(claims);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
