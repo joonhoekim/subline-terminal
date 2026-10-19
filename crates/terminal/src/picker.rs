@@ -476,6 +476,16 @@ impl Picker {
         self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::previewing)
     }
 
+    #[cfg(test)]
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// The settings await a key to write down: every key goes to them.
+    pub fn recording(&self) -> bool {
+        self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::recording)
+    }
+
     pub fn screen(&self, cols: u16, rows: u16) -> Screen {
         let canvas = self.draw(cols, rows);
         let (cols, rows) = (canvas.cols, canvas.rows);

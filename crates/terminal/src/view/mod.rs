@@ -1249,30 +1249,19 @@ impl View {
     }
 
     pub fn key(&mut self, event: &Key) {
-        let m = self.modifiers;
         if self.menu.take().is_some() {
             self.changed();
         }
-        if let Some(picker) = &mut self.picker {
-            // The keys that open a page go to it while the overlay is up.
-            let page = match self.config.keys.action(event.keysym, &m) {
-                Some(bindings::Action::OpenConfig) => Some(picker::Tab::Settings),
-                Some(bindings::Action::Sessions | bindings::Action::PickSession) => Some(picker::Tab::Sessions),
-                _ => None,
-            };
-            if let Some(tab) = page {
-                if picker.tab != tab {
-                    picker.show(tab);
-                }
-            } else if let Some(choice) = picker.key(event, &m) {
-                self.choose(choice);
-            }
-            self.preview_kept();
-            self.changed();
-            return;
+        let action = self.action(event.keysym);
+        if self.picker.is_some() {
+            return self.picker_key(event, action);
         }
-        let action = self.config.keys.action(event.keysym, &m);
         if self.find.is_some() && action != Some(bindings::Action::Find) {
+            if let Some(action) = action
+                && self.perform(action)
+            {
+                return;
+            }
             return self.find_key(event);
         }
         if let Some(action) = action
@@ -1281,6 +1270,49 @@ impl View {
             return;
         }
         self.key_to_session(event);
+    }
+
+    /// The terminal's own key `sym` is with the modifiers held, unless the settings await a key
+    /// to write down.
+    fn action(&self, sym: Keysym) -> Option<bindings::Action> {
+        if self.picker.as_ref().is_some_and(picker::Picker::recording) {
+            return None;
+        }
+        self.config.keys.action(sym, &self.modifiers)
+    }
+
+    /// Whether `sym` with `m` held is one of the terminal's own keys here, or the settings await
+    /// it: the window keeps the others for the system.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn takes_key(&self, sym: Keysym, m: &Modifiers) -> bool {
+        self.picker.as_ref().is_some_and(picker::Picker::recording) || self.config.keys.action(sym, m).is_some()
+    }
+
+    /// A key on the overlay: the terminal's keys that make sense over it, the overlay's own
+    /// otherwise.
+    fn picker_key(&mut self, event: &Key, action: Option<bindings::Action>) {
+        use bindings::Action;
+        let m = self.modifiers;
+        match action {
+            Some(Action::OpenConfig | Action::Sessions | Action::PickSession) => {
+                let tab = if action == Some(Action::OpenConfig) { picker::Tab::Settings } else { picker::Tab::Sessions };
+                if let Some(picker) = &mut self.picker
+                    && picker.tab != tab
+                {
+                    picker.show(tab);
+                }
+            }
+            Some(action @ (Action::NewWindow | Action::CloseWindow | Action::Paste | Action::FontBigger | Action::FontSmaller | Action::FontReset)) => {
+                self.perform(action);
+            }
+            _ => {
+                if let Some(choice) = self.picker.as_mut().and_then(|p| p.key(event, &m)) {
+                    self.choose(choice);
+                }
+            }
+        }
+        self.preview_kept();
+        self.changed();
     }
 
     /// Does what a key of the terminal's own asks; false leaves the key to the program.
@@ -1402,7 +1434,7 @@ impl View {
 
     /// A key held down, repeating; the terminal's own keys repeat as pressed.
     pub fn key_repeat(&mut self, event: &Key) {
-        if self.picker.is_some() || self.config.keys.action(event.keysym, &self.modifiers).is_some() {
+        if self.picker.is_some() || self.action(event.keysym).is_some() {
             return self.key(event);
         }
         self.key_as(event, keys::Kind::Repeat);
@@ -1588,7 +1620,8 @@ impl View {
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
     /// asked for them (an end bracket in the text is dropped so it cannot end them early).
     pub fn paste(&mut self, text: String) {
-        let bracketed = self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
+        let to_session = self.picker.is_none() && self.find.is_none();
+        let bracketed = to_session && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
         let text = text.replace("\r\n", "\r").replace('\n', "\r");
         let bytes = if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace("\x1b[201~", "")) } else { text };
         self.typed(bytes.into_bytes());

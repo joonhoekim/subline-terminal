@@ -174,3 +174,51 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     assert!(rig.view.moving(), "it slides on");
     assert!(rig.view.selection.is_none() && rig.view.menu.is_none(), "no tap, no hold");
 }
+
+fn ctrl_shift() -> Modifiers {
+    Modifiers { ctrl: true, shift: true, ..Modifiers::default() }
+}
+
+#[test]
+fn the_terminals_keys_work_over_the_sessions_list_and_paste_into_its_search() {
+    let mut rig = Rig::new(Start::Pick);
+    rig.view.set_size((800, 400));
+    rig.view.effects();
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('N'));
+    assert!(rig.requests().contains(&Request::Cwd), "a new window");
+    rig.view.key(&key('V'));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(Selection::Clipboard))));
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.paste("ab".into());
+    let picker = rig.view.picker.as_ref().expect("the list stays");
+    assert_eq!(picker.query(), "ab");
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('W'));
+    assert!(rig.view.exited());
+}
+
+#[test]
+fn the_terminals_keys_work_while_finding_and_paste_into_what_is_found() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes { bracketed_paste: true, ..Modes::default() });
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('F'));
+    rig.view.key(&key('V'));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(Selection::Clipboard))));
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.paste("ab".into());
+    assert_eq!(rig.view.find.as_ref().map(|f| f.query.as_str()), Some("ab"), "not bracketed, not the letter V");
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('W'));
+    assert!(rig.view.exited());
+    assert!(rig.inputs().is_empty(), "nothing typed to the session");
+}
+
+#[test]
+fn a_key_not_the_terminals_is_left_to_the_window_system() {
+    let rig = Rig::new(Start::New(None));
+    let cmd = Modifiers { logo: true, ..Modifiers::default() };
+    assert!(rig.view.takes_key(Keysym::C, &ctrl_shift()));
+    assert!(!rig.view.takes_key(Keysym::t, &cmd));
+}

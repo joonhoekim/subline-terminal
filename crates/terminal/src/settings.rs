@@ -480,6 +480,11 @@ impl Settings {
         self.gallery.as_ref().is_some_and(|g| g.preview)
     }
 
+    /// A key is awaited, to be written as a key's combination.
+    pub fn recording(&self) -> bool {
+        self.recording
+    }
+
     fn gallery_key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let g = self.gallery.as_mut()?;
         let last = g.found().len().saturating_sub(1);
