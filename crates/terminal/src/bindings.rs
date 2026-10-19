@@ -27,6 +27,11 @@ pub enum Action {
     ToggleWrap,
     Sessions,
     Sidebar,
+    NextSession,
+    PreviousSession,
+    NewSession,
+    /// The nth session of the list, from 1.
+    GoTo(u8),
 }
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
@@ -41,10 +46,10 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (
         Action::Sessions,
         "sessions",
-        "Shows the sessions over this one: Enter shows the one chosen here, Shift+Enter in a new window, Esc comes back",
+        "Gives the sessions beside the terminal the keys, to find and choose one (over the session when they are collapsed); Esc gives them back",
         &["Ctrl+Shift+L"],
     ),
-    (Action::PickSession, "pick-session", "The same list as sessions", &["Ctrl+Shift+O"]),
+    (Action::PickSession, "pick-session", "The same as sessions", &["Ctrl+Shift+O"]),
     (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W"]),
     (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
     (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
@@ -58,7 +63,19 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
-    (Action::Sidebar, "sidebar", "Shows the sessions beside the terminal, or hides them: a press on one shows it here", &["Ctrl+Shift+B"]),
+    (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
+    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab", "Ctrl+PageDown"]),
+    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
+    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
+    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &[]),
+    (Action::GoTo(2), "session-2", "The second", &[]),
+    (Action::GoTo(3), "session-3", "The third", &[]),
+    (Action::GoTo(4), "session-4", "The fourth", &[]),
+    (Action::GoTo(5), "session-5", "The fifth", &[]),
+    (Action::GoTo(6), "session-6", "The sixth", &[]),
+    (Action::GoTo(7), "session-7", "The seventh", &[]),
+    (Action::GoTo(8), "session-8", "The eighth", &[]),
+    (Action::GoTo(9), "session-9", "The ninth", &[]),
 ];
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says: on macOS
@@ -74,10 +91,10 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (
         Action::Sessions,
         "sessions",
-        "Shows the sessions over this one: Enter shows the one chosen here, Shift+Enter in a new window, Esc comes back",
+        "Gives the sessions beside the terminal the keys, to find and choose one (over the session when they are collapsed); Esc gives them back",
         &["Ctrl+Shift+L", "Cmd+L"],
     ),
-    (Action::PickSession, "pick-session", "The same list as sessions", &["Ctrl+Shift+O"]),
+    (Action::PickSession, "pick-session", "The same as sessions", &["Ctrl+Shift+O"]),
     (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W", "Cmd+W"]),
     (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
     (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
@@ -91,7 +108,19 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
-    (Action::Sidebar, "sidebar", "Shows the sessions beside the terminal, or hides them: a press on one shows it here", &["Ctrl+Shift+B"]),
+    (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
+    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab", "Ctrl+PageDown"]),
+    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
+    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
+    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Cmd+1"]),
+    (Action::GoTo(2), "session-2", "The second", &["Cmd+2"]),
+    (Action::GoTo(3), "session-3", "The third", &["Cmd+3"]),
+    (Action::GoTo(4), "session-4", "The fourth", &["Cmd+4"]),
+    (Action::GoTo(5), "session-5", "The fifth", &["Cmd+5"]),
+    (Action::GoTo(6), "session-6", "The sixth", &["Cmd+6"]),
+    (Action::GoTo(7), "session-7", "The seventh", &["Cmd+7"]),
+    (Action::GoTo(8), "session-8", "The eighth", &["Cmd+8"]),
+    (Action::GoTo(9), "session-9", "The ninth", &["Cmd+9"]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,6 +265,8 @@ impl Combo {
         if (self.ctrl, self.shift, self.alt, self.logo) != (m.ctrl, m.shift, m.alt, m.logo) {
             return false;
         }
+        // Shift+Tab arrives as ISO_Left_Tab.
+        let sym = if sym == Keysym::ISO_Left_Tab { Keysym::Tab } else { sym };
         let lower = |k: Keysym| k.key_char().map(|c| c.to_lowercase().next().unwrap_or(c));
         if sym == self.key || (lower(sym).is_some() && lower(sym) == lower(self.key)) {
             return true;

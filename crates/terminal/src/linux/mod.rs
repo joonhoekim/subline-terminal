@@ -441,7 +441,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("subline-terminal: {}: {w}", config::path().display());
     }
     let start = match start {
-        Start::Chosen if config.start == "pick" => Start::Pick,
+        Start::Chosen if config.start == "recent" => Start::Pick,
         Start::Chosen => Start::New(None),
         start => start,
     };

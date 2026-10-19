@@ -222,9 +222,20 @@ pub struct View {
     picker: Option<picker::Picker>,
     /// The session's screen last asked for to show on the picker.
     peek_asked: Option<(String, usize, u16)>,
-    /// The sessions beside the terminal, and whether the keys go to them.
-    sidebar: Option<picker::Picker>,
+    /// The sessions at the window's left.
+    list: picker::Picker,
+    /// The list beside the session; false, the session maximized. Each window's own.
+    expanded: bool,
+    /// The list over the session for now (collapsed or narrow), until the keys go back.
+    drawer: bool,
+    /// The keys go to the list.
     side_focus: bool,
+    /// The session the list's chosen one is looked at in for now, and its screen once peeked.
+    browse: Option<(String, Option<Screen>)>,
+    /// The session shown ended, with this code: its last screen stays under a bar.
+    ended: Option<Option<i32>>,
+    /// The window waits for the sessions to choose the one it starts on.
+    starting: bool,
     /// This program's file, and its size and time when it started.
     exe: (std::path::PathBuf, String),
     exit: bool,
@@ -243,7 +254,7 @@ pub struct View {
 impl View {
     pub fn new(start: Start, config: config::Config, daemon: UnixStream, size: (u32, u32)) -> Self {
         let font_size = config.size;
-        let sidebar = config.sidebar.then(picker::Picker::default);
+        let expanded = config.sidebar;
         Self {
             daemon,
             start: Some(start),
@@ -298,8 +309,13 @@ impl View {
             wheel: 0.0,
             picker: None,
             peek_asked: None,
-            sidebar,
+            list: picker::Picker::default(),
+            expanded,
+            drawer: false,
             side_focus: false,
+            browse: None,
+            ended: None,
+            starting: false,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
             preedit: String::new(),
@@ -378,7 +394,8 @@ impl View {
     pub fn tick(&mut self) {
         self.reload();
         self.ask_peek(true);
-        if self.side_cols() > 0 {
+        self.ask_browse();
+        if self.side_shown() > 0 {
             self.send(Request::List);
         }
         if self.scrollbar().is_some() {
@@ -446,14 +463,22 @@ impl View {
         l
     }
 
-    /// Cells the sidebar takes at the left: none when it is off, or the window has no room
-    /// for it and 40 cells of terminal.
+    /// Cells the sidebar takes at the left: none when it is collapsed, or the window has no
+    /// room for it and 40 cells of terminal.
     fn side_cols(&self) -> usize {
-        if self.sidebar.is_none() {
+        if !self.expanded {
             return 0;
         }
         let w = self.config.sidebar_width as usize;
         if self.full_grid().cols as usize >= w + 40 { w } else { 0 }
+    }
+
+    /// Cells the list is drawn in at the left: beside the session, or over it as a drawer.
+    fn side_shown(&self) -> usize {
+        match self.side_cols() {
+            0 if self.drawer => (self.config.sidebar_width as usize).min(self.full_grid().cols as usize),
+            cols => cols,
+        }
     }
 
     /// Where the session's pane begins across, buffer pixels: right of the sidebar, else the
@@ -482,7 +507,7 @@ impl View {
 
     /// The sidebar's cell at a surface point, when it is shown there and the list is not over it.
     fn side_cell(&self, (x, y): (f64, f64)) -> Option<(usize, usize)> {
-        let cols = self.side_cols();
+        let cols = self.side_shown();
         if cols == 0 || self.picker.is_some() {
             return None;
         }
@@ -495,7 +520,7 @@ impl View {
 
     fn base_layout(&self) -> Layout {
         let shift = match (&self.screen, &self.picker) {
-            (Some(screen), None) => (self.scroller.px - screen.offset as f64 * self.fonts.cell_height as f64) as f32,
+            (Some(screen), None) if self.browse.is_none() => (self.scroller.px - screen.offset as f64 * self.fonts.cell_height as f64) as f32,
             _ => 0.0,
         };
         let pad = self.config.padding * self.scale as f32;
@@ -526,11 +551,9 @@ impl View {
             let cwd = self.cwd();
             let request = match start {
                 Start::Chosen => unreachable!("chosen when the window opens"),
+                // The session to start on is chosen once the sessions are known.
                 Start::Pick => {
-                    let mut picker = picker::Picker::default();
-                    picker.split = Some(self.config.split);
-                    self.picker = Some(picker);
-                    self.set_title();
+                    self.starting = true;
                     Request::List
                 }
                 Start::New(name) => Request::New { name, size, cwd },
@@ -558,6 +581,57 @@ impl View {
         let margin = 2.0 * self.config.padding * self.scale as f32;
         let rect = (bw as f32 - w - margin, bh as f32 - h - margin, w, h);
         Some(Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true, alpha: 1.0 })
+    }
+
+    /// Along the pane's bottom: the session looked at, or the session shown ended and the
+    /// button to clear it away.
+    fn pane_bar(&self) -> Option<Vec<Label>> {
+        if self.picker.is_some() {
+            return None;
+        }
+        let t = lang::t();
+        let (text, button) = match (&self.browse, self.ended) {
+            (Some((name, _)), _) => ((t.browse_bar)(name), None),
+            (None, Some(code)) => ((t.ended_bar)(code), Some(t.dismiss.to_owned())),
+            _ => return None,
+        };
+        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let (bw, bh) = self.buffer_size();
+        let pad = self.config.padding * self.scale as f32;
+        let left = self.pane_left().max(pad);
+        let h = (ch * 1.6).round();
+        let rect = (left, bh as f32 - h - pad, bw as f32 - left - pad, h);
+        let p = &self.palette;
+        let mut out = vec![Label {
+            text,
+            rect,
+            bg: if button.is_some() { p.rgb(proto::Color::Indexed(1)) } else { p.cursor },
+            fg: p.background,
+            bold: true,
+            alpha: 0.95,
+        }];
+        if let Some(words) = button {
+            let w = (unicode_width::UnicodeWidthStr::width(words.as_str()) as f32 + 2.0) * cw;
+            out.push(Label {
+                text: words,
+                rect: (rect.0 + rect.2 - w - cw, rect.1 + 0.2 * h, w, 0.6 * h),
+                bg: p.background,
+                fg: p.foreground,
+                bold: true,
+                alpha: 1.0,
+            });
+        }
+        Some(out)
+    }
+
+    /// A press on the pane's bar's button: the ended session cleared away.
+    fn pane_bar_press(&mut self, at: (f64, f64)) -> bool {
+        let Some(button) = self.pane_bar().and_then(|l| l.into_iter().nth(1)) else { return false };
+        if !self.inside(at, button.rect) {
+            return false;
+        }
+        self.dismiss();
+        true
     }
 
     /// The title bar the window draws itself with `window.decorations = "client"`, buffer pixels.
@@ -591,7 +665,12 @@ impl View {
 
     fn labels(&self) -> Vec<Label> {
         let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
-        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.find_bar()).chain(self.menu_labels()).collect()
+        bar.chain(self.scrollbar_labels())
+            .chain(self.badge())
+            .chain(self.find_bar())
+            .chain(self.pane_bar().into_iter().flatten())
+            .chain(self.menu_labels())
+            .collect()
     }
 
     fn menu_labels(&self) -> Vec<Label> {
@@ -902,7 +981,7 @@ impl View {
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
-        let side_keys = self.side_focus && self.side_cols() > 0 && self.picker.is_none();
+        let side_keys = self.side_focus && self.side_shown() > 0 && self.picker.is_none();
         if let Some(c) = self.screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.offset == 0 && !side_keys) {
             let s = self.scale as f32;
             let x = (layout.origin.0 + c.col as f32 * layout.cell.0) / s;
@@ -927,9 +1006,8 @@ impl View {
             screen
         };
         let picked = self.picker.as_ref().map(|p| surface(p.screen(grid.cols, grid.rows)));
-        let side_cols = self.side_cols();
-        let side =
-            self.sidebar.as_ref().filter(|_| side_cols > 0 && picked.is_none()).map(|s| surface(s.side_screen(side_cols as u16, grid.rows, self.side_focus)));
+        let side_cols = self.side_shown();
+        let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.list.side_screen(side_cols as u16, grid.rows, self.side_focus)));
         // The sidebar has the keys: the input method composes on its search line.
         if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys) {
             let (s, (ox, oy), l) = (self.scale as f32, self.side_origin(), self.base_layout());
@@ -939,9 +1017,11 @@ impl View {
                 self.out.push(Effect::ImeCursor(rect));
             }
         }
-        let screen = picked.as_ref().or(self.screen.as_ref());
-        let selected = self.selection.filter(|_| picked.is_none()).zip(screen).map(|(sel, screen)| sel.span(screen));
-        let found = self.find.as_ref().zip(screen.filter(|_| picked.is_none())).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
+        let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
+        let live = picked.is_none() && self.browse.is_none();
+        let screen = picked.as_ref().or(browsed).or(self.screen.as_ref().filter(|_| self.browse.is_none()));
+        let selected = self.selection.filter(|_| live).zip(screen).map(|(sel, screen)| sel.span(screen));
+        let found = self.find.as_ref().zip(screen.filter(|_| live)).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
         let sharp = self.sharp && self.pinch.is_none() && self.zoom != 1.0;
         let left = self.pane_left();
         let (layout, view) = if sharp {
@@ -966,7 +1046,8 @@ impl View {
             let l = self.base_layout();
             scene::Layout { origin: self.side_origin(), shift: 0.0, ..l }
         };
-        let focused = self.focused && !(self.side_focus && side.is_some());
+        let focused = self.focused && !(self.side_focus && side.is_some()) && self.browse.is_none();
+        let over = self.side_cols() == 0;
         let content = scene::Content {
             screen,
             size,
@@ -978,7 +1059,7 @@ impl View {
             found: &found,
             view,
             labels: &labels,
-            side: side.as_ref().map(|s| (s, side_layout, if side_keys { self.preedit.as_str() } else { "" })),
+            side: side.as_ref().map(|s| (s, side_layout, if side_keys { self.preedit.as_str() } else { "" }, over)),
         };
         let frame = scene::build(atlas, texture, &mut self.fonts, &self.palette, &content);
         self.frames += 1;
@@ -1010,9 +1091,9 @@ impl View {
 
     /// A press on the sidebar's cell: the keys come to it, and a session pressed is shown here.
     fn side_tap(&mut self, row: usize, col: usize) {
-        let (cols, rows, shift) = (self.side_cols() as u16, self.full_grid().rows, self.modifiers.shift);
+        let (cols, rows, shift) = (self.side_shown() as u16, self.full_grid().rows, self.modifiers.shift);
         self.side_focus = true;
-        if let Some(choice) = self.sidebar.as_mut().and_then(|s| s.side_tap(row, col, cols, rows, shift)) {
+        if let Some(choice) = self.list.side_tap(row, col, cols, rows, shift) {
             self.side_choose(choice);
         }
         self.changed();
@@ -1113,14 +1194,13 @@ impl View {
                 if let Some(current) = self.picker.as_mut().and_then(|p| p.current.as_mut()) {
                     current.clone_from(&name);
                 }
-                if let Some(side) = &mut self.sidebar {
-                    side.current = Some(name.clone());
-                    side.side_follow();
-                    if !self.side_focus {
-                        side.choose_current();
-                    }
-                    self.send(Request::List);
+                self.list.current = Some(name.clone());
+                self.list.side_follow();
+                if !self.side_focus {
+                    self.list.choose_current();
                 }
+                (self.ended, self.browse) = (None, None);
+                self.send(Request::List);
                 self.name = name;
                 self.set_title();
             }
@@ -1128,51 +1208,29 @@ impl View {
                 self.title = title;
                 self.set_title();
             }
-            // The session shown ended (from the list over it): the list stays, for another.
-            // Beside the sidebar too: the list comes over the window.
-            Notice::Exited { .. } if self.picker.is_some() || self.side_cols() > 0 => {
-                let name = std::mem::take(&mut self.name);
-                self.send(Request::Kill { name });
-                self.screen = None;
-                self.title.clear();
-                if let Some(side) = &mut self.sidebar {
-                    side.current = None;
-                }
-                match &mut self.picker {
-                    Some(picker) => picker.current = None,
-                    None => self.sessions(),
-                }
-                self.send(Request::List);
-                self.set_title();
-            }
+            // The session shown ended: its last screen stays under a bar until another is
+            // chosen or it is cleared away.
             Notice::Exited { code } => {
-                // The program ending here is the session's end: it is not kept in the list.
-                let name = self.name.clone();
-                eprintln!("subline-terminal: the program of {name} ended ({code:?}): the window closes");
-                self.send(Request::Kill { name });
-                self.exit = true;
+                self.ended = Some(code);
+                self.send(Request::List);
+                self.changed();
             }
             Notice::Sessions(sessions) => {
-                if let Some(side) = &mut self.sidebar {
-                    side.set_sessions(sessions.clone());
-                    if !self.side_focus {
-                        side.choose_current();
-                    }
-                    self.changed();
+                self.list.set_sessions(sessions.clone());
+                if !self.side_focus {
+                    self.list.choose_current();
                 }
                 if let Some(picker) = &mut self.picker {
                     picker.set_sessions(sessions);
-                    if !picker.worth_showing() {
-                        self.choose(picker::Choice::New(None));
-                    }
-                    self.changed();
                 }
+                if std::mem::take(&mut self.starting) {
+                    self.go_recent(None);
+                }
+                self.changed();
             }
             // Refused while choosing (a name taken): told on the list.
             Notice::Error(err) if self.picker.is_none() && self.side_focus => {
-                if let Some(side) = &mut self.sidebar {
-                    side.error(err);
-                }
+                self.list.error(err);
                 self.changed();
             }
             Notice::Error(err) if self.picker.is_some() => {
@@ -1212,6 +1270,11 @@ impl View {
                 }
             }
             Notice::Peek { name, screen } => {
+                if let Some((browsed, shown)) = self.browse.as_mut().filter(|(n, _)| *n == name) {
+                    *shown = screen.clone();
+                    let _ = browsed;
+                    self.changed();
+                }
                 if let Some(picker) = &mut self.picker {
                     picker.peeked(name, screen);
                     self.changed();
@@ -1300,6 +1363,8 @@ impl View {
             }
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Split(percent) => self.write_split(percent),
+            picker::Choice::Settings => self.open_settings(),
+            picker::Choice::Collapse => self.toggle_expanded(),
             picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,
         }
@@ -1341,7 +1406,7 @@ impl View {
 
     /// What `subline-terminal` is given to show this window again: its session, or the picker.
     pub fn reopen_args(&self) -> Vec<String> {
-        match self.name.is_empty() || self.picker.is_some() {
+        match self.name.is_empty() {
             true => vec!["pick".to_owned()],
             false => vec!["attach".to_owned(), self.name.clone()],
         }
@@ -1389,38 +1454,32 @@ impl View {
         }
     }
 
-    /// The sidebar shown or hidden, and written down when `write`.
-    fn toggle_sidebar(&mut self, write: bool) {
-        self.side_focus = false;
-        if self.sidebar.take().is_none() {
-            let mut side = picker::Picker::default();
-            side.current = Some(self.name.clone()).filter(|n| !n.is_empty());
-            self.sidebar = Some(side);
-            self.send(Request::List);
-        }
-        if write && !crate::settings::Settings::write("sessions.sidebar", toml_edit::Value::from(self.sidebar.is_some())) {
-            eprintln!("subline-terminal: cannot write sessions.sidebar to {}", config::path().display());
-        }
+    /// The sidebar collapsed, the session alone, or brought back beside it.
+    fn toggle_expanded(&mut self) {
+        self.expanded = !self.expanded;
+        self.side_unfocus();
         self.fit();
         self.changed();
     }
 
-    /// The keys to the sidebar, to search it and choose.
+    /// The keys to the list, to search it and choose; over the session when it is collapsed.
     fn side_focus(&mut self) {
+        self.drawer = self.side_cols() == 0;
         self.side_focus = true;
+        self.list.side_follow();
+        self.send(Request::List);
         self.changed();
     }
 
-    /// The keys back to the terminal; the sidebar marks the session shown.
+    /// The keys back to the session; the list marks the session shown, and what was looked
+    /// at goes.
     fn side_unfocus(&mut self) {
-        self.side_focus = false;
-        if let Some(side) = &mut self.sidebar {
-            side.choose_current();
-        }
+        (self.side_focus, self.drawer, self.browse) = (false, false, None);
+        self.list.choose_current();
         self.changed();
     }
 
-    /// What was chosen on the sidebar: as on the list, but the sidebar stays.
+    /// What was chosen on the list: as on the list over the window, but the list stays.
     fn side_choose(&mut self, choice: picker::Choice) {
         use picker::Choice;
         match choice {
@@ -1430,21 +1489,41 @@ impl View {
                 self.side_unfocus();
                 self.choose(c);
             }
+            Choice::Settings => self.open_settings(),
+            Choice::Collapse => self.toggle_expanded(),
             c => self.choose(c),
+        }
+        self.follow_browse();
+    }
+
+    /// While the list has the keys, the session chosen on it is looked at, not attached, until
+    /// it is taken up or the keys go back.
+    fn follow_browse(&mut self) {
+        let chosen = self.list.chosen_name().filter(|n| self.side_focus && *n != self.name);
+        if chosen.as_ref() == self.browse.as_ref().map(|(n, _)| n) {
+            return;
+        }
+        self.browse = chosen.map(|n| (n, None));
+        self.ask_browse();
+        self.changed();
+    }
+
+    /// The session looked at, asked for again.
+    fn ask_browse(&mut self) {
+        if let Some((name, _)) = &self.browse {
+            let (name, rows) = (name.clone(), self.grid().rows);
+            self.send(Request::Peek { name, offset: 0, rows });
         }
     }
 
-    /// A key while the sidebar has them: the terminal's keys that make sense there, the
-    /// sidebar's own otherwise.
+    /// A key while the list has them: the terminal's keys that make sense there, the list's own
+    /// otherwise.
     fn side_key(&mut self, event: &Key, action: Option<bindings::Action>) {
         use bindings::Action;
         let m = self.modifiers;
         match action {
-            Some(Action::Sidebar) => self.toggle_sidebar(true),
-            Some(Action::Sessions | Action::PickSession) => {
-                self.side_unfocus();
-                self.sessions();
-            }
+            Some(Action::Sidebar) => self.toggle_expanded(),
+            Some(Action::Sessions | Action::PickSession) => {}
             Some(
                 action @ (Action::OpenConfig
                 | Action::NewWindow
@@ -1452,36 +1531,77 @@ impl View {
                 | Action::Paste
                 | Action::FontBigger
                 | Action::FontSmaller
-                | Action::FontReset),
+                | Action::FontReset
+                | Action::NewSession
+                | Action::NextSession
+                | Action::PreviousSession
+                | Action::GoTo(_)),
             ) => {
                 self.perform(action);
             }
-            // The list's pages: the settings, over the window.
-            _ if m.ctrl && matches!(event.keysym, Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Page_Up | Keysym::Page_Down) => {
-                self.side_unfocus();
-                self.perform(Action::OpenConfig);
-            }
             _ => {
-                if let Some(side) = &mut self.sidebar {
-                    side.side_follow();
-                }
-                if let Some(choice) = self.sidebar.as_mut().and_then(|s| s.key(event, &m)) {
+                self.list.side_follow();
+                if let Some(choice) = self.list.key(event, &m) {
                     self.side_choose(choice);
                 }
+                self.follow_browse();
             }
         }
         self.changed();
     }
 
-    /// Back to choosing, leaving the session running.
-    /// The sessions over the one shown, which stays attached until another is chosen.
-    fn sessions(&mut self) {
-        let mut picker = if self.name.is_empty() { picker::Picker::default() } else { picker::Picker::over(&self.name) };
-        picker.split = Some(self.config.split);
-        self.picker = Some(picker);
+    /// The settings' page left for the sessions' (its tab, ^Tab): the list beside the session
+    /// has the keys.
+    fn page_left(&mut self) {
+        if self.picker.as_ref().is_some_and(|p| p.tab == picker::Tab::Sessions) {
+            self.picker = None;
+            self.set_title();
+            self.side_focus();
+        }
+    }
+
+    /// The settings over the window.
+    fn open_settings(&mut self) {
+        self.side_unfocus();
+        let mut page = picker::Picker::over(&self.name);
+        page.show(picker::Tab::Settings);
+        self.picker = Some(page);
         self.set_title();
-        self.send(Request::List);
         self.changed();
+    }
+
+    /// The session to start on, or the one to go to when `gone` is cleared away: the one used
+    /// last that no window shows, else a new one.
+    fn go_recent(&mut self, gone: Option<&str>) {
+        let recent = self
+            .list
+            .sessions
+            .iter()
+            .filter(|s| s.ended.is_none() && s.attached == 0 && Some(s.name.as_str()) != gone)
+            .max_by_key(|s| s.active_ms)
+            .map(|s| s.name.clone());
+        self.choose(match recent {
+            Some(name) => picker::Choice::Attach(name),
+            None => picker::Choice::New(None),
+        });
+    }
+
+    /// The session shown, ended, cleared away: another comes in its place.
+    fn dismiss(&mut self) {
+        let name = self.name.clone();
+        self.send(Request::Kill { name: name.clone() });
+        self.go_recent(Some(&name));
+    }
+
+    /// The sessions running, in the list's order: another by `by` from the one shown.
+    fn step_session(&mut self, by: isize) {
+        let running = self.list.running();
+        if running.is_empty() {
+            return;
+        }
+        let at = running.iter().position(|n| *n == self.name).map_or(0, |i| i as isize);
+        let to = (at + by).rem_euclid(running.len() as isize) as usize;
+        self.choose(picker::Choice::Attach(running[to].clone()));
     }
 
     /// A desktop notification for what the program asked, while the window is not looked at.
@@ -1558,8 +1678,15 @@ impl View {
         if self.picker.is_some() {
             return self.picker_key(event, action);
         }
-        if self.side_focus && self.side_cols() > 0 {
+        if self.side_focus && self.side_shown() > 0 {
             return self.side_key(event, action);
+        }
+        // An ended session takes no keys: Enter clears it away.
+        if self.ended.is_some() && action.is_none() {
+            if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
+                self.dismiss();
+            }
+            return;
         }
         if self.find.is_some() && action != Some(bindings::Action::Find) {
             if let Some(action) = action
@@ -1599,26 +1726,15 @@ impl View {
         use bindings::Action;
         let m = self.modifiers;
         match action {
-            Some(Action::OpenConfig | Action::Sessions | Action::PickSession) => {
-                let tab = if action == Some(Action::OpenConfig) { picker::Tab::Settings } else { picker::Tab::Sessions };
-                if let Some(picker) = &mut self.picker
-                    && picker.tab != tab
-                {
-                    picker.show(tab);
+            Some(Action::OpenConfig) => {}
+            // The sessions: the settings go and the list beside the session has the keys.
+            Some(Action::Sessions | Action::PickSession) => {
+                if let Some(picker) = &mut self.picker {
+                    picker.show(picker::Tab::Sessions);
                 }
             }
             Some(action @ (Action::NewWindow | Action::CloseWindow | Action::Paste | Action::FontBigger | Action::FontSmaller | Action::FontReset)) => {
                 self.perform(action);
-            }
-            // Shown over a session, the list goes and the sidebar stays beside it; with none
-            // yet, the sidebar comes once one is chosen.
-            Some(Action::Sidebar) => {
-                self.toggle_sidebar(true);
-                if self.sidebar.is_some() && self.picker.as_ref().is_some_and(|p| p.current.is_some()) {
-                    self.picker = None;
-                    self.fit();
-                    self.set_title();
-                }
             }
             _ => {
                 if let Some(choice) = self.picker.as_mut().and_then(|p| p.key(event, &m)) {
@@ -1626,6 +1742,7 @@ impl View {
                 }
             }
         }
+        self.page_left();
         self.preview_kept();
         self.changed();
     }
@@ -1658,20 +1775,24 @@ impl View {
                 let below = self.offset;
                 self.send(Request::CommandOutput { below });
             }
-            // With the sidebar shown the keys go to it first; again, the list over the window.
-            Action::PickSession | Action::Sessions if self.side_cols() > 0 && !self.side_focus => self.side_focus(),
-            Action::PickSession | Action::Sessions => self.sessions(),
-            Action::Sidebar => self.toggle_sidebar(true),
+            Action::PickSession | Action::Sessions => self.side_focus(),
+            Action::Sidebar => self.toggle_expanded(),
+            Action::NextSession => self.step_session(1),
+            Action::PreviousSession => self.step_session(-1),
+            Action::GoTo(n) => {
+                if let Some(name) = self.list.running().get(n as usize - 1).cloned() {
+                    self.choose(picker::Choice::Attach(name));
+                }
+            }
+            Action::NewSession => self.choose(picker::Choice::New(None)),
             Action::CloseWindow => {
                 self.send(Request::Detach);
                 self.exit = true;
             }
             Action::RenameSession => {
                 let name = self.name.clone();
-                self.sessions();
-                if let Some(picker) = &mut self.picker {
-                    picker.rename(&name);
-                }
+                self.side_focus();
+                self.list.rename(&name);
                 self.changed();
             }
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
@@ -1694,13 +1815,7 @@ impl View {
                     self.changed();
                 }
             }
-            Action::OpenConfig => {
-                self.sessions();
-                if let Some(picker) = &mut self.picker {
-                    picker.show(picker::Tab::Settings);
-                }
-                self.changed();
-            }
+            Action::OpenConfig => self.open_settings(),
         }
         true
     }
@@ -1727,9 +1842,6 @@ impl View {
         lang::set(lang::resolve(&config.language));
         if let Some(picker) = self.picker.as_mut().filter(|_| !self.split_drag) {
             picker.split = Some(config.split);
-        }
-        if config.sidebar != self.sidebar.is_some() {
-            self.toggle_sidebar(false);
         }
         self.config = config;
         self.send_colors();
@@ -1786,10 +1898,11 @@ impl View {
             self.preview_kept();
             return self.changed();
         }
-        if self.side_focus && self.side_cols() > 0 {
-            if let Some(choice) = self.sidebar.as_mut().and_then(|s| s.typed(&String::from_utf8_lossy(&bytes))) {
+        if self.side_focus && self.side_shown() > 0 {
+            if let Some(choice) = self.list.typed(&String::from_utf8_lossy(&bytes)) {
                 self.side_choose(choice);
             }
+            self.follow_browse();
             return self.changed();
         }
         if let Some(find) = &mut self.find {
@@ -1951,7 +2064,7 @@ impl View {
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
     /// asked for them (an end bracket in the text is dropped so it cannot end them early).
     pub fn paste(&mut self, text: String) {
-        let to_session = self.picker.is_none() && self.find.is_none() && !(self.side_focus && self.side_cols() > 0);
+        let to_session = self.picker.is_none() && self.find.is_none() && !(self.side_focus && self.side_shown() > 0);
         let bracketed = to_session && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
         let text = text.replace("\r\n", "\r").replace('\n', "\r");
         let bytes = if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace("\x1b[201~", "")) } else { text };
@@ -1966,6 +2079,14 @@ impl View {
         if let Some((row, col)) = self.side_cell((x, y)) {
             return self.side_tap(row, col);
         }
+        if self.picker.is_none() {
+            if self.side_focus {
+                return self.side_unfocus();
+            }
+            if self.pane_bar_press((x, y)) {
+                return;
+            }
+        }
         let l = self.layout();
         let row = ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64).floor();
         let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
@@ -1977,6 +2098,7 @@ impl View {
         if let Some(choice) = picker.tap(row as usize, col, grid.cols, grid.rows, shift) {
             self.choose(choice);
         }
+        self.page_left();
         self.preview_kept();
         self.changed();
     }
@@ -2064,8 +2186,13 @@ impl View {
                         }
                         return;
                     }
-                    if self.side_focus {
+                    // The first press while the list has the keys only gives them back.
+                    if self.side_focus && self.picker.is_none() {
                         self.side_unfocus();
+                        return;
+                    }
+                    if self.picker.is_none() && b == mouse::Button::Left && self.pane_bar_press(position) {
+                        return;
                     }
                     if self.picker.is_some() || self.on_badge(position) {
                         if b == mouse::Button::Left {
@@ -2127,9 +2254,7 @@ impl View {
                 }
                 Pointer::Axis { vertical, discrete, .. } if self.side_cell(position).is_some() => {
                     let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
-                    if let Some(side) = &mut self.sidebar {
-                        side.scroll_side(lines);
-                    }
+                    self.list.scroll_side(lines);
                     self.changed();
                 }
                 Pointer::Axis { vertical, discrete, .. } if self.on_peek(position) => {

@@ -60,7 +60,7 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 }
 
 pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
-pub const STARTS: &[&str] = &["new", "pick"];
+pub const STARTS: &[&str] = &["recent", "new"];
 
 pub const KNOBS: &[Knob] = &[
     knob(
@@ -108,9 +108,9 @@ pub const KNOBS: &[Knob] = &[
     knob(
         "start",
         Kind::Choice(STARTS),
-        "\"pick\"",
+        "\"recent\"",
         "",
-        "What subline-terminal opens with no arguments: new, a new session; pick, the sessions to choose from when there are any (new, attach and run say it outright)",
+        "What subline-terminal opens with no arguments, beside the sessions: recent, the session used last that no other window shows (a new one when there is none); new, a new session (new, attach and run say it outright)",
     ),
     knob(
         "language",
@@ -126,7 +126,13 @@ pub const KNOBS: &[Knob] = &[
         "%",
         "Where the sessions list ends and the chosen one's pane begins, percent of the window's width (drag the line between them, or Alt+←→ and Alt+0 on the list)",
     ),
-    knob("sessions.sidebar", Kind::Bool, "false", "", "The sessions shown beside the terminal (Ctrl+Shift+B), a press on one showing it here"),
+    knob(
+        "sessions.sidebar",
+        Kind::Bool,
+        "true",
+        "",
+        "A new window opens with the sessions beside the terminal; false, with the session alone (Ctrl+Shift+B collapses and brings them back in each window)",
+    ),
     knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
@@ -184,12 +190,12 @@ impl Default for Config {
             prompt_theme: "shell".into(),
             color_theme: crate::schemes::DEFAULT.into(),
             language: "auto".into(),
-            start: "pick".into(),
+            start: "recent".into(),
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
             split: 45.0,
-            sidebar: false,
+            sidebar: true,
             sidebar_width: 28.0,
         }
     }
@@ -320,6 +326,8 @@ impl Config {
                 self.font = (!s.is_empty()).then(|| s.to_owned());
             }
             (Kind::Choice(choices), Value::String(s)) => {
+                // The old name of recent.
+                let s = &if knob.key == "start" && s == "pick" { "recent".to_owned() } else { s.clone() };
                 if !choices.contains(&s.as_str()) {
                     return Err(format!("{s:?} is not one of {}", choices.join(", ")));
                 }
@@ -455,9 +463,10 @@ mod tests {
 
     #[test]
     fn the_start_is_the_sessions_unless_a_new_one_is_chosen() {
-        assert_eq!(Config::parse("").0.start, "pick");
+        assert_eq!(Config::parse("").0.start, "recent");
         assert_eq!(Config::parse("start = \"new\"\n").0.start, "new");
+        assert_eq!(Config::parse("start = \"pick\"\n").0.start, "recent", "the old name");
         let (c, warnings) = Config::parse("start = \"list\"\n");
-        assert_eq!((c.start.as_str(), warnings.len()), ("pick", 1));
+        assert_eq!((c.start.as_str(), warnings.len()), ("recent", 1));
     }
 }

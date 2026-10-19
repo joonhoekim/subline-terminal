@@ -14,10 +14,20 @@ struct Rig {
 }
 
 impl Rig {
+    /// A window with the session alone, its list collapsed.
     fn new(start: Start) -> Self {
+        Self::with(start, config::Config { sidebar: false, ..Default::default() })
+    }
+
+    /// A window with the list beside the session.
+    fn sided(start: Start) -> Self {
+        Self::with(start, config::Config::default())
+    }
+
+    fn with(start: Start, config: config::Config) -> Self {
         let (ours, theirs) = UnixStream::pair().unwrap();
         theirs.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
-        let mut view = View::new(start, config::Config::default(), ours, (800, 400));
+        let mut view = View::new(start, config, ours, (800, 400));
         view.set_scale(2.0);
         Self { view, daemon: theirs }
     }
@@ -180,25 +190,6 @@ fn ctrl_shift() -> Modifiers {
 }
 
 #[test]
-fn the_terminals_keys_work_over_the_sessions_list_and_paste_into_its_search() {
-    let mut rig = Rig::new(Start::Pick);
-    rig.view.set_size((800, 400));
-    rig.view.effects();
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('N'));
-    assert!(rig.requests().contains(&Request::Cwd), "a new window");
-    rig.view.key(&key('V'));
-    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(Selection::Clipboard))));
-    rig.view.set_modifiers(Modifiers::default());
-    rig.view.paste("ab".into());
-    let picker = rig.view.picker.as_ref().expect("the list stays");
-    assert_eq!(picker.query(), "ab");
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('W'));
-    assert!(rig.view.exited());
-}
-
-#[test]
 fn the_terminals_keys_work_while_finding_and_paste_into_what_is_found() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes { bracketed_paste: true, ..Modes::default() });
@@ -223,122 +214,179 @@ fn a_key_not_the_terminals_is_left_to_the_window_system() {
     assert!(!rig.view.takes_key(Keysym::t, &cmd));
 }
 
-#[test]
-fn the_sidebar_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
-    let mut rig = Rig::new(Start::New(None));
-    rig.attached(&["$ "], Modes::default());
-    let full = rig.view.grid().cols;
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('B'));
-    rig.view.set_modifiers(Modifiers::default());
-    let width = rig.view.config.sidebar_width as u16;
-    let requests = rig.requests();
-    assert!(requests.contains(&Request::Resize(Size { cols: full - width, ..rig.view.grid() })), "{requests:?}");
-    assert!(requests.contains(&Request::List));
-    rig.view.notice(Notice::Sessions(vec![info("s"), info("other")]));
-    let side = rig.view.sidebar.as_ref().unwrap().side_screen(width, rig.view.full_grid().rows, false).text();
-    assert!(side.iter().any(|l| l.contains("● s")) && side.iter().any(|l| l.contains("○ other")), "{side:#?}");
-    // Typing goes to the session until the sidebar is pressed.
-    rig.view.key(&key('a'));
-    assert_eq!(rig.inputs(), [b"a".to_vec()]);
-    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
-    let (ox, oy) = rig.view.side_origin();
-    let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
-    rig.view.pointer((ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch), Pointer::Press(Some(mouse::Button::Left)));
-    let requests = rig.requests();
-    assert!(requests.iter().any(|r| matches!(r, Request::Attach { name, size } if name == "other" && size.cols == full - width)), "{requests:?}");
-    assert!(!rig.view.side_focus, "the keys back to the terminal");
-}
-
-#[test]
-fn the_sessions_key_gives_the_sidebar_the_keys_to_search_and_esc_takes_them_back() {
-    let mut rig = Rig::new(Start::New(None));
-    rig.attached(&["$ "], Modes::default());
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('B'));
-    rig.view.notice(Notice::Sessions(vec![info("s"), info("build")]));
-    rig.view.key(&key('L'));
-    assert!(rig.view.side_focus && rig.view.picker.is_none(), "the sidebar first, not the list over the window");
-    rig.view.set_modifiers(Modifiers::default());
-    rig.view.key(&key('b'));
-    rig.view.paste("u".into());
-    assert!(rig.inputs().is_empty(), "nothing to the session");
-    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
-    assert!(rig.requests().iter().any(|r| matches!(r, Request::Attach { name, .. } if name == "build")));
-    rig.view.notice(Notice::Attached { name: "build".into() });
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('L'));
-    rig.view.set_modifiers(Modifiers::default());
-    rig.view.key(&Key { keysym: Keysym::Escape, utf8: None });
-    assert!(!rig.view.side_focus && !rig.view.exited());
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('L'));
-    rig.view.key(&key('L'));
-    assert!(rig.view.picker.is_some(), "again: the list over the window");
-}
-
-#[test]
-fn beside_the_sidebar_a_program_that_ends_leaves_the_list_up() {
-    let mut rig = Rig::new(Start::New(None));
-    rig.attached(&["$ "], Modes::default());
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('B'));
-    rig.view.notice(Notice::Exited { code: Some(0) });
-    assert!(!rig.view.exited() && rig.view.picker.is_some());
-}
-
 fn info(name: &str) -> proto::SessionInfo {
     proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0 }
 }
 
-#[test]
-fn the_sidebar_key_works_over_the_list_too() {
-    let mut rig = Rig::new(Start::Pick);
-    rig.view.set_size((800, 400));
-    rig.view.notice(Notice::Sessions(vec![info("s")]));
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('B'));
-    assert!(rig.view.sidebar.is_some() && rig.view.picker.is_some(), "no session yet: the list stays");
-    rig.view.key(&key('B'));
-    assert!(rig.view.sidebar.is_none());
-
-    let mut rig = Rig::new(Start::New(None));
-    rig.attached(&["$ "], Modes::default());
-    let full = rig.view.grid().cols;
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('L'));
-    assert!(rig.view.picker.is_some());
-    rig.view.key(&key('B'));
-    assert!(rig.view.sidebar.is_some() && rig.view.picker.is_none(), "over a session: the list goes");
-    assert!(rig.requests().iter().any(|r| matches!(r, Request::Resize(s) if s.cols < full)));
-}
-
-/// A session attached beside the sidebar, which lists `names`.
+/// A session `s` attached beside the list, which has `s` and `names` in it.
 fn beside_sidebar(names: &[&str]) -> Rig {
-    let mut rig = Rig::new(Start::New(None));
+    let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('B'));
-    rig.view.set_modifiers(Modifiers::default());
-    rig.view.notice(Notice::Sessions(names.iter().map(|n| info(n)).collect()));
+    let mut all = vec![proto::SessionInfo { attached: 1, ..info("s") }];
+    all.extend(names.iter().map(|n| info(n)));
+    rig.view.notice(Notice::Sessions(all));
     rig.requests();
     rig.view.effects();
     rig
 }
 
+fn attach_asked(requests: &[Request]) -> Option<String> {
+    requests.iter().find_map(|r| if let Request::Attach { name, .. } = r { Some(name.clone()) } else { None })
+}
+
+fn press_key(rig: &mut Rig, sym: Keysym) {
+    rig.view.key(&Key { keysym: sym, utf8: None });
+}
+
 #[test]
-fn beside_the_sidebar_long_lines_and_the_zoomed_page_keep_to_the_pane() {
-    let mut rig = beside_sidebar(&["s"]);
+fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows() {
+    let mut rig = Rig::sided(Start::Pick);
+    rig.view.set_size((800, 400));
+    assert!(rig.requests().contains(&Request::List));
+    let at = |name: &str, active_ms, attached, ended| proto::SessionInfo { active_ms, attached, ended, ..info(name) };
+    rig.view.notice(Notice::Sessions(vec![at("shown", 9, 1, None), at("old", 3, 0, None), at("used", 5, 0, None), at("gone", 8, 0, Some(None))]));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("used"));
+    rig.view.notice(Notice::Sessions(vec![at("x", 1, 0, None)]));
+    assert_eq!(attach_asked(&rig.requests()), None, "only when the window opens");
+
+    let mut rig = Rig::sided(Start::Pick);
+    rig.view.set_size((800, 400));
+    rig.view.notice(Notice::Sessions(vec![at("shown", 9, 1, None)]));
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::New { .. })), "none free: a new one");
+}
+
+#[test]
+fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.view.set_size((800, 400));
+    let size = match rig.requests().first() {
+        Some(Request::New { size, .. }) => *size,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(size.cols, rig.view.full_grid().cols - rig.view.config.sidebar_width as u16, "less the list");
+    rig.view.notice(Notice::Attached { name: "s".into() });
+    rig.view.notice(Notice::Screen(screen(&["$ "], Modes::default())));
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
+    rig.requests();
+    let side = rig.view.list.side_screen(28, rig.view.full_grid().rows, false).text();
+    assert!(side.iter().any(|l| l.contains("● s")) && side.iter().any(|l| l.contains("○ other")), "{side:#?}");
+    rig.view.key(&key('a'));
+    assert_eq!(rig.inputs(), [b"a".to_vec()], "the keys go to the session");
+    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (ox, oy) = rig.view.side_origin();
+    let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
+    rig.view.pointer((ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch), Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"));
+    assert!(!rig.view.side_focus, "the keys back to the session");
+}
+
+#[test]
+fn the_list_with_the_keys_finds_looks_at_what_it_chooses_and_takes_it_up() {
+    let mut rig = beside_sidebar(&["build", "logs"]);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.set_modifiers(Modifiers::default());
+    assert!(rig.view.side_focus);
+    press_key(&mut rig, Keysym::Down);
+    let requests = rig.requests();
+    assert!(requests.iter().any(|r| matches!(r, Request::Peek { name, .. } if name == "build")), "looked at: {requests:?}");
+    assert_eq!(attach_asked(&requests), None, "not attached");
+    rig.view.notice(Notice::Peek { name: "build".into(), screen: Some(screen(&["building"], Modes::default())) });
+    rig.view.key(&key('x'));
+    assert!(rig.inputs().is_empty(), "no key to the session or the one looked at");
+    press_key(&mut rig, Keysym::BackSpace);
+    press_key(&mut rig, Keysym::Escape);
+    assert!(!rig.view.side_focus && rig.view.browse.is_none(), "Esc: back to the session as it was");
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.key(&key('l'));
+    rig.view.paste("o".into());
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("logs"));
+    assert!(rig.inputs().is_empty());
+}
+
+#[test]
+fn a_session_that_ends_stays_under_a_bar_until_it_is_cleared_away() {
+    let mut rig = beside_sidebar(&["other"]);
+    rig.view.notice(Notice::Exited { code: Some(1) });
+    assert!(!rig.view.exited() && rig.view.ended == Some(Some(1)));
+    assert!(rig.view.labels().iter().any(|l| l.text.contains("코드 1") || l.text.contains("code 1")));
+    rig.view.key(&key('a'));
+    assert!(rig.inputs().is_empty(), "no keys to an ended session");
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    let requests = rig.requests();
+    assert!(requests.contains(&Request::Kill { name: "s".into() }));
+    assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
+}
+
+#[test]
+fn collapsing_gives_the_session_the_whole_width_and_the_list_comes_over_it_for_a_while() {
+    let mut rig = beside_sidebar(&["other"]);
+    let full = rig.view.full_grid().cols;
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('B'));
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::Resize(s) if s.cols == full)));
+    rig.view.key(&key('L'));
+    assert!(rig.view.side_focus && rig.view.drawer && rig.view.side_shown() > 0 && rig.view.side_cols() == 0);
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Resize(_))), "over the session, not beside it");
+    rig.view.set_modifiers(Modifiers::default());
+    press_key(&mut rig, Keysym::Escape);
+    assert!(!rig.view.drawer && rig.view.side_shown() == 0);
+}
+
+#[test]
+fn ctrl_tab_goes_on_to_the_next_session_and_back_round() {
+    let mut rig = beside_sidebar(&["b", "c"]);
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Tab);
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"));
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&Key { keysym: Keysym::ISO_Left_Tab, utf8: None });
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"), "before the first, the last");
+    rig.view.key(&key('T'));
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::New { .. })));
+}
+
+#[test]
+fn the_settings_cover_the_window_and_their_sessions_tab_gives_the_list_the_keys() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key(','));
+    assert!(rig.view.picker.as_ref().is_some_and(|p| p.tab == picker::Tab::Settings));
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Tab);
+    assert!(rig.view.picker.is_none() && rig.view.side_focus);
+}
+
+#[test]
+fn a_first_press_on_the_session_while_the_list_has_the_keys_only_takes_them_back() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.notice(Notice::Screen(screen(&["$ "], Modes { mouse: true, ..Modes::default() })));
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.set_modifiers(Modifiers::default());
+    let l = rig.view.layout();
+    let at = (l.origin.0 as f64 / 2.0 + 10.0, l.origin.1 as f64 / 2.0 + 5.0);
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert!(!rig.view.side_focus && rig.inputs().is_empty(), "taken back, not reported");
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert!(!rig.inputs().is_empty(), "the next press goes to the program");
+}
+
+#[test]
+fn beside_the_list_long_lines_and_the_zoomed_page_keep_to_the_pane() {
+    let mut rig = beside_sidebar(&[]);
     let left = rig.view.pane_left() as f64;
     assert!(left > 0.0);
     let (bw, _) = rig.view.buffer_size();
     let pad = (rig.view.config.padding * rig.view.scale as f32) as f64;
     assert_eq!(rig.view.pane_width(), bw as f64 - pad - left);
     rig.view.unwrap = true;
-    let wide = "x".repeat(300);
     let mut long = screen(&["$ "], Modes::default());
     long.cols = 300;
-    long.cells = (0..300).map(|i| proto::Cell { c: wide.as_bytes()[i] as char, ..Canvas::<()>::blank() }).collect();
+    long.cells = (0..300).map(|_| proto::Cell { c: 'x', ..Canvas::<()>::blank() }).collect();
     rig.view.notice(Notice::Screen(long));
     let cw = rig.view.fonts.cell_width as f64;
     assert_eq!(rig.view.max_hscroll(), 300.0 * cw - rig.view.pane_width(), "the last cells can be reached");
@@ -350,16 +398,14 @@ fn beside_the_sidebar_long_lines_and_the_zoomed_page_keep_to_the_pane() {
 }
 
 #[test]
-fn beside_the_sidebar_the_wheel_turns_the_list_and_the_input_method_follows_the_keys() {
+fn beside_the_list_the_wheel_turns_it_and_the_input_method_follows_the_keys() {
     let mut rig = beside_sidebar(&["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"]);
     let (ox, oy) = rig.view.side_origin();
     let at = (ox as f64 / 2.0 + 5.0, oy as f64 / 2.0 + 60.0);
     rig.view.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: 3 });
     assert!(!rig.requests().iter().any(|r| matches!(r, Request::Scroll { .. })), "not the session");
-    let rows = rig.view.full_grid().rows;
-    let side = rig.view.sidebar.as_ref().unwrap();
-    side.side_screen(28, rows, false);
-    assert!(side.side_first.get() > 0, "turned down");
+    rig.view.list.side_screen(28, rig.view.full_grid().rows, false);
+    assert!(rig.view.list.side_first.get() > 0, "turned down");
 
     struct Nowhere;
     impl scene::Texture for Nowhere {
@@ -374,5 +420,5 @@ fn beside_the_sidebar_the_wheel_turns_the_list_and_the_input_method_follows_the_
     rig.view.frame(&mut atlas, &mut Nowhere);
     let rect = rig.view.effects().into_iter().find_map(|e| if let Effect::ImeCursor(r) = e { Some(r) } else { None });
     let left = (rig.view.pane_left() / 2.0) as i32;
-    assert!(rect.is_some_and(|r| r.0 < left), "on the sidebar's search: {rect:?}");
+    assert!(rect.is_some_and(|r| r.0 < left), "on the list's search: {rect:?}");
 }

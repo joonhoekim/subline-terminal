@@ -48,6 +48,10 @@ pub enum Choice {
     Copy(String),
     /// The window in this colour theme for now, or in its own again.
     Preview(Option<String>),
+    /// The settings over the window.
+    Settings,
+    /// The sidebar collapsed.
+    Collapse,
     /// The line between the list and the pane moved there (percent of the width): to be written
     /// down.
     Split(f32),
@@ -115,6 +119,7 @@ enum Hit {
     Rename,
     End,
     EndOthers,
+    Collapse,
     New,
     Back,
 }
@@ -231,7 +236,7 @@ impl Picker {
         }
     }
 
-    fn chosen_name(&self) -> Option<String> {
+    pub fn chosen_name(&self) -> Option<String> {
         self.chosen_session().map(|s| s.name.clone())
     }
 
@@ -481,6 +486,7 @@ impl Picker {
             Hit::EndOthers => self.end_others(),
             Hit::New => self.new_session(),
             Hit::Back => Some(Choice::Close),
+            Hit::Collapse => Some(Choice::Collapse),
         }
     }
 
@@ -676,6 +682,13 @@ impl Picker {
         }
     }
 
+    /// The sessions running, in the list's order.
+    pub fn running(&self) -> Vec<String> {
+        let mut running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
+        running.sort_by_key(|s| self.sessions.iter().position(|o| o.name == s.name));
+        running.into_iter().map(|s| s.name.clone()).collect()
+    }
+
     /// The sidebar turned `lines` down (less than 0: up) by the wheel, two rows an item.
     pub fn scroll_side(&mut self, lines: f64) {
         self.wheel += lines / 2.0;
@@ -701,6 +714,8 @@ impl Picker {
                 self.selected = k;
                 self.take(shift)
             }
+            Hit::Tab(Tab::Settings) => Some(Choice::Settings),
+            Hit::Collapse => Some(Choice::Collapse),
             _ => None,
         }
     }
@@ -740,9 +755,16 @@ impl Picker {
             c.put(r, end, cols, "│", DIM, Color::Background, 0);
         }
         let col = c.put(0, 1, end, t().tab_sessions, if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
+        let at = col + 2;
+        let col = c.put(0, at, end, t().tab_settings, DIM, Color::Background, 0);
+        c.hit(0, at, col, Hit::Tab(Tab::Settings));
+        // The collapse button, at the right.
+        let button = "«";
+        c.put(0, end - 2, end, button, DIM, Color::Background, flags::BOLD);
+        c.hit(0, end - 3, end, Hit::Collapse);
         let count = self.sessions.len().to_string();
-        if col + 1 + width(&count) < end {
-            c.put(0, end - 1 - width(&count), end, &count, DIM, Color::Background, 0);
+        if col + 2 + width(&count) < end - 3 {
+            c.put(0, end - 4 - width(&count), end, &count, DIM, Color::Background, 0);
         }
         let editing = editing_now(self);
         if let Some(error) = &self.error {

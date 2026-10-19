@@ -55,9 +55,10 @@ pub struct Content<'a> {
     /// The zoom, and where the zoomed page sits.
     pub view: (f32, f32, f32),
     pub labels: &'a [Label],
-    /// Cells beside the screen (the sessions), and where they go: drawn as the labels are, the
-    /// screen clipped right of them.
-    pub side: Option<(&'a Screen, Layout, &'a str)>,
+    /// Cells beside the screen (the sessions), where they go, what is composed in them, and
+    /// whether they lie over the screen: drawn as the labels are, the screen clipped right of
+    /// them unless they lie over it.
+    pub side: Option<(&'a Screen, Layout, &'a str, bool)>,
 }
 
 /// A frame: the screen drawn through the view and clipped to the margin, then the labels over
@@ -315,8 +316,12 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
     builder.screen(fonts, palette, content);
     let screen = std::mem::take(&mut builder.vertices);
     let mut left = 0;
-    if let Some((side, layout, preedit)) = content.side {
+    if let Some((side, layout, preedit, over)) = content.side {
         let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
+        let (w, h) = (side.cols as f32 * layout.cell.0, content.size.1 as f32 - layout.origin.1);
+        if over {
+            builder.rect((0.0, layout.origin.1, layout.origin.0 + w, h), palette.background);
+        }
         let plain = Content {
             screen: Some(side),
             layout,
@@ -332,7 +337,9 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
         };
         builder.screen(fonts, palette, &plain);
         fonts.draw = zoomed;
-        left = (side.cols as f32 * layout.cell.0) as i32;
+        if !over {
+            left = w as i32;
+        }
     }
     builder.labels(fonts, content.labels);
     let (bg, a, size) = (palette.background, palette.opacity, content.size);
