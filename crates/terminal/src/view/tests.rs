@@ -222,3 +222,71 @@ fn a_key_not_the_terminals_is_left_to_the_window_system() {
     assert!(rig.view.takes_key(Keysym::C, &ctrl_shift()));
     assert!(!rig.view.takes_key(Keysym::t, &cmd));
 }
+
+#[test]
+fn the_sidebar_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let full = rig.view.grid().cols;
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('B'));
+    rig.view.set_modifiers(Modifiers::default());
+    let width = rig.view.config.sidebar_width as u16;
+    let requests = rig.requests();
+    assert!(requests.contains(&Request::Resize(Size { cols: full - width, ..rig.view.grid() })), "{requests:?}");
+    assert!(requests.contains(&Request::List));
+    rig.view.notice(Notice::Sessions(vec![info("s"), info("other")]));
+    let side = rig.view.sidebar.as_ref().unwrap().side_screen(width, rig.view.full_grid().rows, false).text();
+    assert!(side.iter().any(|l| l.contains("● s")) && side.iter().any(|l| l.contains("○ other")), "{side:#?}");
+    // Typing goes to the session until the sidebar is pressed.
+    rig.view.key(&key('a'));
+    assert_eq!(rig.inputs(), [b"a".to_vec()]);
+    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (ox, oy) = rig.view.side_origin();
+    let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
+    rig.view.pointer((ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch), Pointer::Press(Some(mouse::Button::Left)));
+    let requests = rig.requests();
+    assert!(requests.iter().any(|r| matches!(r, Request::Attach { name, size } if name == "other" && size.cols == full - width)), "{requests:?}");
+    assert!(!rig.view.side_focus, "the keys back to the terminal");
+}
+
+#[test]
+fn the_sessions_key_gives_the_sidebar_the_keys_to_search_and_esc_takes_them_back() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('B'));
+    rig.view.notice(Notice::Sessions(vec![info("s"), info("build")]));
+    rig.view.key(&key('L'));
+    assert!(rig.view.side_focus && rig.view.picker.is_none(), "the sidebar first, not the list over the window");
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.key(&key('b'));
+    rig.view.paste("u".into());
+    assert!(rig.inputs().is_empty(), "nothing to the session");
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::Attach { name, .. } if name == "build")));
+    rig.view.notice(Notice::Attached { name: "build".into() });
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.key(&Key { keysym: Keysym::Escape, utf8: None });
+    assert!(!rig.view.side_focus && !rig.view.exited());
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.key(&key('L'));
+    assert!(rig.view.picker.is_some(), "again: the list over the window");
+}
+
+#[test]
+fn beside_the_sidebar_a_program_that_ends_leaves_the_list_up() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('B'));
+    rig.view.notice(Notice::Exited { code: Some(0) });
+    assert!(!rig.view.exited() && rig.view.picker.is_some());
+}
+
+fn info(name: &str) -> proto::SessionInfo {
+    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0 }
+}

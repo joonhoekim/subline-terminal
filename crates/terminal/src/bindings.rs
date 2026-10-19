@@ -26,6 +26,7 @@ pub enum Action {
     CopyOutput,
     ToggleWrap,
     Sessions,
+    Sidebar,
 }
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
@@ -57,6 +58,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
+    (Action::Sidebar, "sidebar", "Shows the sessions beside the terminal, or hides them: a press on one shows it here", &["Ctrl+Shift+B"]),
 ];
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says: on macOS
@@ -89,6 +91,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
+    (Action::Sidebar, "sidebar", "Shows the sessions beside the terminal, or hides them: a press on one shows it here", &["Ctrl+Shift+B"]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

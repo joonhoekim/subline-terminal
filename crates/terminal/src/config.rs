@@ -126,6 +126,8 @@ pub const KNOBS: &[Knob] = &[
         "%",
         "Where the sessions list ends and the chosen one's pane begins, percent of the window's width (drag the line between them, or Alt+←→ and Alt+0 on the list)",
     ),
+    knob("sessions.sidebar", Kind::Bool, "false", "", "The sessions shown beside the terminal (Ctrl+Shift+B), a press on one showing it here"),
+    knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
         "window.opacity",
@@ -165,6 +167,9 @@ pub struct Config {
     pub opacity: f32,
     /// Percent of the width.
     pub split: f32,
+    pub sidebar: bool,
+    /// Cells.
+    pub sidebar_width: f32,
 }
 
 impl Default for Config {
@@ -184,11 +189,17 @@ impl Default for Config {
             padding: 8.0,
             opacity: 1.0,
             split: 45.0,
+            sidebar: false,
+            sidebar_width: 28.0,
         }
     }
 }
 
 pub fn path() -> PathBuf {
+    // The unit tests write settings as the window does: not into the user's file.
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("subline-terminal-test-{}/config.toml", std::process::id()));
+    }
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -280,6 +291,7 @@ impl Config {
                     "line_height" => self.line_height = v as f32,
                     "window.padding" => self.padding = v as f32,
                     "sessions.split" => self.split = v as f32,
+                    "sessions.sidebar_width" => self.sidebar_width = v as f32,
                     "window.opacity" => {
                         self.opacity = v as f32;
                         self.palette.opacity = v as f32;
@@ -287,7 +299,10 @@ impl Config {
                     _ => unreachable!("a number knob is set here"),
                 }
             }
-            (Kind::Bool, Value::Boolean(b)) => self.wrap = *b,
+            (Kind::Bool, Value::Boolean(b)) => match knob.key {
+                "sessions.sidebar" => self.sidebar = *b,
+                _ => self.wrap = *b,
+            },
             (Kind::Theme, Value::String(s)) => {
                 if s != "shell" {
                     crate::prompt::load(s)?;

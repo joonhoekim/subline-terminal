@@ -55,6 +55,9 @@ pub struct Content<'a> {
     /// The zoom, and where the zoomed page sits.
     pub view: (f32, f32, f32),
     pub labels: &'a [Label],
+    /// Cells beside the screen (the sessions), and where they go: drawn as the labels are, the
+    /// screen clipped right of them.
+    pub side: Option<(&'a Screen, Layout)>,
 }
 
 /// A frame: the screen drawn through the view and clipped to the margin, then the labels over
@@ -311,6 +314,26 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
     let mut builder = Builder { atlas, texture, vertices: Vec::new() };
     builder.screen(fonts, palette, content);
     let screen = std::mem::take(&mut builder.vertices);
+    let mut left = 0;
+    if let Some((side, layout)) = content.side {
+        let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
+        let plain = Content {
+            screen: Some(side),
+            layout,
+            focused: true,
+            cursor_on: true,
+            preedit: "",
+            selected: None,
+            found: &[],
+            view: (1.0, 0.0, 0.0),
+            labels: &[],
+            side: None,
+            ..*content
+        };
+        builder.screen(fonts, palette, &plain);
+        fonts.draw = zoomed;
+        left = (side.cols as f32 * layout.cell.0) as i32;
+    }
     builder.labels(fonts, content.labels);
     let (bg, a, size) = (palette.background, palette.opacity, content.size);
     let (pad, top) = (content.layout.pad as i32, content.layout.top as i32);
@@ -318,7 +341,7 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
         clear: [bg[0] * a, bg[1] * a, bg[2] * a, a],
         screen,
         view: content.view,
-        clip: (pad, pad + top, (size.0 - 2 * pad).max(0), (size.1 - 2 * pad - top).max(0)),
+        clip: (pad + left, pad + top, (size.0 - 2 * pad - left).max(0), (size.1 - 2 * pad - top).max(0)),
         smooth: content.view.0 != 1.0,
         labels: builder.vertices,
     }
@@ -374,6 +397,7 @@ mod tests {
             found: &[],
             view: (1.0, 0.0, 0.0),
             labels,
+            side: None,
         };
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&labels));
         // Four cells of background, four glyphs, the cursor's block.

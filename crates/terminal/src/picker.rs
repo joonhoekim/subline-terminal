@@ -661,6 +661,140 @@ impl Picker {
         }
     }
 
+    /// The chosen item the session this window shows, the search and what was being typed or
+    /// asked put away: the sidebar as it is while the terminal has the keys.
+    pub fn choose_current(&mut self) {
+        (self.renaming, self.confirm, self.confirm_all, self.line_error) = (None, None, false, None);
+        self.query.clear();
+        let items = self.items();
+        if let Some(i) = items.iter().position(|i| matches!(i, Item::Session(s) if self.current.as_ref() == Some(&self.sessions[*s].name))) {
+            self.selected = i;
+        }
+    }
+
+    /// A press on cell (row, col) of the sidebar, `cols` × `rows`: a session pressed is taken up
+    /// at once.
+    pub fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, shift: bool) -> Option<Choice> {
+        self.error = None;
+        let canvas = self.side(cols, rows, true);
+        let what = canvas.hits.iter().rev().find(|(r, a, z, _)| *r == row && (*a..*z).contains(&col)).map(|h| h.3)?;
+        match what {
+            Hit::Item(k) => {
+                self.selected = k;
+                self.take(shift)
+            }
+            _ => None,
+        }
+    }
+
+    /// The sessions beside the terminal, `cols` × `rows`, the chosen one marked while `focused`
+    /// (the keys come to it).
+    pub fn side_screen(&self, cols: u16, rows: u16, focused: bool) -> Screen {
+        let canvas = self.side(cols, rows, focused);
+        let editing = editing_now(self);
+        let label = if self.renaming.is_some() { t().new_name } else { t().search };
+        let cursor = Cursor {
+            col: (1 + width(label) + width(editing)).min(canvas.cols - 2) as u16,
+            row: 1,
+            shape: CursorShape::Beam,
+            visible: focused,
+            blinking: false,
+        };
+        Screen {
+            cols: canvas.cols as u16,
+            rows: canvas.rows as u16,
+            cells: canvas.cells,
+            cursor,
+            modes: Modes::default(),
+            offset: 0,
+            history: 0,
+            above: 0,
+            links: Vec::new(),
+            scrolled: 0,
+        }
+    }
+
+    fn side(&self, cols: u16, rows: u16, focused: bool) -> Canvas<Hit> {
+        let (cols, rows) = (cols.max(8) as usize, rows.max(6) as usize);
+        let mut c = Canvas::new(cols, rows);
+        let end = cols - 1;
+        for r in 0..rows {
+            c.put(r, end, cols, "│", DIM, Color::Background, 0);
+        }
+        let col = c.put(0, 1, end, t().tab_sessions, if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
+        let count = self.sessions.len().to_string();
+        if col + 1 + width(&count) < end {
+            c.put(0, end - 1 - width(&count), end, &count, DIM, Color::Background, 0);
+        }
+        let editing = editing_now(self);
+        if let Some(error) = &self.error {
+            c.put(1, 1, end, &fit(error, end - 2), RED, Color::Background, flags::BOLD);
+        } else if self.confirm.is_some() {
+            c.put(1, 1, end, &fit(t().sure, end - 2), RED, Color::Background, flags::BOLD);
+        } else if focused || !editing.is_empty() {
+            let label = if self.renaming.is_some() { t().new_name } else { t().search };
+            let col = c.put(1, 1, end, label, if self.renaming.is_some() { YELLOW } else { ACCENT }, Color::Background, flags::BOLD);
+            let col = c.put(1, col, end, editing, Color::Foreground, Color::Background, 0);
+            if let Some(why) = &self.line_error {
+                c.put(1, col + 1, end, &fit(&format!("⚠ {why}"), end.saturating_sub(col + 2)), RED, Color::Background, 0);
+            }
+        } else {
+            c.put(1, 1, end, &fit(t().side_hint, end - 2), DIM, Color::Background, 0);
+        }
+        c.put(2, 0, end, &"─".repeat(end), DIM, Color::Background, 0);
+        let items = self.items();
+        let selected = self.selected.min(items.len() - 1);
+        let (top, bottom) = (3, rows - 1);
+        let room = ((bottom - top) / 2).max(1);
+        let first = selected.saturating_sub(room - 1);
+        for (k, &item) in items.iter().enumerate().skip(first).take(room) {
+            let r = top + 2 * (k - first);
+            let chosen = focused && k == selected;
+            let bg = if chosen { SURFACE } else { Color::Background };
+            c.fill(r, 0, end, bg);
+            c.fill(r + 1, 0, end, bg);
+            match item {
+                Item::Session(i) => {
+                    let s = &self.sessions[i];
+                    let here = self.current.as_ref() == Some(&s.name);
+                    if here {
+                        c.put(r, 0, end, "▌", ACCENT, bg, 0);
+                        c.put(r + 1, 0, end, "▌", ACCENT, bg, 0);
+                    }
+                    let (dot, colour) = match (s.ended, here, s.attached) {
+                        (Some(_), ..) => ("✕", RED),
+                        (None, true, _) => ("●", GREEN),
+                        (None, false, 0) => ("○", Color::Foreground),
+                        (None, false, _) => ("●", YELLOW),
+                    };
+                    c.put(r, 1, end, dot, colour, bg, 0);
+                    let when = ago(s.active_ms);
+                    let name_end = end.saturating_sub(width(&when) + 2).max(4);
+                    let fg = match (s.ended.is_some(), here || chosen) {
+                        (true, _) => DIM,
+                        (false, true) => ACCENT,
+                        (false, false) => Color::Foreground,
+                    };
+                    c.put(r, 3, name_end, &fit(&s.name, name_end.saturating_sub(3)), fg, bg, if here || chosen { flags::BOLD } else { 0 });
+                    if name_end + 1 + width(&when) <= end {
+                        c.put(r, end - 1 - width(&when), end, &when, DIM, bg, 0);
+                    }
+                    c.put(r + 1, 3, end, &fit(&s.title, end.saturating_sub(4)), DIM, bg, 0);
+                }
+                Item::New => {
+                    let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };
+                    c.put(r, 1, end, "＋", ACCENT, bg, 0);
+                    c.put(r, 3, end, &fit(&words, end.saturating_sub(4)), if chosen { ACCENT } else { DIM }, bg, 0);
+                }
+            }
+            c.hit(r, 0, end, Hit::Item(k));
+            c.hit(r + 1, 0, end, Hit::Item(k));
+        }
+        let hint = if focused { t().side_keys } else { "" };
+        c.put(rows - 1, 1, end, &fit(hint, end - 2), DIM, Color::Background, 0);
+        c
+    }
+
     /// The chosen session's screen in `area` under a line across the pane from `split`, as much
     /// of it as fits from its left; a press on it takes the session up.
     fn draw_peek(&self, c: &mut Canvas<Hit>, (top, n, x, end): (usize, usize, usize, usize), split: usize, name: &str) {
