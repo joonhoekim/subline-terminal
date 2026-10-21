@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Installs a built subline-terminal.app on this Mac: into $APPS (default ~/Applications), its
 # commands linked into $PREFIX/bin (default ~/.local), then upgrades the daemon running on the
 # commands' socket, sessions and windows going on in the new one. The new app is put beside

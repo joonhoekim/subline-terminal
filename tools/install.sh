@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Builds release and installs, then upgrades a running daemon in place: its sessions go on in
 # the new one.
 #   Linux: into $PREFIX/bin (default ~/.local), with a desktop entry.

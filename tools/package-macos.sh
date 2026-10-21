@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Makes subline-terminal to carry to other Macs: target/subline-terminal-macos-VERSION.zip with
 # the app (Apple silicon and Intel in one program), install-app.sh and 읽어보기.txt. The app is
 # signed by the identity $SUBLINE_TERMINAL_SIGN names, ad hoc without one; neither is notarised

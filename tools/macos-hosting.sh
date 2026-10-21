@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Where can subline-terminald live on macOS? Starts a daemon of its own in one of these ways,
 # runs a probe in a session of it, and prints what the session could do:
 #   terminal   started from this shell (the terminal app answers for it)

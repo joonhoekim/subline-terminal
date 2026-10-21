@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Screenshot of the terminal in a headless subline (GPU), apart from everything that runs:
 # its own runtime dir, home, config and daemon socket.
 #   tools/shot.sh OUT.png [TEXT...]   each TEXT is sent to the session (a file: a subline touch

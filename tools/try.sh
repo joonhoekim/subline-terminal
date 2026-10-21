@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Situations to try the terminal with, by hand: run it inside subline-terminal (or any terminal,
 # to compare) and pick one. `tools/try.sh N` runs one directly; `tools/try.sh all` runs the quick
 # ones in a row.
