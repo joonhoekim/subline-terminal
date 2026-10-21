@@ -220,8 +220,6 @@ pub struct View {
     wheel: f64,
     /// Choosing a session, rather than showing one.
     picker: Option<picker::Picker>,
-    /// The session's screen last asked for to show on the picker.
-    peek_asked: Option<(String, usize, u16)>,
     /// The sessions at the window's left.
     list: picker::Picker,
     /// The list beside the session; false, the session maximized. Each window's own.
@@ -308,7 +306,6 @@ impl View {
             along_seen: 0.0,
             wheel: 0.0,
             picker: None,
-            peek_asked: None,
             list: picker::Picker::default(),
             expanded,
             drawer: false,
