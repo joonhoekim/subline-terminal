@@ -453,8 +453,10 @@ impl Daemon {
             s.used_ms = now_ms();
             if s.owner == Some(client) {
                 s.owner = other.map(|(k, _)| k);
-                if let Some((_, Some(size))) = other {
+                if let Some((k, Some(size))) = other {
                     s.resize(size);
+                    // A program that draws nothing on the new size (dash) would leave it unseen.
+                    self.show(k);
                 }
             }
         }
