@@ -443,6 +443,7 @@ impl Daemon {
                 s.resize(size);
             }
         }
+        self.show_others(client, id);
     }
 
     /// `client` no longer shows its session: another window showing it owns it, at its size.
@@ -457,6 +458,15 @@ impl Daemon {
                     s.resize(size);
                 }
             }
+        }
+        self.show_others(client, id);
+    }
+
+    /// The other windows showing session `id` see its new size even when nothing redraws.
+    fn show_others(&mut self, client: u64, id: u64) {
+        let others: Vec<u64> = self.clients.iter().filter(|(k, c)| **k != client && c.session == Some(id)).map(|(k, _)| *k).collect();
+        for k in others {
+            self.show(k);
         }
     }
 
