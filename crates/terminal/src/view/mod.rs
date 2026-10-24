@@ -1768,14 +1768,11 @@ impl View {
                 self.changed();
             }
             Action::ScrollBottom => self.to_bottom(),
-            Action::LineStart | Action::LineEnd if self.find.is_some() => return false,
-            Action::LineStart | Action::LineEnd => {
-                let sym = if action == Action::LineStart { Keysym::Home } else { Keysym::End };
-                let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
-                if let Some(bytes) = keys::encode_event(sym, None, &Modifiers::default(), &modes, keys::Kind::Press) {
-                    self.typed(bytes);
-                }
-            }
+            Action::LineStart | Action::LineEnd | Action::WordBack | Action::WordForward if self.find.is_some() => return false,
+            Action::LineStart => self.send_key(Keysym::Home, None, Modifiers::default()),
+            Action::LineEnd => self.send_key(Keysym::End, None, Modifiers::default()),
+            Action::WordBack => self.send_key(Keysym::b, Some("b"), Modifiers { alt: true, ..Modifiers::default() }),
+            Action::WordForward => self.send_key(Keysym::f, Some("f"), Modifiers { alt: true, ..Modifiers::default() }),
             Action::SelectAll => {
                 if let Some(s) = &self.screen {
                     let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);
@@ -1788,6 +1785,14 @@ impl View {
             Action::OpenConfig => self.open_settings(),
         }
         true
+    }
+
+    /// `sym` sent to the program as if pressed with `m`, whatever is held.
+    fn send_key(&mut self, sym: Keysym, text: Option<&str>, m: Modifiers) {
+        let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
+        if let Some(bytes) = keys::encode_event(sym, text, &m, &modes, keys::Kind::Press) {
+            self.typed(bytes);
+        }
     }
 
     /// The settings file changed: what it says now, at once.

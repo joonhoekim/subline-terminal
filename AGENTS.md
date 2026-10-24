@@ -23,7 +23,7 @@
 - 손으로 해 보는 상황: `tools/try.sh`(터미널 안에서).
 - NixOS에서 작업 트리를 띄우기: `tools/dev.sh [인자...]`(flake의 개발 환경에서 짓고, 제 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다).
 - 기기에 설치: `tools/install.sh`(release를 짓고 `~/.local/bin`에 깔고, 돌고 있는 데몬을 세션을 살린 채 갈아탄다). macOS에서는 `~/Applications/subline-terminal.app`을 만들고 명령을 `~/.local/bin`에 잇는다(`tools/macos-bundle.sh`, `tools/macos-install-app.sh`). 다른 맥으로 옮길 zip은 `tools/package-macos.sh`.
-- macOS의 맥(`/Users/user/git/subline-terminal`)에서도 일한다: 단위·데몬·core 시험이 돌고, 창은 `$SUBLINE_TERMINAL_PROBE`를 주면 뒤에 떠서 키보드를 가져가지 않는다(`png PATH`로 그림을 받는다). 창 시험(headless subline)은 태블릿에서만 돈다. Finder·Dock에서 뜬 앱의 stderr(panic의 backtrace도)는 `~/.local/state/subline-terminal/terminal.log`에 남는다(1MB를 넘으면 `.old`로).
+- macOS의 맥(`/Users/user/git/subline-terminal`)에서도 일한다: 단위·데몬·core 시험이 돌고, 창은 `$SUBLINE_TERMINAL_PROBE`를 주면 뒤에 떠서 키보드를 가져가지 않는다(`png PATH`로 그림을 받는다). 창 시험(headless subline)은 태블릿에서만 돈다. AppKit이 먼저 받는 키(Cmd·Option+방향키)가 프로그램에 무엇으로 가는지는 `tools/macos-keys.sh`가 본다(창이 몇 초 앞에 뜬다). Finder·Dock에서 뜬 앱의 stderr(panic의 backtrace도)는 `~/.local/state/subline-terminal/terminal.log`에 남는다(1MB를 넘으면 `.old`로).
 - 셸의 `SUBLINE_SOCKET`은 살아 있는 세션을 가리킨다. 시험에서 `subline msg`를 쓸 때는 늘 덮어쓴다. 시험 프로세스는 `/proc/*/environ`의 `XDG_RUNTIME_DIR`로 찾아 끝낸다(`pkill -f`는 자기 셸까지 맞힐 수 있다).
 - 주인의 테스트 세션과 데몬은 묻지 않고 끝내도 된다. 주인이 쓰는 세션(예: Claude Code가 도는 것)은 갈아타기로 살린다.
 - 사람을 부르는 법(notify), 기기의 함정은 전역 지침과 subline의 `AGENTS.md`를 따른다. 사람이 봐야 하는 확인은 `docs/plan.md`의 "기기에서 확인할 것"에 모아 두고 한꺼번에 부탁한다.

@@ -234,6 +234,23 @@ fn cmd_left_and_right_send_home_and_end_without_cmd() {
     assert_eq!(rig.inputs(), [b"\x1bOH".to_vec()], "as Home itself is, not as Cmd+Home");
 }
 
+#[test]
+fn option_left_and_right_send_alt_b_and_alt_f() {
+    let mut keys = bindings::Keymap::default();
+    keys.set(bindings::Action::WordBack, vec![bindings::Combo::parse("Alt+Left").unwrap()]);
+    keys.set(bindings::Action::WordForward, vec![bindings::Combo::parse("Alt+Right").unwrap()]);
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_modifiers(Modifiers { alt: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Left);
+    press_key(&mut rig, Keysym::Right);
+    assert_eq!(rig.inputs(), [b"\x1bb".to_vec(), b"\x1bf".to_vec()]);
+    rig.attached(&["$ "], Modes { kitty: proto::kitty::ALL_AS_ESCAPES, ..Modes::default() });
+    rig.view.set_modifiers(Modifiers { alt: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Left);
+    assert_eq!(rig.inputs(), [b"\x1b[98;3u".to_vec()], "as Alt+B itself is in the kitty protocol");
+}
+
 fn info(name: &str) -> proto::SessionInfo {
     proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false }
 }
