@@ -4,8 +4,11 @@
 # window comes to the front and takes the keyboard for a few seconds; the keys go to its process
 # straight (CGEventPostToPid), past any window manager's hot keys.
 #   tools/macos-keys.sh        builds first; TERM_BIN: a subline-terminal to use instead
-# Needs swiftc (Xcode Command Line Tools). The program sending the keys (the terminal this runs
-# in) may need Accessibility in System Settings → Privacy & Security.
+# Needs swiftc (Xcode Command Line Tools). Posting the keys needs the terminal app this runs in
+# (subline-terminal itself when it runs in one of its sessions) allowed to control the computer:
+# System Settings → Privacy & Security → Device Control and Data Access (Accessibility before
+# macOS 27). The grant holds for the signature it was given to: after a build signed otherwise,
+# take the app off the list and add it again.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 if [ -z "${TERM_BIN:-}" ]; then
@@ -68,6 +71,6 @@ check "${k4:-}" '^[f' "Option+Right -> Alt+F"
 if [ "$fail" != 0 ]; then
     echo "all: want $want, got ${got:-nothing}"
     [ -s "$t/err" ] && cat "$t/err"
-    [ -z "$got" ] && echo "(nothing came: the window did not get the keys; see Accessibility above)"
+    [ -z "$got" ] && echo "(nothing came: the keys were not posted; the terminal app this runs in needs Device Control and Data Access, see the top of $0)"
     exit 1
 fi
