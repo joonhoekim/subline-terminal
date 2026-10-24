@@ -215,6 +215,25 @@ fn a_key_not_the_terminals_is_left_to_the_window_system() {
     assert!(!rig.view.takes_key(Keysym::t, &cmd));
 }
 
+#[test]
+fn cmd_left_and_right_send_home_and_end_without_cmd() {
+    let mut keys = bindings::Keymap::default();
+    keys.set(bindings::Action::LineStart, vec![bindings::Combo::parse("Cmd+Left").unwrap()]);
+    keys.set(bindings::Action::LineEnd, vec![bindings::Combo::parse("Cmd+Right").unwrap()]);
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let cmd = Modifiers { logo: true, ..Modifiers::default() };
+    assert!(rig.view.takes_key(Keysym::Left, &cmd), "not left to macOS");
+    rig.view.set_modifiers(cmd);
+    press_key(&mut rig, Keysym::Left);
+    press_key(&mut rig, Keysym::Right);
+    assert_eq!(rig.inputs(), [b"\x1b[H".to_vec(), b"\x1b[F".to_vec()]);
+    rig.attached(&["$ "], Modes { app_cursor: true, kitty: 1, ..Modes::default() });
+    rig.view.set_modifiers(cmd);
+    press_key(&mut rig, Keysym::Left);
+    assert_eq!(rig.inputs(), [b"\x1bOH".to_vec()], "as Home itself is, not as Cmd+Home");
+}
+
 fn info(name: &str) -> proto::SessionInfo {
     proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false }
 }

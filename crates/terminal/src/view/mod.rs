@@ -1768,6 +1768,14 @@ impl View {
                 self.changed();
             }
             Action::ScrollBottom => self.to_bottom(),
+            Action::LineStart | Action::LineEnd if self.find.is_some() => return false,
+            Action::LineStart | Action::LineEnd => {
+                let sym = if action == Action::LineStart { Keysym::Home } else { Keysym::End };
+                let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
+                if let Some(bytes) = keys::encode_event(sym, None, &Modifiers::default(), &modes, keys::Kind::Press) {
+                    self.typed(bytes);
+                }
+            }
             Action::SelectAll => {
                 if let Some(s) = &self.screen {
                     let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);
