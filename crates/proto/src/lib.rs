@@ -3,9 +3,8 @@
 
 use std::{
     io::{self, Read, Write},
-    os::unix::{fs::PermissionsExt, net::UnixStream, process::CommandExt},
+    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::PathBuf,
-    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -644,7 +643,13 @@ pub fn daemon_program() -> PathBuf {
 
 /// Started in a session of its own with nothing open, so that the window or the shell that
 /// asked can go without it.
+#[cfg(not(target_os = "macos"))]
 fn start_daemon() -> io::Result<()> {
+    use std::{
+        os::unix::process::CommandExt,
+        process::{Command, Stdio},
+    };
+
     let mut command = Command::new(daemon_program());
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // Safety: setsid is async-signal-safe and only changes the child.
@@ -656,6 +661,50 @@ fn start_daemon() -> io::Result<()> {
     }
     let mut child = command.spawn()?;
     std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// As elsewhere, and responsible for itself: macOS asks that process about privacy (the local
+/// network), and an app that started it and quit can no longer be asked.
+#[cfg(target_os = "macos")]
+fn start_daemon() -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+    const POSIX_SPAWN_SETSID: libc::c_short = 0x0400;
+    unsafe extern "C" {
+        fn responsibility_spawnattrs_setdisclaim(attrs: *mut libc::posix_spawnattr_t, disclaim: libc::c_int) -> libc::c_int;
+        static environ: *const *mut libc::c_char;
+    }
+    let check = |r: libc::c_int| if r == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(r)) };
+    let program = CString::new(daemon_program().as_os_str().as_bytes())?;
+    let null = c"/dev/null";
+    let argv = [program.as_ptr() as *mut libc::c_char, std::ptr::null_mut()];
+    // Safety: the attributes and file actions are initialised before use and destroyed after;
+    // the strings outlive the call.
+    let pid = unsafe {
+        let mut attrs: libc::posix_spawnattr_t = std::ptr::null_mut();
+        let mut actions: libc::posix_spawn_file_actions_t = std::ptr::null_mut();
+        check(libc::posix_spawnattr_init(&mut attrs))?;
+        check(libc::posix_spawn_file_actions_init(&mut actions))?;
+        let spawned = (|| {
+            check(libc::posix_spawnattr_setflags(&mut attrs, POSIX_SPAWN_SETSID | libc::POSIX_SPAWN_CLOEXEC_DEFAULT as libc::c_short))?;
+            check(responsibility_spawnattrs_setdisclaim(&mut attrs, 1))?;
+            for (fd, flags) in [(0, libc::O_RDONLY), (1, libc::O_WRONLY), (2, libc::O_WRONLY)] {
+                check(libc::posix_spawn_file_actions_addopen(&mut actions, fd, null.as_ptr(), flags, 0))?;
+            }
+            let mut pid = 0;
+            check(libc::posix_spawn(&mut pid, program.as_ptr(), &actions, &attrs, argv.as_ptr(), environ))?;
+            Ok::<_, io::Error>(pid)
+        })();
+        libc::posix_spawn_file_actions_destroy(&mut actions);
+        libc::posix_spawnattr_destroy(&mut attrs);
+        spawned?
+    };
+    std::thread::spawn(move || {
+        let mut status = 0;
+        // Safety: waits for the child spawned above, reaping it.
+        unsafe { libc::waitpid(pid, &mut status, 0) };
+    });
     Ok(())
 }
 

@@ -314,6 +314,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 - 재는 동안 사람의 화면에 권한 창이 네 번쯤 떴고 사람이 모두 허용했다(무엇을 물었는지는 남기지 못했다). 그래서 위의 "됨"은 허용한 뒤의 것이다. ad-hoc 서명은 빌드마다 바뀌므로, 다시 지은 `.app`에서 또 묻는지가 다음에 잴 것이다.
 - Background 세션에서는 Keychain이 열리지 않아 Claude Code가 로그인되지 않는다. 로그아웃 뒤에도 살 가능성이 가장 큰 자리가 Claude Code에는 쓸 수 없다.
 - 로그아웃 (2026-10-18, `before-logout` → 로그아웃·로그인 → `after-login`): **넷 다 죽었다**. 셸·`.app`·`gui/`·`user/`(Background) 어느 데몬도 같은 프로세스로 남지 않았고, 세션의 기록은 로그아웃하던 때(서로 3초 안)에 끊겼다. 창이 띄운 보통의 데몬(세션 하나)도 없어졌다. `user/` LaunchAgent도 로그아웃과 함께 정리된다: 사용자의 launchd 영역 안에서는 로그아웃을 넘길 수 없다.
+- 데몬을 띄운 앱이 끝난 뒤 (2026-10-24, 재지 않았던 경우): 세션의 Nix `ssh`·`python3`가 LAN에서 `No route to host`(errno 65), Apple의 `/usr/bin/nc`·`/usr/bin/ssh`는 됨, 권한 창은 뜨지 않음. 로그: `Got local network blocked notification: pid: 4924 … Failed to get the signing identifier for 4924: No such process … ignoring`. 데몬(그리고 세션의 모든 프로그램)의 책임 프로세스가 그것을 띄운 앱(4924)이었고, 앱은 끝났다. 갈아타기(exec)도 같은 프로세스라 그대로다. 고침: 데몬을 `posix_spawn`에 `responsibility_spawnattrs_setdisclaim`으로 띄워 데몬이 자신의 책임 프로세스가 된다. 그 뒤 권한 창이 `subline-termina`(데몬, 서명 식별자 `subline-terminald`)로 떴고, 허용 뒤 LAN이 됐다. 같은 인증서로 서명해 다시 깐 판에서는 묻지 않았다(새 실행 파일의 첫 접속 한 번은 막히고 곧 풀린다: `allowed by preference … Clearing cached UUIDs`). 이미 떠 있던 데몬의 세션은 데몬을 새로 띄워야 풀린다.
 - 그래서 macOS에서 로그아웃을 넘기는 길은 시스템 영역(root가 까는 LaunchDaemon에 `UserName`)뿐이고, 재지 않았다. 그 자리는 Background보다도 GUI에서 멀어 Keychain(Claude 로그인)이 안 될 것이다(Claude는 `claude setup-token`의 긴 토큰을 환경으로 받는 길이 있다).
 
 ### 첫 음절 (2026-10-18, 사람이 기기에서 확인: "해결됐다!")
