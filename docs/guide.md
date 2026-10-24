@@ -1,0 +1,284 @@
+# 사용 안내
+
+subline-terminal을 깔고 쓰는 법. 설계와 내력은 [design.md](design.md), 진행 상태는 [plan.md](plan.md)에 있다.
+
+## 무엇인가
+
+- `subline-terminald`(데몬)가 세션을 쥔다. 세션은 이름이 있는 셸(또는 프로그램) 하나다.
+- `subline-terminal`(터미널)은 창을 띄워 세션을 그린다. 창 왼쪽은 세션 목록(사이드바), 오른쪽은 붙은 세션 하나다.
+- 창을 닫거나 창이 죽어도 세션은 데몬에서 계속 돈다. 데몬은 터미널이 처음 필요할 때 스스로 뜬다. 따로 띄우거나 서비스로 등록하지 않는다.
+- Linux는 Wayland 전용이다(X11 창은 없다). macOS는 13 이상이다.
+
+## 설치
+
+레포는 GitHub 비공개다(`github.com/joonhoekim/subline-terminal`). 아래의 clone과 flake 입력은 그 레포에 접근할 수 있는 계정(SSH 키나 토큰)이 있어야 된다.
+
+```sh
+git clone git@github.com:joonhoekim/subline-terminal.git
+```
+
+Rust는 1.95 이상이 필요하다(`Cargo.toml`의 `rust-version`, edition 2024).
+
+### NixOS
+
+flake가 `packages.<system>.default`(= `subline-terminal`)와 `overlays.default`를 낸다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있고, EGL(libGL)은 rpath로 이어 두었다.
+
+시스템 flake에 입력으로 넣고 overlay로 쓴다.
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    subline-terminal = {
+      # 비공개 레포라 SSH로 받는다
+      url = "git+ssh://git@github.com/joonhoekim/subline-terminal";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { nixpkgs, subline-terminal, ... }: {
+    nixosConfigurations.HOST = nixpkgs.lib.nixosSystem {
+      modules = [
+        ({ pkgs, ... }: {
+          nixpkgs.overlays = [ subline-terminal.overlays.default ];
+          environment.systemPackages = [ pkgs.subline-terminal ];
+        })
+      ];
+    };
+  };
+}
+```
+
+- `inputs.nixpkgs.follows`는 그 nixpkgs의 rustc가 1.95 이상일 때만 쓴다. 아니면 그 줄을 빼서 flake 자신의 nixos-unstable로 짓게 둔다.
+- overlay 없이 `subline-terminal.packages.${pkgs.stdenv.hostPlatform.system}.default`를 직접 넣어도 된다. home-manager라면 `home.packages`에 넣는다.
+- 기본 브랜치가 아닌 판은 URL에 `?ref=브랜치`를 붙인다.
+
+설치하지 않고 띄우거나 프로필에 넣기:
+
+```sh
+nix run git+ssh://git@github.com/joonhoekim/subline-terminal
+nix profile add git+ssh://git@github.com/joonhoekim/subline-terminal   # 옛 Nix는 nix profile install
+```
+
+갈아타기: `nixos-rebuild switch` 뒤 새 판으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 디스크의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 판으로 바꾼다. 세션은 이어진다. 판을 가리는 값은 파일 크기와 수정 시각인데 Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 판으로 알아채지 못할 수 있다(확인 필요).
+
+작업 트리를 띄우기(개발): `tools/dev.sh [인자...]`. flake의 개발 환경(`nix develop .#subline-terminal`)에서 debug로 짓고, 제 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다.
+
+### Linux, Nix 없이 (Debian 등)
+
+필요한 것(`nix/package.nix`의 입력에서 옮김):
+
+| 쓰임 | nix | Debian 패키지 (확인 필요) |
+| --- | --- | --- |
+| 빌드 도구 | `pkg-config` | `build-essential`, `pkg-config` |
+| Wayland | `wayland` | `libwayland-dev` |
+| 키보드 | `libxkbcommon` | `libxkbcommon-dev` |
+| EGL·GLES (실행 때 연다) | `libGL` | `libegl1`, `libgles2` (Mesa 드라이버 포함) |
+
+있으면 좋은 것: 알림 `notify-send`(`libnotify-bin`), 링크 열기 `xdg-open`(`xdg-utils`), 글꼴. 기본 글꼴은 JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono 중 먼저 있는 것이다(`fonts-dejavu-core` 등). 한글을 보려면 한글 글꼴이 있어야 한다(예: `fonts-noto-cjk`, 확인 필요).
+
+배포판의 rustc가 1.95보다 낮으면 rustup으로 깐다.
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+cd subline-terminal
+tools/install.sh
+```
+
+`tools/install.sh`는 release로 짓고 다음을 깐다.
+
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald` (`PREFIX`로 바꾼다)
+- `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop`과 아이콘 (기본 `~/.local/share`)
+- 데몬이 돌고 있으면 `subline-terminal upgrade`로 새 판으로 바꾼다. 세션과 창은 이어진다.
+
+`~/.local/bin`이 `PATH`에 있어야 한다. 갱신은 `git pull` 뒤 `tools/install.sh`를 다시 돌리는 것으로 끝난다.
+
+로그아웃 뒤에도 세션이 살려면 logind의 `KillUserProcesses`가 `no`여야 한다(대부분 배포판의 기본). `yes`인 기계는 아직 정하지 않았다(design.md "사는 자리"). 재부팅하면 세션은 끝난다.
+
+한글 입력은 Wayland의 text-input-v3로 받는다. 컴포지터(또는 그 위의 입력기)가 이를 지원해야 한다.
+
+### macOS, nix-darwin
+
+flake는 일부러 Linux만 낸다. macOS는 개인정보 보호 권한(로컬 네트워크, 폴더 등)을 앱의 서명에 묶는데, 앱을 각 맥에서 `tools/install.sh`로 짓고 서명해야 다시 지어도 권한이 이어진다(`flake.nix`의 주석). 그래서 nix-darwin에서는 앱을 Nix로 깔지 않는다.
+
+- Nix는 도구를 대는 데만 쓴다. 예: nix-darwin의 `environment.systemPackages`에 `pkgs.rustup`을 넣고 rustup으로 툴체인을 받는다. nixpkgs의 `cargo`·`rustc`로 직접 지어도 될 수 있지만 시험하지 않았다(확인 필요).
+- `codesign`, `lipo`, `sips`, `iconutil`, `qlmanage`과 링커는 macOS와 Xcode Command Line Tools의 것을 쓴다(`xcode-select --install`).
+- 설치는 아래 "macOS, Nix 없이"와 같다.
+
+### macOS, Nix 없이
+
+```sh
+xcode-select --install          # 링커, codesign, lipo
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+cd subline-terminal
+tools/install.sh
+```
+
+`tools/install.sh`가 하는 일:
+
+- release로 짓고 `subline-terminal.app`을 만들어 `~/Applications`에 넣는다(`APPS`로 바꾼다). 새 앱을 옆에 놓고 이름을 바꿔 넣으므로, 돌고 있는 앱을 덮어쓰지 않는다.
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 잇는다(`PREFIX`로 바꾼다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
+- 데몬이 돌고 있으면 새 판으로 바꾼다. 세션과 창은 이어진다.
+- 서명은 `SUBLINE_TERMINAL_SIGN`이 가리키는 신원(키체인의 자체 서명 인증서 이름)으로, 없으면 ad hoc으로 한다. 신원을 주면 다시 지어도 macOS가 권한을 다시 묻지 않는다.
+
+다른 맥으로 옮기기:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+tools/package-macos.sh          # target/subline-terminal-macos-VERSION.zip
+```
+
+zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`, `읽어보기.txt`가 들어 있다. 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 깐다. 앱을 손으로 옮겨 열었다면 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기".
+
+macOS에서 알아 둘 것:
+
+- 한 프로세스가 창 여럿을 띄운다. 셸에서 친 `subline-terminal new`·`attach`·`run`은 떠 있는 앱에 창을 열게 한다.
+- Cmd+Q나 마지막 창 닫기는 앱을 끝내고, 세션은 산다. 로그아웃과 재부팅에서 세션이 끝난다.
+- Finder·Dock에서 띄운 앱의 stderr(panic의 backtrace 포함)는 `~/.local/state/subline-terminal/terminal.log`에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
+- 셸 연동은 bash만 있다(아래 "셸 연동"). macOS의 기본 셸 zsh에서는 연동이 필요한 기능이 돌지 않는다.
+
+## 활용
+
+### 창과 세션
+
+| 하는 일 | 명령 |
+| --- | --- |
+| 창 열기 (설정 `start`대로: 최근 세션 또는 새 세션) | `subline-terminal` |
+| 세션 목록을 먼저 보며 열기 | `subline-terminal pick` |
+| 새 세션으로 창 열기 | `subline-terminal new [NAME]` |
+| 있는 세션에 창으로 붙기 | `subline-terminal attach NAME` |
+| 셸 대신 프로그램을 도는 세션 | `subline-terminal run [--] PROGRAM [ARGS...]` |
+| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--] PROGRAM [ARGS...]` |
+| 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
+| 세션 끝내기 | `subline-terminal kill NAME` |
+| 세션에 글 보내기 | `subline-terminal send NAME TEXT` |
+| 데몬을 디스크의 새 판으로 바꾸기 | `subline-terminal upgrade` |
+
+- 이름을 주지 않으면 만든 시각으로 짓는다. `run`의 세션은 프로그램 파일 이름으로 짓는다(겹치면 `-1`, `-2`).
+- 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
+- 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 끝난 세션은 치울 때까지 목록에 남는다.
+- 같은 세션을 두 창이 볼 수 있다. 세션 크기는 마지막으로 입력했거나 포커스를 받은 창을 따른다.
+- 세션 안에는 `SUBLINE_TERMINAL_SESSION`(세션 이름)이 있다.
+
+### 사이드바
+
+| 키 (기본값) | 하는 일 |
+| --- | --- |
+| Ctrl+Shift+L (macOS Cmd+L), Ctrl+Shift+O | 목록이 키를 갖는다: 찾기, ↑↓로 고르며 미리보기, Enter로 바꾸기, Esc로 터미널에 돌아가기 |
+| Ctrl+Shift+B | 사이드바 접기·펴기 (창마다) |
+| Ctrl+Tab, Ctrl+Shift+Tab (Ctrl+PageDown·PageUp) | 다음·이전 세션을 이 창에 |
+| Ctrl+Shift+T | 이 창에 새 세션 (지금 세션의 폴더에서) |
+| Ctrl+Shift+N (macOS Cmd+N) | 새 창, 새 세션 |
+| Ctrl+Shift+R | 지금 세션 이름 바꾸기 |
+| Cmd+1~9 (macOS만, Linux는 `[keys]`의 `session-1`~`session-9`로 준다) | n번째 돌고 있는 세션 |
+| Ctrl+Shift+, (macOS Cmd+,) | 설정 탭 |
+
+- 목록은 돌고 있는 세션 먼저, 만든 순서다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
+- 목록에서 ^D는 한 번 묻고, 한 번 더 누르면 이 창의 세션 말고 모두 끝낸다.
+- 창이 좁으면(목록 + 40칸 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
+
+### 그 밖의 키
+
+복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 긴 줄 접기·펴기 Alt+Z, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로 간다(프로그램에 Home·End를 보낸다). 모든 키와 설명은 `subline-terminal config schema`에 있다.
+
+스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(열 × 행은 그대로).
+
+### 세션에 글 보내기
+
+`send`는 TEXT를 그대로 바이트로 보낸다. 줄바꿈은 붙이지 않으므로 명령을 실행하려면 직접 넣는다.
+
+```sh
+subline-terminal new -d build                 # 창 없이 build 세션
+subline-terminal send build $'cargo test\n'   # 그 세션에서 cargo test 실행
+subline-terminal attach build                 # 나중에 창으로 본다
+```
+
+`send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다.
+
+### 셸 연동 (bash)
+
+데몬은 bash 세션을 `--rcfile`로 띄워, 사용자의 `~/.bashrc`(macOS는 로그인 bash가 읽는 파일들)를 읽은 뒤 터미널의 연동을 붙인다. `.bashrc`는 고치지 않는다. 연동이 프롬프트의 경계(OSC 133)와 지금 폴더(OSC 7)를 알려, 이전·다음 프롬프트, 마지막 출력 복사, 새 세션의 폴더, 내장 프롬프트 테마(`prompt.theme`)가 돈다.
+
+연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. zsh와 fish 연동은 아직 없다.
+
+### 설정
+
+파일은 `$XDG_CONFIG_HOME/subline-terminal/config.toml`(기본 `~/.config/subline-terminal/config.toml`, macOS도 같다)이다. 없으면 모두 기본값이다. 창의 설정 탭(Ctrl+Shift+,)에서 고치면 이 파일에 쓰고, 파일을 손으로 고치면 열린 창이 곧 따른다.
+
+```toml
+font = "JetBrains Mono"
+size = 14
+start = "recent"          # 또는 "new"
+language = "ko"           # auto, ko, en, ja
+
+[colors]
+theme = "tokyo-night"
+
+[sessions]
+sidebar = true
+sidebar_width = 28
+
+[window]
+decorations = "client"    # 제목 표시줄을 주지 않는 데스크톱에서
+
+[keys]
+new-window = "Ctrl+N"
+select-all = []           # 끄기
+```
+
+- `subline-terminal config schema`: 키마다 설명, 종류, 기본값.
+- `subline-terminal config check [FILE]`: 경고를 찍는다. 경고가 있으면 실패로 끝난다. 틀린 값과 모르는 키는 경고일 뿐이고 그 키는 기본값을 지킨다.
+- 색 테마: catppuccin-mocha(기본)·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night, one-dark, rose-pine, everforest. 설정 파일 옆 `colors/NAME.toml`로 더한다.
+
+### 파일과 환경 변수
+
+| 무엇 | 자리 |
+| --- | --- |
+| 데몬 소켓 | `$XDG_STATE_HOME/subline-terminal/sock` (기본 `~/.local/state/...`, 폴더는 0700) |
+| 다른 소켓의 데몬 쓰기 | `SUBLINE_TERMINAL_SOCKET=경로` |
+| 띄울 데몬 프로그램 | `SUBLINE_TERMINALD=경로` (없으면 `subline-terminal` 옆, 그다음 `PATH`) |
+
+소켓을 `/run/user` 아래에 두지 않는 것은 마지막 로그인 세션이 끝나면 그 폴더가 지워지기 때문이다.
+
+## tmux, zellij와 견주기
+
+### 같은 것
+
+- 세션이 터미널 창과 따로 산다. 떨어졌다가(detach) 다시 붙는다(attach).
+- `new -s`, `ls`, `attach -t`, `kill-session`, `send-keys`, `new -d`에 대응하는 명령이 있다(`new`, `ls`, `attach`, `kill`, `send`, `new -d`).
+- 같은 세션에 여러 창이 붙을 수 있다.
+- 재부팅하면 세션이 끝난다(tmux도 기본으로는 같다).
+
+### 다른 것
+
+| | subline-terminal | tmux / zellij |
+| --- | --- | --- |
+| 자리 | 그 자체가 GUI 터미널이다(Linux Wayland, macOS AppKit). 다른 터미널 안에서 돌지 않는다 | 다른 터미널 에뮬레이터 안에서 도는 TUI다 |
+| 키 | prefix 키가 없다. 터미널의 동작은 Ctrl+Shift(macOS는 Cmd도)에 있고, 나머지 키는 모두 프로그램에 간다 | tmux는 prefix(Ctrl+B), zellij는 모드 키 |
+| 그리기 | 데몬이 해석한 화면을 창이 직접 그린다. 픽셀 스크롤과 관성, 핀치 확대, 터치 선택, 입력기(한글 조합) 처리, kitty 키보드 프로토콜이 터미널 자체의 기능이다 | 바깥 터미널이 그린다. 스크롤은 copy mode 등 그 도구의 방식 |
+| 스크롤백 | 다시 붙어도 데몬의 스크롤백을 그대로 스크롤한다 | 그 도구의 버퍼를 그 도구의 키로 본다 |
+| 판 갈기 | 데몬을 새 판으로 바꿔도 세션이 이어진다(`upgrade`, `install.sh`) | 서버를 새 판으로 바꾸려면 세션을 끝내야 한다 |
+| 세션 고르기 | 창 왼쪽의 사이드바(미리보기, 배지) | `choose-tree`, zellij의 session manager |
+
+### 없는 것
+
+- 창 나누기(pane)와 터미널 안의 탭은 두지 않는다(설계에서 확정). 오른쪽에 보이는 세션은 늘 하나이고, 여러 세션을 나란히 보려면 창을 여러 개 연다. 배치는 창 관리자의 일이다.
+- 다른 기계에서 붙기: 데몬은 같은 사용자의 로컬 유닉스 소켓만 받는다. SSH 너머에서 붙거나, 다른 터미널(VS Code 등) 안에서 바이트로 붙는 기능(`attach --here`)은 계획 단계이고 아직 없다(plan.md "바이트 붙기").
+- 레이아웃 파일, 플러그인, 스크립트용 명령 체계(tmux의 명령 언어·훅, zellij의 KDL 레이아웃·WASM 플러그인)는 없다. CLI는 위의 표에 있는 것이 전부다.
+- 재부팅 뒤 세션 되살리기(tmux-resurrect, zellij의 session resurrection 같은 것)는 없다.
+- 셸 연동은 bash만 있다.
+
+### tmux와 같이 쓰기
+
+원격 기계의 세션은 subline-terminal이 지키지 못한다. 네트워크가 끊겨도 원격의 일이 살아야 하면 원격에서 tmux(또는 zellij)를 쓰고, 그 SSH를 subline-terminal 세션 안에서 연다.
+
+```sh
+subline-terminal new server       # 로컬 세션 하나를 그 서버에 쓴다
+ssh server -t tmux new -A -s main
+```
+
+- 로컬 세션이 살아 있으므로 창을 닫아도 SSH 연결은 유지된다. 연결이 끊기면 원격의 tmux가 일을 지킨다.
+- tmux의 prefix(Ctrl+B)는 그대로 tmux에 간다. 터미널의 키는 Ctrl+Shift에 있어 겹치는 일이 적다.
+- tmux 안의 프로그램이 OSC 52로 클립보드에 넣는 것은 창의 클립보드로 간다(tmux의 `set-clipboard` 설정에 따라, 확인 필요). 앱이 클립보드를 읽는 OSC 52는 답하지 않는다.
+- tmux는 대체 화면(alt screen)에서 그리므로 그 안의 출력은 subline-terminal의 스크롤백에 쌓이지 않는다. 스크롤은 tmux의 copy mode나 마우스 모드로 한다.
+- 원격 셸에는 셸 연동이 없어서 이전·다음 프롬프트, 마지막 출력 복사는 그 세션에서 돌지 않는다.
