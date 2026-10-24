@@ -662,6 +662,11 @@ impl Daemon {
                     s.colors = colors;
                 }
             }
+            Request::ClearHistory => {
+                if let Some(id) = current {
+                    self.clear_history(id);
+                }
+            }
             // An old window asks for the program this daemon already is: nothing to become.
             Request::Upgrade { program } if proto::stamp(&program) == self.build => {
                 reply(self, Notice::Error(format!("already running {}", program.display())));
@@ -670,6 +675,33 @@ impl Daemon {
                 let err = self.upgrade(&program);
                 reply(self, Notice::Error(format!("could not become {}: {err}", program.display())));
             }
+        }
+    }
+
+    /// The history goes; outside a full-screen program the rows above the newest prompt (the
+    /// shell in front) or the cursor's row go first, so that line ends up at the top.
+    fn clear_history(&mut self, id: u64) {
+        let Some(s) = self.session(id) else { return };
+        let front = s.ended.is_none() && unsafe { libc::tcgetpgrp(s.fd) } == s.pid;
+        let mut term = s.term.lock();
+        if !term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+            let cursor = term.grid().cursor.point.line.0;
+            let rows = term.grid().screen_lines() as i32;
+            let prompt = front.then(|| lines::prompts(&term, false).first().map(|&up| rows - 1 - up as i32)).flatten();
+            let top = prompt.filter(|row| (0..=cursor).contains(row)).unwrap_or(cursor);
+            if top > 0 {
+                Processor::<StdSyncHandler>::new().advance(&mut *term, format!("\x1b[{top}S\x1b[{top}A").as_bytes());
+            }
+        }
+        scrolled(&mut term, &mut s.scrolled);
+        Processor::<StdSyncHandler>::new().advance(&mut *term, b"\x1b[3J");
+        drop(term);
+        let clients: Vec<u64> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
+        for client in clients {
+            if let Some(c) = self.clients.get_mut(&client) {
+                (c.offset, c.anchor, c.seen_scrolled) = (0, None, None);
+            }
+            self.show(client);
         }
     }
 

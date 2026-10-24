@@ -375,11 +375,11 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | --- | --- |
 | 목록 화면에서 Cmd+N·Ctrl+Shift+N, Cmd+W, Cmd+V, Cmd+= | 새 창, 창 닫기, 검색어에 붙기, 글자 크기 |
 | 목록 화면에서 Ctrl+Tab | 설정 페이지로, 다시 누르면 목록으로 |
-| 셸에서 Cmd+T, Cmd+K | 아무것도 치지 않는다(맥이 소리를 낼 수 있다) |
+| 셸에서 Cmd+T | 아무것도 치지 않는다(맥이 소리를 낼 수 있다). Cmd+K는 2026-10-24부터 스크롤백 지우기 |
 | (Karabiner를 정리하고 kanata로 옮긴 뒤) 창 둘을 열고 Cmd+\` | 창 사이를 돈다 |
 | 찾기(Cmd+F) 중 Cmd+V, Cmd+W | 찾는 말에 붙기, 창 닫기 |
 | 한글을 조합하는 중 Cmd+C | 조합한 글자가 먼저 들어가고 복사 |
-| (WM 없는 맥에서) bash 프롬프트에서 Cmd+←/→, 왼쪽 Option+←/→, Cmd+Backspace, Cmd+Fn+Delete, Option+Fn+Delete | 줄의 처음·끝, 한 단어 앞·뒤, 커서 앞의 줄·뒤의 줄·다음 단어가 지워진다. AppKit을 거쳐 나가는 바이트는 `tools/macos-keys.sh`가 본다(키를 프로세스에 바로 넣으므로 WM의 단축키는 거치지 않는다) |
+| (WM 없는 맥에서) bash 프롬프트에서 Cmd+←/→, 왼쪽 Option+←/→, Cmd+Backspace, Cmd+Fn+Delete, Option+Fn+Delete, Cmd+K | 줄의 처음·끝, 한 단어 앞·뒤, 커서 앞의 줄·뒤의 줄·다음 단어가 지워진다. 긴 출력 뒤 Cmd+K: 위로 스크롤할 것이 없고 프롬프트가 맨 위에 있다. AppKit을 거쳐 나가는 바이트는 `tools/macos-keys.sh`가 본다(키를 프로세스에 바로 넣으므로 WM의 단축키는 거치지 않는다) |
 
 ## 기기에서 확인할 것 (T5~)
 

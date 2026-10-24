@@ -179,7 +179,7 @@ macOS에서 알아 둘 것:
 
 ### 그 밖의 키
 
-복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 긴 줄 접기·펴기 Alt+Z, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다), 왼쪽 Option+←/→는 한 단어 앞·뒤로(Alt+B·Alt+F) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K), Option+Fn+Delete는 다음 단어를(Alt+D) 지운다. 모든 키와 설명은 `subline-terminal config schema`에 있다.
+복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 긴 줄 접기·펴기 Alt+Z, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다), 왼쪽 Option+←/→는 한 단어 앞·뒤로(Alt+B·Alt+F) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K), Option+Fn+Delete는 다음 단어를(Alt+D) 지운다. Cmd+K는 스크롤백을 지우고 프롬프트를 화면 맨 위에 남긴다(Linux는 `[keys]`의 `clear-history`로 준다). 모든 키와 설명은 `subline-terminal config schema`에 있다.
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(열 × 행은 그대로).
 

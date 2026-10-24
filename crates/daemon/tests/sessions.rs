@@ -557,3 +557,43 @@ fn the_window_that_used_a_session_last_has_its_size() {
     wide.send(Request::Detach);
     narrow.until("the one left has its size", |n| matches!(n, Notice::Screen(s) if s.cols == 40).then_some(()));
 }
+
+#[test]
+fn clearing_the_history_keeps_the_prompt_at_the_top() {
+    let daemon = Daemon::start("clear");
+    let mut a = daemon.client();
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done; printf '\\033]133;A\\007kept\\n'\n".to_vec()));
+    a.until("history", |n| match n {
+        Notice::Screen(s) if s.history > 0 && s.text().iter().any(|l| l == "kept") => Some(()),
+        _ => None,
+    });
+    a.send(Request::ClearHistory);
+    a.until("cleared", |n| match n {
+        Notice::Screen(s) if s.history == 0 => Some(()),
+        _ => None,
+    });
+    let text = a.screen.as_ref().unwrap().text();
+    assert_eq!(text[0], "kept", "{text:?}");
+    assert_eq!(text[1], "$", "{text:?}");
+    assert!(text[2..].iter().all(|l| l.is_empty()), "{text:?}");
+    a.send(Request::Input(b"echo after\n".to_vec()));
+    a.until_text("after");
+}
+
+#[test]
+fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
+    let daemon = Daemon::start("clear-plain");
+    let mut a = daemon.client();
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
+    a.until_text("line-100");
+    a.send(Request::ClearHistory);
+    a.until("cleared", |n| match n {
+        Notice::Screen(s) if s.history == 0 => Some(()),
+        _ => None,
+    });
+    let text = a.screen.as_ref().unwrap().text();
+    assert_eq!(text[0], "$", "{text:?}");
+    assert!(text[1..].iter().all(|l| l.is_empty()), "{text:?}");
+}

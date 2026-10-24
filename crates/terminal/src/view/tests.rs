@@ -271,6 +271,19 @@ fn the_line_editing_keys_send_ctrl_u_ctrl_k_and_alt_d() {
     assert_eq!(rig.inputs(), [b"\x1b[117;5u".to_vec()], "as Ctrl+U itself is in the kitty protocol");
 }
 
+#[test]
+fn clearing_the_history_asks_the_daemon_and_goes_back_to_the_live_screen() {
+    let mut keys = bindings::Keymap::default();
+    keys.set(bindings::Action::ClearHistory, vec![bindings::Combo::parse("Cmd+K").unwrap()]);
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_modifiers(Modifiers { logo: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::k);
+    let requests = rig.requests();
+    assert!(requests.contains(&Request::ClearHistory), "{requests:?}");
+    assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "nothing typed to the program");
+}
+
 fn info(name: &str) -> proto::SessionInfo {
     proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false }
 }

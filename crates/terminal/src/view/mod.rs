@@ -1786,6 +1786,11 @@ impl View {
             Action::DeleteToLineStart => self.send_key(Keysym::u, Some("\x15"), Modifiers { ctrl: true, ..Modifiers::default() }),
             Action::DeleteToLineEnd => self.send_key(Keysym::k, Some("\x0b"), Modifiers { ctrl: true, ..Modifiers::default() }),
             Action::DeleteWordForward => self.send_key(Keysym::d, Some("d"), Modifiers { alt: true, ..Modifiers::default() }),
+            Action::ClearHistory => {
+                self.send(Request::ClearHistory);
+                self.selection = None;
+                self.to_bottom();
+            }
             Action::SelectAll => {
                 if let Some(s) = &self.screen {
                     let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);

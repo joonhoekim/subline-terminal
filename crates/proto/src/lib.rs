@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -114,6 +114,9 @@ pub enum Request {
     /// This client has the keys (true) or lost them: the session it shows takes its size, and
     /// its bells, notifications and clipboard go to it.
     Focus(bool),
+    /// The attached session's history goes, and the screen above its prompt (or above the
+    /// cursor's line while a program runs) with it; a full-screen program's screen stays.
+    ClearHistory,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
