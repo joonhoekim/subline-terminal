@@ -22,6 +22,9 @@ pub enum Action {
     LineEnd,
     WordBack,
     WordForward,
+    DeleteToLineStart,
+    DeleteToLineEnd,
+    DeleteWordForward,
     SelectAll,
     OpenConfig,
     Find,
@@ -64,6 +67,9 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &[]),
     (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &[]),
     (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &[]),
+    (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &[]),
+    (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &[]),
+    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,"]),
     (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F"]),
@@ -113,6 +119,9 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &["Cmd+Right"]),
     (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &["Alt+Left"]),
     (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &["Alt+Right"]),
+    (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &["Cmd+Backspace"]),
+    (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &["Cmd+Delete"]),
+    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &["Alt+Delete"]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A", "Cmd+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,", "Cmd+,"]),
     (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F", "Cmd+F"]),
@@ -338,6 +347,10 @@ mod tests {
         let alt = Modifiers { alt: true, ..Default::default() };
         assert_eq!(k.action(Keysym::Left, &alt), Some(Action::WordBack));
         assert_eq!(k.action(Keysym::Right, &alt), Some(Action::WordForward));
+        assert_eq!(k.action(Keysym::BackSpace, &cmd(false)), Some(Action::DeleteToLineStart));
+        assert_eq!(k.action(Keysym::Delete, &cmd(false)), Some(Action::DeleteToLineEnd));
+        assert_eq!(k.action(Keysym::Delete, &alt), Some(Action::DeleteWordForward));
+        assert_eq!(k.action(Keysym::BackSpace, &alt), None, "Alt+Backspace is the program's: a word back");
         assert_eq!(k.action(Keysym::Page_Up, &mods(false, true)), Some(Action::ScrollPageUp));
     }
 

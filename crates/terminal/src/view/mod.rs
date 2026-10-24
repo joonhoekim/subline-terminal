@@ -1768,11 +1768,24 @@ impl View {
                 self.changed();
             }
             Action::ScrollBottom => self.to_bottom(),
-            Action::LineStart | Action::LineEnd | Action::WordBack | Action::WordForward if self.find.is_some() => return false,
+            Action::LineStart
+            | Action::LineEnd
+            | Action::WordBack
+            | Action::WordForward
+            | Action::DeleteToLineStart
+            | Action::DeleteToLineEnd
+            | Action::DeleteWordForward
+                if self.find.is_some() =>
+            {
+                return false;
+            }
             Action::LineStart => self.send_key(Keysym::Home, None, Modifiers::default()),
             Action::LineEnd => self.send_key(Keysym::End, None, Modifiers::default()),
             Action::WordBack => self.send_key(Keysym::b, Some("b"), Modifiers { alt: true, ..Modifiers::default() }),
             Action::WordForward => self.send_key(Keysym::f, Some("f"), Modifiers { alt: true, ..Modifiers::default() }),
+            Action::DeleteToLineStart => self.send_key(Keysym::u, Some("\x15"), Modifiers { ctrl: true, ..Modifiers::default() }),
+            Action::DeleteToLineEnd => self.send_key(Keysym::k, Some("\x0b"), Modifiers { ctrl: true, ..Modifiers::default() }),
+            Action::DeleteWordForward => self.send_key(Keysym::d, Some("d"), Modifiers { alt: true, ..Modifiers::default() }),
             Action::SelectAll => {
                 if let Some(s) = &self.screen {
                     let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);

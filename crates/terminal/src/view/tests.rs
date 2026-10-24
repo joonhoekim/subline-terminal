@@ -251,6 +251,26 @@ fn option_left_and_right_send_alt_b_and_alt_f() {
     assert_eq!(rig.inputs(), [b"\x1b[98;3u".to_vec()], "as Alt+B itself is in the kitty protocol");
 }
 
+#[test]
+fn the_line_editing_keys_send_ctrl_u_ctrl_k_and_alt_d() {
+    let mut keys = bindings::Keymap::default();
+    keys.set(bindings::Action::DeleteToLineStart, vec![bindings::Combo::parse("Cmd+Backspace").unwrap()]);
+    keys.set(bindings::Action::DeleteToLineEnd, vec![bindings::Combo::parse("Cmd+Delete").unwrap()]);
+    keys.set(bindings::Action::DeleteWordForward, vec![bindings::Combo::parse("Alt+Delete").unwrap()]);
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_modifiers(Modifiers { logo: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::BackSpace);
+    press_key(&mut rig, Keysym::Delete);
+    rig.view.set_modifiers(Modifiers { alt: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Delete);
+    assert_eq!(rig.inputs(), [b"\x15".to_vec(), b"\x0b".to_vec(), b"\x1bd".to_vec()]);
+    rig.attached(&["$ "], Modes { kitty: proto::kitty::DISAMBIGUATE, ..Modes::default() });
+    rig.view.set_modifiers(Modifiers { logo: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::BackSpace);
+    assert_eq!(rig.inputs(), [b"\x1b[117;5u".to_vec()], "as Ctrl+U itself is in the kitty protocol");
+}
+
 fn info(name: &str) -> proto::SessionInfo {
     proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false }
 }
