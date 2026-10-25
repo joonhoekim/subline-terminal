@@ -585,7 +585,7 @@ pub fn connect_or_start() -> io::Result<Stream> {
         }
         Err(e) => return Err(e),
     };
-    let program = which(&daemon_program());
+    let program = which(&daemon_program(), std::env::var_os("PATH").as_deref());
     let wanted = program.as_deref().map(stamp).unwrap_or_default();
     let greeted = hello(stream);
     #[cfg(windows)]
@@ -683,12 +683,33 @@ pub fn os_string(bytes: &[u8]) -> std::ffi::OsString {
     return String::from_utf8_lossy(bytes).into_owned().into();
 }
 
-/// `program` as a path: itself when it has a slash, else found on PATH.
-fn which(program: &std::path::Path) -> Option<PathBuf> {
+/// `program` as a file: itself when it has a folder, else found on `path`; on Windows, with
+/// PATHEXT's endings when it has none.
+pub fn which(program: &std::path::Path, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let candidates = |p: PathBuf| {
+        #[cfg(windows)]
+        let more: Vec<PathBuf> = match p.extension() {
+            Some(_) => Vec::new(),
+            None => {
+                let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+                exts.split(';')
+                    .filter(|e| !e.is_empty())
+                    .map(|e| {
+                        let mut name = p.clone().into_os_string();
+                        name.push(e);
+                        name.into()
+                    })
+                    .collect()
+            }
+        };
+        #[cfg(unix)]
+        let more: Vec<PathBuf> = Vec::new();
+        std::iter::once(p).chain(more)
+    };
     if program.components().count() > 1 {
-        return program.is_file().then(|| program.to_owned());
+        return candidates(program.to_owned()).find(|p| p.is_file());
     }
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file())
+    std::env::split_paths(path?).flat_map(|d| candidates(d.join(program))).find(|p| p.is_file())
 }
 
 /// A program file's size and modification time: another install changes it.
@@ -730,8 +751,9 @@ fn start_daemon() -> io::Result<()> {
     Ok(())
 }
 
-/// Without a console, and out of the job of what started it (a terminal may end its job's
-/// processes as it closes) where the job lets it go.
+/// Without a console, out of the job of what started it (a terminal may end its job's
+/// processes as it closes) where the job lets it go, and in the home folder: Windows keeps the
+/// folder a process is in from being removed.
 #[cfg(windows)]
 fn start_daemon() -> io::Result<()> {
     use std::{
@@ -742,7 +764,15 @@ fn start_daemon() -> io::Result<()> {
     const DETACHED_PROCESS: u32 = 0x8;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-    let spawn = |flags| Command::new(daemon_program()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|h| h.is_dir());
+    let spawn = |flags| {
+        let mut command = Command::new(daemon_program());
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags);
+        if let Some(home) = &home {
+            command.current_dir(home);
+        }
+        command.spawn()
+    };
     let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
     spawn(flags | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(flags))?;
     Ok(())
@@ -795,6 +825,8 @@ fn start_daemon() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use std::path::Path;
 
     fn screen(text: &[&str]) -> Screen {
         let cols = text[0].chars().count() as u16;
@@ -818,5 +850,15 @@ mod tests {
         assert!(c.apply(rows));
         assert_eq!(c, b);
         assert!(a.rows_to(&screen(&["abcd", "efgh", "ijkl"])).is_none(), "another size goes whole");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn programs_are_found_on_the_path_without_their_ending() {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let found = which(Path::new("cmd"), Some(system.as_os_str())).unwrap();
+        assert!(found.to_string_lossy().eq_ignore_ascii_case(&system.join("cmd.exe").to_string_lossy()), "{found:?}");
+        assert!(which(Path::new("no-such-program"), Some(system.as_os_str())).is_none());
+        assert!(which(&system.join("cmd"), None).is_some(), "a path, without PATH");
     }
 }

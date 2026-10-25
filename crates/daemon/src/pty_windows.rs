@@ -53,14 +53,14 @@ impl Pty {
                 let shell = var(&vars, "SHELL")
                     .map(PathBuf::from)
                     .filter(|s| s.is_absolute() && s.is_file())
-                    .or_else(|| which("pwsh.exe", path.as_deref()))
+                    .or_else(|| subline_terminal_proto::which(Path::new("pwsh.exe"), path.as_deref()))
                     .map_or_else(|| "powershell.exe".into(), |s| s.to_string_lossy().into_owned());
                 let args = integration(&shell);
                 (shell, args)
             }
         };
         let not_found = || io::Error::new(io::ErrorKind::NotFound, format!("{program}: not found"));
-        let found = which(&program, path.as_deref()).ok_or_else(not_found)?;
+        let found = subline_terminal_proto::which(Path::new(&program), path.as_deref()).ok_or_else(not_found)?;
         if let Some(bin) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("subline-terminal.exe"))).filter(|b| b.is_file()) {
             set(&mut vars, "SUBLINE_TERMINAL_BIN", bin.into());
         }
@@ -113,24 +113,6 @@ fn integration(shell: &str) -> Vec<String> {
         "pwsh" | "powershell" => crate::shell::powershell_args(),
         _ => Vec::new(),
     }
-}
-
-/// `program` as a file: itself when it has a folder, else found on `path`; with PATHEXT's
-/// endings when it has none.
-fn which(program: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    let program = Path::new(program);
-    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    let candidates = |p: PathBuf| {
-        let more: Vec<PathBuf> = match p.extension() {
-            Some(_) => Vec::new(),
-            None => exts.split(';').filter(|e| !e.is_empty()).map(|e| PathBuf::from(format!("{}{e}", p.display()))).collect(),
-        };
-        std::iter::once(p).chain(more)
-    };
-    if program.components().count() > 1 {
-        return candidates(program.to_owned()).find(|p| p.is_file());
-    }
-    std::env::split_paths(path?).flat_map(|d| candidates(d.join(program))).find(|p| p.is_file())
 }
 
 /// alacritty's ConPTY gives its program this process's environment under the one asked for:
@@ -276,14 +258,5 @@ mod tests {
         super::hang_up(child.id() as i32);
         child.wait().unwrap();
         assert!(super::in_front(super::Fd, me), "and ended");
-    }
-
-    #[test]
-    fn programs_are_found_on_the_path_without_their_ending() {
-        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
-        let found = super::which("cmd", Some(system.as_os_str())).unwrap();
-        assert!(found.to_string_lossy().eq_ignore_ascii_case(&system.join("cmd.exe").to_string_lossy()), "{found:?}");
-        assert!(super::which("no-such-program", Some(system.as_os_str())).is_none());
-        assert!(super::which(&system.join("cmd").to_string_lossy(), None).is_some(), "a path, without PATH");
     }
 }
