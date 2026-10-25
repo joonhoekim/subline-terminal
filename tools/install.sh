@@ -34,9 +34,13 @@ case "$(uname)" in MINGW* | MSYS* | CYGWIN*)
     done
     PREFIX_WIN=$(cygpath -w "$prefix") powershell.exe -NoProfile -Command '
         $dir = $env:PREFIX_WIN
-        $path = [Environment]::GetEnvironmentVariable("Path", "User")
-        if (-not (($path -split ";") -contains $dir)) {
-            [Environment]::SetEnvironmentVariable("Path", ((@($path, $dir) | Where-Object { $_ }) -join ";"), "User")
+        # As written, %USERPROFILE% and all, and written back so.
+        $path = (Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames").TrimEnd(";")
+        if (-not (($path -split ";" | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }) -contains $dir)) {
+            New-ItemProperty HKCU:\Environment -Name Path -PropertyType ExpandString -Value ((@($path, $dir) | Where-Object { $_ }) -join ";") -Force | Out-Null
+            # Setting a variable so tells Explorer (WM_SETTINGCHANGE), which reads them all again.
+            [Environment]::SetEnvironmentVariable("SUBLINE_TERMINAL_INSTALLING", "1", "User")
+            [Environment]::SetEnvironmentVariable("SUBLINE_TERMINAL_INSTALLING", $null, "User")
             Write-Output "added $dir to your PATH (new shells see it)"
         }
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath("Programs") + "\subline-terminal.lnk")
