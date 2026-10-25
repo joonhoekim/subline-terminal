@@ -39,7 +39,7 @@ const HOLD: Duration = Duration::from_millis(450);
 /// The finger a trackpad's two-finger scrolling stands for.
 pub const DRAG: i32 = -3;
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 const MAGNIFY_SPAN: f64 = 200.0;
 
 /// A finger on the window: where it went down and is, whether it moved past a tap, whether it
@@ -2521,7 +2521,7 @@ impl View {
     /// Two fingers on a trackpad began to move the page from a surface point: as one finger on
     /// the screen would, sliding on by the terminal's own physics when let go (`touch_motion` and
     /// `touch_up` with `DRAG`). False when the picker is up: the wheel's way then.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn drag_begin(&mut self, at: (f64, f64)) -> bool {
         if self.picker.is_some() || self.pinch.is_some() || self.side_cell(at).is_some() {
             return false;
@@ -2532,7 +2532,7 @@ impl View {
     }
 
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn magnify_begin(&mut self, at: (f64, f64)) {
         if self.picker.is_some() || self.side_cell(at).is_some() {
             return;
@@ -2547,7 +2547,7 @@ impl View {
     }
 
     /// The pinch went on: `by` more of the size (0.1 is a tenth bigger).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn magnify(&mut self, by: f64) {
         let Some(p) = &mut self.pinch else { return };
         let half = ((p.at[1].0 - p.at[0].0) * (1.0 + by)).max(1.0) / 2.0;
@@ -2555,7 +2555,7 @@ impl View {
         self.pinch_moved();
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn magnify_end(&mut self) {
         if self.pinch.take().is_some() {
             self.zoom_settled();

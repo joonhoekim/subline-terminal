@@ -12,6 +12,7 @@ mod ime;
 mod keyboard;
 mod probe;
 mod render;
+mod touchpad;
 
 use std::{cell::RefCell, collections::HashMap, os::windows::process::CommandExt, sync::mpsc};
 
@@ -23,11 +24,13 @@ use windows_sys::{
         System::{
             Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx},
             LibraryLoader::GetModuleHandleW,
+            Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
             Threading::CREATE_NO_WINDOW,
         },
         UI::{
+            Controls::{FEEDBACK_GESTURE_PRESSANDTAP, FEEDBACK_TOUCH_CONTACTVISUALIZATION, SetWindowFeedbackSetting},
             HiDpi::{AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext},
-            Input::KeyboardAndMouse::*,
+            Input::{KeyboardAndMouse::*, Pointer::*},
             Shell::ShellExecuteW,
             WindowsAndMessaging::*,
         },
@@ -49,6 +52,7 @@ const DEFAULT_SIZE: (u32, u32) = (900, 560);
 const MIN_SIZE: (u32, u32) = (200, 120);
 const WM_NOTICE: u32 = WM_APP;
 const WM_PROBE: u32 = WM_APP + 1;
+const WM_TOUCHPAD: u32 = WM_APP + 2;
 /// WinUser.h's, which windows-sys keeps with the common controls and the system services.
 const WM_MOUSELEAVE: u32 = 0x02a3;
 const MK_BUTTONS: u32 = 0x0001 | 0x0002 | 0x0010 | 0x0020 | 0x0040;
@@ -80,6 +84,18 @@ struct App {
     surrogate: Option<u16>,
     /// The pointer's leaving is asked to be told.
     tracking: bool,
+    touchpad: Option<touchpad::Touchpad>,
+    pan: Option<Pan>,
+    /// The touch screen's and pens' contacts down on the window.
+    touching: Vec<u32>,
+}
+
+/// Two fingers on the touchpad moving the page from where the pointer was: as a finger, or as
+/// the wheel when the view takes no finger.
+struct Pan {
+    start: (f64, f64),
+    last: (f64, f64),
+    wheel: bool,
 }
 
 thread_local! {
@@ -109,7 +125,7 @@ impl App {
                 self.effect(effect);
             }
         }
-        if self.view.moving() {
+        if self.view.moving() || self.touchpad.as_ref().is_some_and(touchpad::Touchpad::interacting) {
             self.redraw();
         }
     }
@@ -197,6 +213,10 @@ impl App {
     }
 
     fn draw(&mut self) {
+        if let Some(touchpad) = self.touchpad.as_ref().filter(|t| t.interacting()) {
+            touchpad.update();
+            self.gestures();
+        }
         self.view.animate(std::time::Instant::now());
         let size = self.view.buffer_size();
         let view = &mut self.view;
@@ -248,6 +268,9 @@ impl App {
         self.client = client;
         if self.renderer.resize(client) {
             self.redraw();
+        }
+        if let Some(touchpad) = &self.touchpad {
+            touchpad.resize(client);
         }
         let logical = self.logical(client);
         self.view.set_size(logical);
@@ -327,6 +350,83 @@ impl App {
         self.view.pointer(at, kind);
     }
 
+    /// A touch screen's or a pen's contact; false for other pointers, which Windows has as the
+    /// mouse.
+    fn touch(&mut self, message: u32, wparam: WPARAM) -> bool {
+        let id = (wparam & 0xffff) as u32;
+        let mut info = POINTER_INFO::default();
+        // Safety: a plain query of the message's pointer.
+        if unsafe { GetPointerInfo(id, &mut info) } == 0 || !matches!(info.pointerType, PT_TOUCH | PT_PEN) {
+            return false;
+        }
+        let mut p = info.ptPixelLocation;
+        // Safety: a point of this window's.
+        unsafe { ScreenToClient(self.hwnd, &mut p) };
+        let at = (p.x as f64 / self.scale, p.y as f64 / self.scale);
+        let time = millis(info.PerformanceCount);
+        let down = self.touching.contains(&id);
+        match message {
+            WM_POINTERDOWN if !down => {
+                self.touching.push(id);
+                self.view.touch_down(id as i32, at);
+            }
+            WM_POINTERUPDATE if down => self.view.touch_motion(id as i32, time, at),
+            // A pen above the screen points as the mouse.
+            WM_POINTERUPDATE => return info.pointerFlags & POINTER_FLAG_INCONTACT != 0,
+            WM_POINTERUP if down && info.pointerFlags & POINTER_FLAG_CANCELED != 0 => self.cancel_touches(),
+            WM_POINTERUP if down => {
+                self.touching.retain(|&t| t != id);
+                self.view.touch_up(id as i32, time);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn cancel_touches(&mut self) {
+        self.touching.clear();
+        self.view.touch_cancel();
+    }
+
+    /// What the touchpad's fingers did since last asked.
+    fn gestures(&mut self) {
+        let Some(touchpad) = &self.touchpad else { return };
+        for gesture in touchpad.take() {
+            let time = millis(0);
+            match gesture {
+                touchpad::Gesture::Begin => {
+                    let at = self.view_pointer();
+                    self.pan = Some(Pan { start: at, last: at, wheel: !self.view.drag_begin(at) });
+                }
+                touchpad::Gesture::Pan(x, y) => {
+                    let Some(pan) = &mut self.pan else { continue };
+                    let to = (pan.start.0 + x / self.scale, pan.start.1 + y / self.scale);
+                    let by = (to.0 - pan.last.0, to.1 - pan.last.1);
+                    pan.last = to;
+                    if !pan.wheel {
+                        self.view.touch_motion(view::DRAG, time, to);
+                    } else if by != (0.0, 0.0) {
+                        // Down the history is a positive turn: the fingers going up.
+                        let at = pan.start;
+                        self.view.set_modifiers(modifiers());
+                        self.view.pointer(at, Pointer::Axis { horizontal: -by.0, vertical: -by.1, discrete: 0 });
+                    }
+                }
+                touchpad::Gesture::Lift => {
+                    if self.pan.take().is_some_and(|p| !p.wheel) {
+                        self.view.touch_up(view::DRAG, time);
+                    }
+                }
+                touchpad::Gesture::MagnifyBegin => {
+                    self.pan = None;
+                    self.view.magnify_begin(self.view_pointer());
+                }
+                touchpad::Gesture::Magnify(by) => self.view.magnify(by),
+                touchpad::Gesture::MagnifyEnd => self.view.magnify_end(),
+            }
+        }
+    }
+
     fn timer(&mut self, id: usize) {
         match id {
             TICK => self.view.tick(),
@@ -356,6 +456,19 @@ impl App {
         let logical = self.logical(self.client);
         self.view.set_size(logical);
     }
+}
+
+/// Milliseconds of the performance counter, at `count` or, for 0, now.
+fn millis(count: u64) -> u32 {
+    let (mut now, mut frequency) = (count as i64, 0);
+    // Safety: plain queries of the counter.
+    unsafe {
+        if now == 0 {
+            QueryPerformanceCounter(&mut now);
+        }
+        QueryPerformanceFrequency(&mut frequency);
+    }
+    (now as u128 * 1000 / frequency.max(1) as u128) as u32
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -596,8 +709,31 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         .map(|()| 0),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => with_app(|app| app.wheel(message, wparam, lparam)).map(|()| 0),
         WM_TIMER => with_app(|app| app.timer(wparam)).map(|()| 0),
-        WM_NOTICE | WM_PROBE => {
-            let done = if message == WM_NOTICE { with_app(App::notices) } else { with_app(App::answer_probes) };
+        // Not to DefWindowProc: it would make them the mouse's too.
+        WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP => with_app(|app| app.touch(message, wparam)).filter(|&t| t).map(|_| 0),
+        WM_POINTERCAPTURECHANGED => {
+            with_app(|app| {
+                if app.touching.contains(&((wparam & 0xffff) as u32)) {
+                    app.cancel_touches();
+                }
+            });
+            None
+        }
+        DM_POINTERHITTEST => {
+            let id = (wparam & 0xffff) as u32;
+            let mut kind = 0;
+            // Safety: a plain query of the message's pointer.
+            if unsafe { GetPointerType(id, &mut kind) } != 0 && kind == PT_TOUCHPAD {
+                with_app(|app| app.touchpad.as_ref().map(|t| t.contact(id)));
+            }
+            None
+        }
+        WM_NOTICE | WM_PROBE | WM_TOUCHPAD => {
+            let done = match message {
+                WM_NOTICE => with_app(App::notices),
+                WM_PROBE => with_app(App::answer_probes),
+                _ => with_app(App::gestures),
+            };
             if done.is_none() {
                 // Busy: what came waits in its channel for this again.
                 // Safety: a message to this window.
@@ -687,6 +823,12 @@ fn create_window() -> Result<(HWND, u32), Box<dyn std::error::Error>> {
         let mut r = RECT { left: 0, top: 0, right: (DEFAULT_SIZE.0 as f64 * s).round() as i32, bottom: (DEFAULT_SIZE.1 as f64 * s).round() as i32 };
         AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, 0, 0, dpi);
         SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // Touches are the terminal's: no rings drawn under them, no press and hold for a right
+        // click.
+        let off = 0i32;
+        for feedback in FEEDBACK_TOUCH_CONTACTVISUALIZATION..=FEEDBACK_GESTURE_PRESSANDTAP {
+            SetWindowFeedbackSetting(hwnd, feedback, 0, size_of::<i32>() as u32, (&raw const off).cast());
+        }
         Ok((hwnd, dpi))
     }
 }
@@ -732,8 +874,23 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         next_hold: 0,
         surrogate: None,
         tracking: false,
+        touchpad: None,
+        pan: None,
+        touching: Vec::new(),
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
+    let at = hwnd as usize;
+    // Safety: posting to a window that may have gone is harmless.
+    let wake = move || unsafe {
+        PostMessageW(at as HWND, WM_TOUCHPAD, 0, 0);
+    };
+    match touchpad::Touchpad::new(::windows::Win32::Foundation::HWND(hwnd), client, wake) {
+        Ok(touchpad) => with_app(|app| app.touchpad = Some(touchpad)),
+        Err(err) => {
+            eprintln!("subline-terminal: no DirectManipulation, the touchpad scrolls as a wheel: {err}");
+            None
+        }
+    };
     listen(reader, notices, hwnd as usize);
     let at = hwnd as usize;
     // Safety: posting to a window that may have gone is harmless.

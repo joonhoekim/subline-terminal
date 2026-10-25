@@ -136,7 +136,8 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 | 갈아타기 | 없다 \[잠정\]: Windows에는 exec이 없고 ConPTY(`HPCON`)를 다른 프로세스에 넘기는 길이 없다. 대신: 새 판의 창이 붙을 때 세션이 하나도 돌지 않으면 옛 데몬이 끝나고 새 데몬이 뜬다. 세션이 돌면 프로토콜이 같을 때는 옛 데몬을 그대로 쓰고, 다를 때는 세션을 끝내라고 말한다 |
 | 데몬이 사는 자리 | 처음 필요한 창이나 셸이 콘솔 없이 띄운다(`DETACHED_PROCESS`, 작업 개체에서 떨어진다). 로그오프·재부팅에서 끝난다(macOS처럼) |
 | 셸 | `$SHELL`이 Windows 경로의 파일이면 그것(Git Bash), 없으면 `pwsh.exe`, `powershell.exe` 순. PowerShell 연동은 OSC 7(폴더)과 OSC 133(프롬프트)만, 프로필 뒤에 `-EncodedCommand`로 준다(실행 정책이 막지 않는다). 내장 프롬프트는 bash에서만 |
-| 버린 것 | 프로그램의 폴더 읽기(`/proc` 같은 것이 없다: OSC 7만), 갈아타기, 터치·핀치(`WM_POINTER`는 나중), 트랙패드의 손가락 단계(휠의 델타만), 알림 배너(작업 표시줄 깜박임으로 대신), primary selection(가운데 클릭은 macOS처럼 그 창에서 마지막으로 고른 글을 붙인다), 창의 투명 |
+| 터치와 트랙패드 (2026-10-25) | 터치 화면(펜도)은 `WM_POINTER`를 core의 `touch_*`에 그대로 준다(DefWindowProc에 넘기지 않아 마우스 메시지가 생기지 않는다). 창의 누르고 있기·탭 피드백은 끈다(`SetWindowFeedbackSetting`). 정밀 터치패드는 DirectManipulation: 창에 뷰포트를 두고 `DM_POINTERHITTEST`의 터치패드 접촉을 맡겨, 그 변환을 macOS처럼 가상 손가락(`DRAG`)의 움직임과 핀치(`magnify_*`)로 바꾼다. 손을 떼면 터미널의 스크롤 물리가 미끄러뜨리고, DM의 관성은 켜지 않는다. 변환은 제스처가 끝날 때마다 되돌린다. DM이 없으면 터치패드는 휠의 델타로 온다 |
+| 버린 것 | 프로그램의 폴더 읽기(`/proc` 같은 것이 없다: OSC 7만), 갈아타기, 트랙패드의 두 손가락 두 번 탭(`smart_magnify`), 알림 배너(작업 표시줄 깜박임으로 대신), primary selection(가운데 클릭은 macOS처럼 그 창에서 마지막으로 고른 글을 붙인다), 창의 투명 |
 | 키 | Linux와 같다(Ctrl+Shift 바탕). Win 키 조합과 Alt+F4는 Windows에 돌아간다. 오른쪽 Alt는 Meta도 Ctrl+Alt(AltGr)도 아니고 Windows가 만드는 글자를 친다(macOS의 오른쪽 Option처럼). Ctrl·왼쪽 Alt와 누른 키는 Shift만 둔 자판의 글자, 그것이 ASCII가 아니면(한글, 키릴) US 자판의 글자다. 한글 입력기는 방향키·Enter·Esc·Ctrl 키 앞에서 조합하던 글을 스스로 내놓는다. 그러지 않은 입력기가 조합하는 동안 그런 키가 오면 창이 조합을 먼저 내놓고 키를 보낸다 |
 | 시험 | 단위, 데몬, core 시험이 Windows에서 돈다. 창은 `$SUBLINE_TERMINAL_PROBE`로 그림을 받고 손으로 확인한다 |
 
