@@ -350,6 +350,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | W2 | 창: Win32, Direct3D 11, 키, IMM32, 클립보드, 마우스·휠, DPI, 링크, 제목, probe, `subline-terminalw.exe` (2026-10-25 됨, 아래) | probe의 PNG에 화면과 한글, 손으로 한글 입력 |
 | W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` (2026-10-25 됨: 이 기계에 깔고 시작 메뉴의 바로 가기로 창이 떠서 bash 세션의 한글과 `ls`의 색이 화면에 그려지는 것까지 봤다) | 깔고 시작 메뉴에서 창이 뜬다 |
 | W4 | 터치 화면(`WM_POINTER`)과 정밀 터치패드(DirectManipulation) (2026-10-25 됨, 아래) | 주입한 터치로 스크롤과 미끄러짐, 핀치, 길게 누르기. DM의 뷰포트가 core를 움직인다 |
+| W5 | 다른 PC로 옮길 묶음: zip(`install.ps1`)과 Inno Setup의 setup.exe, C 런타임을 넣은 빌드 (2026-10-25 됨, 아래) | `tools/windows-setup-test.ps1` 통과, zip의 `install.ps1`로 이 기계에 깔고 창이 뜬다 |
 
 W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritty의 `tty::windows`를 감싸고, 출력은 같은 `notes::Output`이 본다. 데몬 시험은 Windows에서 cmd(프롬프트 `$ `)로, 연동은 PowerShell로 돈다: 갈아타기, 질의의 답(DA, DSR, OSC 11)은 Unix만. 찾은 것:
 
@@ -379,6 +380,22 @@ W4(2026-10-25 됨): 이 기계에는 터치 화면도 터치패드도 없다(`SM
 - 변환은 `READY`에서 `ZoomToRect`로 되돌린다. 관성을 설정하지 않아서 손을 떼면 바로 `READY`가 온다고 보지만, 이 기계에서는 진짜 터치패드의 그 간격(80ms를 넘으면 미끄러지지 않는다)을 보지 못했다.
 - 시간은 성능 카운터의 ms다(터치는 `POINTER_INFO`의 것). 메시지 시각(`dwTime`)은 15ms 단위라 속도가 튄다.
 - 화면 가장자리에서 미는 Windows의 제스처는 창이 끌 수 없다(전체 화면에서만 끄는 속성이 있다).
+
+W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → "해보자. zip 묶음과 인스톨러 둘 다." `~/git/compositor/subline-windows`가 여섯 방식을 견준 끝에 고른 Inno Setup을 따랐다(`docs/distribution.md`의 비교). `tools/package-windows.sh`가 `target/`에 `subline-terminal-windows-VERSION.zip`과 `-setup.exe`를 만든다. 둘 다 서명하지 않았다.
+
+- C 런타임을 실행 파일에 넣는다(`.cargo/config.toml`의 `+crt-static`): 전에는 셋 다 `vcruntime140.dll`(Visual C++ 재배포 패키지)을 찾았다. 이제 시스템 DLL만 쓴다. 크기는 거의 같다.
+- zip: 프로그램 셋, `install.ps1`(`tools/windows-install.ps1`, `tools/install.sh`도 이것을 부른다), `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`(cargo-about, `about.toml`), `읽어보기.txt`. `install.ps1`은 깔아 둔 프로그램에서 인터넷에서 받았다는 표시를 지운다. 이름은 UTF-8로 쓴다(Windows의 tar는 한글 이름을 `?`로 썼다).
+- setup.exe(`tools/windows-setup.iss`): 관리자 없이 사용자 폴더에, 사용자 PATH(적힌 그대로)와 시작 메뉴에 넣고, 설정 › 앱에서 지운다. 한국어와 영어. 덮어쓸 때 Restart Manager는 쓰지 않는다(데몬과 세션을 끝낸다): 도는 프로그램은 `.old`로 비키고, 그 폴더의 데몬이 돌면 `upgrade`를 부른다(세션이 없으면 새 판으로, 있으면 그대로). 지울 때는 그 폴더의 프로그램이 돌면 창과 세션이 닫힌다고 묻고(조용한 삭제는 묻지 않는다), 데몬을 그 자식들(셸)과 함께 끝낸다. 설정(`%USERPROFILE%\.config\subline-terminal`)과 로그는 남긴다.
+- 찾은 것: 창이나 CLI가 띄운 데몬이 std의 spawn으로 띄운 쪽의 상속 가능한 핸들을 모두 물려받아, `subline-terminal new -d | …`처럼 출력을 파이프로 읽는 쪽이 데몬이 끝날 때까지 기다렸다(setup 시험이 멈췄다). 이제 `CreateProcessW`로 핸들을 하나도 물려주지 않는다. 시험: `cli.rs`의 `a_daemon_started_leaves_the_output_of_its_client_to_end`(옛 코드로는 20초 뒤 실패).
+- 시험: `tools/windows-setup-test.ps1`이 시험용 이름(`subline-terminal-test`), 임시 폴더, 제 소켓으로 0.1.0 설치, 세션이 도는 데몬 위로 0.1.1 덮어쓰기, 조용한 삭제를 거쳐 파일, 설정 › 앱의 항목, PATH, 시작 메뉴, 프로세스를 본다. 이 기계에서 통과했다. 깨끗한 Windows(재배포 패키지 없는 것)에서는 아직 돌려 보지 않았다(Windows 샌드박스가 없다): 실행 파일이 가져오는 DLL로만 봤다.
+
+기기에서 확인할 것(W5, 손으로):
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| 다른 PC(되도록 갓 깐 Windows 10·11)에서 브라우저로 받은 setup.exe를 열기 | SmartScreen이 한 번 묻고("추가 정보" → "실행"), 한국어 설치 화면, 끝에 띄우면 창이 뜬다 |
+| 그 PC에서 zip을 풀고 `읽어보기.txt`대로 `install.ps1` | 시작 메뉴에서 창이 뜨고, 새 셸에서 `subline-terminal ls`가 돈다 |
+| 창을 연 채 설정 › 앱에서 subline-terminal 지우기 | 창과 세션이 닫힌다고 묻고, 예를 누르면 창이 닫히고 폴더·시작 메뉴·PATH 항목이 사라진다 |
 
 기기에서 확인할 것(W4, 손으로): 정밀 터치패드와 터치 화면이 있는 기기에서.
 

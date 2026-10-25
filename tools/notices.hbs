@@ -1,0 +1,12 @@
+Third-party software in subline-terminal
+
+subline-terminal includes the components below, each under the license named with it. The full
+text of each license follows. subline-terminal itself is under LICENSE.txt (GPL-3.0).
+
+{{#each licenses}}
+================================================================================
+{{name}}
+Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+--------------------------------------------------------------------------------
+{{text}}
+{{/each}}

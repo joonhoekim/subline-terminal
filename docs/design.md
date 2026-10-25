@@ -140,6 +140,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 | 터치와 트랙패드 (2026-10-25) | 터치 화면(펜도)은 `WM_POINTER`를 core의 `touch_*`에 그대로 준다(DefWindowProc에 넘기지 않아 마우스 메시지가 생기지 않는다). 창의 누르고 있기·탭 피드백은 끈다(`SetWindowFeedbackSetting`). 정밀 터치패드는 DirectManipulation: 창에 뷰포트를 두고 `DM_POINTERHITTEST`의 터치패드 접촉을 맡겨, 그 변환을 macOS처럼 가상 손가락(`DRAG`)의 움직임과 핀치(`magnify_*`)로 바꾼다. 손을 떼면 터미널의 스크롤 물리가 미끄러뜨리고, DM의 관성은 켜지 않는다. 변환은 제스처가 끝날 때마다 되돌린다. DM이 없으면 터치패드는 휠의 델타로 온다 |
 | 버린 것 | 프로그램의 폴더 읽기(`/proc` 같은 것이 없다: OSC 7만), 갈아타기, 트랙패드의 두 손가락 두 번 탭(`smart_magnify`), 알림 배너(작업 표시줄 깜박임으로 대신), primary selection(가운데 클릭은 macOS처럼 그 창에서 마지막으로 고른 글을 붙인다), 창의 투명 |
 | 키 | Linux와 같다(Ctrl+Shift 바탕). Win 키 조합과 Alt+F4는 Windows에 돌아간다. 오른쪽 Alt는 Meta도 Ctrl+Alt(AltGr)도 아니고 Windows가 만드는 글자를 친다(macOS의 오른쪽 Option처럼). Ctrl·왼쪽 Alt와 누른 키는 Shift만 둔 자판의 글자, 그것이 ASCII가 아니면(한글, 키릴) US 자판의 글자다. 한글 입력기는 방향키·Enter·Esc·Ctrl 키 앞에서 조합하던 글을 스스로 내놓는다. 그러지 않은 입력기가 조합하는 동안 그런 키가 오면 창이 조합을 먼저 내놓고 키를 보낸다 |
+| 배포 (2026-10-25) | 다른 PC로는 zip(`install.ps1`)과 Inno Setup의 setup.exe, 서명 없이 \[잠정\]. 사람: "서명 없이 인스톨러 두는 건 어때?", "해보자. zip 묶음과 인스톨러 둘 다." SmartScreen은 처음 한 번 묻는다. C 런타임은 실행 파일에 넣는다. 덮어쓸 때 도는 데몬은 끝내지 않는다 |
 | 시험 | 단위, 데몬, core 시험이 Windows에서 돈다. 창은 `$SUBLINE_TERMINAL_PROBE`로 그림을 받고 손으로 확인한다 |
 
 ## 정할 것
