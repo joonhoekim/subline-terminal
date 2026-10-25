@@ -653,8 +653,7 @@ pub fn hello(mut stream: Stream) -> Result<(Stream, String), Mismatch> {
     write(&mut stream, &Request::Hello { version: VERSION })?;
     match read::<Notice>(&mut stream) {
         Ok(Some(Notice::Hello { version, build })) if version == VERSION => {
-            let env = std::env::vars_os().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect();
-            write(&mut stream, &Request::Environment(env))?;
+            write(&mut stream, &Request::Environment(environment()))?;
             Ok((stream, build))
         }
         Ok(Some(Notice::Hello { version, .. })) if version >= 3 => Err(Mismatch::Version(version, stream)),
@@ -665,6 +664,78 @@ pub fn hello(mut stream: Stream) -> Result<(Stream, String), Mismatch> {
             "the daemon is too old to upgrade itself: end its sessions with the old subline-terminal, or stop subline-terminald",
         ))),
     }
+}
+
+/// The settings' `shell` in the environment a client sends, for the daemon to start sessions
+/// with; never in a session's own.
+pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
+
+static SHELL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The shell this process's connections ask for (empty: the daemon's own choice).
+pub fn set_shell(command: &str) {
+    *SHELL.lock().unwrap_or_else(|e| e.into_inner()) = command.trim().to_owned();
+}
+
+/// This process's environment as `Request::Environment` carries it, with the shell asked for.
+pub fn environment() -> Vec<Vec<u8>> {
+    with_shell(std::env::vars_os().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect())
+}
+
+/// `env` with the shell this process asks for in place of any it had.
+pub fn with_shell(mut env: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    let key = format!("{SHELL_VAR}=");
+    env.retain(|v| !v.starts_with(key.as_bytes()));
+    let shell = SHELL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !shell.is_empty() {
+        env.push(format!("{key}{shell}").into_bytes());
+    }
+    env
+}
+
+/// A command line as its words: spaces part them, `"…"` and `'…'` keep them in one, `\"` is a
+/// quote. Backslashes stay as they are, for Windows' paths.
+pub fn words(line: &str) -> Vec<String> {
+    let (mut out, mut word, mut started, mut quote) = (Vec::new(), String::new(), false, None);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (q, '\\') if q != Some('\'') && chars.peek() == Some(&'"') => {
+                chars.next();
+                word.push('"');
+                started = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if std::mem::take(&mut started) {
+                    out.push(std::mem::take(&mut word));
+                }
+            }
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (Some(q), c) if c == q => quote = None,
+            (_, c) => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        out.push(word);
+    }
+    out
+}
+
+/// A program and its arguments as the settings write them: a program's whole path, spaces and
+/// all, or `words`.
+pub fn command(line: &str) -> Vec<String> {
+    let line = line.trim();
+    if line.is_empty() {
+        return Vec::new();
+    }
+    let whole = std::path::Path::new(line);
+    if whole.is_absolute() && whole.is_file() { vec![line.to_owned()] } else { words(line) }
 }
 
 /// The bytes of an OS string as `Request::Environment` carries them: as they are on Unix, UTF-8
@@ -836,6 +907,40 @@ mod tests {
             .collect();
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: true, blinking: false };
         Screen { cols, rows: text.len() as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 }
+    }
+
+    #[test]
+    fn a_command_line_parts_at_spaces_but_not_in_quotes_and_keeps_backslashes() {
+        let w = |s: &str| words(s);
+        assert_eq!(w("  zsh   -l "), ["zsh", "-l"]);
+        assert_eq!(w(r#""C:\Program Files\Git\bin\bash.exe" --login"#), [r"C:\Program Files\Git\bin\bash.exe", "--login"]);
+        assert_eq!(w(r"wsl.exe ~ \\server\share C:\x\y"), ["wsl.exe", "~", r"\\server\share", r"C:\x\y"]);
+        assert_eq!(w("pwsh -Command 'Write-Host \"hi there\"'"), ["pwsh", "-Command", "Write-Host \"hi there\""]);
+        assert_eq!(w(r#"say \"quoted\" "a\"b" ''"#), ["say", "\"quoted\"", "a\"b", ""]);
+        assert_eq!(w(r#"open --args"one two"x "unclosed rest"#), ["open", "--argsone twox", "unclosed rest"]);
+        assert!(w(" \t ").is_empty());
+    }
+
+    #[test]
+    fn a_whole_path_with_spaces_is_one_program() {
+        let dir = std::env::temp_dir().join(format!("subline-terminal-command {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("a program");
+        std::fs::write(&program, "").unwrap();
+        let line = program.display().to_string();
+        assert_eq!(command(&format!(" {line} ")), [line.clone()]);
+        assert_eq!(command(&format!("{line} -x")).len(), 4, "not a file: words");
+        assert!(command("  ").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_shell_asked_for_goes_with_the_environment_in_place_of_one_there() {
+        let env = vec![b"A=1".to_vec(), format!("{SHELL_VAR}=old").into_bytes()];
+        set_shell(" zsh -l ");
+        assert_eq!(with_shell(env.clone()), [b"A=1".to_vec(), format!("{SHELL_VAR}=zsh -l").into_bytes()]);
+        set_shell("");
+        assert_eq!(with_shell(env), [b"A=1".to_vec()]);
     }
 
     #[test]

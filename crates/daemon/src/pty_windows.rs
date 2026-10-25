@@ -38,17 +38,22 @@ pub struct Fd;
 type Vars = [(OsString, OsString)];
 
 impl Pty {
-    /// `$SHELL` when it names a file as Windows does, else PowerShell (`pwsh.exe`, else
-    /// `powershell.exe`) on a new ConPTY, in `cwd` when it is a folder, for session `name`, with
-    /// `env` (the asking client's; none: the daemon's own); bash and PowerShell with the
-    /// terminal's integration after the user's own start. With `program` (a program and its
-    /// arguments), that instead of the shell.
+    /// The shell the client's settings ask for (`proto::SHELL_VAR`), else `$SHELL` when it names
+    /// a file as Windows does, else PowerShell (`pwsh.exe`, else `powershell.exe`) on a new
+    /// ConPTY, in `cwd` when it is a folder, for session `name`, with `env` (the asking client's;
+    /// none: the daemon's own); bash and PowerShell given no arguments with the terminal's
+    /// integration after the user's own start. With `program` (a program and its arguments),
+    /// that instead of the shell.
     pub fn spawn(size: WindowSize, cwd: Option<&Path>, name: &str, env: Option<&Vars>, program: Option<&[String]>) -> io::Result<Self> {
         let mut vars: Vec<(OsString, OsString)> = env.map_or_else(|| std::env::vars_os().collect(), <[_]>::to_vec);
         let var = |vars: &Vars, key: &str| vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.clone());
         let path = var(&vars, "PATH");
-        let (program, args) = match program {
-            Some([program, args @ ..]) => (program.clone(), args.to_vec()),
+        let chosen = subline_terminal_proto::command(&var(&vars, subline_terminal_proto::SHELL_VAR).unwrap_or_default().to_string_lossy());
+        vars.retain(|(k, _)| !k.eq_ignore_ascii_case(subline_terminal_proto::SHELL_VAR));
+        let (program, args) = match (program, chosen.as_slice()) {
+            (Some([program, args @ ..]), _) => (program.clone(), args.to_vec()),
+            (_, [shell]) => (shell.clone(), integration(shell)),
+            (_, [shell, args @ ..]) => (shell.clone(), args.to_vec()),
             _ => {
                 let shell = var(&vars, "SHELL")
                     .map(PathBuf::from)
