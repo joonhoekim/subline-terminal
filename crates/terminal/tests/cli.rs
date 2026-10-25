@@ -105,3 +105,41 @@ fn detached_sessions_are_made_without_a_window() {
     daemon.run(&["kill", "keep-1"]).unwrap();
     assert!(!daemon.run(&["ls"]).unwrap().contains("keep-1\tdetached"));
 }
+
+/// The daemon a client starts holds nothing of the client's: a shell reading the client's output
+/// through a pipe sees it end with the client.
+#[cfg(windows)]
+#[test]
+fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
+    let dir = std::env::temp_dir().join(format!("subline-terminal-cli-started-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let built = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name("subline-terminald.exe");
+    let program = dir.join("subline-terminald.exe");
+    std::fs::copy(&built, &program).unwrap();
+    let mut client = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
+        .args(["new", "-d", "piped"])
+        .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
+        .env("SUBLINE_TERMINALD", &program)
+        .env("SHELL", shell())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = client.stdout.take().unwrap();
+    let (sent, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut out, &mut text);
+        let _ = sent.send(text);
+    });
+    let text = read.recv_timeout(Duration::from_secs(20));
+    let _ = client.wait();
+    let _ = Command::new(env!("CARGO_BIN_EXE_subline-terminal")).args(["kill", "piped"]).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).output();
+    let stop = format!(
+        "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq '{}' | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
+        program.display()
+    );
+    let _ = Command::new("powershell.exe").args(["-NoProfile", "-Command", &stop]).status();
+    remove(&dir);
+    assert_eq!(text, Ok("piped\n".into()), "the output ended with the client");
+}

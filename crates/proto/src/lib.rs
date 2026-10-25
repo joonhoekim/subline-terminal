@@ -824,29 +824,54 @@ fn start_daemon() -> io::Result<()> {
 
 /// Without a console, out of the job of what started it (a terminal may end its job's
 /// processes as it closes) where the job lets it go, and in the home folder: Windows keeps the
-/// folder a process is in from being removed.
+/// folder a process is in from being removed. It inherits no handle: std's spawn would hand it
+/// every inheritable one, the pipe a shell reads the client's output through among them, and
+/// that pipe would not close while the daemon lives.
 #[cfg(windows)]
 fn start_daemon() -> io::Result<()> {
-    use std::{
-        os::windows::process::CommandExt,
-        process::{Command, Stdio},
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{
+            CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS, PROCESS_INFORMATION,
+            STARTUPINFOW,
+        },
     };
 
-    const DETACHED_PROCESS: u32 = 0x8;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|h| h.is_dir());
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let home = std::env::var_os("USERPROFILE").filter(|h| std::path::Path::new(h).is_dir()).map(|h| wide(&h));
+    let mut line = std::ffi::OsString::from("\"");
+    line.push(daemon_program());
+    line.push("\"");
     let spawn = |flags| {
-        let mut command = Command::new(daemon_program());
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags);
-        if let Some(home) = &home {
-            command.current_dir(home);
+        let mut line = wide(&line);
+        // Safety: the strings are NUL-terminated and outlive the call; the handles it gives are closed.
+        unsafe {
+            let mut startup: STARTUPINFOW = std::mem::zeroed();
+            startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+            let mut info: PROCESS_INFORMATION = std::mem::zeroed();
+            let made = CreateProcessW(
+                std::ptr::null(),
+                line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                flags | CREATE_UNICODE_ENVIRONMENT,
+                std::ptr::null(),
+                home.as_ref().map_or(std::ptr::null(), |h| h.as_ptr()),
+                &startup,
+                &mut info,
+            );
+            if made == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            CloseHandle(info.hThread);
+            CloseHandle(info.hProcess);
+            Ok(())
         }
-        command.spawn()
     };
     let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-    spawn(flags | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(flags))?;
-    Ok(())
+    spawn(flags | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(flags))
 }
 
 /// As elsewhere, and responsible for itself: macOS asks that process about privacy (the local
