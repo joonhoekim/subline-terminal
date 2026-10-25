@@ -340,9 +340,19 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | # | 무엇 | 완료 기준 |
 | --- | --- | --- |
 | W0 | proto: 소켓, 데몬 띄우기, 환경, 실행 파일의 날인 | `cargo test -p subline-terminal-proto` 통과 |
-| W1 | 데몬: ConPTY, 셸과 PowerShell 연동, 갈아타기 대신 끝나고 다시 뜨기, CLI | `cargo test -p subline-terminald`(데몬 시험 포함)와 core 시험 통과, `ls`·`new -d`·`send`·`kill` |
+| W1 | 데몬: ConPTY, 셸과 PowerShell 연동, 갈아타기 대신 끝나고 다시 뜨기, CLI (2026-10-25 됨, 아래) | `cargo test -p subline-terminald`(데몬 시험 포함)와 core 시험 통과, `ls`·`new -d`·`send`·`kill` |
 | W2 | 창: Win32, Direct3D 11, 키, IMM32, 클립보드, 마우스·휠, DPI, 링크, 제목, probe, `subline-terminalw.exe` | probe의 PNG에 화면과 한글, 손으로 한글 입력 |
 | W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` | 깔고 시작 메뉴에서 창이 뜬다 |
+
+W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritty의 `tty::windows`를 감싸고, 출력은 같은 `notes::Output`이 본다. 데몬 시험은 Windows에서 cmd(프롬프트 `$ `)로, 연동은 PowerShell로 돈다: 갈아타기, 질의의 답(DA, DSR, OSC 11)은 Unix만. 찾은 것:
+
+- 이 기계(26100)의 시스템 conhost도 OSC 7·9·52·133·777을 넘긴다. 다만 한 번에 쓴 글은 그 안의 넘기는 OSC 뒤로 미뤄 내보내고, 줄 끝을 커서 이동으로 그린다(프롬프트 표시는 셸의 `133;B`가 닫는다). 물음(DA, DSR, OSC 11)은 conhost가 스스로 답한다.
+- alacritty는 `conpty.dll`을 `LoadLibraryW`로 찾아서, 실행 파일 옆 말고 PATH에 있는 것(이 기계에서는 WezTerm의 `OpenConsole.exe`)도 쓴다. PATH는 세션을 연 클라이언트의 것이다.
+- 프로그램이 끝난 뒤에 conhost가 그 마지막 출력을 내보낸다: 끝을 알리기 전에 출력이 잠잠해질 때까지(0.5초까지) 받아 둔다.
+- 세션의 환경: alacritty는 주는 환경 밑에 데몬의 것을 깔아서, 띄우는 동안만 데몬의 환경을 그 세션의 것으로 바꾼다(Windows의 환경은 스레드에 안전하다). MSYS가 Windows 프로그램에 넘기는 `SHELL`은 Windows 경로라 Git Bash에서 연 창은 bash를 띄운다. 클라이언트의 `PWD`(MSYS의 `C:/x`)는 넘기지 않는다.
+- PowerShell 연동은 파일을 읽지 않고 `-EncodedCommand`로 준다: 실행 정책(기본 Restricted)이 막지 않는다. `subline-terminal shell-integration powershell`이 같은 것을 보인다.
+- 세션 끝내기는 셸을 `TerminateProcess`로 끝내고 ConPTY를 닫는다(그 안의 다른 프로그램은 콘솔이 닫힐 때 끝난다). \[잠정\]: 데몬이 죽으면 conhost와 셸이 남는다(Unix의 hang-up 같은 것이 없다. 작업 개체로 묶으면 셸에서 띄운 창 프로그램까지 끝난다).
+- 앞에 있는지: 셸 프로세스에 자식이 없으면 앞이다(Toolhelp32). OSC 7의 경로는 드라이브의 것만 읽는다(`/C:/x`, MSYS의 `/c/x`).
 
 ## 바이트 붙기 (2026-10-20 계획)
 

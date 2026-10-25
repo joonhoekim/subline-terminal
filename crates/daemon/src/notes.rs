@@ -172,7 +172,86 @@ fn cwd(url: &str) -> Option<std::path::PathBuf> {
             }
         }
     }
-    Some(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(out).into())
+    local(out)
+}
+
+#[cfg(unix)]
+fn local(path: Vec<u8>) -> Option<std::path::PathBuf> {
+    Some(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(path).into())
+}
+
+/// A drive's path, as PowerShell's integration tells it (`/C:/Users`) or MSYS's bash (`/c/Users`).
+#[cfg(windows)]
+fn local(path: Vec<u8>) -> Option<std::path::PathBuf> {
+    let path = String::from_utf8(path).ok()?;
+    let rest = path.strip_prefix('/')?;
+    let (drive, rest) = match rest.as_bytes() {
+        [d, b':', ..] => (*d, &rest[2..]),
+        [d] | [d, b'/', ..] => (*d, &rest[1..]),
+        _ => return None,
+    };
+    if !drive.is_ascii_alphabetic() || !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+    let rest = if rest.is_empty() { "/" } else { rest };
+    Some(format!("{}:{}", drive.to_ascii_uppercase() as char, rest.replace('/', "\\")).into())
+}
+
+/// The program's output as the terminal reads it from `source`, looked through by [`Scan`].
+pub struct Output<R> {
+    pub source: R,
+    scan: Scan,
+    found: Option<Box<dyn FnMut(Found) + Send>>,
+    raw: Vec<u8>,
+    /// Scanned and not yet read by the terminal.
+    pending: Vec<u8>,
+}
+
+impl<R> Output<R> {
+    pub fn new(source: R) -> Self {
+        Self { source, scan: Scan::default(), found: None, raw: Vec::new(), pending: Vec::new() }
+    }
+
+    /// Where what the output tells beside the terminal (notifications, the folder) goes.
+    pub fn found_to(&mut self, f: impl FnMut(Found) + Send + 'static) {
+        self.found = Some(Box::new(f));
+    }
+}
+
+impl<R: std::io::Read> Output<R> {
+    /// What the source has, `len` bytes at most, scanned into what is pending; how much came.
+    fn take(&mut self, len: usize) -> std::io::Result<usize> {
+        self.raw.resize(len.max(1), 0);
+        let n = self.source.read(&mut self.raw)?;
+        let found = &mut self.found;
+        self.scan.feed(&self.raw[..n], &mut self.pending, &mut |f| {
+            if let Some(found) = found {
+                found(f);
+            }
+        });
+        Ok(n)
+    }
+
+    /// What the source has now, kept for the terminal's next read.
+    #[cfg(windows)]
+    pub fn take_in(&mut self) -> std::io::Result<usize> {
+        self.take(4096)
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for Output<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        // An escape held back whole leaves nothing to give yet: read on.
+        while self.pending.is_empty() {
+            if self.take(buf.len())? == 0 {
+                return Ok(0);
+            }
+        }
+        let n = buf.len().min(self.pending.len());
+        buf[..n].copy_from_slice(&self.pending[..n]);
+        self.pending.drain(..n);
+        Ok(n)
+    }
 }
 
 #[cfg(test)]
@@ -221,12 +300,25 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_folder_is_a_drives() {
+        let folder = |url: &[u8]| scan(&[b"\x1b]7;", url, b"\x07"]).1;
+        assert_eq!(folder(b"file://pc/C:/Users/me/a%20b"), [Found::Cwd(r"C:\Users\me\a b".into())]);
+        assert_eq!(folder(b"file://pc/c/Users"), [Found::Cwd(r"C:\Users".into())], "MSYS's bash");
+        assert_eq!(folder(b"file://pc/d"), [Found::Cwd(r"D:\".into())]);
+        assert_eq!(folder(b"file://pc/usr/bin"), [], "no drive");
+    }
+
     #[test]
     fn prompts_become_a_mark_of_their_own_and_the_folder_is_told() {
         let (out, found) = scan(&[b"\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
         let text = String::from_utf8_lossy(&out);
         assert_eq!(text, "\x1b]7;file://host/home/me/a%20b\x07\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\ls\r\n");
+        #[cfg(unix)]
         assert_eq!(found, [Found::Cwd("/home/me/a b".into())]);
+        #[cfg(windows)]
+        assert_eq!(found, [], "no drive");
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
         assert_eq!(String::from_utf8_lossy(&out), "\x1b]8;id=prompt;subline-terminal:prompt\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
     }

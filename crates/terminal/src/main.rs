@@ -130,7 +130,7 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -203,6 +203,10 @@ fn main() {
         }
         ["shell-integration", "bash"] => {
             print!("{}", proto::BASH);
+            Ok(())
+        }
+        ["shell-integration", "powershell"] => {
+            print!("{}", proto::POWERSHELL);
             Ok(())
         }
         ["config", "schema"] => {
