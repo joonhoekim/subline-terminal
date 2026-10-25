@@ -6,6 +6,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// sh, or cmd on Windows.
+fn shell() -> PathBuf {
+    #[cfg(unix)]
+    return "/bin/sh".into();
+    #[cfg(windows)]
+    return PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
+}
+
 struct Daemon {
     child: Child,
     dir: PathBuf,
@@ -17,13 +25,13 @@ impl Daemon {
         let dir = std::env::temp_dir().join(format!("subline-terminal-cli-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let program = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name("subline-terminald");
+        let program = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name(format!("subline-terminald{}", std::env::consts::EXE_SUFFIX));
         if !program.is_file() {
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
             let built = Command::new(cargo).args(["build", "-p", "subline-terminald"]).status().is_ok_and(|s| s.success());
             assert!(built, "building subline-terminald");
         }
-        let child = Command::new(&program).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("SHELL", "/bin/sh").env("HOME", &dir).spawn().unwrap();
+        let child = Command::new(&program).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("SHELL", shell()).env("HOME", &dir).spawn().unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !dir.join("sock").exists() {
             assert!(Instant::now() < deadline, "waited 10 s for the socket");
@@ -38,6 +46,7 @@ impl Daemon {
             .args(args)
             .env("SUBLINE_TERMINAL_SOCKET", self.dir.join("sock"))
             .env("SUBLINE_TERMINALD", &self.program)
+            .env("SHELL", shell())
             .current_dir(&self.dir)
             .output()
             .unwrap();
@@ -48,6 +57,11 @@ impl Daemon {
 
 impl Drop for Daemon {
     fn drop(&mut self) {
+        // A Windows daemon killed leaves its sessions' programs running: they are ended first.
+        #[cfg(windows)]
+        for line in self.run(&["ls"]).unwrap_or_default().lines() {
+            let _ = self.run(&["kill", line.split('\t').next().unwrap_or_default()]);
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -59,12 +73,16 @@ fn detached_sessions_are_made_without_a_window() {
     let daemon = Daemon::start("detached");
     assert_eq!(daemon.run(&["new", "-d", "keep"]), Ok("keep\n".into()));
     assert_eq!(daemon.run(&["new", "--detached", "keep"]), Ok("keep-1\n".into()), "names stay unique");
-    assert_eq!(daemon.run(&["run", "-d", "--", "sleep", "30"]), Ok("sleep\n".into()));
+    #[cfg(unix)]
+    let (sleep, pwd) = (["sleep", "30"].as_slice(), "pwd > here\n");
+    #[cfg(windows)]
+    let (sleep, pwd) = (["ping", "-n", "30", "127.0.0.1"].as_slice(), "cd > here\r");
+    assert_eq!(daemon.run(&[["run", "-d", "--"].as_slice(), sleep].concat()), Ok(format!("{}\n", sleep[0])));
     let list = daemon.run(&["ls"]).unwrap();
     let states: Vec<(&str, &str)> = list.lines().filter_map(|l| l.split('\t').next().zip(l.split('\t').nth(1))).collect();
-    assert_eq!(states, [("keep", "detached"), ("keep-1", "detached"), ("sleep", "detached")]);
+    assert_eq!(states, [("keep", "detached"), ("keep-1", "detached"), (sleep[0], "detached")]);
 
-    daemon.run(&["send", "keep", "pwd > here\n"]).unwrap();
+    daemon.run(&["send", "keep", pwd]).unwrap();
     let here = daemon.dir.join("here");
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::fs::read_to_string(&here).unwrap_or_default().is_empty() {

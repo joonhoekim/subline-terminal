@@ -481,6 +481,38 @@ pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st
 fi
 "#;
 
+/// PowerShell's integration, which the daemon gives every PowerShell it starts after the user's
+/// profile (and `subline-terminal shell-integration powershell` prints): the prompt's marks
+/// (OSC 133, with the last command's status, and where a command starts when PSReadLine reads
+/// it) and the folder (OSC 7) around the prompt the user has.
+pub const POWERSHELL: &str = r#"if ($env:TERM_PROGRAM -eq 'subline-terminal' -and -not $global:__st_on) {
+    $global:__st_on = $true
+    $global:__st_own = $function:prompt
+    function global:prompt {
+        $status = if ($?) { 0 } elseif ($global:LASTEXITCODE) { $global:LASTEXITCODE } else { 1 }
+        $code = $global:LASTEXITCODE
+        $e = [char]27; $a = [char]7
+        $out = if ($global:__st_ran) { "$e]133;D;$status$a" } else { '' }
+        $global:__st_ran = $true
+        $here = $ExecutionContext.SessionState.Path.CurrentLocation
+        if ($here.Provider.Name -eq 'FileSystem' -and -not $here.ProviderPath.StartsWith('\\')) {
+            $out += "$e]7;file://$env:COMPUTERNAME/" + ($here.ProviderPath -replace '\\', '/' -replace '%', '%25' -replace ' ', '%20') + $a
+        }
+        $own = & $global:__st_own
+        $global:LASTEXITCODE = $code
+        "$out$e]133;A$a$own$e]133;B$a"
+    }
+    if (Test-Path Function:\PSConsoleHostReadLine) {
+        $global:__st_read = $function:PSConsoleHostReadLine
+        function global:PSConsoleHostReadLine {
+            $line = & $global:__st_read
+            [Console]::Write("$([char]27)]133;C$([char]7)")
+            $line
+        }
+    }
+}
+"#;
+
 /// What the daemon types to a shell at its prompt to have the prompt drawn again.
 pub const REDRAW: &[u8] = b"\x1b[57400~";
 
@@ -672,11 +704,7 @@ pub fn daemon_program() -> PathBuf {
     if let Some(program) = std::env::var_os("SUBLINE_TERMINALD") {
         return program.into();
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join(DAEMON)))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| DAEMON.into())
+    std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(DAEMON))).filter(|p| p.is_file()).unwrap_or_else(|| DAEMON.into())
 }
 
 /// Started in a session of its own with nothing open, so that the window or the shell that

@@ -22,13 +22,15 @@ use alacritty_terminal::{
 use polling::{Event, PollMode, Poller};
 use signal_hook::{SigId, consts::SIGCHLD, low_level::pipe};
 
+use crate::notes::Output;
+
 // alacritty_terminal's event loop tells the PTY's two sources apart by these keys.
 const READ_WRITE: usize = 0;
 const CHILD: usize = 1;
 
 pub struct Pty {
     file: File,
-    output: Output,
+    output: Output<File>,
     pid: i32,
     signals: UnixStream,
     sig_id: SigId,
@@ -101,7 +103,7 @@ impl Pty {
         if let Some([_, args @ ..]) = program {
             command.args(args);
         } else if Path::new(&shell).file_name().is_some_and(|n| n == "bash")
-            && let Some(rc) = bash_rc()
+            && let Some(rc) = crate::shell::bash_rc()
         {
             command.arg("--rcfile").arg(rc);
         }
@@ -156,16 +158,16 @@ impl Pty {
         let sig_id = pipe::register(SIGCHLD, sender)?;
         signals.set_nonblocking(true)?;
         let file = File::from(master);
-        let output = Output { file: file.try_clone()?, scan: crate::notes::Scan::default(), found: None, raw: Vec::new(), pending: Vec::new() };
+        let output = Output::new(file.try_clone()?);
         Ok(Self { file, output, pid, signals, sig_id })
     }
 
     /// Where what the output tells beside the terminal (notifications, the folder) goes.
     pub fn found_to(&mut self, f: impl FnMut(crate::notes::Found) + Send + 'static) {
-        self.output.found = Some(Box::new(f));
+        self.output.found_to(f);
     }
 
-    pub fn fd(&self) -> RawFd {
+    pub fn fd(&self) -> Fd {
         self.file.as_raw_fd()
     }
 
@@ -182,32 +184,6 @@ impl Pty {
             _ => None,
         }
     }
-}
-
-/// The file bash starts with: the user's ~/.bashrc, then the terminal's integration; written
-/// anew by each daemon, next to its socket.
-/// What the bash it starts reads before the terminal's part: on macOS what a login bash reads, as
-/// Terminal starts one there (a login bash would not read --rcfile); elsewhere ~/.bashrc.
-#[cfg(target_os = "macos")]
-const BASH_START: &str = "# Written by subline-terminald for the bash it starts: what a login bash reads, then the terminal's part.
-[ -f /etc/profile ] && . /etc/profile
-if [ -f ~/.bash_profile ]; then . ~/.bash_profile
-elif [ -f ~/.bash_login ]; then . ~/.bash_login
-elif [ -f ~/.profile ]; then . ~/.profile
-fi
-";
-#[cfg(not(target_os = "macos"))]
-const BASH_START: &str = "# Written by subline-terminald for the bash it starts: your own ~/.bashrc, then the terminal's part.
-[ -f ~/.bashrc ] && . ~/.bashrc
-";
-
-fn bash_rc() -> Option<std::path::PathBuf> {
-    let path = subline_terminal_proto::socket_dir().ok()?.join("bash-rc");
-    let text = format!("{BASH_START}{}", subline_terminal_proto::BASH);
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        std::fs::write(&path, text).ok()?;
-    }
-    Some(path)
 }
 
 /// The user's shell as the system has it, for when `SHELL` says none.
@@ -288,6 +264,15 @@ pub fn cwd_of(pid: i32) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(path.to_bytes()))).filter(|p| !p.as_os_str().is_empty())
 }
 
+/// A PTY's master, which tells who is in front.
+pub type Fd = RawFd;
+
+/// Whether the shell is in front: at its prompt, or running a builtin of its own.
+pub fn in_front(fd: Fd, pid: i32) -> bool {
+    // Safety: tcgetpgrp only reads the terminal's foreground group.
+    unsafe { libc::tcgetpgrp(fd) == pid }
+}
+
 /// Whether the program has ended, reaping it when it has.
 pub fn exited(pid: i32) -> bool {
     let mut status = 0;
@@ -313,41 +298,8 @@ impl Drop for Pty {
     }
 }
 
-/// The program's output as the terminal reads it, looked through by `notes::Scan`.
-pub struct Output {
-    file: File,
-    scan: crate::notes::Scan,
-    found: Option<Box<dyn FnMut(crate::notes::Found) + Send>>,
-    raw: Vec<u8>,
-    /// Scanned and not yet read by the terminal.
-    pending: Vec<u8>,
-}
-
-impl Read for Output {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        // An escape held back whole leaves nothing to give yet: read on.
-        while self.pending.is_empty() {
-            self.raw.resize(buf.len().max(1), 0);
-            let n = self.file.read(&mut self.raw)?;
-            if n == 0 {
-                return Ok(0);
-            }
-            let found = &mut self.found;
-            self.scan.feed(&self.raw[..n], &mut self.pending, &mut |f| {
-                if let Some(found) = found {
-                    found(f);
-                }
-            });
-        }
-        let n = buf.len().min(self.pending.len());
-        buf[..n].copy_from_slice(&self.pending[..n]);
-        self.pending.drain(..n);
-        Ok(n)
-    }
-}
-
 impl EventedReadWrite for Pty {
-    type Reader = Output;
+    type Reader = Output<File>;
     type Writer = File;
 
     unsafe fn register(&mut self, poll: &Arc<Poller>, mut interest: Event, mode: PollMode) -> io::Result<()> {
@@ -370,7 +322,7 @@ impl EventedReadWrite for Pty {
         poll.delete(&self.signals)
     }
 
-    fn reader(&mut self) -> &mut Output {
+    fn reader(&mut self) -> &mut Output<File> {
         &mut self.output
     }
 

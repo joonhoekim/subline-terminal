@@ -132,10 +132,10 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 | 창 여럿 | Linux처럼 창마다 프로세스 \[잠정\]. 작업 표시줄은 같은 실행 파일의 창을 묶는다 |
 | 실행 파일 | `subline-terminal.exe`(콘솔 프로그램: 명령과 창), `subline-terminalw.exe`(창 프로그램: 시작 메뉴와 탐색기에서 콘솔 없이 `subline-terminal.exe`를 띄우고 끝난다), `subline-terminald.exe` |
 | 통로 | AF_UNIX 소켓(`uds_windows`), 자리는 `%LOCALAPPDATA%\subline-terminal\` \[잠정\]. 폴더의 권한은 사용자 프로필의 것을 따른다 |
-| PTY | ConPTY, `alacritty_terminal`의 `tty::windows`를 감싼다. 실행 파일 옆에 `conpty.dll`·`OpenConsole.exe`가 있으면 그것을 쓴다(시스템의 conhost는 OSC를 거를 수 있다) |
+| PTY | ConPTY, `alacritty_terminal`의 `tty::windows`를 감싼다. 실행 파일 옆이나 PATH에 `conpty.dll`·`OpenConsole.exe`가 있으면 그것을 쓴다(시스템의 conhost는 OSC를 거를 수 있다: 26100의 것은 넘긴다). 세션을 끝낼 때는 셸을 끝내고 ConPTY를 닫는다 |
 | 갈아타기 | 없다 \[잠정\]: Windows에는 exec이 없고 ConPTY(`HPCON`)를 다른 프로세스에 넘기는 길이 없다. 대신: 새 판의 창이 붙을 때 세션이 하나도 돌지 않으면 옛 데몬이 끝나고 새 데몬이 뜬다. 세션이 돌면 프로토콜이 같을 때는 옛 데몬을 그대로 쓰고, 다를 때는 세션을 끝내라고 말한다 |
 | 데몬이 사는 자리 | 처음 필요한 창이나 셸이 콘솔 없이 띄운다(`DETACHED_PROCESS`, 작업 개체에서 떨어진다). 로그오프·재부팅에서 끝난다(macOS처럼) |
-| 셸 | `$SHELL`이 있으면 그것(Git Bash), 없으면 `pwsh.exe`, `powershell.exe` 순. PowerShell 연동은 OSC 7(폴더)과 OSC 133(프롬프트)만. 내장 프롬프트는 bash에서만 |
+| 셸 | `$SHELL`이 Windows 경로의 파일이면 그것(Git Bash), 없으면 `pwsh.exe`, `powershell.exe` 순. PowerShell 연동은 OSC 7(폴더)과 OSC 133(프롬프트)만, 프로필 뒤에 `-EncodedCommand`로 준다(실행 정책이 막지 않는다). 내장 프롬프트는 bash에서만 |
 | 버린 것 | 프로그램의 폴더 읽기(`/proc` 같은 것이 없다: OSC 7만), 갈아타기, 터치·핀치(`WM_POINTER`는 나중), 트랙패드의 손가락 단계(휠의 델타만), 알림 배너(작업 표시줄 깜박임으로 대신), primary selection |
 | 키 | Linux와 같다(Ctrl+Shift 바탕). Win 키 조합은 Windows에 돌아간다. 오른쪽 Alt(AltGr)는 Windows가 만드는 글자를 친다 |
 | 시험 | 단위, 데몬, core 시험이 Windows에서 돈다. 창은 `$SUBLINE_TERMINAL_PROBE`로 그림을 받고 손으로 확인한다 |

@@ -1,15 +1,45 @@
-//! The daemon run as it is: sessions made, shown, left and taken up again.
+//! The daemon run as it is: sessions made, shown, left and taken up again. The shell is sh, on
+//! Windows cmd (PowerShell where its integration is what is tried), each with the prompt `$ `.
 
 use std::{
-    os::unix::net::UnixStream,
     path::PathBuf,
     process::{Child, Command},
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size};
+use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size, Stream};
 
 const SIZE: Size = Size { cols: 80, rows: 24, cell_width: 10, cell_height: 20 };
+
+#[cfg(unix)]
+const SHELL: &str = "/bin/sh";
+#[cfg(unix)]
+const PROMPT: (&str, &str) = ("PS1", "$ ");
+
+#[cfg(windows)]
+fn system(program: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join("System32").join(program)
+}
+#[cfg(windows)]
+const PROMPT: (&str, &str) = ("PROMPT", "$$$S");
+
+/// A line typed into the shell: sh's, or cmd's on Windows.
+fn line(unix: &str, windows: &str) -> Vec<u8> {
+    if cfg!(windows) { format!("{windows}\r") } else { format!("{unix}\n") }.into_bytes()
+}
+
+/// A line that has the shell print `format` (printf's escapes): printf, or on Windows cmd's
+/// `type` of a file with those bytes.
+fn printf(daemon: &Daemon, format: &str) -> Vec<u8> {
+    if !cfg!(windows) {
+        return format!("printf '{format}'\n").into_bytes();
+    }
+    let bytes = format.replace("\\033", "\x1b").replace("\\e", "\x1b").replace("\\007", "\x07").replace("\\a", "\x07").replace("\\\\", "\\");
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let file = daemon.dir.join(format!("printed-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&file, bytes).unwrap();
+    format!("type \"{}\"\r", file.display()).into_bytes()
+}
 
 struct Daemon {
     child: Child,
@@ -21,11 +51,15 @@ impl Daemon {
         let dir = std::env::temp_dir().join(format!("subline-terminal-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(unix)]
+        let shell = PathBuf::from(SHELL);
+        #[cfg(windows)]
+        let shell = system("cmd.exe");
         let child = Command::new(env!("CARGO_BIN_EXE_subline-terminald"))
             .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
-            .env("SHELL", "/bin/sh")
+            .env("SHELL", shell)
             .env("HOME", &dir)
-            .env("PS1", "$ ")
+            .env(PROMPT.0, PROMPT.1)
             .env("FROM_DAEMON", "leaked")
             .spawn()
             .unwrap();
@@ -35,7 +69,7 @@ impl Daemon {
     }
 
     fn client(&self) -> Client {
-        let mut stream = UnixStream::connect(self.dir.join("sock")).unwrap();
+        let mut stream = Stream::connect(self.dir.join("sock")).unwrap();
         stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
         proto::write(&mut stream, &Request::Hello { version: proto::VERSION }).unwrap();
         let mut client = Client { stream, screen: None, notices: Vec::new() };
@@ -46,6 +80,22 @@ impl Daemon {
 
 impl Drop for Daemon {
     fn drop(&mut self) {
+        // A Windows daemon killed leaves its sessions' programs running: they are ended first.
+        #[cfg(windows)]
+        if let Ok(mut c) = Stream::connect(self.dir.join("sock")) {
+            let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
+            let _ = proto::write(&mut c, &Request::List);
+            while let Ok(Some(n)) = proto::read::<Notice>(&mut c) {
+                if let Notice::Sessions(list) = n {
+                    for s in list {
+                        let _ = proto::write(&mut c, &Request::Kill { name: s.name });
+                    }
+                    break;
+                }
+            }
+            // Their consoles close as the readers go.
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -53,7 +103,7 @@ impl Drop for Daemon {
 }
 
 struct Client {
-    stream: UnixStream,
+    stream: Stream,
     screen: Option<Screen>,
     notices: Vec<Notice>,
 }
@@ -127,7 +177,7 @@ fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     let mut a = daemon.client();
     a.send(Request::New { name: Some("work".into()), size: SIZE, cwd: None });
     a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "work").then_some(()));
-    a.send(Request::Input(b"echo hello-$((6*7))\n".to_vec()));
+    a.send(Request::Input(line("echo hello-$((6*7))", "echo hello-4^2")));
     a.until_text("hello-42");
     drop(a);
 
@@ -137,7 +187,7 @@ fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     assert_eq!((list[0].name.as_str(), list[0].attached, list[0].ended), ("work", 0, None));
     b.send(Request::Attach { name: "work".into(), size: SIZE });
     b.until_text("hello-42");
-    b.send(Request::Input(b"echo again\n".to_vec()));
+    b.send(Request::Input(line("echo again", "echo again")));
     b.until_text("again");
 }
 
@@ -154,7 +204,7 @@ fn names_stay_unique_and_sessions_end() {
     let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["x", "x-1", "1"]);
 
-    a.send(Request::Input(b"exit 3\n".to_vec()));
+    a.send(Request::Input(line("exit 3", "exit 3")));
     a.until("the exit", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
     let ended = a.sessions().into_iter().find(|s| s.name == "1").unwrap().ended;
     assert_eq!(ended, Some(Some(3)), "an ended session stays listed with its code");
@@ -169,9 +219,17 @@ fn names_stay_unique_and_sessions_end() {
 fn a_session_runs_a_program_of_its_own_named_after_it() {
     let daemon = Daemon::start("run");
     let mut a = daemon.client();
-    let command = ["sh", "-c", "printf 'ran-%s\\n' \"$0\"; exit 4", "here"].map(String::from).to_vec();
+    #[cfg(unix)]
+    let (command, sleep, named) =
+        (["sh", "-c", "printf 'ran-%s\\n' \"$0\"; exit 4", "here"].map(String::from).to_vec(), vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()], "sh");
+    #[cfg(windows)]
+    let (command, sleep, named) = (
+        ["cmd", "/c", "echo ran-here& exit 4"].map(String::from).to_vec(),
+        vec![system("cmd.exe").display().to_string(), "/c".into(), "ping -n 30 127.0.0.1 >nul".into()],
+        "cmd",
+    );
     a.send(Request::Run { name: None, size: SIZE, cwd: None, command: command.clone() });
-    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "sh").then_some(()));
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == named).then_some(()));
     let (mut shown, mut exited) = (false, false);
     a.until("the output and the exit", |n| {
         shown |= matches!(n, Notice::Screen(s) if s.text().iter().any(|l| l == "ran-here"));
@@ -179,14 +237,18 @@ fn a_session_runs_a_program_of_its_own_named_after_it() {
         (shown && exited).then_some(())
     });
 
-    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()] });
-    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "sh-1").then_some(()));
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: sleep });
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if *name == format!("{named}-1")).then_some(()));
     a.send(Request::Run { name: None, size: SIZE, cwd: None, command: Vec::new() });
     a.until("the error", |n| matches!(n, Notice::Error(_)).then_some(()));
     a.send(Request::Run { name: None, size: SIZE, cwd: None, command: vec!["/nowhere/at-all".into()] });
     a.until("the error", |n| matches!(n, Notice::Error(e) if e.contains("at-all")).then_some(()));
     let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["sh", "sh-1"], "a program that did not start leaves no session");
+    assert_eq!(names, [named.to_owned(), format!("{named}-1")], "a program that did not start leaves no session");
+}
+
+fn hundred() -> Vec<u8> {
+    line("for i in $(seq 1 100); do echo line-$i; done", "for /l %i in (1,1,100) do @echo line-%i")
 }
 
 #[test]
@@ -194,7 +256,7 @@ fn a_client_scrolls_through_history_on_its_own() {
     let daemon = Daemon::start("scroll");
     let mut a = daemon.client();
     a.send(Request::New { name: None, size: SIZE, cwd: None });
-    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
+    a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::Scroll { offset: 60, above: 0 });
     a.until("history", |n| match n {
@@ -220,10 +282,52 @@ fn a_client_starts_the_daemon_which_stays() {
     let first = proto::connect_or_start().expect("started and answered");
     drop(first);
     proto::connect().expect("still there after its client went");
-    for pid in daemons_on(&sock) {
+    #[cfg(windows)]
+    a_newer_daemon_starts_where_none_runs(&dir);
+    end_daemons_on(&sock);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+fn end_daemons_on(sock: &std::path::Path) {
+    for pid in daemons_on(sock) {
         let _ = Command::new("kill").arg(pid).status();
     }
-    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Asked to become another program with no session running, a Windows daemon ends.
+#[cfg(windows)]
+fn end_daemons_on(sock: &std::path::Path) {
+    if let Ok(mut daemon) = Stream::connect(sock) {
+        let _ = proto::write(&mut daemon, &Request::Upgrade { program: "elsewhere".into() });
+        let _ = proto::read::<Notice>(&mut daemon);
+    }
+}
+
+/// On Windows (no upgrade): a client of a newer daemon ends the one running when no session runs
+/// on it and starts its own; when one runs, it keeps the one running.
+#[cfg(windows)]
+fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
+    let build = || proto::hello(proto::Stream::connect(proto::socket_path()).unwrap()).ok().unwrap().1;
+    let newer = dir.join("newer").join("subline-terminald.exe");
+    std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_subline-terminald"), &newer).unwrap();
+    std::fs::File::options().write(true).open(&newer).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+    assert_ne!(build(), proto::stamp(&newer));
+    // SAFETY: as above.
+    unsafe { std::env::set_var("SUBLINE_TERMINALD", &newer) };
+    let mut a = proto::connect_or_start().expect("the newer one");
+    assert_eq!(build(), proto::stamp(&newer), "the older one ended for it");
+
+    proto::write(&mut a, &Request::New { name: Some("busy".into()), size: SIZE, cwd: None }).unwrap();
+    while !matches!(proto::read::<Notice>(&mut a).unwrap(), Some(Notice::Attached { .. })) {}
+    // SAFETY: as above.
+    unsafe { std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald")) };
+    let b = proto::connect_or_start().expect("the one running, of the same protocol");
+    drop(b);
+    assert_eq!(build(), proto::stamp(&newer), "kept while a session runs");
+    proto::write(&mut a, &Request::Kill { name: "busy".into() }).unwrap();
+    while !matches!(proto::read::<Notice>(&mut a).unwrap(), Some(Notice::Exited { .. })) {}
 }
 
 #[cfg(target_os = "linux")]
@@ -240,7 +344,7 @@ fn daemons_on(sock: &std::path::Path) -> Vec<String> {
     found
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn daemons_on(sock: &std::path::Path) -> Vec<String> {
     let out = Command::new("lsof").arg("-t").arg(sock).output().map(|o| o.stdout).unwrap_or_default();
     String::from_utf8_lossy(&out).lines().map(str::to_owned).collect()
@@ -251,18 +355,19 @@ fn a_view_back_in_the_history_stays_while_output_comes() {
     let daemon = Daemon::start("still");
     let mut a = daemon.client();
     a.send(Request::New { name: None, size: SIZE, cwd: None });
-    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
+    a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::Scroll { offset: 60, above: 1 });
     a.until("history", |n| matches!(n, Notice::Screen(s) if s.offset == 60).then_some(()));
     let before = a.screen.as_ref().unwrap();
     assert_eq!((before.above, before.rows), (1, SIZE.rows + 1), "a line above the view");
     let seen = before.text();
-    a.send(Request::Input(b"seq 1 10\n".to_vec()));
+    a.send(Request::Input(line("seq 1 10", "for /l %i in (1,1,10) do @echo %i")));
     a.until("more output", |n| matches!(n, Notice::Screen(s) if s.offset > 60).then_some(()));
     assert_eq!(a.screen.as_ref().unwrap().text(), seen, "the same lines shown");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_upgrade_keeps_the_sessions_running() {
     let daemon = Daemon::start("upgrade");
@@ -309,10 +414,13 @@ fn attached(daemon: &Daemon, name: &str) -> Client {
 }
 
 /// bash reading the terminal's answer to `ask` up to `end`, then printing it visibly.
+#[cfg(unix)]
 fn answer(ask: &str, end: &str) -> Vec<u8> {
     format!("bash -c \"printf '{ask}' > /dev/tty; IFS= read -r -s -t 2 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
 }
 
+// On Windows the console answers the questions itself.
+#[cfg(unix)]
 #[test]
 fn programs_asking_for_the_windows_colours_get_them() {
     let daemon = Daemon::start("colours");
@@ -331,6 +439,7 @@ fn programs_asking_for_the_windows_colours_get_them() {
     a.until_text("<]4;1;rgb:0000/ffff/0000>");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_cursor_and_the_terminal_answer_when_asked() {
     let daemon = Daemon::start("answers");
@@ -348,11 +457,11 @@ fn the_cursor_and_the_terminal_answer_when_asked() {
 fn osc_52_reaches_the_window_and_notifications_too() {
     let daemon = Daemon::start("osc");
     let mut a = attached(&daemon, "o");
-    a.send(Request::Input(b"printf '\\033]52;c;aGVsbG8=\\007'\n".to_vec()));
+    a.send(Request::Input(printf(&daemon, "\\033]52;c;aGVsbG8=\\007")));
     a.until("the clipboard", |n| matches!(n, Notice::Clipboard(t) if t == "hello").then_some(()));
-    a.send(Request::Input(b"printf '\\033]777;notify;Claude;waiting\\033\\\\'\n".to_vec()));
+    a.send(Request::Input(printf(&daemon, "\\033]777;notify;Claude;waiting\\033\\\\")));
     a.until("the notification", |n| matches!(n, Notice::Notify { title, body } if title == "Claude" && body == "waiting").then_some(()));
-    a.send(Request::Input(b"printf '\\033]9;done\\007'\n".to_vec()));
+    a.send(Request::Input(printf(&daemon, "\\033]9;done\\007")));
     a.until("iTerm2's", |n| matches!(n, Notice::Notify { title, body } if title.is_empty() && body == "done").then_some(()));
 }
 
@@ -360,13 +469,13 @@ fn osc_52_reaches_the_window_and_notifications_too() {
 fn after_the_first_screen_only_changed_rows_go() {
     let daemon = Daemon::start("rows");
     let mut a = attached(&daemon, "r");
-    a.send(Request::Input(b"echo one-line\n".to_vec()));
+    a.send(Request::Input(line("echo one-line", "echo one-line")));
     a.until_text("one-line");
     // Read off the wire, as `until` turns rows into screens.
     let mut b = daemon.client();
     b.send(Request::Attach { name: "r".into(), size: SIZE });
     b.until_text("one-line");
-    b.send(Request::Input(b"echo two\n".to_vec()));
+    b.send(Request::Input(line("echo two", "echo two")));
     let mut whole = 0;
     let mut parts = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -395,18 +504,20 @@ fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
     let mut a = attached(&daemon, "u");
     a.send(Request::Unwrap(true));
     let long = "x".repeat(200);
-    a.send(Request::Input(format!("printf '%s\\n' {long}; seq 1 60\n").into_bytes()));
+    a.send(Request::Input(line(&format!("printf '%s\\n' {long}; seq 1 60"), &format!("echo {long}& for /l %i in (1,1,60) do @echo %i"))));
     a.until_text("60");
-    a.send(Request::Scroll { offset: 38, above: 0 });
+    // cmd leaves a line out before its prompt.
+    let offset = if cfg!(windows) { 39 } else { 38 };
+    a.send(Request::Scroll { offset, above: 0 });
     let back = a.until("looking back", |n| match n {
-        Notice::Screen(s) if s.offset == 38 => Some((s.text(), s.cols)),
+        Notice::Screen(s) if s.offset == offset => Some((s.text(), s.cols)),
         _ => None,
     });
     let (back, cols) = back;
     assert!(back.iter().any(|l| *l == long) && cols >= 200, "the long line whole: {back:?}");
-    a.send(Request::Input(b"seq 100 130\n".to_vec()));
+    a.send(Request::Input(line("seq 100 130", "for /l %i in (100,1,130) do @echo %i")));
     a.until("more output, the view still", |n| match n {
-        Notice::Screen(s) if s.offset > 38 => Some(assert_eq!(s.text(), back)),
+        Notice::Screen(s) if s.offset > offset => Some(assert_eq!(s.text(), back)),
         _ => None,
     });
 }
@@ -415,18 +526,31 @@ fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
 fn a_session_takes_the_environment_of_the_client_that_starts_it() {
     let daemon = Daemon::start("env");
     let mut a = daemon.client();
-    let env = [format!("HOME={}", daemon.dir.display()), "SHELL=/bin/sh".into(), "PS1=$ ".into(), "FROM_CLIENT=mine".into()];
+    #[cfg(unix)]
+    let (env, unset) = (vec![format!("HOME={}", daemon.dir.display()), format!("SHELL={SHELL}"), "PS1=$ ".into(), "FROM_CLIENT=mine".into()], ("", ""));
+    // cmd shows a variable it has not as it was written.
+    #[cfg(windows)]
+    let (env, unset) = (
+        vec![
+            format!("HOME={}", daemon.dir.display()),
+            format!("SHELL={}", system("cmd.exe").display()),
+            format!("SystemRoot={}", std::env::var("SystemRoot").unwrap()),
+            "PROMPT=$$$S".into(),
+            "FROM_CLIENT=mine".into(),
+        ],
+        ("%FROM_DAEMON%", "%FROM_CLIENT%"),
+    );
     a.send(Request::Environment(env.iter().map(|v| v.clone().into_bytes()).collect()));
     a.send(Request::New { name: Some("told".into()), size: SIZE, cwd: None });
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
-    a.send(Request::Input(b"echo \"<$FROM_DAEMON|$FROM_CLIENT|$TERM_PROGRAM>\"\n".to_vec()));
-    a.until_text("<|mine|subline-terminal>");
+    a.send(Request::Input(line("echo \"<$FROM_DAEMON|$FROM_CLIENT|$TERM_PROGRAM>\"", "echo \"<%FROM_DAEMON%|%FROM_CLIENT%|%TERM_PROGRAM%>\"")));
+    a.until_text(&format!("<{}|mine|subline-terminal>", unset.0));
     // A client that tells none: the daemon's own.
     let mut b = daemon.client();
     b.send(Request::New { name: Some("untold".into()), size: SIZE, cwd: None });
     b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
-    b.send(Request::Input(b"echo \"<$FROM_DAEMON|$FROM_CLIENT>\"\n".to_vec()));
-    b.until_text("<leaked|>");
+    b.send(Request::Input(line("echo \"<$FROM_DAEMON|$FROM_CLIENT>\"", "echo \"<%FROM_DAEMON%|%FROM_CLIENT%>\"")));
+    b.until_text(&format!("<leaked|{}>", unset.1));
 }
 
 /// A client environment for a bash session in the daemon's folder: what `PATH` finds bash with.
@@ -478,7 +602,7 @@ fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
 fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
     let daemon = Daemon::start("peek");
     let mut a = attached(&daemon, "busy");
-    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
+    a.send(Request::Input(hundred()));
     a.until_text("line-100");
     let mut b = daemon.client();
     let mut peek = |offset| {
@@ -489,14 +613,19 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
         })
     };
     let now = peek(0);
-    assert_eq!(now.text()[2..], ["line-99", "line-100", "$"], "the last lines, not the blank rows under them");
+    // cmd leaves a line out before its prompt, and starts with its banner under an empty row.
+    #[cfg(unix)]
+    let (last, back_line, first, top_row) = (["line-99", "line-100", "$"], "line-51", ["for i in", "$"], 0);
+    #[cfg(windows)]
+    let (last, back_line, first, top_row) = (["line-100", "", "$"], "line-52", ["Microsoft Windows"], 1);
+    assert_eq!(now.text()[2..], last, "the last lines, not the blank rows under them");
     assert!(now.cursor.visible && now.cursor.row == 4);
     let back = peek(50);
-    assert_eq!((back.offset, back.text()[4].as_str()), (50, "line-51"));
+    assert_eq!((back.offset, back.text()[4].as_str()), (50, back_line));
     assert!(!back.cursor.visible);
     let top = peek(10_000);
     assert_eq!((top.offset, top.history), (top.history, top.history), "clamped to the history");
-    assert!(top.text()[0].starts_with("for i in") || top.text()[0].starts_with("$"), "{:?}", top.text());
+    assert!(first.iter().any(|f| top.text()[top_row].starts_with(f)), "{:?}", top.text());
     assert!(!daemon.client().sessions().iter().any(|s| s.attached > 1), "peeking attaches nothing");
     b.send(Request::Peek { name: "nothing".into(), offset: 0, rows: 5 });
     b.until("no session", |n| matches!(n, Notice::Peek { screen: None, .. }).then_some(()));
@@ -512,9 +641,9 @@ fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
     watcher.until("a made", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 1)).then_some(()));
     a.send(Request::Detach);
     watcher.until("a left", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 0)).then_some(()));
-    a.send(Request::Send { name: "a".into(), bytes: b"echo out\n".to_vec() });
+    a.send(Request::Send { name: "a".into(), bytes: line("echo out", "echo out") });
     watcher.until("output no window saw", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.unseen)).then_some(()));
-    a.send(Request::Send { name: "a".into(), bytes: b"printf '\\a'; printf '\\e]9;done\\a'\n".to_vec() });
+    a.send(Request::Send { name: "a".into(), bytes: printf(&daemon, "\\a\\e]9;done\\a") });
     let (mut bell, mut told) = (false, false);
     watcher.until("the bell kept and told elsewhere", |n| {
         bell |= matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.bell));
@@ -531,6 +660,10 @@ fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
     watcher.until("ended", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
 }
 
+fn cols() -> Vec<u8> {
+    line("tput cols", "powershell -NoProfile -Command [Console]::WindowWidth")
+}
+
 #[test]
 fn the_window_that_used_a_session_last_has_its_size() {
     let daemon = Daemon::start("owner");
@@ -541,13 +674,13 @@ fn the_window_that_used_a_session_last_has_its_size() {
     narrow.until("narrow, attached last", |n| matches!(n, Notice::Screen(s) if s.cols == 40).then_some(()));
     wide.send(Request::Resize(SIZE));
     std::thread::sleep(Duration::from_millis(200));
-    narrow.send(Request::Input(b"tput cols\n".to_vec()));
+    narrow.send(Request::Input(cols()));
     narrow.until("still the narrow window's", |n| match n {
         Notice::Screen(s) => s.text().iter().any(|l| l == "40").then_some(()),
         _ => None,
     });
     wide.send(Request::Focus(true));
-    wide.send(Request::Input(b"tput cols\n".to_vec()));
+    wide.send(Request::Input(cols()));
     wide.until("the wide window's once it has the keys", |n| match n {
         Notice::Screen(s) => s.text().iter().any(|l| l == "80").then_some(()),
         _ => None,
@@ -558,6 +691,8 @@ fn the_window_that_used_a_session_last_has_its_size() {
     narrow.until("the one left has its size", |n| matches!(n, Notice::Screen(s) if s.cols == 40).then_some(()));
 }
 
+// Windows' console moves what a program printed past the marks it passes on: see PowerShell's below.
+#[cfg(unix)]
 #[test]
 fn clearing_the_history_keeps_the_prompt_at_the_top() {
     let daemon = Daemon::start("clear");
@@ -586,7 +721,7 @@ fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
     let daemon = Daemon::start("clear-plain");
     let mut a = daemon.client();
     a.send(Request::New { name: None, size: SIZE, cwd: None });
-    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done\n".to_vec()));
+    a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::ClearHistory);
     a.until("cleared", |n| match n {
@@ -596,4 +731,104 @@ fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
     let text = a.screen.as_ref().unwrap().text();
     assert_eq!(text[0], "$", "{text:?}");
     assert!(text[1..].iter().all(|l| l.is_empty()), "{text:?}");
+}
+
+/// A PowerShell session in `cwd` (the user's profile read, as it always is), at its prompt.
+#[cfg(windows)]
+fn powershell(daemon: &Daemon, name: &str, cwd: &std::path::Path) -> Client {
+    let mut c = daemon.client();
+    let mut env: Vec<Vec<u8>> =
+        std::env::vars_os().filter(|(k, _)| k != "SHELL").map(|(k, v)| [proto::os_bytes(&k), b"=".to_vec(), proto::os_bytes(&v)].concat()).collect();
+    env.push(format!("SHELL={}", system(r"WindowsPowerShell\v1.0\powershell.exe").display()).into_bytes());
+    c.send(Request::Environment(env));
+    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: Some(cwd.to_owned()) });
+    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    c.until("the prompt", |n| match n {
+        Notice::Screen(s) => s.text().iter().any(|l| l.starts_with("PS ") && l.ends_with('>')).then_some(()),
+        _ => None,
+    });
+    c
+}
+
+#[cfg(windows)]
+#[test]
+fn on_windows_powershell_tells_its_folder_and_marks_its_prompts() {
+    let daemon = Daemon::start("powershell");
+    let folder = daemon.dir.join("a b");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut a = powershell(&daemon, "ps", &daemon.dir);
+    let cwd = |a: &mut Client| {
+        a.send(Request::Cwd);
+        a.until("the folder", |n| match n {
+            Notice::Cwd(cwd) => Some(cwd.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(cwd(&mut a), Some(daemon.dir.clone()));
+    a.send(Request::Input("cd 'a b'; '한' + '글'\r".as_bytes().to_vec()));
+    a.until_text("한글");
+    wait("the new folder", || (cwd(&mut a) == Some(folder.clone())).then_some(()));
+    a.send(Request::Prompts);
+    let prompts = a.until("the prompts", |n| match n {
+        Notice::Prompts(p) => Some(p.clone()),
+        _ => None,
+    });
+    assert!(prompts.len() >= 2, "{prompts:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn on_windows_clearing_the_history_keeps_powershells_prompt_at_the_top() {
+    let daemon = Daemon::start("clear-powershell");
+    let mut a = powershell(&daemon, "ps", &daemon.dir);
+    a.send(Request::Input(b"1..100 | % { \"line-$_\" }\r".to_vec()));
+    a.until("history", |n| match n {
+        Notice::Screen(s) if s.history > 0 && s.text().iter().any(|l| l == "line-100") => Some(()),
+        _ => None,
+    });
+    wait("the prompt after", || {
+        a.send(Request::Prompts);
+        a.until("the prompts", |n| match n {
+            Notice::Prompts(p) => Some(p.first() == Some(&0)),
+            _ => None,
+        })
+        .then_some(())
+    });
+    a.send(Request::ClearHistory);
+    a.until("cleared", |n| match n {
+        Notice::Screen(s) if s.history == 0 => Some(()),
+        _ => None,
+    });
+    let text = a.screen.as_ref().unwrap().text();
+    assert!(text[0].starts_with("PS ") && text[1..].iter().all(|l| l.is_empty()), "{text:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn on_windows_an_upgrade_ends_a_daemon_only_when_no_session_runs() {
+    let mut daemon = Daemon::start("no-upgrade");
+    let mut a = attached(&daemon, "running");
+    a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
+    a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
+    a.send(Request::Upgrade { program: "newer".into() });
+    a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.contains("running")).then_some(()));
+    a.send(Request::Input(line("", "exit")));
+    a.until("the exit", |n| matches!(n, Notice::Exited { .. }).then_some(()));
+    a.send(Request::Upgrade { program: "newer".into() });
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+    wait("the daemon to end", || daemon.child.try_wait().unwrap());
+    assert!(!daemon.dir.join("sock").exists(), "its socket gone");
+    // Its socket left behind (as a daemon killed leaves it), the next one starts all the same.
+    let child = Command::new(env!("CARGO_BIN_EXE_subline-terminald")).env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).spawn().unwrap();
+    daemon.child = child;
+    wait("the socket", || daemon.dir.join("sock").exists().then_some(()));
+    daemon.child.kill().unwrap();
+    daemon.child.wait().unwrap();
+    assert!(daemon.dir.join("sock").exists(), "left behind");
+    daemon.child = Command::new(env!("CARGO_BIN_EXE_subline-terminald")).env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).spawn().unwrap();
+    wait("a daemon on it", || Stream::connect(daemon.dir.join("sock")).ok());
 }

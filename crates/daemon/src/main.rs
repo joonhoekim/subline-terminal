@@ -2,20 +2,22 @@
 //! a program on a PTY whose output is read and understood here all the time; a client attached
 //! to it gets the screen it looks at and sends what is typed.
 
+#[cfg(any(unix, test))]
 mod dump;
 mod lines;
 mod notes;
+#[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
 mod screen;
+mod shell;
+#[cfg(unix)]
 mod upgrade;
 
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::{
     collections::{HashMap, HashSet},
     io,
-    os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
-        unix::net::{UnixListener, UnixStream},
-    },
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -30,7 +32,7 @@ use alacritty_terminal::{
     term::{Config, test::TermSize},
     vte::ansi::{Processor, StdSyncHandler},
 };
-use subline_terminal_proto::{self as proto, Notice, Request, SessionInfo, Size};
+use subline_terminal_proto::{self as proto, Listener, Notice, Request, SessionInfo, Size, Stream};
 
 const HISTORY: usize = 10_000;
 /// A joined line is shown this many cells wide at most.
@@ -71,7 +73,7 @@ struct Session {
     pty: Option<EventLoopSender>,
     reader: Option<JoinHandle<(Reader, LoopState)>>,
     pid: i32,
-    fd: RawFd,
+    fd: pty::Fd,
     size: Size,
     ended: Option<Option<i32>>,
     active_ms: u64,
@@ -168,6 +170,7 @@ struct Daemon {
     clients: HashMap<u64, Client>,
     next: u64,
     events: Events,
+    #[cfg(unix)]
     listener: RawFd,
     /// The program file as it was when this daemon started, for clients to tell an older one.
     build: String,
@@ -263,6 +266,7 @@ impl Daemon {
     }
 
     /// Becomes `program`, which takes every session over; returns only if it could not.
+    #[cfg(unix)]
     fn upgrade(&mut self, program: &std::path::Path) -> io::Error {
         let mut stopped = Vec::new();
         for s in &mut self.sessions {
@@ -318,6 +322,7 @@ impl Daemon {
     }
 
     /// The sessions an older self left.
+    #[cfg(unix)]
     fn resume(&mut self, saved: upgrade::Saved) {
         self.next = saved.next;
         for v in saved.sessions {
@@ -513,7 +518,10 @@ impl Daemon {
                 }
             }
             Request::Run { name, size, cwd, command } => {
-                let program = command.first().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().into_owned());
+                let program = command
+                    .first()
+                    .and_then(|p| if cfg!(windows) { std::path::Path::new(p).file_stem() } else { std::path::Path::new(p).file_name() })
+                    .map(|n| n.to_string_lossy().into_owned());
                 let name = self.free_name(name.as_deref().or(program.as_deref()));
                 let env = self.clients.get(&client).and_then(|c| c.env.clone());
                 match command.is_empty() {
@@ -639,12 +647,11 @@ impl Daemon {
                 reply(self, Notice::Cwd(cwd));
             }
             Request::Environment(vars) => {
-                use std::os::unix::ffi::OsStrExt;
                 let env = vars
                     .iter()
                     .filter_map(|v| {
                         let at = v.iter().position(|&b| b == b'=')?;
-                        Some((std::ffi::OsStr::from_bytes(&v[..at]).to_owned(), std::ffi::OsStr::from_bytes(&v[at + 1..]).to_owned()))
+                        Some((proto::os_string(&v[..at]), proto::os_string(&v[at + 1..])))
                     })
                     .collect();
                 if let Some(c) = self.clients.get_mut(&client) {
@@ -654,8 +661,7 @@ impl Daemon {
             Request::RedrawPrompts => {
                 let mut done = proto::Redrawn::default();
                 for s in self.sessions.iter_mut().filter(|s| s.ended.is_none()) {
-                    // In front, the shell is at its prompt (or a builtin of its own runs).
-                    let front = unsafe { libc::tcgetpgrp(s.fd) } == s.pid;
+                    let front = pty::in_front(s.fd, s.pid);
                     match lines::newest_prompt(&s.term.lock()) {
                         Some(true) if front => {
                             s.send(Msg::Input(proto::REDRAW.into()));
@@ -681,9 +687,21 @@ impl Daemon {
             Request::Upgrade { program } if proto::stamp(&program) == self.build => {
                 reply(self, Notice::Error(format!("already running {}", program.display())));
             }
+            #[cfg(unix)]
             Request::Upgrade { program } => {
                 let err = self.upgrade(&program);
                 reply(self, Notice::Error(format!("could not become {}: {err}", program.display())));
+            }
+            // Nothing hands a ConPTY over: with none running this daemon ends for the new one,
+            // which the client starts once the connection closes.
+            #[cfg(windows)]
+            Request::Upgrade { .. } => {
+                let running: Vec<&str> = self.sessions.iter().filter(|s| s.ended.is_none()).map(|s| s.name.as_str()).collect();
+                if running.is_empty() {
+                    let _ = std::fs::remove_file(proto::socket_path());
+                    std::process::exit(0);
+                }
+                reply(self, Notice::Error(format!("sessions run on the older subline-terminald ({}): end them for the new one", running.join(", "))));
             }
         }
     }
@@ -692,7 +710,7 @@ impl Daemon {
     /// shell in front) or the cursor's row go first, so that line ends up at the top.
     fn clear_history(&mut self, id: u64) {
         let Some(s) = self.session(id) else { return };
-        let front = s.ended.is_none() && unsafe { libc::tcgetpgrp(s.fd) } == s.pid;
+        let front = s.ended.is_none() && pty::in_front(s.fd, s.pid);
         let mut term = s.term.lock();
         if !term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
             let cursor = term.grid().cursor.point.line.0;
@@ -846,7 +864,7 @@ fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
 
 /// Sends a client's notices in order; of screens waiting together only the last goes, and of
 /// that only the rows changed since the screen it last sent, when that is all that changed.
-fn writer(mut stream: UnixStream, notices: mpsc::Receiver<Notice>) {
+fn writer(mut stream: Stream, notices: mpsc::Receiver<Notice>) {
     let mut sent: Option<proto::Screen> = None;
     while let Ok(first) = notices.recv() {
         let mut batch = vec![first];
@@ -883,7 +901,7 @@ fn writer(mut stream: UnixStream, notices: mpsc::Receiver<Notice>) {
     }
 }
 
-fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
+fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: Stream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
@@ -901,28 +919,32 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: UnixStream) {
 }
 
 /// The socket, unless another daemon already answers on it.
-fn listen() -> io::Result<Option<UnixListener>> {
+fn listen() -> io::Result<Option<Listener>> {
     proto::socket_dir()?;
     let path = proto::socket_path();
-    if UnixStream::connect(&path).is_ok() {
+    if Stream::connect(&path).is_ok() {
         return Ok(None);
     }
     let _ = std::fs::remove_file(&path);
-    UnixListener::bind(&path).map(Some)
+    Listener::bind(&path).map(Some)
 }
 
 fn main() {
+    #[cfg(unix)]
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(unix)]
     let resumed = match args.as_slice() {
         [flag, state, listener] if flag == "--resume" => match (state.parse::<RawFd>(), listener.parse::<RawFd>()) {
             (Ok(state), Ok(listener)) => {
                 // Safety: the listening socket was kept open across the exec for this.
-                Some((upgrade::read_state(state), unsafe { UnixListener::from_raw_fd(listener) }))
+                Some((upgrade::read_state(state), unsafe { Listener::from_raw_fd(listener) }))
             }
             _ => None,
         },
         _ => None,
     };
+    #[cfg(windows)]
+    let resumed = None::<(io::Result<std::convert::Infallible>, Listener)>;
     let (saved, listener) = match resumed {
         Some((saved, listener)) => (saved.inspect_err(|e| eprintln!("subline-terminald: the older state: {e}")).ok(), listener),
         None => match listen() {
@@ -934,14 +956,26 @@ fn main() {
             }
         },
     };
+    #[cfg(unix)]
     pty::set_cloexec(listener.as_raw_fd(), true);
     let build = std::env::current_exe().map(|exe| proto::stamp(&exe)).unwrap_or_default();
     let (events, received) = mpsc::channel();
-    let daemon =
-        Arc::new(Mutex::new(Daemon { sessions: Vec::new(), clients: HashMap::new(), next: 1, events, listener: listener.as_raw_fd(), build, pushed_ms: 0 }));
+    let daemon = Arc::new(Mutex::new(Daemon {
+        sessions: Vec::new(),
+        clients: HashMap::new(),
+        next: 1,
+        events,
+        #[cfg(unix)]
+        listener: listener.as_raw_fd(),
+        build,
+        pushed_ms: 0,
+    }));
+    #[cfg(unix)]
     if let Some(saved) = saved {
         daemon.lock().unwrap().resume(saved);
     }
+    #[cfg(windows)]
+    let _ = saved;
     {
         let daemon = daemon.clone();
         thread::spawn(move || pump(daemon, received));

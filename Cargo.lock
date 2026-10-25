@@ -1318,12 +1318,14 @@ name = "subline-terminald"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "base64",
  "libc",
  "polling",
  "postcard",
  "serde",
  "signal-hook",
  "subline-terminal-proto",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
