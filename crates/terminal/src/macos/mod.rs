@@ -312,9 +312,10 @@ impl App {
             start => start,
         };
         lang::set(lang::resolve(&config.language));
+        proto::set_shell(&config.shell);
         let mut daemon = proto::connect_or_start()?;
-        if let Some(env) = env {
-            proto::write(&mut daemon, &Request::Environment(env))?;
+        if let Some(env) = &env {
+            proto::write(&mut daemon, &Request::Environment(proto::with_shell(env.clone())))?;
         }
         let reader = daemon.try_clone()?;
 
@@ -345,6 +346,9 @@ impl App {
             layer.setDevice(Some(&renderer.device));
         }
         let mut view = View::new(start, config, daemon, DEFAULT_SIZE);
+        if let Some(env) = env {
+            view.set_env(env);
+        }
         // An app opened from the Dock or Finder, or a window asked from a key of the window
         // manager's, is in /: its sessions start at home, as Terminal's do.
         let at_root = |d: &PathBuf| d.parent().is_none();

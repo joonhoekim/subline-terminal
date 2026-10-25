@@ -11,7 +11,7 @@ use crate::{
     Start, bindings, config, find,
     font::Fonts,
     keys::{self, Key, Keysym, Modifiers},
-    lang, links, menu, mouse,
+    lang, links, menu, mouse, opener,
     palette::Palette,
     picker,
     scene::{self, Label, Layout},
@@ -247,6 +247,8 @@ pub struct View {
     out: Vec<Effect>,
     /// The folder new sessions start in, when not the program's.
     cwd: Option<std::path::PathBuf>,
+    /// The environment new sessions start with, when not the program's.
+    env: Option<Vec<Vec<u8>>>,
 }
 
 impl View {
@@ -320,6 +322,7 @@ impl View {
             holds: 0,
             out: Vec::new(),
             cwd: None,
+            env: None,
         }
     }
 
@@ -1347,7 +1350,7 @@ impl View {
             let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
             let _ = std::fs::write(&path, "# subline-terminal's settings: `subline-terminal config schema` lists them.\n");
         }
-        self.out.push(Effect::Open(path.to_string_lossy().into_owned()));
+        self.open(&path.to_string_lossy());
     }
 
     /// Another session is coming to this window: what the window kept of the one before goes.
@@ -1386,6 +1389,13 @@ impl View {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn set_cwd(&mut self, cwd: std::path::PathBuf) {
         self.cwd = Some(cwd);
+    }
+
+    /// The environment new sessions start with, which the window told the daemon: this one's
+    /// own when it was given one (`proto::with_shell` of it), else the program's.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn set_env(&mut self, env: Vec<Vec<u8>>) {
+        self.env = Some(env);
     }
 
     fn cwd(&self) -> Option<std::path::PathBuf> {
@@ -1843,6 +1853,11 @@ impl View {
         if self.edge_drag {
             config.sidebar_width = self.config.sidebar_width;
         }
+        if config.shell != self.config.shell {
+            proto::set_shell(&config.shell);
+            let env = self.env.clone().map_or_else(proto::environment, proto::with_shell);
+            self.send(Request::Environment(env));
+        }
         self.config = config;
         self.send_colors();
         if let Some(unwrap) = wrap {
@@ -2032,8 +2047,12 @@ impl View {
         links::at(screen, self.cell_at(at)?)
     }
 
+    /// In what the settings name for it, else the desktop's.
     fn open(&mut self, link: &str) {
-        self.out.push(Effect::Open(link.to_owned()));
+        match opener::chosen(link, &self.config.open_url, &self.config.open_file) {
+            Some((setting, words)) => opener::run(setting, &words),
+            None => self.out.push(Effect::Open(link.to_owned())),
+        }
     }
 
     /// The selection's text onto the clipboard.

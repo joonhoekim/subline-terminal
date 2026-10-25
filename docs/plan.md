@@ -284,6 +284,12 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 - `start = "new" | "pick"`(기본 `new`): 인자 없이 열 때 새 세션인지 고르기 화면인지. 설정 화면의 "시작" 묶음.
 - 시험: 데몬(`a_session_runs_a_program_of_its_own_named_after_it`), 창(`run_opens_a_session_of_the_program`, 고르기 시험은 `start = "pick"`으로), 설정 단위 시험.
 
+## 셸과 여는 프로그램의 설정 (2026-10-25 됨, 프로토콜 그대로)
+
+사람: "링크 열기와 기본 셸 등, 커스텀 요구가 있을만한 부분들은 설정으로 자유도를 줄 수 있으면 좋겠어 … 기본값은 현재와 같이"([설계](design.md#정한-것-2026-10-17)).
+
+됨: `shell`, `open.url`, `open.file`(글, 비면 지금의 동작). 명령 줄은 `proto::words`(띄어쓰기, `"…"`·`'…'`, `\"`, 역슬래시는 그대로)로 나누고, 프로그램의 전체 경로 하나는 띄어쓰기가 있어도 통째로 본다(`proto::command`). 셸은 창과 `new -d`의 연결이 보내는 환경의 `SUBLINE_TERMINAL_SHELL`(`proto::SHELL_VAR`)로 데몬에 가고, 데몬은 그것으로 띄우고 세션에는 넘기지 않는다. `run`은 제 프로그램을 쓴다. 설정 탭에서 바꾸면 창이 환경을 다시 보낸다(macOS는 그 창이 받은 환경에 얹어). 이 판보다 옛 데몬은 그 변수를 모르고 지나친다. 링크·파일은 core(`opener.rs`)가 정한 명령을 띄우고, 정한 것이 없거나 폴더면 지금처럼 창의 `Effect::Open`으로 간다. 시험: proto(나누기, 환경), 설정, opener(`{}`, 파일·링크 가르기), view(정한 명령이 있으면 창에 넘기지 않는다), 데몬(`a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable`, Unix는 sh, Windows는 cmd). Windows에서 손으로: 제 소켓의 데몬과 `shell = "cmd.exe /k echo hi"`로 `new -d` → cmd 세션, 설정 없이는 PowerShell 그대로. Linux·macOS는 여기서 `cargo check --target`까지만 봤다: 태블릿과 맥에서 시험을 다시 돌린다.
+
 ## macOS (2026-10-18~)
 
 [설계](design.md#macos-2026-10-18)를 따른다. 큰 위험(데몬이 사는 자리, 한글 입력, 그리기)을 버리는 실험으로 먼저 확인하고, core 나누기는 그동안 Linux에서 한다.

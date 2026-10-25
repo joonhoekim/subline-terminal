@@ -563,6 +563,41 @@ fn a_session_takes_the_environment_of_the_client_that_starts_it() {
     b.until_text(&format!("<leaked|{}>", unset.1));
 }
 
+#[test]
+fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() {
+    let daemon = Daemon::start("chosen-shell");
+    let mut a = daemon.client();
+    #[cfg(unix)]
+    let (env, shell, typed, unset, own) = (
+        vec!["PS1=$ ".to_owned()],
+        r#"/bin/sh -c "echo chosen-shell; exec /bin/sh""#.to_owned(),
+        "echo \"<$SUBLINE_TERMINAL_SHELL|$MARK>\"",
+        "",
+        vec![SHELL.to_owned(), "-c".into(), "echo own-program; exec /bin/sh".into()],
+    );
+    #[cfg(windows)]
+    let (env, shell, typed, unset, own) = (
+        vec![format!("SystemRoot={}", std::env::var("SystemRoot").unwrap()), "PROMPT=$$$S".into()],
+        format!("\"{}\" /d /k echo chosen-shell", system("cmd.exe").display()),
+        "echo \"<%SUBLINE_TERMINAL_SHELL%|%MARK%>\"",
+        "%SUBLINE_TERMINAL_SHELL%",
+        vec![system("cmd.exe").display().to_string(), "/d".into(), "/k".into(), "echo".into(), "own-program".into()],
+    );
+    let mut env: Vec<Vec<u8>> = env.into_iter().map(String::into_bytes).collect();
+    env.push(format!("HOME={}", daemon.dir.display()).into_bytes());
+    env.push(b"MARK=told".to_vec());
+    env.push(format!("{}={shell}", proto::SHELL_VAR).into_bytes());
+    a.send(Request::Environment(env));
+    a.send(Request::New { name: Some("chosen".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.until_text("chosen-shell");
+    a.send(Request::Input(line(typed, typed)));
+    a.until_text(&format!("<{unset}|told>"));
+    // A program of its own comes before it.
+    a.send(Request::Run { name: Some("own".into()), size: SIZE, cwd: None, command: own });
+    a.until_text("own-program");
+}
+
 /// A client environment for a bash session in the daemon's folder: what `PATH` finds bash with.
 #[cfg(target_os = "macos")]
 fn bash_env(daemon: &Daemon, more: &[&str]) -> Vec<Vec<u8>> {

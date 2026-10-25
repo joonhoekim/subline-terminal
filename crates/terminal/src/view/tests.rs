@@ -492,3 +492,18 @@ fn beside_the_list_the_wheel_turns_it_and_the_input_method_follows_the_keys() {
     let left = (rig.view.pane_left() / 2.0) as i32;
     assert!(rect.is_some_and(|r| r.0 < left), "on the list's search: {rect:?}");
 }
+
+#[test]
+fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
+    let opened = |view: &mut View| view.effects().into_iter().filter(|e| matches!(e, Effect::Open(_))).count();
+    let mut rig = Rig::new(Start::New(None));
+    rig.view.effects();
+    rig.view.open("https://example.com");
+    assert_eq!(opened(&mut rig.view), 1);
+    // One that cannot start is told, and nothing else happens.
+    let config = config::Config { sidebar: false, open_url: "subline-terminal-no-such-browser {}".into(), ..Default::default() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.view.effects();
+    rig.view.open("https://example.com");
+    assert_eq!(opened(&mut rig.view), 0);
+}

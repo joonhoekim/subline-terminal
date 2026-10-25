@@ -116,6 +116,27 @@ pub const KNOBS: &[Knob] = &[
         "What subline-terminal opens with no arguments, beside the sessions: recent, the session used last that no other window shows (a new one when there is none); new, a new session (new, attach and run say it outright)",
     ),
     knob(
+        "shell",
+        Kind::Text,
+        "",
+        "",
+        "The program a new session runs, with its arguments (zsh -l, pwsh -NoLogo, wsl.exe ~); \"…\" or '…' keep spaces in one, a program's whole path needs none. bash and PowerShell given alone get the terminal's integration. Empty: $SHELL, else the login shell, else /bin/sh; on Windows SHELL when it is a Windows path, else pwsh, else powershell",
+    ),
+    knob(
+        "open.url",
+        Kind::Text,
+        "",
+        "",
+        "What opens a link (https:, mailto: and the like): a program and its arguments, the link in place of {} or after them. Empty: the desktop's (xdg-open; on macOS the default app; on Windows web and mail links only, in theirs)",
+    ),
+    knob(
+        "open.file",
+        Kind::Text,
+        "",
+        "",
+        "What opens a file (a full path or a file: link, the settings file too): a program and its arguments, the path in place of {} or after them. A folder keeps the desktop's. Empty: xdg-open; on macOS the text editor (open -t); on Windows Notepad",
+    ),
+    knob(
         "language",
         Kind::Choice(LANGUAGES),
         "\"auto\"",
@@ -170,6 +191,11 @@ pub struct Config {
     pub sidebar: bool,
     /// Cells.
     pub sidebar_width: f32,
+    /// A command line; empty: the daemon's own choice.
+    pub shell: String,
+    /// Command lines; empty: the desktop's.
+    pub open_url: String,
+    pub open_file: String,
 }
 
 impl Default for Config {
@@ -190,6 +216,9 @@ impl Default for Config {
             opacity: 1.0,
             sidebar: true,
             sidebar_width: 28.0,
+            shell: String::new(),
+            open_url: String::new(),
+            open_file: String::new(),
         }
     }
 }
@@ -319,8 +348,13 @@ impl Config {
                 self.color_theme = s.clone();
             }
             (Kind::Text, Value::String(s)) => {
-                let s = s.trim();
-                self.font = (!s.is_empty()).then(|| s.to_owned());
+                let s = s.trim().to_owned();
+                match knob.key {
+                    "shell" => self.shell = s,
+                    "open.url" => self.open_url = s,
+                    "open.file" => self.open_file = s,
+                    _ => self.font = (!s.is_empty()).then_some(s),
+                }
             }
             (Kind::Choice(choices), Value::String(s)) => {
                 // The old name of recent.
@@ -456,6 +490,31 @@ mod tests {
         for (_, name, ..) in bindings::ACTIONS {
             assert!(s.contains(&format!("`keys.{name}`")));
         }
+    }
+
+    #[test]
+    fn the_shell_and_what_opens_links_and_files_are_the_desktops_unless_set() {
+        let c = Config::default();
+        assert_eq!((c.shell.as_str(), c.open_url.as_str(), c.open_file.as_str()), ("", "", ""));
+        let (c, warnings) = Config::parse(
+            r#"shell = '"C:\Program Files\Git\bin\bash.exe" -l'
+font = "Iosevka"
+[open]
+url = " firefox --new-tab "
+file = "code --goto {}"
+"#,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(c.shell, r#""C:\Program Files\Git\bin\bash.exe" -l"#);
+        assert_eq!((c.open_url.as_str(), c.open_file.as_str(), c.font.as_deref()), ("firefox --new-tab", "code --goto {}", Some("Iosevka")));
+        let (c, warnings) = Config::parse("shell = 1\n[open]\nfile = [\"code\"]\nweb = \"x\"\n");
+        assert_eq!((c.shell.as_str(), c.open_file.as_str()), ("", ""));
+        let text = warnings.join("\n");
+        for key in ["shell:", "open.file:", "open.web:"] {
+            assert!(text.contains(key), "{key} in {text}");
+        }
+        let s = schema();
+        assert!(["`shell`", "`open.url`", "`open.file`"].iter().all(|k| s.contains(k)));
     }
 
     #[test]

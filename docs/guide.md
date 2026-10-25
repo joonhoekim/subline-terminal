@@ -252,6 +252,23 @@ select-all = []           # 끄기
 
 - `subline-terminal config schema`: 키마다 설명, 종류, 기본값.
 - `subline-terminal config check [FILE]`: 경고를 찍는다. 경고가 있으면 실패로 끝난다. 틀린 값과 모르는 키는 경고일 뿐이고 그 키는 기본값을 지킨다.
+- 셸과 여는 프로그램(`shell`, `open.url`, `open.file`): 비워 두면 지금과 같다. 셸은 `$SHELL`, 없으면 로그인 셸, `/bin/sh`(Windows는 Windows 경로의 `SHELL`, 없으면 `pwsh`, `powershell`). 링크는 `xdg-open`, macOS는 기본 앱(파일은 `open -t`), Windows는 웹·메일 링크만 브라우저와 메일 프로그램이, 파일은 메모장이 연다. 값은 프로그램과 인자를 띄어 쓴 명령 줄이고, 띄어쓰기가 든 것은 `"…"`나 `'…'`로 묶는다(프로그램의 전체 경로 하나만이면 묶지 않아도 된다). 역슬래시는 그대로 간다. `open.url`·`open.file`은 링크나 경로를 `{}` 자리에, `{}`가 없으면 끝에 붙인다. 파일은 전체 경로와 `file:` 링크이고, 폴더는 늘 데스크톱이 연다. bash와 PowerShell은 인자 없이 줄 때만 셸 연동이 붙는다. 바꾼 셸은 그다음 새 세션부터 쓰고, 띄울 수 없는 명령은 로그(콘솔에서 띄웠으면 stderr, 아니면 `terminal.log`)에 남는다.
+
+  ```toml
+  shell = "zsh -l"                                   # Linux·macOS
+  # shell = 'C:\Program Files\Git\bin\bash.exe'      # Windows: Git Bash(인자가 없어 연동이 붙는다)
+  # shell = "pwsh -NoLogo"                           # Windows: 인자가 있어 연동 없이
+  # shell = "wsl.exe ~"
+
+  [open]
+  url = "firefox --new-tab"                          # Linux
+  file = "code --goto {}"                            # VS Code(Windows도 같다)
+  # url = "open -a Safari"                           # macOS
+  # file = "open -a 'Visual Studio Code'"            # macOS
+  # file = '"C:\Program Files\Notepad++\notepad++.exe" -multiInst'   # Windows
+  ```
+
+  macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
 - 색 테마: catppuccin-mocha(기본)·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night, one-dark, rose-pine, everforest. 설정 파일 옆 `colors/NAME.toml`로 더한다.
 
 ### 파일과 환경 변수

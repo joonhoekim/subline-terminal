@@ -59,10 +59,11 @@ pub fn set_cloexec(fd: RawFd, on: bool) {
 }
 
 impl Pty {
-    /// `$SHELL` (else /bin/sh) on a new PTY, in `cwd` when it is a folder, for session `name`,
-    /// with `env` (the asking client's; none: the daemon's own); bash with the terminal's
-    /// integration after the user's own start. With `program` (a program and its arguments),
-    /// that instead of the shell.
+    /// The shell the client's settings ask for (`proto::SHELL_VAR`), else `$SHELL` (else the
+    /// login shell, else /bin/sh), on a new PTY, in `cwd` when it is a folder, for session
+    /// `name`, with `env` (the asking client's; none: the daemon's own); bash given no arguments
+    /// with the terminal's integration after the user's own start. With `program` (a program and
+    /// its arguments), that instead of the shell.
     pub fn spawn(
         size: WindowSize,
         cwd: Option<&Path>,
@@ -92,15 +93,22 @@ impl Pty {
             Some(env) => env.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str().map(str::to_owned)),
             None => std::env::var(key).ok(),
         };
-        let shell = match program {
-            Some([program, ..]) => program.clone(),
+        let chosen = subline_terminal_proto::command(&var(subline_terminal_proto::SHELL_VAR).unwrap_or_default());
+        let shell = match (program, chosen.first()) {
+            (Some([program, ..]), _) => program.clone(),
+            (_, Some(chosen)) => chosen.clone(),
             _ => var("SHELL").filter(|s| !s.is_empty()).or_else(login_shell).unwrap_or_else(|| "/bin/sh".into()),
         };
         let mut command = Command::new(&shell);
         if let Some(env) = env {
             command.env_clear().envs(env.iter().cloned());
         }
+        command.env_remove(subline_terminal_proto::SHELL_VAR);
         if let Some([_, args @ ..]) = program {
+            command.args(args);
+        } else if let [_, args @ ..] = chosen.as_slice()
+            && !args.is_empty()
+        {
             command.args(args);
         } else if Path::new(&shell).file_name().is_some_and(|n| n == "bash")
             && let Some(rc) = crate::shell::bash_rc()
