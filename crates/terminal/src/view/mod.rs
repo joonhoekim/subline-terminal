@@ -352,6 +352,13 @@ impl View {
         self.size
     }
 
+    /// A line's height, logical pixels: what a wheel that turns finer than its notches is
+    /// counted in.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn line_height(&self) -> f64 {
+        self.fonts.cell_height as f64 / self.scale
+    }
+
     /// This program's file as it was when it started.
     pub fn program(&self) -> &std::path::Path {
         &self.exe.0
@@ -2565,7 +2572,7 @@ impl View {
     }
 
     /// Whether something moves by itself, wanting frames (`animate`) until it stops.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn moving(&self) -> bool {
         self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(scroll::Scroller::is_moving)
     }

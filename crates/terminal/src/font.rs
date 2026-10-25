@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use cosmic_text::{Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight, fontdb};
 
 /// Families tried in order when none is asked for.
-const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "SF Mono", "Menlo"];
+const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "SF Mono", "Menlo", "Cascadia Mono", "Consolas"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Face {

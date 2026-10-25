@@ -199,11 +199,14 @@ pub fn path() -> PathBuf {
     if cfg!(test) {
         return std::env::temp_dir().join(format!("subline-terminal-test-{}/config.toml", std::process::id()));
     }
+    // Windows has no HOME but in Git Bash: the window opened from the Start menu reads the same
+    // file through the profile's folder.
+    let home = std::env::var_os("HOME").or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None });
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
-    config.join("subline-terminal/config.toml")
+        .unwrap_or_else(|| PathBuf::from(home.unwrap_or_default()).join(".config"));
+    config.join("subline-terminal").join("config.toml")
 }
 
 pub fn hex(s: &str) -> Option<Rgb> {

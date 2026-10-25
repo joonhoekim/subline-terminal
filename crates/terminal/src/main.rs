@@ -1,7 +1,7 @@
 //! subline-terminal: a window on one session that subline-terminald keeps. Closing the window
 //! leaves the session running; `subline-terminal attach NAME` shows it again.
 
-// Until macOS has its window, much of what the keys and settings do is for Linux's alone.
+// Much of what fingers and the window's own title bar do is for Linux's alone.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 mod bindings;
@@ -29,6 +29,8 @@ mod selection;
 mod settings;
 mod tui;
 mod view;
+#[cfg(windows)]
+mod windows;
 
 use subline_terminal_proto::{self as proto, Notice, Request};
 
@@ -47,8 +49,10 @@ pub enum Start {
 use linux::run;
 #[cfg(target_os = "macos")]
 use macos::run;
+#[cfg(windows)]
+use self::windows::run;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn run(_: Start) -> Result<(), Box<dyn std::error::Error>> {
     Err("no window here: ls, kill, send and the others without one work".into())
 }
