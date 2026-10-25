@@ -23,6 +23,12 @@ bundle() {
 <key>CFBundleVersion</key><string>$version</string>
 <key>LSMinimumSystemVersion</key><string>$MACOS_MINIMUM</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Shell script</string>
+<key>CFBundleTypeRole</key><string>Shell</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>com.apple.terminal.shell-script</string><string>public.unix-executable</string><string>public.shell-script</string><string>public.bash-script</string><string>public.zsh-script</string><string>public.ksh-script</string><string>public.csh-script</string><string>public.tcsh-script</string></array>
+</dict></array>
 <key>NSLocalNetworkUsageDescription</key><string>Programs in the terminal's sessions reach machines on the local network.</string>
 </dict></plist>
 EOF
