@@ -299,6 +299,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | M3 (2026-10-18 대부분 됨) | 클립보드, 링크, 알림, 메뉴, Cmd 단축키, Option을 Meta로, 기본 글꼴 | 클립보드(NSPasteboard), 링크(NSWorkspace, 파일은 `open -t`), 메뉴 막대, Cmd 단축키, 왼쪽 Option을 Meta로, 기본 글꼴 됨. 알림은 번들로 돌 때 UNUserNotificationCenter(사람이 기기에서 확인: 배너가 뜨고, 누르면 그 창에 포커스), 번들 없이(`cargo run`)는 osascript. 앱이 임시 폴더(`/private/tmp`)에 있으면 usernoted가 "Failed to find or validate client"로 받지 않는다: 서명(ad hoc, Apple Development)과는 상관없었다. 실패한 시도 뒤에는 권한이 거부로 남아 시스템 설정에서 켜야 했다 |
 | M4 (2026-10-18 됨) | 셸: 로그인을 흉내 내는 bash rc, 환경 정리 | 세션에 nix의 `PATH`와 `LANG` |
 | M5 (2026-10-18 됨) | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | 다른 맥으로: `tools/package-macos.sh`가 `target/subline-terminal-macos-VERSION.zip`(유니버설, 최소 macOS 13, `install-app.sh`, `읽어보기.txt`)을 만든다. 격리 표시를 붙여 푼 것을 `install-app.sh`로 깔아 창이 뜨는 것까지 확인. Intel 쪽은 Rosetta로 이 맥에서 돌려 데몬, 명령, 창(Metal로 그린 화면)까지 확인했다. 이 맥에서: `tools/install.sh`가 macOS에서 `~/Applications/subline-terminal.app`을 만들고(아이콘, Info.plist, 서명), 옆에 지어 이름을 바꿔 넣고, 명령을 `~/.local/bin`에 잇는다. 서명은 `SUBLINE_TERMINAL_SIGN`의 이름, 없으면 ad hoc. 자체 서명 인증서 만들기: 키체인 접근 → 인증서 지원 → 인증서 생성, 이름 `subline-terminal`, 신원 유형 "자체 서명 루트", 인증서 유형 "코드 서명". 그 뒤 `SUBLINE_TERMINAL_SIGN=subline-terminal tools/install.sh` |
+| M6 (2026-10-25) | 스크립트 열기: Finder에서 더블클릭한 셸 스크립트를 창에서 돌린다 | Info.plist가 셸 스크립트 8종(`com.apple.terminal.shell-script`(.command·.tool), `public.unix-executable`, `public.shell-script`, `public.bash-script`, `public.zsh-script`, `public.ksh-script`, `public.csh-script`, `public.tcsh-script`)을 `Shell`·`Alternate`로 선언한다(기본 앱은 사용자가 고른다). `application:openURLs:`가 파일마다 `run` 창을 연다. 사람(2026-10-25): "스크립트가 끝난 뒤에 창은 계속 남겨줘", "스크립트가 있는 경로를 cwd로 잡도록 해줘". 끝난 세션은 원래 막대 아래 남는다. 실행 권한이 없으면 확장자의 셸(`bash`·`zsh`·`ksh`·`csh`·`tcsh`, 나머지는 `sh`)로 돌린다. 앱이 파일을 열려고 뜨면 빈 창은 열지 않는다(첫 창은 `applicationDidFinishLaunching:`까지 기다린다). perl·python·ruby는 에디터의 몫이라 선언하지 않는다 |
 
 ### S1 잰 것 (2026-10-18, macOS 27.0.1, 로그아웃 빼고)
 
@@ -314,6 +315,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 - 재는 동안 사람의 화면에 권한 창이 네 번쯤 떴고 사람이 모두 허용했다(무엇을 물었는지는 남기지 못했다). 그래서 위의 "됨"은 허용한 뒤의 것이다. ad-hoc 서명은 빌드마다 바뀌므로, 다시 지은 `.app`에서 또 묻는지가 다음에 잴 것이다.
 - Background 세션에서는 Keychain이 열리지 않아 Claude Code가 로그인되지 않는다. 로그아웃 뒤에도 살 가능성이 가장 큰 자리가 Claude Code에는 쓸 수 없다.
 - 로그아웃 (2026-10-18, `before-logout` → 로그아웃·로그인 → `after-login`): **넷 다 죽었다**. 셸·`.app`·`gui/`·`user/`(Background) 어느 데몬도 같은 프로세스로 남지 않았고, 세션의 기록은 로그아웃하던 때(서로 3초 안)에 끊겼다. 창이 띄운 보통의 데몬(세션 하나)도 없어졌다. `user/` LaunchAgent도 로그아웃과 함께 정리된다: 사용자의 launchd 영역 안에서는 로그아웃을 넘길 수 없다.
+- 데몬을 띄운 앱이 끝난 뒤 (2026-10-24, 재지 않았던 경우): 세션의 Nix `ssh`·`python3`가 LAN에서 `No route to host`(errno 65), Apple의 `/usr/bin/nc`·`/usr/bin/ssh`는 됨, 권한 창은 뜨지 않음. 로그: `Got local network blocked notification: pid: 4924 … Failed to get the signing identifier for 4924: No such process … ignoring`. 데몬(그리고 세션의 모든 프로그램)의 책임 프로세스가 그것을 띄운 앱(4924)이었고, 앱은 끝났다. 갈아타기(exec)도 같은 프로세스라 그대로다. 고침: 데몬을 `posix_spawn`에 `responsibility_spawnattrs_setdisclaim`으로 띄워 데몬이 자신의 책임 프로세스가 된다. 그 뒤 권한 창이 `subline-termina`(데몬, 서명 식별자 `subline-terminald`)로 떴고, 허용 뒤 LAN이 됐다. 같은 인증서로 서명해 다시 깐 판에서는 묻지 않았다(새 실행 파일의 첫 접속 한 번은 막히고 곧 풀린다: `allowed by preference … Clearing cached UUIDs`). 이미 떠 있던 데몬의 세션은 데몬을 새로 띄워야 풀린다.
 - 그래서 macOS에서 로그아웃을 넘기는 길은 시스템 영역(root가 까는 LaunchDaemon에 `UserName`)뿐이고, 재지 않았다. 그 자리는 Background보다도 GUI에서 멀어 Keychain(Claude 로그인)이 안 될 것이다(Claude는 `claude setup-token`의 긴 토큰을 환경으로 받는 길이 있다).
 
 ### 첫 음절 (2026-10-18, 사람이 기기에서 확인: "해결됐다!")
@@ -375,10 +377,11 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | --- | --- |
 | 목록 화면에서 Cmd+N·Ctrl+Shift+N, Cmd+W, Cmd+V, Cmd+= | 새 창, 창 닫기, 검색어에 붙기, 글자 크기 |
 | 목록 화면에서 Ctrl+Tab | 설정 페이지로, 다시 누르면 목록으로 |
-| 셸에서 Cmd+T, Cmd+K | 아무것도 치지 않는다(맥이 소리를 낼 수 있다) |
+| 셸에서 Cmd+T | 아무것도 치지 않는다(맥이 소리를 낼 수 있다). Cmd+K는 2026-10-24부터 스크롤백 지우기 |
 | (Karabiner를 정리하고 kanata로 옮긴 뒤) 창 둘을 열고 Cmd+\` | 창 사이를 돈다 |
 | 찾기(Cmd+F) 중 Cmd+V, Cmd+W | 찾는 말에 붙기, 창 닫기 |
 | 한글을 조합하는 중 Cmd+C | 조합한 글자가 먼저 들어가고 복사 |
+| (WM 없는 맥에서) bash 프롬프트에서 Cmd+←/→, 왼쪽 Option+←/→, Cmd+Backspace, Cmd+Fn+Delete, Option+Fn+Delete, Cmd+K | 줄의 처음·끝, 한 단어 앞·뒤, 커서 앞의 줄·뒤의 줄·다음 단어가 지워진다. 긴 출력 뒤 Cmd+K: 위로 스크롤할 것이 없고 프롬프트가 맨 위에 있다. AppKit을 거쳐 나가는 바이트는 `tools/macos-keys.sh`가 본다(키를 프로세스에 바로 넣으므로 WM의 단축키는 거치지 않는다) |
 
 ## 기기에서 확인할 것 (T5~)
 

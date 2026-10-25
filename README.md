@@ -6,4 +6,4 @@ tmux의 `new -s` / `ls` / `attach -t`를 GUI로 하되, 터미널 속 터미널(
 
 [subline](https://github.com/joonhoekim/subline)과 같은 사람이 같은 감각으로 만들지만, 어느 Wayland 데스크톱에서나 쓴다.
 
-설계는 [docs/design.md](docs/design.md).
+설계는 [docs/design.md](docs/design.md). 설치와 쓰는 법은 [docs/guide.md](docs/guide.md).

@@ -32,7 +32,7 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString,
     NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
+use objc2_foundation::{NSArray, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
 use serde::{Deserialize, Serialize};
 use subline_terminal_proto::{self as proto, Notice, Request};
 
@@ -74,6 +74,8 @@ pub struct App {
     /// What was last selected in any window: a middle click pastes it (macOS has no primary
     /// selection).
     primary: Option<String>,
+    /// The window to open once launching is done, unless the app was launched to open files.
+    pending: Option<Start>,
     mtm: MainThreadMarker,
 }
 
@@ -123,6 +125,28 @@ fn after(delay: Duration, f: impl FnOnce(&mut App) + Send + 'static) {
 }
 
 impl App {
+    fn launched(&mut self) {
+        let Some(start) = self.pending.take() else { return };
+        if let Err(err) = self.open(start, None, None) {
+            eprintln!("subline-terminal: {err}");
+            if self.windows.is_empty() {
+                NSApplication::sharedApplication(self.mtm).terminate(None);
+            }
+        }
+    }
+
+    /// Files opened with the app (a script double-clicked in the Finder): each runs in a window
+    /// of its own, in its folder.
+    fn open_files(&mut self, paths: Vec<PathBuf>) {
+        self.pending = None;
+        for path in paths {
+            let (command, cwd) = script(&path, is_executable(&path));
+            if let Err(err) = self.open(Start::Run(command), cwd, None) {
+                eprintln!("subline-terminal: {}: {err}", path.display());
+            }
+        }
+    }
+
     fn apply_all(&mut self) {
         let ids: Vec<u64> = self.windows.keys().copied().collect();
         for id in ids {
@@ -437,6 +461,18 @@ define_class!(
         fn should_terminate_after_last_window_closed(&self, _: &NSApplication) -> bool {
             true
         }
+
+        // At launch the files come before this, so the window asked for at launch waits for it.
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _: &NSNotification) {
+            app(App::launched);
+        }
+
+        #[unsafe(method(application:openURLs:))]
+        fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
+            let paths: Vec<PathBuf> = urls.iter().filter_map(|url| url.to_file_path()).collect();
+            app(move |app| app.open_files(paths));
+        }
     }
 );
 
@@ -525,6 +561,23 @@ fn words(start: &Start) -> Vec<String> {
         Start::Attach(name) => vec!["attach".into(), name.clone()],
         Start::Run(command) => ["run", "--"].into_iter().map(str::to_owned).chain(command.iter().cloned()).collect(),
     }
+}
+
+/// What runs an opened script, and where: the script itself when it can be run, else the shell its
+/// name says, in the script's folder.
+fn script(path: &Path, executable: bool) -> (Vec<String>, Option<PathBuf>) {
+    let file = path.to_string_lossy().into_owned();
+    let command = match (executable, path.extension().and_then(|e| e.to_str())) {
+        (true, _) => vec![file],
+        (false, Some(shell @ ("bash" | "zsh" | "ksh" | "csh" | "tcsh"))) => vec![shell.to_owned(), file],
+        (false, _) => vec!["sh".to_owned(), file],
+    };
+    (command, path.parent().map(Path::to_path_buf))
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 fn app_socket() -> std::io::Result<PathBuf> {
@@ -649,11 +702,17 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     menu(mtm, &ns_app);
     NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
 
-    APP.with(|cell| *cell.borrow_mut() = Some(App { windows: BTreeMap::new(), next: 0, primary: None, mtm }));
+    // A bare start is what the Finder and the Dock launch with, files to open or not: its window
+    // waits for launching to finish (App::launched).
+    let (now, pending) = match start {
+        Start::Chosen if reopen.is_empty() => (None, Some(Start::Chosen)),
+        start => (Some(start), None),
+    };
+    APP.with(|cell| *cell.borrow_mut() = Some(App { windows: BTreeMap::new(), next: 0, primary: None, pending, mtm }));
     let opened = APP.with(|cell| {
         let mut slot = cell.borrow_mut();
         let app = slot.as_mut().expect("the app");
-        let first = app.open(start, None, None);
+        let first = now.map_or(Ok(()), |start| app.open(start, None, None));
         for words in &reopen {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
             if let Some(start) = crate::window(&words)
@@ -681,6 +740,22 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_opened_script_runs_in_its_folder() {
+        let (command, cwd) = script(Path::new("/a/b/build.command"), true);
+        assert_eq!((command, cwd), (vec!["/a/b/build.command".to_owned()], Some(PathBuf::from("/a/b"))));
+    }
+
+    #[test]
+    fn a_script_that_cannot_be_run_goes_to_the_shell_its_name_says() {
+        let run = |name: &str| script(Path::new(name), false).0;
+        assert_eq!(run("/x/a.zsh"), ["zsh", "/x/a.zsh"]);
+        assert_eq!(run("/x/a.bash"), ["bash", "/x/a.bash"]);
+        assert_eq!(run("/x/a.tcsh"), ["tcsh", "/x/a.tcsh"]);
+        assert_eq!(run("/x/a.sh"), ["sh", "/x/a.sh"]);
+        assert_eq!(run("/x/a.command"), ["sh", "/x/a.command"]);
+    }
 
     #[test]
     fn of_processes_started_together_one_becomes_the_app() {

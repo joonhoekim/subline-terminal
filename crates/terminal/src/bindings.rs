@@ -18,6 +18,14 @@ pub enum Action {
     ScrollPageDown,
     ScrollTop,
     ScrollBottom,
+    LineStart,
+    LineEnd,
+    WordBack,
+    WordForward,
+    DeleteToLineStart,
+    DeleteToLineEnd,
+    DeleteWordForward,
+    ClearHistory,
     SelectAll,
     OpenConfig,
     Find,
@@ -56,6 +64,14 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
     (Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home"]),
     (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
+    (Action::LineStart, "line-start", "Sends the program Home: the start of the line in a shell", &[]),
+    (Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &[]),
+    (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &[]),
+    (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &[]),
+    (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &[]),
+    (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &[]),
+    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
+    (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &[]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,"]),
     (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F"]),
@@ -101,6 +117,14 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
     (Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home"]),
     (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
+    (Action::LineStart, "line-start", "Sends the program Home: the start of the line in a shell", &["Cmd+Left"]),
+    (Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &["Cmd+Right"]),
+    (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &["Alt+Left"]),
+    (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &["Alt+Right"]),
+    (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &["Cmd+Backspace"]),
+    (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &["Cmd+Delete"]),
+    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &["Alt+Delete"]),
+    (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &["Cmd+K"]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A", "Cmd+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,", "Cmd+,"]),
     (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F", "Cmd+F"]),
@@ -321,6 +345,16 @@ mod tests {
         assert_eq!(k.action(Keysym::comma, &cmd(false)), Some(Action::OpenConfig));
         assert_eq!(k.action(Keysym::t, &cmd(false)), None, "Cmd+T is macOS's");
         assert_eq!(k.action(Keysym::Up, &cmd(false)), None);
+        assert_eq!(k.action(Keysym::Left, &cmd(false)), Some(Action::LineStart));
+        assert_eq!(k.action(Keysym::Right, &cmd(false)), Some(Action::LineEnd));
+        let alt = Modifiers { alt: true, ..Default::default() };
+        assert_eq!(k.action(Keysym::Left, &alt), Some(Action::WordBack));
+        assert_eq!(k.action(Keysym::Right, &alt), Some(Action::WordForward));
+        assert_eq!(k.action(Keysym::BackSpace, &cmd(false)), Some(Action::DeleteToLineStart));
+        assert_eq!(k.action(Keysym::Delete, &cmd(false)), Some(Action::DeleteToLineEnd));
+        assert_eq!(k.action(Keysym::Delete, &alt), Some(Action::DeleteWordForward));
+        assert_eq!(k.action(Keysym::BackSpace, &alt), None, "Alt+Backspace is the program's: a word back");
+        assert_eq!(k.action(Keysym::k, &cmd(false)), Some(Action::ClearHistory));
         assert_eq!(k.action(Keysym::Page_Up, &mods(false, true)), Some(Action::ScrollPageUp));
     }
 
