@@ -121,6 +121,25 @@ Cmd+Q와 마지막 창 닫기 (2026-10-18) \[확정\]: 앱이 끝나고 세션�
 
 macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶어 내놓기(nix 또는 설치 스크립트).
 
+## Windows (2026-10-25)
+
+사람: "윈도우즈 지원을 추가하기 위해 추가되는 복잡도가 너무 과도하지 않았으면 좋겠어." "품질을 위해, 기존의 일부 기능들을 잃는 것이나 다르게 구현하는 것은 네 판단으로 자율 진행해줘." 그래서 Windows에서는 다른 플랫폼과 같은 모양을 지키되, 비싼 것은 버린다. Linux·macOS의 동작은 바꾸지 않는다 \[확정\]. Windows 10 1809 이상(ConPTY, AF_UNIX).
+
+| 무엇 | 정한 것 |
+| --- | --- |
+| 창과 입력 | Win32를 `windows-sys`로 직접 쓴다. winit은 쓰지 않는다 \[잠정\]: macOS와 같은 이유(입력기를 쥐어야 한다). 입력기는 IMM32(`WM_IME_COMPOSITION`), TSF는 두지 않는다 |
+| 그리기 | Direct3D 11 \[잠정\]: 시스템에 있고 DLL을 함께 내놓을 것이 없다. `scene.rs`의 정점을 그대로 그린다 |
+| 창 여럿 | Linux처럼 창마다 프로세스 \[잠정\]. 작업 표시줄은 같은 실행 파일의 창을 묶는다 |
+| 실행 파일 | `subline-terminal.exe`(콘솔 프로그램: 명령과 창), `subline-terminalw.exe`(창 프로그램: 시작 메뉴와 탐색기에서 콘솔 없이 `subline-terminal.exe`를 띄우고 끝난다), `subline-terminald.exe` |
+| 통로 | AF_UNIX 소켓(`uds_windows`), 자리는 `%LOCALAPPDATA%\subline-terminal\` \[잠정\]. 폴더의 권한은 사용자 프로필의 것을 따른다 |
+| PTY | ConPTY, `alacritty_terminal`의 `tty::windows`를 감싼다. 실행 파일 옆에 `conpty.dll`·`OpenConsole.exe`가 있으면 그것을 쓴다(시스템의 conhost는 OSC를 거를 수 있다) |
+| 갈아타기 | 없다 \[잠정\]: Windows에는 exec이 없고 ConPTY(`HPCON`)를 다른 프로세스에 넘기는 길이 없다. 대신: 새 판의 창이 붙을 때 세션이 하나도 돌지 않으면 옛 데몬이 끝나고 새 데몬이 뜬다. 세션이 돌면 프로토콜이 같을 때는 옛 데몬을 그대로 쓰고, 다를 때는 세션을 끝내라고 말한다 |
+| 데몬이 사는 자리 | 처음 필요한 창이나 셸이 콘솔 없이 띄운다(`DETACHED_PROCESS`, 작업 개체에서 떨어진다). 로그오프·재부팅에서 끝난다(macOS처럼) |
+| 셸 | `$SHELL`이 있으면 그것(Git Bash), 없으면 `pwsh.exe`, `powershell.exe` 순. PowerShell 연동은 OSC 7(폴더)과 OSC 133(프롬프트)만. 내장 프롬프트는 bash에서만 |
+| 버린 것 | 프로그램의 폴더 읽기(`/proc` 같은 것이 없다: OSC 7만), 갈아타기, 터치·핀치(`WM_POINTER`는 나중), 트랙패드의 손가락 단계(휠의 델타만), 알림 배너(작업 표시줄 깜박임으로 대신), primary selection |
+| 키 | Linux와 같다(Ctrl+Shift 바탕). Win 키 조합은 Windows에 돌아간다. 오른쪽 Alt(AltGr)는 Windows가 만드는 글자를 친다 |
+| 시험 | 단위, 데몬, core 시험이 Windows에서 돈다. 창은 `$SUBLINE_TERMINAL_PROBE`로 그림을 받고 손으로 확인한다 |
+
 ## 정할 것
 
 | 무엇 | 질문 |

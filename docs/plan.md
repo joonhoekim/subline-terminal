@@ -333,6 +333,17 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
   - 시스템의 SF Mono는 숨은 이름(`.SF NS Mono`)이라 잡히지 않는다. 기본 목록은 SF Mono(따로 깔았을 때), 다음 Menlo.
   - 남은 것: 손으로 크기 바꾸기 중 그리기, 1x↔2x 화면 옮기기(외부 모니터가 있을 때), 상자 문자는 진짜 창의 `boxes.rs`가 그린다.
 
+## Windows (2026-10-25~)
+
+[설계](design.md#windows-2026-10-25)를 따른다. 이 Windows 기계(`C:\Users\user\git\subline-terminal`, Windows 11)에서 짓고 시험한다. Linux·macOS는 여기서 `cargo check --target`(x86_64-unknown-linux-gnu, aarch64-apple-darwin)로만 지킨다: 태블릿과 맥의 시험은 그쪽에서 다시 돌린다.
+
+| # | 무엇 | 완료 기준 |
+| --- | --- | --- |
+| W0 | proto: 소켓, 데몬 띄우기, 환경, 실행 파일의 날인 | `cargo test -p subline-terminal-proto` 통과 |
+| W1 | 데몬: ConPTY, 셸과 PowerShell 연동, 갈아타기 대신 끝나고 다시 뜨기, CLI | `cargo test -p subline-terminald`(데몬 시험 포함)와 core 시험 통과, `ls`·`new -d`·`send`·`kill` |
+| W2 | 창: Win32, Direct3D 11, 키, IMM32, 클립보드, 마우스·휠, DPI, 링크, 제목, probe, `subline-terminalw.exe` | probe의 PNG에 화면과 한글, 손으로 한글 입력 |
+| W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` | 깔고 시작 메뉴에서 창이 뜬다 |
+
 ## 바이트 붙기 (2026-10-20 계획)
 
 사람(2026-10-20): VS Code의 내장 터미널(xterm.js)을 subline-terminal로 바꿀 수 있는지 묻고, 길 셋(외부 터미널로 열기, 세션만 데몬에 두고 VS Code 터미널에서 붙기, webview로 직접 그리기) 중 둘째를 골랐다: "2번 한번 해보고 싶어." VS Code는 터미널의 렌더러를 바꾸는 API가 없으므로 그리기는 xterm.js가 하고, 세션은 데몬이 쥔다. tmux의 `attach`를 아무 터미널에서 하는 것이다([설계](design.md#데몬과-터미널-사이)의 "바이트 붙기").

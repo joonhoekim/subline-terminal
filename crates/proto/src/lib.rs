@@ -3,12 +3,16 @@
 
 use std::{
     io::{self, Read, Write},
-    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::PathBuf,
     time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+#[cfg(unix)]
+pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
+#[cfg(windows)]
+pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
 pub const VERSION: u32 = 15;
@@ -481,10 +485,14 @@ fi
 pub const REDRAW: &[u8] = b"\x1b[57400~";
 
 /// `$SUBLINE_TERMINAL_SOCKET`, else `$XDG_STATE_HOME/subline-terminal/sock`: not under
-/// `/run/user`, which goes when the last login session ends.
+/// `/run/user`, which goes when the last login session ends. On Windows under `%LOCALAPPDATA%`.
 pub fn socket_path() -> PathBuf {
     if let Some(path) = std::env::var_os("SUBLINE_TERMINAL_SOCKET") {
         return path.into();
+    }
+    #[cfg(windows)]
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local).join("subline-terminal").join("sock");
     }
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
@@ -498,7 +506,8 @@ pub fn socket_dir() -> io::Result<PathBuf> {
     let path = socket_path();
     let dir = path.parent().ok_or_else(|| io::Error::other("socket path has no folder"))?.to_owned();
     std::fs::create_dir_all(&dir)?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&dir, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700))?;
     Ok(dir)
 }
 
@@ -528,15 +537,15 @@ pub fn read<T: DeserializeOwned>(input: &mut impl Read) -> io::Result<Option<T>>
 }
 
 /// A connection to the daemon, which says hello in the same version.
-pub fn connect() -> io::Result<UnixStream> {
-    hello(UnixStream::connect(socket_path())?).map(|(stream, _)| stream).map_err(Into::into)
+pub fn connect() -> io::Result<Stream> {
+    hello(Stream::connect(socket_path())?).map(|(stream, _)| stream).map_err(Into::into)
 }
 
 /// A connection to the daemon, started when none answers (`$SUBLINE_TERMINALD`, else
 /// `subline-terminald` beside this program, else on PATH) and upgraded when its program on disk
 /// is not the one running: it becomes the new one and keeps its sessions.
-pub fn connect_or_start() -> io::Result<UnixStream> {
-    let stream = match UnixStream::connect(socket_path()) {
+pub fn connect_or_start() -> io::Result<Stream> {
+    let stream = match Stream::connect(socket_path()) {
         Ok(stream) => stream,
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
             start_daemon()?;
@@ -546,28 +555,39 @@ pub fn connect_or_start() -> io::Result<UnixStream> {
     };
     let program = which(&daemon_program());
     let wanted = program.as_deref().map(stamp).unwrap_or_default();
-    match hello(stream) {
+    let greeted = hello(stream);
+    #[cfg(windows)]
+    let same_version = greeted.is_ok();
+    match greeted {
         Ok((stream, build)) if wanted.is_empty() || build == wanted => Ok(stream),
         Ok((mut stream, _)) | Err(Mismatch::Version(_, mut stream)) => {
             let Some(program) = program else { return Err(io::Error::other("no subline-terminald to upgrade to")) };
             write(&mut stream, &Request::Upgrade { program })?;
-            // The daemon closes every connection as it execs.
+            // The daemon closes every connection as it execs (on Windows, as it ends).
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
             while let Ok(Some(notice)) = read::<Notice>(&mut stream) {
                 if let Notice::Error(err) = notice {
+                    // A Windows daemon with sessions running stays: one of this version will do.
+                    #[cfg(windows)]
+                    if same_version {
+                        stream.set_read_timeout(None)?;
+                        return Ok(stream);
+                    }
                     return Err(io::Error::other(err));
                 }
             }
+            #[cfg(windows)]
+            start_daemon()?;
             hello(wait_for_daemon()?).map(|(stream, _)| stream).map_err(Into::into)
         }
         Err(e) => Err(e.into()),
     }
 }
 
-fn wait_for_daemon() -> io::Result<UnixStream> {
+fn wait_for_daemon() -> io::Result<Stream> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        match UnixStream::connect(socket_path()) {
+        match Stream::connect(socket_path()) {
             Ok(stream) => return Ok(stream),
             Err(e) if Instant::now() > deadline => return Err(e),
             Err(_) => std::thread::sleep(Duration::from_millis(20)),
@@ -577,7 +597,7 @@ fn wait_for_daemon() -> io::Result<UnixStream> {
 
 pub enum Mismatch {
     /// A daemon of another protocol that can still be asked to upgrade (3 and later).
-    Version(u32, UnixStream),
+    Version(u32, Stream),
     Other(io::Error),
 }
 
@@ -597,12 +617,11 @@ impl From<io::Error> for Mismatch {
 }
 
 /// Says hello; the daemon's build when it speaks this version.
-pub fn hello(mut stream: UnixStream) -> Result<(UnixStream, String), Mismatch> {
+pub fn hello(mut stream: Stream) -> Result<(Stream, String), Mismatch> {
     write(&mut stream, &Request::Hello { version: VERSION })?;
     match read::<Notice>(&mut stream) {
         Ok(Some(Notice::Hello { version, build })) if version == VERSION => {
-            use std::os::unix::ffi::OsStrExt;
-            let env = std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=", v.as_bytes()].concat()).collect();
+            let env = std::env::vars_os().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect();
             write(&mut stream, &Request::Environment(env))?;
             Ok((stream, build))
         }
@@ -616,6 +635,22 @@ pub fn hello(mut stream: UnixStream) -> Result<(UnixStream, String), Mismatch> {
     }
 }
 
+/// The bytes of an OS string as `Request::Environment` carries them: as they are on Unix, UTF-8
+/// on Windows.
+pub fn os_bytes(s: &std::ffi::OsStr) -> Vec<u8> {
+    #[cfg(unix)]
+    return std::os::unix::ffi::OsStrExt::as_bytes(s).to_owned();
+    #[cfg(windows)]
+    return s.to_string_lossy().into_owned().into_bytes();
+}
+
+pub fn os_string(bytes: &[u8]) -> std::ffi::OsString {
+    #[cfg(unix)]
+    return <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes).to_owned();
+    #[cfg(windows)]
+    return String::from_utf8_lossy(bytes).into_owned().into();
+}
+
 /// `program` as a path: itself when it has a slash, else found on PATH.
 fn which(program: &std::path::Path) -> Option<PathBuf> {
     if program.components().count() > 1 {
@@ -626,9 +661,12 @@ fn which(program: &std::path::Path) -> Option<PathBuf> {
 
 /// A program file's size and modification time: another install changes it.
 pub fn stamp(path: &std::path::Path) -> String {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(path).map(|m| format!("{}-{}.{}", m.len(), m.mtime(), m.mtime_nsec())).unwrap_or_default()
+    let Ok(m) = std::fs::metadata(path) else { return String::new() };
+    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();
+    format!("{}-{}.{}", m.len(), t.as_secs(), t.subsec_nanos())
 }
+
+const DAEMON: &str = if cfg!(windows) { "subline-terminald.exe" } else { "subline-terminald" };
 
 pub fn daemon_program() -> PathBuf {
     if let Some(program) = std::env::var_os("SUBLINE_TERMINALD") {
@@ -636,14 +674,14 @@ pub fn daemon_program() -> PathBuf {
     }
     std::env::current_exe()
         .ok()
-        .and_then(|exe| Some(exe.parent()?.join("subline-terminald")))
+        .and_then(|exe| Some(exe.parent()?.join(DAEMON)))
         .filter(|p| p.is_file())
-        .unwrap_or_else(|| "subline-terminald".into())
+        .unwrap_or_else(|| DAEMON.into())
 }
 
 /// Started in a session of its own with nothing open, so that the window or the shell that
 /// asked can go without it.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn start_daemon() -> io::Result<()> {
     use std::{
         os::unix::process::CommandExt,
@@ -661,6 +699,24 @@ fn start_daemon() -> io::Result<()> {
     }
     let mut child = command.spawn()?;
     std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Without a console, and out of the job of what started it (a terminal may end its job's
+/// processes as it closes) where the job lets it go.
+#[cfg(windows)]
+fn start_daemon() -> io::Result<()> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+
+    const DETACHED_PROCESS: u32 = 0x8;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let spawn = |flags| Command::new(daemon_program()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
+    let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    spawn(flags | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(flags))?;
     Ok(())
 }
 
