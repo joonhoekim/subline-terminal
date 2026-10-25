@@ -14,6 +14,16 @@ fn shell() -> PathBuf {
     return PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
 }
 
+/// Removed, again while a program that ended a moment ago still holds it (on Windows).
+fn remove(dir: &std::path::Path) {
+    for _ in 0..100 {
+        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 struct Daemon {
     child: Child,
     dir: PathBuf,
@@ -64,7 +74,7 @@ impl Drop for Daemon {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
+        remove(&self.dir);
     }
 }
 
