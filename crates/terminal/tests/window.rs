@@ -1,5 +1,7 @@
 //! The window run as it is, in a headless subline, driven by real input.
 
+#![cfg(unix)]
+
 mod rig;
 
 use std::time::{Duration, Instant};

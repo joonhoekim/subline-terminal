@@ -1,7 +1,7 @@
 //! The view without a window: input in, what it asks of the window and the daemon out. The
 //! daemon is the other end of a socket pair, read here.
 
-use std::{os::unix::net::UnixStream, time::Duration};
+use std::time::Duration;
 
 use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen};
 
@@ -10,7 +10,7 @@ use crate::tui::Canvas;
 
 struct Rig {
     view: View,
-    daemon: UnixStream,
+    daemon: proto::Stream,
 }
 
 impl Rig {
@@ -25,7 +25,7 @@ impl Rig {
     }
 
     fn with(start: Start, config: config::Config) -> Self {
-        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (ours, theirs) = proto::Stream::pair().unwrap();
         theirs.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
         let mut view = View::new(start, config, ours, (800, 400));
         view.set_scale(2.0);

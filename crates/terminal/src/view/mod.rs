@@ -3,7 +3,7 @@
 //! to them. The platform's window feeds it input and does what it asks (`Effect`), and draws
 //! the frames it builds (`scene.rs`).
 
-use std::{os::unix::net::UnixStream, path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
@@ -109,7 +109,7 @@ pub enum Effect {
     Become(PathBuf, Vec<String>),
     /// The daemon's notices to come from this connection: read them and hand them to
     /// `View::notice`, `View::daemon_gone` when it ends.
-    Listen(UnixStream),
+    Listen(proto::Stream),
     /// Another font: the glyphs drawn are no longer right.
     ForgetGlyphs,
     /// The buffer's size changed: the size or the scale.
@@ -140,7 +140,7 @@ pub enum Pointer {
 }
 
 pub struct View {
-    daemon: UnixStream,
+    daemon: proto::Stream,
     start: Option<Start>,
     fonts: Fonts,
     /// Logical pixels: the one the font keys change.
@@ -250,7 +250,7 @@ pub struct View {
 }
 
 impl View {
-    pub fn new(start: Start, config: config::Config, daemon: UnixStream, size: (u32, u32)) -> Self {
+    pub fn new(start: Start, config: config::Config, daemon: proto::Stream, size: (u32, u32)) -> Self {
         let font_size = config.size;
         let expanded = config.sidebar;
         Self {
