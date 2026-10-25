@@ -341,7 +341,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | --- | --- | --- |
 | W0 | proto: 소켓, 데몬 띄우기, 환경, 실행 파일의 날인 | `cargo test -p subline-terminal-proto` 통과 |
 | W1 | 데몬: ConPTY, 셸과 PowerShell 연동, 갈아타기 대신 끝나고 다시 뜨기, CLI (2026-10-25 됨, 아래) | `cargo test -p subline-terminald`(데몬 시험 포함)와 core 시험 통과, `ls`·`new -d`·`send`·`kill` |
-| W2 | 창: Win32, Direct3D 11, 키, IMM32, 클립보드, 마우스·휠, DPI, 링크, 제목, probe, `subline-terminalw.exe` | probe의 PNG에 화면과 한글, 손으로 한글 입력 |
+| W2 | 창: Win32, Direct3D 11, 키, IMM32, 클립보드, 마우스·휠, DPI, 링크, 제목, probe, `subline-terminalw.exe` (2026-10-25 됨, 아래) | probe의 PNG에 화면과 한글, 손으로 한글 입력 |
 | W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` | 깔고 시작 메뉴에서 창이 뜬다 |
 
 W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritty의 `tty::windows`를 감싸고, 출력은 같은 `notes::Output`이 본다. 데몬 시험은 Windows에서 cmd(프롬프트 `$ `)로, 연동은 PowerShell로 돈다: 갈아타기, 질의의 답(DA, DSR, OSC 11)은 Unix만. 찾은 것:
@@ -353,6 +353,28 @@ W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritt
 - PowerShell 연동은 파일을 읽지 않고 `-EncodedCommand`로 준다: 실행 정책(기본 Restricted)이 막지 않는다. `subline-terminal shell-integration powershell`이 같은 것을 보인다.
 - 세션 끝내기는 셸을 `TerminateProcess`로 끝내고 ConPTY를 닫는다(그 안의 다른 프로그램은 콘솔이 닫힐 때 끝난다). \[잠정\]: 데몬이 죽으면 conhost와 셸이 남는다(Unix의 hang-up 같은 것이 없다. 작업 개체로 묶으면 셸에서 띄운 창 프로그램까지 끝난다).
 - 앞에 있는지: 셸 프로세스에 자식이 없으면 앞이다(Toolhelp32). OSC 7의 경로는 드라이브의 것만 읽는다(`/C:/x`, MSYS의 `/c/x`).
+
+W2(2026-10-25 됨): `crates/terminal/src/windows/`. 창은 Linux처럼 한 프로세스에 하나, 데몬의 알림과 probe의 물음은 스레드에서 창에 붙인 메시지로 오고, 그림은 `WM_PAINT`에서 그린다(알림이 몰려도 한 장, 미끄러지는 동안은 화면 주기마다). 이 기계에서 본 것:
+
+- probe의 PNG(데몬과 PowerShell 세션): 한글, 상자 그리기, 이모지, 사이드바, 설정 화면, 휠로 올린 히스토리와 스크롤바.
+- 실제 Microsoft 한글 입력기(SendInput으로 친 두벌식): `안녕`, 방향키·Enter·Esc·Ctrl+C 앞에서 조합한 글이 먼저 가고 키가 뒤따른다. Backspace는 조합을 한 자모씩 지운다. 이 입력기는 그런 키를 받기 전에 스스로 조합을 내놓아서, 창이 먼저 내놓는 길(`Route::CommitThen`)은 그러지 않는 입력기를 위해 남겨 둔다. 조합 중인 글은 커서 자리에 밑줄로 그려진다.
+- Alt+B는 `ESC b`, Ctrl+Shift+A·C·V는 고르기·복사·붙이기(클립보드의 줄 끝은 CR LF).
+- probe의 창은 `WS_EX_NOACTIVATE`로 뒤에 뜬다: 처음 `ShowWindow`는 띄운 쪽의 STARTUPINFO를 따라서 `SW_SHOWNOACTIVATE`만으로는 앞에 나왔다.
+- 설정 파일은 Git Bash 밖(HOME이 없는 곳)에서도 같은 `%USERPROFILE%\.config\subline-terminal\config.toml`. 글꼴은 따로 정하지 않으면 Cascadia Mono, Consolas 순.
+
+기기에서 확인할 것(W2, 손으로):
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| 시작 메뉴나 탐색기에서 `subline-terminalw.exe` | 콘솔 없이 창이 앞에 뜬다. 메시지는 `%LOCALAPPDATA%\subline-terminal\terminal.log` |
+| 한글 입력기로 셸에서 치기, 조합 중 방향키·Enter·Esc·Ctrl+C, 한자 키 | 순서가 맞고, 조합하는 글은 커서 자리에, 후보 창은 커서 밑 |
+| 일본어나 중국어 입력기(있으면)로 변환 중 방향키·Enter | 입력기의 후보를 고른다(터미널에 가지 않는다) |
+| 배율이 다른 두 모니터 사이로 창을 옮기기, 배율 바꾸기 | 글자가 그 배율로 다시 그려지고 창의 논리 크기가 그대로 |
+| 휠과 정밀 터치패드로 스크롤, Shift+휠, 가로 휠 | 한 칸에 세 줄, 터치패드는 부드럽게, 긴 줄 펼친 뒤(Alt+Z) 옆으로 |
+| 출력 속 주소를 Ctrl+클릭, Ctrl+Shift+,의 File Open | 브라우저가 연다, 설정 파일이 편집기(연결이 없으면 메모장)에 |
+| 독일어 같은 AltGr 자판에서 AltGr+Q, 왼쪽 Alt+B | `@`, `ESC b` |
+| 창 테두리를 끌어 크기 바꾸기, 최소화와 되살리기, Alt+F4 | 끄는 동안에도 그려진다, 창을 닫아도 세션은 산다 |
+| 다른 창을 보는 동안 세션이 알림(OSC 9) | 작업 표시줄의 단추가 깜박인다 |
 
 ## 바이트 붙기 (2026-10-20 계획)
 
