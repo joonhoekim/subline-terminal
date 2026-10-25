@@ -794,6 +794,8 @@ fn create_window() -> Result<(HWND, u32), Box<dyn std::error::Error>> {
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
             hCursor: LoadCursorW(std::ptr::null_mut(), IDC_IBEAM),
+            // The program's icon (build.rs); Windows picks the small one from the same resource.
+            hIcon: LoadIconW(instance, 1 as _),
             lpszClassName: CLASS,
             ..std::mem::zeroed()
         };

@@ -73,3 +73,6 @@ png = "0.18.1"
 [dev-dependencies]
 png = "0.18.1"
 serde_json = "1.0.154"
+
+[build-dependencies]
+embed-resource = "3.0.12"

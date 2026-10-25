@@ -36,6 +36,8 @@ $link = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetF
 $link.TargetPath = Join-Path $Prefix "subline-terminalw.exe"
 $link.WorkingDirectory = $env:USERPROFILE
 $link.Save()
+# Explorer keeps the icon it once drew for a path: a build without one left the default.
+& "$env:SystemRoot\System32\ie4uinit.exe" -show
 
 if (Get-Process subline-terminald -ErrorAction SilentlyContinue) {
     & (Join-Path $Prefix "subline-terminal.exe") upgrade

@@ -35,6 +35,8 @@ DefaultDirName={localappdata}\Programs\{#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ChangesEnvironment=yes
+; Tells Explorer to draw the icons again: it keeps the one it drew for a path before.
+ChangesAssociations=yes
 LicenseFile={#Root}\LICENSE
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBase}
@@ -50,6 +52,7 @@ WizardStyle=modern
 CloseApplications=no
 RestartApplications=no
 SetupMutex={#AppName}-setup
+SetupIconFile={#Root}\crates\terminal\icon\subline-terminal.ico
 UninstallDisplayIcon={app}\subline-terminalw.exe
 SetupLogging=yes
 

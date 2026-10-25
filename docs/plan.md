@@ -387,6 +387,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - zip: 프로그램 셋, `install.ps1`(`tools/windows-install.ps1`, `tools/install.sh`도 이것을 부른다), `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`(cargo-about, `about.toml`), `읽어보기.txt`. `install.ps1`은 깔아 둔 프로그램에서 인터넷에서 받았다는 표시를 지운다. 이름은 UTF-8로 쓴다(Windows의 tar는 한글 이름을 `?`로 썼다).
 - setup.exe(`tools/windows-setup.iss`): 관리자 없이 사용자 폴더에, 사용자 PATH(적힌 그대로)와 시작 메뉴에 넣고, 설정 › 앱에서 지운다. 한국어와 영어. 덮어쓸 때 Restart Manager는 쓰지 않는다(데몬과 세션을 끝낸다): 도는 프로그램은 `.old`로 비키고, 그 폴더의 데몬이 돌면 `upgrade`를 부른다(세션이 없으면 새 판으로, 있으면 그대로). 지울 때는 그 폴더의 프로그램이 돌면 창과 세션이 닫힌다고 묻고(조용한 삭제는 묻지 않는다), 데몬을 그 자식들(셸)과 함께 끝낸다. 설정(`%USERPROFILE%\.config\subline-terminal`)과 로그는 남긴다.
 - 찾은 것: 창이나 CLI가 띄운 데몬이 std의 spawn으로 띄운 쪽의 상속 가능한 핸들을 모두 물려받아, `subline-terminal new -d | …`처럼 출력을 파이프로 읽는 쪽이 데몬이 끝날 때까지 기다렸다(setup 시험이 멈췄다). 이제 `CreateProcessW`로 핸들을 하나도 물려주지 않는다. 시험: `cli.rs`의 `a_daemon_started_leaves_the_output_of_its_client_to_end`(옛 코드로는 20초 뒤 실패).
+- 아이콘: 사람: "윈도우 버전은 앱 아이콘이 안 넣어진 거 같은데..." `crates/terminal/build.rs`가 `icon/subline-terminal.ico`(`tools/windows-icon.sh`가 SVG에서 크기마다 그린다)를 `subline-terminal.exe`·`subline-terminalw.exe`에 넣고, 창 클래스도 그것을 쓴다. setup.exe에도 같은 아이콘. Explorer는 한 경로에 그렸던 아이콘을 기억해서 설치가 끝나면 다시 그리라고 알린다. 작업 표시줄에 고정해 둔 버튼은 고정할 때의 그림을 따로 가지고 있어 다시 고정해야 바뀐다.
 - 시험: `tools/windows-setup-test.ps1`이 시험용 이름(`subline-terminal-test`), 임시 폴더, 제 소켓으로 0.1.0 설치, 세션이 도는 데몬 위로 0.1.1 덮어쓰기, 조용한 삭제를 거쳐 파일, 설정 › 앱의 항목, PATH, 시작 메뉴, 프로세스를 본다. 이 기계에서 통과했다. 깨끗한 Windows(재배포 패키지 없는 것)에서는 아직 돌려 보지 않았다(Windows 샌드박스가 없다): 실행 파일이 가져오는 DLL로만 봤다.
 
 기기에서 확인할 것(W5, 손으로):
