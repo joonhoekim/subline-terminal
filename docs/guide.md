@@ -149,14 +149,15 @@ tools/install.sh
 `tools/install.sh`가 하는 일:
 
 - release로 짓고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 돌고 있는 프로그램은 `.old`로 이름을 바꿔 비키고, 다음 설치가 지운다.
-- 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다), 시작 메뉴에 `subline-terminal`을 만든다.
+- 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다. `%USERPROFILE%` 같은 항목은 그대로 둔다), 시작 메뉴에 `subline-terminal`을 만든다.
 - 데몬이 돌고 있고 세션이 없으면 새 판으로 바꾼다. 세션이 돌면 옛 데몬을 그대로 쓴다(프로토콜이 바뀐 판이면 세션을 끝내라고 말한다). Windows에는 갈아타기가 없다.
 
 Windows에서 알아 둘 것:
 
 - 시작 메뉴와 탐색기에서는 `subline-terminalw.exe`(콘솔 창 없이 `subline-terminal.exe`를 띄운다)로 연다. 그 stderr는 `%LOCALAPPDATA%\subline-terminal\terminal.log`에 남는다.
 - 셸은 `SHELL`이 Windows 경로로 가리키는 프로그램(Git Bash에서 연 창이면 bash), 없으면 `pwsh.exe`, 그다음 `powershell.exe`다. PowerShell 연동은 프롬프트의 경계와 지금 폴더만 알린다. 내장 프롬프트 테마는 bash에서만 돈다.
-- 창마다 프로세스가 하나다. 로그오프와 재부팅에서 세션이 끝난다.
+- 창마다 프로세스가 하나다. 로그오프와 재부팅에서 세션이 끝난다. 데몬을 작업 관리자에서 끝내면 셸이 남는다.
+- Ctrl+클릭한 링크는 `http`·`https`·`mailto` 주소만 브라우저·메일 프로그램이 연다. 파일 링크와 설정 파일은 메모장에, 폴더는 탐색기에 열고, 프로그램은 실행하지 않는다.
 - 없는 것: 터치와 핀치, 알림 배너(작업 표시줄 단추가 깜박인다), 창의 투명도.
 - 실행 파일 옆이나 `PATH`에 `conpty.dll`과 `OpenConsole.exe`(Windows Terminal의 것)가 있으면 시스템의 conhost 대신 그것을 쓴다.
 

@@ -5,7 +5,7 @@
 //!
 //! The window procedure may be called again while the window is busy (a title set, the input
 //! method told to commit): the window is borrowed only around the view, and a call that comes
-//! while it is goes to DefWindowProc, or waits its turn when it is a notice.
+//! while it is goes to DefWindowProc, or waits its turn when it is a notice or a probe's question.
 
 mod clipboard;
 mod ime;
@@ -200,7 +200,9 @@ impl App {
         self.view.animate(std::time::Instant::now());
         let size = self.view.buffer_size();
         let view = &mut self.view;
-        self.renderer.draw(size, |atlas, texture| view.frame(atlas, texture));
+        if self.renderer.draw(size, |atlas, texture| view.frame(atlas, texture)) {
+            self.redraw();
+        }
     }
 
     /// The frame as it would be drawn now, as a PNG.
@@ -244,7 +246,9 @@ impl App {
 
     fn resized(&mut self, client: (u32, u32)) {
         self.client = client;
-        self.renderer.resize(client);
+        if self.renderer.resize(client) {
+            self.redraw();
+        }
         let logical = self.logical(client);
         self.view.set_size(logical);
     }
@@ -365,18 +369,68 @@ fn spawn(command: &mut std::process::Command) {
     }
 }
 
-/// A link in the browser, a file in what opens its kind; a file of a kind nothing opens (the
-/// settings' .toml), in Notepad. On a thread of its own: the shell may take its time.
+/// What a link or the settings' file opens in.
+#[derive(Debug, PartialEq)]
+enum Opening {
+    /// What the desktop has for it: the browser, the mail program.
+    Address(String),
+    /// A folder in Explorer, a file in Notepad: a link to a program never runs it.
+    Path(std::path::PathBuf),
+}
+
+fn opening(target: &str) -> Option<Opening> {
+    let lower = target.to_ascii_lowercase();
+    if ["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s)) {
+        return Some(Opening::Address(target.to_owned()));
+    }
+    let path = if lower.starts_with("file://") {
+        let rest = &target["file://".len()..];
+        let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        let path = percent_decoded(path)?;
+        match host {
+            "" | "localhost" => path.strip_prefix('/')?.to_owned(),
+            host => format!("//{host}{path}"),
+        }
+    } else {
+        target.to_owned()
+    };
+    let path = std::path::PathBuf::from(path.replace('/', "\\"));
+    path.is_absolute().then_some(Opening::Path(path))
+}
+
+fn percent_decoded(s: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(s.len());
+    let mut rest = s.as_bytes();
+    while let [b, more @ ..] = rest {
+        if *b == b'%' {
+            let hex = std::str::from_utf8(more.get(..2)?).ok()?;
+            bytes.push(u8::from_str_radix(hex, 16).ok()?);
+            rest = &more[2..];
+        } else {
+            bytes.push(*b);
+            rest = more;
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// On a thread of its own: the shell may take its time.
 fn open(target: String) {
+    let Some(opening) = opening(&target) else { return };
     std::thread::spawn(move || {
-        let file = wide(&target);
-        // Safety: COM for the shell on this thread, and NUL-ended strings.
-        let opened = unsafe {
-            CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
-            ShellExecuteW(std::ptr::null_mut(), w!("open"), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) as isize
+        let shell = |verb: windows_sys::core::PCWSTR, file: &std::ffi::OsStr| {
+            let file: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(file).chain([0]).collect();
+            // Safety: COM for the shell on this thread, and NUL-ended strings.
+            unsafe {
+                CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
+                ShellExecuteW(std::ptr::null_mut(), verb, file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+            }
         };
-        if opened <= 32 && std::path::Path::new(&target).is_file() {
-            spawn(std::process::Command::new("notepad.exe").arg(&target));
+        match opening {
+            Opening::Address(address) => shell(w!("open"), address.as_ref()),
+            Opening::Path(path) if path.is_dir() => shell(w!("explore"), path.as_os_str()),
+            Opening::Path(path) if path.is_file() => spawn(std::process::Command::new("notepad.exe").arg(&path)),
+            Opening::Path(_) => {}
         }
     });
 }
@@ -542,15 +596,15 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         .map(|()| 0),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => with_app(|app| app.wheel(message, wparam, lparam)).map(|()| 0),
         WM_TIMER => with_app(|app| app.timer(wparam)).map(|()| 0),
-        WM_NOTICE => {
-            if with_app(App::notices).is_none() {
-                // Busy: the notices wait in their channel for this again.
+        WM_NOTICE | WM_PROBE => {
+            let done = if message == WM_NOTICE { with_app(App::notices) } else { with_app(App::answer_probes) };
+            if done.is_none() {
+                // Busy: what came waits in its channel for this again.
                 // Safety: a message to this window.
-                unsafe { PostMessageW(hwnd, WM_NOTICE, 0, 0) };
+                unsafe { PostMessageW(hwnd, message, 0, 0) };
             }
             Some(0)
         }
-        WM_PROBE => with_app(App::answer_probes).map(|()| 0),
         WM_IME_SETCONTEXT => {
             // Safety: the message as the window got it, the composition window left out.
             Some(unsafe { DefWindowProcW(hwnd, message, wparam, ime::context_flags(lparam)) })
@@ -715,4 +769,24 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     }
     APP.with(|cell| cell.borrow_mut().take());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Opening, opening};
+
+    #[test]
+    fn only_addresses_go_to_the_shell_and_files_are_never_run() {
+        let path = |p: &str| Some(Opening::Path(p.into()));
+        assert_eq!(opening("https://example.com/a?b"), Some(Opening::Address("https://example.com/a?b".into())));
+        assert_eq!(opening("HTTP://x.org"), Some(Opening::Address("HTTP://x.org".into())));
+        assert_eq!(opening("mailto:a@b.c"), Some(Opening::Address("mailto:a@b.c".into())));
+        assert_eq!(opening(r"C:\Users\a\a.bat"), path(r"C:\Users\a\a.bat"));
+        assert_eq!(opening("file:///C:/x.exe"), path(r"C:\x.exe"));
+        assert_eq!(opening("file://localhost/C:/My%20Files/a.txt"), path(r"C:\My Files\a.txt"));
+        assert_eq!(opening("file://server/share/a.txt"), path(r"\\server\share\a.txt"));
+        for never in ["ftp://x.org", "ms-settings:display", "calc.exe", r"..\a.bat", r"\a.bat", "file:///x", "file:///C:/%zz", "javascript:1", "C:a.bat"] {
+            assert_eq!(opening(never), None, "{never}");
+        }
+    }
 }

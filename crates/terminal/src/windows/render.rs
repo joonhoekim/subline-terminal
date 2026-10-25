@@ -61,9 +61,11 @@ impl scene::Texture for D3dTexture<'_> {
 }
 
 pub struct Renderer {
+    hwnd: HWND,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
-    swap: IDXGISwapChain1,
+    /// None once the device was lost and not yet had again.
+    swap: Option<IDXGISwapChain1>,
     /// The swap chain's buffers, pixels.
     size: (u32, u32),
     vs: ID3D11VertexShader,
@@ -96,6 +98,10 @@ fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
 fn blob(b: &ID3DBlob) -> &[u8] {
     // Safety: the blob's own bytes, alive while it is.
     unsafe { std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize()) }
+}
+
+fn lost(err: &windows::core::Error) -> bool {
+    err.code() == DXGI_ERROR_DEVICE_REMOVED || err.code() == DXGI_ERROR_DEVICE_RESET
 }
 
 fn device() -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
@@ -222,9 +228,10 @@ impl Renderer {
             device.CreateShaderResourceView(&texture, None, Some(&mut texture_view))?;
             scene::Texture::clear(&mut D3dTexture { context: &context, texture: &texture });
             Ok(Self {
+                hwnd,
                 device,
                 context,
-                swap,
+                swap: Some(swap),
                 size,
                 vs: vs.ok_or("no vertex shader")?,
                 ps: ps.ok_or("no pixel shader")?,
@@ -242,15 +249,50 @@ impl Renderer {
         }
     }
 
-    /// The swap chain's buffers follow the window's client area, `size` pixels.
-    pub fn resize(&mut self, size: (u32, u32)) {
+    /// The swap chain's buffers follow the window's client area, `size` pixels; true when the
+    /// device was lost and the window is to be drawn again on a new one.
+    pub fn resize(&mut self, size: (u32, u32)) -> bool {
         let size = (size.0.max(1), size.1.max(1));
         if size == self.size {
-            return;
+            return false;
         }
-        // Safety: no view of the buffers outlives a frame, so none is held here.
-        if unsafe { self.swap.ResizeBuffers(0, size.0, size.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0)) }.is_ok() {
+        let Some(swap) = &self.swap else {
             self.size = size;
+            return self.recover();
+        };
+        // Safety: no view of the buffers outlives a frame, so none is held here.
+        match unsafe { swap.ResizeBuffers(0, size.0, size.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0)) } {
+            Ok(()) => {
+                self.size = size;
+                false
+            }
+            Err(err) if lost(&err) => {
+                self.size = size;
+                self.recover()
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// This renderer made again for its window and size, after the device was lost (a driver
+    /// updated, the GPU reset); its new atlas takes the glyphs again as they are drawn.
+    fn recover(&mut self) -> bool {
+        // A window has one flip-model swap chain: the old one goes first.
+        self.swap = None;
+        // Safety: unbinding everything, so that nothing keeps the old swap chain's buffers.
+        unsafe {
+            self.context.ClearState();
+            self.context.Flush();
+        }
+        match Self::new(self.hwnd, self.size) {
+            Ok(new) => {
+                *self = new;
+                true
+            }
+            Err(err) => {
+                eprintln!("subline-terminal: the GPU was lost: {err}");
+                false
+            }
         }
     }
 
@@ -259,15 +301,19 @@ impl Renderer {
         self.atlas.forget(&mut D3dTexture { context: &self.context, texture: &self.texture });
     }
 
-    /// Draws the frame `build` makes, `size` buffer pixels, and shows it at the next refresh.
-    pub fn draw(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) {
+    /// Draws the frame `build` makes, `size` buffer pixels, and shows it at the next refresh;
+    /// true when the device was lost and the frame is to be drawn again on a new one.
+    pub fn draw(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) -> bool {
         let frame = build(&mut self.atlas, &mut D3dTexture { context: &self.context, texture: &self.texture });
-        // Safety: the swap chain's buffer, viewed for this frame only.
-        let target = unsafe { self.swap.GetBuffer::<ID3D11Texture2D>(0) };
-        let Ok(target) = target else { return };
-        if self.render(&target, size, &frame).is_ok() {
-            // Safety: a plain present; an error (the device lost) shows as nothing drawn.
-            let _ = unsafe { self.swap.Present(1, DXGI_PRESENT(0)) };
+        let Some(swap) = self.swap.clone() else { return self.recover() };
+        // Safety: the swap chain's buffer, viewed for this frame only, and a plain present.
+        let drawn = unsafe { swap.GetBuffer::<ID3D11Texture2D>(0) }
+            .and_then(|target| self.render(&target, size, &frame))
+            .and_then(|()| unsafe { swap.Present(1, DXGI_PRESENT(0)) }.ok());
+        drop(swap);
+        match drawn {
+            Err(err) if lost(&err) => self.recover(),
+            _ => false,
         }
     }
 

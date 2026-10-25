@@ -351,7 +351,7 @@ W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritt
 - 프로그램이 끝난 뒤에 conhost가 그 마지막 출력을 내보낸다: 끝을 알리기 전에 출력이 잠잠해질 때까지(0.5초까지) 받아 둔다.
 - 세션의 환경: alacritty는 주는 환경 밑에 데몬의 것을 깔아서, 띄우는 동안만 데몬의 환경을 그 세션의 것으로 바꾼다(Windows의 환경은 스레드에 안전하다). MSYS가 Windows 프로그램에 넘기는 `SHELL`은 Windows 경로라 Git Bash에서 연 창은 bash를 띄운다. 클라이언트의 `PWD`(MSYS의 `C:/x`)는 넘기지 않는다.
 - PowerShell 연동은 파일을 읽지 않고 `-EncodedCommand`로 준다: 실행 정책(기본 Restricted)이 막지 않는다. `subline-terminal shell-integration powershell`이 같은 것을 보인다.
-- 세션 끝내기는 셸을 `TerminateProcess`로 끝내고 ConPTY를 닫는다(그 안의 다른 프로그램은 콘솔이 닫힐 때 끝난다). \[잠정\]: 데몬이 죽으면 conhost와 셸이 남는다(Unix의 hang-up 같은 것이 없다. 작업 개체로 묶으면 셸에서 띄운 창 프로그램까지 끝난다).
+- 세션 끝내기는 셸을 `TerminateProcess`로 끝내고 ConPTY를 닫는다(그 안의 다른 프로그램은 콘솔이 닫힐 때 끝난다). 알려진 문제: 데몬이 죽으면(작업 관리자에서 끝내기 등) conhost와 셸이 남는다(Unix의 hang-up 같은 것이 없다). 닫히면 끝내는 작업 개체(kill-on-close)로 묶지 않는다: 셸에서 띄운 창 프로그램까지 끝나는데, 세션이 없는 데몬은 새 판을 위해 스스로 끝나기도 한다.
 - 앞에 있는지: 셸 프로세스에 자식이 없으면 앞이다(Toolhelp32). OSC 7의 경로는 드라이브의 것만 읽는다(`/C:/x`, MSYS의 `/c/x`).
 
 W2(2026-10-25 됨): `crates/terminal/src/windows/`. 창은 Linux처럼 한 프로세스에 하나, 데몬의 알림과 probe의 물음은 스레드에서 창에 붙인 메시지로 오고, 그림은 `WM_PAINT`에서 그린다(알림이 몰려도 한 장, 미끄러지는 동안은 화면 주기마다). 이 기계에서 본 것:
@@ -360,6 +360,9 @@ W2(2026-10-25 됨): `crates/terminal/src/windows/`. 창은 Linux처럼 한 프�
 - 실제 Microsoft 한글 입력기(SendInput으로 친 두벌식): `안녕`, 방향키·Enter·Esc·Ctrl+C 앞에서 조합한 글이 먼저 가고 키가 뒤따른다. Backspace는 조합을 한 자모씩 지운다. 이 입력기는 그런 키를 받기 전에 스스로 조합을 내놓아서, 창이 먼저 내놓는 길(`Route::CommitThen`)은 그러지 않는 입력기를 위해 남겨 둔다. 조합 중인 글은 커서 자리에 밑줄로 그려진다.
 - Alt+B는 `ESC b`, Ctrl+Shift+A·C·V는 고르기·복사·붙이기(클립보드의 줄 끝은 CR LF).
 - probe의 창은 `WS_EX_NOACTIVATE`로 뒤에 뜬다: 처음 `ShowWindow`는 띄운 쪽의 STARTUPINFO를 따라서 `SW_SHOWNOACTIVATE`만으로는 앞에 나왔다.
+- 링크는 `http:`·`https:`·`mailto:`만 셸(`ShellExecuteW`)이 연다. 파일을 가리키는 것(경로, `file://`)은 메모장에, 폴더는 탐색기에 연다: OSC 8 링크가 `a.bat`이나 `.exe`를 가리켜도 실행하지 않는다(macOS의 `open -t`와 같다). 나머지는 열지 않는다.
+- 데몬은 `%USERPROFILE%`에서 뜬다: 띄운 창의 폴더를 쥐고 있으면 그 폴더를 지울 수 없다.
+- GPU 장치를 잃으면(`DXGI_ERROR_DEVICE_REMOVED`·`RESET`, 드라이버 갱신 등) 같은 창과 크기로 렌더러를 새로 만들고 다시 그린다(새 아틀라스에 글리프를 다시 올린다). 일부러 일으킬 수 없어 이 기계에서는 보지 못했다.
 - 설정 파일은 Git Bash 밖(HOME이 없는 곳)에서도 같은 `%USERPROFILE%\.config\subline-terminal\config.toml`. 글꼴은 따로 정하지 않으면 Cascadia Mono, Consolas 순.
 
 기기에서 확인할 것(W2, 손으로):
@@ -371,7 +374,8 @@ W2(2026-10-25 됨): `crates/terminal/src/windows/`. 창은 Linux처럼 한 프�
 | 일본어나 중국어 입력기(있으면)로 변환 중 방향키·Enter | 입력기의 후보를 고른다(터미널에 가지 않는다) |
 | 배율이 다른 두 모니터 사이로 창을 옮기기, 배율 바꾸기 | 글자가 그 배율로 다시 그려지고 창의 논리 크기가 그대로 |
 | 휠과 정밀 터치패드로 스크롤, Shift+휠, 가로 휠 | 한 칸에 세 줄, 터치패드는 부드럽게, 긴 줄 펼친 뒤(Alt+Z) 옆으로 |
-| 출력 속 주소를 Ctrl+클릭, Ctrl+Shift+,의 File Open | 브라우저가 연다, 설정 파일이 편집기(연결이 없으면 메모장)에 |
+| 출력 속 주소를 Ctrl+클릭, Ctrl+Shift+,의 File Open | 브라우저가 연다, 설정 파일이 메모장에 |
+| `printf '\e]8;;file:///C:/Windows/System32/calc.exe\e\\calc\e]8;;\e\\\n'`의 링크를 Ctrl+클릭 | 계산기가 뜨지 않고 메모장이 그 파일을 연다 |
 | 독일어 같은 AltGr 자판에서 AltGr+Q, 왼쪽 Alt+B | `@`, `ESC b` |
 | 창 테두리를 끌어 크기 바꾸기, 최소화와 되살리기, Alt+F4 | 끄는 동안에도 그려진다, 창을 닫아도 세션은 산다 |
 | 다른 창을 보는 동안 세션이 알림(OSC 9) | 작업 표시줄의 단추가 깜박인다 |
