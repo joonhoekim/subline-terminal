@@ -5,6 +5,7 @@
 #   macOS: subline-terminal.app into $APPS (default ~/Applications), signed by the identity
 #   $SUBLINE_TERMINAL_SIGN names (ad hoc without one), the commands linked into $PREFIX/bin
 #   (tools/macos-install-app.sh). tools/package-macos.sh makes one to carry to other Macs.
+#   Windows (Git Bash): see below; there is no upgrade in place.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 prefix=${PREFIX:-$HOME/.local}
@@ -18,6 +19,37 @@ if [ "$(uname)" = Darwin ]; then
     rm -rf "$work"
     exit
 fi
+
+case "$(uname)" in MINGW* | MSYS* | CYGWIN*)
+    # Windows (Git Bash): into $PREFIX (default %LOCALAPPDATA%\Programs\subline-terminal), on
+    # the user's PATH, with a Start menu entry. A daemon with sessions running stays as it is.
+    prefix=$(cygpath -u "${PREFIX:-$LOCALAPPDATA/Programs/subline-terminal}")
+    cargo build --release --manifest-path "$root/Cargo.toml"
+    mkdir -p "$prefix"
+    rm -f "$prefix"/*.old 2> /dev/null || true
+    for exe in subline-terminal subline-terminalw subline-terminald; do
+        # A running program cannot be overwritten, but it can be renamed.
+        if [ -e "$prefix/$exe.exe" ]; then mv "$prefix/$exe.exe" "$prefix/$exe.$$.old"; fi
+        cp "$root/target/release/$exe.exe" "$prefix/"
+    done
+    PREFIX_WIN=$(cygpath -w "$prefix") powershell.exe -NoProfile -Command '
+        $dir = $env:PREFIX_WIN
+        $path = [Environment]::GetEnvironmentVariable("Path", "User")
+        if (-not (($path -split ";") -contains $dir)) {
+            [Environment]::SetEnvironmentVariable("Path", ((@($path, $dir) | Where-Object { $_ }) -join ";"), "User")
+            Write-Output "added $dir to your PATH (new shells see it)"
+        }
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath("Programs") + "\subline-terminal.lnk")
+        $link.TargetPath = "$dir\subline-terminalw.exe"
+        $link.WorkingDirectory = $env:USERPROFILE
+        $link.Save()'
+    if tasklist.exe //FI "IMAGENAME eq subline-terminald.exe" //NH | grep -q subline-terminald; then
+        "$prefix/subline-terminal.exe" upgrade || true
+    fi
+    echo "installed into $(cygpath -w "$prefix")"
+    exit
+    ;;
+esac
 
 cargo build --release --manifest-path "$root/Cargo.toml"
 

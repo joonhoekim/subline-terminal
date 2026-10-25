@@ -7,7 +7,7 @@ subline-terminal을 깔고 쓰는 법. 설계와 내력은 [design.md](design.md
 - `subline-terminald`(데몬)가 세션을 쥔다. 세션은 이름이 있는 셸(또는 프로그램) 하나다.
 - `subline-terminal`(터미널)은 창을 띄워 세션을 그린다. 창 왼쪽은 세션 목록(사이드바), 오른쪽은 붙은 세션 하나다.
 - 창을 닫거나 창이 죽어도 세션은 데몬에서 계속 돈다. 데몬은 터미널이 처음 필요할 때 스스로 뜬다. 따로 띄우거나 서비스로 등록하지 않는다.
-- Linux는 Wayland 전용이다(X11 창은 없다). macOS는 13 이상이다.
+- Linux는 Wayland 전용이다(X11 창은 없다). macOS는 13 이상이다. Windows는 10 1809 이상이다.
 
 ## 설치
 
@@ -137,6 +137,29 @@ macOS에서 알아 둘 것:
 - Finder·Dock에서 띄운 앱의 stderr(panic의 backtrace 포함)는 `~/.local/state/subline-terminal/terminal.log`에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
 - 셸 연동은 bash만 있다(아래 "셸 연동"). macOS의 기본 셸 zsh에서는 연동이 필요한 기능이 돌지 않는다.
 
+### Windows
+
+[Rust](https://rustup.rs)(MSVC 툴체인, Visual Studio Build Tools의 C++ 도구)와 [Git for Windows](https://gitforwindows.org)를 깔고, Git Bash에서:
+
+```sh
+cd subline-terminal
+tools/install.sh
+```
+
+`tools/install.sh`가 하는 일:
+
+- release로 짓고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 돌고 있는 프로그램은 `.old`로 이름을 바꿔 비키고, 다음 설치가 지운다.
+- 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다), 시작 메뉴에 `subline-terminal`을 만든다.
+- 데몬이 돌고 있고 세션이 없으면 새 판으로 바꾼다. 세션이 돌면 옛 데몬을 그대로 쓴다(프로토콜이 바뀐 판이면 세션을 끝내라고 말한다). Windows에는 갈아타기가 없다.
+
+Windows에서 알아 둘 것:
+
+- 시작 메뉴와 탐색기에서는 `subline-terminalw.exe`(콘솔 창 없이 `subline-terminal.exe`를 띄운다)로 연다. 그 stderr는 `%LOCALAPPDATA%\subline-terminal\terminal.log`에 남는다.
+- 셸은 `SHELL`이 Windows 경로로 가리키는 프로그램(Git Bash에서 연 창이면 bash), 없으면 `pwsh.exe`, 그다음 `powershell.exe`다. PowerShell 연동은 프롬프트의 경계와 지금 폴더만 알린다. 내장 프롬프트 테마는 bash에서만 돈다.
+- 창마다 프로세스가 하나다. 로그오프와 재부팅에서 세션이 끝난다.
+- 없는 것: 터치와 핀치, 알림 배너(작업 표시줄 단추가 깜박인다), 창의 투명도.
+- 실행 파일 옆이나 `PATH`에 `conpty.dll`과 `OpenConsole.exe`(Windows Terminal의 것)가 있으면 시스템의 conhost 대신 그것을 쓴다.
+
 ## 활용
 
 ### 창과 세션
@@ -199,7 +222,7 @@ subline-terminal attach build                 # 나중에 창으로 본다
 
 데몬은 bash 세션을 `--rcfile`로 띄워, 사용자의 `~/.bashrc`(macOS는 로그인 bash가 읽는 파일들)를 읽은 뒤 터미널의 연동을 붙인다. `.bashrc`는 고치지 않는다. 연동이 프롬프트의 경계(OSC 133)와 지금 폴더(OSC 7)를 알려, 이전·다음 프롬프트, 마지막 출력 복사, 새 세션의 폴더, 내장 프롬프트 테마(`prompt.theme`)가 돈다.
 
-연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. zsh와 fish 연동은 아직 없다.
+연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. PowerShell은 `subline-terminal shell-integration powershell | Out-String | Invoke-Expression`. zsh와 fish 연동은 아직 없다.
 
 ### 설정
 
@@ -234,7 +257,7 @@ select-all = []           # 끄기
 
 | 무엇 | 자리 |
 | --- | --- |
-| 데몬 소켓 | `$XDG_STATE_HOME/subline-terminal/sock` (기본 `~/.local/state/...`, 폴더는 0700) |
+| 데몬 소켓 | `$XDG_STATE_HOME/subline-terminal/sock` (기본 `~/.local/state/...`, 폴더는 0700). Windows는 `%LOCALAPPDATA%\subline-terminal\sock` |
 | 다른 소켓의 데몬 쓰기 | `SUBLINE_TERMINAL_SOCKET=경로` |
 | 띄울 데몬 프로그램 | `SUBLINE_TERMINALD=경로` (없으면 `subline-terminal` 옆, 그다음 `PATH`) |
 

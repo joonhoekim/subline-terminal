@@ -342,7 +342,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | W0 | proto: 소켓, 데몬 띄우기, 환경, 실행 파일의 날인 | `cargo test -p subline-terminal-proto` 통과 |
 | W1 | 데몬: ConPTY, 셸과 PowerShell 연동, 갈아타기 대신 끝나고 다시 뜨기, CLI (2026-10-25 됨, 아래) | `cargo test -p subline-terminald`(데몬 시험 포함)와 core 시험 통과, `ls`·`new -d`·`send`·`kill` |
 | W2 | 창: Win32, Direct3D 11, 키, IMM32, 클립보드, 마우스·휠, DPI, 링크, 제목, probe, `subline-terminalw.exe` (2026-10-25 됨, 아래) | probe의 PNG에 화면과 한글, 손으로 한글 입력 |
-| W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` | 깔고 시작 메뉴에서 창이 뜬다 |
+| W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` (2026-10-25 됨: 이 기계에 깔고 시작 메뉴의 바로 가기로 창이 떠서 bash 세션의 한글과 `ls`의 색이 화면에 그려지는 것까지 봤다) | 깔고 시작 메뉴에서 창이 뜬다 |
 
 W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritty의 `tty::windows`를 감싸고, 출력은 같은 `notes::Output`이 본다. 데몬 시험은 Windows에서 cmd(프롬프트 `$ `)로, 연동은 PowerShell로 돈다: 갈아타기, 질의의 답(DA, DSR, OSC 11)은 Unix만. 찾은 것:
 
