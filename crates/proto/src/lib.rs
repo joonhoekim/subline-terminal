@@ -614,6 +614,9 @@ pub fn connect_or_start() -> io::Result<Stream> {
     let same_version = greeted.is_ok();
     match greeted {
         Ok((stream, build)) if wanted.is_empty() || build == wanted => Ok(stream),
+        Err(Mismatch::Version(theirs, _)) if newer(theirs) => Err(io::Error::other(format!(
+            "the daemon speaks version {theirs}, newer than this subline-terminal's {VERSION}: open a new window (the sessions go on)"
+        ))),
         Ok((mut stream, _)) | Err(Mismatch::Version(_, mut stream)) => {
             let Some(program) = program else { return Err(io::Error::other("no subline-terminald to upgrade to")) };
             write(&mut stream, &Request::Upgrade { program })?;
@@ -636,6 +639,12 @@ pub fn connect_or_start() -> io::Result<Stream> {
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// A daemon of protocol `theirs` is newer than this client: it is not taken back to this
+/// client's daemon, which another install (as nix's, each in a folder of its own) left behind.
+fn newer(theirs: u32) -> bool {
+    theirs > VERSION
 }
 
 fn wait_for_daemon() -> io::Result<Stream> {
@@ -943,6 +952,13 @@ fn start_daemon() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_daemon_of_an_older_protocol_is_upgraded_to_this_ones() {
+        assert!(newer(VERSION + 1));
+        assert!(!newer(VERSION));
+        assert!(!newer(VERSION - 1));
+    }
     #[cfg(windows)]
     use std::path::Path;
 
