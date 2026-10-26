@@ -159,12 +159,16 @@ impl Rig {
             .env("WAYLAND_DISPLAY", "wayland-1")
             .env("LANG", "C.UTF-8")
             .env("TERM", "xterm-256color")
-            .env("SHELL", "/bin/bash")
+            .env("SHELL", bash())
             .env("SUBLINE_TERMINAL_SOCKET", d.join("st.sock"))
             .env("SUBLINE_TERMINALD", d.join("bin/subline-terminald"))
             .stdin(Stdio::null());
         if let Some(log) = std::env::var_os("RIG_LOG") {
             c.env("RUST_LOG", log);
+        }
+        // NixOS finds libEGL through it.
+        if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
+            c.env("LD_LIBRARY_PATH", path);
         }
         c
     }
@@ -585,4 +589,15 @@ pub fn keycode(ch: char) -> Option<(u32, bool)> {
             .map(|i| (first + i as u32, false))
             .or_else(|| shifted.chars().position(|c| c == ch).map(|i| (first + i as u32, true)))
     })
+}
+
+/// bash: `/bin/bash`, else the first on `PATH` (NixOS has no `/bin/bash`).
+fn bash() -> PathBuf {
+    let fixed = PathBuf::from("/bin/bash");
+    if fixed.exists() {
+        return fixed;
+    }
+    std::env::var_os("PATH")
+        .and_then(|path| std::env::split_paths(&path).map(|d| d.join("bash")).find(|b| b.exists()))
+        .unwrap_or(fixed)
 }
