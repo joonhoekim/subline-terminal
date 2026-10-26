@@ -709,6 +709,26 @@ fn cols() -> Vec<u8> {
     line("tput cols", "powershell -NoProfile -Command [Console]::WindowWidth")
 }
 
+#[cfg(unix)]
+#[test]
+fn the_list_tells_the_shells_folder_and_the_program_in_front() {
+    let daemon = Daemon::start("front");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let mut a = attached(&daemon, "a");
+    let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    a.send(Request::Input(format!("cd {}\n", dir.display()).into_bytes()));
+    a.send(Request::Input(b"sh -c 'echo ready; sleep 1; echo again; sleep 5'\n".to_vec()));
+    let in_front = watcher.until("sh in front", |n| match n {
+        Notice::Sessions(s) => s.iter().find(|s| s.name == "a" && s.program.is_some()).cloned(),
+        _ => None,
+    });
+    assert!(matches!(in_front.program.as_deref(), Some("sh" | "sleep")), "{in_front:?}");
+    assert_eq!(in_front.cwd.as_deref(), Some(dir.to_str().unwrap()));
+    a.send(Request::Input(vec![3]));
+    watcher.until("the shell back in front", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.program.is_none())).then_some(()));
+}
+
 #[test]
 fn the_window_that_used_a_session_last_has_its_size() {
     let daemon = Daemon::start("owner");

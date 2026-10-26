@@ -92,6 +92,10 @@ struct Session {
     /// The client whose size it has and whose bells, notifications and clipboard it is: the
     /// one that used it last.
     owner: Option<u64>,
+    /// The process group in front when last looked, and its program's name unless it is the
+    /// shell's.
+    front_group: i32,
+    front: Option<String>,
 }
 
 impl Session {
@@ -105,7 +109,25 @@ impl Session {
             used_ms: self.used_ms,
             unseen: self.active_ms > self.seen_ms,
             bell: self.bell,
+            cwd: self.folder().map(|p| p.to_string_lossy().into_owned()),
+            program: self.front.clone().filter(|_| self.ended.is_none()),
         }
+    }
+
+    /// The folder the shell said it is in, else the one it is in.
+    fn folder(&self) -> Option<std::path::PathBuf> {
+        self.cwd.clone().or_else(|| self.ended.is_none().then(|| pty::cwd_of(self.pid)).flatten())
+    }
+
+    /// Looks at who is in front again: whether another program is.
+    fn look_in_front(&mut self) -> bool {
+        let group = pty::front_group(self.fd);
+        if self.ended.is_some() || group == self.front_group {
+            return false;
+        }
+        self.front_group = group;
+        let front = pty::front_of(group, self.pid);
+        std::mem::replace(&mut self.front, front.clone()) != front
     }
 
     fn resize(&mut self, size: Size) {
@@ -261,6 +283,8 @@ impl Daemon {
             seen_ms: now_ms(),
             bell: false,
             owner: None,
+            front_group: 0,
+            front: None,
         });
         Ok(id)
     }
@@ -348,6 +372,8 @@ impl Daemon {
                 seen_ms: extra.as_ref().map_or(v.active_ms, |e| e.seen_ms),
                 bell: extra.as_ref().is_some_and(|e| e.bell),
                 owner: None,
+            front_group: 0,
+            front: None,
             };
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
@@ -770,7 +796,10 @@ impl Daemon {
                 return self.tell_owner(id, Notice::Notify { title, body });
             }
             Ev::Found(notes::Found::Cwd(path)) => {
-                s.cwd = Some(path);
+                if s.cwd.as_ref() != Some(&path) {
+                    s.cwd = Some(path);
+                    self.list_changed();
+                }
                 return;
             }
         };
@@ -779,8 +808,10 @@ impl Daemon {
                 let was_unseen = s.active_ms > s.seen_ms;
                 s.active_ms = now_ms();
                 dirty.insert(id);
-                // Output newly unseen, or a while since the list went: the list again.
-                if (!was_unseen && attached == 0) || now_ms() > self.pushed_ms + 5000 {
+                let front = s.look_in_front();
+                // Output newly unseen, another program in front, or a while since the list
+                // went: the list again.
+                if (!was_unseen && attached == 0) || front || now_ms() > self.pushed_ms + 5000 {
                     self.list_changed();
                 }
             }

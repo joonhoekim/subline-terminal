@@ -15,7 +15,7 @@ pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -312,6 +312,9 @@ pub struct SessionInfo {
     pub unseen: bool,
     /// It rang while no window showed it.
     pub bell: bool,
+    /// The folder its shell is in, and the program in front of the shell while one runs.
+    pub cwd: Option<String>,
+    pub program: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

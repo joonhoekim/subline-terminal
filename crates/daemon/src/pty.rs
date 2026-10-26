@@ -272,6 +272,32 @@ pub fn cwd_of(pid: i32) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(path.to_bytes()))).filter(|p| !p.as_os_str().is_empty())
 }
 
+/// The process group in front on the PTY.
+pub fn front_group(fd: Fd) -> i32 {
+    // Safety: tcgetpgrp only reads the terminal's foreground group.
+    unsafe { libc::tcgetpgrp(fd) }
+}
+
+/// The name of the program leading `group`, unless it is the shell's (`pid`).
+#[cfg(target_os = "linux")]
+pub fn front_of(group: i32, pid: i32) -> Option<String> {
+    if group <= 0 || group == pid {
+        return None;
+    }
+    std::fs::read_to_string(format!("/proc/{group}/comm")).ok().map(|n| n.trim_end().to_owned()).filter(|n| !n.is_empty())
+}
+
+#[cfg(target_os = "macos")]
+pub fn front_of(group: i32, pid: i32) -> Option<String> {
+    if group <= 0 || group == pid {
+        return None;
+    }
+    let mut name = [0u8; 256];
+    // Safety: proc_name writes at most the size given.
+    let n = unsafe { libc::proc_name(group, name.as_mut_ptr().cast(), name.len() as u32) };
+    Some(String::from_utf8_lossy(&name[..n.max(0) as usize]).into_owned()).filter(|n| !n.is_empty())
+}
+
 /// A PTY's master, which tells who is in front.
 pub type Fd = RawFd;
 

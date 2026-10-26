@@ -152,6 +152,15 @@ pub fn cwd_of(_: i32) -> Option<PathBuf> {
     None
 }
 
+/// Windows has no foreground group to ask: no program in front is named.
+pub fn front_group(_: Fd) -> i32 {
+    0
+}
+
+pub fn front_of(_: i32, _: i32) -> Option<String> {
+    None
+}
+
 /// Whether the shell is in front, as near as Windows tells: it has no program of its own running.
 pub fn in_front(_: Fd, pid: i32) -> bool {
     use windows_sys::Win32::{
