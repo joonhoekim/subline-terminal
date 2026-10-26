@@ -38,7 +38,9 @@ rustPlatform.buildRustPackage {
     wayland
   ];
 
+  # subline-terminalw is the Start menu's on Windows: elsewhere it only says so.
   postInstall = ''
+    rm $out/bin/subline-terminalw
     install -Dm644 tools/io.github.joonhoekim.SublineTerminal.desktop -t $out/share/applications
     install -Dm644 tools/io.github.joonhoekim.SublineTerminal.svg -t $out/share/icons/hicolor/scalable/apps
   '';
