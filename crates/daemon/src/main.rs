@@ -635,6 +635,11 @@ impl Daemon {
                 let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::find(&s.term.lock(), &query, joined));
                 reply(self, Notice::Found(found.unwrap_or_default()));
             }
+            Request::History => {
+                let joined = self.joined(client);
+                let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::history(&s.term.lock(), joined));
+                reply(self, Notice::History(found.unwrap_or_default()));
+            }
             Request::Prompts => {
                 let joined = self.joined(client);
                 let found = current.and_then(|id| self.sessions.iter().find(|s| s.id == id)).map(|s| lines::prompts(&s.term.lock(), joined));

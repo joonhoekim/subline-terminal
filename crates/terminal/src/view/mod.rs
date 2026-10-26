@@ -197,6 +197,8 @@ pub struct View {
     find: Option<find::Find>,
     /// The command palette, while it is up.
     commands: Option<crate::commands::Commands>,
+    /// The commands typed in the session, over its right side, while they are shown.
+    history: Option<History>,
     /// The prompts' lines up from the bottom, for the scrollbar's ticks.
     prompt_lines: Vec<usize>,
     /// The scrollbar's thumb held, this far below its top (buffer pixels); when it goes away.
@@ -297,6 +299,7 @@ impl View {
             unseen: false,
             find: None,
             commands: None,
+            history: None,
             prompt_lines: Vec::new(),
             bar_drag: None,
             edge_drag: false,
@@ -407,6 +410,9 @@ impl View {
         if self.scrollbar().is_some() {
             self.send(Request::Prompts);
         }
+        if self.history.is_some() {
+            self.send(Request::History);
+        }
         if self.along_until.is_some_and(|t| t <= std::time::Instant::now()) {
             self.along_until = None;
             self.changed();
@@ -452,6 +458,21 @@ impl View {
     }
 }
 
+/// The commands typed in the session as shown over its right side: the newest first, as the
+/// daemon tells them; which is chosen.
+#[derive(Debug, Default)]
+struct History {
+    commands: Vec<proto::Command>,
+    selected: usize,
+}
+
+/// A row of the history: which command, its labels (the row, its words, its time and the copy
+/// button).
+struct HistoryRow {
+    index: usize,
+    labels: [Label; 4],
+}
+
 /// The topbar: its background and words, then its buttons.
 struct Topbar {
     words: Vec<Label>,
@@ -461,6 +482,7 @@ struct Topbar {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum TopButton {
     Sidebar,
+    History,
     Find,
     More,
     Close,
@@ -470,6 +492,7 @@ impl TopButton {
     fn glyph(self) -> &'static str {
         match self {
             Self::Sidebar => "≡",
+            Self::History => "🕘",
             Self::Find => "🔍",
             Self::More => "⋯",
             Self::Close => "×",
@@ -491,6 +514,16 @@ enum Tone {
     Look,
     Alarm,
     Ended,
+}
+
+/// How long a command ran, short: 840ms, 1.2s, 3m 5s, 2h 4m.
+fn took(ms: u64) -> String {
+    match ms {
+        0..1000 => format!("{ms}ms"),
+        1000..60_000 => format!("{:.1}s", ms as f64 / 1000.0),
+        60_000..3_600_000 => format!("{}m {}s", ms / 60_000, ms / 1000 % 60),
+        _ => format!("{}h {}m", ms / 3_600_000, ms / 60_000 % 60),
+    }
 }
 
 impl View {
@@ -677,6 +710,9 @@ impl View {
             let caret = format!("{}{}", t.palette_label, commands.query);
             return Some(Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) });
         }
+        if let Some(h) = &self.history {
+            return Some(Context { words: (t.history_title)(h.commands.len()), right: t.history_keys.into(), tone: Tone::Plain, caret: None });
+        }
         if let Some(find) = &self.find {
             let words = find.label(preedit);
             let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
@@ -760,10 +796,148 @@ impl View {
         Some(((x / s) as i32, (y / s) as i32, (cw / s) as i32, (self.fonts.cell_height / s) as i32))
     }
 
+    /// The commands typed in the session over its right side, with the keys.
+    fn open_history(&mut self) {
+        self.side_unfocus();
+        self.find = None;
+        self.commands = None;
+        self.history = Some(History::default());
+        self.send(Request::History);
+        self.changed();
+    }
+
+    fn history_key(&mut self, event: &Key, action: Option<bindings::Action>) {
+        use bindings::Action;
+        let Some(h) = &mut self.history else { return };
+        let n = h.commands.len();
+        match (event.keysym, action) {
+            (_, Some(Action::History)) | (Keysym::Escape, _) => self.history = None,
+            (_, Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow | Action::Palette))) => {
+                self.perform(action);
+            }
+            // The newest is lowest: Up goes to older ones.
+            (Keysym::Up, _) if n > 0 => h.selected = (h.selected + 1).min(n - 1),
+            (Keysym::Down, _) => h.selected = h.selected.saturating_sub(1),
+            (Keysym::Return | Keysym::KP_Enter, _) => self.history_go(None),
+            (Keysym::c | Keysym::C, _) if self.modifiers.ctrl => self.history_copy(None),
+            _ => {}
+        }
+        self.changed();
+    }
+
+    /// Scrolls to command `i` (the chosen one when none), its prompt at the top; the history goes.
+    fn history_go(&mut self, i: Option<usize>) {
+        let Some(h) = self.history.take() else { return };
+        if let Some(c) = h.commands.get(i.unwrap_or(h.selected)) {
+            self.show_line(c.line, true);
+        }
+        self.changed();
+    }
+
+    /// Copies command `i`'s output (the chosen one's when none).
+    fn history_copy(&mut self, i: Option<usize>) {
+        let Some(line) = self.history.as_ref().and_then(|h| h.commands.get(i.unwrap_or(h.selected))).map(|c| c.line) else { return };
+        self.send(Request::CommandOutput { below: line });
+    }
+
+    /// Where the history lies over the session's right side, buffer pixels.
+    fn history_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        self.history.as_ref()?;
+        let (bw, bh) = self.buffer_size();
+        let pad = self.config.padding * self.scale as f32;
+        let top = self.bar_height() + pad;
+        let bottom = self.context_line().map_or(bh as f32 - pad, |l| l[0].rect.1);
+        let pane = bw as f32 - self.pane_left().max(pad) - pad;
+        let w = (48.0 * self.fonts.cell_width).min(pane * 0.6).max(pane.min(24.0 * self.fonts.cell_width));
+        Some((bw as f32 - pad - w, top, w, (bottom - top).max(0.0)))
+    }
+
+    /// The history's rows, the newest lowest, those that fit around the chosen one.
+    fn history_rows(&self) -> Option<Vec<HistoryRow>> {
+        let h = self.history.as_ref()?;
+        let rect = self.history_rect()?;
+        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let row_h = (ch * 1.5).round();
+        let fit = ((rect.3 / row_h).floor() as usize).max(1);
+        let first = h.selected.saturating_sub(fit - 1);
+        let p = &self.palette;
+        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let rows = h
+            .commands
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(fit)
+            .enumerate()
+            .map(|(k, (i, c))| {
+                let chosen = i == h.selected;
+                let bg = if chosen { shade(p.background, 0.24) } else { shade(p.background, 0.1) };
+                let y = rect.1 + rect.3 - row_h * (k + 1) as f32;
+                let (mark, colour) = match (c.done, c.status) {
+                    (false, _) => ("…".to_owned(), p.rgb(proto::Color::Indexed(3))),
+                    (true, Some(0)) => ("✓".to_owned(), p.rgb(proto::Color::Indexed(2))),
+                    (true, Some(s)) => (format!("✗{s}"), p.rgb(proto::Color::Indexed(1))),
+                    (true, None) => ("·".to_owned(), shade(p.background, 0.55)),
+                };
+                let time = match (c.done, c.ms) {
+                    (false, _) => lang::t().running.to_owned(),
+                    (true, Some(ms)) => took(ms),
+                    (true, None) => String::new(),
+                };
+                let copy = lang::t().copy.to_owned();
+                let copy_w = width(&copy) + 2.0 * cw;
+                let time_w = if time.is_empty() { 0.0 } else { width(&time) + cw };
+                let mark_w = 5.0 * cw;
+                let text_w = (rect.2 - mark_w - time_w - copy_w).max(0.0);
+                let room = (text_w / cw).floor().max(1.0) as usize - 1;
+                let text = crate::tui::fit(&c.text, room);
+                let text = format!("{text}{}", " ".repeat(room.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
+                HistoryRow {
+                    index: i,
+                    labels: [
+                        Label { text: mark, rect: (rect.0, y, mark_w, row_h), bg, fg: colour, bold: true, alpha: 0.97 },
+                        // Labels centre their words: each is as wide as its words, the row's
+                        // background drawn under the words'.
+                        Label { text: text.clone(), rect: (rect.0 + mark_w, y, rect.2 - mark_w - copy_w, row_h), bg, fg: p.foreground, bold: chosen, alpha: 0.97 },
+                        Label { text: time, rect: (rect.0 + rect.2 - copy_w - time_w, y, time_w, row_h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 },
+                        Label { text: copy, rect: (rect.0 + rect.2 - copy_w, y, copy_w, row_h), bg: shade(p.background, 0.18), fg: p.foreground, bold: false, alpha: 0.97 },
+                    ],
+                }
+            })
+            .collect();
+        Some(rows)
+    }
+
+    /// The history's ground, under its rows.
+    fn history_body(&self) -> Option<Label> {
+        let rect = self.history_rect()?;
+        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
+        Some(Label { text: String::new(), rect, bg: shade(self.palette.background, 0.06), fg: self.palette.foreground, bold: false, alpha: 0.97 })
+    }
+
+    /// A press while the history is shown: a row goes to its command, its button copies the
+    /// output, the line keeps it, elsewhere puts it away.
+    fn history_press(&mut self, at: (f64, f64)) {
+        let rows = self.history_rows().unwrap_or_default();
+        if let Some(row) = rows.iter().find(|r| self.inside(at, (r.labels[0].rect.0, r.labels[0].rect.1, r.labels[3].rect.0 + r.labels[3].rect.2 - r.labels[0].rect.0, r.labels[0].rect.3))) {
+            if self.inside(at, row.labels[3].rect) {
+                return self.history_copy(Some(row.index));
+            }
+            return self.history_go(Some(row.index));
+        }
+        if self.history_rect().is_some_and(|r| self.inside(at, r)) || self.context_line().is_some_and(|l| self.inside(at, l[0].rect)) {
+            return;
+        }
+        self.history = None;
+        self.changed();
+    }
+
     /// The command palette up, with the keys.
     fn open_palette(&mut self) {
         self.side_unfocus();
         self.find = None;
+        self.history = None;
         let sessions: Vec<String> = self.list.sessions.iter().filter(|s| s.name != self.name && s.ended.is_none()).map(|s| s.name.clone()).collect();
         self.commands = Some(crate::commands::Commands::new(&self.config.keys, &sessions, crate::schemes::names()));
         self.changed();
@@ -912,7 +1086,7 @@ impl View {
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let button = |at: f32, which: TopButton| (which, Label { text: which.glyph().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 });
         let mut buttons = vec![button(0.0, TopButton::Sidebar)];
-        let mut right = vec![TopButton::Find, TopButton::More];
+        let mut right = vec![TopButton::History, TopButton::Find, TopButton::More];
         if self.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }
@@ -965,7 +1139,7 @@ impl View {
 
     fn labels(&self) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
-        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l)).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).collect()
+        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l)).chain(self.history_body()).chain(self.history_rows().into_iter().flatten().flat_map(|r| r.labels)).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).collect()
     }
 
     fn menu_labels(&self) -> Vec<Label> {
@@ -1237,6 +1411,12 @@ impl View {
                 self.perform(bindings::Action::Find);
             }
             Some(TopButton::More) => self.open_palette(),
+            Some(TopButton::History) => {
+                if self.history.take().is_none() {
+                    self.open_history();
+                }
+                self.changed();
+            }
             Some(TopButton::Close) => {
                 self.send(Request::Detach);
                 self.exit = true;
@@ -1479,6 +1659,13 @@ impl View {
                     find.matches = matches;
                     find.current = 0;
                     self.show_found();
+                    self.changed();
+                }
+            }
+            Notice::History(commands) => {
+                if let Some(h) = &mut self.history {
+                    h.commands = commands.clone();
+                    h.selected = h.selected.min(commands.len().saturating_sub(1));
                     self.changed();
                 }
             }
@@ -1916,6 +2103,9 @@ impl View {
         if self.commands.is_some() {
             return self.palette_key(event, action);
         }
+        if self.history.is_some() {
+            return self.history_key(event, action);
+        }
         if self.side_focus && self.side_shown() > 0 {
             return self.side_key(event, action);
         }
@@ -1998,6 +2188,7 @@ impl View {
             // In the session's folder, once the daemon tells it.
             Action::NewWindow => self.send(Request::Cwd),
             Action::Palette => self.open_palette(),
+            Action::History => self.open_history(),
             Action::Find => {
                 self.find = match self.find.take() {
                     Some(_) => None,
@@ -2466,6 +2657,12 @@ impl View {
                         }
                         return;
                     }
+                    if self.history.is_some() {
+                        if b == mouse::Button::Left {
+                            self.history_press(position);
+                        }
+                        return;
+                    }
                     if b == mouse::Button::Left && !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
                         return;
                     }
@@ -2599,6 +2796,9 @@ impl View {
         }
         if self.commands.is_some() {
             return self.palette_press(position);
+        }
+        if self.history.is_some() {
+            return self.history_press(position);
         }
         if (self.picker.is_none() && self.edge_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
             self.finger = Some(Finger {

@@ -1,17 +1,14 @@
 //! What the terminal's parser leaves alone, picked out of the output as it is read:
 //! notifications (OSC 9 of iTerm2, 777 of urxvt's `notify`, 99 of kitty), the shell's folder
 //! (OSC 7), and its prompts (OSC 133), which are written on into the stream as a hyperlink of
-//! our own so the terminal keeps them on the prompt's cells, through scrolling and reflow.
+//! our own so the terminal keeps them on the prompt's cells, through scrolling and reflow; the
+//! link carries how the command before ended (133 D) and how long it took (from 133 C).
 
 /// An OSC longer than this is not one of ours and is let through.
 const LONGEST: usize = 4096;
 
 /// The hyperlink a prompt's cells carry.
 pub const PROMPT: &str = "subline-terminal:prompt";
-/// A prompt whose shell draws it again on [`subline_terminal_proto::REDRAW`].
-pub const PROMPT_REDO: &str = "subline-terminal:prompt?redo";
-const PROMPT_START: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt\x1b\\";
-const PROMPT_REDO_START: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt?redo\x1b\\";
 const PROMPT_END: &[u8] = b"\x1b]8;;\x1b\\";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +35,50 @@ pub struct Scan {
     title: Option<String>,
     /// A prompt's mark is open: the shell's next mark or line ends it.
     prompt: bool,
+    /// A command started (133 C), and when.
+    ran: Option<std::time::Instant>,
+    /// How the last command ended and how long it ran, for the next prompt's mark.
+    ended: Option<(Option<i32>, Option<u64>)>,
+}
+
+/// What a prompt's mark says: whether its shell draws it again on the terminal's key, and how
+/// the command before it ended and how long it ran (milliseconds).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mark {
+    pub redo: bool,
+    pub status: Option<i32>,
+    pub ms: Option<u64>,
+}
+
+impl Mark {
+    pub fn uri(&self) -> String {
+        let mut parts = Vec::new();
+        if self.redo {
+            parts.push("redo".to_owned());
+        }
+        parts.extend(self.status.map(|s| format!("status={s}")));
+        parts.extend(self.ms.map(|ms| format!("ms={ms}")));
+        if parts.is_empty() { PROMPT.to_owned() } else { format!("{PROMPT}?{}", parts.join("&")) }
+    }
+}
+
+/// A link's mark when it is a prompt's.
+pub fn mark(uri: &str) -> Option<Mark> {
+    let rest = uri.strip_prefix(PROMPT)?;
+    let query = match rest.strip_prefix('?') {
+        Some(q) => q,
+        None if rest.is_empty() => "",
+        None => return None,
+    };
+    let mut mark = Mark::default();
+    for part in query.split('&') {
+        match part.split_once('=') {
+            Some(("status", v)) => mark.status = v.parse().ok(),
+            Some(("ms", v)) => mark.ms = v.parse().ok(),
+            _ => mark.redo |= part == "redo",
+        }
+    }
+    Some(mark)
 }
 
 impl Scan {
@@ -105,8 +146,19 @@ impl Scan {
                 if self.prompt {
                     out.extend_from_slice(PROMPT_END);
                 }
+                if rest.starts_with('C') {
+                    self.ran = Some(std::time::Instant::now());
+                }
+                if rest.starts_with('D') {
+                    let status = rest.split(';').nth(1).and_then(|s| s.parse().ok());
+                    let ms = self.ran.take().map(|t| t.elapsed().as_millis() as u64);
+                    self.ended = Some((status, ms));
+                }
                 if open {
-                    out.extend_from_slice(if rest.split(';').any(|p| p == "redo") { PROMPT_REDO_START } else { PROMPT_START });
+                    let (status, ms) = self.ended.take().unwrap_or_default();
+                    let mark = Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms };
+                    out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", mark.uri()).as_bytes());
+                    self.ran = None;
                 }
                 self.prompt = open;
             }
@@ -321,5 +373,18 @@ mod tests {
         assert_eq!(found, [], "no drive");
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
         assert_eq!(String::from_utf8_lossy(&out), "\x1b]8;id=prompt;subline-terminal:prompt\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
+    }
+
+    #[test]
+    fn the_next_prompts_mark_tells_how_the_command_ended() {
+        let (out, _) = scan(&[b"\x1b]133;A;redo\x07$ \x1b]133;B\x07false\r\n\x1b]133;C\x07", b"\x1b]133;D;1\x07\x1b]133;A;redo\x07$ \x1b]133;B\x07"]);
+        let text = String::from_utf8_lossy(&out);
+        let uris: Vec<&str> = text.split("\x1b]8;id=prompt;").skip(1).map(|t| t.split('\x1b').next().unwrap()).collect();
+        assert_eq!(uris[0], "subline-terminal:prompt?redo");
+        let second = mark(uris[1]).unwrap();
+        assert!(second.redo && second.status == Some(1) && second.ms.is_some(), "{}", uris[1]);
+        assert_eq!(mark("subline-terminal:prompt"), Some(Mark::default()));
+        assert_eq!(mark("subline-terminal:prompter"), None);
+        assert_eq!(mark(&Mark { redo: false, status: Some(0), ms: Some(5) }.uri()), Some(Mark { redo: false, status: Some(0), ms: Some(5) }));
     }
 }

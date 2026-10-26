@@ -608,6 +608,31 @@ fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
 }
 
 #[test]
+fn the_command_history_tells_how_each_command_ended_and_goes_to_it() {
+    let Some(mut rig) = Rig::start_without_keyboard("history") else { return };
+    rig.configure("[window]\ntopbar = true\n");
+    let win = rig.open(&["new", "history"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.type_text("seq 1 80; false\n");
+    win.until("the output", |s| Win::has_line(s, "80") && Win::at_prompt(s));
+    rig.type_text("echo done\n");
+    win.until("done", |s| Win::has_line(s, "done") && Win::at_prompt(s));
+    rig.chord(&[key::CTRL, key::SHIFT, key::H]);
+    let s = win.until("both commands", |s| s["commands"][0].as_array().is_some_and(|r| r.len() == 2));
+    let rows: Vec<String> = s["commands"][0].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_owned()).collect();
+    assert!(rows[0].starts_with("✗1 seq 1 80; false") && rows[1].starts_with("✓ echo done"), "{rows:?}");
+    assert_eq!(s["commands"][1], 0, "the newest chosen");
+    rig.shot("history");
+    rig.chord(&[key::ESC]);
+    let s = win.until("closed", |s| s["commands"].is_null());
+    rig.tap(top_button(&s, "🕘"));
+    let s = win.until("from the topbar", |s| s["commands"][0].as_array().is_some_and(|r| r.len() == 2));
+    let r = &s["commands"][2][0];
+    rig.tap((f(&r[0]) + 4.0, f(&r[1]) + f(&r[3]) / 2.0));
+    win.until("gone back to the first command", |s| s["commands"].is_null() && s["offset"].as_u64() > Some(0) && Win::lines(s)[0].contains("seq 1 80"));
+}
+
+#[test]
 fn a_title_bar_of_its_own_when_asked_and_its_button_closes() {
     let Some(mut rig) = Rig::start("bar") else { return };
     rig.configure("[window]\ndecorations = \"client\"\n");

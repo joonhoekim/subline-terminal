@@ -41,6 +41,7 @@ pub enum Action {
     /// The nth session of the list, from 1.
     GoTo(u8),
     Palette,
+    History,
 }
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
@@ -85,6 +86,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
     (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
     (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it", &["Ctrl+Shift+P"]),
+    (Action::History, "history", "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)", &["Ctrl+Shift+H"]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &[]),
     (Action::GoTo(2), "session-2", "The second", &[]),
     (Action::GoTo(3), "session-3", "The third", &[]),
@@ -139,6 +141,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
     (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
     (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it", &["Ctrl+Shift+P", "Cmd+Shift+P"]),
+    (Action::History, "history", "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)", &["Ctrl+Shift+H", "Cmd+Shift+H"]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Cmd+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Cmd+3"]),

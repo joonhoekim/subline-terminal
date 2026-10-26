@@ -142,6 +142,9 @@ pub struct Words {
     pub kind_session: &'static str,
     pub kind_setting: &'static str,
     pub kind_theme: &'static str,
+    pub history_title: fn(usize) -> String,
+    pub history_keys: &'static str,
+    pub running: &'static str,
     /// What an action does, as the command palette lists it.
     pub action: fn(Action) -> &'static str,
 }
@@ -306,7 +309,11 @@ pub static KO: Words = Words {
         Action::NewSession => "새 세션",
         Action::GoTo(_) => "n번째 세션",
         Action::Palette => "command palette",
+        Action::History => "명령 기록",
     },
+    history_title: |n| format!("명령 기록 · {n}개"),
+    history_keys: "↑↓ 고르기 · ⏎ 가기 · ^C 출력 복사 · Esc 닫기",
+    running: "도는 중",
 };
 
 pub static EN: Words = Words {
@@ -443,7 +450,11 @@ pub static EN: Words = Words {
         Action::NewSession => "New session",
         Action::GoTo(_) => "The nth session",
         Action::Palette => "Command palette",
+        Action::History => "Command history",
     },
+    history_title: |n| format!("Command history · {n}"),
+    history_keys: "↑↓ choose · ⏎ go · ^C copy the output · Esc close",
+    running: "running",
 };
 
 pub static JA: Words = Words {
@@ -580,7 +591,11 @@ pub static JA: Words = Words {
         Action::NewSession => "新しいセッション",
         Action::GoTo(_) => "n番目のセッション",
         Action::Palette => "コマンドパレット",
+        Action::History => "コマンド履歴",
     },
+    history_title: |n| format!("コマンド履歴 · {n}件"),
+    history_keys: "↑↓ 選ぶ · ⏎ 移動 · ^C 出力をコピー · Esc 閉じる",
+    running: "実行中",
 };
 
 #[cfg(test)]

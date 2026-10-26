@@ -57,6 +57,9 @@ pub struct State {
     /// The command palette: what is typed, the words of the rows shown (the chosen one's place in
     /// what is found) and where the first is, logical pixels.
     pub palette: Option<(String, Vec<String>, usize, (f32, f32, f32, f32))>,
+    /// The command history shown: each row's words (the newest last), the chosen one's place
+    /// in the history (0 the newest), and where each row is, logical pixels.
+    pub commands: Option<(Vec<String>, usize, Vec<(f32, f32, f32, f32)>)>,
     /// The line along the pane's bottom: its words, and where it is in logical pixels.
     pub context: Option<(String, (f32, f32, f32, f32))>,
     pub copied: Option<String>,
@@ -138,6 +141,12 @@ impl View {
                 let rows = self.palette_rows().unwrap_or_default();
                 let at = rows.first().map_or((0.0, 0.0, 0.0, 0.0), |(_, l)| logical(l[0].rect, self.scale));
                 (c.query.clone(), rows.iter().map(|(_, l)| l[1].text.clone()).collect(), c.selected, at)
+            }),
+            commands: self.history.as_ref().map(|h| {
+                let rows = self.history_rows().unwrap_or_default();
+                let mut rows: Vec<_> = rows.iter().map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, self.scale))).collect();
+                rows.reverse();
+                (rows.iter().map(|r| r.0.clone()).collect(), h.selected, rows.iter().map(|r| r.1).collect())
             }),
             context: self.context_line().map(|l| (l[1].text.clone(), logical(l[0].rect, self.scale))),
             menu: self.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, self.scale))).collect()),

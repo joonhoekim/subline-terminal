@@ -15,7 +15,7 @@ pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -120,6 +120,8 @@ pub enum Request {
     /// The attached session's history goes, and the screen above its prompt (or above the
     /// cursor's line while a program runs) with it; a full-screen program's screen stays.
     ClearHistory,
+    /// The commands typed at the attached session's prompts.
+    History,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +172,20 @@ pub enum Notice {
         title: String,
         body: String,
     },
+    /// What [`Request::History`] asked for, the newest first.
+    History(Vec<Command>),
+}
+
+/// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),
+/// what was typed, and once the next prompt came, how it ended and how long it ran
+/// (milliseconds) when the shell told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Command {
+    pub line: usize,
+    pub text: String,
+    pub status: Option<i32>,
+    pub ms: Option<u64>,
+    pub done: bool,
 }
 
 /// What [`Request::RedrawPrompts`] did, by session name.
@@ -436,15 +452,17 @@ pub mod kitty {
 /// (OSC 7) for jumping between commands and opening new windows there; the prompt itself from
 /// `subline-terminal prompt` (the settings' prompt.theme), or as bash had it when that says
 /// nothing ("shell"); the last command's status and time for it; a key ([`REDRAW`]) to draw
-/// the prompt again.
-pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 2 ]; then
+/// the prompt again; where a command starts and how it ended (133 C, D).
+pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 3 ]; then
     # Over an older integration: its hooks stay, the functions are redefined.
     if [ -z "${__st_on:-}" ]; then
         __st_own=$PS1
         PS0='${PS1:$((__st_t0=${EPOCHREALTIME/./}, 0)):0}'"${PS0:-}"
         PROMPT_COMMAND="__st_status${PROMPT_COMMAND:+;$PROMPT_COMMAND};__st_prompt"
     fi
-    __st_on=2
+    # A command starts: its mark, before what it writes.
+    [[ ${PS0:-} == *'133;C'* ]] || PS0='\e]133;C\a'"${PS0:-}"
+    __st_on=3
     __st_bin=${SUBLINE_TERMINAL_BIN:-subline-terminal}
     __st_status() {
         __st_s=$?
@@ -452,6 +470,7 @@ pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st
         if [ -n "${__st_t0:-}" ]; then
             __st_d=$(( (${EPOCHREALTIME/./} - __st_t0) / 1000 ))
             __st_t0=
+            printf '\e]133;D;%s\a' "$__st_s"
         fi
         printf '\e]7;file://%s%s\a' "${HOSTNAME:-}" "${PWD// /%20}"
         return $__st_s

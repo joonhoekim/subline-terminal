@@ -709,6 +709,24 @@ fn cols() -> Vec<u8> {
     line("tput cols", "powershell -NoProfile -Command [Console]::WindowWidth")
 }
 
+#[test]
+fn the_history_has_the_commands_typed_and_how_each_ended() {
+    let daemon = Daemon::start("history");
+    let mut a = attached(&daemon, "a");
+    a.send(Request::Input(printf(&daemon, "\\e]133;A\\a$ \\e]133;B\\amake\\r\\n\\e]133;C\\aboom\\r\\n\\e]133;D;2\\a\\e]133;A\\a$ \\e]133;B\\als -l\\r\\n\\e]133;C\\a")));
+    let history = wait("the history", || {
+        a.send(Request::History);
+        let h = a.until("the history", |n| match n {
+            Notice::History(h) => Some(h.clone()),
+            _ => None,
+        });
+        (h.len() == 2).then_some(h)
+    });
+    assert_eq!((history[0].text.as_str(), history[0].done), ("ls -l", false), "running: {history:?}");
+    assert_eq!((history[1].text.as_str(), history[1].status, history[1].done), ("make", Some(2), true));
+    assert!(history[1].ms.is_some() && history[1].line > history[0].line);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_list_tells_the_shells_folder_and_the_program_in_front() {

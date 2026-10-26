@@ -9,7 +9,7 @@ use alacritty_terminal::{
 };
 use subline_terminal_proto::Match;
 
-use crate::notes::{PROMPT, PROMPT_REDO};
+use crate::notes::{Mark, mark};
 
 /// At most this many matches are told.
 const MOST: usize = 10_000;
@@ -91,7 +91,7 @@ pub fn prompts<T>(term: &Term<T>, joined: bool) -> Vec<usize> {
     let cols = term.grid().columns();
     let units = units(term, joined);
     let marked = |(start, n): (Line, usize)| {
-        (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| h.uri() == PROMPT || h.uri() == PROMPT_REDO)))
+        (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some())))
     };
     (0..units.len()).filter(|&up| marked(units[units.len() - 1 - up])).collect()
 }
@@ -102,9 +102,54 @@ pub fn newest_prompt<T>(term: &Term<T>) -> Option<bool> {
     let cols = term.grid().columns();
     (0..lines(term)).find_map(|up| {
         (0..cols).find_map(|c| {
-            term.grid()[line(term, up)][Column(c)].hyperlink().filter(|h| h.uri() == PROMPT || h.uri() == PROMPT_REDO).map(|h| h.uri() == PROMPT_REDO)
+            term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).map(|m| m.redo)
         })
     })
+}
+
+/// The prompt's mark on row `up`, and what was typed after the prompt there (through the rows
+/// it wraps on to).
+fn prompt_row<T>(term: &Term<T>, up: usize) -> Option<(Mark, String)> {
+    let cols = term.grid().columns();
+    let mut found = None;
+    let mut typed = String::new();
+    let mut row = up;
+    loop {
+        for c in 0..cols {
+            let cell = &term.grid()[line(term, row)][Column(c)];
+            match cell.hyperlink().and_then(|h| mark(h.uri())) {
+                Some(m) => found = Some(m),
+                None if found.is_some() && !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) => typed.push(cell.c),
+                None => {}
+            }
+        }
+        if row == 0 || !wrapped(term, row) {
+            break;
+        }
+        row -= 1;
+    }
+    found.map(|m| (m, typed.trim().to_owned()))
+}
+
+/// The commands typed at the prompts, newest first: each prompt's line (as `prompts` counts it,
+/// joined or not), what was typed, and how it ended as the next prompt's mark tells.
+pub fn history<T>(term: &Term<T>, joined: bool) -> Vec<subline_terminal_proto::Command> {
+    let rows = prompts(term, false);
+    let lines = prompts(term, joined);
+    let marked: Vec<Option<(Mark, String)>> = rows.iter().map(|&up| prompt_row(term, up)).collect();
+    (0..rows.len())
+        .filter_map(|i| {
+            let (_, text) = marked[i].clone()?;
+            let after = if i == 0 { None } else { marked[i - 1].as_ref().map(|(m, _)| *m) };
+            (!text.is_empty()).then(|| subline_terminal_proto::Command {
+                line: lines.get(i).copied().unwrap_or(rows[i]),
+                text,
+                status: after.and_then(|m| m.status),
+                ms: after.and_then(|m| m.ms),
+                done: after.is_some(),
+            })
+        })
+        .collect()
 }
 
 /// Line `below` up from the bottom as rows: itself, or the lowest row of that joined line.
