@@ -79,7 +79,8 @@ impl Daemon {
     }
 
     fn client(&self) -> Client {
-        let mut stream = Stream::connect(self.dir.join("sock")).unwrap();
+        // The socket file is there between bind and listen.
+        let mut stream = wait("the daemon listening", || Stream::connect(self.dir.join("sock")).ok());
         stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
         proto::write(&mut stream, &Request::Hello { version: proto::VERSION }).unwrap();
         let mut client = Client { stream, screen: None, notices: Vec::new() };
