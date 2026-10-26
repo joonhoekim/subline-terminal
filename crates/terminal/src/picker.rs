@@ -79,16 +79,21 @@ pub struct Picker {
 }
 
 /// What is being typed on the search line: the new name, or the search.
-fn editing_now(p: &Picker) -> &str {
-    p.renaming.as_ref().map_or(&p.query, |(_, t)| t)
-}
-
 /// Said of a name another session has.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
     Session(usize),
     New,
+}
+
+/// What the list says along the pane's bottom: a refusal or a question, a name being typed and
+/// why it cannot be, or its keys.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Say {
+    Alarm(String),
+    Typing { label: &'static str, text: String, why: Option<String> },
+    Keys(&'static str),
 }
 
 /// What a press on a cell does.
@@ -541,13 +546,11 @@ impl Picker {
     /// (the keys come to it).
     pub fn side_screen(&self, cols: u16, rows: u16, focused: bool) -> Screen {
         let canvas = self.side(cols, rows, focused);
-        let editing = editing_now(self);
-        let label = if self.renaming.is_some() { t().new_name } else { t().search };
         let cursor = Cursor {
-            col: (1 + width(label) + width(editing)).min(canvas.cols - 2) as u16,
+            col: (1 + width(t().search) + width(&self.query)).min(canvas.cols - 2) as u16,
             row: 1,
             shape: CursorShape::Beam,
-            visible: focused,
+            visible: focused && self.renaming.is_none(),
             blinking: false,
         };
         Screen {
@@ -583,29 +586,16 @@ impl Picker {
         if col + 2 + width(&count) < end - 3 {
             c.put(0, end - 4 - width(&count), end, &count, DIM, Color::Background, 0);
         }
-        let editing = editing_now(self);
-        if let Some(error) = &self.error {
-            c.put(1, 1, end, &fit(error, end - 2), RED, Color::Background, flags::BOLD);
-        } else if self.confirm.is_some() {
-            c.put(1, 1, end, &fit(t().sure, end - 2), RED, Color::Background, flags::BOLD);
-        } else if self.confirm_all {
-            let n = self.others().len();
-            let what = if self.current.is_some() { (t().end_others)(n) } else { (t().end_all)(n) };
-            c.put(1, 1, end, &fit(&format!("{what}{}", t().end_others_hint), end - 2), RED, Color::Background, flags::BOLD);
-        } else if focused || !editing.is_empty() {
-            let label = if self.renaming.is_some() { t().new_name } else { t().search };
-            let col = c.put(1, 1, end, label, if self.renaming.is_some() { YELLOW } else { ACCENT }, Color::Background, flags::BOLD);
-            let col = c.put(1, col, end, editing, Color::Foreground, Color::Background, 0);
-            if let Some(why) = &self.line_error {
-                c.put(1, col + 1, end, &fit(&format!("⚠ {why}"), end.saturating_sub(col + 2)), RED, Color::Background, 0);
-            }
+        if focused || !self.query.is_empty() {
+            let col = c.put(1, 1, end, t().search, ACCENT, Color::Background, flags::BOLD);
+            c.put(1, col, end, &self.query, Color::Foreground, Color::Background, 0);
         } else {
             c.put(1, 1, end, &fit(t().side_hint, end - 2), DIM, Color::Background, 0);
         }
         c.put(2, 0, end, &"─".repeat(end), DIM, Color::Background, 0);
         let items = self.items();
         let selected = self.selected.min(items.len() - 1);
-        let (top, bottom) = (3, rows - 1);
+        let (top, bottom) = (3, rows);
         let room = ((bottom - top) / 2).max(1);
         let first = match self.side_top {
             Some(t) => t.min(items.len().saturating_sub(room)),
@@ -666,9 +656,29 @@ impl Picker {
             c.hit(r, 0, end, Hit::Item(k));
             c.hit(r + 1, 0, end, Hit::Item(k));
         }
-        let hint = if focused { t().side_keys } else { "" };
-        c.put(rows - 1, 1, end, &fit(hint, end - 2), DIM, Color::Background, 0);
         c
+    }
+
+    /// What the list says along the pane's bottom while it has the keys.
+    pub fn say(&self) -> Say {
+        if let Some(error) = &self.error {
+            return Say::Alarm(error.clone());
+        }
+        if self.confirm.is_some() {
+            return Say::Alarm(t().sure.into());
+        }
+        if self.confirm_all {
+            let n = self.others().len();
+            let what = if self.current.is_some() { (t().end_others)(n) } else { (t().end_all)(n) };
+            return Say::Alarm(format!("{what}{}", t().end_others_hint));
+        }
+        if let Some((_, typed)) = &self.renaming {
+            return Say::Typing { label: t().new_name, text: typed.clone(), why: self.line_error.clone() };
+        }
+        match &self.line_error {
+            Some(why) => Say::Alarm(format!("⚠ {why}")),
+            None => Say::Keys(t().side_keys),
+        }
     }
 
     fn draw(&self, cols: u16, rows: u16) -> Canvas<Hit> {
@@ -755,7 +765,7 @@ mod tests {
     fn ending_is_asked_twice_and_renaming_edits_the_name() {
         let mut p = picker();
         assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
-        assert!(side(&p)[1].contains("정말? 한 번 더"));
+        assert_eq!(p.say(), Say::Alarm("정말? 한 번 더".into()));
         assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::Kill("main".into())));
         key(&mut p, Keysym::r, Some("\u{12}"), true, false);
         key(&mut p, Keysym::BackSpace, None, false, false);
@@ -768,7 +778,7 @@ mod tests {
     fn ending_all_the_others_is_asked_twice_and_any_other_key_calls_it_off() {
         let mut p = picker();
         assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None);
-        assert!(side(&p)[1].contains("세션 2개"), "{:?}", side(&p));
+        assert!(matches!(p.say(), Say::Alarm(a) if a.contains("세션 2개")), "{:?}", p.say());
         key(&mut p, Keysym::Down, None, false, false);
         assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None, "asked again after Down");
         assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillOthers(vec!["old".into(), "build".into()])));
@@ -833,9 +843,9 @@ mod tests {
         let mut p = Picker::default();
         p.set_sessions((0..3).map(|i| session(&format!("s{i}"), 0, None)).collect());
         p.error("the name \"s1\" is taken".into());
-        assert!(side(&p)[1].contains("is taken"));
+        assert!(matches!(p.say(), Say::Alarm(a) if a.contains("is taken")));
         assert_eq!(key(&mut p, Keysym::Down, None, false, false), None);
-        assert!(!side(&p)[1].contains("is taken"));
+        assert!(matches!(p.say(), Say::Keys(_)));
         assert_eq!(p.selected, 0, "the key only put it away");
     }
 
@@ -848,18 +858,19 @@ mod tests {
         }
         typing(&mut p, "build");
         assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), None, "taken, refused here");
-        let line = side(&p)[1].clone();
-        assert!(line.contains("새 이름 › build") && line.contains("같은 이"), "{line}");
+        let Say::Typing { text, why, .. } = p.say() else { panic!("{:?}", p.say()) };
+        assert!(text == "build" && why.is_some_and(|w| w.contains("같은 이")));
         typing(&mut p, "2");
-        assert!(!side(&p)[1].contains("같은 이"), "gone as it is mended");
+        assert!(matches!(p.say(), Say::Typing { why: None, .. }), "gone as it is mended");
         assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::Rename { from: "main".into(), to: "build2".into() }));
         // The daemon refuses it after all: back as typed.
         p.error("the name \"build2\" is taken or empty".into());
-        assert!(side(&p)[1].contains("새 이름 › build2"));
+        assert!(matches!(p.say(), Say::Typing { text, .. } if text == "build2"));
         key(&mut p, Keysym::Escape, None, false, false);
         // A new session of a name taken is refused beside the search, which stays.
         typing(&mut p, "old");
         assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), None);
         assert!(side(&p)[1].contains("찾기 › old"));
+        assert!(matches!(p.say(), Say::Alarm(a) if a.starts_with("⚠")));
     }
 }

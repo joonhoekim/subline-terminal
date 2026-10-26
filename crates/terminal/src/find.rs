@@ -11,13 +11,14 @@ pub struct Find {
 }
 
 impl Find {
-    pub fn label(&self) -> String {
+    /// The bar's words, with what the input method is composing after the query.
+    pub fn label(&self, preedit: &str) -> String {
         let count = match (self.query.is_empty(), self.matches.len()) {
             (true, _) => String::new(),
             (false, 0) => crate::lang::t().find_none.into(),
             (false, n) => format!("  {}/{n}", self.current + 1),
         };
-        (crate::lang::t().find_label)(&self.query, &count)
+        (crate::lang::t().find_label)(&format!("{}{preedit}", self.query), &count)
     }
 
     pub fn shown(&self) -> Option<Match> {
@@ -63,6 +64,7 @@ mod tests {
             scrolled: 0,
         };
         assert_eq!(f.on_screen(&screen), [(2, 0, 0, true)]);
-        assert_eq!(f.label(), "찾기: x▏  2/3");
+        assert_eq!(f.label(""), "찾기: x▏  2/3");
+        assert_eq!(f.label("한"), "찾기: x한▏  2/3");
     }
 }

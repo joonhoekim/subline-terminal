@@ -449,6 +449,22 @@ impl View {
     }
 }
 
+/// What the context line says, and the words before where typing goes when it takes it.
+struct Context {
+    words: String,
+    right: String,
+    tone: Tone,
+    caret: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tone {
+    Plain,
+    Look,
+    Alarm,
+    Ended,
+}
+
 impl View {
     fn send(&mut self, request: Request) {
         if proto::write(&mut self.daemon, &request).is_err() {
@@ -620,21 +636,49 @@ impl View {
         Some(Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true, alpha: 1.0 })
     }
 
-    /// The line along the pane's bottom: what has the keys for a moment (finding), else the
-    /// session looked at from the list, or the session shown ended. The bar, its words, and
-    /// at the right the keys or the button.
-    fn context_line(&self) -> Option<Vec<Label>> {
+    /// What the line along the pane's bottom says: what has the keys for a moment (finding,
+    /// the list's refusals, questions and a name being typed), else the session looked at from
+    /// the list, the list's keys, or the session shown ended.
+    fn context(&self) -> Option<Context> {
         if self.picker.is_some() {
             return None;
         }
         let t = lang::t();
+        let preedit = self.preedit.as_str();
+        if let Some(find) = &self.find {
+            let words = find.label(preedit);
+            let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
+            return Some(Context { words, right: t.find_keys.into(), tone: Tone::Plain, caret: Some(caret) });
+        }
+        let say = (self.side_focus && self.side_shown() > 0).then(|| self.list.say());
+        match say {
+            Some(picker::Say::Alarm(words)) => return Some(Context { words, right: String::new(), tone: Tone::Alarm, caret: None }),
+            Some(picker::Say::Typing { label, text, why }) => {
+                let caret = format!("{label}{text}");
+                let words = format!("{caret}{preedit}▏");
+                return Some(Context { words, right: why.map(|w| format!("⚠ {w}")).unwrap_or_default(), tone: Tone::Plain, caret: Some(caret) });
+            }
+            _ => {}
+        }
+        if let Some((name, _)) = &self.browse {
+            return Some(Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None });
+        }
+        if let Some(picker::Say::Keys(keys)) = say {
+            return Some(Context { words: keys.into(), right: String::new(), tone: Tone::Plain, caret: None });
+        }
+        let code = self.ended?;
+        Some(Context { words: (t.ended_bar)(code), right: t.dismiss.into(), tone: Tone::Ended, caret: None })
+    }
+
+    /// The context line: the bar, its words, and at the right the keys, why, or the button.
+    fn context_line(&self) -> Option<Vec<Label>> {
+        let Context { words, right, tone, .. } = self.context()?;
         let p = &self.palette;
         let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
-        let (text, right, button, bg, fg) = match (&self.find, &self.browse, self.ended) {
-            (Some(find), _, _) => (find.label(), t.find_keys.to_owned(), false, shade(p.background, 0.12), p.foreground),
-            (None, Some((name, _)), _) => ((t.browse_bar)(name), String::new(), false, p.cursor, p.background),
-            (None, None, Some(code)) => ((t.ended_bar)(code), t.dismiss.to_owned(), true, p.rgb(proto::Color::Indexed(1)), p.background),
-            _ => return None,
+        let (bg, fg) = match tone {
+            Tone::Plain => (shade(p.background, 0.12), p.foreground),
+            Tone::Look => (p.cursor, p.background),
+            Tone::Alarm | Tone::Ended => (p.rgb(proto::Color::Indexed(1)), p.background),
         };
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
         let (bw, bh) = self.buffer_size();
@@ -644,19 +688,44 @@ impl View {
         let rect = (left, bh as f32 - h - pad, bw as f32 - left - pad, h);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let right_w = if right.is_empty() { 0.0 } else { width(&right) + 2.0 * cw };
-        let text_w = (width(&text) + 2.0 * cw).min(rect.2 - right_w).max(0.0);
+        let text_w = (width(&words) + 2.0 * cw).min(rect.2 - right_w).max(0.0);
         let mut out = vec![
             Label { text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },
-            Label { text, rect: (rect.0, rect.1, text_w, h), bg, fg, bold: true, alpha: 0.0 },
+            Label { text: words, rect: (rect.0, rect.1, text_w, h), bg, fg, bold: true, alpha: 0.0 },
         ];
         if right_w > 0.0 && right_w + text_w <= rect.2 {
-            out.push(if button {
-                Label { text: right, rect: (rect.0 + rect.2 - right_w - cw, rect.1 + 0.2 * h, right_w, 0.6 * h), bg: p.background, fg: p.foreground, bold: true, alpha: 1.0 }
-            } else {
-                Label { text: right, rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 }
+            out.push(match tone {
+                Tone::Ended => Label {
+                    text: right,
+                    rect: (rect.0 + rect.2 - right_w - cw, rect.1 + 0.2 * h, right_w, 0.6 * h),
+                    bg: p.background,
+                    fg: p.foreground,
+                    bold: true,
+                    alpha: 1.0,
+                },
+                _ if right.starts_with('⚠') => Label {
+                    text: right,
+                    rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h),
+                    bg,
+                    fg: p.rgb(proto::Color::Indexed(1)),
+                    bold: true,
+                    alpha: 0.0,
+                },
+                _ => Label { text: right, rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 },
             });
         }
         Some(out)
+    }
+
+    /// Where the input method composes when the context line takes what is typed, surface
+    /// pixels.
+    fn context_caret(&self) -> Option<(i32, i32, i32, i32)> {
+        let caret = self.context()?.caret?;
+        let line = self.context_line()?;
+        let (cw, s) = (self.fonts.cell_width, self.scale as f32);
+        let x = line[0].rect.0 + cw * (1.0 + unicode_width::UnicodeWidthStr::width(caret.as_str()) as f32);
+        let y = line[0].rect.1 + (line[0].rect.3 - self.fonts.cell_height) / 2.0;
+        Some(((x / s) as i32, (y / s) as i32, (cw / s) as i32, (self.fonts.cell_height / s) as i32))
     }
 
     /// Rows of the session the context line lies over.
@@ -670,7 +739,7 @@ impl View {
         if !self.inside(at, line[0].rect) {
             return false;
         }
-        if self.ended.is_some() && self.find.is_none() && self.browse.is_none() && line.get(2).is_some_and(|b| self.inside(at, b.rect)) {
+        if self.context().is_some_and(|c| c.tone == Tone::Ended) && line.get(2).is_some_and(|b| self.inside(at, b.rect)) {
             self.dismiss();
         }
         true
@@ -707,11 +776,7 @@ impl View {
 
     fn labels(&self) -> Vec<Label> {
         let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
-        bar.chain(self.scrollbar_labels())
-            .chain(self.badge())
-            .chain(self.context_line().into_iter().flatten())
-            .chain(self.menu_labels())
-            .collect()
+        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).collect()
     }
 
     fn menu_labels(&self) -> Vec<Label> {
@@ -1006,7 +1071,13 @@ impl View {
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
         let side_keys = self.side_focus && self.side_shown() > 0 && self.picker.is_none();
-        if let Some(c) = self.screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.offset == 0 && !side_keys) {
+        let caret = self.context_caret();
+        if let Some(rect) = caret {
+            if self.ime_cursor != Some(rect) {
+                self.ime_cursor = Some(rect);
+                self.out.push(Effect::ImeCursor(rect));
+            }
+        } else if let Some(c) = self.screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.offset == 0 && !side_keys) {
             let s = self.scale as f32;
             let x = (layout.origin.0 + c.col as f32 * layout.cell.0) / s;
             let above = self.screen.as_ref().map_or(0.0, |s| s.above as f32);
@@ -1033,7 +1104,7 @@ impl View {
         let side_cols = self.side_shown();
         let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.list.side_screen(side_cols as u16, grid.rows, self.side_focus)));
         // The sidebar has the keys: the input method composes on its search line.
-        if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys) {
+        if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys && caret.is_none()) {
             let (s, (ox, oy), l) = (self.scale as f32, self.side_origin(), self.base_layout());
             let rect = (((ox + c.col as f32 * l.cell.0) / s) as i32, ((oy + c.row as f32 * l.cell.1) / s) as i32, (l.cell.0 / s) as i32, (l.cell.1 / s) as i32);
             if self.ime_cursor != Some(rect) {
@@ -1078,12 +1149,12 @@ impl View {
             layout,
             focused,
             cursor_on,
-            preedit: if side_keys { "" } else { &self.preedit },
+            preedit: if side_keys || caret.is_some() { "" } else { &self.preedit },
             selected,
             found: &found,
             view,
             labels: &labels,
-            side: side.as_ref().map(|s| (s, side_layout, if side_keys { self.preedit.as_str() } else { "" }, over)),
+            side: side.as_ref().map(|s| (s, side_layout, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),
         };
         let frame = scene::build(atlas, texture, &mut self.fonts, &self.palette, &content);
         self.frames += 1;

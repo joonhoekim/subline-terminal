@@ -397,16 +397,22 @@ fn ctrl_shift_w_closes_the_window_and_leaves_the_session() {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
-fn ctrl_shift_r_renames_the_session() {
-    let Some((rig, win)) = shell("before") else { return };
+fn ctrl_shift_r_renames_the_session_on_the_line_along_the_bottom() {
+    let Some(mut rig) = Rig::start("before") else { return };
+    rig.configure("[sessions]\nsidebar = true");
+    let win = rig.open(&["new", "before"]);
+    win.until("the prompt", Win::at_prompt);
     rig.chord(&[key::CTRL, key::SHIFT, key::R]);
-    win.until("the picker, renaming", |s| s["picker"].as_array().is_some_and(|r| r.iter().any(|r| r.as_str().unwrap().contains("새 이름 › before"))));
+    let s = win.until("renaming on the line", |s| s["context"][0].as_str().is_some_and(|w| w.starts_with("새 이름 › before")));
+    rig.shot("rename");
+    assert!(s["side_focus"] == true, "the list has the keys");
     for _ in 0.."before".len() {
         rig.chord(&[key::BACKSPACE]);
     }
     rig.type_text("after\n");
     rig::wait("the new name", || rig.cli(&["ls"]).lines().any(|l| l.starts_with("after\t")).then_some(()));
+    let s = win.until("the list's keys on the line", |s| s["context"][0].as_str().is_some_and(|w| w.starts_with("Esc")));
+    assert!(!Win::lines(&s).is_empty());
 }
 
 #[test]

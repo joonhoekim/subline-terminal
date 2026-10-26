@@ -67,6 +67,14 @@ fn screen(rows: &[&str], modes: Modes) -> Screen {
     Screen { cols: cols as u16, rows: rows.len() as u16, cells: canvas.cells, cursor, modes, offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 }
 }
 
+/// An atlas texture that keeps nothing.
+struct Nowhere;
+
+impl scene::Texture for Nowhere {
+    fn upload(&mut self, _: i32, _: i32, _: i32, _: i32, _: &[u8]) {}
+    fn clear(&mut self) {}
+}
+
 fn key(c: char) -> Key {
     Key { keysym: Keysym::new(c as u32), utf8: Some(c.to_string()) }
 }
@@ -151,12 +159,6 @@ fn a_hold_after_the_finger_moved_or_went_selects_nothing() {
 
 #[test]
 fn a_frame_tells_the_input_method_where_the_cursor_is_once() {
-    #[derive(Default)]
-    struct Nowhere;
-    impl scene::Texture for Nowhere {
-        fn upload(&mut self, _: i32, _: i32, _: i32, _: i32, _: &[u8]) {}
-        fn clear(&mut self) {}
-    }
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
     let mut atlas = scene::Atlas::default();
@@ -477,11 +479,6 @@ fn beside_the_list_the_wheel_turns_it_and_the_input_method_follows_the_keys() {
     rig.view.list.side_screen(28, rig.view.full_grid().rows, false);
     assert!(rig.view.list.side_first.get() > 0, "turned down");
 
-    struct Nowhere;
-    impl scene::Texture for Nowhere {
-        fn upload(&mut self, _: i32, _: i32, _: i32, _: i32, _: &[u8]) {}
-        fn clear(&mut self) {}
-    }
     let mut atlas = scene::Atlas::default();
     rig.view.frame(&mut atlas, &mut Nowhere);
     rig.view.effects();
@@ -506,4 +503,31 @@ fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
     rig.view.effects();
     rig.view.open("https://example.com");
     assert_eq!(opened(&mut rig.view), 0);
+}
+
+#[test]
+fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed() {
+    let mut rig = beside_sidebar(&["other"]);
+    let words = |rig: &Rig| rig.view.context().map(|c| c.words);
+    assert_eq!(words(&rig), None);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    assert_eq!(words(&rig).as_deref(), Some(lang::t().side_keys));
+    rig.view.key(&Key { keysym: Keysym::r, utf8: Some("\u{12}".into()) });
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.key(&key('2'));
+    rig.view.input_method("한".into(), None);
+    assert_eq!(words(&rig), Some(format!("{}s2한▏", lang::t().new_name)));
+    let caret = rig.view.context_caret().expect("typed on the line");
+    let line = rig.view.context_line().unwrap()[0].rect;
+    assert!(caret.1 as f32 >= line.1 / 2.0 && caret.0 as f32 > line.0 / 2.0, "{caret:?} on {line:?}");
+    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::ImeCursor(r) if *r == caret)), "the input method composes there");
+    rig.view.input_method(String::new(), None);
+    press_key(&mut rig, Keysym::Escape);
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    rig.view.key(&Key { keysym: Keysym::x, utf8: Some("\u{18}".into()) });
+    let c = rig.view.context().unwrap();
+    assert!(c.tone == super::Tone::Alarm && c.words == lang::t().sure, "{:?}", c.words);
 }
