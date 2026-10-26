@@ -449,6 +449,31 @@ impl View {
     }
 }
 
+/// The topbar: its background and words, then its buttons.
+struct Topbar {
+    words: Vec<Label>,
+    buttons: Vec<(TopButton, Label)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TopButton {
+    Sidebar,
+    Find,
+    More,
+    Close,
+}
+
+impl TopButton {
+    fn glyph(self) -> &'static str {
+        match self {
+            Self::Sidebar => "≡",
+            Self::Find => "🔍",
+            Self::More => "⋯",
+            Self::Close => "×",
+        }
+    }
+}
+
 /// What the context line says, and the words before where typing goes when it takes it.
 struct Context {
     words: String,
@@ -745,37 +770,91 @@ impl View {
         true
     }
 
-    /// The title bar the window draws itself with `window.decorations = "client"`, buffer pixels.
+    /// The topbar's height, buffer pixels: none when it is off and the window manager draws
+    /// the title bar.
     fn bar_height(&self) -> f32 {
-        match self.config.decorations {
-            config::Decorations::Client => (BAR * self.scale as f32).max(self.fonts.cell_height * 1.4).round(),
-            config::Decorations::None => 0.0,
+        if self.config.topbar || self.config.decorations == config::Decorations::Client {
+            (BAR * self.scale as f32).max(self.fonts.cell_height * 1.4).round()
+        } else {
+            0.0
         }
     }
 
-    /// The title bar and its close button.
-    fn bar(&self) -> Option<(Label, Label)> {
+    /// The session shown as the list has it.
+    fn shown_info(&self) -> Option<&proto::SessionInfo> {
+        self.list.sessions.iter().find(|s| s.name == self.name)
+    }
+
+    /// The topbar: the session's name, folder, the program in front and how it stands, the
+    /// other sessions' marks while the list is folded away, and the buttons; buffer pixels.
+    fn topbar(&self) -> Option<Topbar> {
         let h = self.bar_height();
         if h == 0.0 {
             return None;
         }
         let (w, _) = self.buffer_size();
+        let w = w as f32;
         let p = &self.palette;
         let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
-        let title = Label {
-            text: self.window_title.clone(),
-            rect: (0.0, 0.0, w as f32 - h, h),
-            bg: shade(p.background, 0.08),
-            fg: p.foreground,
-            bold: false,
-            alpha: 1.0,
+        let bg = shade(p.background, 0.08);
+        let dim = shade(p.background, 0.55);
+        let cw = self.fonts.cell_width;
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let button = |at: f32, which: TopButton| (which, Label { text: which.glyph().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 });
+        let mut buttons = vec![button(0.0, TopButton::Sidebar)];
+        let mut right = vec![TopButton::Find, TopButton::More];
+        if self.config.decorations == config::Decorations::Client {
+            right.push(TopButton::Close);
+        }
+        for (i, which) in right.iter().rev().enumerate() {
+            buttons.push(button(w - h * (i + 1) as f32, *which));
+        }
+        let room = (w - h * (1 + right.len()) as f32 - cw).max(0.0);
+        let info = self.shown_info();
+        let name = if self.name.is_empty() { self.window_title.clone() } else { self.name.clone() };
+        let home = std::env::var("HOME").unwrap_or_default();
+        let cwd = info.and_then(|i| i.cwd.clone()).map(|c| match c.strip_prefix(&home) {
+            Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
+            _ => c,
+        });
+        let program = info.and_then(|i| i.program.clone());
+        let ended = self.ended.or(info.and_then(|i| i.ended)).map(lang::t().ended_bar);
+        let marks = if self.side_cols() == 0 {
+            let others = self.list.sessions.iter().filter(|s| s.name != self.name);
+            let (bells, unseen) = others.fold((0, 0), |(b, u), s| (b + s.bell as usize, u + (s.unseen && !s.bell) as usize));
+            [(bells > 0).then(|| format!("! {bells}")), (unseen > 0).then(|| format!("• {unseen}"))].into_iter().flatten().collect::<Vec<_>>().join("  ")
+        } else {
+            String::new()
         };
-        let close = Label { text: "×".into(), rect: (w as f32 - h, 0.0, h, h), bg: shade(p.background, 0.08), fg: p.foreground, bold: true, alpha: 1.0 };
-        Some((title, close))
+        // What does not fit goes: the folder first, then the program.
+        let mut parts = [cwd, program, ended];
+        let rest = loop {
+            let rest: String = parts.iter().flatten().map(|p| format!(" · {p}")).collect();
+            let marks_w = if marks.is_empty() { 0.0 } else { width(&marks) + 2.0 * cw };
+            if width(&name) + width(&rest) + 2.0 * cw + marks_w <= room {
+                break rest;
+            }
+            match parts[..2].iter_mut().find(|p| p.is_some()) {
+                Some(p) => *p = None,
+                None => break rest,
+            }
+        };
+        let name_w = (width(&name) + 2.0 * cw).min(room);
+        let rest_w = width(&rest).min((room - name_w).max(0.0));
+        let mut words = vec![
+            Label { text: String::new(), rect: (0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
+            Label { text: name, rect: (h, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
+            Label { text: rest, rect: (h + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
+        ];
+        if !marks.is_empty() && h + name_w + rest_w + width(&marks) + cw <= h + room {
+            let mw = width(&marks) + 2.0 * cw;
+            words.push(Label { text: marks, rect: (h + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
+        }
+        Some(Topbar { words, buttons })
     }
 
     fn labels(&self) -> Vec<Label> {
-        let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
+        let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
         bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).collect()
     }
 
@@ -1038,14 +1117,22 @@ impl View {
 
     /// A press on the title bar: closing, or moving the window. False when it is not on it.
     fn bar_press(&mut self, at: (f64, f64)) -> bool {
-        let Some((title, close)) = self.bar() else { return false };
-        if self.inside(at, close.rect) {
-            self.send(Request::Detach);
-            self.exit = true;
-        } else if self.inside(at, title.rect) {
-            self.out.push(Effect::MoveWindow);
-        } else {
+        let Some(bar) = self.topbar() else { return false };
+        if !self.inside(at, bar.words[0].rect) {
             return false;
+        }
+        match bar.buttons.iter().find(|(_, l)| self.inside(at, l.rect)).map(|(b, _)| *b) {
+            Some(TopButton::Sidebar) => self.toggle_expanded(),
+            Some(TopButton::Find) => {
+                self.perform(bindings::Action::Find);
+            }
+            Some(TopButton::More) => self.open_settings(),
+            Some(TopButton::Close) => {
+                self.send(Request::Detach);
+                self.exit = true;
+            }
+            None if self.config.decorations == config::Decorations::Client => self.out.push(Effect::MoveWindow),
+            None => {}
         }
         true
     }

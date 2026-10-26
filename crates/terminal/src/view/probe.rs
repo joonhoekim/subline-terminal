@@ -42,6 +42,8 @@ pub struct State {
     pub badge: Option<(f32, f32, f32, f32)>,
     /// The title bar's close button, when the window draws a bar.
     pub close: Option<(f32, f32, f32, f32)>,
+    /// The topbar's words, and its buttons and where each is, logical pixels.
+    pub topbar: Option<(String, Vec<(String, (f32, f32, f32, f32))>)>,
     pub selection: Option<String>,
     /// The menu's items and where each is, logical pixels.
     pub menu: Option<Vec<(String, (f32, f32, f32, f32))>>,
@@ -113,7 +115,11 @@ impl View {
             pan: self.pan,
             sharp: self.sharp,
             badge: self.badge().map(|b| logical(b.rect, self.scale)),
-            close: self.bar().map(|(_, c)| logical(c.rect, self.scale)),
+            close: self.topbar().and_then(|t| t.buttons.into_iter().find(|(b, _)| *b == super::TopButton::Close)).map(|(_, l)| logical(l.rect, self.scale)),
+            topbar: self.topbar().map(|t| {
+                let words = t.words.iter().skip(1).map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
+                (words, t.buttons.iter().map(|(b, l)| (b.glyph().to_owned(), logical(l.rect, self.scale))).collect())
+            }),
             scrollbar: self.scrollbar().map(|bar| {
                 let (top, height) = bar.thumb(self.lines_up());
                 let s = self.scale as f32;

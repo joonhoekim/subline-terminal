@@ -23,6 +23,7 @@ static ONE: Mutex<()> = Mutex::new(());
 
 /// The windows of most tests show the session alone, at the cells they count on.
 const SESSION_ALONE: &str = "sessions.sidebar = false\n";
+const NO_TOPBAR: &str = "window.topbar = false\n";
 
 pub struct Rig {
     pub dir: PathBuf,
@@ -115,7 +116,7 @@ impl Rig {
             std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
-        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n")).unwrap();
+        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}{NO_TOPBAR}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n")).unwrap();
         let mut rig = Rig {
             dir: dir.clone(),
             subline: Command::new("true").spawn().unwrap(),
@@ -199,7 +200,8 @@ impl Rig {
         let dir = self.dir.join("cfg/subline-terminal");
         std::fs::create_dir_all(&dir).unwrap();
         let alone = if text.contains("sidebar") { "" } else { SESSION_ALONE };
-        std::fs::write(dir.join("config.toml"), format!("{alone}{text}")).unwrap();
+        let bare = if text.contains("window") { "" } else { NO_TOPBAR };
+        std::fs::write(dir.join("config.toml"), format!("{alone}{bare}{text}")).unwrap();
     }
 
     /// A window: `subline-terminal ARGS`, once it has drawn.

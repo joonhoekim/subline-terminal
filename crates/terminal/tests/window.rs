@@ -553,6 +553,31 @@ fn config_check_and_schema() {
     assert!(schema.contains("`window.decorations`") && schema.contains("`keys.select-all`"));
 }
 
+fn top_button(s: &serde_json::Value, glyph: &str) -> (f64, f64) {
+    let (_, r) = s["topbar"][1].as_array().unwrap().iter().map(|b| (b[0].as_str().unwrap(), &b[1])).find(|(g, _)| *g == glyph).unwrap_or_else(|| panic!("no {glyph} in {}", s["topbar"]));
+    (f(&r[0]) + f(&r[2]) / 2.0, f(&r[1]) + f(&r[3]) / 2.0)
+}
+
+#[test]
+fn the_topbar_tells_the_session_folder_and_program_and_its_buttons_work() {
+    let Some(mut rig) = Rig::start_without_keyboard("top") else { return };
+    rig.configure("[window]\ntopbar = true\n");
+    let win = rig.open(&["new", "top"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.type_text("cd /\n");
+    rig.type_text("sh -c 'echo started; sleep 30'\n");
+    let s = win.until("the folder and the program", |s| s["topbar"][0].as_str().is_some_and(|w| w == "top · / · sh" || w == "top · / · sleep"));
+    rig.shot("topbar");
+    rig.tap(top_button(&s, "🔍"));
+    win.until("finding", |s| !s["find"].is_null());
+    rig.tap(top_button(&s, "🔍"));
+    win.until("not finding", |s| s["find"].is_null());
+    rig.tap(top_button(&s, "≡"));
+    win.until("the sidebar", |s| !s["sidebar"].is_null());
+    rig.tap(top_button(&s, "⋯"));
+    win.until("the settings", |s| !s["picker"].is_null());
+}
+
 #[test]
 fn a_title_bar_of_its_own_when_asked_and_its_button_closes() {
     let Some(mut rig) = Rig::start("bar") else { return };
@@ -562,8 +587,10 @@ fn a_title_bar_of_its_own_when_asked_and_its_button_closes() {
     assert!(!s["close"].is_null(), "a close button");
     let rows = s["rows"].as_u64().unwrap();
     rig.shot("bar");
+    rig.configure("[window]\ndecorations = \"none\"\ntopbar = false\n");
+    win.until("no bar", |s| s["close"].is_null() && s["topbar"].is_null() && s["rows"].as_u64() > Some(rows));
     rig.configure("[window]\ndecorations = \"none\"\n");
-    win.until("no bar", |s| s["close"].is_null() && s["rows"].as_u64() > Some(rows));
+    win.until("the topbar without the close button", |s| s["close"].is_null() && !s["topbar"].is_null() && s["rows"].as_u64() == Some(rows));
     rig.configure("[window]\ndecorations = \"client\"\n");
     let s = win.until("the bar again", |s| !s["close"].is_null() && s["rows"].as_u64() == Some(rows));
     let c = &s["close"];
@@ -887,7 +914,7 @@ fn pixel(path: &std::path::Path, (x, y): (u32, u32)) -> [u8; 3] {
 #[test]
 fn line_height_padding_and_opacity_from_the_settings() {
     let Some(mut rig) = Rig::start("looks") else { return };
-    rig.configure("line_height = 2.0\n[window]\npadding = 20\n");
+    rig.configure("line_height = 2.0\n[window]\ntopbar = false\npadding = 20\n");
     let win = rig.open(&["new", "looks"]);
     let s = win.until("the prompt", Win::at_prompt);
     assert_eq!((f(&s["cell"][1]), f(&s["origin"][0]), f(&s["origin"][1])), (28.0, 20.0, 20.0));
@@ -896,7 +923,7 @@ fn line_height_padding_and_opacity_from_the_settings() {
     rig.screenshot(&at);
     let (x, y) = (600, 500);
     assert_eq!(pixel(&at, (x, y)), [0x1e, 0x1e, 0x2e], "the background as it is");
-    rig.configure("line_height = 2.0\n[window]\npadding = 20\nopacity = 0.5\n");
+    rig.configure("line_height = 2.0\n[window]\ntopbar = false\npadding = 20\nopacity = 0.5\n");
     win.until("half seen through", |s| s["background"] == "1e1e2e" && s["frames"].as_u64() > Some(0));
     rig::wait("a frame with the new opacity", || {
         rig.screenshot(&at);

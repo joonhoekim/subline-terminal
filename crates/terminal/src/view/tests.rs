@@ -16,12 +16,12 @@ struct Rig {
 impl Rig {
     /// A window with the session alone, its list collapsed.
     fn new(start: Start) -> Self {
-        Self::with(start, config::Config { sidebar: false, ..Default::default() })
+        Self::with(start, config::Config { sidebar: false, topbar: false, ..Default::default() })
     }
 
     /// A window with the list beside the session.
     fn sided(start: Start) -> Self {
-        Self::with(start, config::Config::default())
+        Self::with(start, config::Config { topbar: false, ..Default::default() })
     }
 
     fn with(start: Start, config: config::Config) -> Self {
@@ -222,7 +222,7 @@ fn cmd_left_and_right_send_home_and_end_without_cmd() {
     let mut keys = bindings::Keymap::default();
     keys.set(bindings::Action::LineStart, vec![bindings::Combo::parse("Cmd+Left").unwrap()]);
     keys.set(bindings::Action::LineEnd, vec![bindings::Combo::parse("Cmd+Right").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
     let cmd = Modifiers { logo: true, ..Modifiers::default() };
     assert!(rig.view.takes_key(Keysym::Left, &cmd), "not left to macOS");
@@ -241,7 +241,7 @@ fn option_left_and_right_send_alt_b_and_alt_f() {
     let mut keys = bindings::Keymap::default();
     keys.set(bindings::Action::WordBack, vec![bindings::Combo::parse("Alt+Left").unwrap()]);
     keys.set(bindings::Action::WordForward, vec![bindings::Combo::parse("Alt+Right").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
     rig.view.set_modifiers(Modifiers { alt: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::Left);
@@ -259,7 +259,7 @@ fn the_line_editing_keys_send_ctrl_u_ctrl_k_and_alt_d() {
     keys.set(bindings::Action::DeleteToLineStart, vec![bindings::Combo::parse("Cmd+Backspace").unwrap()]);
     keys.set(bindings::Action::DeleteToLineEnd, vec![bindings::Combo::parse("Cmd+Delete").unwrap()]);
     keys.set(bindings::Action::DeleteWordForward, vec![bindings::Combo::parse("Alt+Delete").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
     rig.view.set_modifiers(Modifiers { logo: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::BackSpace);
@@ -277,7 +277,7 @@ fn the_line_editing_keys_send_ctrl_u_ctrl_k_and_alt_d() {
 fn clearing_the_history_asks_the_daemon_and_goes_back_to_the_live_screen() {
     let mut keys = bindings::Keymap::default();
     keys.set(bindings::Action::ClearHistory, vec![bindings::Combo::parse("Cmd+K").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
     rig.view.set_modifiers(Modifiers { logo: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::k);
@@ -287,7 +287,7 @@ fn clearing_the_history_asks_the_daemon_and_goes_back_to_the_live_screen() {
 }
 
 fn info(name: &str) -> proto::SessionInfo {
-    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false }
+    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None }
 }
 
 /// A session `s` attached beside the list, which has `s` and `names` in it.
@@ -498,7 +498,7 @@ fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
     rig.view.open("https://example.com");
     assert_eq!(opened(&mut rig.view), 1);
     // One that cannot start is told, and nothing else happens.
-    let config = config::Config { sidebar: false, open_url: "subline-terminal-no-such-browser {}".into(), ..Default::default() };
+    let config = config::Config { sidebar: false, topbar: false, open_url: "subline-terminal-no-such-browser {}".into(), ..Default::default() };
     let mut rig = Rig::with(Start::New(None), config);
     rig.view.effects();
     rig.view.open("https://example.com");

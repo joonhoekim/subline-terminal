@@ -102,6 +102,13 @@ pub const KNOBS: &[Knob] = &[
         "none: no title bar (the window manager closes and moves windows). client: the terminal draws a title bar with a close button, for desktops that give windows none",
     ),
     knob(
+        "window.topbar",
+        Kind::Bool,
+        "true",
+        "",
+        "The bar along the top: the session's name, folder and program, with buttons for the sidebar, finding and the settings; with decorations = client it is the title bar too",
+    ),
+    knob(
         "prompt.theme",
         Kind::Theme,
         "\"shell\"",
@@ -175,6 +182,7 @@ pub struct Config {
     pub size: f32,
     pub palette: Palette,
     pub decorations: Decorations,
+    pub topbar: bool,
     pub keys: Keymap,
     /// Long lines wrapped as the terminal wrapped them, or shown whole.
     pub wrap: bool,
@@ -205,6 +213,7 @@ impl Default for Config {
             size: 14.0,
             palette: Palette::default(),
             decorations: Decorations::None,
+            topbar: true,
             keys: Keymap::default(),
             wrap: true,
             prompt_theme: "shell".into(),
@@ -333,6 +342,7 @@ impl Config {
             }
             (Kind::Bool, Value::Boolean(b)) => match knob.key {
                 "sessions.sidebar" => self.sidebar = *b,
+                "window.topbar" => self.topbar = *b,
                 _ => self.wrap = *b,
             },
             (Kind::Theme, Value::String(s)) => {
