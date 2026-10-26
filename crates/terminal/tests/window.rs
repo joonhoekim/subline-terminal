@@ -773,6 +773,11 @@ fn finding_goes_to_each_match_and_esc_stops() {
     // The command line has it too.
     let s = win.until("four found", |s| s["find"][1] == 4);
     assert_eq!(s["find"][0], "needle-");
+    let line = &s["context"];
+    assert!(line[0].as_str().is_some_and(|w| w.starts_with("찾기: needle-")), "{line}");
+    let (top, h) = (f(&line[1][1]), f(&line[1][3]));
+    assert!(top + h > f(&s["size"][1]) - 2.0 * f(&s["pad"]) - 1.0, "along the bottom: {line}");
+    rig.shot("find");
     let s = win.until("the newest shown", |s| s["offset"].as_u64() > Some(0) && s["offset"] == s["shown_offset"]);
     assert!(Win::has_line(&s, "needle-3"), "{:?}", Win::lines(&s));
     rig.chord(&[key::ENTER]);
@@ -780,7 +785,7 @@ fn finding_goes_to_each_match_and_esc_stops() {
     rig.chord(&[key::SHIFT, key::ENTER]);
     win.until("back down", |s| s["find"][2] == 0 && Win::has_line(s, "needle-3"));
     rig.chord(&[key::ESC]);
-    win.until("the bar gone", |s| s["find"].is_null());
+    win.until("the bar gone", |s| s["find"].is_null() && s["context"].is_null());
     rig.type_text("echo typed\n");
     win.until("keys to the shell again", |s| Win::has_line(s, "typed"));
 }

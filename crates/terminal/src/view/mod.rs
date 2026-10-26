@@ -615,20 +615,25 @@ impl View {
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
         let (bw, bh) = self.buffer_size();
         let margin = 2.0 * self.config.padding * self.scale as f32;
-        let rect = (bw as f32 - w - margin, bh as f32 - h - margin, w, h);
+        let above = self.context_line().map_or(0.0, |l| bh as f32 - l[0].rect.1);
+        let rect = (bw as f32 - w - margin, bh as f32 - h - margin - above, w, h);
         Some(Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true, alpha: 1.0 })
     }
 
-    /// Along the pane's bottom: the session looked at, or the session shown ended and the
-    /// button to clear it away.
-    fn pane_bar(&self) -> Option<Vec<Label>> {
+    /// The line along the pane's bottom: what has the keys for a moment (finding), else the
+    /// session looked at from the list, or the session shown ended. The bar, its words, and
+    /// at the right the keys or the button.
+    fn context_line(&self) -> Option<Vec<Label>> {
         if self.picker.is_some() {
             return None;
         }
         let t = lang::t();
-        let (text, button) = match (&self.browse, self.ended) {
-            (Some((name, _)), _) => ((t.browse_bar)(name), None),
-            (None, Some(code)) => ((t.ended_bar)(code), Some(t.dismiss.to_owned())),
+        let p = &self.palette;
+        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
+        let (text, right, button, bg, fg) = match (&self.find, &self.browse, self.ended) {
+            (Some(find), _, _) => (find.label(), t.find_keys.to_owned(), false, shade(p.background, 0.12), p.foreground),
+            (None, Some((name, _)), _) => ((t.browse_bar)(name), String::new(), false, p.cursor, p.background),
+            (None, None, Some(code)) => ((t.ended_bar)(code), t.dismiss.to_owned(), true, p.rgb(proto::Color::Indexed(1)), p.background),
             _ => return None,
         };
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
@@ -637,36 +642,37 @@ impl View {
         let left = self.pane_left().max(pad);
         let h = (ch * 1.6).round();
         let rect = (left, bh as f32 - h - pad, bw as f32 - left - pad, h);
-        let p = &self.palette;
-        let mut out = vec![Label {
-            text,
-            rect,
-            bg: if button.is_some() { p.rgb(proto::Color::Indexed(1)) } else { p.cursor },
-            fg: p.background,
-            bold: true,
-            alpha: 0.95,
-        }];
-        if let Some(words) = button {
-            let w = (unicode_width::UnicodeWidthStr::width(words.as_str()) as f32 + 2.0) * cw;
-            out.push(Label {
-                text: words,
-                rect: (rect.0 + rect.2 - w - cw, rect.1 + 0.2 * h, w, 0.6 * h),
-                bg: p.background,
-                fg: p.foreground,
-                bold: true,
-                alpha: 1.0,
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let right_w = if right.is_empty() { 0.0 } else { width(&right) + 2.0 * cw };
+        let text_w = (width(&text) + 2.0 * cw).min(rect.2 - right_w).max(0.0);
+        let mut out = vec![
+            Label { text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },
+            Label { text, rect: (rect.0, rect.1, text_w, h), bg, fg, bold: true, alpha: 0.0 },
+        ];
+        if right_w > 0.0 && right_w + text_w <= rect.2 {
+            out.push(if button {
+                Label { text: right, rect: (rect.0 + rect.2 - right_w - cw, rect.1 + 0.2 * h, right_w, 0.6 * h), bg: p.background, fg: p.foreground, bold: true, alpha: 1.0 }
+            } else {
+                Label { text: right, rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 }
             });
         }
         Some(out)
     }
 
-    /// A press on the pane's bar's button: the ended session cleared away.
-    fn pane_bar_press(&mut self, at: (f64, f64)) -> bool {
-        let Some(button) = self.pane_bar().and_then(|l| l.into_iter().nth(1)) else { return false };
-        if !self.inside(at, button.rect) {
+    /// Rows of the session the context line lies over.
+    fn covered_rows(&self) -> usize {
+        self.context_line().map_or(0, |l| (l[0].rect.3 / self.fonts.cell_height).ceil() as usize)
+    }
+
+    /// A press on the context line: taken by it, the ended session cleared away by its button.
+    fn context_press(&mut self, at: (f64, f64)) -> bool {
+        let Some(line) = self.context_line() else { return false };
+        if !self.inside(at, line[0].rect) {
             return false;
         }
-        self.dismiss();
+        if self.ended.is_some() && self.find.is_none() && self.browse.is_none() && line.get(2).is_some_and(|b| self.inside(at, b.rect)) {
+            self.dismiss();
+        }
         true
     }
 
@@ -703,8 +709,7 @@ impl View {
         let bar = self.bar().map(|(t, c)| [t, c]).into_iter().flatten();
         bar.chain(self.scrollbar_labels())
             .chain(self.badge())
-            .chain(self.find_bar())
-            .chain(self.pane_bar().into_iter().flatten())
+            .chain(self.context_line().into_iter().flatten())
             .chain(self.menu_labels())
             .collect()
     }
@@ -883,24 +888,6 @@ impl View {
         self.changed();
     }
 
-    /// The find bar at the top right while finding.
-    fn find_bar(&self) -> Option<Label> {
-        let text = self.find.as_ref().filter(|_| self.picker.is_none())?.label();
-        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
-        let (bw, _) = self.buffer_size();
-        let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 + 2.0) * cw).max(24.0 * cw).min(bw as f32);
-        let pad = self.config.padding * self.scale as f32;
-        let p = &self.palette;
-        Some(Label {
-            text,
-            rect: (bw as f32 - w - pad, pad + self.bar_height(), w, ch * 1.6),
-            bg: p.rgb(subline_terminal_proto::Color::Indexed(8)),
-            fg: p.foreground,
-            bold: false,
-            alpha: 1.0,
-        })
-    }
-
     /// Keys while the find bar is up.
     fn find_key(&mut self, event: &Key) {
         let shift = self.modifiers.shift;
@@ -942,17 +929,18 @@ impl View {
         }
     }
 
-    /// Scrolls so that line `up` (up from the bottom) is in sight: at the top when asked, else
-    /// in the middle unless it is already shown.
+    /// Scrolls so that line `up` (up from the bottom) is in sight, not under the context line:
+    /// at the top when asked, else in the middle unless it is already shown.
     fn show_line(&mut self, up: usize, at_top: bool) {
+        let covered = self.covered_rows();
         let Some(screen) = &self.screen else { return };
         let rows = (screen.rows - screen.above) as usize;
         let offset = if at_top {
             up.saturating_sub(rows - 1)
-        } else if up >= self.offset && up < self.offset + rows {
+        } else if up >= self.offset + covered && up < self.offset + rows {
             return;
         } else {
-            up.saturating_sub(rows / 2)
+            up.saturating_sub((rows + covered) / 2)
         };
         let offset = offset.min(screen.history);
         self.scroller.jump(offset as f64 * self.fonts.cell_height as f64 - self.scroller.px, self.max_scroll());
@@ -2105,7 +2093,7 @@ impl View {
             if self.side_focus {
                 return self.side_unfocus();
             }
-            if self.pane_bar_press((x, y)) {
+            if self.context_press((x, y)) {
                 return;
             }
         }
@@ -2213,7 +2201,7 @@ impl View {
                         self.side_unfocus();
                         return;
                     }
-                    if self.picker.is_none() && b == mouse::Button::Left && self.pane_bar_press(position) {
+                    if self.picker.is_none() && b == mouse::Button::Left && self.context_press(position) {
                         return;
                     }
                     if self.picker.is_some() || self.on_badge(position) {

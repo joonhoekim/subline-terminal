@@ -52,6 +52,8 @@ pub struct State {
     pub along_bar: Option<(f32, f32, f32)>,
     /// The find bar: what is looked for, how many were found, which is shown.
     pub find: Option<(String, usize, usize)>,
+    /// The line along the pane's bottom: its words, and where it is in logical pixels.
+    pub context: Option<(String, (f32, f32, f32, f32))>,
     pub copied: Option<String>,
     /// What this window made the primary selection.
     pub primary: Option<String>,
@@ -123,6 +125,7 @@ impl View {
                 (left / s, width / s, bar.track.1 / s)
             }),
             find: self.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
+            context: self.context_line().map(|l| (l[1].text.clone(), logical(l[0].rect, self.scale))),
             menu: self.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, self.scale))).collect()),
             selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: None,
