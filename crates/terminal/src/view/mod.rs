@@ -195,6 +195,8 @@ pub struct View {
     unseen: bool,
     /// The find bar, while it is up.
     find: Option<find::Find>,
+    /// The command palette, while it is up.
+    commands: Option<crate::commands::Commands>,
     /// The prompts' lines up from the bottom, for the scrollbar's ticks.
     prompt_lines: Vec<usize>,
     /// The scrollbar's thumb held, this far below its top (buffer pixels); when it goes away.
@@ -294,6 +296,7 @@ impl View {
             asked_above: false,
             unseen: false,
             find: None,
+            commands: None,
             prompt_lines: Vec::new(),
             bar_drag: None,
             edge_drag: false,
@@ -670,6 +673,10 @@ impl View {
         }
         let t = lang::t();
         let preedit = self.preedit.as_str();
+        if let Some(commands) = &self.commands {
+            let caret = format!("{}{}", t.palette_label, commands.query);
+            return Some(Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) });
+        }
         if let Some(find) = &self.find {
             let words = find.label(preedit);
             let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
@@ -751,6 +758,109 @@ impl View {
         let x = line[0].rect.0 + cw * (1.0 + unicode_width::UnicodeWidthStr::width(caret.as_str()) as f32);
         let y = line[0].rect.1 + (line[0].rect.3 - self.fonts.cell_height) / 2.0;
         Some(((x / s) as i32, (y / s) as i32, (cw / s) as i32, (self.fonts.cell_height / s) as i32))
+    }
+
+    /// The command palette up, with the keys.
+    fn open_palette(&mut self) {
+        self.side_unfocus();
+        self.find = None;
+        let sessions: Vec<String> = self.list.sessions.iter().filter(|s| s.name != self.name && s.ended.is_none()).map(|s| s.name.clone()).collect();
+        self.commands = Some(crate::commands::Commands::new(&self.config.keys, &sessions, crate::schemes::names()));
+        self.changed();
+    }
+
+    /// A key while the palette is up: the keys that change the window go on doing so.
+    fn palette_key(&mut self, event: &Key, action: Option<bindings::Action>) {
+        use bindings::Action;
+        if let Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow)) = action {
+            self.perform(action);
+            return;
+        }
+        if action == Some(Action::Palette) {
+            self.commands = None;
+            return self.changed();
+        }
+        let m = self.modifiers;
+        let done = self.commands.as_mut().and_then(|c| c.key(event, &m));
+        self.palette_done(done);
+    }
+
+    fn palette_done(&mut self, done: Option<crate::commands::Done>) {
+        use crate::commands::{Done, Entry};
+        match done {
+            None => {}
+            Some(Done::Close) => self.commands = None,
+            Some(Done::Run(entry)) => {
+                self.commands = None;
+                match entry {
+                    Entry::Action(action) => {
+                        self.perform(action);
+                    }
+                    Entry::Session(name) => self.choose(picker::Choice::Attach(name)),
+                    Entry::Setting(key) => {
+                        self.open_settings();
+                        if let Some(page) = &mut self.picker {
+                            page.typed(key);
+                        }
+                    }
+                    Entry::Theme(name) => {
+                        if !crate::settings::Settings::write("colors.theme", toml_edit::Value::from(name.as_str())) {
+                            eprintln!("subline-terminal: cannot write colors.theme to {}", config::path().display());
+                        }
+                    }
+                }
+            }
+        }
+        self.changed();
+    }
+
+    /// What the palette finds, as rows over the pane above the context line, the chosen one
+    /// marked: each row's place in what is found, and its words and side.
+    fn palette_rows(&self) -> Option<Vec<(usize, [Label; 3])>> {
+        let commands = self.commands.as_ref()?;
+        let line = self.context_line()?[0].rect;
+        let found = commands.found();
+        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let h = (ch * 1.5).round();
+        let top = self.bar_height() + self.config.padding * self.scale as f32;
+        let fit = (((line.1 - top) / h).floor().max(1.0) as usize).min(10);
+        let first = commands.selected.saturating_sub(fit - 1);
+        let p = &self.palette;
+        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let shown: Vec<_> = found.iter().enumerate().skip(first).take(fit).collect();
+        let rows = shown
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(k, (i, (item, _)))| {
+                let chosen = *i == commands.selected;
+                let bg = if chosen { shade(p.background, 0.24) } else { shade(p.background, 0.1) };
+                let rect = (line.0, line.1 - h * (k + 1) as f32, line.2, h);
+                let side_w = (width(&item.side) + 2.0 * cw).min(rect.2 / 2.0);
+                let words_w = (width(&item.words) + 2.0 * cw).min(rect.2 - side_w);
+                (*i, [
+                    Label { text: String::new(), rect, bg, fg: p.foreground, bold: false, alpha: 0.97 },
+                    Label { text: item.words.clone(), rect: (rect.0, rect.1, words_w, h), bg, fg: p.foreground, bold: chosen, alpha: 0.0 },
+                    Label { text: item.side.clone(), rect: (rect.0 + rect.2 - side_w, rect.1, side_w, h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 },
+                ])
+            })
+            .collect();
+        Some(rows)
+    }
+
+    /// A press while the palette is up: a row is done, the line keeps it, elsewhere puts it away.
+    fn palette_press(&mut self, at: (f64, f64)) {
+        let row = self.palette_rows().unwrap_or_default().into_iter().find(|(_, l)| self.inside(at, l[0].rect)).map(|(i, _)| i);
+        if let Some(i) = row {
+            let done = self.commands.as_mut().and_then(|c| c.press(i));
+            return self.palette_done(done);
+        }
+        if self.context_line().is_some_and(|l| self.inside(at, l[0].rect)) {
+            return;
+        }
+        self.commands = None;
+        self.changed();
     }
 
     /// Rows of the session the context line lies over.
@@ -855,7 +965,7 @@ impl View {
 
     fn labels(&self) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
-        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).collect()
+        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l)).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).collect()
     }
 
     fn menu_labels(&self) -> Vec<Label> {
@@ -1126,7 +1236,7 @@ impl View {
             Some(TopButton::Find) => {
                 self.perform(bindings::Action::Find);
             }
-            Some(TopButton::More) => self.open_settings(),
+            Some(TopButton::More) => self.open_palette(),
             Some(TopButton::Close) => {
                 self.send(Request::Detach);
                 self.exit = true;
@@ -1803,6 +1913,9 @@ impl View {
         if self.picker.is_some() {
             return self.picker_key(event, action);
         }
+        if self.commands.is_some() {
+            return self.palette_key(event, action);
+        }
         if self.side_focus && self.side_shown() > 0 {
             return self.side_key(event, action);
         }
@@ -1884,6 +1997,7 @@ impl View {
             Action::FontReset => self.set_font_size(self.config.size),
             // In the session's folder, once the daemon tells it.
             Action::NewWindow => self.send(Request::Cwd),
+            Action::Palette => self.open_palette(),
             Action::Find => {
                 self.find = match self.find.take() {
                     Some(_) => None,
@@ -2062,6 +2176,10 @@ impl View {
             self.preview_kept();
             return self.changed();
         }
+        if let Some(commands) = &mut self.commands {
+            commands.typed(&String::from_utf8_lossy(&bytes));
+            return self.changed();
+        }
         if self.side_focus && self.side_shown() > 0 {
             if let Some(choice) = self.list.typed(&String::from_utf8_lossy(&bytes)) {
                 self.side_choose(choice);
@@ -2232,7 +2350,7 @@ impl View {
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
     /// asked for them (an end bracket in the text is dropped so it cannot end them early).
     pub fn paste(&mut self, text: String) {
-        let to_session = self.picker.is_none() && self.find.is_none() && !(self.side_focus && self.side_shown() > 0);
+        let to_session = self.picker.is_none() && self.find.is_none() && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0);
         let bracketed = to_session && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
         let text = text.replace("\r\n", "\r").replace('\n', "\r");
         let bytes = if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace("\x1b[201~", "")) } else { text };
@@ -2340,6 +2458,12 @@ impl View {
                         return;
                     }
                     if b == mouse::Button::Left && self.bar_press(position) {
+                        return;
+                    }
+                    if self.commands.is_some() {
+                        if b == mouse::Button::Left {
+                            self.palette_press(position);
+                        }
                         return;
                     }
                     if b == mouse::Button::Left && !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
@@ -2472,6 +2596,9 @@ impl View {
         }
         if self.bar_press(position) {
             return;
+        }
+        if self.commands.is_some() {
+            return self.palette_press(position);
         }
         if (self.picker.is_none() && self.edge_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
             self.finger = Some(Finger {

@@ -560,6 +560,7 @@ pub mod key {
     pub const V: u32 = 47;
     pub const Z: u32 = 44;
     pub const O: u32 = 24;
+    pub const P: u32 = 25;
     pub const MINUS: u32 = 12;
     pub const EQUAL: u32 = 13;
     pub const ZERO: u32 = 11;

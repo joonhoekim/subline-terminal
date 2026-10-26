@@ -575,9 +575,10 @@ impl Picker {
             c.put(r, end, cols, "│", DIM, Color::Background, 0);
         }
         let col = c.put(0, 1, end, t().tab_sessions, if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
-        let at = col + 2;
-        let col = c.put(0, at, end, t().tab_settings, DIM, Color::Background, 0);
-        c.hit(0, at, col, Hit::Tab(Tab::Settings));
+        // The settings' one button always in sight, at the bottom.
+        let settings = format!("⚙ {}", t().tab_settings.trim());
+        let at = c.put(rows - 1, 1, end, &settings, DIM, Color::Background, 0);
+        c.hit(rows - 1, 0, at.max(end / 2), Hit::Tab(Tab::Settings));
         // The collapse button, at the right.
         let button = "«";
         c.put(0, end - 2, end, button, DIM, Color::Background, flags::BOLD);
@@ -595,7 +596,7 @@ impl Picker {
         c.put(2, 0, end, &"─".repeat(end), DIM, Color::Background, 0);
         let items = self.items();
         let selected = self.selected.min(items.len() - 1);
-        let (top, bottom) = (3, rows);
+        let (top, bottom) = (3, rows - 1);
         let room = ((bottom - top) / 2).max(1);
         let first = match self.side_top {
             Some(t) => t.min(items.len().saturating_sub(room)),
@@ -785,14 +786,15 @@ mod tests {
     }
 
     #[test]
-    fn a_press_on_a_session_takes_it_up_and_the_top_row_has_the_settings_and_collapse() {
+    fn a_press_on_a_session_takes_it_up_and_the_settings_button_is_at_the_bottom() {
         let mut p = picker();
         let (row, col) = find(&p, "build");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Attach("build".into())), "at once");
         assert_eq!(p.side_tap(row + 1, col, 30, 20, true), Some(Choice::Open("build".into())), "Shift: a new window");
         let (row, col) = find(&p, "old");
         assert_eq!(p.side_tap(row, col, 30, 20, false), None, "an ended one cannot be taken up");
-        let (row, col) = find(&p, "설정");
+        let (row, col) = find(&p, "⚙ 설정");
+        assert_eq!(row, 19, "the bottom row");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Settings));
         let (row, col) = find(&p, "«");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Collapse));

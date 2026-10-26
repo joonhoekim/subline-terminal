@@ -575,7 +575,36 @@ fn the_topbar_tells_the_session_folder_and_program_and_its_buttons_work() {
     rig.tap(top_button(&s, "≡"));
     win.until("the sidebar", |s| !s["sidebar"].is_null());
     rig.tap(top_button(&s, "⋯"));
-    win.until("the settings", |s| !s["picker"].is_null());
+    win.until("the palette", |s| !s["palette"].is_null());
+}
+
+#[test]
+fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
+    let Some(mut rig) = Rig::start_without_keyboard("palette") else { return };
+    rig.configure("[window]\ntopbar = true\n");
+    let win = rig.open(&["new", "palette"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.chord(&[key::CTRL, key::SHIFT, key::P]);
+    win.until("the palette", |s| !s["palette"].is_null());
+    rig.type_text("find");
+    let s = win.until("find found first", |s| s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "찾기"));
+    assert_eq!(s["context"][0], "명령 › find▏");
+    rig.chord(&[key::ENTER]);
+    win.until("finding, the palette gone", |s| !s["find"].is_null() && s["palette"].is_null());
+    rig.chord(&[key::ESC]);
+    let s = win.until("not finding", |s| s["find"].is_null());
+    rig.tap(top_button(&s, "⋯"));
+    win.until("the palette from the topbar", |s| !s["palette"].is_null());
+    rig.type_text("dracula");
+    let s = win.until("the theme found", |s| s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "dracula"));
+    rig.shot("palette");
+    let at = &s["palette"][3];
+    let rows = s["palette"][1].as_array().unwrap().len() as f64;
+    // The rows go up from the line, the best found lowest.
+    rig.tap((f(&at[0]) + f(&at[2]) / 2.0, f(&at[1]) + f(&at[3]) * (rows - 0.5)));
+    win.until("the palette gone", |s| s["palette"].is_null());
+    let path = rig.dir.join("cfg/subline-terminal/config.toml");
+    rig::wait("the theme written", || std::fs::read_to_string(&path).ok().filter(|t| t.contains("theme = \"dracula\"")).map(|_| ()));
 }
 
 #[test]

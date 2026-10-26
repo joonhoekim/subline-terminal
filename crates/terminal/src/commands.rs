@@ -1,0 +1,167 @@
+//! The command palette (Ctrl+Shift+P, the topbar's ⋯): what the terminal does, the other
+//! sessions, the settings and the colour themes, found by typing and done with Enter.
+
+use crate::{
+    bindings::{self, Action},
+    config,
+    keys::{Key, Keysym, Modifiers},
+    lang::t,
+    tui::fuzzy,
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Entry {
+    Action(Action),
+    Session(String),
+    Setting(&'static str),
+    Theme(String),
+}
+
+/// An entry as listed: its words, what is said at the right (the key, or what kind it is), and
+/// another name it is found by (an action's in `[keys]`).
+#[derive(Debug, Clone)]
+pub struct Item {
+    pub entry: Entry,
+    pub words: String,
+    pub side: String,
+    also: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Done {
+    Run(Entry),
+    Close,
+}
+
+#[derive(Debug)]
+pub struct Commands {
+    pub query: String,
+    items: Vec<Item>,
+    /// Into what is found.
+    pub selected: usize,
+}
+
+impl Commands {
+    pub fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>) -> Self {
+        let actions = bindings::ACTIONS.iter().filter(|(a, ..)| !matches!(a, Action::GoTo(_) | Action::PickSession | Action::Palette)).map(|(a, name, ..)| Item {
+            entry: Entry::Action(*a),
+            words: (t().action)(*a).to_owned(),
+            side: keymap.key_of(*a).unwrap_or_default(),
+            also: name,
+        });
+        let sessions = sessions.iter().map(|s| Item { entry: Entry::Session(s.clone()), words: s.clone(), side: t().kind_session.into(), also: "" });
+        let settings = config::KNOBS.iter().map(|k| Item { entry: Entry::Setting(k.key), words: k.key.to_owned(), side: t().kind_setting.into(), also: "" });
+        let themes = themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "" });
+        Self { query: String::new(), items: actions.chain(sessions).chain(settings).chain(themes).collect(), selected: 0 }
+    }
+
+    /// What the query finds, best first (in the list's order while it is empty), with the
+    /// characters of the words it matched.
+    pub fn found(&self) -> Vec<(&Item, Vec<usize>)> {
+        let q: Vec<char> = self.query.trim().chars().flat_map(char::to_lowercase).collect();
+        let mut found: Vec<(i32, usize, Vec<usize>)> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                let words = fuzzy(&q, &item.words).map(|(score, at)| (score + 1, at));
+                let also = fuzzy(&q, item.also).map(|(score, _)| (score, Vec::new()));
+                words.into_iter().chain(also).max_by_key(|(score, _)| *score).map(|(score, at)| (score, i, at))
+            })
+            .collect();
+        found.sort_by_key(|(score, i, _)| (-score, *i));
+        found.into_iter().map(|(_, i, at)| (&self.items[i], at)).collect()
+    }
+
+    pub fn chosen(&self) -> Option<Entry> {
+        self.found().get(self.selected).map(|(item, _)| item.entry.clone())
+    }
+
+    pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
+        let n = self.found().len();
+        match event.keysym {
+            Keysym::Escape if !self.query.is_empty() => {
+                self.query.clear();
+                self.selected = 0;
+            }
+            Keysym::Escape => return Some(Done::Close),
+            Keysym::Return | Keysym::KP_Enter => return self.chosen().map(Done::Run),
+            Keysym::Up if n > 0 => self.selected = (self.selected + n - 1) % n,
+            Keysym::Down | Keysym::Tab if n > 0 => self.selected = (self.selected + 1) % n,
+            Keysym::BackSpace => {
+                self.query.pop();
+                self.selected = 0;
+            }
+            _ if !m.ctrl && !m.alt && !m.logo => {
+                if let Some(text) = event.utf8.as_deref().filter(|t| !t.chars().any(char::is_control)) {
+                    self.typed(text);
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Text typed in as it is: an input method's, or pasted.
+    pub fn typed(&mut self, text: &str) {
+        self.query.push_str(text);
+        self.selected = 0;
+    }
+
+    /// A row of what is found pressed: it is done.
+    pub fn press(&mut self, row: usize) -> Option<Done> {
+        self.selected = row;
+        self.chosen().map(Done::Run)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn commands() -> Commands {
+        crate::lang::set(crate::lang::Lang::Ko);
+        Commands::new(&bindings::Keymap::default(), &["build".into()], vec!["nord".into(), "dracula".into()])
+    }
+
+    fn key(c: &mut Commands, sym: Keysym, text: Option<&str>) -> Option<Done> {
+        c.key(&Key { keysym: sym, utf8: text.map(str::to_owned) }, &Modifiers::default())
+    }
+
+    #[test]
+    fn typing_finds_actions_in_their_words_or_names_and_the_rest_and_enter_does_it() {
+        let mut c = commands();
+        let all = c.found();
+        assert_eq!(all[0].0.entry, Entry::Action(Action::Copy), "the actions first, in order");
+        assert!(all.iter().any(|(i, _)| i.entry == Entry::Session("build".into())));
+        assert!(all.iter().any(|(i, _)| i.entry == Entry::Setting("window.topbar")));
+        assert!(all.iter().any(|(i, _)| i.entry == Entry::Theme("nord".into())));
+        c.typed("찾기");
+        assert_eq!(c.chosen(), Some(Entry::Action(Action::Find)));
+        assert_eq!(c.found()[0].0.side, "Ctrl+Shift+F");
+        key(&mut c, Keysym::Escape, None);
+        assert!(c.query.is_empty(), "Esc clears what is typed first");
+        for ch in "toggle-wr".chars() {
+            key(&mut c, Keysym::new(ch as u32), Some(&ch.to_string()));
+        }
+        assert_eq!(key(&mut c, Keysym::Return, Some("\r")), Some(Done::Run(Entry::Action(Action::ToggleWrap))), "by its name in [keys]");
+        c.query.clear();
+        c.typed("drac");
+        assert_eq!(c.chosen(), Some(Entry::Theme("dracula".into())));
+        c.query.clear();
+        assert_eq!(key(&mut c, Keysym::Escape, None), Some(Done::Close));
+    }
+
+    #[test]
+    fn up_and_down_go_round_what_is_found() {
+        let mut c = commands();
+        c.typed("topbar");
+        let n = c.found().len();
+        assert!(n >= 1);
+        key(&mut c, Keysym::Up, None);
+        assert_eq!(c.selected, n - 1);
+        key(&mut c, Keysym::Down, None);
+        assert_eq!(c.selected, 0);
+        assert_eq!(c.press(0), Some(Done::Run(Entry::Setting("window.topbar"))));
+    }
+}

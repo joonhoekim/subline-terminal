@@ -6,6 +6,7 @@
 
 mod bindings;
 mod boxes;
+mod commands;
 mod config;
 mod find;
 mod font;

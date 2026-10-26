@@ -40,6 +40,7 @@ pub enum Action {
     NewSession,
     /// The nth session of the list, from 1.
     GoTo(u8),
+    Palette,
 }
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
@@ -83,6 +84,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab", "Ctrl+PageDown"]),
     (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
     (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
+    (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it", &["Ctrl+Shift+P"]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &[]),
     (Action::GoTo(2), "session-2", "The second", &[]),
     (Action::GoTo(3), "session-3", "The third", &[]),
@@ -136,6 +138,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab", "Ctrl+PageDown"]),
     (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
     (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
+    (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it", &["Ctrl+Shift+P", "Cmd+Shift+P"]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Cmd+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Cmd+3"]),
@@ -319,6 +322,12 @@ impl Keymap {
 
     pub fn action(&self, sym: Keysym, m: &Modifiers) -> Option<Action> {
         self.0.iter().find(|(c, _)| c.matches(sym, m)).map(|(_, a)| *a)
+    }
+
+    /// The first key that does `action`, written out.
+    pub fn key_of(&self, action: Action) -> Option<String> {
+        let (c, _) = self.0.iter().find(|(_, a)| *a == action)?;
+        combo_text(c.key, &Modifiers { ctrl: c.ctrl, shift: c.shift, alt: c.alt, logo: c.logo, ..Default::default() })
     }
 }
 
