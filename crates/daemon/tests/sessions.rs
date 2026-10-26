@@ -741,7 +741,8 @@ fn the_list_tells_the_shells_folder_and_the_program_in_front() {
         Notice::Sessions(s) => s.iter().find(|s| s.name == "a" && s.program.is_some()).cloned(),
         _ => None,
     });
-    assert!(matches!(in_front.program.as_deref(), Some("sh" | "sleep")), "{in_front:?}");
+    // macOS's /bin/sh execs bash.
+    assert!(matches!(in_front.program.as_deref(), Some("sh" | "bash" | "sleep")), "{in_front:?}");
     assert_eq!(in_front.cwd.as_deref(), Some(dir.to_str().unwrap()));
     a.send(Request::Input(vec![3]));
     watcher.until("the shell back in front", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.program.is_none())).then_some(()));
