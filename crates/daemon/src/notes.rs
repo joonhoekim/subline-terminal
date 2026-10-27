@@ -1,7 +1,7 @@
 //! What the terminal's parser leaves alone, picked out of the output as it is read:
 //! notifications (OSC 9 of iTerm2, 777 of urxvt's `notify`, 99 of kitty), the shell's folder
-//! (OSC 7), and its prompts (OSC 133), which are written on into the stream as a hyperlink of
-//! our own so the terminal keeps them on the prompt's cells, through scrolling and reflow; the
+//! (OSC 7), and its prompts (OSC 133), which are written on into the stream (left too) as a
+//! hyperlink of our own so the terminal keeps them on the prompt's cells, through scrolling and reflow; the
 //! link carries how the command before ended (133 D) and how long it took (from 133 C).
 
 /// An OSC longer than this is not one of ours and is let through.
@@ -146,6 +146,9 @@ impl Scan {
                 if self.prompt {
                     out.extend_from_slice(PROMPT_END);
                 }
+                // The terminal lets it go by; a client drawing the bytes in a terminal of its own
+                // may know it.
+                out.append(&mut held);
                 if rest.starts_with('C') {
                     self.ran = Some(std::time::Instant::now());
                 }
@@ -366,13 +369,13 @@ mod tests {
     fn prompts_become_a_mark_of_their_own_and_the_folder_is_told() {
         let (out, found) = scan(&[b"\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
         let text = String::from_utf8_lossy(&out);
-        assert_eq!(text, "\x1b]7;file://host/home/me/a%20b\x07\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\ls\r\n");
+        assert_eq!(text, "\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n");
         #[cfg(unix)]
         assert_eq!(found, [Found::Cwd("/home/me/a b".into())]);
         #[cfg(windows)]
         assert_eq!(found, [], "no drive");
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
-        assert_eq!(String::from_utf8_lossy(&out), "\x1b]8;id=prompt;subline-terminal:prompt\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
+        assert_eq!(String::from_utf8_lossy(&out), "\x1b]133;A\x1b\\\x1b]8;id=prompt;subline-terminal:prompt\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
     }
 
     #[test]

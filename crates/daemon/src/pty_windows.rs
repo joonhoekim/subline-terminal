@@ -17,6 +17,10 @@ use polling::{Event, PollMode, Poller};
 
 use crate::notes::Output;
 
+// The keys alacritty_terminal's ConPTY registers its two sources with.
+pub const READ_WRITE: usize = 2;
+pub const CHILD: usize = 1;
+
 pub struct Pty {
     output: Output<Conout>,
     pid: i32,

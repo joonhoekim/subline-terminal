@@ -917,3 +917,133 @@ fn on_windows_an_upgrade_ends_a_daemon_only_when_no_session_runs() {
     daemon.child = Command::new(env!("CARGO_BIN_EXE_subline-terminald")).env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).spawn().unwrap();
     wait("a daemon on it", || Stream::connect(daemon.dir.join("sock")).ok());
 }
+
+/// A terminal of the test's own that draws what a client attached as bytes is sent.
+struct Outside {
+    client: Client,
+    term: alacritty_terminal::Term<alacritty_terminal::event::VoidListener>,
+    parser: alacritty_terminal::vte::ansi::Processor,
+    bytes: Vec<u8>,
+}
+
+impl Outside {
+    fn attach(daemon: &Daemon, name: &str, size: Size, cwd: Option<PathBuf>) -> Self {
+        use alacritty_terminal::term::{Config, test::TermSize};
+        let mut client = daemon.client();
+        client.send(Request::AttachBytes { name: name.into(), size, cwd });
+        client.until("attached as bytes", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+        let term = alacritty_terminal::Term::new(Config::default(), &TermSize::new(size.cols as usize, size.rows as usize), alacritty_terminal::event::VoidListener);
+        Self { client, term, parser: Default::default(), bytes: Vec::new() }
+    }
+
+    fn text(&self) -> Vec<String> {
+        use alacritty_terminal::{grid::Dimensions, index::Line};
+        let grid = self.term.grid();
+        (0..grid.screen_lines() as i32).map(|l| grid[Line(l)].into_iter().map(|c| c.c).collect::<String>().trim_end().to_owned()).collect()
+    }
+
+    /// Draws what comes until its screen is the window's (`text`, trailing blank rows cut).
+    fn until_like(&mut self, what: &str, text: &[String]) {
+        let trim = |t: &[String]| {
+            let n = t.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);
+            t[..n].to_vec()
+        };
+        let want = trim(text);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while trim(&self.text()) != want {
+            assert!(Instant::now() < deadline, "{what}: the outside {:?} and not the window's {want:?}", self.text());
+            self.take(Duration::from_millis(50));
+        }
+    }
+
+    /// Draws what comes in `time`; whether the session ended, and how.
+    fn take(&mut self, time: Duration) -> Option<Option<i32>> {
+        let until = Instant::now() + time;
+        while Instant::now() < until {
+            match proto::read::<Notice>(&mut self.client.stream) {
+                Ok(Some(Notice::Bytes(b))) => {
+                    self.parser.advance(&mut self.term, &b);
+                    self.bytes.extend(b);
+                }
+                Ok(Some(Notice::Exited { code })) => return Some(code),
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("the daemon hung up"),
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+        None
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
+    let daemon = Daemon::start("bytes");
+    let mut w = attached(&daemon, "b");
+    w.send(Request::Input(b"printf '\\033]133;A\\007$ \\033]133;B\\007'; echo before\n".to_vec()));
+    w.until_text("before");
+    let mut out = Outside::attach(&daemon, "b", SIZE, None);
+    out.until_like("the dump", &w.screen.clone().unwrap().text());
+
+    w.send(Request::Input(b"printf '\\033]133;A\\007'; echo after; printf '\\033[1;31mred\\033[0m\\n'\n".to_vec()));
+    w.until_text("red");
+    out.until_like("the output after", &w.screen.clone().unwrap().text());
+    let bytes = String::from_utf8_lossy(&out.bytes);
+    assert!(!bytes.contains("subline-terminal:prompt"), "no prompt marks of our own: {bytes:?}");
+    assert!(bytes.contains("\x1b]133;A\x07"), "the shell's own marks pass");
+
+    // Its size is the session's once it has the keys; at a new size it is all sent again.
+    let small = Size { cols: 50, rows: 10, ..SIZE };
+    out.client.send(Request::Focus(true));
+    out.client.send(Request::Resize(small));
+    w.until("the new size", |n| matches!(n, Notice::Screen(s) if s.cols == 50).then_some(()));
+    out.term.resize(alacritty_terminal::term::test::TermSize::new(50, 10));
+    out.until_like("at the new size", &w.screen.clone().unwrap().text());
+
+    out.client.send(Request::Input(b"printf '\\033[?1049h\\033[Hfull screen'; sleep 1; printf '\\033[?1049l'\n".to_vec()));
+    w.until_text("full screen");
+    out.until_like("a full-screen program", &w.screen.clone().unwrap().text());
+    out.until_like("and back", &{
+        w.until("the shell again", |n| matches!(n, Notice::Screen(s) if !s.modes.alt_screen).then_some(()));
+        w.screen.clone().unwrap().text()
+    });
+
+    out.client.send(Request::Input(b"echo bye; exit 3\n".to_vec()));
+    let mut ended = None;
+    while ended.is_none() {
+        ended = out.take(Duration::from_millis(50));
+    }
+    assert_eq!(ended, Some(Some(3)));
+    assert!(out.text().iter().any(|l| l == "bye"), "the last output before the end: {:?}", out.text());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_session() {
+    let daemon = Daemon::start("bytes-answers");
+    let mut w = attached(&daemon, "q");
+    let mut out = Outside::attach(&daemon, "q", SIZE, None);
+    out.client.send(Request::Input(answer("\\033[c", "c")));
+    w.until_text("<>");
+    w.send(Request::Focus(true));
+    w.send(Request::Input(answer("\\033[c", "c")));
+    w.until_text("<[?6>");
+}
+
+#[test]
+fn attaching_as_bytes_makes_the_session_when_asked_and_only_then() {
+    let daemon = Daemon::start("bytes-create");
+    let mut c = daemon.client();
+    c.send(Request::AttachBytes { name: "nope".into(), size: SIZE, cwd: None });
+    c.until("no such session", |n| matches!(n, Notice::Error(_)).then_some(()));
+    let mut out = Outside::attach(&daemon, "made", SIZE, Some(daemon.dir.clone()));
+    out.client.send(Request::Input(line("echo made-$((6*7))", "echo made-4^2")));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !out.text().iter().any(|l| l.contains("made-42")) {
+        assert!(Instant::now() < deadline, "{:?}", out.text());
+        out.take(Duration::from_millis(50));
+    }
+    let list = c.sessions();
+    assert_eq!((list[0].name.as_str(), list[0].attached), ("made", 1));
+}

@@ -1,0 +1,357 @@
+//! The loop that reads a session's PTY into its terminal and writes what is typed to it:
+//! alacritty_terminal 0.26's `event_loop.rs` (Apache-2.0, The Alacritty Project), with what was
+//! parsed handed on while the terminal is still locked, so a client taking the output as bytes
+//! from a dump on misses nothing and gets nothing twice; and a program's end told after its last
+//! output is read.
+
+use std::{
+    borrow::Cow,
+    collections::VecDeque,
+    io::{self, ErrorKind, Read, Write},
+    num::NonZeroUsize,
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, Sender, TryRecvError},
+    },
+    thread::JoinHandle,
+    time::Instant,
+};
+
+use alacritty_terminal::{
+    event::{Event, EventListener, OnResize},
+    event_loop::Msg,
+    sync::FairMutex,
+    term::Term,
+    thread,
+    tty::{ChildEvent, EventedPty},
+    vte::ansi,
+};
+use polling::{Event as PollingEvent, Events, PollMode, Poller};
+
+use crate::pty;
+
+const READ_BUFFER_SIZE: usize = 0x10_0000;
+/// Read at most this much while the terminal is locked.
+const MAX_LOCKED_READ: usize = u16::MAX as usize;
+
+/// What the terminal just parsed, and how many bytes so far the parser holds back unapplied (a
+/// synchronized update); called with the terminal locked.
+pub type Parsed = Box<dyn FnMut(&[u8], usize) + Send>;
+
+pub struct EventLoop<T: EventedPty, U: EventListener> {
+    poll: Arc<Poller>,
+    pty: T,
+    rx: PeekableReceiver<Msg>,
+    tx: Sender<Msg>,
+    terminal: Arc<FairMutex<Term<U>>>,
+    event_proxy: U,
+    parsed: Parsed,
+}
+
+impl<T, U> EventLoop<T, U>
+where
+    T: EventedPty + OnResize + Send + 'static,
+    U: EventListener + Send + 'static,
+{
+    pub fn new(terminal: Arc<FairMutex<Term<U>>>, event_proxy: U, pty: T, parsed: Parsed) -> io::Result<Self> {
+        let (tx, rx) = mpsc::channel();
+        let poll = Poller::new()?.into();
+        Ok(Self { poll, pty, tx, rx: PeekableReceiver::new(rx), terminal, event_proxy, parsed })
+    }
+
+    pub fn channel(&self) -> EventLoopSender {
+        EventLoopSender { sender: self.tx.clone(), poller: self.poll.clone() }
+    }
+
+    /// False when told to shut down.
+    fn drain_recv_channel(&mut self, state: &mut State) -> bool {
+        while let Some(msg) = self.rx.recv() {
+            match msg {
+                Msg::Input(input) => state.write_list.push_back(input),
+                Msg::Resize(window_size) => self.pty.on_resize(window_size),
+                Msg::Shutdown => return false,
+            }
+        }
+        true
+    }
+
+    fn pty_read(&mut self, state: &mut State, buf: &mut [u8]) -> io::Result<()> {
+        let mut unprocessed = 0;
+        let mut processed = 0;
+
+        // The next lock is the reader's.
+        let _terminal_lease = Some(self.terminal.lease());
+        let mut terminal = None;
+
+        loop {
+            match self.pty.reader().read(&mut buf[unprocessed..]) {
+                // Windows and macOS read this once nothing more is to be read.
+                Ok(0) if unprocessed == 0 => break,
+                Ok(got) => unprocessed += got,
+                Err(err) => match err.kind() {
+                    ErrorKind::Interrupted | ErrorKind::WouldBlock => {
+                        if unprocessed == 0 {
+                            break;
+                        }
+                    }
+                    _ => return Err(err),
+                },
+            }
+
+            let terminal = match &mut terminal {
+                Some(terminal) => terminal,
+                None => terminal.insert(match self.terminal.try_lock_unfair() {
+                    None if unprocessed >= READ_BUFFER_SIZE => self.terminal.lock_unfair(),
+                    None => continue,
+                    Some(terminal) => terminal,
+                }),
+            };
+
+            state.parser.advance(&mut **terminal, &buf[..unprocessed]);
+            (self.parsed)(&buf[..unprocessed], state.parser.sync_bytes_count());
+
+            processed += unprocessed;
+            unprocessed = 0;
+
+            if processed >= MAX_LOCKED_READ {
+                break;
+            }
+        }
+
+        // A redraw, unless all of it waits in a synchronized update.
+        if state.parser.sync_bytes_count() < processed && processed > 0 {
+            self.event_proxy.send_event(Event::Wakeup);
+        }
+
+        Ok(())
+    }
+
+    fn pty_write(&mut self, state: &mut State) -> io::Result<()> {
+        state.ensure_next();
+
+        'write_many: while let Some(mut current) = state.take_current() {
+            'write_one: loop {
+                match self.pty.writer().write(current.remaining_bytes()) {
+                    Ok(0) => {
+                        state.set_current(Some(current));
+                        break 'write_many;
+                    }
+                    Ok(n) => {
+                        current.advance(n);
+                        if current.finished() {
+                            state.goto_next();
+                            break 'write_one;
+                        }
+                    }
+                    Err(err) => {
+                        state.set_current(Some(current));
+                        match err.kind() {
+                            ErrorKind::Interrupted | ErrorKind::WouldBlock => break 'write_many,
+                            _ => return Err(err),
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn spawn(mut self) -> JoinHandle<(Self, State)> {
+        thread::spawn_named("PTY reader", move || {
+            let mut state = State::default();
+            let mut buf = vec![0u8; READ_BUFFER_SIZE];
+
+            let poll_opts = PollMode::Level;
+            let mut interest = PollingEvent::readable(0);
+
+            // Safety: the PTY's sources live as long as the loop, which deregisters them last.
+            if let Err(err) = unsafe { self.pty.register(&self.poll, interest, poll_opts) } {
+                eprintln!("subline-terminald: event loop registration: {err}");
+                return (self, state);
+            }
+
+            let mut events = Events::with_capacity(NonZeroUsize::new(1024).unwrap());
+
+            'event_loop: loop {
+                let handler = state.parser.sync_timeout();
+                let timeout = handler.sync_timeout().map(|st| st.saturating_duration_since(Instant::now()));
+
+                events.clear();
+                if let Err(err) = self.poll.wait(&mut events, timeout) {
+                    match err.kind() {
+                        ErrorKind::Interrupted => continue,
+                        _ => {
+                            eprintln!("subline-terminald: event loop polling: {err}");
+                            break 'event_loop;
+                        }
+                    }
+                }
+
+                // A synchronized update timed out.
+                if events.is_empty() && self.rx.peek().is_none() {
+                    let mut terminal = self.terminal.lock();
+                    state.parser.stop_sync(&mut *terminal);
+                    (self.parsed)(&[], 0);
+                    drop(terminal);
+                    self.event_proxy.send_event(Event::Wakeup);
+                    continue;
+                }
+
+                if !self.drain_recv_channel(&mut state) {
+                    break;
+                }
+
+                for event in events.iter() {
+                    match event.key {
+                        pty::CHILD => {
+                            if let Some(ChildEvent::Exited(status)) = self.pty.next_child_event() {
+                                let _ = self.pty_read(&mut state, &mut buf);
+                                if let Some(status) = status {
+                                    self.event_proxy.send_event(Event::ChildExit(status));
+                                }
+                                self.terminal.lock().exit();
+                                self.event_proxy.send_event(Event::Wakeup);
+                                break 'event_loop;
+                            }
+                        }
+
+                        pty::READ_WRITE => {
+                            if event.is_interrupt() {
+                                continue;
+                            }
+
+                            if event.readable
+                                && let Err(err) = self.pty_read(&mut state, &mut buf)
+                            {
+                                // Linux's master reads EIO once the program's side hangs up:
+                                // the exit comes next.
+                                #[cfg(target_os = "linux")]
+                                if err.raw_os_error() == Some(libc::EIO) {
+                                    continue;
+                                }
+
+                                eprintln!("subline-terminald: reading the PTY: {err}");
+                                break 'event_loop;
+                            }
+
+                            if event.writable
+                                && let Err(err) = self.pty_write(&mut state)
+                            {
+                                eprintln!("subline-terminald: writing the PTY: {err}");
+                                break 'event_loop;
+                            }
+                        }
+                        _ => (),
+                    }
+                }
+
+                let needs_write = state.needs_write();
+                if needs_write != interest.writable {
+                    interest.writable = needs_write;
+                    self.pty.reregister(&self.poll, interest, poll_opts).unwrap();
+                }
+            }
+
+            let _ = self.pty.deregister(&self.poll);
+
+            (self, state)
+        })
+    }
+}
+
+struct Writing {
+    source: Cow<'static, [u8]>,
+    written: usize,
+}
+
+#[derive(Clone)]
+pub struct EventLoopSender {
+    sender: Sender<Msg>,
+    poller: Arc<Poller>,
+}
+
+impl EventLoopSender {
+    pub fn send(&self, msg: Msg) -> io::Result<()> {
+        self.sender.send(msg).map_err(|_| io::Error::other("the event loop is gone"))?;
+        self.poller.notify()
+    }
+}
+
+#[derive(Default)]
+pub struct State {
+    write_list: VecDeque<Cow<'static, [u8]>>,
+    writing: Option<Writing>,
+    parser: ansi::Processor,
+}
+
+impl State {
+    fn ensure_next(&mut self) {
+        if self.writing.is_none() {
+            self.goto_next();
+        }
+    }
+
+    fn goto_next(&mut self) {
+        self.writing = self.write_list.pop_front().map(Writing::new);
+    }
+
+    fn take_current(&mut self) -> Option<Writing> {
+        self.writing.take()
+    }
+
+    fn needs_write(&self) -> bool {
+        self.writing.is_some() || !self.write_list.is_empty()
+    }
+
+    fn set_current(&mut self, new: Option<Writing>) {
+        self.writing = new;
+    }
+}
+
+impl Writing {
+    fn new(c: Cow<'static, [u8]>) -> Writing {
+        Writing { source: c, written: 0 }
+    }
+
+    fn advance(&mut self, n: usize) {
+        self.written += n;
+    }
+
+    fn remaining_bytes(&self) -> &[u8] {
+        &self.source[self.written..]
+    }
+
+    fn finished(&self) -> bool {
+        self.written >= self.source.len()
+    }
+}
+
+struct PeekableReceiver<T> {
+    rx: Receiver<T>,
+    peeked: Option<T>,
+}
+
+impl<T> PeekableReceiver<T> {
+    fn new(rx: Receiver<T>) -> Self {
+        Self { rx, peeked: None }
+    }
+
+    fn peek(&mut self) -> Option<&T> {
+        if self.peeked.is_none() {
+            self.peeked = self.rx.try_recv().ok();
+        }
+        self.peeked.as_ref()
+    }
+
+    fn recv(&mut self) -> Option<T> {
+        if self.peeked.is_some() {
+            self.peeked.take()
+        } else {
+            match self.rx.try_recv() {
+                Err(TryRecvError::Disconnected) => panic!("event loop channel closed"),
+                res => res.ok(),
+            }
+        }
+    }
+}

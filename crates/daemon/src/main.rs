@@ -2,8 +2,9 @@
 //! a program on a PTY whose output is read and understood here all the time; a client attached
 //! to it gets the screen it looks at and sends what is typed.
 
-#[cfg(any(unix, test))]
+mod bytes;
 mod dump;
+mod event_loop;
 mod lines;
 mod notes;
 #[cfg_attr(windows, path = "pty_windows.rs")]
@@ -26,13 +27,15 @@ use std::{
 use alacritty_terminal::{
     Term,
     event::{Event, EventListener, WindowSize},
-    event_loop::{EventLoop, EventLoopSender, Msg, State as LoopState},
+    event_loop::Msg,
     grid::{Dimensions, Scroll},
     sync::FairMutex,
     term::{Config, test::TermSize},
     vte::ansi::{Processor, StdSyncHandler},
 };
 use subline_terminal_proto::{self as proto, Listener, Notice, Request, SessionInfo, Size, Stream};
+
+use crate::event_loop::{EventLoop, EventLoopSender, State as LoopState};
 
 const HISTORY: usize = 10_000;
 /// A joined line is shown this many cells wide at most.
@@ -96,6 +99,8 @@ struct Session {
     /// shell's.
     front_group: i32,
     front: Option<String>,
+    /// The clients that take its output as bytes.
+    tap: Arc<Mutex<bytes::Tap>>,
 }
 
 impl Session {
@@ -135,7 +140,14 @@ impl Session {
             return;
         }
         self.size = size;
-        self.term.lock().resize(TermSize::new(size.cols as usize, size.rows as usize));
+        let mut term = self.term.lock();
+        term.resize(TermSize::new(size.cols as usize, size.rows as usize));
+        // Output drawn at the old size would muddle a terminal drawing the bytes: all again.
+        let mut tap = self.tap.lock().unwrap();
+        if tap.any() {
+            tap.again(&dump::dump(&term, &self.title));
+        }
+        drop((tap, term));
         self.send(Msg::Resize(window_size(size)));
     }
 
@@ -185,6 +197,8 @@ struct Client {
     size: Option<Size>,
     /// It is sent the sessions whenever they change.
     subscribed: bool,
+    /// It draws its session as bytes in a terminal of its own.
+    bytes: bool,
 }
 
 struct Daemon {
@@ -241,11 +255,18 @@ impl Daemon {
     }
 
     /// Starts reading the PTY into the session's terminal.
-    fn read(&self, id: u64, term: &Arc<FairMutex<Term<Proxy>>>, mut pty: pty::Pty) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
+    fn read(
+        &self,
+        id: u64,
+        term: &Arc<FairMutex<Term<Proxy>>>,
+        tap: &Arc<Mutex<bytes::Tap>>,
+        mut pty: pty::Pty,
+    ) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
         let proxy = Proxy { session: id, events: self.events.clone() };
         let events = self.events.clone();
         pty.found_to(move |found| drop(events.send((id, Ev::Found(found)))));
-        let reader = EventLoop::new(term.clone(), proxy, pty, true, false)?;
+        let tap = tap.clone();
+        let reader = EventLoop::new(term.clone(), proxy, pty, Box::new(move |bytes, held| tap.lock().unwrap().parsed(bytes, held)))?;
         let sender = reader.channel();
         Ok((sender, reader.spawn()))
     }
@@ -263,7 +284,8 @@ impl Daemon {
         self.next += 1;
         let (pid, fd) = (pty.pid(), pty.fd());
         let term = self.term(id, size);
-        let (sender, reader) = self.read(id, &term, pty)?;
+        let tap = Arc::default();
+        let (sender, reader) = self.read(id, &term, &tap, pty)?;
         self.sessions.push(Session {
             id,
             name,
@@ -285,6 +307,7 @@ impl Daemon {
             owner: None,
             front_group: 0,
             front: None,
+            tap,
         });
         Ok(id)
     }
@@ -332,10 +355,10 @@ impl Daemon {
             // Safety: the fd was just made by dup.
             let Ok(pty) = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(fd) }, s.pid) else { continue };
             s.fd = pty.fd();
-            revived.push((s.id, s.term.clone(), pty));
+            revived.push((s.id, s.term.clone(), s.tap.clone(), pty));
         }
-        for (id, term, pty) in revived {
-            if let Ok((sender, reader)) = self.read(id, &term, pty)
+        for (id, term, tap, pty) in revived {
+            if let Ok((sender, reader)) = self.read(id, &term, &tap, pty)
                 && let Some(s) = self.session(id)
             {
                 s.pty = Some(sender);
@@ -372,13 +395,14 @@ impl Daemon {
                 seen_ms: extra.as_ref().map_or(v.active_ms, |e| e.seen_ms),
                 bell: extra.as_ref().is_some_and(|e| e.bell),
                 owner: None,
-            front_group: 0,
-            front: None,
+                front_group: 0,
+                front: None,
+                tap: Arc::default(),
             };
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);
-                match pty.and_then(|pty| self.read(v.id, &session.term, pty)) {
+                match pty.and_then(|pty| self.read(v.id, &session.term, &session.tap, pty)) {
                     Ok((sender, reader)) => {
                         session.pty = Some(sender);
                         session.reader = Some(reader);
@@ -397,7 +421,7 @@ impl Daemon {
 
     /// Sends the client the screen it looks at.
     fn show(&mut self, client: u64) {
-        let Some(c) = self.clients.get(&client) else {
+        let Some(c) = self.clients.get(&client).filter(|c| !c.bytes) else {
             return;
         };
         let Some(s) = c.session.and_then(|id| self.sessions.iter_mut().find(|s| s.id == id)) else {
@@ -440,19 +464,31 @@ impl Daemon {
             .is_some_and(|s| !s.term.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN))
     }
 
+    /// To the clients showing session `id`; of those drawing it as bytes, only what the bytes
+    /// do not tell.
     fn tell_attached(&self, id: u64, notice: Notice) {
-        for c in self.clients.values().filter(|c| c.session == Some(id)) {
+        let told = !matches!(notice, Notice::Attached { .. } | Notice::Exited { .. });
+        for c in self.clients.values().filter(|c| c.session == Some(id) && !(c.bytes && told)) {
             let _ = c.out.send(notice.clone());
         }
     }
 
-    /// To the window that owns the session, else to every window showing it.
+    /// To the window that owns the session, else to every window showing it; nowhere when a
+    /// client drawing it as bytes owns it (its terminal had the bytes).
     fn tell_owner(&self, id: u64, notice: Notice) {
         let owner = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.owner);
         match owner.and_then(|o| self.clients.get(&o)).filter(|c| c.session == Some(id)) {
+            Some(c) if c.bytes => {}
             Some(c) => drop(c.out.send(notice)),
             None => self.tell_attached(id, notice),
         }
+    }
+
+    /// Whether this daemon answers the program's questions for session `id`: not while a
+    /// client drawing it as bytes owns it, whose terminal answers them itself.
+    fn answers(&self, id: u64) -> bool {
+        let owner = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.owner);
+        !owner.and_then(|o| self.clients.get(&o)).is_some_and(|c| c.bytes && c.session == Some(id))
     }
 
     /// The sessions to the clients that subscribed.
@@ -480,6 +516,9 @@ impl Daemon {
     /// `client` no longer shows its session: another window showing it owns it, at its size.
     fn leave(&mut self, client: u64) {
         let Some(id) = self.clients.get(&client).and_then(|c| c.session) else { return };
+        if let Some(s) = self.session(id) {
+            s.tap.lock().unwrap().leave(client);
+        }
         let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
         if let Some(s) = self.session(id) {
             s.used_ms = now_ms();
@@ -508,6 +547,7 @@ impl Daemon {
         self.leave(client);
         if let Some(c) = self.clients.get_mut(&client) {
             c.size = Some(size);
+            c.bytes = false;
         }
         self.own(client, id);
         let Some(s) = self.session(id) else { return };
@@ -522,6 +562,32 @@ impl Daemon {
             }
         }
         self.show(client);
+        self.list_changed();
+    }
+
+    /// Like [`Daemon::attach`], for a client drawing the session as bytes: all of it as it is
+    /// now, then its output.
+    fn attach_bytes(&mut self, client: u64, id: u64, size: Size) {
+        if self.session(id).is_none() {
+            return;
+        }
+        self.leave(client);
+        let Some(c) = self.clients.get_mut(&client) else { return };
+        (c.size, c.bytes, c.session) = (Some(size), true, None);
+        self.own(client, id);
+        let Some(s) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
+        s.bell = false;
+        let (name, ended) = (s.name.clone(), s.ended);
+        let Some(c) = self.clients.get_mut(&client) else { return };
+        c.session = Some(id);
+        let _ = c.out.send(Notice::Attached { name });
+        {
+            let term = s.term.lock();
+            s.tap.lock().unwrap().join(client, c.out.clone(), &dump::dump(&term, &s.title));
+        }
+        if let Some(code) = ended {
+            let _ = c.out.send(Notice::Exited { code });
+        }
         self.list_changed();
     }
 
@@ -561,6 +627,18 @@ impl Daemon {
             Request::Attach { name, size } => match self.by_name(&name) {
                 Some(id) => self.attach(client, id, size),
                 None => reply(self, Notice::Error(format!("no session {name}"))),
+            },
+            Request::AttachBytes { name, size, cwd } => match (self.by_name(&name), cwd) {
+                (Some(id), _) => self.attach_bytes(client, id, size),
+                (None, Some(cwd)) => {
+                    let name = self.free_name(Some(&name));
+                    let env = self.clients.get(&client).and_then(|c| c.env.clone());
+                    match self.spawn(name, size, Some(cwd), env.as_deref(), None) {
+                        Ok(id) => self.attach_bytes(client, id, size),
+                        Err(err) => reply(self, Notice::Error(format!("could not start a shell: {err}"))),
+                    }
+                }
+                (None, None) => reply(self, Notice::Error(format!("no session {name}"))),
             },
             Request::Input(bytes) => {
                 if let Some(id) = current {
@@ -787,6 +865,7 @@ impl Daemon {
 
     fn event(&mut self, id: u64, event: Ev, dirty: &mut HashSet<u64>) {
         let attached = self.attached(id);
+        let answers = self.answers(id);
         let Some(s) = self.session(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
@@ -835,6 +914,7 @@ impl Daemon {
                 self.list_changed();
             }
             Event::Bell => self.tell_owner(id, Notice::Bell),
+            Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_) if !answers => {}
             Event::PtyWrite(text) => s.send(Msg::Input(text.into_bytes().into())),
             Event::ColorRequest(index, format) => {
                 let set = s.term.lock().colors()[index];
@@ -943,7 +1023,19 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: Stream) {
     thread::spawn(move || writer(out, rx));
     daemon.lock().unwrap().clients.insert(
         id,
-        Client { out: tx, session: None, offset: 0, above: 0, seen_scrolled: None, unwrapped: false, anchor: None, env: None, size: None, subscribed: false },
+        Client {
+            out: tx,
+            session: None,
+            offset: 0,
+            above: 0,
+            seen_scrolled: None,
+            unwrapped: false,
+            anchor: None,
+            env: None,
+            size: None,
+            subscribed: false,
+            bytes: false,
+        },
     );
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         daemon.lock().unwrap().handle(id, request);

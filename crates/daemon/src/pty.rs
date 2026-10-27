@@ -24,9 +24,9 @@ use signal_hook::{SigId, consts::SIGCHLD, low_level::pipe};
 
 use crate::notes::Output;
 
-// alacritty_terminal's event loop tells the PTY's two sources apart by these keys.
-const READ_WRITE: usize = 0;
-const CHILD: usize = 1;
+// The event loop tells the PTY's two sources apart by these keys.
+pub const READ_WRITE: usize = 0;
+pub const CHILD: usize = 1;
 
 pub struct Pty {
     file: File,

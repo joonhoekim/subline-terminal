@@ -15,7 +15,7 @@ pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -122,6 +122,14 @@ pub enum Request {
     ClearHistory,
     /// The commands typed at the attached session's prompts.
     History,
+    /// Attach to draw the session in a terminal of the client's own: it is sent as bytes
+    /// ([`Notice::Bytes`]), first all of it, then its output as it comes. With `cwd`, a session
+    /// of that name is made there when there is none.
+    AttachBytes {
+        name: String,
+        size: Size,
+        cwd: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +182,8 @@ pub enum Notice {
     },
     /// What [`Request::History`] asked for, the newest first.
     History(Vec<Command>),
+    /// The session attached with [`Request::AttachBytes`], to write as it is to the terminal.
+    Bytes(Vec<u8>),
 }
 
 /// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),
@@ -536,6 +546,11 @@ pub const POWERSHELL: &str = r#"if ($env:TERM_PROGRAM -eq 'subline-terminal' -an
 "#;
 
 /// What the daemon types to a shell at its prompt to have the prompt drawn again.
+/// What a terminal is put back to before a session is drawn on it as bytes and after: the main
+/// screen, no mouse, paste, focus or kitty keyboard reports, normal cursor keys and keypad, the
+/// cursor shown, plain text.
+pub const RESET: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[0m";
+
 pub const REDRAW: &[u8] = b"\x1b[57400~";
 
 /// `$SUBLINE_TERMINAL_SOCKET`, else `$XDG_STATE_HOME/subline-terminal/sock`: not under
