@@ -753,7 +753,13 @@ fn an_older_daemon_upgrades_to_this_one_keeping_its_sessions() {
         std::fs::rename(&new, to).unwrap();
     }
     let out = rig.command(&window).arg("upgrade").output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // A build that knows to leave a daemon of a newer protocol be (from protocol 17 on) does.
+    if !out.status.success() {
+        assert!(String::from_utf8_lossy(&out.stderr).contains("newer"), "{}", String::from_utf8_lossy(&out.stderr));
+        rig.cli(&["send", "kept", "echo still-new\r"]);
+        later.until("the window on the newer daemon", |s| Win::has_line(s, "still-new"));
+        return;
+    }
     let out = rig.command(&window).args(["send", "kept", "echo after-both\r"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     later.until("the window back, on the old build", |s| Win::has_line(s, "after-both"));
