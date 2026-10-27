@@ -459,6 +459,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 - 터미널 프로필 예를 [사용 안내](guide.md#다른-터미널-안에서-붙기-vs-code-등)에 둔다(됨, 2026-10-27. `terminal.integrated.profiles.osx`·`.linux`에 `subline-terminal attach --here --create NAME`, 기본 프로필로). 작업 폴더 이름을 세션 이름에 넣을 수 있는지(`${workspaceFolderBasename}`가 프로필의 `args`에서 풀리는지)는 VS Code에서 확인한다.
 - VS Code를 껐다 켜도 같은 세션에 붙고, 그동안 Claude Code가 계속 돈다. 같은 세션을 subline-terminal 창으로도 열 수 있다.
+- 기본 프로필로 두지 않는다(2026-10-27, 사람: "잘 되네. 마음에 들어." "기본으로 바꾸고 싶기는 한데, subline-terminal을 안 쓰는 기기들도 일부 있을 수 있고, 그 때마다 에러를 보는게 불편할 거 같아. (유저설정은 공유될테니까)" "독립 윈도우로 쓰는 경우가 더 많아서, 이 정도면 괜찮은 거 같아."): 프로필만 두고 고를 때 쓴다.
 - 확장(`Pseudoterminal` API, 세션 고르기를 Quick Pick으로)은 프로필로 써 본 뒤에 정한다.
 
 기기에서 확인할 것(B3 뒤): VS Code 터미널에서 Claude Code를 쓰다 VS Code를 끄고 다시 켜면 같은 화면, 한글 입력, Shift+Enter(xterm.js가 kitty 키보드를 모르면 앱의 다른 길로), 붙은 채 subline-terminal 창으로 같은 세션을 열었다 닫기.
