@@ -177,6 +177,7 @@ Windows에서 알아 둘 것:
 | 세션 목록을 먼저 보며 열기 | `subline-terminal pick` |
 | 새 세션으로 창 열기 | `subline-terminal new [NAME]` |
 | 있는 세션에 창으로 붙기 | `subline-terminal attach NAME` |
+| 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |
 | 셸 대신 프로그램을 도는 세션 | `subline-terminal run [--] PROGRAM [ARGS...]` |
 | 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--] PROGRAM [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
@@ -224,6 +225,31 @@ subline-terminal attach build                 # 나중에 창으로 본다
 ```
 
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다.
+
+### 다른 터미널 안에서 붙기 (VS Code 등)
+
+`attach --here NAME`은 창을 열지 않고, 명령을 친 터미널이 세션을 그리게 한다. 데몬이 세션을 지금 모습 그대로(스크롤백, 화면, 커서, 모드, 제목) 한 번 보내고, 그 뒤로는 프로그램의 출력을 그대로 흘린다. 그리기·스크롤백·선택은 바깥 터미널의 것이다. 바깥 터미널을 닫으면 떨어질 뿐 세션은 산다. 떨어지는 키는 따로 없다. 세션이 끝나면 명령도 그 종료 코드로 끝난다.
+
+- `--create`면 그 이름의 세션이 없을 때 지금 폴더에서 새로 만든다(tmux의 `new -A`).
+- 세션 크기는 창과 같이 마지막으로 입력한 쪽을 따르고, 크기가 바뀌면 화면 전체를 다시 보낸다.
+- 바깥 터미널이 세션을 가진 동안(마지막으로 입력한 동안) 프로그램의 질의(장치 속성, 색, kitty 키보드)에는 바깥 터미널이 답한다.
+- 셸의 OSC 133은 바깥에도 그대로 가므로 VS Code의 셸 연동(명령 표시)이 쓴다.
+- 데몬이 새 판으로 바뀌면 다시 붙는다(그 사이에 친 키는 사라질 수 있다).
+- Windows에서는 아직 없다.
+
+VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(macOS는 `.osx`, `path`는 VS Code가 찾을 수 있게 전체 경로로):
+
+```json
+"terminal.integrated.profiles.linux": {
+  "subline-terminal": {
+    "path": "subline-terminal",
+    "args": ["attach", "--here", "--create", "${workspaceFolderBasename}"]
+  }
+},
+"terminal.integrated.defaultProfile.linux": "subline-terminal"
+```
+
+작업 폴더마다 그 이름의 세션에 붙으므로, VS Code를 껐다 켜도 같은 세션(그 안에서 돌던 것도)이 그대로 있다. 같은 세션을 `subline-terminal attach NAME`으로 창에서도 연다.
 
 ### 셸 연동 (bash)
 
@@ -300,7 +326,7 @@ select-all = []           # 끄기
 
 | | subline-terminal | tmux / zellij |
 | --- | --- | --- |
-| 자리 | 그 자체가 GUI 터미널이다(Linux Wayland, macOS AppKit). 다른 터미널 안에서 돌지 않는다 | 다른 터미널 에뮬레이터 안에서 도는 TUI다 |
+| 자리 | 그 자체가 GUI 터미널이다(Linux Wayland, macOS AppKit). 다른 터미널 안에서는 `attach --here`로 세션 하나를 그대로 흘려 보일 뿐이다 | 다른 터미널 에뮬레이터 안에서 도는 TUI다 |
 | 키 | prefix 키가 없다. 터미널의 동작은 Ctrl+Shift(macOS는 Cmd도)에 있고, 나머지 키는 모두 프로그램에 간다 | tmux는 prefix(Ctrl+B), zellij는 모드 키 |
 | 그리기 | 데몬이 해석한 화면을 창이 직접 그린다. 픽셀 스크롤과 관성, 핀치 확대, 터치 선택, 입력기(한글 조합) 처리, kitty 키보드 프로토콜이 터미널 자체의 기능이다 | 바깥 터미널이 그린다. 스크롤은 copy mode 등 그 도구의 방식 |
 | 스크롤백 | 다시 붙어도 데몬의 스크롤백을 그대로 스크롤한다 | 그 도구의 버퍼를 그 도구의 키로 본다 |
@@ -310,7 +336,7 @@ select-all = []           # 끄기
 ### 없는 것
 
 - 창 나누기(pane)와 터미널 안의 탭은 두지 않는다(설계에서 확정). 오른쪽에 보이는 세션은 늘 하나이고, 여러 세션을 나란히 보려면 창을 여러 개 연다. 배치는 창 관리자의 일이다.
-- 다른 기계에서 붙기: 데몬은 같은 사용자의 로컬 유닉스 소켓만 받는다. SSH 너머에서 붙거나, 다른 터미널(VS Code 등) 안에서 바이트로 붙는 기능(`attach --here`)은 계획 단계이고 아직 없다(plan.md "바이트 붙기").
+- 다른 기계에서 붙기: 데몬은 같은 사용자의 로컬 유닉스 소켓만 받는다. SSH 너머에서는 붙지 못한다(같은 기계의 다른 터미널 안에서는 `attach --here`).
 - 레이아웃 파일, 플러그인, 스크립트용 명령 체계(tmux의 명령 언어·훅, zellij의 KDL 레이아웃·WASM 플러그인)는 없다. CLI는 위의 표에 있는 것이 전부다.
 - 재부팅 뒤 세션 되살리기(tmux-resurrect, zellij의 session resurrection 같은 것)는 없다.
 - 셸 연동은 bash만 있다.

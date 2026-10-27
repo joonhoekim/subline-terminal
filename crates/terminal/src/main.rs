@@ -1,5 +1,6 @@
 //! subline-terminal: a window on one session that subline-terminald keeps. Closing the window
-//! leaves the session running; `subline-terminal attach NAME` shows it again.
+//! leaves the session running; `subline-terminal attach NAME` shows it again, and `attach --here
+//! NAME` in the terminal it is typed in.
 
 // Much of what fingers and the window's own title bar do is for Linux's alone.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -10,6 +11,7 @@ mod commands;
 mod config;
 mod find;
 mod font;
+mod here;
 mod keys;
 mod lang;
 mod links;
@@ -133,7 +135,7 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -168,7 +170,7 @@ pub fn window(words: &[&str]) -> Option<Start> {
         ["pick"] => Start::Pick,
         ["new"] => Start::New(None),
         ["new", name] if !is_detached(name) => Start::New(Some(name.to_string())),
-        ["attach", name] => Start::Attach(name.to_string()),
+        ["attach", name] if !name.starts_with("--") => Start::Attach(name.to_string()),
         ["run", "--", command @ ..] if !command.is_empty() => Start::Run(command.iter().map(|c| c.to_string()).collect()),
         ["run", command @ ..] if command.first().is_some_and(|c| *c != "--" && !is_detached(c)) => Start::Run(command.iter().map(|c| c.to_string()).collect()),
         _ => return None,
@@ -193,6 +195,8 @@ fn main() {
         ["run", "-d" | "--detached", command @ ..] if command.first().is_some_and(|c| *c != "--") => {
             detached(None, Some(command.iter().map(|c| c.to_string()).collect()))
         }
+        ["attach", "--here", name] => here::run(name, false).map(|code| std::process::exit(code)),
+        ["attach", "--here", "--create", name] => here::run(name, true).map(|code| std::process::exit(code)),
         ["ls"] => list(),
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),

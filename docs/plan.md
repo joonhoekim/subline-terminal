@@ -441,6 +441,8 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 데몬 갈아타기: 바이트 클라이언트의 연결도 끊기므로 B2의 명령이 다시 붙는다.
 - 시험(데몬): 바이트로 붙어 `echo`의 출력을 받는다. 받은 바이트를 시험 쪽의 새 `alacritty_terminal::Term`에 먹여 데몬의 `Screen`과 같은지 본다(붙을 때, 출력 뒤, 크기를 바꾼 뒤, 대체 화면 앱 안에서). 바이트 클라이언트가 마지막일 때 `CSI c`에 데몬이 답하지 않고, 창이 다시 붙으면 답한다.
 
+됨(2026-10-27, 프로토콜 18): `bytes.rs`(흐름에 끼기, 프롬프트 표시 빼기, 동기화 갱신이 쥔 바이트), `event_loop.rs`(가져온 EventLoop: 해석한 바이트를 잠근 채 넘기고, 끝은 남은 출력을 읽은 뒤 알린다). 시험: `sessions.rs`의 바이트 붙기 셋(바깥 Term이 창의 화면과 같은지: 덤프, 출력, 크기, 대체 화면, 끝; 질의의 답; `cwd`로 만들기).
+
 ### B2 명령: 지금 터미널에서 붙기
 
 - `subline-terminal attach --here NAME` \[잠정\](이름은 정할 것 참고): stdin을 raw로 두고, stdin을 `Request::Input`으로, `Notice::Bytes`를 stdout으로, SIGWINCH를 `Resize`로. 창은 열지 않는다(macOS에서 앱에 넘기지도 않는다).
@@ -451,9 +453,11 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 데몬이 떠나면(갈아타기) 다시 붙고 덤프부터 받는다. 10초 안에 못 붙으면 끝난다.
 - 시험(데몬 층, 맥에서도 돈다): 명령을 시험이 연 PTY 안에서 띄워 친 글이 세션에 가고 출력이 그 PTY에 나오는지, 크기를 바꾸면 세션이 따르는지, 명령을 끝내도 세션이 사는지, 끝날 때 되돌리는 바이트가 나오는지 본다.
 
+됨(2026-10-27): `here.rs`. 갈아타기 뒤 다시 붙을 때까지 친 키는 사라질 수 있다 \[잠정\]. 시험: `cli.rs`의 `attach_here_…`(시험의 PTY 안에서: 없는 세션, `--create`, 크기, SIGHUP에도 세션이 사는지, 갈아타기 뒤 다시 붙기, 종료 코드와 되돌리는 바이트).
+
 ### B3 VS Code에서 쓰기
 
-- 터미널 프로필 예를 README에 둔다(`terminal.integrated.profiles.osx`·`.linux`에 `subline-terminal attach --here --create NAME`, 기본 프로필로). 작업 폴더 이름을 세션 이름에 넣을 수 있는지(`${workspaceFolderBasename}`가 프로필의 `args`에서 풀리는지)는 VS Code에서 확인한다.
+- 터미널 프로필 예를 [사용 안내](guide.md#다른-터미널-안에서-붙기-vs-code-등)에 둔다(됨, 2026-10-27. `terminal.integrated.profiles.osx`·`.linux`에 `subline-terminal attach --here --create NAME`, 기본 프로필로). 작업 폴더 이름을 세션 이름에 넣을 수 있는지(`${workspaceFolderBasename}`가 프로필의 `args`에서 풀리는지)는 VS Code에서 확인한다.
 - VS Code를 껐다 켜도 같은 세션에 붙고, 그동안 Claude Code가 계속 돈다. 같은 세션을 subline-terminal 창으로도 열 수 있다.
 - 확장(`Pseudoterminal` API, 세션 고르기를 Quick Pick으로)은 프로필로 써 본 뒤에 정한다.
 
