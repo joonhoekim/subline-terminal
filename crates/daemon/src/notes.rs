@@ -24,6 +24,7 @@ enum State {
     Esc,
     Osc,
     OscEsc,
+    Csi,
 }
 
 #[derive(Default)]
@@ -44,6 +45,10 @@ pub struct Scan {
     broke: bool,
     /// What is typed after a prompt of many lines is marked: the next line ends it.
     typing: bool,
+    /// The column output has reached on its line, as far as it can be told from the bytes, and a
+    /// character's bytes not all come yet: where a prompt ends (133 B) is kept in the typed mark.
+    col: usize,
+    partial: Vec<u8>,
     /// A command started (133 C), and when.
     ran: Option<std::time::Instant>,
     /// How the last command ended and how long it ran, for the next prompt's mark.
@@ -59,6 +64,8 @@ pub struct Scan {
 pub struct Mark {
     pub redo: bool,
     pub typed: bool,
+    /// The column the typed text starts at.
+    pub at: Option<usize>,
     pub status: Option<i32>,
     pub ms: Option<u64>,
     pub n: Option<u64>,
@@ -73,6 +80,7 @@ impl Mark {
         if self.typed {
             parts.push("typed".to_owned());
         }
+        parts.extend(self.at.map(|at| format!("at={at}")));
         parts.extend(self.status.map(|s| format!("status={s}")));
         parts.extend(self.ms.map(|ms| format!("ms={ms}")));
         parts.extend(self.n.map(|n| format!("n={n}")));
@@ -94,6 +102,7 @@ pub fn mark(uri: &str) -> Option<Mark> {
             Some(("status", v)) => mark.status = v.parse().ok(),
             Some(("ms", v)) => mark.ms = v.parse().ok(),
             Some(("n", v)) => mark.n = v.parse().ok(),
+            Some(("at", v)) => mark.at = v.parse().ok(),
             _ => {
                 mark.redo |= part == "redo";
                 mark.typed |= part == "typed";
@@ -109,6 +118,9 @@ impl Scan {
         for &b in bytes {
             if self.state == State::Ground && b == b'\n' && self.in_prompt && self.pending.is_none() {
                 self.broke = true;
+            }
+            if self.state == State::Ground {
+                self.column(b);
             }
             if self.state == State::Ground
                 && !matches!(b, b'\r' | b'\n')
@@ -139,6 +151,18 @@ impl Scan {
                 }
                 // Another escape begins: the first goes on alone.
                 (State::Esc, 0x1b) => out.append(&mut std::mem::replace(&mut self.held, vec![b])),
+                // A control sequence goes on as it is; its bytes are not text in the line.
+                (State::Esc, b'[') => {
+                    self.held.push(b);
+                    out.append(&mut self.held);
+                    self.state = State::Csi;
+                }
+                (State::Csi, _) => {
+                    out.push(b);
+                    if (0x40..=0x7e).contains(&b) {
+                        self.state = State::Ground;
+                    }
+                }
                 (State::Esc, _) => {
                     self.held.push(b);
                     out.append(&mut self.held);
@@ -200,10 +224,11 @@ impl Scan {
                 if open {
                     let (status, ms) = self.ended.take().unwrap_or_default();
                     self.prompts += 1;
-                    self.pending = Some(Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.prompts), typed: false });
+                    self.pending = Some(Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.prompts), ..Mark::default() });
                     self.ran = None;
                 } else if rest.starts_with('B') && (self.in_prompt && self.broke || was_typing) {
-                    out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", Mark { typed: true, ..Mark::default() }.uri()).as_bytes());
+                    let mark = Mark { typed: true, at: Some(self.col), ..Mark::default() };
+                    out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", mark.uri()).as_bytes());
                     self.typing = true;
                 }
                 (self.in_prompt, self.broke) = (open, false);
@@ -220,6 +245,28 @@ impl Scan {
                     found(Found::Notify(title, body));
                 }
                 out.append(&mut held);
+            }
+        }
+    }
+
+    /// The column after byte `b` of plain output: tabs, backspaces and the widths of characters,
+    /// not cursor movements, which no prompt's last line uses.
+    fn column(&mut self, b: u8) {
+        match b {
+            b'\r' | b'\n' => (self.col, self.partial) = (0, Vec::new()),
+            0x08 => self.col = self.col.saturating_sub(1),
+            b'\t' => self.col = (self.col / 8 + 1) * 8,
+            0x00..=0x1f | 0x7f => {}
+            _ => {
+                self.partial.push(b);
+                match std::str::from_utf8(&self.partial) {
+                    Ok(s) => {
+                        self.col += s.chars().map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)).sum::<usize>();
+                        self.partial.clear();
+                    }
+                    Err(e) if e.error_len().is_some() || self.partial.len() >= 4 => self.partial.clear(),
+                    Err(_) => {}
+                }
             }
         }
     }
@@ -430,14 +477,16 @@ mod tests {
         let end = "\x1b]8;;\x1b\\";
         assert_eq!(
             text,
-            format!("\x1b]133;A;redo\x07\r\n{}repo on main{end}\r\n> \x1b]133;B\x07{}echo hi\r{end}\nhi\r\n", open("redo&n=1"), open("typed")),
+            format!("\x1b]133;A;redo\x07\r\n{}repo on main{end}\r\n> \x1b]133;B\x07{}echo hi\r{end}\nhi\r\n", open("redo&n=1"), open("typed&at=2")),
             "what is typed ends at the line feed: readline's \\r redraws stay in it"
         );
         let (out, _) = scan(&[b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
         assert!(!String::from_utf8_lossy(&out).contains("typed"), "a prompt of one line has what is typed after its mark");
         let (out, _) = scan(&[b"\x1b]133;A\x07\r\nrepo\r\n> \x1b]133;B\x07ec", b"\r> \x1b]133;B\x07echo hi\r\n"]);
         let text = String::from_utf8_lossy(&out);
-        assert!(text.ends_with(&format!("\x1b]133;B\x07{}echo hi\r{end}\n", open("typed"))), "the last line drawn again alone: {text:?}");
+        assert!(text.ends_with(&format!("\x1b]133;B\x07{}echo hi\r{end}\n", open("typed&at=2"))), "the last line drawn again alone: {text:?}");
+        let (out, _) = scan(&[b"\x1b]133;A\x07\r\n\x1b[1;32mrepo\x1b[0m\r\n\xed\x95\x9c\t> \x1b[K\x1b]133;B\x07"]);
+        assert!(String::from_utf8_lossy(&out).contains("typed&at=10"), "colours are not text, a wide character is two and a tab goes to 8");
     }
 
     #[test]

@@ -130,6 +130,29 @@ fn prompt_row<T>(term: &Term<T>, up: usize) -> (Option<Mark>, String) {
     (found, typed.trim().to_owned())
 }
 
+/// What was typed on row `up`, marked typed: from the column the prompt ended at, through the rows
+/// it wraps on to. Not the marked cells alone — readline draws the prompt's last line again after
+/// a \r (a redraw, a line brought back from the history) while the mark is open.
+fn typed_text<T>(term: &Term<T>, up: usize) -> Option<String> {
+    let cols = term.grid().columns();
+    let at = (0..cols).find_map(|c| term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).filter(|m| m.typed))?.at?;
+    let mut typed = String::new();
+    let mut row = up;
+    loop {
+        for c in if row == up { at.min(cols)..cols } else { 0..cols } {
+            let cell = &term.grid()[line(term, row)][Column(c)];
+            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                typed.push(cell.c);
+            }
+        }
+        if row == 0 || !wrapped(term, row) {
+            break;
+        }
+        row -= 1;
+    }
+    Some(typed.trim().to_owned())
+}
+
 /// The row prompt `i` of `prompts` was typed at: the one marked typed under it when the prompt
 /// took many lines, else the prompt's own.
 fn command_row<T>(term: &Term<T>, prompts: &[usize], i: usize) -> usize {
@@ -146,7 +169,7 @@ pub fn history<T>(term: &Term<T>, joined: bool) -> Vec<subline_terminal_proto::C
     let lines = prompts(term, joined);
     let marked: Vec<(Option<Mark>, String)> = (0..rows.len())
         .map(|i| match prompt_row(term, rows[i]) {
-            (Some(m), t) if t.is_empty() => (Some(m), prompt_row(term, command_row(term, &rows, i)).1),
+            (Some(m), t) if t.is_empty() => (Some(m), typed_text(term, command_row(term, &rows, i)).unwrap_or_default()),
             found => found,
         })
         .collect();
@@ -216,7 +239,8 @@ fn row_text<T>(term: &Term<T>, up: usize) -> String {
 fn output_after<T>(term: &Term<T>, prompts: &[usize], i: usize) -> String {
     // A prompt nothing was typed at has none: under a prompt of many lines are its own lines.
     let mut first = command_row(term, prompts, i);
-    if first == prompts[i] && prompt_row(term, first).1.is_empty() {
+    let typed = if first == prompts[i] { prompt_row(term, first).1 } else { typed_text(term, first).unwrap_or_default() };
+    if typed.is_empty() {
         return String::new();
     }
     // The command's line goes on through its wrapped rows; the output is after it.
@@ -298,6 +322,15 @@ mod tests {
         assert_eq!(output_of(&t, h[1].line), "hi", "not the line the command was typed on");
         assert_eq!(output_of(&t, h[0].line), "");
         assert_eq!(command_output(&t, 0), "hi", "not the lines of the prompt waiting under it");
+        // readline draws the last line again after a \r: an idle prompt, and a line from the history.
+        let redrawn = format!("{two}echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07{two}\r> \x1b]133;B\x07");
+        let t = term(redrawn.as_bytes());
+        let h = history(&t, false);
+        assert_eq!(h.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["echo hi"], "nothing typed at the newest");
+        assert_eq!(command_output(&t, 0), "hi");
+        let recalled = format!("{two}ls /t\r> echo ok\x1b[K\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;0\x07{two}");
+        let t = term(recalled.as_bytes());
+        assert_eq!(history(&t, false)[0].text, "echo ok");
     }
 
     #[test]

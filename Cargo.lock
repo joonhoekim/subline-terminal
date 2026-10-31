@@ -1343,6 +1343,7 @@ dependencies = [
  "serde",
  "signal-hook",
  "subline-terminal-proto",
+ "unicode-width",
  "windows-sys 0.61.2",
 ]
 
