@@ -39,15 +39,18 @@ pub struct Scan {
     ran: Option<std::time::Instant>,
     /// How the last command ended and how long it ran, for the next prompt's mark.
     ended: Option<(Option<i32>, Option<u64>)>,
+    /// Prompts marked so far.
+    prompts: u64,
 }
 
-/// What a prompt's mark says: whether its shell draws it again on the terminal's key, and how
-/// the command before it ended and how long it ran (milliseconds).
+/// What a prompt's mark says: whether its shell draws it again on the terminal's key, how the
+/// command before it ended and how long it ran (milliseconds), and its number in the session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Mark {
     pub redo: bool,
     pub status: Option<i32>,
     pub ms: Option<u64>,
+    pub n: Option<u64>,
 }
 
 impl Mark {
@@ -58,6 +61,7 @@ impl Mark {
         }
         parts.extend(self.status.map(|s| format!("status={s}")));
         parts.extend(self.ms.map(|ms| format!("ms={ms}")));
+        parts.extend(self.n.map(|n| format!("n={n}")));
         if parts.is_empty() { PROMPT.to_owned() } else { format!("{PROMPT}?{}", parts.join("&")) }
     }
 }
@@ -75,6 +79,7 @@ pub fn mark(uri: &str) -> Option<Mark> {
         match part.split_once('=') {
             Some(("status", v)) => mark.status = v.parse().ok(),
             Some(("ms", v)) => mark.ms = v.parse().ok(),
+            Some(("n", v)) => mark.n = v.parse().ok(),
             _ => mark.redo |= part == "redo",
         }
     }
@@ -159,7 +164,8 @@ impl Scan {
                 }
                 if open {
                     let (status, ms) = self.ended.take().unwrap_or_default();
-                    let mark = Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms };
+                    self.prompts += 1;
+                    let mark = Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.prompts) };
                     out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", mark.uri()).as_bytes());
                     self.ran = None;
                 }
@@ -369,13 +375,13 @@ mod tests {
     fn prompts_become_a_mark_of_their_own_and_the_folder_is_told() {
         let (out, found) = scan(&[b"\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
         let text = String::from_utf8_lossy(&out);
-        assert_eq!(text, "\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n");
+        assert_eq!(text, "\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n");
         #[cfg(unix)]
         assert_eq!(found, [Found::Cwd("/home/me/a b".into())]);
         #[cfg(windows)]
         assert_eq!(found, [], "no drive");
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
-        assert_eq!(String::from_utf8_lossy(&out), "\x1b]133;A\x1b\\\x1b]8;id=prompt;subline-terminal:prompt\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
+        assert_eq!(String::from_utf8_lossy(&out), "\x1b]133;A\x1b\\\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
     }
 
     #[test]
@@ -383,11 +389,12 @@ mod tests {
         let (out, _) = scan(&[b"\x1b]133;A;redo\x07$ \x1b]133;B\x07false\r\n\x1b]133;C\x07", b"\x1b]133;D;1\x07\x1b]133;A;redo\x07$ \x1b]133;B\x07"]);
         let text = String::from_utf8_lossy(&out);
         let uris: Vec<&str> = text.split("\x1b]8;id=prompt;").skip(1).map(|t| t.split('\x1b').next().unwrap()).collect();
-        assert_eq!(uris[0], "subline-terminal:prompt?redo");
+        assert_eq!(uris[0], "subline-terminal:prompt?redo&n=1");
         let second = mark(uris[1]).unwrap();
-        assert!(second.redo && second.status == Some(1) && second.ms.is_some(), "{}", uris[1]);
+        assert!(second.redo && second.status == Some(1) && second.ms.is_some() && second.n == Some(2), "{}", uris[1]);
         assert_eq!(mark("subline-terminal:prompt"), Some(Mark::default()));
         assert_eq!(mark("subline-terminal:prompter"), None);
-        assert_eq!(mark(&Mark { redo: false, status: Some(0), ms: Some(5) }.uri()), Some(Mark { redo: false, status: Some(0), ms: Some(5) }));
+        let full = Mark { redo: false, status: Some(0), ms: Some(5), n: Some(7) };
+        assert_eq!(mark(&full.uri()), Some(full));
     }
 }

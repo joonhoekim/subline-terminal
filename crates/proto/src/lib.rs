@@ -208,6 +208,9 @@ pub struct Command {
     pub status: Option<i32>,
     pub ms: Option<u64>,
     pub done: bool,
+    /// The prompt's number in the session (none for one an older daemon marked): tells two
+    /// commands of the same text apart, as lines move while output comes.
+    pub n: Option<u64>,
 }
 
 /// What [`Request::RedrawPrompts`] did, by session name.
@@ -380,7 +383,14 @@ impl Screen {
     pub fn text(&self) -> Vec<String> {
         self.cells[self.above as usize * self.cols as usize..]
             .chunks(self.cols.max(1) as usize)
-            .map(|row| row.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect::<String>().trim_end().to_owned())
+            .map(|row| {
+                let mut s = String::new();
+                for c in row.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0) {
+                    s.push(c.c);
+                    s.extend(c.extra.as_deref());
+                }
+                s.trim_end().to_owned()
+            })
             .collect()
     }
 }

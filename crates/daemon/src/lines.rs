@@ -139,7 +139,7 @@ pub fn history<T>(term: &Term<T>, joined: bool) -> Vec<subline_terminal_proto::C
     let marked: Vec<Option<(Mark, String)>> = rows.iter().map(|&up| prompt_row(term, up)).collect();
     (0..rows.len())
         .filter_map(|i| {
-            let (_, text) = marked[i].clone()?;
+            let (own, text) = marked[i].clone()?;
             let after = if i == 0 { None } else { marked[i - 1].as_ref().map(|(m, _)| *m) };
             (!text.is_empty()).then(|| subline_terminal_proto::Command {
                 line: lines.get(i).copied().unwrap_or(rows[i]),
@@ -147,6 +147,7 @@ pub fn history<T>(term: &Term<T>, joined: bool) -> Vec<subline_terminal_proto::C
                 status: after.and_then(|m| m.status),
                 ms: after.and_then(|m| m.ms),
                 done: after.is_some(),
+                n: own.n,
             })
         })
         .collect()
@@ -183,6 +184,20 @@ pub fn output_of<T>(term: &Term<T>, prompt: usize) -> String {
     prompts.iter().position(|&p| p == prompt).map(|i| output_after(term, &prompts, i)).unwrap_or_default()
 }
 
+/// Row `up` as text with its combining marks, which [`text`] leaves out as `find` counts columns.
+fn row_text<T>(term: &Term<T>, up: usize) -> String {
+    let r = &term.grid()[line(term, up)];
+    let mut s = String::new();
+    for c in 0..term.grid().columns() {
+        let cell = &r[Column(c)];
+        if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            s.push(cell.c);
+            s.extend(cell.zerowidth().into_iter().flatten());
+        }
+    }
+    s
+}
+
 /// The rows after prompt `i`, up to the next prompt (or the bottom).
 fn output_after<T>(term: &Term<T>, prompts: &[usize], i: usize) -> String {
     // The prompt's line goes on through its wrapped rows; the output is after it.
@@ -196,7 +211,7 @@ fn output_after<T>(term: &Term<T>, prompts: &[usize], i: usize) -> String {
     }
     let mut text = String::new();
     for up in (last..first).rev() {
-        let s: String = row(term, up).0.into_iter().collect();
+        let s = row_text(term, up);
         if wrapped(term, up) {
             text.push_str(&s);
         } else {
@@ -248,6 +263,8 @@ mod tests {
         assert_eq!(output_of(&t, p[2]), "", "true's own, not the one before it");
         assert_eq!(output_of(&t, p[3]), "one\ntwo");
         assert_eq!(output_of(&t, p[1] + 1), "", "no prompt there");
+        let t = term(format!("{P}ls\r\n\u{1100}\u{1161}.txt\r\n{P}").as_bytes());
+        assert_eq!(output_of(&t, prompts(&t, false)[1]), "\u{1100}\u{1161}.txt", "a decomposed syllable whole");
     }
 
     #[test]
