@@ -135,7 +135,106 @@ fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+/// What `pick` takes from the notices that answer `request`, or the daemon's error.
+fn ask<T>(daemon: &mut proto::Stream, request: &Request, mut pick: impl FnMut(Notice) -> Option<T>) -> Result<T, Box<dyn std::error::Error>> {
+    proto::write(daemon, request)?;
+    while let Some(notice) = proto::read::<Notice>(daemon)? {
+        if let Notice::Error(err) = notice {
+            return Err(err.into());
+        }
+        if let Some(t) = pick(notice) {
+            return Ok(t);
+        }
+    }
+    Err("the daemon hung up".into())
+}
+
+fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Screen, Box<dyn std::error::Error>> {
+    let request = Request::Peek { name: name.to_owned(), offset: 0, rows };
+    ask(daemon, &request, |n| match n {
+        Notice::Peek { screen, .. } => Some(screen),
+        _ => None,
+    })?
+    .ok_or_else(|| format!("no session {name}").into())
+}
+
+/// The session's last `lines` lines, its whole history without; one look asks for one row first
+/// to learn how many there are, as the rows past them would come as blank cells.
+fn capture(name: &str, lines: Option<usize>) -> Result<(), Box<dyn std::error::Error>> {
+    let mut daemon = proto::connect()?;
+    let all = peek(&mut daemon, name, 1)?.history + 1;
+    let rows = lines.unwrap_or(all).min(all).clamp(1, u16::MAX as usize) as u16;
+    let mut text = peek(&mut daemon, name, rows)?.text();
+    while text.last().is_some_and(String::is_empty) {
+        text.pop();
+    }
+    for line in text {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command>, Box<dyn std::error::Error>> {
+    ask(daemon, &Request::HistoryOf { name: name.to_owned() }, |n| match n {
+        Notice::History(h) => Some(h),
+        _ => None,
+    })
+}
+
+/// The commands typed at the session's prompts, the oldest first: how each ended, how long it
+/// ran, what it was.
+fn history(name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let mut daemon = proto::connect()?;
+    for c in commands(&mut daemon, name)?.iter().rev() {
+        let status = match (c.done, c.status) {
+            (false, _) => "…".to_owned(),
+            (true, Some(s)) => s.to_string(),
+            (true, None) => "-".to_owned(),
+        };
+        let ms = c.ms.map_or("-".to_owned(), |ms| format!("{ms}ms"));
+        println!("{status}\t{ms}\t{}", c.text);
+    }
+    Ok(())
+}
+
+/// `line` typed at the session's prompt; once its next prompt comes, its output printed and its
+/// status returned. The prompts are the shell integration's (OSC 133), so a shell without it is
+/// told apart by the line never showing as a command.
+fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
+    use std::time::{Duration, Instant};
+    if line.contains(['\n', '\r']) {
+        return Err("exec takes one line".into());
+    }
+    let mut daemon = proto::connect()?;
+    let before = commands(&mut daemon, name)?;
+    if before.first().is_some_and(|c| !c.done) {
+        return Err(format!("{name} is still running {}", before[0].text).into());
+    }
+    let request = Request::Send { name: name.to_owned(), bytes: format!("{line}\n").into_bytes() };
+    proto::write(&mut daemon, &request)?;
+    let typed = Instant::now();
+    let command = loop {
+        let now = commands(&mut daemon, name)?;
+        if now.len() > before.len() {
+            if now[0].done {
+                break now[0].clone();
+            }
+        } else if typed.elapsed() > Duration::from_secs(5) {
+            return Err(format!("{name} shows no prompts: exec needs the shell integration (bash, PowerShell)").into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let output = ask(&mut daemon, &Request::CommandOutputOf { name: name.to_owned(), below: command.line }, |n| match n {
+        Notice::CommandOutput(text) => Some(text),
+        _ => None,
+    })?;
+    if !output.is_empty() {
+        println!("{output}");
+    }
+    Ok(command.status.unwrap_or(0))
+}
+
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -200,6 +299,10 @@ fn main() {
         ["ls"] => list(),
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),
+        ["capture", name] => capture(name, None),
+        ["capture", name, "-n", n] => n.parse().map_err(|_| format!("not a number of lines: {n}").into()).and_then(|n| capture(name, Some(n))),
+        ["history", name] => history(name),
+        ["exec", name, "--", line @ ..] if !line.is_empty() => exec(name, &line.join(" ")).map(|code| std::process::exit(code)),
         ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
         ["prompt", "--demo", names @ ..] => {
             print!("{}", prompt::demo(names));

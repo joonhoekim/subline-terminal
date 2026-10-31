@@ -78,6 +78,58 @@ impl Drop for Daemon {
     }
 }
 
+/// bash from `PATH`: the shell with the terminal's integration on Unix.
+#[cfg(unix)]
+fn bash() -> PathBuf {
+    let path = std::env::var("PATH").unwrap_or_default();
+    std::env::split_paths(&path).map(|d| d.join("bash")).find(|p| p.is_file()).expect("a bash")
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
+    let daemon = Daemon::start("exec");
+    // The session takes the shell of the client that makes it.
+    let made = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
+        .args(["new", "-d", "s"])
+        .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock"))
+        .env("SHELL", bash())
+        .env("HOME", &daemon.dir)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let exec = |line: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
+            .args(["exec", "s", "--", line])
+            .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock"))
+            .output()
+            .unwrap();
+        assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+        (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
+    };
+    assert_eq!(exec("echo one; echo two"), ("one\ntwo\n".into(), Some(0)));
+    assert_eq!(exec("echo out; false"), ("out\n".into(), Some(1)), "its status, not the last echo's");
+    assert_eq!(exec("true"), (String::new(), Some(0)), "no output of its own, not the one before");
+    let history = daemon.run(&["history", "s"]).unwrap();
+    let lines: Vec<&str> = history.lines().map(|l| l.rsplit('\t').next().unwrap()).collect();
+    assert_eq!(lines, ["echo one; echo two", "echo out; false", "true"]);
+    assert!(history.lines().nth(1).unwrap().starts_with("1\t"), "{history}");
+    let last = daemon.run(&["capture", "s", "-n", "3"]).unwrap();
+    assert_eq!(last.lines().count(), 3, "{last}");
+    assert!(last.contains("true"), "{last}");
+    assert!(daemon.run(&["capture", "s"]).unwrap().contains("one\ntwo"));
+    assert!(daemon.run(&["capture", "nothing"]).unwrap_err().contains("no session nothing"));
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_tells_a_shell_without_the_integration_apart() {
+    let daemon = Daemon::start("exec-sh");
+    daemon.run(&["new", "-d", "plain"]).unwrap();
+    let err = daemon.run(&["exec", "plain", "--", "true"]).unwrap_err();
+    assert!(err.contains("shows no prompts"), "{err}");
+}
+
 #[test]
 fn detached_sessions_are_made_without_a_window() {
     let daemon = Daemon::start("detached");
