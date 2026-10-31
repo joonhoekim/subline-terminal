@@ -23,11 +23,6 @@ fn lines<T>(term: &Term<T>) -> usize {
     term.grid().screen_lines() + term.grid().history_size()
 }
 
-/// A row's characters and the column each starts at (a wide one's spacer has none).
-fn row<T>(term: &Term<T>, up: usize) -> (Vec<char>, Vec<u16>) {
-    text(term, (line(term, up), 1))
-}
-
 /// The characters of `n` rows from `start` as one line, and the column each starts at in it
 /// (as `screen::unwrapped` lays the cells: a wide character's leading spacer has no cell).
 fn text<T>(term: &Term<T>, (start, n): (Line, usize)) -> (Vec<char>, Vec<u16>) {
