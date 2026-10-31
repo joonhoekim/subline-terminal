@@ -183,7 +183,8 @@ impl Scan {
                 if self.prompt || self.typing {
                     out.extend_from_slice(PROMPT_END);
                 }
-                self.typing = false;
+                // readline draws only a prompt's last line again (bind -x, a resize): B comes alone.
+                let was_typing = std::mem::take(&mut self.typing);
                 self.pending = None;
                 // The terminal lets it go by; a client drawing the bytes in a terminal of its own
                 // may know it.
@@ -201,7 +202,7 @@ impl Scan {
                     self.prompts += 1;
                     self.pending = Some(Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.prompts), typed: false });
                     self.ran = None;
-                } else if rest.starts_with('B') && self.in_prompt && self.broke {
+                } else if rest.starts_with('B') && (self.in_prompt && self.broke || was_typing) {
                     out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", Mark { typed: true, ..Mark::default() }.uri()).as_bytes());
                     self.typing = true;
                 }
@@ -434,6 +435,9 @@ mod tests {
         );
         let (out, _) = scan(&[b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
         assert!(!String::from_utf8_lossy(&out).contains("typed"), "a prompt of one line has what is typed after its mark");
+        let (out, _) = scan(&[b"\x1b]133;A\x07\r\nrepo\r\n> \x1b]133;B\x07ec", b"\r> \x1b]133;B\x07echo hi\r\n"]);
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.ends_with(&format!("\x1b]133;B\x07{}echo hi\r{end}\n", open("typed"))), "the last line drawn again alone: {text:?}");
     }
 
     #[test]
