@@ -41,7 +41,7 @@ impl Daemon {
             let built = Command::new(cargo).args(["build", "-p", "subline-terminald"]).status().is_ok_and(|s| s.success());
             assert!(built, "building subline-terminald");
         }
-        let child = Command::new(&program).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("SHELL", shell()).env("HOME", &dir).spawn().unwrap();
+        let child = Command::new(&program).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir).env("SHELL", shell()).env("HOME", &dir).spawn().unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !dir.join("sock").exists() {
             assert!(Instant::now() < deadline, "waited 10 s for the socket");
@@ -54,7 +54,7 @@ impl Daemon {
     fn run(&self, args: &[&str]) -> Result<String, String> {
         let out = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
             .args(args)
-            .env("SUBLINE_TERMINAL_SOCKET", self.dir.join("sock"))
+            .env("SUBLINE_TERMINAL_SOCKET", self.dir.join("sock")).env("XDG_CONFIG_HOME", &self.dir)
             .env("SUBLINE_TERMINALD", &self.program)
             .env("SHELL", shell())
             .current_dir(&self.dir)
@@ -91,7 +91,7 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     let daemon = Daemon::start("exec");
     let made = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
         .args(["new", "-d", "s"])
-        .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock"))
+        .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
         .env("SHELL", bash())
         .env("HOME", &daemon.dir)
         .status()
@@ -100,7 +100,7 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     let exec = |line: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
             .args(["exec", "s", "--", line])
-            .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock"))
+            .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
             .output()
             .unwrap();
         assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -207,7 +207,7 @@ fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
     std::fs::copy(&built, &program).unwrap();
     let mut client = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
         .args(["new", "-d", "piped"])
-        .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
+        .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir)
         .env("SUBLINE_TERMINALD", &program)
         .env("SHELL", shell())
         .stdout(std::process::Stdio::piped())
@@ -222,7 +222,7 @@ fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
     });
     let text = read.recv_timeout(Duration::from_secs(20));
     let _ = client.wait();
-    let _ = Command::new(env!("CARGO_BIN_EXE_subline-terminal")).args(["kill", "piped"]).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).output();
+    let _ = Command::new(env!("CARGO_BIN_EXE_subline-terminal")).args(["kill", "piped"]).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir).output();
     let stop = format!(
         "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq '{}' | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
         program.display()
@@ -253,7 +253,7 @@ impl Here {
         let mut command = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
         command
             .args(args)
-            .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock"))
+            .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
             .env("SUBLINE_TERMINALD", &daemon.program)
             .env("SHELL", shell())
             .current_dir(&daemon.dir)
@@ -352,7 +352,7 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     std::fs::File::options().write(true).open(&program).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
     let upgraded = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
         .arg("upgrade")
-        .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock"))
+        .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
         .env("SUBLINE_TERMINALD", &program)
         .status()
         .unwrap();
