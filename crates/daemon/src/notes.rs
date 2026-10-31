@@ -35,6 +35,15 @@ pub struct Scan {
     title: Option<String>,
     /// A prompt's mark is open: the shell's next mark or line ends it.
     prompt: bool,
+    /// A prompt began and its mark waits for the prompt's first character: a prompt that starts
+    /// with a line break (starship's) would leave a mark on no cell.
+    pending: Option<Mark>,
+    /// Between a prompt's start and its end (133 A to B), and whether a line broke after its mark:
+    /// then what is typed is on a row of its own and is marked too.
+    in_prompt: bool,
+    broke: bool,
+    /// What is typed after a prompt of many lines is marked: the next line ends it.
+    typing: bool,
     /// A command started (133 C), and when.
     ran: Option<std::time::Instant>,
     /// How the last command ended and how long it ran, for the next prompt's mark.
@@ -45,9 +54,11 @@ pub struct Scan {
 
 /// What a prompt's mark says: whether its shell draws it again on the terminal's key, how the
 /// command before it ended and how long it ran (milliseconds), and its number in the session.
+/// `typed` marks what was typed after a prompt of many lines instead.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Mark {
     pub redo: bool,
+    pub typed: bool,
     pub status: Option<i32>,
     pub ms: Option<u64>,
     pub n: Option<u64>,
@@ -58,6 +69,9 @@ impl Mark {
         let mut parts = Vec::new();
         if self.redo {
             parts.push("redo".to_owned());
+        }
+        if self.typed {
+            parts.push("typed".to_owned());
         }
         parts.extend(self.status.map(|s| format!("status={s}")));
         parts.extend(self.ms.map(|ms| format!("ms={ms}")));
@@ -80,7 +94,10 @@ pub fn mark(uri: &str) -> Option<Mark> {
             Some(("status", v)) => mark.status = v.parse().ok(),
             Some(("ms", v)) => mark.ms = v.parse().ok(),
             Some(("n", v)) => mark.n = v.parse().ok(),
-            _ => mark.redo |= part == "redo",
+            _ => {
+                mark.redo |= part == "redo";
+                mark.typed |= part == "typed";
+            }
         }
     }
     Some(mark)
@@ -90,6 +107,16 @@ impl Scan {
     /// Reads output on into `out`, the stream the terminal is to see, telling what was found.
     pub fn feed(&mut self, bytes: &[u8], out: &mut Vec<u8>, found: &mut impl FnMut(Found)) {
         for &b in bytes {
+            if self.state == State::Ground && b == b'\n' && self.in_prompt && self.pending.is_none() {
+                self.broke = true;
+            }
+            if self.state == State::Ground
+                && !matches!(b, b'\r' | b'\n')
+                && let Some(mark) = self.pending.take()
+            {
+                out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", mark.uri()).as_bytes());
+                self.prompt = true;
+            }
             match (self.state, b) {
                 (State::Ground, 0x1b) => {
                     self.held.push(b);
@@ -97,6 +124,11 @@ impl Scan {
                 }
                 (State::Ground, b'\r' | b'\n') if self.prompt => {
                     self.prompt = false;
+                    out.extend_from_slice(PROMPT_END);
+                    out.push(b);
+                }
+                (State::Ground, b'\n') if self.typing => {
+                    self.typing = false;
                     out.extend_from_slice(PROMPT_END);
                     out.push(b);
                 }
@@ -148,9 +180,11 @@ impl Scan {
         match text.split_once(';').map_or((text.as_str(), ""), |(c, r)| (c, r)) {
             ("133", rest) => {
                 let open = rest.starts_with('A');
-                if self.prompt {
+                if self.prompt || self.typing {
                     out.extend_from_slice(PROMPT_END);
                 }
+                self.typing = false;
+                self.pending = None;
                 // The terminal lets it go by; a client drawing the bytes in a terminal of its own
                 // may know it.
                 out.append(&mut held);
@@ -165,11 +199,14 @@ impl Scan {
                 if open {
                     let (status, ms) = self.ended.take().unwrap_or_default();
                     self.prompts += 1;
-                    let mark = Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.prompts) };
-                    out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", mark.uri()).as_bytes());
+                    self.pending = Some(Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.prompts), typed: false });
                     self.ran = None;
+                } else if rest.starts_with('B') && self.in_prompt && self.broke {
+                    out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", Mark { typed: true, ..Mark::default() }.uri()).as_bytes());
+                    self.typing = true;
                 }
-                self.prompt = open;
+                (self.in_prompt, self.broke) = (open, false);
+                self.prompt = false;
             }
             ("7", rest) => {
                 if let Some(path) = cwd(rest) {
@@ -385,6 +422,21 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_of_many_lines_is_marked_from_its_first_character_and_what_is_typed_too() {
+        let (out, _) = scan(&[b"\x1b]133;A;redo\x07\r\nrepo on main\r\n> \x1b]133;B\x07echo hi\r\nhi\r\n"]);
+        let text = String::from_utf8_lossy(&out);
+        let open = |uri: &str| format!("\x1b]8;id=prompt;subline-terminal:prompt?{uri}\x1b\\");
+        let end = "\x1b]8;;\x1b\\";
+        assert_eq!(
+            text,
+            format!("\x1b]133;A;redo\x07\r\n{}repo on main{end}\r\n> \x1b]133;B\x07{}echo hi\r{end}\nhi\r\n", open("redo&n=1"), open("typed")),
+            "what is typed ends at the line feed: readline's \\r redraws stay in it"
+        );
+        let (out, _) = scan(&[b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
+        assert!(!String::from_utf8_lossy(&out).contains("typed"), "a prompt of one line has what is typed after its mark");
+    }
+
+    #[test]
     fn the_next_prompts_mark_tells_how_the_command_ended() {
         let (out, _) = scan(&[b"\x1b]133;A;redo\x07$ \x1b]133;B\x07false\r\n\x1b]133;C\x07", b"\x1b]133;D;1\x07\x1b]133;A;redo\x07$ \x1b]133;B\x07"]);
         let text = String::from_utf8_lossy(&out);
@@ -394,7 +446,7 @@ mod tests {
         assert!(second.redo && second.status == Some(1) && second.ms.is_some() && second.n == Some(2), "{}", uris[1]);
         assert_eq!(mark("subline-terminal:prompt"), Some(Mark::default()));
         assert_eq!(mark("subline-terminal:prompter"), None);
-        let full = Mark { redo: false, status: Some(0), ms: Some(5), n: Some(7) };
+        let full = Mark { status: Some(0), ms: Some(5), n: Some(7), ..Mark::default() };
         assert_eq!(mark(&full.uri()), Some(full));
     }
 }

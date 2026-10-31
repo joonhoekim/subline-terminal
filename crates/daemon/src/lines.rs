@@ -86,7 +86,7 @@ pub fn prompts<T>(term: &Term<T>, joined: bool) -> Vec<usize> {
     let cols = term.grid().columns();
     let units = units(term, joined);
     let marked = |(start, n): (Line, usize)| {
-        (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some())))
+        (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some_and(|m| !m.typed))))
     };
     (0..units.len()).filter(|&up| marked(units[units.len() - 1 - up])).collect()
 }
@@ -97,14 +97,14 @@ pub fn newest_prompt<T>(term: &Term<T>) -> Option<bool> {
     let cols = term.grid().columns();
     (0..lines(term)).find_map(|up| {
         (0..cols).find_map(|c| {
-            term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).map(|m| m.redo)
+            term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).filter(|m| !m.typed).map(|m| m.redo)
         })
     })
 }
 
-/// The prompt's mark on row `up`, and what was typed after the prompt there (through the rows
-/// it wraps on to).
-fn prompt_row<T>(term: &Term<T>, up: usize) -> Option<(Mark, String)> {
+/// The prompt's mark on row `up`, if any, and what was typed there (through the rows it wraps on
+/// to): after the mark, or marked typed on a row below a prompt of many lines.
+fn prompt_row<T>(term: &Term<T>, up: usize) -> (Option<Mark>, String) {
     let cols = term.grid().columns();
     let mut found = None;
     let mut typed = String::new();
@@ -112,9 +112,13 @@ fn prompt_row<T>(term: &Term<T>, up: usize) -> Option<(Mark, String)> {
     loop {
         for c in 0..cols {
             let cell = &term.grid()[line(term, row)][Column(c)];
+            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                continue;
+            }
             match cell.hyperlink().and_then(|h| mark(h.uri())) {
+                Some(m) if m.typed => typed.push(cell.c),
                 Some(m) => found = Some(m),
-                None if found.is_some() && !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) => typed.push(cell.c),
+                None if found.is_some() => typed.push(cell.c),
                 None => {}
             }
         }
@@ -123,7 +127,16 @@ fn prompt_row<T>(term: &Term<T>, up: usize) -> Option<(Mark, String)> {
         }
         row -= 1;
     }
-    found.map(|m| (m, typed.trim().to_owned()))
+    (found, typed.trim().to_owned())
+}
+
+/// The row prompt `i` of `prompts` was typed at: the one marked typed under it when the prompt
+/// took many lines, else the prompt's own.
+fn command_row<T>(term: &Term<T>, prompts: &[usize], i: usize) -> usize {
+    let cols = term.grid().columns();
+    let typed_on = |up: usize| (0..cols).any(|c| term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).is_some_and(|m| m.typed));
+    let lowest = if i == 0 { 0 } else { prompts[i - 1] + 1 };
+    (lowest..prompts[i]).rev().find(|&up| typed_on(up)).unwrap_or(prompts[i])
 }
 
 /// The commands typed at the prompts, newest first: each prompt's line (as `prompts` counts it,
@@ -131,11 +144,17 @@ fn prompt_row<T>(term: &Term<T>, up: usize) -> Option<(Mark, String)> {
 pub fn history<T>(term: &Term<T>, joined: bool) -> Vec<subline_terminal_proto::Command> {
     let rows = prompts(term, false);
     let lines = prompts(term, joined);
-    let marked: Vec<Option<(Mark, String)>> = rows.iter().map(|&up| prompt_row(term, up)).collect();
+    let marked: Vec<(Option<Mark>, String)> = (0..rows.len())
+        .map(|i| match prompt_row(term, rows[i]) {
+            (Some(m), t) if t.is_empty() => (Some(m), prompt_row(term, command_row(term, &rows, i)).1),
+            found => found,
+        })
+        .collect();
     (0..rows.len())
         .filter_map(|i| {
-            let (own, text) = marked[i].clone()?;
-            let after = if i == 0 { None } else { marked[i - 1].as_ref().map(|(m, _)| *m) };
+            let (own, text) = marked[i].clone();
+            let own = own?;
+            let after = if i == 0 { None } else { marked[i - 1].0 };
             (!text.is_empty()).then(|| subline_terminal_proto::Command {
                 line: lines.get(i).copied().unwrap_or(rows[i]),
                 text,
@@ -195,8 +214,8 @@ fn row_text<T>(term: &Term<T>, up: usize) -> String {
 
 /// The rows after prompt `i`, up to the next prompt (or the bottom).
 fn output_after<T>(term: &Term<T>, prompts: &[usize], i: usize) -> String {
-    // The prompt's line goes on through its wrapped rows; the output is after it.
-    let mut first = prompts[i];
+    // The command's line goes on through its wrapped rows; the output is after it.
+    let mut first = command_row(term, prompts, i);
     while first > 0 && wrapped(term, first) {
         first -= 1;
     }
@@ -260,6 +279,20 @@ mod tests {
         assert_eq!(output_of(&t, p[1] + 1), "", "no prompt there");
         let t = term(format!("{P}ls\r\n\u{1100}\u{1161}.txt\r\n{P}").as_bytes());
         assert_eq!(output_of(&t, prompts(&t, false)[1]), "\u{1100}\u{1161}.txt", "a decomposed syllable whole");
+    }
+
+    #[test]
+    fn a_prompt_of_many_lines_has_its_command_below_and_the_output_after_that() {
+        let two = "\x1b]133;A;redo\x07\r\nrepo\r\n> \x1b]133;B\x07";
+        let input = format!("{two}echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07{two}true\r\n\x1b]133;C\x07\x1b]133;D;0\x07{two}");
+        let t = term(input.as_bytes());
+        let p = prompts(&t, false);
+        assert_eq!(p.len(), 3, "the typed rows are not prompts");
+        let h = history(&t, false);
+        let typed: Vec<_> = h.iter().map(|c| (c.text.as_str(), c.done)).collect();
+        assert_eq!(typed, [("true", true), ("echo hi", true)]);
+        assert_eq!(output_of(&t, h[1].line), "hi", "not the line the command was typed on");
+        assert_eq!(output_of(&t, h[0].line), "");
     }
 
     #[test]

@@ -130,6 +130,11 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     assert_eq!(exec("printf '\\341\\204\\200\\341\\205\\241\\n'"), ("\u{1100}\u{1161}\n".into(), Some(0)), "a decomposed syllable whole");
     assert!(daemon.run(&["capture", "s", "-n", "2"]).unwrap().contains("\u{1100}\u{1161}"));
 
+    // A prompt of many lines that starts with a line break, as starship's.
+    assert_eq!(exec("PS1='\\nrepo on main\\n> '"), (String::new(), Some(0)));
+    assert_eq!(exec("echo many; false"), ("many\n".into(), Some(1)));
+    assert!(daemon.run(&["history", "s"]).unwrap().lines().last().unwrap().ends_with("\techo many; false"));
+
     // Not typed into a full-screen program, nor into a session whose shell ended.
     daemon.run(&["send", "s", "printf '\\033[?1049h'; sleep 30\n"]).unwrap();
     let full = wait_err(&daemon, &["exec", "s", "--", "true"], "full-screen");
