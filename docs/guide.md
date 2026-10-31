@@ -183,6 +183,9 @@ Windows에서 알아 둘 것:
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 세션에 글 보내기 | `subline-terminal send NAME TEXT` |
+| 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼) | `subline-terminal capture NAME [-n LINES]` |
+| 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
+| 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 판으로 바꾸기 | `subline-terminal upgrade` |
 
 - 이름을 주지 않으면 만든 시각으로 짓는다. `run`의 세션은 프로그램 파일 이름으로 짓는다(겹치면 `-1`, `-2`).
@@ -225,6 +228,24 @@ subline-terminal attach build                 # 나중에 창으로 본다
 ```
 
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다.
+
+### 세션을 다른 프로그램과 같이 쓰기
+
+사람이 창으로 보는 세션에서 다른 프로그램(스크립트, 에이전트)이 명령을 돌리고 결과를 받는다.
+
+```sh
+SHELL=bash subline-terminal new -d work       # 세션은 만드는 쪽의 셸로 뜬다
+subline-terminal attach work                  # 사람은 창으로 본다
+subline-terminal exec work -- 'make && make test'
+echo $?                                       # 그 줄이 끝난 상태
+subline-terminal capture work -n 40           # 창에 보이는 글을 텍스트로
+subline-terminal history work                 # 친 명령들
+```
+
+- `exec`는 COMMAND를 띄어 이어 한 줄로 프롬프트에 친다(따옴표 안의 파이프·`&&`는 셸이 읽는다). 다음 프롬프트가 오면 그 명령의 출력만 찍고 그 종료 코드로 끝난다. 출력이 없던 명령은 아무것도 찍지 않는다.
+- 프롬프트는 셸 연동(OSC 133)이 알려 주므로, `exec`·`history`는 연동이 있는 셸(bash, PowerShell)의 세션에서만 된다. 연동이 없는 셸이면 `exec`는 5초 뒤 "shows no prompts"로 끝난다.
+- 그 세션에서 명령이 아직 돌고 있으면 `exec`는 치지 않고 끝난다. 사람과 프로그램이 같은 세션에 동시에 치면 글이 섞이므로 세션을 나눈다.
+- `capture`·`history`·`exec`는 세션에 붙지 않는다: 창의 수도 세션 크기도 그대로다.
 
 ### 다른 터미널 안에서 붙기 (VS Code 등)
 

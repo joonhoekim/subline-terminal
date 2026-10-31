@@ -540,6 +540,17 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 기기에서 확인할 것(G4 뒤): fastfetch의 로고 그림(자동으로 kitty를 고르지 않으면 `--logo-type kitty-direct`), yazi의 미리보기, `chafa -f kitty`, 핀치·스크롤 중의 그림, macOS의 창.
 
+## 다른 프로그램이 세션을 읽고 쓰기 (2026-10-31, 프로토콜 19)
+
+사람(2026-10-31, 에이전트가 오래 도는 명령을 돌리는 동안 출력을 같이 보고 싶다며): "subline-terminal 을 쓰면 유저 입장에서 더 편할 거 같거든." `send`만으로는 결과를 읽을 길이 없어서 출력을 파일로 따로 남기고 그 파일을 읽어야 했다. 사람: "2단계까지, 이름은 그대로, 명령은 (a)로 진행하고 싶어." — (a)는 COMMAND를 셸의 한 줄로 그대로 치는 것(argv로 받아 따옴표를 붙이지 않는다).
+
+됨:
+- `capture NAME [-n LINES]`: `Peek`로 읽는다(프로토콜은 그대로). 한 줄을 먼저 보아 줄 수를 알고 그만큼만 묻는다 — 남는 행도 빈 칸으로 오기 때문이다. 한 번에 65535줄까지.
+- `history NAME`, `exec NAME -- COMMAND...`: 붙지 않은 세션의 `History`와 명령 출력(`Request::HistoryOf`, `Request::CommandOutputOf`). `CommandOutputOf`는 그 프롬프트의 출력만 준다 — `CommandOutput`처럼 출력이 있던 명령까지 올라가면 출력 없는 명령의 `exec`가 앞 명령의 출력을 찍는다.
+- `exec`는 친 줄이 히스토리에 생기고 끝나기를 기다린다. 5초 안에 생기지 않으면 연동이 없는 셸로 보고 끝낸다. 앞 명령이 돌고 있으면 치지 않는다.
+
+기기에서 확인할 것(태블릿): 프로토콜 18의 데몬에서 갈아타기(`OLD_BUILD=… cargo test -p subline-terminal --test window older`). macOS에서는 창 시험이 돌지 않아 단위·데몬·CLI 시험만 돌렸다.
+
 ## 나중
 
 같은 세션 두 창의 크기, 바이트 붙기의 다른 기계(ssh 너머), subline 연동, sixel·iTerm2 그림.
