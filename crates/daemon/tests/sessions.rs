@@ -594,6 +594,11 @@ fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() 
     a.until_text("chosen-shell");
     a.send(Request::Input(line(typed, typed)));
     a.until_text(&format!("<{unset}|told>"));
+    #[cfg(unix)]
+    {
+        a.send(Request::Input(b"echo \"<$SHELL>\"\n".to_vec()));
+        a.until_text("</bin/sh>");
+    }
     // A program of its own comes before it.
     a.send(Request::Run { name: Some("own".into()), size: SIZE, cwd: None, command: own });
     a.until_text("own-program");
