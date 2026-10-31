@@ -549,6 +549,8 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - `history NAME`, `exec NAME -- COMMAND...`: 붙지 않은 세션의 `History`와 명령 출력(`Request::HistoryOf`, `Request::CommandOutputOf`). `CommandOutputOf`는 그 프롬프트의 출력만 준다 — `CommandOutput`처럼 출력이 있던 명령까지 올라가면 출력 없는 명령의 `exec`가 앞 명령의 출력을 찍는다.
 - `exec`는 친 줄이 히스토리에 생기고 끝나기를 기다린다. 5초 안에 생기지 않으면 연동이 없는 셸로 보고 끝낸다. 앞 명령이 돌고 있으면 치지 않는다.
 
+리뷰(2026-10-31, 에이전트 셋: 프로토콜·데몬, exec, CLI·문서·시험)에서 받은 것: 전체 화면 프로그램과 끝난 세션에는 치지 않는다(`Peek`의 `alt_screen`, 목록의 `ended`). 친 명령은 개수가 아니라 프롬프트의 번호(`Command.n`, 표시의 `n=`)로 알아본다 — 히스토리가 차면 옛 프롬프트가 나가 개수가 늘지 않는다. Windows에서는 Enter를 `\r`로. 글로 꺼낼 때 결합 문자를 남긴다(`Screen::text`, 명령 출력): macOS의 분해된 한글 파일 이름이 `ᄀ`로 남던 것. 받지 않은 것: `HistoryOf`와 `CommandOutputOf`를 한 요청으로 묶기 — 프롬프트가 온 뒤 둘 사이에 줄이 생기는 일은 드물다.
+
 기기에서 확인할 것(태블릿): 프로토콜 18의 데몬에서 갈아타기(`OLD_BUILD=… cargo test -p subline-terminal --test window older`). macOS에서는 창 시험이 돌지 않아 단위·데몬·CLI 시험만 돌렸다.
 
 ## 나중
