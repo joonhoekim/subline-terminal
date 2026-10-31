@@ -89,7 +89,6 @@ fn bash() -> PathBuf {
 #[test]
 fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     let daemon = Daemon::start("exec");
-    // The session takes the shell of the client that makes it.
     let made = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
         .args(["new", "-d", "s"])
         .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock"))
@@ -119,6 +118,38 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     assert!(last.contains("true"), "{last}");
     assert!(daemon.run(&["capture", "s"]).unwrap().contains("one\ntwo"));
     assert!(daemon.run(&["capture", "nothing"]).unwrap_err().contains("no session nothing"));
+
+    // A history full enough that old prompts go as new ones come, and the same line twice.
+    let typed = || daemon.run(&["history", "s"]).unwrap().lines().count();
+    let before = typed();
+    let (out, status) = exec("seq 1 10020");
+    assert_eq!((out.lines().last(), status), (Some("10020"), Some(0)));
+    assert!(typed() <= before, "the first prompts went with the rows");
+    assert_eq!(exec("echo same"), ("same\n".into(), Some(0)));
+    assert_eq!(exec("echo same"), ("same\n".into(), Some(0)));
+    assert_eq!(exec("printf '\\341\\204\\200\\341\\205\\241\\n'"), ("\u{1100}\u{1161}\n".into(), Some(0)), "a decomposed syllable whole");
+    assert!(daemon.run(&["capture", "s", "-n", "2"]).unwrap().contains("\u{1100}\u{1161}"));
+
+    // Not typed into a full-screen program, nor into a session whose shell ended.
+    daemon.run(&["send", "s", "printf '\\033[?1049h'; sleep 30\n"]).unwrap();
+    let full = wait_err(&daemon, &["exec", "s", "--", "true"], "full-screen");
+    assert!(full.contains("full-screen program"), "{full}");
+    daemon.run(&["send", "s", "\u{3}exit 3\n"]).unwrap();
+    let ended = wait_err(&daemon, &["exec", "s", "--", "true"], "has ended");
+    assert!(ended.contains("s has ended"), "{ended}");
+}
+
+/// The error of `subline-terminal ARGS` once it says `what`, tried for up to 10 s.
+#[cfg(unix)]
+fn wait_err(daemon: &Daemon, args: &[&str], what: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let err = daemon.run(args).err().unwrap_or_default();
+        if err.contains(what) || Instant::now() > deadline {
+            return err;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 #[cfg(unix)]

@@ -161,6 +161,9 @@ fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Scre
 /// The session's last `lines` lines, its whole history without; one look asks for one row first
 /// to learn how many there are, as the rows past them would come as blank cells.
 fn capture(name: &str, lines: Option<usize>) -> Result<(), Box<dyn std::error::Error>> {
+    if lines == Some(0) {
+        return Ok(());
+    }
     let mut daemon = proto::connect()?;
     let all = peek(&mut daemon, name, 1)?.history + 1;
     let rows = lines.unwrap_or(all).min(all).clamp(1, u16::MAX as usize) as u16;
@@ -199,28 +202,51 @@ fn history(name: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 /// `line` typed at the session's prompt; once its next prompt comes, its output printed and its
 /// status returned. The prompts are the shell integration's (OSC 133), so a shell without it is
-/// told apart by the line never showing as a command.
+/// told apart by the line never showing as a command. Not typed into a full-screen program, nor
+/// while the last command runs: the keys would go to it.
 fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     use std::time::{Duration, Instant};
     if line.contains(['\n', '\r']) {
         return Err("exec takes one line".into());
     }
     let mut daemon = proto::connect()?;
+    let sessions = ask(&mut daemon, &Request::List, |n| match n {
+        Notice::Sessions(s) => Some(s),
+        _ => None,
+    })?;
+    match sessions.iter().find(|s| s.name == name) {
+        None => return Err(format!("no session {name}").into()),
+        Some(s) if s.ended.is_some() => return Err(format!("{name} has ended").into()),
+        Some(_) => {}
+    }
+    if peek(&mut daemon, name, 1)?.modes.alt_screen {
+        return Err(format!("{name} shows a full-screen program").into());
+    }
     let before = commands(&mut daemon, name)?;
     if before.first().is_some_and(|c| !c.done) {
         return Err(format!("{name} is still running {}", before[0].text).into());
     }
-    let request = Request::Send { name: name.to_owned(), bytes: format!("{line}\n").into_bytes() };
+    // The number, not the count: once the history is full, old prompts go as new ones come.
+    let last = before.first().map(|c| c.n);
+    let enter = if cfg!(windows) { "\r" } else { "\n" };
+    let request = Request::Send { name: name.to_owned(), bytes: format!("{line}{enter}").into_bytes() };
     proto::write(&mut daemon, &request)?;
-    let typed = Instant::now();
+    let (typed, mut seen) = (Instant::now(), false);
     let command = loop {
-        let now = commands(&mut daemon, name)?;
-        if now.len() > before.len() {
-            if now[0].done {
-                break now[0].clone();
+        match commands(&mut daemon, name)?.into_iter().next() {
+            Some(c) if Some(c.n) != last => {
+                if c.done {
+                    break c;
+                }
+                seen = true;
             }
-        } else if typed.elapsed() > Duration::from_secs(5) {
-            return Err(format!("{name} shows no prompts: exec needs the shell integration (bash, PowerShell)").into());
+            _ if seen => return Err(format!("{name}: the command's output outgrew the history, so how it ended is lost").into()),
+            _ if typed.elapsed() > Duration::from_secs(5) => {
+                return Err(
+                    format!("{name} shows no prompts: exec needs the shell integration (bash, PowerShell), and output no longer than the history").into()
+                );
+            }
+            _ => {}
         }
         std::thread::sleep(Duration::from_millis(50));
     };
