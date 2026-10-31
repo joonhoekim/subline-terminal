@@ -214,8 +214,12 @@ fn row_text<T>(term: &Term<T>, up: usize) -> String {
 
 /// The rows after prompt `i`, up to the next prompt (or the bottom).
 fn output_after<T>(term: &Term<T>, prompts: &[usize], i: usize) -> String {
-    // The command's line goes on through its wrapped rows; the output is after it.
+    // A prompt nothing was typed at has none: under a prompt of many lines are its own lines.
     let mut first = command_row(term, prompts, i);
+    if first == prompts[i] && prompt_row(term, first).1.is_empty() {
+        return String::new();
+    }
+    // The command's line goes on through its wrapped rows; the output is after it.
     while first > 0 && wrapped(term, first) {
         first -= 1;
     }
@@ -293,6 +297,7 @@ mod tests {
         assert_eq!(typed, [("true", true), ("echo hi", true)]);
         assert_eq!(output_of(&t, h[1].line), "hi", "not the line the command was typed on");
         assert_eq!(output_of(&t, h[0].line), "");
+        assert_eq!(command_output(&t, 0), "hi", "not the lines of the prompt waiting under it");
     }
 
     #[test]
