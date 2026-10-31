@@ -15,7 +15,7 @@ pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -129,6 +129,18 @@ pub enum Request {
         name: String,
         size: Size,
         cwd: Option<PathBuf>,
+    },
+    /// [`Request::History`] of the session `name`, for a client attached to none; its lines are
+    /// rows, not joined.
+    HistoryOf {
+        name: String,
+    },
+    /// The output of the command whose prompt is row `below` up from the bottom of the session
+    /// `name`, as [`Request::HistoryOf`] counts it: empty when that command wrote none, unlike
+    /// [`Request::CommandOutput`], which goes on up to one that did.
+    CommandOutputOf {
+        name: String,
+        below: usize,
     },
 }
 

@@ -743,6 +743,20 @@ impl Daemon {
                     self.list_changed();
                 }
             }
+            Request::HistoryOf { name } => match self.by_name(&name).and_then(|id| self.sessions.iter().find(|s| s.id == id)) {
+                Some(s) => {
+                    let found = lines::history(&s.term.lock(), false);
+                    reply(self, Notice::History(found));
+                }
+                None => reply(self, Notice::Error(format!("no session {name}"))),
+            },
+            Request::CommandOutputOf { name, below } => match self.by_name(&name).and_then(|id| self.sessions.iter().find(|s| s.id == id)) {
+                Some(s) => {
+                    let text = lines::output_of(&s.term.lock(), below);
+                    reply(self, Notice::CommandOutput(text));
+                }
+                None => reply(self, Notice::Error(format!("no session {name}"))),
+            },
             Request::Peek { name, offset, rows } => {
                 let screen = self
                     .by_name(&name)

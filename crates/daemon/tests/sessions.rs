@@ -600,7 +600,7 @@ fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() 
 }
 
 /// A client environment for a bash session in the daemon's folder: what `PATH` finds bash with.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn bash_env(daemon: &Daemon, more: &[&str]) -> Vec<Vec<u8>> {
     let path = std::env::var("PATH").unwrap_or_default();
     let bash = std::env::split_paths(&path).map(|d| d.join("bash")).find(|p| p.is_file()).expect("a bash");
@@ -642,6 +642,41 @@ fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
     b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     b.send(Request::Input(b"echo \"<$LANG>\"\n".to_vec()));
     b.until_text("<C>");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sessions_commands_and_their_output_are_read_without_attaching() {
+    let daemon = Daemon::start("history-of");
+    let mut a = daemon.client();
+    a.send(Request::Environment(bash_env(&daemon, &[])));
+    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.send(Request::Detach);
+    let mut b = daemon.client();
+    b.send(Request::Send { name: "b".into(), bytes: b"echo one; echo two\ntrue\nfalse\n".to_vec() });
+    let history = wait("three commands done", || {
+        b.send(Request::HistoryOf { name: "b".into() });
+        let h = b.until("the history", |n| match n {
+            Notice::History(h) => Some(h.clone()),
+            _ => None,
+        });
+        (h.len() == 3 && h.iter().all(|c| c.done)).then_some(h)
+    });
+    let ended: Vec<_> = history.iter().map(|c| (c.text.as_str(), c.status)).collect();
+    assert_eq!(ended, [("false", Some(1)), ("true", Some(0)), ("echo one; echo two", Some(0))], "the newest first");
+    let mut output = |below| {
+        b.send(Request::CommandOutputOf { name: "b".into(), below });
+        b.until("the output", |n| match n {
+            Notice::CommandOutput(t) => Some(t.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(output(history[2].line), "one\ntwo");
+    assert_eq!(output(history[1].line), "", "true's own");
+    assert!(!daemon.client().sessions().iter().any(|s| s.attached > 0), "reading attaches nothing");
+    b.send(Request::HistoryOf { name: "nothing".into() });
+    b.until("no session", |n| matches!(n, Notice::Error(e) if e.contains("nothing")).then_some(()));
 }
 
 #[test]

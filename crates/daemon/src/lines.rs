@@ -173,34 +173,38 @@ fn wrapped<T>(term: &Term<T>, up: usize) -> bool {
 /// The output of the newest command whose prompt is at or above `below` and that wrote any.
 pub fn command_output<T>(term: &Term<T>, below: usize) -> String {
     let prompts = prompts(term, false);
-    for (i, &p) in prompts.iter().enumerate().filter(|(_, p)| **p >= below) {
-        // The prompt's line goes on through its wrapped rows; the output is after it, up to the
-        // next prompt.
-        let mut first = p;
-        while first > 0 && wrapped(term, first) {
-            first -= 1;
-        }
-        let next = if i == 0 { None } else { Some(prompts[i - 1]) };
-        let last = next.map_or(0, |n| n + 1);
-        if first == 0 || first - 1 < last {
-            continue;
-        }
-        let mut text = String::new();
-        for up in (last..first).rev() {
-            let s: String = row(term, up).0.into_iter().collect();
-            if wrapped(term, up) {
-                text.push_str(&s);
-            } else {
-                text.push_str(s.trim_end());
-                text.push('\n');
-            }
-        }
-        let text = text.trim_end_matches('\n').to_owned();
-        if !text.trim().is_empty() {
-            return text;
+    (0..prompts.len()).filter(|&i| prompts[i] >= below).map(|i| output_after(term, &prompts, i)).find(|t| !t.trim().is_empty()).unwrap_or_default()
+}
+
+/// The output of the command whose prompt is row `prompt` up from the bottom: empty when it wrote
+/// none or there is no prompt there.
+pub fn output_of<T>(term: &Term<T>, prompt: usize) -> String {
+    let prompts = prompts(term, false);
+    prompts.iter().position(|&p| p == prompt).map(|i| output_after(term, &prompts, i)).unwrap_or_default()
+}
+
+/// The rows after prompt `i`, up to the next prompt (or the bottom).
+fn output_after<T>(term: &Term<T>, prompts: &[usize], i: usize) -> String {
+    // The prompt's line goes on through its wrapped rows; the output is after it.
+    let mut first = prompts[i];
+    while first > 0 && wrapped(term, first) {
+        first -= 1;
+    }
+    let last = if i == 0 { 0 } else { prompts[i - 1] + 1 };
+    if first == 0 || first - 1 < last {
+        return String::new();
+    }
+    let mut text = String::new();
+    for up in (last..first).rev() {
+        let s: String = row(term, up).0.into_iter().collect();
+        if wrapped(term, up) {
+            text.push_str(&s);
+        } else {
+            text.push_str(s.trim_end());
+            text.push('\n');
         }
     }
-    String::new()
+    text.trim_end_matches('\n').to_owned()
 }
 
 #[cfg(test)]
@@ -240,6 +244,10 @@ mod tests {
         assert_eq!(p[0], 0);
         assert_eq!(command_output(&t, 0), "0123456789abc", "the newest that wrote anything");
         assert_eq!(command_output(&t, p[1] + 1), "one\ntwo", "true wrote nothing");
+        assert_eq!(output_of(&t, p[1]), "0123456789abc");
+        assert_eq!(output_of(&t, p[2]), "", "true's own, not the one before it");
+        assert_eq!(output_of(&t, p[3]), "one\ntwo");
+        assert_eq!(output_of(&t, p[1] + 1), "", "no prompt there");
     }
 
     #[test]
