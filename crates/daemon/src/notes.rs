@@ -151,6 +151,8 @@ impl Scan {
                 }
                 // Another escape begins: the first goes on alone.
                 (State::Esc, 0x1b) => out.append(&mut std::mem::replace(&mut self.held, vec![b])),
+                // An escape's intermediate bytes (\e(B, which `tput sgr0` gives) are part of it.
+                (State::Esc, 0x20..=0x2f) => self.held.push(b),
                 // A control sequence goes on as it is; its bytes are not text in the line.
                 (State::Esc, b'[') => {
                     self.held.push(b);
@@ -487,6 +489,9 @@ mod tests {
         assert!(text.ends_with(&format!("\x1b]133;B\x07{}echo hi\r{end}\n", open("typed&at=2"))), "the last line drawn again alone: {text:?}");
         let (out, _) = scan(&[b"\x1b]133;A\x07\r\n\x1b[1;32mrepo\x1b[0m\r\n\xed\x95\x9c\t> \x1b[K\x1b]133;B\x07"]);
         assert!(String::from_utf8_lossy(&out).contains("typed&at=10"), "colours are not text, a wide character is two and a tab goes to 8");
+        let (out, _) = scan(&[b"\x1b]133;A\x07\r\nrepo\r\n\x1b[32m>\x1b(B\x1b[m \x1b]133;B\x07"]);
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("typed&at=2") && text.contains("\x1b(B\x1b[m"), "tput sgr0's escape counted as nothing and sent as it was: {text:?}");
     }
 
     #[test]

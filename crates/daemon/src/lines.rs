@@ -130,16 +130,25 @@ fn prompt_row<T>(term: &Term<T>, up: usize) -> (Option<Mark>, String) {
     (found, typed.trim().to_owned())
 }
 
-/// What was typed on row `up`, marked typed: from the column the prompt ended at, through the rows
+/// What was typed on row `up`, marked typed: after the column the prompt ended at, counted from
+/// the first row of the line (a prompt's last line wider than the terminal wraps), through the rows
 /// it wraps on to. Not the marked cells alone — readline draws the prompt's last line again after
 /// a \r (a redraw, a line brought back from the history) while the mark is open.
 fn typed_text<T>(term: &Term<T>, up: usize) -> Option<String> {
     let cols = term.grid().columns();
     let at = (0..cols).find_map(|c| term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).filter(|m| m.typed))?.at?;
-    let mut typed = String::new();
-    let mut row = up;
+    let mut first = up;
+    while first + 1 < lines(term) && wrapped(term, first + 1) {
+        first += 1;
+    }
+    let (mut typed, mut skip) = (String::new(), at);
+    let mut row = first;
     loop {
-        for c in if row == up { at.min(cols)..cols } else { 0..cols } {
+        for c in 0..cols {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
             let cell = &term.grid()[line(term, row)][Column(c)];
             if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
                 typed.push(cell.c);
@@ -331,6 +340,10 @@ mod tests {
         let recalled = format!("{two}ls /t\r> echo ok\x1b[K\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;0\x07{two}");
         let t = term(recalled.as_bytes());
         assert_eq!(history(&t, false)[0].text, "echo ok");
+        // A last line wider than the terminal (10 columns) wraps; the command is after it.
+        let wide = "\x1b]133;A\x07\r\nrepo\r\n~/abcdefghij> \x1b]133;B\x07";
+        let t = term(format!("{wide}ls\r\n\x1b]133;C\x07\x1b]133;D;0\x07{wide}").as_bytes());
+        assert_eq!(history(&t, false)[0].text, "ls");
     }
 
     #[test]
