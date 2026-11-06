@@ -35,6 +35,8 @@ impl Daemon {
         let dir = std::env::temp_dir().join(format!("subline-terminal-cli-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        // A prompt of one line, whatever the system's bashrc makes it.
+        std::fs::write(dir.join(".bashrc"), "PS1='$ '\n").unwrap();
         let program = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name(format!("subline-terminald{}", std::env::consts::EXE_SUFFIX));
         if !program.is_file() {
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());

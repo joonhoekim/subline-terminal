@@ -24,5 +24,16 @@
       overlays.default = final: _: { subline-terminal = final.callPackage ./nix/package.nix { }; };
 
       checks = forAll (pkgs: { subline-terminal = self.packages.${pkgs.stdenv.hostPlatform.system}.subline-terminal; });
+
+      devShells = forAll (pkgs: {
+        default = pkgs.mkShell {
+          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.subline-terminal ];
+          # cargo test's sessions run the first bash on PATH: stdenv's has no readline, so the
+          # prompt's \[ \] come out as they are and the shell integration never sees a prompt.
+          packages = [ pkgs.bashInteractive ];
+          # The window opens EGL at run time.
+          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.libGL ];
+        };
+      });
     };
 }

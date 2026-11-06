@@ -18,7 +18,7 @@
 ## 개발 루프
 
 - 작업은 태블릿에서 한다(`user@192.0.2.2:~/git/subline-terminal`). 빌드는 네이티브(aarch64), `cargo build`, `cargo test`.
-- `cargo test`: 단위 시험, 데몬 통합 시험(`crates/daemon/tests`, 데몬을 제 소켓으로 띄운다), 창 시험(`crates/terminal/tests/window.rs`, 장치는 `tests/rig`: 격리한 headless subline에 창을 띄우고 subline IPC로 키·포인터·터치를 넣고, 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다. subline이 없으면 건너뛴다. `RIG_LOG=subline=debug`로 subline 로그를 남긴다).
+- `cargo test`: 단위 시험, 데몬 통합 시험(`crates/daemon/tests`, 데몬을 제 소켓으로 띄운다), 창 시험(`crates/terminal/tests/window.rs`, 장치는 `tests/rig`: 격리한 headless subline에 창을 띄우고 subline IPC로 키·포인터·터치를 넣고, 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다. subline은 `$SUBLINE`, `~/subline/target/release/subline`, PATH 순으로 찾고 없으면 건너뛴다. `RIG_LOG=subline=debug`로 subline 로그를 남긴다). NixOS에서는 `nix develop -c cargo test`(devShell이 readline 있는 bash와 libGL을 준다).
 - 창을 보는 법: `tools/shot.sh OUT.png [글...|궤적.jsonl...]`. 격리한 headless subline(`--gpu`, `$SUBLINE` 또는 `~/subline/target/release/subline`)에 데몬과 창을 띄우고, 글은 세션에 보내고(`subline-terminal send`), 파일은 subline 터치 궤적으로 재생한 뒤 스크린샷을 찍는다. 예: `tools/pinch-out.jsonl`. NixOS에서는 `tools/dev-shot.sh`(짓고 libGL을 찾아 준 뒤 shot.sh).
 - 손으로 해 보는 상황: `tools/try.sh`(터미널 안에서).
 - NixOS에서 작업 트리를 띄우기: `tools/dev.sh [인자...]`(flake의 개발 환경에서 짓고, 제 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다).

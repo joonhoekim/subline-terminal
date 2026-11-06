@@ -44,11 +44,14 @@ pub struct Win {
     pub child: Child,
 }
 
+/// `$SUBLINE`, else a release build in `~/subline`, else subline on PATH, as tools/shot.sh finds it.
 fn subline() -> Option<PathBuf> {
-    let path = std::env::var_os("SUBLINE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("subline/target/release/subline"));
-    path.is_file().then_some(path)
+    if let Some(path) = std::env::var_os("SUBLINE") {
+        return Some(PathBuf::from(path)).filter(|p| p.is_file());
+    }
+    let built = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("subline/target/release/subline");
+    let on_path = || std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("subline")).find(|p| p.is_file());
+    Some(built).filter(|p| p.is_file()).or_else(on_path)
 }
 
 fn bin(name: &str) -> PathBuf {
@@ -103,7 +106,7 @@ impl Rig {
         }
         // Keys as typed: subline's own Hangul composition stays out of it.
         std::fs::create_dir_all(dir.join("cfg/subline")).unwrap();
-        std::fs::write(dir.join("cfg/subline/config.toml"), format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n"))
+        std::fs::write(dir.join("cfg/subline/config.toml"), format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n[tutorial]\noffer = false\n"))
             .unwrap();
         std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
@@ -226,9 +229,8 @@ impl Rig {
     /// lifts a window whose cursor is behind the on-screen keyboard).
     pub fn locate(&mut self, win: &Win) {
         self.settle();
-        let s = win.state().unwrap();
-        let (w, h) = (s["size"][0].as_f64().unwrap(), s["size"][1].as_f64().unwrap());
-        let target = ((self.display.0 - w / 2.0).round(), (self.display.1 - h / 2.0).round());
+        let (_, tile) = self.window().expect("a window");
+        let target = ((tile[0] + tile[2] / 2.0).round(), (tile[1] + tile[3] / 2.0).round());
         // Off it a little and back, so the window hears a move whatever it heard last.
         let x = |s: &Value| s["pointer"][0].as_f64().unwrap();
         let was = x(&win.state().unwrap());

@@ -1023,6 +1023,7 @@ fn a_zoomed_page_moved_past_its_top_scrolls_the_history() {
         std::thread::sleep(Duration::from_millis(300));
     }
     let _ = y;
+    let bottom = f(&s["size"][1]) - 20.0;
     let up = win.until("back in the history", |s| s["offset"].as_u64() > Some(5) && !s["scrolling"].as_bool().unwrap());
     assert_eq!(f(&up["pan"][1]), 0.0, "the page at its top");
     assert_eq!(f(&up["zoom"]), zoom, "still zoomed");
@@ -1031,7 +1032,7 @@ fn a_zoomed_page_moved_past_its_top_scrolls_the_history() {
         if win.state().unwrap()["offset"] == 0 {
             break;
         }
-        let push: Vec<(f64, f64)> = (0..=20).map(|i| (x, top + 400.0 - 20.0 * i as f64)).collect();
+        let push: Vec<(f64, f64)> = (0..=20).map(|i| (x, bottom - 20.0 * i as f64)).collect();
         rig.touch(&[&push], 40, true);
         std::thread::sleep(Duration::from_millis(300));
     }
@@ -1063,8 +1064,8 @@ fn the_scrollbar_shows_where_the_view_is_and_its_thumb_drags_it() {
     rig.point((x, 40.0 - rig.origin.1));
     rig.button(false);
     win.until("far up", |s| s["offset"].as_u64().unwrap() * 2 > s["history"].as_u64().unwrap() && f(&s["scrollbar"][0]) < top);
-    // A finger on the track low in sight: the thumb goes there, the view to the bottom.
-    let low = 500.0 - rig.origin.1;
+    // A finger on the track at the window's bottom: the thumb goes there, the view to the bottom.
+    let low = f(&up["size"][1]) - 4.0;
     rig.touch(&[&[(x, low - 30.0), (x, low - 15.0), (x, low), (x, low)]], 30, true);
     let s = win.until("the bottom", |s| s["offset"] == 0);
     assert!(!s["scrollbar"].is_null(), "still there a moment");
