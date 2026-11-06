@@ -146,6 +146,8 @@ pub struct Words {
     pub kind_theme: &'static str,
     pub history_title: fn(usize) -> String,
     pub history_keys: &'static str,
+    /// The history with nothing in it: why, as the shell may not mark its commands.
+    pub history_empty: &'static str,
     pub running: &'static str,
     /// What an action does, as the command palette lists it.
     pub action: fn(Action) -> &'static str,
@@ -311,11 +313,12 @@ pub static KO: Words = Words {
         Action::PreviousSession => "이전 세션",
         Action::NewSession => "새 세션",
         Action::GoTo(_) => "n번째 세션",
-        Action::Palette => "command palette",
+        Action::Palette => "명령 팔레트",
         Action::History => "명령 기록",
     },
     history_title: |n| format!("명령 기록 · {n}개"),
     history_keys: "↑↓ 고르기 · ⏎ 가기 · ^C 출력 복사 · Esc 닫기",
+    history_empty: "아직 명령이 없다 · 셸 통합(OSC 133)이 있어야 남는다",
     running: "도는 중",
 };
 
@@ -458,6 +461,7 @@ pub static EN: Words = Words {
     },
     history_title: |n| format!("Command history · {n}"),
     history_keys: "↑↓ choose · ⏎ go · ^C copy the output · Esc close",
+    history_empty: "No commands yet · the shell's integration (OSC 133) records them",
     running: "running",
 };
 
@@ -600,6 +604,7 @@ pub static JA: Words = Words {
     },
     history_title: |n| format!("コマンド履歴 · {n}件"),
     history_keys: "↑↓ 選ぶ · ⏎ 移動 · ^C 出力をコピー · Esc 閉じる",
+    history_empty: "まだコマンドがない · シェル統合 (OSC 133) が記録する",
     running: "実行中",
 };
 

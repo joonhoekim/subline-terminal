@@ -466,6 +466,8 @@ impl View {
 struct History {
     commands: Vec<proto::Command>,
     selected: usize,
+    /// The daemon has answered: until then no commands is not yet none.
+    heard: bool,
 }
 
 /// A row of the history: which command, its labels (the row, its words, its time and the copy
@@ -909,10 +911,16 @@ impl View {
         Some(rows)
     }
 
-    /// The history's ground, under its rows.
+    /// The history's ground, under its rows: with nothing in it, why.
     fn history_body(&self) -> Option<Label> {
         let rect = self.history_rect()?;
-        Some(Label { text: String::new(), rect, bg: self.palette.mix(0.06), fg: self.palette.foreground, bold: false, alpha: 0.97 })
+        let empty = self.history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
+        let mut text = if empty { lang::t().history_empty } else { "" };
+        if unicode_width::UnicodeWidthStr::width(text) as f32 * self.fonts.cell_width > rect.2 {
+            text = text.split(" · ").next().unwrap_or_default();
+        }
+        let (text, fg) = (text.to_owned(), self.palette.mix(0.55));
+        Some(Label { text, rect, bg: self.palette.mix(0.06), fg, bold: false, alpha: 0.97 })
     }
 
     /// A press while the history is shown: a row goes to its command, its button copies the
@@ -1666,6 +1674,7 @@ impl View {
             Notice::History(commands) => {
                 if let Some(h) = &mut self.history {
                     h.commands = commands.clone();
+                    h.heard = true;
                     h.selected = h.selected.min(commands.len().saturating_sub(1));
                     self.changed();
                 }

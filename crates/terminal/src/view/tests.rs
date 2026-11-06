@@ -544,3 +544,15 @@ fn a_folder_too_long_for_the_topbar_keeps_its_end() {
     let cut = rest(&rig);
     assert!(cut.starts_with(" · …") && cut.ends_with("line-terminal"), "{cut:?}");
 }
+
+#[test]
+fn an_empty_history_says_why_once_the_daemon_has_answered() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.open_history();
+    assert!(rig.requests().contains(&Request::History));
+    assert_eq!(rig.view.history_body().unwrap().text, "", "not yet heard");
+    rig.view.notice(Notice::History(vec![]));
+    let said = rig.view.history_body().unwrap().text;
+    assert!(!said.is_empty() && lang::t().history_empty.starts_with(&said), "{said:?}");
+}
