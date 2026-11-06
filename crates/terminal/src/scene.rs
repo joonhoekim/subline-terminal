@@ -185,7 +185,9 @@ impl Builder<'_> {
         }
     }
 
-    fn screen(&mut self, fonts: &mut Fonts, palette: &Palette, c: &Content) {
+    /// `reach`: the left edge, top and bottom the screen's lines go on to from its first column,
+    /// first row and last row.
+    fn screen(&mut self, fonts: &mut Fonts, palette: &Palette, c: &Content, reach: Option<(f32, f32, f32)>) {
         let layout = c.layout;
         let (cw, ch) = layout.cell;
         if let Some(screen) = c.screen {
@@ -247,9 +249,24 @@ impl Builder<'_> {
                 if cell.extra.is_none()
                     && let Some(shapes) = crate::boxes::shapes(cell.c, (x, y, cw * width, ch))
                 {
+                    let line = ('\u{2500}'..='\u{257f}').contains(&cell.c);
                     for s in shapes {
                         match s {
-                            crate::boxes::Shape::Rect(x, y, w, h, a) => self.quad((x, y, w, h), [0.0; 4], [fg[0], fg[1], fg[2], a], 0.0),
+                            crate::boxes::Shape::Rect(mut x0, mut y0, mut w, mut h, a) => {
+                                if let Some((left, top, bottom)) = reach.filter(|_| line) {
+                                    let near = |p: f32, q: f32| (p - q).abs() < 0.5;
+                                    if at.0 == 0 && near(y0, y) {
+                                        (y0, h) = (top, h + y0 - top);
+                                    }
+                                    if at.0 + 1 == screen.rows as usize && near(y0 + h, y + ch) {
+                                        h = bottom - y0;
+                                    }
+                                    if at.1 == 0 && near(x0, x) {
+                                        (x0, w) = (left, w + x0 - left);
+                                    }
+                                }
+                                self.quad((x0, y0, w, h), [0.0; 4], [fg[0], fg[1], fg[2], a], 0.0)
+                            }
                             crate::boxes::Shape::Tri(p) => self.tri(p, fg),
                         }
                     }
@@ -313,14 +330,14 @@ impl Builder<'_> {
 /// The frame for `content`, glyphs not yet in the atlas put there on the way.
 pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, palette: &Palette, content: &Content) -> Frame {
     let mut builder = Builder { atlas, texture, vertices: Vec::new() };
-    builder.screen(fonts, palette, content);
+    builder.screen(fonts, palette, content, None);
     let screen = std::mem::take(&mut builder.vertices);
     let mut left = 0;
     if let Some((side, layout, preedit, over)) = content.side {
         let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
-        let (w, h) = (side.cols as f32 * layout.cell.0, content.size.1 as f32 - layout.origin.1);
+        let w = side.cols as f32 * layout.cell.0;
         if over {
-            builder.rect((0.0, layout.origin.1, layout.origin.0 + w, h), palette.background);
+            builder.rect((0.0, layout.top, layout.origin.0 + w, content.size.1 as f32 - layout.top), palette.background);
         }
         let plain = Content {
             screen: Some(side),
@@ -335,7 +352,8 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
             side: None,
             ..*content
         };
-        builder.screen(fonts, palette, &plain);
+        // Its lines go on to the window's edges, through the margin.
+        builder.screen(fonts, palette, &plain, Some((0.0, layout.top, content.size.1 as f32)));
         fonts.draw = zoomed;
         if !over {
             left = w as i32;
@@ -416,5 +434,38 @@ mod tests {
         assert_eq!(texture.uploads, 3, "drawn again from the atlas");
         atlas.forget(&mut texture);
         assert_eq!(texture.clears, 1);
+    }
+
+    #[test]
+    fn the_sidebars_lines_go_on_to_the_windows_edges() {
+        let mut fonts = Fonts::new(None, 26.0, 1.2);
+        let palette = Palette::default();
+        let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let cell = (fonts.cell_width, fonts.cell_height);
+        let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell, scale: 2.0, shift: 0.0 };
+        let mut canvas: Canvas<()> = Canvas::new(2, 2);
+        canvas.put(0, 0, 2, "─┤", Color::Foreground, Color::Background, 0);
+        canvas.put(1, 1, 2, "│", Color::Foreground, Color::Background, 0);
+        let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Beam, visible: false, blinking: false };
+        let side =
+            Screen { cols: 2, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 };
+        let content = Content {
+            screen: None,
+            size: (400, 200),
+            layout,
+            focused: true,
+            cursor_on: true,
+            preedit: "",
+            selected: None,
+            found: &[],
+            view: (1.0, 0.0, 0.0),
+            labels: &[],
+            side: Some((&side, layout, "", false)),
+        };
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
+        let quads: Vec<(f32, f32, f32, f32)> = frame.labels.chunks(6 * FLOATS).map(|q| (q[0], q[1], q[4 * FLOATS], q[4 * FLOATS + 1])).collect();
+        assert!(quads.iter().any(|q| q.0 == 0.0), "from the left edge: {quads:?}");
+        assert!(quads.iter().any(|q| q.1 == 30.0), "from under the topbar: {quads:?}");
+        assert!(quads.iter().any(|q| q.3 == 200.0), "to the bottom: {quads:?}");
     }
 }

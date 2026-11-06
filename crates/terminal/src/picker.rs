@@ -593,7 +593,7 @@ impl Picker {
         } else {
             c.put(1, 1, end, &fit(t().side_hint, end - 2), DIM, Color::Background, 0);
         }
-        c.put(2, 0, end, &"─".repeat(end), DIM, Color::Background, 0);
+        c.put(2, 0, cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
         let items = self.items();
         let selected = self.selected.min(items.len() - 1);
         let (top, bottom) = (3, rows - 1);
@@ -796,6 +796,7 @@ mod tests {
         let (row, col) = find(&p, "⚙ 설정");
         assert_eq!(row, 19, "the bottom row");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Settings));
+        assert!(side(&p)[2].ends_with("─┤"), "the line under the search meets the edge");
         let (row, col) = find(&p, "«");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Collapse));
     }
