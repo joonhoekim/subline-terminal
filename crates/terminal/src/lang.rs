@@ -72,7 +72,9 @@ pub struct Words {
     pub end_others_hint: &'static str,
     pub new_session: &'static str,
     pub new_session_named: fn(&str) -> String,
-    pub side_hint: &'static str,
+    /// After the keys that find a session and that hide the sidebar.
+    pub side_find: &'static str,
+    pub side_hide: &'static str,
     pub side_keys: &'static str,
     pub browse_bar: fn(&str) -> String,
     pub ended_bar: fn(Option<i32>) -> String,
@@ -202,7 +204,8 @@ pub static KO: Words = Words {
     end_others_hint: " · ^D 한 번 더 · 다른 키는 그만",
     new_session: "새 세션",
     new_session_named: |n| format!("새 세션 \"{n}\""),
-    side_hint: "^⇧L 찾기 · ^⇧B 숨기기",
+    side_find: "찾기",
+    side_hide: "숨기기",
     side_keys: "Esc 터미널로 · ^N 새로 · ^R 이름 · ^X 끝내기",
     browse_bar: |n| format!("미리보기 · {n} · Enter 전환 · Esc 돌아가기"),
     ended_bar: |c| match c {
@@ -343,7 +346,8 @@ pub static EN: Words = Words {
     end_others_hint: " · ^D again · any other key stops",
     new_session: "New session",
     new_session_named: |n| format!("New session \"{n}\""),
-    side_hint: "^⇧L find · ^⇧B hide",
+    side_find: "find",
+    side_hide: "hide",
     side_keys: "Esc to the terminal · ^N new · ^R name · ^X end",
     browse_bar: |n| format!("Preview · {n} · Enter switches · Esc goes back"),
     ended_bar: |c| match c {
@@ -484,7 +488,8 @@ pub static JA: Words = Words {
     end_others_hint: " · もう一度 ^D · 他のキーでやめる",
     new_session: "新しいセッション",
     new_session_named: |n| format!("新しいセッション「{n}」"),
-    side_hint: "^⇧L 検索 · ^⇧B 隠す",
+    side_find: "検索",
+    side_hide: "隠す",
     side_keys: "Esc 端末へ · ^N 新規 · ^R 名前 · ^X 終了",
     browse_bar: |n| format!("プレビュー · {n} · Enter 切替 · Esc 戻る"),
     ended_bar: |c| match c {

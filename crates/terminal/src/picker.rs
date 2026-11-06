@@ -76,8 +76,23 @@ pub struct Picker {
     side_top: Option<usize>,
     /// The first item the sidebar last showed.
     pub side_first: std::cell::Cell<usize>,
-    /// The key that opens the settings, shown on their button.
-    pub settings_key: Option<String>,
+    /// The keys the sidebar shows, as the keymap has them.
+    pub keys: SideKeys,
+}
+
+/// The keys the sidebar shows: none when unbound.
+#[derive(Default)]
+pub struct SideKeys {
+    pub find: Option<String>,
+    pub hide: Option<String>,
+    pub settings: Option<String>,
+}
+
+impl SideKeys {
+    pub fn of(keymap: &crate::bindings::Keymap) -> Self {
+        use crate::bindings::Action;
+        Self { find: keymap.short_of(Action::Sessions), hide: keymap.short_of(Action::Sidebar), settings: keymap.short_of(Action::OpenConfig) }
+    }
 }
 
 /// What is being typed on the search line: the new name, or the search.
@@ -576,7 +591,14 @@ impl Picker {
         for r in 0..rows {
             c.put(r, end, cols, "│", DIM, Color::Background, 0);
         }
-        let col = c.put(0, 1, end, t().tab_sessions, if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
+        let col = c.put(0, 1, end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
+        // The collapse button, at the right.
+        c.put(0, end - 2, end, "«", DIM, Color::Background, flags::BOLD);
+        c.hit(0, end - 3, end, Hit::Collapse);
+        let count = format!(" · {}", self.sessions.len());
+        if col + width(&count) < end - 3 {
+            c.put(0, col, end, &count, DIM, Color::Background, 0);
+        }
         // The settings' one button always in sight, at the bottom: a pill, its key at the right.
         let r = rows - 1;
         let (left, right) = (1, end.saturating_sub(2).max(3));
@@ -584,23 +606,17 @@ impl Picker {
         c.fill(r, left + 1, right, SURFACE);
         c.put(r, right, end, "\u{e0b4}", SURFACE, Color::Background, 0);
         let words = c.put(r, left + 1, right, &format!("⚙ {}", t().tab_settings.trim()), Color::Foreground, SURFACE, 0);
-        if let Some(key) = self.settings_key.as_deref().filter(|k| words + 1 + width(k) <= right) {
+        if let Some(key) = self.keys.settings.as_deref().filter(|k| words + 1 + width(k) <= right) {
             c.put(r, right - width(key), right, key, DIM, SURFACE, 0);
         }
         c.hit(r, 0, end, Hit::Tab(Tab::Settings));
-        // The collapse button, at the right.
-        let button = "«";
-        c.put(0, end - 2, end, button, DIM, Color::Background, flags::BOLD);
-        c.hit(0, end - 3, end, Hit::Collapse);
-        let count = self.sessions.len().to_string();
-        if col + 2 + width(&count) < end - 3 {
-            c.put(0, end - 4 - width(&count), end, &count, DIM, Color::Background, 0);
-        }
         if focused || !self.query.is_empty() {
             let col = c.put(1, 1, end, t().search, ACCENT, Color::Background, flags::BOLD);
             c.put(1, col, end, &self.query, Color::Foreground, Color::Background, 0);
         } else {
-            c.put(1, 1, end, &fit(t().side_hint, end - 2), DIM, Color::Background, 0);
+            let hint = [(&self.keys.find, t().side_find), (&self.keys.hide, t().side_hide)];
+            let hint: Vec<String> = hint.iter().filter_map(|(k, words)| k.as_ref().map(|k| format!("{k} {words}"))).collect();
+            c.put(1, 1, end, &fit(&hint.join(" · "), end - 2), DIM, Color::Background, 0);
         }
         c.put(2, 0, cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
         let items = self.items();
@@ -795,6 +811,20 @@ mod tests {
     }
 
     #[test]
+    fn the_sidebars_hint_has_the_keymaps_keys_and_the_count_follows_the_title() {
+        let mut p = picker();
+        let mut keymap = crate::bindings::Keymap::default();
+        keymap.set(crate::bindings::Action::Sidebar, vec![]);
+        p.keys = SideKeys::of(&keymap);
+        let lines = p.side_screen(30, 20, false).text();
+        assert!(lines[0].starts_with(" 세션 · 3"), "{:?}", lines[0]);
+        let find = if cfg!(target_os = "macos") { "⌘L 찾기" } else { "^⇧L 찾기" };
+        assert_eq!(lines[1].trim_end().trim_end_matches('│').trim(), find, "the unbound one is left out");
+        p.keys = SideKeys::default();
+        assert_eq!(p.side_screen(30, 20, false).text()[1].trim_end_matches(['│', ' ']), "");
+    }
+
+    #[test]
     fn a_press_on_a_session_takes_it_up_and_the_settings_button_is_at_the_bottom() {
         let mut p = picker();
         let (row, col) = find(&p, "build");
@@ -807,7 +837,7 @@ mod tests {
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Settings));
         assert_eq!(p.side_tap(row, 27, 30, 20, false), Some(Choice::Settings), "the whole row is the button");
         assert!(!side(&p)[19].contains("^⇧,"), "no key, none shown");
-        p.settings_key = Some("^⇧,".into());
+        p.keys.settings = Some("^⇧,".into());
         assert!(side(&p)[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "{:?}", side(&p)[19]);
         assert!(side(&p)[2].ends_with("─┤"), "the line under the search meets the edge");
         let (row, col) = find(&p, "«");
