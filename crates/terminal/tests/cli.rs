@@ -3,8 +3,12 @@
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command},
-    time::{Duration, Instant},
+    time::Duration,
 };
+
+#[cfg(unix)]
+use subline_terminal_testkit::{bash, poll, reinstall};
+use subline_terminal_testkit::{output, remove, scratch, wait};
 
 /// sh, or cmd on Windows.
 fn shell() -> PathBuf {
@@ -14,15 +18,6 @@ fn shell() -> PathBuf {
     return PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
 }
 
-/// Removed, again while a program that ended a moment ago still holds it (on Windows).
-fn remove(dir: &std::path::Path) {
-    for _ in 0..100 {
-        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
 
 struct Daemon {
     child: Child,
@@ -32,9 +27,7 @@ struct Daemon {
 
 impl Daemon {
     fn start(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("subline-terminal-cli-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch(&format!("subline-terminal-cli-{name}"));
         // A prompt of one line, whatever the system's bashrc makes it.
         std::fs::write(dir.join(".bashrc"), "PS1='$ '\n").unwrap();
         let program = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name(format!("subline-terminald{}", std::env::consts::EXE_SUFFIX));
@@ -44,26 +37,27 @@ impl Daemon {
             assert!(built, "building subline-terminald");
         }
         let child = Command::new(&program).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir).env("SHELL", shell()).env("HOME", &dir).spawn().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !dir.join("sock").exists() {
-            assert!(Instant::now() < deadline, "waited 10 s for the socket");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait("the socket", || dir.join("sock").exists().then_some(()));
         Self { child, dir, program }
     }
 
     /// `subline-terminal ARGS`: its output, or its error when it failed.
     fn run(&self, args: &[&str]) -> Result<String, String> {
-        let out = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
-            .args(args)
-            .env("SUBLINE_TERMINAL_SOCKET", self.dir.join("sock")).env("XDG_CONFIG_HOME", &self.dir)
-            .env("SUBLINE_TERMINALD", &self.program)
-            .env("SHELL", shell())
-            .current_dir(&self.dir)
-            .output()
-            .unwrap();
+        let out = output(self.command(args).current_dir(&self.dir));
         let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
         if out.status.success() { Ok(text(out.stdout)) } else { Err(text(out.stderr)) }
+    }
+
+    /// `subline-terminal ARGS` on this daemon.
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
+        command
+            .args(args)
+            .env("SUBLINE_TERMINAL_SOCKET", self.dir.join("sock"))
+            .env("XDG_CONFIG_HOME", &self.dir)
+            .env("SUBLINE_TERMINALD", &self.program)
+            .env("SHELL", shell());
+        command
     }
 }
 
@@ -80,31 +74,14 @@ impl Drop for Daemon {
     }
 }
 
-/// bash from `PATH`: the shell with the terminal's integration on Unix.
-#[cfg(unix)]
-fn bash() -> PathBuf {
-    let path = std::env::var("PATH").unwrap_or_default();
-    std::env::split_paths(&path).map(|d| d.join("bash")).find(|p| p.is_file()).expect("a bash")
-}
-
 #[cfg(unix)]
 #[test]
 fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     let daemon = Daemon::start("exec");
-    let made = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
-        .args(["new", "-d", "s"])
-        .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
-        .env("SHELL", bash())
-        .env("HOME", &daemon.dir)
-        .status()
-        .unwrap();
-    assert!(made.success());
+    let made = output(daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    assert!(made.status.success());
     let exec = |line: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
-            .args(["exec", "s", "--", line])
-            .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
-            .output()
-            .unwrap();
+        let out = output(&mut daemon.command(&["exec", "s", "--", line]));
         assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
         (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
     };
@@ -149,14 +126,10 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
 /// The error of `subline-terminal ARGS` once it says `what`, tried for up to 10 s.
 #[cfg(unix)]
 fn wait_err(daemon: &Daemon, args: &[&str], what: &str) -> String {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
+    poll(what, || {
         let err = daemon.run(args).err().unwrap_or_default();
-        if err.contains(what) || Instant::now() > deadline {
-            return err;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        if err.contains(what) { Ok(err) } else { Err(err) }
+    })
 }
 
 #[cfg(unix)]
@@ -184,12 +157,8 @@ fn detached_sessions_are_made_without_a_window() {
 
     daemon.run(&["send", "keep", pwd]).unwrap();
     let here = daemon.dir.join("here");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while std::fs::read_to_string(&here).unwrap_or_default().is_empty() {
-        assert!(Instant::now() < deadline, "waited 10 s for the shell");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let shown = PathBuf::from(std::fs::read_to_string(&here).unwrap().trim());
+    let shown = wait("the shell", || std::fs::read_to_string(&here).ok().filter(|s| !s.is_empty()));
+    let shown = PathBuf::from(shown.trim());
     assert_eq!(shown.canonicalize().unwrap(), daemon.dir.canonicalize().unwrap(), "in the folder it was made from");
 
     daemon.run(&["kill", "keep-1"]).unwrap();
@@ -201,9 +170,7 @@ fn detached_sessions_are_made_without_a_window() {
 #[cfg(windows)]
 #[test]
 fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
-    let dir = std::env::temp_dir().join(format!("subline-terminal-cli-started-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("subline-terminal-cli-started");
     let built = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name("subline-terminald.exe");
     let program = dir.join("subline-terminald.exe");
     std::fs::copy(&built, &program).unwrap();
@@ -252,12 +219,8 @@ impl Here {
         assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut ws) }, 0);
         // Safety: both were just opened here.
         let (master, slave) = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
-        let mut command = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
+        let mut command = daemon.command(args);
         command
-            .args(args)
-            .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
-            .env("SUBLINE_TERMINALD", &daemon.program)
-            .env("SHELL", shell())
             .current_dir(&daemon.dir)
             .stdin(slave.try_clone().unwrap())
             .stdout(slave.try_clone().unwrap())
@@ -292,11 +255,15 @@ impl Here {
     }
 
     fn until(&self, text: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !String::from_utf8_lossy(&self.out.lock().unwrap()).contains(text) {
-            assert!(Instant::now() < deadline, "waited for {text:?} in {:?}", String::from_utf8_lossy(&self.out.lock().unwrap()));
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        self.until_out(&format!("{text:?}"), |out| out.contains(text));
+    }
+
+    /// Waits for what the command wrote to pass `f`.
+    fn until_out(&self, what: &str, f: impl Fn(&str) -> bool) {
+        poll(what, || {
+            let out = String::from_utf8_lossy(&self.out.lock().unwrap()).into_owned();
+            if f(&out) { Ok(()) } else { Err(format!("{out:?}")) }
+        });
     }
 
     fn resize(&self, cols: u16, rows: u16) {
@@ -307,14 +274,7 @@ impl Here {
     }
 
     fn wait(&mut self) -> Option<i32> {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                return status.code();
-            }
-            assert!(Instant::now() < deadline, "the command did not end");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        wait("the command to end", || self.child.try_wait().unwrap()).code()
     }
 }
 
@@ -340,30 +300,19 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     // The terminal closes: the command goes and the session stays.
     unsafe { libc::kill(here.child.id() as i32, libc::SIGHUP) };
     here.wait();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !daemon.run(&["ls"]).unwrap().starts_with("h\tdetached") {
-        assert!(Instant::now() < deadline, "{:?}", daemon.run(&["ls"]));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    poll("the session left", || {
+        let ls = daemon.run(&["ls"]).unwrap();
+        if ls.starts_with("h\tdetached") { Ok(()) } else { Err(ls) }
+    });
 
     let mut again = Here::start(&daemon, &["attach", "--here", "h"], 80, 24);
     again.until("here-42");
     // The daemon becomes another install of itself: the command attaches again.
     let program = daemon.dir.join("subline-terminald-new");
-    std::fs::copy(&daemon.program, &program).unwrap();
-    std::fs::File::options().write(true).open(&program).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
-    let upgraded = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
-        .arg("upgrade")
-        .env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).env("XDG_CONFIG_HOME", &daemon.dir)
-        .env("SUBLINE_TERMINALD", &program)
-        .status()
-        .unwrap();
-    assert!(upgraded.success());
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while String::from_utf8_lossy(&again.out.lock().unwrap()).matches("\x1b[3J").count() < 2 {
-        assert!(Instant::now() < deadline, "attached again");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    reinstall(&daemon.program, &program);
+    let upgraded = output(daemon.command(&["upgrade"]).env("SUBLINE_TERMINALD", &program));
+    assert!(upgraded.status.success());
+    again.until_out("attached again", |out| out.matches("\x1b[3J").count() >= 2);
     again.type_in("echo up-$((6*7))\n");
     again.until("up-42");
     again.type_in("exit 3\n");

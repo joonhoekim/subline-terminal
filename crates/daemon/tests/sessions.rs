@@ -8,6 +8,7 @@ use std::{
 };
 
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size, Stream};
+use subline_terminal_testkit::{reinstall, remove, scratch, wait};
 
 const SIZE: Size = Size { cols: 80, rows: 24, cell_width: 10, cell_height: 20 };
 
@@ -41,16 +42,6 @@ fn printf(daemon: &Daemon, format: &str) -> Vec<u8> {
     format!("type \"{}\"\r", file.display()).into_bytes()
 }
 
-/// Removed, again while a program that ended a moment ago still holds it (on Windows).
-fn remove(dir: &std::path::Path) {
-    for _ in 0..100 {
-        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 struct Daemon {
     child: Child,
     dir: PathBuf,
@@ -58,9 +49,7 @@ struct Daemon {
 
 impl Daemon {
     fn start(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("subline-terminal-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch(&format!("subline-terminal-{name}"));
         #[cfg(unix)]
         let shell = PathBuf::from(SHELL);
         #[cfg(windows)]
@@ -171,17 +160,6 @@ impl Client {
     }
 }
 
-fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Some(v) = f() {
-            return v;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 #[test]
 fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     let daemon = Daemon::start("outlive");
@@ -281,9 +259,7 @@ fn a_client_scrolls_through_history_on_its_own() {
 
 #[test]
 fn a_client_starts_the_daemon_which_stays() {
-    let dir = std::env::temp_dir().join(format!("subline-terminal-start-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("subline-terminal-start");
     let sock = dir.join("sock");
     // SAFETY: this test alone reads these, before any thread of its own starts.
     unsafe {
@@ -312,9 +288,8 @@ fn a_window_finds_the_client_of_a_daemon_installed_elsewhere(dir: &std::path::Pa
     assert_eq!(proto::client_of_running_daemon(&old, path), None, "no client beside it on PATH");
     let daemon = new.join("subline-terminald");
     for name in ["subline-terminal", "subline-terminald"] {
-        std::fs::copy(env!("CARGO_BIN_EXE_subline-terminald"), new.join(name)).unwrap();
+        reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &new.join(name));
     }
-    std::fs::File::options().write(true).open(&daemon).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
     assert_eq!(proto::client_of_running_daemon(&old, path), None, "the daemon running is this client's own");
     let mut stream = proto::Stream::connect(proto::socket_path()).unwrap();
     proto::write(&mut stream, &Request::Upgrade { program: daemon.clone() }).unwrap();
@@ -350,8 +325,7 @@ fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
     let build = || proto::hello(proto::Stream::connect(proto::socket_path()).unwrap()).ok().unwrap().1;
     let newer = dir.join("newer").join("subline-terminald.exe");
     std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_subline-terminald"), &newer).unwrap();
-    std::fs::File::options().write(true).open(&newer).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &newer);
     assert_ne!(build(), proto::stamp(&newer));
     // SAFETY: as above.
     unsafe { std::env::set_var("SUBLINE_TERMINALD", &newer) };
@@ -371,16 +345,8 @@ fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
 
 #[cfg(target_os = "linux")]
 fn daemons_on(sock: &std::path::Path) -> Vec<String> {
-    let wanted = format!("SUBLINE_TERMINAL_SOCKET={}", sock.display());
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir("/proc").unwrap().flatten() {
-        let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
-        let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-        if comm.starts_with("subline-termin") && environ.split(|b| *b == 0).any(|v| v == wanted.as_bytes()) {
-            found.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
-    found
+    let daemon = |pid: &i32| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.starts_with("subline-termin"));
+    subline_terminal_testkit::processes_with("SUBLINE_TERMINAL_SOCKET", sock).iter().filter(|p| daemon(p)).map(i32::to_string).collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -422,9 +388,7 @@ fn an_upgrade_keeps_the_sessions_running() {
     a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
     let program = daemon.dir.join("subline-terminald");
-    std::fs::copy(env!("CARGO_BIN_EXE_subline-terminald"), &program).unwrap();
-    // macOS's copy keeps the time, and the time tells an install from the one running.
-    std::fs::File::options().write(true).open(&program).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::Upgrade { program });
     wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
         Ok(None) => Some(()),
@@ -826,7 +790,8 @@ fn the_window_that_used_a_session_last_has_its_size() {
     narrow.send(Request::Attach { name: "s".into(), size: small });
     narrow.until("narrow, attached last", |n| matches!(n, Notice::Screen(s) if s.cols == 40).then_some(()));
     wide.send(Request::Resize(SIZE));
-    std::thread::sleep(Duration::from_millis(200));
+    // Answered after the resize on the same connection: the daemon has it.
+    wide.sessions();
     narrow.send(Request::Input(cols()));
     narrow.until("still the narrow window's", |n| match n {
         Notice::Screen(s) => s.text().iter().any(|l| l == "40").then_some(()),

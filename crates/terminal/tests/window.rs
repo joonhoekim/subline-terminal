@@ -7,6 +7,7 @@ mod rig;
 use std::time::{Duration, Instant};
 
 use rig::{Rig, Win, key};
+use subline_terminal_testkit::reinstall;
 
 /// A shell in a window, at its prompt.
 fn shell(name: &str) -> Option<(Rig, Win)> {
@@ -230,9 +231,9 @@ fn the_window_comes_back_after_the_daemon_upgrades() {
     let pid = rig.daemon_pid().expect("the daemon");
     // Another install: a new file in its place, as `install` does.
     let program = rig.dir.join("bin/subline-terminald");
-    let new = rig.dir.join("bin/new");
-    std::fs::copy(&program, &new).unwrap();
-    std::fs::rename(&new, &program).unwrap();
+    let copy = rig.dir.join("copy");
+    std::fs::copy(&program, &copy).unwrap();
+    reinstall(&copy, &program);
     rig.cli(&["upgrade"]);
     rig.type_text("echo after\n");
     win.until("typing on", |s| Win::has_line(s, "before") && Win::has_line(s, "after"));
@@ -731,9 +732,7 @@ fn an_older_daemon_upgrades_to_this_one_keeping_its_sessions() {
     rig.type_text("echo from-the-old-one\n");
     win.until("the echo", |s| Win::has_line(s, "from-the-old-one"));
     let pid = rig.daemon_pid().unwrap();
-    let new = rig.dir.join("bin/new");
-    std::fs::copy(std::path::Path::new(env!("CARGO_BIN_EXE_subline-terminal")).parent().unwrap().join("subline-terminald"), &new).unwrap();
-    std::fs::rename(&new, &program).unwrap();
+    reinstall(&std::path::Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name("subline-terminald"), &program);
     rig.cli(&["upgrade"]);
     assert_eq!(rig.daemon_pid(), Some(pid));
     let again = rig.open(&["attach", "kept"]);
@@ -749,8 +748,7 @@ fn an_older_daemon_upgrades_to_this_one_keeping_its_sessions() {
     let mut later = rig.open_with(&window, &["attach", "kept"]);
     later.until("attached", |s| Win::has_line(s, "on"));
     for (from, to) in [(old.join("subline-terminald"), &program), (old.join("subline-terminal"), &window)] {
-        std::fs::copy(from, &new).unwrap();
-        std::fs::rename(&new, to).unwrap();
+        reinstall(&from, to);
     }
     let out = rig.command(&window).arg("upgrade").output().unwrap();
     // A build that knows to leave a daemon of a newer protocol be (from protocol 17 on) does.
@@ -925,7 +923,7 @@ fn a_new_window_opens_in_the_sessions_folder() {
     // The new window takes the probe over.
     win.until("the new window", |s| s["name"] != "cwd" && Win::at_prompt(s));
     rig::wait("it to have the keys", || rig.window().map(|_| ()));
-    std::thread::sleep(Duration::from_millis(300));
+    win.until("the keys", |s| s["focused"] == true);
     rig.type_text("pwd\n");
     win.until("in the same folder", |s| Win::lines(s).iter().any(|l| l.ends_with("/home/somewhere")));
 }

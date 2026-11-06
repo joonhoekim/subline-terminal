@@ -1308,6 +1308,7 @@ dependencies = [
  "serde_json",
  "smithay-client-toolkit",
  "subline-terminal-proto",
+ "subline-terminal-testkit",
  "toml",
  "toml_edit",
  "unicode-width",
@@ -1332,6 +1333,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "subline-terminal-testkit"
+version = "0.1.0"
+
+[[package]]
 name = "subline-terminald"
 version = "0.1.0"
 dependencies = [
@@ -1343,6 +1348,7 @@ dependencies = [
  "serde",
  "signal-hook",
  "subline-terminal-proto",
+ "subline-terminal-testkit",
  "unicode-width",
  "windows-sys 0.61.2",
 ]

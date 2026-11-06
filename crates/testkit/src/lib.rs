@@ -1,0 +1,105 @@
+//! What the daemon's and the terminal's tests share: waiting for something to happen, a folder
+//! of their own, and the programs they run.
+
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    time::{Duration, Instant, SystemTime},
+};
+
+pub const WITHIN: Duration = Duration::from_secs(10);
+
+/// Polls `f` until it gives `Ok`, for up to [`WITHIN`]; the panic shows the last `Err`.
+pub fn poll<T>(what: &str, mut f: impl FnMut() -> Result<T, String>) -> T {
+    let deadline = Instant::now() + WITHIN;
+    loop {
+        match f() {
+            Ok(v) => return v,
+            Err(last) if Instant::now() > deadline => panic!("waited {} s for {what}{}", WITHIN.as_secs(), if last.is_empty() { String::new() } else { format!("; {last}") }),
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+/// Polls `f` until it gives something, for up to [`WITHIN`].
+pub fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    poll(what, || f().ok_or_else(String::new))
+}
+
+/// An empty folder of the test's own under the temporary one.
+pub fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Removed, again while a program that ended a moment ago still holds it (on Windows).
+pub fn remove(dir: &Path) {
+    for _ in 0..100 {
+        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// `from` put in place of `to` as an install does: a new file renamed over it, its time now.
+/// The time is what tells an install from the program running (macOS's copy keeps the old one).
+pub fn reinstall(from: &Path, to: &Path) {
+    let new = to.with_extension("installing");
+    std::fs::copy(from, &new).unwrap();
+    std::fs::File::options().write(true).open(&new).unwrap().set_modified(SystemTime::now()).unwrap();
+    std::fs::rename(&new, to).unwrap();
+}
+
+/// The first bash on `PATH`, else `/bin/bash`.
+pub fn bash() -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join("bash"))
+        .find(|b| b.is_file())
+        .unwrap_or_else(|| "/bin/bash".into())
+}
+
+/// The command run to its end, killed and failed when that takes longer than [`WITHIN`] (a
+/// command waiting on a daemon that never answers would hang the test).
+pub fn output(command: &mut Command) -> Output {
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let read = |mut from: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = from.read_to_end(&mut bytes);
+            bytes
+        })
+    };
+    let (stdout, stderr) = (read(Box::new(child.stdout.take().unwrap())), read(Box::new(child.stderr.take().unwrap())));
+    let deadline = Instant::now() + WITHIN;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{command:?} ran for {} s", WITHIN.as_secs());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    Output { status, stdout: stdout.join().unwrap(), stderr: stderr.join().unwrap() }
+}
+
+/// Processes but this one whose environment has `name=value`.
+#[cfg(target_os = "linux")]
+pub fn processes_with(name: &str, value: &Path) -> Vec<i32> {
+    let wanted = format!("{name}={}", value.display());
+    let me = std::process::id() as i32;
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|&pid| pid != me)
+        .filter(|pid| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| env.split(|&b| b == 0).any(|v| v == wanted.as_bytes())))
+        .collect()
+}

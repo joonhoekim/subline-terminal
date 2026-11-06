@@ -14,8 +14,9 @@ use std::{
 };
 
 use serde_json::{Value, json};
+pub use subline_terminal_testkit::wait;
+use subline_terminal_testkit::{WITHIN, bash, poll, processes_with};
 
-const WITHIN: Duration = Duration::from_secs(10);
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
 
 /// One rig at a time: several GPU compositors at once make timings meaningless.
@@ -65,17 +66,6 @@ fn bin(name: &str) -> PathBuf {
     path
 }
 
-/// Polls `f` until it gives something, for up to ten seconds.
-pub fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + WITHIN;
-    loop {
-        if let Some(v) = f() {
-            return v;
-        }
-        assert!(Instant::now() < deadline, "waited 10 s for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
 
 impl Rig {
     /// None, with a word, when there is no subline to run.
@@ -439,16 +429,7 @@ impl Rig {
 
     /// Processes that run inside the rig.
     fn inside(&self) -> Vec<i32> {
-        let marker = format!("XDG_RUNTIME_DIR={}", self.dir.display());
-        let me = std::process::id() as i32;
-        std::fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
-            .filter(|&pid| pid != me)
-            .filter(|pid| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| env.split(|&b| b == 0).any(|v| v == marker.as_bytes())))
-            .collect()
+        processes_with("XDG_RUNTIME_DIR", &self.dir)
     }
 
     pub fn daemon_pid(&self) -> Option<i32> {
@@ -489,20 +470,14 @@ impl Win {
 
     /// Waits for the window's state to pass `f`, and gives it.
     pub fn until(&self, what: &str, mut f: impl FnMut(&Value) -> bool) -> Value {
-        let deadline = Instant::now() + WITHIN;
         let mut last = None;
-        loop {
-            if let Some(s) = self.state() {
-                if f(&s) {
-                    return s;
-                }
-                last = Some(s);
+        poll(what, || match self.state() {
+            Some(s) if f(&s) => Ok(s),
+            s => {
+                last = s.or(last.take());
+                Err(format!("the window: {}", last.as_ref().map_or("no answer".into(), |s| serde_json::to_string_pretty(s).unwrap())))
             }
-            if Instant::now() > deadline {
-                panic!("waited 10 s for {what}; the window: {}", last.map_or("no answer".into(), |s| serde_json::to_string_pretty(&s).unwrap()));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        })
     }
 
     pub fn lines(state: &Value) -> Vec<String> {
@@ -595,15 +570,4 @@ pub fn keycode(ch: char) -> Option<(u32, bool)> {
             .map(|i| (first + i as u32, false))
             .or_else(|| shifted.chars().position(|c| c == ch).map(|i| (first + i as u32, true)))
     })
-}
-
-/// bash: `/bin/bash`, else the first on `PATH` (NixOS has no `/bin/bash`).
-fn bash() -> PathBuf {
-    let fixed = PathBuf::from("/bin/bash");
-    if fixed.exists() {
-        return fixed;
-    }
-    std::env::var_os("PATH")
-        .and_then(|path| std::env::split_paths(&path).map(|d| d.join("bash")).find(|b| b.exists()))
-        .unwrap_or(fixed)
 }
