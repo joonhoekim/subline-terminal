@@ -1,0 +1,496 @@
+//! The messages, as they go over the socket: what changes here changes [`crate::VERSION`].
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Size {
+    pub cols: u16,
+    pub rows: u16,
+    /// A cell in pixels, for programs that ask (TIOCGWINSZ).
+    pub cell_width: u16,
+    pub cell_height: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Request {
+    /// Stays the first request in every version, unchanged.
+    Hello {
+        version: u32,
+    },
+    List,
+    /// A new session, attached at once; a name taken or empty gets one of its own.
+    New {
+        name: Option<String>,
+        size: Size,
+        cwd: Option<PathBuf>,
+    },
+    Attach {
+        name: String,
+        size: Size,
+    },
+    /// Bytes for the attached session's program, as typed.
+    Input(Vec<u8>),
+    /// Bytes for a session's program without attaching to it, as tmux's send-keys.
+    Send {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    Resize(Size),
+    /// How many lines up from the bottom this client looks (0 is the live screen), and how many
+    /// lines above that to send too, for a view scrolled part of a line. While it looks back,
+    /// new output does not move what it sees.
+    Scroll {
+        offset: usize,
+        above: u16,
+    },
+    Detach,
+    /// Ends the session's program, or forgets a session that has ended.
+    Kill {
+        name: String,
+    },
+    Rename {
+        from: String,
+        to: String,
+    },
+    /// Become `program` (a newer daemon), keeping every session; the connections close and the
+    /// clients come back.
+    Upgrade {
+        program: PathBuf,
+    },
+    /// The window's colours, which the attached session answers programs' questions with.
+    Colors(Colors),
+    /// Where `query` is in the attached session's lines, history and screen; small letters
+    /// alone match either case.
+    Find {
+        query: String,
+    },
+    /// The lines the shell marked as prompts (OSC 133).
+    Prompts,
+    /// The output of the last command whose prompt is at or above line `below` (lines up from
+    /// the bottom), as text.
+    CommandOutput {
+        below: usize,
+    },
+    /// The attached session's folder.
+    Cwd,
+    /// Lines the terminal wrapped shown joined back (true) or as they wrapped; offsets, finds
+    /// and prompts are then counted in joined lines.
+    Unwrap(bool),
+    /// Every session's prompt drawn again now, where the shell can (the prompt theme changed).
+    RedrawPrompts,
+    /// The client's environment (`KEY=value` each), for the sessions it starts: theirs, not the
+    /// daemon's, which has whatever started it first.
+    Environment(Vec<Vec<u8>>),
+    /// A new session running `command` (a program and its arguments) instead of the shell,
+    /// attached at once; named as `New` names, after the program when no name is given.
+    Run {
+        name: Option<String>,
+        size: Size,
+        cwd: Option<PathBuf>,
+        command: Vec<String>,
+    },
+    /// A look at a session without attaching to it: `rows` lines ending `offset` lines above
+    /// the bottom of what it shows (its blank rows under the cursor left out).
+    Peek {
+        name: String,
+        offset: usize,
+        rows: u16,
+    },
+    /// The sessions sent again whenever they change (made, ended, renamed, titled, attached,
+    /// output unseen, a bell), and notifications of sessions no window shows.
+    Subscribe,
+    /// This client has the keys (true) or lost them: the session it shows takes its size, and
+    /// its bells, notifications and clipboard go to it.
+    Focus(bool),
+    /// The attached session's history goes, and the screen above its prompt (or above the
+    /// cursor's line while a program runs) with it; a full-screen program's screen stays.
+    ClearHistory,
+    /// The commands typed at the attached session's prompts.
+    History,
+    /// Attach to draw the session in a terminal of the client's own: it is sent as bytes
+    /// ([`Notice::Bytes`]), first all of it, then its output as it comes. With `cwd`, a session
+    /// of that name is made there when there is none.
+    AttachBytes {
+        name: String,
+        size: Size,
+        cwd: Option<PathBuf>,
+    },
+    /// [`Request::History`] of the session `name`, for a client attached to none; its lines are
+    /// rows, not joined.
+    HistoryOf {
+        name: String,
+    },
+    /// The output of the command whose prompt is row `below` up from the bottom of the session
+    /// `name`, as [`Request::HistoryOf`] counts it: empty when that command wrote none, unlike
+    /// [`Request::CommandOutput`], which goes on up to one that did.
+    CommandOutputOf {
+        name: String,
+        below: usize,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Notice {
+    /// Stays the first notice in every version, unchanged: the protocol, and the daemon's
+    /// program as it was on disk when it started (see [`stamp`]).
+    Hello {
+        version: u32,
+        build: String,
+    },
+    Sessions(Vec<SessionInfo>),
+    Attached {
+        name: String,
+    },
+    Screen(Screen),
+    Title(String),
+    Bell,
+    /// The attached session's program ended.
+    Exited {
+        code: Option<i32>,
+    },
+    Error(String),
+    /// The program put text on the clipboard (OSC 52).
+    Clipboard(String),
+    /// The program asked for a desktop notification (OSC 9, 777, 99).
+    Notify {
+        title: String,
+        body: String,
+    },
+    /// What `Find` found, the newest first.
+    Found(Vec<Match>),
+    /// The prompts' lines, the newest first.
+    Prompts(Vec<usize>),
+    CommandOutput(String),
+    Cwd(Option<PathBuf>),
+    /// The screen last sent with only the rows that changed sent again.
+    Rows(Rows),
+    Redrawn(Redrawn),
+    /// What [`Request::Peek`] saw: the screen's `offset` is where it looked, clamped, and its
+    /// `history` how far up it can look; None when there is no such session.
+    Peek {
+        name: String,
+        screen: Option<Screen>,
+    },
+    /// A notification of a session no window shows (to subscribers).
+    Elsewhere {
+        name: String,
+        title: String,
+        body: String,
+    },
+    /// What [`Request::History`] asked for, the newest first.
+    History(Vec<Command>),
+    /// The session attached with [`Request::AttachBytes`], to write as it is to the terminal.
+    Bytes(Vec<u8>),
+}
+
+/// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),
+/// what was typed, and once the next prompt came, how it ended and how long it ran
+/// (milliseconds) when the shell told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Command {
+    pub line: usize,
+    pub text: String,
+    pub status: Option<i32>,
+    pub ms: Option<u64>,
+    pub done: bool,
+    /// The prompt's number in the session (none for one an older daemon marked): tells two
+    /// commands of the same text apart, as lines move while output comes.
+    pub n: Option<u64>,
+}
+
+/// What [`Request::RedrawPrompts`] did, by session name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Redrawn {
+    /// Drawn again at once.
+    pub now: Vec<String>,
+    /// A program runs in front of the shell, or its integration is from before redrawing: the
+    /// prompt changes when it next comes.
+    pub next: Vec<String>,
+    /// No integration seen: the prompt stays as the shell has it.
+    pub without: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rows {
+    pub rows: Vec<(u16, Vec<Cell>)>,
+    pub cursor: Cursor,
+    pub modes: Modes,
+    pub offset: usize,
+    pub history: usize,
+    pub scrolled: usize,
+}
+
+impl Screen {
+    /// What changed from `self` to `new`, when only rows did (the size, the rows above and the
+    /// links the same); None when the whole screen must go.
+    pub fn rows_to(&self, new: &Screen) -> Option<Rows> {
+        if (self.cols, self.rows, self.above) != (new.cols, new.rows, new.above) || self.links != new.links || self.cells.len() != new.cells.len() {
+            return None;
+        }
+        let cols = self.cols.max(1) as usize;
+        let rows =
+            self.cells.chunks(cols).zip(new.cells.chunks(cols)).enumerate().filter(|(_, (a, b))| a != b).map(|(i, (_, b))| (i as u16, b.to_vec())).collect();
+        Some(Rows { rows, cursor: new.cursor, modes: new.modes, offset: new.offset, history: new.history, scrolled: new.scrolled })
+    }
+
+    /// The rows sent again, on this screen; false when they do not fit it.
+    pub fn apply(&mut self, rows: Rows) -> bool {
+        let cols = self.cols.max(1) as usize;
+        if rows.rows.iter().any(|(i, cells)| cells.len() != cols || (*i as usize + 1) * cols > self.cells.len()) {
+            return false;
+        }
+        for (i, cells) in rows.rows {
+            let at = i as usize * cols;
+            self.cells[at..at + cols].clone_from_slice(&cells);
+        }
+        (self.cursor, self.modes, self.offset, self.history, self.scrolled) = (rows.cursor, rows.modes, rows.offset, rows.history, rows.scrolled);
+        true
+    }
+}
+
+/// Text found: `line` up from the bottom of the screen (0 is its last row), `len` cells from
+/// `col`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Match {
+    pub line: usize,
+    pub col: u16,
+    pub len: u16,
+}
+
+/// sRGB, 0–255.
+pub type Rgb = [u8; 3];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Colors {
+    pub foreground: Rgb,
+    pub background: Rgb,
+    pub cursor: Rgb,
+    pub selection: Rgb,
+    /// The 16 named colours.
+    pub named: [Rgb; 16],
+}
+
+const fn hex(v: u32) -> Rgb {
+    [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+}
+
+impl Default for Colors {
+    /// Catppuccin Mocha.
+    fn default() -> Self {
+        Self {
+            foreground: hex(0xcdd6f4),
+            background: hex(0x1e1e2e),
+            cursor: hex(0xf5e0dc),
+            selection: hex(0xb4befe),
+            named: [
+                hex(0x45475a),
+                hex(0xf38ba8),
+                hex(0xa6e3a1),
+                hex(0xf9e2af),
+                hex(0x89b4fa),
+                hex(0xf5c2e7),
+                hex(0x94e2d5),
+                hex(0xbac2de),
+                hex(0x585b70),
+                hex(0xf38ba8),
+                hex(0xa6e3a1),
+                hex(0xf9e2af),
+                hex(0x89b4fa),
+                hex(0xf5c2e7),
+                hex(0x94e2d5),
+                hex(0xa6adc8),
+            ],
+        }
+    }
+}
+
+impl Colors {
+    /// Colour `i` of the 256: the named ones, the 6×6×6 cube and the greys.
+    pub fn indexed(&self, i: u8) -> Rgb {
+        match i {
+            i if i < 16 => self.named[i as usize],
+            i if i < 232 => {
+                let i = i - 16;
+                let level = |v: u8| if v == 0 { 0 } else { 55 + 40 * v };
+                [level(i / 36), level(i / 6 % 6), level(i % 6)]
+            }
+            i => {
+                let v = 8 + 10 * (i - 232);
+                [v, v, v]
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub name: String,
+    pub title: String,
+    /// Windows showing it now.
+    pub attached: u32,
+    /// Its program ended, with this code if it exited rather than was killed.
+    pub ended: Option<Option<i32>>,
+    /// Milliseconds since the Unix epoch of the last output.
+    pub active_ms: u64,
+    /// Milliseconds since the Unix epoch it was last attached, typed into or given the keys.
+    pub used_ms: u64,
+    /// Output came since a window last showed it.
+    pub unseen: bool,
+    /// It rang while no window showed it.
+    pub bell: bool,
+    /// The folder its shell is in, and the program in front of the shell while one runs.
+    pub cwd: Option<String>,
+    pub program: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Screen {
+    pub cols: u16,
+    pub rows: u16,
+    /// Row by row from the top.
+    pub cells: Vec<Cell>,
+    pub cursor: Cursor,
+    pub modes: Modes,
+    /// Lines up from the bottom this screen shows, and how many there are to scroll through.
+    pub offset: usize,
+    pub history: usize,
+    /// Rows at the top that lie above the view: `rows` counts them, the cursor's row too.
+    pub above: u16,
+    /// The hyperlinks' targets the cells point into.
+    pub links: Vec<String>,
+    /// Lines new output moved this view up by since the last screen, to keep it still while it
+    /// looks back.
+    pub scrolled: usize,
+}
+
+impl Screen {
+    /// The text, row by row with trailing blanks cut.
+    pub fn text(&self) -> Vec<String> {
+        self.cells[self.above as usize * self.cols as usize..]
+            .chunks(self.cols.max(1) as usize)
+            .map(|row| {
+                let mut s = String::new();
+                for c in row.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0) {
+                    s.push(c.c);
+                    s.extend(c.extra.as_deref());
+                }
+                s.trim_end().to_owned()
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cell {
+    pub c: char,
+    /// Combining marks after `c`.
+    pub extra: Option<String>,
+    pub fg: Color,
+    pub bg: Color,
+    pub flags: u16,
+    /// The underline's own colour (SGR 58), else the text's.
+    pub underline: Option<Color>,
+    /// The hyperlink (OSC 8) it is part of, an index into the screen's `links`.
+    pub link: Option<u16>,
+}
+
+pub mod flags {
+    pub const BOLD: u16 = 1;
+    pub const ITALIC: u16 = 1 << 1;
+    pub const UNDERLINE: u16 = 1 << 2;
+    pub const INVERSE: u16 = 1 << 3;
+    pub const DIM: u16 = 1 << 4;
+    pub const HIDDEN: u16 = 1 << 5;
+    pub const STRIKEOUT: u16 = 1 << 6;
+    /// The left half of a double-width character; the next cell is its spacer.
+    pub const WIDE: u16 = 1 << 7;
+    pub const WIDE_SPACER: u16 = 1 << 8;
+    pub const DOUBLE_UNDERLINE: u16 = 1 << 9;
+    pub const UNDERCURL: u16 = 1 << 10;
+    /// The line goes on in the next row: it was wrapped, not ended.
+    pub const WRAPPED: u16 = 1 << 11;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Color {
+    /// The default foreground or background.
+    Foreground,
+    Background,
+    /// 0–255: the 16 named colours, the cube and the greys.
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cursor {
+    pub col: u16,
+    pub row: u16,
+    pub shape: CursorShape,
+    pub visible: bool,
+    pub blinking: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CursorShape {
+    Block,
+    Underline,
+    Beam,
+}
+
+/// What the program asked of the terminal that changes how keys are sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Modes {
+    pub app_cursor: bool,
+    pub app_keypad: bool,
+    pub bracketed_paste: bool,
+    pub alt_screen: bool,
+    /// The program wants clicks (and maybe motion) as escape sequences.
+    pub mouse: bool,
+    pub mouse_motion: bool,
+    pub sgr_mouse: bool,
+    pub focus_events: bool,
+    /// The kitty keyboard protocol's flags the program turned on (`kitty::*`).
+    pub kitty: u8,
+    /// Motion with a button held is wanted (1002); `mouse_motion` is any motion (1003).
+    pub mouse_drag: bool,
+}
+
+/// The kitty keyboard protocol's progressive enhancements.
+pub mod kitty {
+    pub const DISAMBIGUATE: u8 = 1;
+    pub const EVENT_TYPES: u8 = 2;
+    pub const ALTERNATE_KEYS: u8 = 4;
+    pub const ALL_AS_ESCAPES: u8 = 8;
+    pub const ASSOCIATED_TEXT: u8 = 16;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen(text: &[&str]) -> Screen {
+        let cols = text[0].chars().count() as u16;
+        let cells = text
+            .iter()
+            .flat_map(|row| row.chars().map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }))
+            .collect();
+        let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: true, blinking: false };
+        Screen { cols, rows: text.len() as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 }
+    }
+
+    #[test]
+    fn only_the_rows_that_changed_go_and_make_the_same_screen() {
+        let a = screen(&["abc", "def", "ghi"]);
+        let mut b = screen(&["abc", "dXf", "ghi"]);
+        b.cursor.col = 2;
+        let rows = a.rows_to(&b).unwrap();
+        assert_eq!(rows.rows.len(), 1);
+        assert_eq!(rows.rows[0].0, 1);
+        let mut c = a.clone();
+        assert!(c.apply(rows));
+        assert_eq!(c, b);
+        assert!(a.rows_to(&screen(&["abcd", "efgh", "ijkl"])).is_none(), "another size goes whole");
+    }
+}

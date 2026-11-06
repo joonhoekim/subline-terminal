@@ -1,0 +1,193 @@
+//! The programs the daemon and its clients run: their environment, command lines, and where
+//! they are.
+
+use std::path::PathBuf;
+
+/// The settings' `shell` in the environment a client sends, for the daemon to start sessions
+/// with; never in a session's own.
+pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
+
+static SHELL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The shell this process's connections ask for (empty: the daemon's own choice).
+pub fn set_shell(command: &str) {
+    *SHELL.lock().unwrap_or_else(|e| e.into_inner()) = command.trim().to_owned();
+}
+
+/// This process's environment as `Request::Environment` carries it, with the shell asked for.
+pub fn environment() -> Vec<Vec<u8>> {
+    with_shell(std::env::vars_os().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect())
+}
+
+/// The variables a `Request::Environment` carries, as `environment` made them.
+pub fn parse_environment(vars: &[Vec<u8>]) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    vars.iter()
+        .filter_map(|v| {
+            let at = v.iter().position(|&b| b == b'=')?;
+            Some((os_string(&v[..at]), os_string(&v[at + 1..])))
+        })
+        .collect()
+}
+
+/// `env` with the shell this process asks for in place of any it had.
+pub fn with_shell(mut env: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    let key = format!("{SHELL_VAR}=");
+    env.retain(|v| !v.starts_with(key.as_bytes()));
+    let shell = SHELL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !shell.is_empty() {
+        env.push(format!("{key}{shell}").into_bytes());
+    }
+    env
+}
+
+/// A command line as its words: spaces part them, `"…"` and `'…'` keep them in one, `\"` is a
+/// quote. Backslashes stay as they are, for Windows' paths.
+pub fn words(line: &str) -> Vec<String> {
+    let (mut out, mut word, mut started, mut quote) = (Vec::new(), String::new(), false, None);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (q, '\\') if q != Some('\'') && chars.peek() == Some(&'"') => {
+                chars.next();
+                word.push('"');
+                started = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if std::mem::take(&mut started) {
+                    out.push(std::mem::take(&mut word));
+                }
+            }
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (Some(q), c) if c == q => quote = None,
+            (_, c) => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        out.push(word);
+    }
+    out
+}
+
+/// A program and its arguments as the settings write them: a program's whole path, spaces and
+/// all, or `words`.
+pub fn command(line: &str) -> Vec<String> {
+    let line = line.trim();
+    if line.is_empty() {
+        return Vec::new();
+    }
+    let whole = std::path::Path::new(line);
+    if whole.is_absolute() && whole.is_file() { vec![line.to_owned()] } else { words(line) }
+}
+
+/// The bytes of an OS string as `Request::Environment` carries them: as they are on Unix, UTF-8
+/// on Windows.
+pub fn os_bytes(s: &std::ffi::OsStr) -> Vec<u8> {
+    #[cfg(unix)]
+    return std::os::unix::ffi::OsStrExt::as_bytes(s).to_owned();
+    #[cfg(windows)]
+    return s.to_string_lossy().into_owned().into_bytes();
+}
+
+pub fn os_string(bytes: &[u8]) -> std::ffi::OsString {
+    #[cfg(unix)]
+    return <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes).to_owned();
+    #[cfg(windows)]
+    return String::from_utf8_lossy(bytes).into_owned().into();
+}
+
+/// `program` as a file: itself when it has a folder, else found on `path`; on Windows, with
+/// PATHEXT's endings when it has none.
+pub fn which(program: &std::path::Path, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let candidates = |p: PathBuf| {
+        #[cfg(windows)]
+        let more: Vec<PathBuf> = match p.extension() {
+            Some(_) => Vec::new(),
+            None => {
+                let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+                exts.split(';')
+                    .filter(|e| !e.is_empty())
+                    .map(|e| {
+                        let mut name = p.clone().into_os_string();
+                        name.push(e);
+                        name.into()
+                    })
+                    .collect()
+            }
+        };
+        #[cfg(unix)]
+        let more: Vec<PathBuf> = Vec::new();
+        std::iter::once(p).chain(more)
+    };
+    if program.components().count() > 1 {
+        return candidates(program.to_owned()).find(|p| p.is_file());
+    }
+    std::env::split_paths(path?).flat_map(|d| candidates(d.join(program))).find(|p| p.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(windows)]
+    use std::path::Path;
+
+    #[test]
+    fn a_command_line_parts_at_spaces_but_not_in_quotes_and_keeps_backslashes() {
+        let w = |s: &str| words(s);
+        assert_eq!(w("  zsh   -l "), ["zsh", "-l"]);
+        assert_eq!(w(r#""C:\Program Files\Git\bin\bash.exe" --login"#), [r"C:\Program Files\Git\bin\bash.exe", "--login"]);
+        assert_eq!(w(r"wsl.exe ~ \\server\share C:\x\y"), ["wsl.exe", "~", r"\\server\share", r"C:\x\y"]);
+        assert_eq!(w("pwsh -Command 'Write-Host \"hi there\"'"), ["pwsh", "-Command", "Write-Host \"hi there\""]);
+        assert_eq!(w(r#"say \"quoted\" "a\"b" ''"#), ["say", "\"quoted\"", "a\"b", ""]);
+        assert_eq!(w(r#"open --args"one two"x "unclosed rest"#), ["open", "--argsone twox", "unclosed rest"]);
+        assert!(w(" \t ").is_empty());
+    }
+
+
+    #[test]
+    fn a_whole_path_with_spaces_is_one_program() {
+        let dir = std::env::temp_dir().join(format!("subline-terminal-command {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("a program");
+        std::fs::write(&program, "").unwrap();
+        let line = program.display().to_string();
+        assert_eq!(command(&format!(" {line} ")), [line.clone()]);
+        assert_eq!(command(&format!("{line} -x")).len(), 4, "not a file: words");
+        assert!(command("  ").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+
+    #[test]
+    fn the_shell_asked_for_goes_with_the_environment_in_place_of_one_there() {
+        let env = vec![b"A=1".to_vec(), format!("{SHELL_VAR}=old").into_bytes()];
+        set_shell(" zsh -l ");
+        assert_eq!(with_shell(env.clone()), [b"A=1".to_vec(), format!("{SHELL_VAR}=zsh -l").into_bytes()]);
+        set_shell("");
+        assert_eq!(with_shell(env), [b"A=1".to_vec()]);
+    }
+
+
+    #[test]
+    fn the_environment_sent_reads_back_as_its_variables() {
+        let vars = vec![b"A=1".to_vec(), b"B=x=y".to_vec(), b"EMPTY=".to_vec(), b"NOEQUALS".to_vec()];
+        let pair = |k: &str, v: &str| (std::ffi::OsString::from(k), std::ffi::OsString::from(v));
+        assert_eq!(parse_environment(&vars), [pair("A", "1"), pair("B", "x=y"), pair("EMPTY", "")]);
+    }
+
+
+    #[cfg(windows)]
+    #[test]
+    fn programs_are_found_on_the_path_without_their_ending() {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let found = which(Path::new("cmd"), Some(system.as_os_str())).unwrap();
+        assert!(found.to_string_lossy().eq_ignore_ascii_case(&system.join("cmd.exe").to_string_lossy()), "{found:?}");
+        assert!(which(Path::new("no-such-program"), Some(system.as_os_str())).is_none());
+        assert!(which(&system.join("cmd"), None).is_some(), "a path, without PATH");
+    }
+}
