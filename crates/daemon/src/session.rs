@@ -11,6 +11,7 @@ use alacritty_terminal::{
     grid::{Dimensions, Scroll},
     sync::FairMutex,
     term::test::TermSize,
+    vte::ansi::{Processor, StdSyncHandler},
 };
 use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
@@ -81,6 +82,33 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    /// A session just made: no reader yet, used and seen now.
+    pub(crate) fn new(id: u64, name: String, term: Arc<FairMutex<Term<Proxy>>>, tap: Arc<Mutex<bytes::Tap>>, size: Size, pid: i32, fd: pty::Fd) -> Self {
+        Self {
+            id,
+            name,
+            title: String::new(),
+            term,
+            pty: None,
+            reader: None,
+            pid,
+            fd,
+            size,
+            ended: None,
+            active_ms: now_ms(),
+            colors: proto::Colors::default(),
+            cwd: None,
+            scrolled: 0,
+            used_ms: now_ms(),
+            seen_ms: now_ms(),
+            bell: false,
+            owner: None,
+            front_group: 0,
+            front: None,
+            tap,
+        }
+    }
+
     pub(crate) fn info(&self, attached: u32) -> SessionInfo {
         SessionInfo {
             name: self.name.clone(),
@@ -146,6 +174,16 @@ pub(crate) fn scrolled(term: &mut Term<Proxy>, total: &mut u64) -> u64 {
         term.scroll_display(Scroll::Delta(1));
     }
     *total
+}
+
+/// A full-screen program draws: no history, nothing joined.
+pub(crate) fn alt_screen(term: &Term<Proxy>) -> bool {
+    term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN)
+}
+
+/// Bytes the terminal takes as if the program wrote them.
+pub(crate) fn feed(term: &mut Term<Proxy>, bytes: &[u8]) {
+    Processor::<StdSyncHandler>::new().advance(term, bytes);
 }
 
 pub(crate) fn window_size(size: Size) -> WindowSize {

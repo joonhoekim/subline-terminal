@@ -750,6 +750,16 @@ pub fn environment() -> Vec<Vec<u8>> {
     with_shell(std::env::vars_os().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect())
 }
 
+/// The variables a `Request::Environment` carries, as `environment` made them.
+pub fn parse_environment(vars: &[Vec<u8>]) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    vars.iter()
+        .filter_map(|v| {
+            let at = v.iter().position(|&b| b == b'=')?;
+            Some((os_string(&v[..at]), os_string(&v[at + 1..])))
+        })
+        .collect()
+}
+
 /// `env` with the shell this process asks for in place of any it had.
 pub fn with_shell(mut env: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     let key = format!("{SHELL_VAR}=");
@@ -1072,6 +1082,13 @@ mod tests {
         assert_eq!(with_shell(env.clone()), [b"A=1".to_vec(), format!("{SHELL_VAR}=zsh -l").into_bytes()]);
         set_shell("");
         assert_eq!(with_shell(env), [b"A=1".to_vec()]);
+    }
+
+    #[test]
+    fn the_environment_sent_reads_back_as_its_variables() {
+        let vars = vec![b"A=1".to_vec(), b"B=x=y".to_vec(), b"EMPTY=".to_vec(), b"NOEQUALS".to_vec()];
+        let pair = |k: &str, v: &str| (std::ffi::OsString::from(k), std::ffi::OsString::from(v));
+        assert_eq!(parse_environment(&vars), [pair("A", "1"), pair("B", "x=y"), pair("EMPTY", "")]);
     }
 
     #[test]
