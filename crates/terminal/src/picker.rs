@@ -162,10 +162,14 @@ impl Picker {
     }
 
     pub fn set_sessions(&mut self, sessions: Vec<SessionInfo>) {
-        let chosen = self.chosen_name();
+        let mut chosen = self.chosen_name();
         self.sessions = sessions;
-        if self.sent_rename.as_ref().is_some_and(|(_, to)| self.taken(to)) {
+        // The rename sent went through: the one chosen is the session by its new name.
+        if let Some((from, to)) = self.sent_rename.clone().filter(|(_, to)| self.taken(to)) {
             self.sent_rename = None;
+            if chosen.as_ref() == Some(&from) {
+                chosen = Some(to);
+            }
         }
         let items = self.items();
         let first = match (chosen, std::mem::replace(&mut self.seeded, true)) {
@@ -1008,6 +1012,17 @@ mod tests {
         assert_eq!(p.query(), "claude-work", "filled in");
         assert_eq!(fuzzy(&['b', 'd'], "cargo-build").map(|f| f.1), Some(vec![6, 10]));
         assert_eq!(fuzzy(&['z'], "cargo"), None);
+    }
+
+    #[test]
+    fn a_session_renamed_stays_chosen_by_its_new_name() {
+        let mut p = picker();
+        p.rename("build");
+        typing(&mut p, "d");
+        let choice = key(&mut p, Keysym::Return, None, false, false);
+        assert_eq!(choice, Some(Choice::Rename { from: "build".into(), to: "buildd".into() }));
+        p.set_sessions(vec![session("old", 0, Some(Some(0))), session("main", 1, None), session("buildd", 0, None)]);
+        assert_eq!(p.chosen_name().as_deref(), Some("buildd"), "not the first one");
     }
 
     #[test]
