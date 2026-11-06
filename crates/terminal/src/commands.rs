@@ -46,7 +46,7 @@ impl Commands {
         let actions = bindings::ACTIONS.iter().filter(|(a, ..)| !matches!(a, Action::GoTo(_) | Action::PickSession | Action::Palette)).map(|(a, name, ..)| Item {
             entry: Entry::Action(*a),
             words: (t().action)(*a).to_owned(),
-            side: keymap.key_of(*a).unwrap_or_default(),
+            side: keymap.short_of(*a).unwrap_or_default(),
             also: name,
         });
         let sessions = sessions.iter().map(|s| Item { entry: Entry::Session(s.clone()), words: s.clone(), side: t().kind_session.into(), also: "" });
@@ -138,7 +138,7 @@ mod tests {
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Theme("nord".into())));
         c.typed("찾기");
         assert_eq!(c.chosen(), Some(Entry::Action(Action::Find)));
-        assert_eq!(c.found()[0].0.side, "Ctrl+Shift+F");
+        assert_eq!(c.found()[0].0.side, if cfg!(target_os = "macos") { "⌘F" } else { "^⇧F" });
         key(&mut c, Keysym::Escape, None);
         assert!(c.query.is_empty(), "Esc clears what is typed first");
         for ch in "toggle-wr".chars() {

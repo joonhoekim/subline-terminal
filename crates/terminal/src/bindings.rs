@@ -327,13 +327,7 @@ impl Keymap {
         self.0.iter().find(|(c, _)| c.matches(sym, m)).map(|(_, a)| *a)
     }
 
-    /// The first key that does `action`, written out.
-    pub fn key_of(&self, action: Action) -> Option<String> {
-        let (c, _) = self.0.iter().find(|(_, a)| *a == action)?;
-        combo_text(c.key, &Modifiers { ctrl: c.ctrl, shift: c.shift, alt: c.alt, logo: c.logo, ..Default::default() })
-    }
-
-    /// The key that does `action` as the screens show it beside a button: `^⇧,`, `⌘,`; on a
+    /// The key that does `action` as the screens show it: `^⇧,`, `⌘,`; on a
     /// Mac a key with Cmd before the others.
     pub fn short_of(&self, action: Action) -> Option<String> {
         let mut keys = self.0.iter().filter(|(_, a)| *a == action).map(|(c, _)| c);
