@@ -579,6 +579,26 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | 배율 1과 2에서 topbar 아이콘 | 크기·굵기가 고르고 흐리거나 번지지 않는다 |
 | `[keys]`에서 `open-config`를 바꾸거나 끄기 | Settings 옆의 키가 따라 바뀌거나 사라진다 |
 
+## 리팩터링 (2026-11-06, 브랜치 `refactor`)
+
+주인: "코드 그 자체의 품질이 가장 중요해." 추상화(창 백엔드·화면의 trait, 범용 목록 위젯)는 들이지 않고, 큰 파일을 하는 일별로 나누고 어긋난 복사본을 하나로 했다. 동작은 그대로다(아래 버그 넷 말고).
+
+- 버그: 한 클라이언트에서 난 panic이 데몬의 다른 스레드를 다 멈추던 것, `Config::set`이 새 설정을 엉뚱한 필드에 쓸 수 있던 것, `install.sh`가 시험의 데몬을 보고 데몬을 새로 띄우던 것, cli 시험이 멈추면 끝없이 기다리던 것.
+- 나눈 것: 데몬의 `main.rs`(session, daemon/requests, server), proto의 `lib.rs`(msg, frame, daemon, process, integration), view의 `mod.rs`(draw, overlays, scrolling, session, sidebar, input, pointer, touch), `Settings::draw`.
+- 모은 것: `crates/testkit`(시험의 기다리기·폴더·새 판 깔기), 키가 줄에 치는 글(`keys::line_text`/`search_text`), `#rrggbb`, 숫자 설정의 step.
+- NixOS에서 시험: `nix develop -c cargo test`(flake의 devShell). rig는 지금의 subline(창이 화면 키보드 위에 놓이고, 처음 뜨면 tour를 권한다)에 맞췄다.
+
+남긴 것:
+
+- [미결] 설정 overlay와 사이드바의 세션 목록이 한 `Picker`다. 둘로 나누려면 overlay의 세션|설정 탭을 둘지부터 정한다(design.md에 탭이 있다).
+- [미결] 목록마다 다른 키: Page Up/Down이 5칸(picker, gallery)과 10칸(설정), palette만 ↑↓가 돈다, Home/End는 picker만.
+- [미결] history가 떠 있을 때 입력기로 친 글은 세션에 간다(`typed`에 history가 없다). `key`는 history로 보낸다.
+- [미결] find와 palette가 함께 열릴 수 있다.
+- [미결] 꺼 둔 창 시험 7개(sidebar-manager 뒤로 목록이 창 위에 없다): 사이드바로 다시 쓸지, 지울지.
+- Windows에서: `pty_windows.rs`와 `pty.rs`의 세션 환경·명령 고르기를 함께 둔다. `windows/mod.rs`의 링크 풀기(`opening`, `percent_decoded`)가 `opener.rs`를 다시 짰다: `Effect::Open`에 `opener::Target`을 실어 한 번만 푼다(보안).
+- macOS·Windows에서: 세 창의 시작(설정 읽기, `Start::Chosen`, `lang::set`; macOS만 `set_shell`), `listen`·`spawn`, probe의 리스너가 세 벌이다. `main.rs`의 `cfg_attr(not(linux), allow(dead_code))`를 걷고 드러나는 것을 정리한다. macOS의 Metal은 그릴 때마다 buffer를 새로 만든다.
+- 하지 않은 것: `(x, y, w, h)` 대신 `Rect`(세 렌더러가 읽는 `Label.rect`라 mac·Windows에서 함께), view의 위치 리셋 하나로(세 곳이 서로 다른 것을 일부러 리셋한다), 업그레이드 상태의 `Size` 떼기.
+
 ## 나중
 
 같은 세션 두 창의 크기, 바이트 붙기의 다른 기계(ssh 너머), subline 연동, sixel·iTerm2 그림.
