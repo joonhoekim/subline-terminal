@@ -88,6 +88,28 @@ impl View {
             items.push(menu::Item::Copy);
         }
         items.extend([menu::Item::Paste, menu::Item::NewWindow]);
+        self.menu_over(at, items);
+    }
+
+    /// The menu of the session at `at` in the sidebar, when there is one: renaming it, and
+    /// ending it while it runs or taking it off the list once it ended.
+    pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
+        let Some((row, col)) = self.side_cell(at) else { return false };
+        let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
+        let Some(s) = self.list.side_session_at(row, col, cols, rows) else { return false };
+        let name = s.name.clone();
+        let last = if s.ended.is_some() { menu::Item::RemoveSession(name.clone()) } else { menu::Item::EndSession(name.clone()) };
+        self.menu_over(at, vec![menu::Item::RenameSession(name), last]);
+        true
+    }
+
+    /// Whether a session of the sidebar is at `at`.
+    pub(super) fn side_session(&self, at: (f64, f64)) -> bool {
+        let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
+        self.side_cell(at).is_some_and(|(row, col)| self.list.side_session_at(row, col, cols, rows).is_some())
+    }
+
+    fn menu_over(&mut self, at: (f64, f64), items: Vec<menu::Item>) {
         let (bw, bh) = self.buffer_size();
         let s = self.scale as f32;
         let cell = (self.fonts.cell_width, self.fonts.cell_height);
@@ -108,6 +130,11 @@ impl View {
             Some(menu::Item::Copy) => self.copy_selection(),
             Some(menu::Item::Paste) => self.paste_clipboard(),
             Some(menu::Item::NewWindow) => self.send(Request::Cwd),
+            Some(menu::Item::RenameSession(name)) => {
+                self.side_focus();
+                self.list.rename(&name);
+            }
+            Some(menu::Item::EndSession(name) | menu::Item::RemoveSession(name)) => self.choose(picker::Choice::Kill(name)),
             None => {}
         }
         self.selection = None;
@@ -319,8 +346,10 @@ impl View {
             return;
         }
         if let Some((row, col)) = self.side_cell(position) {
-            if b == mouse::Button::Left {
-                self.side_tap(row, col);
+            match b {
+                mouse::Button::Left => self.side_tap(row, col),
+                mouse::Button::Right => drop(self.side_menu(position)),
+                _ => {}
             }
             return;
         }

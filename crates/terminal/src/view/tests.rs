@@ -718,3 +718,52 @@ fn the_pointer_over_a_row_of_the_palette_lights_that_row() {
     rig.view.pointer((0.0, 0.0), Pointer::Leave);
     assert_eq!(rig.view.palette_rows().unwrap().into_iter().find(|(k, _)| k == i).unwrap().1[0].bg, before);
 }
+
+/// Logical point of the `text` in the sidebar, as drawn without the keys.
+fn on_side(rig: &mut Rig, text: &str) -> (f64, f64) {
+    let side = rig.view.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
+    let row = side.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {side:#?}"));
+    let col = unicode_width::UnicodeWidthStr::width(&side[row][..side[row].find(text).unwrap()]) as f64;
+    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (ox, oy) = rig.view.side_origin();
+    (ox as f64 / 2.0 + (col + 0.5) * cw, oy as f64 / 2.0 + (row as f64 + 0.5) * ch)
+}
+
+fn menu_words(rig: &Rig) -> Vec<&'static str> {
+    rig.view.menu.as_ref().map(|m| m.items.iter().map(|(i, _)| i.words()).collect()).unwrap_or_default()
+}
+
+#[test]
+fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let gone = proto::SessionInfo { ended: Some(Some(0)), ..info("gone") };
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("build"), gone]));
+    rig.requests();
+    let t = lang::t();
+    // The right button on a running one: rename or end it.
+    let at = on_side(&mut rig, "build");
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
+    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session]);
+    let end = rig.view.menu.as_ref().unwrap().items[1].1;
+    rig.view.pointer(((end.0 + 1.0) as f64 / 2.0, (end.1 + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
+    assert!(rig.requests().contains(&Request::Kill { name: "build".into() }));
+    assert!(rig.view.menu.is_none());
+    // On an ended one: rename or take it off the list.
+    let at = on_side(&mut rig, "gone");
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
+    assert_eq!(menu_words(&rig), [t.rename_session, t.remove_session]);
+    rig.view.menu_do(Some(menu::Item::RenameSession("gone".into())));
+    assert!(rig.view.side_focus, "the keys to the list, to type the name");
+    assert!(matches!(rig.view.list.say(), picker::Say::Typing { text, .. } if text == "gone"), "{:?}", rig.view.list.say());
+    // A finger held on a session: the same menu, and letting go does nothing more.
+    let mut rig = beside_sidebar(&["build"]);
+    let at = on_side(&mut rig, "build");
+    rig.view.touch_down(1, at);
+    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
+    let (id, hold) = hold.expect("a hold asked for on a session");
+    rig.view.hold_elapsed(id, hold);
+    rig.view.touch_up(1, 600);
+    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session]);
+    assert_eq!(attach_asked(&rig.requests()), None, "not taken up");
+}

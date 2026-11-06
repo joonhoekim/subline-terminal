@@ -1,5 +1,5 @@
 //! The small menu a held finger (or the right button) brings up: a row of buttons over where it
-//! was pressed, with what can be done there.
+//! was pressed, with what can be done there (on the terminal, or on a session in the sidebar).
 
 use unicode_width::UnicodeWidthStr;
 
@@ -9,6 +9,9 @@ pub enum Item {
     Copy,
     Paste,
     NewWindow,
+    RenameSession(String),
+    EndSession(String),
+    RemoveSession(String),
 }
 
 impl Item {
@@ -18,6 +21,9 @@ impl Item {
             Item::Copy => crate::lang::t().copy,
             Item::Paste => crate::lang::t().paste,
             Item::NewWindow => crate::lang::t().new_window,
+            Item::RenameSession(_) => crate::lang::t().rename_session,
+            Item::EndSession(_) => crate::lang::t().end_session,
+            Item::RemoveSession(_) => crate::lang::t().remove_session,
         }
     }
 }

@@ -74,7 +74,7 @@ impl View {
             self.finger = Some(Finger::new(id, position, true, None));
             return;
         }
-        let hold = (self.picker.is_none() && self.side_cell(position).is_none()).then(|| {
+        let hold = (self.picker.is_none() && (self.side_cell(position).is_none() || self.side_session(position))).then(|| {
             self.holds += 1;
             self.out.push(Effect::Hold { id, hold: self.holds, after: HOLD });
             self.holds
@@ -89,6 +89,12 @@ impl View {
                 self.tip = Some((hold, true));
                 self.changed();
             }
+            return;
+        }
+        if let Some(at) = self.finger.as_ref().filter(|f| f.id == id && !f.moved && f.hold == Some(hold) && self.side_cell(f.start).is_some()).map(|f| f.start) {
+            // Held on a session in the sidebar: its menu, and the finger does nothing more.
+            self.finger = None;
+            self.side_menu(at);
             return;
         }
         if let Some(f) = self.finger.as_mut().filter(|f| f.id == id && !f.moved && f.hold == Some(hold)) {

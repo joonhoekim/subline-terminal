@@ -205,7 +205,7 @@ impl View {
                 self.send(Request::Kill { name });
                 self.send(Request::List);
             }
-            picker::Choice::KillOthers(names) => {
+            picker::Choice::KillAll(names) => {
                 for name in names {
                     self.send(Request::Kill { name });
                 }
@@ -229,6 +229,7 @@ impl View {
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Settings => self.open_settings(),
             picker::Choice::Collapse => self.toggle_expanded(),
+            picker::Choice::Find => self.side_focus(),
             picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,
         }

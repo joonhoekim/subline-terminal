@@ -25,8 +25,8 @@ pub enum Choice {
     /// A new window shows it.
     Open(String),
     Kill(String),
-    /// Every session but this window's, the ended ones too.
-    KillOthers(Vec<String>),
+    /// These sessions: every one but this window's, or those that ended.
+    KillAll(Vec<String>),
     Rename {
         from: String,
         to: String,
@@ -44,6 +44,8 @@ pub enum Choice {
     Settings,
     /// The sidebar collapsed.
     Collapse,
+    /// The keys to the sidebar's search.
+    Find,
 }
 
 #[derive(Default)]
@@ -74,8 +76,10 @@ pub struct Picker {
     wheel: f64,
     /// The sidebar's first item shown, as the wheel left it; none: as the chosen one needs.
     side_top: Option<usize>,
-    /// The first item the sidebar last showed.
+    /// The first item the sidebar last showed, and whether it had the keys then: a press is
+    /// on what was drawn.
     pub side_first: std::cell::Cell<usize>,
+    side_focused: std::cell::Cell<bool>,
     /// The keys the sidebar shows, as the keymap has them.
     pub keys: SideKeys,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
@@ -122,6 +126,8 @@ pub enum Hit {
     Settings(settings::Hit),
     Item(usize),
     Collapse,
+    Find,
+    ClearEnded,
 }
 
 impl From<settings::Hit> for Hit {
@@ -273,7 +279,7 @@ impl Picker {
             return None;
         }
         if std::mem::take(&mut self.confirm_all) {
-            return Some(Choice::KillOthers(others));
+            return Some(Choice::KillAll(others));
         }
         self.confirm_all = true;
         None
@@ -340,6 +346,8 @@ impl Picker {
                 None
             }
             Hit::Collapse => Some(Choice::Collapse),
+            Hit::Find => Some(Choice::Find),
+            Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
         }
     }
 
@@ -359,7 +367,7 @@ impl Picker {
 
     /// What a press on cell (row, col) of the sidebar, `cols` × `rows`, would do.
     pub fn side_hit_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<Hit> {
-        self.side(cols, rows, true).at(row, col)
+        self.side(cols, rows, self.side_focused.get()).at(row, col)
     }
 
     pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Choice> {
@@ -568,6 +576,24 @@ impl Picker {
             }
             Hit::Tab(Tab::Settings) => Some(Choice::Settings),
             Hit::Collapse => Some(Choice::Collapse),
+            Hit::Find => Some(Choice::Find),
+            Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
+            _ => None,
+        }
+    }
+
+    /// The sessions whose program ended, as the list has them.
+    pub fn ended(&self) -> Vec<String> {
+        self.sessions.iter().filter(|s| s.ended.is_some()).map(|s| s.name.clone()).collect()
+    }
+
+    /// The session at cell (row, col) of the sidebar, `cols` × `rows`.
+    pub fn side_session_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<&SessionInfo> {
+        match self.side_hit_at(row, col, cols, rows)? {
+            Hit::Item(k) => match self.items().get(k)? {
+                Item::Session(i) => self.sessions.get(*i),
+                Item::New => None,
+            },
             _ => None,
         }
     }
@@ -602,44 +628,52 @@ impl Picker {
 
     fn side(&self, cols: u16, rows: u16, focused: bool) -> Canvas<Hit> {
         let (cols, rows) = (cols.max(8) as usize, rows.max(6) as usize);
+        self.side_focused.set(focused);
         let mut c = Canvas::new(cols, rows);
         let end = cols - 1;
         for r in 0..rows {
             c.put(r, end, cols, "│", DIM, Color::Background, 0);
         }
         let col = c.put(0, 1, end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
-        // The collapse button, at the right: a pill as wide as a press on it.
-        c.put(0, end - 4, end, "\u{e0b6}", SURFACE, Color::Background, 0);
-        c.put(0, end - 3, end, "«", Color::Foreground, SURFACE, flags::BOLD);
-        c.put(0, end - 2, end, "\u{e0b4}", SURFACE, Color::Background, 0);
-        c.hit(0, end - 4, end - 1, Hit::Collapse);
         let count = format!(" · {}", self.sessions.len());
-        if col + width(&count) < end - 5 {
+        if col + width(&count) < end {
             c.put(0, col, end, &count, DIM, Color::Background, 0);
         }
-        // The settings' one button always in sight, at the bottom: a pill, its key at the right.
-        let r = rows - 1;
+        // At the bottom: the settings' one button always in sight, and clearing the ended
+        // sessions beside it when there are, or above it when both do not fit.
         let (left, right) = (1, end.saturating_sub(2).max(3));
-        c.put(r, left, end, "\u{e0b6}", SURFACE, Color::Background, 0);
-        c.fill(r, left + 1, right, SURFACE);
-        c.put(r, right, end, "\u{e0b4}", SURFACE, Color::Background, 0);
-        let words = c.put(r, left + 1, right, &format!("⚙ {}", t().tab_settings.trim()), Color::Foreground, SURFACE, 0);
-        if let Some(key) = self.keys.settings.as_deref().filter(|k| words + 1 + width(k) <= right) {
-            c.put(r, right - width(key), right, key, DIM, SURFACE, 0);
-        }
-        c.hit(r, 0, end, Hit::Tab(Tab::Settings));
+        let settings = format!("⚙ {}", t().tab_settings.trim());
+        let ended = self.sessions.iter().filter(|s| s.ended.is_some()).count();
+        let clear = (ended > 0).then(|| format!("✕ {} {ended}", t().clear_ended));
+        let beside = clear.as_ref().is_some_and(|w| pill_width(&settings, None) + 1 + pill_width(w, None) <= right + 1 - left);
+        let bottom_rows = match &clear {
+            Some(words) if beside => {
+                let at = right + 1 - pill_width(words, None);
+                pill(&mut c, rows - 1, (at, right), words, None, Hit::ClearEnded);
+                pill(&mut c, rows - 1, (left, at - 2), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
+                1
+            }
+            Some(words) => {
+                pill(&mut c, rows - 2, (left, right), words, None, Hit::ClearEnded);
+                pill(&mut c, rows - 1, (left, right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
+                2
+            }
+            None => {
+                pill(&mut c, rows - 1, (left, right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
+                1
+            }
+        };
         if focused || !self.query.is_empty() {
             let col = c.put(1, 1, end, t().search, ACCENT, Color::Background, flags::BOLD);
             c.put(1, col, end, &self.query, Color::Foreground, Color::Background, 0);
         } else {
-            let hint = [(&self.keys.find, t().side_find), (&self.keys.hide, t().side_hide)];
-            let hint: Vec<String> = hint.iter().filter_map(|(k, words)| k.as_ref().map(|k| format!("{k} {words}"))).collect();
-            c.put(1, 1, end, &fit(&hint.join(" · "), end - 2), DIM, Color::Background, 0);
+            let buttons = [(t().side_find, self.keys.find.as_deref(), Hit::Find), (t().side_hide, self.keys.hide.as_deref(), Hit::Collapse)];
+            pills(&mut c, 1, (left, right), &buttons);
         }
         c.put(2, 0, cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
         let items = self.items();
         let selected = self.selected.min(items.len() - 1);
-        let (top, bottom) = (3, rows - 1);
+        let (top, bottom) = (3, rows.saturating_sub(bottom_rows).max(4));
         let room = ((bottom - top) / 2).max(1);
         let first = match self.side_top {
             Some(t) => t.min(items.len().saturating_sub(room)),
@@ -755,6 +789,43 @@ impl Picker {
     }
 }
 
+/// A pill button's cells: its round ends, its words and its key a cell apart.
+fn pill_width(words: &str, key: Option<&str>) -> usize {
+    2 + width(words) + key.map_or(0, |k| 1 + width(k))
+}
+
+/// A pill button on `row` from `left` to `right` (its round ends there), its words at the
+/// left and its key, when it fits, at the right.
+fn pill(c: &mut Canvas<Hit>, row: usize, (left, right): (usize, usize), words: &str, key: Option<&str>, what: Hit) {
+    if right <= left + 1 {
+        return;
+    }
+    let end = c.cols;
+    c.put(row, left, end, "\u{e0b6}", SURFACE, Color::Background, 0);
+    c.fill(row, left + 1, right, SURFACE);
+    c.put(row, right, end, "\u{e0b4}", SURFACE, Color::Background, 0);
+    let after = c.put(row, left + 1, right, words, Color::Foreground, SURFACE, 0);
+    if let Some(key) = key.filter(|k| after + 1 + width(k) <= right) {
+        c.put(row, right - width(key), right, key, DIM, SURFACE, 0);
+    }
+    c.hit(row, left, right + 1, what);
+}
+
+/// Pills side by side on `row` within `left..=right`, each as wide as it needs: their keys go
+/// first when they do not all fit, then the last ones.
+fn pills(c: &mut Canvas<Hit>, row: usize, (left, right): (usize, usize), buttons: &[(&str, Option<&str>, Hit)]) {
+    let room = right + 1 - left;
+    let fits = |n: usize, keys: bool| buttons[..n].iter().map(|(w, k, _)| pill_width(w, k.filter(|_| keys))).sum::<usize>() + n.saturating_sub(1) <= room;
+    let Some((n, keys)) = (1..=buttons.len()).rev().flat_map(|n| [(n, true), (n, false)]).find(|&(n, keys)| fits(n, keys)) else { return };
+    let mut at = left;
+    for (words, key, what) in &buttons[..n] {
+        let key = key.filter(|_| keys);
+        let w = pill_width(words, key);
+        pill(c, row, (at, at + w - 1), words, key, *what);
+        at += w + 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,7 +896,7 @@ mod tests {
         assert!(matches!(p.say(), Say::Alarm(a) if a.contains("세션 2개")), "{:?}", p.say());
         key(&mut p, Keysym::Down, None, false, false);
         assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None, "asked again after Down");
-        assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillOthers(vec!["old".into(), "build".into()])));
+        assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillAll(vec!["old".into(), "build".into()])));
     }
 
     #[test]
@@ -836,10 +907,18 @@ mod tests {
         p.keys = SideKeys::of(&keymap);
         let lines = p.side_screen(30, 20, false).text();
         assert!(lines[0].starts_with(" 세션 · 3"), "{:?}", lines[0]);
-        let find = if cfg!(target_os = "macos") { "⌘L 찾기" } else { "^⇧L 찾기" };
-        assert_eq!(lines[1].trim_end().trim_end_matches('│').trim(), find, "the unbound one is left out");
-        p.keys = SideKeys::default();
-        assert_eq!(p.side_screen(30, 20, false).text()[1].trim_end_matches(['│', ' ']), "");
+        let key = if cfg!(target_os = "macos") { "⌘L" } else { "^⇧L" };
+        let pills = format!("\u{e0b6}찾기 {key}\u{e0b4} \u{e0b6}숨기기\u{e0b4}");
+        assert_eq!(lines[1].trim_end().trim_end_matches('│').trim(), pills, "buttons, the unbound one without a key");
+        assert_eq!(p.side_tap(1, 2, 30, 20, false), Some(Choice::Find));
+        let hide = width(&lines[1][..lines[1].find("숨기기").unwrap()]);
+        assert_eq!(p.side_tap(1, hide, 30, 20, false), Some(Choice::Collapse));
+        let narrow = p.side_screen(20, 20, false).text();
+        assert_eq!(narrow[1].trim_end_matches(['│', ' ']).trim(), "\u{e0b6}찾기\u{e0b4} \u{e0b6}숨기기\u{e0b4}", "narrow: the keys go first");
+        let narrower = p.side_screen(10, 20, false).text();
+        assert_eq!(narrower[1].trim_end_matches(['│', ' ']).trim(), "\u{e0b6}찾기\u{e0b4}", "then Hide");
+        p.side_screen(30, 20, true);
+        assert_ne!(p.side_tap(1, 2, 30, 20, false), Some(Choice::Find), "with the keys the line is the search's");
     }
 
     #[test]
@@ -858,10 +937,37 @@ mod tests {
         p.keys.settings = Some("^⇧,".into());
         assert!(side(&p)[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "{:?}", side(&p)[19]);
         assert!(side(&p)[2].ends_with("─┤"), "the line under the search meets the edge");
-        let (row, col) = find(&p, "«");
-        assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Collapse));
-        assert_eq!(p.side_tap(row, col - 1, 30, 20, false), Some(Choice::Collapse), "its round end too");
-        assert_eq!(p.side_tap(row, col + 2, 30, 20, false), None, "not past the pill");
+        assert!(!side(&p)[0].contains('«'), "no collapse button of its own: Hide is");
+    }
+
+    #[test]
+    fn the_ended_sessions_go_at_once_by_a_button_beside_the_settings_or_above_them() {
+        let mut p = picker();
+        p.keys.settings = Some("^⇧,".into());
+        let wide = p.side_screen(50, 20, true).text();
+        assert!(wide[19].contains("⚙ 설정") && wide[19].contains("✕ 끝난 세션 정리 1"), "beside: {:?}", wide[19]);
+        let at = width(&wide[19][..wide[19].find('✕').unwrap()]);
+        assert_eq!(p.side_tap(19, at, 50, 20, false), Some(Choice::KillAll(vec!["old".into()])));
+        assert_eq!(p.side_tap(19, 2, 50, 20, false), Some(Choice::Settings));
+        let narrow = side(&p);
+        assert!(narrow[18].contains("✕ 끝난 세션 정리 1") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
+        assert!(narrow[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "the settings keep their key: {:?}", narrow[19]);
+        assert_eq!(p.side_tap(18, 3, 30, 20, false), Some(Choice::KillAll(vec!["old".into()])));
+        p.set_sessions(vec![session("main", 1, None)]);
+        let none = side(&p);
+        assert!(!none.join("\n").contains('✕'), "none ended, no button: {none:#?}");
+        assert!(none[19].contains("⚙ 설정"));
+    }
+
+    #[test]
+    fn a_session_in_the_sidebar_is_found_by_its_cell() {
+        let p = picker();
+        let (row, col) = find(&p, "build");
+        assert_eq!(p.side_session_at(row, col, 30, 20).map(|s| s.name.as_str()), Some("build"));
+        assert_eq!(p.side_session_at(row + 1, col, 30, 20).map(|s| s.name.as_str()), Some("build"), "its second row too");
+        let (row, col) = find(&p, "새 세션");
+        assert_eq!(p.side_session_at(row, col, 30, 20), None, "a new one is no session");
+        assert_eq!(p.side_session_at(0, 1, 30, 20), None);
     }
 
     #[test]
