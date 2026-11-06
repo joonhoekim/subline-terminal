@@ -1,0 +1,626 @@
+//! The sessions and the clients, and what a client's requests and a session's events do to them.
+
+mod requests;
+
+#[cfg(unix)]
+use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    sync::{Arc, Mutex, mpsc},
+    thread::{self, JoinHandle},
+};
+
+use alacritty_terminal::{
+    Term,
+    event::Event,
+    event_loop::Msg,
+    grid::Dimensions,
+    sync::FairMutex,
+    term::{Config, test::TermSize},
+    vte::ansi::{Processor, StdSyncHandler},
+};
+use subline_terminal_proto::{self as proto, Notice, SessionInfo, Size};
+
+#[cfg(unix)]
+use crate::upgrade;
+use crate::{
+    bytes, dump,
+    event_loop::{EventLoop, EventLoopSender, State as LoopState},
+    lines, notes, pty, screen,
+    server::locked,
+    session::{Ev, Events, Proxy, Reader, Session, now_ms, scrolled, window_size},
+};
+
+const HISTORY: usize = 10_000;
+/// A joined line is shown this many cells wide at most.
+const WIDEST: usize = 2000;
+
+struct Client {
+    out: mpsc::Sender<Notice>,
+    session: Option<u64>,
+    offset: usize,
+    above: usize,
+    /// The session's lines scrolled away when this client was last shown it, to keep a view
+    /// back in the history still; none when it just asked for a place.
+    seen_scrolled: Option<u64>,
+    /// Shown with wrapped lines joined back; then the row (up from the bottom) the lowest line
+    /// shown starts on, to keep a view back in the history still.
+    unwrapped: bool,
+    anchor: Option<usize>,
+    /// The environment the client told, for the sessions it starts.
+    env: Option<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
+    /// The size it last asked for.
+    size: Option<Size>,
+    /// It is sent the sessions whenever they change.
+    subscribed: bool,
+    /// It draws its session as bytes in a terminal of its own.
+    bytes: bool,
+}
+
+pub(crate) struct Daemon {
+    sessions: Vec<Session>,
+    clients: HashMap<u64, Client>,
+    next: u64,
+    events: Events,
+    #[cfg(unix)]
+    listener: RawFd,
+    /// The program file as it was when this daemon started, for clients to tell an older one.
+    build: String,
+    /// When the sessions were last sent to the subscribers, milliseconds since the Unix epoch.
+    pushed_ms: u64,
+}
+
+impl Daemon {
+    pub(crate) fn new(events: Events, #[cfg(unix)] listener: RawFd, build: String) -> Self {
+        Self {
+            sessions: Vec::new(),
+            clients: HashMap::new(),
+            next: 1,
+            events,
+            #[cfg(unix)]
+            listener,
+            build,
+            pushed_ms: 0,
+        }
+    }
+
+    /// A client connected, whose notices go to `out`.
+    pub(crate) fn connect(&mut self, client: u64, out: mpsc::Sender<Notice>) {
+        let c = Client {
+            out,
+            session: None,
+            offset: 0,
+            above: 0,
+            seen_scrolled: None,
+            unwrapped: false,
+            anchor: None,
+            env: None,
+            size: None,
+            subscribed: false,
+            bytes: false,
+        };
+        self.clients.insert(client, c);
+    }
+
+    pub(crate) fn disconnect(&mut self, client: u64) {
+        self.leave(client);
+        self.clients.remove(&client);
+        self.list_changed();
+    }
+
+    /// The clients showing the sessions in `changed` are sent their screens.
+    pub(crate) fn show_changed(&mut self, changed: &HashSet<u64>) {
+        let shown: Vec<u64> = self.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| changed.contains(&s))).map(|(id, _)| *id).collect();
+        for client in shown {
+            self.show(client);
+        }
+    }
+
+    fn session(&mut self, id: u64) -> Option<&mut Session> {
+        self.sessions.iter_mut().find(|s| s.id == id)
+    }
+
+    fn by_name(&self, name: &str) -> Option<u64> {
+        self.sessions.iter().find(|s| s.name == name).map(|s| s.id)
+    }
+
+    fn attached(&self, id: u64) -> u32 {
+        self.clients.values().filter(|c| c.session == Some(id)).count() as u32
+    }
+
+    fn list(&self) -> Vec<SessionInfo> {
+        self.sessions.iter().map(|s| s.info(self.attached(s.id))).collect()
+    }
+
+    /// `wanted` if free and not empty, else the first free number.
+    fn free_name(&self, wanted: Option<&str>) -> String {
+        if let Some(name) = wanted.map(str::trim).filter(|n| !n.is_empty())
+            && self.by_name(name).is_none()
+        {
+            return name.to_owned();
+        }
+        let base = wanted.map(str::trim).filter(|n| !n.is_empty());
+        (1..)
+            .map(|n| match base {
+                Some(b) => format!("{b}-{n}"),
+                None => n.to_string(),
+            })
+            .find(|n| self.by_name(n).is_none())
+            .expect("a free name")
+    }
+
+    fn term(&self, id: u64, size: Size) -> Arc<FairMutex<Term<Proxy>>> {
+        let proxy = Proxy { session: id, events: self.events.clone() };
+        let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
+        Arc::new(FairMutex::new(Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy)))
+    }
+
+    /// Starts reading the PTY into the session's terminal.
+    fn read(
+        &self,
+        id: u64,
+        term: &Arc<FairMutex<Term<Proxy>>>,
+        tap: &Arc<Mutex<bytes::Tap>>,
+        mut pty: pty::Pty,
+    ) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
+        let proxy = Proxy { session: id, events: self.events.clone() };
+        let events = self.events.clone();
+        pty.found_to(move |found| drop(events.send((id, Ev::Found(found)))));
+        let tap = tap.clone();
+        let reader = EventLoop::new(term.clone(), proxy, pty, Box::new(move |bytes, held| locked(&tap).parsed(bytes, held)))?;
+        let sender = reader.channel();
+        Ok((sender, reader.spawn()))
+    }
+
+    fn spawn(
+        &mut self,
+        name: String,
+        size: Size,
+        cwd: Option<std::path::PathBuf>,
+        env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>,
+        program: Option<&[String]>,
+    ) -> io::Result<u64> {
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, env, program)?;
+        let id = self.next;
+        self.next += 1;
+        let (pid, fd) = (pty.pid(), pty.fd());
+        let term = self.term(id, size);
+        let tap = Arc::default();
+        let (sender, reader) = self.read(id, &term, &tap, pty)?;
+        self.sessions.push(Session {
+            id,
+            name,
+            title: String::new(),
+            term,
+            pty: Some(sender),
+            reader: Some(reader),
+            pid,
+            fd,
+            size,
+            ended: None,
+            active_ms: now_ms(),
+            colors: proto::Colors::default(),
+            cwd: None,
+            scrolled: 0,
+            used_ms: now_ms(),
+            seen_ms: now_ms(),
+            bell: false,
+            owner: None,
+            front_group: 0,
+            front: None,
+            tap,
+        });
+        Ok(id)
+    }
+
+    /// Becomes `program`, which takes every session over; returns only if it could not.
+    #[cfg(unix)]
+    fn upgrade(&mut self, program: &std::path::Path) -> io::Error {
+        let mut stopped = Vec::new();
+        for s in &mut self.sessions {
+            s.send(Msg::Shutdown);
+            if let Some(reader) = s.reader.take() {
+                // The reader owns the PTY: kept, not dropped, so its fd stays open.
+                stopped.push(reader.join());
+            }
+        }
+        let saved = upgrade::Saved {
+            next: self.next,
+            sessions: self
+                .sessions
+                .iter()
+                .map(|s| upgrade::SavedSession {
+                    id: s.id,
+                    name: s.name.clone(),
+                    title: s.title.clone(),
+                    size: s.size,
+                    ended: s.ended,
+                    active_ms: s.active_ms,
+                    pid: if s.ended.is_none() { s.pid } else { -1 },
+                    fd: if s.ended.is_none() { s.fd } else { -1 },
+                    dump: dump::dump(&s.term.lock(), &s.title),
+                })
+                .collect(),
+            extras: self.sessions.iter().map(|s| upgrade::SavedExtra { id: s.id, used_ms: s.used_ms, seen_ms: s.seen_ms, bell: s.bell }).collect(),
+        };
+        let err = upgrade::exec(program, &saved, self.listener);
+        // Still here: read the PTYs again, through fds of their own.
+        let mut revived = Vec::new();
+        for (s, stopped) in self.sessions.iter_mut().filter(|s| s.ended.is_none()).zip(stopped) {
+            std::mem::forget(stopped);
+            // Safety: dup of an fd this process holds open.
+            let fd = unsafe { libc::dup(s.fd) };
+            if fd < 0 {
+                continue;
+            }
+            // Safety: the fd was just made by dup.
+            let Ok(pty) = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(fd) }, s.pid) else { continue };
+            s.fd = pty.fd();
+            revived.push((s.id, s.term.clone(), s.tap.clone(), pty));
+        }
+        for (id, term, tap, pty) in revived {
+            if let Ok((sender, reader)) = self.read(id, &term, &tap, pty)
+                && let Some(s) = self.session(id)
+            {
+                s.pty = Some(sender);
+                s.reader = Some(reader);
+            }
+        }
+        err
+    }
+
+    /// The sessions an older self left.
+    #[cfg(unix)]
+    pub(crate) fn resume(&mut self, saved: upgrade::Saved) {
+        self.next = saved.next;
+        for v in saved.sessions {
+            let extra = saved.extras.iter().find(|e| e.id == v.id).cloned();
+            let term = self.term(v.id, v.size);
+            Processor::<StdSyncHandler>::new().advance(&mut *term.lock(), &v.dump);
+            let mut session = Session {
+                id: v.id,
+                name: v.name,
+                title: v.title,
+                term,
+                pty: None,
+                reader: None,
+                pid: v.pid,
+                fd: v.fd,
+                size: v.size,
+                ended: v.ended,
+                active_ms: v.active_ms,
+                colors: proto::Colors::default(),
+                cwd: None,
+                scrolled: 0,
+                used_ms: extra.as_ref().map_or(v.active_ms, |e| e.used_ms),
+                seen_ms: extra.as_ref().map_or(v.active_ms, |e| e.seen_ms),
+                bell: extra.as_ref().is_some_and(|e| e.bell),
+                owner: None,
+                front_group: 0,
+                front: None,
+                tap: Arc::default(),
+            };
+            if v.fd >= 0 && v.ended.is_none() {
+                // Safety: the fd was kept open across the exec for this session alone.
+                let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);
+                match pty.and_then(|pty| self.read(v.id, &session.term, &session.tap, pty)) {
+                    Ok((sender, reader)) => {
+                        session.pty = Some(sender);
+                        session.reader = Some(reader);
+                        // A full-screen program draws again when told its size.
+                        session.send(Msg::Resize(window_size(v.size)));
+                    }
+                    Err(_) => session.ended = Some(None),
+                }
+                if pty::exited(v.pid) {
+                    session.ended = Some(None);
+                }
+            }
+            self.sessions.push(session);
+        }
+    }
+
+    /// Sends the client the screen it looks at.
+    fn show(&mut self, client: u64) {
+        let Some(c) = self.clients.get(&client).filter(|c| !c.bytes) else {
+            return;
+        };
+        let Some(s) = c.session.and_then(|id| self.sessions.iter_mut().find(|s| s.id == id)) else {
+            return;
+        };
+        s.seen_ms = now_ms();
+        let mut term = s.term.lock();
+        let scrolled = scrolled(&mut term, &mut s.scrolled);
+        let moved = c.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize);
+        let (mut screen, anchor) = if c.unwrapped && !term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+            let lines = screen::logical(&term);
+            let rows = term.grid().screen_lines();
+            let up = |l: alacritty_terminal::index::Line| (rows as i32 - 1 - l.0) as usize;
+            let offset = match c.anchor.filter(|_| c.offset > 0) {
+                Some(a) => lines.iter().filter(|(start, _)| up(*start) < a + moved).count(),
+                None => c.offset,
+            };
+            let screen = screen::unwrapped(&term, &lines, offset, c.above, WIDEST);
+            let anchor = (screen.offset > 0).then(|| up(lines[lines.len() - 1 - screen.offset].0));
+            (screen, anchor)
+        } else {
+            let offset = if c.offset > 0 { c.offset + moved } else { 0 };
+            (screen::snapshot(&term, offset, c.above), None)
+        };
+        screen.scrolled = if moved > 0 { screen.offset.saturating_sub(c.offset) } else { 0 };
+        drop(term);
+        let c = self.clients.get_mut(&client).expect("looked up above");
+        c.anchor = anchor;
+        c.offset = screen.offset;
+        c.seen_scrolled = Some(scrolled);
+        let _ = c.out.send(Notice::Screen(screen));
+    }
+
+    /// Whether the client counts in joined lines (it unwrapped them, outside a full-screen
+    /// program).
+    fn joined(&self, client: u64) -> bool {
+        let Some(c) = self.clients.get(&client).filter(|c| c.unwrapped) else { return false };
+        c.session
+            .and_then(|id| self.sessions.iter().find(|s| s.id == id))
+            .is_some_and(|s| !s.term.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN))
+    }
+
+    /// To the clients showing session `id`; of those drawing it as bytes, only what the bytes
+    /// do not tell.
+    fn tell_attached(&self, id: u64, notice: Notice) {
+        let told = !matches!(notice, Notice::Attached { .. } | Notice::Exited { .. });
+        for c in self.clients.values().filter(|c| c.session == Some(id) && !(c.bytes && told)) {
+            let _ = c.out.send(notice.clone());
+        }
+    }
+
+    /// To the window that owns the session, else to every window showing it; nowhere when a
+    /// client drawing it as bytes owns it (its terminal had the bytes).
+    fn tell_owner(&self, id: u64, notice: Notice) {
+        let owner = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.owner);
+        match owner.and_then(|o| self.clients.get(&o)).filter(|c| c.session == Some(id)) {
+            Some(c) if c.bytes => {}
+            Some(c) => drop(c.out.send(notice)),
+            None => self.tell_attached(id, notice),
+        }
+    }
+
+    /// Whether this daemon answers the program's questions for session `id`: not while a
+    /// client drawing it as bytes owns it, whose terminal answers them itself.
+    fn answers(&self, id: u64) -> bool {
+        let owner = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.owner);
+        !owner.and_then(|o| self.clients.get(&o)).is_some_and(|c| c.bytes && c.session == Some(id))
+    }
+
+    /// The sessions to the clients that subscribed.
+    fn list_changed(&mut self) {
+        self.pushed_ms = now_ms();
+        let list = self.list();
+        for c in self.clients.values().filter(|c| c.subscribed) {
+            let _ = c.out.send(Notice::Sessions(list.clone()));
+        }
+    }
+
+    /// `client` used session `id`: it owns it, and the session takes its size.
+    fn own(&mut self, client: u64, id: u64) {
+        let size = self.clients.get(&client).and_then(|c| c.size);
+        if let Some(s) = self.session(id) {
+            s.used_ms = now_ms();
+            s.owner = Some(client);
+            if let Some(size) = size {
+                s.resize(size);
+            }
+        }
+        self.show_others(client, id);
+    }
+
+    /// `client` no longer shows its session: another window showing it owns it, at its size.
+    fn leave(&mut self, client: u64) {
+        let Some(id) = self.clients.get(&client).and_then(|c| c.session) else { return };
+        if let Some(s) = self.session(id) {
+            locked(&s.tap).leave(client);
+        }
+        let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
+        if let Some(s) = self.session(id) {
+            s.used_ms = now_ms();
+            if s.owner == Some(client) {
+                s.owner = other.map(|(k, _)| k);
+                if let Some((_, Some(size))) = other {
+                    s.resize(size);
+                }
+            }
+        }
+        self.show_others(client, id);
+    }
+
+    /// The other windows showing session `id` see its new size even when nothing redraws.
+    fn show_others(&mut self, client: u64, id: u64) {
+        let others: Vec<u64> = self.clients.iter().filter(|(k, c)| **k != client && c.session == Some(id)).map(|(k, _)| *k).collect();
+        for k in others {
+            self.show(k);
+        }
+    }
+
+    fn attach(&mut self, client: u64, id: u64, size: Size) {
+        if self.session(id).is_none() {
+            return;
+        }
+        self.leave(client);
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.size = Some(size);
+            c.bytes = false;
+        }
+        self.own(client, id);
+        let Some(s) = self.session(id) else { return };
+        s.bell = false;
+        let (name, ended) = (s.name.clone(), s.ended);
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.session = Some(id);
+            c.offset = 0;
+            let _ = c.out.send(Notice::Attached { name });
+            if let Some(code) = ended {
+                let _ = c.out.send(Notice::Exited { code });
+            }
+        }
+        self.show(client);
+        self.list_changed();
+    }
+
+    /// Like [`Daemon::attach`], for a client drawing the session as bytes: all of it as it is
+    /// now, then its output.
+    fn attach_bytes(&mut self, client: u64, id: u64, size: Size) {
+        if self.session(id).is_none() {
+            return;
+        }
+        self.leave(client);
+        let Some(c) = self.clients.get_mut(&client) else { return };
+        (c.size, c.bytes, c.session) = (Some(size), true, None);
+        self.own(client, id);
+        let Some(s) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
+        s.bell = false;
+        let (name, ended) = (s.name.clone(), s.ended);
+        let Some(c) = self.clients.get_mut(&client) else { return };
+        c.session = Some(id);
+        let _ = c.out.send(Notice::Attached { name });
+        {
+            let term = s.term.lock();
+            locked(&s.tap).join(client, c.out.clone(), &dump::dump(&term, &s.title));
+        }
+        if let Some(code) = ended {
+            let _ = c.out.send(Notice::Exited { code });
+        }
+        self.list_changed();
+    }
+
+
+    /// The history goes; outside a full-screen program the rows above the newest prompt (the
+    /// shell in front) or the cursor's row go first, so that line ends up at the top.
+    fn clear_history(&mut self, id: u64) {
+        let Some(s) = self.session(id) else { return };
+        let front = s.ended.is_none() && pty::in_front(s.fd, s.pid);
+        let mut term = s.term.lock();
+        if !term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+            let cursor = term.grid().cursor.point.line.0;
+            let rows = term.grid().screen_lines() as i32;
+            let prompt = front.then(|| lines::prompts(&term, false).first().map(|&up| rows - 1 - up as i32)).flatten();
+            let top = prompt.filter(|row| (0..=cursor).contains(row)).unwrap_or(cursor);
+            if top > 0 {
+                Processor::<StdSyncHandler>::new().advance(&mut *term, format!("\x1b[{top}S\x1b[{top}A").as_bytes());
+            }
+        }
+        scrolled(&mut term, &mut s.scrolled);
+        Processor::<StdSyncHandler>::new().advance(&mut *term, b"\x1b[3J");
+        drop(term);
+        let clients: Vec<u64> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
+        for client in clients {
+            if let Some(c) = self.clients.get_mut(&client) {
+                (c.offset, c.anchor, c.seen_scrolled) = (0, None, None);
+            }
+            self.show(client);
+        }
+    }
+
+    /// Ends the program (the PTY hangs up when its reader goes) and forgets the session.
+    fn kill(&mut self, id: u64) {
+        let Some(i) = self.sessions.iter().position(|s| s.id == id) else {
+            return;
+        };
+        let mut s = self.sessions.remove(i);
+        s.send(Msg::Shutdown);
+        if s.ended.is_none() {
+            pty::hang_up(s.pid);
+        }
+        if let Some(reader) = s.reader.take() {
+            thread::spawn(move || drop(reader.join()));
+        }
+        if s.ended.is_none() {
+            self.tell_attached(id, Notice::Exited { code: None });
+        }
+        for c in self.clients.values_mut().filter(|c| c.session == Some(id)) {
+            c.session = None;
+        }
+    }
+
+    pub(crate) fn event(&mut self, id: u64, event: Ev, dirty: &mut HashSet<u64>) {
+        let attached = self.attached(id);
+        let answers = self.answers(id);
+        let Some(s) = self.session(id) else { return };
+        let event = match event {
+            Ev::Term(event) => event,
+            Ev::Found(notes::Found::Notify(title, body)) => {
+                if attached == 0 {
+                    let name = s.name.clone();
+                    for c in self.clients.values().filter(|c| c.subscribed) {
+                        let _ = c.out.send(Notice::Elsewhere { name: name.clone(), title: title.clone(), body: body.clone() });
+                    }
+                    return;
+                }
+                return self.tell_owner(id, Notice::Notify { title, body });
+            }
+            Ev::Found(notes::Found::Cwd(path)) => {
+                if s.cwd.as_ref() != Some(&path) {
+                    s.cwd = Some(path);
+                    self.list_changed();
+                }
+                return;
+            }
+        };
+        match event {
+            Event::Wakeup => {
+                let was_unseen = s.active_ms > s.seen_ms;
+                s.active_ms = now_ms();
+                dirty.insert(id);
+                let front = s.look_in_front();
+                // Output newly unseen, another program in front, or a while since the list
+                // went: the list again.
+                if (!was_unseen && attached == 0) || front || now_ms() > self.pushed_ms + 5000 {
+                    self.list_changed();
+                }
+            }
+            Event::Title(title) => {
+                s.title = title.clone();
+                self.tell_attached(id, Notice::Title(title));
+                self.list_changed();
+            }
+            Event::ResetTitle => {
+                s.title.clear();
+                self.tell_attached(id, Notice::Title(String::new()));
+                self.list_changed();
+            }
+            Event::Bell if attached == 0 => {
+                s.bell = true;
+                self.list_changed();
+            }
+            Event::Bell => self.tell_owner(id, Notice::Bell),
+            Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_) if !answers => {}
+            Event::PtyWrite(text) => s.send(Msg::Input(text.into_bytes().into())),
+            Event::ColorRequest(index, format) => {
+                let set = s.term.lock().colors()[index];
+                let c = &s.colors;
+                let rgb = match set {
+                    Some(rgb) => [rgb.r, rgb.g, rgb.b],
+                    None if index < 256 => c.indexed(index as u8),
+                    None if index == 257 => c.background,
+                    None if index == 258 => c.cursor,
+                    None => c.foreground,
+                };
+                let text = format(alacritty_terminal::vte::ansi::Rgb { r: rgb[0], g: rgb[1], b: rgb[2] });
+                s.send(Msg::Input(text.into_bytes().into()));
+            }
+            Event::ClipboardStore(_, text) => self.tell_owner(id, Notice::Clipboard(text)),
+            Event::TextAreaSizeRequest(format) => {
+                let text = format(window_size(s.size));
+                s.send(Msg::Input(text.into_bytes().into()));
+            }
+            Event::ChildExit(status) => {
+                let code = status.code();
+                s.ended = Some(code);
+                dirty.insert(id);
+                self.tell_attached(id, Notice::Exited { code });
+                self.list_changed();
+            }
+            _ => {}
+        }
+    }
+}

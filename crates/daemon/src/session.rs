@@ -1,0 +1,157 @@
+//! A session: a program on a PTY, its terminal, and what the daemon keeps of it.
+
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::JoinHandle;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use alacritty_terminal::{
+    Term,
+    event::{Event, EventListener, WindowSize},
+    event_loop::Msg,
+    grid::{Dimensions, Scroll},
+    sync::FairMutex,
+    term::test::TermSize,
+};
+use subline_terminal_proto::{self as proto, SessionInfo, Size};
+
+use crate::{
+    bytes, dump,
+    event_loop::{EventLoop, EventLoopSender, State as LoopState},
+    notes, pty,
+    server::locked,
+};
+
+/// What a session tells the daemon: its terminal's events, and the notifications its program
+/// asked for.
+pub(crate) enum Ev {
+    Term(Event),
+    Found(notes::Found),
+}
+
+pub(crate) type Events = mpsc::Sender<(u64, Ev)>;
+
+#[derive(Clone)]
+pub(crate) struct Proxy {
+    pub(crate) session: u64,
+    pub(crate) events: Events,
+}
+
+impl EventListener for Proxy {
+    fn send_event(&self, event: Event) {
+        let _ = self.events.send((self.session, Ev::Term(event)));
+    }
+}
+
+pub(crate) type Reader = EventLoop<pty::Pty, Proxy>;
+
+pub(crate) struct Session {
+    pub(crate) id: u64,
+    pub(crate) name: String,
+    pub(crate) title: String,
+    pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
+    /// While the program runs: its reader's channel and thread, its pid and its PTY's master.
+    pub(crate) pty: Option<EventLoopSender>,
+    pub(crate) reader: Option<JoinHandle<(Reader, LoopState)>>,
+    pub(crate) pid: i32,
+    pub(crate) fd: pty::Fd,
+    pub(crate) size: Size,
+    pub(crate) ended: Option<Option<i32>>,
+    pub(crate) active_ms: u64,
+    /// The colours of the window that last told them, for programs that ask.
+    pub(crate) colors: proto::Colors,
+    /// The folder the shell said it is in (OSC 7).
+    pub(crate) cwd: Option<std::path::PathBuf>,
+    /// Lines scrolled into the history so far (see [`scrolled`]).
+    pub(crate) scrolled: u64,
+    /// Milliseconds since the Unix epoch it was last used (attached, typed into, given the
+    /// keys) and last shown to a window.
+    pub(crate) used_ms: u64,
+    pub(crate) seen_ms: u64,
+    /// It rang while no window showed it.
+    pub(crate) bell: bool,
+    /// The client whose size it has and whose bells, notifications and clipboard it is: the
+    /// one that used it last.
+    pub(crate) owner: Option<u64>,
+    /// The process group in front when last looked, and its program's name unless it is the
+    /// shell's.
+    pub(crate) front_group: i32,
+    pub(crate) front: Option<String>,
+    /// The clients that take its output as bytes.
+    pub(crate) tap: Arc<Mutex<bytes::Tap>>,
+}
+
+impl Session {
+    pub(crate) fn info(&self, attached: u32) -> SessionInfo {
+        SessionInfo {
+            name: self.name.clone(),
+            title: self.title.clone(),
+            attached,
+            ended: self.ended,
+            active_ms: self.active_ms,
+            used_ms: self.used_ms,
+            unseen: self.active_ms > self.seen_ms,
+            bell: self.bell,
+            cwd: self.folder().map(|p| p.to_string_lossy().into_owned()),
+            program: self.front.clone().filter(|_| self.ended.is_none()),
+        }
+    }
+
+    /// The folder the shell said it is in, else the one it is in.
+    pub(crate) fn folder(&self) -> Option<std::path::PathBuf> {
+        self.cwd.clone().or_else(|| self.ended.is_none().then(|| pty::cwd_of(self.pid)).flatten())
+    }
+
+    /// Looks at who is in front again: whether another program is.
+    pub(crate) fn look_in_front(&mut self) -> bool {
+        let group = pty::front_group(self.fd);
+        if self.ended.is_some() || group == self.front_group {
+            return false;
+        }
+        self.front_group = group;
+        let front = pty::front_of(group, self.pid);
+        std::mem::replace(&mut self.front, front.clone()) != front
+    }
+
+    pub(crate) fn resize(&mut self, size: Size) {
+        if size == self.size || size.cols == 0 || size.rows == 0 {
+            return;
+        }
+        self.size = size;
+        let mut term = self.term.lock();
+        term.resize(TermSize::new(size.cols as usize, size.rows as usize));
+        // Output drawn at the old size would muddle a terminal drawing the bytes: all again.
+        let mut tap = locked(&self.tap);
+        if tap.any() {
+            tap.again(&dump::dump(&term, &self.title));
+        }
+        drop((tap, term));
+        self.send(Msg::Resize(window_size(size)));
+    }
+
+    pub(crate) fn send(&self, msg: Msg) {
+        if let Some(pty) = &self.pty {
+            let _ = pty.send(msg);
+        }
+    }
+}
+
+/// Lines the terminal has scrolled up into its history, all told, even once the history is
+/// full and the oldest go: the grid's display offset, held at 1 (the grid's own view is not
+/// used), is moved on by every line scrolled, and put back after each count.
+pub(crate) fn scrolled(term: &mut Term<Proxy>, total: &mut u64) -> u64 {
+    let d = term.grid().display_offset();
+    *total += d.saturating_sub(1) as u64;
+    if d != 1 && term.grid().history_size() > 0 {
+        term.scroll_display(Scroll::Bottom);
+        term.scroll_display(Scroll::Delta(1));
+    }
+    *total
+}
+
+pub(crate) fn window_size(size: Size) -> WindowSize {
+    WindowSize { num_lines: size.rows, num_cols: size.cols, cell_width: size.cell_width, cell_height: size.cell_height }
+}
+
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
