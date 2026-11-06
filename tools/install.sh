@@ -36,7 +36,12 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 install -Dm755 -t "$prefix/bin" "$root/target/release/subline-terminal" "$root/target/release/subline-terminald"
 install -Dm644 "$root/tools/io.github.joonhoekim.SublineTerminal.desktop" "$data/applications/io.github.joonhoekim.SublineTerminal.desktop"
 install -Dm644 "$root/tools/io.github.joonhoekim.SublineTerminal.svg" "$data/icons/hicolor/scalable/apps/io.github.joonhoekim.SublineTerminal.svg"
-if pgrep -u "$(id -u)" -f "bin/subline-terminald" > /dev/null; then
+# The daemon on the socket the commands use, when one is there (other daemons, tests' and the
+# like, are not this install's).
+state=${XDG_STATE_HOME:-}
+case $state in /*) ;; *) state=$HOME/.local/state ;; esac
+sock=${SUBLINE_TERMINAL_SOCKET:-$state/subline-terminal/sock}
+if [ -S "$sock" ]; then
     "$prefix/bin/subline-terminal" upgrade && echo "upgraded the running daemon"
 fi
 echo "installed into $prefix/bin"
