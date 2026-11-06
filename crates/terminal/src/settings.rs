@@ -894,24 +894,15 @@ impl Settings {
                 c.ribbon(r, x, end, t().file_button, t().open, DIM, Some(H::from(Hit::File)));
             }
         }
-        let back = Hit::Back;
-        let mut col = 0;
-        let keys: [(&str, &str, Option<Hit>); 6] = [
+        let keys = [
+            ("Enter", t().type_in, Some(H::from(Hit::Edit))),
+            ("Del", t().default_short, Some(H::from(Hit::Default))),
+            ("Esc", t().back, Some(H::from(Hit::Back))),
             ("↑↓", t().choose, None),
             ("←→", t().switch, None),
-            ("Enter", t().type_in, Some(Hit::Edit)),
-            ("Del", t().default_short, Some(Hit::Default)),
             ("^Tab", t().sessions, None),
-            ("Esc", t().back, Some(back)),
         ];
-        let full: usize = keys.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
-        for (key, words, what) in keys {
-            col = if full <= cols {
-                c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from))
-            } else {
-                c.key_ribbon(rows - 1, col, cols, key, what.map(H::from))
-            };
-        }
+        c.keys(rows - 1, 0, cols, &keys);
     }
 }
 
@@ -999,14 +990,11 @@ impl Settings {
         if found.is_empty() {
             c.put(top, 3, right, t().no_theme, DIM, Color::Background, 0);
         }
-        let mut col = 0;
-        let mut keys = vec![("↑↓", t().choose, None), ("Enter", t().this_one, Some(Hit::Edit)), ("Esc", t().stop, Some(Hit::Back))];
+        let mut keys = vec![("Enter", t().this_one, Some(H::from(Hit::Edit))), ("Esc", t().stop, Some(H::from(Hit::Back))), ("↑↓", t().choose, None)];
         if matches!(g.what, Kind::Scheme) {
-            keys.insert(2, ("P", t().preview, Some(Hit::Preview)));
+            keys.insert(1, ("P", t().preview, Some(H::from(Hit::Preview))));
         }
-        for (key, words, what) in keys {
-            col = c.ribbon(rows - 1, col, cols, key, words, DIM, what.map(H::from));
-        }
+        c.keys(rows - 1, 0, cols, &keys);
     }
 }
 

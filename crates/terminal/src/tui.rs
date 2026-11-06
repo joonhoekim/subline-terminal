@@ -146,6 +146,26 @@ impl<H: Copy> Canvas<H> {
 }
 
 impl<H: Copy> Canvas<H> {
+    /// The keys along a row from `col`: those a press does as ribbons (their words dropped when
+    /// they do not all fit), then the others as plain words, each while it fits.
+    pub fn keys(&mut self, row: usize, mut col: usize, end: usize, keys: &[(&str, &str, Option<H>)]) {
+        let buttons: Vec<_> = keys.iter().filter_map(|&(k, w, what)| what.map(|what| (k, w, what))).collect();
+        let full: usize = buttons.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
+        for &(key, words, what) in &buttons {
+            col = if col + full <= end { self.ribbon(row, col, end, key, words, DIM, Some(what)) } else { self.key_ribbon(row, col, end, key, Some(what)) };
+        }
+        for &(key, words, _) in keys.iter().filter(|k| k.2.is_none()) {
+            let w = width(key) + 1 + width(words);
+            if col + 2 + w > end {
+                break;
+            }
+            let at = self.put(row, col + 2, end, key, DIM, Color::Background, flags::BOLD);
+            col = self.put(row, at + 1, end, words, DIM, Color::Background, 0);
+        }
+    }
+}
+
+impl<H: Copy> Canvas<H> {
     /// A key alone as a ribbon, when the words do not fit.
     pub fn key_ribbon(&mut self, row: usize, col: usize, end: usize, key: &str, what: Option<H>) -> usize {
         let start = col;
@@ -156,6 +176,22 @@ impl<H: Copy> Canvas<H> {
         }
         col
     }
+}
+
+#[cfg(test)]
+#[test]
+fn keys_a_press_does_are_ribbons_first_and_the_rest_plain_words_while_they_fit() {
+    let keys = [("↑↓", "choose", None), ("Enter", "edit", Some(1)), ("Esc", "back", Some(2))];
+    let mut c = Canvas::<u8>::new(60, 1);
+    c.keys(0, 0, 60, &keys);
+    let row: String = c.cells.iter().map(|c| c.c).collect();
+    assert!(row.starts_with(" Enter  edit "), "{row:?}");
+    assert!(row.trim_end().ends_with("↑↓ choose"), "{row:?}");
+    assert_eq!(c.hits.iter().map(|h| h.3).collect::<Vec<_>>(), [1, 2], "only the buttons are pressed");
+    let mut c = Canvas::<u8>::new(16, 1);
+    c.keys(0, 0, 16, &keys);
+    let row: String = c.cells.iter().map(|c| c.c).collect();
+    assert!(row.contains(" Enter ") && row.contains(" Esc ") && !row.contains("edit") && !row.contains("↑↓"), "{row:?}");
 }
 
 #[cfg(test)]
