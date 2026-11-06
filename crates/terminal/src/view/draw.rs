@@ -12,7 +12,7 @@ impl View {
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
         let (bw, bh) = self.buffer_size();
-        let margin = 2.0 * self.config.padding * self.scale as f32;
+        let margin = 2.0 * self.pad();
         let above = self.context_line().map_or(0.0, |l| bh as f32 - l[0].rect.1);
         let rect = (bw as f32 - w - margin, bh as f32 - h - margin - above, w, h);
         Some(Label { text, rect, bg: self.palette.cursor, fg: self.palette.background, bold: true, alpha: 1.0 })
@@ -70,7 +70,7 @@ impl View {
         };
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
         let (bw, bh) = self.buffer_size();
-        let pad = self.config.padding * self.scale as f32;
+        let pad = self.pad();
         let left = self.pane_left().max(pad);
         let h = (ch * 1.6).round();
         let rect = (left, bh as f32 - h - pad, bw as f32 - left - pad, h);
@@ -243,20 +243,11 @@ impl View {
         let side_keys = self.side_focus && self.side_shown() > 0 && self.picker.is_none();
         let caret = self.context_caret();
         if let Some(rect) = caret {
-            if self.ime_cursor != Some(rect) {
-                self.ime_cursor = Some(rect);
-                self.out.push(Effect::ImeCursor(rect));
-            }
+            self.tell_ime(rect);
         } else if let Some(c) = self.screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.offset == 0 && !side_keys) {
-            let s = self.scale as f32;
-            let x = (layout.origin.0 + c.col as f32 * layout.cell.0) / s;
             let above = self.screen.as_ref().map_or(0.0, |s| s.above as f32);
-            let y = (layout.origin.1 + (c.row as f32 - above) * layout.cell.1 + layout.shift) / s;
-            let rect = (x as i32, y as i32, (layout.cell.0 / s) as i32, (layout.cell.1 / s) as i32);
-            if self.ime_cursor != Some(rect) {
-                self.ime_cursor = Some(rect);
-                self.out.push(Effect::ImeCursor(rect));
-            }
+            let y = layout.origin.1 + (c.row as f32 - above) * layout.cell.1 + layout.shift;
+            self.tell_ime(self.logical_cell((layout.origin.0 + c.col as f32 * layout.cell.0, y), layout.cell));
         }
         let mix = |by: f32| {
             let [r, g, bl] = self.palette.mix(by).map(|v| (v * 255.0).round() as u8);
@@ -290,12 +281,8 @@ impl View {
         let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.list.side_screen(side_cols as u16, grid.rows, self.side_focus)));
         // The sidebar has the keys: the input method composes on its search line.
         if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys && caret.is_none()) {
-            let (s, (ox, oy), l) = (self.scale as f32, self.side_origin(), self.base_layout());
-            let rect = (((ox + c.col as f32 * l.cell.0) / s) as i32, ((oy + c.row as f32 * l.cell.1) / s) as i32, (l.cell.0 / s) as i32, (l.cell.1 / s) as i32);
-            if self.ime_cursor != Some(rect) {
-                self.ime_cursor = Some(rect);
-                self.out.push(Effect::ImeCursor(rect));
-            }
+            let ((ox, oy), cell) = (self.side_origin(), self.base_layout().cell);
+            self.tell_ime(self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell));
         }
         let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
         let live = picked.is_none() && self.browse.is_none();
@@ -305,18 +292,8 @@ impl View {
         let sharp = self.sharp && self.pinch.is_none() && self.zoom != 1.0;
         let left = self.pane_left();
         let (layout, view) = if sharp {
-            let z = self.zoom;
-            let at = |v: f32, pan: f32, from: f32| (v - from) * z + from + pan;
-            let zoomed = Layout {
-                origin: (at(layout.origin.0, self.pan.0, left), at(layout.origin.1, self.pan.1, 0.0)),
-                pad: layout.pad,
-                top: layout.top,
-                cell: (layout.cell.0 * z, layout.cell.1 * z),
-                scale: layout.scale * z,
-                shift: layout.shift * z,
-            };
-            self.fonts.draw = self.fonts.size * z;
-            (zoomed, (1.0, 0.0, 0.0))
+            self.fonts.draw = self.fonts.size * self.zoom;
+            (self.zoomed(layout), (1.0, 0.0, 0.0))
         } else {
             self.fonts.draw = self.fonts.size;
             (layout, (self.zoom, self.pan.0 + left * (1.0 - self.zoom), self.pan.1))
@@ -345,5 +322,33 @@ impl View {
         self.frames += 1;
         self.dirty = false;
         frame
+    }
+
+    /// The cursor's rectangle, logical pixels, told to the input method when it moved.
+    fn tell_ime(&mut self, rect: (i32, i32, i32, i32)) {
+        if self.ime_cursor != Some(rect) {
+            self.ime_cursor = Some(rect);
+            self.out.push(Effect::ImeCursor(rect));
+        }
+    }
+
+    /// A cell at physical `at`, `cell` big, in logical pixels.
+    fn logical_cell(&self, at: (f32, f32), cell: (f32, f32)) -> (i32, i32, i32, i32) {
+        let s = self.scale as f32;
+        ((at.0 / s) as i32, (at.1 / s) as i32, (cell.0 / s) as i32, (cell.1 / s) as i32)
+    }
+
+    /// `layout` drawn at the zoom, sharp: the cells themselves bigger, moved by the pan.
+    fn zoomed(&self, layout: Layout) -> Layout {
+        let (z, left) = (self.zoom, self.pane_left());
+        let at = |v: f32, pan: f32, from: f32| (v - from) * z + from + pan;
+        Layout {
+            origin: (at(layout.origin.0, self.pan.0, left), at(layout.origin.1, self.pan.1, 0.0)),
+            pad: layout.pad,
+            top: layout.top,
+            cell: (layout.cell.0 * z, layout.cell.1 * z),
+            scale: layout.scale * z,
+            shift: layout.shift * z,
+        }
     }
 }

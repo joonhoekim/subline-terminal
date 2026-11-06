@@ -126,10 +126,7 @@ impl View {
                 }
             }
             Action::NewSession => self.choose(picker::Choice::New(None)),
-            Action::CloseWindow => {
-                self.send(Request::Detach);
-                self.exit = true;
-            }
+            Action::CloseWindow => self.close(),
             Action::RenameSession => {
                 let name = self.name.clone();
                 self.side_focus();

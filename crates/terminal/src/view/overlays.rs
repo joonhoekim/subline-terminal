@@ -51,7 +51,7 @@ impl View {
     fn history_rect(&self) -> Option<(f32, f32, f32, f32)> {
         self.history.as_ref()?;
         let (bw, bh) = self.buffer_size();
-        let pad = self.config.padding * self.scale as f32;
+        let pad = self.pad();
         let top = self.bar_height() + pad;
         let bottom = self.context_line().map_or(bh as f32 - pad, |l| l[0].rect.1);
         let pane = bw as f32 - self.pane_left().max(pad) - pad;
@@ -189,9 +189,7 @@ impl View {
                         }
                     }
                     Entry::Theme(name) => {
-                        if !crate::settings::Settings::write("colors.theme", toml_edit::Value::from(name.as_str())) {
-                            eprintln!("subline-terminal: cannot write colors.theme to {}", config::path().display());
-                        }
+                        write_setting("colors.theme", name.as_str());
                     }
                 }
             }
@@ -207,7 +205,7 @@ impl View {
         let found = commands.found();
         let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
         let h = (ch * 1.5).round();
-        let top = self.bar_height() + self.config.padding * self.scale as f32;
+        let top = self.bar_height() + self.pad();
         let fit = (((line.1 - top) / h).floor().max(1.0) as usize).min(10);
         let first = commands.selected.saturating_sub(fit - 1);
         let p = &self.palette;

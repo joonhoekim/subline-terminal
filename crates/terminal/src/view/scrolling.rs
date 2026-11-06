@@ -228,10 +228,7 @@ impl View {
                 }
                 self.changed();
             }
-            Some(TopButton::Close) => {
-                self.send(Request::Detach);
-                self.exit = true;
-            }
+            Some(TopButton::Close) => self.close(),
             None if self.config.decorations == config::Decorations::Client => self.out.push(Effect::MoveWindow),
             None => {}
         }

@@ -45,21 +45,9 @@ impl View {
     /// A finger down at a surface point.
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
         let on_side = self.side_cell(position).is_some() || self.finger.as_ref().is_some_and(|f| self.side_cell(f.start).is_some());
-        if let Some(f) = &mut self.finger {
+        if let Some(f) = &self.finger {
             if self.pinch.is_none() && self.picker.is_none() && !on_side {
-                let (a, b) = (f.last, position);
-                self.sharp = false;
-                self.bar_drag = None;
-                self.panner.iter_mut().for_each(scroll::Scroller::reset);
-                self.pinch = Some(Pinch {
-                    ids: [f.id, id],
-                    at: [a, b],
-                    zoom: self.zoom,
-                    pan: self.pan,
-                    middle: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
-                    distance: (a.0 - b.0).hypot(a.1 - b.1).max(1.0),
-                });
-                self.finger = None;
+                self.begin_pinch([f.id, id], [f.last, position]);
                 self.selecting_with_pointer = false;
             }
             return;
@@ -83,17 +71,7 @@ impl View {
             return self.history_press(position);
         }
         if (self.picker.is_none() && self.edge_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
-            self.finger = Some(Finger {
-                id,
-                start: position,
-                last: position,
-                moved: true,
-                selecting: false,
-                hold: None,
-                into_history: false,
-                sideways: None,
-                into_along: false,
-            });
+            self.finger = Some(Finger::new(id, position, true, None));
             return;
         }
         let hold = (self.picker.is_none() && self.side_cell(position).is_none()).then(|| {
@@ -101,8 +79,7 @@ impl View {
             self.out.push(Effect::Hold { id, hold: self.holds, after: HOLD });
             self.holds
         });
-        self.finger =
-            Some(Finger { id, start: position, last: position, moved: false, selecting: false, hold, into_history: false, sideways: None, into_along: false });
+        self.finger = Some(Finger::new(id, position, false, hold));
     }
 
     /// A finger rested where it went down: it selects the word there.
@@ -312,8 +289,7 @@ impl View {
         if self.picker.is_some() || self.pinch.is_some() || self.side_cell(at).is_some() {
             return false;
         }
-        self.finger =
-            Some(Finger { id: DRAG, start: at, last: at, moved: true, selecting: false, hold: None, into_history: false, sideways: None, into_along: false });
+        self.finger = Some(Finger::new(DRAG, at, true, None));
         true
     }
 
@@ -323,13 +299,19 @@ impl View {
         if self.picker.is_some() || self.side_cell(at).is_some() {
             return;
         }
+        let half = MAGNIFY_SPAN / 2.0;
+        self.begin_pinch([-1, -2], [(at.0 - half, at.1), (at.0 + half, at.1)]);
+    }
+
+    /// Two fingers at `at` begin to zoom: what one finger did stops.
+    fn begin_pinch(&mut self, ids: [i32; 2], at: [(f64, f64); 2]) {
+        let [a, b] = at;
         self.sharp = false;
         self.bar_drag = None;
         self.finger = None;
         self.panner.iter_mut().for_each(scroll::Scroller::reset);
-        let half = MAGNIFY_SPAN / 2.0;
-        self.pinch =
-            Some(Pinch { ids: [-1, -2], at: [(at.0 - half, at.1), (at.0 + half, at.1)], zoom: self.zoom, pan: self.pan, middle: at, distance: MAGNIFY_SPAN });
+        let (middle, distance) = (((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), (a.0 - b.0).hypot(a.1 - b.1).max(1.0));
+        self.pinch = Some(Pinch { ids, at, zoom: self.zoom, pan: self.pan, middle, distance });
     }
 
     /// The pinch went on: `by` more of the size (0.1 is a tenth bigger).

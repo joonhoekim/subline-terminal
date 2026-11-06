@@ -72,6 +72,12 @@ struct Finger {
     into_along: bool,
 }
 
+impl Finger {
+    fn new(id: i32, at: (f64, f64), moved: bool, hold: Option<u64>) -> Self {
+        Self { id, start: at, last: at, moved, selecting: false, hold, into_history: false, sideways: None, into_along: false }
+    }
+}
+
 /// Two fingers zooming the view: where they are, and the zoom, pan, middle and distance when
 /// they began.
 struct Pinch {
@@ -572,6 +578,13 @@ enum Tone {
 }
 
 /// How long a command ran, short: 840ms, 1.2s, 3m 5s, 2h 4m.
+/// A setting written into the file, as the settings screen writes it; the window reads it back.
+fn write_setting(key: &str, value: impl Into<toml_edit::Value>) {
+    if !crate::settings::Settings::write(key, value.into()) {
+        eprintln!("subline-terminal: cannot write {key} to {}", config::path().display());
+    }
+}
+
 fn took(ms: u64) -> String {
     match ms {
         0..1000 => format!("{ms}ms"),
@@ -587,6 +600,11 @@ impl View {
             eprintln!("subline-terminal: the daemon went away");
             self.exit = true;
         }
+    }
+
+    /// The margin round the text, physical pixels.
+    fn pad(&self) -> f32 {
+        self.config.padding * self.scale as f32
     }
 
     /// Where the session's screen goes: right of the sidebar, unless the list is over it.
@@ -623,20 +641,20 @@ impl View {
         if cols == 0 {
             return 0.0;
         }
-        self.config.padding * self.scale as f32 + cols as f32 * self.fonts.cell_width
+        self.pad() + cols as f32 * self.fonts.cell_width
     }
 
     /// The width the session's lines are shown in, buffer pixels.
     fn pane_width(&self) -> f64 {
         let (bw, _) = self.buffer_size();
-        let pad = (self.config.padding * self.scale as f32) as f64;
+        let pad = self.pad() as f64;
         let side = if self.pane_left() > 0.0 { self.pane_left() as f64 - pad } else { 0.0 };
         bw as f64 - 2.0 * pad - side
     }
 
     /// The list's column across from a surface point, a fraction of one too.
     fn side_col(&self, x: f64) -> f64 {
-        (x * self.scale - (self.config.padding * self.scale as f32) as f64) / self.fonts.cell_width as f64
+        (x * self.scale - self.pad() as f64) / self.fonts.cell_width as f64
     }
 
     /// The sidebar's place: where its first cell is, buffer pixels.
@@ -663,7 +681,7 @@ impl View {
             (Some(screen), None) if self.browse.is_none() => (self.scroller.px - screen.offset as f64 * self.fonts.cell_height as f64) as f32,
             _ => 0.0,
         };
-        let pad = self.config.padding * self.scale as f32;
+        let pad = self.pad();
         let top = self.bar_height();
         let along = self.hscroll.px.clamp(0.0, self.max_hscroll()) as f32;
         Layout { origin: (pad - along, pad + top), pad, top, cell: (self.fonts.cell_width, self.fonts.cell_height), scale: self.scale as f32, shift }
@@ -679,7 +697,7 @@ impl View {
     /// The grid that fits the window.
     fn full_grid(&self) -> Size {
         let (w, h) = self.buffer_size();
-        let (pad, top, cell) = (self.config.padding * self.scale as f32, self.bar_height(), (self.fonts.cell_width, self.fonts.cell_height));
+        let (pad, top, cell) = (self.pad(), self.bar_height(), (self.fonts.cell_width, self.fonts.cell_height));
         let cols = ((w as f32 - 2.0 * pad) / cell.0).floor().max(2.0) as u16;
         let rows = ((h as f32 - 2.0 * pad - top) / cell.1).floor().max(1.0) as u16;
         Size { cols, rows, cell_width: cell.0 as u16, cell_height: cell.1 as u16 }

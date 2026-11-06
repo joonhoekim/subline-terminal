@@ -231,129 +231,135 @@ impl View {
 
     /// The pointer at a surface point: pressed, moved, let go or turned.
     pub fn pointer(&mut self, position: (f64, f64), kind: Pointer) {
-        {
-            self.pointer_at = position;
-            self.follow_pointer(position, kind);
-            if matches!(kind, Pointer::Axis { .. }) && self.menu.take().is_some() {
+        self.pointer_at = position;
+        self.follow_pointer(position, kind);
+        if matches!(kind, Pointer::Axis { .. }) && self.menu.take().is_some() {
+            self.changed();
+        }
+        match kind {
+            Pointer::Press(Some(b)) => self.press(b, position),
+            Pointer::Press(None) | Pointer::Over | Pointer::Leave => {}
+            Pointer::Motion if self.edge_drag => self.edge_drag_to(position),
+            Pointer::Motion if self.bar_drag.is_some() => self.bar_drag_to(position.1),
+            Pointer::Motion if self.along_drag.is_some() => self.along_drag_to(position.0),
+            Pointer::Motion => {
+                let held = self.mouse_held.unwrap_or(mouse::Button::None);
+                let cell = self.screen_cell(position);
+                if cell != self.mouse_cell && self.report(held, mouse::Event::Motion, position) {
+                    self.mouse_cell = cell;
+                } else if self.selecting_with_pointer {
+                    self.select_to(position);
+                }
+            }
+            Pointer::Release(_) if self.edge_drag => self.edge_done(),
+            Pointer::Release(_) if self.bar_drag.take().is_some() || self.along_drag.take().is_some() => {
                 self.changed();
             }
-            match kind {
-                Pointer::Press(b) => {
-                    let Some(b) = b else { return };
-                    if self.menu.is_some() {
-                        let item = self.menu_item_at(position);
-                        self.menu_do(item);
-                        return;
-                    }
-                    if b == mouse::Button::Left && self.bar_press(position) {
-                        return;
-                    }
-                    if self.commands.is_some() {
-                        if b == mouse::Button::Left {
-                            self.palette_press(position);
-                        }
-                        return;
-                    }
-                    if self.history.is_some() {
-                        if b == mouse::Button::Left {
-                            self.history_press(position);
-                        }
-                        return;
-                    }
-                    if b == mouse::Button::Left && !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
-                        return;
-                    }
-                    if self.picker.is_none() && b == mouse::Button::Left && self.edge_press(position, 0) {
-                        return;
-                    }
-                    if let Some((row, col)) = self.side_cell(position) {
-                        if b == mouse::Button::Left {
-                            self.side_tap(row, col);
-                        }
-                        return;
-                    }
-                    // The first press while the list has the keys only gives them back.
-                    if self.side_focus && self.picker.is_none() {
-                        self.side_unfocus();
-                        return;
-                    }
-                    if self.picker.is_none() && b == mouse::Button::Left && self.context_press(position) {
-                        return;
-                    }
-                    if self.picker.is_some() || self.on_badge(position) {
-                        if b == mouse::Button::Left {
-                            self.tap(position);
-                        }
-                        return;
-                    }
-                    if self.report(b, mouse::Event::Press, position) {
-                        self.mouse_held = Some(b);
-                        return;
-                    }
-                    match b {
-                        mouse::Button::Left if self.modifiers.ctrl => {
-                            if let Some(link) = self.link_at(position) {
-                                self.open(&link);
-                            }
-                        }
-                        mouse::Button::Left => self.click(position),
-                        mouse::Button::Middle => self.paste_primary(),
-                        mouse::Button::Right => {
-                            let link = self.link_at(position);
-                            self.show_menu(position, link);
-                        }
-                        _ => {}
-                    }
+            Pointer::Release(b) => {
+                let Some(b) = b else { return };
+                if self.mouse_held == Some(b) {
+                    self.mouse_held = None;
+                    self.report(b, mouse::Event::Release, position);
+                    return;
                 }
-                Pointer::Over | Pointer::Leave => {}
-                Pointer::Motion if self.edge_drag => self.edge_drag_to(position),
-                Pointer::Motion if self.bar_drag.is_some() => self.bar_drag_to(position.1),
-                Pointer::Motion if self.along_drag.is_some() => self.along_drag_to(position.0),
-                Pointer::Motion => {
-                    let held = self.mouse_held.unwrap_or(mouse::Button::None);
-                    let cell = self.screen_cell(position);
-                    if cell != self.mouse_cell && self.report(held, mouse::Event::Motion, position) {
-                        self.mouse_cell = cell;
-                    } else if self.selecting_with_pointer {
-                        self.select_to(position);
+                if b == mouse::Button::Left && std::mem::take(&mut self.selecting_with_pointer) {
+                    if self.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
+                        self.selection = None;
+                        self.changed();
+                    } else {
+                        self.selected();
                     }
-                }
-                Pointer::Release(_) if self.edge_drag => self.edge_done(),
-                Pointer::Release(_) if self.bar_drag.take().is_some() || self.along_drag.take().is_some() => {
-                    self.changed();
-                }
-                Pointer::Release(b) => {
-                    let Some(b) = b else { return };
-                    if self.mouse_held == Some(b) {
-                        self.mouse_held = None;
-                        self.report(b, mouse::Event::Release, position);
-                        return;
-                    }
-                    if b == mouse::Button::Left && std::mem::take(&mut self.selecting_with_pointer) {
-                        if self.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
-                            self.selection = None;
-                            self.changed();
-                        } else {
-                            self.selected();
-                        }
-                    }
-                }
-                Pointer::Axis { vertical, discrete, .. } if self.side_cell(position).is_some() => {
-                    let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
-                    self.list.scroll_side(lines);
-                    self.changed();
-                }
-                Pointer::Axis { horizontal, vertical, .. } if self.max_hscroll() > 0.0 && (horizontal != 0.0 || self.modifiers.shift) => {
-                    // Sideways, or Shift and the wheel, along the long lines.
-                    let by = if horizontal != 0.0 { horizontal } else { vertical } * self.scale;
-                    self.hscroll.jump(by, self.max_hscroll());
-                    self.changed();
-                }
-                Pointer::Axis { vertical, discrete, .. } => {
-                    let lines = if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) };
-                    self.scroll(lines, position);
                 }
             }
+            Pointer::Axis { vertical, discrete, .. } if self.side_cell(position).is_some() => {
+                let lines = self.wheel_lines(vertical, discrete);
+                self.list.scroll_side(lines);
+                self.changed();
+            }
+            Pointer::Axis { horizontal, vertical, .. } if self.max_hscroll() > 0.0 && (horizontal != 0.0 || self.modifiers.shift) => {
+                // Sideways, or Shift and the wheel, along the long lines.
+                let by = if horizontal != 0.0 { horizontal } else { vertical } * self.scale;
+                self.hscroll.jump(by, self.max_hscroll());
+                self.changed();
+            }
+            Pointer::Axis { vertical, discrete, .. } => {
+                let lines = self.wheel_lines(vertical, discrete);
+                self.scroll(lines, position);
+            }
         }
+    }
+
+    /// A mouse button pressed: on what the window draws over the session first, else to the
+    /// session (as a click or a report the program asked for).
+    fn press(&mut self, b: mouse::Button, position: (f64, f64)) {
+        if self.menu.is_some() {
+            let item = self.menu_item_at(position);
+            self.menu_do(item);
+            return;
+        }
+        if b == mouse::Button::Left && self.bar_press(position) {
+            return;
+        }
+        if self.commands.is_some() {
+            if b == mouse::Button::Left {
+                self.palette_press(position);
+            }
+            return;
+        }
+        if self.history.is_some() {
+            if b == mouse::Button::Left {
+                self.history_press(position);
+            }
+            return;
+        }
+        if b == mouse::Button::Left && !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
+            return;
+        }
+        if self.picker.is_none() && b == mouse::Button::Left && self.edge_press(position, 0) {
+            return;
+        }
+        if let Some((row, col)) = self.side_cell(position) {
+            if b == mouse::Button::Left {
+                self.side_tap(row, col);
+            }
+            return;
+        }
+        // The first press while the list has the keys only gives them back.
+        if self.side_focus && self.picker.is_none() {
+            self.side_unfocus();
+            return;
+        }
+        if self.picker.is_none() && b == mouse::Button::Left && self.context_press(position) {
+            return;
+        }
+        if self.picker.is_some() || self.on_badge(position) {
+            if b == mouse::Button::Left {
+                self.tap(position);
+            }
+            return;
+        }
+        if self.report(b, mouse::Event::Press, position) {
+            self.mouse_held = Some(b);
+            return;
+        }
+        match b {
+            mouse::Button::Left if self.modifiers.ctrl => {
+                if let Some(link) = self.link_at(position) {
+                    self.open(&link);
+                }
+            }
+            mouse::Button::Left => self.click(position),
+            mouse::Button::Middle => self.paste_primary(),
+            mouse::Button::Right => {
+                let link = self.link_at(position);
+                self.show_menu(position, link);
+            }
+            _ => {}
+        }
+    }
+
+    /// What the wheel moved, in lines: three a notch, else its pixels in rows.
+    fn wheel_lines(&self, vertical: f64, discrete: i32) -> f64 {
+        if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) }
     }
 }

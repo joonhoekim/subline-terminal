@@ -23,10 +23,7 @@ impl View {
     pub(super) fn edge_done(&mut self) {
         self.edge_drag = false;
         self.fit();
-        let width = self.config.sidebar_width as i64;
-        if !crate::settings::Settings::write("sessions.sidebar_width", toml_edit::Value::from(width)) {
-            eprintln!("subline-terminal: cannot write sessions.sidebar_width to {}", config::path().display());
-        }
+        write_setting("sessions.sidebar_width", self.config.sidebar_width as i64);
         self.changed();
     }
 
