@@ -9,6 +9,10 @@ pub const DIM: Color = Color::Indexed(8);
 /// Behind what is chosen: not a colour of the palette (the window makes it from the background
 /// and the text, so it suits light themes too).
 pub const SURFACE: Color = Color::Rgb(1, 2, 3);
+/// A step and two steps further from the background than SURFACE: what the pointer is over,
+/// and what is held pressed.
+pub const RAISED: Color = Color::Rgb(1, 2, 4);
+pub const PRESSED: Color = Color::Rgb(1, 2, 5);
 pub const GREEN: Color = Color::Indexed(10);
 pub const YELLOW: Color = Color::Indexed(11);
 pub const RED: Color = Color::Indexed(9);
@@ -131,6 +135,11 @@ impl<H: Copy> Canvas<H> {
         self.hits.push((row, from, to, what));
     }
 
+    /// What a press on cell (row, col) does: the last hit put there.
+    pub fn at(&self, row: usize, col: usize) -> Option<H> {
+        self.hits.iter().rev().find(|(r, a, z, _)| *r == row && (*a..*z).contains(&col)).map(|h| h.3)
+    }
+
     /// A button as a ribbon: the key on the accent, the words after, an arrow into the
     /// background; the column after it.
     pub fn ribbon(&mut self, row: usize, col: usize, end: usize, key: &str, words: &str, colour: Color, what: Option<H>) -> usize {
@@ -143,6 +152,56 @@ impl<H: Copy> Canvas<H> {
         }
         col
     }
+}
+
+impl<H: Copy + PartialEq> Canvas<H> {
+    /// The cells where a press does `what` lifted, a step while the pointer is over them and two
+    /// while they are held: a ribbon's surface when they have one, else the background.
+    pub fn lift(&mut self, what: H, pressed: bool) {
+        let cells: Vec<usize> = (self.hits.iter())
+            .filter(|h| h.3 == what)
+            .flat_map(|&(row, from, to, _)| (from..to.min(self.cols)).map(move |col| (row, col)))
+            .filter(|&(row, col)| row < self.rows && self.at(row, col) == Some(what))
+            .map(|(row, col)| row * self.cols + col)
+            .collect();
+        let ribbon = cells.iter().any(|&i| self.cells[i].bg == SURFACE);
+        let (from, to) = match (ribbon, pressed) {
+            (true, false) => (SURFACE, RAISED),
+            (true, true) => (SURFACE, PRESSED),
+            (false, false) => (Color::Background, SURFACE),
+            (false, true) => (Color::Background, RAISED),
+        };
+        for i in cells {
+            let cell = &mut self.cells[i];
+            if cell.bg == from {
+                cell.bg = to;
+            }
+            if ribbon && cell.fg == from {
+                cell.fg = to;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_lifted_hit_covers_its_cells_and_a_ribbon_keeps_its_shape() {
+    let mut c = Canvas::<u8>::new(20, 2);
+    c.hit(0, 0, 5, 1);
+    c.hit(1, 0, 5, 1);
+    c.hit(0, 3, 5, 2);
+    c.lift(1, false);
+    let bg = |c: &Canvas<u8>, row: usize| (0..20).map(|col| c.cells[row * 20 + col].bg).collect::<Vec<_>>();
+    assert_eq!(bg(&c, 0)[..4], [SURFACE, SURFACE, SURFACE, Color::Background], "not where another hit is on top");
+    assert_eq!(bg(&c, 1)[..6], [SURFACE, SURFACE, SURFACE, SURFACE, SURFACE, Color::Background]);
+
+    let mut c = Canvas::<u8>::new(20, 1);
+    let end = c.ribbon(0, 0, 20, "a", "b", ACCENT, Some(1));
+    c.lift(1, true);
+    assert_eq!(c.cells[0].bg, ACCENT, "the key keeps its colour");
+    assert_eq!(c.cells[4].bg, PRESSED);
+    let arrow = &c.cells[end - 1];
+    assert_eq!((arrow.fg, arrow.bg), (PRESSED, Color::Background), "the arrow keeps its point");
 }
 
 impl<H: Copy> Canvas<H> {

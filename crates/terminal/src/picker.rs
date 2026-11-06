@@ -78,6 +78,8 @@ pub struct Picker {
     pub side_first: std::cell::Cell<usize>,
     /// The keys the sidebar shows, as the keymap has them.
     pub keys: SideKeys,
+    /// What the pointer is over, and whether it is held pressed: drawn lifted.
+    pub lit: Option<(Hit, bool)>,
 }
 
 /// The keys the sidebar shows: none when unbound.
@@ -115,7 +117,7 @@ pub enum Say {
 
 /// What a press on a cell does.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Hit {
+pub enum Hit {
     Tab(Tab),
     Settings(settings::Hit),
     Item(usize),
@@ -346,9 +348,18 @@ impl Picker {
         if self.error.take().is_some() {
             return None;
         }
-        let canvas = self.draw(cols, rows);
-        let what = canvas.hits.iter().rev().find(|(r, a, z, _)| *r == row && (*a..*z).contains(&col)).map(|h| h.3)?;
+        let what = self.hit_at(row, col, cols, rows)?;
         self.act(what, shift)
+    }
+
+    /// What a press on cell (row, col) of a list of `cols` × `rows` would do.
+    pub fn hit_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<Hit> {
+        self.draw(cols, rows).at(row, col)
+    }
+
+    /// What a press on cell (row, col) of the sidebar, `cols` × `rows`, would do.
+    pub fn side_hit_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<Hit> {
+        self.side(cols, rows, true).at(row, col)
     }
 
     pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Choice> {
@@ -487,7 +498,10 @@ impl Picker {
     }
 
     pub fn screen(&self, cols: u16, rows: u16) -> Screen {
-        let canvas = self.draw(cols, rows);
+        let mut canvas = self.draw(cols, rows);
+        if let Some((hit, pressed)) = self.lit {
+            canvas.lift(hit, pressed);
+        }
         let (cols, rows) = (canvas.cols, canvas.rows);
         let editing = self.renaming.as_ref().map_or(&self.query, |(_, t)| t);
         let label = if self.renaming.is_some() { t().new_name } else { t().search };
@@ -546,8 +560,7 @@ impl Picker {
     /// at once.
     pub fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, shift: bool) -> Option<Choice> {
         self.error = None;
-        let canvas = self.side(cols, rows, true);
-        let what = canvas.hits.iter().rev().find(|(r, a, z, _)| *r == row && (*a..*z).contains(&col)).map(|h| h.3)?;
+        let what = self.side_hit_at(row, col, cols, rows)?;
         match what {
             Hit::Item(k) => {
                 self.selected = k;
@@ -562,7 +575,10 @@ impl Picker {
     /// The sessions beside the terminal, `cols` × `rows`, the chosen one marked while `focused`
     /// (the keys come to it).
     pub fn side_screen(&self, cols: u16, rows: u16, focused: bool) -> Screen {
-        let canvas = self.side(cols, rows, focused);
+        let mut canvas = self.side(cols, rows, focused);
+        if let Some((hit, pressed)) = self.lit {
+            canvas.lift(hit, pressed);
+        }
         let cursor = Cursor {
             col: (1 + width(t().search) + width(&self.query)).min(canvas.cols - 2) as u16,
             row: 1,
