@@ -11,10 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
 
-use crate::keys::{Key, Keysym, Modifiers};
+use crate::keys::{self, Key, Keysym, Modifiers};
 use crate::lang::t;
 use crate::settings::{self, Settings};
-use crate::tui::{ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
+use crate::tui::{self, ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
 
 /// What a choice asks the window to do.
 #[derive(Debug, PartialEq)]
@@ -187,7 +187,7 @@ impl Picker {
     }
 
     fn query_chars(&self) -> Vec<char> {
-        self.query.trim().chars().flat_map(char::to_lowercase).collect()
+        tui::query(&self.query)
     }
 
     /// The sessions the search finds, best first, then a new one; with no search, those
@@ -409,7 +409,7 @@ impl Picker {
                     self.line_error = None;
                 }
                 _ => {
-                    if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && t.chars().all(|c| !c.is_control())) {
+                    if let Some(t) = keys::line_text(event, m) {
                         text.push_str(t);
                         self.line_error = None;
                     }
@@ -457,7 +457,7 @@ impl Picker {
             Keysym::x | Keysym::X if m.ctrl => return self.end(),
             Keysym::d | Keysym::D if m.ctrl => return self.end_others(),
             _ => {
-                if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !m.alt && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
+                if let Some(t) = keys::search_text(event, m) {
                     self.search(t);
                 }
             }

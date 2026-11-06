@@ -14,9 +14,9 @@ use toml_edit::{DocumentMut, Item, Value};
 use crate::{
     bindings::{self, combo_text},
     config::{self, Kind},
-    keys::{Key, Keysym, Modifiers},
+    keys::{self, Key, Keysym, Modifiers},
     lang::t,
-    tui::{ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, width},
+    tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, width},
 };
 
 /// One line of the page: a setting (`colors.palette` as its 16 colours), or an action's keys.
@@ -167,7 +167,7 @@ struct Gallery {
 
 impl Gallery {
     fn found(&self) -> Vec<String> {
-        let q: Vec<char> = self.query.trim().chars().flat_map(char::to_lowercase).collect();
+        let q = tui::query(&self.query);
         let mut found: Vec<(i32, usize, String)> = names(self.what)
             .into_iter()
             .enumerate()
@@ -272,7 +272,7 @@ impl Settings {
     }
 
     fn found(&self) -> Vec<usize> {
-        let q: Vec<char> = self.query.trim().chars().flat_map(char::to_lowercase).collect();
+        let q = tui::query(&self.query);
         let mut found: Vec<(i32, usize)> = self
             .entries
             .iter()
@@ -505,7 +505,7 @@ impl Settings {
                 g.selected = 0;
             }
             _ => {
-                if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !m.alt && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
+                if let Some(t) = keys::search_text(event, m) {
                     g.query.push_str(t);
                     g.selected = 0;
                 }
@@ -588,7 +588,7 @@ impl Settings {
                     self.line_error = None;
                 }
                 _ => {
-                    if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
+                    if let Some(t) = keys::line_text(event, m) {
                         text.push_str(t);
                         self.line_error = None;
                     }
@@ -617,7 +617,7 @@ impl Settings {
                 self.selected = 0;
             }
             _ => {
-                if let Some(t) = event.utf8.as_deref().filter(|t| !m.ctrl && !m.alt && !t.is_empty() && t.chars().all(|c| !c.is_control())) {
+                if let Some(t) = keys::search_text(event, m) {
                     self.query.push_str(t);
                     self.selected = 0;
                 }

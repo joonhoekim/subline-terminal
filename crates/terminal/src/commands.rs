@@ -4,9 +4,9 @@
 use crate::{
     bindings::{self, Action},
     config,
-    keys::{Key, Keysym, Modifiers},
+    keys::{self, Key, Keysym, Modifiers},
     lang::t,
-    tui::fuzzy,
+    tui::{self, fuzzy},
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -58,7 +58,7 @@ impl Commands {
     /// What the query finds, best first (in the list's order while it is empty), with the
     /// characters of the words it matched.
     pub fn found(&self) -> Vec<(&Item, Vec<usize>)> {
-        let q: Vec<char> = self.query.trim().chars().flat_map(char::to_lowercase).collect();
+        let q = tui::query(&self.query);
         let mut found: Vec<(i32, usize, Vec<usize>)> = self
             .items
             .iter()
@@ -93,7 +93,7 @@ impl Commands {
                 self.selected = 0;
             }
             _ if !m.ctrl && !m.alt && !m.logo => {
-                if let Some(text) = event.utf8.as_deref().filter(|t| !t.chars().any(char::is_control)) {
+                if let Some(text) = keys::search_text(event, m) {
                     self.typed(text);
                 }
             }

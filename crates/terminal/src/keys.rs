@@ -12,6 +12,17 @@ pub struct Key {
     pub utf8: Option<String>,
 }
 
+/// What a key types into a line the terminal draws, a name or a value: its text, unless Ctrl is
+/// held or it is a control character. Alt types (macOS's Option makes letters).
+pub fn line_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
+    event.utf8.as_deref().filter(|t| !m.ctrl && !t.is_empty() && !t.chars().any(char::is_control))
+}
+
+/// What a key types into a search line: as [`line_text`], but with Alt it is a shortcut's.
+pub fn search_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
+    line_text(event, m).filter(|_| !m.alt)
+}
+
 /// The modifiers held.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -253,6 +264,16 @@ pub fn encode(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_takes_alts_letters_and_a_search_leaves_them_to_shortcuts() {
+        let key = |t: &str| Key { keysym: Keysym::a, utf8: Some(t.into()) };
+        assert_eq!(line_text(&key("å"), &mods(false, true, false)), Some("å"));
+        assert_eq!(search_text(&key("å"), &mods(false, true, false)), None);
+        assert_eq!(search_text(&key("a"), &mods(false, false, true)), Some("a"));
+        assert_eq!(line_text(&key("a"), &mods(true, false, false)), None, "Ctrl's");
+        assert_eq!(line_text(&key("\u{1}"), &mods(false, false, false)), None, "a control character");
+    }
 
     fn mods(ctrl: bool, alt: bool, shift: bool) -> Modifiers {
         Modifiers { ctrl, alt, shift, ..Default::default() }

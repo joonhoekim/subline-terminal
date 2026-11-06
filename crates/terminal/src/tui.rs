@@ -61,6 +61,11 @@ pub fn fit_title(text: &str, w: usize) -> String {
     if text.contains('/') { fit_end(text, w) } else { fit(text, w) }
 }
 
+/// What is typed into a search line as [`fuzzy`] takes it: trimmed, in small letters.
+pub fn query(typed: &str) -> Vec<char> {
+    typed.trim().chars().flat_map(char::to_lowercase).collect()
+}
+
 /// `query` (small letters) found in `text` in order, maybe apart: a score, higher for letters
 /// together and at a word's start, and which characters of `text` they are.
 pub fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
