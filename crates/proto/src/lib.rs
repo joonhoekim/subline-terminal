@@ -858,6 +858,37 @@ pub fn stamp(path: &std::path::Path) -> String {
     format!("{}-{}.{}", m.len(), t.as_secs(), t.subsec_nanos())
 }
 
+/// When the daemon went for a build other than this client's, the client that belongs to it:
+/// `subline-terminal` on `path` (PATH), when the daemon beside it is the one running (or, of a newer
+/// protocol, any other). An install that puts each build in a folder of its own (nix's) leaves
+/// the old client's folder as it was, so the client cannot find the new one beside itself.
+pub fn client_of_running_daemon(own: &std::path::Path, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    // An upgrade keeps the socket listening across the exec: one try, so a daemon that died
+    // costs the window no wait before it starts another.
+    let stream = Stream::connect(socket_path()).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    let running = match hello(stream) {
+        Ok((_, build)) => Some(build),
+        Err(Mismatch::Version(theirs, _)) if newer(theirs) => None,
+        Err(_) => return None,
+    };
+    let mine = which(&daemon_program(), path).map(|p| stamp(&p)).unwrap_or_default();
+    if running.as_deref() == Some(mine.as_str()) {
+        return None;
+    }
+    let client = which(std::path::Path::new(CLIENT), path)?.canonicalize().ok()?;
+    if own.canonicalize().ok().as_deref() == Some(client.as_path()) {
+        return None;
+    }
+    let beside = stamp(&client.parent()?.join(DAEMON));
+    match running {
+        Some(build) => (beside == build).then_some(client),
+        None => (beside != mine).then_some(client),
+    }
+}
+
+const CLIENT: &str = if cfg!(windows) { "subline-terminal.exe" } else { "subline-terminal" };
+
 const DAEMON: &str = if cfg!(windows) { "subline-terminald.exe" } else { "subline-terminald" };
 
 pub fn daemon_program() -> PathBuf {

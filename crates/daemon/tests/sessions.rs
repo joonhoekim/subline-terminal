@@ -293,10 +293,38 @@ fn a_client_starts_the_daemon_which_stays() {
     let first = proto::connect_or_start().expect("started and answered");
     drop(first);
     proto::connect().expect("still there after its client went");
+    #[cfg(unix)]
+    a_window_finds_the_client_of_a_daemon_installed_elsewhere(&dir);
     #[cfg(windows)]
     a_newer_daemon_starts_where_none_runs(&dir);
     end_daemons_on(&sock);
     remove(&dir);
+}
+
+/// Upgraded to a build in a folder of its own (as nix installs each), the daemon is another
+/// client's: the one on PATH beside it, which an old window becomes.
+#[cfg(unix)]
+fn a_window_finds_the_client_of_a_daemon_installed_elsewhere(dir: &std::path::Path) {
+    let (old, new) = (dir.join("old/subline-terminal"), dir.join("new"));
+    std::fs::create_dir_all(&new).unwrap();
+    let path = std::ffi::OsString::from(&new);
+    let path = Some(path.as_os_str());
+    assert_eq!(proto::client_of_running_daemon(&old, path), None, "no client beside it on PATH");
+    let daemon = new.join("subline-terminald");
+    for name in ["subline-terminal", "subline-terminald"] {
+        std::fs::copy(env!("CARGO_BIN_EXE_subline-terminald"), new.join(name)).unwrap();
+    }
+    std::fs::File::options().write(true).open(&daemon).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+    assert_eq!(proto::client_of_running_daemon(&old, path), None, "the daemon running is this client's own");
+    let mut stream = proto::Stream::connect(proto::socket_path()).unwrap();
+    proto::write(&mut stream, &Request::Upgrade { program: daemon.clone() }).unwrap();
+    wait("the daemon to become the other", || {
+        let build = proto::hello(proto::Stream::connect(proto::socket_path()).ok()?).ok()?.1;
+        (build == proto::stamp(&daemon)).then_some(())
+    });
+    let client = new.join("subline-terminal").canonicalize().unwrap();
+    assert_eq!(proto::client_of_running_daemon(&old, path), Some(client.clone()));
+    assert_eq!(proto::client_of_running_daemon(&client, path), None, "that client is this one");
 }
 
 #[cfg(unix)]

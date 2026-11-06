@@ -1973,11 +1973,17 @@ impl View {
     }
 
     /// The daemon went, as an upgrade does. When this program was installed anew too, the new
-    /// one takes the window's place; else the window connects again.
+    /// one takes the window's place, or the client on PATH whose daemon now runs; else the
+    /// window connects again.
     pub fn daemon_gone(&mut self) {
         if proto::stamp(&self.exe.0) != self.exe.1 {
             let args = self.reopen_args();
             self.out.push(Effect::Become(self.exe.0.clone(), args));
+            return;
+        }
+        if let Some(client) = proto::client_of_running_daemon(&self.exe.0, std::env::var_os("PATH").as_deref()) {
+            let args = self.reopen_args();
+            self.out.push(Effect::Become(client, args));
             return;
         }
         self.reconnect();
