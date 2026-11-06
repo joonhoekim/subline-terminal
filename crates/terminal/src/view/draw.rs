@@ -160,25 +160,7 @@ impl View {
         } else {
             String::new()
         };
-        // What does not fit goes: the folder's start, then the folder, then the program.
-        let mut parts = [cwd, program, ended];
-        let rest = loop {
-            let rest: String = parts.iter().flatten().map(|p| format!(" · {p}")).collect();
-            let marks_w = if marks.is_empty() { 0.0 } else { width(&marks) + 2.0 * cw };
-            let over = width(&name) + width(&rest) + 2.0 * cw + marks_w - room;
-            if over <= 0.0 {
-                break rest;
-            }
-            let cells = |s: &str| unicode_width::UnicodeWidthStr::width(s);
-            if let Some(cwd) = parts[0].as_mut().filter(|c| cells(c) > 12) {
-                *cwd = tui::fit_end(cwd, cells(cwd).saturating_sub((over / cw).ceil() as usize).max(12));
-                continue;
-            }
-            match parts[..2].iter_mut().find(|p| p.is_some()) {
-                Some(p) => *p = None,
-                None => break rest,
-            }
-        };
+        let rest = fit_parts([cwd, program, ended], &name, &marks, room, cw);
         let name_w = (width(&name) + 2.0 * cw).min(room);
         let rest_w = width(&rest).min((room - name_w).max(0.0));
         let mut words = vec![
@@ -350,5 +332,47 @@ impl View {
             scale: layout.scale * z,
             shift: layout.shift * z,
         }
+    }
+}
+
+/// The topbar's words after the name (` · folder · program · ended`) in `room` pixels beside
+/// the name and the marks, `cw` a cell: what does not fit goes, the folder's start first (down
+/// to 12 cells), then the folder, then the program.
+fn fit_parts(mut parts: [Option<String>; 3], name: &str, marks: &str, room: f32, cw: f32) -> String {
+    let cells = |s: &str| unicode_width::UnicodeWidthStr::width(s);
+    let width = |s: &str| cells(s) as f32 * cw;
+    loop {
+        let rest: String = parts.iter().flatten().map(|p| format!(" · {p}")).collect();
+        let marks_w = if marks.is_empty() { 0.0 } else { width(marks) + 2.0 * cw };
+        let over = width(name) + width(&rest) + 2.0 * cw + marks_w - room;
+        if over <= 0.0 {
+            return rest;
+        }
+        if let Some(cwd) = parts[0].as_mut().filter(|c| cells(c) > 12) {
+            *cwd = tui::fit_end(cwd, cells(cwd).saturating_sub((over / cw).ceil() as usize).max(12));
+            continue;
+        }
+        match parts[..2].iter_mut().find(|p| p.is_some()) {
+            Some(p) => *p = None,
+            None => return rest,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_parts;
+
+    #[test]
+    fn the_topbar_cuts_the_folder_then_drops_it_then_the_program() {
+        let parts = || [Some("~/a/long/way/down/to/here".to_owned()), Some("vim".to_owned()), None];
+        let fit = |room: usize| fit_parts(parts(), "s", "", room as f32, 1.0);
+        assert_eq!(fit(80), " · ~/a/long/way/down/to/here · vim", "all of it fits");
+        let cut = fit(30);
+        assert!(cut.ends_with(" · vim") && cut.chars().count() + 3 <= 30, "the folder cut from its start: {cut:?}");
+        assert_eq!(fit(15), " · vim", "the folder gone, cut to 12 cells it still did not fit");
+        assert_eq!(fit(4), "", "then the program");
+        let ended = fit_parts([None, None, Some("ended".into())], "s", "", 4.0, 1.0);
+        assert_eq!(ended, " · ended", "what ended stays");
     }
 }

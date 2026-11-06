@@ -16,7 +16,7 @@ struct Rig {
 impl Rig {
     /// A window with the session alone, its list collapsed.
     fn new(start: Start) -> Self {
-        Self::with(start, config::Config { sidebar: false, topbar: false, ..Default::default() })
+        Self::with(start, alone())
     }
 
     /// A window with the list beside the session.
@@ -47,6 +47,11 @@ impl Rig {
         self.requests().into_iter().filter_map(|r| if let Request::Input(bytes) = r { Some(bytes) } else { None }).collect()
     }
 
+    /// A frame drawn, for what drawing it tells.
+    fn frame(&mut self) {
+        self.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    }
+
     /// A session attached, showing `rows`.
     fn attached(&mut self, rows: &[&str], modes: Modes) {
         self.view.set_size((800, 400));
@@ -55,6 +60,11 @@ impl Rig {
         self.requests();
         self.view.effects();
     }
+}
+
+/// The settings of a window with the session alone: no list beside it, no topbar.
+fn alone() -> config::Config {
+    config::Config { sidebar: false, topbar: false, ..Default::default() }
 }
 
 fn screen(rows: &[&str], modes: Modes) -> Screen {
@@ -222,7 +232,7 @@ fn cmd_left_and_right_send_home_and_end_without_cmd() {
     let mut keys = bindings::Keymap::default();
     keys.set(bindings::Action::LineStart, vec![bindings::Combo::parse("Cmd+Left").unwrap()]);
     keys.set(bindings::Action::LineEnd, vec![bindings::Combo::parse("Cmd+Right").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { keys, ..alone() });
     rig.attached(&["$ "], Modes::default());
     let cmd = Modifiers { logo: true, ..Modifiers::default() };
     assert!(rig.view.takes_key(Keysym::Left, &cmd), "not left to macOS");
@@ -241,7 +251,7 @@ fn option_left_and_right_send_alt_b_and_alt_f() {
     let mut keys = bindings::Keymap::default();
     keys.set(bindings::Action::WordBack, vec![bindings::Combo::parse("Alt+Left").unwrap()]);
     keys.set(bindings::Action::WordForward, vec![bindings::Combo::parse("Alt+Right").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { keys, ..alone() });
     rig.attached(&["$ "], Modes::default());
     rig.view.set_modifiers(Modifiers { alt: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::Left);
@@ -259,7 +269,7 @@ fn the_line_editing_keys_send_ctrl_u_ctrl_k_and_alt_d() {
     keys.set(bindings::Action::DeleteToLineStart, vec![bindings::Combo::parse("Cmd+Backspace").unwrap()]);
     keys.set(bindings::Action::DeleteToLineEnd, vec![bindings::Combo::parse("Cmd+Delete").unwrap()]);
     keys.set(bindings::Action::DeleteWordForward, vec![bindings::Combo::parse("Alt+Delete").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { keys, ..alone() });
     rig.attached(&["$ "], Modes::default());
     rig.view.set_modifiers(Modifiers { logo: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::BackSpace);
@@ -277,7 +287,7 @@ fn the_line_editing_keys_send_ctrl_u_ctrl_k_and_alt_d() {
 fn clearing_the_history_asks_the_daemon_and_goes_back_to_the_live_screen() {
     let mut keys = bindings::Keymap::default();
     keys.set(bindings::Action::ClearHistory, vec![bindings::Combo::parse("Cmd+K").unwrap()]);
-    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, topbar: false, keys, ..Default::default() });
+    let mut rig = Rig::with(Start::New(None), config::Config { keys, ..alone() });
     rig.attached(&["$ "], Modes::default());
     rig.view.set_modifiers(Modifiers { logo: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::k);
@@ -498,7 +508,7 @@ fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
     rig.view.open("https://example.com");
     assert_eq!(opened(&mut rig.view), 1);
     // One that cannot start is told, and nothing else happens.
-    let config = config::Config { sidebar: false, topbar: false, open_url: "subline-terminal-no-such-browser {}".into(), ..Default::default() };
+    let config = config::Config { open_url: "subline-terminal-no-such-browser {}".into(), ..alone() };
     let mut rig = Rig::with(Start::New(None), config);
     rig.view.effects();
     rig.view.open("https://example.com");
@@ -522,7 +532,7 @@ fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed()
     let caret = rig.view.context_caret().expect("typed on the line");
     let line = rig.view.context_line().unwrap()[0].rect;
     assert!(caret.1 as f32 >= line.1 / 2.0 && caret.0 as f32 > line.0 / 2.0, "{caret:?} on {line:?}");
-    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    rig.frame();
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::ImeCursor(r) if *r == caret)), "the input method composes there");
     rig.view.input_method(String::new(), None);
     press_key(&mut rig, Keysym::Escape);
@@ -653,7 +663,7 @@ fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
     rig.view.effects();
     rig.view.pointer(at(row as f64 + 1.0), Pointer::Motion);
     assert_eq!(redraws(&mut rig), 0, "its second row is the same session");
-    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    rig.frame();
     let cols = rig.view.side_shown();
     let side = rig.view.list.side_screen(cols as u16, rows, false);
     let bg = |r: usize| (0..cols - 1).map(|c| side.cells[r * cols + c].bg).collect::<Vec<_>>();
@@ -661,14 +671,14 @@ fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
     assert!(bg(row - 2).iter().all(|&c| c != tui::SURFACE), "the session above is not lifted");
 
     rig.view.touch_down(1, at(row as f64));
-    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    rig.frame();
     let side = rig.view.list.side_screen(cols as u16, rows, false);
     assert_eq!(side.cells[row * cols + 5].bg, tui::RAISED, "held");
     rig.view.touch_motion(1, 10, at(row as f64 - 4.0));
     assert_eq!(rig.view.pressed, None, "the finger went off it");
 
     rig.view.pointer((0.0, 0.0), Pointer::Leave);
-    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    rig.frame();
     assert_eq!(rig.view.list.lit, None);
 }
 
@@ -686,7 +696,7 @@ fn the_pointer_over_the_sessions_tab_of_the_full_list_lifts_it() {
     let at = ((l.origin.0 + (col as f32 + 1.5) * l.cell.0) as f64 / 2.0, (l.origin.1 + 0.5 * l.cell.1) as f64 / 2.0);
     rig.view.pointer(at, Pointer::Motion);
     assert_eq!(rig.view.hover, Some(Target::Picker(picker::Hit::Tab(picker::Tab::Sessions))));
-    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    rig.frame();
     let screen = rig.view.picker.as_ref().unwrap().screen(grid.cols, grid.rows);
     assert_eq!(screen.cells[col + 1].bg, tui::SURFACE);
     rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));

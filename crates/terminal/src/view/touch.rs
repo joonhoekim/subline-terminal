@@ -214,46 +214,7 @@ impl View {
             return;
         }
         if self.zoom != 1.0 {
-            // Zoomed in, a finger moves the page about, as it scrolls: past the sides it gives,
-            // and let go it slides on. Past the top or bottom the history goes on scrolling,
-            // when there is one.
-            let (s, t, range) = (self.scale as f64, time as f64 / 1000.0, self.pan_range());
-            let pan = [self.pan.0 as f64, self.pan.1 as f64];
-            let history = self.screen.as_ref().is_some_and(|s| !s.modes.alt_screen && !s.modes.mouse);
-            for (i, d) in [dx, dy].into_iter().enumerate() {
-                self.panner[i].px = -pan[i];
-                let mut by = -d * s;
-                if i == 0 && hmax > 0.0 {
-                    // Past the page's side, along the long lines.
-                    let to = (-pan[0] + by).clamp(0.0, range[0]);
-                    let past = -pan[0] + by - to;
-                    by = to + pan[0];
-                    if let Some(f) = &mut self.finger {
-                        f.into_along = past != 0.0;
-                    }
-                    if past != 0.0 {
-                        self.hscroll.drag(past, hmax, t);
-                    }
-                }
-                if i == 1 && history {
-                    let to = (-pan[1] + by).clamp(0.0, range[1]);
-                    let past = -pan[1] + by - to;
-                    by = to + pan[1];
-                    if let Some(f) = &mut self.finger {
-                        f.into_history = past != 0.0;
-                    }
-                    if past != 0.0 {
-                        self.scroller.drag(-past, self.max_scroll(), t);
-                    }
-                }
-                self.panner[i].drag(by, range[i], t);
-            }
-            self.pan = (-self.panner[0].px as f32, -self.panner[1].px as f32);
-            if history {
-                self.follow_scroll();
-            }
-            self.changed();
-            return;
+            return self.pan_drag((dx, dy), time);
         }
         let sideways = *f.sideways.get_or_insert_with(|| hmax > 0.0 && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
         if sideways {
@@ -269,6 +230,45 @@ impl View {
         // Pulling the page down shows what was above, as on paper.
         self.scroller.drag(dy * self.scale as f64, self.max_scroll(), time as f64 / 1000.0);
         self.follow_scroll();
+        self.changed();
+    }
+
+    /// Zoomed in, a finger moves the page about, as it scrolls: past the sides it gives, and
+    /// let go it slides on. Past the top or bottom the history goes on scrolling, when there is
+    /// one; past a side, along the long lines.
+    fn pan_drag(&mut self, (dx, dy): (f64, f64), time: u32) {
+        let (s, t, range, hmax) = (self.scale as f64, time as f64 / 1000.0, self.pan_range(), self.max_hscroll());
+        let pan = [self.pan.0 as f64, self.pan.1 as f64];
+        let history = self.screen.as_ref().is_some_and(|s| !s.modes.alt_screen && !s.modes.mouse);
+        for (i, d) in [dx, dy].into_iter().enumerate() {
+            self.panner[i].px = -pan[i];
+            let mut by = -d * s;
+            if i == 0 && hmax > 0.0 {
+                let past;
+                (by, past) = past_edge(pan[0], by, range[0]);
+                if let Some(f) = &mut self.finger {
+                    f.into_along = past != 0.0;
+                }
+                if past != 0.0 {
+                    self.hscroll.drag(past, hmax, t);
+                }
+            }
+            if i == 1 && history {
+                let past;
+                (by, past) = past_edge(pan[1], by, range[1]);
+                if let Some(f) = &mut self.finger {
+                    f.into_history = past != 0.0;
+                }
+                if past != 0.0 {
+                    self.scroller.drag(-past, self.max_scroll(), t);
+                }
+            }
+            self.panner[i].drag(by, range[i], t);
+        }
+        self.pan = (-self.panner[0].px as f32, -self.panner[1].px as f32);
+        if history {
+            self.follow_scroll();
+        }
         self.changed();
     }
 
@@ -344,4 +344,11 @@ impl View {
     pub fn moving(&self) -> bool {
         self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(scroll::Scroller::is_moving)
     }
+}
+
+/// A drag `by` of the page panned to `pan` (0 to `range` along, negated): what the page takes,
+/// and what goes past its edge.
+fn past_edge(pan: f64, by: f64, range: f64) -> (f64, f64) {
+    let to = (-pan + by).clamp(0.0, range);
+    (to + pan, -pan + by - to)
 }
