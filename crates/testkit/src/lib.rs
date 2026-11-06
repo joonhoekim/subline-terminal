@@ -50,7 +50,8 @@ pub fn remove(dir: &Path) {
 pub fn reinstall(from: &Path, to: &Path) {
     let new = to.with_extension("installing");
     std::fs::copy(from, &new).unwrap();
-    std::fs::File::options().write(true).open(&new).unwrap().set_modified(SystemTime::now()).unwrap();
+    // Read only, as a copy out of the nix store is: its owner sets the time all the same.
+    std::fs::File::open(&new).unwrap().set_modified(SystemTime::now()).unwrap();
     std::fs::rename(&new, to).unwrap();
 }
 
