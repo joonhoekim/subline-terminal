@@ -768,7 +768,7 @@ impl View {
             out.push(match tone {
                 Tone::Ended => Label {
                     text: right,
-                    rect: (rect.0 + rect.2 - right_w - cw, rect.1 + 0.2 * h, right_w, 0.6 * h),
+                    rect: (rect.0 + rect.2 - right_w - cw, rect.1 + 0.1 * h, right_w, 0.8 * h),
                     bg: p.background,
                     fg: p.foreground,
                     bold: true,

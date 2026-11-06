@@ -592,11 +592,13 @@ impl Picker {
             c.put(r, end, cols, "│", DIM, Color::Background, 0);
         }
         let col = c.put(0, 1, end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
-        // The collapse button, at the right.
-        c.put(0, end - 2, end, "«", DIM, Color::Background, flags::BOLD);
-        c.hit(0, end - 3, end, Hit::Collapse);
+        // The collapse button, at the right: a pill as wide as a press on it.
+        c.put(0, end - 4, end, "\u{e0b6}", SURFACE, Color::Background, 0);
+        c.put(0, end - 3, end, "«", Color::Foreground, SURFACE, flags::BOLD);
+        c.put(0, end - 2, end, "\u{e0b4}", SURFACE, Color::Background, 0);
+        c.hit(0, end - 4, end - 1, Hit::Collapse);
         let count = format!(" · {}", self.sessions.len());
-        if col + width(&count) < end - 3 {
+        if col + width(&count) < end - 5 {
             c.put(0, col, end, &count, DIM, Color::Background, 0);
         }
         // The settings' one button always in sight, at the bottom: a pill, its key at the right.
@@ -842,6 +844,8 @@ mod tests {
         assert!(side(&p)[2].ends_with("─┤"), "the line under the search meets the edge");
         let (row, col) = find(&p, "«");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Collapse));
+        assert_eq!(p.side_tap(row, col - 1, 30, 20, false), Some(Choice::Collapse), "its round end too");
+        assert_eq!(p.side_tap(row, col + 2, 30, 20, false), None, "not past the pill");
     }
 
     #[test]
