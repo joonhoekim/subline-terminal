@@ -556,3 +556,155 @@ fn an_empty_history_says_why_once_the_daemon_has_answered() {
     let said = rig.view.history_body().unwrap().text;
     assert!(!said.is_empty() && lang::t().history_empty.starts_with(&said), "{said:?}");
 }
+
+/// The middle of a rectangle of buffer pixels, as a surface point.
+fn middle(rig: &Rig, (x, y, w, h): (f32, f32, f32, f32)) -> (f64, f64) {
+    let s = rig.view.scale;
+    ((x + w / 2.0) as f64 / s, (y + h / 2.0) as f64 / s)
+}
+
+fn redraws(rig: &mut Rig) -> usize {
+    rig.view.effects().into_iter().filter(|e| matches!(e, Effect::Redraw)).count()
+}
+
+#[test]
+fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_does() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let bar = rig.view.topbar().unwrap();
+    let [find, more] = [TopButton::Find, TopButton::More].map(|b| bar.buttons.iter().find(|(w, _)| *w == b).unwrap().1.rect);
+    let plain = bar.buttons[0].1.bg;
+    rig.view.pointer(middle(&rig, find), Pointer::Motion);
+    assert_eq!(rig.view.hover, Some(Target::Top(TopButton::Find)));
+    let lit = rig.view.topbar().unwrap().buttons.into_iter().find(|(w, _)| *w == TopButton::Find).unwrap().1.bg;
+    assert_ne!(lit, plain, "lighter");
+    let effects = rig.view.effects();
+    assert!(effects.iter().any(|e| matches!(e, Effect::Redraw)));
+    let Some(&Effect::Hold { id, hold, after }) = effects.iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!("{effects:?}") };
+    assert_eq!(after, TIP_AFTER);
+    let (x, y) = middle(&rig, find);
+    rig.view.pointer((x + 1.0, y + 1.0), Pointer::Motion);
+    assert_eq!(redraws(&mut rig), 0, "the same button: nothing to draw again");
+    assert!(rig.view.tip_label().is_none(), "not yet");
+
+    rig.view.hold_elapsed(id, hold);
+    let tip = rig.view.tip_label().expect("after the rest");
+    let key = rig.view.config.keys.short_of(bindings::Action::Find).unwrap();
+    assert_eq!(tip.text, format!("{}  {key}", (lang::t().action)(bindings::Action::Find)));
+    assert!(tip.rect.1 >= find.1 + find.3, "under the button");
+    assert_eq!(redraws(&mut rig), 1);
+
+    // At the window's edge it stays inside.
+    rig.view.pointer(middle(&rig, more), Pointer::Motion);
+    let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
+    rig.view.hold_elapsed(id, hold - 1);
+    assert!(rig.view.tip_label().is_none(), "an older rest is not this one's");
+    rig.view.hold_elapsed(id, hold);
+    let tip = rig.view.tip_label().unwrap();
+    assert!(tip.rect.0 + tip.rect.2 <= rig.view.buffer_size().0 as f32, "{:?}", tip.rect);
+    rig.view.effects();
+
+    rig.view.pointer((0.0, 0.0), Pointer::Leave);
+    assert_eq!(rig.view.hover, None);
+    assert!(rig.view.tip_label().is_none());
+    assert_eq!(redraws(&mut rig), 1);
+}
+
+#[test]
+fn a_press_on_a_topbar_button_looks_pressed_until_let_go_or_left() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let rect = |rig: &Rig, b| rig.view.topbar().unwrap().buttons.into_iter().find(|(w, _)| *w == b).unwrap().1;
+    let at = middle(&rig, rect(&rig, TopButton::Find).rect);
+    rig.view.pointer(at, Pointer::Motion);
+    let hovered = rect(&rig, TopButton::Find).bg;
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(rig.view.pressed, Some(Target::Top(TopButton::Find)));
+    assert_ne!(rect(&rig, TopButton::Find).bg, hovered, "pressed is not only over it");
+    rig.view.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!((rig.view.pressed, rig.view.hover), (None, Some(Target::Top(TopButton::Find))));
+
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    rig.view.pointer((at.0, at.1 + 100.0), Pointer::Motion);
+    assert_eq!(rig.view.pressed, None, "moved away");
+
+    // A finger: pressed while it is down, never over.
+    rig.view.pointer(at, Pointer::Leave);
+    rig.view.touch_down(1, at);
+    assert_eq!((rig.view.pressed, rig.view.hover), (Some(Target::Top(TopButton::Find)), None));
+    rig.view.touch_up(1, 0);
+    assert_eq!(rig.view.pressed, None);
+    rig.view.touch_down(1, at);
+    rig.view.touch_cancel();
+    assert_eq!(rig.view.pressed, None);
+}
+
+#[test]
+fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
+    let mut rig = beside_sidebar(&["other"]);
+    let rows = rig.view.full_grid().rows;
+    let side = rig.view.list.side_screen(rig.view.side_shown() as u16, rows, false);
+    let row = side.text().iter().position(|l| l.contains("other")).unwrap();
+    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (ox, oy) = rig.view.side_origin();
+    let at = |row: f64| (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch);
+    rig.view.pointer(at(row as f64), Pointer::Motion);
+    assert!(matches!(rig.view.hover, Some(Target::Side(_))), "{:?}", rig.view.hover);
+    rig.view.effects();
+    rig.view.pointer(at(row as f64 + 1.0), Pointer::Motion);
+    assert_eq!(redraws(&mut rig), 0, "its second row is the same session");
+    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    let cols = rig.view.side_shown();
+    let side = rig.view.list.side_screen(cols as u16, rows, false);
+    let bg = |r: usize| (0..cols - 1).map(|c| side.cells[r * cols + c].bg).collect::<Vec<_>>();
+    assert!(bg(row).iter().chain(&bg(row + 1)).all(|&c| c == tui::SURFACE), "{:?}", bg(row));
+    assert!(bg(row - 2).iter().all(|&c| c != tui::SURFACE), "the session above is not lifted");
+
+    rig.view.touch_down(1, at(row as f64));
+    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    let side = rig.view.list.side_screen(cols as u16, rows, false);
+    assert_eq!(side.cells[row * cols + 5].bg, tui::RAISED, "held");
+    rig.view.touch_motion(1, 10, at(row as f64 - 4.0));
+    assert_eq!(rig.view.pressed, None, "the finger went off it");
+
+    rig.view.pointer((0.0, 0.0), Pointer::Leave);
+    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert_eq!(rig.view.list.lit, None);
+}
+
+#[test]
+fn the_pointer_over_the_sessions_tab_of_the_full_list_lifts_it() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key(','));
+    rig.view.set_modifiers(Modifiers::default());
+    let grid = rig.view.full_grid();
+    let screen = rig.view.picker.as_ref().unwrap().screen(grid.cols, grid.rows);
+    let top = &screen.text()[0];
+    let col = top.find(lang::t().tab_sessions.trim()).map(|b| tui::width(&top[..b])).unwrap();
+    let l = rig.view.layout();
+    let at = ((l.origin.0 + (col as f32 + 1.5) * l.cell.0) as f64 / 2.0, (l.origin.1 + 0.5 * l.cell.1) as f64 / 2.0);
+    rig.view.pointer(at, Pointer::Motion);
+    assert_eq!(rig.view.hover, Some(Target::Picker(picker::Hit::Tab(picker::Tab::Sessions))));
+    rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    let screen = rig.view.picker.as_ref().unwrap().screen(grid.cols, grid.rows);
+    assert_eq!(screen.cells[col + 1].bg, tui::SURFACE);
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert!(rig.view.picker.is_none(), "the press did what the light showed");
+}
+
+#[test]
+fn the_pointer_over_a_row_of_the_palette_lights_that_row() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.open_palette();
+    let rows = rig.view.palette_rows().unwrap();
+    let (i, labels) = rows.iter().find(|(i, _)| *i == 1).unwrap();
+    let before = labels[0].bg;
+    rig.view.pointer(middle(&rig, labels[0].rect), Pointer::Motion);
+    assert_eq!(rig.view.hover, Some(Target::Palette(*i)));
+    let lit = rig.view.palette_rows().unwrap().into_iter().find(|(k, _)| k == i).unwrap().1[0].bg;
+    assert_ne!(lit, before);
+    rig.view.pointer((0.0, 0.0), Pointer::Leave);
+    assert_eq!(rig.view.palette_rows().unwrap().into_iter().find(|(k, _)| k == i).unwrap().1[0].bg, before);
+}

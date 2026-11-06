@@ -112,7 +112,7 @@ define_class!(
             for area in self.trackingAreas().iter() {
                 self.removeTrackingArea(&area);
             }
-            let options = NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::ActiveInKeyWindow | NSTrackingAreaOptions::InVisibleRect;
+            let options = NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveInKeyWindow | NSTrackingAreaOptions::InVisibleRect;
             // Safety: a tracking area of this view, owned by it.
             let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), self.bounds(), options, Some(self), None) };
             self.addTrackingArea(&area);
@@ -199,6 +199,11 @@ define_class!(
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
             self.pointer(event, Pointer::Motion);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, event: &NSEvent) {
+            self.pointer(event, Pointer::Leave);
         }
 
         #[unsafe(method(mouseDragged:))]

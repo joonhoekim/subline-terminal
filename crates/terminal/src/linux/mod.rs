@@ -368,7 +368,8 @@ impl PointerHandler for App {
                 PointerEventKind::Axis { horizontal, vertical, .. } => {
                     Pointer::Axis { horizontal: horizontal.absolute, vertical: vertical.absolute, discrete: vertical.discrete }
                 }
-                PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. } => Pointer::Over,
+                PointerEventKind::Enter { .. } => Pointer::Over,
+                PointerEventKind::Leave { .. } => Pointer::Leave,
             };
             self.view.pointer(event.position, kind);
             self.apply();

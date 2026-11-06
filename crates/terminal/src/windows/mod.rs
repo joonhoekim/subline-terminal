@@ -704,7 +704,7 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         }
         WM_MOUSELEAVE => with_app(|app| {
             app.tracking = false;
-            app.view.pointer(app.view_pointer(), Pointer::Over);
+            app.view.pointer(app.view_pointer(), Pointer::Leave);
         })
         .map(|()| 0),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => with_app(|app| app.wheel(message, wparam, lparam)).map(|()| 0),

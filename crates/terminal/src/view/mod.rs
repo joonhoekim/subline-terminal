@@ -38,6 +38,10 @@ const TAP_SLOP: f64 = 12.0;
 const HOLD: Duration = Duration::from_millis(450);
 /// The finger a trackpad's two-finger scrolling stands for.
 pub const DRAG: i32 = -3;
+/// The hold a topbar button's tooltip waits on, as a finger's would.
+const TIP: i32 = -4;
+/// How long the pointer rests on a topbar button before its tooltip shows.
+const TIP_AFTER: Duration = Duration::from_millis(500);
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 const MAGNIFY_SPAN: f64 = 200.0;
@@ -129,8 +133,9 @@ pub enum Pointer {
     Press(Option<mouse::Button>),
     Motion,
     Release(Option<mouse::Button>),
-    /// It came onto the window or left it.
+    /// It came onto the window.
     Over,
+    Leave,
     /// Turned: logical pixels across and down, and whole notches of a wheel.
     Axis {
         horizontal: f64,
@@ -247,6 +252,11 @@ pub struct View {
     ime_cursor: Option<(i32, i32, i32, i32)>,
     /// Holds told of: the latest's number.
     holds: u64,
+    /// What the pointer is over, what a press (the pointer's or a finger's) holds, and the
+    /// topbar tooltip's hold and whether it shows.
+    hover: Option<Target>,
+    pressed: Option<Target>,
+    tip: Option<(u64, bool)>,
     /// What the window is to do, in order, taken by `effects`.
     out: Vec<Effect>,
     /// The folder new sessions start in, when not the program's.
@@ -328,6 +338,9 @@ impl View {
             preedit: String::new(),
             ime_cursor: None,
             holds: 0,
+            hover: None,
+            pressed: None,
+            tip: None,
             out: Vec::new(),
             cwd: None,
             env: None,
@@ -483,6 +496,15 @@ struct Topbar {
     buttons: Vec<(TopButton, Label)>,
 }
 
+/// What a press lands on, drawn lifted while the pointer is over it or a press holds it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Target {
+    Top(TopButton),
+    Palette(usize),
+    Side(picker::Hit),
+    Picker(picker::Hit),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum TopButton {
     Sidebar,
@@ -511,6 +533,16 @@ impl TopButton {
             Self::Find => "find",
             Self::More => "palette",
             Self::Close => "close",
+        }
+    }
+
+    fn action(self) -> bindings::Action {
+        match self {
+            Self::Sidebar => bindings::Action::Sidebar,
+            Self::History => bindings::Action::History,
+            Self::Find => bindings::Action::Find,
+            Self::More => bindings::Action::Palette,
+            Self::Close => bindings::Action::CloseWindow,
         }
     }
 }
@@ -1026,7 +1058,12 @@ impl View {
             .enumerate()
             .map(|(k, (i, (item, _)))| {
                 let chosen = *i == commands.selected;
-                let bg = if chosen { p.mix(0.24) } else { p.mix(0.1) };
+                let bg = match (self.pressed, self.hover) {
+                    (Some(Target::Palette(h)), _) if h == *i => p.mix(0.32),
+                    _ if chosen => p.mix(0.24),
+                    (None, Some(Target::Palette(h))) if h == *i => p.mix(0.16),
+                    _ => p.mix(0.1),
+                };
                 let rect = (line.0, line.1 - h * (k + 1) as f32, line.2, h);
                 let side_w = (width(&item.side) + 2.0 * cw).min(rect.2 / 2.0);
                 let words_w = (width(&item.words) + 2.0 * cw).min(rect.2 - side_w);
@@ -1100,7 +1137,11 @@ impl View {
         let dim = p.mix(0.55);
         let cw = self.fonts.cell_width;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let button = |at: f32, which: TopButton| (which, Label { text: which.icon().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 });
+        let lit = |which| p.mix(if self.pressed == Some(Target::Top(which)) { 0.26 } else { 0.16 });
+        let button = |at: f32, which: TopButton| {
+            let bg = if self.pressed.or(self.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
+            (which, Label { text: which.icon().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
+        };
         let mut buttons = vec![button(0.0, TopButton::Sidebar)];
         let mut right = vec![TopButton::History, TopButton::Find, TopButton::More];
         if self.config.decorations == config::Decorations::Client {
@@ -1161,7 +1202,93 @@ impl View {
 
     fn labels(&self) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
-        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l)).chain(self.history_body()).chain(self.history_rows().into_iter().flatten().flat_map(|r| r.labels)).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).collect()
+        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l)).chain(self.history_body()).chain(self.history_rows().into_iter().flatten().flat_map(|r| r.labels)).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).chain(self.tip_label()).collect()
+    }
+
+    /// The tooltip under the topbar button the pointer rested on: what it does, and its key.
+    fn tip_label(&self) -> Option<Label> {
+        let Some(Target::Top(which)) = self.hover.filter(|_| self.tip.is_some_and(|(_, shown)| shown)) else { return None };
+        let bar = self.topbar()?;
+        let (_, button) = bar.buttons.iter().find(|(b, _)| *b == which)?;
+        let name = (lang::t().action)(which.action());
+        let text = match self.config.keys.short_of(which.action()) {
+            Some(key) => format!("{name}  {key}"),
+            None => name.to_owned(),
+        };
+        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let (bw, _) = self.buffer_size();
+        let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) + 2) as f32 * cw).min(bw as f32);
+        let x = (button.rect.0 + (button.rect.2 - w) / 2.0).clamp(0.0, bw as f32 - w);
+        let rect = (x, button.rect.1 + button.rect.3 + (ch * 0.25).round(), w, (ch * 1.5).round());
+        let p = &self.palette;
+        let bg = p.background.map(|c| c + (1.0 - c) * 0.16);
+        Some(Label { text, rect, bg, fg: p.foreground, bold: false, alpha: 0.97 })
+    }
+
+    /// What a press at a surface point would land on, as the presses find it.
+    fn target_at(&self, at: (f64, f64)) -> Option<Target> {
+        if self.menu.is_some() {
+            return None;
+        }
+        if let Some(bar) = self.topbar()
+            && self.inside(at, bar.words[0].rect)
+        {
+            return bar.buttons.iter().find(|(_, l)| self.inside(at, l.rect)).map(|(b, _)| Target::Top(*b));
+        }
+        if self.commands.is_some() {
+            return self.palette_rows()?.into_iter().find(|(_, l)| self.inside(at, l[0].rect)).map(|(i, _)| Target::Palette(i));
+        }
+        if self.history.is_some() {
+            return None;
+        }
+        if let Some((row, col)) = self.side_cell(at) {
+            return self.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows).map(Target::Side);
+        }
+        let picker = self.picker.as_ref()?;
+        let l = self.layout();
+        let row = (at.1 * self.scale - l.origin.1 as f64) / l.cell.1 as f64;
+        let col = ((at.0 * self.scale - l.origin.0 as f64) / l.cell.0 as f64).max(0.0);
+        let grid = self.full_grid();
+        (row >= 0.0).then(|| picker.hit_at(row as usize, col as usize, grid.cols, grid.rows)).flatten().map(Target::Picker)
+    }
+
+    /// What the pointer is over and what a press holds: drawn again when they change, the
+    /// tooltip waited for anew on another topbar button.
+    fn set_hover(&mut self, hover: Option<Target>, pressed: Option<Target>) {
+        if hover != self.hover {
+            self.tip = None;
+            if let Some(Target::Top(_)) = hover {
+                self.holds += 1;
+                self.tip = Some((self.holds, false));
+                self.out.push(Effect::Hold { id: TIP, hold: self.holds, after: TIP_AFTER });
+            }
+        }
+        if (hover, pressed) != (self.hover, self.pressed) {
+            (self.hover, self.pressed) = (hover, pressed);
+            self.changed();
+        }
+    }
+
+    /// The pointer's hover and press followed: during a drag (selecting, the scrollbars, the
+    /// list's edge, a program's) it is over nothing.
+    fn follow_pointer(&mut self, at: (f64, f64), kind: Pointer) {
+        let dragging = self.selecting_with_pointer || self.mouse_held.is_some() || self.edge_drag || self.bar_drag.is_some() || self.along_drag.is_some();
+        match kind {
+            Pointer::Leave => self.set_hover(None, None),
+            Pointer::Press(Some(mouse::Button::Left)) => {
+                let target = self.target_at(at);
+                self.set_hover(target, target);
+            }
+            Pointer::Release(_) => {
+                let target = self.target_at(at);
+                self.set_hover(target, None);
+            }
+            Pointer::Motion | Pointer::Over => {
+                let target = self.target_at(at).filter(|_| !dragging);
+                self.set_hover(target, self.pressed.filter(|p| Some(*p) == target));
+            }
+            _ => {}
+        }
     }
 
     fn menu_labels(&self) -> Vec<Label> {
@@ -1486,17 +1613,33 @@ impl View {
                 self.out.push(Effect::ImeCursor(rect));
             }
         }
-        let [r, g, bl] = self.palette.mix(0.12).map(|v| (v * 255.0).round() as u8);
+        let mix = |by: f32| {
+            let [r, g, bl] = self.palette.mix(by).map(|v| (v * 255.0).round() as u8);
+            proto::Color::Rgb(r, g, bl)
+        };
+        let (plain, raised, pressed) = (mix(0.12), mix(0.2), mix(0.28));
         let surface = |mut screen: Screen| {
             for cell in &mut screen.cells {
                 for c in [&mut cell.bg, &mut cell.fg] {
-                    if *c == tui::SURFACE {
-                        *c = proto::Color::Rgb(r, g, bl);
+                    match *c {
+                        tui::SURFACE => *c = plain,
+                        tui::RAISED => *c = raised,
+                        tui::PRESSED => *c = pressed,
+                        _ => {}
                     }
                 }
             }
             screen
         };
+        let lit = |side: bool| match self.pressed.map(|t| (t, true)).or(self.hover.map(|t| (t, false))) {
+            Some((Target::Side(h), p)) if side => Some((h, p)),
+            Some((Target::Picker(h), p)) if !side => Some((h, p)),
+            _ => None,
+        };
+        self.list.lit = lit(true);
+        if let Some(picker) = &mut self.picker {
+            picker.lit = lit(false);
+        }
         let picked = self.picker.as_ref().map(|p| surface(p.screen(grid.cols, grid.rows)));
         let side_cols = self.side_shown();
         let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.list.side_screen(side_cols as u16, grid.rows, self.side_focus)));
@@ -2659,6 +2802,7 @@ impl View {
     pub fn pointer(&mut self, position: (f64, f64), kind: Pointer) {
         {
             self.pointer_at = position;
+            self.follow_pointer(position, kind);
             if matches!(kind, Pointer::Axis { .. }) && self.menu.take().is_some() {
                 self.changed();
             }
@@ -2730,7 +2874,7 @@ impl View {
                         _ => {}
                     }
                 }
-                Pointer::Over => {}
+                Pointer::Over | Pointer::Leave => {}
                 Pointer::Motion if self.edge_drag => self.edge_drag_to(position),
                 Pointer::Motion if self.bar_drag.is_some() => self.bar_drag_to(position.1),
                 Pointer::Motion if self.along_drag.is_some() => self.along_drag_to(position.0),
@@ -2809,6 +2953,8 @@ impl View {
         if self.pinch.is_some() {
             return;
         }
+        let target = self.target_at(position);
+        self.set_hover(self.hover, target);
         if self.menu.is_some() {
             self.menu_press = Some(self.menu_item_at(position));
             return;
@@ -2847,6 +2993,13 @@ impl View {
 
     /// A finger rested where it went down: it selects the word there.
     pub fn hold_elapsed(&mut self, id: i32, hold: u64) {
+        if id == TIP {
+            if self.tip == Some((hold, false)) {
+                self.tip = Some((hold, true));
+                self.changed();
+            }
+            return;
+        }
         if let Some(f) = self.finger.as_mut().filter(|f| f.id == id && !f.moved && f.hold == Some(hold)) {
             f.selecting = true;
             f.hold = None;
@@ -2857,6 +3010,7 @@ impl View {
 
     /// A finger up, at `time` (milliseconds, the input's own clock).
     pub fn touch_up(&mut self, id: i32, time: u32) {
+        self.set_hover(self.hover, None);
         if self.pinch.as_ref().is_some_and(|p| p.ids.contains(&id)) {
             self.pinch = None;
             self.zoom_settled();
@@ -2941,6 +3095,9 @@ impl View {
         }
         if self.along_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
             return self.along_drag_to(position.0);
+        }
+        if self.pressed.is_some() && self.target_at(position) != self.pressed {
+            self.set_hover(self.hover, None);
         }
         let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else { return };
         if f.selecting {
@@ -3027,6 +3184,7 @@ impl View {
     /// The touches taken by the compositor.
     pub fn touch_cancel(&mut self) {
         self.finger = None;
+        self.set_hover(self.hover, None);
         if self.pinch.take().is_some() {
             self.zoom_settled();
         }
