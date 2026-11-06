@@ -80,12 +80,11 @@ fn entries() -> Vec<Entry> {
         if matches!(k.kind, Kind::Colors) {
             let defaults = subline_terminal_proto::Colors::default().named;
             for (i, name) in NAMED.iter().enumerate() {
-                let [r, g, b] = defaults[i];
                 out.push(Entry {
                     key: format!("colors.palette.{i}"),
                     about: format!("Named colour {i}, {name}"),
                     kind: Kind::Color,
-                    default: format!("\"#{r:02x}{g:02x}{b:02x}\""),
+                    default: format!("{:?}", config::hex_text(defaults[i])),
                     unit: "",
                     group: "colors",
                 });
@@ -101,15 +100,6 @@ fn entries() -> Vec<Entry> {
     let order = ["start", "programs", "text", "colors", "window", "prompt", "language", "keys"];
     out.sort_by_key(|e| order.iter().position(|g| *g == e.group));
     out
-}
-
-/// How far ←→ moves a number.
-fn step(key: &str) -> f64 {
-    match key {
-        "line_height" => 0.05,
-        "window.opacity" => 0.05,
-        _ => 1.0,
-    }
 }
 
 /// What a press on the page does.
@@ -383,8 +373,8 @@ impl Settings {
         let (key, kind) = (e.key.clone(), e.kind);
         let (now, _) = self.shown(e);
         let value: Value = match kind {
-            Kind::Number { min, max } => {
-                let v = now.parse::<f64>().unwrap_or(min) + by as f64 * step(&key);
+            Kind::Number { min, max, step } => {
+                let v = now.parse::<f64>().unwrap_or(min) + by as f64 * step;
                 let v = (v.clamp(min, max) * 100.0).round() / 100.0;
                 if v.fract() == 0.0 { Value::from(v as i64) } else { Value::from(v) }
             }
@@ -784,7 +774,7 @@ impl Settings {
             }
             r += 1;
             let range = match e.kind {
-                Kind::Number { min, max } => format!("{min}~{max} {}", e.unit),
+                Kind::Number { min, max, .. } => format!("{min}~{max} {}", e.unit),
                 Kind::Choice(choices) => choices.join(" · "),
                 Kind::Theme | Kind::Scheme => names(e.kind).join(" · "),
                 Kind::Bool => t().on_off.into(),
@@ -1006,13 +996,9 @@ fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
         let palette = colors.entry("palette").or_insert(Item::Value(Value::Array(Default::default())));
         if let Some(list) = palette.as_array_mut() {
             while list.len() <= i {
-                let [r, g, b] = defaults[list.len()];
-                list.push(format!("#{r:02x}{g:02x}{b:02x}"));
+                list.push(config::hex_text(defaults[list.len()]));
             }
-            let v = value.unwrap_or_else(|| {
-                let [r, g, b] = defaults[i];
-                Value::from(format!("#{r:02x}{g:02x}{b:02x}"))
-            });
+            let v = value.unwrap_or_else(|| Value::from(config::hex_text(defaults[i])));
             list.replace(i, v);
         }
         return;
@@ -1049,9 +1035,7 @@ fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
 }
 
 fn hex(text: &str) -> Option<Color> {
-    let s = text.trim().strip_prefix('#')?;
-    let v = u32::from_str_radix(s, 16).ok().filter(|_| s.len() == 6)?;
-    Some(Color::Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
+    config::hex_bytes(text).map(|[r, g, b]| Color::Rgb(r, g, b))
 }
 
 /// `text` in lines of at most `w` cells, broken at spaces.

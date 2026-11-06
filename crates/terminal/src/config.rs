@@ -28,9 +28,11 @@ use crate::{
 
 #[derive(Debug, Clone, Copy)]
 pub enum Kind {
+    /// `step`: how far the settings screen's ←→ moves it.
     Number {
         min: f64,
         max: f64,
+        step: f64,
     },
     Text,
     Choice(&'static [&'static str]),
@@ -73,7 +75,7 @@ pub const KNOBS: &[Knob] = &[
         "",
         "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono",
     ),
-    knob("size", Kind::Number { min: 6.0, max: 72.0 }, "14", "px", "The text's size, logical pixels"),
+    knob("size", Kind::Number { min: 6.0, max: 72.0, step: 1.0 }, "14", "px", "The text's size, logical pixels"),
     knob(
         "wrap",
         Kind::Bool,
@@ -81,7 +83,7 @@ pub const KNOBS: &[Knob] = &[
         "",
         "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Alt+Z switches a window)",
     ),
-    knob("line_height", Kind::Number { min: 1.0, max: 2.5 }, "1.3", "×", "A row's height, times the text's size"),
+    knob("line_height", Kind::Number { min: 1.0, max: 2.5, step: 0.05 }, "1.3", "×", "A row's height, times the text's size"),
     knob(
         "colors.theme",
         Kind::Scheme,
@@ -157,11 +159,11 @@ pub const KNOBS: &[Knob] = &[
         "",
         "A new window opens with the sessions beside the terminal; false, with the session alone (Ctrl+Shift+B collapses and brings them back in each window)",
     ),
-    knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
-    knob("window.padding", Kind::Number { min: 0.0, max: 64.0 }, "8", "px", "The margin round the text, logical pixels"),
+    knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
+    knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
         "window.opacity",
-        Kind::Number { min: 0.1, max: 1.0 },
+        Kind::Number { min: 0.1, max: 1.0, step: 0.05 },
         "1",
         "",
         "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)",
@@ -248,12 +250,22 @@ pub fn path() -> PathBuf {
 }
 
 pub fn hex(s: &str) -> Option<Rgb> {
+    hex_bytes(s).map(|c| c.map(|v| v as f32 / 255.0))
+}
+
+/// `#rrggbb`'s three bytes.
+pub fn hex_bytes(s: &str) -> Option<[u8; 3]> {
     let s = s.trim().strip_prefix('#')?;
     if s.len() != 6 {
         return None;
     }
     let v = u32::from_str_radix(s, 16).ok()?;
-    Some([((v >> 16) & 0xff) as f32 / 255.0, ((v >> 8) & 0xff) as f32 / 255.0, (v & 0xff) as f32 / 255.0])
+    Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+}
+
+/// Three bytes as `#rrggbb`.
+pub fn hex_text([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 fn combos(value: &Value) -> Result<Vec<Combo>, String> {
@@ -323,7 +335,7 @@ impl Config {
     fn set(&mut self, knob: &Knob, value: &Value) -> Result<(), String> {
         let p = &mut self.palette;
         match (knob.kind, value) {
-            (Kind::Number { min, max }, Value::Integer(_) | Value::Float(_)) => {
+            (Kind::Number { min, max, .. }, Value::Integer(_) | Value::Float(_)) => {
                 let v = value.as_float().or_else(|| value.as_integer().map(|i| i as f64)).unwrap_or_default();
                 if !(min..=max).contains(&v) {
                     return Err(format!("{v} is outside {min}~{max}"));
@@ -408,7 +420,7 @@ impl Config {
 
 fn kind_text(kind: Kind) -> String {
     match kind {
-        Kind::Number { min, max } => format!("{min}~{max}"),
+        Kind::Number { min, max, .. } => format!("{min}~{max}"),
         Kind::Text => "text".into(),
         Kind::Choice(choices) => choices.join(", "),
         Kind::Color => "#rrggbb".into(),

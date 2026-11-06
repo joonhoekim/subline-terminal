@@ -97,7 +97,7 @@ impl Scheme {
     /// How it looks, as text with SGR escapes, two lines: words in its colours on its
     /// background, and its 16 colours.
     pub fn sample(&self) -> String {
-        let rgb = |s: &str| crate::config::hex(s).map(|c| c.map(|v| (v * 255.0).round() as u8)).unwrap_or_default();
+        let rgb = |s: &str| crate::config::hex_bytes(s).unwrap_or_default();
         let fg = |s: &str| {
             let [r, g, b] = rgb(s);
             format!("\x1b[38;2;{r};{g};{b}m")
