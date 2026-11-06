@@ -1,0 +1,192 @@
+//! The sessions beside the terminal, and the edge that resizes them.
+
+use super::*;
+
+impl View {
+    /// A press on the list's right edge, or `slop` columns from it, takes it to drag.
+    pub(super) fn edge_press(&mut self, (x, y): (f64, f64), slop: usize) -> bool {
+        let cols = self.side_cols();
+        let row = (y * self.scale - self.side_origin().1 as f64) / self.fonts.cell_height as f64;
+        let col = self.side_col(x);
+        self.edge_drag = cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop;
+        self.edge_drag
+    }
+
+    /// The edge dragged across: the list follows, the session keeps its size until let go.
+    pub(super) fn edge_drag_to(&mut self, (x, _): (f64, f64)) {
+        let full = self.full_grid().cols as f64;
+        self.config.sidebar_width = (self.side_col(x) + 0.5).round().clamp(16.0, 60.0_f64.min(full - 40.0).max(16.0)) as f32;
+        self.changed();
+    }
+
+    /// The edge let go: the session takes the rest, and the width is written down.
+    pub(super) fn edge_done(&mut self) {
+        self.edge_drag = false;
+        self.fit();
+        let width = self.config.sidebar_width as i64;
+        if !crate::settings::Settings::write("sessions.sidebar_width", toml_edit::Value::from(width)) {
+            eprintln!("subline-terminal: cannot write sessions.sidebar_width to {}", config::path().display());
+        }
+        self.changed();
+    }
+
+    /// A press on the sidebar's cell: the keys come to it, and a session pressed is shown here.
+    pub(super) fn side_tap(&mut self, row: usize, col: usize) {
+        let (cols, rows, shift) = (self.side_shown() as u16, self.full_grid().rows, self.modifiers.shift);
+        self.side_focus = true;
+        if let Some(choice) = self.list.side_tap(row, col, cols, rows, shift) {
+            self.side_choose(choice);
+        }
+        self.changed();
+    }
+
+    /// The sidebar collapsed, the session alone, or brought back beside it.
+    pub(super) fn toggle_expanded(&mut self) {
+        self.expanded = !self.expanded;
+        self.side_unfocus();
+        self.fit();
+        self.changed();
+    }
+
+    /// The keys to the list, to search it and choose; over the session when it is collapsed.
+    pub(super) fn side_focus(&mut self) {
+        self.drawer = self.side_cols() == 0;
+        self.side_focus = true;
+        self.list.side_follow();
+        self.send(Request::List);
+        self.changed();
+    }
+
+    /// The keys back to the session; the list marks the session shown, and what was looked
+    /// at goes.
+    pub(super) fn side_unfocus(&mut self) {
+        (self.side_focus, self.drawer, self.browse) = (false, false, None);
+        self.list.choose_current();
+        self.changed();
+    }
+
+    /// What was chosen on the list: as on the list over the window, but the list stays.
+    pub(super) fn side_choose(&mut self, choice: picker::Choice) {
+        use picker::Choice;
+        match choice {
+            Choice::Close => self.side_unfocus(),
+            Choice::Attach(name) if name == self.name => self.side_unfocus(),
+            c @ (Choice::Attach(_) | Choice::New(_) | Choice::Open(_)) => {
+                self.side_unfocus();
+                self.choose(c);
+            }
+            Choice::Settings => self.open_settings(),
+            Choice::Collapse => self.toggle_expanded(),
+            c => self.choose(c),
+        }
+        self.follow_browse();
+    }
+
+    /// While the list has the keys, the session chosen on it is looked at, not attached, until
+    /// it is taken up or the keys go back.
+    pub(super) fn follow_browse(&mut self) {
+        let chosen = self.list.chosen_name().filter(|n| self.side_focus && *n != self.name);
+        if chosen.as_ref() == self.browse.as_ref().map(|(n, _)| n) {
+            return;
+        }
+        self.browse = chosen.map(|n| (n, None));
+        self.ask_browse();
+        self.changed();
+    }
+
+    /// The session looked at, asked for again.
+    pub(super) fn ask_browse(&mut self) {
+        if let Some((name, _)) = &self.browse {
+            let (name, rows) = (name.clone(), self.grid().rows);
+            self.send(Request::Peek { name, offset: 0, rows });
+        }
+    }
+
+    /// A key while the list has them: the terminal's keys that make sense there, the list's own
+    /// otherwise.
+    pub(super) fn side_key(&mut self, event: &Key, action: Option<bindings::Action>) {
+        use bindings::Action;
+        let m = self.modifiers;
+        match action {
+            Some(Action::Sidebar) => self.toggle_expanded(),
+            Some(Action::Sessions | Action::PickSession) => {}
+            Some(
+                action @ (Action::OpenConfig
+                | Action::NewWindow
+                | Action::CloseWindow
+                | Action::Paste
+                | Action::FontBigger
+                | Action::FontSmaller
+                | Action::FontReset
+                | Action::NewSession
+                | Action::NextSession
+                | Action::PreviousSession
+                | Action::GoTo(_)),
+            ) => {
+                self.perform(action);
+            }
+            _ => {
+                self.list.side_follow();
+                if let Some(choice) = self.list.key(event, &m) {
+                    self.side_choose(choice);
+                }
+                self.follow_browse();
+            }
+        }
+        self.changed();
+    }
+
+    /// The settings' page left for the sessions' (its tab, ^Tab): the list beside the session
+    /// has the keys.
+    pub(super) fn page_left(&mut self) {
+        if self.picker.as_ref().is_some_and(|p| p.tab == picker::Tab::Sessions) {
+            self.picker = None;
+            self.set_title();
+            self.side_focus();
+        }
+    }
+
+    /// The settings over the window.
+    pub(super) fn open_settings(&mut self) {
+        self.side_unfocus();
+        let mut page = picker::Picker::over(&self.name);
+        page.show(picker::Tab::Settings);
+        self.picker = Some(page);
+        self.set_title();
+        self.changed();
+    }
+
+    /// The session to start on, or the one to go to when `gone` is cleared away: the one used
+    /// last that no window shows, else a new one.
+    pub(super) fn go_recent(&mut self, gone: Option<&str>) {
+        let recent = self
+            .list
+            .sessions
+            .iter()
+            .filter(|s| s.ended.is_none() && s.attached == 0 && Some(s.name.as_str()) != gone)
+            .max_by_key(|s| s.used_ms)
+            .map(|s| s.name.clone());
+        self.choose(match recent {
+            Some(name) => picker::Choice::Attach(name),
+            None => picker::Choice::New(None),
+        });
+    }
+
+    /// The session shown, ended, cleared away: another comes in its place.
+    pub(super) fn dismiss(&mut self) {
+        let name = self.name.clone();
+        self.send(Request::Kill { name: name.clone() });
+        self.go_recent(Some(&name));
+    }
+
+    /// The sessions running, in the list's order: another by `by` from the one shown.
+    pub(super) fn step_session(&mut self, by: isize) {
+        let running = self.list.running();
+        if running.is_empty() {
+            return;
+        }
+        let at = running.iter().position(|n| *n == self.name).map_or(0, |i| i as isize);
+        let to = (at + by).rem_euclid(running.len() as isize) as usize;
+        self.choose(picker::Choice::Attach(running[to].clone()));
+    }
+}
