@@ -102,6 +102,9 @@ fn entries() -> Vec<Entry> {
     out
 }
 
+/// The page is this many cells wide or more: the chosen entry is told about beside the list.
+const PANE_COLS: usize = 72;
+
 /// What a press on the page does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hit {
@@ -670,9 +673,39 @@ impl Settings {
     pub fn draw<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize) {
         let (cols, rows) = (c.cols, c.rows);
         let bottom = rows - 2;
-        let pane = cols >= 72;
+        let pane = cols >= PANE_COLS;
         let split = if pane { (cols * 11 / 20).max(30) } else { cols - 1 };
-        // The search line, or the value being typed.
+        self.draw_line(c);
+        if let Some(g) = &self.gallery {
+            return self.draw_gallery(c, top, g);
+        }
+        let middle =
+            if pane { format!("├{}┬{}┤", "─".repeat(split - 1), "─".repeat(cols - split - 2)) } else { format!("├{}┤", "─".repeat(cols - 2)) };
+        c.put(2, 0, cols, &middle, DIM, Color::Background, 0);
+        if pane {
+            c.put(bottom, split, cols, "┴", DIM, Color::Background, 0);
+            for r in top..bottom {
+                c.put(r, split, cols, "│", DIM, Color::Background, 0);
+            }
+        }
+        self.draw_entries(c, top, bottom, split);
+        if pane && let Some(e) = self.chosen() {
+            self.draw_chosen(c, top, bottom, (split + 2, cols - 2), e);
+        }
+        let keys = [
+            ("Enter", t().type_in, Some(H::from(Hit::Edit))),
+            ("Del", t().default_short, Some(H::from(Hit::Default))),
+            ("Esc", t().back, Some(H::from(Hit::Back))),
+            ("↑↓", t().choose, None),
+            ("←→", t().switch, None),
+            ("^Tab", t().sessions, None),
+        ];
+        c.keys(rows - 1, 0, cols, &keys);
+    }
+
+    /// The search line, or the value being typed, with what it says on its right.
+    fn draw_line<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>) {
+        let cols = c.cols;
         let (line, _) = self.line();
         let colour = if self.editing.is_some() || self.recording { YELLOW } else { ACCENT };
         let label_end = line.find('›').map_or(0, |i| i + '›'.len_utf8());
@@ -689,19 +722,10 @@ impl Settings {
             let hint = (t().file)(&self.path.display().to_string());
             c.put(1, cols.saturating_sub(2 + width(&hint)).max(2 + width(&line) + 4), cols - 1, &fit(&hint, cols / 2), DIM, Color::Background, 0);
         }
-        if let Some(g) = &self.gallery {
-            return self.draw_gallery(c, top, g);
-        }
-        let middle =
-            if pane { format!("├{}┬{}┤", "─".repeat(split - 1), "─".repeat(cols - split - 2)) } else { format!("├{}┤", "─".repeat(cols - 2)) };
-        c.put(2, 0, cols, &middle, DIM, Color::Background, 0);
-        if pane {
-            c.put(bottom, split, cols, "┴", DIM, Color::Background, 0);
-            for r in top..bottom {
-                c.put(r, split, cols, "│", DIM, Color::Background, 0);
-            }
-        }
-        // The entries, with a heading where the group changes.
+    }
+
+    /// The entries, with a heading where the group changes, left of `end`.
+    fn draw_entries<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, end: usize) {
         let found = self.found();
         let selected = self.selected.min(found.len().saturating_sub(1));
         let mut lines: Vec<(Option<usize>, &str)> = Vec::new();
@@ -717,24 +741,23 @@ impl Settings {
         let room = bottom - top;
         let at = lines.iter().position(|(k, _)| *k == Some(selected)).unwrap_or(0);
         let first = at.saturating_sub(room.saturating_sub(2));
-        let left_end = split;
         for (n, &(k, heading)) in lines.iter().enumerate().skip(first).take(room) {
             let r = top + n - first;
             let Some(k) = k else {
-                c.put(r, 2, left_end, &format!("── {} ", group_name(heading)), DIM, Color::Background, flags::BOLD);
+                c.put(r, 2, end, &format!("── {} ", group_name(heading)), DIM, Color::Background, flags::BOLD);
                 continue;
             };
             let e = &self.entries[found[k]];
             let chosen = k == selected;
             let bg = if chosen { SURFACE } else { Color::Background };
-            c.fill(r, 1, left_end, bg);
+            c.fill(r, 1, end, bg);
             if chosen {
-                c.put(r, 1, left_end, "▌", ACCENT, bg, 0);
+                c.put(r, 1, end, "▌", ACCENT, bg, 0);
             }
             let (value, set) = self.shown(e);
             let value = if e.unit.is_empty() { value } else { format!("{value} {}", e.unit) };
-            let value = fit(&value, (left_end / 2).saturating_sub(2));
-            let vcol = left_end.saturating_sub(width(&value) + 2);
+            let value = fit(&value, (end / 2).saturating_sub(2));
+            let vcol = end.saturating_sub(width(&value) + 2);
             c.put(
                 r,
                 3,
@@ -745,154 +768,151 @@ impl Settings {
                 if chosen { flags::BOLD } else { 0 },
             );
             if let (Kind::Color, Some(rgb)) = (e.kind, hex(&self.shown(e).0)) {
-                c.put(r, vcol.saturating_sub(3), left_end, "██", rgb, bg, 0);
+                c.put(r, vcol.saturating_sub(3), end, "██", rgb, bg, 0);
             }
-            c.put(r, vcol, left_end - 1, &value, if set { Color::Foreground } else { DIM }, bg, 0);
-            c.hit(r, 1, left_end, H::from(Hit::Entry(k)));
+            c.put(r, vcol, end - 1, &value, if set { Color::Foreground } else { DIM }, bg, 0);
+            c.hit(r, 1, end, H::from(Hit::Entry(k)));
         }
-        if first > 0 {
-            let more = format!(" ↑ +{first} ");
-            c.put(top - 1, left_end.saturating_sub(width(&more) + 1), left_end, &more, DIM, Color::Background, 0);
+        more_marks(c, (top, bottom), end, first, lines.len().saturating_sub(first + room));
+    }
+
+    /// The chosen entry in `x..end`: what it does, its default and range, and buttons.
+    fn draw_chosen<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, (x, end): (usize, usize), e: &Entry) {
+        let mut r = top;
+        c.put(r, x, end, &fit(&e.key, end - x), ACCENT, Color::Background, flags::BOLD);
+        r += 1;
+        for line in wrap(&e.about, end - x) {
+            if r + 8 >= bottom {
+                break;
+            }
+            c.put(r, x, end, &line, Color::Foreground, Color::Background, 0);
+            r += 1;
         }
-        let below = lines.len().saturating_sub(first + room);
-        if below > 0 {
-            let more = format!(" ↓ +{below} ");
-            c.put(bottom, left_end.saturating_sub(width(&more) + 1), left_end, &more, DIM, Color::Background, 0);
+        r += 1;
+        let range = match e.kind {
+            Kind::Number { min, max, .. } => format!("{min}~{max} {}", e.unit),
+            Kind::Choice(choices) => choices.join(" · "),
+            Kind::Theme | Kind::Scheme => names(e.kind).join(" · "),
+            Kind::Bool => t().on_off.into(),
+            Kind::Color => "#rrggbb".into(),
+            Kind::Keys => t().keys_range.into(),
+            Kind::Text | Kind::Colors => t().text_range.into(),
+        };
+        if matches!(e.kind, Kind::Theme) {
+            r = self.draw_theme(c, r, (x, end), bottom, e);
         }
-        // The chosen one: what it does, its default and range, and buttons.
-        if pane && let Some(e) = self.chosen() {
-            let (x, end) = (split + 2, cols - 2);
-            let mut r = top;
-            c.put(r, x, end, &fit(&e.key, end - x), ACCENT, Color::Background, flags::BOLD);
-            r += 1;
-            for line in wrap(&e.about, end - x) {
-                if r + 8 >= bottom {
-                    break;
-                }
-                c.put(r, x, end, &line, Color::Foreground, Color::Background, 0);
-                r += 1;
+        if matches!(e.kind, Kind::Scheme) {
+            r = self.draw_scheme(c, r, (x, end), e);
+        }
+        c.put(r, x, end, &(t().default_is)(if e.default.is_empty() { t().automatic } else { &e.default }), DIM, Color::Background, 0);
+        r += 1;
+        c.put(r, x, end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
+        r += 2;
+        let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
+            kind if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
+            Kind::Number { .. } | Kind::Choice(_) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
+            Kind::Bool => vec![("Enter", t().switch, Hit::Edit)],
+            Kind::Keys => vec![("Enter", t().record, Hit::Edit), ("^X", t().turn_off, Hit::Off)],
+            _ => vec![("Enter", t().mend, Hit::Edit)],
+        };
+        if matches!(e.kind, Kind::Choice(_)) && !listed(e.kind) {
+            buttons[0].1 = t().previous;
+            buttons[1].1 = t().next;
+        }
+        buttons.push(("Del", t().to_default, Hit::Default));
+        for (key, words, what) in buttons {
+            if r + 1 >= bottom {
+                break;
             }
-            r += 1;
-            let range = match e.kind {
-                Kind::Number { min, max, .. } => format!("{min}~{max} {}", e.unit),
-                Kind::Choice(choices) => choices.join(" · "),
-                Kind::Theme | Kind::Scheme => names(e.kind).join(" · "),
-                Kind::Bool => t().on_off.into(),
-                Kind::Color => "#rrggbb".into(),
-                Kind::Keys => t().keys_range.into(),
-                Kind::Text | Kind::Colors => t().text_range.into(),
-            };
-            if matches!(e.kind, Kind::Theme) {
-                let now = self.shown(e).0;
-                let theme = crate::prompt::load(&now);
-                let about = if now == "shell" { t().shell_about.to_owned() } else { theme.as_ref().map_or_else(|why| why.clone(), |t| t.about.clone()) };
-                for line in wrap(&format!("{now}: {about}"), end - x) {
-                    c.put(r, x, end, &line, YELLOW, Color::Background, 0);
-                    r += 1;
-                }
-                r += 1;
-                // The theme as it draws, in the moments the demo shows, as far as there is room.
-                if let Ok(t) = theme {
-                    let t = crate::prompt::Theme { space_before: false, ..t };
-                    for m in crate::prompt::moments() {
-                        let shown = crate::prompt::shown(&crate::prompt::render(&t, &m));
-                        if r + shown.matches('\n').count() + 9 >= bottom {
-                            break;
-                        }
-                        r = c.put_sgr(r, x, end, &format!("{shown}ls -l"));
-                    }
-                    r += 1;
-                }
-                // The open sessions: drawn again, at their next prompt, or without the integration.
-                match &self.redrawn {
-                    None => {
-                        c.put(r, x, end, &fit(t().applies_soon, end - x), DIM, Color::Background, 0);
-                        r += 2;
-                    }
-                    Some(done) => {
-                        let names = |v: &[String]| fit(&v.join(", "), end - x - 4);
-                        if !done.now.is_empty() {
-                            c.put(r, x, end, &fit(&(t().applied_now)(done.now.len()), end - x), crate::tui::GREEN, Color::Background, 0);
-                            r += 1;
-                        }
-                        if !done.next.is_empty() {
-                            c.put(r, x, end, &fit(&(t().applied_next)(done.next.len(), &names(&done.next)), end - x), DIM, Color::Background, 0);
-                            r += 1;
-                        }
-                        if !done.without.is_empty() {
-                            c.put(r, x, end, &fit(&(t().without)(done.without.len(), &names(&done.without)), end - x), YELLOW, Color::Background, 0);
-                            r += 1;
-                            c.put(r, x, end, &fit(t().without_hint, end - x), DIM, Color::Background, 0);
-                            r += 1;
-                            c.put(r, x + 2, end, &fit(INTEGRATION, end - x - 2), Color::Foreground, Color::Background, 0);
-                            r += 2;
-                            if r + 1 < bottom {
-                                c.ribbon(r, x, end, t().copy, t().that_line, DIM, Some(H::from(Hit::CopyIntegration)));
-                                r += 1;
-                            }
-                        }
-                        r += 1;
-                    }
-                }
-            }
-            if matches!(e.kind, Kind::Scheme) {
-                let now = self.shown(e).0;
-                let (about, lines) = card(Kind::Scheme, &now);
-                for line in wrap(&format!("{now}: {about}"), end - x) {
-                    c.put(r, x, end, &line, YELLOW, Color::Background, 0);
-                    r += 1;
-                }
-                r += 1;
-                for line in &lines {
-                    c.put_sgr(r, x, end, line);
-                    r += 1;
-                }
-                r += 1;
-                let over = self.entries.iter().filter(|o| o.key.starts_with("colors.") && o.key != "colors.theme" && self.item(&o.key).is_some()).count();
-                if over > 0 {
-                    for line in wrap(&(t().over)(over), end - x) {
-                        c.put(r, x, end, &line, DIM, Color::Background, 0);
-                        r += 1;
-                    }
-                    r += 1;
-                }
-            }
-            c.put(r, x, end, &(t().default_is)(if e.default.is_empty() { t().automatic } else { &e.default }), DIM, Color::Background, 0);
-            r += 1;
-            c.put(r, x, end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
+            c.ribbon(r, x, end, key, words, ACCENT, Some(H::from(what)));
             r += 2;
-            let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
-                kind if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
-                Kind::Number { .. } | Kind::Choice(_) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
-                Kind::Bool => vec![("Enter", t().switch, Hit::Edit)],
-                Kind::Keys => vec![("Enter", t().record, Hit::Edit), ("^X", t().turn_off, Hit::Off)],
-                _ => vec![("Enter", t().mend, Hit::Edit)],
-            };
-            if matches!(e.kind, Kind::Choice(_)) && !listed(e.kind) {
-                buttons[0].1 = t().previous;
-                buttons[1].1 = t().next;
-            }
-            buttons.push(("Del", t().to_default, Hit::Default));
-            for (key, words, what) in buttons {
-                if r + 1 >= bottom {
+        }
+        if r + 1 < bottom {
+            c.ribbon(r, x, end, t().file_button, t().open, DIM, Some(H::from(Hit::File)));
+        }
+    }
+
+    /// The prompt theme chosen, as it draws, and how the open sessions took it, from row `r`;
+    /// the row after.
+    fn draw_theme<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize), bottom: usize, e: &Entry) -> usize {
+        let now = self.shown(e).0;
+        let theme = crate::prompt::load(&now);
+        let about = if now == "shell" { t().shell_about.to_owned() } else { theme.as_ref().map_or_else(|why| why.clone(), |t| t.about.clone()) };
+        for line in wrap(&format!("{now}: {about}"), end - x) {
+            c.put(r, x, end, &line, YELLOW, Color::Background, 0);
+            r += 1;
+        }
+        r += 1;
+        // The theme as it draws, in the moments the demo shows, as far as there is room.
+        if let Ok(t) = theme {
+            let t = crate::prompt::Theme { space_before: false, ..t };
+            for m in crate::prompt::moments() {
+                let shown = crate::prompt::shown(&crate::prompt::render(&t, &m));
+                if r + shown.matches('\n').count() + 9 >= bottom {
                     break;
                 }
-                c.ribbon(r, x, end, key, words, ACCENT, Some(H::from(what)));
+                r = c.put_sgr(r, x, end, &format!("{shown}ls -l"));
+            }
+            r += 1;
+        }
+        // The open sessions: drawn again, at their next prompt, or without the integration.
+        match &self.redrawn {
+            None => {
+                c.put(r, x, end, &fit(t().applies_soon, end - x), DIM, Color::Background, 0);
                 r += 2;
             }
-            if r + 1 < bottom {
-                c.ribbon(r, x, end, t().file_button, t().open, DIM, Some(H::from(Hit::File)));
+            Some(done) => {
+                let names = |v: &[String]| fit(&v.join(", "), end - x - 4);
+                if !done.now.is_empty() {
+                    c.put(r, x, end, &fit(&(t().applied_now)(done.now.len()), end - x), crate::tui::GREEN, Color::Background, 0);
+                    r += 1;
+                }
+                if !done.next.is_empty() {
+                    c.put(r, x, end, &fit(&(t().applied_next)(done.next.len(), &names(&done.next)), end - x), DIM, Color::Background, 0);
+                    r += 1;
+                }
+                if !done.without.is_empty() {
+                    c.put(r, x, end, &fit(&(t().without)(done.without.len(), &names(&done.without)), end - x), YELLOW, Color::Background, 0);
+                    r += 1;
+                    c.put(r, x, end, &fit(t().without_hint, end - x), DIM, Color::Background, 0);
+                    r += 1;
+                    c.put(r, x + 2, end, &fit(INTEGRATION, end - x - 2), Color::Foreground, Color::Background, 0);
+                    r += 2;
+                    if r + 1 < bottom {
+                        c.ribbon(r, x, end, t().copy, t().that_line, DIM, Some(H::from(Hit::CopyIntegration)));
+                        r += 1;
+                    }
+                }
+                r += 1;
             }
         }
-        let keys = [
-            ("Enter", t().type_in, Some(H::from(Hit::Edit))),
-            ("Del", t().default_short, Some(H::from(Hit::Default))),
-            ("Esc", t().back, Some(H::from(Hit::Back))),
-            ("↑↓", t().choose, None),
-            ("←→", t().switch, None),
-            ("^Tab", t().sessions, None),
-        ];
-        c.keys(rows - 1, 0, cols, &keys);
+        r
+    }
+
+    /// The colour theme chosen, drawn, and how many colours go over it, from row `r`; the row
+    /// after.
+    fn draw_scheme<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize), e: &Entry) -> usize {
+        let now = self.shown(e).0;
+        let (about, lines) = card(Kind::Scheme, &now);
+        for line in wrap(&format!("{now}: {about}"), end - x) {
+            c.put(r, x, end, &line, YELLOW, Color::Background, 0);
+            r += 1;
+        }
+        r += 1;
+        for line in &lines {
+            c.put_sgr(r, x, end, line);
+            r += 1;
+        }
+        r += 1;
+        let over = self.entries.iter().filter(|o| o.key.starts_with("colors.") && o.key != "colors.theme" && self.item(&o.key).is_some()).count();
+        if over > 0 {
+            for line in wrap(&(t().over)(over), end - x) {
+                c.put(r, x, end, &line, DIM, Color::Background, 0);
+                r += 1;
+            }
+            r += 1;
+        }
+        r
     }
 }
 
@@ -968,15 +988,7 @@ impl Settings {
             }
             r += height(k);
         }
-        if first > 0 {
-            let more = format!(" ↑ +{first} ");
-            c.put(top - 1, right.saturating_sub(width(&more) + 1), right, &more, DIM, Color::Background, 0);
-        }
-        let below = found.len().saturating_sub(last);
-        if below > 0 {
-            let more = format!(" ↓ +{below} ");
-            c.put(bottom, right.saturating_sub(width(&more) + 1), right, &more, DIM, Color::Background, 0);
-        }
+        more_marks(c, (top, bottom), right, first, found.len().saturating_sub(last));
         if found.is_empty() {
             c.put(top, 3, right, t().no_theme, DIM, Color::Background, 0);
         }
@@ -1036,6 +1048,18 @@ fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
 
 fn hex(text: &str) -> Option<Color> {
     config::hex_bytes(text).map(|[r, g, b]| Color::Rgb(r, g, b))
+}
+
+/// How many of a list are out of sight above row `top` and below `bottom`, at the right of
+/// the list's column ending at `end`.
+fn more_marks<H: Copy>(c: &mut Canvas<H>, (top, bottom): (usize, usize), end: usize, above: usize, below: usize) {
+    let mut mark = |row: usize, more: String| c.put(row, end.saturating_sub(width(&more) + 1), end, &more, DIM, Color::Background, 0);
+    if above > 0 {
+        mark(top - 1, format!(" ↑ +{above} "));
+    }
+    if below > 0 {
+        mark(bottom, format!(" ↓ +{below} "));
+    }
 }
 
 /// `text` in lines of at most `w` cells, broken at spaces.
