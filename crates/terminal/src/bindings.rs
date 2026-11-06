@@ -332,11 +332,33 @@ impl Keymap {
         let (c, _) = self.0.iter().find(|(_, a)| *a == action)?;
         combo_text(c.key, &Modifiers { ctrl: c.ctrl, shift: c.shift, alt: c.alt, logo: c.logo, ..Default::default() })
     }
+
+    /// The key that does `action` as the screens show it beside a button: `^⇧,`, `⌘,`; on a
+    /// Mac a key with Cmd before the others.
+    pub fn short_of(&self, action: Action) -> Option<String> {
+        let mut keys = self.0.iter().filter(|(_, a)| *a == action).map(|(c, _)| c);
+        let first = keys.clone().next()?;
+        let c = if cfg!(target_os = "macos") { keys.find(|c| c.logo).unwrap_or(first) } else { first };
+        let key = combo_text(c.key, &Modifiers::default())?;
+        let mods = [(c.ctrl, "^"), (c.alt, "⌥"), (c.shift, "⇧"), (c.logo, "⌘")];
+        Some(mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).chain([key.as_str()]).collect())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_buttons_key_is_short_and_follows_the_keymap() {
+        let mut k = Keymap::default();
+        let want = if cfg!(target_os = "macos") { "⌘," } else { "^⇧," };
+        assert_eq!(k.short_of(Action::OpenConfig).as_deref(), Some(want));
+        k.set(Action::OpenConfig, vec![Combo::parse("Alt+F2").unwrap()]);
+        assert_eq!(k.short_of(Action::OpenConfig).as_deref(), Some("⌥F2"));
+        k.set(Action::OpenConfig, vec![]);
+        assert_eq!(k.short_of(Action::OpenConfig), None);
+    }
 
     fn mods(ctrl: bool, shift: bool) -> Modifiers {
         Modifiers { ctrl, shift, ..Default::default() }

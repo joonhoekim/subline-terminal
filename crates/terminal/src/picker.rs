@@ -76,6 +76,8 @@ pub struct Picker {
     side_top: Option<usize>,
     /// The first item the sidebar last showed.
     pub side_first: std::cell::Cell<usize>,
+    /// The key that opens the settings, shown on their button.
+    pub settings_key: Option<String>,
 }
 
 /// What is being typed on the search line: the new name, or the search.
@@ -575,10 +577,17 @@ impl Picker {
             c.put(r, end, cols, "│", DIM, Color::Background, 0);
         }
         let col = c.put(0, 1, end, t().tab_sessions, if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
-        // The settings' one button always in sight, at the bottom.
-        let settings = format!("⚙ {}", t().tab_settings.trim());
-        let at = c.put(rows - 1, 1, end, &settings, DIM, Color::Background, 0);
-        c.hit(rows - 1, 0, at.max(end / 2), Hit::Tab(Tab::Settings));
+        // The settings' one button always in sight, at the bottom: a pill, its key at the right.
+        let r = rows - 1;
+        let (left, right) = (1, end.saturating_sub(2).max(3));
+        c.put(r, left, end, "\u{e0b6}", SURFACE, Color::Background, 0);
+        c.fill(r, left + 1, right, SURFACE);
+        c.put(r, right, end, "\u{e0b4}", SURFACE, Color::Background, 0);
+        let words = c.put(r, left + 1, right, &format!("⚙ {}", t().tab_settings.trim()), Color::Foreground, SURFACE, 0);
+        if let Some(key) = self.settings_key.as_deref().filter(|k| words + 1 + width(k) <= right) {
+            c.put(r, right - width(key), right, key, DIM, SURFACE, 0);
+        }
+        c.hit(r, 0, end, Hit::Tab(Tab::Settings));
         // The collapse button, at the right.
         let button = "«";
         c.put(0, end - 2, end, button, DIM, Color::Background, flags::BOLD);
@@ -796,6 +805,10 @@ mod tests {
         let (row, col) = find(&p, "⚙ 설정");
         assert_eq!(row, 19, "the bottom row");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Settings));
+        assert_eq!(p.side_tap(row, 27, 30, 20, false), Some(Choice::Settings), "the whole row is the button");
+        assert!(!side(&p)[19].contains("^⇧,"), "no key, none shown");
+        p.settings_key = Some("^⇧,".into());
+        assert!(side(&p)[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "{:?}", side(&p)[19]);
         assert!(side(&p)[2].ends_with("─┤"), "the line under the search meets the edge");
         let (row, col) = find(&p, "«");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Collapse));

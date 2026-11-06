@@ -259,6 +259,8 @@ impl View {
     pub fn new(start: Start, config: config::Config, daemon: proto::Stream, size: (u32, u32)) -> Self {
         let font_size = config.size;
         let expanded = config.sidebar;
+        let mut list = picker::Picker::default();
+        list.settings_key = config.keys.short_of(bindings::Action::OpenConfig);
         Self {
             daemon,
             start: Some(start),
@@ -314,7 +316,7 @@ impl View {
             along_seen: 0.0,
             wheel: 0.0,
             picker: None,
-            list: picker::Picker::default(),
+            list,
             expanded,
             drawer: false,
             side_focus: false,
@@ -2309,6 +2311,7 @@ impl View {
             let env = self.env.clone().map_or_else(proto::environment, proto::with_shell);
             self.send(Request::Environment(env));
         }
+        self.list.settings_key = config.keys.short_of(bindings::Action::OpenConfig);
         self.config = config;
         self.send_colors();
         if let Some(unwrap) = wrap {
