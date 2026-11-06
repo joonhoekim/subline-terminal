@@ -744,9 +744,8 @@ impl View {
     fn context_line(&self) -> Option<Vec<Label>> {
         let Context { words, right, tone, .. } = self.context()?;
         let p = &self.palette;
-        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
         let (bg, fg) = match tone {
-            Tone::Plain => (shade(p.background, 0.12), p.foreground),
+            Tone::Plain => (p.mix(0.12), p.foreground),
             Tone::Look => (p.cursor, p.background),
             Tone::Alarm | Tone::Ended => (p.rgb(proto::Color::Indexed(1)), p.background),
         };
@@ -781,7 +780,7 @@ impl View {
                     bold: true,
                     alpha: 0.0,
                 },
-                _ => Label { text: right, rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 },
+                _ => Label { text: right, rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
             });
         }
         Some(out)
@@ -863,7 +862,6 @@ impl View {
         let fit = ((rect.3 / row_h).floor() as usize).max(1);
         let first = h.selected.saturating_sub(fit - 1);
         let p = &self.palette;
-        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let rows = h
             .commands
@@ -874,13 +872,13 @@ impl View {
             .enumerate()
             .map(|(k, (i, c))| {
                 let chosen = i == h.selected;
-                let bg = if chosen { shade(p.background, 0.24) } else { shade(p.background, 0.1) };
+                let bg = if chosen { p.mix(0.24) } else { p.mix(0.1) };
                 let y = rect.1 + rect.3 - row_h * (k + 1) as f32;
                 let (mark, colour) = match (c.done, c.status) {
                     (false, _) => ("…".to_owned(), p.rgb(proto::Color::Indexed(3))),
                     (true, Some(0)) => ("✓".to_owned(), p.rgb(proto::Color::Indexed(2))),
                     (true, Some(s)) => (format!("✗{s}"), p.rgb(proto::Color::Indexed(1))),
-                    (true, None) => ("·".to_owned(), shade(p.background, 0.55)),
+                    (true, None) => ("·".to_owned(), p.mix(0.55)),
                 };
                 let time = match (c.done, c.ms) {
                     (false, _) => lang::t().running.to_owned(),
@@ -902,8 +900,8 @@ impl View {
                         // Labels centre their words: each is as wide as its words, the row's
                         // background drawn under the words'.
                         Label { text: text.clone(), rect: (rect.0 + mark_w, y, rect.2 - mark_w - copy_w, row_h), bg, fg: p.foreground, bold: chosen, alpha: 0.97 },
-                        Label { text: time, rect: (rect.0 + rect.2 - copy_w - time_w, y, time_w, row_h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 },
-                        Label { text: copy, rect: (rect.0 + rect.2 - copy_w, y, copy_w, row_h), bg: shade(p.background, 0.18), fg: p.foreground, bold: false, alpha: 0.97 },
+                        Label { text: time, rect: (rect.0 + rect.2 - copy_w - time_w, y, time_w, row_h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
+                        Label { text: copy, rect: (rect.0 + rect.2 - copy_w, y, copy_w, row_h), bg: p.mix(0.18), fg: p.foreground, bold: false, alpha: 0.97 },
                     ],
                 }
             })
@@ -914,8 +912,7 @@ impl View {
     /// The history's ground, under its rows.
     fn history_body(&self) -> Option<Label> {
         let rect = self.history_rect()?;
-        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
-        Some(Label { text: String::new(), rect, bg: shade(self.palette.background, 0.06), fg: self.palette.foreground, bold: false, alpha: 0.97 })
+        Some(Label { text: String::new(), rect, bg: self.palette.mix(0.06), fg: self.palette.foreground, bold: false, alpha: 0.97 })
     }
 
     /// A press while the history is shown: a row goes to its command, its button copies the
@@ -1002,7 +999,6 @@ impl View {
         let fit = (((line.1 - top) / h).floor().max(1.0) as usize).min(10);
         let first = commands.selected.saturating_sub(fit - 1);
         let p = &self.palette;
-        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let shown: Vec<_> = found.iter().enumerate().skip(first).take(fit).collect();
         let rows = shown
@@ -1011,14 +1007,14 @@ impl View {
             .enumerate()
             .map(|(k, (i, (item, _)))| {
                 let chosen = *i == commands.selected;
-                let bg = if chosen { shade(p.background, 0.24) } else { shade(p.background, 0.1) };
+                let bg = if chosen { p.mix(0.24) } else { p.mix(0.1) };
                 let rect = (line.0, line.1 - h * (k + 1) as f32, line.2, h);
                 let side_w = (width(&item.side) + 2.0 * cw).min(rect.2 / 2.0);
                 let words_w = (width(&item.words) + 2.0 * cw).min(rect.2 - side_w);
                 (*i, [
                     Label { text: String::new(), rect, bg, fg: p.foreground, bold: false, alpha: 0.97 },
                     Label { text: item.words.clone(), rect: (rect.0, rect.1, words_w, h), bg, fg: p.foreground, bold: chosen, alpha: 0.0 },
-                    Label { text: item.side.clone(), rect: (rect.0 + rect.2 - side_w, rect.1, side_w, h), bg, fg: shade(p.background, 0.55), bold: false, alpha: 0.0 },
+                    Label { text: item.side.clone(), rect: (rect.0 + rect.2 - side_w, rect.1, side_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
                 ])
             })
             .collect();
@@ -1081,9 +1077,8 @@ impl View {
         let (w, _) = self.buffer_size();
         let w = w as f32;
         let p = &self.palette;
-        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
-        let bg = shade(p.background, 0.08);
-        let dim = shade(p.background, 0.55);
+        let bg = p.mix(0.08);
+        let dim = p.mix(0.55);
         let cw = self.fonts.cell_width;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let button = |at: f32, which: TopButton| (which, Label { text: which.glyph().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 });
@@ -1146,11 +1141,10 @@ impl View {
 
     fn menu_labels(&self) -> Vec<Label> {
         let p = &self.palette;
-        let shade = |v: [f32; 3], by: f32| v.map(|c| c + (1.0 - c) * by);
         self.menu
             .iter()
             .flat_map(|m| &m.items)
-            .map(|(item, rect)| Label { text: item.words().into(), rect: *rect, bg: shade(p.background, 0.16), fg: p.foreground, bold: false, alpha: 0.97 })
+            .map(|(item, rect)| Label { text: item.words().into(), rect: *rect, bg: p.mix(0.16), fg: p.foreground, bold: false, alpha: 0.97 })
             .collect()
     }
 
@@ -1467,8 +1461,7 @@ impl View {
                 self.out.push(Effect::ImeCursor(rect));
             }
         }
-        let (b, f) = (self.palette.background, self.palette.foreground);
-        let [r, g, bl] = [0, 1, 2].map(|i| ((b[i] + (f[i] - b[i]) * 0.12) * 255.0).round() as u8);
+        let [r, g, bl] = self.palette.mix(0.12).map(|v| (v * 255.0).round() as u8);
         let surface = |mut screen: Screen| {
             for cell in &mut screen.cells {
                 for c in [&mut cell.bg, &mut cell.fg] {

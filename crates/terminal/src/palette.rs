@@ -50,6 +50,12 @@ impl Palette {
         }
     }
 
+    /// The background `by` of the way to the text: patches and quiet words that suit light
+    /// themes as well as dark.
+    pub fn mix(&self, by: f32) -> Rgb {
+        std::array::from_fn(|i| self.background[i] + (self.foreground[i] - self.background[i]) * by)
+    }
+
     pub fn set_named(&mut self, i: usize, rgb: Rgb) {
         if let Some(c) = self.named.get_mut(i) {
             *c = rgb;
@@ -73,4 +79,14 @@ impl Palette {
             c => self.rgb(c),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_mix_goes_from_the_background_toward_the_text_in_light_themes_too() {
+    let light = Palette { background: [1.0; 3], foreground: [0.2; 3], ..Palette::default() };
+    assert_eq!(light.mix(0.0), [1.0; 3]);
+    assert!(light.mix(0.55)[0] < 0.6, "quiet words still show on white");
+    let dark = Palette::default();
+    assert!(dark.mix(0.1)[0] > dark.background[0]);
 }
