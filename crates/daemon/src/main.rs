@@ -30,8 +30,11 @@ use subline_terminal_proto::{self as proto, Listener};
 
 use crate::{
     daemon::Daemon,
-    server::{listen, locked, pump, serve},
+    server::{listen, pump, serve},
 };
+
+#[cfg(unix)]
+use crate::server::locked;
 
 fn main() {
     #[cfg(unix)]

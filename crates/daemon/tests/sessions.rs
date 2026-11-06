@@ -35,7 +35,7 @@ fn printf(daemon: &Daemon, format: &str) -> Vec<u8> {
     if !cfg!(windows) {
         return format!("printf '{format}'\n").into_bytes();
     }
-    let bytes = format.replace("\\033", "\x1b").replace("\\e", "\x1b").replace("\\007", "\x07").replace("\\a", "\x07").replace("\\\\", "\\");
+    let bytes = format.replace("\\033", "\x1b").replace("\\e", "\x1b").replace("\\007", "\x07").replace("\\a", "\x07").replace("\\r", "\r").replace("\\n", "\n").replace("\\\\", "\\");
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let file = daemon.dir.join(format!("printed-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::write(&file, bytes).unwrap();
@@ -976,6 +976,7 @@ impl Outside {
     }
 
     /// Draws what comes until its screen is the window's (`text`, trailing blank rows cut).
+    #[cfg(unix)]
     fn until_like(&mut self, what: &str, text: &[String]) {
         let trim = |t: &[String]| {
             let n = t.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);

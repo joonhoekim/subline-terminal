@@ -51,7 +51,12 @@ pub fn reinstall(from: &Path, to: &Path) {
     let new = to.with_extension("installing");
     std::fs::copy(from, &new).unwrap();
     // Read only, as a copy out of the nix store is: its owner sets the time all the same.
-    std::fs::File::open(&new).unwrap().set_modified(SystemTime::now()).unwrap();
+    // Windows asks for the right to write attributes, which a read-only file still grants.
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::access_mode(&mut open, 0x100);
+    open.open(&new).unwrap().set_modified(SystemTime::now()).unwrap();
     std::fs::rename(&new, to).unwrap();
 }
 
