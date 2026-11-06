@@ -330,7 +330,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 
 ### S2, S3 (2026-10-18)
 
-`crates/macos-spike`: 버리는 실험 창. 진짜 창은 M2에서 이것을 바탕으로 새로 짠다.
+`crates/macos-spike`: 버리는 실험 창. 진짜 창은 M2에서 이것을 바탕으로 새로 짠다. 2026-11-06 지웠다(주인: "macos-spike 삭제한다."). 아래는 그때 잰 것이고, 코드는 그 전 커밋에 있다.
 
 - S2 `cargo run -p macos-spike -- ime 로그파일`: 입력기 클라이언트(`NSTextInputClient`)를 직접 구현한 창. 입력기가 부르는 것을 모두 시각과 함께 남긴다. 창에 적힌 확인 목록을 사람이 친다(아직).
 - S3 `cargo run --release -p macos-spike -- draw 로그파일 [포인트]`: 터미널의 `font.rs` 그대로, 아틀라스와 사각형을 Metal(`CAMetalLayer`)로 그린다. `SPIKE_PNG=파일`이면 같은 그림을 화면 밖에서 그려 PNG로 남기고 끝난다(스크린샷 권한 없이 볼 수 있다).
