@@ -531,3 +531,16 @@ fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed()
     let c = rig.view.context().unwrap();
     assert!(c.tone == super::Tone::Alarm && c.words == lang::t().sure, "{:?}", c.words);
 }
+
+#[test]
+fn a_folder_too_long_for_the_topbar_keeps_its_end() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let cwd = "/srv/projects/a/very/long/way/down/to/subline-terminal";
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(cwd.into()), ..info("s") }]));
+    let rest = |rig: &Rig| rig.view.topbar().unwrap().words[2].text.clone();
+    assert_eq!(rest(&rig), format!(" · {cwd}"), "room for it all");
+    rig.view.set_size((300, 400));
+    let cut = rest(&rig);
+    assert!(cut.starts_with(" · …") && cut.ends_with("line-terminal"), "{cut:?}");
+}

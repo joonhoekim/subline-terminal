@@ -14,7 +14,7 @@ use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionI
 use crate::keys::{Key, Keysym, Modifiers};
 use crate::lang::t;
 use crate::settings::{self, Settings};
-use crate::tui::{ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fuzzy, width};
+use crate::tui::{ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
 
 /// What a choice asks the window to do.
 #[derive(Debug, PartialEq)]
@@ -671,7 +671,7 @@ impl Picker {
                     if name_end + 1 + width(&when) <= end {
                         c.put(r, end - 1 - width(&when), end, &when, DIM, bg, 0);
                     }
-                    c.put(r + 1, 3, end, &fit(&s.title, end.saturating_sub(4)), DIM, bg, 0);
+                    c.put(r + 1, 3, end, &fit_title(&s.title, end.saturating_sub(4)), DIM, bg, 0);
                 }
                 Item::New => {
                     let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };

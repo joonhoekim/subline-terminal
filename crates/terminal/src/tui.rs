@@ -35,6 +35,28 @@ pub fn fit(text: &str, w: usize) -> String {
     out
 }
 
+/// `text` cut to `w` cells from the start, with an ellipsis there when it was longer: a path
+/// keeps the folder it ends in.
+pub fn fit_end(text: &str, w: usize) -> String {
+    if width(text) <= w {
+        return text.to_owned();
+    }
+    let mut kept = Vec::new();
+    for c in text.chars().rev() {
+        if width(&kept.iter().collect::<String>()) + c.width().unwrap_or(0) + 1 > w {
+            break;
+        }
+        kept.push(c);
+    }
+    std::iter::once('…').chain(kept.into_iter().rev()).collect()
+}
+
+/// A title cut to `w` cells: one with a path in it from the start, as the path's end tells
+/// sessions apart; the others from the end.
+pub fn fit_title(text: &str, w: usize) -> String {
+    if text.contains('/') { fit_end(text, w) } else { fit(text, w) }
+}
+
 /// `query` (small letters) found in `text` in order, maybe apart: a score, higher for letters
 /// together and at a word's start, and which characters of `text` they are.
 pub fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
@@ -134,6 +156,16 @@ impl<H: Copy> Canvas<H> {
         }
         col
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_path_is_cut_from_its_start_and_other_words_from_their_end() {
+    assert_eq!(fit_end("~/git/subline-terminal", 12), "…ne-terminal");
+    assert_eq!(width(&fit_end("~/git/subline-terminal", 12)), 12);
+    assert_eq!(fit_end("short", 12), "short");
+    assert_eq!(fit_title("user@host: /home/user/git/subline", 10), "…t/subline");
+    assert_eq!(fit_title("vim notes.txt", 6), "vim n…");
 }
 
 #[cfg(test)]

@@ -1107,13 +1107,19 @@ impl View {
         } else {
             String::new()
         };
-        // What does not fit goes: the folder first, then the program.
+        // What does not fit goes: the folder's start, then the folder, then the program.
         let mut parts = [cwd, program, ended];
         let rest = loop {
             let rest: String = parts.iter().flatten().map(|p| format!(" · {p}")).collect();
             let marks_w = if marks.is_empty() { 0.0 } else { width(&marks) + 2.0 * cw };
-            if width(&name) + width(&rest) + 2.0 * cw + marks_w <= room {
+            let over = width(&name) + width(&rest) + 2.0 * cw + marks_w - room;
+            if over <= 0.0 {
                 break rest;
+            }
+            let cells = |s: &str| unicode_width::UnicodeWidthStr::width(s);
+            if let Some(cwd) = parts[0].as_mut().filter(|c| cells(c) > 12) {
+                *cwd = tui::fit_end(cwd, cells(cwd).saturating_sub((over / cw).ceil() as usize).max(12));
+                continue;
             }
             match parts[..2].iter_mut().find(|p| p.is_some()) {
                 Some(p) => *p = None,
