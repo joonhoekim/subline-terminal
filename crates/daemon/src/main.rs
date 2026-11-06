@@ -19,7 +19,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::{
     collections::{HashMap, HashSet},
     io,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, MutexGuard, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -143,7 +143,7 @@ impl Session {
         let mut term = self.term.lock();
         term.resize(TermSize::new(size.cols as usize, size.rows as usize));
         // Output drawn at the old size would muddle a terminal drawing the bytes: all again.
-        let mut tap = self.tap.lock().unwrap();
+        let mut tap = locked(&self.tap);
         if tap.any() {
             tap.again(&dump::dump(&term, &self.title));
         }
@@ -266,7 +266,7 @@ impl Daemon {
         let events = self.events.clone();
         pty.found_to(move |found| drop(events.send((id, Ev::Found(found)))));
         let tap = tap.clone();
-        let reader = EventLoop::new(term.clone(), proxy, pty, Box::new(move |bytes, held| tap.lock().unwrap().parsed(bytes, held)))?;
+        let reader = EventLoop::new(term.clone(), proxy, pty, Box::new(move |bytes, held| locked(&tap).parsed(bytes, held)))?;
         let sender = reader.channel();
         Ok((sender, reader.spawn()))
     }
@@ -517,7 +517,7 @@ impl Daemon {
     fn leave(&mut self, client: u64) {
         let Some(id) = self.clients.get(&client).and_then(|c| c.session) else { return };
         if let Some(s) = self.session(id) {
-            s.tap.lock().unwrap().leave(client);
+            locked(&s.tap).leave(client);
         }
         let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
         if let Some(s) = self.session(id) {
@@ -583,7 +583,7 @@ impl Daemon {
         let _ = c.out.send(Notice::Attached { name });
         {
             let term = s.term.lock();
-            s.tap.lock().unwrap().join(client, c.out.clone(), &dump::dump(&term, &s.title));
+            locked(&s.tap).join(client, c.out.clone(), &dump::dump(&term, &s.title));
         }
         if let Some(code) = ended {
             let _ = c.out.send(Notice::Exited { code });
@@ -960,6 +960,11 @@ impl Daemon {
     }
 }
 
+/// A panic answering one client leaves the other sessions served, not every thread after it.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Session events, shown to the clients at most once a frame and soon after output settles.
 fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
     let mut dirty = HashSet::new();
@@ -971,7 +976,7 @@ fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
         };
         match events.recv_timeout(wait) {
             Ok((id, event)) => {
-                daemon.lock().unwrap().event(id, event, &mut dirty);
+                locked(&daemon).event(id, event, &mut dirty);
                 if !dirty.is_empty() {
                     since.get_or_insert_with(Instant::now);
                 }
@@ -982,7 +987,7 @@ fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        let mut d = daemon.lock().unwrap();
+        let mut d = locked(&daemon);
         let shown: Vec<u64> = d.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| dirty.contains(&s))).map(|(id, _)| *id).collect();
         for client in shown {
             d.show(client);
@@ -1035,7 +1040,7 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: Stream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));
-    daemon.lock().unwrap().clients.insert(
+    locked(&daemon).clients.insert(
         id,
         Client {
             out: tx,
@@ -1052,9 +1057,9 @@ fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: Stream) {
         },
     );
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
-        daemon.lock().unwrap().handle(id, request);
+        locked(&daemon).handle(id, request);
     }
-    let mut d = daemon.lock().unwrap();
+    let mut d = locked(&daemon);
     d.leave(id);
     d.clients.remove(&id);
     d.list_changed();
@@ -1114,7 +1119,7 @@ fn main() {
     }));
     #[cfg(unix)]
     if let Some(saved) = saved {
-        daemon.lock().unwrap().resume(saved);
+        locked(&daemon).resume(saved);
     }
     #[cfg(windows)]
     let _ = saved;
