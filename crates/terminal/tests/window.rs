@@ -553,8 +553,8 @@ fn config_check_and_schema() {
     assert!(schema.contains("`window.decorations`") && schema.contains("`keys.select-all`"));
 }
 
-fn top_button(s: &serde_json::Value, glyph: &str) -> (f64, f64) {
-    let (_, r) = s["topbar"][1].as_array().unwrap().iter().map(|b| (b[0].as_str().unwrap(), &b[1])).find(|(g, _)| *g == glyph).unwrap_or_else(|| panic!("no {glyph} in {}", s["topbar"]));
+fn top_button(s: &serde_json::Value, name: &str) -> (f64, f64) {
+    let (_, r) = s["topbar"][1].as_array().unwrap().iter().map(|b| (b[0].as_str().unwrap(), &b[1])).find(|(g, _)| *g == name).unwrap_or_else(|| panic!("no {name} in {}", s["topbar"]));
     (f(&r[0]) + f(&r[2]) / 2.0, f(&r[1]) + f(&r[3]) / 2.0)
 }
 
@@ -568,13 +568,13 @@ fn the_topbar_tells_the_session_folder_and_program_and_its_buttons_work() {
     rig.type_text("sh -c 'echo started; sleep 30'\n");
     let s = win.until("the folder and the program", |s| s["topbar"][0].as_str().is_some_and(|w| w == "top · / · sh" || w == "top · / · sleep"));
     rig.shot("topbar");
-    rig.tap(top_button(&s, "🔍"));
+    rig.tap(top_button(&s, "find"));
     win.until("finding", |s| !s["find"].is_null());
-    rig.tap(top_button(&s, "🔍"));
+    rig.tap(top_button(&s, "find"));
     win.until("not finding", |s| s["find"].is_null());
-    rig.tap(top_button(&s, "≡"));
+    rig.tap(top_button(&s, "sidebar"));
     win.until("the sidebar", |s| !s["sidebar"].is_null());
-    rig.tap(top_button(&s, "⋯"));
+    rig.tap(top_button(&s, "palette"));
     win.until("the palette", |s| !s["palette"].is_null());
 }
 
@@ -593,7 +593,7 @@ fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
     win.until("finding, the palette gone", |s| !s["find"].is_null() && s["palette"].is_null());
     rig.chord(&[key::ESC]);
     let s = win.until("not finding", |s| s["find"].is_null());
-    rig.tap(top_button(&s, "⋯"));
+    rig.tap(top_button(&s, "palette"));
     win.until("the palette from the topbar", |s| !s["palette"].is_null());
     rig.type_text("dracula");
     let s = win.until("the theme found", |s| s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "dracula"));
@@ -625,7 +625,7 @@ fn the_command_history_tells_how_each_command_ended_and_goes_to_it() {
     rig.shot("history");
     rig.chord(&[key::ESC]);
     let s = win.until("closed", |s| s["commands"].is_null());
-    rig.tap(top_button(&s, "🕘"));
+    rig.tap(top_button(&s, "history"));
     let s = win.until("from the topbar", |s| s["commands"][0].as_array().is_some_and(|r| r.len() == 2));
     let r = &s["commands"][2][0];
     rig.tap((f(&r[0]) + 4.0, f(&r[1]) + f(&r[3]) / 2.0));

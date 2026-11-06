@@ -124,7 +124,7 @@ impl View {
             close: self.topbar().and_then(|t| t.buttons.into_iter().find(|(b, _)| *b == super::TopButton::Close)).map(|(_, l)| logical(l.rect, self.scale)),
             topbar: self.topbar().map(|t| {
                 let words = t.words.iter().skip(1).map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
-                (words, t.buttons.iter().map(|(b, l)| (b.glyph().to_owned(), logical(l.rect, self.scale))).collect())
+                (words, t.buttons.iter().map(|(b, l)| (b.name().to_owned(), logical(l.rect, self.scale))).collect())
             }),
             scrollbar: self.scrollbar().map(|bar| {
                 let (top, height) = bar.thumb(self.lines_up());

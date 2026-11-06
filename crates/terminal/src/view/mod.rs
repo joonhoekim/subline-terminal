@@ -493,13 +493,24 @@ enum TopButton {
 }
 
 impl TopButton {
-    fn glyph(self) -> &'static str {
+    fn icon(self) -> char {
         match self {
-            Self::Sidebar => "≡",
-            Self::History => "🕘",
-            Self::Find => "🔍",
-            Self::More => "⋯",
-            Self::Close => "×",
+            Self::Sidebar => crate::boxes::SIDEBAR,
+            Self::History => crate::boxes::HISTORY,
+            Self::Find => crate::boxes::FIND,
+            Self::More => crate::boxes::PALETTE,
+            Self::Close => crate::boxes::CLOSE,
+        }
+    }
+
+    /// What the probe calls it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Sidebar => "sidebar",
+            Self::History => "history",
+            Self::Find => "find",
+            Self::More => "palette",
+            Self::Close => "close",
         }
     }
 }
@@ -1089,7 +1100,7 @@ impl View {
         let dim = p.mix(0.55);
         let cw = self.fonts.cell_width;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let button = |at: f32, which: TopButton| (which, Label { text: which.glyph().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 });
+        let button = |at: f32, which: TopButton| (which, Label { text: which.icon().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 });
         let mut buttons = vec![button(0.0, TopButton::Sidebar)];
         let mut right = vec![TopButton::History, TopButton::Find, TopButton::More];
         if self.config.decorations == config::Decorations::Client {

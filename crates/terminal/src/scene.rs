@@ -311,6 +311,19 @@ impl Builder<'_> {
         for label in labels {
             let (x, y, w, h) = label.rect;
             self.quad(label.rect, [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
+            let mut chars = label.text.chars();
+            if let (Some(c), None) = (chars.next(), chars.next())
+                && let Some(shapes) = crate::boxes::icon(c, label.rect)
+            {
+                let fg = label.fg;
+                for s in shapes {
+                    match s {
+                        crate::boxes::Shape::Rect(x, y, w, h, a) => self.quad((x, y, w, h), [0.0; 4], [fg[0], fg[1], fg[2], a], 0.0),
+                        crate::boxes::Shape::Tri(p) => self.tri(p, fg),
+                    }
+                }
+                continue;
+            }
             let text_w = unicode_width::UnicodeWidthStr::width(label.text.as_str()) as f32 * fonts.cell_width;
             let at = (x + ((w - text_w) / 2.0).max(0.0), y + (h - fonts.cell_height) / 2.0);
             let mut col = 0.0;
@@ -467,5 +480,41 @@ mod tests {
         assert!(quads.iter().any(|q| q.0 == 0.0), "from the left edge: {quads:?}");
         assert!(quads.iter().any(|q| q.1 == 30.0), "from under the topbar: {quads:?}");
         assert!(quads.iter().any(|q| q.3 == 200.0), "to the bottom: {quads:?}");
+    }
+
+    #[test]
+    fn an_icon_label_is_drawn_in_its_colour_without_the_atlas() {
+        let mut fonts = Fonts::new(None, 26.0, 1.2);
+        let palette = Palette::default();
+        let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let layout = Layout { origin: (0.0, 30.0), pad: 0.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
+        let fg = [0.25, 0.5, 0.75];
+        let rect = (60.0, 0.0, 30.0, 30.0);
+        let labels: Vec<Label> = [crate::boxes::SIDEBAR, crate::boxes::HISTORY, crate::boxes::FIND, crate::boxes::PALETTE, crate::boxes::CLOSE]
+            .into_iter()
+            .map(|c| Label { text: c.into(), rect, bg: palette.background, fg, bold: true, alpha: 1.0 })
+            .collect();
+        let content = Content {
+            screen: None,
+            size: (400, 200),
+            layout,
+            focused: true,
+            cursor_on: true,
+            preedit: "",
+            selected: None,
+            found: &[],
+            view: (1.0, 0.0, 0.0),
+            labels: &labels,
+            side: None,
+        };
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
+        assert_eq!(texture.uploads, 0);
+        let vertices: Vec<&[f32]> = frame.labels.chunks(FLOATS).collect();
+        assert!(vertices.len() > labels.len() * 6 * 2, "the patches and the strokes");
+        for v in vertices.iter().skip(6) {
+            assert_eq!(v[8], 0.0, "flat");
+            assert!(v[0] >= rect.0 && v[0] <= rect.0 + rect.2 && v[1] >= rect.1 && v[1] <= rect.1 + rect.3);
+        }
+        assert!(vertices.iter().filter(|v| v[4..7] == fg).count() >= 5 * 6);
     }
 }
