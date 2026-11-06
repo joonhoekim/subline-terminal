@@ -343,7 +343,8 @@ impl Config {
             (Kind::Bool, Value::Boolean(b)) => match knob.key {
                 "sessions.sidebar" => self.sidebar = *b,
                 "window.topbar" => self.topbar = *b,
-                _ => self.wrap = *b,
+                "wrap" => self.wrap = *b,
+                _ => unreachable!("a true-or-false knob is set here"),
             },
             (Kind::Theme, Value::String(s)) => {
                 if s != "shell" {
@@ -363,7 +364,8 @@ impl Config {
                     "shell" => self.shell = s,
                     "open.url" => self.open_url = s,
                     "open.file" => self.open_file = s,
-                    _ => self.font = (!s.is_empty()).then_some(s),
+                    "font" => self.font = (!s.is_empty()).then_some(s),
+                    _ => unreachable!("a text knob is set here"),
                 }
             }
             (Kind::Choice(choices), Value::String(s)) => {
@@ -373,10 +375,10 @@ impl Config {
                     return Err(format!("{s:?} is not one of {}", choices.join(", ")));
                 }
                 match knob.key {
-                    "prompt.theme" => self.prompt_theme = s.clone(),
                     "language" => self.language = s.clone(),
                     "start" => self.start = s.clone(),
-                    _ => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
+                    "window.decorations" => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
+                    _ => unreachable!("a choice knob is set here"),
                 }
             }
             (Kind::Color, Value::String(s)) => {
@@ -435,6 +437,14 @@ pub fn schema() -> String {
 mod tests {
     use super::*;
     use crate::keys::{Keysym, Modifiers};
+
+    #[test]
+    fn every_setting_written_as_its_default_is_the_default() {
+        let text: String = KNOBS.iter().filter(|k| !k.default.is_empty()).map(|k| format!("{} = {}\n", k.key, k.default)).collect();
+        let (c, warnings) = Config::parse(&text);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(format!("{c:?}"), format!("{:?}", Config::default()));
+    }
 
     #[test]
     fn the_colour_theme_goes_under_the_colours_set_whatever_the_order() {
