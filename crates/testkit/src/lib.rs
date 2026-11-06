@@ -95,8 +95,7 @@ pub fn output(command: &mut Command) -> Output {
     Output { status, stdout: stdout.join().unwrap(), stderr: stderr.join().unwrap() }
 }
 
-/// Processes but this one whose environment has `name=value`.
-#[cfg(target_os = "linux")]
+/// Processes but this one whose environment has `name=value` (none where there is no `/proc`).
 pub fn processes_with(name: &str, value: &Path) -> Vec<i32> {
     let wanted = format!("{name}={}", value.display());
     let me = std::process::id() as i32;
