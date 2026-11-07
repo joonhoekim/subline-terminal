@@ -268,7 +268,7 @@ subline-terminal peers                             # 이 작업 트리에서 일
 - `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것을 찍는다. 없으면 아무것도 찍지 않는다.
 - `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 판으로 바뀌어도 이어 간다.
 
-Claude Code에서는 hooks에 `subline-terminal hook claude`를 걸면 상태를 저절로 알리고, 같은 트리에서 다른 세션이 일하고 있으면 그것을 프롬프트마다 Claude의 맥락에 넣는다. `~/.claude/settings.json`:
+Claude Code에서는 hooks에 `subline-terminal hook claude`를 걸면 상태와 최근에 고친 파일 셋(메모 `edited …`)을 저절로 알리고, 같은 레포에서 다른 세션이 일하고 있으면 그것을 Claude의 맥락에 넣는다. 시작할 때는 모두, 그 뒤로는 쉬지 않는 세션이 달라졌을 때만 알린다. `~/.claude/settings.json`:
 
 ```json
 {

@@ -609,7 +609,9 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 2단계, 스스로 알리기: `status busy|idle|waiting [NOTE]`, `status clear`(`Request::SetStatus`). 데몬은 상태와 그때 앞에 있던 프로세스 그룹을 기억하고, 앞의 그룹이 바뀌거나(알린 프로그램이 끝남) 프로그램이 끝나면 지운다. 갈아타기에 넘긴다(`Saved.statuses`).
 - Claude Code: `hook claude` 하나를 hooks에 건다. stdin의 `hook_event_name`으로 SessionStart·Stop → idle, UserPromptSubmit·PostToolUse → busy, Notification(권한·질문) → waiting, SessionEnd → 지움. 세션 밖(`$SUBLINE_TERMINAL_ID` 없음)에서는 아무것도 안 하고, 늘 0으로 끝난다(hook이 에이전트를 막지 않게).
 - 대비책 \[잠정\]: 상태를 알리지 않아도 앞의 프로그램이 `claude`, `codex`, `gemini`, `aider`, `opencode`면 일하는 세션으로 본다(`at_work`). `node`는 넣지 않는다.
-- 3단계, 충돌 인지: `peers [--json]`. 일하는 다른 세션 중 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것. `hook claude`는 SessionStart와 UserPromptSubmit에서 이것을 찍어 Claude의 맥락에 넣는다. 다른 세션이 없으면 아무것도 찍지 않는다 \[잠정\]: 있는 동안은 프롬프트마다 다시 찍는다.
+- 3단계, 충돌 인지: `peers [--json]`. 일하는 다른 세션 중 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(그 트리의 브랜치와 함께). `hook claude`는 이것을 Claude의 맥락에 넣는다: SessionStart에는 모두, UserPromptSubmit에는 쉬지 않는 것(busy, waiting, 상태를 알리지 않은 것)만, 지난번에 알린 것과 달라졌을 때만(세션 번호·상태·메모를 소켓 옆 `told-ID`에 둔다).
+- 편집한 파일 \[잠정\]: 같은 작업 트리의 세션들은 `git status`와 브랜치가 같아 누가 무엇을 고치는지 가를 수 없다. 그래서 PostToolUse의 Edit·MultiEdit·Write·NotebookEdit가 받은 파일을 그 세션의 메모로 둔다(`edited a.rs, b.md`, 트리에서의 경로, 최근 셋). SessionStart가 메모를 비운다.
+- 2026-11-07 써 보고(에이전트가 이 세션에서 맥락으로 받아 보고): 방해는 되지 않으나 제목("✳ Claude Code")만으로는 충돌인지 가를 수 없고, 같은 내용이 프롬프트마다 온다. 사람: "그래. 해보자." 위의 두 줄이 그것이다.
 - 창(사이드바·상단바)에 상태를 보이는 것은 아직 하지 않는다.
 - 시험: 단위(`status.rs`: 작업 트리·worktree, peers, hook 이벤트, JSON), CLI(`tests/cli.rs`: 실제 데몬에서 id, 상태, watch, peers, hook, 앞의 프로그램이 바뀌면 상태가 지워짐), 갈아타기의 옛 상태 읽기(`upgrade.rs`).
 

@@ -16,12 +16,25 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// which most things are.
 const AT_WORK: &[&str] = &["claude", "codex", "gemini", "aider", "opencode"];
 
-/// A git working tree: its top folder, and the repository's own git folder, which a linked
-/// worktree shares with the main one.
+/// A git working tree: its top folder, its own git folder, and the repository's, which a
+/// linked worktree shares with the main one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
     pub root: PathBuf,
+    pub git: PathBuf,
     pub repo: PathBuf,
+}
+
+impl Tree {
+    /// The branch checked out, else the commit, short.
+    pub fn branch(&self) -> Option<String> {
+        let head = std::fs::read_to_string(self.git.join("HEAD")).ok()?;
+        let head = head.trim();
+        Some(match head.strip_prefix("ref: ") {
+            Some(r) => r.strip_prefix("refs/heads/").unwrap_or(r).to_owned(),
+            None => head.chars().take(7).collect(),
+        })
+    }
 }
 
 /// The working tree `dir` is in, by the `.git` found going up.
@@ -29,13 +42,13 @@ pub fn tree(dir: &Path) -> Option<Tree> {
     for at in dir.ancestors() {
         let git = at.join(".git");
         if git.is_dir() {
-            return Some(Tree { root: real(at), repo: real(&git) });
+            return Some(Tree { root: real(at), git: real(&git), repo: real(&git) });
         }
         if git.is_file() {
             let text = std::fs::read_to_string(&git).ok()?;
             let gitdir = at.join(text.strip_prefix("gitdir:")?.trim());
             let common = std::fs::read_to_string(gitdir.join("commondir")).map_or_else(|_| gitdir.clone(), |c| gitdir.join(c.trim()));
-            return Some(Tree { root: real(at), repo: real(&common) });
+            return Some(Tree { root: real(at), git: real(&gitdir), repo: real(&common) });
         }
     }
     None
@@ -170,11 +183,22 @@ pub fn status(words: &[&str]) -> Result<()> {
     set_status(own_id(&all()?)?, status)
 }
 
+type Peers<'a> = (Vec<&'a SessionInfo>, Vec<(&'a SessionInfo, Tree)>);
+
 /// The other sessions at work in `here`'s working tree, and in the repository's other trees.
-pub fn peers<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path) -> (Vec<&'a SessionInfo>, Vec<(&'a SessionInfo, Tree)>) {
+pub fn peers<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path) -> Peers<'a> {
+    chosen(list, me, here, false)
+}
+
+/// Not resting: it said nothing, or that it is busy or waits.
+fn active(s: &SessionInfo) -> bool {
+    s.status.as_ref().is_none_or(|st| st.state != Activity::Idle)
+}
+
+fn chosen<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path, only_active: bool) -> Peers<'a> {
     let Some(mine) = tree(here) else { return Default::default() };
     let (mut same, mut other) = (Vec::new(), Vec::new());
-    for s in list.iter().filter(|s| Some(s.id) != me && at_work(s)) {
+    for s in list.iter().filter(|s| Some(s.id) != me && at_work(s) && (!only_active || active(s))) {
         match tree_of(s) {
             Some(t) if t.root == mine.root => same.push(s),
             Some(t) if t.repo == mine.repo => other.push((s, t)),
@@ -213,7 +237,10 @@ fn line(s: &SessionInfo, now: u64) -> String {
 
 /// What `peers` prints: nothing when there are none.
 pub fn peers_text(list: &[SessionInfo], me: Option<u64>, here: &Path, now: u64) -> String {
-    let (same, other) = peers(list, me, here);
+    text_of(peers(list, me, here), here, now)
+}
+
+fn text_of((same, other): Peers, here: &Path, now: u64) -> String {
     let mut out = String::new();
     if !same.is_empty() {
         let root = tree(here).map(|t| t.root.display().to_string()).unwrap_or_default();
@@ -225,7 +252,8 @@ pub fn peers_text(list: &[SessionInfo], me: Option<u64>, here: &Path, now: u64) 
     if !other.is_empty() {
         out += "Other subline-terminal sessions work in other working trees of this repository:\n";
         for (s, t) in other {
-            out += &format!("  {} in {}\n", line(s, now), t.root.display());
+            let branch = t.branch().map(|b| format!(" on {b}")).unwrap_or_default();
+            out += &format!("  {} in {}{branch}\n", line(s, now), t.root.display());
         }
     }
     out
@@ -253,22 +281,67 @@ pub fn print_peers(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// What a Claude Code hook event says of it: its new status (`Some(None)` to say nothing
-/// again), and whether the other sessions at work go into its context.
-pub fn hook_event(input: &Value) -> (Option<Option<Activity>>, bool) {
-    match input["hook_event_name"].as_str().unwrap_or_default() {
-        "SessionStart" => (Some(Some(Activity::Idle)), true),
-        "UserPromptSubmit" => (Some(Some(Activity::Busy)), true),
-        "PostToolUse" => (Some(Some(Activity::Busy)), false),
-        "Stop" => (Some(Some(Activity::Idle)), false),
+#[derive(Debug, PartialEq, Eq)]
+pub enum Tell {
+    No,
+    /// Every other session at work, idle ones too.
+    All,
+    /// Those not resting, when they changed since last told.
+    Changed,
+}
+
+/// What a Claude Code hook event says of it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Hook {
+    /// Its new status (`Some(None)` to say nothing again).
+    pub status: Option<Option<Activity>>,
+    pub tell: Tell,
+    /// A file it just wrote.
+    pub edited: Option<String>,
+}
+
+const WRITING: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit"];
+
+pub fn hook_event(input: &Value) -> Hook {
+    let (status, tell) = match input["hook_event_name"].as_str().unwrap_or_default() {
+        "SessionStart" => (Some(Some(Activity::Idle)), Tell::All),
+        "UserPromptSubmit" => (Some(Some(Activity::Busy)), Tell::Changed),
+        "PostToolUse" => (Some(Some(Activity::Busy)), Tell::No),
+        "Stop" => (Some(Some(Activity::Idle)), Tell::No),
         "Notification" => match input["notification_type"].as_str() {
-            Some("idle_prompt") => (Some(Some(Activity::Idle)), false),
-            Some("permission_prompt" | "elicitation_dialog") | None => (Some(Some(Activity::Waiting)), false),
-            Some(_) => (None, false),
+            Some("idle_prompt") => (Some(Some(Activity::Idle)), Tell::No),
+            Some("permission_prompt" | "elicitation_dialog") | None => (Some(Some(Activity::Waiting)), Tell::No),
+            Some(_) => (None, Tell::No),
         },
-        "SessionEnd" => (Some(None), false),
-        _ => (None, false),
-    }
+        "SessionEnd" => (Some(None), Tell::No),
+        _ => (None, Tell::No),
+    };
+    let writing = input["tool_name"].as_str().is_some_and(|t| WRITING.contains(&t));
+    let tool = &input["tool_input"];
+    let edited = writing.then(|| tool["file_path"].as_str().or(tool["notebook_path"].as_str())).flatten().map(str::to_owned);
+    Hook { status, tell, edited }
+}
+
+const EDITED: &str = "edited ";
+
+/// The note with `file` the newest of the three last edited.
+pub fn note_with(note: &str, file: &str) -> String {
+    let mut files: Vec<&str> = note.strip_prefix(EDITED).map(|l| l.split(", ").collect()).unwrap_or_default();
+    files.retain(|f| *f != file);
+    files.insert(0, file);
+    files.truncate(3);
+    format!("{EDITED}{}", files.join(", "))
+}
+
+/// What was told of the sessions, to tell again only when it changes: no times in it.
+fn told_key((same, other): &Peers) -> String {
+    same.iter()
+        .chain(other.iter().map(|(s, _)| s))
+        .map(|s| {
+            let st = s.status.as_ref();
+            format!("{} {} {}\n", s.id, st.map_or("-", |st| st.state.word()), st.map_or("", |st| st.note.as_str()))
+        })
+        .collect()
 }
 
 /// `hook claude`, for Claude Code's hooks: the event on stdin. Outside a session, or with no
@@ -282,18 +355,39 @@ pub fn claude_hook() {
     let mut text = String::new();
     let _ = std::io::stdin().read_to_string(&mut text);
     let input: Value = serde_json::from_str(&text).unwrap_or_default();
-    let (status, tell) = hook_event(&input);
-    if let Some(status) = status {
-        let _ = set_status(id, status.map(|s| (s, String::new())));
-    }
-    if tell {
-        let here = input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok());
-        if let (Some(here), Ok(list)) = (here, all()) {
-            let text = peers_text(&list, Some(id), &here, now_ms());
-            if !text.is_empty() {
-                print!("subline-terminal: {text}");
+    let here = input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+    let hook = hook_event(&input);
+    if let Some(status) = hook.status {
+        let old = list.iter().find(|s| s.id == id).and_then(|s| s.status.as_ref()).map(|s| s.note.clone()).unwrap_or_default();
+        let note = match (&hook.edited, hook.tell == Tell::All) {
+            (_, true) => String::new(),
+            (Some(file), _) => {
+                let root = tree(&here).map(|t| t.root);
+                let path = Path::new(file);
+                let shown = root.and_then(|r| path.strip_prefix(r).ok().map(Path::to_owned)).unwrap_or_else(|| path.to_owned());
+                note_with(&old, &shown.to_string_lossy())
             }
-        }
+            (None, _) => old,
+        };
+        let _ = set_status(id, status.map(|s| (s, note)));
+    }
+    if hook.tell == Tell::No {
+        return;
+    }
+    let Ok(list) = all() else { return };
+    let told = proto::socket_dir().map(|d| d.join(format!("told-{id}")));
+    let key = told_key(&chosen(&list, Some(id), &here, true));
+    let last = told.as_ref().ok().and_then(|f| std::fs::read_to_string(f).ok());
+    if let Ok(f) = &told {
+        let _ = std::fs::write(f, &key);
+    }
+    let text = match hook.tell {
+        Tell::All => text_of(chosen(&list, Some(id), &here, false), &here, now_ms()),
+        _ if last.as_deref() == Some(key.as_str()) => return,
+        _ => text_of(chosen(&list, Some(id), &here, true), &here, now_ms()),
+    };
+    if !text.is_empty() {
+        print!("subline-terminal: {text}");
     }
 }
 
@@ -375,14 +469,39 @@ mod tests {
     #[test]
     fn claude_codes_hook_events_say_what_it_does() {
         let event = |v: Value| hook_event(&v);
-        assert_eq!(event(json!({ "hook_event_name": "SessionStart" })), (Some(Some(Activity::Idle)), true));
-        assert_eq!(event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })), (Some(Some(Activity::Busy)), true));
-        assert_eq!(event(json!({ "hook_event_name": "Stop" })), (Some(Some(Activity::Idle)), false));
-        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt" })).0, Some(Some(Activity::Waiting)));
-        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt" })).0, Some(Some(Activity::Idle)));
-        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "auth_success" })).0, None);
-        assert_eq!(event(json!({ "hook_event_name": "SessionEnd" })).0, Some(None));
-        assert_eq!(event(json!({})), (None, false));
+        let hook = |status, tell| Hook { status, tell, edited: None };
+        assert_eq!(event(json!({ "hook_event_name": "SessionStart" })), hook(Some(Some(Activity::Idle)), Tell::All));
+        assert_eq!(event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })), hook(Some(Some(Activity::Busy)), Tell::Changed));
+        assert_eq!(event(json!({ "hook_event_name": "Stop" })), hook(Some(Some(Activity::Idle)), Tell::No));
+        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt" })).status, Some(Some(Activity::Waiting)));
+        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt" })).status, Some(Some(Activity::Idle)));
+        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "auth_success" })).status, None);
+        assert_eq!(event(json!({ "hook_event_name": "SessionEnd" })).status, Some(None));
+        assert_eq!(event(json!({})), hook(None, Tell::No));
+        let edit = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": { "file_path": "/r/a.rs" } });
+        assert_eq!(event(edit).edited.as_deref(), Some("/r/a.rs"));
+        let read = json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": { "file_path": "/r/a.rs" } });
+        assert_eq!(event(read).edited, None, "only what writes");
+    }
+
+    #[test]
+    fn the_note_keeps_the_three_files_last_edited() {
+        let note = note_with("", "a.rs");
+        assert_eq!(note, "edited a.rs");
+        let note = ["b.rs", "c.rs", "a.rs", "d.rs"].iter().fold(note, |n, f| note_with(&n, f));
+        assert_eq!(note, "edited d.rs, a.rs, c.rs");
+        assert_eq!(note_with("migrating the db", "a.rs"), "edited a.rs", "a note of its own goes");
+    }
+
+    #[test]
+    fn a_linked_worktree_tells_its_branch() {
+        let dir = scratch("branch");
+        repo(&dir);
+        std::fs::write(dir.join("main/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(dir.join("main/.git/worktrees/wt/HEAD"), "0123456789abcdef\n").unwrap();
+        assert_eq!(tree(&dir.join("main")).unwrap().branch().as_deref(), Some("main"));
+        assert_eq!(tree(&dir.join("wt")).unwrap().branch().as_deref(), Some("0123456"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -183,21 +183,31 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     assert!(as_session(&ida, &["status", "sleepy"]).unwrap_err().contains("not a state"));
 
     // Claude Code's hooks: the other sessions at work into the prompt's context, its own status told.
-    let hook = |id: Option<&str>, event: &str| {
+    let hook_with = |id: Option<&str>, event: &str, more: &str| {
         let mut command = daemon.command(&["hook", "claude"]);
         command.current_dir(&repo).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
         if let Some(id) = id {
             command.env("SUBLINE_TERMINAL_ID", id);
         }
         let mut child = command.spawn().unwrap();
-        write!(child.stdin.take().unwrap(), "{{\"hook_event_name\":\"{event}\",\"cwd\":{:?}}}", repo.to_string_lossy()).unwrap();
+        write!(child.stdin.take().unwrap(), "{{\"hook_event_name\":\"{event}\",\"cwd\":{:?}{more}}}", repo.to_string_lossy()).unwrap();
         let out = child.wait_with_output().unwrap();
         assert!(out.status.success());
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
+    let hook = |id: Option<&str>, event: &str| hook_with(id, event, "");
     let told = hook(Some(&idb), "UserPromptSubmit");
     assert!(told.starts_with("subline-terminal: Other subline-terminal sessions work in this git working tree") && told.contains(&format!("a [id {ida}]")), "{told}");
     assert_eq!(listed(&daemon, "b")["status"]["state"], "busy");
+    assert_eq!(hook(Some(&idb), "UserPromptSubmit"), "", "told once, until it changes");
+    as_session(&ida, &["status", "idle"]).unwrap();
+    assert_eq!(hook(Some(&idb), "UserPromptSubmit"), "", "a resting one is not told at each prompt");
+    assert!(hook(Some(&idb), "SessionStart").contains(&format!("a [id {ida}], idle for")), "but when it starts");
+    let edit = format!(",\"tool_name\":\"Edit\",\"tool_input\":{{\"file_path\":{:?}}}", repo.join("src/x.rs").to_string_lossy());
+    assert_eq!(hook_with(Some(&ida), "PostToolUse", &edit), "");
+    assert_eq!(listed(&daemon, "a")["status"]["note"], "edited src/x.rs");
+    let told = hook(Some(&idb), "UserPromptSubmit");
+    assert!(told.contains(&format!("a [id {ida}], busy for")) && told.contains("(edited src/x.rs)"), "{told}");
     assert_eq!(hook(Some(&idb), "Stop"), "");
     assert_eq!(listed(&daemon, "b")["status"]["state"], "idle");
     assert_eq!(hook(None, "UserPromptSubmit"), "", "outside a session, nothing");
