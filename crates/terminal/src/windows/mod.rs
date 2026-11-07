@@ -20,7 +20,10 @@ use subline_terminal_proto::{self as proto, Notice};
 use windows_sys::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::{InvalidateRect, ScreenToClient, ValidateRect},
+        Graphics::{
+            Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
+            Gdi::{InvalidateRect, ScreenToClient, ValidateRect},
+        },
         System::{
             Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx},
             LibraryLoader::GetModuleHandleW,
@@ -42,6 +45,7 @@ use crate::{
     Start, config,
     keys::{Key, Modifiers},
     lang, mouse,
+    palette::Rgb,
     view::{self, Effect, Pointer, View},
 };
 use keyboard::Route;
@@ -88,6 +92,8 @@ struct App {
     pan: Option<Pan>,
     /// The touch screen's and pens' contacts down on the window.
     touching: Vec<u32>,
+    /// The background and foreground the title bar was last given.
+    framed: Option<(Rgb, Rgb)>,
 }
 
 /// Two fingers on the touchpad moving the page from where the pointer was: as a finger, or as
@@ -125,8 +131,23 @@ impl App {
                 self.effect(effect);
             }
         }
+        self.frame();
         if self.view.moving() || self.touchpad.as_ref().is_some_and(touchpad::Touchpad::interacting) {
             self.redraw();
+        }
+    }
+
+    /// The system's title bar in the theme's colours: Windows 11 takes them as they are,
+    /// Windows 10 only whether it is dark.
+    fn frame(&mut self) {
+        let colors = self.view.frame_colors();
+        if self.framed == Some(colors) {
+            return;
+        }
+        self.framed = Some(colors);
+        for (attribute, value) in frame_attributes(colors) {
+            // Safety: a value of the size the attribute takes; a Windows that knows it not says so, harmlessly.
+            unsafe { DwmSetWindowAttribute(self.hwnd, attribute as u32, (&raw const value).cast(), size_of::<u32>() as u32) };
         }
     }
 
@@ -456,6 +477,17 @@ impl App {
         let logical = self.logical(self.client);
         self.view.set_size(logical);
     }
+}
+
+/// The title bar's attributes for a background and foreground: dark or not, and the colours as
+/// COLORREFs.
+fn frame_attributes((background, foreground): (Rgb, Rgb)) -> [(i32, u32); 3] {
+    let colorref = |c: Rgb| {
+        let [r, g, b] = c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u32);
+        r | g << 8 | b << 16
+    };
+    let dark = 0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2] < 0.5;
+    [(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32), (DWMWA_CAPTION_COLOR, colorref(background)), (DWMWA_TEXT_COLOR, colorref(foreground))]
 }
 
 /// Milliseconds of the performance counter, at `count` or, for 0, now.
@@ -860,7 +892,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     view.set_size(logical);
     let (notices, received) = mpsc::channel();
     let (asked, probes) = mpsc::channel();
-    let app = App {
+    let mut app = App {
         hwnd,
         view,
         renderer,
@@ -879,7 +911,9 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         touchpad: None,
         pan: None,
         touching: Vec::new(),
+        framed: None,
     };
+    app.frame();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     let at = hwnd as usize;
     // Safety: posting to a window that may have gone is harmless.
@@ -932,7 +966,15 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Opening, opening};
+    use super::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, Opening, frame_attributes, opening};
+
+    #[test]
+    fn the_title_bar_takes_the_themes_background_and_foreground() {
+        let mocha = ([0x1e as f32 / 255.0, 0x1e as f32 / 255.0, 0x2e as f32 / 255.0], [0xcd as f32 / 255.0, 0xd6 as f32 / 255.0, 0xf4 as f32 / 255.0]);
+        assert_eq!(frame_attributes(mocha), [(DWMWA_USE_IMMERSIVE_DARK_MODE, 1), (DWMWA_CAPTION_COLOR, 0x2e1e1e), (DWMWA_TEXT_COLOR, 0xf4d6cd)]);
+        let light = ([1.0, 1.0, 1.0], [0.2, 0.2, 0.2]);
+        assert_eq!(frame_attributes(light)[0], (DWMWA_USE_IMMERSIVE_DARK_MODE, 0));
+    }
 
     #[test]
     fn only_addresses_go_to_the_shell_and_files_are_never_run() {

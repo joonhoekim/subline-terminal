@@ -366,6 +366,12 @@ impl View {
         std::mem::take(&mut self.out)
     }
 
+    /// The background and foreground a frame the system draws around the window takes.
+    #[cfg(windows)]
+    pub fn frame_colors(&self) -> (crate::palette::Rgb, crate::palette::Rgb) {
+        (self.palette.background, self.palette.foreground)
+    }
+
     /// The window is to close.
     pub fn exited(&self) -> bool {
         self.exit
