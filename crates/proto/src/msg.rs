@@ -353,6 +353,9 @@ pub struct SessionInfo {
     pub id: u64,
     /// What its program last said it is doing ([`Request::SetStatus`]).
     pub status: Option<Status>,
+    /// Milliseconds since the Unix epoch it last rang or asked for a notification, shown or not
+    /// (0: not since the daemon started).
+    pub notified_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

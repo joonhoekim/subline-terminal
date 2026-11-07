@@ -254,21 +254,27 @@ subline-terminal history work                 # 친 명령들
 
 ### 세션의 상태와 같은 트리의 다른 세션
 
-세션 안의 프로그램은 무엇을 하고 있는지 알릴 수 있고, 다른 프로그램은 그것을 읽는다. 에이전트가 아니어도 된다(긴 빌드, 배포 스크립트, 사람의 메모).
+세션마다 지금 무엇을 하는지(`activity`: `busy`, `idle`, `waiting`)가 있고, 다른 프로그램은 그것을 읽는다. 연동이 없어도 터미널로 짐작하고, 프로그램이 직접 알리면 그것을 쓴다. 에이전트가 아니어도 된다(긴 빌드, 배포 스크립트, 사람의 메모).
 
 ```sh
-subline-terminal status busy 'migrating the db'   # 이 세션: busy, 메모와 함께
+subline-terminal ls --json                         # id, name, cwd, program, tree, repo, branch, activity, status...
+subline-terminal peers                             # 이 레포에서 일하는 다른 세션
+subline-terminal status busy 'migrating the db'    # 이 세션: busy, 메모와 함께
+subline-terminal status busy --edited src/db.rs    # 고친 파일을 메모에 (최근 셋)
+subline-terminal status idle                       # 메모는 그대로
 subline-terminal status clear
-subline-terminal ls --json                         # id, name, cwd, program, tree, repo, status...
-subline-terminal peers                             # 이 작업 트리에서 일하는 다른 세션
 ```
 
-- 상태는 `busy`, `idle`, `waiting`(사람을 기다림) 중 하나와 메모다. 알린 때 앞에 있던 프로그램이 끝나거나 바뀌면 저절로 지워진다(셸에서 알린 것은 셸 앞에 다른 프로그램이 오면).
-- `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
-- `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것을 찍는다. 없으면 아무것도 찍지 않는다.
+- 짐작(`activity_told: false`): 셸이 앞에 있으면 idle, 앞의 프로그램이 3초 안에 출력했으면 busy, 마지막 출력 뒤에 벨이나 알림(OSC 9 등)을 냈으면 waiting, 그 밖에는 idle. 시각으로 바뀌는 것이라 `ls --watch`는 짐작이 바뀐 것만으로는 새 줄을 찍지 않는다.
+- 알린 상태(`status`, `activity_told: true`)가 짐작보다 앞선다. 알린 때 앞에 있던 프로그램이 끝나거나 바뀌면 저절로 지워진다(셸에서 알린 것은 셸 앞에 다른 프로그램이 오면). `status STATE`만 주면 메모는 그대로이고, `--edited FILE`은 그 파일을 메모 `edited …`의 맨 앞에 더한다(트리 안이면 트리에서의 경로).
+- `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
+- `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(브랜치와 함께)을 찍는다. 없으면 아무것도 찍지 않는다.
+- `peers --changed`는 쉬지 않는(idle이 아닌) 세션만, 이 세션이 지난번 `peers`로 받은 것과 달라졌을 때만 찍는다. 에이전트의 hook에서 프롬프트마다 부르기 좋다.
 - `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 판으로 바뀌어도 이어 간다.
 
-Claude Code에서는 hooks에 `subline-terminal hook claude`를 걸면 상태와 최근에 고친 파일 셋(메모 `edited …`)을 저절로 알리고, 같은 레포에서 다른 세션이 일하고 있으면 그것을 Claude의 맥락에 넣는다. 시작할 때는 모두, 그 뒤로는 쉬지 않는 세션이 달라졌을 때만 알린다. `~/.claude/settings.json`:
+어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.
+
+Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 있다. hook의 JSON(stdin)을 읽어 위와 같이 한다(권한·질문을 기다릴 때 waiting, 세션이 끝나면 `status clear`). `~/.claude/settings.json`:
 
 ```json
 {

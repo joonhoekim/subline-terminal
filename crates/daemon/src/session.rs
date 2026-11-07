@@ -81,6 +81,8 @@ pub(crate) struct Session {
     pub(crate) tap: Arc<Mutex<bytes::Tap>>,
     /// What its program said it is doing, and the process group in front when it said it.
     pub(crate) status: Option<(Status, i32)>,
+    /// When it last rang or asked for a notification.
+    pub(crate) notified_ms: u64,
 }
 
 impl Session {
@@ -109,6 +111,7 @@ impl Session {
             front: None,
             tap,
             status: None,
+            notified_ms: 0,
         }
     }
 
@@ -126,6 +129,7 @@ impl Session {
             program: self.front.clone().filter(|_| self.ended.is_none()),
             id: self.id,
             status: self.status.as_ref().map(|(s, _)| s.clone()),
+            notified_ms: self.notified_ms,
         }
     }
 

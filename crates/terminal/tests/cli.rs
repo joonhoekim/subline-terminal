@@ -196,10 +196,11 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
     let hook = |id: Option<&str>, event: &str| hook_with(id, event, "");
-    let told = hook(Some(&idb), "UserPromptSubmit");
-    assert!(told.starts_with("subline-terminal: Other subline-terminal sessions work in this git working tree") && told.contains(&format!("a [id {ida}]")), "{told}");
-    assert_eq!(listed(&daemon, "b")["status"]["state"], "busy");
+    let told = hook(Some(&idb), "SessionStart");
+    assert!(told.starts_with("Other subline-terminal sessions work in this git working tree") && told.contains(&format!("a [id {ida}]")), "{told}");
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "idle");
     assert_eq!(hook(Some(&idb), "UserPromptSubmit"), "", "told once, until it changes");
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "busy");
     as_session(&ida, &["status", "idle"]).unwrap();
     assert_eq!(hook(Some(&idb), "UserPromptSubmit"), "", "a resting one is not told at each prompt");
     assert!(hook(Some(&idb), "SessionStart").contains(&format!("a [id {ida}], idle for")), "but when it starts");
@@ -210,16 +211,28 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     assert!(told.contains(&format!("a [id {ida}], busy for")) && told.contains("(edited src/x.rs)"), "{told}");
     assert_eq!(hook(Some(&idb), "Stop"), "");
     assert_eq!(listed(&daemon, "b")["status"]["state"], "idle");
+
+    // The same without Claude Code: any program's hooks can say as much.
+    as_session(&idb, &["status", "busy", "--edited", "y.rs"]).unwrap();
+    assert_eq!(listed(&daemon, "b")["status"]["note"], "edited src/y.rs", "from the tree, where it was said");
+    as_session(&idb, &["status", "idle"]).unwrap();
+    assert_eq!(listed(&daemon, "b")["status"]["note"], "edited src/y.rs", "the note stays without one");
+    as_session(&ida, &["status", "busy", "again"]).unwrap();
+    assert!(as_session(&idb, &["peers", "--changed"]).unwrap().contains("(again)"));
+    assert_eq!(as_session(&idb, &["peers", "--changed"]).unwrap(), "", "told already");
     assert_eq!(hook(None, "UserPromptSubmit"), "", "outside a session, nothing");
     hook(Some(&idb), "SessionEnd");
     assert_eq!(listed(&daemon, "b")["status"], serde_json::Value::Null);
 
-    // The status goes with the program in front when it was told.
-    daemon.run(&["send", "b", "sh -c 'echo started; sleep 30'\n"]).unwrap();
-    poll("sh in front", || {
+    // Saying nothing, a program that rang after it wrote is taken to wait.
+    hook(Some(&idb), "SessionEnd");
+    daemon.run(&["send", "b", "sh -c 'echo started; sleep 0.2; printf \"\\a\"; sleep 30'\n"]).unwrap();
+    poll("sh waiting by its bell", || {
         let b = listed(&daemon, "b");
-        if b["program"] == "sh" { Ok(()) } else { Err(b.to_string()) }
+        if b["program"] == "sh" && b["activity"] == "waiting" && b["activity_told"] == false { Ok(()) } else { Err(b.to_string()) }
     });
+
+    // The status goes with the program in front when it was told.
     as_session(&idb, &["status", "waiting"]).unwrap();
     assert_eq!(listed(&daemon, "b")["status"]["state"], "waiting");
     daemon.run(&["send", "b", "\u{3}"]).unwrap();

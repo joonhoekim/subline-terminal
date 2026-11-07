@@ -67,6 +67,31 @@ pub fn at_work(s: &SessionInfo) -> bool {
     s.ended.is_none() && (s.status.is_some() || s.program.as_deref().is_some_and(|p| AT_WORK.contains(&p)))
 }
 
+/// Output this recent is a program at work \[잠정\].
+const BUSY_MS: u64 = 3000;
+/// A bell or notification at most this long before the last output is still the last thing it
+/// did: a program draws its question, then rings.
+const RANG_MS: u64 = 1500;
+
+/// What it does, as it said, else as its terminal shows: a program writing is busy, one that
+/// rang or asked for a notification since it last wrote waits, any other idle (as is the shell
+/// at its prompt). Whether it said; none once ended.
+pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
+    if s.ended.is_some() {
+        return None;
+    }
+    if let Some(st) = &s.status {
+        return Some((st.state, true));
+    }
+    let guess = match s.program {
+        None => Activity::Idle,
+        Some(_) if s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
+        Some(_) if now.saturating_sub(s.active_ms) < BUSY_MS => Activity::Busy,
+        Some(_) => Activity::Idle,
+    };
+    Some((guess, false))
+}
+
 pub fn to_json(s: &SessionInfo) -> Value {
     let state = match (s.ended, s.attached) {
         (Some(_), _) => "ended",
@@ -74,6 +99,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         (None, _) => "attached",
     };
     let tree = tree_of(s);
+    let activity = activity(s, now_ms());
     json!({
         "id": s.id,
         "name": s.name,
@@ -85,11 +111,15 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "program": s.program,
         "tree": tree.as_ref().map(|t| t.root.to_string_lossy().into_owned()),
         "repo": tree.as_ref().map(|t| t.repo.to_string_lossy().into_owned()),
+        "branch": tree.as_ref().and_then(Tree::branch),
         "active_ms": s.active_ms,
         "used_ms": s.used_ms,
+        "notified_ms": s.notified_ms,
         "unseen": s.unseen,
         "bell": s.bell,
         "at_work": at_work(s),
+        "activity": activity.map(|(a, _)| a.word()),
+        "activity_told": activity.is_some_and(|(_, told)| told),
         "status": s.status.as_ref().map(|a| json!({ "state": a.state.word(), "note": a.note, "since_ms": a.since_ms })),
     })
 }
@@ -170,35 +200,71 @@ fn set_status(id: u64, status: Option<(Activity, String)>) -> Result<()> {
     sessions(&mut daemon).map(drop)
 }
 
-/// `status busy|idle|waiting [NOTE...]` or `status clear`.
+/// What `status` does to the note.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Note {
+    Keep,
+    Set(String),
+    /// A file written, as a path from `here`'s tree when it is in it.
+    Edited(String, PathBuf),
+}
+
+/// The status said, with the note it had.
+pub fn said(state: Activity, note: Note, old: &str) -> (Activity, String) {
+    let note = match note {
+        Note::Keep => old.to_owned(),
+        Note::Set(n) => n,
+        Note::Edited(file, here) => {
+            let path = Path::new(&file);
+            let path = if path.is_relative() { here.join(path) } else { path.to_owned() };
+            let shown = tree(&here).and_then(|t| path.strip_prefix(&t.root).ok().map(Path::to_owned)).unwrap_or(path);
+            note_with(old, &shown.to_string_lossy())
+        }
+    };
+    (state, note)
+}
+
+/// This session's status: `state` and its note changed so (none: said no more).
+fn set_own(list: &[SessionInfo], status: Option<(Activity, Note)>) -> Result<()> {
+    let id = own_id(list)?;
+    let old = list.iter().find(|s| s.id == id).and_then(|s| s.status.as_ref()).map(|s| s.note.as_str()).unwrap_or_default();
+    set_status(id, status.map(|(state, note)| said(state, note, old)))
+}
+
+/// `status busy|idle|waiting [NOTE...] [--edited FILE]` or `status clear`: without a note the
+/// one it had stays.
 pub fn status(words: &[&str]) -> Result<()> {
+    const STATES: &str = "busy, idle, waiting or clear";
     let status = match words {
         ["clear"] => None,
-        [state, note @ ..] => {
-            let state = Activity::from_word(state).ok_or_else(|| format!("not a state: {state} (busy, idle, waiting or clear)"))?;
-            Some((state, note.join(" ")))
+        [state, rest @ ..] => {
+            let state = Activity::from_word(state).ok_or_else(|| format!("not a state: {state} ({STATES})"))?;
+            let note = match rest {
+                [] => Note::Keep,
+                ["--edited", file] => Note::Edited(file.to_string(), std::env::current_dir()?),
+                ["--edited", ..] => return Err("--edited takes one file".into()),
+                note => Note::Set(note.join(" ")),
+            };
+            Some((state, note))
         }
-        [] => return Err("a state: busy, idle, waiting or clear".into()),
+        [] => return Err(format!("a state: {STATES}").into()),
     };
-    set_status(own_id(&all()?)?, status)
+    set_own(&all()?, status)
 }
 
 type Peers<'a> = (Vec<&'a SessionInfo>, Vec<(&'a SessionInfo, Tree)>);
 
 /// The other sessions at work in `here`'s working tree, and in the repository's other trees.
 pub fn peers<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path) -> Peers<'a> {
-    chosen(list, me, here, false)
+    chosen(list, me, here, None)
 }
 
-/// Not resting: it said nothing, or that it is busy or waits.
-fn active(s: &SessionInfo) -> bool {
-    s.status.as_ref().is_none_or(|st| st.state != Activity::Idle)
-}
-
-fn chosen<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path, only_active: bool) -> Peers<'a> {
+/// With `only_active` (now), those not resting.
+fn chosen<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path, only_active: Option<u64>) -> Peers<'a> {
     let Some(mine) = tree(here) else { return Default::default() };
+    let active = |s: &SessionInfo| only_active.is_none_or(|now| activity(s, now).is_some_and(|(a, _)| a != Activity::Idle));
     let (mut same, mut other) = (Vec::new(), Vec::new());
-    for s in list.iter().filter(|s| Some(s.id) != me && at_work(s) && (!only_active || active(s))) {
+    for s in list.iter().filter(|s| Some(s.id) != me && at_work(s) && active(s)) {
         match tree_of(s) {
             Some(t) if t.root == mine.root => same.push(s),
             Some(t) if t.repo == mine.repo => other.push((s, t)),
@@ -222,9 +288,10 @@ fn line(s: &SessionInfo, now: u64) -> String {
     if let Some(p) = &s.program {
         out += &format!(" {p}");
     }
-    match &s.status {
-        Some(a) => out += &format!(", {} for {}", a.state.word(), ago(a.since_ms, now)),
-        None => out += &format!(", last output {} ago", ago(s.active_ms, now)),
+    match (&s.status, activity(s, now)) {
+        (Some(st), _) => out += &format!(", {} for {}", st.state.word(), ago(st.since_ms, now)),
+        (None, Some((a, _))) => out += &format!(", {} by its output, last {} ago", a.word(), ago(s.active_ms, now)),
+        (None, None) => {}
     }
     if let Some(note) = s.status.as_ref().map(|a| &a.note).filter(|n| !n.is_empty()) {
         out += &format!(" ({note})");
@@ -263,63 +330,55 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-pub fn print_peers(json: bool) -> Result<()> {
+/// What was told of the sessions, to tell again only when it changes: no times in it.
+fn told_key((same, other): &Peers, now: u64) -> String {
+    same.iter()
+        .chain(other.iter().map(|(s, _)| s))
+        .map(|s| {
+            let a = activity(s, now).map_or("-", |(a, _)| a.word());
+            format!("{} {a} {}\n", s.id, s.status.as_ref().map_or("", |st| st.note.as_str()))
+        })
+        .collect()
+}
+
+/// The text `peers` prints in `here`; with `changed`, only of those not resting, and nothing
+/// unless they changed since this session was last told. What it tells is remembered for
+/// `changed` (beside the socket).
+pub fn peers_told(list: &[SessionInfo], here: &Path, changed: bool) -> String {
+    let now = now_ms();
+    let me = own_in(list);
+    let key = told_key(&chosen(list, me, here, Some(now)), now);
+    let told = me.and_then(|id| proto::socket_dir().ok().map(|d| d.join(format!("told-{id}"))));
+    let last = told.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
+    if let Some(f) = &told {
+        let _ = std::fs::write(f, &key);
+    }
+    match changed {
+        false => text_of(chosen(list, me, here, None), here, now),
+        true if last.as_deref() == Some(key.as_str()) => String::new(),
+        true => text_of(chosen(list, me, here, Some(now)), here, now),
+    }
+}
+
+/// `peers [--changed] [--json]`.
+pub fn print_peers(words: &[&str]) -> Result<()> {
     let list = all()?;
     let here = std::env::current_dir()?;
-    let me = own_in(&list);
-    if json {
-        let (same, other) = peers(&list, me, &here);
-        let value = json!({
-            "tree": tree(&here).map(|t| t.root.to_string_lossy().into_owned()),
-            "same_tree": same.into_iter().map(to_json).collect::<Vec<_>>(),
-            "other_trees": other.into_iter().map(|(s, _)| to_json(s)).collect::<Vec<_>>(),
-        });
-        println!("{value}");
-    } else {
-        print!("{}", peers_text(&list, me, &here, now_ms()));
+    match words {
+        [] => print!("{}", peers_told(&list, &here, false)),
+        ["--changed"] => print!("{}", peers_told(&list, &here, true)),
+        ["--json"] => {
+            let (same, other) = peers(&list, own_in(&list), &here);
+            let value = json!({
+                "tree": tree(&here).map(|t| t.root.to_string_lossy().into_owned()),
+                "same_tree": same.into_iter().map(to_json).collect::<Vec<_>>(),
+                "other_trees": other.into_iter().map(|(s, _)| to_json(s)).collect::<Vec<_>>(),
+            });
+            println!("{value}");
+        }
+        _ => return Err("peers [--changed | --json]".into()),
     }
     Ok(())
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Tell {
-    No,
-    /// Every other session at work, idle ones too.
-    All,
-    /// Those not resting, when they changed since last told.
-    Changed,
-}
-
-/// What a Claude Code hook event says of it.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Hook {
-    /// Its new status (`Some(None)` to say nothing again).
-    pub status: Option<Option<Activity>>,
-    pub tell: Tell,
-    /// A file it just wrote.
-    pub edited: Option<String>,
-}
-
-const WRITING: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit"];
-
-pub fn hook_event(input: &Value) -> Hook {
-    let (status, tell) = match input["hook_event_name"].as_str().unwrap_or_default() {
-        "SessionStart" => (Some(Some(Activity::Idle)), Tell::All),
-        "UserPromptSubmit" => (Some(Some(Activity::Busy)), Tell::Changed),
-        "PostToolUse" => (Some(Some(Activity::Busy)), Tell::No),
-        "Stop" => (Some(Some(Activity::Idle)), Tell::No),
-        "Notification" => match input["notification_type"].as_str() {
-            Some("idle_prompt") => (Some(Some(Activity::Idle)), Tell::No),
-            Some("permission_prompt" | "elicitation_dialog") | None => (Some(Some(Activity::Waiting)), Tell::No),
-            Some(_) => (None, Tell::No),
-        },
-        "SessionEnd" => (Some(None), Tell::No),
-        _ => (None, Tell::No),
-    };
-    let writing = input["tool_name"].as_str().is_some_and(|t| WRITING.contains(&t));
-    let tool = &input["tool_input"];
-    let edited = writing.then(|| tool["file_path"].as_str().or(tool["notebook_path"].as_str())).flatten().map(str::to_owned);
-    Hook { status, tell, edited }
 }
 
 const EDITED: &str = "edited ";
@@ -333,61 +392,57 @@ pub fn note_with(note: &str, file: &str) -> String {
     format!("{EDITED}{}", files.join(", "))
 }
 
-/// What was told of the sessions, to tell again only when it changes: no times in it.
-fn told_key((same, other): &Peers) -> String {
-    same.iter()
-        .chain(other.iter().map(|(s, _)| s))
-        .map(|s| {
-            let st = s.status.as_ref();
-            format!("{} {} {}\n", s.id, st.map_or("-", |st| st.state.word()), st.map_or("", |st| st.note.as_str()))
-        })
-        .collect()
+/// What a Claude Code hook event is, in the commands any program can use: `status` (`Some(None)`
+/// for `status clear`), and `peers` (`Some(true)` for `--changed`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Hook {
+    pub status: Option<Option<(Activity, Note)>>,
+    pub peers: Option<bool>,
 }
 
-/// `hook claude`, for Claude Code's hooks: the event on stdin. Outside a session, or with no
-/// daemon, nothing; it never fails, which would stop the agent.
+const WRITING: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit"];
+
+pub fn claude_event(input: &Value, here: &Path) -> Hook {
+    let tool = &input["tool_input"];
+    let written = input["tool_name"].as_str().filter(|t| WRITING.contains(t)).and(tool["file_path"].as_str().or(tool["notebook_path"].as_str()));
+    let status = |state, note| Some(Some((state, note)));
+    let (status, peers) = match input["hook_event_name"].as_str().unwrap_or_default() {
+        "SessionStart" => (status(Activity::Idle, Note::Set(String::new())), Some(false)),
+        "UserPromptSubmit" => (status(Activity::Busy, Note::Keep), Some(true)),
+        "PostToolUse" => match written {
+            Some(file) => (status(Activity::Busy, Note::Edited(file.to_owned(), here.to_owned())), None),
+            None => (status(Activity::Busy, Note::Keep), None),
+        },
+        "Stop" => (status(Activity::Idle, Note::Keep), None),
+        "Notification" => match input["notification_type"].as_str() {
+            Some("idle_prompt") => (status(Activity::Idle, Note::Keep), None),
+            Some("permission_prompt" | "elicitation_dialog") | None => (status(Activity::Waiting, Note::Keep), None),
+            Some(_) => (None, None),
+        },
+        "SessionEnd" => (Some(None), None),
+        _ => (None, None),
+    };
+    Hook { status, peers }
+}
+
+/// `hook claude`, for Claude Code's hooks: the event on stdin, done as `status` and `peers`
+/// would. Outside a session, or with no daemon, nothing; it never fails, which would stop the
+/// agent.
 pub fn claude_hook() {
     if proto::own_session().is_none() && std::env::var_os("SUBLINE_TERMINAL_SESSION").is_none() {
         return;
     }
     let Ok(list) = all() else { return };
-    let Some(id) = own_in(&list) else { return };
     let mut text = String::new();
     let _ = std::io::stdin().read_to_string(&mut text);
     let input: Value = serde_json::from_str(&text).unwrap_or_default();
     let here = input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
-    let hook = hook_event(&input);
+    let hook = claude_event(&input, &here);
     if let Some(status) = hook.status {
-        let old = list.iter().find(|s| s.id == id).and_then(|s| s.status.as_ref()).map(|s| s.note.clone()).unwrap_or_default();
-        let note = match (&hook.edited, hook.tell == Tell::All) {
-            (_, true) => String::new(),
-            (Some(file), _) => {
-                let root = tree(&here).map(|t| t.root);
-                let path = Path::new(file);
-                let shown = root.and_then(|r| path.strip_prefix(r).ok().map(Path::to_owned)).unwrap_or_else(|| path.to_owned());
-                note_with(&old, &shown.to_string_lossy())
-            }
-            (None, _) => old,
-        };
-        let _ = set_status(id, status.map(|s| (s, note)));
+        let _ = set_own(&list, status);
     }
-    if hook.tell == Tell::No {
-        return;
-    }
-    let Ok(list) = all() else { return };
-    let told = proto::socket_dir().map(|d| d.join(format!("told-{id}")));
-    let key = told_key(&chosen(&list, Some(id), &here, true));
-    let last = told.as_ref().ok().and_then(|f| std::fs::read_to_string(f).ok());
-    if let Ok(f) = &told {
-        let _ = std::fs::write(f, &key);
-    }
-    let text = match hook.tell {
-        Tell::All => text_of(chosen(&list, Some(id), &here, false), &here, now_ms()),
-        _ if last.as_deref() == Some(key.as_str()) => return,
-        _ => text_of(chosen(&list, Some(id), &here, true), &here, now_ms()),
-    };
-    if !text.is_empty() {
-        print!("subline-terminal: {text}");
+    if let (Some(changed), Ok(list)) = (hook.peers, all()) {
+        print!("{}", peers_told(&list, &here, changed));
     }
 }
 
@@ -426,6 +481,7 @@ mod tests {
             program: program.map(str::to_owned),
             id,
             status: status.map(|state| Status { state, note: String::new(), since_ms: 0 }),
+            notified_ms: 0,
         }
     }
 
@@ -461,27 +517,56 @@ mod tests {
         assert_eq!(other.iter().map(|(s, _)| s.id).collect::<Vec<_>>(), [5]);
         let text = peers_text(&list, Some(1), &dir.join("main"), 90_000);
         assert!(text.contains("s2 [id 2] node, idle for 1m"), "{text}");
-        assert!(text.contains(&format!("s5 [id 5] claude, last output 1m ago in {}", dir.join("wt").display())), "{text}");
+        assert!(text.contains(&format!("s5 [id 5] claude, idle by its output, last 1m ago in {}", dir.join("wt").display())), "{text}");
         assert_eq!(peers_text(&list, Some(1), &dir, 0), "", "outside a tree, none");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn claude_codes_hook_events_say_what_it_does() {
-        let event = |v: Value| hook_event(&v);
-        let hook = |status, tell| Hook { status, tell, edited: None };
-        assert_eq!(event(json!({ "hook_event_name": "SessionStart" })), hook(Some(Some(Activity::Idle)), Tell::All));
-        assert_eq!(event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })), hook(Some(Some(Activity::Busy)), Tell::Changed));
-        assert_eq!(event(json!({ "hook_event_name": "Stop" })), hook(Some(Some(Activity::Idle)), Tell::No));
-        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt" })).status, Some(Some(Activity::Waiting)));
-        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt" })).status, Some(Some(Activity::Idle)));
+    fn claude_codes_hook_events_are_the_commands_any_program_has() {
+        let here = Path::new("/r");
+        let event = |v: Value| claude_event(&v, here);
+        let status = |state, note| Some(Some((state, note)));
+        assert_eq!(event(json!({ "hook_event_name": "SessionStart" })), Hook { status: status(Activity::Idle, Note::Set(String::new())), peers: Some(false) });
+        assert_eq!(event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })), Hook { status: status(Activity::Busy, Note::Keep), peers: Some(true) });
+        assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Idle, Note::Keep), peers: None });
+        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt" })).status, status(Activity::Waiting, Note::Keep));
+        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt" })).status, status(Activity::Idle, Note::Keep));
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "auth_success" })).status, None);
         assert_eq!(event(json!({ "hook_event_name": "SessionEnd" })).status, Some(None));
-        assert_eq!(event(json!({})), hook(None, Tell::No));
+        assert_eq!(event(json!({})), Hook { status: None, peers: None });
         let edit = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": { "file_path": "/r/a.rs" } });
-        assert_eq!(event(edit).edited.as_deref(), Some("/r/a.rs"));
+        assert_eq!(event(edit).status, status(Activity::Busy, Note::Edited("/r/a.rs".into(), here.into())));
         let read = json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": { "file_path": "/r/a.rs" } });
-        assert_eq!(event(read).edited, None, "only what writes");
+        assert_eq!(event(read).status, status(Activity::Busy, Note::Keep), "only what writes");
+    }
+
+    #[test]
+    fn what_a_program_does_is_guessed_from_its_terminal_when_it_says_nothing() {
+        let dir = scratch("guess");
+        let at = |program: Option<&str>, active_ms, notified_ms| SessionInfo { active_ms, notified_ms, ..session(1, &dir, program, None) };
+        let now = 100_000;
+        assert_eq!(activity(&at(None, now, 0), now), Some((Activity::Idle, false)), "the shell at its prompt");
+        assert_eq!(activity(&at(Some("codex"), now - 1000, 0), now), Some((Activity::Busy, false)), "writing");
+        assert_eq!(activity(&at(Some("codex"), now - 10_000, 0), now), Some((Activity::Idle, false)), "quiet");
+        assert_eq!(activity(&at(Some("codex"), now - 10_000, now - 10_500), now), Some((Activity::Waiting, false)), "rang after its question");
+        assert_eq!(activity(&at(Some("codex"), now - 1000, now - 10_000), now), Some((Activity::Busy, false)), "wrote since it rang");
+        let told = session(1, &dir, Some("codex"), Some(Activity::Idle));
+        assert_eq!(activity(&SessionInfo { active_ms: now, ..told }, now), Some((Activity::Idle, true)), "what it said wins");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_status_keeps_its_note_sets_it_or_adds_a_file_from_its_tree() {
+        let dir = scratch("said");
+        repo(&dir);
+        let main = dir.join("main");
+        assert_eq!(said(Activity::Busy, Note::Keep, "x"), (Activity::Busy, "x".into()));
+        assert_eq!(said(Activity::Idle, Note::Set("y".into()), "x").1, "y");
+        assert_eq!(said(Activity::Busy, Note::Edited("src/a.rs".into(), main.join("src")), "").1, "edited src/src/a.rs", "relative to where it was said");
+        assert_eq!(said(Activity::Busy, Note::Edited(main.join("b.rs").to_string_lossy().into(), main.clone()), "edited a.rs").1, "edited b.rs, a.rs");
+        assert_eq!(said(Activity::Busy, Note::Edited("/elsewhere/c.rs".into(), main), "").1, "edited /elsewhere/c.rs");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

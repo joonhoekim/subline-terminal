@@ -497,8 +497,10 @@ impl Daemon {
         let event = match event {
             Ev::Term(event) => event,
             Ev::Found(notes::Found::Notify(title, body)) => {
+                s.notified_ms = now_ms();
+                let name = s.name.clone();
+                self.list_changed();
                 if attached == 0 {
-                    let name = s.name.clone();
                     for c in self.clients.values().filter(|c| c.subscribed) {
                         let _ = c.out.send(Notice::Elsewhere { name: name.clone(), title: title.clone(), body: body.clone() });
                     }
@@ -537,10 +539,14 @@ impl Daemon {
                 self.list_changed();
             }
             Event::Bell if attached == 0 => {
-                s.bell = true;
+                (s.bell, s.notified_ms) = (true, now_ms());
                 self.list_changed();
             }
-            Event::Bell => self.tell_owner(id, Notice::Bell),
+            Event::Bell => {
+                s.notified_ms = now_ms();
+                self.tell_owner(id, Notice::Bell);
+                self.list_changed();
+            }
             Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_) if !answers => {}
             Event::PtyWrite(text) => s.send(Msg::Input(text.into_bytes().into())),
             Event::ColorRequest(index, format) => {
