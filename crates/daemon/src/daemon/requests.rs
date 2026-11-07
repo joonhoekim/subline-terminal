@@ -6,7 +6,7 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{lines, pty, screen};
+use crate::{lines, pty, screen, session::now_ms};
 
 impl Daemon {
     pub(crate) fn handle(&mut self, client: u64, request: Request) {
@@ -157,6 +157,15 @@ impl Daemon {
                     self.reply(client, Notice::CommandOutput(text));
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
+            },
+            Request::SetStatus { id, status } => match self.session_mut(id) {
+                Some(s) if s.ended.is_none() => {
+                    s.look_in_front();
+                    let group = s.front_group;
+                    s.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now_ms() }, group));
+                    self.list_changed();
+                }
+                _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
             },
             Request::Peek { name, offset, rows } => {
                 let screen = self

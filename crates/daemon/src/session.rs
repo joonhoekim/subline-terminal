@@ -13,7 +13,7 @@ use alacritty_terminal::{
     term::test::TermSize,
     vte::ansi::{Processor, StdSyncHandler},
 };
-use subline_terminal_proto::{self as proto, SessionInfo, Size};
+use subline_terminal_proto::{self as proto, SessionInfo, Status, Size};
 
 use crate::{
     bytes, dump,
@@ -79,6 +79,8 @@ pub(crate) struct Session {
     pub(crate) front: Option<String>,
     /// The clients that take its output as bytes.
     pub(crate) tap: Arc<Mutex<bytes::Tap>>,
+    /// What its program said it is doing, and the process group in front when it said it.
+    pub(crate) status: Option<(Status, i32)>,
 }
 
 impl Session {
@@ -106,6 +108,7 @@ impl Session {
             front_group: 0,
             front: None,
             tap,
+            status: None,
         }
     }
 
@@ -121,6 +124,8 @@ impl Session {
             bell: self.bell,
             cwd: self.folder().map(|p| p.to_string_lossy().into_owned()),
             program: self.front.clone().filter(|_| self.ended.is_none()),
+            id: self.id,
+            status: self.status.as_ref().map(|(s, _)| s.clone()),
         }
     }
 
@@ -129,15 +134,17 @@ impl Session {
         self.cwd.clone().or_else(|| self.ended.is_none().then(|| pty::cwd_of(self.pid)).flatten())
     }
 
-    /// Looks at who is in front again: whether another program is.
+    /// Looks at who is in front again: whether another program is. A status goes with the
+    /// program that was in front when it was said.
     pub(crate) fn look_in_front(&mut self) -> bool {
         let group = pty::front_group(self.fd);
         if self.ended.is_some() || group == self.front_group {
             return false;
         }
         self.front_group = group;
+        let gone = self.status.take_if(|(_, g)| *g != group).is_some();
         let front = pty::front_of(group, self.pid);
-        std::mem::replace(&mut self.front, front.clone()) != front
+        std::mem::replace(&mut self.front, front.clone()) != front || gone
     }
 
     pub(crate) fn resize(&mut self, size: Size) {

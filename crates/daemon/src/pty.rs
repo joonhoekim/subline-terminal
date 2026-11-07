@@ -61,13 +61,14 @@ pub fn set_cloexec(fd: RawFd, on: bool) {
 impl Pty {
     /// The shell the client's settings ask for (`proto::SHELL_VAR`), else `$SHELL` (else the
     /// login shell, else /bin/sh), on a new PTY, in `cwd` when it is a folder, for session
-    /// `name`, with `env` (the asking client's; none: the daemon's own); bash given no arguments
-    /// with the terminal's integration after the user's own start. With `program` (a program and
-    /// its arguments), that instead of the shell.
+    /// `name` (number `id`), with `env` (the asking client's; none: the daemon's own); bash
+    /// given no arguments with the terminal's integration after the user's own start. With
+    /// `program` (a program and its arguments), that instead of the shell.
     pub fn spawn(
         size: WindowSize,
         cwd: Option<&Path>,
         name: &str,
+        id: u64,
         env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>,
         program: Option<&[String]>,
     ) -> io::Result<Self> {
@@ -123,7 +124,7 @@ impl Pty {
         if let Some(bin) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("subline-terminal"))).filter(|b| b.is_file()) {
             command.env("SUBLINE_TERMINAL_BIN", bin);
         }
-        command.env("SUBLINE_TERMINAL_SESSION", name);
+        command.env("SUBLINE_TERMINAL_SESSION", name).env(subline_terminal_proto::ID_VAR, id.to_string());
         command
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))

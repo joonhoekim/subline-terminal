@@ -31,6 +31,7 @@ mod scroll;
 mod scrollbar;
 mod selection;
 mod settings;
+mod status;
 mod tui;
 mod view;
 #[cfg(windows)]
@@ -260,7 +261,7 @@ fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     Ok(command.status.unwrap_or(0))
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls | kill NAME | send NAME TEXT | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting [NOTE] | status clear | peers [--json] | hook claude | kill NAME | send NAME TEXT | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -323,6 +324,16 @@ fn main() {
         ["attach", "--here", name] => here::run(name, false).map(|code| std::process::exit(code)),
         ["attach", "--here", "--create", name] => here::run(name, true).map(|code| std::process::exit(code)),
         ["ls"] => list(),
+        ["ls", "--json"] => status::list_json(),
+        ["ls", "--watch"] => status::watch(),
+        ["self"] => status::own(),
+        ["status", words @ ..] => status::status(words),
+        ["peers"] => status::print_peers(false),
+        ["peers", "--json"] => status::print_peers(true),
+        ["hook", "claude"] => {
+            status::claude_hook();
+            Ok(())
+        }
         ["kill", name] => kill(name),
         ["send", name, text] => send(name, text),
         ["capture", name] => capture(name, None),

@@ -56,7 +56,9 @@ impl Daemon {
             .env("SUBLINE_TERMINAL_SOCKET", self.dir.join("sock"))
             .env("XDG_CONFIG_HOME", &self.dir)
             .env("SUBLINE_TERMINALD", &self.program)
-            .env("SHELL", shell());
+            .env("SHELL", shell())
+            .env_remove("SUBLINE_TERMINAL_ID")
+            .env_remove("SUBLINE_TERMINAL_SESSION");
         command
     }
 }
@@ -121,6 +123,100 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     daemon.run(&["send", "s", "\u{3}exit 3\n"]).unwrap();
     let ended = wait_err(&daemon, &["exec", "s", "--", "true"], "has ended");
     assert!(ended.contains("s has ended"), "{ended}");
+}
+
+/// `ls --json`'s session `name`.
+#[cfg(unix)]
+fn listed(daemon: &Daemon, name: &str) -> serde_json::Value {
+    let list: serde_json::Value = serde_json::from_str(&daemon.run(&["ls", "--json"]).unwrap()).unwrap();
+    list.as_array().unwrap().iter().find(|s| s["name"] == name).cloned().unwrap_or_else(|| panic!("no {name} in {list}"))
+}
+
+#[cfg(unix)]
+#[test]
+fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
+    use std::io::{BufRead, Write};
+
+    let daemon = Daemon::start("status");
+    let repo = daemon.dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    for name in ["a", "b"] {
+        let made = output(daemon.command(&["new", "-d", name]).current_dir(&repo).env("SHELL", bash()).env("HOME", &daemon.dir));
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    }
+    let (a, b) = (listed(&daemon, "a"), listed(&daemon, "b"));
+    let id = |s: &serde_json::Value| s["id"].as_u64().unwrap().to_string();
+    let (ida, idb) = (id(&a), id(&b));
+    assert_ne!(ida, idb);
+    assert_eq!(a["tree"], repo.canonicalize().unwrap().to_string_lossy().as_ref());
+    assert_eq!((a["at_work"].clone(), a["status"].clone()), (false.into(), serde_json::Value::Null));
+    let echoed = output(&mut daemon.command(&["exec", "a", "--", "echo $SUBLINE_TERMINAL_ID"]));
+    assert_eq!(String::from_utf8_lossy(&echoed.stdout).trim(), ida, "the session's number in it");
+
+    let as_session = |id: &str, args: &[&str]| {
+        let out = output(daemon.command(args).current_dir(repo.join("src")).env("SUBLINE_TERMINAL_ID", id));
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
+    };
+    let mut watch = daemon.command(&["ls", "--watch"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut lines = std::io::BufReader::new(watch.stdout.take().unwrap()).lines();
+    assert!(lines.next().unwrap().unwrap().contains("\"name\":\"a\""));
+
+    as_session(&ida, &["status", "busy", "refactoring", "auth"]).unwrap();
+    let a = listed(&daemon, "a");
+    assert_eq!((a["status"]["state"].as_str(), a["status"]["note"].as_str(), a["at_work"].as_bool()), (Some("busy"), Some("refactoring auth"), Some(true)));
+    let seen = lines.find(|l| l.as_ref().unwrap().contains("refactoring auth"));
+    assert!(seen.is_some(), "the watch saw it");
+    let _ = watch.kill();
+    let _ = watch.wait();
+
+    let peers = as_session(&idb, &["peers"]).unwrap();
+    assert!(peers.contains("this git working tree") && peers.contains(&format!("a [id {ida}], busy for")) && peers.contains("(refactoring auth)"), "{peers}");
+    assert_eq!(as_session(&ida, &["peers"]).unwrap(), "", "not itself");
+    let own = as_session(&idb, &["self"]).unwrap();
+    assert!(own.contains("\"name\":\"b\""), "{own}");
+    let by_name = output(daemon.command(&["self"]).env("SUBLINE_TERMINAL_SESSION", "a"));
+    assert!(String::from_utf8_lossy(&by_name.stdout).contains(&format!("\"id\":{ida}")), "a session older than its number, by its name");
+    assert!(daemon.run(&["self"]).unwrap_err().contains("not in a subline-terminal session"));
+    assert!(as_session("999", &["status", "idle"]).unwrap_err().contains("no running session 999"));
+    assert!(as_session(&ida, &["status", "sleepy"]).unwrap_err().contains("not a state"));
+
+    // Claude Code's hooks: the other sessions at work into the prompt's context, its own status told.
+    let hook = |id: Option<&str>, event: &str| {
+        let mut command = daemon.command(&["hook", "claude"]);
+        command.current_dir(&repo).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        if let Some(id) = id {
+            command.env("SUBLINE_TERMINAL_ID", id);
+        }
+        let mut child = command.spawn().unwrap();
+        write!(child.stdin.take().unwrap(), "{{\"hook_event_name\":\"{event}\",\"cwd\":{:?}}}", repo.to_string_lossy()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let told = hook(Some(&idb), "UserPromptSubmit");
+    assert!(told.starts_with("subline-terminal: Other subline-terminal sessions work in this git working tree") && told.contains(&format!("a [id {ida}]")), "{told}");
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "busy");
+    assert_eq!(hook(Some(&idb), "Stop"), "");
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "idle");
+    assert_eq!(hook(None, "UserPromptSubmit"), "", "outside a session, nothing");
+    hook(Some(&idb), "SessionEnd");
+    assert_eq!(listed(&daemon, "b")["status"], serde_json::Value::Null);
+
+    // The status goes with the program in front when it was told.
+    daemon.run(&["send", "b", "sh -c 'echo started; sleep 30'\n"]).unwrap();
+    poll("sh in front", || {
+        let b = listed(&daemon, "b");
+        if b["program"] == "sh" { Ok(()) } else { Err(b.to_string()) }
+    });
+    as_session(&idb, &["status", "waiting"]).unwrap();
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "waiting");
+    daemon.run(&["send", "b", "\u{3}"]).unwrap();
+    poll("the status gone with sh", || {
+        let b = listed(&daemon, "b");
+        if b["status"].is_null() && b["program"].is_null() { Ok(()) } else { Err(b.to_string()) }
+    });
 }
 
 /// The error of `subline-terminal ARGS` once it says `what`, tried for up to 10 s.

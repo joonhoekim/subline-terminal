@@ -129,6 +129,12 @@ pub enum Request {
         name: String,
         below: usize,
     },
+    /// What the program in session `id` (its [`SessionInfo::id`]) says it is doing, or nothing
+    /// to say again; the session forgets it once another program comes in front.
+    SetStatus {
+        id: u64,
+        status: Option<(Activity, String)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -343,6 +349,40 @@ pub struct SessionInfo {
     /// The folder its shell is in, and the program in front of the shell while one runs.
     pub cwd: Option<String>,
     pub program: Option<String>,
+    /// The daemon's number for it, which a rename leaves (`$SUBLINE_TERMINAL_ID` in it).
+    pub id: u64,
+    /// What its program last said it is doing ([`Request::SetStatus`]).
+    pub status: Option<Status>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub state: Activity,
+    pub note: String,
+    /// Milliseconds since the Unix epoch it was said.
+    pub since_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Activity {
+    Busy,
+    Idle,
+    /// For a person: a permission asked, a question.
+    Waiting,
+}
+
+impl Activity {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Busy => "busy",
+            Self::Idle => "idle",
+            Self::Waiting => "waiting",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<Self> {
+        [Self::Busy, Self::Idle, Self::Waiting].into_iter().find(|s| s.word() == word)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

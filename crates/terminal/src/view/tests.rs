@@ -297,7 +297,7 @@ fn clearing_the_history_asks_the_daemon_and_goes_back_to_the_live_screen() {
 }
 
 fn info(name: &str) -> proto::SessionInfo {
-    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None }
+    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None, id: 0, status: None }
 }
 
 /// A session `s` attached beside the list, which has `s` and `names` in it.

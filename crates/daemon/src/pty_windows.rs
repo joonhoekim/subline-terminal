@@ -48,7 +48,7 @@ impl Pty {
     /// none: the daemon's own); bash and PowerShell given no arguments with the terminal's
     /// integration after the user's own start. With `program` (a program and its arguments),
     /// that instead of the shell.
-    pub fn spawn(size: WindowSize, cwd: Option<&Path>, name: &str, env: Option<&Vars>, program: Option<&[String]>) -> io::Result<Self> {
+    pub fn spawn(size: WindowSize, cwd: Option<&Path>, name: &str, id: u64, env: Option<&Vars>, program: Option<&[String]>) -> io::Result<Self> {
         let mut vars: Vec<(OsString, OsString)> = env.map_or_else(|| std::env::vars_os().collect(), <[_]>::to_vec);
         let var = |vars: &Vars, key: &str| vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.clone());
         let path = var(&vars, "PATH");
@@ -76,6 +76,7 @@ impl Pty {
         // The client's own folder as MSYS gave it (`C:/x`), which bash would keep.
         vars.retain(|(k, _)| !k.eq_ignore_ascii_case("PWD"));
         set(&mut vars, "SUBLINE_TERMINAL_SESSION", name.into());
+        set(&mut vars, subline_terminal_proto::ID_VAR, id.to_string().into());
         set(&mut vars, "TERM", "xterm-256color".into());
         set(&mut vars, "COLORTERM", "truecolor".into());
         set(&mut vars, "TERM_PROGRAM", "subline-terminal".into());

@@ -188,8 +188,8 @@ impl Daemon {
         env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>,
         program: Option<&[String]>,
     ) -> io::Result<u64> {
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, env, program)?;
         let id = self.next;
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id, env, program)?;
         self.next += 1;
         let (pid, fd) = (pty.pid(), pty.fd());
         let term = self.term(id, size);
@@ -230,6 +230,11 @@ impl Daemon {
                 })
                 .collect(),
             extras: self.sessions.iter().map(|s| upgrade::SavedExtra { id: s.id, used_ms: s.used_ms, seen_ms: s.seen_ms, bell: s.bell }).collect(),
+            statuses: self
+                .sessions
+                .iter()
+                .filter_map(|s| s.status.as_ref().map(|(status, group)| upgrade::SavedStatus { id: s.id, status: status.clone(), group: *group }))
+                .collect(),
         };
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
@@ -270,6 +275,7 @@ impl Daemon {
             session.used_ms = extra.as_ref().map_or(v.active_ms, |e| e.used_ms);
             session.seen_ms = extra.as_ref().map_or(v.active_ms, |e| e.seen_ms);
             session.bell = extra.as_ref().is_some_and(|e| e.bell);
+            session.status = saved.statuses.iter().find(|a| a.id == v.id).map(|a| (a.status.clone(), a.group));
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);
@@ -558,6 +564,7 @@ impl Daemon {
             Event::ChildExit(status) => {
                 let code = status.code();
                 s.ended = Some(code);
+                s.status = None;
                 dirty.insert(id);
                 self.tell_attached(id, Notice::Exited { code });
                 self.list_changed();

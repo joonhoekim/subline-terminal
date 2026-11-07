@@ -600,6 +600,21 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - macOS·Windows에서: 세 창의 시작(설정 읽기, `Start::Chosen`, `lang::set`; macOS만 `set_shell`), `listen`·`spawn`, probe의 리스너가 세 벌이다. `main.rs`의 `cfg_attr(not(linux), allow(dead_code))`를 걷고 드러나는 것을 정리한다. macOS의 Metal은 그릴 때마다 buffer를 새로 만든다.
 - 하지 않은 것: `(x, y, w, h)` 대신 `Rect`(세 렌더러가 읽는 `Label.rect`라 mac·Windows에서 함께), view의 위치 리셋 하나로(세 곳이 서로 다른 것을 일부러 리셋한다), 업그레이드 상태의 `Size` 떼기.
 
+## 세션의 현황 (2026-11-07, 프로토콜 20)
+
+[아이디어](#세션의-현황을-에이전트에게)의 1~3단계. 세션 안의 프로그램이 다른 세션을 알고, 같은 작업 트리에서 일하는 다른 세션을 알아챈다. 짓는 중에 사람: "이거 agent라는 말을 명시할 필요가 있을까? 작성되고 있는 모습을 보니, 범용 프로토콜로도 충분히 가치가 있어보이는데.." 그래서 프로토콜과 명령은 "세션의 상태"(`Status`, `status`)로 두고, Claude Code에 기대는 것은 `hook claude` 하나다.
+
+- 1단계, 기계가 읽는 현황: `ls --json`(배열), `ls --watch`(바뀔 때마다 한 줄, `Subscribe`, 데몬이 갈아타도 다시 붙는다), `self`(나를 부른 세션). `SessionInfo`의 모든 것에 더해 git 작업 트리(`tree`)와 그 레포의 git 폴더(`repo`, linked worktree면 본 레포의 것). 이 둘은 CLI가 폴더에서 위로 올라가며 찾는다(데몬은 git을 모른다).
+- 세션마다 바뀌지 않는 id: 데몬의 세션 번호(갈아타기에서 이어진다)를 `SessionInfo.id`와 세션 환경의 `$SUBLINE_TERMINAL_ID`로 준다. `$SUBLINE_TERMINAL_SESSION`은 만들 때의 이름이라 이름을 바꾸면 틀린다.
+- 2단계, 스스로 알리기: `status busy|idle|waiting [NOTE]`, `status clear`(`Request::SetStatus`). 데몬은 상태와 그때 앞에 있던 프로세스 그룹을 기억하고, 앞의 그룹이 바뀌거나(알린 프로그램이 끝남) 프로그램이 끝나면 지운다. 갈아타기에 넘긴다(`Saved.statuses`).
+- Claude Code: `hook claude` 하나를 hooks에 건다. stdin의 `hook_event_name`으로 SessionStart·Stop → idle, UserPromptSubmit·PostToolUse → busy, Notification(권한·질문) → waiting, SessionEnd → 지움. 세션 밖(`$SUBLINE_TERMINAL_ID` 없음)에서는 아무것도 안 하고, 늘 0으로 끝난다(hook이 에이전트를 막지 않게).
+- 대비책 \[잠정\]: 상태를 알리지 않아도 앞의 프로그램이 `claude`, `codex`, `gemini`, `aider`, `opencode`면 일하는 세션으로 본다(`at_work`). `node`는 넣지 않는다.
+- 3단계, 충돌 인지: `peers [--json]`. 일하는 다른 세션 중 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것. `hook claude`는 SessionStart와 UserPromptSubmit에서 이것을 찍어 Claude의 맥락에 넣는다. 다른 세션이 없으면 아무것도 찍지 않는다 \[잠정\]: 있는 동안은 프롬프트마다 다시 찍는다.
+- 창(사이드바·상단바)에 상태를 보이는 것은 아직 하지 않는다.
+- 시험: 단위(`status.rs`: 작업 트리·worktree, peers, hook 이벤트, JSON), CLI(`tests/cli.rs`: 실제 데몬에서 id, 상태, watch, peers, hook, 앞의 프로그램이 바뀌면 상태가 지워짐), 갈아타기의 옛 상태 읽기(`upgrade.rs`).
+
+기기에서 확인할 것: 태블릿의 Claude Code에 hooks를 걸고, 같은 레포에서 두 세션을 띄워 한쪽에 프롬프트를 넣으면 다른 쪽의 존재가 맥락에 들어가는지(Claude에게 물어 본다), `ls --json`의 `status`가 일할 때 busy, 끝나면 idle, 권한을 물을 때 waiting인지.
+
 ## 아이디어 (2026-11-06)
 
 사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 짓지 않는다.
@@ -608,17 +623,9 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 사람: "각 세션 현황을 subline-terminal 이 제공할 수 있게 한다. claude code cli 와 같은 agent cli 를 위한 것으로, 각 세션간 통신할 수 있도록 하고, 하네스 구성을 위한 준비의 일환이다. 하네스로 쓰지 않더라도, 충돌할 수 있는 병행 세션의 존재를 인지할 수 있게 돕는다."
 
-있는 것(출발점):
-- `ls`: 이름, 상태(attached/detached/ended와 종료 코드), 제목. 데몬은 그보다 많이 안다(`SessionInfo`의 폴더 `cwd`, 앞에 있는 프로그램 `program`, 마지막 출력 `active_ms`, 마지막으로 쓴 때 `used_ms`, 안 본 출력, 벨). 지금 `ls`는 앞의 셋만 찍는다.
-- 다른 세션 읽기·쓰기: `capture`, `history`, `exec`, `send`([다른 프로그램이 세션을 읽고 쓰기](#다른-프로그램이-세션을-읽고-쓰기-2026-10-31-프로토콜-19)).
-- 자기 자신: 세션 안의 프로그램은 `$SUBLINE_TERMINAL_SESSION`으로 제 세션의 이름을 안다.
+2026-11-07 구체화. 네 단계(현황 읽기, 스스로 알리기, 충돌 인지, 세션 사이의 메시지)를 냈고, 사람: "그 구체안 괜찮네. 추천대로, 일단 1~3단계를 진행해보자." 그래서 [세션의 현황 (프로토콜 20)](#세션의-현황-2026-11-07-프로토콜-20)에서 1~3단계를 지었다. 일하는 세션을 알아보는 길은 스스로 알리기(Claude Code의 hooks)를 기본으로, 앞의 프로그램 이름을 대비책으로 둔다.
 
-생각해 볼 것:
-- 기계가 읽는 꼴: `ls`에 폴더·프로그램·시각을 더한 JSON(`ls --json`), 또는 `status NAME`.
-- 충돌 알림: 같은 폴더(또는 같은 git 작업 트리)에서 에이전트가 도는 다른 세션. 어떤 프로그램이 에이전트인지는 앞의 프로그램 이름으로 아는지, 에이전트가 스스로 알리는지(OSC 따위)부터 정한다.
-- 세션 사이의 통신: `send`는 프로그램의 입력에 글을 치는 것이라 에이전트가 받는 "메시지"와 다르다. 받는 쪽이 읽을 곳(우편함 파일, 데몬의 큐, 알림)을 따로 둘지.
-- 지켜보기: 바뀔 때마다 받기(데몬은 목록을 구독자에게 이미 밀어 준다, `Request::Subscribe`). CLI로는 `ls --watch`처럼.
-- 프로토콜을 바꾸면 VERSION을 올린다.
+남은 것 \[미결\]: 세션 사이의 메시지(4단계). 데몬에 세션마다 우편함(`post ID 글`, `inbox`)을 두고 갈아타기에 넘긴다. 일하는 에이전트에게는 다음 hook 때 맥락으로 넣는다. 쉬는 에이전트에게 메시지가 오면 (a) 우편함에만 둔다, (b) 쉬는 프롬프트에 `send`로 한 줄을 쳐서 깨운다, (c) 창에 배지·알림만 띄워 사람이 정한다. 에이전트의 추천은 (c)를 기본으로 하고 (b)는 받는 쪽이 켜는 것이다(에이전트끼리 사람 몰래 깨우지 않게).
 
 ### subline-terminal 안에서 다른 프로그램을
 

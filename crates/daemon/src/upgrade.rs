@@ -22,6 +22,16 @@ pub struct Saved {
     /// What a session has besides, by id: after the rest, so an older self's state (without
     /// it) still reads.
     pub extras: Vec<SavedExtra>,
+    /// What the sessions' programs said they do: after the extras, as they are after the rest.
+    pub statuses: Vec<SavedStatus>,
+}
+
+/// The state as daemons of protocols 14 to 19 left it.
+#[derive(Debug, Deserialize)]
+struct SavedBeforeStatuses {
+    next: u64,
+    sessions: Vec<SavedSession>,
+    extras: Vec<SavedExtra>,
 }
 
 /// The state as daemons of protocol 13 and before left it.
@@ -37,6 +47,13 @@ pub struct SavedExtra {
     pub used_ms: u64,
     pub seen_ms: u64,
     pub bell: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedStatus {
+    pub id: u64,
+    pub status: subline_terminal_proto::Status,
+    pub group: i32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -122,10 +139,14 @@ pub fn read_state(fd: RawFd) -> io::Result<Saved> {
 }
 
 fn parse(bytes: &[u8]) -> io::Result<Saved> {
-    postcard::from_bytes(bytes).or_else(|_| {
-        let SavedBefore { next, sessions } = postcard::from_bytes(bytes).map_err(io::Error::other)?;
-        Ok(Saved { next, sessions, extras: Vec::new() })
-    })
+    if let Ok(saved) = postcard::from_bytes(bytes) {
+        return Ok(saved);
+    }
+    if let Ok(SavedBeforeStatuses { next, sessions, extras }) = postcard::from_bytes(bytes) {
+        return Ok(Saved { next, sessions, extras, statuses: Vec::new() });
+    }
+    let SavedBefore { next, sessions } = postcard::from_bytes(bytes).map_err(io::Error::other)?;
+    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new() })
 }
 
 #[cfg(test)]
@@ -142,6 +163,18 @@ fn an_older_selfs_state_reads_without_the_extras() {
     let read = parse(&old).unwrap();
     assert_eq!((read.next, read.sessions[0].name.as_str(), read.extras.len()), (4, "kept", 0));
     let extra = SavedExtra { id: 3, used_ms: 9, seen_ms: 8, bell: true };
-    let new = postcard::to_stdvec(&Saved { next: 4, sessions: vec![session], extras: vec![extra] }).unwrap();
-    assert_eq!(parse(&new).unwrap().extras[0].used_ms, 9);
+    #[derive(Serialize)]
+    struct BeforeStatuses<'a> {
+        next: u64,
+        sessions: &'a [SavedSession],
+        extras: &'a [SavedExtra],
+    }
+    let older = postcard::to_stdvec(&BeforeStatuses { next: 4, sessions: std::slice::from_ref(&session), extras: std::slice::from_ref(&extra) }).unwrap();
+    let read = parse(&older).unwrap();
+    assert_eq!((read.extras[0].used_ms, read.statuses.len()), (9, 0));
+    let status = subline_terminal_proto::Status { state: subline_terminal_proto::Activity::Busy, note: "x".into(), since_ms: 5 };
+    let status = SavedStatus { id: 3, status, group: 12 };
+    let new = postcard::to_stdvec(&Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status] }).unwrap();
+    let read = parse(&new).unwrap();
+    assert_eq!((read.extras[0].used_ms, read.statuses[0].group), (9, 12));
 }

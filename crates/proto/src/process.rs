@@ -7,6 +7,14 @@ use std::path::PathBuf;
 /// with; never in a session's own.
 pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
 
+/// A session's [`crate::SessionInfo::id`], in its programs' environment.
+pub const ID_VAR: &str = "SUBLINE_TERMINAL_ID";
+
+/// The session this process runs in, by its environment.
+pub fn own_session() -> Option<u64> {
+    std::env::var(ID_VAR).ok()?.parse().ok()
+}
+
 static SHELL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// The shell this process's connections ask for (empty: the daemon's own choice).

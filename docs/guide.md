@@ -181,6 +181,9 @@ Windows에서 알아 둘 것:
 | 셸 대신 프로그램을 도는 세션 | `subline-terminal run [--] PROGRAM [ARGS...]` |
 | 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--] PROGRAM [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
+| 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
+| 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting [NOTE]`, `status clear` |
+| 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 세션에 글 보내기 | `subline-terminal send NAME TEXT` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 행) | `subline-terminal capture NAME [-n LINES]` |
@@ -192,7 +195,7 @@ Windows에서 알아 둘 것:
 - 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
 - 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 끝난 세션은 치울 때까지 목록에 남는다.
 - 같은 세션을 두 창이 볼 수 있다. 세션 크기는 마지막으로 입력했거나 포커스를 받은 창을 따른다.
-- 세션 안에는 `SUBLINE_TERMINAL_SESSION`(세션 이름)이 있다.
+- 세션 안에는 `SUBLINE_TERMINAL_SESSION`(만들 때의 세션 이름)과 `SUBLINE_TERMINAL_ID`(세션 번호, 이름을 바꿔도 그대로)가 있다.
 
 ### 사이드바
 
@@ -248,6 +251,39 @@ subline-terminal history work                 # 친 명령들
 - 명령의 출력이 스크롤백(10000행)보다 길면 그 명령의 프롬프트가 밀려 나가 어떻게 끝났는지 알 수 없다. `exec`는 그렇다고 말하고 끝난다.
 - `capture -n`은 행을 센다: 터미널이 접은 긴 줄은 여러 행으로 나온다.
 - `capture`·`history`·`exec`는 세션에 붙지 않는다: 창의 수도 세션 크기도 그대로다.
+
+### 세션의 상태와 같은 트리의 다른 세션
+
+세션 안의 프로그램은 무엇을 하고 있는지 알릴 수 있고, 다른 프로그램은 그것을 읽는다. 에이전트가 아니어도 된다(긴 빌드, 배포 스크립트, 사람의 메모).
+
+```sh
+subline-terminal status busy 'migrating the db'   # 이 세션: busy, 메모와 함께
+subline-terminal status clear
+subline-terminal ls --json                         # id, name, cwd, program, tree, repo, status...
+subline-terminal peers                             # 이 작업 트리에서 일하는 다른 세션
+```
+
+- 상태는 `busy`, `idle`, `waiting`(사람을 기다림) 중 하나와 메모다. 알린 때 앞에 있던 프로그램이 끝나거나 바뀌면 저절로 지워진다(셸에서 알린 것은 셸 앞에 다른 프로그램이 오면).
+- `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
+- `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것을 찍는다. 없으면 아무것도 찍지 않는다.
+- `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 판으로 바뀌어도 이어 간다.
+
+Claude Code에서는 hooks에 `subline-terminal hook claude`를 걸면 상태를 저절로 알리고, 같은 트리에서 다른 세션이 일하고 있으면 그것을 프롬프트마다 Claude의 맥락에 넣는다. `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }]
+  }
+}
+```
+
+세션 밖이나 데몬이 없을 때는 아무것도 하지 않고 늘 성공으로 끝나므로, 다른 터미널에서 Claude Code를 써도 걸어 둘 수 있다.
 
 ### 다른 터미널 안에서 붙기 (VS Code 등)
 
