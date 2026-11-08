@@ -3,13 +3,13 @@
 # its own runtime dir, home, config and daemon socket.
 #   tools/shot.sh OUT.png [TEXT...]   each TEXT is sent to the session (a file: a subline touch
 #                                     trace, replayed), then a moment's wait
-# SUBLINE: the subline binary (default ~/subline/target/release/subline, else subline on PATH).
+# SUBLINE: the subline binary (default ~/git/subline/target/release/subline, else subline on PATH).
 # SIZE: 1200x800. On NixOS: tools/dev-shot.sh, which builds and finds libEGL first.
 # CONFIG: a settings file to start with; THEMES: a folder of prompt themes (NAME.toml) for it.
 set -euo pipefail
 out=$(realpath -m "$1"); shift
 root=$(cd "$(dirname "$0")/.." && pwd)
-subline=${SUBLINE:-$HOME/subline/target/release/subline}
+subline=${SUBLINE:-$HOME/git/subline/target/release/subline}
 [ -x "$subline" ] || subline=$(command -v subline)
 # A build environment may have SIZE for something else (nix's is the size program).
 [[ ${SIZE:-} =~ ^[0-9]+x[0-9]+$ ]] || SIZE=1200x800

@@ -66,7 +66,7 @@
 | 성능 | 큰 출력(`cat` 수십 MB)의 처리량, 키에서 화면까지의 지연 | 나중에 `tools/bench.sh` |
 
 창 시험의 장치:
-- **띄우기**: 시험마다 제 런타임 폴더, 홈, 설정, 데몬 소켓으로 `subline --headless --gpu`와 데몬과 창을 띄운다(`tools/shot.sh`의 것을 Rust로). subline 바이너리는 `$SUBLINE`, 없으면 `~/subline/target/release/subline`, 그것도 없으면 시험을 건너뛴다.
+- **띄우기**: 시험마다 제 런타임 폴더, 홈, 설정, 데몬 소켓으로 `subline --headless --gpu`와 데몬과 창을 띄운다(`tools/shot.sh`의 것을 Rust로). subline 바이너리는 `$SUBLINE`, 없으면 `~/git/subline/target/release/subline`, 그것도 없으면 시험을 건너뛴다.
 - **입력**: subline의 IPC(유닉스 소켓의 JSON 줄)로 키(`Key`), 포인터(`PointerMotion`·`PointerButton`·`PointerAxis`), 터치(`Replay`로 합성한 궤적: 탭, 끌기, 던지기, 길게 누르기, 핀치). subline 크레이트에 기대지 않고 JSON을 직접 쓴다.
 - **보기**: 창이 시험용 소켓(`$SUBLINE_TERMINAL_PROBE`)으로 제 상태를 내놓는다: 그린 화면의 글자, 스크롤 위치, 확대와 옮김, 선택과 그 글, 고르기 화면, 제목, 글꼴 크기, 마지막으로 클립보드에 둔 것. 픽셀 비교는 글꼴에 흔들리므로 쓰지 않고, 그리기 경로는 스크린샷 한 장이 비어 있지 않은지만 본다.
 - **클립보드**: headless subline 안에서 `wl-copy`·`wl-paste`(있으면)로 넣고 읽는다.
