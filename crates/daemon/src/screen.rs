@@ -40,8 +40,8 @@ fn cell(c: &TermCell, links: &mut Vec<String>) -> Cell {
         (Flags::BOLD, flags::BOLD),
         (Flags::ITALIC, flags::ITALIC),
         (Flags::UNDERLINE, flags::UNDERLINE),
-        (Flags::DOTTED_UNDERLINE, flags::UNDERLINE),
-        (Flags::DASHED_UNDERLINE, flags::UNDERLINE),
+        (Flags::DOTTED_UNDERLINE, flags::DOTTED_UNDERLINE),
+        (Flags::DASHED_UNDERLINE, flags::DASHED_UNDERLINE),
         (Flags::DOUBLE_UNDERLINE, flags::DOUBLE_UNDERLINE),
         (Flags::UNDERCURL, flags::UNDERCURL),
         (Flags::INVERSE, flags::INVERSE),
@@ -243,6 +243,7 @@ fn modes<T>(term: &Term<T>) -> Modes {
         focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
         kitty,
         mouse_drag: mode.contains(TermMode::MOUSE_DRAG),
+        sgr_pixels: false,
     }
 }
 

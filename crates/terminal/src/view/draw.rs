@@ -151,7 +151,11 @@ impl View {
             Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
             _ => c,
         });
-        let program = info.and_then(|i| i.program.clone());
+        let progress = info.and_then(|i| i.progress);
+        let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::status::progress_text)) {
+            (Some(program), Some(far)) => Some(format!("{program} {far}")),
+            (program, far) => program.or(far),
+        };
         let ended = self.ended.or(info.and_then(|i| i.ended)).map(lang::t().ended_bar);
         let marks = if self.side_cols() == 0 {
             let others = self.list.sessions.iter().filter(|s| s.name != self.name);
@@ -171,6 +175,20 @@ impl View {
         if !marks.is_empty() && h + name_w + rest_w + width(&marks) + cw <= h + room {
             let mw = width(&marks) + 2.0 * cw;
             words.push(Label { text: marks, rect: (h + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
+        }
+        // How far the program says it has come, along the bar's lower edge.
+        if let Some(far) = progress {
+            let colour = p.rgb(proto::Color::Indexed(match far.kind {
+                proto::ProgressKind::Error => 1,
+                proto::ProgressKind::Paused => 3,
+                _ => 4,
+            }));
+            let (part, alpha) = match far.kind {
+                proto::ProgressKind::Indeterminate => (1.0, 0.45),
+                _ => (far.percent as f32 / 100.0, 1.0),
+            };
+            let t = (2.0 * self.scale as f32).round().max(1.0);
+            words.push(Label { text: String::new(), rect: (0.0, h - t, (w * part).round(), t), bg: colour, fg: colour, bold: false, alpha });
         }
         Some(Topbar { words, buttons })
     }

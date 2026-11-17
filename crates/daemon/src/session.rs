@@ -16,7 +16,7 @@ use alacritty_terminal::{
 use subline_terminal_proto::{self as proto, SessionInfo, Status, Size};
 
 use crate::{
-    bytes, dump,
+    asks, bytes, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     notes, pty,
     server::locked,
@@ -83,6 +83,10 @@ pub(crate) struct Session {
     pub(crate) status: Option<(Status, i32)>,
     /// When it last rang or asked for a notification.
     pub(crate) notified_ms: u64,
+    /// The modes the parser does not know, as the program set them.
+    pub(crate) kept: asks::Kept,
+    /// How far the program says it has come (OSC 9;4).
+    pub(crate) progress: Option<proto::Progress>,
 }
 
 impl Session {
@@ -112,6 +116,8 @@ impl Session {
             tap,
             status: None,
             notified_ms: 0,
+            kept: asks::Kept::default(),
+            progress: None,
         }
     }
 
@@ -130,6 +136,7 @@ impl Session {
             id: self.id,
             status: self.status.as_ref().map(|(s, _)| s.clone()),
             notified_ms: self.notified_ms,
+            progress: self.progress.filter(|_| self.ended.is_none()),
         }
     }
 
@@ -146,14 +153,22 @@ impl Session {
             return false;
         }
         self.front_group = group;
-        let gone = self.status.take_if(|(_, g)| *g != group).is_some();
+        let gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some();
         let front = pty::front_of(group, self.pid);
         std::mem::replace(&mut self.front, front.clone()) != front || gone
     }
 
-    pub(crate) fn resize(&mut self, size: Size) {
+    /// The terminal written out ([`dump::dump`]), with the modes kept beside it.
+    pub(crate) fn dump(&self, term: &Term<Proxy>) -> Vec<u8> {
+        let mut bytes = dump::dump(term, &self.title);
+        bytes.extend(self.kept.sets().bytes());
+        bytes
+    }
+
+    /// False when that is its size already.
+    pub(crate) fn resize(&mut self, size: Size) -> bool {
         if size == self.size || size.cols == 0 || size.rows == 0 {
-            return;
+            return false;
         }
         self.size = size;
         let mut term = self.term.lock();
@@ -161,10 +176,11 @@ impl Session {
         // Output drawn at the old size would muddle a terminal drawing the bytes: all again.
         let mut tap = locked(&self.tap);
         if tap.any() {
-            tap.again(&dump::dump(&term, &self.title));
+            tap.again(&self.dump(&term));
         }
         drop((tap, term));
         self.send(Msg::Resize(window_size(size)));
+        true
     }
 
     pub(crate) fn send(&self, msg: Msg) {

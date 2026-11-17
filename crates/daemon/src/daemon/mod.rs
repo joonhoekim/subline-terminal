@@ -24,7 +24,7 @@ use subline_terminal_proto::{Notice, SessionInfo, Size};
 #[cfg(unix)]
 use crate::upgrade;
 use crate::{
-    bytes, dump,
+    asks, bytes,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     lines, notes, pty, screen,
     server::locked,
@@ -226,7 +226,7 @@ impl Daemon {
                     active_ms: s.active_ms,
                     pid: if s.ended.is_none() { s.pid } else { -1 },
                     fd: if s.ended.is_none() { s.fd } else { -1 },
-                    dump: dump::dump(&s.term.lock(), &s.title),
+                    dump: s.dump(&s.term.lock()),
                 })
                 .collect(),
             extras: self.sessions.iter().map(|s| upgrade::SavedExtra { id: s.id, used_ms: s.used_ms, seen_ms: s.seen_ms, bell: s.bell }).collect(),
@@ -270,7 +270,9 @@ impl Daemon {
             let extra = saved.extras.iter().find(|e| e.id == v.id).cloned();
             let term = self.term(v.id, v.size);
             feed(&mut term.lock(), &v.dump);
+            let kept = asks::Kept::in_dump(&v.dump);
             let mut session = Session::new(v.id, v.name, term, Arc::default(), v.size, v.pid, v.fd);
+            session.kept = kept;
             (session.title, session.ended, session.active_ms) = (v.title, v.ended, v.active_ms);
             session.used_ms = extra.as_ref().map_or(v.active_ms, |e| e.used_ms);
             session.seen_ms = extra.as_ref().map_or(v.active_ms, |e| e.seen_ms);
@@ -324,6 +326,7 @@ impl Daemon {
             (screen::snapshot(&term, offset, c.above), None)
         };
         screen.scrolled = if moved > 0 { screen.offset.saturating_sub(c.offset) } else { 0 };
+        screen.modes.sgr_pixels = s.kept.pixels;
         drop(term);
         let c = self.clients.get_mut(&client).expect("looked up above");
         c.anchor = anchor;
@@ -368,6 +371,18 @@ impl Daemon {
         !owner.and_then(|o| self.clients.get(&o)).is_some_and(|c| c.bytes && c.session == Some(id))
     }
 
+    /// Session `id` takes `size`, and its program is told in band if it asked to be (2048).
+    fn resize(&mut self, id: u64, size: Size) {
+        let answers = self.answers(id);
+        if let Some(s) = self.session_mut(id)
+            && s.resize(size)
+            && s.kept.resize
+            && answers
+        {
+            s.send(Msg::Input(asks::resized(size).into_bytes().into()));
+        }
+    }
+
     /// The sessions to the clients that subscribed.
     fn list_changed(&mut self) {
         self.pushed_ms = now_ms();
@@ -383,9 +398,9 @@ impl Daemon {
         if let Some(s) = self.session_mut(id) {
             s.used_ms = now_ms();
             s.owner = Some(client);
-            if let Some(size) = size {
-                s.resize(size);
-            }
+        }
+        if let Some(size) = size {
+            self.resize(id, size);
         }
         self.show_others(client, id);
     }
@@ -397,14 +412,16 @@ impl Daemon {
             locked(&s.tap).leave(client);
         }
         let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
+        let mut size = None;
         if let Some(s) = self.session_mut(id) {
             s.used_ms = now_ms();
             if s.owner == Some(client) {
                 s.owner = other.map(|(k, _)| k);
-                if let Some((_, Some(size))) = other {
-                    s.resize(size);
-                }
+                size = other.and_then(|(_, size)| size);
             }
+        }
+        if let Some(size) = size {
+            self.resize(id, size);
         }
         self.show_others(client, id);
     }
@@ -433,7 +450,7 @@ impl Daemon {
         let _ = c.out.send(Notice::Attached { name: s.name.clone() });
         if bytes {
             let term = s.term.lock();
-            locked(&s.tap).join(client, c.out.clone(), &dump::dump(&term, &s.title));
+            locked(&s.tap).join(client, c.out.clone(), &s.dump(&term));
         }
         if let Some(code) = s.ended {
             let _ = c.out.send(Notice::Exited { code });
@@ -508,6 +525,42 @@ impl Daemon {
                 }
                 return self.tell_owner(id, Notice::Notify { title, body });
             }
+            Ev::Found(notes::Found::Mode(mode, on)) => {
+                s.kept.set(mode, on);
+                if mode == 2048 && on && answers {
+                    s.send(Msg::Input(asks::resized(s.size).into_bytes().into()));
+                }
+                dirty.insert(id);
+                return;
+            }
+            Ev::Found(notes::Found::Reset) => {
+                s.kept = asks::Kept::default();
+                dirty.insert(id);
+                return;
+            }
+            Ev::Found(notes::Found::Ask(ask)) => {
+                if answers {
+                    let text = match ask {
+                        notes::Ask::Scheme => asks::scheme(s.colors.dark()),
+                        notes::Ask::Version => asks::version(),
+                        notes::Ask::CellSize => asks::cell_size(s.size),
+                        notes::Ask::Caps(names) => asks::caps(&names),
+                        notes::Ask::Setting(setting) => asks::setting(&setting, &s.term.lock()),
+                    };
+                    s.send(Msg::Input(text.into_bytes().into()));
+                }
+                return;
+            }
+            Ev::Found(notes::Found::Progress(progress)) => {
+                // The program that says it may have just come in front: looked at before, not
+                // after, when what it said would go with the one that left.
+                let front = s.look_in_front();
+                if s.progress != progress || front {
+                    s.progress = progress;
+                    self.list_changed();
+                }
+                return;
+            }
             Ev::Found(notes::Found::Cwd(path)) => {
                 if s.cwd.as_ref() != Some(&path) {
                     s.cwd = Some(path);
@@ -548,7 +601,7 @@ impl Daemon {
                 self.list_changed();
             }
             Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_) if !answers => {}
-            Event::PtyWrite(text) => s.send(Msg::Input(text.into_bytes().into())),
+            Event::PtyWrite(text) => s.send(Msg::Input(s.kept.report(text).into_bytes().into())),
             Event::ColorRequest(index, format) => {
                 let set = s.term.lock().colors()[index];
                 let c = &s.colors;
@@ -571,6 +624,7 @@ impl Daemon {
                 let code = status.code();
                 s.ended = Some(code);
                 s.status = None;
+                s.progress = None;
                 dirty.insert(id);
                 self.tell_attached(id, Notice::Exited { code });
                 self.list_changed();

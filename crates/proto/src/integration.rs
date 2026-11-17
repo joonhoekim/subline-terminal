@@ -92,6 +92,6 @@ pub const POWERSHELL: &str = r#"if ($env:TERM_PROGRAM -eq 'subline-terminal' -an
 /// What a terminal is put back to before a session is drawn on it as bytes and after: the main
 /// screen, no mouse, paste, focus or kitty keyboard reports, normal cursor keys and keypad, the
 /// cursor shown, plain text.
-pub const RESET: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[0m";
+pub const RESET: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?1016l\x1b[?2031l\x1b[?2048l\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[0m";
 
 pub const REDRAW: &[u8] = b"\x1b[57400~";

@@ -280,8 +280,25 @@ impl Builder<'_> {
                 self.glyphs(fonts, &text, face, (x, y), fg);
                 let line = layout.scale.max(1.0).round();
                 let under = cell.underline.map_or(fg, |c| palette.rgb(c));
-                if cell.flags & (flags::UNDERLINE | flags::DOUBLE_UNDERLINE | flags::UNDERCURL) != 0 {
-                    self.rect((x, y + ch - 2.0 * line, cw * width, line), under);
+                let (low, w) = (y + ch - 2.0 * line, cw * width);
+                // Pieces `on` long every `every`, counted from the screen's left so cells join;
+                // each `rise(i)` lines up from the underline's place.
+                let mut pieces = |on: f32, every: f32, rise: &dyn Fn(i32) -> f32| {
+                    let mut i = ((x - layout.origin.0) / every).ceil() as i32;
+                    while layout.origin.0 + i as f32 * every < x + w {
+                        let at = layout.origin.0 + i as f32 * every;
+                        self.rect((at, low - rise(i) * line, on.min(x + w - at), line), under);
+                        i += 1;
+                    }
+                };
+                if cell.flags & flags::UNDERCURL != 0 {
+                    pieces(2.0 * line, 2.0 * line, &|i| (i % 2) as f32);
+                } else if cell.flags & flags::DOTTED_UNDERLINE != 0 {
+                    pieces(line, 2.0 * line, &|_| 0.0);
+                } else if cell.flags & flags::DASHED_UNDERLINE != 0 {
+                    pieces((cw * 0.5).round(), cw, &|_| 0.0);
+                } else if cell.flags & (flags::UNDERLINE | flags::DOUBLE_UNDERLINE) != 0 {
+                    self.rect((x, low, w, line), under);
                 }
                 if cell.flags & flags::DOUBLE_UNDERLINE != 0 {
                     self.rect((x, y + ch - 4.0 * line, cw * width, line), under);

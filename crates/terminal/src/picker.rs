@@ -727,7 +727,16 @@ impl Picker {
                     if name_end + 1 + width(&when) <= end {
                         c.put(r, end - 1 - width(&when), end, &when, DIM, bg, 0);
                     }
-                    c.put(r + 1, 3, end, &fit_title(&s.title, end.saturating_sub(4)), DIM, bg, 0);
+                    let mut col = 3;
+                    if let Some(p) = s.progress {
+                        let colour = match p.kind {
+                            subline_terminal_proto::ProgressKind::Error => RED,
+                            subline_terminal_proto::ProgressKind::Paused => YELLOW,
+                            _ => ACCENT,
+                        };
+                        col = c.put(r + 1, col, end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
+                    }
+                    c.put(r + 1, col, end, &fit_title(&s.title, end.saturating_sub(col + 1)), DIM, bg, 0);
                 }
                 Item::New => {
                     let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };
@@ -835,7 +844,7 @@ mod tests {
     use super::*;
 
     fn session(name: &str, attached: u32, ended: Option<Option<i32>>) -> SessionInfo {
-        SessionInfo { name: name.into(), title: format!("{name}'s title"), attached, ended, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None, id: 0, status: None, notified_ms: 0 }
+        SessionInfo { name: name.into(), title: format!("{name}'s title"), attached, ended, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None, id: 0, status: None, notified_ms: 0, progress: None }
     }
 
     fn key(p: &mut Picker, sym: Keysym, text: Option<&str>, ctrl: bool, shift: bool) -> Option<Choice> {

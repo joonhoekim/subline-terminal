@@ -297,7 +297,7 @@ fn clearing_the_history_asks_the_daemon_and_goes_back_to_the_live_screen() {
 }
 
 fn info(name: &str) -> proto::SessionInfo {
-    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None, id: 0, status: None, notified_ms: 0 }
+    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None, id: 0, status: None, notified_ms: 0, progress: None }
 }
 
 /// A session `s` attached beside the list, which has `s` and `names` in it.
@@ -766,4 +766,42 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     rig.view.touch_up(1, 600);
     assert_eq!(menu_words(&rig), [t.rename_session, t.end_session]);
     assert_eq!(attach_asked(&rig.requests()), None, "not taken up");
+}
+
+#[test]
+fn a_programs_progress_shows_in_the_list_and_along_the_topbar() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let far = |kind, percent| Some(proto::Progress { kind, percent });
+    let told = |rig: &mut Rig, progress| {
+        rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("cargo".into()), progress, ..info("s") }]));
+        let bar = rig.view.topbar().unwrap();
+        (bar.words[2].text.clone(), bar.words.iter().find(|l| l.text.is_empty() && l.rect.3 < 8.0).map(|l| l.rect.2))
+    };
+    let (w, _) = rig.view.buffer_size();
+    assert_eq!(told(&mut rig, None), (" · cargo".into(), None));
+    assert_eq!(told(&mut rig, far(proto::ProgressKind::Normal, 40)), (" · cargo 40%".into(), Some((w as f32 * 0.4).round())));
+    assert_eq!(told(&mut rig, far(proto::ProgressKind::Indeterminate, 0)), (" · cargo …".into(), Some(w as f32)), "how far not known: all along");
+    assert_eq!(told(&mut rig, far(proto::ProgressKind::Error, 70)).0, " · cargo ✕ 70%");
+    let side = rig.view.list.side_screen(28, 10, false).text();
+    assert!(side.iter().any(|l| l.contains("✕ 70%")), "{side:#?}");
+}
+
+#[test]
+fn a_program_that_asked_for_pixels_hears_the_mouse_in_them() {
+    let mut rig = Rig::new(Start::New(None));
+    let cells = Modes { mouse: true, sgr_mouse: true, ..Modes::default() };
+    rig.attached(&["full screen", ""], cells);
+    let l = rig.view.layout();
+    // Half a cell into the cell at column 3 of row 1, in surface points (the scale is 2).
+    let at = ((l.origin.0 + 3.5 * l.cell.0) as f64 / 2.0, (l.origin.1 + 1.5 * l.cell.1) as f64 / 2.0);
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(rig.inputs(), [b"\x1b[<0;4;2M".to_vec()]);
+    rig.view.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+    rig.view.notice(Notice::Screen(screen(&["full screen", ""], Modes { sgr_pixels: true, ..cells })));
+    rig.requests();
+    rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    let size = rig.view.full_grid();
+    let (x, y) = ((3.5 * size.cell_width as f64) as usize + 1, (1.5 * size.cell_height as f64) as usize + 1);
+    assert_eq!(rig.inputs(), [format!("\x1b[<0;{x};{y}M").into_bytes()]);
 }

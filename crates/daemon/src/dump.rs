@@ -37,7 +37,7 @@ fn color(out: &mut String, c: Color, fg: bool) {
     }
 }
 
-fn sgr(cell: &Cell) -> String {
+pub(crate) fn sgr(cell: &Cell) -> String {
     let mut out = String::from("\x1b[0");
     for (flag, code) in [
         (Flags::BOLD, "1"),
@@ -46,6 +46,8 @@ fn sgr(cell: &Cell) -> String {
         (Flags::UNDERLINE, "4"),
         (Flags::DOUBLE_UNDERLINE, "21"),
         (Flags::UNDERCURL, "4:3"),
+        (Flags::DOTTED_UNDERLINE, "4:4"),
+        (Flags::DASHED_UNDERLINE, "4:5"),
         (Flags::INVERSE, "7"),
         (Flags::HIDDEN, "8"),
         (Flags::STRIKEOUT, "9"),

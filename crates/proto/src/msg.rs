@@ -313,6 +313,12 @@ impl Default for Colors {
 }
 
 impl Colors {
+    /// Whether the background is a dark one, for programs that ask which scheme this is.
+    pub fn dark(&self) -> bool {
+        let [r, g, b] = self.background.map(|v| v as u32);
+        r * 299 + g * 587 + b * 114 < 128 * 1000
+    }
+
     /// Colour `i` of the 256: the named ones, the 6×6×6 cube and the greys.
     pub fn indexed(&self, i: u8) -> Rgb {
         match i {
@@ -356,6 +362,24 @@ pub struct SessionInfo {
     /// Milliseconds since the Unix epoch it last rang or asked for a notification, shown or not
     /// (0: not since the daemon started).
     pub notified_ms: u64,
+    /// How far its program says it has come (OSC 9;4), while it says.
+    pub progress: Option<Progress>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progress {
+    pub kind: ProgressKind,
+    /// 0 to 100; nothing told is 0.
+    pub percent: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProgressKind {
+    Normal,
+    Error,
+    /// At work, how far not known.
+    Indeterminate,
+    Paused,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -454,6 +478,8 @@ pub mod flags {
     pub const UNDERCURL: u16 = 1 << 10;
     /// The line goes on in the next row: it was wrapped, not ended.
     pub const WRAPPED: u16 = 1 << 11;
+    pub const DOTTED_UNDERLINE: u16 = 1 << 12;
+    pub const DASHED_UNDERLINE: u16 = 1 << 13;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -498,6 +524,8 @@ pub struct Modes {
     pub kitty: u8,
     /// Motion with a button held is wanted (1002); `mouse_motion` is any motion (1003).
     pub mouse_drag: bool,
+    /// The mouse's place is wanted in pixels (1016), in the SGR form.
+    pub sgr_pixels: bool,
 }
 
 /// The kitty keyboard protocol's progressive enhancements.

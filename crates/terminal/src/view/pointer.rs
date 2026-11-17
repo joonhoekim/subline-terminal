@@ -180,7 +180,7 @@ impl View {
     /// Tells the program of the mouse when it asked and Shift is not held; false otherwise.
     pub(super) fn report(&mut self, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
         let Some(screen) = self.screen.as_ref().filter(|s| s.modes.mouse && self.picker.is_none() && !self.modifiers.shift) else { return false };
-        let Some(cell) = self.screen_cell(at) else { return false };
+        let Some(cell) = self.mouse_at(at) else { return false };
         let m = mouse::Mods { shift: false, alt: self.modifiers.alt, ctrl: self.modifiers.ctrl };
         match mouse::encode(button, event, cell, m, &screen.modes) {
             Some(bytes) => {
@@ -271,7 +271,7 @@ impl View {
             Pointer::Motion if self.along_drag.is_some() => self.along_drag_to(position.0),
             Pointer::Motion => {
                 let held = self.mouse_held.unwrap_or(mouse::Button::None);
-                let cell = self.screen_cell(position);
+                let cell = self.mouse_at(position);
                 if cell != self.mouse_cell && self.report(held, mouse::Event::Motion, position) {
                     self.mouse_cell = cell;
                 } else if self.selecting_with_pointer {

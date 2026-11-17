@@ -774,21 +774,38 @@ impl View {
     }
 
     /// The cell under a surface point, kept on the screen.
-    fn cell_at(&self, (x, y): (f64, f64)) -> Option<selection::Point> {
+    /// The row and column under a surface point, with how far into the cell it is.
+    fn grid_at(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
         let screen = self.screen.as_ref()?;
         let l = self.layout();
         let left = self.pane_left() as f64;
         let x = ((x * self.scale as f64 - left - self.pan.0 as f64) / self.zoom as f64 + left) / self.scale as f64;
         let y = (y * self.scale as f64 - self.pan.1 as f64) / self.zoom as f64 / self.scale as f64;
-        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor().clamp(0.0, screen.cols as f64 - 1.0);
-        let row = ((y * self.scale as f64 - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64).floor() + screen.above as f64;
-        Some((row.clamp(screen.above as f64, screen.rows as f64 - 1.0) as usize, col as usize))
+        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
+        let row = (y * self.scale as f64 - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;
+        Some((row.clamp(screen.above as f64, screen.rows as f64 - 0.001), col))
+    }
+
+    fn cell_at(&self, at: (f64, f64)) -> Option<selection::Point> {
+        self.grid_at(at).map(|(row, col)| (row as usize, col as usize))
     }
 
     /// The cell under a surface point as a program counts it: on the screen shown, from 0.
     fn screen_cell(&self, at: (f64, f64)) -> Option<(usize, usize)> {
         let above = self.screen.as_ref()?.above as usize;
         self.cell_at(at).map(|(row, col)| (col, row - above))
+    }
+
+    /// Where the mouse is as the program hears it: the cell, or the pixel of the cells as
+    /// their size was told when it asked for pixels (1016).
+    fn mouse_at(&self, at: (f64, f64)) -> Option<(usize, usize)> {
+        let screen = self.screen.as_ref()?;
+        if !screen.modes.sgr_pixels {
+            return self.screen_cell(at);
+        }
+        let (row, col) = self.grid_at(at)?;
+        let cell = self.full_grid();
+        Some(((col * cell.cell_width as f64) as usize, ((row - screen.above as f64) * cell.cell_height as f64) as usize))
     }
 
     fn max_scroll(&self) -> f64 {

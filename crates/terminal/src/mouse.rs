@@ -1,5 +1,5 @@
 //! The mouse as a program that asked for it hears it: xterm's buttons, in SGR form (1006) or
-//! the old one, at 1-based cells of the screen shown.
+//! the old one, at 1-based cells of the screen shown, or its pixels (1016).
 
 use subline_terminal_proto::Modes;
 
@@ -28,8 +28,8 @@ pub struct Mods {
     pub ctrl: bool,
 }
 
-/// The bytes for `event` of `button` at (col, row), counted from 0; None when the program did
-/// not ask for that kind of event.
+/// The bytes for `event` of `button` at (col, row), counted from 0 (pixels when the program
+/// asked for those); None when the program did not ask for that kind of event.
 pub fn encode(button: Button, event: Event, (col, row): (usize, usize), m: Mods, modes: &Modes) -> Option<Vec<u8>> {
     if !modes.mouse {
         return None;
@@ -50,7 +50,7 @@ pub fn encode(button: Button, event: Event, (col, row): (usize, usize), m: Mods,
     }
     b += 4 * m.shift as u32 + 8 * m.alt as u32 + 16 * m.ctrl as u32;
     let (x, y) = (col + 1, row + 1);
-    if modes.sgr_mouse {
+    if modes.sgr_mouse || modes.sgr_pixels {
         let end = if event == Event::Release { 'm' } else { 'M' };
         return Some(format!("\x1b[<{b};{x};{y}{end}").into_bytes());
     }
@@ -80,6 +80,8 @@ mod tests {
         assert_eq!(encode(Button::Left, Event::Press, (4, 2), none, &old), Some(vec![0x1b, b'[', b'M', 32, 37, 35]));
         assert_eq!(encode(Button::Right, Event::Release, (0, 0), none, &old), Some(vec![0x1b, b'[', b'M', 35, 33, 33]));
         assert_eq!(encode(Button::Left, Event::Press, (300, 0), none, &old), None);
+        let pixels = Modes { sgr_pixels: true, ..old };
+        assert_eq!(text(encode(Button::Left, Event::Press, (300, 41), none, &pixels)).as_deref(), Some("\x1b[<0;301;42M"));
     }
 
     #[test]

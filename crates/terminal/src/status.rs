@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use subline_terminal_proto::{self as proto, Activity, Notice, Request, SessionInfo};
+use subline_terminal_proto::{self as proto, Activity, Notice, Progress, ProgressKind, Request, SessionInfo};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -92,6 +92,26 @@ pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
     Some((guess, false))
 }
 
+fn progress_word(kind: ProgressKind) -> &'static str {
+    match kind {
+        ProgressKind::Normal => "normal",
+        ProgressKind::Error => "error",
+        ProgressKind::Indeterminate => "indeterminate",
+        ProgressKind::Paused => "paused",
+    }
+}
+
+/// How far a program says it has come, in a few cells: `40%`, `✕ 40%`, `‖ 40%`, `…`.
+pub fn progress_text(p: Progress) -> String {
+    match p.kind {
+        ProgressKind::Normal => format!("{}%", p.percent),
+        ProgressKind::Error if p.percent == 0 => "✕".into(),
+        ProgressKind::Error => format!("✕ {}%", p.percent),
+        ProgressKind::Indeterminate => "…".into(),
+        ProgressKind::Paused => format!("‖ {}%", p.percent),
+    }
+}
+
 pub fn to_json(s: &SessionInfo) -> Value {
     let state = match (s.ended, s.attached) {
         (Some(_), _) => "ended",
@@ -115,6 +135,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "active_ms": s.active_ms,
         "used_ms": s.used_ms,
         "notified_ms": s.notified_ms,
+        "progress": s.progress.map(|p| json!({ "state": progress_word(p.kind), "percent": p.percent })),
         "unseen": s.unseen,
         "bell": s.bell,
         "at_work": at_work(s),
@@ -482,6 +503,7 @@ mod tests {
             id,
             status: status.map(|state| Status { state, note: String::new(), since_ms: 0 }),
             notified_ms: 0,
+            progress: None,
         }
     }
 

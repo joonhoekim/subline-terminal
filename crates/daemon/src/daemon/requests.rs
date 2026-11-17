@@ -6,7 +6,7 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{lines, pty, screen, session::now_ms};
+use crate::{asks, lines, pty, screen, session::now_ms};
 
 impl Daemon {
     pub(crate) fn handle(&mut self, client: u64, request: Request) {
@@ -60,10 +60,8 @@ impl Daemon {
                 if let Some(c) = self.clients.get_mut(&client) {
                     c.size = Some(size);
                 }
-                if let Some(s) = current.and_then(|id| self.session_mut(id))
-                    && s.owner.is_none_or(|o| o == client)
-                {
-                    s.resize(size);
+                if let Some(id) = current.filter(|&id| self.session(id).is_some_and(|s| s.owner.is_none_or(|o| o == client))) {
+                    self.resize(id, size);
                 }
                 self.show(client);
             }
@@ -199,8 +197,13 @@ impl Daemon {
                 self.reply(client, Notice::Redrawn(done));
             }
             Request::Colors(colors) => {
+                let answers = current.is_some_and(|id| self.answers(id));
                 if let Some(s) = current.and_then(|id| self.session_mut(id)) {
+                    let was = s.colors.dark();
                     s.colors = colors;
+                    if was != colors.dark() && s.kept.scheme && answers {
+                        s.send(Msg::Input(asks::scheme(colors.dark()).into_bytes().into()));
+                    }
                 }
             }
             Request::ClearHistory => {

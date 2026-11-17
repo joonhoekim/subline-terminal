@@ -3,6 +3,11 @@
 //! (OSC 7), and its prompts (OSC 133), which are written on into the stream (left too) as a
 //! hyperlink of our own so the terminal keeps them on the prompt's cells, through scrolling and reflow; the
 //! link carries how the command before ended (133 D) and how long it took (from 133 C).
+//! And what the parser does not know and lets go by: the modes this terminal keeps itself
+//! (2031, 2048, 1016), questions it answers (XTVERSION, the colour scheme, a cell's size,
+//! XTGETTCAP, DECRQSS), and a program's progress (OSC 9;4).
+
+use subline_terminal_proto::{Progress, ProgressKind};
 
 /// An OSC longer than this is not one of ours and is let through.
 const LONGEST: usize = 4096;
@@ -15,7 +20,35 @@ const PROMPT_END: &[u8] = b"\x1b]8;;\x1b\\";
 pub enum Found {
     Notify(String, String),
     Cwd(std::path::PathBuf),
+    /// One of [`MODES`] set or reset.
+    Mode(u16, bool),
+    /// The terminal was reset (RIS, DECSTR): those modes are off.
+    Reset,
+    Ask(Ask),
+    Progress(Option<Progress>),
 }
+
+/// The private modes the daemon keeps, the parser not knowing them: the colour scheme's
+/// changes told (2031), the size's changes told in band (2048), the mouse in pixels (1016).
+pub const MODES: [u16; 3] = [2031, 2048, 1016];
+
+/// A question the daemon answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// `CSI ? 996 n`: dark or light.
+    Scheme,
+    /// `CSI > q`: the terminal's name and version.
+    Version,
+    /// `CSI 16 t`: a cell in pixels.
+    CellSize,
+    /// `DCS + q NAMES ST`: terminfo capabilities, their names in hex.
+    Caps(String),
+    /// `DCS $ q SETTING ST`.
+    Setting(String),
+}
+
+/// A control or device control string's parameters are kept this far.
+const PARAMS: usize = 256;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -25,6 +58,8 @@ enum State {
     Osc,
     OscEsc,
     Csi,
+    Dcs,
+    DcsEsc,
 }
 
 #[derive(Default)]
@@ -32,6 +67,8 @@ pub struct Scan {
     state: State,
     /// The escape being read, held back until it is known whether it passes as it is.
     held: Vec<u8>,
+    /// The control sequence or device control string going by, what of it is kept.
+    params: Vec<u8>,
     /// kitty's title waiting for its body.
     title: Option<String>,
     /// A prompt's mark is open: the shell's next mark or line ends it.
@@ -157,15 +194,49 @@ impl Scan {
                 (State::Esc, b'[') => {
                     self.held.push(b);
                     out.append(&mut self.held);
+                    self.params.clear();
                     self.state = State::Csi;
                 }
                 (State::Csi, _) => {
                     out.push(b);
                     if (0x40..=0x7e).contains(&b) {
                         self.state = State::Ground;
+                        self.control(b, found);
+                    } else if self.params.len() < PARAMS {
+                        self.params.push(b);
                     }
                 }
+                (State::Esc, b'P') if self.held.len() == 1 => {
+                    self.held.push(b);
+                    out.append(&mut self.held);
+                    self.params.clear();
+                    self.state = State::Dcs;
+                }
+                (State::Dcs, 0x1b) => {
+                    self.held.push(b);
+                    self.state = State::DcsEsc;
+                }
+                (State::Dcs, _) => {
+                    out.push(b);
+                    if self.params.len() < PARAMS {
+                        self.params.push(b);
+                    }
+                }
+                (State::DcsEsc, b'\\') => {
+                    self.held.push(b);
+                    out.append(&mut self.held);
+                    self.state = State::Ground;
+                    self.device(found);
+                }
+                // Another escape cut the string short.
+                (State::DcsEsc, _) => {
+                    self.state = State::Esc;
+                    self.feed(&[b], out, found);
+                }
                 (State::Esc, _) => {
+                    if b == b'c' && self.held.len() == 1 {
+                        found(Found::Reset);
+                    }
                     self.held.push(b);
                     out.append(&mut self.held);
                     self.state = State::Ground;
@@ -242,12 +313,43 @@ impl Scan {
                 }
                 out.append(&mut held);
             }
+            ("9", rest) if rest == "4" || rest.starts_with("4;") => {
+                found(Found::Progress(progress(rest)));
+                out.append(&mut held);
+            }
             _ => {
                 if let Some((title, body)) = self.notification(&text) {
                     found(Found::Notify(title, body));
                 }
                 out.append(&mut held);
             }
+        }
+    }
+
+    /// A control sequence ended with `last`, its parameters in `params`.
+    fn control(&mut self, last: u8, found: &mut impl FnMut(Found)) {
+        let Ok(params) = std::str::from_utf8(&self.params) else { return };
+        match (last, params) {
+            (b'h' | b'l', p) if p.starts_with('?') => {
+                for mode in p[1..].split(';').filter_map(|m| m.parse().ok()).filter(|m| MODES.contains(m)) {
+                    found(Found::Mode(mode, last == b'h'));
+                }
+            }
+            (b'n', "?996") => found(Found::Ask(Ask::Scheme)),
+            (b'q', ">" | ">0") => found(Found::Ask(Ask::Version)),
+            (b't', "16") => found(Found::Ask(Ask::CellSize)),
+            (b'p', "!") => found(Found::Reset),
+            _ => {}
+        }
+    }
+
+    /// A device control string ended, what it held in `params`.
+    fn device(&mut self, found: &mut impl FnMut(Found)) {
+        let Ok(text) = std::str::from_utf8(&self.params) else { return };
+        if let Some(names) = text.strip_prefix("+q") {
+            found(Found::Ask(Ask::Caps(names.to_owned())));
+        } else if let Some(setting) = text.strip_prefix("$q") {
+            found(Found::Ask(Ask::Setting(setting.to_owned())));
         }
     }
 
@@ -299,6 +401,19 @@ impl Scan {
             _ => None,
         }
     }
+}
+
+/// ConEmu's `4;STATE;PERCENT` (OSC 9): none when it is taken away.
+fn progress(rest: &str) -> Option<Progress> {
+    let mut parts = rest.split(';').skip(1).map(|p| p.parse::<u8>().ok());
+    let kind = match parts.next().flatten()? {
+        1 => ProgressKind::Normal,
+        2 => ProgressKind::Error,
+        3 => ProgressKind::Indeterminate,
+        4 => ProgressKind::Paused,
+        _ => return None,
+    };
+    Some(Progress { kind, percent: parts.next().flatten().unwrap_or(0).min(100) })
 }
 
 /// OSC 7's `file://host/path`, its %-escapes undone.
@@ -421,7 +536,7 @@ mod tests {
             .into_iter()
             .filter_map(|f| match f {
                 Found::Notify(t, b) => Some((t, b)),
-                Found::Cwd(_) => None,
+                _ => None,
             })
             .collect()
     }
@@ -438,6 +553,35 @@ mod tests {
     #[test]
     fn other_oscs_and_progress_are_not_notifications() {
         assert!(notes(&[b"\x1b]9;4;1;50\x07\x1b]2;title\x07\x1b]777;other;x\x07\x1b[9;1H"]).is_empty());
+    }
+
+    #[test]
+    fn modes_questions_and_progress_are_found_and_go_on_as_they_were() {
+        let input: &[&[u8]] = &[b"a\x1b[?2031h\x1b[?25;2048h\x1b[?99", b"6n\x1b[>q\x1b[>0q\x1b[16t\x1b[?1016l\x1bP+q544e;524742\x1b", b"\\\x1bP$q q\x1b\\b"];
+        let (out, found) = scan(input);
+        assert_eq!(out, input.concat());
+        let ask = |a| Found::Ask(a);
+        assert_eq!(
+            found,
+            [
+                Found::Mode(2031, true),
+                Found::Mode(2048, true),
+                ask(Ask::Scheme),
+                ask(Ask::Version),
+                ask(Ask::Version),
+                ask(Ask::CellSize),
+                Found::Mode(1016, false),
+                ask(Ask::Caps("544e;524742".into())),
+                ask(Ask::Setting(" q".into())),
+            ]
+        );
+        let (out, found) = scan(&[b"\x1b]9;4;1;40\x07\x1b]9;4;3\x1b\\\x1b]9;4;2;250\x07\x1b]9;4;0\x07\x1b]9;4\x07"]);
+        assert!(out.starts_with(b"\x1b]9;4;1;40\x07"));
+        let p = |kind, percent| Found::Progress(Some(Progress { kind, percent }));
+        assert_eq!(found, [p(ProgressKind::Normal, 40), p(ProgressKind::Indeterminate, 0), p(ProgressKind::Error, 100), Found::Progress(None), Found::Progress(None)]);
+        assert_eq!(scan(&[b"\x1bc\x1b[!p\x1b[?2031$p\x1b[996n\x1b[1q"]).1, [Found::Reset, Found::Reset]);
+        // A string another escape cuts short is none, and the escape is read as one.
+        assert_eq!(scan(&[b"\x1bP+q54\x1b[?2031h"]).1, [Found::Mode(2031, true)]);
     }
 
     #[test]

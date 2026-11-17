@@ -2,6 +2,7 @@
 //! a program on a PTY whose output is read and understood here all the time; a client attached
 //! to it gets the screen it looks at and sends what is typed.
 
+mod asks;
 mod bytes;
 mod daemon;
 mod dump;
