@@ -1,8 +1,9 @@
 //! The loop that reads a session's PTY into its terminal and writes what is typed to it:
 //! alacritty_terminal 0.26's `event_loop.rs` (Apache-2.0, The Alacritty Project), with what was
 //! parsed handed on while the terminal is still locked, so a client taking the output as bytes
-//! from a dump on misses nothing and gets nothing twice; and a program's end told after its last
-//! output is read.
+//! from a dump on misses nothing and gets nothing twice; a program's end told after its last
+//! output is read; and graphics commands taken out and done to the terminal as it stands where
+//! they come.
 
 use std::{
     borrow::Cow,
@@ -28,7 +29,7 @@ use alacritty_terminal::{
 };
 use polling::{Event as PollingEvent, Events, PollMode, Poller};
 
-use crate::pty;
+use crate::{pictures, pty};
 
 const READ_BUFFER_SIZE: usize = 0x10_0000;
 /// Read at most this much while the terminal is locked.
@@ -38,6 +39,9 @@ const MAX_LOCKED_READ: usize = u16::MAX as usize;
 /// synchronized update); called with the terminal locked.
 pub type Parsed = Box<dyn FnMut(&[u8], usize) + Send>;
 
+/// A graphics command's body, to do to the terminal, which is locked.
+pub type Graphics<U> = Box<dyn FnMut(&mut Term<U>, &[u8]) + Send>;
+
 pub struct EventLoop<T: EventedPty, U: EventListener> {
     poll: Arc<Poller>,
     pty: T,
@@ -46,6 +50,7 @@ pub struct EventLoop<T: EventedPty, U: EventListener> {
     terminal: Arc<FairMutex<Term<U>>>,
     event_proxy: U,
     parsed: Parsed,
+    graphics: Graphics<U>,
 }
 
 impl<T, U> EventLoop<T, U>
@@ -53,10 +58,10 @@ where
     T: EventedPty + OnResize + Send + 'static,
     U: EventListener + Send + 'static,
 {
-    pub fn new(terminal: Arc<FairMutex<Term<U>>>, event_proxy: U, pty: T, parsed: Parsed) -> io::Result<Self> {
+    pub fn new(terminal: Arc<FairMutex<Term<U>>>, event_proxy: U, pty: T, parsed: Parsed, graphics: Graphics<U>) -> io::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let poll = Poller::new()?.into();
-        Ok(Self { poll, pty, tx, rx: PeekableReceiver::new(rx), terminal, event_proxy, parsed })
+        Ok(Self { poll, pty, tx, rx: PeekableReceiver::new(rx), terminal, event_proxy, parsed, graphics })
     }
 
     pub fn channel(&self) -> EventLoopSender {
@@ -107,7 +112,21 @@ where
                 }),
             };
 
-            state.parser.advance(&mut **terminal, &buf[..unprocessed]);
+            let mut rest = &buf[..unprocessed];
+            while let Some(piece) = state.pictures.next(&mut rest) {
+                match piece {
+                    pictures::Piece::Text(text) => state.parser.advance(&mut **terminal, text),
+                    pictures::Piece::Command(body) => {
+                        // What a synchronized update holds back comes before the picture.
+                        if state.parser.sync_timeout().sync_timeout().is_some() {
+                            state.parser.stop_sync(&mut **terminal);
+                        }
+                        // The parser never saw the command: it is where the command's end leaves it.
+                        state.parser.advance(&mut **terminal, b"\x1b\\");
+                        (self.graphics)(terminal, &body);
+                    }
+                }
+            }
             (self.parsed)(&buf[..unprocessed], state.parser.sync_bytes_count());
 
             processed += unprocessed;
@@ -283,6 +302,7 @@ pub struct State {
     write_list: VecDeque<Cow<'static, [u8]>>,
     writing: Option<Writing>,
     parser: ansi::Processor,
+    pictures: pictures::Split,
 }
 
 impl State {

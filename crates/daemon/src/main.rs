@@ -9,6 +9,7 @@ mod dump;
 mod event_loop;
 mod lines;
 mod notes;
+mod pictures;
 #[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
 mod screen;

@@ -26,7 +26,7 @@ use crate::upgrade;
 use crate::{
     asks, bytes,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
-    lines, notes, pty, screen,
+    lines, notes, pictures::Pictures, pty, screen,
     server::locked,
     session::{Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
 };
@@ -169,13 +169,20 @@ impl Daemon {
         id: u64,
         term: &Arc<FairMutex<Term<Proxy>>>,
         tap: &Arc<Mutex<bytes::Tap>>,
+        pictures: &Arc<Mutex<Pictures>>,
         mut pty: pty::Pty,
     ) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
         let proxy = Proxy { session: id, events: self.events.clone() };
         let events = self.events.clone();
         pty.found_to(move |found| drop(events.send((id, Ev::Found(found)))));
-        let tap = tap.clone();
-        let reader = EventLoop::new(term.clone(), proxy, pty, Box::new(move |bytes, held| locked(&tap).parsed(bytes, held)))?;
+        let (tap, pictures, events) = (tap.clone(), pictures.clone(), self.events.clone());
+        let parsed = Box::new(move |bytes: &[u8], held| locked(&tap).parsed(bytes, held));
+        let graphics = Box::new(move |term: &mut Term<Proxy>, body: &[u8]| {
+            if let Some(answer) = locked(&pictures).command(term, body) {
+                let _ = events.send((id, Ev::Answer(answer)));
+            }
+        });
+        let reader = EventLoop::new(term.clone(), proxy, pty, parsed, graphics)?;
         let sender = reader.channel();
         Ok((sender, reader.spawn()))
     }
@@ -193,9 +200,9 @@ impl Daemon {
         self.next += 1;
         let (pid, fd) = (pty.pid(), pty.fd());
         let term = self.term(id, size);
-        let tap = Arc::default();
-        let (sender, reader) = self.read(id, &term, &tap, pty)?;
-        let mut session = Session::new(id, name, term, tap, size, pid, fd);
+        let (tap, pictures) = (Arc::default(), Arc::default());
+        let (sender, reader) = self.read(id, &term, &tap, &pictures, pty)?;
+        let mut session = Session::new(id, name, term, tap, pictures, size, pid, fd);
         (session.pty, session.reader) = (Some(sender), Some(reader));
         self.sessions.push(session);
         Ok(id)
@@ -226,7 +233,7 @@ impl Daemon {
                     active_ms: s.active_ms,
                     pid: if s.ended.is_none() { s.pid } else { -1 },
                     fd: if s.ended.is_none() { s.fd } else { -1 },
-                    dump: s.dump(&s.term.lock()),
+                    dump: s.dump(&s.term.lock(), false),
                 })
                 .collect(),
             extras: self.sessions.iter().map(|s| upgrade::SavedExtra { id: s.id, used_ms: s.used_ms, seen_ms: s.seen_ms, bell: s.bell }).collect(),
@@ -235,6 +242,7 @@ impl Daemon {
                 .iter()
                 .filter_map(|s| s.status.as_ref().map(|(status, group)| upgrade::SavedStatus { id: s.id, status: status.clone(), group: *group }))
                 .collect(),
+            pictures: self.sessions.iter().map(|s| upgrade::SavedPictures::of(s.id, &locked(&s.pictures))).collect(),
         };
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
@@ -249,10 +257,10 @@ impl Daemon {
             // Safety: the fd was just made by dup.
             let Ok(pty) = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(fd) }, s.pid) else { continue };
             s.fd = pty.fd();
-            revived.push((s.id, s.term.clone(), s.tap.clone(), pty));
+            revived.push((s.id, s.term.clone(), s.tap.clone(), s.pictures.clone(), pty));
         }
-        for (id, term, tap, pty) in revived {
-            if let Ok((sender, reader)) = self.read(id, &term, &tap, pty)
+        for (id, term, tap, pictures, pty) in revived {
+            if let Ok((sender, reader)) = self.read(id, &term, &tap, &pictures, pty)
                 && let Some(s) = self.session_mut(id)
             {
                 s.pty = Some(sender);
@@ -264,14 +272,15 @@ impl Daemon {
 
     /// The sessions an older self left.
     #[cfg(unix)]
-    pub(crate) fn resume(&mut self, saved: upgrade::Saved) {
+    pub(crate) fn resume(&mut self, mut saved: upgrade::Saved) {
         self.next = saved.next;
         for v in saved.sessions {
             let extra = saved.extras.iter().find(|e| e.id == v.id).cloned();
             let term = self.term(v.id, v.size);
             feed(&mut term.lock(), &v.dump);
             let kept = asks::Kept::in_dump(&v.dump);
-            let mut session = Session::new(v.id, v.name, term, Arc::default(), v.size, v.pid, v.fd);
+            let pictures = saved.pictures.iter().position(|p| p.id == v.id).map(|i| saved.pictures.swap_remove(i).restored()).unwrap_or_default();
+            let mut session = Session::new(v.id, v.name, term, Arc::default(), Arc::new(Mutex::new(pictures)), v.size, v.pid, v.fd);
             session.kept = kept;
             (session.title, session.ended, session.active_ms) = (v.title, v.ended, v.active_ms);
             session.used_ms = extra.as_ref().map_or(v.active_ms, |e| e.used_ms);
@@ -281,7 +290,7 @@ impl Daemon {
             if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);
-                match pty.and_then(|pty| self.read(v.id, &session.term, &session.tap, pty)) {
+                match pty.and_then(|pty| self.read(v.id, &session.term, &session.tap, &session.pictures, pty)) {
                     Ok((sender, reader)) => {
                         session.pty = Some(sender);
                         session.reader = Some(reader);
@@ -308,6 +317,7 @@ impl Daemon {
         };
         s.seen_ms = now_ms();
         let mut term = s.term.lock();
+        let pictures = locked(&s.pictures);
         let scrolled = scrolled(&mut term, &mut s.scrolled);
         let moved = c.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize);
         let (mut screen, anchor) = if c.unwrapped && !alt_screen(&term) {
@@ -318,16 +328,16 @@ impl Daemon {
                 Some(a) => lines.iter().filter(|(start, _)| up(*start) < a + moved).count(),
                 None => c.offset,
             };
-            let screen = screen::unwrapped(&term, &lines, offset, c.above, WIDEST);
+            let screen = screen::unwrapped(&term, &lines, offset, c.above, WIDEST, &pictures);
             let anchor = (screen.offset > 0).then(|| up(lines[lines.len() - 1 - screen.offset].0));
             (screen, anchor)
         } else {
             let offset = if c.offset > 0 { c.offset + moved } else { 0 };
-            (screen::snapshot(&term, offset, c.above), None)
+            (screen::snapshot(&term, offset, c.above, &pictures), None)
         };
         screen.scrolled = if moved > 0 { screen.offset.saturating_sub(c.offset) } else { 0 };
         screen.modes.sgr_pixels = s.kept.pixels;
-        drop(term);
+        drop((pictures, term));
         let c = self.clients.get_mut(&client).expect("looked up above");
         c.anchor = anchor;
         c.offset = screen.offset;
@@ -450,7 +460,7 @@ impl Daemon {
         let _ = c.out.send(Notice::Attached { name: s.name.clone() });
         if bytes {
             let term = s.term.lock();
-            locked(&s.tap).join(client, c.out.clone(), &s.dump(&term));
+            locked(&s.tap).join(client, c.out.clone(), &s.dump(&term, true));
         }
         if let Some(code) = s.ended {
             let _ = c.out.send(Notice::Exited { code });
@@ -513,6 +523,12 @@ impl Daemon {
         let Some(s) = self.session_mut(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
+            Ev::Answer(answer) => {
+                if answers {
+                    s.send(Msg::Input(answer.into_bytes().into()));
+                }
+                return;
+            }
             Ev::Found(notes::Found::Notify(title, body)) => {
                 s.notified_ms = now_ms();
                 let name = s.name.clone();

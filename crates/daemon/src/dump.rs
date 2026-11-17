@@ -5,6 +5,8 @@
 
 use std::fmt::Write;
 
+use subline_terminal_proto::IMAGE_CELL;
+
 use alacritty_terminal::{
     Term,
     grid::Dimensions,
@@ -82,7 +84,8 @@ fn same_style(a: &Cell, b: &Cell) -> bool {
     a.fg == b.fg && a.bg == b.bg && (a.flags & STYLE) == (b.flags & STYLE) && a.underline_color() == b.underline_color()
 }
 
-pub fn dump<T>(term: &Term<T>, title: &str) -> Vec<u8> {
+/// Without `pictures`, a picture's cells are written as blanks.
+pub fn dump<T>(term: &Term<T>, title: &str, pictures: bool) -> Vec<u8> {
     let grid = term.grid();
     let (cols, rows) = (grid.columns(), grid.screen_lines());
     let history = grid.history_size() as i32;
@@ -120,6 +123,10 @@ pub fn dump<T>(term: &Term<T>, title: &str) -> Vec<u8> {
                     }
                     None => out.push_str("\x1b]8;;\x1b\\"),
                 }
+            }
+            if cell.c == IMAGE_CELL && !pictures {
+                out.push(' ');
+                continue;
             }
             out.push(cell.c);
             out.extend(cell.zerowidth().into_iter().flatten());
@@ -215,7 +222,7 @@ mod tests {
         }
         input.extend(b"0123456789abcdefghij-wrapped\x1b[1;5H\x1b[?2004h");
         let a = term(20, 8, &input);
-        let b = term(20, 8, &dump(&a, "t"));
+        let b = term(20, 8, &dump(&a, "t", true));
         assert_eq!(lines(&a), lines(&b));
         assert_eq!(a.grid().cursor.point, b.grid().cursor.point);
         assert!(b.mode().contains(TermMode::BRACKETED_PASTE));
@@ -236,7 +243,7 @@ mod tests {
             t
         };
         let a = kitty(20, 4, b"\x1b[>9u\x1b[4;58;2;255;0;0mred\x1b[0m");
-        let b = kitty(20, 4, &dump(&a, ""));
+        let b = kitty(20, 4, &dump(&a, "", true));
         assert!(b.mode().contains(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC));
         assert_eq!(b.grid()[Line(0)][Column(0)].underline_color(), a.grid()[Line(0)][Column(0)].underline_color());
         assert!(a.grid()[Line(0)][Column(0)].underline_color().is_some());
@@ -245,12 +252,26 @@ mod tests {
     #[test]
     fn links_and_prompts_go_across() {
         let a = term(30, 4, b"\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\ls \x1b]8;;https://x.org/\x1b\\x\x1b]8;;\x1b\\");
-        let b = term(30, 4, &dump(&a, ""));
+        let b = term(30, 4, &dump(&a, "", true));
         let uri = |t: &Term<VoidListener>, c: usize| t.grid()[Line(0)][Column(c)].hyperlink().map(|h| h.uri().to_owned());
         for c in [0, 1, 2, 5] {
             assert_eq!(uri(&b, c), uri(&a, c), "column {c}");
         }
         assert_eq!(uri(&b, 0).as_deref(), Some("subline-terminal:prompt"));
         assert_eq!(uri(&b, 5).as_deref(), Some("https://x.org/"));
+    }
+
+    #[test]
+    fn pictures_go_across_and_are_blanks_for_a_terminal_that_draws_the_bytes() {
+        let a = term(20, 4, "a\x1b[38;2;1;2;3m\u{10EEEE}\u{305}\u{30D}\u{310}\u{10EEEE}\x1b[38;5;9m\u{10EEEE}\u{30D}\u{305}\x1b[mb".as_bytes());
+        let b = term(20, 4, &dump(&a, "", true));
+        for c in 0..5 {
+            let (x, y) = (&a.grid()[Line(0)][Column(c)], &b.grid()[Line(0)][Column(c)]);
+            assert_eq!((x.c, x.fg, x.zerowidth()), (y.c, y.fg, y.zerowidth()), "column {c}");
+        }
+        assert_eq!(a.grid()[Line(0)][Column(1)].zerowidth().map(<[char]>::len), Some(3));
+        let plain = String::from_utf8(dump(&a, "", false)).unwrap();
+        assert!(!plain.contains(IMAGE_CELL) && !plain.contains('\u{305}'));
+        assert_eq!(lines(&term(20, 4, plain.as_bytes()))[0], "a   b");
     }
 }

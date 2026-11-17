@@ -1132,6 +1132,129 @@ fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_se
     w.until_text("<[?6>");
 }
 
+/// Two pixels side by side, red then green, and blue then white, as RGBA in base64.
+const RED_GREEN: &str = "/wAA/wD/AP8=";
+const BLUE_WHITE: &str = "AAD///////8=";
+
+/// The screen's pictures once `f` finds them so.
+fn pictures(c: &mut Client, what: &str, f: impl Fn(&[proto::ImageRef]) -> bool) -> Screen {
+    c.until(what, |n| match n {
+        Notice::Screen(s) if f(&s.images) => Some(s.clone()),
+        _ => None,
+    })
+}
+
+fn picture(c: &mut Client, id: u32) -> (u32, u32, u32, Vec<u8>) {
+    c.send(Request::Image { id });
+    c.until("the picture", |n| match n {
+        Notice::Image { id: got, version, width, height, rgba } if *got == id => Some((*version, *width, *height, rgba.clone())),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_picture_printed_is_cells_of_the_screen_and_its_pixels_are_fetched() {
+    let daemon = Daemon::start("pictures");
+    let mut a = attached(&daemon, "p");
+    a.send(Request::Input(printf(&daemon, &format!("\\033_Ga=T,f=32,s=2,v=1,i=5,c=3,r=2,q=2;{RED_GREEN}\\033\\\\after\\n"))));
+    let screen = pictures(&mut a, "the picture's cells", |i| i == [proto::ImageRef { id: 5, version: 1, width: 2, height: 1 }]);
+    let cells: Vec<&proto::Cell> = screen.cells.iter().filter(|c| c.c == proto::IMAGE_CELL).collect();
+    assert_eq!(cells.len(), 6);
+    assert!(cells.iter().all(|c| c.fg == proto::Color::Indexed(5)));
+    let marks = |row, col| [row, col].map(|n| proto::image::mark(n).unwrap()).iter().collect::<String>();
+    assert_eq!((cells[0].extra.clone(), cells[5].extra.clone()), (Some(marks(0, 0)), Some(marks(1, 2))));
+    assert!(screen.text().iter().any(|l| l.ends_with("after")), "text goes on after it: {:?}", screen.text());
+    assert_eq!(picture(&mut a, 5), (1, 2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]));
+    assert_eq!(picture(&mut a, 6), (0, 0, 0, Vec::new()));
+
+    // Other pixels under the same id: another version, the cells as they were.
+    a.send(Request::Input(printf(&daemon, &format!("\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\"))));
+    pictures(&mut a, "the next version", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1 }]);
+    assert_eq!(picture(&mut a, 5), (2, 2, 1, vec![0, 0, 255, 255, 255, 255, 255, 255]));
+
+    // In pieces and without an id: the daemon gives it one.
+    let (first, rest) = RED_GREEN.split_at(4);
+    a.send(Request::Input(printf(&daemon, &format!("\\033_Ga=T,f=32,s=2,v=1,m=1;{first}\\033\\\\\\033_Gm=0;{rest}\\033\\\\"))));
+    let screen = pictures(&mut a, "two pictures", |i| i.len() == 2);
+    let given = screen.images.iter().find(|i| i.id != 5).unwrap().id;
+    assert_eq!(picture(&mut a, given), (3, 2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]));
+
+    // Deleted, its cells are blank and it is in no screen.
+    a.send(Request::Input(printf(&daemon, "\\033_Ga=d,d=I,i=5\\033\\\\")));
+    let screen = pictures(&mut a, "one picture", |i| i.len() == 1 && i[0].id == given);
+    assert_eq!(screen.cells.iter().filter(|c| c.c == proto::IMAGE_CELL).count(), 1);
+    assert_eq!(picture(&mut a, 5), (0, 0, 0, Vec::new()));
+
+    // Within a synchronized update too it is put where the text before it left the cursor.
+    a.send(Request::Input(printf(&daemon, &format!("\\033[?2026h\\033[2J\\033[Hab\\033_Ga=T,f=32,s=2,v=1,i=9,q=2;{RED_GREEN}\\033\\\\cd\\033[?2026l\\n"))));
+    let screen = pictures(&mut a, "the picture between the text", |i| i.len() == 1 && i[0].id == 9);
+    assert_eq!(screen.cells[..5].iter().map(|c| c.c).collect::<String>(), format!("ab{}cd", proto::IMAGE_CELL));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_asking_about_pictures_is_answered() {
+    let daemon = Daemon::start("pictures-asked");
+    let mut a = attached(&daemon, "q");
+    a.send(Request::Input(answer("\\033_Ga=q,i=31,f=24,s=1,v=1;AAAA\\033\\\\\\\\", "\\\\\\\\")));
+    a.until_text("<_Gi=31;OK^[>");
+    a.send(Request::Input(answer("\\033_Ga=q,i=31,f=24,s=2,v=1;AAAA\\033\\\\\\\\", "\\\\\\\\")));
+    a.until_text("<_Gi=31;ENODATA:fewer pixels than its size^[>");
+    a.send(Request::Input(answer("\\033_Ga=q,i=31,f=24,s=2,v=1,q=2;AAAA\\033\\\\\\\\", "\\\\\\\\")));
+    a.until_text("<>");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures_put_before() {
+    let daemon = Daemon::start("bytes-pictures");
+    let mut w = attached(&daemon, "b");
+    w.send(Request::Input(format!("printf '\\033_Ga=T,f=32,s=2,v=1,i=5,c=3,q=2;{RED_GREEN}\\033\\\\'; echo before\n").into_bytes()));
+    w.until("the picture and the text after", |n| matches!(n, Notice::Screen(s) if s.images.len() == 1 && s.text().iter().any(|l| l.ends_with("before"))).then_some(()));
+    let mut out = Outside::attach(&daemon, "b", SIZE, None);
+    let blanked: Vec<String> = w.screen.clone().unwrap().text().iter().map(|l| l.replace(proto::IMAGE_CELL, " ").replace(|c| proto::image::number(c).is_some(), "")).collect();
+    out.until_like("the dump", &blanked);
+    assert!(blanked.iter().any(|l| l == "   before"), "{blanked:?}");
+    assert!(!String::from_utf8_lossy(&out.bytes).contains(proto::IMAGE_CELL));
+
+    // The terminal outside has the session: it draws the pictures, and it answers.
+    out.client.send(Request::Input(format!("printf '\\033_Ga=T,f=32,s=2,v=1,i=6;{BLUE_WHITE}\\033\\\\'; echo after\n").into_bytes()));
+    w.until("the second picture", |n| matches!(n, Notice::Screen(s) if s.images.len() == 2 && s.text().iter().any(|l| l.ends_with("after"))).then_some(()));
+    out.take(Duration::from_millis(200));
+    let bytes = String::from_utf8_lossy(&out.bytes).into_owned();
+    assert!(bytes.contains(&format!("\x1b_Ga=T,f=32,s=2,v=1,i=6;{BLUE_WHITE}\x1b\\")), "the command as it came: {bytes:?}");
+    assert!(!bytes.contains(proto::IMAGE_CELL));
+    out.client.send(Request::Input(answer("\\033_Ga=q,i=31,f=24,s=1,v=1;AAAA\\033\\\\\\\\", "\\\\\\\\")));
+    w.until_text("<>");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_upgrade_keeps_the_pictures() {
+    let daemon = Daemon::start("upgrade-pictures");
+    let mut a = attached(&daemon, "keep");
+    a.send(Request::Input(format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\'\n").into_bytes()));
+    let before = pictures(&mut a, "the picture", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1 }]);
+    let program = daemon.dir.join("subline-terminald");
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
+    a.send(Request::Upgrade { program });
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+
+    let mut b = daemon.client();
+    b.send(Request::Attach { name: "keep".into(), size: SIZE });
+    let after = pictures(&mut b, "the picture again", |i| !i.is_empty());
+    assert_eq!(after.images, before.images);
+    let cells = |s: &Screen| s.cells.iter().filter(|c| c.c == proto::IMAGE_CELL).cloned().collect::<Vec<_>>();
+    assert_eq!((cells(&after).len(), cells(&after)), (2, cells(&before)));
+    assert_eq!(picture(&mut b, 5), (2, 2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]));
+    b.send(Request::Input(format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\'\n").into_bytes()));
+    pictures(&mut b, "a version after those before", |i| i == [proto::ImageRef { id: 5, version: 3, width: 2, height: 1 }]);
+}
+
 #[test]
 fn attaching_as_bytes_makes_the_session_when_asked_and_only_then() {
     let daemon = Daemon::start("bytes-create");

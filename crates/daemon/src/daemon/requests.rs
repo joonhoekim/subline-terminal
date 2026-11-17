@@ -6,7 +6,7 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{asks, lines, pty, screen, session::now_ms};
+use crate::{asks, lines, pty, screen, server::locked, session::now_ms};
 
 impl Daemon {
     pub(crate) fn handle(&mut self, client: u64, request: Request) {
@@ -156,7 +156,15 @@ impl Daemon {
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
-            Request::Image { id } => self.reply(client, Notice::Image { id, version: 0, width: 0, height: 0, rgba: Vec::new() }),
+            Request::Image { id } => {
+                let pictures = current.and_then(|s| self.session(s)).map(|s| locked(&s.pictures));
+                let notice = match pictures.as_ref().and_then(|p| p.get(id)) {
+                    Some(p) => Notice::Image { id, version: p.version, width: p.width, height: p.height, rgba: p.rgba.clone() },
+                    None => Notice::Image { id, version: 0, width: 0, height: 0, rgba: Vec::new() },
+                };
+                drop(pictures);
+                self.reply(client, notice);
+            }
             Request::SetStatus { id, status } => match self.session_mut(id) {
                 Some(s) if s.ended.is_none() => {
                     s.look_in_front();
@@ -169,7 +177,7 @@ impl Daemon {
             Request::Peek { name, offset, rows } => {
                 let screen = self
                     .named(&name)
-                    .map(|s| screen::peek(&s.term.lock(), offset, rows.max(1) as usize));
+                    .map(|s| screen::peek(&s.term.lock(), offset, rows.max(1) as usize, &locked(&s.pictures)));
                 self.reply(client, Notice::Peek { name, screen });
             }
             Request::Cwd => {

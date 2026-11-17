@@ -1327,7 +1327,9 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "base64",
+ "flate2",
  "libc",
+ "png",
  "polling",
  "postcard",
  "serde",

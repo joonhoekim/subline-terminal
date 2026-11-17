@@ -18,7 +18,7 @@ use subline_terminal_proto::{self as proto, SessionInfo, Status, Size};
 use crate::{
     asks, bytes, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
-    notes, pty,
+    notes, pictures::Pictures, pty,
     server::locked,
 };
 
@@ -27,6 +27,8 @@ use crate::{
 pub(crate) enum Ev {
     Term(Event),
     Found(notes::Found),
+    /// What a graphics command is answered with.
+    Answer(String),
 }
 
 pub(crate) type Events = mpsc::Sender<(u64, Ev)>;
@@ -87,11 +89,13 @@ pub(crate) struct Session {
     pub(crate) kept: asks::Kept,
     /// How far the program says it has come (OSC 9;4).
     pub(crate) progress: Option<proto::Progress>,
+    pub(crate) pictures: Arc<Mutex<Pictures>>,
 }
 
 impl Session {
     /// A session just made: no reader yet, used and seen now.
-    pub(crate) fn new(id: u64, name: String, term: Arc<FairMutex<Term<Proxy>>>, tap: Arc<Mutex<bytes::Tap>>, size: Size, pid: i32, fd: pty::Fd) -> Self {
+    pub(crate) fn new(id: u64, name: String, term: Arc<FairMutex<Term<Proxy>>>, tap: Arc<Mutex<bytes::Tap>>, pictures: Arc<Mutex<Pictures>>, size: Size, pid: i32, fd: pty::Fd) -> Self {
+        locked(&pictures).cell = (size.cell_width, size.cell_height);
         Self {
             id,
             name,
@@ -118,6 +122,7 @@ impl Session {
             notified_ms: 0,
             kept: asks::Kept::default(),
             progress: None,
+            pictures,
         }
     }
 
@@ -158,9 +163,10 @@ impl Session {
         std::mem::replace(&mut self.front, front.clone()) != front || gone
     }
 
-    /// The terminal written out ([`dump::dump`]), with the modes kept beside it.
-    pub(crate) fn dump(&self, term: &Term<Proxy>) -> Vec<u8> {
-        let mut bytes = dump::dump(term, &self.title);
+    /// The terminal written out ([`dump::dump`]), with the modes kept beside it; `drawn` in a
+    /// terminal of a client's own, which did not see the pictures sent, without their cells.
+    pub(crate) fn dump(&self, term: &Term<Proxy>, drawn: bool) -> Vec<u8> {
+        let mut bytes = dump::dump(term, &self.title, !drawn);
         bytes.extend(self.kept.sets().bytes());
         bytes
     }
@@ -171,12 +177,13 @@ impl Session {
             return false;
         }
         self.size = size;
+        locked(&self.pictures).cell = (size.cell_width, size.cell_height);
         let mut term = self.term.lock();
         term.resize(TermSize::new(size.cols as usize, size.rows as usize));
         // Output drawn at the old size would muddle a terminal drawing the bytes: all again.
         let mut tap = locked(&self.tap);
         if tap.any() {
-            tap.again(&self.dump(&term));
+            tap.again(&self.dump(&term, true));
         }
         drop((tap, term));
         self.send(Msg::Resize(window_size(size)));

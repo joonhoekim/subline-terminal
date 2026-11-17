@@ -13,6 +13,8 @@ use alacritty_terminal::{
 };
 use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes, Screen, flags, kitty};
 
+use crate::pictures::Pictures;
+
 fn color(c: TermColor) -> Color {
     match c {
         TermColor::Spec(rgb) => Color::Rgb(rgb.r, rgb.g, rgb.b),
@@ -77,7 +79,7 @@ fn cell(c: &TermCell, links: &mut Vec<String>) -> Cell {
 
 /// The screen `offset` lines up from the bottom (clamped to the history there is), with `above`
 /// lines more over it where there are.
-pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
+pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize, pictures: &Pictures) -> Screen {
     let grid = term.grid();
     let (cols, rows) = (grid.columns(), grid.screen_lines());
     let history = grid.history_size();
@@ -93,13 +95,14 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
     let row = (point.line.0 + offset as i32 + above as i32).clamp(0, (rows + above) as i32 - 1) as u16;
     let shown = point.line.0 + (offset as i32) < rows as i32;
     let cursor = cursor(term, point.column.0 as u16, row, shown);
-    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images: vec![] }
+    let images = pictures.shown(&cells);
+    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images }
 }
 
 /// `rows` lines of the screen ending `offset` lines up from its last that has something on it
 /// (or the cursor), clamped to the history; fewer lines than that stand at the top. `offset` in
 /// the screen is the one used, `history` the most there is.
-pub fn peek<T>(term: &Term<T>, offset: usize, rows: usize) -> Screen {
+pub fn peek<T>(term: &Term<T>, offset: usize, rows: usize, pictures: &Pictures) -> Screen {
     let grid = term.grid();
     let (cols, screen_rows) = (grid.columns(), grid.screen_lines() as i32);
     let history = grid.history_size() as i32;
@@ -127,6 +130,7 @@ pub fn peek<T>(term: &Term<T>, offset: usize, rows: usize) -> Screen {
     let row = point.line.0 - top;
     let shown = (0..rows as i32).contains(&row);
     let cursor = cursor(term, point.column.0 as u16, row.clamp(0, rows as i32 - 1) as u16, shown);
+    let images = pictures.shown(&cells);
     Screen {
         cols: cols as u16,
         rows: rows as u16,
@@ -138,7 +142,7 @@ pub fn peek<T>(term: &Term<T>, offset: usize, rows: usize) -> Screen {
         above: 0,
         links,
         scrolled: 0,
-        images: vec![],
+        images,
     }
 }
 
@@ -162,7 +166,7 @@ pub fn logical<T>(term: &Term<T>) -> Vec<(Line, usize)> {
 /// The screen with wrapped lines joined back, `offset` of them up from the bottom and `above`
 /// more over it: as wide as its widest line (at most `widest` cells), the rows as many as the
 /// terminal's.
-pub fn unwrapped<T>(term: &Term<T>, lines: &[(Line, usize)], offset: usize, above: usize, widest: usize) -> Screen {
+pub fn unwrapped<T>(term: &Term<T>, lines: &[(Line, usize)], offset: usize, above: usize, widest: usize, pictures: &Pictures) -> Screen {
     let grid = term.grid();
     let (cols, rows) = (grid.columns(), grid.screen_lines());
     let history = lines.len().saturating_sub(rows);
@@ -203,7 +207,8 @@ pub fn unwrapped<T>(term: &Term<T>, lines: &[(Line, usize)], offset: usize, abov
         None => (height as u16 - 1, 0),
     };
     let cursor = cursor(term, col, row, at.is_some() && offset == 0);
-    Screen { cols: width as u16, rows: height as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images: vec![] }
+    let images = pictures.shown(&cells);
+    Screen { cols: width as u16, rows: height as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images }
 }
 
 fn cursor<T>(term: &Term<T>, col: u16, row: u16, shown: bool) -> Cursor {
@@ -268,18 +273,18 @@ mod tests {
         let t = term(b"short\r\n0123456789abcdefghijKLM\r\n$ ");
         let lines = logical(&t);
         assert_eq!(lines.iter().map(|l| l.1).collect::<Vec<_>>(), [1, 3, 1]);
-        let s = unwrapped(&t, &lines, 0, 0, 1000);
+        let s = unwrapped(&t, &lines, 0, 0, 1000, &Pictures::default());
         assert_eq!(s.cols, 23);
         assert_eq!(s.text(), ["short", "0123456789abcdefghijKLM", "$", ""]);
         assert_eq!((s.cursor.row, s.cursor.col, s.cursor.visible), (2, 2, true));
-        assert_eq!(unwrapped(&t, &lines, 0, 0, 15).cols, 15, "no wider than asked");
+        assert_eq!(unwrapped(&t, &lines, 0, 0, 15, &Pictures::default()).cols, 15, "no wider than asked");
     }
 
     #[test]
     fn looking_back_counts_joined_lines() {
         let t = term(b"a\r\n0123456789abcdefghij\r\nb\r\nc\r\nd\r\ne");
         let lines = logical(&t);
-        let s = unwrapped(&t, &lines, 1, 0, 1000);
+        let s = unwrapped(&t, &lines, 1, 0, 1000, &Pictures::default());
         assert_eq!(s.history, lines.len() - 4);
         assert_eq!(s.text(), ["0123456789abcdefghij", "b", "c", "d"]);
         assert!(!s.cursor.visible);

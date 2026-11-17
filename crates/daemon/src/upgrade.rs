@@ -13,7 +13,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use subline_terminal_proto::Size;
 
-use crate::pty::{cstring, set_cloexec};
+use crate::{
+    pictures::{Picture, Pictures},
+    pty::{cstring, set_cloexec},
+};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Saved {
@@ -24,6 +27,17 @@ pub struct Saved {
     pub extras: Vec<SavedExtra>,
     /// What the sessions' programs said they do: after the extras, as they are after the rest.
     pub statuses: Vec<SavedStatus>,
+    /// The sessions' pictures: after the statuses, as they are after the rest.
+    pub pictures: Vec<SavedPictures>,
+}
+
+/// The state as daemons of protocols 20 to 22 left it.
+#[derive(Debug, Deserialize)]
+struct SavedBeforePictures {
+    next: u64,
+    sessions: Vec<SavedSession>,
+    extras: Vec<SavedExtra>,
+    statuses: Vec<SavedStatus>,
 }
 
 /// The state as daemons of protocols 14 to 19 left it.
@@ -54,6 +68,54 @@ pub struct SavedStatus {
     pub id: u64,
     pub status: subline_terminal_proto::Status,
     pub group: i32,
+}
+
+/// A session's pictures, and where its versions and the ids it gives have come to.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SavedPictures {
+    pub id: u64,
+    pub version: u32,
+    pub next: u32,
+    pub pictures: Vec<SavedPicture>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct SavedPicture {
+    pub id: u32,
+    pub version: u32,
+    pub width: u32,
+    pub height: u32,
+    pub natural: (u32, u32),
+    pub grid: (u16, u16),
+    pub number: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for SavedPicture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SavedPicture({} v{} {}x{})", self.id, self.version, self.width, self.height)
+    }
+}
+
+impl SavedPictures {
+    /// Session `id`'s, the oldest first.
+    pub fn of(id: u64, pictures: &Pictures) -> Self {
+        let mut all: Vec<SavedPicture> = pictures
+            .iter()
+            .map(|(id, p)| SavedPicture { id, version: p.version, width: p.width, height: p.height, natural: p.natural, grid: p.grid, number: p.number, rgba: p.rgba.clone() })
+            .collect();
+        all.sort_unstable_by_key(|p| p.version);
+        Self { id, version: pictures.version, next: pictures.next, pictures: all }
+    }
+
+    pub fn restored(self) -> Pictures {
+        let mut pictures = Pictures::default();
+        (pictures.version, pictures.next) = (self.version, self.next);
+        for p in self.pictures {
+            pictures.restore(p.id, Picture::new(p.version, p.width, p.height, p.rgba, p.natural, p.grid, p.number));
+        }
+        pictures
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -142,11 +204,14 @@ fn parse(bytes: &[u8]) -> io::Result<Saved> {
     if let Ok(saved) = postcard::from_bytes(bytes) {
         return Ok(saved);
     }
+    if let Ok(SavedBeforePictures { next, sessions, extras, statuses }) = postcard::from_bytes(bytes) {
+        return Ok(Saved { next, sessions, extras, statuses, pictures: Vec::new() });
+    }
     if let Ok(SavedBeforeStatuses { next, sessions, extras }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses: Vec::new(), pictures: Vec::new() });
     }
     let SavedBefore { next, sessions } = postcard::from_bytes(bytes).map_err(io::Error::other)?;
-    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new() })
+    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new(), pictures: Vec::new() })
 }
 
 #[cfg(test)]
@@ -174,7 +239,23 @@ fn an_older_selfs_state_reads_without_the_extras() {
     assert_eq!((read.extras[0].used_ms, read.statuses.len()), (9, 0));
     let status = subline_terminal_proto::Status { state: subline_terminal_proto::Activity::Busy, note: "x".into(), since_ms: 5 };
     let status = SavedStatus { id: 3, status, group: 12 };
-    let new = postcard::to_stdvec(&Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status] }).unwrap();
-    let read = parse(&new).unwrap();
+    #[derive(Serialize)]
+    struct BeforePictures<'a> {
+        next: u64,
+        sessions: &'a [SavedSession],
+        extras: &'a [SavedExtra],
+        statuses: &'a [SavedStatus],
+    }
+    let before = BeforePictures { next: 4, sessions: std::slice::from_ref(&session), extras: std::slice::from_ref(&extra), statuses: std::slice::from_ref(&status) };
+    let read = parse(&postcard::to_stdvec(&before).unwrap()).unwrap();
+    assert_eq!((read.statuses[0].group, read.pictures.len()), (12, 0));
+    let mut pictures = Pictures::default();
+    pictures.restore(7, Picture::new(2, 1, 1, vec![1, 2, 3, 4], (3, 3), (2, 1), 0));
+    pictures.version = 5;
+    let new = Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status], pictures: vec![SavedPictures::of(3, &pictures)] };
+    let mut read = parse(&postcard::to_stdvec(&new).unwrap()).unwrap();
     assert_eq!((read.extras[0].used_ms, read.statuses[0].group), (9, 12));
+    let pictures = read.pictures.remove(0).restored();
+    let p = pictures.get(7).unwrap();
+    assert_eq!((pictures.version, p.version, p.natural, p.grid, &p.rgba[..]), (5, 2, (3, 3), (2, 1), &[1, 2, 3, 4][..]));
 }
