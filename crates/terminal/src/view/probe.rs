@@ -83,6 +83,14 @@ pub struct State {
     pub scale: f64,
     /// The buffer drawn, pixels.
     pub buffer: (i32, i32),
+    /// Cells of the screen that are parts of pictures, and of those the ones whose picture is
+    /// here to draw.
+    pub picture_cells: usize,
+    pub pictured_cells: usize,
+    /// The pictures held: id, version, width and height in pixels.
+    pub pictures: Vec<(u32, u32, u32, u32)>,
+    /// The pictures the window has as textures, id and version (where it draws them).
+    pub textures: Vec<(u32, u32)>,
 }
 
 impl View {
@@ -91,6 +99,7 @@ impl View {
     pub fn probe_state(&self) -> State {
         let grid = self.grid();
         let screen = self.screen.as_ref();
+        let places = screen.map(crate::picture::places).unwrap_or_default();
         State {
             name: self.name.clone(),
             title: self.window_title.clone(),
@@ -169,6 +178,10 @@ impl View {
             size: self.size,
             scale: self.scale,
             buffer: self.buffer_size(),
+            picture_cells: places.len(),
+            pictured_cells: places.iter().filter(|(_, p)| self.pictures.get(p.id).is_some_and(|(_, cols, rows)| p.col < cols && p.row < rows)).count(),
+            pictures: self.pictures.held().into_iter().map(|(id, p)| (id, p.version, p.width, p.height)).collect(),
+            textures: Vec::new(),
         }
     }
 }

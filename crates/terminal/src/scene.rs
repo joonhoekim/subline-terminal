@@ -1,8 +1,9 @@
 //! A frame as the GPU draws it, whichever API that is: cell backgrounds and decorations as flat
 //! quads, glyphs as quads from one RGBA atlas. Each vertex is position, atlas position, colour
-//! and mode (0 flat, 1 a glyph mask tinted, 2 a glyph's own colours), FLOATS floats.
+//! and mode (0 flat, 1 a glyph mask tinted, 2 a glyph's own colours), FLOATS floats. Pictures in
+//! cells are quads of the same kind (mode 2), each picture's from a texture of its own.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use cosmic_text::CacheKey;
 use subline_terminal_proto::{CursorShape, Screen, flags};
@@ -10,6 +11,7 @@ use subline_terminal_proto::{CursorShape, Screen, flags};
 use crate::{
     font::{self, Face, Fonts},
     palette::{Palette, Rgb},
+    picture::{self, Pictures},
 };
 
 pub const ATLAS: i32 = 2048;
@@ -59,6 +61,10 @@ pub struct Content<'a> {
     /// whether they lie over the screen: drawn as the labels are, the screen clipped right of
     /// them unless they lie over it.
     pub side: Option<(&'a Screen, Layout, &'a str, bool)>,
+    /// The pictures the window holds, and whether they are this screen's: another session's
+    /// cells looked at name pictures by the same ids.
+    pub pictures: &'a Pictures,
+    pub pictured: bool,
 }
 
 /// A frame: the screen drawn through the view and clipped to the margin, then the labels over
@@ -73,6 +79,22 @@ pub struct Frame {
     /// Glyphs stretched while a pinch goes on are smoothed; drawn at their size, sharp.
     pub smooth: bool,
     pub labels: Vec<f32>,
+    /// Every picture the window holds, by id: a texture each, those no longer here to be
+    /// dropped. Their quads are drawn as `screen` is, after its first `under` floats (the
+    /// cells' backgrounds) and before the rest.
+    pub pictures: Vec<Drawn>,
+    pub under: usize,
+}
+
+/// A picture in a frame: its pixels (RGBA, row by row, not premultiplied), told apart by id and
+/// version, and the quads that show parts of it, their atlas positions in the picture.
+pub struct Drawn {
+    pub id: u32,
+    pub version: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Arc<Vec<u8>>,
+    pub vertices: Vec<f32>,
 }
 
 /// Where a glyph's image is in the atlas.
@@ -152,14 +174,21 @@ struct Builder<'a> {
     atlas: &'a mut Atlas,
     texture: &'a mut dyn Texture,
     vertices: Vec<f32>,
+    /// The pictures' quads by id, and how much of `vertices` lies under them.
+    pictures: HashMap<u32, Vec<f32>>,
+    under: usize,
+}
+
+fn quad(vertices: &mut Vec<f32>, (x, y, w, h): (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
+    let [u0, v0, u1, v1] = uv;
+    for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x, y + h, u0, v1), (x + w, y, u1, v0), (x + w, y + h, u1, v1), (x, y + h, u0, v1)] {
+        vertices.extend_from_slice(&[px, py, u, v, color[0], color[1], color[2], color[3], mode]);
+    }
 }
 
 impl Builder<'_> {
-    fn quad(&mut self, (x, y, w, h): (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
-        let [u0, v0, u1, v1] = uv;
-        for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x, y + h, u0, v1), (x + w, y, u1, v0), (x + w, y + h, u1, v1), (x, y + h, u0, v1)] {
-            self.vertices.extend_from_slice(&[px, py, u, v, color[0], color[1], color[2], color[3], mode]);
-        }
+    fn quad(&mut self, rect: (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
+        quad(&mut self.vertices, rect, uv, color, mode);
     }
 
     fn tri(&mut self, points: [(f32, f32); 3], c: Rgb) {
@@ -192,9 +221,13 @@ impl Builder<'_> {
         let (cw, ch) = layout.cell;
         if let Some(screen) = c.screen {
             let cols = screen.cols as usize;
+            let places: HashMap<usize, picture::Place> = if c.pictured { picture::places(screen).into_iter().collect() } else { HashMap::new() };
             // Backgrounds first: a wide glyph reaches over the next cell, whose background would
             // cover its right half.
             for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
+                if front && i == 0 {
+                    self.under = self.vertices.len();
+                }
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
                 let (x, y) = (layout.origin.0 + col * cw, layout.origin.1 + (row - screen.above as f32) * ch + layout.shift);
                 // Long lines shown whole run far past the window.
@@ -210,6 +243,12 @@ impl Builder<'_> {
                 if cell.flags & flags::DIM != 0 {
                     fg = fg.map(|v| v * 0.66);
                 }
+                // A picture's cell: its foreground is the picture's id, no colour.
+                let pictured = picture::is_picture(cell);
+                if pictured {
+                    (fg, bg) = (palette.foreground, palette.rgb(cell.bg));
+                }
+                let plain = bg;
                 let at = (i / cols.max(1), i % cols.max(1));
                 if c.selected.is_some_and(|(a, b)| a <= at && at <= b) {
                     fg = palette.background;
@@ -229,6 +268,15 @@ impl Builder<'_> {
                     if bg != palette.background {
                         self.rect((x, y, cw * width, ch), bg);
                     }
+                    if let Some(place) = places.get(&i)
+                        && let Some((_, cols, rows)) = c.pictures.get(place.id)
+                        && place.col < cols
+                        && place.row < rows
+                    {
+                        let (u, v) = (place.col as f32 / cols as f32, place.row as f32 / rows as f32);
+                        let uv = [u, v, u + 1.0 / cols as f32, v + 1.0 / rows as f32];
+                        quad(self.pictures.entry(place.id).or_default(), (x, y, cw, ch), uv, [1.0; 4], 2.0);
+                    }
                     continue;
                 }
                 if cursor_here && !block {
@@ -242,6 +290,13 @@ impl Builder<'_> {
                             }
                         }
                     }
+                }
+                // Never as text; selected, found or under the cursor it shows through that colour.
+                if pictured {
+                    if bg != plain {
+                        self.quad((x, y, cw, ch), [0.0; 4], [bg[0], bg[1], bg[2], 0.5], 0.0);
+                    }
+                    continue;
                 }
                 if cell.flags & (flags::WIDE_SPACER | flags::HIDDEN) != 0 || (cell.c == ' ' && cell.extra.is_none()) {
                     continue;
@@ -359,9 +414,14 @@ impl Builder<'_> {
 
 /// The frame for `content`, glyphs not yet in the atlas put there on the way.
 pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, palette: &Palette, content: &Content) -> Frame {
-    let mut builder = Builder { atlas, texture, vertices: Vec::new() };
+    let mut builder = Builder { atlas, texture, vertices: Vec::new(), pictures: HashMap::new(), under: 0 };
     builder.screen(fonts, palette, content, None);
     let screen = std::mem::take(&mut builder.vertices);
+    let under = builder.under;
+    let held = content.pictures.held().into_iter();
+    let pictures = held
+        .map(|(id, p)| Drawn { id, version: p.version, width: p.width, height: p.height, rgba: p.rgba.clone(), vertices: builder.pictures.remove(&id).unwrap_or_default() })
+        .collect();
     let mut left = 0;
     if let Some((side, layout, preedit, over)) = content.side {
         let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
@@ -380,6 +440,7 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: None,
+            pictured: false,
             ..*content
         };
         // Its lines go on to the window's edges, through the margin.
@@ -399,6 +460,8 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
         clip: (pad + left, pad + top, (size.0 - 2 * pad - left).max(0), (size.1 - 2 * pad - top).max(0)),
         smooth: content.view.0 != 1.0,
         labels: builder.vertices,
+        pictures,
+        under,
     }
 }
 
@@ -438,6 +501,7 @@ mod tests {
         let mut fonts = Fonts::new(None, 26.0, 1.2);
         let palette = Palette::default();
         let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let none = Pictures::default();
         let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
         let labels = [Label { text: "×".into(), rect: (0.0, 0.0, 30.0, 30.0), bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 }];
         let shown = screen("abba");
@@ -453,6 +517,8 @@ mod tests {
             view: (1.0, 0.0, 0.0),
             labels,
             side: None,
+            pictures: &none,
+            pictured: false,
         };
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&labels));
         // Four cells of background, four glyphs, the cursor's block.
@@ -471,6 +537,7 @@ mod tests {
         let mut fonts = Fonts::new(None, 26.0, 1.2);
         let palette = Palette::default();
         let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let none = Pictures::default();
         let cell = (fonts.cell_width, fonts.cell_height);
         let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell, scale: 2.0, shift: 0.0 };
         let mut canvas: Canvas<()> = Canvas::new(2, 2);
@@ -491,6 +558,8 @@ mod tests {
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: Some((&side, layout, "", false)),
+            pictures: &none,
+            pictured: false,
         };
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
         let quads: Vec<(f32, f32, f32, f32)> = frame.labels.chunks(6 * FLOATS).map(|q| (q[0], q[1], q[4 * FLOATS], q[4 * FLOATS + 1])).collect();
@@ -504,6 +573,7 @@ mod tests {
         let mut fonts = Fonts::new(None, 26.0, 1.2);
         let palette = Palette::default();
         let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let none = Pictures::default();
         let layout = Layout { origin: (0.0, 30.0), pad: 0.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
         let fg = [0.25, 0.5, 0.75];
         let rect = (60.0, 0.0, 30.0, 30.0);
@@ -523,6 +593,8 @@ mod tests {
             view: (1.0, 0.0, 0.0),
             labels: &labels,
             side: None,
+            pictures: &none,
+            pictured: false,
         };
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
         assert_eq!(texture.uploads, 0);
@@ -533,5 +605,65 @@ mod tests {
             assert!(v[0] >= rect.0 && v[0] <= rect.0 + rect.2 && v[1] >= rect.1 && v[1] <= rect.1 + rect.3);
         }
         assert!(vertices.iter().filter(|v| v[4..7] == fg).count() >= 5 * 6);
+    }
+
+    /// Each quad's place (x, y, width, height) and atlas positions.
+    fn quads(vertices: &[f32]) -> Vec<((f32, f32, f32, f32), [f32; 4])> {
+        let quads = vertices.chunks(6 * FLOATS);
+        quads.map(|q| ((q[0], q[1], q[4 * FLOATS] - q[0], q[4 * FLOATS + 1] - q[1]), [q[2], q[3], q[4 * FLOATS + 2], q[4 * FLOATS + 3]])).collect()
+    }
+
+    #[test]
+    fn a_pictures_cells_are_quads_of_its_texture_and_never_text() {
+        use crate::picture::tests::{picture, placed, screen};
+        use subline_terminal_proto::ImageRef;
+        let mut fonts = Fonts::new(None, 26.0, 1.2);
+        let palette = Palette::default();
+        let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+        let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (cw, ch), scale: 2.0, shift: 0.0 };
+        let mut cells = placed(1, 4, 2, 6);
+        // The second row told by its first cell alone.
+        for cell in &mut cells[7..10] {
+            cell.extra = None;
+        }
+        cells[6].extra = Some(subline_terminal_proto::image::mark(1).unwrap().to_string());
+        let shown = screen(6, cells, vec![ImageRef { id: 1, version: 1, width: 40, height: 20 }]);
+        let (mut waiting, mut pictures) = (Pictures::default(), Pictures::default());
+        waiting.screen(&shown);
+        pictures.screen(&shown);
+        assert!(pictures.arrived(1, picture(1, 40, 20)));
+        let content = |pictures, pictured, selected| Content {
+            screen: Some(&shown),
+            size: (400, 200),
+            layout,
+            focused: true,
+            cursor_on: true,
+            preedit: "",
+            selected,
+            found: &[],
+            view: (1.0, 0.0, 0.0),
+            labels: &[],
+            side: None,
+            pictures,
+            pictured,
+        };
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&waiting, true, None));
+        assert!(frame.screen.is_empty() && frame.pictures.is_empty(), "not here yet: its cells are blank");
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&pictures, true, None));
+        assert!(frame.screen.is_empty());
+        let [drawn] = &frame.pictures[..] else { panic!("one picture") };
+        assert_eq!((drawn.id, drawn.version, drawn.width, drawn.height, drawn.rgba.len()), (1, 1, 40, 20, 40 * 20 * 4));
+        let got = quads(&drawn.vertices);
+        assert_eq!(got.len(), 8);
+        assert_eq!(got[0], ((4.0, 34.0, cw, ch), [0.0, 0.0, 0.25, 0.5]));
+        assert_eq!(got[6], ((4.0 + 2.0 * cw, 34.0 + ch, cw, ch), [0.5, 0.5, 0.75, 1.0]), "the row's first cell told the others theirs");
+        assert!(drawn.vertices.chunks(FLOATS).all(|v| v[4..] == [1.0, 1.0, 1.0, 1.0, 2.0]), "its own colours");
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&pictures, true, Some(((0, 3), (0, 4)))));
+        assert_eq!((frame.under, frame.screen.len()), (2 * 6 * FLOATS, 3 * 6 * FLOATS), "the selection under the picture, and over its cell");
+        assert_eq!(frame.screen[frame.under + 7], 0.5, "seen through");
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&pictures, false, None));
+        assert!(frame.screen.is_empty() && frame.pictures[0].vertices.is_empty(), "another session's cells: kept, not drawn");
+        assert_eq!(texture.uploads, 0, "no glyph for the cells");
     }
 }

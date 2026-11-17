@@ -317,6 +317,8 @@ impl View {
             view,
             labels: &labels,
             side: side.as_ref().map(|s| (s, side_layout, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),
+            pictures: &self.pictures,
+            pictured: live,
         };
         let frame = scene::build(atlas, texture, &mut self.fonts, &self.palette, &content);
         self.frames += 1;

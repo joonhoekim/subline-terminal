@@ -24,6 +24,7 @@ mod mouse;
 mod opener;
 mod palette;
 mod picker;
+mod picture;
 mod prompt;
 mod scene;
 mod schemes;

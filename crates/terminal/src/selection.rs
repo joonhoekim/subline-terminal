@@ -67,7 +67,10 @@ impl Selection {
             let mut line: String = cells[from..=to.min(cols - 1)]
                 .iter()
                 .filter(|c| c.flags & flags::WIDE_SPACER == 0)
-                .flat_map(|c| std::iter::once(c.c).chain(c.extra.iter().flat_map(|e| e.chars())))
+                .flat_map(|c| {
+                    let picture = crate::picture::is_picture(c);
+                    std::iter::once(if picture { ' ' } else { c.c }).chain(c.extra.iter().filter(move |_| !picture).flat_map(|e| e.chars()))
+                })
                 .collect();
             let wrapped = cells.last().is_some_and(|c| c.flags & flags::WRAPPED != 0) && to == cols - 1;
             if !wrapped {
@@ -137,5 +140,16 @@ mod tests {
         let mut sel = Selection::new((0, 0), Unit::Char);
         sel.head = (1, 11);
         assert_eq!(sel.text(&s), "0123456789ABabc");
+    }
+
+    #[test]
+    fn a_pictures_cells_are_copied_as_blanks() {
+        let mut s = screen(&["    ok", ""], &[]);
+        for (i, cell) in crate::picture::tests::placed(1, 3, 2, 12).into_iter().enumerate().filter(|(_, c)| crate::picture::is_picture(c)) {
+            s.cells[i] = cell;
+        }
+        let mut sel = Selection::new((0, 0), Unit::Char);
+        sel.head = (1, 11);
+        assert_eq!(sel.text(&s), "    ok\n");
     }
 }

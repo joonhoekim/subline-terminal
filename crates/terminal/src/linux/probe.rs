@@ -34,6 +34,7 @@ fn answer(mut stream: UnixStream, app: &App) {
     let mut state = app.view.probe_state();
     state.copied = app.copied.as_ref().map(|(_, text)| text.clone());
     state.primary = app.primary_text.as_ref().map(|(_, text)| text.clone());
+    state.textures = app.gpu.as_ref().map(|(_, renderer)| renderer.pictures()).unwrap_or_default();
     if let Ok(mut line) = serde_json::to_string(&state) {
         line.push('\n');
         let _ = stream.write_all(line.as_bytes());

@@ -13,7 +13,7 @@ use crate::{
     keys::{self, Key, Keysym, Modifiers},
     lang, links, menu, mouse, opener,
     palette::Palette,
-    picker,
+    picker, picture,
     scene::{self, Label, Layout},
     schemes, scroll, scrollbar, selection, tui,
 };
@@ -169,6 +169,8 @@ pub struct View {
     config_stamp: String,
     palette: Palette,
     screen: Option<Screen>,
+    /// The pictures of the session shown that its screens named.
+    pictures: picture::Pictures,
     name: String,
     title: String,
     /// What the window's title was set to.
@@ -295,6 +297,7 @@ impl View {
             unwrap: !config.wrap,
             config,
             screen: None,
+            pictures: picture::Pictures::default(),
             name: String::new(),
             title: String::new(),
             window_title: String::new(),

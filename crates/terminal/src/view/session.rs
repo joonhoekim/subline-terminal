@@ -39,6 +39,9 @@ impl View {
                     self.offset += screen.scrolled;
                     self.unseen = true;
                 }
+                for id in self.pictures.screen(&screen) {
+                    self.send(Request::Image { id });
+                }
                 let cursor = (screen.cursor.visible && screen.offset == 0).then_some(screen.cursor.col as usize);
                 self.screen = Some(screen);
                 if let Some(col) = cursor.filter(|_| std::mem::take(&mut self.follow_cursor)) {
@@ -145,7 +148,12 @@ impl View {
                 let title = if title.is_empty() { name } else { format!("{name}: {title}") };
                 self.out.push(Effect::Notify { title, body });
             }
-            Notice::Hello { .. } | Notice::Rows(_) | Notice::Bytes(_) | Notice::Image { .. } => {}
+            Notice::Image { id, version, width, height, rgba } => {
+                if self.pictures.arrived(id, picture::Picture { version, width, height, rgba: rgba.into() }) {
+                    self.changed();
+                }
+            }
+            Notice::Hello { .. } | Notice::Rows(_) | Notice::Bytes(_) => {}
         }
     }
 
@@ -256,6 +264,7 @@ impl View {
         self.find = None;
         self.unseen = false;
         self.prompt_lines.clear();
+        self.pictures.clear();
     }
 
     /// The daemon went, as an upgrade does. When this program was installed anew too, the new
@@ -317,6 +326,7 @@ impl View {
         };
         let Ok(reader) = stream.try_clone() else { return };
         self.daemon = stream;
+        self.pictures = picture::Pictures::default();
         self.out.push(Effect::Listen(reader));
         let size = self.grid();
         self.sent = Some(size);

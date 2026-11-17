@@ -805,3 +805,100 @@ fn a_program_that_asked_for_pixels_hears_the_mouse_in_them() {
     let (x, y) = ((3.5 * size.cell_width as f64) as usize + 1, (1.5 * size.cell_height as f64) as usize + 1);
     assert_eq!(rig.inputs(), [format!("\x1b[<0;{x};{y}M").into_bytes()]);
 }
+
+fn pictured(version: u32) -> Screen {
+    let mut shown = screen(&["", "", "$ "], Modes::default());
+    for (i, cell) in crate::picture::tests::placed(1, 4, 2, 20).into_iter().enumerate().filter(|(_, c)| crate::picture::is_picture(c)) {
+        shown.cells[i] = cell;
+    }
+    shown.images = vec![proto::ImageRef { id: 1, version, width: 8, height: 2 }];
+    shown
+}
+
+fn image(version: u32) -> Notice {
+    Notice::Image { id: 1, version, width: 8, height: 2, rgba: vec![version as u8; 8 * 2 * 4] }
+}
+
+fn asked(rig: &mut Rig) -> Vec<u32> {
+    rig.requests().into_iter().filter_map(|r| if let Request::Image { id } = r { Some(id) } else { None }).collect()
+}
+
+#[test]
+fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.notice(Notice::Screen(pictured(1)));
+    assert_eq!(asked(&mut rig), [1]);
+    rig.view.notice(Notice::Screen(pictured(1)));
+    assert_eq!(asked(&mut rig), [0u32; 0], "asked once");
+    let mut atlas = scene::Atlas::default();
+    let frame = rig.view.frame(&mut atlas, &mut Nowhere);
+    assert!(frame.pictures.is_empty());
+    let state = rig.view.probe_state();
+    assert_eq!((state.picture_cells, state.pictured_cells, state.pictures.len()), (8, 0, 0));
+    rig.view.effects();
+    rig.view.notice(image(1));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Redraw)));
+    let frame = rig.view.frame(&mut atlas, &mut Nowhere);
+    let [drawn] = &frame.pictures[..] else { panic!("one picture") };
+    assert_eq!((drawn.id, drawn.version, drawn.width, drawn.height), (1, 1, 8, 2));
+    assert_eq!(drawn.vertices.len(), 8 * 6 * scene::FLOATS);
+    let (layout, v) = (rig.view.layout(), &drawn.vertices);
+    let last = &v[7 * 6 * scene::FLOATS..];
+    assert_eq!(last[..4], [layout.origin.0 + 3.0 * layout.cell.0, layout.origin.1 + layout.cell.1, 0.75, 0.5], "the cell's corner, and its part of the picture");
+    assert_eq!(last[4 * scene::FLOATS..][..4], [layout.origin.0 + 4.0 * layout.cell.0, layout.origin.1 + 2.0 * layout.cell.1, 1.0, 1.0]);
+    let state = rig.view.probe_state();
+    assert_eq!((state.picture_cells, state.pictured_cells, state.pictures), (8, 8, vec![(1, 1, 8, 2)]));
+    let mut sel = selection::Selection::new((0, 0), selection::Unit::Char);
+    sel.head = (2, 1);
+    assert_eq!(sel.text(rig.view.screen.as_ref().unwrap()), "\n\n$", "copied as blanks");
+}
+
+#[test]
+fn a_picture_changed_is_asked_for_again_and_one_the_session_lacks_only_once() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.notice(Notice::Screen(pictured(1)));
+    rig.view.notice(image(1));
+    assert_eq!(asked(&mut rig), [1]);
+    rig.view.notice(Notice::Screen(pictured(2)));
+    assert_eq!(asked(&mut rig), [1], "other pixels under the id");
+    rig.view.notice(image(2));
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert_eq!((frame.pictures[0].version, frame.pictures[0].rgba[0]), (2, 2));
+    rig.view.notice(Notice::Screen(pictured(3)));
+    assert_eq!(asked(&mut rig), [1]);
+    rig.view.effects();
+    rig.view.notice(Notice::Image { id: 1, version: 0, width: 0, height: 0, rgba: vec![] });
+    assert!(rig.view.effects().is_empty(), "nothing to draw");
+    rig.view.notice(Notice::Screen(pictured(3)));
+    assert_eq!(asked(&mut rig), [0u32; 0], "the session has none: not asked again");
+    let mut rows = pictured(3);
+    rows.cells[45].c = 'x';
+    let rows = rig.view.screen.as_ref().unwrap().rows_to(&rows).unwrap();
+    rig.view.notice(Notice::Rows(rows));
+    assert_eq!(asked(&mut rig), [0u32; 0], "nor when only rows change");
+}
+
+#[test]
+fn another_session_does_not_get_the_pictures_of_the_one_before() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.notice(Notice::Screen(pictured(1)));
+    rig.view.notice(image(1));
+    rig.view.notice(Notice::Screen(pictured(2)));
+    assert_eq!(asked(&mut rig), [1, 1]);
+    rig.view.choose(picker::Choice::Attach("other".into()));
+    assert!(rig.view.probe_state().pictures.is_empty(), "dropped with the session");
+    rig.view.notice(image(2));
+    assert!(rig.view.probe_state().pictures.is_empty(), "the answer to what was asked of the session before");
+    rig.view.notice(Notice::Attached { name: "other".into() });
+    rig.view.notice(Notice::Screen(pictured(1)));
+    assert_eq!(asked(&mut rig), [1], "the same id is another picture there");
+    rig.view.notice(image(1));
+    assert_eq!(rig.view.probe_state().pictures, [(1, 1, 8, 2)]);
+    // Looked at from the list, another session's cells are not drawn with these pictures.
+    rig.view.browse = Some(("third".into(), Some(pictured(1))));
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert!(frame.pictures[0].vertices.is_empty() && frame.pictures.len() == 1, "kept, not drawn");
+}

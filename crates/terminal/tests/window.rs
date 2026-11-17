@@ -1343,3 +1343,15 @@ fn the_prompt_is_the_themes_and_changes_with_the_setting() {
     win.until("the shell's own", Win::at_prompt);
     let _ = s;
 }
+
+#[test]
+fn a_pictures_cells_without_the_picture_are_counted_and_left_blank() {
+    let Some((rig, win)) = shell("picture") else { return };
+    // U+10EEEE three times in colour 9, the first with the marks of row 0 and column 0.
+    rig.type_text("printf '\\033[38;5;9m\\364\\216\\273\\256\\314\\205\\314\\205\\364\\216\\273\\256\\364\\216\\273\\256\\033[m.\\n'\n");
+    let s = win.until("the picture's cells", |s| s["picture_cells"] == 3);
+    assert!(Win::has_line(&s, "\u{10EEEE}\u{305}\u{305}\u{10EEEE}\u{10EEEE}."), "{:?}", Win::lines(&s));
+    assert_eq!(s["pictured_cells"], 0);
+    assert_eq!((s["pictures"].as_array().map(Vec::len), s["textures"].as_array().map(Vec::len)), (Some(0), Some(0)));
+    rig.shot("picture-cells");
+}
