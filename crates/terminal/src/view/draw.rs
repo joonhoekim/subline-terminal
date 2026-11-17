@@ -32,12 +32,17 @@ impl View {
             return Some(Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) });
         }
         if let Some(h) = &self.history {
-            return Some(Context { words: (t.history_title)(h.commands.len()), right: t.history_keys.into(), tone: Tone::Plain, caret: None });
+            let copy = self.config.keys.short_of_local(bindings::Local::HistoryCopy);
+            let right = lang::hints(&[(Some("↑↓"), t.choose), (Some("⏎"), t.go), (copy.as_deref(), t.copy_output), (Some("Esc"), t.close)]);
+            return Some(Context { words: (t.history_title)(h.commands.len()), right, tone: Tone::Plain, caret: None });
         }
         if let Some(find) = &self.find {
             let words = find.label(preedit);
             let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
-            return Some(Context { words, right: t.find_keys.into(), tone: Tone::Plain, caret: Some(caret) });
+            let key = |local| self.config.keys.short_of_local(local);
+            let (older, newer) = (key(bindings::Local::FindOlder), key(bindings::Local::FindNewer));
+            let right = lang::hints(&[(older.as_deref(), t.find_older), (newer.as_deref(), t.find_newer), (Some("Esc"), t.close)]);
+            return Some(Context { words, right, tone: Tone::Plain, caret: Some(caret) });
         }
         let say = (self.side_focus && self.side_shown() > 0).then(|| self.list.say());
         match say {
@@ -53,7 +58,7 @@ impl View {
             return Some(Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None });
         }
         if let Some(picker::Say::Keys(keys)) = say {
-            return Some(Context { words: keys.into(), right: String::new(), tone: Tone::Plain, caret: None });
+            return Some(Context { words: keys, right: String::new(), tone: Tone::Plain, caret: None });
         }
         let code = self.ended?;
         Some(Context { words: (t.ended_bar)(code), right: t.dismiss.into(), tone: Tone::Ended, caret: None })

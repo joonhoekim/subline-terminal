@@ -42,7 +42,75 @@ pub enum Action {
     GoTo(u8),
     Palette,
     History,
+    EndSession,
 }
+
+/// What a key does on one of the terminal's own screens, while that screen has the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Local {
+    ListNew,
+    ListRename,
+    ListEnd,
+    ListEndOthers,
+    ListOpenWindow,
+    SettingsDefault,
+    SettingsOff,
+    SettingsPreview,
+    SettingsAllFonts,
+    SettingsSessions,
+    HistoryCopy,
+    FindOlder,
+    FindNewer,
+}
+
+/// The screen a [`Local`] key is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    List,
+    Settings,
+    History,
+    Find,
+}
+
+impl Local {
+    pub fn place(self) -> Place {
+        match self {
+            Local::ListNew | Local::ListRename | Local::ListEnd | Local::ListEndOthers | Local::ListOpenWindow => Place::List,
+            Local::SettingsDefault | Local::SettingsOff | Local::SettingsPreview | Local::SettingsAllFonts | Local::SettingsSessions => Place::Settings,
+            Local::HistoryCopy => Place::History,
+            Local::FindOlder | Local::FindNewer => Place::Find,
+        }
+    }
+}
+
+/// Each screen's key by its name in `[keys]`, what it does, and its keys unless the file says.
+/// The keys that move about a list and edit its line (the arrows, Enter, Esc, Backspace, Tab)
+/// are not here: they are the same on every screen.
+pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
+    (Local::ListNew, "list-new", "While the sessions have the keys: starts a new session, named as what is searched", &["Ctrl+N"]),
+    (Local::ListRename, "list-rename", "While the sessions have the keys: renames the session chosen", &["Ctrl+R"]),
+    (Local::ListEnd, "list-end", "While the sessions have the keys: ends the session chosen, pressed twice; clears one that ended away", &["Ctrl+X", "Delete"]),
+    (Local::ListEndOthers, "list-end-others", "While the sessions have the keys: ends every session but the window's, pressed twice", &["Ctrl+D"]),
+    (Local::ListOpenWindow, "list-open-window", "While the sessions have the keys: shows the session chosen in a new window", &["Shift+Enter"]),
+    (Local::SettingsDefault, "settings-default", "In the settings: puts the default back", &["Delete"]),
+    (Local::SettingsOff, "settings-off", "In the settings: turns the key chosen off", &["Ctrl+X"]),
+    (
+        Local::SettingsPreview,
+        "settings-preview",
+        "In the settings' colour themes: the window following the choice, or not (P does the same while nothing is searched)",
+        &["Ctrl+P"],
+    ),
+    (
+        Local::SettingsAllFonts,
+        "settings-all-fonts",
+        "In the settings' fonts: every family, or those of one width (A does the same while nothing is searched)",
+        &["Ctrl+A"],
+    ),
+    (Local::SettingsSessions, "settings-sessions", "In the settings: leaves them for the sessions", &["Ctrl+Tab", "Ctrl+PageUp", "Ctrl+PageDown"]),
+    (Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", &["Ctrl+C"]),
+    (Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
+    (Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
+];
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
 #[cfg(not(target_os = "macos"))]
@@ -76,7 +144,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &[]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,"]),
-    (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F"]),
+    (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
@@ -91,6 +159,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "history",
         "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)",
         &["Ctrl+Shift+H"],
+    ),
+    (
+        Action::EndSession,
+        "end-session",
+        "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
+        &["Ctrl+Shift+Q"],
     ),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &[]),
     (Action::GoTo(2), "session-2", "The second", &[]),
@@ -136,7 +210,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &["Cmd+K"]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A", "Cmd+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,", "Cmd+,"]),
-    (Action::Find, "find", "Finds text in the history: Enter for older, Shift+Enter for newer, Esc to stop", &["Ctrl+Shift+F", "Cmd+F"]),
+    (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F", "Cmd+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
@@ -157,6 +231,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)",
         &["Ctrl+Shift+H", "Cmd+Shift+H"],
     ),
+    (
+        Action::EndSession,
+        "end-session",
+        "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
+        &["Ctrl+Shift+Q"],
+    ),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Cmd+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Cmd+3"]),
@@ -167,6 +247,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::GoTo(8), "session-8", "The eighth", &["Cmd+8"]),
     (Action::GoTo(9), "session-9", "The ninth", &["Cmd+9"]),
 ];
+
+/// Every name in `[keys]`, what it does and its default keys: the actions, then the screens'.
+pub fn listed() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
+    let actions = ACTIONS.iter().map(|&(_, name, about, keys)| (name, about, keys));
+    actions.chain(LOCALS.iter().map(|&(_, name, about, keys)| (name, about, keys)))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Combo {
@@ -261,6 +347,7 @@ pub fn combo_text(sym: Keysym, m: &Modifiers) -> Option<String> {
         (Keysym::Tab, "Tab"),
         (Keysym::ISO_Left_Tab, "Tab"),
         (Keysym::Return, "Enter"),
+        (Keysym::KP_Enter, "Enter"),
         (Keysym::Escape, "Escape"),
         (Keysym::space, "Space"),
         (Keysym::BackSpace, "Backspace"),
@@ -310,8 +397,12 @@ impl Combo {
         if (self.ctrl, self.shift, self.alt, self.logo) != (m.ctrl, m.shift, m.alt, m.logo) {
             return false;
         }
-        // Shift+Tab arrives as ISO_Left_Tab.
-        let sym = if sym == Keysym::ISO_Left_Tab { Keysym::Tab } else { sym };
+        // Shift+Tab arrives as ISO_Left_Tab, the keypad's Enter as its own.
+        let sym = match sym {
+            Keysym::ISO_Left_Tab => Keysym::Tab,
+            Keysym::KP_Enter => Keysym::Return,
+            sym => sym,
+        };
         let lower = |k: Keysym| k.key_char().map(|c| c.to_lowercase().next().unwrap_or(c));
         if sym == self.key || (lower(sym).is_some() && lower(sym) == lower(self.key)) {
             return true;
@@ -322,35 +413,66 @@ impl Combo {
 }
 
 #[derive(Debug, Clone)]
-pub struct Keymap(Vec<(Combo, Action)>);
+pub struct Keymap {
+    actions: Vec<(Combo, Action)>,
+    locals: Vec<(Combo, Local)>,
+}
+
+fn defaults<T: Copy>(table: &[(T, &str, &str, &[&str])]) -> Vec<(Combo, T)> {
+    table.iter().flat_map(|(what, _, _, keys)| keys.iter().map(move |k| (Combo::parse(k).expect("a default key"), *what))).collect()
+}
+
+/// `what`'s keys from now on, before any default that has them too; none turns it off.
+fn rebind<T: Copy + PartialEq>(bound: &mut Vec<(Combo, T)>, what: T, combos: Vec<Combo>) {
+    bound.retain(|(_, w)| *w != what);
+    bound.splice(0..0, combos.into_iter().map(|c| (c, what)));
+}
+
+/// A key of `what`'s as the screens show it: `^⇧,`, `⌘,`, `⇧⏎`; on a Mac a key with Cmd before
+/// the others.
+fn short<T: PartialEq>(bound: &[(Combo, T)], what: T) -> Option<String> {
+    let mut keys = bound.iter().filter(|(_, w)| *w == what).map(|(c, _)| c);
+    let first = keys.clone().next()?;
+    let c = if cfg!(target_os = "macos") { keys.find(|c| c.logo).unwrap_or(first) } else { first };
+    let key = match c.key {
+        Keysym::Return => "⏎".to_owned(),
+        Keysym::Delete => "Del".to_owned(),
+        key => combo_text(key, &Modifiers::default())?,
+    };
+    let mods = [(c.ctrl, "^"), (c.alt, "⌥"), (c.shift, "⇧"), (c.logo, "⌘")];
+    Some(mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).chain([key.as_str()]).collect())
+}
 
 impl Default for Keymap {
     fn default() -> Self {
-        let combos = ACTIONS.iter().flat_map(|(action, _, _, keys)| keys.iter().map(move |k| (Combo::parse(k).expect("a default key"), *action)));
-        Self(combos.collect())
+        Self { actions: defaults(ACTIONS), locals: defaults(LOCALS) }
     }
 }
 
 impl Keymap {
-    /// The action's keys from now on, before any default that has them too; none turns it off.
     pub fn set(&mut self, action: Action, combos: Vec<Combo>) {
-        self.0.retain(|(_, a)| *a != action);
-        self.0.splice(0..0, combos.into_iter().map(|c| (c, action)));
+        rebind(&mut self.actions, action, combos);
+    }
+
+    pub fn set_local(&mut self, local: Local, combos: Vec<Combo>) {
+        rebind(&mut self.locals, local, combos);
     }
 
     pub fn action(&self, sym: Keysym, m: &Modifiers) -> Option<Action> {
-        self.0.iter().find(|(c, _)| c.matches(sym, m)).map(|(_, a)| *a)
+        self.actions.iter().find(|(c, _)| c.matches(sym, m)).map(|(_, a)| *a)
     }
 
-    /// The key that does `action` as the screens show it: `^⇧,`, `⌘,`; on a
-    /// Mac a key with Cmd before the others.
+    /// What the key does on the screen `place`, of that screen's own keys.
+    pub fn local(&self, place: Place, sym: Keysym, m: &Modifiers) -> Option<Local> {
+        self.locals.iter().find(|(c, l)| l.place() == place && c.matches(sym, m)).map(|(_, l)| *l)
+    }
+
     pub fn short_of(&self, action: Action) -> Option<String> {
-        let mut keys = self.0.iter().filter(|(_, a)| *a == action).map(|(c, _)| c);
-        let first = keys.clone().next()?;
-        let c = if cfg!(target_os = "macos") { keys.find(|c| c.logo).unwrap_or(first) } else { first };
-        let key = combo_text(c.key, &Modifiers::default())?;
-        let mods = [(c.ctrl, "^"), (c.alt, "⌥"), (c.shift, "⇧"), (c.logo, "⌘")];
-        Some(mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).chain([key.as_str()]).collect())
+        short(&self.actions, action)
+    }
+
+    pub fn short_of_local(&self, local: Local) -> Option<String> {
+        short(&self.locals, local)
     }
 }
 
@@ -418,6 +540,37 @@ mod tests {
         assert_eq!(Combo::parse("F5").unwrap().key, Keysym::F5);
         assert!(Combo::parse("Hyper+C").is_err());
         assert!(Combo::parse("Ctrl+Nope").is_err());
+    }
+
+    #[test]
+    fn a_screens_keys_are_its_own_and_rebound_like_the_rest() {
+        let mut k = Keymap::default();
+        let ctrl = mods(true, false);
+        assert_eq!(k.local(Place::List, Keysym::x, &ctrl), Some(Local::ListEnd));
+        assert_eq!(k.local(Place::Settings, Keysym::x, &ctrl), Some(Local::SettingsOff), "the same key, another screen");
+        assert_eq!(k.local(Place::History, Keysym::x, &ctrl), None);
+        assert_eq!(k.action(Keysym::x, &ctrl), None, "in the session it is the program's");
+        assert_eq!(k.local(Place::Find, Keysym::KP_Enter, &mods(false, true)), Some(Local::FindNewer), "the keypad's Enter too");
+        assert_eq!(k.short_of_local(Local::ListEnd).as_deref(), Some("^X"));
+        assert_eq!(k.short_of_local(Local::SettingsDefault).as_deref(), Some("Del"));
+        assert_eq!(k.short_of_local(Local::FindNewer).as_deref(), Some("⇧⏎"));
+        k.set_local(Local::ListEnd, vec![Combo::parse("Alt+K").unwrap()]);
+        assert_eq!(k.local(Place::List, Keysym::x, &ctrl), None);
+        assert_eq!(k.local(Place::List, Keysym::Delete, &Modifiers::default()), None, "the list replaces the defaults");
+        assert_eq!(k.local(Place::List, Keysym::k, &Modifiers { alt: true, ..Default::default() }), Some(Local::ListEnd));
+        assert_eq!(k.local(Place::Settings, Keysym::x, &ctrl), Some(Local::SettingsOff));
+        for (i, (_, name, ..)) in LOCALS.iter().enumerate() {
+            assert!(!ACTIONS.iter().any(|(_, n, ..)| n == name), "{name} is one name in [keys]");
+            assert!(!LOCALS[..i].iter().any(|(_, n, ..)| n == name), "{name} twice");
+        }
+    }
+
+    #[test]
+    fn ending_the_session_has_a_key_that_is_not_the_windows() {
+        let k = Keymap::default();
+        assert_eq!(k.action(Keysym::Q, &mods(true, true)), Some(Action::EndSession));
+        assert_eq!(k.action(Keysym::W, &mods(true, true)), Some(Action::CloseWindow));
+        assert_eq!(k.action(Keysym::q, &Modifiers { logo: true, ..Default::default() }), None, "Cmd+Q is the app's");
     }
 
     #[test]

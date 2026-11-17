@@ -288,7 +288,7 @@ impl View {
         let font_size = config.size;
         let expanded = config.sidebar;
         let mut list = picker::Picker::default();
-        list.keys = picker::SideKeys::of(&config.keys);
+        list.set_keymap(&config.keys);
         Self {
             daemon,
             start: Some(start),

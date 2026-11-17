@@ -15,6 +15,7 @@
 //! new-window = "Ctrl+N"
 //! copy = ["Ctrl+Shift+C"]
 //! select-all = []                       # off
+//! list-end = "Ctrl+X"                   # a key of one screen's, here the sessions'
 //! ```
 
 use std::path::PathBuf;
@@ -300,13 +301,13 @@ impl Config {
             match (key.as_str(), value) {
                 ("keys", Value::Table(keys)) => {
                     for (name, value) in keys {
-                        let Some((action, ..)) = bindings::ACTIONS.iter().find(|(_, n, ..)| n == name) else {
-                            warnings.push(format!("keys.{name}: no such action"));
-                            continue;
-                        };
-                        match combos(value) {
-                            Ok(combos) => config.keys.set(*action, combos),
-                            Err(err) => warnings.push(format!("keys.{name}: {err}")),
+                        let action = bindings::ACTIONS.iter().find(|(_, n, ..)| n == name).map(|(a, ..)| *a);
+                        let local = bindings::LOCALS.iter().find(|(_, n, ..)| n == name).map(|(l, ..)| *l);
+                        match (action, local, combos(value)) {
+                            (None, None, _) => warnings.push(format!("keys.{name}: no such action")),
+                            (_, _, Err(err)) => warnings.push(format!("keys.{name}: {err}")),
+                            (Some(action), _, Ok(combos)) => config.keys.set(action, combos),
+                            (None, Some(local), Ok(combos)) => config.keys.set_local(local, combos),
                         }
                     }
                 }
@@ -441,7 +442,7 @@ pub fn schema() -> String {
     for k in KNOBS {
         out.push_str(&format!("| `{}` | {} | {} | {} | {} |\n", k.key, k.about, k.unit, kind_text(k.kind), k.default));
     }
-    for (_, name, about, keys) in bindings::ACTIONS {
+    for (name, about, keys) in bindings::listed() {
         let keys: Vec<String> = keys.iter().map(|k| format!("\"{k}\"")).collect();
         out.push_str(&format!("| `keys.{name}` | {about} |  | {} | [{}] |\n", kind_text(Kind::Keys), keys.join(", ")));
     }
@@ -517,12 +518,24 @@ mod tests {
     }
 
     #[test]
+    fn a_screens_keys_are_rebound_in_the_same_table() {
+        use bindings::{Local, Place};
+        let (c, warnings) = Config::parse("[keys]\nlist-end = \"Alt+K\"\nfind-older = [\"F3\", \"Enter\"]\nhistory-copy = []\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let none = Modifiers::default();
+        assert_eq!(c.keys.local(Place::List, Keysym::k, &Modifiers { alt: true, ..none }), Some(Local::ListEnd));
+        assert_eq!(c.keys.local(Place::List, Keysym::x, &Modifiers { ctrl: true, ..none }), None);
+        assert_eq!(c.keys.local(Place::Find, Keysym::F3, &none), Some(Local::FindOlder));
+        assert_eq!(c.keys.local(Place::History, Keysym::c, &Modifiers { ctrl: true, ..none }), None);
+    }
+
+    #[test]
     fn the_schema_has_every_setting_and_action() {
         let s = schema();
         for k in KNOBS {
             assert!(s.contains(&format!("`{}`", k.key)));
         }
-        for (_, name, ..) in bindings::ACTIONS {
+        for (name, ..) in bindings::listed() {
             assert!(s.contains(&format!("`keys.{name}`")));
         }
     }

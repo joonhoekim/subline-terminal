@@ -136,18 +136,19 @@ impl View {
 
     /// Keys while the find bar is up.
     pub(super) fn find_key(&mut self, event: &Key) {
-        let shift = self.modifiers.shift;
+        use bindings::{Local, Place};
+        let local = self.config.keys.local(Place::Find, event.keysym, &self.modifiers);
         let Some(find) = &mut self.find else { return };
         let mut search = None;
         match event.keysym {
-            Keysym::Escape => self.find = None,
-            Keysym::Return | Keysym::KP_Enter => {
+            _ if matches!(local, Some(Local::FindOlder | Local::FindNewer)) => {
                 let n = find.matches.len();
                 if n > 0 {
-                    find.current = if shift { (find.current + n - 1) % n } else { (find.current + 1) % n };
+                    find.current = if local == Some(Local::FindNewer) { (find.current + n - 1) % n } else { (find.current + 1) % n };
                 }
                 self.show_found();
             }
+            Keysym::Escape => self.find = None,
             Keysym::BackSpace => {
                 find.query.pop();
                 search = Some(find.query.clone());

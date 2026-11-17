@@ -4,13 +4,15 @@
 //! there are sessions, and comes over the session shown (Ctrl+Shift+L), which stays attached
 //! until another is chosen.
 //!
-//! Typing searches; the actions are Ctrl's (^N new, ^R rename, ^X twice ends). A tap chooses a
-//! row and a tap on the chosen one takes it up; the buttons and ribbons can be tapped.
+//! Typing searches; the actions are Ctrl's (^N new, ^R rename, ^X twice ends) unless `[keys]`
+//! says otherwise. A tap chooses a row and a tap on the chosen one takes it up; the buttons and
+//! ribbons can be tapped.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
 
+use crate::bindings::{Keymap, Local, Place};
 use crate::keys::{self, Key, Keysym, Modifiers};
 use crate::lang::t;
 use crate::settings::{self, Settings};
@@ -84,6 +86,8 @@ pub struct Picker {
     side_focused: std::cell::Cell<bool>,
     /// The keys the sidebar shows, as the keymap has them.
     pub keys: SideKeys,
+    /// The list's and the settings' own keys.
+    keymap: Keymap,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
     pub lit: Option<(Hit, bool)>,
 }
@@ -118,7 +122,7 @@ enum Item {
 pub enum Say {
     Alarm(String),
     Typing { label: &'static str, text: String, why: Option<String> },
-    Keys(&'static str),
+    Keys(String),
 }
 
 /// What a press on a cell does.
@@ -161,6 +165,15 @@ impl Picker {
     /// The list over the session `current` shows, which comes first chosen.
     pub fn over(current: &str) -> Self {
         Self { current: Some(current.to_owned()), ..Self::default() }
+    }
+
+    /// The keys from now on, as the settings have them.
+    pub fn set_keymap(&mut self, keymap: &Keymap) {
+        self.keys = SideKeys::of(keymap);
+        self.keymap = keymap.clone();
+        if let Some(page) = &mut self.settings {
+            page.keymap = keymap.clone();
+        }
     }
 
     pub fn set_sessions(&mut self, sessions: Vec<SessionInfo>) {
@@ -264,7 +277,7 @@ impl Picker {
     }
 
     /// The end of the chosen session asked: the second ask ends it.
-    fn end(&mut self) -> Option<Choice> {
+    pub fn end(&mut self) -> Option<Choice> {
         let name = self.chosen_name()?;
         if self.confirm.as_ref() == Some(&name) {
             self.confirm = None;
@@ -297,7 +310,15 @@ impl Picker {
         }
     }
 
-    /// Starts renaming a session, as ^R on it does.
+    /// The end of session `name` asked once, as the list's key on it does.
+    pub fn ask_end(&mut self, name: &str) {
+        if let Some(i) = self.items().iter().position(|i| matches!(i, Item::Session(s) if self.sessions[*s].name == name)) {
+            self.selected = i;
+            (self.confirm, self.confirm_all) = (Some(name.to_owned()), false);
+        }
+    }
+
+    /// Starts renaming a session, as the list's key on it does.
     pub fn rename(&mut self, name: &str) {
         if let Some(i) = self.items().iter().position(|i| matches!(i, Item::Session(s) if self.sessions[*s].name == name)) {
             self.selected = i;
@@ -321,7 +342,9 @@ impl Picker {
     /// Shows a page; the settings as the file has them now.
     pub fn show(&mut self, tab: Tab) {
         if tab == Tab::Settings {
-            self.settings = Some(Settings::load());
+            let mut page = Settings::load();
+            page.keymap = self.keymap.clone();
+            self.settings = Some(page);
         }
         self.tab = tab;
     }
@@ -378,14 +401,13 @@ impl Picker {
     }
 
     pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Choice> {
-        // ^Tab and ^PageUp/Down go between the pages.
-        if m.ctrl && matches!(event.keysym, Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Page_Up | Keysym::Page_Down) {
-            self.show(if self.tab == Tab::Sessions { Tab::Settings } else { Tab::Sessions });
-            return None;
-        }
         if self.tab == Tab::Settings
             && let Some(page) = &mut self.settings
         {
+            if !page.recording() && self.keymap.local(Place::Settings, event.keysym, m) == Some(Local::SettingsSessions) {
+                self.show(Tab::Sessions);
+                return None;
+            }
             return Self::settings_done(page.key(event, m));
         }
         // A refusal shown is put away by the next key, which does nothing else.
@@ -434,11 +456,24 @@ impl Picker {
         }
         let last = self.items().len() - 1;
         let sym = event.keysym;
-        if !(m.ctrl && matches!(sym, Keysym::x | Keysym::X)) && sym != Keysym::Delete {
+        let local = self.keymap.local(Place::List, sym, m);
+        // A modifier pressed on the way to the key asked again calls nothing off.
+        if local != Some(Local::ListEnd) && !sym.is_modifier_key() {
             self.confirm = None;
         }
-        if !(m.ctrl && matches!(sym, Keysym::d | Keysym::D)) && !matches!(sym, Keysym::Control_L | Keysym::Control_R) {
+        if local != Some(Local::ListEndOthers) && !sym.is_modifier_key() {
             self.confirm_all = false;
+        }
+        match local {
+            Some(Local::ListNew) => return self.new_session(),
+            Some(Local::ListRename) => {
+                self.start_rename();
+                return None;
+            }
+            Some(Local::ListEnd) => return self.end(),
+            Some(Local::ListEndOthers) => return self.end_others(),
+            Some(Local::ListOpenWindow) => return self.take(true),
+            _ => {}
         }
         match sym {
             Keysym::Up => self.selected = self.selected.saturating_sub(1),
@@ -447,7 +482,7 @@ impl Picker {
             Keysym::Page_Down => self.selected = (self.selected + 5).min(last),
             Keysym::Home if self.query.is_empty() => self.selected = 0,
             Keysym::End if self.query.is_empty() => self.selected = last,
-            Keysym::Return | Keysym::KP_Enter => return self.take(m.shift),
+            Keysym::Return | Keysym::KP_Enter => return self.take(false),
             Keysym::Escape if !self.query.is_empty() => {
                 self.query.clear();
                 self.selected = 0;
@@ -459,7 +494,6 @@ impl Picker {
                 self.selected = 0;
                 self.line_error = None;
             }
-            Keysym::Delete => return self.end(),
             // The search filled in to the best found.
             Keysym::Tab => {
                 if let Item::Session(i) = self.items()[0] {
@@ -467,10 +501,6 @@ impl Picker {
                     self.selected = 0;
                 }
             }
-            Keysym::n | Keysym::N if m.ctrl => return self.new_session(),
-            Keysym::r | Keysym::R if m.ctrl => self.start_rename(),
-            Keysym::x | Keysym::X if m.ctrl => return self.end(),
-            Keysym::d | Keysym::D if m.ctrl => return self.end_others(),
             _ => {
                 if let Some(t) = keys::search_text(event, m) {
                     self.search(t);
@@ -766,15 +796,22 @@ impl Picker {
         if self.confirm_all {
             let n = self.others().len();
             let what = if self.current.is_some() { (t().end_others)(n) } else { (t().end_all)(n) };
-            return Say::Alarm(format!("{what}{}", t().end_others_hint));
+            return Say::Alarm(format!("{what}{}", (t().end_others_hint)(&self.keymap.short_of_local(Local::ListEndOthers).unwrap_or_default())));
         }
         if let Some((_, typed)) = &self.renaming {
             return Say::Typing { label: t().new_name, text: typed.clone(), why: self.line_error.clone() };
         }
         match &self.line_error {
             Some(why) => Say::Alarm(format!("⚠ {why}")),
-            None => Say::Keys(t().side_keys),
+            None => Say::Keys(self.side_keys()),
         }
+    }
+
+    /// The list's keys as its hint says them.
+    pub fn side_keys(&self) -> String {
+        let key = |local| self.keymap.short_of_local(local);
+        let (new, name, end) = (key(Local::ListNew), key(Local::ListRename), key(Local::ListEnd));
+        crate::lang::hints(&[(Some("Esc"), t().to_terminal), (new.as_deref(), t().side_new), (name.as_deref(), t().side_name), (end.as_deref(), t().side_end)])
     }
 
     fn draw(&self, cols: u16, rows: u16) -> Canvas<Hit> {
@@ -923,6 +960,39 @@ mod tests {
     }
 
     #[test]
+    fn the_lists_keys_are_the_keymaps_and_its_hint_says_them() {
+        use crate::bindings::Combo;
+        let mut p = picker();
+        let mut keymap = Keymap::default();
+        keymap.set_local(Local::ListEnd, vec![Combo::parse("Alt+K").unwrap()]);
+        keymap.set_local(Local::ListRename, vec![]);
+        p.set_keymap(&keymap);
+        assert_eq!(p.side_keys(), "Esc 터미널로 · ^N 새로 · ⌥K 끝내기", "the one unbound left out");
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "Ctrl+X ends nothing now");
+        assert_eq!(key(&mut p, Keysym::Delete, None, false, false), None);
+        assert_eq!(p.say(), Say::Keys(p.side_keys()), "nor Delete");
+        let alt = Modifiers { alt: true, ..Default::default() };
+        let k = Key { keysym: Keysym::k, utf8: Some("k".into()) };
+        assert_eq!(p.key(&k, &alt), None);
+        p.key(&Key { keysym: Keysym::Alt_L, utf8: None }, &alt);
+        assert_eq!(p.key(&k, &alt), Some(Choice::Kill("main".into())), "a modifier between calls nothing off");
+        key(&mut p, Keysym::r, Some("\u{12}"), true, false);
+        assert_eq!(p.say(), Say::Keys(p.side_keys()), "renaming has no key");
+    }
+
+    #[test]
+    fn an_end_asked_from_outside_is_ended_by_the_lists_key() {
+        let mut p = picker();
+        p.ask_end("build");
+        assert_eq!(p.say(), Say::Alarm("정말? 한 번 더".into()));
+        assert_eq!(p.end(), Some(Choice::Kill("build".into())));
+        p.ask_end("build");
+        key(&mut p, Keysym::Down, None, false, false);
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "another key called it off");
+    }
+
+    #[test]
     fn ending_all_the_others_is_asked_twice_and_any_other_key_calls_it_off() {
         let mut p = picker();
         assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None);
@@ -937,7 +1007,7 @@ mod tests {
         let mut p = picker();
         let mut keymap = crate::bindings::Keymap::default();
         keymap.set(crate::bindings::Action::Sidebar, vec![]);
-        p.keys = SideKeys::of(&keymap);
+        p.set_keymap(&keymap);
         let lines = p.side_screen(30, 20, false).text();
         assert!(lines[0].starts_with(" 세션 · 3"), "{:?}", lines[0]);
         let key = if cfg!(target_os = "macos") { "⌘L" } else { "^⇧L" };

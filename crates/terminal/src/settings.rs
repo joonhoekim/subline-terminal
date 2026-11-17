@@ -3,7 +3,8 @@
 //! (the file's comments and order kept), which open windows follow.
 //!
 //! ←→ steps a number or a choice and flips a switch, Enter types a value or records a key,
-//! Delete puts the default back, ^X turns a key off; typing searches. A value refused stays as
+//! Delete puts the default back, ^X turns a key off (keys of the page's own, in `[keys]` too);
+//! typing searches. A value refused stays as
 //! typed with why beside it.
 
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use subline_terminal_proto::{Color, flags};
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::{
-    bindings::{self, combo_text},
+    bindings::{self, Local, Place, combo_text},
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
@@ -93,7 +94,7 @@ fn entries() -> Vec<Entry> {
         }
         out.push(Entry { key: k.key.to_owned(), about: k.about.to_owned(), kind: k.kind, default: k.default.to_owned(), unit: k.unit, group: group(k.key) });
     }
-    for (_, name, about, keys) in bindings::ACTIONS {
+    for (name, about, keys) in bindings::listed() {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
         out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys" });
     }
@@ -161,6 +162,8 @@ pub struct Settings {
     gallery: Option<Gallery>,
     /// What the open sessions did with the theme last written.
     pub redrawn: Option<subline_terminal_proto::Redrawn>,
+    /// The page's own keys.
+    pub keymap: bindings::Keymap,
 }
 
 struct Gallery {
@@ -284,6 +287,7 @@ impl Settings {
             line_error: None,
             gallery: None,
             redrawn: None,
+            keymap: bindings::Keymap::default(),
         }
     }
 
@@ -300,6 +304,7 @@ impl Settings {
             line_error: None,
             gallery: None,
             redrawn: None,
+            keymap: bindings::Keymap::default(),
         }
     }
 
@@ -495,9 +500,9 @@ impl Settings {
         done
     }
 
-    /// P (with nothing searched; Ctrl+P always) in the colour themes: the preview on or off.
-    fn toggles_preview(g: &Gallery, text: &str, ctrl: bool) -> bool {
-        matches!(g.what, Kind::Scheme) && (ctrl || g.query.is_empty()) && matches!(text, "p" | "P" | "ㅔ" | "\u{10}")
+    /// P with nothing searched in the colour themes: the preview on or off.
+    fn toggles_preview(g: &Gallery, text: &str) -> bool {
+        matches!(g.what, Kind::Scheme) && g.query.is_empty() && matches!(text, "p" | "P" | "ㅔ")
     }
 
     fn toggle_preview(&mut self) -> Option<Done> {
@@ -515,9 +520,9 @@ impl Settings {
         Some(Done::Preview(g.chosen()))
     }
 
-    /// A (with nothing searched; Ctrl+A always) in the fonts: every family, or those of one width.
-    fn toggles_all(g: &Gallery, text: &str, ctrl: bool) -> bool {
-        matches!(g.what, Kind::Font) && (ctrl || g.query.is_empty()) && matches!(text, "a" | "A" | "ㅁ" | "\u{1}")
+    /// A with nothing searched in the fonts: every family, or those of one width.
+    fn toggles_all(g: &Gallery, text: &str) -> bool {
+        matches!(g.what, Kind::Font) && g.query.is_empty() && matches!(text, "a" | "A" | "ㅁ")
     }
 
     /// The fonts' list with every family or without, the one chosen kept where it still is.
@@ -547,11 +552,12 @@ impl Settings {
     fn gallery_key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let g = self.gallery.as_mut()?;
         let last = g.found().len().saturating_sub(1);
-        let text = event.utf8.as_deref().unwrap_or("");
-        if Self::toggles_preview(g, if m.ctrl && matches!(event.keysym, Keysym::p | Keysym::P) { "\u{10}" } else { text }, m.ctrl) {
+        let text = keys::search_text(event, m).unwrap_or("");
+        let local = self.keymap.local(Place::Settings, event.keysym, m);
+        if (local == Some(Local::SettingsPreview) && matches!(g.what, Kind::Scheme)) || Self::toggles_preview(g, text) {
             return self.toggle_preview();
         }
-        if Self::toggles_all(g, if m.ctrl && matches!(event.keysym, Keysym::a | Keysym::A) { "\u{1}" } else { text }, m.ctrl) {
+        if (local == Some(Local::SettingsAllFonts) && matches!(g.what, Kind::Font)) || Self::toggles_all(g, text) {
             return self.toggle_all();
         }
         match event.keysym {
@@ -663,6 +669,11 @@ impl Settings {
             return None;
         }
         let last = self.found().len().saturating_sub(1);
+        match self.keymap.local(Place::Settings, sym, m) {
+            Some(Local::SettingsDefault) => return self.default(),
+            Some(Local::SettingsOff) => return self.off(),
+            _ => {}
+        }
         match sym {
             Keysym::Up => self.selected = self.selected.saturating_sub(1),
             Keysym::Down => self.selected = (self.selected + 1).min(last),
@@ -671,8 +682,6 @@ impl Settings {
             Keysym::Left => return self.nudge(-1),
             Keysym::Right => return self.nudge(1),
             Keysym::Return | Keysym::KP_Enter => return self.edit(),
-            Keysym::Delete => return self.default(),
-            Keysym::x | Keysym::X if m.ctrl => return self.off(),
             Keysym::Escape if !self.query.is_empty() => {
                 self.query.clear();
                 self.selected = 0;
@@ -696,7 +705,7 @@ impl Settings {
     /// Typed text (an input method's commit): into the value being typed, or the search.
     pub fn typed(&mut self, text: &str) -> Option<Done> {
         if let Some(g) = &mut self.gallery {
-            if Self::toggles_preview(g, text, false) {
+            if Self::toggles_preview(g, text) {
                 return self.toggle_preview();
             }
             g.query.push_str(text);
@@ -756,15 +765,23 @@ impl Settings {
         if pane && let Some(e) = self.chosen() {
             self.draw_chosen(c, top, bottom, (split + 2, cols - 2), e);
         }
-        let keys = [
+        let (default, sessions) = (self.short(Local::SettingsDefault), self.short(Local::SettingsSessions));
+        let mut keys = vec![
             ("Enter", t().type_in, Some(H::from(Hit::Edit))),
-            ("Del", t().default_short, Some(H::from(Hit::Default))),
+            (default.as_str(), t().default_short, Some(H::from(Hit::Default))),
             ("Esc", t().back, Some(H::from(Hit::Back))),
             ("↑↓", t().choose, None),
             ("←→", t().switch, None),
-            ("^Tab", t().sessions, None),
         ];
+        if !sessions.is_empty() {
+            keys.push((sessions.as_str(), t().sessions, None));
+        }
         c.keys(rows - 1, 0..cols, &keys);
+    }
+
+    /// The key of the page's own as a button shows it; empty when it has none.
+    fn short(&self, local: Local) -> String {
+        self.keymap.short_of_local(local).unwrap_or_default()
     }
 
     /// The search line, or the value being typed, with what it says on its right.
@@ -871,18 +888,19 @@ impl Settings {
         r += 1;
         c.put(r, x..end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
         r += 2;
+        let (default, off) = (self.short(Local::SettingsDefault), self.short(Local::SettingsOff));
         let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
             kind if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
             Kind::Number { .. } | Kind::Choice(_) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
             Kind::Bool => vec![("Enter", t().switch, Hit::Edit)],
-            Kind::Keys => vec![("Enter", t().record, Hit::Edit), ("^X", t().turn_off, Hit::Off)],
+            Kind::Keys => vec![("Enter", t().record, Hit::Edit), (off.as_str(), t().turn_off, Hit::Off)],
             _ => vec![("Enter", t().mend, Hit::Edit)],
         };
         if matches!(e.kind, Kind::Choice(_)) && !listed(e.kind) {
             buttons[0].1 = t().previous;
             buttons[1].1 = t().next;
         }
-        buttons.push(("Del", t().to_default, Hit::Default));
+        buttons.push((default.as_str(), t().to_default, Hit::Default));
         for (key, words, what) in buttons {
             if r + 1 >= bottom {
                 break;
@@ -969,7 +987,7 @@ impl Settings {
         r += 1;
         let over = self.entries.iter().filter(|o| o.key.starts_with("colors.") && o.key != "colors.theme" && self.item(&o.key).is_some()).count();
         if over > 0 {
-            for line in wrap(&(t().over)(over), end - x) {
+            for line in wrap(&(t().over)(over, self.keymap.short_of_local(Local::SettingsDefault).as_deref()), end - x) {
                 c.put(r, x..end, &line, DIM, Color::Background, 0);
                 r += 1;
             }
@@ -1220,6 +1238,14 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = \"Ctrl+Alt+F\""));
         key(&mut s, Keysym::x, Some("\u{18}"), Modifiers { ctrl: true, ..Default::default() });
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
+        // The page's own keys are the keymap's.
+        s.keymap.set_local(Local::SettingsOff, vec![bindings::Combo::parse("Alt+O").unwrap()]);
+        key(&mut s, Keysym::Delete, None, Modifiers::default());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Delete: the default back");
+        key(&mut s, Keysym::x, Some("\u{18}"), Modifiers { ctrl: true, ..Default::default() });
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Ctrl+X turns nothing off now");
+        key(&mut s, Keysym::o, Some("o"), Modifiers { alt: true, ..Default::default() });
+        assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
 
         choose(&mut s, "colors.palette.1");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
@@ -1374,7 +1400,7 @@ mod tests {
         for k in config::KNOBS.iter().filter(|k| !matches!(k.kind, Kind::Colors)) {
             assert!(s.entries.iter().any(|e| e.key == k.key), "{}", k.key);
         }
-        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("keys.")).count(), bindings::ACTIONS.len());
+        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("keys.")).count(), bindings::listed().count());
         assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("colors.palette.")).count(), 16);
     }
 }

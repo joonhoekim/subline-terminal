@@ -426,7 +426,10 @@ impl View {
             let env = self.env.clone().map_or_else(proto::environment, proto::with_shell);
             self.send(Request::Environment(env));
         }
-        self.list.keys = picker::SideKeys::of(&config.keys);
+        self.list.set_keymap(&config.keys);
+        if let Some(page) = &mut self.picker {
+            page.set_keymap(&config.keys);
+        }
         self.config = config;
         self.send_colors();
         if let Some(unwrap) = wrap {

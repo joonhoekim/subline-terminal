@@ -14,7 +14,8 @@ impl View {
     }
 
     pub(super) fn history_key(&mut self, event: &Key, action: Option<bindings::Action>) {
-        use bindings::Action;
+        use bindings::{Action, Local, Place};
+        let local = self.config.keys.local(Place::History, event.keysym, &self.modifiers);
         let Some(h) = &mut self.history else { return };
         let n = h.commands.len();
         match (event.keysym, action) {
@@ -26,7 +27,7 @@ impl View {
             (Keysym::Up, _) if n > 0 => h.selected = (h.selected + 1).min(n - 1),
             (Keysym::Down, _) => h.selected = h.selected.saturating_sub(1),
             (Keysym::Return | Keysym::KP_Enter, _) => self.history_go(None),
-            (Keysym::c | Keysym::C, _) if self.modifiers.ctrl => self.history_copy(None),
+            _ if local == Some(Local::HistoryCopy) => self.history_copy(None),
             _ => {}
         }
         self.changed();

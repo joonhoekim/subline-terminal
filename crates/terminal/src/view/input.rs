@@ -133,6 +133,14 @@ impl View {
                 self.list.rename(&name);
                 self.changed();
             }
+            Action::EndSession if self.ended.is_some() => self.dismiss(),
+            // The list asks, as when its own key is pressed on the session: the second ends it.
+            Action::EndSession => {
+                let name = self.name.clone();
+                self.side_focus();
+                self.list.ask_end(&name);
+                self.changed();
+            }
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let page = self.screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);

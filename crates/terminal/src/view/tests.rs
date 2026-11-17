@@ -550,7 +550,7 @@ fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed()
     rig.view.set_modifiers(ctrl_shift());
     rig.view.key(&key('L'));
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
-    assert_eq!(words(&rig).as_deref(), Some(lang::t().side_keys));
+    assert_eq!(words(&rig).as_deref(), Some(rig.view.list.side_keys().as_str()));
     rig.view.key(&Key { keysym: Keysym::r, utf8: Some("\u{12}".into()) });
     rig.view.set_modifiers(Modifiers::default());
     rig.view.key(&key('2'));
@@ -567,6 +567,75 @@ fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed()
     rig.view.key(&Key { keysym: Keysym::x, utf8: Some("\u{18}".into()) });
     let c = rig.view.context().unwrap();
     assert!(c.tone == super::Tone::Alarm && c.words == lang::t().sure, "{:?}", c.words);
+}
+
+#[test]
+fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_the_window_staying() {
+    let mut rig = beside_sidebar(&["other"]);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('Q'));
+    assert!(rig.view.side_focus, "the list asks");
+    let c = rig.view.context().unwrap();
+    assert!(c.tone == super::Tone::Alarm && c.words == lang::t().sure, "{:?}", c.words);
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Kill { .. })), "not at once");
+    // The modifiers let go and pressed again on the way to the second press.
+    rig.view.set_modifiers(Modifiers::default());
+    press_key(&mut rig, Keysym::Control_L);
+    press_key(&mut rig, Keysym::Shift_L);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('Q'));
+    assert!(rig.requests().contains(&Request::Kill { name: "s".into() }));
+    assert!(!rig.view.exited() && !rig.view.side_focus, "the window stays, the keys back at the session");
+    // Ended, the same key clears it away for the one used last.
+    rig.view.notice(Notice::Exited { code: None });
+    rig.requests();
+    rig.view.key(&key('Q'));
+    let requests = rig.requests();
+    assert!(requests.contains(&Request::Kill { name: "s".into() }));
+    assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
+}
+
+#[test]
+fn another_key_calls_the_end_asked_off() {
+    let mut rig = beside_sidebar(&["other"]);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('Q'));
+    rig.view.set_modifiers(Modifiers::default());
+    press_key(&mut rig, Keysym::Escape);
+    assert!(!rig.view.side_focus);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('Q'));
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Kill { .. })), "asked anew");
+}
+
+#[test]
+fn the_keys_of_finding_and_of_the_history_are_the_settings() {
+    use bindings::{Combo, Local};
+    let mut config = alone();
+    config.keys.set_local(Local::FindOlder, vec![Combo::parse("F3").unwrap()]);
+    config.keys.set_local(Local::HistoryCopy, vec![Combo::parse("Alt+C").unwrap()]);
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('F'));
+    rig.view.set_modifiers(Modifiers::default());
+    let right = rig.view.context().unwrap().right;
+    assert_eq!(right, format!("F3 {} · ⇧⏎ {} · Esc {}", lang::t().find_older, lang::t().find_newer, lang::t().close));
+    let found = |line| proto::Match { line, col: 0, len: 1 };
+    rig.view.notice(Notice::Found(vec![found(0), found(1), found(2)]));
+    let at = |rig: &Rig| rig.view.find.as_ref().unwrap().current;
+    press_key(&mut rig, Keysym::F3);
+    assert_eq!(at(&rig), 1, "the key set goes on");
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert_eq!(at(&rig), 1, "Enter no longer does");
+    rig.view.set_modifiers(Modifiers { shift: true, ..Modifiers::default() });
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert_eq!(at(&rig), 0, "the other way with its own key");
+    rig.view.set_modifiers(Modifiers::default());
+    press_key(&mut rig, Keysym::Escape);
+    rig.view.open_history();
+    rig.view.notice(Notice::History(vec![]));
+    assert!(rig.view.context().unwrap().right.contains(&format!("⌥C {}", lang::t().copy_output)));
 }
 
 #[test]

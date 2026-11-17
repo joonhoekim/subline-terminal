@@ -107,6 +107,18 @@ impl View {
         match action {
             Some(Action::Sidebar) => self.toggle_expanded(),
             Some(Action::Sessions | Action::PickSession) => {}
+            Some(Action::EndSession) => {
+                self.list.side_follow();
+                match self.list.end() {
+                    // The session shown ended: the keys go back to it, for what it says.
+                    Some(picker::Choice::Kill(name)) if name == self.name => {
+                        self.side_unfocus();
+                        self.choose(picker::Choice::Kill(name));
+                    }
+                    Some(choice) => self.side_choose(choice),
+                    None => {}
+                }
+            }
             Some(
                 action @ (Action::OpenConfig
                 | Action::NewWindow
@@ -147,6 +159,7 @@ impl View {
     pub(super) fn open_settings(&mut self) {
         self.side_unfocus();
         let mut page = picker::Picker::over(&self.name);
+        page.set_keymap(&self.config.keys);
         page.show(picker::Tab::Settings);
         self.picker = Some(page);
         self.set_title();

@@ -207,11 +207,32 @@ Windows에서 알아 둘 것:
 | Ctrl+Shift+T | 이 창에 새 세션 (지금 세션의 폴더에서) |
 | Ctrl+Shift+N (macOS Cmd+N) | 새 창, 새 세션 |
 | Ctrl+Shift+R | 지금 세션 이름 바꾸기 |
+| Ctrl+Shift+Q | 지금 세션 끝내기: 한 번 묻고, 한 번 더 누르면 끝낸다. 창은 남는다. 끝난 세션에서는 치운다 |
 | Cmd+1~9 (macOS만, Linux는 `[keys]`의 `session-1`~`session-9`로 준다) | n번째 돌고 있는 세션 |
 | Ctrl+Shift+, (macOS Cmd+,) | 설정 탭 |
 
 - 목록은 돌고 있는 세션 먼저, 만든 순서다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
 - 목록에서 ^D는 한 번 묻고, 한 번 더 누르면 이 창의 세션 말고 모두 끝낸다.
+
+목록·설정·명령 기록·찾기가 키를 가진 동안의 키도 `[keys]`에서 바꾸고 끈다. 화면의 안내는 지금 걸린 키를 보인다.
+
+| 화면 | `[keys]`의 이름 | 기본값 | 하는 일 |
+| --- | --- | --- | --- |
+| 목록 | `list-new` | Ctrl+N | 새 세션 (찾던 말이 이름) |
+| 목록 | `list-rename` | Ctrl+R | 고른 세션 이름 바꾸기 |
+| 목록 | `list-end` | Ctrl+X, Delete | 고른 세션 끝내기 (두 번), 끝난 세션은 치우기 |
+| 목록 | `list-end-others` | Ctrl+D | 이 창의 세션 말고 모두 끝내기 (두 번) |
+| 목록 | `list-open-window` | Shift+Enter | 고른 세션을 새 창에 |
+| 설정 | `settings-default` | Delete | 기본값으로 |
+| 설정 | `settings-off` | Ctrl+X | 고른 키 끄기 |
+| 설정 | `settings-preview` | Ctrl+P | 색 테마 목록의 미리보기 켜고 끄기 |
+| 설정 | `settings-all-fonts` | Ctrl+A | 글꼴 목록에서 모든 글꼴, 고정폭만 |
+| 설정 | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | 설정에서 세션 목록으로 |
+| 명령 기록 | `history-copy` | Ctrl+C | 고른 명령의 출력 복사 |
+| 찾기 | `find-older` | Enter | 앞의(더 오래된) 찾은 곳으로 |
+| 찾기 | `find-newer` | Shift+Enter | 뒤의 찾은 곳으로 |
+
+↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다.
 - 창이 좁으면(목록 + 40칸 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
 
 ### 그 밖의 키
@@ -346,6 +367,7 @@ decorations = "client"    # 제목 표시줄을 주지 않는 데스크톱에서
 [keys]
 new-window = "Ctrl+N"
 select-all = []           # 끄기
+list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 ```
 
 - `subline-terminal config schema`: 키마다 설명, 종류, 기본값.
