@@ -36,6 +36,7 @@ impl Kept {
     }
 
     /// Those a dump sets (a cell holds no escape, so one found is ours).
+    #[cfg(any(unix, test))]
     pub fn in_dump(dump: &[u8]) -> Self {
         let mut kept = Self::default();
         for (mode, _) in kept.all() {

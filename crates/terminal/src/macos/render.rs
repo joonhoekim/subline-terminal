@@ -186,7 +186,7 @@ impl Renderer {
         let mut pixels = vec![0u8; w * h * 4];
         // Safety: the bytes cover the whole texture, read once the GPU is done with it.
         unsafe { target.getBytes_bytesPerRow_fromRegion_mipmapLevel(NonNull::new_unchecked(pixels.as_mut_ptr() as *mut _), w * 4, region(0, 0, w, h), 0) };
-        for p in pixels.chunks_exact_mut(4) {
+        for p in pixels.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
         }
         Some(pixels)

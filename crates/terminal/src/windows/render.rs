@@ -350,7 +350,7 @@ impl Renderer {
                 pixels.extend_from_slice(std::slice::from_raw_parts(start, w as usize * 4));
             }
             self.context.Unmap(&staging, 0);
-            for p in pixels.chunks_exact_mut(4) {
+            for p in pixels.as_chunks_mut::<4>().0 {
                 p.swap(0, 2);
             }
             Some(pixels)
@@ -390,7 +390,7 @@ impl Renderer {
             self.context.VSSetShader(&self.vs, None);
             self.context.PSSetShader(&self.ps, None);
             self.context.VSSetConstantBuffers(0, Some(&[Some(self.uniforms.clone())]));
-            self.context.PSSetShaderResources(0, Some(&[self.texture_view.clone()]));
+            self.context.PSSetShaderResources(0, Some(std::slice::from_ref(&self.texture_view)));
             let (x, y, w, h) = frame.clip;
             self.pass(size, frame.view, frame.smooth, RECT { left: x, top: y, right: x + w, bottom: y + h }, 0, frame.screen.len())?;
             let whole = RECT { left: 0, top: 0, right: size.0, bottom: size.1 };
