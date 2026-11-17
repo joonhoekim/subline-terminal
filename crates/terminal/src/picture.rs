@@ -67,8 +67,8 @@ pub struct Picture {
 #[derive(Default)]
 pub struct Pictures {
     have: HashMap<u32, Picture>,
-    /// The version, columns and rows of cells each is spread over: the most its cells' marks
-    /// told so far, since a picture partly scrolled off shows fewer.
+    /// The version, columns and rows of cells each is spread over: as the daemon tells, else
+    /// the most its cells' marks told so far, since a picture partly scrolled off shows fewer.
     grids: HashMap<u32, (u32, usize, usize)>,
     /// The version last asked for: asked once, whatever the answer.
     asked: HashMap<u32, u32>,
@@ -95,8 +95,12 @@ impl Pictures {
             if grid.0 != image.version {
                 *grid = (image.version, 0, 0);
             }
-            for (_, place) in places.iter().filter(|(_, p)| p.id == image.id) {
-                (grid.1, grid.2) = (grid.1.max(place.col + 1), grid.2.max(place.row + 1));
+            if image.cols > 0 && image.rows > 0 {
+                (grid.1, grid.2) = (image.cols as usize, image.rows as usize);
+            } else {
+                for (_, place) in places.iter().filter(|(_, p)| p.id == image.id) {
+                    (grid.1, grid.2) = (grid.1.max(place.col + 1), grid.2.max(place.row + 1));
+                }
             }
             let have = self.have.get(&image.id).is_some_and(|p| p.version == image.version);
             if !have && self.asked.insert(image.id, image.version) != Some(image.version) {
@@ -255,7 +259,7 @@ pub mod tests {
     }
 
     fn named(id: u32, version: u32) -> ImageRef {
-        ImageRef { id, version, width: 4, height: 2 }
+        ImageRef { id, version, width: 4, height: 2, cols: 0, rows: 0 }
     }
 
     #[test]

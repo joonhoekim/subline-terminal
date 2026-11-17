@@ -811,7 +811,7 @@ fn pictured(version: u32) -> Screen {
     for (i, cell) in crate::picture::tests::placed(1, 4, 2, 20).into_iter().enumerate().filter(|(_, c)| crate::picture::is_picture(c)) {
         shown.cells[i] = cell;
     }
-    shown.images = vec![proto::ImageRef { id: 1, version, width: 8, height: 2 }];
+    shown.images = vec![proto::ImageRef { id: 1, version, width: 8, height: 2, cols: 0, rows: 0 }];
     shown
 }
 

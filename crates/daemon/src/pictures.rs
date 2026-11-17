@@ -274,7 +274,7 @@ impl Pictures {
                 ids.push(id);
             }
         }
-        ids.into_iter().filter_map(|id| self.get(id).map(|p| ImageRef { id, version: p.version, width: p.width, height: p.height })).collect()
+        ids.into_iter().filter_map(|id| self.get(id).map(|p| ImageRef { id, version: p.version, width: p.width, height: p.height, cols: p.grid.0, rows: p.grid.1 })).collect()
     }
 
     fn bytes(&self) -> usize {
@@ -347,7 +347,9 @@ impl Pictures {
                 }
                 let (natural, (width, height, rgba)) = ((width, height), smaller(width, height, rgba));
                 (self.version, self.stamp) = (self.version + 1, self.stamp + 1);
-                self.map.insert(*id, Picture { stamp: self.stamp, ..Picture::new(self.version, width, height, rgba, natural, (0, 0), keys.number) });
+                // Its cells stay where they are and show the new pixels: over the same grid.
+                let grid = self.map.get(id).map_or((0, 0), |p| p.grid);
+                self.map.insert(*id, Picture { stamp: self.stamp, ..Picture::new(self.version, width, height, rgba, natural, grid, keys.number) });
                 self.trim(term, *id);
                 if keys.action == b'T' {
                     self.put(term, *id, keys)?;
@@ -425,13 +427,7 @@ impl Pictures {
         };
         let most = image::MARKS.len() as u64;
         let (cols, rows) = (cols.clamp(1, most) as usize, rows.clamp(1, most) as usize);
-        let grid = (cols as u16, rows as u16);
-        // A window tells a picture's cells from the marks it has seen of a version.
-        if picture.grid != (0, 0) && picture.grid != grid {
-            self.version += 1;
-            picture.version = self.version;
-        }
-        (picture.grid, picture.stamp) = (grid, self.stamp);
+        (picture.grid, picture.stamp) = ((cols as u16, rows as u16), self.stamp);
         if !keys.r#virtual {
             place(term, id, cols, rows, keys.stay);
         }
@@ -842,7 +838,6 @@ mod tests {
         assert_eq!(run(&mut p, &mut t, "a=p,i=7,c=4,C=1,p=3", b""), answer("i=7,p=3;OK"));
         assert_eq!(cells(&t).iter().filter(|c| c.0 >= 2).count(), 12);
         assert_eq!((cursor(&t), p.get(7).unwrap().grid), ((2, 0), (4, 3)), "the cursor stays when asked");
-        assert_eq!(p.get(7).unwrap().version, 2, "over other cells it is another version");
 
         // Its cells are the program's to write: only how many they are is kept.
         let before = cells(&t);
@@ -890,7 +885,7 @@ mod tests {
         let second = &t.grid()[Line(0)][Column(1)];
         assert_eq!((id_of(second), second.zerowidth()), (Some(300), None), "one without marks goes on from the cell before");
         let screen = crate::screen::snapshot(&t, 0, 0, &p);
-        assert_eq!(screen.images, [ImageRef { id: 300, version: 1, width: 1, height: 1 }, ImageRef { id: 6, version: 2, width: 2, height: 1 }]);
+        assert_eq!(screen.images, [ImageRef { id: 300, version: 1, width: 1, height: 1, cols: 0, rows: 0 }, ImageRef { id: 6, version: 2, width: 2, height: 1, cols: 0, rows: 0 }]);
         assert_eq!((screen.cells[0].c, screen.cells[0].extra.as_deref(), screen.cells[0].fg), (IMAGE_CELL, Some("\u{305}\u{30D}"), proto::Color::Rgb(0, 1, 44)));
         assert_eq!(screen.cells[2].fg, proto::Color::Indexed(6));
     }

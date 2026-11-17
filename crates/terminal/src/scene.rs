@@ -628,7 +628,7 @@ mod tests {
             cell.extra = None;
         }
         cells[6].extra = Some(subline_terminal_proto::image::mark(1).unwrap().to_string());
-        let shown = screen(6, cells, vec![ImageRef { id: 1, version: 1, width: 40, height: 20 }]);
+        let shown = screen(6, cells, vec![ImageRef { id: 1, version: 1, width: 40, height: 20, cols: 0, rows: 0 }]);
         let (mut waiting, mut pictures) = (Pictures::default(), Pictures::default());
         waiting.screen(&shown);
         pictures.screen(&shown);

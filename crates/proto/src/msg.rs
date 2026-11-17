@@ -462,6 +462,10 @@ pub struct ImageRef {
     /// Pixels.
     pub width: u32,
     pub height: u32,
+    /// The cells it was last put over, which its cells' marks count in; 0 when it was not put
+    /// by the terminal (a program wrote the cells itself): then the most the marks tell.
+    pub cols: u16,
+    pub rows: u16,
 }
 
 impl Screen {

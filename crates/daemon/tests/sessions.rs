@@ -419,7 +419,13 @@ fn attached(daemon: &Daemon, name: &str) -> Client {
 /// bash reading the terminal's answer to `ask` up to `end`, then printing it visibly.
 #[cfg(unix)]
 fn answer(ask: &str, end: &str) -> Vec<u8> {
-    format!("bash -c \"printf '{ask}' > /dev/tty; IFS= read -r -s -t 2 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
+    named("", ask, end)
+}
+
+/// As [`answer`], with `name` before what it prints: to tell it from an answer still on the screen.
+#[cfg(unix)]
+fn named(name: &str, ask: &str, end: &str) -> Vec<u8> {
+    format!("bash -c \"printf '{ask}' > /dev/tty; IFS= read -r -s -t 2 -d \\$'{end}' a; printf '{name}<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
 }
 
 // On Windows the console answers the questions itself.
@@ -490,8 +496,8 @@ fn a_program_that_asked_hears_the_scheme_and_the_size_change() {
     let light = proto::Colors { background: [0xfa, 0xfa, 0xfa], ..proto::Colors::default() };
     a.send(Request::Colors(light));
     a.until_text("<[?997;2>");
-    a.send(Request::Input(answer("\\033[?996n", "n")));
-    a.until_text("<[?997;2>");
+    a.send(Request::Input(named("now", "\\033[?996n", "n")));
+    a.until_text("now<[?997;2>");
     // The mode the parser does not know is reported as it is, on or off.
     a.send(Request::Input(answer("\\033[?2031\\$p", "y")));
     a.until_text("<[?2031;1$>");
@@ -1157,7 +1163,7 @@ fn a_picture_printed_is_cells_of_the_screen_and_its_pixels_are_fetched() {
     let daemon = Daemon::start("pictures");
     let mut a = attached(&daemon, "p");
     a.send(Request::Input(printf(&daemon, &format!("\\033_Ga=T,f=32,s=2,v=1,i=5,c=3,r=2,q=2;{RED_GREEN}\\033\\\\after\\n"))));
-    let screen = pictures(&mut a, "the picture's cells", |i| i == [proto::ImageRef { id: 5, version: 1, width: 2, height: 1 }]);
+    let screen = pictures(&mut a, "the picture's cells", |i| i == [proto::ImageRef { id: 5, version: 1, width: 2, height: 1, cols: 3, rows: 2 }]);
     let cells: Vec<&proto::Cell> = screen.cells.iter().filter(|c| c.c == proto::IMAGE_CELL).collect();
     assert_eq!(cells.len(), 6);
     assert!(cells.iter().all(|c| c.fg == proto::Color::Indexed(5)));
@@ -1169,7 +1175,7 @@ fn a_picture_printed_is_cells_of_the_screen_and_its_pixels_are_fetched() {
 
     // Other pixels under the same id: another version, the cells as they were.
     a.send(Request::Input(printf(&daemon, &format!("\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\"))));
-    pictures(&mut a, "the next version", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1 }]);
+    pictures(&mut a, "the next version", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1, cols: 3, rows: 2 }]);
     assert_eq!(picture(&mut a, 5), (2, 2, 1, vec![0, 0, 255, 255, 255, 255, 255, 255]));
 
     // In pieces and without an id: the daemon gives it one.
@@ -1234,7 +1240,7 @@ fn an_upgrade_keeps_the_pictures() {
     let daemon = Daemon::start("upgrade-pictures");
     let mut a = attached(&daemon, "keep");
     a.send(Request::Input(format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\'\n").into_bytes()));
-    let before = pictures(&mut a, "the picture", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1 }]);
+    let before = pictures(&mut a, "the picture", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1, cols: 2, rows: 1 }]);
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::Upgrade { program });
@@ -1252,7 +1258,7 @@ fn an_upgrade_keeps_the_pictures() {
     assert_eq!((cells(&after).len(), cells(&after)), (2, cells(&before)));
     assert_eq!(picture(&mut b, 5), (2, 2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]));
     b.send(Request::Input(format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\'\n").into_bytes()));
-    pictures(&mut b, "a version after those before", |i| i == [proto::ImageRef { id: 5, version: 3, width: 2, height: 1 }]);
+    pictures(&mut b, "a version after those before", |i| i == [proto::ImageRef { id: 5, version: 3, width: 2, height: 1, cols: 2, rows: 1 }]);
 }
 
 #[test]
