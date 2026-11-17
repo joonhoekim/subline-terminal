@@ -177,9 +177,7 @@ pub fn watch() -> Result<()> {
     let mut last = String::new();
     let mut out = std::io::stdout();
     loop {
-        let mut daemon = (0..50)
-            .find_map(|_| proto::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok())
-            .ok_or("no daemon")?;
+        let mut daemon = (0..50).find_map(|_| proto::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).ok_or("no daemon")?;
         proto::write(&mut daemon, &Request::Subscribe)?;
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut daemon) {
             if let Notice::Sessions(list) = notice {
@@ -551,7 +549,10 @@ mod tests {
         let event = |v: Value| claude_event(&v, here);
         let status = |state, note| Some(Some((state, note)));
         assert_eq!(event(json!({ "hook_event_name": "SessionStart" })), Hook { status: status(Activity::Idle, Note::Set(String::new())), peers: Some(false) });
-        assert_eq!(event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })), Hook { status: status(Activity::Busy, Note::Keep), peers: Some(true) });
+        assert_eq!(
+            event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })),
+            Hook { status: status(Activity::Busy, Note::Keep), peers: Some(true) }
+        );
         assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Idle, Note::Keep), peers: None });
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt" })).status, status(Activity::Waiting, Note::Keep));
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt" })).status, status(Activity::Idle, Note::Keep));

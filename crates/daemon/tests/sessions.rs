@@ -35,7 +35,14 @@ fn printf(daemon: &Daemon, format: &str) -> Vec<u8> {
     if !cfg!(windows) {
         return format!("printf '{format}'\n").into_bytes();
     }
-    let bytes = format.replace("\\033", "\x1b").replace("\\e", "\x1b").replace("\\007", "\x07").replace("\\a", "\x07").replace("\\r", "\r").replace("\\n", "\n").replace("\\\\", "\\");
+    let bytes = format
+        .replace("\\033", "\x1b")
+        .replace("\\e", "\x1b")
+        .replace("\\007", "\x07")
+        .replace("\\a", "\x07")
+        .replace("\\r", "\r")
+        .replace("\\n", "\n")
+        .replace("\\\\", "\\");
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let file = daemon.dir.join(format!("printed-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::write(&file, bytes).unwrap();
@@ -465,7 +472,8 @@ fn the_cursor_and_the_terminal_answer_when_asked() {
 /// screen shows first) and waiting longer for what comes.
 #[cfg(unix)]
 fn listen(ask: &str, end: &str) -> Vec<u8> {
-    format!("bash -c \"printf '{ask}' > /dev/tty; echo rea''dy; IFS= read -r -s -t 10 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
+    format!("bash -c \"printf '{ask}' > /dev/tty; echo rea''dy; IFS= read -r -s -t 10 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n")
+        .into_bytes()
 }
 
 #[cfg(unix)]
@@ -821,7 +829,10 @@ fn cols() -> Vec<u8> {
 fn the_history_has_the_commands_typed_and_how_each_ended() {
     let daemon = Daemon::start("history");
     let mut a = attached(&daemon, "a");
-    a.send(Request::Input(printf(&daemon, "\\e]133;A\\a$ \\e]133;B\\amake\\r\\n\\e]133;C\\aboom\\r\\n\\e]133;D;2\\a\\e]133;A\\a$ \\e]133;B\\als -l\\r\\n\\e]133;C\\a")));
+    a.send(Request::Input(printf(
+        &daemon,
+        "\\e]133;A\\a$ \\e]133;B\\amake\\r\\n\\e]133;C\\aboom\\r\\n\\e]133;D;2\\a\\e]133;A\\a$ \\e]133;B\\als -l\\r\\n\\e]133;C\\a",
+    )));
     let history = wait("the history", || {
         a.send(Request::History);
         let h = a.until("the history", |n| match n {
@@ -1040,7 +1051,8 @@ impl Outside {
         let mut client = daemon.client();
         client.send(Request::AttachBytes { name: name.into(), size, cwd });
         client.until("attached as bytes", |n| matches!(n, Notice::Attached { .. }).then_some(()));
-        let term = alacritty_terminal::Term::new(Config::default(), &TermSize::new(size.cols as usize, size.rows as usize), alacritty_terminal::event::VoidListener);
+        let term =
+            alacritty_terminal::Term::new(Config::default(), &TermSize::new(size.cols as usize, size.rows as usize), alacritty_terminal::event::VoidListener);
         Self { client, term, parser: Default::default(), bytes: Vec::new() }
     }
 
@@ -1218,9 +1230,12 @@ fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures
     let daemon = Daemon::start("bytes-pictures");
     let mut w = attached(&daemon, "b");
     w.send(Request::Input(format!("printf '\\033_Ga=T,f=32,s=2,v=1,i=5,c=3,q=2;{RED_GREEN}\\033\\\\'; echo before\n").into_bytes()));
-    w.until("the picture and the text after", |n| matches!(n, Notice::Screen(s) if s.images.len() == 1 && s.text().iter().any(|l| l.ends_with("before"))).then_some(()));
+    w.until("the picture and the text after", |n| {
+        matches!(n, Notice::Screen(s) if s.images.len() == 1 && s.text().iter().any(|l| l.ends_with("before"))).then_some(())
+    });
     let mut out = Outside::attach(&daemon, "b", SIZE, None);
-    let blanked: Vec<String> = w.screen.clone().unwrap().text().iter().map(|l| l.replace(proto::IMAGE_CELL, " ").replace(|c| proto::image::number(c).is_some(), "")).collect();
+    let blanked: Vec<String> =
+        w.screen.clone().unwrap().text().iter().map(|l| l.replace(proto::IMAGE_CELL, " ").replace(|c| proto::image::number(c).is_some(), "")).collect();
     out.until_like("the dump", &blanked);
     assert!(blanked.iter().any(|l| l == "   before"), "{blanked:?}");
     assert!(!String::from_utf8_lossy(&out.bytes).contains(proto::IMAGE_CELL));
@@ -1241,7 +1256,9 @@ fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures
 fn an_upgrade_keeps_the_pictures() {
     let daemon = Daemon::start("upgrade-pictures");
     let mut a = attached(&daemon, "keep");
-    a.send(Request::Input(format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\'\n").into_bytes()));
+    a.send(Request::Input(
+        format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\'\n").into_bytes(),
+    ));
     let before = pictures(&mut a, "the picture", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1, cols: 2, rows: 1 }]);
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);

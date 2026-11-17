@@ -102,7 +102,16 @@ impl SavedPictures {
     pub fn of(id: u64, pictures: &Pictures) -> Self {
         let mut all: Vec<SavedPicture> = pictures
             .iter()
-            .map(|(id, p)| SavedPicture { id, version: p.version, width: p.width, height: p.height, natural: p.natural, grid: p.grid, number: p.number, rgba: p.rgba.clone() })
+            .map(|(id, p)| SavedPicture {
+                id,
+                version: p.version,
+                width: p.width,
+                height: p.height,
+                natural: p.natural,
+                grid: p.grid,
+                number: p.number,
+                rgba: p.rgba.clone(),
+            })
             .collect();
         all.sort_unstable_by_key(|p| p.version);
         Self { id, version: pictures.version, next: pictures.next, pictures: all }
@@ -246,7 +255,8 @@ fn an_older_selfs_state_reads_without_the_extras() {
         extras: &'a [SavedExtra],
         statuses: &'a [SavedStatus],
     }
-    let before = BeforePictures { next: 4, sessions: std::slice::from_ref(&session), extras: std::slice::from_ref(&extra), statuses: std::slice::from_ref(&status) };
+    let before =
+        BeforePictures { next: 4, sessions: std::slice::from_ref(&session), extras: std::slice::from_ref(&extra), statuses: std::slice::from_ref(&status) };
     let read = parse(&postcard::to_stdvec(&before).unwrap()).unwrap();
     assert_eq!((read.statuses[0].group, read.pictures.len()), (12, 0));
     let mut pictures = Pictures::default();

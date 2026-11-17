@@ -66,7 +66,6 @@ fn bin(name: &str) -> PathBuf {
     path
 }
 
-
 impl Rig {
     /// None, with a word, when there is no subline to run.
     pub fn start(name: &str) -> Option<Self> {
@@ -96,8 +95,11 @@ impl Rig {
         }
         // Keys as typed: subline's own Hangul composition stays out of it.
         std::fs::create_dir_all(dir.join("cfg/subline")).unwrap();
-        std::fs::write(dir.join("cfg/subline/config.toml"), format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n[tutorial]\noffer = false\n"))
-            .unwrap();
+        std::fs::write(
+            dir.join("cfg/subline/config.toml"),
+            format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n[tutorial]\noffer = false\n"),
+        )
+        .unwrap();
         std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
         // Beside it, as an install has them: the daemon's bash asks it for the prompt.
@@ -109,7 +111,8 @@ impl Rig {
             std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
-        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}{NO_TOPBAR}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n")).unwrap();
+        std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}{NO_TOPBAR}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n"))
+            .unwrap();
         let mut rig = Rig {
             dir: dir.clone(),
             subline: Command::new("true").spawn().unwrap(),

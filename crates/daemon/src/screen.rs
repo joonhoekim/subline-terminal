@@ -96,7 +96,19 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize, pictures: &Pictu
     let shown = point.line.0 + (offset as i32) < rows as i32;
     let cursor = cursor(term, point.column.0 as u16, row, shown);
     let images = pictures.shown(&cells);
-    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images }
+    Screen {
+        cols: cols as u16,
+        rows: (rows + above) as u16,
+        cells,
+        cursor,
+        modes: modes(term),
+        offset,
+        history,
+        above: above as u16,
+        links,
+        scrolled: 0,
+        images,
+    }
 }
 
 /// `rows` lines of the screen ending `offset` lines up from its last that has something on it

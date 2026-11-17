@@ -578,7 +578,10 @@ mod tests {
         let (out, found) = scan(&[b"\x1b]9;4;1;40\x07\x1b]9;4;3\x1b\\\x1b]9;4;2;250\x07\x1b]9;4;0\x07\x1b]9;4\x07"]);
         assert!(out.starts_with(b"\x1b]9;4;1;40\x07"));
         let p = |kind, percent| Found::Progress(Some(Progress { kind, percent }));
-        assert_eq!(found, [p(ProgressKind::Normal, 40), p(ProgressKind::Indeterminate, 0), p(ProgressKind::Error, 100), Found::Progress(None), Found::Progress(None)]);
+        assert_eq!(
+            found,
+            [p(ProgressKind::Normal, 40), p(ProgressKind::Indeterminate, 0), p(ProgressKind::Error, 100), Found::Progress(None), Found::Progress(None)]
+        );
         assert_eq!(scan(&[b"\x1bc\x1b[!p\x1b[?2031$p\x1b[996n\x1b[1q"]).1, [Found::Reset, Found::Reset]);
         // A string another escape cuts short is none, and the escape is read as one.
         assert_eq!(scan(&[b"\x1bP+q54\x1b[?2031h"]).1, [Found::Mode(2031, true)]);
@@ -606,13 +609,20 @@ mod tests {
     fn prompts_become_a_mark_of_their_own_and_the_folder_is_told() {
         let (out, found) = scan(&[b"\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
         let text = String::from_utf8_lossy(&out);
-        assert_eq!(text, "\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n");
+        assert_eq!(
+            text,
+            "\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n"
+        );
         #[cfg(unix)]
         assert_eq!(found, [Found::Cwd("/home/me/a b".into())]);
         #[cfg(windows)]
         assert_eq!(found, [], "no drive");
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
-        assert_eq!(String::from_utf8_lossy(&out), "\x1b]133;A\x1b\\\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\> \x1b]8;;\x1b\\\r\nnext", "a line ends the mark");
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "\x1b]133;A\x1b\\\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\> \x1b]8;;\x1b\\\r\nnext",
+            "a line ends the mark"
+        );
     }
 
     #[test]

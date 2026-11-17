@@ -195,7 +195,15 @@ impl View {
 
     pub(super) fn labels(&self) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
-        bar.chain(self.scrollbar_labels()).chain(self.badge()).chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l)).chain(self.history_body()).chain(self.history_rows().into_iter().flatten().flat_map(|r| r.labels)).chain(self.context_line().into_iter().flatten()).chain(self.menu_labels()).chain(self.tip_label()).collect()
+        bar.chain(self.scrollbar_labels())
+            .chain(self.badge())
+            .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
+            .chain(self.history_body())
+            .chain(self.history_rows().into_iter().flatten().flat_map(|r| r.labels))
+            .chain(self.context_line().into_iter().flatten())
+            .chain(self.menu_labels())
+            .chain(self.tip_label())
+            .collect()
     }
 
     /// The tooltip under the topbar button the pointer rested on: what it does, and its key.

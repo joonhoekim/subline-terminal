@@ -32,8 +32,12 @@ impl Ime {
         let Some((x, y, w, h)) = self.cursor else { return };
         with_context(hwnd, |himc| {
             let composition = COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: POINT { x, y }, rcArea: RECT::default() };
-            let candidates =
-                CANDIDATEFORM { dwIndex: 0, dwStyle: CFS_EXCLUDE, ptCurrentPos: POINT { x, y: y + h }, rcArea: RECT { left: x, top: y, right: x + w, bottom: y + h } };
+            let candidates = CANDIDATEFORM {
+                dwIndex: 0,
+                dwStyle: CFS_EXCLUDE,
+                ptCurrentPos: POINT { x, y: y + h },
+                rcArea: RECT { left: x, top: y, right: x + w, bottom: y + h },
+            };
             // Safety: the window's own context and forms that outlive the calls.
             unsafe {
                 ImmSetCompositionWindow(himc, &composition);

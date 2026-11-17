@@ -279,7 +279,9 @@ impl Pictures {
                 ids.push(id);
             }
         }
-        ids.into_iter().filter_map(|id| self.get(id).map(|p| ImageRef { id, version: p.version, width: p.width, height: p.height, cols: p.grid.0, rows: p.grid.1 })).collect()
+        ids.into_iter()
+            .filter_map(|id| self.get(id).map(|p| ImageRef { id, version: p.version, width: p.width, height: p.height, cols: p.grid.0, rows: p.grid.1 }))
+            .collect()
     }
 
     fn bytes(&self) -> usize {
@@ -773,7 +775,11 @@ mod tests {
             }
             assert_eq!((text, commands), want, "cut at {at}");
         }
-        assert_eq!(pieces(&[b"\x1b_Gcut\x1b_Gi=3\x1b\\\x1b_Gshort\x1b[m"]), (b"\x1b[m".to_vec(), vec![b"i=3".to_vec()]), "a command another escape cuts short goes");
+        assert_eq!(
+            pieces(&[b"\x1b_Gcut\x1b_Gi=3\x1b\\\x1b_Gshort\x1b[m"]),
+            (b"\x1b[m".to_vec(), vec![b"i=3".to_vec()]),
+            "a command another escape cuts short goes"
+        );
     }
 
     #[test]
@@ -890,8 +896,14 @@ mod tests {
         let second = &t.grid()[Line(0)][Column(1)];
         assert_eq!((id_of(second), second.zerowidth()), (Some(300), None), "one without marks goes on from the cell before");
         let screen = crate::screen::snapshot(&t, 0, 0, &p);
-        assert_eq!(screen.images, [ImageRef { id: 300, version: 1, width: 1, height: 1, cols: 0, rows: 0 }, ImageRef { id: 6, version: 2, width: 2, height: 1, cols: 0, rows: 0 }]);
-        assert_eq!((screen.cells[0].c, screen.cells[0].extra.as_deref(), screen.cells[0].fg), (IMAGE_CELL, Some("\u{305}\u{30D}"), proto::Color::Rgb(0, 1, 44)));
+        assert_eq!(
+            screen.images,
+            [ImageRef { id: 300, version: 1, width: 1, height: 1, cols: 0, rows: 0 }, ImageRef { id: 6, version: 2, width: 2, height: 1, cols: 0, rows: 0 }]
+        );
+        assert_eq!(
+            (screen.cells[0].c, screen.cells[0].extra.as_deref(), screen.cells[0].fg),
+            (IMAGE_CELL, Some("\u{305}\u{30D}"), proto::Color::Rgb(0, 1, 44))
+        );
         assert_eq!(screen.cells[2].fg, proto::Color::Indexed(6));
     }
 

@@ -632,7 +632,7 @@ fn key_message(msg: &MSG) -> bool {
     let extended = flags & (1 << 24) != 0;
     let repeat = flags & (1 << 30) != 0;
     let m = modifiers();
-    let raw = |vk: u16| keyboard::key(vk, extended, scan, layout_char(vk, scan, &m), &m);    // Safety: the message as GetMessage gave it.
+    let raw = |vk: u16| keyboard::key(vk, extended, scan, layout_char(vk, scan, &m), &m); // Safety: the message as GetMessage gave it.
     let translate = || unsafe { TranslateMessage(msg) };
     if matches!(msg.message, WM_KEYUP | WM_SYSKEYUP) {
         if vk == VK_PROCESSKEY {
@@ -779,7 +779,8 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         }
         WM_IME_STARTCOMPOSITION => with_app(|app| app.ime.place(hwnd)).map(|()| 0),
         WM_IME_COMPOSITION => {
-            let (preedit, commit) = ime::composition(hwnd, lparam as u32);            with_app(|app| {
+            let (preedit, commit) = ime::composition(hwnd, lparam as u32);
+            with_app(|app| {
                 app.ime.preedit.clone_from(&preedit);
                 app.view.input_method(preedit, commit);
                 app.ime.place(hwnd);

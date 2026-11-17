@@ -764,7 +764,8 @@ impl Settings {
                 &fit(&e.key, vcol.saturating_sub(5)),
                 if chosen { ACCENT } else { Color::Foreground },
                 bg,
-                if chosen { flags::BOLD } else { 0 });
+                if chosen { flags::BOLD } else { 0 },
+            );
             if let (Kind::Color, Some(rgb)) = (e.kind, hex(&self.shown(e).0)) {
                 c.put(r, vcol.saturating_sub(3)..end, "██", rgb, bg, 0);
             }
@@ -969,7 +970,8 @@ impl Settings {
                 &fit(about, about_end.saturating_sub(col + 2)),
                 if chosen { Color::Foreground } else { DIM },
                 if chosen { SURFACE } else { Color::Background },
-                0);
+                0,
+            );
             if !mark.is_empty() {
                 c.put(r, about_end + 1..right, mark, crate::tui::GREEN, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
             }

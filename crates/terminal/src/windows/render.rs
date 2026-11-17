@@ -87,7 +87,8 @@ fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
     let mut code = None;
     let mut errors = None;
     // Safety: the source and names live through the call; the blobs come back owned.
-    let made = unsafe { D3DCompile(SHADERS.as_ptr().cast(), SHADERS.len(), s!("subline-terminal"), None, None, entry, target, 0, 0, &mut code, Some(&mut errors)) };
+    let made =
+        unsafe { D3DCompile(SHADERS.as_ptr().cast(), SHADERS.len(), s!("subline-terminal"), None, None, entry, target, 0, 0, &mut code, Some(&mut errors)) };
     if let Err(err) = made {
         let said = errors.map(|e| String::from_utf8_lossy(blob(&e)).into_owned()).unwrap_or_default();
         return Err(format!("the shaders: {err} {said}"));
@@ -109,7 +110,17 @@ fn device() -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
         let (mut device, mut context) = (None, None);
         // Safety: out-pointers to locals.
         unsafe {
-            D3D11CreateDevice(None, kind, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))
+            D3D11CreateDevice(
+                None,
+                kind,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
         }
         .map(|()| device.zip(context))
     };
@@ -432,7 +443,12 @@ impl Renderer {
             self.context.Map(&self.uniforms, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
             std::ptr::copy_nonoverlapping(uniforms.as_ptr(), mapped.pData as *mut f32, uniforms.len());
             self.context.Unmap(&self.uniforms, 0);
-            let clip = RECT { left: clip.left.max(0), top: clip.top.max(0), right: clip.right.max(clip.left.max(0) + 1), bottom: clip.bottom.max(clip.top.max(0) + 1) };
+            let clip = RECT {
+                left: clip.left.max(0),
+                top: clip.top.max(0),
+                right: clip.right.max(clip.left.max(0) + 1),
+                bottom: clip.bottom.max(clip.top.max(0) + 1),
+            };
             self.context.RSSetScissorRects(Some(&[clip]));
             self.context.PSSetSamplers(0, Some(&[if smooth { self.smooth.clone() } else { self.sharp.clone() }]));
             self.context.Draw((count / FLOATS) as u32, (first / FLOATS) as u32);

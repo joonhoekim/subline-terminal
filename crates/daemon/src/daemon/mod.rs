@@ -26,7 +26,9 @@ use crate::upgrade;
 use crate::{
     asks, bytes,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
-    lines, notes, pictures::Pictures, pty, screen,
+    lines, notes,
+    pictures::Pictures,
+    pty, screen,
     server::locked,
     session::{Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
 };
@@ -350,9 +352,7 @@ impl Daemon {
     /// program).
     fn joined(&self, client: u64) -> bool {
         let Some(c) = self.clients.get(&client).filter(|c| c.unwrapped) else { return false };
-        c.session
-            .and_then(|id| self.session(id))
-            .is_some_and(|s| !alt_screen(&s.term.lock()))
+        c.session.and_then(|id| self.session(id)).is_some_and(|s| !alt_screen(&s.term.lock()))
     }
 
     /// To the clients showing session `id`; of those drawing it as bytes, only what the bytes

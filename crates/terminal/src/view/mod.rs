@@ -26,9 +26,9 @@ mod probe;
 mod scrolling;
 mod session;
 mod sidebar;
-mod touch;
 #[cfg(test)]
 mod tests;
+mod touch;
 
 const FONT_STEP: f32 = 1.0;
 const MAX_ZOOM: f32 = 4.0;
@@ -815,5 +815,3 @@ impl View {
         self.screen.as_ref().map_or(0.0, |s| s.history as f64 * self.fonts.cell_height as f64)
     }
 }
-
-

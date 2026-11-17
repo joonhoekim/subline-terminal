@@ -846,7 +846,22 @@ mod tests {
     use super::*;
 
     fn session(name: &str, attached: u32, ended: Option<Option<i32>>) -> SessionInfo {
-        SessionInfo { name: name.into(), title: format!("{name}'s title"), attached, ended, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None, id: 0, status: None, notified_ms: 0, progress: None }
+        SessionInfo {
+            name: name.into(),
+            title: format!("{name}'s title"),
+            attached,
+            ended,
+            active_ms: 0,
+            used_ms: 0,
+            unseen: false,
+            bell: false,
+            cwd: None,
+            program: None,
+            id: 0,
+            status: None,
+            notified_ms: 0,
+            progress: None,
+        }
     }
 
     fn key(p: &mut Picker, sym: Keysym, text: Option<&str>, ctrl: bool, shift: bool) -> Option<Choice> {

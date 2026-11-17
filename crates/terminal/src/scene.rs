@@ -420,7 +420,14 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
     let under = builder.under;
     let held = content.pictures.held().into_iter();
     let pictures = held
-        .map(|(id, p)| Drawn { id, version: p.version, width: p.width, height: p.height, rgba: p.rgba.clone(), vertices: builder.pictures.remove(&id).unwrap_or_default() })
+        .map(|(id, p)| Drawn {
+            id,
+            version: p.version,
+            width: p.width,
+            height: p.height,
+            rgba: p.rgba.clone(),
+            vertices: builder.pictures.remove(&id).unwrap_or_default(),
+        })
         .collect();
     let mut left = 0;
     if let Some((side, layout, preedit, over)) = content.side {
@@ -493,7 +500,19 @@ mod tests {
         let mut canvas: Canvas<()> = Canvas::new(10, 2);
         canvas.put(0, 0..10, text, Color::Foreground, Color::Indexed(4), 0);
         let cursor = Cursor { col: 3, row: 1, shape: CursorShape::Block, visible: true, blinking: false };
-        Screen { cols: 10, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }
+        Screen {
+            cols: 10,
+            rows: 2,
+            cells: canvas.cells,
+            cursor,
+            modes: Modes::default(),
+            offset: 0,
+            history: 0,
+            above: 0,
+            links: vec![],
+            scrolled: 0,
+            images: vec![],
+        }
     }
 
     #[test]
@@ -544,8 +563,19 @@ mod tests {
         canvas.put(0, 0..2, "─┤", Color::Foreground, Color::Background, 0);
         canvas.put(1, 1..2, "│", Color::Foreground, Color::Background, 0);
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Beam, visible: false, blinking: false };
-        let side =
-            Screen { cols: 2, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] };
+        let side = Screen {
+            cols: 2,
+            rows: 2,
+            cells: canvas.cells,
+            cursor,
+            modes: Modes::default(),
+            offset: 0,
+            history: 0,
+            above: 0,
+            links: vec![],
+            scrolled: 0,
+            images: vec![],
+        };
         let content = Content {
             screen: None,
             size: (400, 200),

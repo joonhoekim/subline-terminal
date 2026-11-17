@@ -91,7 +91,8 @@ impl View {
             }
             return;
         }
-        if let Some(at) = self.finger.as_ref().filter(|f| f.id == id && !f.moved && f.hold == Some(hold) && self.side_cell(f.start).is_some()).map(|f| f.start) {
+        if let Some(at) = self.finger.as_ref().filter(|f| f.id == id && !f.moved && f.hold == Some(hold) && self.side_cell(f.start).is_some()).map(|f| f.start)
+        {
             // Held on a session in the sidebar: its menu, and the finger does nothing more.
             self.finger = None;
             self.side_menu(at);

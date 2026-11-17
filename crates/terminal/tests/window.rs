@@ -555,7 +555,13 @@ fn config_check_and_schema() {
 }
 
 fn top_button(s: &serde_json::Value, name: &str) -> (f64, f64) {
-    let (_, r) = s["topbar"][1].as_array().unwrap().iter().map(|b| (b[0].as_str().unwrap(), &b[1])).find(|(g, _)| *g == name).unwrap_or_else(|| panic!("no {name} in {}", s["topbar"]));
+    let (_, r) = s["topbar"][1]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b[0].as_str().unwrap(), &b[1]))
+        .find(|(g, _)| *g == name)
+        .unwrap_or_else(|| panic!("no {name} in {}", s["topbar"]));
     (f(&r[0]) + f(&r[2]) / 2.0, f(&r[1]) + f(&r[3]) / 2.0)
 }
 

@@ -13,12 +13,14 @@ use alacritty_terminal::{
     term::test::TermSize,
     vte::ansi::{Processor, StdSyncHandler},
 };
-use subline_terminal_proto::{self as proto, SessionInfo, Status, Size};
+use subline_terminal_proto::{self as proto, SessionInfo, Size, Status};
 
 use crate::{
     asks, bytes, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
-    notes, pictures::Pictures, pty,
+    notes,
+    pictures::Pictures,
+    pty,
     server::locked,
 };
 

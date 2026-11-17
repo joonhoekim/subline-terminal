@@ -96,9 +96,7 @@ pub fn prompts<T>(term: &Term<T>, joined: bool) -> Vec<usize> {
 pub fn newest_prompt<T>(term: &Term<T>) -> Option<bool> {
     let cols = term.grid().columns();
     (0..lines(term)).find_map(|up| {
-        (0..cols).find_map(|c| {
-            term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).filter(|m| !m.typed).map(|m| m.redo)
-        })
+        (0..cols).find_map(|c| term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).filter(|m| !m.typed).map(|m| m.redo))
     })
 }
 

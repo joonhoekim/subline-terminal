@@ -242,7 +242,11 @@ pub mod tests {
     fn a_cell_without_its_marks_goes_on_from_the_one_at_its_left() {
         let a = Color::Rgb(0, 0, 9);
         let got = of(vec![cell(a, &[1, 5, 2]), cell(a, &[]), cell(a, &[1]), cell(a, &[1, 8]), cell(a, &[1, 10])]);
-        assert_eq!(got, [(0, 0x02000009, 1, 5), (1, 0x02000009, 1, 6), (2, 0x02000009, 1, 7), (3, 0x02000009, 1, 8), (4, 9, 1, 10)], "the high byte only when the column goes on");
+        assert_eq!(
+            got,
+            [(0, 0x02000009, 1, 5), (1, 0x02000009, 1, 6), (2, 0x02000009, 1, 7), (3, 0x02000009, 1, 8), (4, 9, 1, 10)],
+            "the high byte only when the column goes on"
+        );
         let got = of(vec![cell(a, &[]), cell(a, &[3]), cell(Color::Indexed(9), &[]), blank(), cell(Color::Indexed(9), &[])]);
         assert_eq!(got, [(0, 9, 0, 0), (1, 9, 3, 0), (2, 9, 0, 0), (4, 9, 0, 0)], "not from another row, another colour, or past a cell of text");
         let mut under = cell(a, &[]);

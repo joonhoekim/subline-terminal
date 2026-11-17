@@ -43,11 +43,8 @@ pub struct Commands {
 
 impl Commands {
     pub fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>) -> Self {
-        let actions = bindings::ACTIONS.iter().filter(|(a, ..)| !matches!(a, Action::GoTo(_) | Action::PickSession | Action::Palette)).map(|(a, name, ..)| Item {
-            entry: Entry::Action(*a),
-            words: (t().action)(*a).to_owned(),
-            side: keymap.short_of(*a).unwrap_or_default(),
-            also: name,
+        let actions = bindings::ACTIONS.iter().filter(|(a, ..)| !matches!(a, Action::GoTo(_) | Action::PickSession | Action::Palette)).map(|(a, name, ..)| {
+            Item { entry: Entry::Action(*a), words: (t().action)(*a).to_owned(), side: keymap.short_of(*a).unwrap_or_default(), also: name }
         });
         let sessions = sessions.iter().map(|s| Item { entry: Entry::Session(s.clone()), words: s.clone(), side: t().kind_session.into(), also: "" });
         let settings = config::KNOBS.iter().map(|k| Item { entry: Entry::Setting(k.key), words: k.key.to_owned(), side: t().kind_setting.into(), also: "" });

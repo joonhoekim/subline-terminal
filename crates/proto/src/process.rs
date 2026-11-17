@@ -156,7 +156,6 @@ mod tests {
         assert!(w(" \t ").is_empty());
     }
 
-
     #[test]
     fn a_whole_path_with_spaces_is_one_program() {
         let dir = std::env::temp_dir().join(format!("subline-terminal-command {}", std::process::id()));
@@ -170,7 +169,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-
     #[test]
     fn the_shell_asked_for_goes_with_the_environment_in_place_of_one_there() {
         let env = vec![b"A=1".to_vec(), format!("{SHELL_VAR}=old").into_bytes()];
@@ -180,14 +178,12 @@ mod tests {
         assert_eq!(with_shell(env), [b"A=1".to_vec()]);
     }
 
-
     #[test]
     fn the_environment_sent_reads_back_as_its_variables() {
         let vars = vec![b"A=1".to_vec(), b"B=x=y".to_vec(), b"EMPTY=".to_vec(), b"NOEQUALS".to_vec()];
         let pair = |k: &str, v: &str| (std::ffi::OsString::from(k), std::ffi::OsString::from(v));
         assert_eq!(parse_environment(&vars), [pair("A", "1"), pair("B", "x=y"), pair("EMPTY", "")]);
     }
-
 
     #[cfg(windows)]
     #[test]

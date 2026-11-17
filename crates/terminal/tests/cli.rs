@@ -18,7 +18,6 @@ fn shell() -> PathBuf {
     return PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
 }
 
-
 struct Daemon {
     child: Child,
     dir: PathBuf,
@@ -36,7 +35,13 @@ impl Daemon {
             let built = Command::new(cargo).args(["build", "-p", "subline-terminald"]).status().is_ok_and(|s| s.success());
             assert!(built, "building subline-terminald");
         }
-        let child = Command::new(&program).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir).env("SHELL", shell()).env("HOME", &dir).spawn().unwrap();
+        let child = Command::new(&program)
+            .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
+            .env("XDG_CONFIG_HOME", &dir)
+            .env("SHELL", shell())
+            .env("HOME", &dir)
+            .spawn()
+            .unwrap();
         wait("the socket", || dir.join("sock").exists().then_some(()));
         Self { child, dir, program }
     }
@@ -295,7 +300,8 @@ fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
     std::fs::copy(&built, &program).unwrap();
     let mut client = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
         .args(["new", "-d", "piped"])
-        .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir)
+        .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
+        .env("XDG_CONFIG_HOME", &dir)
         .env("SUBLINE_TERMINALD", &program)
         .env("SHELL", shell())
         .stdout(std::process::Stdio::piped())
@@ -310,7 +316,11 @@ fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
     });
     let text = read.recv_timeout(Duration::from_secs(20));
     let _ = client.wait();
-    let _ = Command::new(env!("CARGO_BIN_EXE_subline-terminal")).args(["kill", "piped"]).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir).output();
+    let _ = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
+        .args(["kill", "piped"])
+        .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
+        .env("XDG_CONFIG_HOME", &dir)
+        .output();
     let stop = format!(
         "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq '{}' | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
         program.display()
@@ -339,11 +349,7 @@ impl Here {
         // Safety: both were just opened here.
         let (master, slave) = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
         let mut command = daemon.command(args);
-        command
-            .current_dir(&daemon.dir)
-            .stdin(slave.try_clone().unwrap())
-            .stdout(slave.try_clone().unwrap())
-            .stderr(slave);
+        command.current_dir(&daemon.dir).stdin(slave.try_clone().unwrap()).stdout(slave.try_clone().unwrap()).stderr(slave);
         // Safety: setsid and TIOCSCTTY only, between fork and exec: the PTY becomes its
         // terminal, which tells it a new size.
         unsafe {

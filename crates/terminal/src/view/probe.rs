@@ -156,7 +156,10 @@ impl View {
             }),
             commands: self.history.as_ref().map(|h| {
                 let rows = self.history_rows().unwrap_or_default();
-                let mut rows: Vec<_> = rows.iter().map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, self.scale))).collect();
+                let mut rows: Vec<_> = rows
+                    .iter()
+                    .map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, self.scale)))
+                    .collect();
                 rows.reverse();
                 (rows.iter().map(|r| r.0.clone()).collect(), h.selected, rows.iter().map(|r| r.1).collect())
             }),

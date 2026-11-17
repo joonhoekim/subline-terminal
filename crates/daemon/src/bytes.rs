@@ -118,7 +118,8 @@ mod tests {
 
     #[test]
     fn the_prompts_marks_go_and_other_links_stay_wherever_the_bytes_are_cut() {
-        let text = "\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?status=1&ms=5\x1b\\$ \x1b]8;;\x1b\\ls \x1b]8;id=x;https://x.org/\x1b\\x\x1b]8;;\x1b\\";
+        let text =
+            "\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?status=1&ms=5\x1b\\$ \x1b]8;;\x1b\\ls \x1b]8;id=x;https://x.org/\x1b\\x\x1b]8;;\x1b\\";
         let want = "\x1b]133;A\x07$ \x1b]8;;\x1b\\ls \x1b]8;id=x;https://x.org/\x1b\\x\x1b]8;;\x1b\\";
         assert_eq!(strip(&[text.as_bytes()]), want);
         for at in 0..text.len() {

@@ -105,7 +105,14 @@ impl View {
                         Label { text: mark, rect: (rect.0, y, mark_w, row_h), bg, fg: colour, bold: true, alpha: 0.97 },
                         // Labels centre their words: each is as wide as its words, the row's
                         // background drawn under the words'.
-                        Label { text: text.clone(), rect: (rect.0 + mark_w, y, rect.2 - mark_w - copy_w, row_h), bg, fg: p.foreground, bold: chosen, alpha: 0.97 },
+                        Label {
+                            text: text.clone(),
+                            rect: (rect.0 + mark_w, y, rect.2 - mark_w - copy_w, row_h),
+                            bg,
+                            fg: p.foreground,
+                            bold: chosen,
+                            alpha: 0.97,
+                        },
                         Label { text: time, rect: (rect.0 + rect.2 - copy_w - time_w, y, time_w, row_h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
                         Label { text: copy, rect: (rect.0 + rect.2 - copy_w, y, copy_w, row_h), bg: p.mix(0.18), fg: p.foreground, bold: false, alpha: 0.97 },
                     ],
@@ -131,7 +138,9 @@ impl View {
     /// output, the line keeps it, elsewhere puts it away.
     pub(super) fn history_press(&mut self, at: (f64, f64)) {
         let rows = self.history_rows().unwrap_or_default();
-        if let Some(row) = rows.iter().find(|r| self.inside(at, (r.labels[0].rect.0, r.labels[0].rect.1, r.labels[3].rect.0 + r.labels[3].rect.2 - r.labels[0].rect.0, r.labels[0].rect.3))) {
+        if let Some(row) = rows.iter().find(|r| {
+            self.inside(at, (r.labels[0].rect.0, r.labels[0].rect.1, r.labels[3].rect.0 + r.labels[3].rect.2 - r.labels[0].rect.0, r.labels[0].rect.3))
+        }) {
             if self.inside(at, row.labels[3].rect) {
                 return self.history_copy(Some(row.index));
             }
@@ -226,11 +235,14 @@ impl View {
                 let rect = (line.0, line.1 - h * (k + 1) as f32, line.2, h);
                 let side_w = (width(&item.side) + 2.0 * cw).min(rect.2 / 2.0);
                 let words_w = (width(&item.words) + 2.0 * cw).min(rect.2 - side_w);
-                (*i, [
-                    Label { text: String::new(), rect, bg, fg: p.foreground, bold: false, alpha: 0.97 },
-                    Label { text: item.words.clone(), rect: (rect.0, rect.1, words_w, h), bg, fg: p.foreground, bold: chosen, alpha: 0.0 },
-                    Label { text: item.side.clone(), rect: (rect.0 + rect.2 - side_w, rect.1, side_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
-                ])
+                (
+                    *i,
+                    [
+                        Label { text: String::new(), rect, bg, fg: p.foreground, bold: false, alpha: 0.97 },
+                        Label { text: item.words.clone(), rect: (rect.0, rect.1, words_w, h), bg, fg: p.foreground, bold: chosen, alpha: 0.0 },
+                        Label { text: item.side.clone(), rect: (rect.0 + rect.2 - side_w, rect.1, side_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
+                    ],
+                )
             })
             .collect();
         Some(rows)

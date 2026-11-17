@@ -74,7 +74,19 @@ fn screen(rows: &[&str], modes: Modes) -> Screen {
         canvas.put(i, 0..cols, row, Color::Foreground, Color::Background, 0);
     }
     let cursor = Cursor { col: 0, row: rows.len() as u16 - 1, shape: CursorShape::Block, visible: true, blinking: false };
-    Screen { cols: cols as u16, rows: rows.len() as u16, cells: canvas.cells, cursor, modes, offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }
+    Screen {
+        cols: cols as u16,
+        rows: rows.len() as u16,
+        cells: canvas.cells,
+        cursor,
+        modes,
+        offset: 0,
+        history: 0,
+        above: 0,
+        links: vec![],
+        scrolled: 0,
+        images: vec![],
+    }
 }
 
 /// An atlas texture that keeps nothing.
@@ -297,7 +309,22 @@ fn clearing_the_history_asks_the_daemon_and_goes_back_to_the_live_screen() {
 }
 
 fn info(name: &str) -> proto::SessionInfo {
-    proto::SessionInfo { name: name.into(), title: String::new(), attached: 0, ended: None, active_ms: 0, used_ms: 0, unseen: false, bell: false, cwd: None, program: None, id: 0, status: None, notified_ms: 0, progress: None }
+    proto::SessionInfo {
+        name: name.into(),
+        title: String::new(),
+        attached: 0,
+        ended: None,
+        active_ms: 0,
+        used_ms: 0,
+        unseen: false,
+        bell: false,
+        cwd: None,
+        program: None,
+        id: 0,
+        status: None,
+        notified_ms: 0,
+        progress: None,
+    }
 }
 
 /// A session `s` attached beside the list, which has `s` and `names` in it.
@@ -845,7 +872,11 @@ fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes(
     assert_eq!(drawn.vertices.len(), 8 * 6 * scene::FLOATS);
     let (layout, v) = (rig.view.layout(), &drawn.vertices);
     let last = &v[7 * 6 * scene::FLOATS..];
-    assert_eq!(last[..4], [layout.origin.0 + 3.0 * layout.cell.0, layout.origin.1 + layout.cell.1, 0.75, 0.5], "the cell's corner, and its part of the picture");
+    assert_eq!(
+        last[..4],
+        [layout.origin.0 + 3.0 * layout.cell.0, layout.origin.1 + layout.cell.1, 0.75, 0.5],
+        "the cell's corner, and its part of the picture"
+    );
     assert_eq!(last[4 * scene::FLOATS..][..4], [layout.origin.0 + 4.0 * layout.cell.0, layout.origin.1 + 2.0 * layout.cell.1, 1.0, 1.0]);
     let state = rig.view.probe_state();
     assert_eq!((state.picture_cells, state.pictured_cells, state.pictures), (8, 8, vec![(1, 1, 8, 2)]));

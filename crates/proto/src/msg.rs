@@ -245,7 +245,11 @@ impl Screen {
     /// What changed from `self` to `new`, when only rows did (the size, the rows above and the
     /// links the same); None when the whole screen must go.
     pub fn rows_to(&self, new: &Screen) -> Option<Rows> {
-        if (self.cols, self.rows, self.above) != (new.cols, new.rows, new.above) || self.links != new.links || self.images != new.images || self.cells.len() != new.cells.len() {
+        if (self.cols, self.rows, self.above) != (new.cols, new.rows, new.above)
+            || self.links != new.links
+            || self.images != new.images
+            || self.cells.len() != new.cells.len()
+        {
             return None;
         }
         let cols = self.cols.max(1) as usize;
@@ -584,7 +588,19 @@ mod tests {
             .flat_map(|row| row.chars().map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }))
             .collect();
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: true, blinking: false };
-        Screen { cols, rows: text.len() as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }
+        Screen {
+            cols,
+            rows: text.len() as u16,
+            cells,
+            cursor,
+            modes: Modes::default(),
+            offset: 0,
+            history: 0,
+            above: 0,
+            links: vec![],
+            scrolled: 0,
+            images: vec![],
+        }
     }
 
     #[test]

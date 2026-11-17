@@ -16,7 +16,9 @@ pub fn poll<T>(what: &str, mut f: impl FnMut() -> Result<T, String>) -> T {
     loop {
         match f() {
             Ok(v) => return v,
-            Err(last) if Instant::now() > deadline => panic!("waited {} s for {what}{}", WITHIN.as_secs(), if last.is_empty() { String::new() } else { format!("; {last}") }),
+            Err(last) if Instant::now() > deadline => {
+                panic!("waited {} s for {what}{}", WITHIN.as_secs(), if last.is_empty() { String::new() } else { format!("; {last}") })
+            }
             Err(_) => std::thread::sleep(Duration::from_millis(20)),
         }
     }
@@ -62,10 +64,7 @@ pub fn reinstall(from: &Path, to: &Path) {
 
 /// The first bash on `PATH`, else `/bin/bash`.
 pub fn bash() -> PathBuf {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|d| d.join("bash"))
-        .find(|b| b.is_file())
-        .unwrap_or_else(|| "/bin/bash".into())
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("bash")).find(|b| b.is_file()).unwrap_or_else(|| "/bin/bash".into())
 }
 
 /// The command run to its end, killed and failed when that takes longer than [`WITHIN`] (a

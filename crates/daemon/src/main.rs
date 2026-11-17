@@ -19,10 +19,10 @@ mod shell;
 #[cfg(unix)]
 mod upgrade;
 
-#[cfg(unix)]
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 #[cfg(windows)]
 use std::io;
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::{
     sync::{Arc, Mutex, mpsc},
     thread,

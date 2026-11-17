@@ -51,12 +51,12 @@ pub enum Start {
     Run(Vec<String>),
 }
 
+#[cfg(windows)]
+use self::windows::run;
 #[cfg(target_os = "linux")]
 use linux::run;
 #[cfg(target_os = "macos")]
 use macos::run;
-#[cfg(windows)]
-use self::windows::run;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn run(_: Start) -> Result<(), Box<dyn std::error::Error>> {
