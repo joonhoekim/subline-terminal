@@ -456,10 +456,11 @@ fn the_cursor_and_the_terminal_answer_when_asked() {
     a.until_text("<[?1>");
 }
 
-/// As [`answer`], saying `ready` once it has asked and waiting longer for what comes.
+/// As [`answer`], saying `ready` once it has asked (not so spelt in the line typed, which the
+/// screen shows first) and waiting longer for what comes.
 #[cfg(unix)]
 fn listen(ask: &str, end: &str) -> Vec<u8> {
-    format!("bash -c \"printf '{ask}' > /dev/tty; echo ready; IFS= read -r -s -t 10 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
+    format!("bash -c \"printf '{ask}' > /dev/tty; echo rea''dy; IFS= read -r -s -t 10 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
 }
 
 #[cfg(unix)]
