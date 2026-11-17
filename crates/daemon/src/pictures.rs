@@ -75,7 +75,7 @@ impl Split {
                         }
                         from += i + 1;
                     };
-                    let (text, n) = found.map_or((bytes.len(), 0), |(i, n)| (i, n));
+                    let (text, n) = found.unwrap_or((bytes.len(), 0));
                     let piece = &bytes[..text];
                     *bytes = &bytes[text + n..];
                     if found.is_some() {

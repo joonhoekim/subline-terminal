@@ -759,7 +759,7 @@ impl View {
 
     /// Whether a surface point falls in a rectangle of buffer pixels.
     fn inside(&self, (x, y): (f64, f64), (rx, ry, rw, rh): (f32, f32, f32, f32)) -> bool {
-        let s = self.scale as f64;
+        let s = self.scale;
         let (x, y) = ((x * s) as f32, (y * s) as f32);
         x >= rx && x <= rx + rw && y >= ry && y <= ry + rh
     }
@@ -782,10 +782,10 @@ impl View {
         let screen = self.screen.as_ref()?;
         let l = self.layout();
         let left = self.pane_left() as f64;
-        let x = ((x * self.scale as f64 - left - self.pan.0 as f64) / self.zoom as f64 + left) / self.scale as f64;
-        let y = (y * self.scale as f64 - self.pan.1 as f64) / self.zoom as f64 / self.scale as f64;
-        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
-        let row = (y * self.scale as f64 - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;
+        let x = ((x * self.scale - left - self.pan.0 as f64) / self.zoom as f64 + left) / self.scale;
+        let y = (y * self.scale - self.pan.1 as f64) / self.zoom as f64 / self.scale;
+        let col = ((x * self.scale - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
+        let row = (y * self.scale - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;
         Some((row.clamp(screen.above as f64, screen.rows as f64 - 0.001), col))
     }
 

@@ -562,7 +562,7 @@ impl Settings {
             match sym {
                 Keysym::Escape => self.recording = false,
                 _ => {
-                    let Some(combo) = combo_text(sym, m) else { return None };
+                    let combo = combo_text(sym, m)?;
                     self.recording = false;
                     let key = self.chosen()?.key.clone();
                     return self.set(&key, Some(Value::from(combo.as_str())));

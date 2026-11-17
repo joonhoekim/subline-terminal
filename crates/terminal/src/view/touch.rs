@@ -19,7 +19,7 @@ impl View {
 
     fn pinch_moved(&mut self) {
         let Some(p) = &self.pinch else { return };
-        let (s, left) = (self.scale as f64, self.pane_left() as f64);
+        let (s, left) = (self.scale, self.pane_left() as f64);
         let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s - left, (p.at[0].1 + p.at[1].1) / 2.0 * s);
         let distance = ((p.at[0].0 - p.at[1].0).hypot(p.at[0].1 - p.at[1].1)).max(1.0);
         let z = (p.zoom as f64 * distance / p.distance).clamp(1.0, MAX_ZOOM as f64);
@@ -226,16 +226,16 @@ impl View {
         let sideways = *f.sideways.get_or_insert_with(|| hmax > 0.0 && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
         if sideways {
             // Along the long lines, as the finger first went: following it, sliding on.
-            self.hscroll.drag(-dx * self.scale as f64, hmax, time as f64 / 1000.0);
+            self.hscroll.drag(-dx * self.scale, hmax, time as f64 / 1000.0);
             self.changed();
             return;
         }
         if self.screen.as_ref().is_some_and(|s| s.modes.alt_screen || s.modes.mouse) {
-            self.scroll(-dy / (self.fonts.cell_height as f64 / self.scale as f64), position);
+            self.scroll(-dy / (self.fonts.cell_height as f64 / self.scale), position);
             return;
         }
         // Pulling the page down shows what was above, as on paper.
-        self.scroller.drag(dy * self.scale as f64, self.max_scroll(), time as f64 / 1000.0);
+        self.scroller.drag(dy * self.scale, self.max_scroll(), time as f64 / 1000.0);
         self.follow_scroll();
         self.changed();
     }
@@ -244,7 +244,7 @@ impl View {
     /// let go it slides on. Past the top or bottom the history goes on scrolling, when there is
     /// one; past a side, along the long lines.
     fn pan_drag(&mut self, (dx, dy): (f64, f64), time: u32) {
-        let (s, t, range, hmax) = (self.scale as f64, time as f64 / 1000.0, self.pan_range(), self.max_hscroll());
+        let (s, t, range, hmax) = (self.scale, time as f64 / 1000.0, self.pan_range(), self.max_hscroll());
         let pan = [self.pan.0 as f64, self.pan.1 as f64];
         let history = self.screen.as_ref().is_some_and(|s| !s.modes.alt_screen && !s.modes.mouse);
         for (i, d) in [dx, dy].into_iter().enumerate() {

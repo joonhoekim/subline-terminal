@@ -324,6 +324,7 @@ fn line(s: &SessionInfo, now: u64) -> String {
 }
 
 /// What `peers` prints: nothing when there are none.
+#[cfg(test)]
 pub fn peers_text(list: &[SessionInfo], me: Option<u64>, here: &Path, now: u64) -> String {
     text_of(peers(list, me, here), here, now)
 }

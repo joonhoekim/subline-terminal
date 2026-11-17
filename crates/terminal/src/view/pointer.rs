@@ -241,8 +241,8 @@ impl View {
             }
         }
         let l = self.layout();
-        let row = ((y * self.scale as f64 - l.origin.1 as f64) / l.cell.1 as f64).floor();
-        let col = ((x * self.scale as f64 - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
+        let row = ((y * self.scale - l.origin.1 as f64) / l.cell.1 as f64).floor();
+        let col = ((x * self.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
         let (grid, shift) = (self.full_grid(), self.modifiers.shift);
         let Some(picker) = &mut self.picker else { return };
         if row < 0.0 {
@@ -389,6 +389,6 @@ impl View {
 
     /// What the wheel moved, in lines: three a notch, else its pixels in rows.
     fn wheel_lines(&self, vertical: f64, discrete: i32) -> f64 {
-        if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale as f64) }
+        if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.fonts.cell_height as f64 / self.scale) }
     }
 }

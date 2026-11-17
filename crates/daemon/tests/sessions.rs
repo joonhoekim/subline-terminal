@@ -434,8 +434,7 @@ fn named(name: &str, ask: &str, end: &str) -> Vec<u8> {
 fn programs_asking_for_the_windows_colours_get_them() {
     let daemon = Daemon::start("colours");
     let mut a = attached(&daemon, "c");
-    let mut colors = proto::Colors::default();
-    colors.background = [0x10, 0x20, 0x30];
+    let mut colors = proto::Colors { background: [0x10, 0x20, 0x30], ..proto::Colors::default() };
     colors.named[1] = [0xff, 0, 0];
     a.send(Request::Colors(colors));
     a.send(Request::Input(answer("\\033]11;?\\007", "\\a")));
@@ -590,10 +589,13 @@ fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
         _ => None,
     });
     let (back, cols) = back;
-    assert!(back.iter().any(|l| *l == long) && cols >= 200, "the long line whole: {back:?}");
+    assert!(back.contains(&long) && cols >= 200, "the long line whole: {back:?}");
     a.send(Request::Input(line("seq 100 130", "for /l %i in (100,1,130) do @echo %i")));
     a.until("more output, the view still", |n| match n {
-        Notice::Screen(s) if s.offset > offset => Some(assert_eq!(s.text(), back)),
+        Notice::Screen(s) if s.offset > offset => {
+            assert_eq!(s.text(), back);
+            Some(())
+        }
         _ => None,
     });
 }

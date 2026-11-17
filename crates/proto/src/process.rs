@@ -164,7 +164,7 @@ mod tests {
         let program = dir.join("a program");
         std::fs::write(&program, "").unwrap();
         let line = program.display().to_string();
-        assert_eq!(command(&format!(" {line} ")), [line.clone()]);
+        assert_eq!(command(&format!(" {line} ")), std::slice::from_ref(&line));
         assert_eq!(command(&format!("{line} -x")).len(), 4, "not a file: words");
         assert!(command("  ").is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
