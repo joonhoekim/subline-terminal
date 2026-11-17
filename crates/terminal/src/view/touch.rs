@@ -164,6 +164,7 @@ impl View {
             }
             self.last_tap = Some(now);
             if self.picker.is_none()
+                && self.side_cell(finger.start).is_none()
                 && !self.on_badge(finger.start)
                 && self.screen.as_ref().is_some_and(|s| s.modes.mouse)
                 && self.report(mouse::Button::Left, mouse::Event::Press, finger.start)

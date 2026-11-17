@@ -902,3 +902,41 @@ fn another_session_does_not_get_the_pictures_of_the_one_before() {
     let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
     assert!(frame.pictures[0].vertices.is_empty() && frame.pictures.len() == 1, "kept, not drawn");
 }
+
+#[test]
+fn a_finger_on_the_list_chooses_there_even_when_the_program_asked_for_the_mouse() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.view.set_size((800, 400));
+    rig.view.notice(Notice::Attached { name: "s".into() });
+    rig.view.notice(Notice::Screen(screen(&["full screen"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() })));
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
+    rig.requests();
+    let side = rig.view.list.side_screen(28, rig.view.full_grid().rows, false).text();
+    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (ox, oy) = rig.view.side_origin();
+    let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
+    rig.view.touch_down(1, (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch));
+    rig.view.touch_up(1, 50);
+    let asked = rig.requests();
+    assert!(!asked.iter().any(|r| matches!(r, Request::Input(_))), "no click for the program: {asked:?}");
+    assert_eq!(attach_asked(&asked).as_deref(), Some("other"));
+}
+
+#[test]
+fn a_finger_on_a_session_in_the_list_shows_it_though_the_program_asks_for_the_mouse() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.view.set_size((800, 400));
+    rig.view.notice(Notice::Attached { name: "s".into() });
+    rig.view.notice(Notice::Screen(screen(&["full screen"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() })));
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
+    rig.requests();
+    let side = rig.view.list.side_screen(28, rig.view.full_grid().rows, false).text();
+    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (ox, oy) = rig.view.side_origin();
+    let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
+    rig.view.touch_down(1, (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch));
+    rig.view.touch_up(1, 50);
+    let requests = rig.requests();
+    assert_eq!(attach_asked(&requests).as_deref(), Some("other"), "{requests:?}");
+    assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "the program hears nothing of it: {requests:?}");
+}
