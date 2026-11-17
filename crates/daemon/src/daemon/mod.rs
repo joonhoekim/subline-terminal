@@ -200,9 +200,8 @@ impl Daemon {
         self.next += 1;
         let (pid, fd) = (pty.pid(), pty.fd());
         let term = self.term(id, size);
-        let (tap, pictures) = (Arc::default(), Arc::default());
-        let (sender, reader) = self.read(id, &term, &tap, &pictures, pty)?;
-        let mut session = Session::new(id, name, term, tap, pictures, size, pid, fd);
+        let mut session = Session::new(id, name, term, size, pid, fd);
+        let (sender, reader) = self.read(id, &session.term, &session.tap, &session.pictures, pty)?;
         (session.pty, session.reader) = (Some(sender), Some(reader));
         self.sessions.push(session);
         Ok(id)
@@ -280,7 +279,9 @@ impl Daemon {
             feed(&mut term.lock(), &v.dump);
             let kept = asks::Kept::in_dump(&v.dump);
             let pictures = saved.pictures.iter().position(|p| p.id == v.id).map(|i| saved.pictures.swap_remove(i).restored()).unwrap_or_default();
-            let mut session = Session::new(v.id, v.name, term, Arc::default(), Arc::new(Mutex::new(pictures)), v.size, v.pid, v.fd);
+            let mut session = Session::new(v.id, v.name, term, v.size, v.pid, v.fd);
+            let cell = std::mem::replace(&mut *locked(&session.pictures), pictures).cell;
+            locked(&session.pictures).cell = cell;
             session.kept = kept;
             (session.title, session.ended, session.active_ms) = (v.title, v.ended, v.active_ms);
             session.used_ms = extra.as_ref().map_or(v.active_ms, |e| e.used_ms);

@@ -74,8 +74,8 @@ impl Pty {
     ) -> io::Result<Self> {
         let (mut master, mut slave) = (0, 0);
         let mut ws = winsize(size);
-        // Safety: openpty writes two fds into the integers given.
-        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut ws) } != 0 {
+        // Safety: openpty writes two fds into the integers given. (The size is `*const` on Linux, `*mut` on macOS.)
+        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut ws) } != 0 {
             return Err(io::Error::last_os_error());
         }
         // Safety: both fds were just opened and are owned here.

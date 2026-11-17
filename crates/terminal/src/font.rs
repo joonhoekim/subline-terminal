@@ -123,7 +123,7 @@ fn is_emoji(c: char, text: &str) -> bool {
 pub fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
     match image.content {
         SwashContent::Mask => (image.data.iter().flat_map(|&a| [255, 255, 255, a]).collect(), false),
-        SwashContent::SubpixelMask => (image.data.chunks_exact(4).flat_map(|p| [255, 255, 255, p[0].max(p[1]).max(p[2])]).collect(), false),
+        SwashContent::SubpixelMask => (image.data.as_chunks::<4>().0.iter().flat_map(|p| [255, 255, 255, p[0].max(p[1]).max(p[2])]).collect(), false),
         SwashContent::Color => (image.data.clone(), true),
     }
 }

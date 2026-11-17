@@ -227,7 +227,7 @@ impl View {
     /// A click or a tap at a surface point: on the picker, a choice.
     pub(super) fn tap(&mut self, (x, y): (f64, f64)) {
         if self.on_badge((x, y)) {
-            return self.to_bottom();
+            return self.go_to_bottom();
         }
         if let Some((row, col)) = self.side_cell((x, y)) {
             return self.side_tap(row, col);

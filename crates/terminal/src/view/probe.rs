@@ -4,6 +4,9 @@ use serde::Serialize;
 
 use super::View;
 
+/// Left, top, width and height.
+pub type Rect = (f32, f32, f32, f32);
+
 #[derive(Serialize)]
 pub struct State {
     pub name: String,
@@ -39,14 +42,14 @@ pub struct State {
     pub pan: (f32, f32),
     pub sharp: bool,
     /// "New output" shown, x, y, width, height in logical pixels.
-    pub badge: Option<(f32, f32, f32, f32)>,
+    pub badge: Option<Rect>,
     /// The title bar's close button, when the window draws a bar.
-    pub close: Option<(f32, f32, f32, f32)>,
+    pub close: Option<Rect>,
     /// The topbar's words, and its buttons and where each is, logical pixels.
-    pub topbar: Option<(String, Vec<(String, (f32, f32, f32, f32))>)>,
+    pub topbar: Option<(String, Vec<(String, Rect)>)>,
     pub selection: Option<String>,
     /// The menu's items and where each is, logical pixels.
-    pub menu: Option<Vec<(String, (f32, f32, f32, f32))>>,
+    pub menu: Option<Vec<(String, Rect)>>,
     /// The scrollbar while it shows: the thumb's top and height, logical pixels, and its ticks.
     pub scrollbar: Option<(f32, f32, usize)>,
     /// The bar along the bottom while it shows: the thumb's left and width, and the track's top,
@@ -56,12 +59,12 @@ pub struct State {
     pub find: Option<(String, usize, usize)>,
     /// The command palette: what is typed, the words of the rows shown (the chosen one's place in
     /// what is found) and where the first is, logical pixels.
-    pub palette: Option<(String, Vec<String>, usize, (f32, f32, f32, f32))>,
+    pub palette: Option<(String, Vec<String>, usize, Rect)>,
     /// The command history shown: each row's words (the newest last), the chosen one's place
     /// in the history (0 the newest), and where each row is, logical pixels.
-    pub commands: Option<(Vec<String>, usize, Vec<(f32, f32, f32, f32)>)>,
+    pub commands: Option<(Vec<String>, usize, Vec<Rect>)>,
     /// The line along the pane's bottom: its words, and where it is in logical pixels.
-    pub context: Option<(String, (f32, f32, f32, f32))>,
+    pub context: Option<(String, Rect)>,
     pub copied: Option<String>,
     /// What this window made the primary selection.
     pub primary: Option<String>,
@@ -186,7 +189,7 @@ impl View {
     }
 }
 
-fn logical((x, y, w, h): (f32, f32, f32, f32), scale: f64) -> (f32, f32, f32, f32) {
+fn logical((x, y, w, h): Rect, scale: f64) -> Rect {
     let s = scale as f32;
     (x / s, y / s, w / s, h / s)
 }

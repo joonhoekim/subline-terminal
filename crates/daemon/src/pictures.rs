@@ -242,6 +242,11 @@ impl Default for Pictures {
 const FIRST: u32 = 0xff_ffff;
 
 impl Pictures {
+    /// None yet, for a session whose cells are `cell` pixels.
+    pub fn of_cells(cell: (u16, u16)) -> Self {
+        Self { cell, ..Self::default() }
+    }
+
     pub fn get(&self, id: u32) -> Option<&Picture> {
         self.map.get(&id)
     }
@@ -572,7 +577,7 @@ fn load(keys: &Keys, payload: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
             }
             let rgba = match each {
                 4 => data[..w * h * 4].to_vec(),
-                _ => data[..w * h * 3].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+                _ => data[..w * h * 3].as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
             };
             Ok((keys.width, keys.height, rgba))
         }
@@ -597,8 +602,8 @@ fn png(data: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
     pixels.truncate(frame.buffer_size());
     let rgba: Vec<u8> = match frame.color_type {
         png::ColorType::Rgba => pixels,
-        png::ColorType::Rgb => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => pixels.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::Rgb => pixels.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => pixels.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
         png::ColorType::Grayscale => pixels.iter().flat_map(|&p| [p, p, p, 255]).collect(),
         png::ColorType::Indexed => return Err(BAD),
     };

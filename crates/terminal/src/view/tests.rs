@@ -71,7 +71,7 @@ fn screen(rows: &[&str], modes: Modes) -> Screen {
     let cols = 20;
     let mut canvas: Canvas<()> = Canvas::new(cols, rows.len());
     for (i, row) in rows.iter().enumerate() {
-        canvas.put(i, 0, cols, row, Color::Foreground, Color::Background, 0);
+        canvas.put(i, 0..cols, row, Color::Foreground, Color::Background, 0);
     }
     let cursor = Cursor { col: 0, row: rows.len() as u16 - 1, shape: CursorShape::Block, visible: true, blinking: false };
     Screen { cols: cols as u16, rows: rows.len() as u16, cells: canvas.cells, cursor, modes, offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }

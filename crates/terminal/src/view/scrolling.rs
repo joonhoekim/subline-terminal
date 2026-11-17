@@ -201,7 +201,7 @@ impl View {
         let target = if up { prompts.iter().copied().filter(|&l| l > top).min() } else { prompts.iter().copied().filter(|&l| l < top).max() };
         match target {
             Some(line) => self.show_line(line, true),
-            None if !up => self.to_bottom(),
+            None if !up => self.go_to_bottom(),
             None => {}
         }
     }
@@ -236,7 +236,7 @@ impl View {
     }
 
     /// Back to the live screen.
-    pub(super) fn to_bottom(&mut self) {
+    pub(super) fn go_to_bottom(&mut self) {
         self.scroller.reset();
         self.follow_scroll();
         self.changed();

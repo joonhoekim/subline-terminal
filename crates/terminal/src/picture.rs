@@ -178,7 +178,7 @@ pub fn fitted(rgba: &[u8], width: u32, height: u32, max: u32) -> Option<(Vec<u8>
             let (x0, x1) = (x * w / nw, ((x + 1) * w / nw).max(x * w / nw + 1));
             let mut sum = [0u32; 4];
             for sy in y0..y1 {
-                for px in rgba[(sy * w + x0) * 4..(sy * w + x1) * 4].chunks_exact(4) {
+                for px in rgba[(sy * w + x0) * 4..(sy * w + x1) * 4].as_chunks::<4>().0 {
                     for (s, v) in sum.iter_mut().zip(px) {
                         *s += *v as u32;
                     }

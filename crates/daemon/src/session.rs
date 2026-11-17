@@ -94,8 +94,8 @@ pub(crate) struct Session {
 
 impl Session {
     /// A session just made: no reader yet, used and seen now.
-    pub(crate) fn new(id: u64, name: String, term: Arc<FairMutex<Term<Proxy>>>, tap: Arc<Mutex<bytes::Tap>>, pictures: Arc<Mutex<Pictures>>, size: Size, pid: i32, fd: pty::Fd) -> Self {
-        locked(&pictures).cell = (size.cell_width, size.cell_height);
+    pub(crate) fn new(id: u64, name: String, term: Arc<FairMutex<Term<Proxy>>>, size: Size, pid: i32, fd: pty::Fd) -> Self {
+        let pictures = Pictures::of_cells((size.cell_width, size.cell_height));
         Self {
             id,
             name,
@@ -117,12 +117,12 @@ impl Session {
             owner: None,
             front_group: 0,
             front: None,
-            tap,
+            tap: Arc::default(),
             status: None,
             notified_ms: 0,
             kept: asks::Kept::default(),
             progress: None,
-            pictures,
+            pictures: Arc::new(Mutex::new(pictures)),
         }
     }
 

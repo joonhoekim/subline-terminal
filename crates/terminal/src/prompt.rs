@@ -268,7 +268,7 @@ fn dir_text(c: &Context, style: Dir) -> String {
 fn duration_text(ms: u64) -> String {
     match ms {
         ..60_000 => format!("{:.1}s", ms as f64 / 1000.0),
-        ..3_600_000 => format!("{}m {}s", ms / 60_000, ms / 1000 % 60),
+        60_000..3_600_000 => format!("{}m {}s", ms / 60_000, ms / 1000 % 60),
         _ => format!("{}h {}m", ms / 3_600_000, ms / 60_000 % 60),
     }
 }

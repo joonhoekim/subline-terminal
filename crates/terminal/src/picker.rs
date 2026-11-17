@@ -638,12 +638,12 @@ impl Picker {
         let mut c = Canvas::new(cols, rows);
         let end = cols - 1;
         for r in 0..rows {
-            c.put(r, end, cols, "│", DIM, Color::Background, 0);
+            c.put(r, end..cols, "│", DIM, Color::Background, 0);
         }
-        let col = c.put(0, 1, end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
+        let col = c.put(0, 1..end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
         let count = format!(" · {}", self.sessions.len());
         if col + width(&count) < end {
-            c.put(0, col, end, &count, DIM, Color::Background, 0);
+            c.put(0, col..end, &count, DIM, Color::Background, 0);
         }
         // At the bottom: the settings' one button always in sight, and clearing the ended
         // sessions beside it when there are, or above it when both do not fit.
@@ -670,13 +670,13 @@ impl Picker {
             }
         };
         if focused || !self.query.is_empty() {
-            let col = c.put(1, 1, end, t().search, ACCENT, Color::Background, flags::BOLD);
-            c.put(1, col, end, &self.query, Color::Foreground, Color::Background, 0);
+            let col = c.put(1, 1..end, t().search, ACCENT, Color::Background, flags::BOLD);
+            c.put(1, col..end, &self.query, Color::Foreground, Color::Background, 0);
         } else {
             let buttons = [(t().side_find, self.keys.find.as_deref(), Hit::Find), (t().side_hide, self.keys.hide.as_deref(), Hit::Collapse)];
             pills(&mut c, 1, (left, right), &buttons);
         }
-        c.put(2, 0, cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
+        c.put(2, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
         let items = self.items();
         let selected = self.selected.min(items.len() - 1);
         let (top, bottom) = (3, rows.saturating_sub(bottom_rows).max(4));
@@ -690,15 +690,15 @@ impl Picker {
             let r = top + 2 * (k - first);
             let chosen = focused && k == selected;
             let bg = if chosen { SURFACE } else { Color::Background };
-            c.fill(r, 0, end, bg);
-            c.fill(r + 1, 0, end, bg);
+            c.fill(r, 0..end, bg);
+            c.fill(r + 1, 0..end, bg);
             match item {
                 Item::Session(i) => {
                     let s = &self.sessions[i];
                     let here = self.current.as_ref() == Some(&s.name);
                     if here {
-                        c.put(r, 0, end, "▌", ACCENT, bg, 0);
-                        c.put(r + 1, 0, end, "▌", ACCENT, bg, 0);
+                        c.put(r, 0..end, "▌", ACCENT, bg, 0);
+                        c.put(r + 1, 0..end, "▌", ACCENT, bg, 0);
                     }
                     let (dot, colour) = match (s.ended, here, s.attached) {
                         (Some(_), ..) => ("✕", RED),
@@ -706,7 +706,7 @@ impl Picker {
                         (None, false, 0) => ("○", Color::Foreground),
                         (None, false, _) => ("●", YELLOW),
                     };
-                    c.put(r, 1, end, dot, colour, bg, 0);
+                    c.put(r, 1..end, dot, colour, bg, 0);
                     let when = ago(s.active_ms);
                     // A bell, else output not seen, before the time.
                     let mark = match (s.bell, s.unseen && !here) {
@@ -718,16 +718,16 @@ impl Picker {
                     if let Some((m, colour)) = mark
                         && name_end + 2 + width(&when) < end
                     {
-                        c.put(r, end - 3 - width(&when), end, m, colour, bg, flags::BOLD);
+                        c.put(r, end - 3 - width(&when)..end, m, colour, bg, flags::BOLD);
                     }
                     let fg = match (s.ended.is_some(), here || chosen) {
                         (true, _) => DIM,
                         (false, true) => ACCENT,
                         (false, false) => Color::Foreground,
                     };
-                    c.put(r, 3, name_end, &fit(&s.name, name_end.saturating_sub(3)), fg, bg, if here || chosen { flags::BOLD } else { 0 });
+                    c.put(r, 3..name_end, &fit(&s.name, name_end.saturating_sub(3)), fg, bg, if here || chosen { flags::BOLD } else { 0 });
                     if name_end + 1 + width(&when) <= end {
-                        c.put(r, end - 1 - width(&when), end, &when, DIM, bg, 0);
+                        c.put(r, end - 1 - width(&when)..end, &when, DIM, bg, 0);
                     }
                     let mut col = 3;
                     if let Some(p) = s.progress {
@@ -736,18 +736,18 @@ impl Picker {
                             subline_terminal_proto::ProgressKind::Paused => YELLOW,
                             _ => ACCENT,
                         };
-                        col = c.put(r + 1, col, end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
+                        col = c.put(r + 1, col..end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
                     }
-                    c.put(r + 1, col, end, &fit_title(&s.title, end.saturating_sub(col + 1)), DIM, bg, 0);
+                    c.put(r + 1, col..end, &fit_title(&s.title, end.saturating_sub(col + 1)), DIM, bg, 0);
                 }
                 Item::New => {
                     let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };
-                    c.put(r, 1, end, "＋", ACCENT, bg, 0);
-                    c.put(r, 3, end, &fit(&words, end.saturating_sub(4)), if chosen { ACCENT } else { DIM }, bg, 0);
+                    c.put(r, 1..end, "＋", ACCENT, bg, 0);
+                    c.put(r, 3..end, &fit(&words, end.saturating_sub(4)), if chosen { ACCENT } else { DIM }, bg, 0);
                 }
             }
-            c.hit(r, 0, end, Hit::Item(k));
-            c.hit(r + 1, 0, end, Hit::Item(k));
+            c.hit(r, 0..end, Hit::Item(k));
+            c.hit(r + 1, 0..end, Hit::Item(k));
         }
         c
     }
@@ -779,24 +779,24 @@ impl Picker {
         let mut c = Canvas::new(cols, rows);
         let bottom = rows - 2;
         let line = |n: usize| "─".repeat(n);
-        c.put(0, 0, cols, &format!("╭{}╮", line(cols - 2)), DIM, Color::Background, 0);
+        c.put(0, 0..cols, &format!("╭{}╮", line(cols - 2)), DIM, Color::Background, 0);
         // The pages as tabs on the frame's top.
         let mut col = 2;
         for (tab, name) in [(Tab::Sessions, t().tab_sessions), (Tab::Settings, t().tab_settings)] {
             let start = col;
             col = if tab == self.tab {
-                c.put(0, col, cols, name, Color::Background, ACCENT, flags::BOLD)
+                c.put(0, col..cols, name, Color::Background, ACCENT, flags::BOLD)
             } else {
-                c.put(0, col, cols, name, DIM, Color::Background, 0)
+                c.put(0, col..cols, name, DIM, Color::Background, 0)
             };
-            c.hit(0, start, col, Hit::Tab(tab));
+            c.hit(0, start..col, Hit::Tab(tab));
             col += 1;
         }
         for r in 1..bottom {
-            c.put(r, 0, cols, "│", DIM, Color::Background, 0);
-            c.put(r, cols - 1, cols, "│", DIM, Color::Background, 0);
+            c.put(r, 0..cols, "│", DIM, Color::Background, 0);
+            c.put(r, cols - 1..cols, "│", DIM, Color::Background, 0);
         }
-        c.put(bottom, 0, cols, &format!("╰{}╯", line(cols - 2)), DIM, Color::Background, 0);
+        c.put(bottom, 0..cols, &format!("╰{}╯", line(cols - 2)), DIM, Color::Background, 0);
         if let Some(page) = self.settings.as_ref().filter(|_| self.tab == Tab::Settings) {
             page.draw(&mut c, 3);
         }
@@ -816,14 +816,14 @@ fn pill(c: &mut Canvas<Hit>, row: usize, (left, right): (usize, usize), words: &
         return;
     }
     let end = c.cols;
-    c.put(row, left, end, "\u{e0b6}", SURFACE, Color::Background, 0);
-    c.fill(row, left + 1, right, SURFACE);
-    c.put(row, right, end, "\u{e0b4}", SURFACE, Color::Background, 0);
-    let after = c.put(row, left + 1, right, words, Color::Foreground, SURFACE, 0);
+    c.put(row, left..end, "\u{e0b6}", SURFACE, Color::Background, 0);
+    c.fill(row, left + 1..right, SURFACE);
+    c.put(row, right..end, "\u{e0b4}", SURFACE, Color::Background, 0);
+    let after = c.put(row, left + 1..right, words, Color::Foreground, SURFACE, 0);
     if let Some(key) = key.filter(|k| after + 1 + width(k) <= right) {
-        c.put(row, right - width(key), right, key, DIM, SURFACE, 0);
+        c.put(row, right - width(key)..right, key, DIM, SURFACE, 0);
     }
-    c.hit(row, left, right + 1, what);
+    c.hit(row, left..right + 1, what);
 }
 
 /// Pills side by side on `row` within `left..=right`, each as wide as it needs: their keys go

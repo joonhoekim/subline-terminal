@@ -143,7 +143,7 @@ impl View {
                 self.follow_scroll();
                 self.changed();
             }
-            Action::ScrollBottom => self.to_bottom(),
+            Action::ScrollBottom => self.go_to_bottom(),
             Action::LineStart
             | Action::LineEnd
             | Action::WordBack
@@ -165,7 +165,7 @@ impl View {
             Action::ClearHistory => {
                 self.send(Request::ClearHistory);
                 self.selection = None;
-                self.to_bottom();
+                self.go_to_bottom();
             }
             Action::SelectAll => {
                 if let Some(s) = &self.screen {

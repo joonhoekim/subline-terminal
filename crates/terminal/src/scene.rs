@@ -491,7 +491,7 @@ mod tests {
 
     fn screen(text: &str) -> Screen {
         let mut canvas: Canvas<()> = Canvas::new(10, 2);
-        canvas.put(0, 0, 10, text, Color::Foreground, Color::Indexed(4), 0);
+        canvas.put(0, 0..10, text, Color::Foreground, Color::Indexed(4), 0);
         let cursor = Cursor { col: 3, row: 1, shape: CursorShape::Block, visible: true, blinking: false };
         Screen { cols: 10, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }
     }
@@ -541,8 +541,8 @@ mod tests {
         let cell = (fonts.cell_width, fonts.cell_height);
         let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell, scale: 2.0, shift: 0.0 };
         let mut canvas: Canvas<()> = Canvas::new(2, 2);
-        canvas.put(0, 0, 2, "─┤", Color::Foreground, Color::Background, 0);
-        canvas.put(1, 1, 2, "│", Color::Foreground, Color::Background, 0);
+        canvas.put(0, 0..2, "─┤", Color::Foreground, Color::Background, 0);
+        canvas.put(1, 1..2, "│", Color::Foreground, Color::Background, 0);
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Beam, visible: false, blinking: false };
         let side =
             Screen { cols: 2, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] };
@@ -607,8 +607,10 @@ mod tests {
         assert!(vertices.iter().filter(|v| v[4..7] == fg).count() >= 5 * 6);
     }
 
-    /// Each quad's place (x, y, width, height) and atlas positions.
-    fn quads(vertices: &[f32]) -> Vec<((f32, f32, f32, f32), [f32; 4])> {
+    /// A quad's place (x, y, width, height) and atlas positions.
+    type Quad = ((f32, f32, f32, f32), [f32; 4]);
+
+    fn quads(vertices: &[f32]) -> Vec<Quad> {
         let quads = vertices.chunks(6 * FLOATS);
         quads.map(|q| ((q[0], q[1], q[4 * FLOATS] - q[0], q[4 * FLOATS + 1] - q[1]), [q[2], q[3], q[4 * FLOATS + 2], q[4 * FLOATS + 3]])).collect()
     }

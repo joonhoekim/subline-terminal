@@ -1,6 +1,8 @@
 //! Drawing in cells for the terminal's own screens (the session list, the settings): text,
 //! fills, framed ribbons, and where a press lands; and a fuzzy match for their searches.
 
+use std::ops::Range;
+
 use subline_terminal_proto::{Cell, Color, flags};
 use unicode_width::UnicodeWidthChar;
 
@@ -107,8 +109,9 @@ impl<H: Copy> Canvas<H> {
         Cell { c: ' ', extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }
     }
 
-    /// `text` from (row, col) on, kept before `end`; the column after it.
-    pub fn put(&mut self, row: usize, mut col: usize, end: usize, text: &str, fg: Color, bg: Color, f: u16) -> usize {
+    /// `text` in `row` from the first of `cols` on, kept within them; the column after it.
+    pub fn put(&mut self, row: usize, cols: Range<usize>, text: &str, fg: Color, bg: Color, f: u16) -> usize {
+        let (mut col, end) = (cols.start, cols.end);
         if row >= self.rows {
             return col;
         }
@@ -128,7 +131,8 @@ impl<H: Copy> Canvas<H> {
         col
     }
 
-    pub fn fill(&mut self, row: usize, from: usize, to: usize, bg: Color) {
+    pub fn fill(&mut self, row: usize, cols: Range<usize>, bg: Color) {
+        let (from, to) = (cols.start, cols.end);
         if row < self.rows {
             for c in &mut self.cells[row * self.cols + from.min(self.cols)..row * self.cols + to.min(self.cols)] {
                 *c = Cell { bg, ..Self::blank() };
@@ -136,7 +140,8 @@ impl<H: Copy> Canvas<H> {
         }
     }
 
-    pub fn hit(&mut self, row: usize, from: usize, to: usize, what: H) {
+    pub fn hit(&mut self, row: usize, cols: Range<usize>, what: H) {
+        let (from, to) = (cols.start, cols.end);
         self.hits.push((row, from, to, what));
     }
 
@@ -147,13 +152,14 @@ impl<H: Copy> Canvas<H> {
 
     /// A button as a ribbon: the key on the accent, the words after, an arrow into the
     /// background; the column after it.
-    pub fn ribbon(&mut self, row: usize, col: usize, end: usize, key: &str, words: &str, colour: Color, what: Option<H>) -> usize {
+    pub fn ribbon(&mut self, row: usize, cols: Range<usize>, key: &str, words: &str, colour: Color, what: Option<H>) -> usize {
+        let (col, end) = (cols.start, cols.end);
         let start = col;
-        let col = self.put(row, col, end, &format!(" {key} "), Color::Background, colour, flags::BOLD);
-        let col = self.put(row, col, end, &format!(" {words} "), Color::Foreground, SURFACE, 0);
-        let col = self.put(row, col, end, &ARROW.to_string(), SURFACE, Color::Background, 0);
+        let col = self.put(row, col..end, &format!(" {key} "), Color::Background, colour, flags::BOLD);
+        let col = self.put(row, col..end, &format!(" {words} "), Color::Foreground, SURFACE, 0);
+        let col = self.put(row, col..end, &ARROW.to_string(), SURFACE, Color::Background, 0);
         if let Some(what) = what {
-            self.hit(row, start, col, what);
+            self.hit(row, start..col, what);
         }
         col
     }
@@ -192,16 +198,16 @@ impl<H: Copy + PartialEq> Canvas<H> {
 #[test]
 fn a_lifted_hit_covers_its_cells_and_a_ribbon_keeps_its_shape() {
     let mut c = Canvas::<u8>::new(20, 2);
-    c.hit(0, 0, 5, 1);
-    c.hit(1, 0, 5, 1);
-    c.hit(0, 3, 5, 2);
+    c.hit(0, 0..5, 1);
+    c.hit(1, 0..5, 1);
+    c.hit(0, 3..5, 2);
     c.lift(1, false);
     let bg = |c: &Canvas<u8>, row: usize| (0..20).map(|col| c.cells[row * 20 + col].bg).collect::<Vec<_>>();
     assert_eq!(bg(&c, 0)[..4], [SURFACE, SURFACE, SURFACE, Color::Background], "not where another hit is on top");
     assert_eq!(bg(&c, 1)[..6], [SURFACE, SURFACE, SURFACE, SURFACE, SURFACE, Color::Background]);
 
     let mut c = Canvas::<u8>::new(20, 1);
-    let end = c.ribbon(0, 0, 20, "a", "b", ACCENT, Some(1));
+    let end = c.ribbon(0, 0..20, "a", "b", ACCENT, Some(1));
     c.lift(1, true);
     assert_eq!(c.cells[0].bg, ACCENT, "the key keeps its colour");
     assert_eq!(c.cells[4].bg, PRESSED);
@@ -212,31 +218,33 @@ fn a_lifted_hit_covers_its_cells_and_a_ribbon_keeps_its_shape() {
 impl<H: Copy> Canvas<H> {
     /// The keys along a row from `col`: those a press does as ribbons (their words dropped when
     /// they do not all fit), then the others as plain words, each while it fits.
-    pub fn keys(&mut self, row: usize, mut col: usize, end: usize, keys: &[(&str, &str, Option<H>)]) {
+    pub fn keys(&mut self, row: usize, cols: Range<usize>, keys: &[(&str, &str, Option<H>)]) {
+        let (mut col, end) = (cols.start, cols.end);
         let buttons: Vec<_> = keys.iter().filter_map(|&(k, w, what)| what.map(|what| (k, w, what))).collect();
         let full: usize = buttons.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
         for &(key, words, what) in &buttons {
-            col = if col + full <= end { self.ribbon(row, col, end, key, words, DIM, Some(what)) } else { self.key_ribbon(row, col, end, key, Some(what)) };
+            col = if col + full <= end { self.ribbon(row, col..end, key, words, DIM, Some(what)) } else { self.key_ribbon(row, col..end, key, Some(what)) };
         }
         for &(key, words, _) in keys.iter().filter(|k| k.2.is_none()) {
             let w = width(key) + 1 + width(words);
             if col + 2 + w > end {
                 break;
             }
-            let at = self.put(row, col + 2, end, key, DIM, Color::Background, flags::BOLD);
-            col = self.put(row, at + 1, end, words, DIM, Color::Background, 0);
+            let at = self.put(row, col + 2..end, key, DIM, Color::Background, flags::BOLD);
+            col = self.put(row, at + 1..end, words, DIM, Color::Background, 0);
         }
     }
 }
 
 impl<H: Copy> Canvas<H> {
     /// A key alone as a ribbon, when the words do not fit.
-    pub fn key_ribbon(&mut self, row: usize, col: usize, end: usize, key: &str, what: Option<H>) -> usize {
+    pub fn key_ribbon(&mut self, row: usize, cols: Range<usize>, key: &str, what: Option<H>) -> usize {
+        let (col, end) = (cols.start, cols.end);
         let start = col;
-        let col = self.put(row, col, end, &format!(" {key} "), Color::Background, DIM, flags::BOLD);
-        let col = self.put(row, col, end, &ARROW.to_string(), DIM, Color::Background, 0);
+        let col = self.put(row, col..end, &format!(" {key} "), Color::Background, DIM, flags::BOLD);
+        let col = self.put(row, col..end, &ARROW.to_string(), DIM, Color::Background, 0);
         if let Some(what) = what {
-            self.hit(row, start, col, what);
+            self.hit(row, start..col, what);
         }
         col
     }
@@ -247,13 +255,13 @@ impl<H: Copy> Canvas<H> {
 fn keys_a_press_does_are_ribbons_first_and_the_rest_plain_words_while_they_fit() {
     let keys = [("↑↓", "choose", None), ("Enter", "edit", Some(1)), ("Esc", "back", Some(2))];
     let mut c = Canvas::<u8>::new(60, 1);
-    c.keys(0, 0, 60, &keys);
+    c.keys(0, 0..60, &keys);
     let row: String = c.cells.iter().map(|c| c.c).collect();
     assert!(row.starts_with(" Enter  edit "), "{row:?}");
     assert!(row.trim_end().ends_with("↑↓ choose"), "{row:?}");
     assert_eq!(c.hits.iter().map(|h| h.3).collect::<Vec<_>>(), [1, 2], "only the buttons are pressed");
     let mut c = Canvas::<u8>::new(16, 1);
-    c.keys(0, 0, 16, &keys);
+    c.keys(0, 0..16, &keys);
     let row: String = c.cells.iter().map(|c| c.c).collect();
     assert!(row.contains(" Enter ") && row.contains(" Esc ") && !row.contains("edit") && !row.contains("↑↓"), "{row:?}");
 }
@@ -272,7 +280,7 @@ fn a_path_is_cut_from_its_start_and_other_words_from_their_end() {
 #[test]
 fn sgr_colours_and_bold_go_to_the_cells() {
     let mut c = Canvas::<()>::new(20, 3);
-    let next = c.put_sgr(0, 1, 20, "\x1b[1;38;5;4;48;2;1;2;3ma\x1b[0m b\n\x1b[91mc");
+    let next = c.put_sgr(0, 1..20, "\x1b[1;38;5;4;48;2;1;2;3ma\x1b[0m b\n\x1b[91mc");
     assert_eq!(next, 2);
     let a = &c.cells[1];
     assert_eq!((a.c, a.fg, a.bg, a.flags & flags::BOLD), ('a', Color::Indexed(4), Color::Rgb(1, 2, 3), flags::BOLD));
@@ -283,7 +291,8 @@ fn sgr_colours_and_bold_go_to_the_cells() {
 impl<H: Copy> Canvas<H> {
     /// Text with SGR escapes (colours, bold) from (row, col), kept before `end`; a newline goes
     /// on to the next row at `col`. The row after the last.
-    pub fn put_sgr(&mut self, mut row: usize, col: usize, end: usize, text: &str) -> usize {
+    pub fn put_sgr(&mut self, mut row: usize, cols: Range<usize>, text: &str) -> usize {
+        let (col, end) = (cols.start, cols.end);
         let (mut fg, mut bg, mut f) = (Color::Foreground, Color::Background, 0);
         let mut at = col;
         let mut rest = text;
@@ -334,7 +343,7 @@ impl<H: Copy> Canvas<H> {
                 at = col;
                 continue;
             }
-            at = self.put(row, at, end, &c.to_string(), fg, bg, f);
+            at = self.put(row, at..end, &c.to_string(), fg, bg, f);
         }
         row + 1
     }
