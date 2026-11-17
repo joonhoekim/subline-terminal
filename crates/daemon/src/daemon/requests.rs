@@ -156,6 +156,7 @@ impl Daemon {
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
+            Request::Image { id } => self.reply(client, Notice::Image { id, version: 0, width: 0, height: 0, rgba: Vec::new() }),
             Request::SetStatus { id, status } => match self.session_mut(id) {
                 Some(s) if s.ended.is_none() => {
                     s.look_in_front();

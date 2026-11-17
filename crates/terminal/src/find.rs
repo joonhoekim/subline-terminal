@@ -62,6 +62,7 @@ mod tests {
             above: 1,
             links: vec![],
             scrolled: 0,
+            images: vec![],
         };
         assert_eq!(f.on_screen(&screen), [(2, 0, 0, true)]);
         assert_eq!(f.label(""), "찾기: x▏  2/3");

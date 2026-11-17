@@ -533,6 +533,7 @@ impl Picker {
             above: 0,
             links: Vec::new(),
             scrolled: 0,
+            images: vec![],
         }
     }
 
@@ -627,6 +628,7 @@ impl Picker {
             above: 0,
             links: Vec::new(),
             scrolled: 0,
+            images: vec![],
         }
     }
 

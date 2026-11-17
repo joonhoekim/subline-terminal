@@ -430,7 +430,7 @@ mod tests {
         let mut canvas: Canvas<()> = Canvas::new(10, 2);
         canvas.put(0, 0, 10, text, Color::Foreground, Color::Indexed(4), 0);
         let cursor = Cursor { col: 3, row: 1, shape: CursorShape::Block, visible: true, blinking: false };
-        Screen { cols: 10, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 }
+        Screen { cols: 10, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }
     }
 
     #[test]
@@ -478,7 +478,7 @@ mod tests {
         canvas.put(1, 1, 2, "│", Color::Foreground, Color::Background, 0);
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Beam, visible: false, blinking: false };
         let side =
-            Screen { cols: 2, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 };
+            Screen { cols: 2, rows: 2, cells: canvas.cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] };
         let content = Content {
             screen: None,
             size: (400, 200),

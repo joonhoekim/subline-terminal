@@ -135,6 +135,10 @@ pub enum Request {
         id: u64,
         status: Option<(Activity, String)>,
     },
+    /// A picture of the attached session ([`ImageRef::id`]), answered with [`Notice::Image`].
+    Image {
+        id: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -189,6 +193,15 @@ pub enum Notice {
     History(Vec<Command>),
     /// The session attached with [`Request::AttachBytes`], to write as it is to the terminal.
     Bytes(Vec<u8>),
+    /// What [`Request::Image`] asked for: `width` × `height` pixels of RGBA, row by row; no
+    /// pixels (and a size of 0) when the session has no such picture.
+    Image {
+        id: u32,
+        version: u32,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    },
 }
 
 /// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),
@@ -232,7 +245,7 @@ impl Screen {
     /// What changed from `self` to `new`, when only rows did (the size, the rows above and the
     /// links the same); None when the whole screen must go.
     pub fn rows_to(&self, new: &Screen) -> Option<Rows> {
-        if (self.cols, self.rows, self.above) != (new.cols, new.rows, new.above) || self.links != new.links || self.cells.len() != new.cells.len() {
+        if (self.cols, self.rows, self.above) != (new.cols, new.rows, new.above) || self.links != new.links || self.images != new.images || self.cells.len() != new.cells.len() {
             return None;
         }
         let cols = self.cols.max(1) as usize;
@@ -430,6 +443,25 @@ pub struct Screen {
     /// Lines new output moved this view up by since the last screen, to keep it still while it
     /// looks back.
     pub scrolled: usize,
+    /// The pictures its cells show ([`IMAGE_CELL`]).
+    pub images: Vec<ImageRef>,
+}
+
+/// A cell of a picture (the kitty graphics protocol's Unicode placeholder): its `fg` is the
+/// picture's id (`Indexed(n)` is n, `Rgb(r, g, b)` is r·65536 + g·256 + b), and its `extra` has
+/// combining marks from kitty's row/column table: the first the row of the picture's grid this
+/// cell shows, the second the column, a third the id's highest byte. A cell without them goes on
+/// from the cell to its left, as kitty has it: the same row, the next column.
+pub const IMAGE_CELL: char = '\u{10EEEE}';
+
+/// A picture the session has: `version` goes up when the same id is given other pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageRef {
+    pub id: u32,
+    pub version: u32,
+    /// Pixels.
+    pub width: u32,
+    pub height: u32,
 }
 
 impl Screen {
@@ -548,7 +580,7 @@ mod tests {
             .flat_map(|row| row.chars().map(|c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }))
             .collect();
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: true, blinking: false };
-        Screen { cols, rows: text.len() as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0 }
+        Screen { cols, rows: text.len() as u16, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }
     }
 
     #[test]

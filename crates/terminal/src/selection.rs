@@ -113,6 +113,7 @@ mod tests {
             above: 0,
             links: Vec::new(),
             scrolled: 0,
+            images: vec![],
         }
     }
 

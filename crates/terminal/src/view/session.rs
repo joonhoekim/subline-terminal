@@ -145,7 +145,7 @@ impl View {
                 let title = if title.is_empty() { name } else { format!("{name}: {title}") };
                 self.out.push(Effect::Notify { title, body });
             }
-            Notice::Hello { .. } | Notice::Rows(_) | Notice::Bytes(_) => {}
+            Notice::Hello { .. } | Notice::Rows(_) | Notice::Bytes(_) | Notice::Image { .. } => {}
         }
     }
 

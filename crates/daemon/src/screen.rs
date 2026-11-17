@@ -93,7 +93,7 @@ pub fn snapshot<T>(term: &Term<T>, offset: usize, above: usize) -> Screen {
     let row = (point.line.0 + offset as i32 + above as i32).clamp(0, (rows + above) as i32 - 1) as u16;
     let shown = point.line.0 + (offset as i32) < rows as i32;
     let cursor = cursor(term, point.column.0 as u16, row, shown);
-    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0 }
+    Screen { cols: cols as u16, rows: (rows + above) as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images: vec![] }
 }
 
 /// `rows` lines of the screen ending `offset` lines up from its last that has something on it
@@ -138,6 +138,7 @@ pub fn peek<T>(term: &Term<T>, offset: usize, rows: usize) -> Screen {
         above: 0,
         links,
         scrolled: 0,
+        images: vec![],
     }
 }
 
@@ -202,7 +203,7 @@ pub fn unwrapped<T>(term: &Term<T>, lines: &[(Line, usize)], offset: usize, abov
         None => (height as u16 - 1, 0),
     };
     let cursor = cursor(term, col, row, at.is_some() && offset == 0);
-    Screen { cols: width as u16, rows: height as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0 }
+    Screen { cols: width as u16, rows: height as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images: vec![] }
 }
 
 fn cursor<T>(term: &Term<T>, col: u16, row: u16, shown: bool) -> Cursor {
