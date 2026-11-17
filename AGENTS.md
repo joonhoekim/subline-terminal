@@ -19,6 +19,7 @@
 
 - 작업은 태블릿에서 한다(`user@192.0.2.2:~/git/subline-terminal`). 빌드는 네이티브(aarch64), `cargo build`, `cargo test`.
 - `cargo test`: 단위 시험, 데몬 통합 시험(`crates/daemon/tests`, 데몬을 제 소켓으로 띄운다), 창 시험(`crates/terminal/tests/window.rs`, 장치는 `tests/rig`: 격리한 headless subline에 창을 띄우고 subline IPC로 키·포인터·터치를 넣고, 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다. subline은 `$SUBLINE`, `~/git/subline/target/release/subline`, PATH 순으로 찾고 없으면 건너뛴다. `RIG_LOG=subline=debug`로 subline 로그를 남긴다). NixOS에서는 `nix develop -c cargo test`(devShell이 readline 있는 bash와 libGL을 준다).
+- 경고는 0으로 둔다(2026-11-17, 사람: "전체 코드 품질을 끌어올리는 게 목표야"). 커밋 전에 `cargo fmt --check`와 clippy를 본다. clippy는 rustup의 것이라 flake의 rustc와 판이 달라 target을 따로 쓴다: `nix develop -c sh -c 'PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=target/clippy cargo clippy --all-targets'`. macOS와 Windows의 코드도 여기서 본다(링크는 못 해도 검사는 된다, `rustup target add aarch64-apple-darwin x86_64-pc-windows-msvc`): 같은 명령에 `--target aarch64-apple-darwin`, `--target x86_64-pc-windows-msvc`(이 둘은 `nix develop` 없이). 공용 코드를 고치면 세 타깃을 다 돌린다.
 - 창을 보는 법: `tools/shot.sh OUT.png [글...|궤적.jsonl...]`. 격리한 headless subline(`--gpu`, `$SUBLINE` 또는 `~/git/subline/target/release/subline`)에 데몬과 창을 띄우고, 글은 세션에 보내고(`subline-terminal send`), 파일은 subline 터치 궤적으로 재생한 뒤 스크린샷을 찍는다. 예: `tools/pinch-out.jsonl`. NixOS에서는 `tools/dev-shot.sh`(짓고 libGL을 찾아 준 뒤 shot.sh).
 - 손으로 해 보는 상황: `tools/try.sh`(터미널 안에서).
 - NixOS에서 작업 트리를 띄우기: `tools/dev.sh [인자...]`(flake의 개발 환경에서 짓고, 제 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다).
