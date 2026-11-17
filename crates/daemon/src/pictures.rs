@@ -425,7 +425,13 @@ impl Pictures {
         };
         let most = image::MARKS.len() as u64;
         let (cols, rows) = (cols.clamp(1, most) as usize, rows.clamp(1, most) as usize);
-        (picture.grid, picture.stamp) = ((cols as u16, rows as u16), self.stamp);
+        let grid = (cols as u16, rows as u16);
+        // A window tells a picture's cells from the marks it has seen of a version.
+        if picture.grid != (0, 0) && picture.grid != grid {
+            self.version += 1;
+            picture.version = self.version;
+        }
+        (picture.grid, picture.stamp) = (grid, self.stamp);
         if !keys.r#virtual {
             place(term, id, cols, rows, keys.stay);
         }
@@ -836,6 +842,7 @@ mod tests {
         assert_eq!(run(&mut p, &mut t, "a=p,i=7,c=4,C=1,p=3", b""), answer("i=7,p=3;OK"));
         assert_eq!(cells(&t).iter().filter(|c| c.0 >= 2).count(), 12);
         assert_eq!((cursor(&t), p.get(7).unwrap().grid), ((2, 0), (4, 3)), "the cursor stays when asked");
+        assert_eq!(p.get(7).unwrap().version, 2, "over other cells it is another version");
 
         // Its cells are the program's to write: only how many they are is kept.
         let before = cells(&t);
