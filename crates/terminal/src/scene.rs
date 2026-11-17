@@ -251,11 +251,11 @@ impl Builder<'_> {
                 let plain = bg;
                 let at = (i / cols.max(1), i % cols.max(1));
                 if c.selected.is_some_and(|(a, b)| a <= at && at <= b) {
-                    fg = palette.background;
                     bg = palette.selection;
+                    fg = palette.over(fg, bg);
                 } else if let Some(&(.., shown)) = c.found.iter().find(|(r, a, b, _)| *r == at.0 && *a <= at.1 && at.1 <= *b) {
-                    fg = palette.background;
                     bg = if shown { palette.cursor } else { palette.rgb(subline_terminal_proto::Color::Indexed(3)) };
+                    fg = palette.over(fg, bg);
                 }
                 let width = if cell.flags & flags::WIDE != 0 { 2.0 } else { 1.0 };
                 let cursor_here = screen.cursor.visible && c.cursor_on && screen.cursor.row as usize * cols + screen.cursor.col as usize == i;

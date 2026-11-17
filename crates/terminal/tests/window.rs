@@ -505,7 +505,7 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
     // P: the window in the theme chosen as it is chosen, Esc back to its own, nothing written.
     rig.type_text("p");
     rig.chord(&[key::DOWN]);
-    win.until("previewed", |s| s["background"] == "eff1f5");
+    win.until("previewed", |s| s["background"] == "24273a");
     rig.shot("scheme-preview");
     rig.chord(&[key::ESC]);
     win.until("its own again", |s| s["background"] == "1e1e2e");

@@ -668,6 +668,17 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 기기에서 확인할 것: 설정 → font → Enter에서 화살표로 내려가며 글꼴이 곧 바뀌는지, 손가락으로 눌러 고르기, 한글이 섞인 화면에서 폭.
 
+## 색 테마 더 (2026-11-17)
+
+사람: "더 많은 테마". 낸 목록에 "좋아". 12개에서 29개가 됐다: catppuccin macchiato·frappe, tokyo-night storm·day, rose-pine moon·dawn, everforest-light, kanagawa, nightfox, night-owl, ayu dark·light, github dark·light, one-light, monokai, material.
+
+- 색은 기억으로 적지 않고 각 테마의 레포(kitty·wezterm·alacritty 포트)나 mbadolato/iTerm2-Color-Schemes에서 받아 스크립트로 옮겼다. 출처는 커밋 메시지에.
+- 원본과 다르게 둔 것 \[잠정\]: 선택 색이 "글자색 뒤집기"인 테마(ayu, monokai, material, github)는 그 테마의 다른 색에서 골랐다. one-light는 터미널 팔레트가 없어 Atom의 값을 one-dark가 쓰는 자리에 맞춰 넣었다(검정·흰색 자리는 정한 것). material은 "Darker"다.
+- 선택한 글자의 색: 전에는 늘 배경색으로 그렸다. catppuccin처럼 선택이 밝은 테마에는 맞지만, 선택이 배경에 가까운 조용한 색인 대부분의 테마(nord, gruvbox, tokyo-night, …)에서는 글자가 거의 보이지 않았다. 이제 글자 제 색과 배경색 가운데 선택 색 위에서 더 잘 읽히는 쪽으로 그린다(`Palette::over`, WCAG 대비). 찾은 곳의 글자도 같다.
+- 약한 곳(원본 값 그대로): 밝은 테마의 "흰색"은 배경에 가깝다(everforest-light, ayu-light, one-light의 밝은 흰색), 몇 어두운 테마의 "검정"도 그렇다(material, monokai, night-owl).
+
+기기에서 확인할 것: 새 테마를 목록에서 P로 훑어보기, 밝은 테마에서 선택과 찾기의 글자.
+
 ## 아이디어 (2026-11-06)
 
 사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 짓지 않는다.

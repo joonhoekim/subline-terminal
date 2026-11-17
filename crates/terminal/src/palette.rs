@@ -72,6 +72,13 @@ impl Palette {
         }
     }
 
+    /// The colour for text of colour `text` over `behind` (a selection, a match): its own, or
+    /// the background's where that reads better. Themes have it either way: a quiet selection
+    /// under the text as it is, or a bright one under the background's colour.
+    pub fn over(&self, text: Rgb, behind: Rgb) -> Rgb {
+        if contrast(text, behind) >= contrast(self.background, behind) { text } else { self.background }
+    }
+
     /// A bold text's colour: the bright one of the first eight.
     pub fn bold(&self, color: Color) -> Rgb {
         match color {
@@ -79,6 +86,33 @@ impl Palette {
             c => self.rgb(c),
         }
     }
+}
+
+/// WCAG's contrast ratio of two colours, 1 to 21.
+fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let light = |c: Rgb| {
+        let [r, g, b] = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
+}
+
+#[cfg(test)]
+#[test]
+fn text_over_a_selection_is_its_own_or_the_backgrounds_as_reads_better() {
+    let hex = |v: u32| float([(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+    // Catppuccin Mocha: a bright selection, the text in the background's colour.
+    let mocha = Palette::default();
+    assert_eq!(mocha.over(mocha.foreground, mocha.selection), mocha.background);
+    // Nord: a quiet selection, the text as it is, red or plain.
+    let nord = Palette { background: hex(0x2e3440), foreground: hex(0xd8dee9), selection: hex(0x434c5e), ..Palette::default() };
+    assert_eq!(nord.over(nord.foreground, nord.selection), nord.foreground);
+    assert_eq!(nord.over(hex(0xbf616a), nord.selection), hex(0xbf616a));
+    // A light theme, and text the selection would swallow.
+    let light = Palette { background: hex(0xfafafa), foreground: hex(0x383a42), selection: hex(0xe5e5e6), ..Palette::default() };
+    assert_eq!(light.over(light.foreground, light.selection), light.foreground);
+    assert_eq!(nord.over(nord.selection, nord.selection), nord.background);
 }
 
 #[cfg(test)]
