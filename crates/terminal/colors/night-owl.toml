@@ -1,0 +1,23 @@
+about = "Night Owl: made for late nights, clear colours on midnight blue"
+background = "#011627"
+foreground = "#d6deeb"
+cursor = "#80a4c2"
+selection = "#1d3b53"
+palette = [
+    "#011627",
+    "#ef5350",
+    "#22da6e",
+    "#c5e478",
+    "#82aaff",
+    "#c792ea",
+    "#21c7a8",
+    "#ffffff",
+    "#575656",
+    "#ef5350",
+    "#22da6e",
+    "#ffeb95",
+    "#82aaff",
+    "#c792ea",
+    "#7fdbca",
+    "#ffffff",
+]

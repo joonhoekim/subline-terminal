@@ -8,6 +8,8 @@ use crate::palette::Palette;
 
 pub const SCHEMES: &[(&str, &str)] = &[
     ("catppuccin-mocha", include_str!("../colors/catppuccin-mocha.toml")),
+    ("catppuccin-macchiato", include_str!("../colors/catppuccin-macchiato.toml")),
+    ("catppuccin-frappe", include_str!("../colors/catppuccin-frappe.toml")),
     ("catppuccin-latte", include_str!("../colors/catppuccin-latte.toml")),
     ("dracula", include_str!("../colors/dracula.toml")),
     ("nord", include_str!("../colors/nord.toml")),
@@ -16,9 +18,24 @@ pub const SCHEMES: &[(&str, &str)] = &[
     ("solarized-dark", include_str!("../colors/solarized-dark.toml")),
     ("solarized-light", include_str!("../colors/solarized-light.toml")),
     ("tokyo-night", include_str!("../colors/tokyo-night.toml")),
+    ("tokyo-night-storm", include_str!("../colors/tokyo-night-storm.toml")),
+    ("tokyo-night-day", include_str!("../colors/tokyo-night-day.toml")),
     ("one-dark", include_str!("../colors/one-dark.toml")),
+    ("one-light", include_str!("../colors/one-light.toml")),
     ("rose-pine", include_str!("../colors/rose-pine.toml")),
+    ("rose-pine-moon", include_str!("../colors/rose-pine-moon.toml")),
+    ("rose-pine-dawn", include_str!("../colors/rose-pine-dawn.toml")),
     ("everforest", include_str!("../colors/everforest.toml")),
+    ("everforest-light", include_str!("../colors/everforest-light.toml")),
+    ("kanagawa", include_str!("../colors/kanagawa.toml")),
+    ("nightfox", include_str!("../colors/nightfox.toml")),
+    ("night-owl", include_str!("../colors/night-owl.toml")),
+    ("ayu-dark", include_str!("../colors/ayu-dark.toml")),
+    ("ayu-light", include_str!("../colors/ayu-light.toml")),
+    ("github-dark", include_str!("../colors/github-dark.toml")),
+    ("github-light", include_str!("../colors/github-light.toml")),
+    ("monokai", include_str!("../colors/monokai.toml")),
+    ("material", include_str!("../colors/material.toml")),
 ];
 
 pub const DEFAULT: &str = "catppuccin-mocha";
@@ -170,5 +187,17 @@ mod tests {
         let default = Palette::default();
         assert_eq!((mocha.background, mocha.foreground), (default.background, default.foreground), "the default is the protocol's");
         assert!(load("nope").is_err() && load("../x").is_err());
+    }
+
+    #[test]
+    fn every_theme_in_colors_is_carried_once() {
+        let mut files: Vec<String> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/colors"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_str().unwrap().strip_suffix(".toml").unwrap().to_owned())
+            .collect();
+        files.sort();
+        let mut carried: Vec<String> = SCHEMES.iter().map(|(n, _)| n.to_string()).collect();
+        carried.sort();
+        assert_eq!(files, carried);
     }
 }

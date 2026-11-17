@@ -1332,13 +1332,13 @@ mod tests {
         choose(&mut s, "colors.theme");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         assert_eq!(key(&mut s, Keysym::p, Some("p"), Modifiers::default()), Some(Done::Preview(Some("catppuccin-mocha".into()))));
-        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), Some(Done::Preview(Some("catppuccin-latte".into()))));
+        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), Some(Done::Preview(Some("catppuccin-macchiato".into()))));
         let mut c = Canvas::<Hit>::new(120, 40);
         s.draw(&mut c, 3);
         let text: String = c.cells.iter().map(|c| c.c).collect();
         assert!(text.contains("cargo build") && text.contains("error[E0425]"), "the scene beside");
         assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Preview(None)), "back to its own");
-        assert!(!std::fs::read_to_string(&path).unwrap_or_default().contains("latte"), "nothing written");
+        assert!(!std::fs::read_to_string(&path).unwrap_or_default().contains("macchiato"), "nothing written");
         // Off, the arrows only choose; P while searching is searched for.
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), None);

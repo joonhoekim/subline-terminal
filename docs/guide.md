@@ -367,7 +367,7 @@ select-all = []           # 끄기
   ```
 
   macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
-- 색 테마: catppuccin-mocha(기본)·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night, one-dark, rose-pine, everforest. 설정 파일 옆 `colors/NAME.toml`로 더한다.
+- 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, monokai, material. 설정 파일 옆 `colors/NAME.toml`로 더한다.
 
 ### 파일과 환경 변수
 

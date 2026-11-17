@@ -1,0 +1,23 @@
+about = "Material: the Material Theme's darker variant, soft pastels on charcoal"
+background = "#212121"
+foreground = "#eeffff"
+cursor = "#ffffff"
+selection = "#545454"
+palette = [
+    "#000000",
+    "#ff5370",
+    "#c3e88d",
+    "#ffcb6b",
+    "#82aaff",
+    "#c792ea",
+    "#89ddff",
+    "#ffffff",
+    "#545454",
+    "#ff5370",
+    "#c3e88d",
+    "#ffcb6b",
+    "#82aaff",
+    "#c792ea",
+    "#89ddff",
+    "#ffffff",
+]
