@@ -654,6 +654,20 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 기기에서 확인할 것: Claude Code의 `/theme`을 자동으로 두고 설정에서 색 테마를 밝은 것↔어두운 것으로 바꾸기, `cargo build`의 진행률이 상단바와 사이드바에 보이는지(모양이 마음에 드는지), neovim의 진단 밑줄(물결·점선).
 
+## 글꼴 고르기 (2026-11-17, 프로토콜 그대로)
+
+사람: "글꼴 관리를 좀 더 편하게 하고 싶어. 목록에서 보고 바로 바꿔가면서 실시간으로 변경해 본다거나..", "내 의견은 subline-terminal이 자체적으로 해결하는거야. 전역 폰트목록을 가져오는 것, 그리고 시스템에서 지정한 전역 폰트를 쓰는 것을 subline-terminal 에서 해결." 기본값을 바꾸는 것도("기본값은 자유롭게 바꿔도 돼 … 바꾸자"), 목록의 범위도("좋아") 받았다.
+
+- 목록(`font::installed`): 글꼴 DB(fontdb)의 얼굴마다 첫 가족 이름을 모아 이름순으로, 그 가족의 얼굴이 모두 고정폭이면 고정폭. 처음 쓸 때 한 번 읽는다(이 기기에서 67 ms, 얼굴 1360개): 그 뒤에 깐 글꼴은 창을 다시 띄워야 보인다.
+- 시스템 기본(`font::system_monospace`): fontconfig가 있는 곳에서는 `fc-match -f '%{family[0]}' monospace`의 답. 글꼴 DB가 fontconfig 설정에서 읽은 monospace는 틀렸다(이 기기에서 fontconfig는 D2Coding, fontdb는 FreeMono, cosmic-text는 Noto Sans Mono). macOS와 Windows에는 없다.
+- 기본값이 바뀌었다 \[확정\]: `font`가 비면 시스템의 고정폭, 그것이 없으면 전처럼 내장 목록(JetBrains Mono, DejaVu Sans Mono, …)에서 먼저 있는 것. 전에는 내장 목록뿐이었다.
+- 설정의 `font`는 목록에서 고른다(`Kind::Font`, 색 테마의 목록과 같은 화면). 맨 위는 "시스템 기본"(옆에 그 글꼴 이름)이고 고르면 설정에서 `font`를 뺀다. 고정폭만 보이고 A(찾는 말이 없을 때, Ctrl+A는 언제나)로 모든 글꼴과 오간다. 목록에서 움직이는 대로 창의 글꼴이 바뀌고(색 테마와 달리 켤 것 없이), Esc면 설정의 것으로 돌아가고 Enter면 적는다. 글꼴이 바뀌면 칸 크기가 바뀌므로 세션의 크기도 따라 바뀐다.
+- subline의 몫(전역 sans·serif·mono를 정해 fontconfig로 쓰기, 설정 앱의 글꼴 페이지)은 그 레포의 `docs/proposals/fonts.md`에 제안으로 적었다. 터미널은 subline이 아니라 fontconfig를 읽는다.
+- probe에 `font`(지금 그리는 가족).
+- 시험: 단위(`font.rs`: 목록의 순서와 기본, `settings.rs`: 목록·미리보기·A·Esc·시스템 기본으로 되돌리기), 창(`a_font_from_its_list_is_the_windows_as_it_is_chosen`: 내려가면 창의 글꼴이 바뀌고 Esc면 돌아오고 Enter면 적힌다).
+
+기기에서 확인할 것: 설정 → font → Enter에서 화살표로 내려가며 글꼴이 곧 바뀌는지, 손가락으로 눌러 고르기, 한글이 섞인 화면에서 폭.
+
 ## 아이디어 (2026-11-06)
 
 사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 짓지 않는다.

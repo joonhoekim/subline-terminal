@@ -524,6 +524,39 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
 }
 
 #[test]
+fn a_font_from_its_list_is_the_windows_as_it_is_chosen() {
+    let Some((rig, win)) = shell("font") else { return };
+    let own = win.state().unwrap()["font"].as_str().unwrap().to_owned();
+    rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
+    win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    rig.type_text("font");
+    rig.chord(&[key::ENTER]);
+    let listed = win.until("the fonts", |s| picker_rows(s).iter().any(|r| r.contains("글꼴 찾기")));
+    assert!(picker_rows(&listed).iter().any(|r| r.contains("시스템 기본") && r.contains(&own)), "the system's first, named: {:?}", picker_rows(&listed));
+    // Down the list the window follows; with one family of one width alone there is no other.
+    let mut other = None;
+    for _ in 0..3 {
+        rig.chord(&[key::DOWN]);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        other = win.state().map(|s| s["font"].as_str().unwrap().to_owned()).filter(|f| *f != own);
+        if other.is_some() {
+            break;
+        }
+    }
+    rig.shot("font-gallery");
+    rig.chord(&[key::ESC]);
+    win.until("its own again", |s| s["font"] == own.as_str());
+    assert!(!std::fs::read_to_string(rig.dir.join("cfg/subline-terminal/config.toml")).unwrap().contains("font ="));
+    let Some(other) = other else { return };
+    rig.chord(&[key::ENTER]);
+    win.until("the fonts again", |s| picker_rows(s).iter().any(|r| r.contains("글꼴 찾기")));
+    rig.type_text(&other);
+    rig.chord(&[key::ENTER]);
+    win.until("written and the window's", |s| s["font"] == other.as_str());
+    assert!(std::fs::read_to_string(rig.dir.join("cfg/subline-terminal/config.toml")).unwrap().contains(&format!("font = \"{other}\"")));
+}
+
+#[test]
 #[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
 fn the_language_set_changes_the_words_at_once() {
     let Some((rig, win)) = shell("lang") else { return };

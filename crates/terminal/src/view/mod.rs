@@ -205,6 +205,8 @@ pub struct View {
     /// A button held that the program hears of, and the cell it last heard of.
     mouse_held: Option<mouse::Button>,
     mouse_cell: Option<(usize, usize)>,
+    /// The text is in a family being tried from the settings' list, not the settings' own.
+    font_previewed: bool,
     pointer_at: (f64, f64),
     /// When and where the last click was, and how many came in a row there.
     last_click: Option<(std::time::Instant, selection::Point, u8)>,
@@ -321,6 +323,7 @@ impl View {
             menu_press: None,
             mouse_held: None,
             mouse_cell: None,
+            font_previewed: false,
             pointer_at: (0.0, 0.0),
             last_click: None,
             offset: 0,

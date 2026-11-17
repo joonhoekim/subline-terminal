@@ -40,6 +40,8 @@ pub enum Choice {
     Copy(String),
     /// The window in this colour theme for now, or in its own again.
     Preview(Option<String>),
+    /// The text in this family for now (empty: the system's), or (none) in the settings' again.
+    Font(Option<String>),
     /// The settings over the window.
     Settings,
     /// The sidebar collapsed.
@@ -330,6 +332,7 @@ impl Picker {
             settings::Done::Prompt => Choice::Prompt,
             settings::Done::Copy(text) => Choice::Copy(text),
             settings::Done::Preview(name) => Choice::Preview(name),
+            settings::Done::Font(name) => Choice::Font(name),
             settings::Done::OpenFile => Choice::OpenConfig,
             settings::Done::Close => Choice::Close,
         })

@@ -234,6 +234,11 @@ impl View {
                 self.palette = previewed.unwrap_or_else(|| self.config.palette.clone());
                 self.palette.opacity = self.config.palette.opacity;
             }
+            picker::Choice::Font(Some(name)) => {
+                self.font_previewed = true;
+                self.set_family(Some(name.as_str()).filter(|n| !n.is_empty()));
+            }
+            picker::Choice::Font(None) => self.font_kept(),
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Settings => self.open_settings(),
             picker::Choice::Collapse => self.toggle_expanded(),
@@ -373,7 +378,24 @@ impl View {
     pub(super) fn preview_kept(&mut self) {
         if !self.picker.as_ref().is_some_and(picker::Picker::previewing) {
             self.palette = self.config.palette.clone();
+            self.font_kept();
         }
+    }
+
+    /// The settings' own font again, if another was being shown.
+    fn font_kept(&mut self) {
+        if std::mem::take(&mut self.font_previewed) {
+            let family = self.config.font.clone();
+            self.set_family(family.as_deref());
+        }
+    }
+
+    /// The text in `family` (none: the system's), and the grid that fits in it.
+    fn set_family(&mut self, family: Option<&str>) {
+        self.fonts = Fonts::new(family, self.font_size * self.scale as f32, self.config.line_height);
+        self.out.push(Effect::ForgetGlyphs);
+        self.fit();
+        self.changed();
     }
 
     /// The settings file changed: what it says now, at once.
@@ -387,7 +409,7 @@ impl View {
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", config::path().display());
         }
-        if config.font != self.config.font {
+        if config.font != self.config.font || std::mem::take(&mut self.font_previewed) {
             self.fonts = Fonts::new(config.font.as_deref(), self.font_size * self.scale as f32, config.line_height);
             self.out.push(Effect::ForgetGlyphs);
         }

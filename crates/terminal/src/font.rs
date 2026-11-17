@@ -1,12 +1,59 @@
 //! Text in cells: one monospace family (others fill in what it lacks), the cell it sets, and
 //! each cluster of a cell shaped once into glyphs placed from the cell's corner.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::OnceLock};
 
 use cosmic_text::{Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight, fontdb};
 
-/// Families tried in order when none is asked for.
+/// Families tried in order when none is asked for and the system names none.
 const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "SF Mono", "Menlo", "Cascadia Mono", "Consolas"];
+
+/// A family installed, and whether its faces are all of one width.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    pub name: String,
+    pub mono: bool,
+}
+
+/// The families installed, by name; read once, so one installed since shows after a restart.
+pub fn installed() -> &'static [Installed] {
+    static ALL: OnceLock<Vec<Installed>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        let mut all: Vec<Installed> = Vec::new();
+        for face in db.faces() {
+            let Some((name, _)) = face.families.first() else { continue };
+            match all.iter_mut().find(|f| f.name == *name) {
+                Some(f) => f.mono &= face.monospaced,
+                None => all.push(Installed { name: name.clone(), mono: face.monospaced }),
+            }
+        }
+        all.sort_by_key(|f| f.name.to_lowercase());
+        all
+    })
+}
+
+/// The family the system gives for `monospace`: fontconfig's answer where there is fontconfig
+/// (its aliases are more than a font database reads of them), none elsewhere.
+pub fn system_monospace() -> Option<&'static str> {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    NAME.get_or_init(|| {
+        if cfg!(any(target_os = "macos", windows)) {
+            return None;
+        }
+        let out = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", "monospace"]).stdin(std::process::Stdio::null()).output().ok()?;
+        let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+        (out.status.success() && !name.is_empty()).then_some(name)
+    })
+    .as_deref()
+}
+
+/// The family text is drawn in when the settings name none.
+pub fn default_family() -> Option<&'static str> {
+    let have = |name: &str| installed().iter().any(|f| f.name == name);
+    system_monospace().filter(|f| have(f)).or_else(|| FAMILIES.iter().copied().find(|f| have(f)))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Face {
@@ -36,6 +83,8 @@ pub struct Fonts {
     shaped: HashMap<(String, Face, u32), Vec<Placed>>,
     /// A colour emoji family, when there is one.
     emoji: Option<String>,
+    /// The family text is in; empty when none of those asked for or tried is installed.
+    pub family: String,
 }
 
 impl Fonts {
@@ -44,6 +93,7 @@ impl Fonts {
         let have = |name: &str, system: &FontSystem| system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name));
         let family = family
             .filter(|f| have(f, &system))
+            .or_else(|| system_monospace().filter(|f| have(f, &system)))
             .map(str::to_owned)
             .or_else(|| FAMILIES.iter().find(|f| have(f, &system)).map(|f| f.to_string()))
             .unwrap_or_default();
@@ -56,10 +106,11 @@ impl Fonts {
             db.remove_face(id);
         }
         if !family.is_empty() {
-            db.set_monospace_family(&family);
+            db.set_monospace_family(family.as_str());
         }
         let system = FontSystem::new_with_locale_and_db(locale, db);
-        let mut fonts = Self { system, cache: SwashCache::new(), emoji, draw: size, line, size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
+        let mut fonts =
+            Self { system, cache: SwashCache::new(), emoji, family, draw: size, line, size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
         fonts.set_size(size);
         fonts
     }
@@ -141,6 +192,16 @@ mod tests {
                 let face = fonts.system.db().face(id).unwrap();
                 assert_eq!(face.style, fontdb::Style::Normal, "{text} in {}", face.post_script_name);
             }
+        }
+    }
+
+    #[test]
+    fn the_families_installed_are_listed_once_each_by_name() {
+        let all = installed();
+        assert!(all.windows(2).all(|w| w[0].name.to_lowercase() <= w[1].name.to_lowercase() && w[0].name != w[1].name));
+        if let Some(family) = default_family() {
+            assert!(all.iter().any(|f| f.name == family), "{family} is one of them");
+            assert_eq!(Fonts::new(None, 13.0, 1.2).system.db().family_name(&fontdb::Family::Monospace), family);
         }
     }
 }

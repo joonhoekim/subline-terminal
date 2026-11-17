@@ -75,7 +75,7 @@ nix profile add git+ssh://git@github.com/joonhoekim/subline-terminal   # 옛 Nix
 | 키보드 | `libxkbcommon` | `libxkbcommon-dev` |
 | EGL·GLES (실행 때 연다) | `libGL` | `libegl1`, `libgles2` (Mesa 드라이버 포함) |
 
-있으면 좋은 것: 알림 `notify-send`(`libnotify-bin`), 링크 열기 `xdg-open`(`xdg-utils`), 글꼴. 기본 글꼴은 JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono 중 먼저 있는 것이다(`fonts-dejavu-core` 등). 한글을 보려면 한글 글꼴이 있어야 한다(예: `fonts-noto-cjk`, 확인 필요).
+있으면 좋은 것: 알림 `notify-send`(`libnotify-bin`), 링크 열기 `xdg-open`(`xdg-utils`), 글꼴. 기본 글꼴은 시스템의 고정폭(fontconfig의 `monospace`, `fc-match`가 있을 때)이고, 그것이 없으면 JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono 중 먼저 있는 것이다(`fonts-dejavu-core` 등). 한글을 보려면 한글 글꼴이 있어야 한다(예: `fonts-noto-cjk`, 확인 필요).
 
 배포판의 rustc가 1.95보다 낮으면 rustup으로 깐다.
 
@@ -328,7 +328,7 @@ VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(
 파일은 `$XDG_CONFIG_HOME/subline-terminal/config.toml`(기본 `~/.config/subline-terminal/config.toml`, macOS도 같다)이다. 없으면 모두 기본값이다. 창의 설정 탭(Ctrl+Shift+,)에서 고치면 이 파일에 쓰고, 파일을 손으로 고치면 열린 창이 곧 따른다.
 
 ```toml
-font = "JetBrains Mono"
+font = "JetBrains Mono"   # 없으면 시스템의 고정폭. 설정 탭에서 Enter로 목록을 보고 고른다
 size = 14
 start = "recent"          # 또는 "new"
 language = "ko"           # auto, ko, en, ja

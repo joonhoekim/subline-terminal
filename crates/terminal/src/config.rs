@@ -35,6 +35,8 @@ pub enum Kind {
         step: f64,
     },
     Text,
+    /// A font family's name, of those installed (`font::installed`).
+    Font,
     Choice(&'static [&'static str]),
     Color,
     /// Up to 16 colours.
@@ -70,10 +72,10 @@ const RETIRED: &[&str] = &["sessions.split"];
 pub const KNOBS: &[Knob] = &[
     knob(
         "font",
-        Kind::Text,
+        Kind::Font,
         "",
         "",
-        "The monospace family; others fill in what it lacks. Empty: the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono",
+        "The family text is drawn in (Enter on the page lists those installed, the window following the choice); others fill in what it lacks. Empty: the system's monospace (fontconfig's), else the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono",
     ),
     knob("size", Kind::Number { min: 6.0, max: 72.0, step: 1.0 }, "14", "px", "The text's size, logical pixels"),
     knob(
@@ -370,13 +372,13 @@ impl Config {
                 self.palette.opacity = opacity;
                 self.color_theme = s.clone();
             }
+            (Kind::Font, Value::String(s)) => self.font = Some(s.trim().to_owned()).filter(|s| !s.is_empty()),
             (Kind::Text, Value::String(s)) => {
                 let s = s.trim().to_owned();
                 match knob.key {
                     "shell" => self.shell = s,
                     "open.url" => self.open_url = s,
                     "open.file" => self.open_file = s,
-                    "font" => self.font = (!s.is_empty()).then_some(s),
                     _ => unreachable!("a text knob is set here"),
                 }
             }
@@ -422,6 +424,7 @@ fn kind_text(kind: Kind) -> String {
     match kind {
         Kind::Number { min, max, .. } => format!("{min}~{max}"),
         Kind::Text => "text".into(),
+        Kind::Font => "a font family's name".into(),
         Kind::Choice(choices) => choices.join(", "),
         Kind::Color => "#rrggbb".into(),
         Kind::Colors => "a list of #rrggbb".into(),

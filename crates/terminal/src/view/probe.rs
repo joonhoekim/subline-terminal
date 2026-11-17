@@ -69,6 +69,8 @@ pub struct State {
     /// What this window made the primary selection.
     pub primary: Option<String>,
     pub font_size: f32,
+    /// The family the text is in.
+    pub font: String,
     pub background: String,
     /// A cell, the padding round the grid and where the first cell is, logical pixels.
     pub cell: (f32, f32),
@@ -169,6 +171,7 @@ impl View {
             copied: None,
             primary: None,
             font_size: self.font_size,
+            font: self.fonts.family.clone(),
             background: self.palette.background.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect(),
             cell: (self.fonts.cell_width / self.scale as f32, self.fonts.cell_height / self.scale as f32),
             pad: self.config.padding,
