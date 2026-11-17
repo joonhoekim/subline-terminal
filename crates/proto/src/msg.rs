@@ -449,7 +449,7 @@ pub struct Screen {
 
 /// A cell of a picture (the kitty graphics protocol's Unicode placeholder): its `fg` is the
 /// picture's id (`Indexed(n)` is n, `Rgb(r, g, b)` is r·65536 + g·256 + b), and its `extra` has
-/// combining marks from kitty's row/column table: the first the row of the picture's grid this
+/// combining marks ([`crate::image`]): the first the row of the picture's grid this
 /// cell shows, the second the column, a third the id's highest byte. A cell without them goes on
 /// from the cell to its left, as kitty has it: the same row, the next column.
 pub const IMAGE_CELL: char = '\u{10EEEE}';

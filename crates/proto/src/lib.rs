@@ -3,6 +3,7 @@
 
 mod daemon;
 mod frame;
+pub mod image;
 mod integration;
 mod msg;
 mod process;
