@@ -83,6 +83,8 @@ impl Local {
     }
 }
 
+const HISTORY_COPY: &[&str] = if cfg!(target_os = "macos") { &["Ctrl+C", "Cmd+C"] } else { &["Ctrl+C"] };
+
 /// Each screen's key by its name in `[keys]`, what it does, and its keys unless the file says.
 /// The keys that move about a list and edit its line (the arrows, Enter, Esc, Backspace, Tab)
 /// are not here: they are the same on every screen.
@@ -107,7 +109,7 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
         &["Ctrl+A"],
     ),
     (Local::SettingsSessions, "settings-sessions", "In the settings: leaves them for the sessions", &["Ctrl+Tab", "Ctrl+PageUp", "Ctrl+PageDown"]),
-    (Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", &["Ctrl+C"]),
+    (Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", HISTORY_COPY),
     (Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
     (Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
 ];
@@ -127,7 +129,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Gives the sessions beside the terminal the keys, to find and choose one (over the session when they are collapsed); Esc gives them back",
         &["Ctrl+Shift+L"],
     ),
-    (Action::PickSession, "pick-session", "The same as sessions", &["Ctrl+Shift+O"]),
+    (Action::PickSession, "pick-session", "The same as sessions", &[]),
     (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W"]),
     (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
     (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
@@ -141,7 +143,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &[]),
     (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &[]),
     (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
-    (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &[]),
+    (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &["Ctrl+Shift+K"]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,"]),
     (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F"]),
@@ -150,8 +152,8 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
     (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
-    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab", "Ctrl+PageDown"]),
-    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
+    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
+    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
     (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
     (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it", &["Ctrl+Shift+P"]),
     (
@@ -166,15 +168,15 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
         &["Ctrl+Shift+Q"],
     ),
-    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &[]),
-    (Action::GoTo(2), "session-2", "The second", &[]),
-    (Action::GoTo(3), "session-3", "The third", &[]),
-    (Action::GoTo(4), "session-4", "The fourth", &[]),
-    (Action::GoTo(5), "session-5", "The fifth", &[]),
-    (Action::GoTo(6), "session-6", "The sixth", &[]),
-    (Action::GoTo(7), "session-7", "The seventh", &[]),
-    (Action::GoTo(8), "session-8", "The eighth", &[]),
-    (Action::GoTo(9), "session-9", "The ninth", &[]),
+    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
+    (Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]),
+    (Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]),
+    (Action::GoTo(4), "session-4", "The fourth", &["Ctrl+4"]),
+    (Action::GoTo(5), "session-5", "The fifth", &["Ctrl+5"]),
+    (Action::GoTo(6), "session-6", "The sixth", &["Ctrl+6"]),
+    (Action::GoTo(7), "session-7", "The seventh", &["Ctrl+7"]),
+    (Action::GoTo(8), "session-8", "The eighth", &["Ctrl+8"]),
+    (Action::GoTo(9), "session-9", "The ninth", &["Ctrl+9"]),
 ];
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says: on macOS
@@ -193,7 +195,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Gives the sessions beside the terminal the keys, to find and choose one (over the session when they are collapsed); Esc gives them back",
         &["Ctrl+Shift+L", "Cmd+L"],
     ),
-    (Action::PickSession, "pick-session", "The same as sessions", &["Ctrl+Shift+O"]),
+    (Action::PickSession, "pick-session", "The same as sessions", &[]),
     (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W", "Cmd+W"]),
     (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
     (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
@@ -207,7 +209,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &["Cmd+Backspace"]),
     (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &["Cmd+Delete"]),
     (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &["Alt+Delete"]),
-    (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &["Cmd+K"]),
+    (
+        Action::ClearHistory,
+        "clear-history",
+        "Clears the history and the screen above the prompt (a full-screen program's screen stays)",
+        &["Ctrl+Shift+K", "Cmd+K"],
+    ),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A", "Cmd+A"]),
     (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,", "Cmd+,"]),
     (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F", "Cmd+F"]),
@@ -216,8 +223,8 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
     (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
-    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab", "Ctrl+PageDown"]),
-    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab", "Ctrl+PageUp"]),
+    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
+    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
     (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
     (
         Action::Palette,
@@ -237,15 +244,15 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
         &["Ctrl+Shift+Q"],
     ),
-    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Cmd+1"]),
-    (Action::GoTo(2), "session-2", "The second", &["Cmd+2"]),
-    (Action::GoTo(3), "session-3", "The third", &["Cmd+3"]),
-    (Action::GoTo(4), "session-4", "The fourth", &["Cmd+4"]),
-    (Action::GoTo(5), "session-5", "The fifth", &["Cmd+5"]),
-    (Action::GoTo(6), "session-6", "The sixth", &["Cmd+6"]),
-    (Action::GoTo(7), "session-7", "The seventh", &["Cmd+7"]),
-    (Action::GoTo(8), "session-8", "The eighth", &["Cmd+8"]),
-    (Action::GoTo(9), "session-9", "The ninth", &["Cmd+9"]),
+    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
+    (Action::GoTo(2), "session-2", "The second", &["Ctrl+2", "Cmd+2"]),
+    (Action::GoTo(3), "session-3", "The third", &["Ctrl+3", "Cmd+3"]),
+    (Action::GoTo(4), "session-4", "The fourth", &["Ctrl+4", "Cmd+4"]),
+    (Action::GoTo(5), "session-5", "The fifth", &["Ctrl+5", "Cmd+5"]),
+    (Action::GoTo(6), "session-6", "The sixth", &["Ctrl+6", "Cmd+6"]),
+    (Action::GoTo(7), "session-7", "The seventh", &["Ctrl+7", "Cmd+7"]),
+    (Action::GoTo(8), "session-8", "The eighth", &["Ctrl+8", "Cmd+8"]),
+    (Action::GoTo(9), "session-9", "The ninth", &["Ctrl+9", "Cmd+9"]),
 ];
 
 /// Every name in `[keys]`, what it does and its default keys: the actions, then the screens'.
@@ -571,6 +578,22 @@ mod tests {
         assert_eq!(k.action(Keysym::Q, &mods(true, true)), Some(Action::EndSession));
         assert_eq!(k.action(Keysym::W, &mods(true, true)), Some(Action::CloseWindow));
         assert_eq!(k.action(Keysym::q, &Modifiers { logo: true, ..Default::default() }), None, "Cmd+Q is the app's");
+    }
+
+    #[test]
+    fn the_sessions_have_number_keys_and_page_keys_are_the_programs() {
+        let k = Keymap::default();
+        let ctrl = mods(true, false);
+        assert_eq!(k.action(Keysym::_1, &ctrl), Some(Action::GoTo(1)));
+        assert_eq!(k.action(Keysym::_9, &ctrl), Some(Action::GoTo(9)));
+        assert_eq!(k.action(Keysym::_0, &ctrl), Some(Action::FontReset));
+        assert_eq!(k.action(Keysym::Page_Down, &ctrl), None, "a program's tabs");
+        assert_eq!(k.action(Keysym::Page_Up, &ctrl), None);
+        assert_eq!(k.action(Keysym::Tab, &ctrl), Some(Action::NextSession));
+        assert_eq!(k.action(Keysym::K, &mods(true, true)), Some(Action::ClearHistory));
+        assert_eq!(k.action(Keysym::O, &mods(true, true)), None, "the sessions have one key, L");
+        let copies = k.local(Place::History, Keysym::c, &Modifiers { logo: true, ..Default::default() });
+        assert_eq!(copies, cfg!(target_os = "macos").then_some(Local::HistoryCopy));
     }
 
     #[test]

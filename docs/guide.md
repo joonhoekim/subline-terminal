@@ -201,14 +201,14 @@ Windows에서 알아 둘 것:
 
 | 키 (기본값) | 하는 일 |
 | --- | --- |
-| Ctrl+Shift+L (macOS Cmd+L), Ctrl+Shift+O | 목록이 키를 갖는다: 찾기, ↑↓로 고르며 미리보기, Enter로 바꾸기, Esc로 터미널에 돌아가기 |
+| Ctrl+Shift+L (macOS Cmd+L) | 목록이 키를 갖는다: 찾기, ↑↓로 고르며 미리보기, Enter로 바꾸기, Esc로 터미널에 돌아가기 |
 | Ctrl+Shift+B | 사이드바 접기·펴기 (창마다) |
-| Ctrl+Tab, Ctrl+Shift+Tab (Ctrl+PageDown·PageUp) | 다음·이전 세션을 이 창에 |
+| Ctrl+Tab, Ctrl+Shift+Tab | 다음·이전 세션을 이 창에 (Ctrl+PageDown·PageUp은 프로그램에 간다) |
 | Ctrl+Shift+T | 이 창에 새 세션 (지금 세션의 폴더에서) |
 | Ctrl+Shift+N (macOS Cmd+N) | 새 창, 새 세션 |
 | Ctrl+Shift+R | 지금 세션 이름 바꾸기 |
 | Ctrl+Shift+Q | 지금 세션 끝내기: 한 번 묻고, 한 번 더 누르면 끝낸다. 창은 남는다. 끝난 세션에서는 치운다 |
-| Cmd+1~9 (macOS만, Linux는 `[keys]`의 `session-1`~`session-9`로 준다) | n번째 돌고 있는 세션 |
+| Ctrl+1~9 (macOS Cmd+1~9도) | n번째 돌고 있는 세션 |
 | Ctrl+Shift+, (macOS Cmd+,) | 설정 탭 |
 
 - 목록은 돌고 있는 세션 먼저, 만든 순서다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
@@ -228,7 +228,7 @@ Windows에서 알아 둘 것:
 | 설정 | `settings-preview` | Ctrl+P | 색 테마 목록의 미리보기 켜고 끄기 |
 | 설정 | `settings-all-fonts` | Ctrl+A | 글꼴 목록에서 모든 글꼴, 고정폭만 |
 | 설정 | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | 설정에서 세션 목록으로 |
-| 명령 기록 | `history-copy` | Ctrl+C | 고른 명령의 출력 복사 |
+| 명령 기록 | `history-copy` | Ctrl+C (macOS Cmd+C도) | 고른 명령의 출력 복사 |
 | 찾기 | `find-older` | Enter | 앞의(더 오래된) 찾은 곳으로 |
 | 찾기 | `find-newer` | Shift+Enter | 뒤의 찾은 곳으로 |
 
@@ -237,7 +237,7 @@ Windows에서 알아 둘 것:
 
 ### 그 밖의 키
 
-복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 긴 줄 접기·펴기 Alt+Z, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다), 왼쪽 Option+←/→는 한 단어 앞·뒤로(Alt+B·Alt+F) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K), Option+Fn+Delete는 다음 단어를(Alt+D) 지운다. Cmd+K는 스크롤백을 지우고 프롬프트를 화면 맨 위에 남긴다(Linux는 `[keys]`의 `clear-history`로 준다). 모든 키와 설명은 `subline-terminal config schema`에 있다.
+복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 긴 줄 접기·펴기 Alt+Z, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다), 왼쪽 Option+←/→는 한 단어 앞·뒤로(Alt+B·Alt+F) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K), Option+Fn+Delete는 다음 단어를(Alt+D) 지운다. Ctrl+Shift+K(macOS Cmd+K도)는 스크롤백을 지우고 프롬프트를 화면 맨 위에 남긴다. 모든 키와 설명은 `subline-terminal config schema`에 있다.
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(열 × 행은 그대로).
 

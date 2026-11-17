@@ -48,7 +48,7 @@
 - 키의 자리: 터미널(기본)과 목록 둘. 목록을 누르거나 Ctrl+Shift+L이면 목록이, Esc나 터미널을 누르면 터미널이 키를 갖는다. 목록이 키를 가진 동안 터미널의 커서는 빈 상자, 목록에는 강조 테두리와 키 안내, 입력기의 자리도 목록의 찾기 줄이다. 목록이 키를 가진 채 터미널을 누르면 그 첫 누름은 키만 가져오고 프로그램에 가지 않는다(마우스를 쓰는 앱에서 한 번이 사라진다).
 - 접기(최대화): Ctrl+Shift+B와 목록의 [숨기기] 단추. 접기는 창마다다. 설정 `sessions.sidebar`는 새 창이 펴진 채 열리는지만 정한다. 창이 좁으면(목록 + 40칸 미만) 저절로 접히고, 접힌 채 Ctrl+Shift+L은 목록을 터미널 위에 잠깐 덮는다(세션 크기는 그대로).
 - 미리보기: 목록에서 ↑↓로 고르는 동안 오른쪽에 그 세션을 보여 준다. 붙지 않고 보기만 한다(`Peek`, 세션의 크기를 바꾸지 않고 칸에 맞게 자른다). Enter나 누르기는 그 세션으로 바꾸고, Esc는 원래 세션으로. 미리보는 화면에는 입력이 가지 않는다.
-- 세션 사이: 다음·이전 Ctrl+Tab·Ctrl+Shift+Tab과 Ctrl+PageDown·PageUp, 이 창에 새 세션 Ctrl+Shift+T, macOS에서 n번째 Cmd+1~9. 목록의 순서(돌고 있는 것 먼저, 만든 순서)를 따른다.
+- 세션 사이: 다음·이전 Ctrl+Tab·Ctrl+Shift+Tab, 이 창에 새 세션 Ctrl+Shift+T, n번째 Ctrl+1~9(macOS는 Cmd+1~9도). 목록의 순서(돌고 있는 것 먼저, 만든 순서)를 따른다.
 - 설정은 [설정] 탭(Ctrl+Shift+,)으로 창 전체에 뜬다.
 - 시작: `start`대로 최근 세션이나 새 세션을 오른쪽에 붙인다. 오른쪽이 비는 일은 없다.
 - 보던 세션이 끝나면: 그 화면 위에 "끝남 (코드 N)"과 [치우기]를 띄우고, 사람이 다른 세션을 고를 때까지 둔다.
@@ -62,6 +62,7 @@
   - 터미널의 화면(세션 목록, 설정, 명령 기록, 찾기)이 키를 가진 동안에만 도는 키도 `[keys]`에 이름이 있다: `list-new`·`list-rename`·`list-end`·`list-end-others`·`list-open-window`, `settings-default`·`settings-off`·`settings-preview`·`settings-all-fonts`·`settings-sessions`, `history-copy`, `find-older`·`find-newer`. 기본값은 전과 같다. 화면의 안내(목록의 키 줄, 설정의 단추, 찾기·명령 기록의 줄)는 지금 걸린 키를 보이고, 꺼 둔 키는 빼고 보인다.
   - 박아 둔 채인 것: 목록을 오가고 줄을 고치는 키(↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab)와, 테마·글꼴 목록에서 찾는 말이 비었을 때의 P·A(글자라서 자판과 입력기를 따른다). 어느 화면에서나 같은 키라 이름을 주지 않았다.
   - 세션 끝내기 `end-session`: 기본 Ctrl+Shift+Q. 창 닫기 Ctrl+Shift+W 옆이고 비어 있던 키다(Ctrl+Shift+X는 다음 프롬프트로, Z와 짝이다). macOS에 Cmd 조합은 주지 않는다(Cmd+Q는 앱을 끝내고 세션은 산다). 한 번 누르면 목록이 키를 갖고 지금 세션에 "정말? 한 번 더"를 묻고(목록의 Ctrl+X와 같은 물음), 한 번 더 누르면 끝낸다. 다른 키는 그만둔다. 창은 남아 끝난 화면을 보이고, 끝난 세션에서 누르면 Enter처럼 치운다. command palette에도 있다.
+  - 기본 키 다섯 곳 (2026-11-17) \[확정\]: 낸 제안에 사람: "좋아. 제안 전부 수용해서 진행 부탁해." `pick-session`의 Ctrl+Shift+O를 뺀다(`sessions`의 Ctrl+Shift+L과 같은 일, 이름은 남아 키를 줄 수 있다). `clear-history`에 Ctrl+Shift+K(macOS의 Cmd+K 옆). `session-1`~`9`에 Ctrl+1~9(Alt+숫자는 셸과 TUI가 쓴다. macOS는 Cmd+1~9 옆에). `history-copy`에 macOS의 Cmd+C. `next-session`·`previous-session`에서 Ctrl+PageDown·PageUp을 뺀다(neovim 따위가 탭을 바꾸는 키다. 설정 화면의 `settings-sessions`에는 남는다).
 - subline 셸의 세션 목록(plan의 B)은 보류.
 
 ## 창의 배치 (2026-10-23)
