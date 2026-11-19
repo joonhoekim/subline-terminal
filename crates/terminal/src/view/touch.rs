@@ -292,7 +292,6 @@ impl View {
     /// Two fingers on a trackpad began to move the page from a surface point: as one finger on
     /// the screen would, sliding on by the terminal's own physics when let go (`touch_motion` and
     /// `touch_up` with `DRAG`). False when the picker is up: the wheel's way then.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn drag_begin(&mut self, at: (f64, f64)) -> bool {
         if self.picker.is_some() || self.pinch.is_some() || self.side_cell(at).is_some() {
             return false;
@@ -302,7 +301,6 @@ impl View {
     }
 
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn magnify_begin(&mut self, at: (f64, f64)) {
         if self.picker.is_some() || self.side_cell(at).is_some() {
             return;
@@ -322,16 +320,16 @@ impl View {
         self.pinch = Some(Pinch { ids, at, zoom: self.zoom, pan: self.pan, middle, distance });
     }
 
-    /// The pinch went on: `by` more of the size (0.1 is a tenth bigger).
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
-    pub fn magnify(&mut self, by: f64) {
+    /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), its middle `moved`
+    /// across and down, surface pixels, as two fingers on the screen would.
+    pub fn magnify(&mut self, by: f64, moved: (f64, f64)) {
         let Some(p) = &mut self.pinch else { return };
         let half = ((p.at[1].0 - p.at[0].0) * (1.0 + by)).max(1.0) / 2.0;
-        p.at = [(p.middle.0 - half, p.middle.1), (p.middle.0 + half, p.middle.1)];
+        let middle = ((p.at[0].0 + p.at[1].0) / 2.0 + moved.0, (p.at[0].1 + p.at[1].1) / 2.0 + moved.1);
+        p.at = [(middle.0 - half, middle.1), (middle.0 + half, middle.1)];
         self.pinch_moved();
     }
 
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn magnify_end(&mut self) {
         if self.pinch.take().is_some() {
             self.zoom_settled();

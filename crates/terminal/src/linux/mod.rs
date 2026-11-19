@@ -21,7 +21,7 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers as SeatModifiers, RawModifiers},
-        pointer::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, PointerEvent, PointerEventKind, PointerHandler},
+        pointer::{AxisScroll, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, PointerEvent, PointerEventKind, PointerHandler},
         touch::TouchHandler,
     },
     shell::{
@@ -38,7 +38,9 @@ use wayland_client::{
     globals::registry_queue_init,
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
 };
-use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
+use wayland_protocols::wp::{
+    pointer_gestures::zv1::client::zwp_pointer_gestures_v1::ZwpPointerGesturesV1, text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+};
 
 use crate::{
     Start, config,
@@ -49,6 +51,7 @@ use crate::{
 use render::{Gpu, Renderer};
 
 mod clipboard;
+mod gestures;
 mod ime;
 mod probe;
 mod render;
@@ -74,6 +77,13 @@ struct App {
     seat: Option<wl_seat::WlSeat>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
+    /// Where the pointer last was on the window: a pinch has no point of its own.
+    pointer_at: (f64, f64),
+    gestures: Option<ZwpPointerGesturesV1>,
+    pinch: gestures::Pinch,
+    /// Two fingers scrolling on a touchpad: the finger on the screen they stand for, or none
+    /// when they turn the wheel instead (over the picker or the sidebar).
+    drag: Option<Drag>,
     touch: Option<wl_touch::WlTouch>,
     /// The latest input serial, which setting the clipboard needs.
     serial: u32,
@@ -88,6 +98,12 @@ struct App {
     ime: ime::Ime,
     text_inputs: Option<ZwpTextInputManagerV3>,
     view: View,
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    finger: (f64, f64),
+    wheel: bool,
 }
 
 impl App {
@@ -288,6 +304,9 @@ impl SeatHandler for App {
         }
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seats.get_pointer(qh, &seat).ok();
+            if let (Some(pointer), Some(gestures)) = (&self.pointer, &self.gestures) {
+                self.pinch.object = Some(gestures.get_pinch_gesture(pointer, qh, gestures::GestureData));
+            }
         }
     }
 
@@ -300,6 +319,9 @@ impl SeatHandler for App {
         if capability == Capability::Pointer
             && let Some(p) = self.pointer.take()
         {
+            if let Some(pinch) = self.pinch.object.take() {
+                pinch.destroy();
+            }
             p.release();
         }
     }
@@ -358,6 +380,7 @@ impl PointerHandler for App {
             _ => None,
         };
         for event in events {
+            self.pointer_at = event.position;
             let kind = match event.kind {
                 PointerEventKind::Press { button: b, serial, .. } => {
                     self.serial = serial;
@@ -365,14 +388,52 @@ impl PointerHandler for App {
                 }
                 PointerEventKind::Release { button: b, .. } => Pointer::Release(button(b)),
                 PointerEventKind::Motion { .. } => Pointer::Motion,
+                PointerEventKind::Axis { time, horizontal, vertical, source: Some(wl_pointer::AxisSource::Finger) } => {
+                    self.finger_axis(event.position, time, horizontal, vertical);
+                    continue;
+                }
                 PointerEventKind::Axis { horizontal, vertical, .. } => {
                     Pointer::Axis { horizontal: horizontal.absolute, vertical: vertical.absolute, discrete: vertical.discrete }
                 }
                 PointerEventKind::Enter { .. } => Pointer::Over,
-                PointerEventKind::Leave { .. } => Pointer::Leave,
+                PointerEventKind::Leave { .. } => {
+                    self.drag_end(0);
+                    Pointer::Leave
+                }
             };
             self.view.pointer(event.position, kind);
             self.apply();
+        }
+    }
+}
+
+impl App {
+    /// Two fingers scrolling on a touchpad move the page as one finger on the screen would, and
+    /// the terminal slides it on when they lift (the scroll's stop).
+    fn finger_axis(&mut self, at: (f64, f64), time: u32, horizontal: AxisScroll, vertical: AxisScroll) {
+        let by = (horizontal.absolute, vertical.absolute);
+        let moving = by != (0.0, 0.0);
+        if self.drag.is_none() && moving {
+            let wheel = !self.view.drag_begin(at);
+            self.drag = Some(Drag { finger: at, wheel });
+        }
+        let Some(mut drag) = self.drag else { return };
+        if moving && drag.wheel {
+            self.view.pointer(at, Pointer::Axis { horizontal: by.0, vertical: by.1, discrete: 0 });
+        } else if moving {
+            // Down the history is a positive turn: the finger going up.
+            drag.finger = (drag.finger.0 - by.0, drag.finger.1 - by.1);
+            self.drag = Some(drag);
+            self.view.touch_motion(view::DRAG, time, drag.finger);
+        } else if horizontal.stop || vertical.stop {
+            self.drag_end(time);
+        }
+        self.apply();
+    }
+
+    fn drag_end(&mut self, time: u32) {
+        if self.drag.take().is_some_and(|d| !d.wheel) {
+            self.view.touch_up(view::DRAG, time);
         }
     }
 }
@@ -473,6 +534,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let data_devices = DataDeviceManagerState::bind(&globals, &qh).ok();
     let primary = PrimarySelectionManagerState::bind(&globals, &qh).ok();
     let text_inputs = globals.bind::<ZwpTextInputManagerV3, App, ime::TextInputData>(&qh, 1..=1, ime::TextInputData).ok();
+    let gestures = globals.bind::<ZwpPointerGesturesV1, App, gestures::GestureData>(&qh, 1..=3, gestures::GestureData).ok();
     let xdg = XdgShell::bind(&globals, &qh)?;
     let surface = compositor.create_surface(&qh);
     let fractional = globals
@@ -509,6 +571,10 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         seat: None,
         keyboard: None,
         pointer: None,
+        pointer_at: (0.0, 0.0),
+        gestures,
+        pinch: gestures::Pinch::default(),
+        drag: None,
         touch: None,
         serial: 0,
         copied: None,

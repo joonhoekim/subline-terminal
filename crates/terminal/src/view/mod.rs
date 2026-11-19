@@ -51,7 +51,6 @@ const TIP: i32 = -4;
 /// How long the pointer rests on a topbar button before its tooltip shows.
 const TIP_AFTER: Duration = Duration::from_millis(500);
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 const MAGNIFY_SPAN: f64 = 200.0;
 
 /// A finger on the window: where it went down and is, whether it moved past a tap, whether it

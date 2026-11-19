@@ -165,6 +165,34 @@ fn pinching_zooms_and_a_double_tap_comes_back() {
     win.until("back to none", |s| f(&s["zoom"]) == 1.0 && s["pan"][0] == 0.0 && s["pan"][1] == 0.0);
 }
 
+#[test]
+fn a_touchpad_pinch_zooms_and_moves_and_two_fingers_move_the_zoomed_page() {
+    let Some((rig, win)) = shell("pad-pinch") else { return };
+    rig.type_text("ls -la /\n");
+    let s = win.until("the listing", Win::at_prompt);
+    rig.point(middle(&s));
+    let pinch = |gesture: serde_json::Value| rig.ipc(serde_json::json!({ "touchpad": { "gesture": gesture } }));
+    let update = |dx: f64, dy: f64, scale: f64| serde_json::json!({ "pinch-update": { "dx": dx, "dy": dy, "scale": scale, "rotation": 0.0 } });
+    pinch(serde_json::json!({ "pinch-begin": { "fingers": 2 } }));
+    pinch(update(0.0, 0.0, 1.5));
+    pinch(update(0.0, 0.0, 2.5));
+    let zoomed = win.until("zoomed while pinching", |s| f(&s["zoom"]) > 2.0);
+    assert_eq!(zoomed["sharp"], false);
+    pinch(update(-40.0, -30.0, 2.5));
+    let (x, y) = (f(&zoomed["pan"][0]), f(&zoomed["pan"][1]));
+    let moved = win.until("moved with the fingers", |s| f(&s["pan"][0]) < x - 20.0 && f(&s["pan"][1]) < y - 20.0);
+    pinch(serde_json::json!({ "pinch-end": { "cancelled": false } }));
+    let settled = win.until("sharp once settled", |s| s["sharp"] == true && f(&s["zoom"]) > 2.0);
+    assert_eq!(settled["zoom"], moved["zoom"]);
+    // Two fingers scrolling, down and right: the page goes up and left with them.
+    for _ in 0..5 {
+        rig.ipc(serde_json::json!({ "pad-scroll": { "dx": 8.0, "dy": 6.0 } }));
+    }
+    rig.ipc(serde_json::json!({ "pad-scroll": { "dx": 0.0, "dy": 0.0 } }));
+    let (x, y) = (f(&settled["pan"][0]), f(&settled["pan"][1]));
+    win.until("moved across and down", |s| f(&s["pan"][0]) < x - 20.0 && f(&s["pan"][1]) < y - 20.0 && f(&s["zoom"]) > 2.0);
+}
+
 /// Distinct colours in a screenshot.
 fn colours(path: &std::path::Path) -> usize {
     let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap()));

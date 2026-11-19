@@ -442,7 +442,7 @@ impl App {
                     self.pan = None;
                     self.view.magnify_begin(self.view_pointer());
                 }
-                touchpad::Gesture::Magnify(by) => self.view.magnify(by),
+                touchpad::Gesture::Magnify(by) => self.view.magnify(by, (0.0, 0.0)),
                 touchpad::Gesture::MagnifyEnd => self.view.magnify_end(),
             }
         }

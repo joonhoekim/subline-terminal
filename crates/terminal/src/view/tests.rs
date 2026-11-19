@@ -197,7 +197,7 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello world"; 2], Modes::default());
     rig.view.magnify_begin((200.0, 100.0));
-    rig.view.magnify(1.0);
+    rig.view.magnify(1.0, (0.0, 0.0));
     rig.view.magnify_end();
     assert!(rig.view.zoom > 1.5, "{}", rig.view.zoom);
     let pan = rig.view.pan;
@@ -208,6 +208,30 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     rig.view.touch_up(DRAG, 30);
     assert!(rig.view.moving(), "it slides on");
     assert!(rig.view.selection.is_none() && rig.view.menu.is_none(), "no tap, no hold");
+}
+
+#[test]
+fn a_trackpad_pinch_zooms_and_moves_as_two_fingers_on_the_screen() {
+    let pinched = |trackpad: bool| {
+        let mut rig = Rig::new(Start::New(None));
+        rig.attached(&["hello world"; 2], Modes::default());
+        if trackpad {
+            rig.view.magnify_begin((200.0, 100.0));
+            rig.view.magnify(1.0, (0.0, -30.0));
+            rig.view.magnify(0.25, (40.0, 0.0));
+        } else {
+            rig.view.touch_down(1, (100.0, 100.0));
+            rig.view.touch_down(2, (300.0, 100.0));
+            rig.view.touch_motion(1, 10, (0.0, 70.0));
+            rig.view.touch_motion(2, 10, (400.0, 70.0));
+            rig.view.touch_motion(1, 20, (-10.0, 70.0));
+            rig.view.touch_motion(2, 20, (490.0, 70.0));
+        }
+        (rig.view.zoom, rig.view.pan)
+    };
+    let (screen, trackpad) = (pinched(false), pinched(true));
+    assert!(screen.0 > 2.0 && screen.1 != (0.0, 0.0), "zoomed and moved: {screen:?}");
+    assert_eq!(screen, trackpad);
 }
 
 fn ctrl_shift() -> Modifiers {

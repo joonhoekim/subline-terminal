@@ -11,7 +11,9 @@ use objc2::{
     runtime::{AnyObject, Sel},
     sel,
 };
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView};
+use objc2_app_kit::{
+    NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSTextInputClient, NSTouchPhase, NSTouchTypeMask, NSTrackingArea, NSTrackingAreaOptions, NSView,
+};
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObjectProtocol, NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSUInteger,
 };
@@ -51,6 +53,8 @@ pub struct Ivars {
     again: Option<u32>,
     /// Where the finger that two on a trackpad stand for is, while they move the page.
     drag: Option<(f64, f64)>,
+    /// While a pinch goes on: its fingers' middle on the trackpad and how many they are.
+    pinch: Option<((f64, f64), usize)>,
 }
 
 define_class!(
@@ -241,11 +245,12 @@ define_class!(
         fn magnify_with_event(&self, event: &NSEvent) {
             let at = self.at(event);
             let (phase, by) = (event.phase(), event.magnification());
+            let moved = self.pinch_moved(event, phase);
             self.on_window(move |app| {
                 if phase.contains(NSEventPhase::Began) {
                     app.view.magnify_begin(at);
                 }
-                app.view.magnify(by);
+                app.view.magnify(by, moved);
                 if phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled) {
                     app.view.magnify_end();
                 }
@@ -354,6 +359,8 @@ impl TermView {
         // Safety: NSView's designated initialiser.
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setWantsLayer(true);
+        // A pinch's touches, to move the page with its fingers.
+        view.setAllowedTouchTypes(NSTouchTypeMask::Indirect);
         view
     }
 
@@ -416,6 +423,29 @@ impl TermView {
             }
         });
         true
+    }
+
+    /// How far a pinch's fingers moved on the trackpad since it was last told, points across and
+    /// down: the page goes with them as with two fingers on a screen. Nothing when a finger came
+    /// or went, which moves their middle without them moving.
+    fn pinch_moved(&self, event: &NSEvent, phase: NSEventPhase) -> (f64, f64) {
+        let touches = event.touchesMatchingPhase_inView(NSTouchPhase::Touching, Some(self));
+        let (mut sum, mut size, mut n) = ((0.0, 0.0), (0.0, 0.0), 0);
+        for touch in touches.iter() {
+            let (p, d) = (touch.normalizedPosition(), touch.deviceSize());
+            sum = (sum.0 + p.x, sum.1 + p.y);
+            size = (d.width, d.height);
+            n += 1;
+        }
+        let mut ivars = self.ivars().borrow_mut();
+        let last = if phase.contains(NSEventPhase::Began) { None } else { ivars.pinch };
+        let middle = (sum.0 / n.max(1) as f64, sum.1 / n.max(1) as f64);
+        ivars.pinch = (n > 0 && !phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled)).then_some((middle, n));
+        match last {
+            // The trackpad's y goes up.
+            Some((was, count)) if count == n => ((middle.0 - was.0) * size.0, (was.1 - middle.1) * size.1),
+            _ => (0.0, 0.0),
+        }
     }
 
     fn pointer(&self, event: &NSEvent, kind: Pointer) {
