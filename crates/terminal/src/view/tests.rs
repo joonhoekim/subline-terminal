@@ -197,7 +197,7 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello world"; 2], Modes::default());
     rig.view.magnify_begin((200.0, 100.0));
-    rig.view.magnify(1.0, (0.0, 0.0));
+    rig.view.magnify(1.0);
     rig.view.magnify_end();
     assert!(rig.view.zoom > 1.5, "{}", rig.view.zoom);
     let pan = rig.view.pan;
@@ -211,27 +211,16 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
 }
 
 #[test]
-fn a_trackpad_pinch_zooms_and_moves_as_two_fingers_on_the_screen() {
-    let pinched = |trackpad: bool| {
-        let mut rig = Rig::new(Start::New(None));
-        rig.attached(&["hello world"; 2], Modes::default());
-        if trackpad {
-            rig.view.magnify_begin((200.0, 100.0));
-            rig.view.magnify(1.0, (0.0, -30.0));
-            rig.view.magnify(0.25, (40.0, 0.0));
-        } else {
-            rig.view.touch_down(1, (100.0, 100.0));
-            rig.view.touch_down(2, (300.0, 100.0));
-            rig.view.touch_motion(1, 10, (0.0, 70.0));
-            rig.view.touch_motion(2, 10, (400.0, 70.0));
-            rig.view.touch_motion(1, 20, (-10.0, 70.0));
-            rig.view.touch_motion(2, 20, (490.0, 70.0));
-        }
-        (rig.view.zoom, rig.view.pan)
-    };
-    let (screen, trackpad) = (pinched(false), pinched(true));
-    assert!(screen.0 > 2.0 && screen.1 != (0.0, 0.0), "zoomed and moved: {screen:?}");
-    assert_eq!(screen, trackpad);
+fn a_trackpad_pinch_only_zooms_about_where_it_began() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["hello world"; 2], Modes::default());
+    let (x, y) = (200.0, 100.0);
+    rig.view.magnify_begin((x as f64, y as f64));
+    rig.view.magnify(1.0);
+    rig.view.magnify(0.25);
+    let (zoom, pan) = (rig.view.zoom, rig.view.pan);
+    assert!(zoom > 2.0, "{zoom}");
+    assert!(pan.0 < 0.0 && (pan.0 * y - pan.1 * x).abs() < 0.01, "about the point it began at: {zoom} {pan:?}");
 }
 
 fn ctrl_shift() -> Modifiers {

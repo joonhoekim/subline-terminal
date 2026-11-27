@@ -1,5 +1,5 @@
-//! A touchpad's pinch (zwp_pointer_gestures_v1): it zooms and moves the view as two fingers on
-//! the screen would. Three fingers or more are the compositor's.
+//! A touchpad's pinch (zwp_pointer_gestures_v1): it zooms about where it began; moving is two
+//! fingers scrolling. Three fingers or more are the compositor's.
 
 use smithay_client_toolkit::dispatch2::Dispatch2;
 use wayland_client::{Connection, Proxy, QueueHandle};
@@ -31,9 +31,9 @@ impl Dispatch2<ZwpPointerGesturePinchV1, App> for GestureData {
                 app.drag = None;
                 app.view.magnify_begin(app.pointer_at);
             }
-            Event::Update { dx, dy, scale, .. } => {
+            Event::Update { scale, .. } => {
                 let Some(last) = app.pinch.scale.replace(scale) else { return };
-                app.view.magnify(scale / last.max(f64::EPSILON) - 1.0, (dx, dy));
+                app.view.magnify(scale / last.max(f64::EPSILON) - 1.0);
             }
             Event::End { .. } => {
                 if app.pinch.scale.take().is_some() {

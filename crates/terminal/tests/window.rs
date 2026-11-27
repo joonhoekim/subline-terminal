@@ -166,7 +166,7 @@ fn pinching_zooms_and_a_double_tap_comes_back() {
 }
 
 #[test]
-fn a_touchpad_pinch_zooms_and_moves_and_two_fingers_move_the_zoomed_page() {
+fn a_touchpad_pinch_only_zooms_and_two_fingers_move_the_zoomed_page() {
     let Some((rig, win)) = shell("pad-pinch") else { return };
     rig.type_text("ls -la /\n");
     let s = win.until("the listing", Win::at_prompt);
@@ -179,11 +179,11 @@ fn a_touchpad_pinch_zooms_and_moves_and_two_fingers_move_the_zoomed_page() {
     let zoomed = win.until("zoomed while pinching", |s| f(&s["zoom"]) > 2.0);
     assert_eq!(zoomed["sharp"], false);
     pinch(update(-40.0, -30.0, 2.5));
-    let (x, y) = (f(&zoomed["pan"][0]), f(&zoomed["pan"][1]));
-    let moved = win.until("moved with the fingers", |s| f(&s["pan"][0]) < x - 20.0 && f(&s["pan"][1]) < y - 20.0);
     pinch(serde_json::json!({ "pinch-end": { "cancelled": false } }));
     let settled = win.until("sharp once settled", |s| s["sharp"] == true && f(&s["zoom"]) > 2.0);
-    assert_eq!(settled["zoom"], moved["zoom"]);
+    assert_eq!(settled["zoom"], zoomed["zoom"]);
+    let still = |i: usize| (f(&settled["pan"][i]) - f(&zoomed["pan"][i])).abs() < 1.0;
+    assert!(still(0) && still(1), "the fingers moving in a pinch do not move the page: {zoomed} to {settled}");
     // Two fingers scrolling, down and right: the page goes up and left with them.
     for _ in 0..5 {
         rig.ipc(serde_json::json!({ "pad-scroll": { "dx": 8.0, "dy": 6.0 } }));

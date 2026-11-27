@@ -320,13 +320,11 @@ impl View {
         self.pinch = Some(Pinch { ids, at, zoom: self.zoom, pan: self.pan, middle, distance });
     }
 
-    /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), its middle `moved`
-    /// across and down, surface pixels, as two fingers on the screen would.
-    pub fn magnify(&mut self, by: f64, moved: (f64, f64)) {
+    /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), about where it began.
+    pub fn magnify(&mut self, by: f64) {
         let Some(p) = &mut self.pinch else { return };
         let half = ((p.at[1].0 - p.at[0].0) * (1.0 + by)).max(1.0) / 2.0;
-        let middle = ((p.at[0].0 + p.at[1].0) / 2.0 + moved.0, (p.at[0].1 + p.at[1].1) / 2.0 + moved.1);
-        p.at = [(middle.0 - half, middle.1), (middle.0 + half, middle.1)];
+        p.at = [(p.middle.0 - half, p.middle.1), (p.middle.0 + half, p.middle.1)];
         self.pinch_moved();
     }
 
