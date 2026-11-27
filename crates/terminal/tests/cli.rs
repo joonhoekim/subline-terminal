@@ -232,9 +232,11 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     // Saying nothing, a program that rang after it wrote is taken to wait.
     hook(Some(&idb), "SessionEnd");
     daemon.run(&["send", "b", "sh -c 'echo started; sleep 0.2; printf \"\\a\"; sleep 30'\n"]).unwrap();
+    // macOS's /bin/sh is a launcher that runs bash.
+    let sh = if cfg!(target_os = "macos") { "bash" } else { "sh" };
     poll("sh waiting by its bell", || {
         let b = listed(&daemon, "b");
-        if b["program"] == "sh" && b["activity"] == "waiting" && b["activity_told"] == false { Ok(()) } else { Err(b.to_string()) }
+        if b["program"] == sh && b["activity"] == "waiting" && b["activity_told"] == false { Ok(()) } else { Err(b.to_string()) }
     });
 
     // The status goes with the program in front when it was told.
