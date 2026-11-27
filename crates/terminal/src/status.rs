@@ -58,6 +58,15 @@ fn real(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned())
 }
 
+/// `real` for a file that may be gone (deleted since it was written): its folder's.
+fn real_file(p: &Path) -> PathBuf {
+    match (std::fs::canonicalize(p), p.parent(), p.file_name()) {
+        (Ok(p), ..) => p,
+        (Err(_), Some(dir), Some(name)) => real(dir).join(name),
+        _ => p.to_owned(),
+    }
+}
+
 fn tree_of(s: &SessionInfo) -> Option<Tree> {
     s.cwd.as_deref().and_then(|c| tree(Path::new(c)))
 }
@@ -236,7 +245,8 @@ pub fn said(state: Activity, note: Note, old: &str) -> (Activity, String) {
         Note::Edited(file, here) => {
             let path = Path::new(&file);
             let path = if path.is_relative() { here.join(path) } else { path.to_owned() };
-            let shown = tree(&here).and_then(|t| path.strip_prefix(&t.root).ok().map(Path::to_owned)).unwrap_or(path);
+            let in_tree = |t: Tree| [path.clone(), real_file(&path)].into_iter().find_map(|p| p.strip_prefix(&t.root).ok().map(Path::to_owned));
+            let shown = tree(&here).and_then(in_tree).unwrap_or(path);
             note_with(old, &shown.to_string_lossy())
         }
     };
@@ -589,7 +599,17 @@ mod tests {
         assert_eq!(said(Activity::Idle, Note::Set("y".into()), "x").1, "y");
         assert_eq!(said(Activity::Busy, Note::Edited("src/a.rs".into(), main.join("src")), "").1, "edited src/src/a.rs", "relative to where it was said");
         assert_eq!(said(Activity::Busy, Note::Edited(main.join("b.rs").to_string_lossy().into(), main.clone()), "edited a.rs").1, "edited b.rs, a.rs");
-        assert_eq!(said(Activity::Busy, Note::Edited("/elsewhere/c.rs".into(), main), "").1, "edited /elsewhere/c.rs");
+        assert_eq!(said(Activity::Busy, Note::Edited("/elsewhere/c.rs".into(), main.clone()), "").1, "edited /elsewhere/c.rs");
+        #[cfg(unix)]
+        {
+            // As macOS's /var is /private/var: the tree is found by its real path, the file named by the link's.
+            std::os::unix::fs::symlink(&main, dir.join("link")).unwrap();
+            let (link, written) = (dir.join("link"), dir.join("link/src/d.rs"));
+            std::fs::write(&written, "").unwrap();
+            assert_eq!(said(Activity::Busy, Note::Edited(written.to_string_lossy().into(), link.clone()), "").1, "edited src/d.rs");
+            let gone = link.join("src/gone.rs").to_string_lossy().into_owned();
+            assert_eq!(said(Activity::Busy, Note::Edited(gone, main), "").1, "edited src/gone.rs", "a file since deleted");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
