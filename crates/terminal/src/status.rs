@@ -220,6 +220,122 @@ pub fn watch() -> Result<()> {
     }
 }
 
+/// When a wait ends: at one of `states`, and with `next` only once the session has left the
+/// state it was first seen in (a `done` left from its last turn is not the one waited for).
+struct Waiter {
+    states: Vec<String>,
+    next: bool,
+    first: Option<String>,
+}
+
+impl Waiter {
+    fn ends_at(&mut self, state: &str) -> bool {
+        if self.next {
+            match &self.first {
+                None => self.first = Some(state.to_owned()),
+                Some(first) if first == state => {}
+                Some(_) => self.next = false,
+            }
+        }
+        !self.next && self.states.iter().any(|s| s == state)
+    }
+}
+
+const WAITED_FOR: [&str; 6] = ["busy", "idle", "waiting", "done", "error", "ended"];
+
+/// `20m`, `90s`, `2h`, or seconds alone.
+fn duration(text: &str) -> Option<Duration> {
+    let (number, unit) = match text.strip_suffix(['s', 'm', 'h']) {
+        Some(number) => (number, text.chars().last()?),
+        None => (text, 's'),
+    };
+    let seconds = number.parse::<u64>().ok()?.checked_mul(match unit {
+        'm' => 60,
+        'h' => 3600,
+        _ => 1,
+    })?;
+    Some(Duration::from_secs(seconds))
+}
+
+struct Wait {
+    name: String,
+    waiter: Waiter,
+    timeout: Option<Duration>,
+}
+
+fn wait_asked(words: &[&str]) -> Result<Wait> {
+    const USAGE: &str = "wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] (states: busy, idle, waiting, done, error, ended)";
+    let [name, rest @ ..] = words else { return Err(USAGE.into()) };
+    let (mut states, mut next, mut timeout) = (Vec::new(), false, None);
+    let mut rest = rest.iter();
+    while let Some(word) = rest.next() {
+        match *word {
+            "--next" => next = true,
+            "--for" => {
+                states = rest.next().ok_or(USAGE)?.split(',').map(str::to_owned).collect();
+                if let Some(other) = states.iter().find(|s| !WAITED_FOR.contains(&s.as_str())) {
+                    return Err(format!("not a state: {other} ({})", WAITED_FOR.join(", ")).into());
+                }
+            }
+            "--timeout" => {
+                let given = rest.next().ok_or(USAGE)?;
+                timeout = Some(duration(given).ok_or_else(|| format!("not a time: {given} (20m, 90s, 2h)"))?);
+            }
+            _ => return Err(USAGE.into()),
+        }
+    }
+    if states.is_empty() || name.starts_with("--") {
+        return Err(USAGE.into());
+    }
+    Ok(Wait { name: name.to_string(), waiter: Waiter { states, next, first: None }, timeout })
+}
+
+/// Waits until session NAME is in one of the states asked for, prints it and gives 0; 2 when
+/// the time runs out first. What a session does is taken as [`activity`] has it, so a guess that
+/// only the clock changes is looked at again each second.
+pub fn wait(words: &[&str]) -> Result<i32> {
+    let Wait { name, mut waiter, timeout } = wait_asked(words)?;
+    let until = timeout.map(|t| std::time::Instant::now() + t);
+    let (lists, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Some(mut daemon) = (0..50).find_map(|_| proto::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
+            if proto::write(&mut daemon, &Request::Subscribe).is_err() {
+                continue;
+            }
+            while let Ok(Some(notice)) = proto::read::<Notice>(&mut daemon) {
+                if let Notice::Sessions(list) = notice
+                    && lists.send(Some(list)).is_err()
+                {
+                    return;
+                }
+            }
+        }
+        let _ = lists.send(None);
+    });
+    let mut known: Option<SessionInfo> = None;
+    loop {
+        match heard.recv_timeout(Duration::from_secs(1)) {
+            Ok(Some(list)) => match list.into_iter().find(|s| s.name == name) {
+                Some(s) => known = Some(s),
+                None if known.is_none() => return Err(format!("no session {name}").into()),
+                None => known = known.map(|s| SessionInfo { ended: Some(None), ..s }),
+            },
+            Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("no daemon".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if let Some(s) = &known {
+            let state = activity(s, now_ms()).map_or("ended", |(a, _)| a.word());
+            if waiter.ends_at(state) {
+                println!("{state}");
+                return Ok(0);
+            }
+        }
+        if until.is_some_and(|until| std::time::Instant::now() >= until) {
+            return Ok(2);
+        }
+    }
+}
+
 /// The session this process runs in: by its number, else (a session made before there were
 /// numbers in it) by the name it was made with.
 fn own_in(list: &[SessionInfo]) -> Option<u64> {
@@ -527,6 +643,26 @@ mod tests {
         assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, ..quiet.clone() }).map(|(a, _)| a), Some(Activity::Waiting), "it rang last");
         assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, program: None, ..quiet.clone() }), None, "the shell rang");
         assert_eq!(shown(&SessionInfo { ended: Some(Some(0)), ..session(1, &dir, Some("claude"), Some(Activity::Busy)) }), None);
+    }
+
+    #[test]
+    fn a_wait_ends_at_a_state_asked_for_and_with_next_only_after_leaving_the_first() {
+        let asked = |words: &[&str]| wait_asked(words).map(|w| (w.name, w.waiter.states, w.waiter.next, w.timeout)).map_err(|e| e.to_string());
+        assert_eq!(
+            asked(&["s", "--for", "done,waiting", "--next", "--timeout", "20m"]),
+            Ok(("s".into(), vec!["done".into(), "waiting".into()], true, Some(Duration::from_secs(1200))))
+        );
+        assert_eq!(asked(&["s", "--timeout", "90", "--for", "ended"]).map(|a| a.3), Ok(Some(Duration::from_secs(90))));
+        assert!(asked(&["s", "--for", "asleep"]).unwrap_err().contains("not a state: asleep"));
+        assert!(asked(&["s", "--for", "done", "--timeout", "soon"]).unwrap_err().contains("not a time"));
+        assert!(asked(&["s"]).is_err() && asked(&["--for", "done"]).is_err() && asked(&[]).is_err());
+
+        let mut plain = Waiter { states: vec!["done".into(), "waiting".into()], next: false, first: None };
+        assert!(!plain.ends_at("busy") && plain.ends_at("done"));
+        let mut next = Waiter { states: vec!["done".into()], next: true, first: None };
+        assert!(!next.ends_at("done"), "the done of the turn before");
+        assert!(!next.ends_at("done") && !next.ends_at("busy"));
+        assert!(next.ends_at("done"), "the done after it worked again");
     }
 
     fn session(id: u64, cwd: &Path, program: Option<&str>, status: Option<Activity>) -> SessionInfo {

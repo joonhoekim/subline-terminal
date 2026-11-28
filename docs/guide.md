@@ -184,6 +184,7 @@ Windows에서 알아 둘 것:
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
+| 세션이 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 세션에 글 보내기 | `subline-terminal send NAME TEXT` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 행) | `subline-terminal capture NAME [-n LINES]` |
@@ -296,6 +297,13 @@ subline-terminal status clear
 - `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
 - `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(브랜치와 함께)을 찍는다. 없으면 아무것도 찍지 않는다.
 - `peers --changed`는 쉬지 않는(idle이 아닌) 세션만, 이 세션이 지난번 `peers`로 받은 것과 달라졌을 때만 찍는다. 에이전트의 hook에서 프롬프트마다 부르기 좋다.
+- `wait NAME --for done,waiting`은 세션이 그 상태 중 하나가 되면 그 상태를 찍고 0으로 끝난다. 상태는 `busy`·`idle`·`waiting`·`done`·`error`·`ended`(알린 것이 없으면 짐작한 것). `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 2, 세션이나 데몬이 없으면 1이다. `--next`는 처음 본 상태를 떠난 뒤에만 센다: 이미 `done`인 세션에 일을 보내고 그다음 `done`을 기다릴 때 쓴다.
+
+  ```sh
+  subline-terminal send agent $'review the changes in src/auth\n'
+  subline-terminal wait agent --for done,waiting,error --next --timeout 20m
+  subline-terminal capture agent -n 100
+  ```
 - `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 버전으로 바뀌어도 이어 간다.
 
 어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.

@@ -260,6 +260,31 @@ fn wait_err(daemon: &Daemon, args: &[&str], what: &str) -> String {
 
 #[cfg(unix)]
 #[test]
+fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
+    let daemon = Daemon::start("wait");
+    let made = output(daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let id = listed(&daemon, "s")["id"].as_u64().unwrap().to_string();
+    let says = |state: &str| assert!(output(daemon.command(&["status", state]).env("SUBLINE_TERMINAL_ID", &id)).status.success());
+    let ended = |args: &[&str]| {
+        let out = output(&mut daemon.command(args));
+        (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
+    };
+    assert_eq!(ended(&["wait", "s", "--for", "idle,ended"]), ("idle\n".into(), Some(0)), "the shell at its prompt");
+    assert_eq!(ended(&["wait", "s", "--for", "waiting", "--timeout", "1"]), (String::new(), Some(2)));
+    says("done");
+    let waiting = daemon.command(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    says("busy");
+    says("done");
+    let out = waiting.wait_with_output().unwrap();
+    assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.status.code()), ("done\n", Some(0)), "the done after it worked again");
+    assert!(daemon.run(&["wait", "nothing", "--for", "done"]).unwrap_err().contains("no session nothing"));
+    daemon.run(&["kill", "s"]).unwrap();
+    assert_eq!(ended(&["wait", "s", "--for", "ended"]).1, Some(1), "a session that is gone was never seen");
+}
+
+#[test]
 fn exec_tells_a_shell_without_the_integration_apart() {
     let daemon = Daemon::start("exec-sh");
     daemon.run(&["new", "-d", "plain"]).unwrap();
