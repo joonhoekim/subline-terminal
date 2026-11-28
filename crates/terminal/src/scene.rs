@@ -243,8 +243,10 @@ impl Builder<'_> {
                 if cell.flags & flags::INVERSE != 0 {
                     std::mem::swap(&mut fg, &mut bg);
                 }
+                // Faint text goes halfway to what is behind it: toward black only on a dark
+                // background, where on a light one it would stand out more.
                 if cell.flags & flags::DIM != 0 {
-                    fg = fg.map(|v| v * 0.66);
+                    fg = std::array::from_fn(|i| (fg[i] + bg[i]) / 2.0);
                 }
                 // A picture's cell: its foreground is the picture's id, no colour.
                 let pictured = picture::is_picture(cell);
@@ -655,6 +657,44 @@ mod tests {
             assert!(v[0] >= rect.0 && v[0] <= rect.0 + rect.2 && v[1] >= rect.1 && v[1] <= rect.1 + rect.3);
         }
         assert!(vertices.iter().filter(|v| v[4..7] == fg).count() >= 5 * 6);
+    }
+
+    #[test]
+    fn faint_text_goes_halfway_to_its_background_on_a_light_theme_too() {
+        let mut fonts = Fonts::new(None, 26.0, 1.2);
+        let none = Pictures::default();
+        let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
+        let mut shown = screen("a");
+        shown.cells[0].bg = Color::Background;
+        shown.cells[0].flags = flags::DIM;
+        shown.cursor.visible = false;
+        for (fg, bg) in [([0.8, 0.8, 0.9], [0.1, 0.1, 0.2]), ([0.2, 0.2, 0.3], [0.9, 0.9, 1.0])] {
+            let mut palette = Palette::default();
+            (palette.foreground, palette.background) = (fg, bg);
+            let content = Content {
+                screen: Some(&shown),
+                size: (400, 200),
+                layout,
+                focused: true,
+                cursor_on: false,
+                preedit: "",
+                selected: None,
+                found: &[],
+                boxed: &[],
+                box_color: Color::Indexed(3),
+                view: (1.0, 0.0, 0.0),
+                labels: &[],
+                side: None,
+                pictures: &none,
+                pictured: false,
+            };
+            let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &palette, &content);
+            let halfway: Vec<f32> = (0..3).map(|i| (fg[i] + bg[i]) / 2.0).collect();
+            let drawn = frame.screen.chunks(FLOATS).next().expect("the glyph");
+            for i in 0..3 {
+                assert!((drawn[4 + i] - halfway[i]).abs() < 1e-6, "{:?} is not {halfway:?}", &drawn[4..7]);
+            }
+        }
     }
 
     /// A quad's place (x, y, width, height) and atlas positions.
