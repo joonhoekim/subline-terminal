@@ -144,8 +144,38 @@ fn the_title_follows_the_session_and_a_screen_asks_for_a_frame() {
 fn pasted_text_ends_lines_in_cr_and_is_bracketed_when_asked() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes { bracketed_paste: true, ..Modes::default() });
-    rig.view.paste("a\nb\x1b[201~".into());
+    rig.view.paste("a\nb\x1b[201~\x07\tc".into());
+    assert_eq!(rig.inputs(), [b"\x1b[200~a\rb[201~\tc\x1b[201~".to_vec()], "no control character but the tab and the line's end");
+}
+
+#[test]
+fn many_lines_are_asked_about_before_they_go_to_a_program_that_would_run_each() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.paste("one line".into());
+    assert_eq!(rig.inputs(), [b"one line".to_vec()]);
+    rig.view.paste("rm -rf a\nrm -rf b\n".into());
+    assert!(rig.inputs().is_empty(), "held back");
+    let context = rig.view.context().unwrap();
+    assert_eq!((context.words.as_str(), context.tone), (format!("{} · rm -rf a", (lang::t().paste_ask)(2)).as_str(), Tone::Alarm));
+    rig.view.key(&key('y'));
+    assert!(rig.inputs().is_empty() && rig.view.context().is_none(), "another key lets it go, and is not typed");
+    rig.view.paste("a\nb".into());
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert_eq!(rig.inputs(), [b"a\rb".to_vec()], "Enter pastes it, and is not typed after");
+    // A middle click's text is not asked about, nor text for a program that takes it as pasted.
+    rig.view.paste_primary();
+    rig.view.paste("a\nb".into());
+    assert_eq!(rig.inputs(), [b"a\rb".to_vec()]);
+    rig.view.paste_clipboard();
+    rig.view.notice(Notice::Screen(screen(&["$ "], Modes { bracketed_paste: true, ..Modes::default() })));
+    rig.view.paste("a\nb".into());
     assert_eq!(rig.inputs(), [b"\x1b[200~a\rb\x1b[201~".to_vec()]);
+    let config = config::Config { paste_confirm: "multiline".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["$ "], Modes { bracketed_paste: true, ..Modes::default() });
+    rig.view.paste("a\nb".into());
+    assert!(rig.inputs().is_empty(), "asked even of a program that brackets");
 }
 
 #[test]

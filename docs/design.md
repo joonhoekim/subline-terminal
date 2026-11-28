@@ -234,7 +234,7 @@ subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]
 
 ### R6 붙여넣기 보호
 
-- 붙일 글에 줄바꿈이 있고 프로그램이 bracketed paste를 켜지 않았으면 묻는다. 하단의 문맥 줄에 `N행 붙여넣기 · Enter 붙여넣기 · Esc 취소`와 첫 행을 보인다.
+- 붙일 글에 줄바꿈이 있고 프로그램이 bracketed paste를 켜지 않았으면 묻는다. 하단의 문맥 줄에 `N행 붙여넣기 · 첫 행`과 키(⏎ 붙여넣기, Esc 취소)를 보인다. Enter가 아닌 키는 모두 그만두고, 그 키는 프로그램에 가지 않는다.
 - `paste.confirm`: `unbracketed`(기본), `multiline`(bracketed여도 여러 행이면), `never`.
 - 줄바꿈과 탭 말고의 제어 문자(ESC 포함)는 늘 뺀다.
 - `send` 명령과 가운데 클릭은 묻지 않는다(가운데 클릭은 제어 문자만 뺀다).

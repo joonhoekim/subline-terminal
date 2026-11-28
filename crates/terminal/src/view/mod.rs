@@ -272,6 +272,10 @@ pub struct View {
     /// What the pointer is over, what a press (the pointer's or a finger's) holds, and the
     /// topbar tooltip's hold and whether it shows.
     hover: Option<Target>,
+    /// Text of many lines waiting to be pasted, asked about along the bottom.
+    pending_paste: Option<String>,
+    /// The paste asked for last was the primary selection's (a middle click).
+    pasting_primary: bool,
     /// The link the pointer is over, underlined, and the cell it was looked for at.
     link_under: Option<links::Link>,
     link_cell: Option<(usize, usize)>,
@@ -361,6 +365,8 @@ impl View {
             ime_cursor: None,
             holds: 0,
             hover: None,
+            pending_paste: None,
+            pasting_primary: false,
             link_under: None,
             link_cell: None,
             pressed: None,

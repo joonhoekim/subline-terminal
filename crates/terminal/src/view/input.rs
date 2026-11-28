@@ -7,6 +7,12 @@ impl View {
         if self.menu.take().is_some() {
             self.changed();
         }
+        if let Some(text) = self.pending_paste.take() {
+            if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
+                self.paste_now(text);
+            }
+            return self.changed();
+        }
         let action = self.action(event.keysym);
         if self.picker.is_some() {
             return self.picker_key(event, action);
@@ -275,20 +281,43 @@ impl View {
     }
 
     pub(super) fn paste_clipboard(&mut self) {
+        self.pasting_primary = false;
         self.out.push(Effect::Paste(Selection::Clipboard));
     }
 
     pub(super) fn paste_primary(&mut self) {
+        self.pasting_primary = true;
         self.out.push(Effect::Paste(Selection::Primary));
     }
 
+    fn pastes_to_session(&self) -> bool {
+        self.picker.is_none() && self.find.is_none() && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0)
+    }
+
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
-    /// asked for them (an end bracket in the text is dropped so it cannot end them early).
+    /// asked for them. Control characters but the tab and the line's end are dropped: an
+    /// escape would end the brackets early or be a key the text never meant. Text of many
+    /// lines going to the session waits to be asked about as the settings say
+    /// (`paste.confirm`); a middle click's does not.
     pub fn paste(&mut self, text: String) {
-        let to_session = self.picker.is_none() && self.find.is_none() && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0);
+        let text: String = text.replace("\r\n", "\r").replace('\n', "\r").chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\r')).collect();
+        let to_session = self.pastes_to_session();
         let bracketed = to_session && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
-        let bytes = if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace("\x1b[201~", "")) } else { text };
+        let asks = match self.config.paste_confirm.as_str() {
+            "never" => false,
+            "multiline" => true,
+            _ => !bracketed,
+        };
+        if to_session && asks && !self.pasting_primary && text.contains('\r') {
+            self.pending_paste = Some(text);
+            return self.changed();
+        }
+        self.paste_now(text);
+    }
+
+    fn paste_now(&mut self, text: String) {
+        let bracketed = self.pastes_to_session() && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
+        let bytes = if bracketed { format!("\x1b[200~{text}\x1b[201~") } else { text };
         self.typed(bytes.into_bytes());
     }
 }

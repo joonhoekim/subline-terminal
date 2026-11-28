@@ -66,6 +66,7 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 
 pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
 pub const STARTS: &[&str] = &["recent", "new"];
+pub const PASTE_CONFIRMS: &[&str] = &["unbracketed", "multiline", "never"];
 
 /// Settings there were, read and left alone: files that have them stay without warnings.
 const RETIRED: &[&str] = &["sessions.split"];
@@ -162,6 +163,13 @@ pub const KNOBS: &[Knob] = &[
         "",
         "A new window opens with the sessions beside the terminal; false, with the session alone (Ctrl+Shift+B collapses and brings them back in each window)",
     ),
+    knob(
+        "paste.confirm",
+        Kind::Choice(PASTE_CONFIRMS),
+        "\"unbracketed\"",
+        "",
+        "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
+    ),
     knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
@@ -196,6 +204,8 @@ pub struct Config {
     pub language: String,
     /// What the terminal opens with no arguments (`STARTS`).
     pub start: String,
+    /// When pasting many lines asks first (`PASTE_CONFIRMS`).
+    pub paste_confirm: String,
     /// Times the text's size.
     pub line_height: f32,
     /// Logical pixels.
@@ -225,6 +235,7 @@ impl Default for Config {
             color_theme: crate::schemes::DEFAULT.into(),
             language: "auto".into(),
             start: "recent".into(),
+            paste_confirm: "unbracketed".into(),
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -392,6 +403,7 @@ impl Config {
                 match knob.key {
                     "language" => self.language = s.clone(),
                     "start" => self.start = s.clone(),
+                    "paste.confirm" => self.paste_confirm = s.clone(),
                     "window.decorations" => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
                     _ => unreachable!("a choice knob is set here"),
                 }

@@ -27,6 +27,12 @@ impl View {
         }
         let t = lang::t();
         let preedit = self.preedit.as_str();
+        if let Some(text) = &self.pending_paste {
+            let first = text.split('\r').find(|line| !line.trim().is_empty()).unwrap_or("").trim();
+            let words = format!("{} · {first}", (t.paste_ask)(text.trim_end_matches('\r').split('\r').count()));
+            let right = lang::hints(&[(Some("⏎"), t.paste), (Some("Esc"), t.cancel)]);
+            return Some(Context { words, right, tone: Tone::Alarm, caret: None });
+        }
         if let Some(commands) = &self.commands {
             let caret = format!("{}{}", t.palette_label, commands.query);
             return Some(Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) });
