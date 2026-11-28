@@ -64,7 +64,7 @@ GPL·AGPL인 것(cmux, kitty, warp)은 코드를 옮기지 않고 방식만 참�
 | 무엇 | 본 곳 | 부딪히는 결정 |
 | --- | --- | --- |
 | 재부팅 뒤 되살리기 | zellij, kaku, warp, Windows Terminal, tabby, cmux, orca | "재부팅은 끝이다". 본 것 거의 모두가 한다. zellij는 세션의 배치와 foreground에서 돌던 명령을 주기적으로 파일에 쓰고, 되살릴 때 명령은 멈춘 채 두고 Enter를 받은 뒤에 돌린다. 이름·폴더·명령만 되살리는 것과 스크롤백까지 디스크에 두는 것은 다른 결정이다 |
-| 다른 기기에서 붙기 | kaku(릴레이와 브라우저), zellij(웹 클라이언트), waveterm(끊겨도 사는 원격 세션), orca | "다른 기계에서 붙기는 필수가 아니다 \[확정\]". 필요해지면 바이트 붙기를 더하기로 했다 |
+| 다른 기기에서 붙기 | kaku(릴레이와 브라우저), zellij(웹 클라이언트), waveterm(끊겨도 사는 원격 세션), orca | "다른 기계에서 붙기는 필수가 아니다 \[확정\]". 필요해지면 passthrough attach를 더하기로 했다 |
 | git worktree를 만들어 세션에 묶기 | herdr, orca | 부딪히지는 않지만 터미널이 git을 바꾸게 된다. `new --worktree BRANCH`는 CLI만으로 된다 |
 | 세션이 연 포트, PR 상태를 사이드바에 | cmux | 사이드바는 세션만 다룬다. 한 줄이 비싸다 |
 

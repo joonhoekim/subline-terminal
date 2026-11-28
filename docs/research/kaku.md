@@ -21,7 +21,7 @@ pane·탭·Lua 설정 같은 뼈대는 WezTerm의 것이고 subline-terminal의 
 ## 설계와 부딪히는 것
 
 - 재부팅 뒤 되살리기: 창·탭·pane의 배치와 폴더를 닫을 때 저장하고 다시 열 때 되살린다(`restore_previous_session`, `external/kaku/kaku-gui/src/session_restore.rs`). design.md의 "재부팅은 끝이다"와 다르다. 세션의 이름과 폴더만 되살리는 것은 가능하다.
-- 다른 기기에서 쓰기: `kaku remote`가 릴레이 서버를 거쳐 브라우저에 탭을 보인다. 여섯 자리 코드로 페어링하고 브라우저와 터미널 사이를 암호화한다(`external/kaku/crates/kaku-remote`, `kaku-relay`). design.md는 "다른 기계에서 붙기는 필수가 아니다 \[확정\]"이고, 필요해지면 바이트 붙기를 더하기로 했다. 릴레이를 운영해야 한다.
+- 다른 기기에서 쓰기: `kaku remote`가 릴레이 서버를 거쳐 브라우저에 탭을 보인다. 여섯 자리 코드로 페어링하고 브라우저와 터미널 사이를 암호화한다(`external/kaku/crates/kaku-remote`, `kaku-relay`). design.md는 "다른 기계에서 붙기는 필수가 아니다 \[확정\]"이고, 필요해지면 passthrough attach를 더하기로 했다. 릴레이를 운영해야 한다.
 - 키에 프로그램 묶기: lazygit·yazi를 지금 pane의 폴더에서 띄우는 키가 있고, 다른 프로그램이 돌고 있으면 새 탭에 띄운다. 특정 도구에 묶인 것은 맞지 않지만, `[keys]`로 "지금 세션의 폴더에서 `run PROGRAM`"을 거는 것은 `run`의 연장이다. 설정의 모양을 정해야 한다.
 
 ## 맞지 않는 것
