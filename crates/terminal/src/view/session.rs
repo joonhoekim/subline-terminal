@@ -127,7 +127,7 @@ impl View {
                 self.jump_to_prompt(prompts);
                 self.changed();
             }
-            Notice::CommandOutput(text) => self.set_clipboard(text),
+            Notice::CommandOutput(text) => self.output_came(text),
             Notice::Cwd(cwd) => self.out.push(Effect::NewWindow { args: vec!["new".into()], cwd: cwd.filter(|d| d.is_dir()) }),
             Notice::Notify { title, body } => self.notify(title, body),
             Notice::Bell => self.notify(String::new(), lang::t().bell.into()),
@@ -135,6 +135,16 @@ impl View {
                 if let Some(picker) = &mut self.picker {
                     picker.redrawn(done);
                     self.changed();
+                }
+            }
+            Notice::Peek { name, screen } if self.scrollback_asked && name == self.name => {
+                self.scrollback_asked = false;
+                if let Some(screen) = screen {
+                    let mut lines = screen.text();
+                    while lines.last().is_some_and(String::is_empty) {
+                        lines.pop();
+                    }
+                    self.open_text(&(lines.join("\n") + "\n"));
                 }
             }
             Notice::Peek { name, screen } => {

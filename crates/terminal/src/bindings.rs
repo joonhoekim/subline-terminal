@@ -44,6 +44,8 @@ pub enum Action {
     History,
     EndSession,
     NextWaiting,
+    OpenOutput,
+    OpenScrollback,
 }
 
 /// What a key does on one of the terminal's own screens, while that screen has the keys.
@@ -60,6 +62,9 @@ pub enum Local {
     SettingsAllFonts,
     SettingsSessions,
     HistoryCopy,
+    HistoryCopyCommand,
+    HistoryCopyBoth,
+    HistoryInsert,
     FindOlder,
     FindNewer,
 }
@@ -78,7 +83,7 @@ impl Local {
         match self {
             Local::ListNew | Local::ListRename | Local::ListEnd | Local::ListEndOthers | Local::ListOpenWindow => Place::List,
             Local::SettingsDefault | Local::SettingsOff | Local::SettingsPreview | Local::SettingsAllFonts | Local::SettingsSessions => Place::Settings,
-            Local::HistoryCopy => Place::History,
+            Local::HistoryCopy | Local::HistoryCopyCommand | Local::HistoryCopyBoth | Local::HistoryInsert => Place::History,
             Local::FindOlder | Local::FindNewer => Place::Find,
         }
     }
@@ -111,6 +116,14 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     ),
     (Local::SettingsSessions, "settings-sessions", "In the settings: leaves them for the sessions", &["Ctrl+Tab", "Ctrl+PageUp", "Ctrl+PageDown"]),
     (Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", HISTORY_COPY),
+    (Local::HistoryCopyCommand, "history-copy-command", "In the command history: copies the command chosen, as it was typed", &["Ctrl+Y"]),
+    (Local::HistoryCopyBoth, "history-copy-both", "In the command history: copies the command chosen after a $ and its output under it", &["Ctrl+B"]),
+    (
+        Local::HistoryInsert,
+        "history-insert",
+        "In the command history: types the command chosen at the prompt without running it (while the shell is in front)",
+        &["Ctrl+Enter"],
+    ),
     (Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
     (Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
 ];
@@ -175,6 +188,13 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
         &["Ctrl+Shift+J"],
     ),
+    (
+        Action::OpenOutput,
+        "open-output",
+        "Opens the output of the last command shown in open.file's program, written to a file (in the command history, the output of the command chosen)",
+        &["Ctrl+Shift+O"],
+    ),
+    (Action::OpenScrollback, "open-scrollback", "Opens the whole history and the screen in open.file's program, written to a file", &[]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]),
@@ -257,6 +277,13 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
         &["Ctrl+Shift+J", "Cmd+J"],
     ),
+    (
+        Action::OpenOutput,
+        "open-output",
+        "Opens the output of the last command shown in open.file's program, written to a file (in the command history, the output of the command chosen)",
+        &["Ctrl+Shift+O"],
+    ),
+    (Action::OpenScrollback, "open-scrollback", "Opens the whole history and the screen in open.file's program, written to a file", &[]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2", "Cmd+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3", "Cmd+3"]),
@@ -604,7 +631,7 @@ mod tests {
         assert_eq!(k.action(Keysym::Page_Up, &ctrl), None);
         assert_eq!(k.action(Keysym::Tab, &ctrl), Some(Action::NextSession));
         assert_eq!(k.action(Keysym::K, &mods(true, true)), Some(Action::ClearHistory));
-        assert_eq!(k.action(Keysym::O, &mods(true, true)), None, "the sessions have one key, L");
+        assert_eq!(k.action(Keysym::O, &mods(true, true)), Some(Action::OpenOutput), "the sessions have one key, L: O opens output");
         let copies = k.local(Place::History, Keysym::c, &Modifiers { logo: true, ..Default::default() });
         assert_eq!(copies, cfg!(target_os = "macos").then_some(Local::HistoryCopy));
     }

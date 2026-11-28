@@ -272,6 +272,10 @@ pub struct View {
     /// What the pointer is over, what a press (the pointer's or a finger's) holds, and the
     /// topbar tooltip's hold and whether it shows.
     hover: Option<Target>,
+    /// Where the command output asked for goes when it comes.
+    output_to: OutputTo,
+    /// The whole history was asked for, to be opened as a file.
+    scrollback_asked: bool,
     /// Text of many lines waiting to be pasted, asked about along the bottom.
     pending_paste: Option<String>,
     /// The paste asked for last was the primary selection's (a middle click).
@@ -365,6 +369,8 @@ impl View {
             ime_cursor: None,
             holds: 0,
             hover: None,
+            output_to: OutputTo::Clipboard,
+            scrollback_asked: false,
             pending_paste: None,
             pasting_primary: false,
             link_under: None,
@@ -507,6 +513,17 @@ impl View {
         self.preedit.clear();
         self.changed();
     }
+}
+
+/// What is done with a command's output once the daemon sends it.
+#[derive(Debug, Default, Clone, PartialEq)]
+enum OutputTo {
+    #[default]
+    Clipboard,
+    /// The clipboard, under the command it is of.
+    ClipboardUnder(String),
+    /// A file, opened in `open.file`'s program.
+    File,
 }
 
 /// The commands typed in the session as shown over its right side: the newest first, as the

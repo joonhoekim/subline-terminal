@@ -118,9 +118,17 @@ impl View {
                 self.send(Request::Prompts);
             }
             Action::ToggleWrap => self.set_unwrap(!self.unwrap),
-            Action::CopyOutput => {
+            Action::CopyOutput | Action::OpenOutput => {
+                self.output_to = if action == Action::OpenOutput { OutputTo::File } else { OutputTo::Clipboard };
                 let below = self.offset;
                 self.send(Request::CommandOutput { below });
+            }
+            Action::OpenScrollback => {
+                if let Some(screen) = &self.screen {
+                    self.scrollback_asked = true;
+                    let rows = (screen.history + screen.rows as usize).min(u16::MAX as usize) as u16;
+                    self.send(Request::Peek { name: self.name.clone(), offset: 0, rows });
+                }
             }
             Action::PickSession | Action::Sessions => self.side_focus(),
             Action::Sidebar => self.toggle_expanded(),
@@ -315,7 +323,7 @@ impl View {
         self.paste_now(text);
     }
 
-    fn paste_now(&mut self, text: String) {
+    pub(super) fn paste_now(&mut self, text: String) {
         let bracketed = self.pastes_to_session() && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
         let bytes = if bracketed { format!("\x1b[200~{text}\x1b[201~") } else { text };
         self.typed(bytes.into_bytes());

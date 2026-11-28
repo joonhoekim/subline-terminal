@@ -727,6 +727,66 @@ fn the_keys_of_finding_and_of_the_history_are_the_settings() {
 }
 
 #[test]
+fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
+    let dir = std::env::temp_dir().join(format!("subline-terminal-output-{}", std::process::id()));
+    // Safety: the tests of this file that open output are this one.
+    unsafe { std::env::set_var("SUBLINE_TERMINAL_OUTPUT", &dir) };
+    let config = config::Config { open_file: "subline-terminal-no-such-editor".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["$ "], Modes::default());
+    let command = |line, text: &str| proto::Command { line, text: text.into(), status: Some(0), ms: Some(5), done: true, n: None };
+    let copied = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let open = |rig: &mut Rig| {
+        rig.view.set_modifiers(Modifiers::default());
+        rig.view.open_history();
+        rig.view.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
+        rig.requests();
+        rig.view.effects();
+        rig.view.set_modifiers(ctrl);
+    };
+    open(&mut rig);
+    rig.view.key(&key('y'));
+    assert_eq!(copied(&mut rig).as_deref(), Some("cargo test"), "the command alone");
+    rig.view.key(&key('b'));
+    assert_eq!(rig.requests(), [Request::CommandOutput { below: 2 }]);
+    rig.view.notice(Notice::CommandOutput("ok\n".into()));
+    assert_eq!(copied(&mut rig).as_deref(), Some("$ cargo test\nok\n"), "under its command");
+    rig.view.key(&key('c'));
+    rig.view.notice(Notice::CommandOutput("ok\n".into()));
+    assert_eq!(copied(&mut rig).as_deref(), Some("ok\n"), "the output alone again after");
+
+    // Typed at the prompt, not run: only while the shell is in front.
+    let name = rig.view.name.clone();
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("vim".into()), ..info(&name) }]));
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert!(rig.inputs().is_empty() && rig.view.history.is_some(), "a program is in front");
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info(&name) }]));
+    rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert_eq!(rig.inputs(), [b"cargo test".to_vec()]);
+    assert!(rig.view.history.is_none());
+
+    // Opened: written to a file of its own.
+    open(&mut rig);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('O'));
+    assert_eq!(rig.requests(), [Request::CommandOutput { below: 2 }], "the chosen command's, from the history");
+    rig.view.notice(Notice::CommandOutput("line one\nline two\n".into()));
+    let written: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).collect();
+    assert_eq!(written.len(), 1);
+    assert_eq!(std::fs::read_to_string(&written[0]).unwrap(), "line one\nline two\n");
+    assert!(written[0].file_name().unwrap().to_string_lossy().starts_with(&format!("{name}-")));
+    assert_eq!(copied(&mut rig), None, "not the clipboard");
+    press_key(&mut rig, Keysym::Escape);
+    rig.view.perform(bindings::Action::OpenScrollback);
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::Peek { offset: 0, .. })));
+    rig.view.notice(Notice::Peek { name: name.clone(), screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });
+    let all: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| std::fs::read_to_string(f.path()).unwrap()).collect();
+    assert!(all.contains(&"$ cargo test\nok\n".to_owned()), "{all:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_folder_too_long_for_the_topbar_keeps_its_end() {
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());

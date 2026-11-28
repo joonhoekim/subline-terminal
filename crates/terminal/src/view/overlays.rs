@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// Where output opened as a file is written: the user's cache, else the system's temporary
+/// folder (`$SUBLINE_TERMINAL_OUTPUT` for tests).
+fn output_dir() -> Option<std::path::PathBuf> {
+    let var = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from).filter(|p| p.is_absolute());
+    if let Some(dir) = var("SUBLINE_TERMINAL_OUTPUT") {
+        return Some(dir);
+    }
+    let cache = if cfg!(windows) {
+        var("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        std::env::home_dir().map(|home| home.join("Library/Caches"))
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| std::env::home_dir().map(|home| home.join(".cache")))
+    };
+    Some(cache.unwrap_or_else(std::env::temp_dir).join("subline-terminal").join("output"))
+}
+
 impl View {
     /// The commands typed in the session over its right side, with the keys.
     pub(super) fn open_history(&mut self) {
@@ -26,8 +43,20 @@ impl View {
             // The newest is lowest: Up goes to older ones.
             (Keysym::Up, _) if n > 0 => h.selected = (h.selected + 1).min(n - 1),
             (Keysym::Down, _) => h.selected = h.selected.saturating_sub(1),
+            _ if local == Some(Local::HistoryInsert) => self.history_insert(),
             (Keysym::Return | Keysym::KP_Enter, _) => self.history_go(None),
+            (_, Some(Action::OpenOutput)) => self.history_output(None, OutputTo::File),
             _ if local == Some(Local::HistoryCopy) => self.history_copy(None),
+            _ if local == Some(Local::HistoryCopyCommand) => {
+                if let Some(text) = self.history_command() {
+                    self.set_clipboard(text);
+                }
+            }
+            _ if local == Some(Local::HistoryCopyBoth) => {
+                if let Some(text) = self.history_command() {
+                    self.history_output(None, OutputTo::ClipboardUnder(text));
+                }
+            }
             _ => {}
         }
         self.changed();
@@ -44,8 +73,63 @@ impl View {
 
     /// Copies command `i`'s output (the chosen one's when none).
     fn history_copy(&mut self, i: Option<usize>) {
+        self.history_output(i, OutputTo::Clipboard);
+    }
+
+    /// Asks for command `i`'s output (the chosen one's when none), to go `to` when it comes.
+    fn history_output(&mut self, i: Option<usize>, to: OutputTo) {
         let Some(line) = self.history.as_ref().and_then(|h| h.commands.get(i.unwrap_or(h.selected))).map(|c| c.line) else { return };
+        self.output_to = to;
         self.send(Request::CommandOutput { below: line });
+    }
+
+    fn history_command(&self) -> Option<String> {
+        self.history.as_ref().and_then(|h| h.commands.get(h.selected)).map(|c| c.text.clone())
+    }
+
+    /// The chosen command typed at the prompt, not run: only while the shell is in front, and a
+    /// command of many lines only where it is taken as pasted (each line would run).
+    fn history_insert(&mut self) {
+        let Some(text) = self.history_command() else { return };
+        let info = self.list.sessions.iter().find(|s| s.name == self.name);
+        let at_prompt = self.ended.is_none() && info.is_some_and(|s| s.program.is_none()) && self.screen.as_ref().is_some_and(|s| !s.modes.alt_screen);
+        let pasted = self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
+        if !at_prompt || (text.contains('\n') && !pasted) {
+            return;
+        }
+        self.history = None;
+        self.paste_now(text.replace('\n', "\r"));
+    }
+
+    /// A command's output, come from the daemon, goes where it was asked for.
+    pub(super) fn output_came(&mut self, text: String) {
+        match std::mem::take(&mut self.output_to) {
+            OutputTo::Clipboard => self.set_clipboard(text),
+            OutputTo::ClipboardUnder(command) => self.set_clipboard(format!("$ {command}\n{text}")),
+            OutputTo::File => self.open_text(&text),
+        }
+    }
+
+    /// `text` written to a file of its own and opened in what opens files; files written so
+    /// more than a day ago go.
+    pub(super) fn open_text(&mut self, text: &str) {
+        let Some(dir) = output_dir() else { return };
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > day)) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+        let name: String = self.name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect();
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let path = dir.join(format!("{name}-{at}.txt"));
+        match std::fs::write(&path, text) {
+            Ok(()) => self.open(&path.to_string_lossy()),
+            Err(err) => eprintln!("subline-terminal: {}: {err}", path.display()),
+        }
     }
 
     /// Where the history lies over the session's right side, buffer pixels.

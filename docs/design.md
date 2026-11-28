@@ -283,7 +283,7 @@ Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 글 속의 파일 경
 
 - `open-output`: 기본 Ctrl+Shift+O. 보이는 마지막 명령의 출력(`copy-output`과 같은 범위)을 파일에 써서 `open.file`로 연다. command history 패널에서는 고른 명령의 출력이다.
 - `open-scrollback`: 기본 키 없음(command palette에서). 스크롤백 전체.
-- 파일은 캐시 폴더의 `subline-terminal/output/세션-시각.txt`이고, 하루가 지난 것은 창이 뜰 때 지운다.
+- 파일은 캐시 폴더(Linux `$XDG_CACHE_HOME`이나 `~/.cache`, macOS `~/Library/Caches`, Windows `%LOCALAPPDATA%`)의 `subline-terminal/output/세션-시각.txt`이고, 하루가 지난 것은 다음 파일을 쓸 때 지운다.
 
 ### R12 키보드로 글 고르기
 
