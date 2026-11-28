@@ -480,10 +480,39 @@ fn told_text(value: &str) -> Option<String> {
     Some(text.chars().filter(|c| !matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect())
 }
 
-/// OSC 7's `file://host/path`, its %-escapes undone.
+/// Whether `host` of an OSC 7 is this machine: none, localhost, or its name (up to the first
+/// dot, as some shells tell the short name and some the whole).
+fn here(host: &str) -> bool {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let short = |name: &str| name.split('.').next().unwrap_or("").to_ascii_lowercase();
+    let name = NAME.get_or_init(|| short(&host_name()));
+    host.is_empty() || host.eq_ignore_ascii_case("localhost") || name.is_empty() || short(host) == *name
+}
+
+#[cfg(unix)]
+fn host_name() -> String {
+    let mut name = [0u8; 256];
+    // Safety: gethostname writes at most the length given into the buffer.
+    if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } != 0 {
+        return String::new();
+    }
+    let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+    String::from_utf8_lossy(&name[..end]).into_owned()
+}
+
+#[cfg(windows)]
+fn host_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+/// OSC 7's `file://host/path`, its %-escapes undone, when the host is this machine.
 fn cwd(url: &str) -> Option<std::path::PathBuf> {
     let rest = url.strip_prefix("file://")?;
-    let path = &rest[rest.find('/')?..];
+    let (host, path) = rest.split_at(rest.find('/')?);
+    // A shell at the far end of ssh tells its own machine's folder.
+    if !here(host) {
+        return None;
+    }
     let bytes = path.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -644,6 +673,16 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_told_from_another_machine_is_not_the_sessions() {
+        let told = |url: &str| scan(&[format!("\x1b]7;{url}\x07").as_bytes()]).1.len();
+        let name = host_name();
+        assert_eq!(told("file://localhost/tmp"), 1);
+        assert_eq!(told(&format!("file://{}/tmp", name.to_uppercase())), 1, "this machine by its name");
+        assert_eq!(told(&format!("file://{}/tmp", name.split('.').next().unwrap())), 1, "by its short name");
+        assert_eq!(told("file://some-other-machine.example/tmp"), 0, "a shell at the far end of ssh");
+    }
+
+    #[test]
     fn a_commands_end_is_found_with_how_long_it_ran() {
         let mut scan = Scan::default();
         let (mut out, mut found) = (Vec::new(), Vec::new());
@@ -702,19 +741,19 @@ mod tests {
     #[test]
     fn on_windows_the_folder_is_a_drives() {
         let folder = |url: &[u8]| scan(&[b"\x1b]7;", url, b"\x07"]).1;
-        assert_eq!(folder(b"file://pc/C:/Users/me/a%20b"), [Found::Cwd(r"C:\Users\me\a b".into())]);
-        assert_eq!(folder(b"file://pc/c/Users"), [Found::Cwd(r"C:\Users".into())], "MSYS's bash");
-        assert_eq!(folder(b"file://pc/d"), [Found::Cwd(r"D:\".into())]);
-        assert_eq!(folder(b"file://pc/usr/bin"), [], "no drive");
+        assert_eq!(folder(b"file:///C:/Users/me/a%20b"), [Found::Cwd(r"C:\Users\me\a b".into())]);
+        assert_eq!(folder(b"file:///c/Users"), [Found::Cwd(r"C:\Users".into())], "MSYS's bash");
+        assert_eq!(folder(b"file:///d"), [Found::Cwd(r"D:\".into())]);
+        assert_eq!(folder(b"file:///usr/bin"), [], "no drive");
     }
 
     #[test]
     fn prompts_become_a_mark_of_their_own_and_the_folder_is_told() {
-        let (out, found) = scan(&[b"\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
+        let (out, found) = scan(&[b"\x1b]7;file:///home/me/a%20b\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
         let text = String::from_utf8_lossy(&out);
         assert_eq!(
             text,
-            "\x1b]7;file://host/home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n"
+            "\x1b]7;file:///home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n"
         );
         #[cfg(unix)]
         assert_eq!(found, [Found::Cwd("/home/me/a b".into())]);

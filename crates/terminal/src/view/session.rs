@@ -444,7 +444,7 @@ impl View {
             config.sidebar_width = self.config.sidebar_width;
         }
         if config.shell != self.config.shell {
-            proto::set_shell(&config.shell);
+            config.for_sessions();
             let env = self.env.clone().map_or_else(proto::environment, proto::with_shell);
             self.send(Request::Environment(env));
         }

@@ -284,6 +284,51 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
     assert_eq!(ended(&["wait", "s", "--for", "ended"]).1, Some(1), "a session that is gone was never seen");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_is_as_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let daemon = Daemon::start("ssh");
+    std::fs::create_dir_all(daemon.dir.join("subline-terminal")).unwrap();
+    std::fs::write(daemon.dir.join("subline-terminal/config.toml"), "[shell_integration]\nssh = true\n").unwrap();
+    // An ssh that says what it was given; one host's settings have a RemoteCommand.
+    let bin = daemon.dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fake = "#!/bin/sh\ncase \"$*\" in *-G*) case \"$*\" in *tmuxhost*) echo 'remotecommand tmux';; esac; exit 0;; esac\nfor a in \"$@\"; do case $a in command\\ -v*) echo '<there>';; *) echo \"<$a>\";; esac; done\n";
+    std::fs::write(bin.join("ssh"), fake).unwrap();
+    std::fs::set_permissions(bin.join("ssh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A login bash's own files put the system's folders first: the one with this ssh goes before them after.
+    for rc in [".bashrc", ".bash_profile"] {
+        std::fs::write(daemon.dir.join(rc), format!("PS1='$ '\nPATH='{}':$PATH\n", bin.display())).unwrap();
+    }
+    let made = output(
+        daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir).env("SUBLINE_TERMINAL_BIN", env!("CARGO_BIN_EXE_subline-terminal")),
+    );
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let ssh = |line: &str| {
+        let out = output(&mut daemon.command(&["exec", "s", "--", line]));
+        String::from_utf8_lossy(&out.stdout).replace('\n', "")
+    };
+    assert_eq!(ssh("ssh host"), "<-t><host><there>", "bash with the integration is asked for there");
+    assert_eq!(ssh("ssh -p 2222 -i key me@host"), "<-t><-p><2222><-i><key><me@host><there>", "options with what they take");
+    assert_eq!(ssh("ssh host uptime"), "<host><uptime>", "a command is the user's");
+    assert_eq!(ssh("ssh -N -L 8080:localhost:80 host"), "<-N><-L><8080:localhost:80><host>", "a forward alone");
+    assert_eq!(ssh("ssh -T host"), "<-T><host>");
+    assert_eq!(ssh("ssh tmuxhost"), "<tmuxhost>", "a RemoteCommand of the settings is kept");
+    assert_eq!(ssh("ssh host < /dev/null"), "<host>", "not at a terminal");
+    assert_eq!(ssh("ssh -V"), "<-V>");
+
+    let there = daemon.run(&["shell-integration", "ssh"]).unwrap();
+    assert!(there.starts_with("command -v bash") && there.contains("bash --rcfile <(echo ") && there.ends_with("exec \"${SHELL:-sh}\" -l"), "{there}");
+    // Without the setting ssh is not wrapped.
+    std::fs::remove_file(daemon.dir.join("subline-terminal/config.toml")).unwrap();
+    let made = output(daemon.command(&["new", "-d", "plain"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    assert!(made.status.success());
+    let out = output(&mut daemon.command(&["exec", "plain", "--", "ssh host"]));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).replace('\n', ""), "<host>");
+}
+
 #[test]
 fn exec_tells_a_shell_without_the_integration_apart() {
     let daemon = Daemon::start("exec-sh");

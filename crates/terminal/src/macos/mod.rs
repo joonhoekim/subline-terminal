@@ -312,7 +312,7 @@ impl App {
             start => start,
         };
         lang::set(lang::resolve(&config.language));
-        proto::set_shell(&config.shell);
+        config.for_sessions();
         let mut daemon = proto::connect_or_start()?;
         if let Some(env) = &env {
             proto::write(&mut daemon, &Request::Environment(proto::with_shell(env.clone())))?;

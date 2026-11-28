@@ -88,7 +88,7 @@ fn list() -> Result<(), Box<dyn std::error::Error>> {
 
 /// A new session with no window on it, at 80 × 24 until one shows it; its name is printed.
 fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<(), Box<dyn std::error::Error>> {
-    proto::set_shell(&config::Config::load().0.shell);
+    config::Config::load().0.for_sessions();
     let mut daemon = proto::connect_or_start()?;
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
     let cwd = std::env::current_dir().ok();
@@ -309,7 +309,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     if let Some(start) = window(&words) {
-        proto::set_shell(&config::Config::load().0.shell);
+        config::Config::load().0.for_sessions();
         if let Err(err) = run(start) {
             eprintln!("subline-terminal: {err}");
             std::process::exit(1);
@@ -353,6 +353,10 @@ fn main() {
         }
         ["shell-integration", "bash"] => {
             print!("{}", proto::BASH);
+            Ok(())
+        }
+        ["shell-integration", "ssh"] => {
+            print!("{}", proto::ssh_command());
             Ok(())
         }
         ["shell-integration", "powershell"] => {

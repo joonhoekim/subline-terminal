@@ -110,7 +110,7 @@ mod unix {
         if unsafe { libc::isatty(0) } == 0 {
             return Err("attach --here wants a terminal on stdin".into());
         }
-        proto::set_shell(&crate::config::Config::load().0.shell);
+        crate::config::Config::load().0.for_sessions();
         let cwd = create.then(|| std::env::current_dir().ok()).flatten();
         let (stream, mut name) = attach(proto::connect_or_start()?, name, cwd)?;
         let writer = Arc::new(Mutex::new(stream.try_clone()?));

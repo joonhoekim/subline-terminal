@@ -241,10 +241,11 @@ subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]
 
 ### R7 원격 셸의 연동
 
-- bash 연동이 `ssh` 함수를 정의한다. 대화형이고 원격 명령이 없는 `ssh HOST`일 때만, 원격에서 연동 스크립트를 rcfile로 준 bash를 띄운다. 원격에 bash가 없으면 로그인 셸을 그대로 띄운다.
-- 인자에 명령이 있거나, `-N`·`-W`·`-T`가 있거나, `ssh -G`가 `RemoteCommand`를 보이면 진짜 `ssh`를 그대로 부른다.
-- 설정 `shell_integration.ssh`(기본 끔). 원격의 파일은 건드리지 않는다(스크립트는 명령 줄로 넘긴다).
-- 되는 것: 이전·다음 프롬프트, 출력 복사, command history, `exec`. 원격의 폴더(OSC 7)는 다른 호스트의 것이라 지금처럼 쓰지 않는다.
+- 설정 `shell_integration.ssh`(기본 끔)가 켜져 있으면 새 세션의 환경에 `SUBLINE_TERMINAL_SSH=1`이 들어가고, bash 연동이 `ssh` 함수를 정의한다.
+- 터미널에서 친 `ssh [옵션] HOST`(원격 명령 없음)일 때만 `ssh -t … 'COMMAND'`로 바꿔 부른다. COMMAND(`subline-terminal shell-integration ssh`가 낸다)는 원격에 bash와 base64가 있으면 연동 스크립트를 rcfile로 준 대화형 bash를 띄우고, 없으면 로그인 셸을 그대로 띄운다. 스크립트는 base64로 명령 줄에 실려 가고 원격에는 아무것도 쓰지 않는다. 원격의 bash는 로그인 bash가 읽는 파일을 먼저 읽는다.
+- 진짜 `ssh`를 그대로 부르는 경우: 원격 명령이 있을 때, `-N`·`-T`·`-f`·`-W`·`-G`·`-V`·`-Q`·`-O`·`-s`가 있을 때, 표준 입출력이 터미널이 아닐 때, `ssh -G`가 `RemoteCommand`를 보일 때, 인자를 확실히 읽지 못했을 때.
+- 되는 것: 이전·다음 프롬프트, 출력 복사, command history, `exec`, 끝난 명령 알림. 내장 프롬프트 테마는 원격에서 돌지 않는다(원격의 프롬프트 그대로).
+- 다른 호스트가 알린 폴더(OSC 7)는 세션의 폴더로 삼지 않는다: 데몬이 호스트 이름을 이 기계의 것과 견준다.
 
 ### R8 파일 경로 링크
 

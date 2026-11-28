@@ -177,6 +177,13 @@ pub const KNOBS: &[Knob] = &[
         "s",
         "Tells when a command of the shell ends that ran this long, while the window is not focused or shows another session (the shell marks commands with OSC 133); 0 never",
     ),
+    knob(
+        "shell_integration.ssh",
+        Kind::Bool,
+        "false",
+        "",
+        "bash's integration goes along over ssh: a plain ssh HOST typed in a session starts bash there with it (prompts to jump between, the output of a command, the history), writing nothing there. ssh with a command, a forward or a RemoteCommand is as it was. For new sessions",
+    ),
     knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
@@ -221,6 +228,8 @@ pub struct Config {
     pub sidebar: bool,
     /// Cells.
     pub sidebar_width: f32,
+    /// bash's integration wraps ssh in new sessions.
+    pub ssh_integration: bool,
     /// Seconds a command runs before its end is told; 0 never.
     pub command_after: f32,
     /// A command line; empty: the daemon's own choice.
@@ -251,6 +260,7 @@ impl Default for Config {
             sidebar: true,
             sidebar_width: 28.0,
             command_after: 30.0,
+            ssh_integration: false,
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
@@ -302,6 +312,13 @@ fn combos(value: &Value) -> Result<Vec<Combo>, String> {
 }
 
 impl Config {
+    /// What the sessions this process starts take from the settings: the shell, and whether
+    /// its integration goes along over ssh.
+    pub fn for_sessions(&self) {
+        subline_terminal_proto::set_shell(&self.shell);
+        subline_terminal_proto::set_ssh(self.ssh_integration);
+    }
+
     /// The file's settings and its warnings; no file is the defaults.
     pub fn load() -> (Self, Vec<String>) {
         match std::fs::read_to_string(path()) {
@@ -380,6 +397,7 @@ impl Config {
             (Kind::Bool, Value::Boolean(b)) => match knob.key {
                 "sessions.sidebar" => self.sidebar = *b,
                 "window.topbar" => self.topbar = *b,
+                "shell_integration.ssh" => self.ssh_integration = *b,
                 "wrap" => self.wrap = *b,
                 _ => unreachable!("a true-or-false knob is set here"),
             },

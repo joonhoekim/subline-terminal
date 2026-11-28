@@ -379,6 +379,13 @@ VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(
 
 데몬은 bash 세션을 `--rcfile`로 띄워, 사용자의 `~/.bashrc`(macOS는 로그인 bash가 읽는 파일들)를 읽은 뒤 터미널의 연동을 붙인다. `.bashrc`는 고치지 않는다. 연동이 프롬프트의 경계(OSC 133)와 지금 폴더(OSC 7)를 알려, 이전·다음 프롬프트, 마지막 출력 복사, 새 세션의 폴더, 내장 프롬프트 테마(`prompt.theme`)가 돈다.
 
+ssh 너머로 연동 가져가기: `shell_integration.ssh = true`면 세션에서 친 `ssh HOST`가 원격에서 연동이 붙은 bash를 띄운다(원격에 bash와 base64가 있을 때. 없으면 원격의 로그인 셸 그대로). 원격의 파일은 건드리지 않는다. 원격 명령·포트 포워딩(`-N`)·`-T`가 있거나 `~/.ssh/config`에 그 호스트의 `RemoteCommand`가 있으면 `ssh`는 원래대로 돈다. 설정은 새 세션부터 쓰인다. 원격의 로그인 셸이 bash가 아니어도 bash가 뜨는 것에 주의한다.
+
+```toml
+[shell_integration]
+ssh = true
+```
+
 연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. PowerShell은 `subline-terminal shell-integration powershell | Out-String | Invoke-Expression`. zsh와 fish 연동은 두지 않는다.
 
 ### 설정
@@ -479,4 +486,4 @@ ssh server -t tmux new -A -s main
 - tmux의 prefix(Ctrl+B)는 그대로 tmux에 간다. 터미널의 키는 Ctrl+Shift에 있어 겹치는 일이 적다.
 - tmux 안의 프로그램이 OSC 52로 클립보드에 넣는 것은 창의 클립보드로 간다(tmux의 `set-clipboard` 설정에 따라, 확인 필요). 앱이 클립보드를 읽는 OSC 52는 답하지 않는다.
 - tmux는 대체 화면(alt screen)에서 그리므로 그 안의 출력은 subline-terminal의 스크롤백에 쌓이지 않는다. 스크롤은 tmux의 copy mode나 마우스 모드로 한다.
-- 원격 셸에는 셸 연동이 없어서 이전·다음 프롬프트, 마지막 출력 복사는 그 세션에서 돌지 않는다.
+- 원격 셸에는 기본으로 셸 연동이 없어서 이전·다음 프롬프트, 마지막 출력 복사는 그 세션에서 돌지 않는다(`shell_integration.ssh`로 가져갈 수 있지만, tmux 안의 셸에는 닿지 않는다).

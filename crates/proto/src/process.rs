@@ -15,7 +15,17 @@ pub fn own_session() -> Option<u64> {
     std::env::var(ID_VAR).ok()?.parse().ok()
 }
 
+/// Set to 1 in a session's environment when the settings ask for the shell's integration over
+/// ssh (`shell_integration.ssh`): bash's integration then wraps `ssh`.
+pub const SSH_VAR: &str = "SUBLINE_TERMINAL_SSH";
+
 static SHELL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static SSH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the sessions this process's connections start take the integration over ssh.
+pub fn set_ssh(on: bool) {
+    SSH.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// The shell this process's connections ask for (empty: the daemon's own choice).
 pub fn set_shell(command: &str) {
@@ -37,13 +47,19 @@ pub fn parse_environment(vars: &[Vec<u8>]) -> Vec<(std::ffi::OsString, std::ffi:
         .collect()
 }
 
-/// `env` with the shell this process asks for in place of any it had.
+/// `env` with the shell this process asks for in place of any it had, and whether its
+/// sessions take the integration over ssh.
 pub fn with_shell(mut env: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     let key = format!("{SHELL_VAR}=");
     env.retain(|v| !v.starts_with(key.as_bytes()));
     let shell = SHELL.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if !shell.is_empty() {
         env.push(format!("{key}{shell}").into_bytes());
+    }
+    let ssh = format!("{SSH_VAR}=");
+    env.retain(|v| !v.starts_with(ssh.as_bytes()));
+    if SSH.load(std::sync::atomic::Ordering::Relaxed) {
+        env.push(format!("{ssh}1").into_bytes());
     }
     env
 }
