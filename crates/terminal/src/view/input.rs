@@ -31,6 +31,14 @@ impl View {
             return self.changed();
         }
         let action = self.action(event.keysym);
+        if self.select.is_some() {
+            return match action {
+                Some(action @ (bindings::Action::SelectMode | bindings::Action::FontBigger | bindings::Action::FontSmaller | bindings::Action::FontReset)) => {
+                    self.perform(action);
+                }
+                _ => self.select_key(event),
+            };
+        }
         if self.picker.is_some() {
             return self.picker_key(event, action);
         }
@@ -140,6 +148,7 @@ impl View {
                 let below = self.offset;
                 self.send(Request::CommandOutput { below });
             }
+            Action::SelectMode => self.toggle_select(),
             Action::Hints => {
                 let Some(screen) = self.screen.as_ref().filter(|_| self.browse.is_none()) else { return true };
                 let known = std::cell::RefCell::new(std::collections::HashMap::new());

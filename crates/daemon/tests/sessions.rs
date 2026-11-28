@@ -570,6 +570,24 @@ fn what_a_program_says_it_is_doing_is_the_sessions_status() {
 }
 
 #[test]
+fn rows_are_read_as_text_with_whether_their_line_goes_on() {
+    let daemon = Daemon::start("rows");
+    let mut a = attached(&daemon, "a");
+    let long = "x".repeat(SIZE.cols as usize + 5);
+    a.send(Request::Input(printf(&daemon, &format!("one\\n{long}\\ntwo\\n"))));
+    a.until_text("two");
+    // The whole screen, from its top row to its bottom one.
+    a.send(Request::TextRows { top: SIZE.rows as usize - 1, bottom: 0 });
+    let rows = a.until("the rows", |n| if let Notice::TextRows(rows) = n { Some(rows.clone()) } else { None });
+    assert_eq!(rows.len(), SIZE.rows as usize);
+    let seen: Vec<(&str, bool)> = rows.iter().map(|(text, on)| (text.trim_end(), *on)).collect();
+    let one = seen.iter().position(|row| *row == ("one", false)).expect("the row of one");
+    assert_eq!(seen[one + 1..one + 4], [(&long[..SIZE.cols as usize], true), ("xxxxx", false), ("two", false)]);
+    a.send(Request::TextRows { top: 100_000, bottom: 99_999 });
+    assert!(a.until("rows past the history", |n| if let Notice::TextRows(rows) = n { Some(rows.len()) } else { None }) <= 1);
+}
+
+#[test]
 fn osc_52_reaches_the_window_and_notifications_too() {
     let daemon = Daemon::start("osc");
     let mut a = attached(&daemon, "o");

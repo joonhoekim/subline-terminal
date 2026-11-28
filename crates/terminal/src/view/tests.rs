@@ -851,6 +851,51 @@ fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
 }
 
 #[test]
+fn the_keys_move_a_cursor_of_the_terminals_own_and_copy_what_is_selected() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ echo one two", "one two", "$ "], Modes::default());
+    let at = |rig: &Rig| rig.view.select.as_ref().map(|s| s.cursor);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&Key { keysym: Keysym::space, utf8: Some(" ".into()) });
+    rig.view.set_modifiers(Modifiers::default());
+    assert_eq!(at(&rig), Some((0, 0)), "at the terminal's cursor: the bottom row");
+    assert_eq!(rig.view.context().unwrap().words, lang::t().select_bar);
+    for c in ['k', 'k', 'w', 'w'] {
+        rig.view.key(&key(c));
+    }
+    assert_eq!(at(&rig), Some((2, 7)), "two rows up, two words on: one");
+    rig.view.key(&key('v'));
+    rig.view.key(&key('j'));
+    rig.view.key(&key('0'));
+    rig.view.key(&key('e'));
+    assert_eq!(at(&rig), Some((1, 2)), "the end of the row below's first word");
+    let screen = rig.view.screen.clone().unwrap();
+    assert_eq!(rig.view.select_span(&screen), Some(((0, 7), (1, 2))), "marked from where it began to the cursor");
+    assert!(rig.inputs().is_empty(), "nothing is typed to the program");
+    rig.view.key(&key('y'));
+    assert_eq!(rig.requests(), [Request::TextRows { top: 2, bottom: 1 }]);
+    assert!(rig.view.select.is_none(), "copying ends it");
+    rig.view.effects();
+    rig.view.notice(Notice::TextRows(vec![("$ echo one two      ".into(), false), ("one two             ".into(), false)]));
+    let copied = rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
+    assert_eq!(copied.as_deref(), Some("one two\none"));
+
+    // Whole lines, the other end, and Esc: the selection first, then the mode.
+    rig.view.perform(bindings::Action::SelectMode);
+    rig.view.key(&key('k'));
+    rig.view.key(&key('V'));
+    rig.view.key(&key('k'));
+    rig.view.key(&key('o'));
+    assert_eq!(at(&rig), Some((1, 0)), "the cursor at the other end");
+    assert_eq!(rig.view.select_span(&screen), Some(((0, 0), (1, 19))), "whole rows");
+    rig.view.key(&Key { keysym: Keysym::Escape, utf8: None });
+    assert!(rig.view.select.as_ref().is_some_and(|s| s.anchor.is_none()), "Esc lets the selection go");
+    rig.view.key(&Key { keysym: Keysym::Escape, utf8: None });
+    assert!(rig.view.select.is_none(), "and then ends");
+    assert!(rig.inputs().is_empty());
+}
+
+#[test]
 fn a_folder_too_long_for_the_topbar_keeps_its_end() {
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());

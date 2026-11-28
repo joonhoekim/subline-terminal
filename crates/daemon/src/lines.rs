@@ -215,6 +215,13 @@ fn wrapped<T>(term: &Term<T>, up: usize) -> bool {
     term.grid()[line(term, up)][Column(cols - 1)].flags.contains(Flags::WRAPLINE)
 }
 
+/// Rows `top` down to `bottom` (rows up from the bottom) as text, each with whether its line
+/// goes on in the next row; no more than the terminal keeps.
+pub fn rows<T>(term: &Term<T>, top: usize, bottom: usize) -> Vec<(String, bool)> {
+    let top = top.min(lines(term).saturating_sub(1));
+    (bottom..=top).rev().map(|up| (row_text(term, up), wrapped(term, up))).collect()
+}
+
 /// The output of the newest command whose prompt is at or above `below` and that wrote any.
 pub fn command_output<T>(term: &Term<T>, below: usize) -> String {
     let prompts = prompts(term, false);

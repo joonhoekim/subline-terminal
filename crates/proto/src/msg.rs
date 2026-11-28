@@ -139,6 +139,12 @@ pub enum Request {
     Image {
         id: u32,
     },
+    /// The attached session's rows from `top` to `bottom`, rows up from the bottom of its
+    /// screen (as wrapped, not joined), as text: answered with [`Notice::TextRows`].
+    TextRows {
+        top: usize,
+        bottom: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -210,6 +216,9 @@ pub enum Notice {
         status: Option<i32>,
         ms: u64,
     },
+    /// What [`Request::TextRows`] asked for, from the top: each row's text, and whether its
+    /// line goes on in the next row.
+    TextRows(Vec<(String, bool)>),
 }
 
 /// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),

@@ -33,6 +33,9 @@ impl View {
             let right = lang::hints(&[(Some("⏎"), t.paste), (Some("Esc"), t.cancel)]);
             return Some(Context { words, right, tone: Tone::Alarm, caret: None });
         }
+        if self.select.is_some() {
+            return Some(Context { words: t.select_bar.into(), right: t.select_keys.into(), tone: Tone::Look, caret: None });
+        }
         if self.hints.is_some() {
             let right = lang::hints(&[(Some("Esc"), t.cancel)]);
             return Some(Context { words: t.hints_bar.into(), right, tone: Tone::Plain, caret: None });
@@ -337,6 +340,7 @@ impl View {
         };
         let screen = lined.as_ref().or(screen);
         let selected = self.selection.filter(|_| live).zip(screen).map(|(sel, screen)| sel.span(screen));
+        let selected = if self.select.is_some() && live { screen.and_then(|screen| self.select_span(screen)) } else { selected };
         let found = self.find.as_ref().zip(screen.filter(|_| live)).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
         let sharp = self.sharp && self.pinch.is_none() && self.zoom != 1.0;
         let left = self.pane_left();

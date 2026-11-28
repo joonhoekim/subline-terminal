@@ -122,6 +122,10 @@ impl Daemon {
                 let found = current.and_then(|id| self.session(id)).map(|s| lines::prompts(&s.term.lock(), joined));
                 self.reply(client, Notice::Prompts(found.unwrap_or_default()));
             }
+            Request::TextRows { top, bottom } => {
+                let rows = current.and_then(|id| self.session(id)).map(|s| lines::rows(&s.term.lock(), top, bottom));
+                self.reply(client, Notice::TextRows(rows.unwrap_or_default()));
+            }
             Request::CommandOutput { below } => {
                 let joined = self.joined(client);
                 let text = current.and_then(|id| self.session(id)).map(|s| {

@@ -24,6 +24,7 @@ mod overlays;
 mod pointer;
 mod probe;
 mod scrolling;
+mod select;
 mod session;
 mod sidebar;
 #[cfg(test)]
@@ -272,6 +273,10 @@ pub struct View {
     /// What the pointer is over, what a press (the pointer's or a finger's) holds, and the
     /// topbar tooltip's hold and whether it shows.
     hover: Option<Target>,
+    /// Selecting with the keys: its cursor and where selecting began.
+    select: Option<select::Select>,
+    /// A selection was copied and its rows are on their way.
+    select_cut: Option<select::Cut>,
     /// The screen's links, paths and hashes labelled, waiting for a label to be typed.
     hints: Option<crate::hints::Hints>,
     /// Where the command output asked for goes when it comes.
@@ -371,6 +376,8 @@ impl View {
             ime_cursor: None,
             holds: 0,
             hover: None,
+            select: None,
+            select_cut: None,
             hints: None,
             output_to: OutputTo::Clipboard,
             scrollback_asked: false,

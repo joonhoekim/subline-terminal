@@ -47,6 +47,7 @@ pub enum Action {
     OpenOutput,
     OpenScrollback,
     Hints,
+    SelectMode,
 }
 
 /// What a key does on one of the terminal's own screens, while that screen has the keys.
@@ -202,6 +203,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Labels every link, path of a file and git hash on the screen with a letter or two: typing them opens the link or file and copies the hash, with Shift copies whichever; any other key stops",
         &["Ctrl+Shift+E"],
     ),
+    (
+        Action::SelectMode,
+        "select-mode",
+        "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends",
+        &["Ctrl+Shift+Space"],
+    ),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]),
@@ -296,6 +303,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "hints",
         "Labels every link, path of a file and git hash on the screen with a letter or two: typing them opens the link or file and copies the hash, with Shift copies whichever; any other key stops",
         &["Ctrl+Shift+E", "Cmd+Shift+E"],
+    ),
+    (
+        Action::SelectMode,
+        "select-mode",
+        "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends",
+        &["Ctrl+Shift+Space"],
     ),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2", "Cmd+2"]),

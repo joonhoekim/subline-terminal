@@ -31,6 +31,13 @@ impl View {
         match notice {
             Notice::Screen(screen) => {
                 (self.link_under, self.link_cell, self.hints) = (None, None, None);
+                // New output moved what is selected up with the rows.
+                if let Some(select) = self.select.as_mut().filter(|_| screen.scrolled > 0) {
+                    select.cursor.0 += screen.scrolled;
+                    if let Some((anchor, _)) = &mut select.anchor {
+                        anchor.0 += screen.scrolled;
+                    }
+                }
                 // Output arrived while looking back: the daemon kept the view still by looking
                 // further up, and the scroller follows.
                 // (A screen answering an older place the window has since scrolled from is no
@@ -128,6 +135,7 @@ impl View {
                 self.changed();
             }
             Notice::CommandOutput(text) => self.output_came(text),
+            Notice::TextRows(rows) => self.select_rows_came(rows),
             Notice::CommandEnded { name, command, status, ms } => {
                 let after = (self.config.command_after as f64 * 1000.0) as u64;
                 let watched = name == self.name && self.focused;
