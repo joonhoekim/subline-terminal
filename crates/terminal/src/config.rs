@@ -67,6 +67,9 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
 pub const STARTS: &[&str] = &["recent", "new"];
 pub const PASTE_CONFIRMS: &[&str] = &["unbracketed", "multiline", "never"];
+pub const HINT_STYLES: &[&str] = &["box", "underline", "label"];
+/// The named colours a hint may take, as the colour theme has them.
+pub const HINT_COLORS: &[&str] = &["yellow", "red", "green", "blue", "magenta", "cyan"];
 
 /// Settings there were, read and left alone: files that have them stay without warnings.
 const RETIRED: &[&str] = &["sessions.split"];
@@ -164,6 +167,20 @@ pub const KNOBS: &[Knob] = &[
         "A new window opens with the sessions beside the terminal; false, with the session alone (Ctrl+Shift+B collapses and brings them back in each window)",
     ),
     knob(
+        "hints.style",
+        Kind::Choice(HINT_STYLES),
+        "\"box\"",
+        "",
+        "How what hints label is shown (Ctrl+Shift+E): box, a box round the label and what it picks, which is underlined; underline, underlined alone; label, the label alone",
+    ),
+    knob(
+        "hints.color",
+        Kind::Choice(HINT_COLORS),
+        "\"yellow\"",
+        "",
+        "The colour of hints' labels and boxes: one of the colour theme's named colours, so it follows the theme",
+    ),
+    knob(
         "paste.confirm",
         Kind::Choice(PASTE_CONFIRMS),
         "\"unbracketed\"",
@@ -220,6 +237,9 @@ pub struct Config {
     pub start: String,
     /// When pasting many lines asks first (`PASTE_CONFIRMS`).
     pub paste_confirm: String,
+    /// How hints show what they pick (`HINT_STYLES`), and in which named colour (`HINT_COLORS`).
+    pub hint_style: String,
+    pub hint_color: String,
     /// Times the text's size.
     pub line_height: f32,
     /// Logical pixels.
@@ -254,6 +274,8 @@ impl Default for Config {
             language: "auto".into(),
             start: "recent".into(),
             paste_confirm: "unbracketed".into(),
+            hint_style: "box".into(),
+            hint_color: "yellow".into(),
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -433,6 +455,8 @@ impl Config {
                     "language" => self.language = s.clone(),
                     "start" => self.start = s.clone(),
                     "paste.confirm" => self.paste_confirm = s.clone(),
+                    "hints.style" => self.hint_style = s.clone(),
+                    "hints.color" => self.hint_color = s.clone(),
                     "window.decorations" => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
                     _ => unreachable!("a choice knob is set here"),
                 }

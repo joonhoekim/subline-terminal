@@ -25,6 +25,31 @@ pub enum Typed {
     Nothing,
 }
 
+/// How the spots labelled are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    /// A box round the label and the spot, which is underlined.
+    Box,
+    Underline,
+    Label,
+}
+
+impl Style {
+    pub fn of(setting: &str) -> Self {
+        match setting {
+            "underline" => Self::Underline,
+            "label" => Self::Label,
+            _ => Self::Box,
+        }
+    }
+}
+
+/// The named colour of the settings' `hints.color`, the theme's.
+pub fn color_of(setting: &str) -> Color {
+    let i = crate::config::HINT_COLORS.iter().position(|c| *c == setting).unwrap_or(0);
+    Color::Indexed([3, 1, 2, 4, 5, 6][i])
+}
+
 #[derive(Debug, Default)]
 pub struct Hints {
     pub hints: Vec<Hint>,
@@ -56,7 +81,7 @@ impl Hints {
     /// round each label and spot (rows of the screen, first and last column); the labels that
     /// no longer go on from what was typed are left out. A spot too near a row's start for its
     /// label moves every row right as far as that takes, while the labels are there.
-    pub fn over(&self, screen: &Screen) -> (Screen, Vec<(usize, usize, usize)>) {
+    pub fn over(&self, screen: &Screen, style: Style, color: Color) -> (Screen, Vec<(usize, usize, usize)>) {
         let shown: Vec<&Hint> = self.hints.iter().filter(|h| h.label.starts_with(&self.typed)).collect();
         let first = |h: &Hint| h.spot.cells().first().copied();
         let shift = shown.iter().filter_map(|h| Some(h.label.chars().count().saturating_sub(first(h)?.1))).max().unwrap_or(0);
@@ -78,7 +103,7 @@ impl Hints {
         for hint in shown {
             let spot: Vec<(usize, usize)> = hint.spot.cells().iter().map(|&(row, col)| (row, col + shift)).collect();
             let Some(&(row, col)) = spot.first() else { continue };
-            for &(r, c) in &spot {
+            for &(r, c) in spot.iter().filter(|_| style != Style::Label) {
                 if let Some(cell) = screen.cells.get_mut(r * cols + c) {
                     cell.flags |= flags::UNDERLINE;
                 }
@@ -101,7 +126,7 @@ impl Hints {
                 }
                 let Some(cell) = screen.cells.get_mut(at) else { continue };
                 (cell.c, cell.extra, cell.link, cell.underline) = (letter, None, None, None);
-                (cell.fg, cell.bg) = (Color::Background, if i < self.typed.chars().count() { Color::Indexed(8) } else { Color::Indexed(3) });
+                (cell.fg, cell.bg) = (Color::Background, if i < self.typed.chars().count() { Color::Indexed(8) } else { color });
                 cell.flags = flags::BOLD;
             }
             // A box a row: the label and the spot's first row, then each further row it wraps to.
@@ -115,7 +140,9 @@ impl Hints {
             if let Some(top) = rows.first_mut() {
                 top.1 = from;
             }
-            boxes.extend(rows);
+            if style == Style::Box {
+                boxes.extend(rows);
+            }
         }
         (screen, boxes)
     }
@@ -163,27 +190,46 @@ mod tests {
         }
     }
 
+    impl Hints {
+        fn over_box(&self, screen: &Screen) -> (Screen, Vec<(usize, usize, usize)>) {
+            self.over(screen, Style::Box, Color::Indexed(3))
+        }
+    }
+
+    #[test]
+    fn the_other_styles_have_no_box_and_the_label_alone_no_underline_in_the_colour_set() {
+        let hints = Hints::of(vec![hash("63d823f", 4)]);
+        let (under, boxes) = hints.over(&screen("123 63d823f "), Style::Underline, color_of("cyan"));
+        assert_eq!((boxes.len(), under.cells[4].flags & flags::UNDERLINE, under.cells[3].bg), (0, flags::UNDERLINE, Color::Indexed(6)));
+        let (label, boxes) = hints.over(&screen("123 63d823f "), Style::Label, color_of("nothing such"));
+        assert_eq!(
+            (boxes.len(), label.cells[4].flags & flags::UNDERLINE, label.cells[3].bg),
+            (0, 0, Color::Indexed(3)),
+            "yellow when the setting is none of them"
+        );
+    }
+
     #[test]
     fn a_label_goes_in_the_cells_before_its_spot_which_stays_whole() {
         let hints = Hints::of(vec![hash("63d823f", 4)]);
-        let (over, boxes) = hints.over(&screen("123 63d823f "));
+        let (over, boxes) = hints.over_box(&screen("123 63d823f "));
         assert_eq!(over.text(), ["123a63d823f"], "in the cell just before it");
         assert_eq!((over.cells[2].bg, over.cells[3].bg, over.cells[4].flags & flags::UNDERLINE), (Color::Background, Color::Indexed(3), flags::UNDERLINE));
         assert_eq!(boxes, [(0, 3, 10)], "a box round the label and the spot");
         let two = Hints::of((0..10).map(|i| hash("63d823f", 4 + 9 * i)).collect());
         let wide = screen(&format!("123 {}", "63d823f  ".repeat(10)));
-        assert!(two.over(&wide).0.text()[0].starts_with("12aa63d823f"), "{:?}", two.over(&wide).0.text());
+        assert!(two.over_box(&wide).0.text()[0].starts_with("12aa63d823f"), "{:?}", two.over_box(&wide).0.text());
     }
 
     #[test]
     fn a_spot_at_a_rows_start_moves_every_row_right_as_far_as_its_label_takes() {
         let hints = Hints::of((0..10).map(|i| hash("d3b1b4b", i * 9)).collect());
-        let (over, boxes) = hints.over(&screen(&"d3b1b4b  ".repeat(10)));
+        let (over, boxes) = hints.over_box(&screen(&"d3b1b4b  ".repeat(10)));
         assert_eq!(over.cols, 92, "two cells more");
         assert!(over.text()[0].starts_with("aad3b1b4basd3b1b4b"), "{:?}", over.text());
         assert_eq!((over.cursor.col, boxes[0]), (5, (0, 0, 8)));
         let one = Hints::of(vec![hash("d3b1b4b", 0)]);
-        assert_eq!(one.over(&screen("d3b1b4b x")).0.text(), ["ad3b1b4b x"]);
+        assert_eq!(one.over_box(&screen("d3b1b4b x")).0.text(), ["ad3b1b4b x"]);
     }
 
     #[test]

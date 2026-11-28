@@ -336,7 +336,7 @@ impl View {
         });
         let (lined, boxed) = match (self.hints.as_ref().filter(|_| live), screen) {
             (Some(hints), Some(screen)) => {
-                let (over, boxed) = hints.over(screen);
+                let (over, boxed) = hints.over(screen, crate::hints::Style::of(&self.config.hint_style), crate::hints::color_of(&self.config.hint_color));
                 (Some(over), boxed)
             }
             _ => (lined, Vec::new()),
@@ -371,6 +371,7 @@ impl View {
             selected,
             found: &found,
             boxed: &boxed,
+            box_color: crate::hints::color_of(&self.config.hint_color),
             view,
             labels: &labels,
             side: side.as_ref().map(|s| (s, side_layout, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),

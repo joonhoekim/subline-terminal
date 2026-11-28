@@ -56,6 +56,7 @@ pub struct Content<'a> {
     pub found: &'a [(usize, usize, usize, bool)],
     /// Rows' cells to draw a box round (row, first and last column): what hints label.
     pub boxed: &'a [(usize, usize, usize)],
+    pub box_color: subline_terminal_proto::Color,
     /// The zoom, and where the zoomed page sits.
     pub view: (f32, f32, f32),
     pub labels: &'a [Label],
@@ -365,7 +366,7 @@ impl Builder<'_> {
                 }
             }
             let line = layout.scale.max(1.0).round();
-            let edge = palette.rgb(subline_terminal_proto::Color::Indexed(3));
+            let edge = palette.rgb(c.box_color);
             for &(row, from, to) in c.boxed {
                 let (x, y) = (layout.origin.0 + from as f32 * cw, layout.origin.1 + (row as f32 - screen.above as f32) * ch + layout.shift);
                 let w = (to + 1 - from) as f32 * cw;
@@ -456,6 +457,7 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
             selected: None,
             found: &[],
             boxed: &[],
+            box_color: subline_terminal_proto::Color::Indexed(3),
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: None,
@@ -546,6 +548,7 @@ mod tests {
             selected: None,
             found: &[],
             boxed: &[],
+            box_color: subline_terminal_proto::Color::Indexed(3),
             view: (1.0, 0.0, 0.0),
             labels,
             side: None,
@@ -599,6 +602,7 @@ mod tests {
             selected: None,
             found: &[],
             boxed: &[],
+            box_color: subline_terminal_proto::Color::Indexed(3),
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: Some((&side, layout, "", false)),
@@ -635,6 +639,7 @@ mod tests {
             selected: None,
             found: &[],
             boxed: &[],
+            box_color: subline_terminal_proto::Color::Indexed(3),
             view: (1.0, 0.0, 0.0),
             labels: &labels,
             side: None,
@@ -690,6 +695,7 @@ mod tests {
             selected,
             found: &[],
             boxed: &[],
+            box_color: subline_terminal_proto::Color::Indexed(3),
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: None,
