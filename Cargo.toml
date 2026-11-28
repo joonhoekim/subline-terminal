@@ -7,3 +7,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
+
+# Since macOS 27.2, dyld refuses some proc-macro dylibs Cargo strips the debuginfo from: their
+# string table is left 4-aligned.
+[profile.release.build-override]
+strip = "none"
