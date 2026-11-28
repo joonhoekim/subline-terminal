@@ -724,6 +724,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 순서: R1 다음에 R2~R4(R1의 상태를 쓴다). R8은 가장 필요한 것이라 앞당길 수 있고 R9는 R8의 찾기를 쓴다. R12가 가장 크다.
 - 하지 않는다: 세션 사이의 메시지, zsh·fish 셸 연동, 재부팅 뒤 되살리기, 다른 기기에서 붙기(ssh로 한다), git worktree 묶기, 사이드바의 포트와 PR.
 - TODO: 비밀번호 입력 감지. ssh 너머에서 `attach --here`가 되는지 확인해 guide에 적기.
+- R1~R12는 2026-11-28 맥에서 구현했다: 단위·데몬·core·CLI 테스트와 macOS·Windows 타깃의 clippy까지. 아래 "기기에서 확인할 것 (R1~R12)"이 남았다.
 - 의존성은 2026-11-28 `cargo update`로 올렸다. `alacritty_terminal`은 0.26.0이 최신 릴리스다. Linux 타깃의 clippy는 태블릿에서 본다.
 
 ## 아이디어 (2026-11-06)
@@ -765,6 +766,27 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | 찾기(Cmd+F) 중 Cmd+V, Cmd+W | 찾는 말에 붙기, 창 닫기 |
 | 한글을 조합하는 중 Cmd+C | 조합한 글자가 먼저 들어가고 복사 |
 | (WM 없는 맥에서) bash 프롬프트에서 Cmd+←/→, 왼쪽 Option+←/→, Cmd+Backspace, Cmd+Fn+Delete, Option+Fn+Delete, Cmd+K | 줄의 처음·끝, 한 단어 앞·뒤, 커서 앞의 줄·뒤의 줄·다음 단어가 지워진다. 긴 출력 뒤 Cmd+K: 위로 스크롤할 것이 없고 프롬프트가 맨 위에 있다. AppKit을 거쳐 나가는 바이트는 `tools/macos-keys.sh`가 본다(키를 프로세스에 바로 넣으므로 WM의 단축키는 거치지 않는다) |
+
+## 기기에서 확인할 것 (R1~R12)
+
+2026-11-28 맥에서 구현한 것(프로토콜 25). 맥에서는 창을 띄워 보지 않았다.
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| 태블릿에서 `nix develop -c cargo test`, Linux 타깃의 clippy | 통과. 창 테스트(headless subline)는 태블릿에서만 돈다 |
+| 프로토콜 24의 빌드에서 핫 리스타트(`OLD_BUILD=… cargo test -p subline-terminal --test window older`) | 세션이 이어진다 |
+| Claude Code를 세션에서 띄우고 일을 시킨 뒤 다른 세션으로 가기 (hook 없이) | 사이드바의 그 세션 둘째 줄에 `▸`, 끝나면 `✓`, 권한을 물으면 `?`. `subline-terminal ls --json`의 `status`에도 |
+| 위에서 Ctrl+Shift+J (macOS Cmd+J) | `?`나 `✓`인 세션으로 간다. 그 세션에 입력하면 `✓`가 사라진다 |
+| `subline-terminal wait NAME --for done --next --timeout 5m`을 다른 세션에서 | 그 세션의 Claude Code가 끝나면 `done`을 찍고 끝난다 |
+| `sleep 40` 뒤 창의 포커스를 다른 창으로 | 끝나면 알림(세션 이름, `sleep 40 · ✓ · 40.0s`) |
+| `cat`을 띄우고(bracketed paste 없음) 여러 행을 붙여넣기 | 아래 줄이 몇 행인지 묻는다. Enter는 붙이고 다른 키는 그만둔다. bash 프롬프트에서는 묻지 않는다 |
+| `cargo build`의 오류 줄(`--> src/x.rs:12:5`)에 마우스 올리기, Ctrl+클릭 | 밑줄이 그어지고, `open.file`의 편집기가 그 줄에서 열린다(`code --goto {}:{line}:{col}`) |
+| 에이전트의 답 속 `` `crates/x.rs`에 `` 같은 글을 Ctrl+클릭 | 조사와 백틱 없이 그 파일이 열린다 |
+| Ctrl+Shift+E | 화면의 링크·경로·해시 첫 칸에 노란 글자. 글자를 치면 열리거나(해시는) 복사된다 |
+| Ctrl+Shift+H의 명령 기록에서 Ctrl+Y, Ctrl+B, Ctrl+Enter, Ctrl+Shift+O | 명령 복사, 명령과 출력 복사, 프롬프트에 넣기, 출력이 편집기로 |
+| Ctrl+Shift+Space, `k`를 화면 위로 넘게, `V`, `j`, `y` | 커서가 보이고 화면이 따라 스크롤한다. 고른 행들이 클립보드에 |
+| `shell_integration.ssh = true`로 새 세션에서 `ssh 태블릿` | 원격에서 Ctrl+Shift+Z·X(프롬프트 이동), Ctrl+Shift+Y(출력 복사)가 된다. `ssh 태블릿 uptime`은 전과 같다 |
+| 한글 입력 상태에서 Ctrl+Shift+E 뒤 라벨, 선택 모드의 `h j k l` | 입력기를 지난 키로 온다: 한글 자판에서는 영문으로 바꿔야 할 수 있다(그렇다면 고칠 것) |
 
 ## 기기에서 확인할 것 (T5~)
 
