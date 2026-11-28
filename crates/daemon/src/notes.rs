@@ -7,7 +7,8 @@
 //! (2031, 2048, 1016), questions it answers (XTVERSION, the colour scheme, a cell's size,
 //! XTGETTCAP, DECRQSS), and a program's progress (OSC 9;4).
 
-use subline_terminal_proto::{Progress, ProgressKind};
+use base64::Engine;
+use subline_terminal_proto::{Activity, Progress, ProgressKind};
 
 /// An OSC longer than this is not one of ours and is let through.
 const LONGEST: usize = 4096;
@@ -26,6 +27,15 @@ pub enum Found {
     Reset,
     Ask(Ask),
     Progress(Option<Progress>),
+    Told(Told),
+}
+
+/// What a program says it is doing (OSC 7501): no state takes what it said away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+    pub state: Option<Activity>,
+    pub note: String,
+    pub progress: Option<u8>,
 }
 
 /// The private modes the daemon keeps, the parser not knowing them: the colour scheme's
@@ -45,6 +55,8 @@ pub enum Ask {
     Caps(String),
     /// `DCS $ q SETTING ST`.
     Setting(String),
+    /// `OSC 7501 ; ? ST`: whether what programs say they are doing is read.
+    Status,
 }
 
 /// A control or device control string's parameters are kept this far.
@@ -313,6 +325,16 @@ impl Scan {
                 }
                 out.append(&mut held);
             }
+            ("7501", "?") => {
+                found(Found::Ask(Ask::Status));
+                out.append(&mut held);
+            }
+            ("7501", rest) => {
+                if let Some(told) = told(rest) {
+                    found(Found::Told(told));
+                }
+                out.append(&mut held);
+            }
             ("9", rest) if rest == "4" || rest.starts_with("4;") => {
                 found(Found::Progress(progress(rest)));
                 out.append(&mut held);
@@ -414,6 +436,43 @@ fn progress(rest: &str) -> Option<Progress> {
         _ => return None,
     };
     Some(Progress { kind, percent: parts.next().flatten().unwrap_or(0).min(100) })
+}
+
+/// OSC 7501's `KEY=VALUE:…`, the session's own record only: one with an `id` is a part of the
+/// program's work (a subagent), which the session's one state does not show. A report that
+/// breaks a limit goes whole.
+fn told(body: &str) -> Option<Told> {
+    let field = |key: &str| body.split(':').filter_map(|pair| pair.split_once('=')).filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim()).next_back();
+    if field("id").is_some_and(|id| !id.is_empty()) {
+        return None;
+    }
+    let state = match field("state")? {
+        "working" => Some(Activity::Busy),
+        "blocked" => Some(Activity::Waiting),
+        "done" => Some(Activity::Done),
+        "error" => Some(Activity::Error),
+        "idle" => Some(Activity::Idle),
+        "clear" => None,
+        _ => return None,
+    };
+    let said = match field("msg").filter(|m| !m.is_empty()) {
+        Some(msg) => Some(told_text(msg)?),
+        None => None,
+    };
+    let kind = field("kind").filter(|k| state == Some(Activity::Waiting) && matches!(*k, "permission" | "question" | "auth"));
+    let note = said.filter(|s| !s.is_empty()).or(kind.map(str::to_owned)).unwrap_or_default();
+    let progress = field("progress").filter(|_| matches!(state, Some(Activity::Busy | Activity::Waiting))).and_then(|p| p.parse().ok()).filter(|p| *p <= 100);
+    Some(Told { state, note, progress })
+}
+
+/// A message of OSC 7501: base64 with or without its padding, of text without control
+/// characters; those that change how text reads once shown (bidi overrides, zero widths) go.
+fn told_text(value: &str) -> Option<String> {
+    const LONGEST_SAID: usize = 2048;
+    let config = base64::engine::GeneralPurposeConfig::new().with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent);
+    let bytes = base64::engine::GeneralPurpose::new(&base64::alphabet::STANDARD, config).decode(value).ok()?;
+    let text = String::from_utf8(bytes).ok().filter(|t| t.len() <= LONGEST_SAID && !t.chars().any(char::is_control))?;
+    Some(text.chars().filter(|c| !matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect())
 }
 
 /// OSC 7's `file://host/path`, its %-escapes undone.
@@ -548,6 +607,35 @@ mod tests {
         assert_eq!(notes(&[b"\x1b]777;notify;Claude;wa", b"iting\x1b\\"]), [n("Claude", "waiting")]);
         assert_eq!(notes(&[b"\x1b]99;i=1:d=0;Title\x1b\\\x1b]99;i=1:p=body;Body\x1b\\"]), [n("Title", "Body")]);
         assert_eq!(notes(&[b"\x1b]99;;Hello\x07"]), [n("Hello", "")]);
+    }
+
+    #[test]
+    fn what_a_program_says_it_is_doing_is_found_and_asked_about() {
+        let told = |body: &str| match scan(&[format!("\x1b]7501;{body}\x1b\\").as_bytes()]).1.as_slice() {
+            [Found::Told(t)] => Some(t.clone()),
+            [] => None,
+            other => panic!("{other:?}"),
+        };
+        let says = |state, note: &str, progress| Some(Told { state, note: note.into(), progress });
+        assert_eq!(told("state=working:app=cargo:progress=40"), says(Some(Activity::Busy), "", Some(40)));
+        assert_eq!(told("state=blocked:kind=permission"), says(Some(Activity::Waiting), "permission", None));
+        assert_eq!(
+            told("state=blocked:kind=question:msg=d2hpY2ggb25lPw"),
+            says(Some(Activity::Waiting), "which one?", None),
+            "the message before the kind, unpadded"
+        );
+        assert_eq!(told("state=done:progress=100:kind=auth"), says(Some(Activity::Done), "", None), "progress and a kind are of work and waiting");
+        assert_eq!(told("state=error:msg=7YWM7Iqk7Yq4IOyLpO2MqA=="), says(Some(Activity::Error), "테스트 실패", None));
+        assert_eq!(told("state=idle"), says(Some(Activity::Idle), "", None));
+        assert_eq!(told("state=clear"), says(None, "", None));
+        assert_eq!(told("state=working:id=build/test"), None, "a part of the work is not the session");
+        assert_eq!(told("state=sleeping"), None);
+        assert_eq!(told("app=cargo"), None, "no state");
+        assert_eq!(told("state=working:msg=!!!"), None, "not base64");
+        assert_eq!(told("state=working:msg=YQdi"), None, "a control character in what it says");
+        assert_eq!(scan(&[b"\x1b]7501;?\x07"]).1, [Found::Ask(Ask::Status)]);
+        let passed = b"\x1b]7501;state=idle\x07";
+        assert_eq!(scan(&[passed]).0, passed);
     }
 
     #[test]

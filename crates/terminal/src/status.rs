@@ -263,7 +263,7 @@ fn set_own(list: &[SessionInfo], status: Option<(Activity, Note)>) -> Result<()>
 /// `status busy|idle|waiting [NOTE...] [--edited FILE]` or `status clear`: without a note the
 /// one it had stays.
 pub fn status(words: &[&str]) -> Result<()> {
-    const STATES: &str = "busy, idle, waiting or clear";
+    const STATES: &str = "busy, idle, waiting, done, error or clear";
     let status = match words {
         ["clear"] => None,
         [state, rest @ ..] => {

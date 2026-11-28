@@ -182,7 +182,7 @@ Windows에서 알아 둘 것:
 | 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--] PROGRAM [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
-| 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting [NOTE]`, `status clear` |
+| 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 세션에 글 보내기 | `subline-terminal send NAME TEXT` |
@@ -275,7 +275,7 @@ subline-terminal history work                 # 친 명령들
 
 ### 세션의 상태와 같은 트리의 다른 세션
 
-세션마다 지금 무엇을 하는지(`activity`: `busy`, `idle`, `waiting`)가 있고, 다른 프로그램은 그것을 읽는다. 연동이 없어도 터미널로 짐작하고, 프로그램이 직접 알리면 그것을 쓴다. 에이전트가 아니어도 된다(긴 빌드, 배포 스크립트, 사람의 메모).
+세션마다 지금 무엇을 하는지(`activity`: `busy`, `idle`, `waiting`, `done`, `error`)가 있고, 다른 프로그램은 그것을 읽는다. 연동이 없어도 터미널로 짐작하고, 프로그램이 직접 알리면 그것을 쓴다. 에이전트가 아니어도 된다(긴 빌드, 배포 스크립트, 사람의 메모).
 
 ```sh
 subline-terminal ls --json                         # id, name, cwd, program, tree, repo, branch, activity, status, progress...
@@ -288,6 +288,8 @@ subline-terminal status clear
 
 - 짐작(`activity_told: false`): 셸이 앞에 있으면 idle, 앞의 프로그램이 3초 안에 출력했으면 busy, 마지막 출력 뒤에 벨이나 알림(OSC 9 등)을 냈으면 waiting, 그 밖에는 idle. 시각으로 바뀌는 것이라 `ls --watch`는 짐작이 바뀐 것만으로는 새 줄을 찍지 않는다.
 - 알린 상태(`status`, `activity_told: true`)가 짐작보다 앞선다. 알린 때 앞에 있던 프로그램이 끝나거나 바뀌면 저절로 지워진다(셸에서 알린 것은 셸 앞에 다른 프로그램이 오면). `status STATE`만 주면 메모는 그대로이고, `--edited FILE`은 그 파일을 메모 `edited …`의 맨 앞에 더한다(트리 안이면 트리에서의 경로).
+- 프로그램은 명령 없이 OSC 7501로도 알린다: `printf '\e]7501;state=working\e\\'`. `state`는 `working`(busy), `blocked`(waiting), `done`, `error`, `idle`, `clear`이고, `msg=`(base64)는 메모, `progress=`(0~100)는 진행률이다. `id`가 있는 보고(프로그램의 하위 작업)는 읽지 않는다. `OSC 7501 ; ?`로 물으면 같은 글로 답한다.
+- `done`과 `error`는 그 세션을 다시 쓸 때(입력하거나 창이 포커스를 받을 때) `idle`이 된다.
 - `progress`는 앞의 프로그램이 알린 진행률(OSC 9;4: `cargo`, `systemd` 등)이다: `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0~100}`, 알리지 않으면 `null`. 창에서는 상단바 아래 가장자리의 막대와 사이드바의 `40%`로 보인다.
 - `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
 - `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(브랜치와 함께)을 찍는다. 없으면 아무것도 찍지 않는다.

@@ -165,6 +165,17 @@ impl Session {
         std::mem::replace(&mut self.front, front.clone()) != front || gone
     }
 
+    /// The session was used: what its program said it finished or failed at has been seen.
+    pub(crate) fn seen_what_it_said(&mut self) -> bool {
+        match &mut self.status {
+            Some((status, _)) if matches!(status.state, proto::Activity::Done | proto::Activity::Error) => {
+                status.state = proto::Activity::Idle;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The terminal written out ([`dump::dump`]), with the modes kept beside it; `drawn` in a
     /// terminal of a client's own, which did not see the pictures sent, without their cells.
     pub(crate) fn dump(&self, term: &Term<Proxy>, drawn: bool) -> Vec<u8> {

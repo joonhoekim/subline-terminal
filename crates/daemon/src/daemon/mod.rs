@@ -19,7 +19,7 @@ use alacritty_terminal::{
     sync::FairMutex,
     term::{Config, test::TermSize},
 };
-use subline_terminal_proto::{Notice, SessionInfo, Size};
+use subline_terminal_proto::{self as proto, Notice, SessionInfo, Size};
 
 #[cfg(unix)]
 use crate::upgrade;
@@ -406,9 +406,14 @@ impl Daemon {
     /// `client` used session `id`: it owns it, and the session takes its size.
     fn own(&mut self, client: u64, id: u64) {
         let size = self.clients.get(&client).and_then(|c| c.size);
+        let mut seen = false;
         if let Some(s) = self.session_mut(id) {
             s.used_ms = now_ms();
             s.owner = Some(client);
+            seen = s.seen_what_it_said();
+        }
+        if seen {
+            self.list_changed();
         }
         if let Some(size) = size {
             self.resize(id, size);
@@ -560,6 +565,7 @@ impl Daemon {
                     let text = match ask {
                         notes::Ask::Scheme => asks::scheme(s.colors.dark()),
                         notes::Ask::Version => asks::version(),
+                        notes::Ask::Status => asks::status(),
                         notes::Ask::CellSize => asks::cell_size(s.size),
                         notes::Ask::Caps(names) => asks::caps(&names),
                         notes::Ask::Setting(setting) => asks::setting(&setting, &s.term.lock()),
@@ -576,6 +582,16 @@ impl Daemon {
                     s.progress = progress;
                     self.list_changed();
                 }
+                return;
+            }
+            Ev::Found(notes::Found::Told(told)) => {
+                s.look_in_front();
+                let group = s.front_group;
+                s.status = told.state.map(|state| (proto::Status { state, note: told.note, since_ms: now_ms() }, group));
+                if let Some(percent) = told.progress {
+                    s.progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent });
+                }
+                self.list_changed();
                 return;
             }
             Ev::Found(notes::Found::Cwd(path)) => {

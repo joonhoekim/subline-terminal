@@ -413,6 +413,10 @@ pub enum Activity {
     Idle,
     /// For a person: a permission asked, a question.
     Waiting,
+    /// Finished, and nobody has used the session since.
+    Done,
+    /// Stopped on an error, and nobody has used the session since.
+    Error,
 }
 
 impl Activity {
@@ -421,11 +425,13 @@ impl Activity {
             Self::Busy => "busy",
             Self::Idle => "idle",
             Self::Waiting => "waiting",
+            Self::Done => "done",
+            Self::Error => "error",
         }
     }
 
     pub fn from_word(word: &str) -> Option<Self> {
-        [Self::Busy, Self::Idle, Self::Waiting].into_iter().find(|s| s.word() == word)
+        [Self::Busy, Self::Idle, Self::Waiting, Self::Done, Self::Error].into_iter().find(|s| s.word() == word)
     }
 }
 

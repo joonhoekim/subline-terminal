@@ -62,6 +62,11 @@ pub fn scheme(dark: bool) -> String {
     format!("\x1b[?997;{}n", if dark { 1 } else { 2 })
 }
 
+/// The answer that what programs say they are doing (OSC 7501) is read: the question again.
+pub fn status() -> String {
+    "\x1b]7501;?\x1b\\".into()
+}
+
 pub fn version() -> String {
     format!("\x1bP>|subline-terminal {}\x1b\\", env!("CARGO_PKG_VERSION"))
 }

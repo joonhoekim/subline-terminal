@@ -485,6 +485,8 @@ fn what_the_parser_does_not_know_is_answered_too() {
     a.until_text("<[?997;1>");
     a.send(Request::Input(answer("\\033[>q", "\\\\\\\\")));
     a.until_text(&format!("<P>|subline-terminal {}^[>", env!("CARGO_PKG_VERSION")));
+    a.send(Request::Input(answer("\\033]7501;?\\033\\\\\\\\", "\\\\\\\\")));
+    a.until_text("<]7501;?^[>");
     a.send(Request::Input(answer("\\033[16t", "t")));
     a.until_text(&format!("<[6;{};{}>", SIZE.cell_height, SIZE.cell_width));
     a.send(Request::Input(answer("\\033[4 q\\033P\\$q q\\033\\\\\\\\", "q")));
@@ -534,6 +536,37 @@ fn a_programs_progress_is_in_the_list_while_it_says() {
     watcher.until("the progress", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.progress == Some(at))).then_some(()));
     a.send(Request::Input(printf(&daemon, "\\e]9;4;0\\a")));
     watcher.until("taken away", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.progress.is_none())).then_some(()));
+}
+
+#[test]
+fn what_a_program_says_it_is_doing_is_the_sessions_status() {
+    let daemon = Daemon::start("said");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let mut a = attached(&daemon, "a");
+    let mut says = |a: &mut Client, body: &str, state: Option<proto::Activity>, note: &str| {
+        a.send(Request::Input(printf(&daemon, &format!("\\e]7501;{body}\\a"))));
+        watcher.until(body, |n| match n {
+            Notice::Sessions(s) => {
+                s.iter().find(|s| s.name == "a").filter(|s| s.status.as_ref().map(|st| (st.state, st.note.as_str())) == state.map(|st| (st, note))).map(|_| ())
+            }
+            _ => None,
+        });
+    };
+    says(&mut a, "state=working:msg=YnVpbGRpbmc", Some(proto::Activity::Busy), "building");
+    says(&mut a, "state=blocked:kind=permission", Some(proto::Activity::Waiting), "permission");
+    says(&mut a, "state=clear", None, "");
+    // Finished is told until the session is used again: the typing that says the next thing is that use.
+    a.send(Request::Input(printf(&daemon, "\\e]7501;state=done\\a")));
+    let mut b = daemon.client();
+    b.send(Request::Subscribe);
+    b.until("done", |n| {
+        matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.status.as_ref().is_some_and(|st| st.state == proto::Activity::Done))).then_some(())
+    });
+    a.send(Request::Input(b" ".to_vec()));
+    b.until("seen", |n| {
+        matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.status.as_ref().is_some_and(|st| st.state == proto::Activity::Idle))).then_some(())
+    });
 }
 
 #[test]
