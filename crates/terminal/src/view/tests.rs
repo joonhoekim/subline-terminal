@@ -787,6 +787,32 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
 }
 
 #[test]
+fn a_long_commands_end_is_told_unless_the_window_is_watching_it() {
+    let told = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Notify { title, body } = e { Some((title, body)) } else { None });
+    let ended = |name: &str, ms| Notice::CommandEnded { name: name.into(), command: "cargo test".into(), status: Some(101), ms };
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.focus(false);
+    rig.view.effects();
+    rig.view.notice(ended("s", 45_000));
+    assert_eq!(told(&mut rig), Some(("s".into(), "cargo test · ✕ 101 · 45.0s".into())));
+    rig.view.notice(ended("s", 29_000));
+    assert_eq!(told(&mut rig), None, "shorter than the settings' time");
+    rig.view.focus(true);
+    rig.view.effects();
+    rig.view.notice(ended("s", 45_000));
+    assert_eq!(told(&mut rig), None, "watched");
+    rig.view.notice(ended("other", 45_000));
+    assert_eq!(told(&mut rig).map(|t| t.0), Some("other".into()), "another session's, though this window is focused");
+    let mut rig = Rig::with(Start::New(None), config::Config { command_after: 0.0, ..alone() });
+    rig.attached(&["$ "], Modes::default());
+    rig.view.focus(false);
+    rig.view.effects();
+    rig.view.notice(ended("s", 450_000));
+    assert_eq!(told(&mut rig), None, "0 never tells");
+}
+
+#[test]
 fn a_folder_too_long_for_the_topbar_keeps_its_end() {
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());

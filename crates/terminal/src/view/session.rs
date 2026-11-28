@@ -128,6 +128,17 @@ impl View {
                 self.changed();
             }
             Notice::CommandOutput(text) => self.output_came(text),
+            Notice::CommandEnded { name, command, status, ms } => {
+                let after = (self.config.command_after as f64 * 1000.0) as u64;
+                let watched = name == self.name && self.focused;
+                if after > 0 && ms >= after && !watched {
+                    let how = match status {
+                        Some(0) | None => "✓".to_owned(),
+                        Some(code) => format!("✕ {code}"),
+                    };
+                    self.out.push(Effect::Notify { title: name, body: format!("{command} · {how} · {}", took(ms)) });
+                }
+            }
             Notice::Cwd(cwd) => self.out.push(Effect::NewWindow { args: vec!["new".into()], cwd: cwd.filter(|d| d.is_dir()) }),
             Notice::Notify { title, body } => self.notify(title, body),
             Notice::Bell => self.notify(String::new(), lang::t().bell.into()),

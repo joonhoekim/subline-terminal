@@ -202,6 +202,14 @@ pub enum Notice {
         height: u32,
         rgba: Vec<u8>,
     },
+    /// A command the shell ran in session `name` ended after `ms` milliseconds (a second or
+    /// more): to the window that owns the session, or to subscribers when none shows it.
+    CommandEnded {
+        name: String,
+        command: String,
+        status: Option<i32>,
+        ms: u64,
+    },
 }
 
 /// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),

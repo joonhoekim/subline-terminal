@@ -584,6 +584,21 @@ impl Daemon {
                 }
                 return;
             }
+            Ev::Found(notes::Found::Ended(status, ms)) => {
+                // Shorter than any window would tell of.
+                if ms < 1000 {
+                    return;
+                }
+                let command = lines::history(&s.term.lock(), false).into_iter().next().map(|c| c.text).unwrap_or_default();
+                let notice = Notice::CommandEnded { name: s.name.clone(), command, status, ms };
+                if attached == 0 {
+                    for c in self.clients.values().filter(|c| c.subscribed) {
+                        let _ = c.out.send(notice.clone());
+                    }
+                    return;
+                }
+                return self.tell_owner(id, notice);
+            }
             Ev::Found(notes::Found::Told(told)) => {
                 s.look_in_front();
                 let group = s.front_group;

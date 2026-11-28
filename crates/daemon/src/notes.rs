@@ -28,6 +28,8 @@ pub enum Found {
     Ask(Ask),
     Progress(Option<Progress>),
     Told(Told),
+    /// A command the shell ran ended (133 D) this many milliseconds after it started, and how.
+    Ended(Option<i32>, u64),
 }
 
 /// What a program says it is doing (OSC 7501): no state takes what it said away.
@@ -305,6 +307,9 @@ impl Scan {
                     let status = rest.split(';').nth(1).and_then(|s| s.parse().ok());
                     let ms = self.ran.take().map(|t| t.elapsed().as_millis() as u64);
                     self.ended = Some((status, ms));
+                    if let Some(ms) = ms {
+                        found(Found::Ended(status, ms));
+                    }
                 }
                 if open {
                     let (status, ms) = self.ended.take().unwrap_or_default();
@@ -636,6 +641,16 @@ mod tests {
         assert_eq!(scan(&[b"\x1b]7501;?\x07"]).1, [Found::Ask(Ask::Status)]);
         let passed = b"\x1b]7501;state=idle\x07";
         assert_eq!(scan(&[passed]).0, passed);
+    }
+
+    #[test]
+    fn a_commands_end_is_found_with_how_long_it_ran() {
+        let mut scan = Scan::default();
+        let (mut out, mut found) = (Vec::new(), Vec::new());
+        scan.feed(b"\x1b]133;C\x07", &mut out, &mut |f| found.push(f));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        scan.feed(b"\x1b]133;D;3\x07\x1b]133;D;0\x07", &mut out, &mut |f| found.push(f));
+        assert!(matches!(found.as_slice(), [Found::Ended(Some(3), ms)] if *ms >= 5), "an end without a start is of no command: {found:?}");
     }
 
     #[test]

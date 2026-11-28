@@ -170,6 +170,13 @@ pub const KNOBS: &[Knob] = &[
         "",
         "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
     ),
+    knob(
+        "notify.command_after",
+        Kind::Number { min: 0.0, max: 3600.0, step: 5.0 },
+        "30",
+        "s",
+        "Tells when a command of the shell ends that ran this long, while the window is not focused or shows another session (the shell marks commands with OSC 133); 0 never",
+    ),
     knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
@@ -214,6 +221,8 @@ pub struct Config {
     pub sidebar: bool,
     /// Cells.
     pub sidebar_width: f32,
+    /// Seconds a command runs before its end is told; 0 never.
+    pub command_after: f32,
     /// A command line; empty: the daemon's own choice.
     pub shell: String,
     /// Command lines; empty: the desktop's.
@@ -241,6 +250,7 @@ impl Default for Config {
             opacity: 1.0,
             sidebar: true,
             sidebar_width: 28.0,
+            command_after: 30.0,
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
@@ -359,6 +369,7 @@ impl Config {
                     "line_height" => self.line_height = v as f32,
                     "window.padding" => self.padding = v as f32,
                     "sessions.sidebar_width" => self.sidebar_width = v as f32,
+                    "notify.command_after" => self.command_after = v as f32,
                     "window.opacity" => {
                         self.opacity = v as f32;
                         self.palette.opacity = v as f32;

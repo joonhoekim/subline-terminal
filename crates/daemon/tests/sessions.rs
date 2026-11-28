@@ -759,6 +759,29 @@ fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
 
 #[cfg(unix)]
 #[test]
+fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
+    let daemon = Daemon::start("ended");
+    let mut a = daemon.client();
+    a.send(Request::Environment(bash_env(&daemon, &[])));
+    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.send(Request::Input(b"true\nsleep 1.2; false\n".to_vec()));
+    let (command, status, ms) = a.until("the end of the long one", |n| match n {
+        Notice::CommandEnded { name, command, status, ms } if name == "b" => Some((command.clone(), *status, *ms)),
+        _ => None,
+    });
+    assert_eq!((command.as_str(), status), ("sleep 1.2; false", Some(1)), "not the short one before it");
+    assert!((1200..5000).contains(&ms), "{ms}");
+    // With no window on the session, whoever listens to the list hears.
+    a.send(Request::Detach);
+    let mut b = daemon.client();
+    b.send(Request::Subscribe);
+    b.send(Request::Send { name: "b".into(), bytes: b"sleep 1.1\n".to_vec() });
+    b.until("told elsewhere", |n| matches!(n, Notice::CommandEnded { command, .. } if command == "sleep 1.1").then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
 fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     let daemon = Daemon::start("history-of");
     let mut a = daemon.client();
