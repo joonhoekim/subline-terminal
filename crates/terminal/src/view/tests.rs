@@ -813,6 +813,27 @@ fn a_long_commands_end_is_told_unless_the_window_is_watching_it() {
 }
 
 #[test]
+fn ctrl_click_opens_a_link_where_the_program_takes_the_mouse_and_the_rest_goes_to_it() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["see https://x.org", "nothing here"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
+    let l = rig.view.layout();
+    let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    rig.view.pointer(point(0.5, 6.5), Pointer::Motion);
+    assert!(rig.view.link_under.is_some(), "underlined while Ctrl is held");
+    rig.view.effects();
+    rig.view.pointer(point(0.5, 6.5), Pointer::Press(Some(mouse::Button::Left)));
+    rig.view.pointer(point(0.5, 6.5), Pointer::Release(Some(mouse::Button::Left)));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Open(url) if url == "https://x.org")));
+    assert!(rig.inputs().is_empty(), "the program hears nothing of it");
+    rig.view.pointer(point(1.5, 2.5), Pointer::Press(Some(mouse::Button::Left)));
+    assert!(!rig.inputs().is_empty(), "no link there: the program gets the click");
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.pointer(point(0.5, 7.5), Pointer::Motion);
+    assert!(rig.view.link_under.is_none(), "without Ctrl the program's");
+}
+
+#[test]
 fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
     let dir = std::env::temp_dir().join(format!("subline-terminal-hints-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("src")).unwrap();

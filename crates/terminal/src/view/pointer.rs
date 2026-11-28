@@ -209,7 +209,7 @@ impl View {
     /// The link under the pointer is underlined: looked for when the pointer comes to another
     /// cell, not while it selects or a program has the mouse.
     fn follow_link(&mut self, at: (f64, f64)) {
-        let asked = self.screen.as_ref().is_some_and(|s| s.modes.mouse);
+        let asked = self.screen.as_ref().is_some_and(|s| s.modes.mouse) && !self.modifiers.ctrl;
         let cell = self.cell_at(at).filter(|_| self.picker.is_none() && self.browse.is_none() && !self.selecting_with_pointer && !asked);
         if cell == self.link_cell {
             return;
@@ -410,6 +410,15 @@ impl View {
                 self.tap(position);
             }
             return;
+        }
+        // A link opens on Ctrl+click even where the program takes the mouse: a click with Ctrl on
+        // anything else goes to it as before.
+        if b == mouse::Button::Left
+            && self.modifiers.ctrl
+            && self.screen.as_ref().is_some_and(|s| s.modes.mouse)
+            && let Some(link) = self.link_at(position)
+        {
+            return self.open_link(&link);
         }
         if self.report(b, mouse::Event::Press, position) {
             self.mouse_held = Some(b);

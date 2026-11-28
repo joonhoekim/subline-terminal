@@ -54,6 +54,8 @@ pub struct Content<'a> {
     pub preedit: &'a str,
     pub selected: Option<((usize, usize), (usize, usize))>,
     pub found: &'a [(usize, usize, usize, bool)],
+    /// Rows' cells to draw a box round (row, first and last column): what hints label.
+    pub boxed: &'a [(usize, usize, usize)],
     /// The zoom, and where the zoomed page sits.
     pub view: (f32, f32, f32),
     pub labels: &'a [Label],
@@ -362,6 +364,15 @@ impl Builder<'_> {
                     self.rect((x, y + (ch / 2.0).round(), cw * width, line), fg);
                 }
             }
+            let line = layout.scale.max(1.0).round();
+            let edge = palette.rgb(subline_terminal_proto::Color::Indexed(3));
+            for &(row, from, to) in c.boxed {
+                let (x, y) = (layout.origin.0 + from as f32 * cw, layout.origin.1 + (row as f32 - screen.above as f32) * ch + layout.shift);
+                let w = (to + 1 - from) as f32 * cw;
+                for r in [(x, y, w, line), (x, y + ch - line, w, line), (x, y, line, ch), (x + w - line, y, line, ch)] {
+                    self.rect(r, edge);
+                }
+            }
         }
         if let Some(screen) = c.screen.filter(|_| !c.preedit.is_empty()) {
             let mut x = layout.origin.0 + screen.cursor.col as f32 * cw;
@@ -444,6 +455,7 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
             preedit,
             selected: None,
             found: &[],
+            boxed: &[],
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: None,
@@ -533,6 +545,7 @@ mod tests {
             preedit: "",
             selected: None,
             found: &[],
+            boxed: &[],
             view: (1.0, 0.0, 0.0),
             labels,
             side: None,
@@ -585,6 +598,7 @@ mod tests {
             preedit: "",
             selected: None,
             found: &[],
+            boxed: &[],
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: Some((&side, layout, "", false)),
@@ -620,6 +634,7 @@ mod tests {
             preedit: "",
             selected: None,
             found: &[],
+            boxed: &[],
             view: (1.0, 0.0, 0.0),
             labels: &labels,
             side: None,
@@ -674,6 +689,7 @@ mod tests {
             preedit: "",
             selected,
             found: &[],
+            boxed: &[],
             view: (1.0, 0.0, 0.0),
             labels: &[],
             side: None,

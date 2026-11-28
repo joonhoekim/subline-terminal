@@ -1,7 +1,7 @@
 //! Picking what is on the screen with a key: each link, path and hash gets a letter or two,
 //! drawn over its first cells, and typing them opens or copies it.
 
-use subline_terminal_proto::{Color, Screen, flags};
+use subline_terminal_proto::{Cell, Color, Screen, flags};
 
 use crate::links::Spot;
 
@@ -52,31 +52,72 @@ impl Hints {
         if self.hints.iter().any(|h| h.label.starts_with(&self.typed)) { Typed::More } else { Typed::Nothing }
     }
 
-    /// The screen with the spots underlined and each label over its spot's first cells; the
-    /// labels that no longer go on from what was typed are left out.
-    pub fn over(&self, screen: &Screen) -> Screen {
+    /// The screen with each label in the cells before its spot, the spot underlined, and a box
+    /// round each label and spot (rows of the screen, first and last column); the labels that
+    /// no longer go on from what was typed are left out. A spot too near a row's start for its
+    /// label moves every row right as far as that takes, while the labels are there.
+    pub fn over(&self, screen: &Screen) -> (Screen, Vec<(usize, usize, usize)>) {
+        let shown: Vec<&Hint> = self.hints.iter().filter(|h| h.label.starts_with(&self.typed)).collect();
+        let first = |h: &Hint| h.spot.cells().first().copied();
+        let shift = shown.iter().filter_map(|h| Some(h.label.chars().count().saturating_sub(first(h)?.1))).max().unwrap_or(0);
         let mut screen = screen.clone();
         let cols = screen.cols as usize;
-        for hint in self.hints.iter().filter(|h| h.label.starts_with(&self.typed)) {
-            for &(row, col) in hint.spot.cells() {
-                if let Some(cell) = screen.cells.get_mut(row * cols + col) {
+        if shift > 0 {
+            let blank = Cell { c: ' ', extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None };
+            let wide = cols + shift;
+            let mut cells = Vec::with_capacity(wide * screen.rows as usize);
+            for row in screen.cells.chunks(cols.max(1)) {
+                cells.extend(std::iter::repeat_n(blank.clone(), shift));
+                cells.extend_from_slice(row);
+            }
+            (screen.cells, screen.cols) = (cells, wide as u16);
+            screen.cursor.col += shift as u16;
+        }
+        let cols = screen.cols as usize;
+        let mut boxes = Vec::new();
+        for hint in shown {
+            let spot: Vec<(usize, usize)> = hint.spot.cells().iter().map(|&(row, col)| (row, col + shift)).collect();
+            let Some(&(row, col)) = spot.first() else { continue };
+            for &(r, c) in &spot {
+                if let Some(cell) = screen.cells.get_mut(r * cols + c) {
                     cell.flags |= flags::UNDERLINE;
                 }
             }
-            for (i, (letter, &(row, col))) in hint.label.chars().zip(hint.spot.cells()).enumerate() {
-                let Some(cell) = screen.cells.get_mut(row * cols + col) else { continue };
-                // A wide character under a letter gives its second cell back.
-                let wide = cell.flags & flags::WIDE != 0;
-                let done = i < self.typed.len();
-                (cell.c, cell.extra, cell.link) = (letter, None, None);
-                (cell.fg, cell.bg) = (Color::Background, if done { Color::Indexed(8) } else { Color::Indexed(3) });
-                cell.flags = flags::BOLD;
-                if let Some(spacer) = screen.cells.get_mut(row * cols + col + 1).filter(|_| wide) {
+            let n = hint.label.chars().count();
+            let from = col - n;
+            for (i, letter) in hint.label.chars().enumerate() {
+                let at = row * cols + from + i;
+                // Half of a wide character goes: its other half is a space.
+                let flags_at = screen.cells.get(at).map_or(0, |c| c.flags);
+                if flags_at & flags::WIDE_SPACER != 0
+                    && let Some(lead) = at.checked_sub(1).and_then(|l| screen.cells.get_mut(l))
+                {
+                    (lead.c, lead.extra, lead.flags) = (' ', None, lead.flags & !flags::WIDE);
+                }
+                if flags_at & flags::WIDE != 0
+                    && let Some(spacer) = screen.cells.get_mut(at + 1)
+                {
                     (spacer.c, spacer.flags) = (' ', 0);
                 }
+                let Some(cell) = screen.cells.get_mut(at) else { continue };
+                (cell.c, cell.extra, cell.link, cell.underline) = (letter, None, None, None);
+                (cell.fg, cell.bg) = (Color::Background, if i < self.typed.chars().count() { Color::Indexed(8) } else { Color::Indexed(3) });
+                cell.flags = flags::BOLD;
             }
+            // A box a row: the label and the spot's first row, then each further row it wraps to.
+            let mut rows: Vec<(usize, usize, usize)> = Vec::new();
+            for &(r, c) in &spot {
+                match rows.last_mut() {
+                    Some(last) if last.0 == r => last.2 = last.2.max(c),
+                    _ => rows.push((r, c, c)),
+                }
+            }
+            if let Some(top) = rows.first_mut() {
+                top.1 = from;
+            }
+            boxes.extend(rows);
         }
-        screen
+        (screen, boxes)
     }
 }
 
@@ -102,14 +143,13 @@ mod tests {
         assert_eq!(too_many.hints[0].spot, hash("d3b1b4b", 19 * 8), "the last of them are labelled");
     }
 
-    #[test]
-    fn the_labels_are_drawn_over_the_first_cells_of_their_spots() {
-        use subline_terminal_proto::{Cell, Cursor, CursorShape, Modes};
+    fn screen(text: &str) -> Screen {
+        use subline_terminal_proto::{Cursor, CursorShape, Modes};
         let cell = |c| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None };
-        let cells: Vec<Cell> = "d3b1b4b a 63d823f   ".chars().map(cell).collect();
-        let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false, blinking: false };
-        let screen = Screen {
-            cols: 20,
+        let cells: Vec<Cell> = text.chars().map(cell).collect();
+        let cursor = Cursor { col: 3, row: 0, shape: CursorShape::Block, visible: false, blinking: false };
+        Screen {
+            cols: cells.len() as u16,
             rows: 1,
             cells,
             cursor,
@@ -120,11 +160,30 @@ mod tests {
             links: Vec::new(),
             scrolled: 0,
             images: vec![],
-        };
-        let hints = Hints::of(vec![hash("d3b1b4b", 0), hash("63d823f", 10)]);
-        let over = hints.over(&screen);
-        assert_eq!(over.text(), ["a3b1b4b a s3d823f"]);
-        assert_eq!((over.cells[0].bg, over.cells[1].flags & flags::UNDERLINE, over.cells[8].flags), (Color::Indexed(3), flags::UNDERLINE, 0));
+        }
+    }
+
+    #[test]
+    fn a_label_goes_in_the_cells_before_its_spot_which_stays_whole() {
+        let hints = Hints::of(vec![hash("63d823f", 4)]);
+        let (over, boxes) = hints.over(&screen("123 63d823f "));
+        assert_eq!(over.text(), ["123a63d823f"], "in the cell just before it");
+        assert_eq!((over.cells[2].bg, over.cells[3].bg, over.cells[4].flags & flags::UNDERLINE), (Color::Background, Color::Indexed(3), flags::UNDERLINE));
+        assert_eq!(boxes, [(0, 3, 10)], "a box round the label and the spot");
+        let two = Hints::of((0..10).map(|i| hash("63d823f", 4 + 9 * i)).collect());
+        let wide = screen(&format!("123 {}", "63d823f  ".repeat(10)));
+        assert!(two.over(&wide).0.text()[0].starts_with("12aa63d823f"), "{:?}", two.over(&wide).0.text());
+    }
+
+    #[test]
+    fn a_spot_at_a_rows_start_moves_every_row_right_as_far_as_its_label_takes() {
+        let hints = Hints::of((0..10).map(|i| hash("d3b1b4b", i * 9)).collect());
+        let (over, boxes) = hints.over(&screen(&"d3b1b4b  ".repeat(10)));
+        assert_eq!(over.cols, 92, "two cells more");
+        assert!(over.text()[0].starts_with("aad3b1b4basd3b1b4b"), "{:?}", over.text());
+        assert_eq!((over.cursor.col, boxes[0]), (5, (0, 0, 8)));
+        let one = Hints::of(vec![hash("d3b1b4b", 0)]);
+        assert_eq!(one.over(&screen("d3b1b4b x")).0.text(), ["ad3b1b4b x"]);
     }
 
     #[test]

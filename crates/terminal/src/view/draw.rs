@@ -334,9 +334,12 @@ impl View {
             }
             screen
         });
-        let lined = match (self.hints.as_ref().filter(|_| live), screen) {
-            (Some(hints), Some(screen)) => Some(hints.over(screen)),
-            _ => lined,
+        let (lined, boxed) = match (self.hints.as_ref().filter(|_| live), screen) {
+            (Some(hints), Some(screen)) => {
+                let (over, boxed) = hints.over(screen);
+                (Some(over), boxed)
+            }
+            _ => (lined, Vec::new()),
         };
         let screen = lined.as_ref().or(screen);
         let selected = self.selection.filter(|_| live).zip(screen).map(|(sel, screen)| sel.span(screen));
@@ -367,6 +370,7 @@ impl View {
             preedit: if side_keys || caret.is_some() { "" } else { &self.preedit },
             selected,
             found: &found,
+            boxed: &boxed,
             view,
             labels: &labels,
             side: side.as_ref().map(|s| (s, side_layout, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),
