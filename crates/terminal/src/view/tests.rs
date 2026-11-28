@@ -459,6 +459,22 @@ fn collapsing_gives_the_session_the_whole_width_and_the_list_comes_over_it_for_a
 }
 
 #[test]
+fn a_key_goes_to_the_session_that_waits() {
+    let mut rig = beside_sidebar(&["b", "c"]);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('J'));
+    assert_eq!(attach_asked(&rig.requests()), None, "none waits");
+    let waiting = proto::Status { state: proto::Activity::Waiting, note: String::new(), since_ms: 0 };
+    rig.view.notice(Notice::Sessions(vec![
+        proto::SessionInfo { attached: 1, ..info("s") },
+        info("b"),
+        proto::SessionInfo { status: Some(waiting), ..info("c") },
+    ]));
+    rig.view.key(&key('J'));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"));
+}
+
+#[test]
 fn ctrl_tab_goes_on_to_the_next_session_and_back_round() {
     let mut rig = beside_sidebar(&["b", "c"]);
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });

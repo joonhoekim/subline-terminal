@@ -129,6 +129,7 @@ impl View {
                 | Action::FontReset
                 | Action::NewSession
                 | Action::NextSession
+                | Action::NextWaiting
                 | Action::PreviousSession
                 | Action::GoTo(_)),
             ) => {

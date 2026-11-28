@@ -588,6 +588,22 @@ impl Picker {
         running.into_iter().map(|s| s.name.clone()).collect()
     }
 
+    /// The session that most wants looking at, from the one after `name` round the list: one
+    /// that waits, else one finished or failed, else one that rang, else one with output not seen.
+    pub fn waiting_after(&self, name: &str) -> Option<String> {
+        let running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
+        let from = running.iter().position(|s| s.name == name).map_or(0, |i| i + 1);
+        let wants = |s: &SessionInfo| match crate::status::shown(s) {
+            Some((Activity::Waiting, _)) => Some(0),
+            Some((Activity::Done | Activity::Error, _)) => Some(1),
+            _ if s.bell => Some(2),
+            _ if s.unseen => Some(3),
+            _ => None,
+        };
+        let round = running.iter().cycle().skip(from).take(running.len()).filter(|s| s.name != name);
+        round.filter_map(|s| wants(s).map(|rank| (rank, s))).min_by_key(|(rank, _)| *rank).map(|(_, s)| s.name.clone())
+    }
+
     /// The sidebar turned `lines` down (less than 0: up) by the wheel, two rows an item.
     pub fn scroll_side(&mut self, lines: f64) {
         self.wheel += lines / 2.0;
@@ -1088,6 +1104,31 @@ mod tests {
         build.status = said(Activity::Idle, "edited a.rs");
         p.set_sessions(vec![session("main", 1, None), build]);
         assert!(side(&p)[row + 1].trim_start_matches(['│', ' ']).starts_with("build's title"), "idle shows nothing: {:?}", side(&p)[row + 1]);
+    }
+
+    #[test]
+    fn the_session_that_waits_comes_before_one_finished_one_that_rang_and_one_unseen() {
+        let mut p = picker();
+        let said = |name: &str, state| SessionInfo {
+            status: Some(subline_terminal_proto::Status { state, note: String::new(), since_ms: 0 }),
+            ..session(name, 0, None)
+        };
+        let all = |more: Vec<SessionInfo>| [vec![session("main", 1, None)], more].concat();
+        p.set_sessions(all(vec![session("a", 0, None), session("b", 0, None)]));
+        assert_eq!(p.waiting_after("main"), None, "none wants looking at");
+        p.set_sessions(all(vec![SessionInfo { unseen: true, ..session("a", 0, None) }, SessionInfo { bell: true, ..session("b", 0, None) }]));
+        assert_eq!(p.waiting_after("main").as_deref(), Some("b"), "a bell before output");
+        p.set_sessions(all(vec![
+            said("a", Activity::Done),
+            SessionInfo { bell: true, ..session("b", 0, None) },
+            said("c", Activity::Waiting),
+            said("d", Activity::Waiting),
+        ]));
+        assert_eq!(p.waiting_after("main").as_deref(), Some("c"));
+        assert_eq!(p.waiting_after("c").as_deref(), Some("d"), "the next of them round the list");
+        assert_eq!(p.waiting_after("d").as_deref(), Some("c"));
+        p.set_sessions(all(vec![said("a", Activity::Busy), SessionInfo { ended: Some(Some(0)), bell: true, ..session("b", 0, None) }]));
+        assert_eq!(p.waiting_after("main"), None, "not one at work nor one that ended");
     }
 
     #[test]

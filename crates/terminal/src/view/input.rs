@@ -119,6 +119,11 @@ impl View {
             Action::PickSession | Action::Sessions => self.side_focus(),
             Action::Sidebar => self.toggle_expanded(),
             Action::NextSession => self.step_session(1),
+            Action::NextWaiting => {
+                if let Some(name) = self.list.waiting_after(&self.name) {
+                    self.choose(picker::Choice::Attach(name));
+                }
+            }
             Action::PreviousSession => self.step_session(-1),
             Action::GoTo(n) => {
                 if let Some(name) = self.list.running().get(n as usize - 1).cloned() {

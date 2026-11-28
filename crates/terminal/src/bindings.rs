@@ -43,6 +43,7 @@ pub enum Action {
     Palette,
     History,
     EndSession,
+    NextWaiting,
 }
 
 /// What a key does on one of the terminal's own screens, while that screen has the keys.
@@ -168,6 +169,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
         &["Ctrl+Shift+Q"],
     ),
+    (
+        Action::NextWaiting,
+        "next-waiting",
+        "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
+        &["Ctrl+Shift+J"],
+    ),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]),
@@ -243,6 +250,12 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "end-session",
         "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
         &["Ctrl+Shift+Q"],
+    ),
+    (
+        Action::NextWaiting,
+        "next-waiting",
+        "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
+        &["Ctrl+Shift+J", "Cmd+J"],
     ),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2", "Cmd+2"]),
