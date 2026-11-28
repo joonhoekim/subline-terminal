@@ -7,7 +7,7 @@ subline-terminal에 더할 기능을 찾으려고 다른 터미널과 세션 도
 | 문서 | 프로젝트 | 커밋 | 라이선스 |
 | --- | --- | --- | --- |
 | [kaku.md](kaku.md) | tw93/Kaku | `2a416f2` | MIT |
-| [cmux.md](cmux.md) | manaflow-ai/cmux | `dd9d6548` | GPL-3.0-or-later (서버 쪽 BUSL-1.1) |
+| [cmux.md](cmux.md), [cmux/](cmux/README.md) | manaflow-ai/cmux | `dd9d6548` | GPL-3.0-or-later (서버 쪽 BUSL-1.1) |
 | [herdr-orca.md](herdr-orca.md) | herdrdev/herdr, stablyai/orca | `e8d7d97`, `7249773d` | Apache-2.0, MIT |
 | [zellij.md](zellij.md) | zellij-org/zellij | `29fbeb1` | MIT |
 | [kitty-ghostty.md](kitty-ghostty.md) | kovidgoyal/kitty, ghostty-org/ghostty | `04e18c0`, `c4b980b` | GPL-3.0, MIT |

@@ -2,6 +2,8 @@
 
 libghostty 위에 Swift·AppKit으로 구현한 macOS 터미널이다. 왼쪽 세로 탭(워크스페이스) 사이드바, pane 나누기, 내장 브라우저, 코딩 에이전트의 알림과 상태를 모아 보이는 것이 중심이다. 확인한 커밋: `dd9d6548`. 라이선스: 앱과 CLI는 GPL-3.0-or-later, 서버 쪽(`web/`, `workers/` 일부)은 BUSL-1.1(`external/cmux/LICENSE`). 코드를 옮겨 오면 GPL 조건이 따라오므로 아래는 방식만 참고한다.
 
+영역별로 코드 수준까지 읽은 것은 [cmux/](cmux/README.md)에 있다.
+
 용어: cmux의 workspace는 사이드바의 한 줄이고 그 안에 pane과 surface(탭)가 여럿 있다. subline-terminal의 세션 하나는 cmux의 surface 하나(터미널 하나)에 가깝고, 사이드바의 한 줄이라는 점에서는 workspace에 가깝다.
 
 ## 볼 만한 것
