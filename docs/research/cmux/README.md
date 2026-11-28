@@ -64,7 +64,7 @@
 | 중간 | 화면이 바뀌기를 기다리는 요청(출력을 적용한 순간을 데몬이 안다) | [control-plane.md](control-plane.md) |
 | 중간 | 세션이 연 포트: 셸의 도움 없이 데몬이 tty로 프로세스를 고르고 LISTEN 소켓을 찾는다. 재는 일정과 지우는 규칙 | [shell-ports-misc.md](shell-ports-misc.md) |
 | 중간 | 사이드바의 브랜치·dirty: `.git/index`를 읽고 FS watch로 갱신 | [shell-ports-misc.md](shell-ports-misc.md) |
-| 중간 | tmux shim(Claude Code의 teammate 모드): tmux 명령과 `#{...}` 형식을 `new -d`·`send`·`capture`로 옮기는 표 | [control-plane.md](control-plane.md) |
+| 중간 | tmux shim(Claude Code의 teammate 모드): tmux 명령과 `#{...}` 형식을 `new`(split은 새 창)·`send`·`capture`로 옮기는 표 | [control-plane.md](control-plane.md) |
 | 중간 | 끝남(재부팅): 끝난 세션의 이름·폴더·프로그램·scrollback을 남기는 작은 버전. 저장 비용, 색 OSC 지우기, 비밀 같은 환경 변수 버리기, incarnation id | [persistence-remote.md](persistence-remote.md) |
 
 design.md와 부딪히는 것(pane, 브라우저, group, 재부팅 뒤 되살리기, 다른 기계)과 맞지 않는 것은 [../cmux.md](../cmux.md)와 각 문서에 있다.
