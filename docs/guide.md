@@ -135,7 +135,7 @@ macOS에서 알아 둘 것:
 - 한 프로세스가 창 여럿을 띄운다. 셸에서 친 `subline-terminal new`·`attach`·`run`은 떠 있는 앱에 창을 열게 한다.
 - Cmd+Q나 마지막 창 닫기는 앱을 끝내고, 세션은 산다. 로그아웃과 재부팅에서 세션이 끝난다.
 - Finder·Dock에서 띄운 앱의 stderr(panic의 backtrace 포함)는 `~/.local/state/subline-terminal/terminal.log`에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
-- 셸 연동은 bash만 있다(아래 "셸 연동"). macOS의 기본 셸 zsh에서는 연동이 필요한 기능이 돌지 않는다.
+- 셸 연동은 bash만 있다(아래 "셸 연동"). macOS의 기본 셸 zsh에서는 연동이 필요한 기능이 돌지 않는다. zsh 연동은 두지 않는다: `shell = "bash"`로 쓴다.
 
 ### Windows
 
@@ -342,7 +342,7 @@ VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(
 
 데몬은 bash 세션을 `--rcfile`로 띄워, 사용자의 `~/.bashrc`(macOS는 로그인 bash가 읽는 파일들)를 읽은 뒤 터미널의 연동을 붙인다. `.bashrc`는 고치지 않는다. 연동이 프롬프트의 경계(OSC 133)와 지금 폴더(OSC 7)를 알려, 이전·다음 프롬프트, 마지막 출력 복사, 새 세션의 폴더, 내장 프롬프트 테마(`prompt.theme`)가 돈다.
 
-연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. PowerShell은 `subline-terminal shell-integration powershell | Out-String | Invoke-Expression`. zsh와 fish 연동은 아직 없다.
+연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. PowerShell은 `subline-terminal shell-integration powershell | Out-String | Invoke-Expression`. zsh와 fish 연동은 두지 않는다.
 
 ### 설정
 

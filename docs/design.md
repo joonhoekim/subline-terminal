@@ -97,7 +97,7 @@
 - 소켓은 `$XDG_STATE_HOME/subline-terminal/` 아래에 둔다 \[잠정\]: `/run/user/<uid>`는 마지막 로그인 세션이 끝나면 지워진다. 디렉터리는 0700.
 - 데몬을 새 버전으로 바꾸면 소유한 세션이 죽는다. 그래서 핫 리스타트를 처음부터 둔다 \[잠정\]: 옛 데몬이 PTY의 fd들과 해석한 상태를 새 데몬에 넘기고(유닉스 소켓의 fd 넘기기, 또는 exec으로 fd를 물려주고 상태는 파일로), 새 데몬이 이어 받는다.
 - 핫 리스타트한 뒤 떠 있던 창: 제 프로그램 파일이 바뀌었으면(같은 자리에 다시 설치한 것: `install.sh`, 패키지) 그것이 되고, 아니면 PATH의 `subline-terminal`이 되는데, 그 옆의 데몬이 지금 도는 것일 때만이다(버전마다 다른 폴더에 설치하는 nix: `/run/current-system`이 새 버전을 가리킨다). 둘 다 아니면 다시 붙는다. 이것이 없던 때(2026-11-06까지)는 nix에서 옛 창이 옛 데몬으로 되돌리려 하거나(같은 프로토콜) 붙지 못하고 닫혔다(새 프로토콜).
-- 재부팅은 끝이다(Claude Code는 `claude --continue`).
+- 재부팅은 끝이다(Claude Code는 `claude --continue`). 재부팅 뒤 되살리기는 두지 않는다(2026-11-28, 사람: "안 한다. 해도 나중에 한다.").
 
 ## 그리기
 
@@ -142,7 +142,7 @@
 | 키 | 한글 입력 상태에서도 Ctrl·단축키는 ASCII 자판으로 다시 읽는다(`UCKeyTranslate`). 조합 중에 Ctrl·Esc·화살표·Enter가 오면 먼저 확정하고 키를 보낸다. 이 순서는 macOS 백엔드가 맡고, core는 늘 "입력기를 지난 키"를 받는다. 길게 누르기 팝업은 끈다(`ApplePressAndHoldEnabled=NO`) |
 | 창 여럿 | macOS에서는 한 프로세스가 창 여럿을 띄운다 \[잠정\](창마다 프로세스면 Dock 아이콘이 창마다 생기고 Cmd+\` 창 돌기가 안 된다). 셸에서 친 `subline-terminal new`·`attach`·`run`은 떠 있는 앱에 cwd와 환경을 넘겨 창을 연다. Linux도 그렇게 할지는 \[미결\] |
 | 앱의 모양 | 메뉴 막대(Cmd 단축키가 거기서 온다), 자동 탭 끄기(macOS의 창 탭은 두지 않는다 \[확정\]: 세션은 창 안의 사이드바가 갈아 끼운다), Dock 아이콘을 누르면 `start` 설정대로 연다 |
-| 셸 | bash는 로그인 셸로 띄우지 않는다(로그인 bash는 `--rcfile`을 무시한다). 우리 rc가 로그인 셸이 하는 일(`/etc/profile`, `~/.bash_profile`·`~/.bash_login`·`~/.profile` 중 처음 것)을 먼저 하고 연동을 붙인다. Dock에서 띄운 앱의 환경에는 `LANG`이 없고 `PATH`가 짧다: `LANG`이 없으면 UTF-8로 넣고, `__CFBundleIdentifier`·`XPC_*`는 지운다. `SHELL`이 없으면 `getpwuid`의 셸. zsh 연동은 나중 |
+| 셸 | bash는 로그인 셸로 띄우지 않는다(로그인 bash는 `--rcfile`을 무시한다). 우리 rc가 로그인 셸이 하는 일(`/etc/profile`, `~/.bash_profile`·`~/.bash_login`·`~/.profile` 중 처음 것)을 먼저 하고 연동을 붙인다. Dock에서 띄운 앱의 환경에는 `LANG`이 없고 `PATH`가 짧다: `LANG`이 없으면 UTF-8로 넣고, `__CFBundleIdentifier`·`XPC_*`는 지운다. `SHELL`이 없으면 `getpwuid`의 셸. zsh·fish 연동은 두지 않는다 \[확정\](2026-11-28, 사람: "하지 않는다. bash만 지원한다." Windows의 PowerShell 연동은 그대로다) |
 | 핫 리스타트 | 상태는 memfd 대신 소켓 폴더에 만들고 곧바로 지운 파일로 넘긴다. 설치는 새 파일에 쓰고 rename한다(Apple Silicon에서 실행 중인 서명된 바이너리를 덮어쓰면 다음 exec이 죽는다) |
 | 데몬이 사는 자리 | \[확정\] (2026-10-18): macOS에서 세션은 창을 닫거나 앱을 끝내도 살고, 로그아웃·재부팅에서 끝난다(Linux의 재부팅처럼). 데몬은 그것을 처음 띄운 창(앱)이나 셸이 띄우고, LaunchAgent·LaunchDaemon은 두지 않는다. 사람: "이 작업을 했던 이유는 창과 앱에 있으니까, 네 제안이 적절해." 잰 것(plan.md S1): 셸·앱·`gui/`·`user/` LaunchAgent 어디서 띄워도 로그아웃하면 데몬이 죽고, Keychain은 `user/`(Background)에서만 안 된다. 로그아웃을 넘기는 길은 root가 설치하는 LaunchDaemon뿐이었다(재지 않음, Keychain과 GUI에서 멀다). 데몬은 macOS에서 자기 자신이 책임 프로세스가 되게 띄운다(`responsibility_spawnattrs_setdisclaim`, 2026-10-24): 그러지 않으면 개인정보 권한(로컬 네트워크)을 데몬을 띄운 앱에 묻는데, 앱이 끝난 뒤에는 물을 곳이 없어 조용히 거부됐다(plan.md S1). 사람: "복잡하군. 추천대로 진행하자." 권한 창에는 `subline-termina`(데몬)로 뜨고, 같은 인증서로 서명한 빌드는 허용이 이어진다 |
 | 서명과 내놓기 | \[확정\] (2026-10-18): 빌드한 앱을 다른 맥으로 옮겨 쓰는 것과 각 맥에서 직접 빌드하는 것 둘 다 된다. 사람: "빌드한 앱을 복사해서 옮기는 경우를 상정해서 그렇게 만들어두기를 부탁할게. 개별 머신에서 직접 빌드하는 것도 별개로 가능하면 best.." 옮길 것은 `tools/package-macos.sh`의 zip(Apple silicon과 Intel을 한 프로그램에, macOS 13 이상), 받은 맥에서 `bash install-app.sh`가 격리 표시를 지우고 설치한다. 직접 빌드는 `tools/install.sh`. 서명은 `SUBLINE_TERMINAL_SIGN`의 신원(자체 서명 인증서), 없으면 ad hoc: 어느 쪽도 Apple의 공증이 아니라 Gatekeeper는 받은 앱을 막고(install-app.sh가 푼다), 차이는 다시 빌드했을 때 권한을 다시 묻는지뿐이다. 공증(Developer ID, 유료)은 두지 않는다 |
