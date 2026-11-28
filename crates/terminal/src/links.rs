@@ -224,6 +224,89 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
     Some(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span].to_vec() })
 }
 
+/// Something on the screen a key may pick: a link, or what looks like a git hash, copied.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Spot {
+    Link(Link),
+    Hash(String, Vec<(usize, usize)>),
+}
+
+impl Spot {
+    pub fn cells(&self) -> &[(usize, usize)] {
+        match self {
+            Spot::Link(link) => &link.cells,
+            Spot::Hash(_, cells) => cells,
+        }
+    }
+}
+
+/// The git hash starting at `at` of `text`: 7 to 40 hex digits on their own, not all digits
+/// nor all letters (a number, a word).
+fn hash_at(text: &[char], at: usize) -> Option<Range<usize>> {
+    if at > 0 && text[at - 1].is_alphanumeric() {
+        return None;
+    }
+    let end = (at..text.len()).find(|&i| !text[i].is_alphanumeric()).unwrap_or(text.len());
+    let word = &text[at..end];
+    let hex = word.iter().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
+    (hex && (7..=40).contains(&word.len()) && word.iter().any(char::is_ascii_digit) && word.iter().any(char::is_ascii_alphabetic)).then_some(at..end)
+}
+
+/// Every spot of the screen, from the top: links the program marked, addresses, paths that
+/// name a file on `ground`, hashes.
+pub fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Vec<Spot> {
+    let cols = screen.cols as usize;
+    let rows = screen.cells.len().checked_div(cols).unwrap_or(0);
+    let mut out = Vec::new();
+    let mut read_to = 0;
+    for row in 0..rows {
+        let cells = &screen.cells[row * cols..(row + 1) * cols];
+        let mut col = 0;
+        while col < cols {
+            let Some(i) = cells[col].link else {
+                col += 1;
+                continue;
+            };
+            let end = (col..cols).find(|&c| cells[c].link != Some(i)).unwrap_or(cols);
+            if let Some(target) = screen.links.get(i as usize) {
+                out.push(Spot::Link(Link { target: target.clone(), place: None, cells: (col..end).map(|c| (row, c)).collect() }));
+            }
+            col = end;
+        }
+        if row < read_to {
+            continue;
+        }
+        let Some(line) = line_through(screen, row) else { continue };
+        read_to = line.cells.last().map_or(row, |cell| cell.0) + 1;
+        let marked = |at: usize| screen.cells[line.cells[at].0 * cols + line.cells[at].1].link.is_some();
+        let mut at = 0;
+        while at < line.chars.len() {
+            if line.chars[at].is_whitespace() || marked(at) {
+                at += 1;
+                continue;
+            }
+            let found = in_text(&line.chars, at)
+                .map(|(target, span)| (Spot::Link(Link { target, place: None, cells: line.cells[span.clone()].to_vec() }), span))
+                .or_else(|| {
+                    let (file, place, span) = path_in(&line.chars, at, ground, exists)?;
+                    Some((Spot::Link(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span.clone()].to_vec() }), span))
+                })
+                .or_else(|| {
+                    hash_at(&line.chars, at).map(|span| (Spot::Hash(line.chars[span.clone()].iter().collect(), line.cells[span.clone()].to_vec()), span))
+                });
+            match found {
+                Some((spot, span)) => {
+                    out.push(spot);
+                    at = span.end.max(at + 1);
+                }
+                None => at += 1,
+            }
+        }
+    }
+    out.sort_by_key(|spot| spot.cells().first().copied());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +376,21 @@ mod tests {
         assert_eq!(path("app/[id]/page.tsx", "id"), file("/r/app/[id]/page.tsx"), "brackets of the path's own, from inside them");
         assert_eq!(path("app/[id]/page.tsx", "page"), file("/r/app/[id]/page.tsx"));
         assert_eq!(path("src/main.r", "src"), None, "letters are never let go to find a file");
+    }
+
+    #[test]
+    fn a_hash_is_hex_of_a_hashs_length_with_digits_and_letters() {
+        let at = |line: &str, on: &str| {
+            let text: Vec<char> = line.chars().collect();
+            hash_at(&text, line[..line.find(on).unwrap()].chars().count()).map(|span| text[span].iter().collect::<String>())
+        };
+        assert_eq!(at("d3b1b4b docs: a survey", "d3b").as_deref(), Some("d3b1b4b"));
+        assert_eq!(at("commit 63d823f0a1b2c3d4e5f60718293a4b5c6d7e8f90", "63d").map(|h| h.len()), Some(40));
+        assert_eq!(at("1234567 and deadbeef", "123"), None, "a number");
+        assert_eq!(at("1234567 and defaced", "def"), None, "a word");
+        assert_eq!(at("d3b1b4b", "3b1"), None, "from its start only");
+        assert_eq!(at("ab12 xd3b1b4b", "d3b"), None, "inside a word");
+        assert_eq!(at("abc123", "abc"), None, "too short");
     }
 
     #[cfg(unix)]

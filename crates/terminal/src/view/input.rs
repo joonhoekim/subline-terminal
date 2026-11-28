@@ -7,9 +7,26 @@ impl View {
         if self.menu.take().is_some() {
             self.changed();
         }
+        if self.pending_paste.is_some() && event.keysym.is_modifier_key() {
+            return;
+        }
         if let Some(text) = self.pending_paste.take() {
             if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
                 self.paste_now(text);
+            }
+            return self.changed();
+        }
+        if self.hints.is_some() && event.keysym.is_modifier_key() {
+            return;
+        }
+        if let Some(mut hints) = self.hints.take() {
+            let text = event.utf8.as_deref().filter(|t| !self.modifiers.ctrl && !self.modifiers.alt && t.chars().all(char::is_alphabetic) && !t.is_empty());
+            match text.map(|t| hints.typed(t)) {
+                Some(crate::hints::Typed::More) => self.hints = Some(hints),
+                Some(crate::hints::Typed::Picked(links::Spot::Link(link), false)) => self.open_link(&link),
+                Some(crate::hints::Typed::Picked(links::Spot::Link(link), true)) => self.set_clipboard(link.target),
+                Some(crate::hints::Typed::Picked(links::Spot::Hash(hash, _), _)) => self.set_clipboard(hash),
+                Some(crate::hints::Typed::Nothing) | None => {}
             }
             return self.changed();
         }
@@ -122,6 +139,14 @@ impl View {
                 self.output_to = if action == Action::OpenOutput { OutputTo::File } else { OutputTo::Clipboard };
                 let below = self.offset;
                 self.send(Request::CommandOutput { below });
+            }
+            Action::Hints => {
+                let Some(screen) = self.screen.as_ref().filter(|_| self.browse.is_none()) else { return true };
+                let known = std::cell::RefCell::new(std::collections::HashMap::new());
+                let exists = |path: &std::path::Path| *known.borrow_mut().entry(path.to_owned()).or_insert_with(|| path.exists());
+                let hints = crate::hints::Hints::of(links::spots(screen, &self.ground(), &exists));
+                self.hints = (!hints.hints.is_empty()).then_some(hints);
+                self.changed();
             }
             Action::OpenScrollback => {
                 if let Some(screen) = &self.screen {

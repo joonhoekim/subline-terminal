@@ -33,6 +33,10 @@ impl View {
             let right = lang::hints(&[(Some("⏎"), t.paste), (Some("Esc"), t.cancel)]);
             return Some(Context { words, right, tone: Tone::Alarm, caret: None });
         }
+        if self.hints.is_some() {
+            let right = lang::hints(&[(Some("Esc"), t.cancel)]);
+            return Some(Context { words: t.hints_bar.into(), right, tone: Tone::Plain, caret: None });
+        }
         if let Some(commands) = &self.commands {
             let caret = format!("{}{}", t.palette_label, commands.query);
             return Some(Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) });
@@ -327,6 +331,10 @@ impl View {
             }
             screen
         });
+        let lined = match (self.hints.as_ref().filter(|_| live), screen) {
+            (Some(hints), Some(screen)) => Some(hints.over(screen)),
+            _ => lined,
+        };
         let screen = lined.as_ref().or(screen);
         let selected = self.selection.filter(|_| live).zip(screen).map(|(sel, screen)| sel.span(screen));
         let found = self.find.as_ref().zip(screen.filter(|_| live)).map(|(f, s)| f.on_screen(s)).unwrap_or_default();

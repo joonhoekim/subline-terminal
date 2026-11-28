@@ -813,6 +813,44 @@ fn a_long_commands_end_is_told_unless_the_window_is_watching_it() {
 }
 
 #[test]
+fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
+    let dir = std::env::temp_dir().join(format!("subline-terminal-hints-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "").unwrap();
+    let config = config::Config { open_file: "subline-terminal-no-such-editor".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["d3b1b4b fix", "see src/a.rs:3", "https://x.org"], Modes::default());
+    let name = rig.view.name.clone();
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
+    let copied = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
+    let start = |rig: &mut Rig| {
+        rig.view.set_modifiers(ctrl_shift());
+        rig.view.key(&key('E'));
+        rig.view.set_modifiers(Modifiers::default());
+        rig.view.effects();
+    };
+    start(&mut rig);
+    let labels: Vec<String> = rig.view.hints.as_ref().unwrap().hints.iter().map(|h| h.label.clone()).collect();
+    assert_eq!(labels, ["a", "s", "d"], "the hash, the path, the address, from the top");
+    assert_eq!(rig.view.context().unwrap().words, lang::t().hints_bar);
+    rig.view.key(&Key { keysym: Keysym::Shift_L, utf8: None });
+    assert!(rig.view.hints.is_some(), "Shift alone is no key");
+    rig.view.key(&key('a'));
+    assert_eq!(copied(&mut rig).as_deref(), Some("d3b1b4b"), "a hash is copied");
+    assert!(rig.view.hints.is_none() && rig.inputs().is_empty(), "and the letter is not typed");
+    start(&mut rig);
+    rig.view.key(&key('S'));
+    assert_eq!(copied(&mut rig), Some(dir.join("src/a.rs").to_string_lossy().into_owned()), "with Shift a path is copied, whole");
+    start(&mut rig);
+    rig.view.key(&key('d'));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Open(url) if url == "https://x.org")), "an address is opened");
+    start(&mut rig);
+    rig.view.key(&key('x'));
+    assert!(rig.view.hints.is_none() && rig.inputs().is_empty(), "another key stops, and is not typed");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_folder_too_long_for_the_topbar_keeps_its_end() {
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
