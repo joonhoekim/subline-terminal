@@ -34,8 +34,8 @@ subline-terminal $version, Windows 10 1809 이상(x64)
     powershell -ExecutionPolicy Bypass -File install.ps1
 
 프로그램이 %LOCALAPPDATA%\Programs\subline-terminal에 들어가고, 그 폴더가 사용자 PATH에
-더해지며(새로 연 셸부터), 시작 메뉴에 subline-terminal이 생긴다. 이미 깔려 있으면 새 판으로
-바뀐다. 세션이 도는 데몬은 그대로 두고 다음에 새로 뜰 때 새 판이 된다.
+더해지며(새로 연 셸부터), 시작 메뉴에 subline-terminal이 생긴다. 이미 설치되어 있으면 새 버전으로
+바뀐다. 세션이 도는 데몬은 그대로 두고 다음에 새로 뜰 때 새 버전이 된다.
 
 설치하지 않고 이 폴더의 subline-terminalw.exe를 바로 열어도 된다.
 
@@ -43,7 +43,7 @@ subline-terminal $version, Windows 10 1809 이상(x64)
 "실행"). install.ps1은 설치한 프로그램에서 그 표시를 지운다.
 
 지우기: 시작 메뉴의 subline-terminal, 그 폴더, 사용자 PATH의 그 항목을 지운다. 설정은
-%USERPROFILE%\.config\subline-terminal에 있다. setup.exe로 깔았다면 설정 → 앱에서 지운다.
+%USERPROFILE%\.config\subline-terminal에 있다. setup.exe로 설치했다면 설정 → 앱에서 지운다.
 EOF
 rm -f "$root/target/$name.zip"
 # Entries named with / between folders, as unzip elsewhere expects, and in UTF-8.

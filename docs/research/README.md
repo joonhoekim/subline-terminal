@@ -2,13 +2,13 @@
 
 subline-terminal에 더할 만한 기능을 찾으려고 다른 터미널과 세션 도구 12개를 `external/`에 받아(얕은 clone, git이 따라가지 않는다) 문서와 코드를 읽었다. 이 글은 종합이고, 근거와 파일 경로는 프로젝트별 문서에 있다.
 
-여기 적힌 것은 후보일 뿐 정한 것이 아니다. 지으려면 [design.md](../design.md)에 \[잠정\]으로 적는 것부터 한다.
+여기 적힌 것은 후보일 뿐 정한 것이 아니다. 구현하려면 [design.md](../design.md)에 \[잠정\]으로 적는 것부터 한다.
 
 ## 본 것
 
 GitHub의 `terminal`·`terminal-app` 토픽에서 별이 많은 순으로 보고, 터미널 에뮬레이터이거나 세션·에이전트를 다루는 것을 골랐다. `terminal-app` 토픽은 대부분 터미널 안에서 도는 프로그램(파일 관리자, 편집기)이라 kaku만 골랐다. ghostty는 토픽이 없지만 kitty와 견주려고 넣었다. wezterm은 kaku의 바탕이라 따로 보지 않았다.
 
-| 문서 | 프로젝트 | 본 판 | 라이선스 |
+| 문서 | 프로젝트 | 커밋 | 라이선스 |
 | --- | --- | --- | --- |
 | [kaku.md](kaku.md) | tw93/Kaku | `2a416f2` | MIT |
 | [cmux.md](cmux.md) | manaflow-ai/cmux | `dd9d6548` | GPL-3.0-or-later (서버 쪽 BUSL-1.1) |
@@ -56,14 +56,14 @@ GPL·AGPL인 것(cmux, kitty, warp)은 코드를 옮기지 않고 방식만 참�
 
 ### 유지
 
-- `alacritty_terminal` 올리기: 쓰는 판은 0.26.0이다. 저장소의 HEAD에는 결합 문자가 끝없이 쌓이는 것, kitty 키보드 스택이 끝없이 늘어나는 것, PTY의 panic을 고친 것이 있다. 릴리스가 나왔는지는 확인하지 않았다([문서](windows-terminal-alacritty-tabby.md#alacritty_terminal-올리기)).
+- `alacritty_terminal` 올리기: 쓰는 버전은 0.26.0이다. 저장소의 HEAD에는 결합 문자가 끝없이 쌓이는 것, kitty 키보드 스택이 끝없이 늘어나는 것, PTY의 panic을 고친 것이 있다. 릴리스가 나왔는지는 확인하지 않았다([문서](windows-terminal-alacritty-tabby.md#alacritty_terminal-올리기)).
 - Windows: 작업 표시줄 진행률(진행률은 이미 창에 온다), OSC 9;9(cmd.exe의 폴더), `conpty.dll`·`OpenConsole.exe`를 설치물에 함께 담기.
 
 ## 설계의 결정이 먼저인 것
 
 | 무엇 | 본 곳 | 부딪히는 결정 |
 | --- | --- | --- |
-| 재부팅 뒤 되살리기 | zellij, kaku, warp, Windows Terminal, tabby, cmux, orca | "재부팅은 끝이다". 본 것 거의 모두가 한다. zellij는 세션의 배치와 앞에서 돌던 명령을 주기적으로 파일에 쓰고, 되살릴 때 명령은 멈춘 채 두고 Enter를 받은 뒤에 돌린다. 이름·폴더·명령만 되살리는 것과 스크롤백까지 디스크에 두는 것은 다른 결정이다 |
+| 재부팅 뒤 되살리기 | zellij, kaku, warp, Windows Terminal, tabby, cmux, orca | "재부팅은 끝이다". 본 것 거의 모두가 한다. zellij는 세션의 배치와 foreground에서 돌던 명령을 주기적으로 파일에 쓰고, 되살릴 때 명령은 멈춘 채 두고 Enter를 받은 뒤에 돌린다. 이름·폴더·명령만 되살리는 것과 스크롤백까지 디스크에 두는 것은 다른 결정이다 |
 | 다른 기기에서 붙기 | kaku(릴레이와 브라우저), zellij(웹 클라이언트), waveterm(끊겨도 사는 원격 세션), orca | "다른 기계에서 붙기는 필수가 아니다 \[확정\]". 필요해지면 바이트 붙기를 더하기로 했다 |
 | git worktree를 만들어 세션에 묶기 | herdr, orca | 부딪히지는 않지만 터미널이 git을 바꾸게 된다. `new --worktree BRANCH`는 CLI만으로 된다 |
 | 세션이 연 포트, PR 상태를 사이드바에 | cmux | 사이드바는 세션만 다룬다. 한 줄이 비싸다 |

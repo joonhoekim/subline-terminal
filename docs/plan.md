@@ -19,7 +19,7 @@
 - 소켓 `$XDG_STATE_HOME/subline-terminal/sock`(0700 디렉터리). 붙지 못하면 클라이언트가 데몬을 띄운다(두 번 fork, setsid).
 - 요청: 인사(버전), 목록, 새 세션(이름, 열 × 행), 붙기, 입력(바이트), 크기, 떨어지기, 끝내기, 스크롤백 줄 가져오기.
 - 알림: 목록, 화면(보이는 칸 전부, 커서, 모드), 벨, 제목, 끝남(종료 코드).
-- 완료 기준: 시험이 데몬을 띄우고, 세션을 만들어 `echo`의 출력을 화면에서 읽고, 떨어졌다 다시 붙어 같은 화면을 받고, 클라이언트가 죽어도 셸이 산다. 데몬은 `cargo test`의 통합 시험으로 확인한다.
+- 완료 기준: 테스트가 데몬을 띄우고, 세션을 만들어 `echo`의 출력을 화면에서 읽고, 떨어졌다 다시 붙어 같은 화면을 받고, 클라이언트가 죽어도 셸이 산다. 데몬은 `cargo test`의 통합 테스트로 확인한다.
 
 ## T2 창에 화면을 그린다 (2026-10-17 됨, headless subline에서 확인)
 
@@ -48,38 +48,38 @@
 - 고침(2026-10-17): 위를 보는 동안에도 창이 커서 사각형(text-input)을 알려서, 화면 키보드가 떠 있으면 subline이 창 아래 멀리 있는 커서를 보이려고 창을 들어 올렸다. 커서가 보일 때만 알린다. subline도 창 밖의 커서로는 창 아래 끝까지만 들어 올리게 고쳤다(subline 레포).
 - subline에서 본 것: 손가락의 움직임을 처음 60 ms(세 손가락 몸짓을 가르는 시간) 붙잡았다가 한 번에 보내므로, 60 ms보다 짧은 튕기기는 속도 없이 한 번의 움직임으로 온다. 기기의 튕기기는 대개 그보다 길다.
 
-## 데몬 갈아타기 (2026-10-17 됨)
+## 데몬 핫 리스타트 (2026-10-17 됨)
 
-데몬이 PTY를 쥔 채 새 바이너리로 exec한다(같은 PID, 터미널 상태는 다시 그리는 바이트로 넘긴다). 창은 다시 붙는다. `tools/install.sh`가 설치하고 갈아탄다. 프로토콜 3 전의 데몬은 갈아타지 못한다.
+데몬이 PTY를 쥔 채 새 바이너리로 exec한다(같은 PID, 터미널 상태는 다시 그리는 바이트로 넘긴다). 창은 다시 붙는다. `tools/install.sh`가 설치하고 핫 리스타트한다. 프로토콜 3 전의 데몬은 핫 리스타트하지 못한다.
 
-## T6 시험 자동화 (2026-10-17 됨)
+## T6 테스트 자동화 (2026-10-17 됨)
 
-고친 것(2026-10-17): 핀치하는 동안 글자마다 네모 테두리가 보였다. 늘려 그리면 글자 둘레의 빈 곳까지 섞는데 글자 아틀라스를 비우지 않았다. 아틀라스를 투명으로 채우고, 다 차서 다시 쓸 때도 비운다. 창 시험이 생기면 핀치 중 화면에 글자 밖의 색이 없는지 본다.
+고친 것(2026-10-17): 핀치하는 동안 글자마다 네모 테두리가 보였다. 늘려 그리면 글자 둘레의 빈 곳까지 섞는데 글자 아틀라스를 비우지 않았다. 아틀라스를 투명으로 채우고, 다 차서 다시 쓸 때도 비운다. 창 테스트가 생기면 핀치 중 화면에 글자 밖의 색이 없는지 본다.
 
-사람(2026-10-17): "테스트를 자동화할 수 있는 것도 준비하면 좋겠어." 기능(T7~)을 넣을 때마다 시험이 함께 들어가도록 이것을 먼저 한다.
+사람(2026-10-17): "테스트를 자동화할 수 있는 것도 준비하면 좋겠어." 기능(T7~)을 넣을 때마다 테스트가 함께 들어가도록 이것을 먼저 한다.
 
 | 층 | 무엇 | 어떻게 |
 | --- | --- | --- |
 | 단위 | 키 인코딩, 선택, 스크롤 물리, 설정, 고르기, 덤프 | 있다. 기능마다 더한다 |
-| 데몬 | 세션, 화면, 스크롤백, 갈아타기, 앱에 답하기(색 질의, OSC 52 등) | 있다(`crates/daemon/tests`). 바이트를 보내고 화면이나 답을 본다 |
+| 데몬 | 세션, 화면, 스크롤백, 핫 리스타트, 앱에 답하기(색 질의, OSC 52 등) | 있다(`crates/daemon/tests`). 바이트를 보내고 화면이나 답을 본다 |
 | 창 | 진짜 창을 headless subline(`--gpu`)에 띄우고 진짜 입력으로 몬다 | 새로: `crates/terminal/tests` |
 | 성능 | 큰 출력(`cat` 수십 MB)의 처리량, 키에서 화면까지의 지연 | 나중에 `tools/bench.sh` |
 
-창 시험의 장치:
-- **띄우기**: 시험마다 제 런타임 폴더, 홈, 설정, 데몬 소켓으로 `subline --headless --gpu`와 데몬과 창을 띄운다(`tools/shot.sh`의 것을 Rust로). subline 바이너리는 `$SUBLINE`, 없으면 `~/git/subline/target/release/subline`, 그것도 없으면 시험을 건너뛴다.
-- **입력**: subline의 IPC(유닉스 소켓의 JSON 줄)로 키(`Key`), 포인터(`PointerMotion`·`PointerButton`·`PointerAxis`), 터치(`Replay`로 합성한 궤적: 탭, 끌기, 던지기, 길게 누르기, 핀치). subline 크레이트에 기대지 않고 JSON을 직접 쓴다.
-- **보기**: 창이 시험용 소켓(`$SUBLINE_TERMINAL_PROBE`)으로 제 상태를 내놓는다: 그린 화면의 글자, 스크롤 위치, 확대와 옮김, 선택과 그 글, 고르기 화면, 제목, 글꼴 크기, 마지막으로 클립보드에 둔 것. 픽셀 비교는 글꼴에 흔들리므로 쓰지 않고, 그리기 경로는 스크린샷 한 장이 비어 있지 않은지만 본다.
+창 테스트의 하네스:
+- **띄우기**: 테스트마다 제 런타임 폴더, 홈, 설정, 데몬 소켓으로 `subline --headless --gpu`와 데몬과 창을 띄운다(`tools/shot.sh`의 것을 Rust로). subline 바이너리는 `$SUBLINE`, 없으면 `~/git/subline/target/release/subline`, 그것도 없으면 테스트를 건너뛴다.
+- **입력**: subline의 IPC(유닉스 소켓의 JSON 줄)로 키(`Key`), 포인터(`PointerMotion`·`PointerButton`·`PointerAxis`), 터치(`Replay`로 합성한 궤적: 탭, 끌기, 던지기, 길게 누르기, 핀치). subline 크레이트에 의존하지 않고 JSON을 직접 쓴다.
+- **보기**: 창이 테스트용 소켓(`$SUBLINE_TERMINAL_PROBE`)으로 제 상태를 내놓는다: 그린 화면의 글자, 스크롤 위치, 확대와 옮김, 선택과 그 글, 고르기 화면, 제목, 글꼴 크기, 마지막으로 클립보드에 둔 것. 픽셀 비교는 글꼴에 흔들리므로 쓰지 않고, 그리기 경로는 스크린샷 한 장이 비어 있지 않은지만 본다.
 - **클립보드**: headless subline 안에서 `wl-copy`·`wl-paste`(있으면)로 넣고 읽는다.
 - **기다리기**: 고정 시간을 자지 않고 상태가 기대한 값이 될 때까지 짧게 묻는다(10초 넘으면 실패).
 
-됨(2026-10-17): `crates/terminal/tests/window.rs`와 장치 `tests/rig`. 시험 하나가 1초 안팎, 모두 10초쯤(한 번에 하나씩: GPU 컴포지터 여럿이 같이 돌면 시간이 뜻을 잃는다). 알게 된 것:
-- 시험의 subline은 `keyboard.input_method = "external"`로 둔다. 기본(내장 한글)은 영문 키를 한글로 조합한다.
+됨(2026-10-17): `crates/terminal/tests/window.rs`와 하네스 `tests/rig`. 테스트 하나가 1초 안팎, 모두 10초쯤(한 번에 하나씩: GPU 컴포지터 여럿이 같이 돌면 시간이 뜻을 잃는다). 알게 된 것:
+- 테스트의 subline은 `keyboard.input_method = "external"`로 둔다. 기본(내장 한글)은 영문 키를 한글로 조합한다.
 - 창이 화면의 어디 있는지는 subline이 알려 주지 않아서(타일은 칸 안의 자리), 포인터를 창 가운데로 옮기고 창이 본 자리로 잰다.
 - 터치 재생은 이벤트를 한꺼번에 보낸다. 그래서 스크롤의 속도는 벽시계가 아니라 Wayland 이벤트의 시각으로 잰다(기기에서도 그게 맞다). 길게 누르기는 내리기와 움직이기를 두 번에 나눠 재생한다.
 - 쏟아지는 출력(`yes`) 중 Ctrl+C에서 프롬프트까지: 1200×800에서 96 ms, 2560×1600 배율 2에서 63 ms. 데몬은 이미 밀린 화면을 버리고(클라이언트마다 마지막 것만), 창은 프레임마다 한 번 그린다. 기기에서 늦었던 것(피드백 2)은 여기서 재현되지 않는다.
 - 핀치 중 글자 둘레의 네모는 픽셀로 보지 않는다(글꼴에 흔들린다). 핀치 중 스크린샷이 그려졌는지만 본다.
 
-처음 옮길 시험(모두 자동화함): 친 글이 세션에 가고 화면에 나온다, 휠과 던진 손가락이 스크롤하고 끝에서 돌아온다, 위를 보는 동안 출력이 와도 보던 줄이 그대로다, 길게 눌러 끌면 선택되고 놓으면 클립보드에 간다, 붙여넣기가 괄호에 싸여 간다, 핀치가 확대하고 두 번 탭이 돌아온다, 고르기 화면에서 탭으로 붙는다, 창을 닫으면 떨어지고 다시 열어 붙는다, 데몬 갈아타기 뒤에 창이 다시 붙는다.
+처음 옮길 테스트(모두 자동화함): 친 글이 세션에 가고 화면에 나온다, 휠과 던진 손가락이 스크롤하고 끝에서 돌아온다, 위를 보는 동안 출력이 와도 보던 줄이 그대로다, 길게 눌러 끌면 선택되고 놓으면 클립보드에 간다, 붙여넣기가 괄호에 싸여 간다, 핀치가 확대하고 두 번 탭이 돌아온다, 고르기 화면에서 탭으로 붙는다, 창을 닫으면 떨어지고 다시 열어 붙는다, 데몬 핫 리스타트 뒤에 창이 다시 붙는다.
 
 ## T7 설정과 단축키 (2026-10-17 됨)
 
@@ -118,11 +118,11 @@ Ctrl+글자는 앱의 것이라(셸의 Ctrl+N은 다음 명령, vim의 Ctrl+N은
 
 ## T8 앱이 기대하는 것 (Claude Code 먼저) (2026-10-17 됨)
 
-됨(프로토콜 4): kitty 키보드 프로토콜(데몬의 `alacritty_terminal`이 켜기·끄기·질의를 받고, 창이 플래그 1·2·8로 키를 쓴다: Shift+Enter는 `CSI 13;2u`), 창이 붙을 때와 설정이 바뀔 때 색을 데몬에 넘겨 OSC 10/11/4 질의에 답한다(앱이 OSC 4로 바꾼 색은 그 색으로), 커서 위치(CSI 6n)·장치 속성(CSI c)은 원래 답했다, OSC 52는 창의 클립보드로, OSC 9(iTerm2)·777(`notify`)·99(kitty) 알림과 벨은 창에 포커스가 없을 때 `notify-send`로(데몬이 PTY 출력에서 직접 골라낸다: 해석기는 이것들을 버린다), 포커스 이벤트(CSI ?1004), 커서 깜박임(530 ms, 입력하면 켜진 채로 다시), 밑줄 색(SGR 58). 갈아타기 덤프가 kitty 모드와 밑줄 색을 넘긴다.
+됨(프로토콜 4): kitty 키보드 프로토콜(데몬의 `alacritty_terminal`이 켜기·끄기·질의를 받고, 창이 플래그 1·2·8로 키를 쓴다: Shift+Enter는 `CSI 13;2u`), 창이 붙을 때와 설정이 바뀔 때 색을 데몬에 넘겨 OSC 10/11/4 질의에 답한다(앱이 OSC 4로 바꾼 색은 그 색으로), 커서 위치(CSI 6n)·장치 속성(CSI c)은 원래 답했다, OSC 52는 창의 클립보드로, OSC 9(iTerm2)·777(`notify`)·99(kitty) 알림과 벨은 창에 포커스가 없을 때 `notify-send`로(데몬이 PTY 출력에서 직접 골라낸다: 해석기는 이것들을 버린다), 포커스 이벤트(CSI ?1004), 커서 깜박임(530 ms, 입력하면 켜진 채로 다시), 밑줄 색(SGR 58). 핫 리스타트 덤프가 kitty 모드와 밑줄 색을 넘긴다.
 
 \[잠정\]으로 둔 것: 앱이 클립보드를 읽는 OSC 52는 답하지 않는다(보안). kitty의 플래그 4(다른 배열의 키)와 16(함께 보낼 글)은 보내지 않는다. 알림은 창에 키보드 포커스가 없을 때만.
 
-갈아타기: 판이 다른 데몬끼리 넘기는 것을 시험한다(`OLD_BUILD=옛 release 폴더 cargo test ... older`). 데몬은 이미 그 바이너리면 갈아타기를 거절한다(옛 창이 다시 붙으며 거듭 시키던 것). 창은 데몬이 떠났을 때 제 바이너리가 새로 깔렸으면 그것으로 exec해 같은 세션에 다시 붙는다(이 판부터. 프로토콜 3의 창은 못 하므로, 이번 설치 때 열려 있던 창은 10초 뒤 닫히고 세션은 산다).
+핫 리스타트: 버전이 다른 데몬끼리 넘기는 것을 테스트한다(`OLD_BUILD=옛 release 폴더 cargo test ... older`). 데몬은 이미 그 바이너리면 핫 리스타트를 거절한다(옛 창이 다시 붙으며 거듭 시키던 것). 창은 데몬이 떠났을 때 제 바이너리가 새로 설치되었으면 그것으로 exec해 같은 세션에 다시 붙는다(이 버전부터. 프로토콜 3의 창은 못 하므로, 이번 설치 때 열려 있던 창은 10초 뒤 닫히고 세션은 산다).
 
 - **키 프로토콜**: kitty 키보드 프로토콜(앱이 켜면). Claude Code의 Shift+Enter(줄 바꿈) 같은, 지금은 Enter와 구별되지 않는 키들.
 - **앱의 질문에 답하기**: 배경·글자·팔레트 색 질의(OSC 10/11/4, 앱이 밝은지 어두운지 고른다. 지금은 답이 없어 앱이 기다린다), 커서 위치와 장치 속성. 창의 색을 데몬이 알아야 하므로 붙을 때 색을 넘긴다.
@@ -136,7 +136,7 @@ Ctrl+글자는 앱의 것이라(셸의 Ctrl+N은 다음 명령, vim의 Ctrl+N은
 
 ~~\[잠정\]: 길게 눌러 놓으면 링크가 열리고 복사는 되지 않는다.~~ 길게 누른 뒤의 메뉴로 바뀌었다(아래). 링크는 마우스를 올려도 따로 표시하지 않는다.
 
-길게 누른 뒤의 메뉴(2026-10-18, 사람: "터치디스플레이의 동작을 결정하는 부분이라 좀 고민되네. 컨텍스트 메뉴를 제공하는게 가장 깔끔한 답이 아닐까 싶어."): 길게 눌러(끌어) 고른 뒤 놓으면 바로 복사하던 것을 그만두고, 놓은 자리 위에(자리가 없으면 아래에) 단추 한 줄을 띄운다: [링크 열기](링크를 누른 채 움직이지 않았을 때), [복사](고른 것이 있을 때), [붙여넣기], [새 창]. 단추를 누르면 그것을 하고 메뉴와 선택이 사라진다. 다른 데를 누르거나, 키를 치거나, 휠을 굴리면 메뉴만 닫힌다(그 누름은 다른 일을 하지 않는다). 고른 것은 놓을 때 주 선택(primary)이 된다. 마우스는 오른쪽 단추가 같은 메뉴를 띄운다(앱이 마우스를 원하면 앱에 가고, Shift+오른쪽은 늘 메뉴). \[잠정\]: 단추 모양(평평한 칸, 손가락 높이 40 px 이상), 고른 것 없이 길게 누를 수는 없어(누르면 낱말이 골라진다) [복사]는 거의 늘 있다. 오른쪽 클릭은 창 시험이 없다(subline IPC의 포인터 단추가 왼쪽뿐).
+길게 누른 뒤의 메뉴(2026-10-18, 사람: "터치디스플레이의 동작을 결정하는 부분이라 좀 고민되네. 컨텍스트 메뉴를 제공하는게 가장 깔끔한 답이 아닐까 싶어."): 길게 눌러(끌어) 고른 뒤 놓으면 바로 복사하던 것을 그만두고, 놓은 자리 위에(자리가 없으면 아래에) 단추 한 줄을 띄운다: [링크 열기](링크를 누른 채 움직이지 않았을 때), [복사](고른 것이 있을 때), [붙여넣기], [새 창]. 단추를 누르면 그것을 하고 메뉴와 선택이 사라진다. 다른 데를 누르거나, 키를 치거나, 휠을 굴리면 메뉴만 닫힌다(그 누름은 다른 일을 하지 않는다). 고른 것은 놓을 때 주 선택(primary)이 된다. 마우스는 오른쪽 단추가 같은 메뉴를 띄운다(앱이 마우스를 원하면 앱에 가고, Shift+오른쪽은 늘 메뉴). \[잠정\]: 단추 모양(평평한 칸, 손가락 높이 40 px 이상), 고른 것 없이 길게 누를 수는 없어(누르면 낱말이 골라진다) [복사]는 거의 늘 있다. 오른쪽 클릭은 창 테스트가 없다(subline IPC의 포인터 단추가 왼쪽뿐).
 
 - 마우스를 쓰는 앱(vim, htop, less)에 클릭·끌기·휠을 보낸다(SGR). Shift를 누르면 터미널의 선택. 터치(2026-10-17 사람: "권고대로 넣어두고"): 앱이 마우스를 원하면 탭은 클릭으로, 끌기는 휠로 앱에 보내고, 길게 누르기는 늘 터미널의 선택이다. 두 손가락은 늘 확대.
 - 주 선택(primary)과 가운데 클릭 붙여넣기.
@@ -145,7 +145,7 @@ Ctrl+글자는 앱의 것이라(셸의 Ctrl+N은 다음 명령, vim의 Ctrl+N은
 
 ## T10 찾기와 명령 단위 (2026-10-17 됨)
 
-됨(프로토콜 6): Ctrl+Shift+F는 오른쪽 위에 찾기 줄을 띄우고, 치는 대로 데몬이 히스토리와 화면 전체에서 찾는다(작은 글자만이면 대소문자를 가리지 않는다, 줄마다, 정규식은 아님). 찾은 것은 칠하고 지금 것은 커서 색으로, Enter는 위로(더 오래된 것), Shift+Enter는 아래로, Esc는 닫기. OSC 133: 데몬이 PTY 출력에서 `133;A`부터 `B`(또는 줄 끝)까지를 우리만의 OSC 8 링크로 바꿔 넣어, 프롬프트 칸이 스크롤백·줄 재배치·갈아타기에서 그 표시를 지닌다(창에는 링크로 보이지 않는다). Ctrl+Shift+Z·X는 화면 위쪽 너머의 프롬프트·그 아래의 프롬프트를 화면 맨 위로 가져온다. Ctrl+Shift+Y는 화면에 보이는 마지막 명령의 출력을 복사한다(\[잠정\]: 계획의 "한 명령의 출력만 고르기"를 복사로 했다. 화면을 넘는 출력도 통째로). OSC 7(없으면 셸의 `/proc/PID/cwd`): Ctrl+Shift+N의 새 창이 그 폴더에서 열린다. bash는 스스로 133과 7을 내지 않으므로 `eval "$(subline-terminal shell-integration bash)"`를 `.bashrc`에 둔다(PTY의 `TERM_PROGRAM=subline-terminal`일 때만 PS1과 PROMPT_COMMAND에 더한다).
+됨(프로토콜 6): Ctrl+Shift+F는 오른쪽 위에 찾기 줄을 띄우고, 치는 대로 데몬이 히스토리와 화면 전체에서 찾는다(작은 글자만이면 대소문자를 가리지 않는다, 줄마다, 정규식은 아님). 찾은 것은 칠하고 지금 것은 커서 색으로, Enter는 위로(더 오래된 것), Shift+Enter는 아래로, Esc는 닫기. OSC 133: 데몬이 PTY 출력에서 `133;A`부터 `B`(또는 줄 끝)까지를 우리만의 OSC 8 링크로 바꿔 넣어, 프롬프트 칸이 스크롤백·줄 재배치·핫 리스타트에서 그 표시를 지닌다(창에는 링크로 보이지 않는다). Ctrl+Shift+Z·X는 화면 위쪽 너머의 프롬프트·그 아래의 프롬프트를 화면 맨 위로 가져온다. Ctrl+Shift+Y는 화면에 보이는 마지막 명령의 출력을 복사한다(\[잠정\]: 계획의 "한 명령의 출력만 고르기"를 복사로 했다. 화면을 넘는 출력도 통째로). OSC 7(없으면 셸의 `/proc/PID/cwd`): Ctrl+Shift+N의 새 창이 그 폴더에서 열린다. bash는 스스로 133과 7을 내지 않으므로 `eval "$(subline-terminal shell-integration bash)"`를 `.bashrc`에 둔다(PTY의 `TERM_PROGRAM=subline-terminal`일 때만 PS1과 PROMPT_COMMAND에 더한다).
 
 - 스크롤백 찾기(Ctrl+Shift+F): 데몬이 히스토리에서 찾고 창은 결과로 옮겨 칠한다.
 - OSC 133(셸이 알려 주는 프롬프트와 출력의 경계): 이전·다음 명령으로 뛰기, 한 명령의 출력만 고르기.
@@ -155,7 +155,7 @@ Ctrl+글자는 앱의 것이라(셸의 Ctrl+N은 다음 명령, vim의 Ctrl+N은
 ## T11 다듬기 (2026-10-17 됨)
 
 - 상자 그리기와 powerline 글자를 글꼴 대신 칸에 맞춰 직접 그린다(이음매 없이). 됨(2026-10-17): U+2500–257F(가는·굵은·겹선, 점선, 둥근 모서리는 각진 것으로, 대각선), U+2580–259F(블록, 8분의 1, 음영, 사분면), powerline U+E0B0–E0B4·E0B6·E0B8–E0BE(삼각형, 꺾쇠, 반원)를 사각형과 삼각형으로 그린다.
-- 분수 배율(wp_fractional_scale, viewporter): 1.25·1.5 배율 기계. 됨(2026-10-17): 컴포지터가 주면 버퍼 배율 1로 그 배율의 픽셀에 그리고 viewport로 창 크기에 맞춘다(창 시험 `a_fractional_scale_*`, 1.5배).
+- 분수 배율(wp_fractional_scale, viewporter): 1.25·1.5 배율 기계. 됨(2026-10-17): 컴포지터가 주면 버퍼 배율 1로 그 배율의 픽셀에 그리고 viewport로 창 크기에 맞춘다(창 테스트 `a_fractional_scale_*`, 1.5배).
 - 배경 투명도, 줄 높이와 여백. 됨(2026-10-17): `window.opacity`(기본 배경만, 버퍼는 알파를 곱한 색), `line_height`(글자 크기의 배수, 기본 1.3), `window.padding`(논리 픽셀, 기본 8). 파일을 고치면 열린 창이 따른다.
 - 화면을 바뀐 줄만 보내기. 됨(2026-10-17, 프로토콜 7): 데몬의 클라이언트별 writer가 마지막으로 보낸 화면과 견주어, 크기·위의 줄·링크 표가 같으면 바뀐 줄만 보낸다(`Notice::Rows`). 다른 세션에 붙으면 처음 것은 통째로.
 
@@ -169,11 +169,11 @@ headless로 돌려 본 것(2026-10-17): 무작위 바이트와 2만 줄을 견�
 
 | # | 상황 | 피드백 | 판단과 할 일 |
 | --- | --- | --- | --- |
-| 1 | 확대한 채 옮기기 | "관성 패닝이 확대한 상태에선 동작하지 않아." | 고침(2026-10-17): 옮김도 스크롤처럼 가로·세로로 따로 관성과 끝의 저항·스프링을 가진다(창 시험 `a_zoomed_page_thrown_*`). 기기에서 다시 본다 |
-| 2 | flood | "ctrl + C 나 ctrl + Z 로 바로 탈출하는 건 안되네. 출력은 매우 빠르게 갱신되는 것처럼 보여." | headless에서 재 보니 Ctrl+C는 `yes`든 `timeout 5 yes`든 1초 안에 멈춘다. Ctrl+Z가 안 먹은 것은 스크립트 탓: `timeout`이 `yes`를 따로 떼어 둬서 터미널의 신호가 닿지 않았다(`--foreground`로 고침). T6의 시험이 쏟아지는 중 Ctrl+C에서 프롬프트까지를 잰다: 63~96 ms(창 시험 `ctrl_c_stops_a_flood_soon*`). 기기에서 `tools/try.sh flood`를 다시 봐야 한다 |
+| 1 | 확대한 채 옮기기 | "관성 패닝이 확대한 상태에선 동작하지 않아." | 고침(2026-10-17): 옮김도 스크롤처럼 가로·세로로 따로 관성과 끝의 저항·스프링을 가진다(창 테스트 `a_zoomed_page_thrown_*`). 기기에서 다시 본다 |
+| 2 | flood | "ctrl + C 나 ctrl + Z 로 바로 탈출하는 건 안되네. 출력은 매우 빠르게 갱신되는 것처럼 보여." | headless에서 재 보니 Ctrl+C는 `yes`든 `timeout 5 yes`든 1초 안에 멈춘다. Ctrl+Z가 안 먹은 것은 스크립트 탓: `timeout`이 `yes`를 따로 떼어 둬서 터미널의 신호가 닿지 않았다(`--foreground`로 고침). T6의 테스트가 쏟아지는 중 Ctrl+C에서 프롬프트까지를 잰다: 63~96 ms(창 테스트 `ctrl_c_stops_a_flood_soon*`). 기기에서 `tools/try.sh flood`를 다시 봐야 한다 |
 | 3 | stream | "화면이 위로 올려두면 그대로 잘 있어." | 됨 |
-| 14 | stream (T6~T11 뒤) | "스트림시 고정은 안되는 걸로 보여." | 히스토리(1만 줄)가 다 찬 뒤에는 히스토리가 늘지 않아 데몬이 밀린 줄을 못 셌다. 데몬이 grid의 display offset을 1에 세워 두고 늘어난 만큼을 밀린 줄로 센다(2026-10-17 고침, 창 시험 `output_while_looking_back_with_the_history_full_*`) |
-| 15 | 새 출력 표시 | "진짜 새 출력이 아니어도 스크롤링하다보면 그게 뜨는 것 같아. 버그인가?" | 버그였다: 스크롤하는 동안 앞선 요청(더 위쪽)의 화면이 늦게 오면, 창이 그것을 "새 출력이 보던 자리를 밀어 올렸다"로 읽고 표시를 띄우고 그만큼 튀었다. 데몬이 새 출력으로 밀어 올린 줄 수를 화면에 실어 보낸다(프로토콜 8, `Screen.scrolled`, 합쳐 버린 화면의 것도 더해서). 창 시험 `scrolling_about_without_output_*` |
+| 14 | stream (T6~T11 뒤) | "스트림시 고정은 안되는 걸로 보여." | 히스토리(1만 줄)가 다 찬 뒤에는 히스토리가 늘지 않아 데몬이 밀린 줄을 못 셌다. 데몬이 grid의 display offset을 1에 세워 두고 늘어난 만큼을 밀린 줄로 센다(2026-10-17 고침, 창 테스트 `output_while_looking_back_with_the_history_full_*`) |
+| 15 | 새 출력 표시 | "진짜 새 출력이 아니어도 스크롤링하다보면 그게 뜨는 것 같아. 버그인가?" | 버그였다: 스크롤하는 동안 앞선 요청(더 위쪽)의 화면이 늦게 오면, 창이 그것을 "새 출력이 보던 자리를 밀어 올렸다"로 읽고 표시를 띄우고 그만큼 튀었다. 데몬이 새 출력으로 밀어 올린 줄 수를 화면에 실어 보낸다(프로토콜 8, `Screen.scrolled`, 합쳐 버린 화면의 것도 더해서). 창 테스트 `scrolling_about_without_output_*` |
 | 4 | burst | 이상 없음 | 됨 |
 | 5 | colors | "아름답게 잘 보이는 거 같아." | 됨 |
 | 6~8 | attrs, unicode, wrap | 문제 없음 | 됨 |
@@ -196,7 +196,7 @@ headless로 돌려 본 것(2026-10-17): 무작위 바이트와 2만 줄을 견�
 
 ## 세션의 환경 (2026-10-18 됨)
 
-사람(2026-10-18): 이 터미널에서 Claude Code를 띄우면 "Transcript saving is off - inherited CLAUDE_CODE_CHILD_SESSION marker"가 나왔다. 데몬을 처음 띄운 것이 Claude Code의 Bash 도구 안이라 그 환경(`CLAUDE_CODE_CHILD_SESSION` 등)을 지녔고, 갈아타기가 환경을 그대로 넘기고, 세션마다 그것을 물려받았다. SSH 셸에서 처음 뜬 데몬도 같은 꼴이 된다(`SSH_*`가 화면의 세션에). 막을지 묻자 "하자."
+사람(2026-10-18): 이 터미널에서 Claude Code를 띄우면 "Transcript saving is off - inherited CLAUDE_CODE_CHILD_SESSION marker"가 나왔다. 데몬을 처음 띄운 것이 Claude Code의 Bash 도구 안이라 그 환경(`CLAUDE_CODE_CHILD_SESSION` 등)을 지녔고, 핫 리스타트가 환경을 그대로 넘기고, 세션마다 그것을 물려받았다. SSH 셸에서 처음 뜬 데몬도 같은 꼴이 된다(`SSH_*`가 화면의 세션에). 막을지 묻자 "하자."
 
 됨(프로토콜 11): 클라이언트가 버전을 맞춘 뒤 제 환경을 알리고(`Request::Environment`), 데몬은 그 클라이언트가 만드는 세션을 그 환경으로 띄운다(SHELL도 거기서). 터미널의 변수(TERM, TERM_PROGRAM, SUBLINE_TERMINAL_*)는 그 위에 얹는다. 알리지 않은 클라이언트의 세션은 전처럼 데몬의 환경. 데스크톱에서 연 창의 세션은 데스크톱의 환경을, Claude Code 안에서 연 창의 세션은 그것을 지닌다. 이미 돌던 세션은 그대로다.
 
@@ -204,7 +204,7 @@ headless로 돌려 본 것(2026-10-17): 무작위 바이트와 2만 줄을 견�
 
 사람(2026-10-18): "다국어 지원을 하고싶어. 지금은 한국어가 하드코딩 되어 있어."
 
-됨: 터미널의 화면(세션 목록, 설정, 메뉴, 찾기 줄, 새 출력 배지, 벨 알림)의 말을 `lang.rs`의 언어별 표로 옮겼다(한국어·English·日本語, 표는 구조체라 한 언어에 하나라도 빠지면 빌드가 안 된다). 설정 `language`: auto(기본, `LC_ALL`→`LC_MESSAGES`→`LANG`의 앞 두 글자: ko·ja, 그 밖은 영어)·ko·en·ja, 바꾸면 열린 창이 곧 따른다. 창 시험은 `language = "ko"`로 돈다. 고르기가 셋을 넘는 설정은 돌려 가며 고르지 않고 테마처럼 목록에서 고른다(사람: "3개 초과하는 선택 대상들은 순환식이 아니라, 테마처럼 리스트에서 선택하게 하자. 언어는 ... 리스트에서 선택하게 하는게 좋아보여."). Enter가 목록을 열고 ←→는 그대로 하나씩 넘긴다. 언어 목록은 언어마다 제 말로 쓴 화면의 낱말을 보이고, auto에는 지금 환경이 고르는 언어가 붙는다. \[잠정\]: 설정의 설명(스키마의 about, 키의 설명)과 CLI의 말은 영어 그대로다(스키마가 문서이기도 해서). 이 태블릿의 `LANG`이 en_US라 주인의 설정 파일에 `language = "ko"`를 넣어 두었다.
+됨: 터미널의 화면(세션 목록, 설정, 메뉴, 찾기 줄, 새 출력 배지, 벨 알림)의 말을 `lang.rs`의 언어별 표로 옮겼다(한국어·English·日本語, 표는 구조체라 한 언어에 하나라도 빠지면 빌드가 안 된다). 설정 `language`: auto(기본, `LC_ALL`→`LC_MESSAGES`→`LANG`의 앞 두 글자: ko·ja, 그 밖은 영어)·ko·en·ja, 바꾸면 열린 창이 곧 따른다. 창 테스트는 `language = "ko"`로 돈다. 고르기가 셋을 넘는 설정은 돌려 가며 고르지 않고 테마처럼 목록에서 고른다(사람: "3개 초과하는 선택 대상들은 순환식이 아니라, 테마처럼 리스트에서 선택하게 하자. 언어는 ... 리스트에서 선택하게 하는게 좋아보여."). Enter가 목록을 열고 ←→는 그대로 하나씩 넘긴다. 언어 목록은 언어마다 제 말로 쓴 화면의 낱말을 보이고, auto에는 지금 환경이 고르는 언어가 붙는다. \[잠정\]: 설정의 설명(스키마의 about, 키의 설명)과 CLI의 말은 영어 그대로다(스키마가 문서이기도 해서). 이 태블릿의 `LANG`이 en_US라 주인의 설정 파일에 `language = "ko"`를 넣어 두었다.
 
 ## 터미널의 색 테마 (2026-10-18 됨)
 
@@ -224,7 +224,7 @@ headless로 돌려 본 것(2026-10-17): 무작위 바이트와 2만 줄을 견�
 
 ## 세션 목록을 세션 위에 (2026-10-17 됨)
 
-이 절의 창 위를 덮는 목록은 2026-10-20 [사이드바](#세션-매니저를-사이드바로-2026-10-20)로 바뀐다. 아래는 그때까지의 내력이다.
+이 절의 창 위를 덮는 목록은 2026-10-20 [사이드바](#세션-매니저를-사이드바로-2026-10-20)로 바뀐다. 아래는 그때까지의 경위다.
 
 사람(2026-10-17): 세션 목록으로 돌아가고 고르는 GUI를 단축키와 함께. 어디에 둘지(A 터미널 창 안, B subline 셸, C 따로 된 앱)에서 "A+B가 끌려. 일단 A부터 가보자." 고르면 "기본값은 기존 창을 바꿈. shift를 누르고 들어간다거나, 혹은 특정 버튼을 통해서 (터치 지원) 새 창 열기도", 미리보기는 "일단 제목만 있어도 돼.", 단축키는 "list = ctrl shift l".
 
@@ -246,7 +246,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 
 ## 세션 매니저를 사이드바로 (2026-10-20)
 
-설계는 [design.md](design.md#세션-매니저-사이드바-2026-10-20). 브랜치 `sidebar-manager`에서 하고, 사람이 써 본 뒤 고친다. 네 갈래(코드 구조, 쓰는 흐름, 데몬과 여러 창, 문서·시험·플랫폼)로 나눠 검토한 것을 따른다.
+설계는 [design.md](design.md#세션-매니저-사이드바-2026-10-20). 브랜치 `sidebar-manager`에서 하고, 사람이 써 본 뒤 고친다. 네 갈래(코드 구조, 쓰는 흐름, 데몬과 여러 창, 문서·테스트·플랫폼)로 나눠 검토한 것을 따른다.
 
 1. 문서: design.md의 원칙과 시작, 이 계획.
 2. 지금 사이드바의 틈: 긴 줄의 가로 스크롤과 막대, 확대한 화면을 끌 수 있는 범위, 입력기의 자리와 조합 중인 글, 목록 위의 휠.
@@ -254,13 +254,13 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 4. 설정을 창 전체의 페이지로, 목록에서 뗀다.
 5. 사이드바가 세션 매니저: 시작(최근 또는 새), 끝난 세션의 막대, 접기 단추, 좁은 창의 덮는 목록, 세션 사이의 키.
 6. 미리보기(`Peek`).
-7. 창 위를 덮던 목록과 그 미리보기 칸, 가운데 줄 끌기를 지우고, 시험을 다시 쓴다. 옛 이름(`pick`, `keys.pick-session`, `sessions.split`)은 조용히 받는다.
+7. 창 위를 덮던 목록과 그 미리보기 칸, 가운데 줄 끌기를 지우고, 테스트를 다시 쓴다. 옛 이름(`pick`, `keys.pick-session`, `sessions.split`)은 조용히 받는다.
 8. 사이드바의 너비를 끌어서.
 9. 프로토콜 14: 목록 구독, `used_ms`, 안 본 출력과 벨, 크기의 주인(마지막으로 쓴 창).
 
-됨(프로토콜 14): `Subscribe`로 데몬이 목록을 바뀔 때마다 보낸다(만들기, 끝남, 이름, 제목, 붙고 떨어짐, 아무 창도 보지 않은 출력, 벨, 출력이 이어지면 5초에 한 번). 창은 더 묻지 않는다. `SessionInfo`에 `used_ms`(붙거나 치거나 키를 받은 때), `unseen`, `bell`: 목록에 `•`(안 본 출력)과 `!`(벨), 시작할 때 고르는 "최근"은 `used_ms`. `Focus(bool)`와 입력이 세션의 주인(크기를 정하고 벨·알림·클립보드를 받는 창)을 정한다. 주인이 떨어지면 남은 창의 크기로. 아무 창도 보지 않는 세션의 알림은 `Elsewhere`로 구독한 창에 가고, 창은 제 포커스와 상관없이 띄운다. 갈아타기의 상태는 끝에 `extras`를 덧붙이고, 옛 데몬의 상태(그것이 없는)도 읽는다. 옛 판에서 갈아타는 창 시험(`older`)은 태블릿에서 돌린다.
+됨(프로토콜 14): `Subscribe`로 데몬이 목록을 바뀔 때마다 보낸다(만들기, 끝남, 이름, 제목, 붙고 떨어짐, 아무 창도 보지 않은 출력, 벨, 출력이 이어지면 5초에 한 번). 창은 더 묻지 않는다. `SessionInfo`에 `used_ms`(붙거나 치거나 키를 받은 때), `unseen`, `bell`: 목록에 `•`(안 본 출력)과 `!`(벨), 시작할 때 고르는 "최근"은 `used_ms`. `Focus(bool)`와 입력이 세션의 주인(크기를 정하고 벨·알림·클립보드를 받는 창)을 정한다. 주인이 떨어지면 남은 창의 크기로. 아무 창도 보지 않는 세션의 알림은 `Elsewhere`로 구독한 창에 가고, 창은 제 포커스와 상관없이 띄운다. 핫 리스타트의 상태는 끝에 `extras`를 덧붙이고, 옛 데몬의 상태(그것이 없는)도 읽는다. 이전 버전에서 핫 리스타트하는 창 테스트(`older`)는 태블릿에서 돌린다.
 
-태블릿에서 할 것: 창 시험 중 창 위의 목록에 기대던 여덟(`the_picker_attaches_on_a_tap`, `ctrl_shift_r_renames_the_session`, `ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once`, `the_language_set_changes_the_words_at_once`, `the_list_over_a_session_switches_this_window_or_opens_another`, `the_lists_buttons_open_a_window_and_end_a_session_asked_twice`, `ctrl_d_twice_ends_every_other_session`, `a_name_taken_stays_as_typed_to_be_mended`)은 `#[ignore]`로 두었다(맥에서는 창 시험이 돌지 않고 태블릿에 닿지 않았다). 탐침의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다. 장치(`tests/rig`)는 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를 넣어 다른 시험의 칸 좌표를 지킨다.
+태블릿에서 할 것: 창 테스트 중 창 위의 목록에 의존하던 여덟(`the_picker_attaches_on_a_tap`, `ctrl_shift_r_renames_the_session`, `ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once`, `the_language_set_changes_the_words_at_once`, `the_list_over_a_session_switches_this_window_or_opens_another`, `the_lists_buttons_open_a_window_and_end_a_session_asked_twice`, `ctrl_d_twice_ends_every_other_session`, `a_name_taken_stays_as_typed_to_be_mended`)은 `#[ignore]`로 두었다(맥에서는 창 테스트가 돌지 않고 태블릿에 닿지 않았다). 탐침의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다. 하네스(`tests/rig`)는 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를 넣어 다른 테스트의 칸 좌표를 지킨다.
 
 ## 설정을 목록 화면의 탭으로 (2026-10-18 됨)
 
@@ -272,7 +272,7 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 
 사람(2026-10-18): starship, powerlevel10k 같은 것을 "기본값으로는 그런 걸 별로 셋업하지 않아도 설정에서 바로 바꿔가며". 무엇을 쓰는지 알아내 비키게 하는 것은 "예외가 많아서 ... 화이트리스트를 관리하지 않고": 감지 없이 설정이 정한다(`prompt.theme`: 테마 이름, 또는 `shell`이면 bash가 스스로 만든 것 그대로, starship 포함). "기본으로 켠다", "일단은 bash 부터만. zsh / fish는 나중으로."
 
-됨: 데몬이 bash를 `--rcfile`(소켓 옆의 `bash-rc`: 사용자의 `~/.bashrc`, 그다음 `proto::BASH`)로 띄운다. `.bashrc`는 건드리지 않는다. 통합이 OSC 133·7을 내고(Ctrl+Shift+Z·X·Y와 새 창의 폴더가 그대로 돈다), 프롬프트마다 `subline-terminal prompt --status N --duration MS`가 테마로 PS1을 쓴다(빈 것이면 bash의 것). 걸린 시간은 PS0의 산술 확장으로 잰다(DEBUG 덫을 쓰지 않는다). 셸의 설정이 프롬프트를 바꾸면(starship처럼 매번) 그것을 셸의 것으로 기억한다. 출력 속의 프롬프트를 데몬이 갈아 끼우는 길은 버렸다: readline이 프롬프트 폭을 따로 셈해 커서가 틀어진다.
+됨: 데몬이 bash를 `--rcfile`(소켓 옆의 `bash-rc`: 사용자의 `~/.bashrc`, 그다음 `proto::BASH`)로 띄운다. `.bashrc`는 건드리지 않는다. 통합이 OSC 133·7을 내고(Ctrl+Shift+Z·X·Y와 새 창의 폴더가 그대로 돈다), 프롬프트마다 `subline-terminal prompt --status N --duration MS`가 테마로 PS1을 쓴다(빈 것이면 bash의 것). 걸린 시간은 PS0의 산술 확장으로 잰다(DEBUG trap을 쓰지 않는다). 셸의 설정이 프롬프트를 바꾸면(starship처럼 매번) 그것을 셸의 것으로 기억한다. 출력 속의 프롬프트를 데몬이 갈아 끼우는 방법은 버렸다: readline이 프롬프트 폭을 따로 셈해 커서가 틀어진다.
 
 테마는 데이터(`crates/terminal/themes/*.toml`, 그리고 설정 옆 `themes/NAME.toml`): 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 머리(start, input_start), 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색(팔레트 번호나 #hex), 표시 글자. 리본·알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 지금 carry: ribbon, line, minimal과 시안 12개 모두(사람: "뭔가 버려야 할 것이 따로 있진 않아보여. 다 이뻐!"). 기본값은 `shell`(사람: "기본값은 그냥 bash 그대로여도 괜찮아. 사용자가 바로 수정할 테니까.."). 설정 탭에서 ←→로 고르면 다음 프롬프트부터 바뀐다. 사람(2026-10-18): "어떻게 보이는건지 설정에서 바로 미리 볼 수 있으면" → prompt.theme 옆 칸에 그 테마를 세 상황(평소, 실패하고 오래 걸림, git 밖)으로 그린다(`prompt --demo`와 같은 것), ←→를 따라 바뀐다. "세션 리스트에서 ctrl+shift+, 단축키는 ctrl + tab 해서 설정 탭으로" → 목록이 떠 있는 동안 Ctrl+Shift+,는 설정 탭, Ctrl+Shift+L·O는 세션 탭으로 넘긴다. 그다음(사람: "<- -> 로 고르기엔, 점점 늘어날테니, '리스트 나열 + 미리보기 나열'이면 더 좋을 것 같긴 해."): prompt.theme에서 Enter(또는 [모두 보며 고르기])는 테마를 카드로 늘어놓는다. 카드마다 이름, 설명, 두 상황의 그림, 지금 쓰는 것에 ● 지금. 치면 이름과 설명에서 거르고, ↑↓로 고르고, Enter나 고른 카드를 한 번 더 누르면 그것으로 쓴다. Esc는 그만. ←→는 그대로 하나씩 넘긴다. 시안을 볼 때: `CONFIG=… THEMES=폴더 tools/shot.sh`.
 
@@ -282,13 +282,13 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 
 - `subline-terminal run [--] PROGRAM [ARGS...]`(`Request::Run`): 셸 대신 그 프로그램을 도는 새 세션. subline의 터미널 앱·"터미널에서 실행"·내 명령이 이것으로 연다([설계](design.md#세션)).
 - `start = "new" | "pick"`(기본 `new`): 인자 없이 열 때 새 세션인지 고르기 화면인지. 설정 화면의 "시작" 묶음.
-- 시험: 데몬(`a_session_runs_a_program_of_its_own_named_after_it`), 창(`run_opens_a_session_of_the_program`, 고르기 시험은 `start = "pick"`으로), 설정 단위 시험.
+- 테스트: 데몬(`a_session_runs_a_program_of_its_own_named_after_it`), 창(`run_opens_a_session_of_the_program`, 고르기 테스트는 `start = "pick"`으로), 설정 단위 테스트.
 
 ## 셸과 여는 프로그램의 설정 (2026-10-25 됨, 프로토콜 그대로)
 
 사람: "링크 열기와 기본 셸 등, 커스텀 요구가 있을만한 부분들은 설정으로 자유도를 줄 수 있으면 좋겠어 … 기본값은 현재와 같이"([설계](design.md#정한-것-2026-10-17)).
 
-됨: `shell`, `open.url`, `open.file`(글, 비면 지금의 동작). 명령 줄은 `proto::words`(띄어쓰기, `"…"`·`'…'`, `\"`, 역슬래시는 그대로)로 나누고, 프로그램의 전체 경로 하나는 띄어쓰기가 있어도 통째로 본다(`proto::command`). 셸은 창과 `new -d`의 연결이 보내는 환경의 `SUBLINE_TERMINAL_SHELL`(`proto::SHELL_VAR`)로 데몬에 가고, 데몬은 그것으로 띄우고 세션에는 넘기지 않는다. `run`은 제 프로그램을 쓴다. 설정 탭에서 바꾸면 창이 환경을 다시 보낸다(macOS는 그 창이 받은 환경에 얹어). 이 판보다 옛 데몬은 그 변수를 모르고 지나친다. 링크·파일은 core(`opener.rs`)가 정한 명령을 띄우고, 정한 것이 없거나 폴더면 지금처럼 창의 `Effect::Open`으로 간다. 시험: proto(나누기, 환경), 설정, opener(`{}`, 파일·링크 가르기), view(정한 명령이 있으면 창에 넘기지 않는다), 데몬(`a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable`, Unix는 sh, Windows는 cmd). Windows에서 손으로: 제 소켓의 데몬과 `shell = "cmd.exe /k echo hi"`로 `new -d` → cmd 세션, 설정 없이는 PowerShell 그대로. Linux·macOS는 여기서 `cargo check --target`까지만 봤다: 태블릿과 맥에서 시험을 다시 돌린다.
+됨: `shell`, `open.url`, `open.file`(글, 비면 지금의 동작). 명령 줄은 `proto::words`(띄어쓰기, `"…"`·`'…'`, `\"`, 역슬래시는 그대로)로 나누고, 프로그램의 전체 경로 하나는 띄어쓰기가 있어도 통째로 본다(`proto::command`). 셸은 창과 `new -d`의 연결이 보내는 환경의 `SUBLINE_TERMINAL_SHELL`(`proto::SHELL_VAR`)로 데몬에 가고, 데몬은 그것으로 띄우고 세션에는 넘기지 않는다. `run`은 제 프로그램을 쓴다. 설정 탭에서 바꾸면 창이 환경을 다시 보낸다(macOS는 그 창이 받은 환경에 얹어). 이 버전보다 옛 데몬은 그 변수를 모르고 지나친다. 링크·파일은 core(`opener.rs`)가 정한 명령을 띄우고, 정한 것이 없거나 폴더면 지금처럼 창의 `Effect::Open`으로 간다. 테스트: proto(나누기, 환경), 설정, opener(`{}`, 파일·링크 가르기), view(정한 명령이 있으면 창에 넘기지 않는다), 데몬(`a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable`, Unix는 sh, Windows는 cmd). Windows에서 손으로: 제 소켓의 데몬과 `shell = "cmd.exe /k echo hi"`로 `new -d` → cmd 세션, 설정 없이는 PowerShell 그대로. Linux·macOS는 여기서 `cargo check --target`까지만 봤다: 태블릿과 맥에서 테스트를 다시 돌린다.
 
 ## macOS (2026-10-18~)
 
@@ -296,15 +296,15 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 
 | # | 무엇 | 완료 기준 |
 | --- | --- | --- |
-| M0 (2026-10-18 됨) | macOS에서 빌드: 데몬(memfd, `openpty`, `/proc`의 cwd), 데몬 시험, `subline-terminal`은 CLI(`ls`·`kill`·`send`·`new`…의 창 없는 것)만 | macOS에서 `cargo test -p subline-terminald` 통과, Linux 시험 그대로 |
+| M0 (2026-10-18 됨) | macOS에서 빌드: 데몬(memfd, `openpty`, `/proc`의 cwd), 데몬 테스트, `subline-terminal`은 CLI(`ls`·`kill`·`send`·`new`…의 창 없는 것)만 | macOS에서 `cargo test -p subline-terminald` 통과, Linux 테스트 그대로 |
 | S1 | 실험(사람과): 데몬을 Terminal / 작은 `.app` / LaunchAgent로 띄우고 세션의 Claude Code로 잰다 | 로그아웃·로그인 뒤 생존, Claude 인증(Keychain), `ssh 192.0.2.2`, `pbcopy`, `open` 표. 데몬이 사는 자리를 정한다 |
 | S2 | 실험(사람이 친다): 버리는 objc2 창에서 입력기 호출 순서를 남긴다 | "안녕하세요", 띄운 뒤 첫 음절, 조합 중 Space·Enter·Backspace·화살표, 한글 상태 Ctrl+C, Option, dead key, 길게 누르기가 맞다 |
 | S3 | 실험: S2 창에 아틀라스와 사각형을 그린다 | SF Mono·Apple SD Gothic Neo·Apple Color Emoji, 글꼴 읽는 시간, 크기 바꾸기 중 그리기, 1x↔2x 화면 옮기기 |
-| M1 (2026-10-18 됨) | core 나누기(`view/`, `scene.rs`) | 태블릿의 창 시험이 모두 그대로 통과, 동작 변화 없음: `macos` 브랜치(ee4bb57)의 `cargo test`가 태블릿에서 모두 통과(창 57, 단위 59, 데몬 26, CLI 1), 경고 없음 |
-| M2 (2026-10-18 됨) | macOS 백엔드: 창 하나(키, 입력기, 스크롤, 핀치, 그리기), 다음에 창 여럿과 앱에 창 열기 요청, 앱 전체 갈아타기 | 사람이 창에서 한글·트랙패드를 확인. 창 여럿: 셸의 `subline-terminal new`가 떠 있는 앱에 넘어가 그 폴더와 환경으로 창을 열고, 창 하나가 끝나도 앱은 남고 마지막 창에서 끝나는 것까지 probe와 `ls`로 확인. 다시 설치하면 떠 있던 앱이 같은 프로세스로 새 판이 되어 창 둘을 다시 열고 세션에 다시 붙는 것까지 확인(`tools/install.sh`를 두 번, 격리한 폴더에서) |
+| M1 (2026-10-18 됨) | core 나누기(`view/`, `scene.rs`) | 태블릿의 창 테스트가 모두 그대로 통과, 동작 변화 없음: `macos` 브랜치(ee4bb57)의 `cargo test`가 태블릿에서 모두 통과(창 57, 단위 59, 데몬 26, CLI 1), 경고 없음 |
+| M2 (2026-10-18 됨) | macOS 백엔드: 창 하나(키, 입력기, 스크롤, 핀치, 그리기), 다음에 창 여럿과 앱에 창 열기 요청, 앱 전체 핫 리스타트 | 사람이 창에서 한글·트랙패드를 확인. 창 여럿: 셸의 `subline-terminal new`가 떠 있는 앱에 넘어가 그 폴더와 환경으로 창을 열고, 창 하나가 끝나도 앱은 남고 마지막 창에서 끝나는 것까지 probe와 `ls`로 확인. 다시 설치하면 떠 있던 앱이 같은 프로세스로 새 버전이 되어 창 둘을 다시 열고 세션에 다시 붙는 것까지 확인(`tools/install.sh`를 두 번, 격리한 폴더에서) |
 | M3 (2026-10-18 대부분 됨) | 클립보드, 링크, 알림, 메뉴, Cmd 단축키, Option을 Meta로, 기본 글꼴 | 클립보드(NSPasteboard), 링크(NSWorkspace, 파일은 `open -t`), 메뉴 막대, Cmd 단축키, 왼쪽 Option을 Meta로, 기본 글꼴 됨. 알림은 번들로 돌 때 UNUserNotificationCenter(사람이 기기에서 확인: 배너가 뜨고, 누르면 그 창에 포커스), 번들 없이(`cargo run`)는 osascript. 앱이 임시 폴더(`/private/tmp`)에 있으면 usernoted가 "Failed to find or validate client"로 받지 않는다: 서명(ad hoc, Apple Development)과는 상관없었다. 실패한 시도 뒤에는 권한이 거부로 남아 시스템 설정에서 켜야 했다 |
 | M4 (2026-10-18 됨) | 셸: 로그인을 흉내 내는 bash rc, 환경 정리 | 세션에 nix의 `PATH`와 `LANG` |
-| M5 (2026-10-18 됨) | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | 다른 맥으로: `tools/package-macos.sh`가 `target/subline-terminal-macos-VERSION.zip`(유니버설, 최소 macOS 13, `install-app.sh`, `읽어보기.txt`)을 만든다. 격리 표시를 붙여 푼 것을 `install-app.sh`로 깔아 창이 뜨는 것까지 확인. Intel 쪽은 Rosetta로 이 맥에서 돌려 데몬, 명령, 창(Metal로 그린 화면)까지 확인했다. 이 맥에서: `tools/install.sh`가 macOS에서 `~/Applications/subline-terminal.app`을 만들고(아이콘, Info.plist, 서명), 옆에 지어 이름을 바꿔 넣고, 명령을 `~/.local/bin`에 잇는다. 서명은 `SUBLINE_TERMINAL_SIGN`의 이름, 없으면 ad hoc. 자체 서명 인증서 만들기: 키체인 접근 → 인증서 지원 → 인증서 생성, 이름 `subline-terminal`, 신원 유형 "자체 서명 루트", 인증서 유형 "코드 서명". 그 뒤 `SUBLINE_TERMINAL_SIGN=subline-terminal tools/install.sh` |
+| M5 (2026-10-18 됨) | 내놓기: 번들, Info.plist, 서명, rename 설치(또는 nix) | 다른 맥으로: `tools/package-macos.sh`가 `target/subline-terminal-macos-VERSION.zip`(유니버설, 최소 macOS 13, `install-app.sh`, `읽어보기.txt`)을 만든다. 격리 표시를 붙여 푼 것을 `install-app.sh`로 설치해 창이 뜨는 것까지 확인. Intel 쪽은 Rosetta로 이 맥에서 돌려 데몬, 명령, 창(Metal로 그린 화면)까지 확인했다. 이 맥에서: `tools/install.sh`가 macOS에서 `~/Applications/subline-terminal.app`을 만들고(아이콘, Info.plist, 서명), 옆에 빌드해 이름을 바꿔 넣고, 명령을 `~/.local/bin`에 링크한다. 서명은 `SUBLINE_TERMINAL_SIGN`의 이름, 없으면 ad hoc. 자체 서명 인증서 만들기: 키체인 접근 → 인증서 지원 → 인증서 생성, 이름 `subline-terminal`, 신원 유형 "자체 서명 루트", 인증서 유형 "코드 서명". 그 뒤 `SUBLINE_TERMINAL_SIGN=subline-terminal tools/install.sh` |
 | M6 (2026-10-25) | 스크립트 열기: Finder에서 더블클릭한 셸 스크립트를 창에서 돌린다 | Info.plist가 셸 스크립트 8종(`com.apple.terminal.shell-script`(.command·.tool), `public.unix-executable`, `public.shell-script`, `public.bash-script`, `public.zsh-script`, `public.ksh-script`, `public.csh-script`, `public.tcsh-script`)을 `Shell`·`Alternate`로 선언한다(기본 앱은 사용자가 고른다). `application:openURLs:`가 파일마다 `run` 창을 연다. 사람(2026-10-25): "스크립트가 끝난 뒤에 창은 계속 남겨줘", "스크립트가 있는 경로를 cwd로 잡도록 해줘". 끝난 세션은 원래 막대 아래 남는다. 실행 권한이 없으면 확장자의 셸(`bash`·`zsh`·`ksh`·`csh`·`tcsh`, 나머지는 `sh`)로 돌린다. 앱이 파일을 열려고 뜨면 빈 창은 열지 않는다(첫 창은 `applicationDidFinishLaunching:`까지 기다린다). perl·python·ruby는 에디터의 몫이라 선언하지 않는다 |
 
 ### S1 잰 것 (2026-10-18, macOS 27.0.1, 로그아웃 빼고)
@@ -318,11 +318,11 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 | LaunchAgent `gui/UID` | Aqua | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 | 됨 |
 | LaunchAgent `user/UID`(Background) | Background | **안 됨** | **안 됨**(`security` 종료 36) | 됨 | 됨 | 됨 | 됨 | 됨 |
 
-- 재는 동안 사람의 화면에 권한 창이 네 번쯤 떴고 사람이 모두 허용했다(무엇을 물었는지는 남기지 못했다). 그래서 위의 "됨"은 허용한 뒤의 것이다. ad-hoc 서명은 빌드마다 바뀌므로, 다시 지은 `.app`에서 또 묻는지가 다음에 잴 것이다.
+- 재는 동안 사람의 화면에 권한 창이 네 번쯤 떴고 사람이 모두 허용했다(무엇을 물었는지는 남기지 못했다). 그래서 위의 "됨"은 허용한 뒤의 것이다. ad-hoc 서명은 빌드마다 바뀌므로, 다시 빌드한 `.app`에서 또 묻는지가 다음에 잴 것이다.
 - Background 세션에서는 Keychain이 열리지 않아 Claude Code가 로그인되지 않는다. 로그아웃 뒤에도 살 가능성이 가장 큰 자리가 Claude Code에는 쓸 수 없다.
 - 로그아웃 (2026-10-18, `before-logout` → 로그아웃·로그인 → `after-login`): **넷 다 죽었다**. 셸·`.app`·`gui/`·`user/`(Background) 어느 데몬도 같은 프로세스로 남지 않았고, 세션의 기록은 로그아웃하던 때(서로 3초 안)에 끊겼다. 창이 띄운 보통의 데몬(세션 하나)도 없어졌다. `user/` LaunchAgent도 로그아웃과 함께 정리된다: 사용자의 launchd 영역 안에서는 로그아웃을 넘길 수 없다.
-- 데몬을 띄운 앱이 끝난 뒤 (2026-10-24, 재지 않았던 경우): 세션의 Nix `ssh`·`python3`가 LAN에서 `No route to host`(errno 65), Apple의 `/usr/bin/nc`·`/usr/bin/ssh`는 됨, 권한 창은 뜨지 않음. 로그: `Got local network blocked notification: pid: 4924 … Failed to get the signing identifier for 4924: No such process … ignoring`. 데몬(그리고 세션의 모든 프로그램)의 책임 프로세스가 그것을 띄운 앱(4924)이었고, 앱은 끝났다. 갈아타기(exec)도 같은 프로세스라 그대로다. 고침: 데몬을 `posix_spawn`에 `responsibility_spawnattrs_setdisclaim`으로 띄워 데몬이 자신의 책임 프로세스가 된다. 그 뒤 권한 창이 `subline-termina`(데몬, 서명 식별자 `subline-terminald`)로 떴고, 허용 뒤 LAN이 됐다. 같은 인증서로 서명해 다시 깐 판에서는 묻지 않았다(새 실행 파일의 첫 접속 한 번은 막히고 곧 풀린다: `allowed by preference … Clearing cached UUIDs`). 이미 떠 있던 데몬의 세션은 데몬을 새로 띄워야 풀린다.
-- 그래서 macOS에서 로그아웃을 넘기는 길은 시스템 영역(root가 까는 LaunchDaemon에 `UserName`)뿐이고, 재지 않았다. 그 자리는 Background보다도 GUI에서 멀어 Keychain(Claude 로그인)이 안 될 것이다(Claude는 `claude setup-token`의 긴 토큰을 환경으로 받는 길이 있다).
+- 데몬을 띄운 앱이 끝난 뒤 (2026-10-24, 재지 않았던 경우): 세션의 Nix `ssh`·`python3`가 LAN에서 `No route to host`(errno 65), Apple의 `/usr/bin/nc`·`/usr/bin/ssh`는 됨, 권한 창은 뜨지 않음. 로그: `Got local network blocked notification: pid: 4924 … Failed to get the signing identifier for 4924: No such process … ignoring`. 데몬(그리고 세션의 모든 프로그램)의 책임 프로세스가 그것을 띄운 앱(4924)이었고, 앱은 끝났다. 핫 리스타트(exec)도 같은 프로세스라 그대로다. 고침: 데몬을 `posix_spawn`에 `responsibility_spawnattrs_setdisclaim`으로 띄워 데몬이 자신의 책임 프로세스가 된다. 그 뒤 권한 창이 `subline-termina`(데몬, 서명 식별자 `subline-terminald`)로 떴고, 허용 뒤 LAN이 됐다. 같은 인증서로 서명해 다시 설치한 버전에서는 묻지 않았다(새 실행 파일의 첫 접속 한 번은 막히고 곧 풀린다: `allowed by preference … Clearing cached UUIDs`). 이미 떠 있던 데몬의 세션은 데몬을 새로 띄워야 풀린다.
+- 그래서 macOS에서 로그아웃을 넘기는 방법은 시스템 영역(root가 설치하는 LaunchDaemon에 `UserName`)뿐이고, 재지 않았다. 그 자리는 Background보다도 GUI에서 멀어 Keychain(Claude 로그인)이 안 될 것이다(Claude는 `claude setup-token`의 긴 토큰을 환경으로 받는 방법이 있다).
 
 ### 첫 음절 (2026-10-18, 사람이 기기에서 확인: "해결됐다!")
 
@@ -335,37 +335,37 @@ B(subline 셸에 세션 목록)는 나중에: 데몬의 목록 요청을 그대�
 - S2 `cargo run -p macos-spike -- ime 로그파일`: 입력기 클라이언트(`NSTextInputClient`)를 직접 구현한 창. 입력기가 부르는 것을 모두 시각과 함께 남긴다. 창에 적힌 확인 목록을 사람이 친다(아직).
 - S3 `cargo run --release -p macos-spike -- draw 로그파일 [포인트]`: 터미널의 `font.rs` 그대로, 아틀라스와 사각형을 Metal(`CAMetalLayer`)로 그린다. `SPIKE_PNG=파일`이면 같은 그림을 화면 밖에서 그려 PNG로 남기고 끝난다(스크린샷 권한 없이 볼 수 있다).
   - 됐다: Latin, 한글, 일본어, 컬러 이모지(Apple Color Emoji, sbix), 배율 2(1720×840). release에서 글꼴 읽기 약 80–100 ms, Metal 준비 30–90 ms, 첫 프레임(글자 래스터 포함) 20–50 ms.
-  - 고쳤다: 한글·가나·한자가 기울어져 나왔다. cosmic-text가 monospace 대체 글꼴을 고를 때 스타일을 보지 않아서, 이 맥에 깔린 Sarasa Mono CL의 Italic이 잡혔다. 고른 글꼴 말고는 기울인 face를 db에서 뺀다(`font.rs`, Linux도 같다).
-  - 시스템의 SF Mono는 숨은 이름(`.SF NS Mono`)이라 잡히지 않는다. 기본 목록은 SF Mono(따로 깔았을 때), 다음 Menlo.
+  - 고쳤다: 한글·가나·한자가 기울어져 나왔다. cosmic-text가 monospace 대체 글꼴을 고를 때 스타일을 보지 않아서, 이 맥에 설치된 Sarasa Mono CL의 Italic이 잡혔다. 고른 글꼴 말고는 기울인 face를 db에서 뺀다(`font.rs`, Linux도 같다).
+  - 시스템의 SF Mono는 숨은 이름(`.SF NS Mono`)이라 잡히지 않는다. 기본 목록은 SF Mono(따로 설치했을 때), 다음 Menlo.
   - 남은 것: 손으로 크기 바꾸기 중 그리기, 1x↔2x 화면 옮기기(외부 모니터가 있을 때), 상자 문자는 진짜 창의 `boxes.rs`가 그린다.
 
 ## Windows (2026-10-25~)
 
-[설계](design.md#windows-2026-10-25)를 따른다. 이 Windows 기계(`C:\Users\user\git\subline-terminal`, Windows 11)에서 짓고 시험한다. Linux·macOS는 여기서 `cargo check --target`(x86_64-unknown-linux-gnu, aarch64-apple-darwin)로만 지킨다: 태블릿과 맥의 시험은 그쪽에서 다시 돌린다.
+[설계](design.md#windows-2026-10-25)를 따른다. 이 Windows 기계(`C:\Users\user\git\subline-terminal`, Windows 11)에서 빌드하고 테스트한다. Linux·macOS는 여기서 `cargo check --target`(x86_64-unknown-linux-gnu, aarch64-apple-darwin)로만 지킨다: 태블릿과 맥의 테스트는 그쪽에서 다시 돌린다.
 
 | # | 무엇 | 완료 기준 |
 | --- | --- | --- |
 | W0 | proto: 소켓, 데몬 띄우기, 환경, 실행 파일의 날인 | `cargo test -p subline-terminal-proto` 통과 |
-| W1 | 데몬: ConPTY, 셸과 PowerShell 연동, 갈아타기 대신 끝나고 다시 뜨기, CLI (2026-10-25 됨, 아래) | `cargo test -p subline-terminald`(데몬 시험 포함)와 core 시험 통과, `ls`·`new -d`·`send`·`kill` |
+| W1 | 데몬: ConPTY, 셸과 PowerShell 연동, 핫 리스타트 대신 끝나고 다시 뜨기, CLI (2026-10-25 됨, 아래) | `cargo test -p subline-terminald`(데몬 테스트 포함)와 core 테스트 통과, `ls`·`new -d`·`send`·`kill` |
 | W2 | 창: Win32, Direct3D 11, 키, IMM32, 클립보드, 마우스·휠, DPI, 링크, 제목, probe, `subline-terminalw.exe` (2026-10-25 됨, 아래) | probe의 PNG에 화면과 한글, 손으로 한글 입력 |
-| W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` (2026-10-25 됨: 이 기계에 깔고 시작 메뉴의 바로 가기로 창이 떠서 bash 세션의 한글과 `ls`의 색이 화면에 그려지는 것까지 봤다) | 깔고 시작 메뉴에서 창이 뜬다 |
+| W3 | 설치와 안내: `tools/install.sh`(Git Bash), 시작 메뉴 바로 가기, `docs/guide.md` (2026-10-25 됨: 이 기계에 설치하고 시작 메뉴의 바로 가기로 창이 떠서 bash 세션의 한글과 `ls`의 색이 화면에 그려지는 것까지 봤다) | 설치하고 시작 메뉴에서 창이 뜬다 |
 | W4 | 터치 화면(`WM_POINTER`)과 정밀 터치패드(DirectManipulation) (2026-10-25 됨, 아래) | 주입한 터치로 스크롤과 미끄러짐, 핀치, 길게 누르기. DM의 뷰포트가 core를 움직인다 |
-| W5 | 다른 PC로 옮길 묶음: zip(`install.ps1`)과 Inno Setup의 setup.exe, C 런타임을 넣은 빌드 (2026-10-25 됨, 아래) | `tools/windows-setup-test.ps1` 통과, zip의 `install.ps1`로 이 기계에 깔고 창이 뜬다 |
+| W5 | 다른 PC로 옮길 묶음: zip(`install.ps1`)과 Inno Setup의 setup.exe, C 런타임을 넣은 빌드 (2026-10-25 됨, 아래) | `tools/windows-setup-test.ps1` 통과, zip의 `install.ps1`로 이 기계에 설치하고 창이 뜬다 |
 
-W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritty의 `tty::windows`를 감싸고, 출력은 같은 `notes::Output`이 본다. 데몬 시험은 Windows에서 cmd(프롬프트 `$ `)로, 연동은 PowerShell로 돈다: 갈아타기, 질의의 답(DA, DSR, OSC 11)은 Unix만. 찾은 것:
+W1(2026-10-25 됨): `pty_windows.rs`가 `pty.rs`와 같은 모양으로 alacritty의 `tty::windows`를 감싸고, 출력은 같은 `notes::Output`이 본다. 데몬 테스트는 Windows에서 cmd(프롬프트 `$ `)로, 연동은 PowerShell로 돈다: 핫 리스타트, 질의의 답(DA, DSR, OSC 11)은 Unix만. 찾은 것:
 
 - 이 기계(26100)의 시스템 conhost도 OSC 7·9·52·133·777을 넘긴다. 다만 한 번에 쓴 글은 그 안의 넘기는 OSC 뒤로 미뤄 내보내고, 줄 끝을 커서 이동으로 그린다(프롬프트 표시는 셸의 `133;B`가 닫는다). 물음(DA, DSR, OSC 11)은 conhost가 스스로 답한다.
 - alacritty는 `conpty.dll`을 `LoadLibraryW`로 찾아서, 실행 파일 옆 말고 PATH에 있는 것(이 기계에서는 WezTerm의 `OpenConsole.exe`)도 쓴다. PATH는 세션을 연 클라이언트의 것이다.
 - 프로그램이 끝난 뒤에 conhost가 그 마지막 출력을 내보낸다: 끝을 알리기 전에 출력이 잠잠해질 때까지(0.5초까지) 받아 둔다.
 - 세션의 환경: alacritty는 주는 환경 밑에 데몬의 것을 깔아서, 띄우는 동안만 데몬의 환경을 그 세션의 것으로 바꾼다(Windows의 환경은 스레드에 안전하다). MSYS가 Windows 프로그램에 넘기는 `SHELL`은 Windows 경로라 Git Bash에서 연 창은 bash를 띄운다. 클라이언트의 `PWD`(MSYS의 `C:/x`)는 넘기지 않는다.
 - PowerShell 연동은 파일을 읽지 않고 `-EncodedCommand`로 준다: 실행 정책(기본 Restricted)이 막지 않는다. `subline-terminal shell-integration powershell`이 같은 것을 보인다.
-- 세션 끝내기는 셸을 `TerminateProcess`로 끝내고 ConPTY를 닫는다(그 안의 다른 프로그램은 콘솔이 닫힐 때 끝난다). 알려진 문제: 데몬이 죽으면(작업 관리자에서 끝내기 등) conhost와 셸이 남는다(Unix의 hang-up 같은 것이 없다). 닫히면 끝내는 작업 개체(kill-on-close)로 묶지 않는다: 셸에서 띄운 창 프로그램까지 끝나는데, 세션이 없는 데몬은 새 판을 위해 스스로 끝나기도 한다.
+- 세션 끝내기는 셸을 `TerminateProcess`로 끝내고 ConPTY를 닫는다(그 안의 다른 프로그램은 콘솔이 닫힐 때 끝난다). 알려진 문제: 데몬이 죽으면(작업 관리자에서 끝내기 등) conhost와 셸이 남는다(Unix의 hang-up 같은 것이 없다). 닫히면 끝내는 작업 개체(kill-on-close)로 묶지 않는다: 셸에서 띄운 창 프로그램까지 끝나는데, 세션이 없는 데몬은 새 버전을 위해 스스로 끝나기도 한다.
 - 앞에 있는지: 셸 프로세스에 자식이 없으면 앞이다(Toolhelp32). OSC 7의 경로는 드라이브의 것만 읽는다(`/C:/x`, MSYS의 `/c/x`).
 
 W2(2026-10-25 됨): `crates/terminal/src/windows/`. 창은 Linux처럼 한 프로세스에 하나, 데몬의 알림과 probe의 물음은 스레드에서 창에 붙인 메시지로 오고, 그림은 `WM_PAINT`에서 그린다(알림이 몰려도 한 장, 미끄러지는 동안은 화면 주기마다). 이 기계에서 본 것:
 
 - probe의 PNG(데몬과 PowerShell 세션): 한글, 상자 그리기, 이모지, 사이드바, 설정 화면, 휠로 올린 히스토리와 스크롤바.
-- 실제 Microsoft 한글 입력기(SendInput으로 친 두벌식): `안녕`, 방향키·Enter·Esc·Ctrl+C 앞에서 조합한 글이 먼저 가고 키가 뒤따른다. Backspace는 조합을 한 자모씩 지운다. 이 입력기는 그런 키를 받기 전에 스스로 조합을 내놓아서, 창이 먼저 내놓는 길(`Route::CommitThen`)은 그러지 않는 입력기를 위해 남겨 둔다. 조합 중인 글은 커서 자리에 밑줄로 그려진다.
+- 실제 Microsoft 한글 입력기(SendInput으로 친 두벌식): `안녕`, 방향키·Enter·Esc·Ctrl+C 앞에서 조합한 글이 먼저 가고 키가 뒤따른다. Backspace는 조합을 한 자모씩 지운다. 이 입력기는 그런 키를 받기 전에 스스로 조합을 내놓아서, 창이 먼저 내놓는 방법(`Route::CommitThen`)은 그러지 않는 입력기를 위해 남겨 둔다. 조합 중인 글은 커서 자리에 밑줄로 그려진다.
 - Alt+B는 `ESC b`, Ctrl+Shift+A·C·V는 고르기·복사·붙이기(클립보드의 줄 끝은 CR LF).
 - probe의 창은 `WS_EX_NOACTIVATE`로 뒤에 뜬다: 처음 `ShowWindow`는 띄운 쪽의 STARTUPINFO를 따라서 `SW_SHOWNOACTIVATE`만으로는 앞에 나왔다.
 - 링크는 `http:`·`https:`·`mailto:`만 셸(`ShellExecuteW`)이 연다. 파일을 가리키는 것(경로, `file://`)은 메모장에, 폴더는 탐색기에 연다: OSC 8 링크가 `a.bat`이나 `.exe`를 가리켜도 실행하지 않는다(macOS의 `open -t`와 같다). 나머지는 열지 않는다.
@@ -375,7 +375,7 @@ W2(2026-10-25 됨): `crates/terminal/src/windows/`. 창은 Linux처럼 한 프�
 
 W4(2026-10-25 됨): 이 기계에는 터치 화면도 터치패드도 없다(`SM_DIGITIZER` 0). 터치는 `InjectTouchInput`으로 probe 창에 넣어 봤다: 한 손가락으로 끌고 놓으면 히스토리가 따라가다 미끄러지고, 두 손가락 핀치로 확대(3배), 확대한 채 끌면 사방으로 옮기고, 두 번 탭하면 돌아오고, 길게 누르면 단어를 고르고 놓을 때 메뉴가 뜬다. 마우스 메시지는 따로 생기지 않았고, 마우스의 휠과 끌어 고르기는 그대로다. 찾은 것:
 
-- DM은 실제 터치패드 없이 돌려 볼 수 없어서, 시험할 때만 주입한 터치 접촉을 `SetContact`로 뷰포트에 맡기는 길을 잠시 두고 봤다(지금은 없다): 끌기는 `Begin`·`Pan`·`Lift`로 와서 페이지가 손가락을 따르다 터미널의 물리로 미끄러지고, 핀치는 `Magnify`로 와서 확대되고(100→250px에 2.2배), 확대한 채 끌면 옮긴다. 움직이지 않는 동안은 다시 그리지 않는다.
+- DM은 실제 터치패드 없이 돌려 볼 수 없어서, 테스트할 때만 주입한 터치 접촉을 `SetContact`로 뷰포트에 맡기는 방법을 잠시 두고 봤다(지금은 없다): 끌기는 `Begin`·`Pan`·`Lift`로 와서 페이지가 손가락을 따르다 터미널의 물리로 미끄러지고, 핀치는 `Magnify`로 와서 확대되고(100→250px에 2.2배), 확대한 채 끌면 옮긴다. 움직이지 않는 동안은 다시 그리지 않는다.
 - DM은 `MANUALUPDATE` 뷰포트라 상호작용이 이어지는 동안 그릴 때마다(`Present`의 화면 주기) `Update`를 부른다(Chromium, Firefox와 같다). 처리기는 창을 빌리지 않고 제스처를 쌓아 두고, 창은 그리기 전과 `WM_TOUCHPAD`에서 가져간다.
 - 변환은 `READY`에서 `ZoomToRect`로 되돌린다. 관성을 설정하지 않아서 손을 떼면 바로 `READY`가 온다고 보지만, 이 기계에서는 진짜 터치패드의 그 간격(80ms를 넘으면 미끄러지지 않는다)을 보지 못했다.
 - 시간은 성능 카운터의 ms다(터치는 `POINTER_INFO`의 것). 메시지 시각(`dwTime`)은 15ms 단위라 속도가 튄다.
@@ -385,17 +385,17 @@ W4(2026-10-25 됨): 이 기계에는 터치 화면도 터치패드도 없다(`SM
 W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → "해보자. zip 묶음과 인스톨러 둘 다." `~/git/compositor/subline-windows`가 여섯 방식을 견준 끝에 고른 Inno Setup을 따랐다(`docs/distribution.md`의 비교). `tools/package-windows.sh`가 `target/`에 `subline-terminal-windows-VERSION.zip`과 `-setup.exe`를 만든다. 둘 다 서명하지 않았다.
 
 - C 런타임을 실행 파일에 넣는다(`.cargo/config.toml`의 `+crt-static`): 전에는 셋 다 `vcruntime140.dll`(Visual C++ 재배포 패키지)을 찾았다. 이제 시스템 DLL만 쓴다. 크기는 거의 같다.
-- zip: 프로그램 셋, `install.ps1`(`tools/windows-install.ps1`, `tools/install.sh`도 이것을 부른다), `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`(cargo-about, `about.toml`), `읽어보기.txt`. `install.ps1`은 깔아 둔 프로그램에서 인터넷에서 받았다는 표시를 지운다. 이름은 UTF-8로 쓴다(Windows의 tar는 한글 이름을 `?`로 썼다).
-- setup.exe(`tools/windows-setup.iss`): 관리자 없이 사용자 폴더에, 사용자 PATH(적힌 그대로)와 시작 메뉴에 넣고, 설정 › 앱에서 지운다. 한국어와 영어. 덮어쓸 때 Restart Manager는 쓰지 않는다(데몬과 세션을 끝낸다): 도는 프로그램은 `.old`로 비키고, 그 폴더의 데몬이 돌면 `upgrade`를 부른다(세션이 없으면 새 판으로, 있으면 그대로). 지울 때는 그 폴더의 프로그램이 돌면 창과 세션이 닫힌다고 묻고(조용한 삭제는 묻지 않는다), 데몬을 그 자식들(셸)과 함께 끝낸다. 설정(`%USERPROFILE%\.config\subline-terminal`)과 로그는 남긴다.
-- 찾은 것: 창이나 CLI가 띄운 데몬이 std의 spawn으로 띄운 쪽의 상속 가능한 핸들을 모두 물려받아, `subline-terminal new -d | …`처럼 출력을 파이프로 읽는 쪽이 데몬이 끝날 때까지 기다렸다(setup 시험이 멈췄다). 이제 `CreateProcessW`로 핸들을 하나도 물려주지 않는다. 시험: `cli.rs`의 `a_daemon_started_leaves_the_output_of_its_client_to_end`(옛 코드로는 20초 뒤 실패).
+- zip: 프로그램 셋, `install.ps1`(`tools/windows-install.ps1`, `tools/install.sh`도 이것을 부른다), `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`(cargo-about, `about.toml`), `읽어보기.txt`. `install.ps1`은 설치해 둔 프로그램에서 인터넷에서 받았다는 표시를 지운다. 이름은 UTF-8로 쓴다(Windows의 tar는 한글 이름을 `?`로 썼다).
+- setup.exe(`tools/windows-setup.iss`): 관리자 없이 사용자 폴더에, 사용자 PATH(적힌 그대로)와 시작 메뉴에 넣고, 설정 › 앱에서 지운다. 한국어와 영어. 덮어쓸 때 Restart Manager는 쓰지 않는다(데몬과 세션을 끝낸다): 도는 프로그램은 `.old`로 비키고, 그 폴더의 데몬이 돌면 `upgrade`를 부른다(세션이 없으면 새 버전으로, 있으면 그대로). 지울 때는 그 폴더의 프로그램이 돌면 창과 세션이 닫힌다고 묻고(조용한 삭제는 묻지 않는다), 데몬을 그 자식들(셸)과 함께 끝낸다. 설정(`%USERPROFILE%\.config\subline-terminal`)과 로그는 남긴다.
+- 찾은 것: 창이나 CLI가 띄운 데몬이 std의 spawn으로 띄운 쪽의 상속 가능한 핸들을 모두 물려받아, `subline-terminal new -d | …`처럼 출력을 파이프로 읽는 쪽이 데몬이 끝날 때까지 기다렸다(setup 테스트가 멈췄다). 이제 `CreateProcessW`로 핸들을 하나도 물려주지 않는다. 테스트: `cli.rs`의 `a_daemon_started_leaves_the_output_of_its_client_to_end`(옛 코드로는 20초 뒤 실패).
 - 아이콘: 사람: "윈도우 버전은 앱 아이콘이 안 넣어진 거 같은데..." `crates/terminal/build.rs`가 `icon/subline-terminal.ico`(`tools/windows-icon.sh`가 SVG에서 크기마다 그린다)를 `subline-terminal.exe`·`subline-terminalw.exe`에 넣고, 창 클래스도 그것을 쓴다. setup.exe에도 같은 아이콘. Explorer는 한 경로에 그렸던 아이콘을 기억해서 설치가 끝나면 다시 그리라고 알린다. 작업 표시줄에 고정해 둔 버튼은 고정할 때의 그림을 따로 가지고 있어 다시 고정해야 바뀐다.
-- 시험: `tools/windows-setup-test.ps1`이 시험용 이름(`subline-terminal-test`), 임시 폴더, 제 소켓으로 0.1.0 설치, 세션이 도는 데몬 위로 0.1.1 덮어쓰기, 조용한 삭제를 거쳐 파일, 설정 › 앱의 항목, PATH, 시작 메뉴, 프로세스를 본다. 이 기계에서 통과했다. 깨끗한 Windows(재배포 패키지 없는 것)에서는 아직 돌려 보지 않았다(Windows 샌드박스가 없다): 실행 파일이 가져오는 DLL로만 봤다.
+- 테스트: `tools/windows-setup-test.ps1`이 테스트용 이름(`subline-terminal-test`), 임시 폴더, 제 소켓으로 0.1.0 설치, 세션이 도는 데몬 위로 0.1.1 덮어쓰기, 조용한 삭제를 거쳐 파일, 설정 › 앱의 항목, PATH, 시작 메뉴, 프로세스를 본다. 이 기계에서 통과했다. 깨끗한 Windows(재배포 패키지 없는 것)에서는 아직 돌려 보지 않았다(Windows 샌드박스가 없다): 실행 파일이 가져오는 DLL로만 봤다.
 
 기기에서 확인할 것(W5, 손으로):
 
 | 할 일 | 기대 결과 |
 | --- | --- |
-| 다른 PC(되도록 갓 깐 Windows 10·11)에서 브라우저로 받은 setup.exe를 열기 | SmartScreen이 한 번 묻고("추가 정보" → "실행"), 한국어 설치 화면, 끝에 띄우면 창이 뜬다 |
+| 다른 PC(되도록 갓 설치한 Windows 10·11)에서 브라우저로 받은 setup.exe를 열기 | SmartScreen이 한 번 묻고("추가 정보" → "실행"), 한국어 설치 화면, 끝에 띄우면 창이 뜬다 |
 | 그 PC에서 zip을 풀고 `읽어보기.txt`대로 `install.ps1` | 시작 메뉴에서 창이 뜨고, 새 셸에서 `subline-terminal ls`가 돈다 |
 | 창을 연 채 설정 › 앱에서 subline-terminal 지우기 | 창과 세션이 닫힌다고 묻고, 예를 누르면 창이 닫히고 폴더·시작 메뉴·PATH 항목이 사라진다 |
 
@@ -426,23 +426,23 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ## 바이트 붙기 (2026-10-20 계획)
 
-사람(2026-10-20): VS Code의 내장 터미널(xterm.js)을 subline-terminal로 바꿀 수 있는지 묻고, 길 셋(외부 터미널로 열기, 세션만 데몬에 두고 VS Code 터미널에서 붙기, webview로 직접 그리기) 중 둘째를 골랐다: "2번 한번 해보고 싶어." VS Code는 터미널의 렌더러를 바꾸는 API가 없으므로 그리기는 xterm.js가 하고, 세션은 데몬이 쥔다. tmux의 `attach`를 아무 터미널에서 하는 것이다([설계](design.md#데몬과-터미널-사이)의 "바이트 붙기").
+사람(2026-10-20): VS Code의 내장 터미널(xterm.js)을 subline-terminal로 바꿀 수 있는지 묻고, 방법 셋(외부 터미널로 열기, 세션만 데몬에 두고 VS Code 터미널에서 붙기, webview로 직접 그리기) 중 둘째를 골랐다: "2번 한번 해보고 싶어." VS Code는 터미널의 렌더러를 바꾸는 API가 없으므로 그리기는 xterm.js가 하고, 세션은 데몬이 쥔다. tmux의 `attach`를 아무 터미널에서 하는 것이다([설계](design.md#데몬과-터미널-사이)의 "바이트 붙기").
 
 **모양** \[잠정\]: 데몬이 붙을 때 그 세션을 `dump.rs`의 바이트(히스토리, 화면, 커서, 모드, 제목)로 한 번 보내고, 그 뒤로는 PTY 출력을 그대로(`notes.rs`가 고른 뒤의 것) 흘린다(dtach와 같다). 화면을 다시 풀어 그리는 tmux 식은 고르지 않았다: 일이 크고, 바깥 터미널의 스크롤백과 선택이 그대로 살지 못한다. 흘리는 식이 지는 것(크기가 다른 두 클라이언트, 질의의 답)은 아래 규칙으로 메운다.
 
 ### B1 데몬이 바이트를 내보낸다
 
-- 프로토콜: `Request::AttachBytes { name, size, cwd }`와 `Notice::Bytes(Vec<u8>)`를 enum 끝에 붙이고 `proto::VERSION`을 올린다(18). `cwd`가 있으면 그 이름의 세션이 없을 때 거기서 새로 만든다(B2의 `--create`). 옛 판에서 갈아타는 시험(`older`)을 돌린다.
+- 프로토콜: `Request::AttachBytes { name, size, cwd }`와 `Notice::Bytes(Vec<u8>)`를 enum 끝에 붙이고 `proto::VERSION`을 올린다(18). `cwd`가 있으면 그 이름의 세션이 없을 때 거기서 새로 만든다(B2의 `--create`). 이전 버전에서 핫 리스타트하는 테스트(`older`)를 돌린다.
 - 붙으면: 바깥 터미널의 모드를 되돌리고 화면을 지우는 바이트(`proto::RESET`, `CSI H CSI 2J CSI 3J`)와 덤프를 보내고, PTY 출력을 이어 보낸다. 끝난 세션이면 덤프와 `Exited`.
 - 덤프와 흐름이 겹치거나 빠지지 않게(2026-10-27): 흐름은 해석기가 먹은 바로 뒤, Term을 잠근 채로 떼어 낸다. alacritty의 `EventLoop`는 읽기와 해석 사이에 잠금을 놓을 수 있어 바깥에서 그 경계를 알 수 없으므로, 그림 계획(G1)이 하려던 대로 `EventLoop`를 데몬에 가져온다(`event_loop.rs`, Apache-2.0). 붙을 때는 Term을 잠그고 덤프를 만든 뒤 흐름에 낀다. 동기화 갱신(`CSI ?2026h`) 중에 해석기가 쥐고 있는 바이트는 덤프 뒤에 따로 보낸다. 프로그램이 끝나면 남은 출력을 다 읽은 뒤에 끝났다고 알린다(바깥에 마지막 출력이 빠지지 않게).
 - 프롬프트 표시(2026-10-27): `notes.rs`가 133;A 자리에 끼우는 숨은 링크(`subline-terminal:prompt…`)는 바이트 클라이언트로 가는 흐름과 덤프에서 뺀다(그대로 두면 VS Code에서 프롬프트가 링크가 된다). 원래의 OSC 133(A·B·C·D)은 링크와 함께 흐름에 그대로 남긴다: Term은 모르는 OSC로 버리고, 바깥 터미널(VS Code의 셸 통합)은 명령 표시에 쓴다.
 - 바이트 클라이언트에는 `Screen`·`Title`·`Bell`·`Notify`·`Clipboard`를 보내지 않는다: 흐름에 이미 그 바이트가 있다.
 - 크기: PTY 크기는 지금처럼 마지막으로 붙은(크기를 보낸) 클라이언트를 따른다. 크기가 바뀌면 바이트 클라이언트에 덤프를 다시 보낸다(다른 크기로 그려진 출력이 바깥 화면을 어지럽히지 않게).
 - 질의의 답: 앱의 질의(장치 속성, 커서 위치, OSC 10/11, kitty 키보드 질의)에 데몬의 `Term`과 바깥 터미널이 둘 다 답하면 앱에 답이 두 번 간다. 마지막으로 붙은 쪽이 답한다 \[잠정\]: 바이트 클라이언트가 마지막이면 데몬의 답(`PtyWrite`)을 막고 바깥 터미널의 답이 입력으로 들어가게 둔다. 그래야 앱이 바깥 터미널이 실제로 하는 것을 안다(xterm.js가 kitty 키보드를 모르면 앱도 쓰지 않는다).
-- 데몬 갈아타기: 바이트 클라이언트의 연결도 끊기므로 B2의 명령이 다시 붙는다.
-- 시험(데몬): 바이트로 붙어 `echo`의 출력을 받는다. 받은 바이트를 시험 쪽의 새 `alacritty_terminal::Term`에 먹여 데몬의 `Screen`과 같은지 본다(붙을 때, 출력 뒤, 크기를 바꾼 뒤, 대체 화면 앱 안에서). 바이트 클라이언트가 마지막일 때 `CSI c`에 데몬이 답하지 않고, 창이 다시 붙으면 답한다.
+- 데몬 핫 리스타트: 바이트 클라이언트의 연결도 끊기므로 B2의 명령이 다시 붙는다.
+- 테스트(데몬): 바이트로 붙어 `echo`의 출력을 받는다. 받은 바이트를 테스트 쪽의 새 `alacritty_terminal::Term`에 먹여 데몬의 `Screen`과 같은지 본다(붙을 때, 출력 뒤, 크기를 바꾼 뒤, 대체 화면 앱 안에서). 바이트 클라이언트가 마지막일 때 `CSI c`에 데몬이 답하지 않고, 창이 다시 붙으면 답한다.
 
-됨(2026-10-27, 프로토콜 18): `bytes.rs`(흐름에 끼기, 프롬프트 표시 빼기, 동기화 갱신이 쥔 바이트), `event_loop.rs`(가져온 EventLoop: 해석한 바이트를 잠근 채 넘기고, 끝은 남은 출력을 읽은 뒤 알린다). 시험: `sessions.rs`의 바이트 붙기 셋(바깥 Term이 창의 화면과 같은지: 덤프, 출력, 크기, 대체 화면, 끝; 질의의 답; `cwd`로 만들기).
+됨(2026-10-27, 프로토콜 18): `bytes.rs`(흐름에 끼기, 프롬프트 표시 빼기, 동기화 갱신이 쥔 바이트), `event_loop.rs`(가져온 EventLoop: 해석한 바이트를 잠근 채 넘기고, 끝은 남은 출력을 읽은 뒤 알린다). 테스트: `sessions.rs`의 바이트 붙기 셋(바깥 Term이 창의 화면과 같은지: 덤프, 출력, 크기, 대체 화면, 끝; 질의의 답; `cwd`로 만들기).
 
 ### B2 명령: 지금 터미널에서 붙기
 
@@ -451,10 +451,10 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - Windows에서는 아직 하지 않는다(콘솔의 raw 모드와 크기 알림이 다르다): 할 수 없다고 말하고 끝난다.
 - 떨어지기: 바깥 터미널을 닫거나 명령이 SIGHUP을 받으면 떨어진다(세션은 산다). 떨어지는 키는 두지 않는다 \[잠정\].
 - 끝낼 때 바깥 터미널을 되돌린다: termios, 대체 화면 나가기, 마우스·bracketed paste·포커스 이벤트 끄기, kitty 키보드 모드 내리기, 커서 보이기, SGR 0. 세션이 끝나면 그 종료 코드로 끝난다.
-- 데몬이 떠나면(갈아타기) 다시 붙고 덤프부터 받는다. 10초 안에 못 붙으면 끝난다.
-- 시험(데몬 층, 맥에서도 돈다): 명령을 시험이 연 PTY 안에서 띄워 친 글이 세션에 가고 출력이 그 PTY에 나오는지, 크기를 바꾸면 세션이 따르는지, 명령을 끝내도 세션이 사는지, 끝날 때 되돌리는 바이트가 나오는지 본다.
+- 데몬이 떠나면(핫 리스타트) 다시 붙고 덤프부터 받는다. 10초 안에 못 붙으면 끝난다.
+- 테스트(데몬 층, 맥에서도 돈다): 명령을 테스트가 연 PTY 안에서 띄워 친 글이 세션에 가고 출력이 그 PTY에 나오는지, 크기를 바꾸면 세션이 따르는지, 명령을 끝내도 세션이 사는지, 끝날 때 되돌리는 바이트가 나오는지 본다.
 
-됨(2026-10-27): `here.rs`. 갈아타기 뒤 다시 붙을 때까지 친 키는 사라질 수 있다 \[잠정\]. 시험: `cli.rs`의 `attach_here_…`(시험의 PTY 안에서: 없는 세션, `--create`, 크기, SIGHUP에도 세션이 사는지, 갈아타기 뒤 다시 붙기, 종료 코드와 되돌리는 바이트).
+됨(2026-10-27): `here.rs`. 핫 리스타트 뒤 다시 붙을 때까지 친 키는 사라질 수 있다 \[잠정\]. 테스트: `cli.rs`의 `attach_here_…`(테스트의 PTY 안에서: 없는 세션, `--create`, 크기, SIGHUP에도 세션이 사는지, 핫 리스타트 뒤 다시 붙기, 종료 코드와 되돌리는 바이트).
 
 ### B3 VS Code에서 쓰기
 
@@ -463,11 +463,11 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 기본 프로필로 두지 않는다(2026-10-27, 사람: "잘 되네. 마음에 들어." "기본으로 바꾸고 싶기는 한데, subline-terminal을 안 쓰는 기기들도 일부 있을 수 있고, 그 때마다 에러를 보는게 불편할 거 같아. (유저설정은 공유될테니까)" "독립 윈도우로 쓰는 경우가 더 많아서, 이 정도면 괜찮은 거 같아."): 프로필만 두고 고를 때 쓴다.
 - 확장(`Pseudoterminal` API, 세션 고르기를 Quick Pick으로)은 프로필로 써 본 뒤에 정한다.
 
-기기에서 확인할 것(B3 뒤): VS Code 터미널에서 Claude Code를 쓰다 VS Code를 끄고 다시 켜면 같은 화면, 한글 입력, Shift+Enter(xterm.js가 kitty 키보드를 모르면 앱의 다른 길로), 붙은 채 subline-terminal 창으로 같은 세션을 열었다 닫기.
+기기에서 확인할 것(B3 뒤): VS Code 터미널에서 Claude Code를 쓰다 VS Code를 끄고 다시 켜면 같은 화면, 한글 입력, Shift+Enter(xterm.js가 kitty 키보드를 모르면 앱의 다른 방법으로), 붙은 채 subline-terminal 창으로 같은 세션을 열었다 닫기.
 
 ## 창의 배치 (2026-10-23 계획)
 
-[설계](design.md#창의-배치-2026-10-23). 단계마다 창 시험(탐침에 새 영역의 상태와 자리)과 `tools/shot.sh`로 본다.
+[설계](design.md#창의-배치-2026-10-23). 단계마다 창 테스트(탐침에 새 영역의 상태와 자리)와 `tools/shot.sh`로 본다.
 
 ### L1 하단의 문맥 줄
 
@@ -481,7 +481,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 데몬(프로토콜 16): `SessionInfo`에 cwd(OSC 7, 없으면 셸의 폴더)와 앞에서 도는 프로그램(셸이 아닐 때, `tcgetpgrp`의 이름)을 더한다. 출력이 올 때마다 앞의 프로세스 그룹을 보고(그룹이 바뀔 때만 이름을 읽는다), OSC 7과 함께 바뀌면 목록을 민다. \[잠정\]: 아무것도 찍지 않고 시작한 프로그램은 무엇을 찍을 때 보이고, 같은 그룹 안에서 exec한 것은 앞의 이름 그대로다. Windows는 프로그램을 보이지 않는다.
 - `window.topbar`(기본 켬). 장식이 `client`면 끌기와 닫기도. 상태는 L4 전까지 끝난 세션의 코드만.
 - macOS: 제목줄을 투명하게(`fullSizeContentView`), 신호등 옆부터 그리고, 빈 자리를 누르면 창을 끈다. 맥에서 확인한다.
-- 됨(Linux와 core): 상단바는 `≡`(사이드바 펴고 접기), 이름(굵게)과 ` · cwd · 프로그램 · 끝남`(흐리게, cwd는 `~`로 줄임), 사이드바가 접힌 동안 다른 세션의 `! 벨 수`·`• 안 본 수`, 오른쪽에 🔍(찾기 켜고 끄기)·`⋯`(L3 전까지 설정)·`×`(장식이 `client`일 때만, 떨어지고 닫는다). 빈 자리를 누르면 `client`일 때 창을 끈다. 창 시험의 장치는 `window`를 말하지 않는 설정에 `window.topbar = false`를 넣어 다른 시험의 좌표를 지킨다. 단추들은 글꼴이 아니라 창이 그리는 한 벌의 아이콘이다(`boxes::icon`: 패널, 시계, 돋보기, palette는 `>_`, ×). 글자(≡ × ⋯)와 그림 글꼴(🕘 🔍)이 섞여 크기와 굵기가 달랐다.
+- 됨(Linux와 core): 상단바는 `≡`(사이드바 펴고 접기), 이름(굵게)과 ` · cwd · 프로그램 · 끝남`(흐리게, cwd는 `~`로 줄임), 사이드바가 접힌 동안 다른 세션의 `! 벨 수`·`• 안 본 수`, 오른쪽에 🔍(찾기 켜고 끄기)·`⋯`(L3 전까지 설정)·`×`(장식이 `client`일 때만, 떨어지고 닫는다). 빈 자리를 누르면 `client`일 때 창을 끈다. 창 테스트의 하네스는 `window`를 말하지 않는 설정에 `window.topbar = false`를 넣어 다른 테스트의 좌표를 지킨다. 단추들은 글꼴이 아니라 창이 그리는 한 벌의 아이콘이다(`boxes::icon`: 패널, 시계, 돋보기, palette는 `>_`, ×). 글자(≡ × ⋯)와 그림 글꼴(🕘 🔍)이 섞여 크기와 굵기가 달랐다.
 
 ### L3 command palette와 설정 단추
 
@@ -494,9 +494,9 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 셸 연동이 명령의 시작과 끝을 낸다(OSC 133 `C`, `D;종료 코드`: bash는 지금 `A`·`B`뿐이다. PowerShell은 이미 낸다).
 - 창: Ctrl+Shift+H(`keys.history`)로 덮는 사이드바를 연다. 명령마다 ✓/✗, 걸린 시간, 글. 누르면 그 자리로 스크롤, [복사]는 출력. 키를 가진 동안 ↑↓·Enter·Esc.
 
-됨(프로토콜 17): 계획의 "데몬이 명령마다 기억"은 하지 않았다. 데몬의 `notes::Scan`이 `C`부터 `D`까지 시간을 재고, 그 결과(`status`, `ms`)를 다음 프롬프트의 표시 링크(`subline-terminal:prompt?status=1&ms=840`)에 싣는다. 그래서 결과는 칸과 함께 스크롤백, 줄 재배치, 갈아타기를 지나고 따로 둘 상태가 없다. `Request::History`는 프롬프트마다 친 글(프롬프트 칸 뒤, 접힌 줄까지)과 다음 프롬프트가 말하는 결과를 새것부터 준다. 다음 프롬프트가 아직 없으면 도는 중이다. bash 연동 v3: `PS0`이 `133;C`를, 명령이 돈 뒤의 `__st_status`가 `133;D;$?`를 낸다(v2 위에서는 `PS0`에 `C`를 더하고 함수를 다시 정의한다). 창: 상단바의 🕘, palette의 "명령 기록", Ctrl+Shift+H. 오른쪽에 pane의 60%까지(48칸) 덮고, 새것이 맨 아래(문맥 줄 바로 위)이고 처음에 골라져 있다. ↑는 더 오래된 것, Enter·누르기는 그 프롬프트를 화면 맨 위로 가져오고 닫고, ^C·[복사]는 그 명령의 출력을 복사한다. 열린 동안 0.5초마다 다시 묻는다. 문맥 줄은 "명령 기록 · N개"와 키. \[잠정\]: 오른쪽 가장자리 끌기로 여는 것은 하지 않았다(스크롤바를 잡는 자리와 겹친다). 빈 Enter는 기록에 없다. 찾기는 없다(palette처럼 칠 자리가 필요하면 더한다). 덤으로 고친 것: 다시 그리는 프롬프트(`?redo`)의 표시가 창에 링크로 가던 것.
+됨(프로토콜 17): 계획의 "데몬이 명령마다 기억"은 하지 않았다. 데몬의 `notes::Scan`이 `C`부터 `D`까지 시간을 재고, 그 결과(`status`, `ms`)를 다음 프롬프트의 표시 링크(`subline-terminal:prompt?status=1&ms=840`)에 싣는다. 그래서 결과는 칸과 함께 스크롤백, 줄 재배치, 핫 리스타트를 지나고 따로 둘 상태가 없다. `Request::History`는 프롬프트마다 친 글(프롬프트 칸 뒤, 접힌 줄까지)과 다음 프롬프트가 말하는 결과를 새것부터 준다. 다음 프롬프트가 아직 없으면 도는 중이다. bash 연동 v3: `PS0`이 `133;C`를, 명령이 돈 뒤의 `__st_status`가 `133;D;$?`를 낸다(v2 위에서는 `PS0`에 `C`를 더하고 함수를 다시 정의한다). 창: 상단바의 🕘, palette의 "명령 기록", Ctrl+Shift+H. 오른쪽에 pane의 60%까지(48칸) 덮고, 새것이 맨 아래(문맥 줄 바로 위)이고 처음에 골라져 있다. ↑는 더 오래된 것, Enter·누르기는 그 프롬프트를 화면 맨 위로 가져오고 닫고, ^C·[복사]는 그 명령의 출력을 복사한다. 열린 동안 0.5초마다 다시 묻는다. 문맥 줄은 "명령 기록 · N개"와 키. \[잠정\]: 오른쪽 가장자리 끌기로 여는 것은 하지 않았다(스크롤바를 잡는 자리와 겹친다). 빈 Enter는 기록에 없다. 찾기는 없다(palette처럼 칠 자리가 필요하면 더한다). 덤으로 고친 것: 다시 그리는 프롬프트(`?redo`)의 표시가 창에 링크로 가던 것.
 
-남은 것: macOS에서 상단바를 제목줄에 합치기(L2, 맥에서 짓고 본다; 그때까지 맥은 제목줄 아래에 상단바가 한 줄 더 있다).
+남은 것: macOS에서 상단바를 제목줄에 합치기(L2, 맥에서 빌드하고 본다; 그때까지 맥은 제목줄 아래에 상단바가 한 줄 더 있다).
 
 기기에서 확인할 것(창의 배치): 태블릿에서 찾기·이름 바꾸기·palette를 열면 화면 키보드 위로 창이 올라가 문맥 줄이 보이는지, 상단바의 아이콘이 그 기기의 배율에서 또렷한지, 손가락으로 상단바 단추·palette·history의 줄을 누르기, Claude Code를 돌릴 때 상단바의 프로그램 이름(`claude`), 명령 기록의 걸린 시간.
 
@@ -504,7 +504,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 [설계](design.md#그림-2026-10-23)의 kitty 그래픽. fastfetch의 로고가 처음 볼 것이다.
 
-2026-11-17 [프로그램이 터미널에 묻는 것](#프로그램이-터미널에-묻는-것-2026-11-17-프로토콜-22)에 이어 지었다(사람: "전부 진행해줘 … 서브에이전트 호출도 자유롭게"). 메시지(G3)를 먼저 정하고 데몬 쪽(`crates/daemon/src/pictures.rs`)과 창 쪽(`crates/terminal/src/picture.rs`, `scene.rs`, `linux/render.rs`)을 따로 지어 합쳤다. 아래 G2~G5의 계획대로이고, 계획이 비워 둔 것은 이렇게 정했다(모두 \[잠정\]):
+2026-11-17 [프로그램이 터미널에 묻는 것](#프로그램이-터미널에-묻는-것-2026-11-17-프로토콜-22)에 이어 구현했다(사람: "전부 진행해줘 … 서브에이전트 호출도 자유롭게"). 메시지(G3)를 먼저 정하고 데몬 쪽(`crates/daemon/src/pictures.rs`)과 창 쪽(`crates/terminal/src/picture.rs`, `scene.rs`, `linux/render.rs`)을 따로 구현해 합쳤다. 아래 G2~G5의 계획대로이고, 계획이 비워 둔 것은 이렇게 정했다(모두 \[잠정\]):
 
 - 메시지: `Screen.images`(`ImageRef { id, version, width, height, cols, rows }`), `Request::Image { id }` → `Notice::Image`. `cols`·`rows`는 그림이 마지막으로 놓인 칸 수다(프로토콜 24). 처음(23)에는 싣지 않아 창이 칸의 표시에서 짐작했는데, 오른쪽 끝에서 잘린 그림이 찌그러지고 스크롤로 들어오는 그림이 틀리게 보여서 넣었다. 프로그램이 자리표시자를 직접 쓴 그림(`U=1`)은 0이고 그때만 창이 짐작한다(본 표시의 가장 큰 행·열).
 - `version`은 세션마다 하나인 수에서 온다: 같은 (id, version)은 늘 같은 픽셀이다. 같은 id로 다시 보내면 칸은 그대로 두고 새 픽셀을 보인다.
@@ -514,41 +514,41 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 파일: 절대 경로만, 심볼릭 링크를 푼 뒤 본다. `t=t`는 임시 폴더·`/tmp`·`/var/tmp`·`/dev/shm` 아래만. 거절은 `EPERM`, `t=s`는 `ENOTSUP`.
 - 답: kitty처럼 id나 번호를 준 명령에만, 지우기에는 하지 않는다.
 - 동기화 출력 안의 그래픽 명령은 그 묶음을 일찍 끝낸다(그림이 앞 글의 커서 자리에 놓이게).
-- 창: 그림은 (id, version)마다 한 번 묻는다. 화면이 더 부르지 않는 그림은 32 MB까지 남겨 둔다(스크롤로 나갔다 들어올 때 다시 받지 않게). 세션을 바꾸면 모두 버리고, 그 전에 물은 것의 답은 세어서 버린다(데몬이 물음마다 한 번, 차례로 답하는 것에 기댄다). 그림 칸은 글자로 그리지 않고, 복사하면 공백이다. probe에 `picture_cells`·`pictured_cells`·`pictures`·`textures`.
-- 하지 않은 것: 자르기와 어긋남(`x,y,w,h,X,Y`), `z`, 움직이는 그림, 목록의 미리보기 속 그림. **macOS(Metal)와 Windows(D3D)는 아직 그리지 않는다**(그림 칸이 빈칸): `frame.pictures`의 텍스처를 맞추고 `frame.screen[..frame.under]` → 그림 → 나머지 순으로 그리면 된다. 이 기계에서 두 플랫폼을 짓지 못해 공용 코드만 바꿨다.
-- 본 것: 시험(데몬 단위 11·통합 4, 창 쪽 12), 조각으로 보낸 PNG(`a=T,f=100,m=1`)와 `c=8,r=2`로 놓은 것을 headless 창에 찍은 스크린샷(투명한 구석, 옆의 글).
+- 창: 그림은 (id, version)마다 한 번 묻는다. 화면이 더 부르지 않는 그림은 32 MB까지 남겨 둔다(스크롤로 나갔다 들어올 때 다시 받지 않게). 세션을 바꾸면 모두 버리고, 그 전에 물은 것의 답은 세어서 버린다(데몬이 물음마다 한 번, 차례로 답하는 것에 의존한다). 그림 칸은 글자로 그리지 않고, 복사하면 공백이다. probe에 `picture_cells`·`pictured_cells`·`pictures`·`textures`.
+- 하지 않은 것: 자르기와 어긋남(`x,y,w,h,X,Y`), `z`, 움직이는 그림, 목록의 미리보기 속 그림. **macOS(Metal)와 Windows(D3D)는 아직 그리지 않는다**(그림 칸이 빈칸): `frame.pictures`의 텍스처를 맞추고 `frame.screen[..frame.under]` → 그림 → 나머지 순으로 그리면 된다. 이 기계에서 두 플랫폼을 빌드하지 못해 공용 코드만 바꿨다.
+- 본 것: 테스트(데몬 단위 11·통합 4, 창 쪽 12), 조각으로 보낸 PNG(`a=T,f=100,m=1`)와 `c=8,r=2`로 놓은 것을 headless 창에 찍은 스크린샷(투명한 구석, 옆의 글).
 
 ### G1 데몬이 읽는 곳을 가져온다
 
-- alacritty의 `event_loop.rs`(0.26, Apache-2.0)를 `crates/daemon/src/event_loop.rs`로 옮긴다. 동작은 그대로이고, 갈아타기가 쓰는 `(Reader, LoopState)`도 그대로 둔다.
-- 시험: 지금의 데몬 시험과 창 시험이 그대로 통과한다. 쏟아지는 출력의 처리량이 떨어지지 않는다(`yes`를 1초 흘린 줄 수를 옮기기 전과 견준다).
+- alacritty의 `event_loop.rs`(0.26, Apache-2.0)를 `crates/daemon/src/event_loop.rs`로 옮긴다. 동작은 그대로이고, 핫 리스타트가 쓰는 `(Reader, LoopState)`도 그대로 둔다.
+- 테스트: 지금의 데몬 테스트와 창 테스트가 그대로 통과한다. 쏟아지는 출력의 처리량이 떨어지지 않는다(`yes`를 1초 흘린 줄 수를 옮기기 전과 견준다).
 
 ### G2 그래픽 명령을 받는다
 
 - `ESC _G … ESC \`를 PTY 출력에서 골라낸다(`notes.rs`의 OSC처럼 상태 기계로, 길이 상한은 따로: 그림은 수 MB다). 덩어리(`m=1`), base64, zlib(`o=z`).
 - 전송: `t=d`(직접), `t=f`(파일), `t=t`(임시 파일, 읽고 지운다). kitty처럼 `/proc`·`/sys`·`/dev` 아래는 거절하고, `t=t`는 임시 폴더에 이름에 `tty-graphics-protocol`이 든 것만 받는다. `t=s`는 오류로 답한다.
-- 형식: `f=24`·`32`(RGB·RGBA), `f=100`(PNG). 데몬이 RGBA로 풀어 세션에 둔다(id와 판; 같은 id로 다시 보내면 판이 오른다). id 없이 보낸 그림에는 데몬이 높은 자리의 id를 준다.
+- 형식: `f=24`·`32`(RGB·RGBA), `f=100`(PNG). 데몬이 RGBA로 풀어 세션에 둔다(id와 버전; 같은 id로 다시 보내면 버전이 오른다). id 없이 보낸 그림에는 데몬이 높은 자리의 id를 준다.
 - 놓기(`a=T`, `a=p`): 앞 바이트까지 해석한 Term의 커서에서 `c`·`r`(없으면 그림 픽셀 ÷ 칸 픽셀, 올림)만큼 자리표시자를 쓴다. 오른쪽 끝을 넘는 열은 자르고, 아래 끝을 넘으면 kitty처럼 화면을 올린다. 커서는 kitty처럼 그림의 오른쪽 아래 다음 칸으로(`C=1`이면 그대로). `U=1`은 칸을 쓰지 않고 그림만 둔다.
 - 지우기(`a=d`): `d=a`·`A`(보이는 것 모두), `i`·`I`(id). 놓인 칸은 공백이 되고, 대문자는 그림도 버린다. 나머지 `d`는 \[잠정\]으로 받지 않는다.
 - 질의(`a=q`)와 답: `OK`나 오류를 `q`에 따라 PTY에 쓴다. 바이트 클라이언트가 마지막으로 붙었으면 답하지 않는다(B1의 규칙).
 - 치우기: 어느 칸(히스토리 포함)도 가리키지 않는 그림을 버린다. 세션마다 상한(\[잠정\] 64 MB)을 넘으면 오래된 것부터.
-- 시험(단위·데몬): 명령의 파싱(덩어리, zlib, 잘못된 것), 놓은 뒤의 칸과 커서, 오른쪽 끝에서 자르기, 아래 끝에서 올리기, 지우기, 질의의 답, 파일 경로 거절, 치우기.
+- 테스트(단위·데몬): 명령의 파싱(덩어리, zlib, 잘못된 것), 놓은 뒤의 칸과 커서, 오른쪽 끝에서 자르기, 아래 끝에서 올리기, 지우기, 질의의 답, 파일 경로 거절, 치우기.
 
 ### G3 창에 그림을 넘긴다 (프로토콜을 올린다)
 
-- `Screen`에 보이는 칸이 가리키는 그림의 (id, 판, 크기) 목록을 싣는다. 창은 모르는 것만 `Request::Image { id }`로 물어 `Notice::Image { id, version, width, height, rgba }`로 받는다. 새 변형은 enum 끝에, `proto::VERSION`을 올리고 `older` 시험을 돌린다.
-- 시험(데몬): 그림을 놓은 세션에 붙어 목록과 그림을 받는다. 같은 id로 다시 보내면 판이 오른다.
+- `Screen`에 보이는 칸이 가리키는 그림의 (id, 버전, 크기) 목록을 싣는다. 창은 모르는 것만 `Request::Image { id }`로 물어 `Notice::Image { id, version, width, height, rgba }`로 받는다. 새 variant는 enum 끝에, `proto::VERSION`을 올리고 `older` 테스트를 돌린다.
+- 테스트(데몬): 그림을 놓은 세션에 붙어 목록과 그림을 받는다. 같은 id로 다시 보내면 버전이 오른다.
 
 ### G4 창이 그린다
 
 - `scene.rs`: 자리표시자 칸(행·열의 결합 문자, 없으면 kitty 규칙대로 왼쪽 칸에서 이어 셈)을 그 그림의 사각형 조각으로 내놓는다. 받기 전이거나 없는 그림의 칸은 비운다.
 - 백엔드(GLES, Metal): 그림마다 텍스처 하나. 최대 텍스처 크기를 넘으면 창이 줄여 올린다. 세션을 갈아 끼우거나 창이 떨어지면 버린다.
 - 확대(핀치)와 글자 크기는 칸을 따라 늘고 준다.
-- 시험(창): `tools/shot.sh`로 PNG를 놓은 화면을 찍는다. 창 시험은 probe로 그림 칸의 수와 텍스처를 본다.
+- 테스트(창): `tools/shot.sh`로 PNG를 놓은 화면을 찍는다. 창 테스트는 probe로 그림 칸의 수와 텍스처를 본다.
 
-### G5 갈아타기와 바이트 붙기
+### G5 핫 리스타트와 바이트 붙기
 
-- 갈아타기: 칸은 덤프로 넘어간다. 그림은 `Saved`의 뒤에 `extras`처럼 붙여 넘긴다(옛 판의 상태도 읽히게). 시험: 그림을 놓은 세션이 갈아탄 뒤에도 같은 그림을 보인다.
+- 핫 리스타트: 칸은 덤프로 넘어간다. 그림은 `Saved`의 뒤에 `extras`처럼 붙여 넘긴다(이전 버전의 상태도 읽히게). 테스트: 그림을 놓은 세션이 핫 리스타트한 뒤에도 같은 그림을 보인다.
 - 바이트 붙기: 바깥 터미널에는 그래픽 명령을 받은 그대로 흘리고, 덤프에서는 자리표시자를 공백으로 쓴다.
 
 \[잠정\]: 창을 좁혀 줄이 다시 접히면 그림의 조각이 흩어진다(kitty의 자리표시자도 같다). PTY의 크기를 따르는 창이 둘이면 칸 픽셀은 마지막으로 붙은 창의 것이다.
@@ -557,18 +557,18 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ## 다른 프로그램이 세션을 읽고 쓰기 (2026-10-31, 프로토콜 19)
 
-사람(2026-10-31, 에이전트가 오래 도는 명령을 돌리는 동안 출력을 같이 보고 싶다며): "subline-terminal 을 쓰면 유저 입장에서 더 편할 거 같거든." `send`만으로는 결과를 읽을 길이 없어서 출력을 파일로 따로 남기고 그 파일을 읽어야 했다. 사람: "2단계까지, 이름은 그대로, 명령은 (a)로 진행하고 싶어." — (a)는 COMMAND를 셸의 한 줄로 그대로 치는 것(argv로 받아 따옴표를 붙이지 않는다).
+사람(2026-10-31, 에이전트가 오래 도는 명령을 돌리는 동안 출력을 같이 보고 싶다며): "subline-terminal 을 쓰면 유저 입장에서 더 편할 거 같거든." `send`만으로는 결과를 읽을 방법이 없어서 출력을 파일로 따로 남기고 그 파일을 읽어야 했다. 사람: "2단계까지, 이름은 그대로, 명령은 (a)로 진행하고 싶어." — (a)는 COMMAND를 셸의 한 줄로 그대로 치는 것(argv로 받아 따옴표를 붙이지 않는다).
 
 됨:
 - `capture NAME [-n LINES]`: `Peek`로 읽는다(프로토콜은 그대로). 한 줄을 먼저 보아 줄 수를 알고 그만큼만 묻는다 — 남는 행도 빈 칸으로 오기 때문이다. 한 번에 65535줄까지.
 - `history NAME`, `exec NAME -- COMMAND...`: 붙지 않은 세션의 `History`와 명령 출력(`Request::HistoryOf`, `Request::CommandOutputOf`). `CommandOutputOf`는 그 프롬프트의 출력만 준다 — `CommandOutput`처럼 출력이 있던 명령까지 올라가면 출력 없는 명령의 `exec`가 앞 명령의 출력을 찍는다.
 - `exec`는 친 줄이 히스토리에 생기고 끝나기를 기다린다. 5초 안에 생기지 않으면 연동이 없는 셸로 보고 끝낸다. 앞 명령이 돌고 있으면 치지 않는다.
 
-리뷰(2026-10-31, 에이전트 셋: 프로토콜·데몬, exec, CLI·문서·시험)에서 받은 것: 전체 화면 프로그램과 끝난 세션에는 치지 않는다(`Peek`의 `alt_screen`, 목록의 `ended`). 친 명령은 개수가 아니라 프롬프트의 번호(`Command.n`, 표시의 `n=`)로 알아본다 — 히스토리가 차면 옛 프롬프트가 나가 개수가 늘지 않는다. Windows에서는 Enter를 `\r`로. 글로 꺼낼 때 결합 문자를 남긴다(`Screen::text`, 명령 출력): macOS의 분해된 한글 파일 이름이 `ᄀ`로 남던 것. 받지 않은 것: `HistoryOf`와 `CommandOutputOf`를 한 요청으로 묶기 — 프롬프트가 온 뒤 둘 사이에 줄이 생기는 일은 드물다.
+리뷰(2026-10-31, 에이전트 셋: 프로토콜·데몬, exec, CLI·문서·테스트)에서 받은 것: 전체 화면 프로그램과 끝난 세션에는 치지 않는다(`Peek`의 `alt_screen`, 목록의 `ended`). 친 명령은 개수가 아니라 프롬프트의 번호(`Command.n`, 표시의 `n=`)로 알아본다 — 히스토리가 차면 옛 프롬프트가 나가 개수가 늘지 않는다. Windows에서는 Enter를 `\r`로. 글로 꺼낼 때 결합 문자를 남긴다(`Screen::text`, 명령 출력): macOS의 분해된 한글 파일 이름이 `ᄀ`로 남던 것. 받지 않은 것: `HistoryOf`와 `CommandOutputOf`를 한 요청으로 묶기 — 프롬프트가 온 뒤 둘 사이에 줄이 생기는 일은 드물다.
 
 여러 줄 프롬프트 (2026-10-31): starship의 프롬프트에서 `exec`가 "shows no prompts"로 끝났다. 원인은 둘이었다: 프롬프트가 줄바꿈으로 시작해 표시가 한 칸도 덮지 못했고, 명령은 표시가 있는 줄 아래에 친다. 창의 명령 기록과 Ctrl+Shift+Y도 같은 까닭으로 비어 있었을 것이다. 사람: "제대로 고치자." 됨: 표시는 133 A 뒤의 첫 글자에서 연다(한 줄 프롬프트의 바이트는 그대로). 표시 뒤에 줄이 바뀌었으면 133 B 뒤에 친 글을 `typed`로 표시하고(다음 줄바꿈까지 — readline의 `\r` 다시 그리기가 끊지 않게), 명령 기록과 출력은 그 줄에서 읽는다. 리뷰(에이전트 둘)에서 받은 것: 아무것도 치지 않은 프롬프트에는 출력이 없다(여러 줄 프롬프트의 아랫줄이 마지막 출력으로 나왔다), readline이 마지막 줄만 다시 그릴 때(bind -x, 크기 바뀜) B가 혼자 와도 `typed`를 다시 연다. 설치해 써 보니 쉬는 프롬프트의 "→"가 명령으로 잡혀 `exec`가 "still running →"으로 거절했다: readline은 `\r` 뒤에 프롬프트의 마지막 줄을 B 없이 다시 찍고(다시 그리기, 히스토리에서 가져온 줄), 그 글자가 열린 `typed`에 든다. 그래서 친 글은 표시된 칸이 아니라 B가 온 열(`typed&at=N`, 스캐너가 제어 시퀀스를 빼고 넓은 글자는 둘로 센다)부터 읽는다.
 
-확인할 것(subline이 있는 Linux에서, `$SUBLINE`): 프로토콜 18의 데몬에서 갈아타기(`OLD_BUILD=… cargo test -p subline-terminal --test window older`). macOS에서는 창 시험이 돌지 않아 단위·데몬·CLI 시험만 돌렸다.
+확인할 것(subline이 있는 Linux에서, `$SUBLINE`): 프로토콜 18의 데몬에서 핫 리스타트(`OLD_BUILD=… cargo test -p subline-terminal --test window older`). macOS에서는 창 테스트가 돌지 않아 단위·데몬·CLI 테스트만 돌렸다.
 
 ## UI 다듬기 (2026-11-06)
 
@@ -598,10 +598,10 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 주인: "코드 그 자체의 품질이 가장 중요해." 추상화(창 백엔드·화면의 trait, 범용 목록 위젯)는 들이지 않고, 큰 파일을 하는 일별로 나누고 어긋난 복사본을 하나로 했다. 동작은 그대로다(아래 버그 넷 말고).
 
-- 버그: 한 클라이언트에서 난 panic이 데몬의 다른 스레드를 다 멈추던 것, `Config::set`이 새 설정을 엉뚱한 필드에 쓸 수 있던 것, `install.sh`가 시험의 데몬을 보고 데몬을 새로 띄우던 것, cli 시험이 멈추면 끝없이 기다리던 것.
+- 버그: 한 클라이언트에서 난 panic이 데몬의 다른 스레드를 다 멈추던 것, `Config::set`이 새 설정을 엉뚱한 필드에 쓸 수 있던 것, `install.sh`가 테스트의 데몬을 보고 데몬을 새로 띄우던 것, cli 테스트가 멈추면 끝없이 기다리던 것.
 - 나눈 것: 데몬의 `main.rs`(session, daemon/requests, server), proto의 `lib.rs`(msg, frame, daemon, process, integration), view의 `mod.rs`(draw, overlays, scrolling, session, sidebar, input, pointer, touch), `Settings::draw`.
-- 모은 것: `crates/testkit`(시험의 기다리기·폴더·새 판 깔기), 키가 줄에 치는 글(`keys::line_text`/`search_text`), `#rrggbb`, 숫자 설정의 step.
-- NixOS에서 시험: `nix develop -c cargo test`(flake의 devShell). rig는 지금의 subline(창이 화면 키보드 위에 놓이고, 처음 뜨면 tour를 권한다)에 맞췄다.
+- 모은 것: `crates/testkit`(테스트의 기다리기·폴더·새 버전 설치), 키가 줄에 치는 글(`keys::line_text`/`search_text`), `#rrggbb`, 숫자 설정의 step.
+- NixOS에서 테스트: `nix develop -c cargo test`(flake의 devShell). rig는 지금의 subline(창이 화면 키보드 위에 놓이고, 처음 뜨면 tour를 권한다)에 맞췄다.
 
 남긴 것:
 
@@ -609,29 +609,29 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - [미결] 목록마다 다른 키: Page Up/Down이 5칸(picker, gallery)과 10칸(설정), palette만 ↑↓가 돈다, Home/End는 picker만.
 - [미결] history가 떠 있을 때 입력기로 친 글은 세션에 간다(`typed`에 history가 없다). `key`는 history로 보낸다.
 - [미결] find와 palette가 함께 열릴 수 있다.
-- [미결] 꺼 둔 창 시험 7개(sidebar-manager 뒤로 목록이 창 위에 없다): 사이드바로 다시 쓸지, 지울지.
+- [미결] 꺼 둔 창 테스트 7개(sidebar-manager 뒤로 목록이 창 위에 없다): 사이드바로 다시 쓸지, 지울지.
 - Windows에서: `pty_windows.rs`와 `pty.rs`의 세션 환경·명령 고르기를 함께 둔다. `windows/mod.rs`의 링크 풀기(`opening`, `percent_decoded`)가 `opener.rs`를 다시 짰다: `Effect::Open`에 `opener::Target`을 실어 한 번만 푼다(보안).
 - macOS·Windows에서: 세 창의 시작(설정 읽기, `Start::Chosen`, `lang::set`; macOS만 `set_shell`), `listen`·`spawn`, probe의 리스너가 세 벌이다. `main.rs`의 `cfg_attr(not(linux), allow(dead_code))`를 걷고 드러나는 것을 정리한다. macOS의 Metal은 그릴 때마다 buffer를 새로 만든다.
 - 하지 않은 것: `(x, y, w, h)` 대신 `Rect`(세 렌더러가 읽는 `Label.rect`라 mac·Windows에서 함께), view의 위치 리셋 하나로(세 곳이 서로 다른 것을 일부러 리셋한다), 업그레이드 상태의 `Size` 떼기.
 
 ## 세션의 현황 (2026-11-07, 프로토콜 20·21)
 
-[아이디어](#세션의-현황을-에이전트에게)의 1~3단계. 세션 안의 프로그램이 다른 세션을 알고, 같은 작업 트리에서 일하는 다른 세션을 알아챈다. 짓는 중에 사람: "이거 agent라는 말을 명시할 필요가 있을까? 작성되고 있는 모습을 보니, 범용 프로토콜로도 충분히 가치가 있어보이는데.." 그래서 프로토콜과 명령은 "세션의 상태"(`Status`, `status`)로 두고, Claude Code에 기대는 것은 `hook claude` 하나다.
+[아이디어](#세션의-현황을-에이전트에게)의 1~3단계. 세션 안의 프로그램이 다른 세션을 알고, 같은 작업 트리에서 일하는 다른 세션을 알아챈다. 구현하는 중에 사람: "이거 agent라는 말을 명시할 필요가 있을까? 작성되고 있는 모습을 보니, 범용 프로토콜로도 충분히 가치가 있어보이는데.." 그래서 프로토콜과 명령은 "세션의 상태"(`Status`, `status`)로 두고, Claude Code에 의존하는 것은 `hook claude` 하나다.
 
-- 1단계, 기계가 읽는 현황: `ls --json`(배열), `ls --watch`(바뀔 때마다 한 줄, `Subscribe`, 데몬이 갈아타도 다시 붙는다), `self`(나를 부른 세션). `SessionInfo`의 모든 것에 더해 git 작업 트리(`tree`)와 그 레포의 git 폴더(`repo`, linked worktree면 본 레포의 것). 이 둘은 CLI가 폴더에서 위로 올라가며 찾는다(데몬은 git을 모른다).
-- 세션마다 바뀌지 않는 id: 데몬의 세션 번호(갈아타기에서 이어진다)를 `SessionInfo.id`와 세션 환경의 `$SUBLINE_TERMINAL_ID`로 준다. `$SUBLINE_TERMINAL_SESSION`은 만들 때의 이름이라 이름을 바꾸면 틀린다.
-- 2단계, 스스로 알리기: `status busy|idle|waiting [NOTE]`, `status clear`(`Request::SetStatus`). 데몬은 상태와 그때 앞에 있던 프로세스 그룹을 기억하고, 앞의 그룹이 바뀌거나(알린 프로그램이 끝남) 프로그램이 끝나면 지운다. 갈아타기에 넘긴다(`Saved.statuses`).
+- 1단계, 기계가 읽는 현황: `ls --json`(배열), `ls --watch`(바뀔 때마다 한 줄, `Subscribe`, 데몬이 핫 리스타트해도 다시 붙는다), `self`(나를 부른 세션). `SessionInfo`의 모든 것에 더해 git 작업 트리(`tree`)와 그 레포의 git 폴더(`repo`, linked worktree면 본 레포의 것). 이 둘은 CLI가 폴더에서 위로 올라가며 찾는다(데몬은 git을 모른다).
+- 세션마다 바뀌지 않는 id: 데몬의 세션 번호(핫 리스타트에서 이어진다)를 `SessionInfo.id`와 세션 환경의 `$SUBLINE_TERMINAL_ID`로 준다. `$SUBLINE_TERMINAL_SESSION`은 만들 때의 이름이라 이름을 바꾸면 틀린다.
+- 2단계, 스스로 알리기: `status busy|idle|waiting [NOTE]`, `status clear`(`Request::SetStatus`). 데몬은 상태와 그때 앞에 있던 프로세스 그룹을 기억하고, 앞의 그룹이 바뀌거나(알린 프로그램이 끝남) 프로그램이 끝나면 지운다. 핫 리스타트에 넘긴다(`Saved.statuses`).
 - Claude Code: `hook claude` 하나를 hooks에 건다. stdin의 `hook_event_name`으로 SessionStart·Stop → idle, UserPromptSubmit·PostToolUse → busy, Notification(권한·질문) → waiting, SessionEnd → 지움. 세션 밖(`$SUBLINE_TERMINAL_ID` 없음)에서는 아무것도 안 하고, 늘 0으로 끝난다(hook이 에이전트를 막지 않게).
 - 대비책 \[잠정\]: 상태를 알리지 않아도 앞의 프로그램이 `claude`, `codex`, `gemini`, `aider`, `opencode`면 일하는 세션으로 본다(`at_work`). `node`는 넣지 않는다.
 - 3단계, 충돌 인지: `peers [--json]`. 일하는 다른 세션 중 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(그 트리의 브랜치와 함께). `hook claude`는 이것을 Claude의 맥락에 넣는다: SessionStart에는 모두, UserPromptSubmit에는 쉬지 않는 것(busy, waiting; 알리지 않았으면 짐작으로)만, 지난번에 알린 것과 달라졌을 때만(세션 번호·상태·메모를 소켓 옆 `told-ID`에 둔다).
 - 편집한 파일 \[잠정\]: 같은 작업 트리의 세션들은 `git status`와 브랜치가 같아 누가 무엇을 고치는지 가를 수 없다. 그래서 PostToolUse의 Edit·MultiEdit·Write·NotebookEdit가 받은 파일을 그 세션의 메모로 둔다(`edited a.rs, b.md`, 트리에서의 경로, 최근 셋). SessionStart가 메모를 비운다.
 - 2026-11-07 써 보고(에이전트가 이 세션에서 맥락으로 받아 보고): 방해는 되지 않으나 제목("✳ Claude Code")만으로는 충돌인지 가를 수 없고, 같은 내용이 프롬프트마다 온다. 사람: "그래. 해보자." 위의 두 줄이 그것이다.
-- Claude Code에 기대지 않게 (2026-11-07, 프로토콜 21). 사람: "음.. 이거 좋긴한데, claude-code에만 의존되는 형태가 아니면 좋겠는데.. 흠.." 에이전트가 세 층(연동 없이 짐작, hook의 일을 범용 명령으로, 맥락에 넣는 길)을 냈고, 1·2를 하자는 추천에 사람: "그래. 한번 해보자."
-  - 짐작 \[잠정\]: 알린 것이 없으면 터미널로 `activity`를 정한다. 셸이 앞이면 idle, 앞의 프로그램이 3초 안에 출력했으면 busy, 마지막 출력 뒤 1.5초 안까지 벨·알림(OSC 9·777·99)을 냈으면 waiting, 그 밖은 idle. 이를 위해 데몬이 벨과 알림의 시각(`SessionInfo.notified_ms`)을 창이 보든 않든 기억한다(갈아타기에는 넘기지 않는다).
+- Claude Code에 의존하지 않게 (2026-11-07, 프로토콜 21). 사람: "음.. 이거 좋긴한데, claude-code에만 의존되는 형태가 아니면 좋겠는데.. 흠.." 에이전트가 세 층(연동 없이 짐작, hook의 일을 범용 명령으로, 맥락에 넣는 방법)을 냈고, 1·2를 하자는 추천에 사람: "그래. 한번 해보자."
+  - 짐작 \[잠정\]: 알린 것이 없으면 터미널로 `activity`를 정한다. 셸이 앞이면 idle, 앞의 프로그램이 3초 안에 출력했으면 busy, 마지막 출력 뒤 1.5초 안까지 벨·알림(OSC 9·777·99)을 냈으면 waiting, 그 밖은 idle. 이를 위해 데몬이 벨과 알림의 시각(`SessionInfo.notified_ms`)을 창이 보든 않든 기억한다(핫 리스타트에는 넘기지 않는다).
   - 범용 명령: `status STATE`는 메모를 둔다, `status STATE --edited FILE`, `peers --changed`(쉬지 않는 것만, 이 세션이 지난번 `peers`로 받은 것과 달라졌을 때만). `hook claude`는 Claude의 이벤트를 이 명령들로 옮기기만 한다(`claude_event`). 다른 에이전트의 변환기는 쓸 때 더한다.
-  - 맥락에 저절로 넣는 것은 hook이 있는 에이전트만 된다. AGENTS.md의 한 줄이나 MCP 서버처럼 당겨 읽는 길은 하지 않았다.
+  - 맥락에 저절로 넣는 것은 hook이 있는 에이전트만 된다. AGENTS.md의 한 줄이나 MCP 서버처럼 당겨 읽는 방법은 하지 않았다.
 - 창(사이드바·상단바)에 상태를 보이는 것은 아직 하지 않는다.
-- 시험: 단위(`status.rs`: 작업 트리·worktree·브랜치, peers, 짐작, 메모, hook 이벤트, JSON), CLI(`tests/cli.rs`: 실제 데몬에서 id, 상태, watch, peers와 `--changed`, `--edited`, hook, 벨로 짐작한 waiting, 앞의 프로그램이 바뀌면 상태가 지워짐), 갈아타기의 옛 상태 읽기(`upgrade.rs`).
+- 테스트: 단위(`status.rs`: 작업 트리·worktree·브랜치, peers, 짐작, 메모, hook 이벤트, JSON), CLI(`tests/cli.rs`: 실제 데몬에서 id, 상태, watch, peers와 `--changed`, `--edited`, hook, 벨로 짐작한 waiting, 앞의 프로그램이 바뀌면 상태가 지워짐), 핫 리스타트의 옛 상태 읽기(`upgrade.rs`).
 
 기기에서 확인할 것: 태블릿의 Claude Code에 hooks를 걸고, 같은 레포에서 두 세션을 띄워 한쪽에 프롬프트를 넣으면 다른 쪽의 존재가 맥락에 들어가는지(Claude에게 물어 본다), `ls --json`의 `status`가 일할 때 busy, 끝나면 idle, 권한을 물을 때 waiting인지.
 
@@ -642,15 +642,15 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 `alacritty_terminal`의 해석기가 모르는 것은 `notes.rs`의 스캐너가 PTY 출력에서 알아보고(흐름은 그대로 둔다: 바이트로 붙은 바깥 터미널도 받는다), 답은 데몬이 한다(`asks.rs`). 바깥 터미널이 세션을 가진 동안은 지금까지의 질의처럼 답하지 않는다.
 
 - 밝기: 모드 2031을 켠 프로그램에는 창이 보낸 색(`Request::Colors`)의 배경이 어두움↔밝음으로 넘어갈 때 `CSI ? 997 ; 1 n`(어두움)·`2 n`(밝음)을 보낸다. `CSI ? 996 n`에는 지금 것을 답한다. 어두움은 배경의 밝기(0.299R + 0.587G + 0.114B)가 절반 아래인 것.
-- 데몬이 지니는 모드(2031, 2048, 1016): 해석기가 모르므로 세션에 따로 둔다. DECRQM(`CSI ? N $ p`)에는 해석기가 "모름"(0)이라 답하는 것을 데몬이 켜짐(1)·꺼짐(2)으로 고쳐 보낸다. RIS(`ESC c`)와 DECSTR(`CSI ! p`)에 꺼진다. 덤프 끝에 `CSI ? N h`로 실어 갈아타기와 바이트 붙기에 넘긴다(저장 형식은 그대로).
+- 데몬이 지니는 모드(2031, 2048, 1016): 해석기가 모르므로 세션에 따로 둔다. DECRQM(`CSI ? N $ p`)에는 해석기가 "모름"(0)이라 답하는 것을 데몬이 켜짐(1)·꺼짐(2)으로 고쳐 보낸다. RIS(`ESC c`)와 DECSTR(`CSI ! p`)에 꺼진다. 덤프 끝에 `CSI ? N h`로 실어 핫 리스타트와 바이트 붙기에 넘긴다(저장 형식은 그대로).
 - XTVERSION(`CSI > q`): `DCS > | subline-terminal 0.1.0 ST`. 이것에 답하니 Claude Code가 동기화 출력(2026)·kitty 그림·칸 크기·1016을 더 묻는다.
 - 칸의 픽셀 크기(`CSI 16 t`), XTGETTCAP(`DCS + q … ST`: TN, Co, RGB, Tc, Su, setrgbf/b, Smulx, Setulc, Ss, Se, Ms, Sync. 이름마다 따로 답한다), DECRQSS(`DCS $ q … ST`: SGR `m`과 커서 모양 ` q`, 나머지는 `DCS 0 $ r ST`).
 - 크기를 흐름 안에서(2048): 켤 때 한 번, 그 뒤로 세션의 크기가 바뀔 때마다 `CSI 48 ; 행 ; 열 ; 높이px ; 너비px t`.
 - 마우스를 픽셀로(1016): `Modes.sgr_pixels`. 창이 칸 대신 칸 안의 픽셀(프로그램에 알린 칸 크기로)을 SGR 꼴로 보낸다.
-- 진행률(OSC 9;4, ConEmu·Windows Terminal의 것) \[잠정\]: `SessionInfo.progress`(보통·오류·모름·멈춤, 0~100). 상단바의 아래 가장자리에 얇은 막대(모름은 흐리게 끝까지, 오류는 빨강, 멈춤은 노랑)와 프로그램 이름 뒤의 `40%`, 사이드바 둘째 줄 앞의 `40%`, `ls --json`의 `progress`. 프로그램이 지우거나(`9;4;0`) 앞에서 물러나거나 끝나면 사라진다. 갈아타기에는 넘기지 않는다(다음 알림에 다시 온다).
+- 진행률(OSC 9;4, ConEmu·Windows Terminal의 것) \[잠정\]: `SessionInfo.progress`(보통·오류·모름·멈춤, 0~100). 상단바의 아래 가장자리에 얇은 막대(모름은 흐리게 끝까지, 오류는 빨강, 멈춤은 노랑)와 프로그램 이름 뒤의 `40%`, 사이드바 둘째 줄 앞의 `40%`, `ls --json`의 `progress`. 프로그램이 지우거나(`9;4;0`) 앞에서 물러나거나 끝나면 사라진다. 핫 리스타트에는 넘기지 않는다(다음 알림에 다시 온다).
 - 밑줄: 점선(`4:4`)과 파선(`4:5`)을 제 모양으로, 물결(`4:3`)을 물결로 그린다(전에는 셋 다 실선). 덤프도 그 모양을 싣는다.
-- 하지 않은 것: 포인터 모양(OSC 22: 세 플랫폼의 창에 포인터 모양을 바꾸는 길이 아직 없다), 그래핌 클러스터(2027)와 좌우 여백(DECLRMM)은 `alacritty_terminal` 안의 일, OSC 52 읽기는 일부러 답하지 않는다. kitty 그림은 같은 날 [그림](#그림-2026-10-23-계획-2026-11-17-g2g5-됨-프로토콜-2324)에서.
-- 시험: 단위(`notes.rs`: 모드·질의·진행률을 알아보고 흐름은 그대로, `asks.rs`: 덤프를 건너는 모드, DECRQM 고치기, XTGETTCAP, `mouse.rs`: 픽셀, `view/tests.rs`: 상단바·사이드바의 진행률, 픽셀 마우스), 데몬(`tests/sessions.rs`: 실제 셸에서 질의의 답, 색이 바뀌면 알림, 크기가 바뀌면 알림, 리셋, 목록의 진행률). Claude Code를 자동 테마(`--settings '{"theme":"auto"}'`)로 headless 창에 띄워 밝은 테마에서 밝게 뜨고, 설정의 테마를 어두운 것으로 바꾸면 따라 바뀌는 것을 스크린샷으로 봤다.
+- 하지 않은 것: 포인터 모양(OSC 22: 세 플랫폼의 창에 포인터 모양을 바꾸는 방법이 아직 없다), 그래핌 클러스터(2027)와 좌우 여백(DECLRMM)은 `alacritty_terminal` 안의 일, OSC 52 읽기는 일부러 답하지 않는다. kitty 그림은 같은 날 [그림](#그림-2026-10-23-계획-2026-11-17-g2g5-됨-프로토콜-2324)에서.
+- 테스트: 단위(`notes.rs`: 모드·질의·진행률을 알아보고 흐름은 그대로, `asks.rs`: 덤프를 건너는 모드, DECRQM 고치기, XTGETTCAP, `mouse.rs`: 픽셀, `view/tests.rs`: 상단바·사이드바의 진행률, 픽셀 마우스), 데몬(`tests/sessions.rs`: 실제 셸에서 질의의 답, 색이 바뀌면 알림, 크기가 바뀌면 알림, 리셋, 목록의 진행률). Claude Code를 자동 테마(`--settings '{"theme":"auto"}'`)로 headless 창에 띄워 밝은 테마에서 밝게 뜨고, 설정의 테마를 어두운 것으로 바꾸면 따라 바뀌는 것을 스크린샷으로 봤다.
 
 기기에서 확인할 것: Claude Code의 `/theme`을 자동으로 두고 설정에서 색 테마를 밝은 것↔어두운 것으로 바꾸기, `cargo build`의 진행률이 상단바와 사이드바에 보이는지(모양이 마음에 드는지), neovim의 진단 밑줄(물결·점선).
 
@@ -658,13 +658,13 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 사람: "글꼴 관리를 좀 더 편하게 하고 싶어. 목록에서 보고 바로 바꿔가면서 실시간으로 변경해 본다거나..", "내 의견은 subline-terminal이 자체적으로 해결하는거야. 전역 폰트목록을 가져오는 것, 그리고 시스템에서 지정한 전역 폰트를 쓰는 것을 subline-terminal 에서 해결." 기본값을 바꾸는 것도("기본값은 자유롭게 바꿔도 돼 … 바꾸자"), 목록의 범위도("좋아") 받았다.
 
-- 목록(`font::installed`): 글꼴 DB(fontdb)의 얼굴마다 첫 가족 이름을 모아 이름순으로, 그 가족의 얼굴이 모두 고정폭이면 고정폭. 처음 쓸 때 한 번 읽는다(이 기기에서 67 ms, 얼굴 1360개): 그 뒤에 깐 글꼴은 창을 다시 띄워야 보인다.
+- 목록(`font::installed`): 글꼴 DB(fontdb)의 얼굴마다 첫 가족 이름을 모아 이름순으로, 그 가족의 얼굴이 모두 고정폭이면 고정폭. 처음 쓸 때 한 번 읽는다(이 기기에서 67 ms, 얼굴 1360개): 그 뒤에 설치한 글꼴은 창을 다시 띄워야 보인다.
 - 시스템 기본(`font::system_monospace`): fontconfig가 있는 곳에서는 `fc-match -f '%{family[0]}' monospace`의 답. 글꼴 DB가 fontconfig 설정에서 읽은 monospace는 틀렸다(이 기기에서 fontconfig는 D2Coding, fontdb는 FreeMono, cosmic-text는 Noto Sans Mono). macOS와 Windows에는 없다.
 - 기본값이 바뀌었다 \[확정\]: `font`가 비면 시스템의 고정폭, 그것이 없으면 전처럼 내장 목록(JetBrains Mono, DejaVu Sans Mono, …)에서 먼저 있는 것. 전에는 내장 목록뿐이었다.
 - 설정의 `font`는 목록에서 고른다(`Kind::Font`, 색 테마의 목록과 같은 화면). 맨 위는 "시스템 기본"(옆에 그 글꼴 이름)이고 고르면 설정에서 `font`를 뺀다. 고정폭만 보이고 A(찾는 말이 없을 때, Ctrl+A는 언제나)로 모든 글꼴과 오간다. 목록에서 움직이는 대로 창의 글꼴이 바뀌고(색 테마와 달리 켤 것 없이), Esc면 설정의 것으로 돌아가고 Enter면 적는다. 글꼴이 바뀌면 칸 크기가 바뀌므로 세션의 크기도 따라 바뀐다.
 - subline의 몫(전역 sans·serif·mono를 정해 fontconfig로 쓰기, 설정 앱의 글꼴 페이지)은 그 레포의 `docs/proposals/fonts.md`에 제안으로 적었다. 터미널은 subline이 아니라 fontconfig를 읽는다.
 - probe에 `font`(지금 그리는 가족).
-- 시험: 단위(`font.rs`: 목록의 순서와 기본, `settings.rs`: 목록·미리보기·A·Esc·시스템 기본으로 되돌리기), 창(`a_font_from_its_list_is_the_windows_as_it_is_chosen`: 내려가면 창의 글꼴이 바뀌고 Esc면 돌아오고 Enter면 적힌다).
+- 테스트: 단위(`font.rs`: 목록의 순서와 기본, `settings.rs`: 목록·미리보기·A·Esc·시스템 기본으로 되돌리기), 창(`a_font_from_its_list_is_the_windows_as_it_is_chosen`: 내려가면 창의 글꼴이 바뀌고 Esc면 돌아오고 Enter면 적힌다).
 
 기기에서 확인할 것: 설정 → font → Enter에서 화살표로 내려가며 글꼴이 곧 바뀌는지, 손가락으로 눌러 고르기, 한글이 섞인 화면에서 폭.
 
@@ -697,31 +697,31 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 사람: "터치패드 두손가락 핀치(줌인/줌아웃)에 대해, 터치 디스플레이와 동일한 이벤트(줌인/줌아웃)을 하게 처리하고 싶어." 결정은 [설계](design.md)의 "트랙패드의 핀치".
 
-- Linux: `zwp_pointer_gestures_v1`의 핀치(`linux/gestures.rs`). 두 손가락 스크롤은 휠이 아니라 macOS·Windows처럼 가상 손가락(`DRAG`)이 되어, 확대하지 않았을 때도 손가락을 따르고 떼면 터미널의 물리로 미끄러진다. 확대한 채로는 사방으로 옮긴다. 창 시험: subline IPC의 `touchpad`·`pad-scroll`.
-- 2026-11-19에는 핀치 중 손가락의 이동도 페이지를 옮겼다(`magnify(by, moved)`). 2026-11-27 맥에서 확인하니 핀치 이벤트에 `NSTouch`가 없어(868개 모두 0개) 이동이 늘 0이었고, 따로 오는 `touchesMoved`로 계산한 움직임은 어색했다. 사람의 결정으로 세 플랫폼 모두 핀치는 배율만 따른다(`magnify(by)`, 시작한 지점이 고정점). 단위 시험 `a_trackpad_pinch_only_zooms_about_where_it_began`, 창 시험 `a_touchpad_pinch_only_zooms_and_two_fingers_move_the_zoomed_page`.
+- Linux: `zwp_pointer_gestures_v1`의 핀치(`linux/gestures.rs`). 두 손가락 스크롤은 휠이 아니라 macOS·Windows처럼 가상 손가락(`DRAG`)이 되어, 확대하지 않았을 때도 손가락을 따르고 떼면 터미널의 물리로 미끄러진다. 확대한 채로는 사방으로 옮긴다. 창 테스트: subline IPC의 `touchpad`·`pad-scroll`.
+- 2026-11-19에는 핀치 중 손가락의 이동도 페이지를 옮겼다(`magnify(by, moved)`). 2026-11-27 맥에서 확인하니 핀치 이벤트에 `NSTouch`가 없어(868개 모두 0개) 이동이 늘 0이었고, 따로 오는 `touchesMoved`로 계산한 움직임은 어색했다. 사람의 결정으로 세 플랫폼 모두 핀치는 배율만 따른다(`magnify(by)`, 시작한 지점이 고정점). 단위 테스트 `a_trackpad_pinch_only_zooms_about_where_it_began`, 창 테스트 `a_touchpad_pinch_only_zooms_and_two_fingers_move_the_zoomed_page`.
 
 기기에서 확인할 것: Linux(Surface의 터치패드)에서 두 손가락 핀치로 확대·축소(손가락을 함께 옮겨도 페이지는 그대로), 확대한 채 두 손가락 스크롤이 사방으로 옮기고 떼면 미끄러지는지, 확대하지 않은 두 손가락 스크롤의 빠르기와 미끄러짐, 사이드바 위의 두 손가락 스크롤. macOS의 핀치·두 손가락 두 번 탭은 2026-11-27 확인.
 
 ## 아이디어 (2026-11-06)
 
-사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 짓지 않는다.
+사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 구현하지 않는다.
 
 ### 세션의 현황을 에이전트에게
 
 사람: "각 세션 현황을 subline-terminal 이 제공할 수 있게 한다. claude code cli 와 같은 agent cli 를 위한 것으로, 각 세션간 통신할 수 있도록 하고, 하네스 구성을 위한 준비의 일환이다. 하네스로 쓰지 않더라도, 충돌할 수 있는 병행 세션의 존재를 인지할 수 있게 돕는다."
 
-2026-11-07 구체화. 네 단계(현황 읽기, 스스로 알리기, 충돌 인지, 세션 사이의 메시지)를 냈고, 사람: "그 구체안 괜찮네. 추천대로, 일단 1~3단계를 진행해보자." 그래서 [세션의 현황 (프로토콜 20·21)](#세션의-현황-2026-11-07-프로토콜-2021)에서 1~3단계를 지었다. 일하는 세션을 알아보는 길은 스스로 알리기(Claude Code의 hooks)를 기본으로, 앞의 프로그램 이름을 대비책으로 둔다.
+2026-11-07 구체화. 네 단계(현황 읽기, 스스로 알리기, 충돌 인지, 세션 사이의 메시지)를 냈고, 사람: "그 구체안 괜찮네. 추천대로, 일단 1~3단계를 진행해보자." 그래서 [세션의 현황 (프로토콜 20·21)](#세션의-현황-2026-11-07-프로토콜-2021)에서 1~3단계를 구현했다. 일하는 세션을 알아보는 방법은 스스로 알리기(Claude Code의 hooks)를 기본으로, 앞의 프로그램 이름을 대비책으로 둔다.
 
-남은 것 \[미결\]: 세션 사이의 메시지(4단계). 데몬에 세션마다 우편함(`post ID 글`, `inbox`)을 두고 갈아타기에 넘긴다. 일하는 에이전트에게는 다음 hook 때 맥락으로 넣는다. 쉬는 에이전트에게 메시지가 오면 (a) 우편함에만 둔다, (b) 쉬는 프롬프트에 `send`로 한 줄을 쳐서 깨운다, (c) 창에 배지·알림만 띄워 사람이 정한다. 에이전트의 추천은 (c)를 기본으로 하고 (b)는 받는 쪽이 켜는 것이다(에이전트끼리 사람 몰래 깨우지 않게).
+남은 것 \[미결\]: 세션 사이의 메시지(4단계). 데몬에 세션마다 우편함(`post ID 글`, `inbox`)을 두고 핫 리스타트에 넘긴다. 일하는 에이전트에게는 다음 hook 때 맥락으로 넣는다. 쉬는 에이전트에게 메시지가 오면 (a) 우편함에만 둔다, (b) 쉬는 프롬프트에 `send`로 한 줄을 쳐서 깨운다, (c) 창에 배지·알림만 띄워 사람이 정한다. 에이전트의 추천은 (c)를 기본으로 하고 (b)는 받는 쪽이 켜는 것이다(에이전트끼리 사람 몰래 깨우지 않게).
 
 ### subline-terminal 안에서 다른 프로그램을
 
 사람: "subline-terminal 안에서 다른 프로그램들을 실행한다? 이것은 구현 가능성을 깊게 평가해본 것은 아니라 실제로 진행하진 않게될 가능성도 높다. 크롬 같은 브라우저나 다른 프로그램들을 실행하고, (가능하면) DOM 이나 그 프로그램 내부의 정보를 에이전트가 편리하게 받아볼 수 있게 한다. 물론, mcp 나 playwright 같은 기존의 솔루션이 더 나을수도 있다. 아니면, subline이 이 역할을 해줄 수도 있고. 일단 가능성의 검토만."
 
 검토할 갈래:
-- 터미널이 창을 품기: 터미널의 칸은 GUI 창을 담지 못한다. 그림을 칸에 그리는 길([그림](#그림-2026-10-23-계획-2026-11-17-g2g5-됨-프로토콜-2324), sixel·kitty)은 화면을 보여 줄 뿐 입력과 DOM은 없다.
+- 터미널이 창을 품기: 터미널의 칸은 GUI 창을 담지 못한다. 그림을 칸에 그리는 방법([그림](#그림-2026-10-23-계획-2026-11-17-g2g5-됨-프로토콜-2324), sixel·kitty)은 화면을 보여 줄 뿐 입력과 DOM은 없다.
 - 브라우저의 속: Chrome DevTools Protocol(CDP)이 DOM과 페이지를 준다. Playwright와 MCP 서버들(Playwright MCP 따위)이 이미 그것을 에이전트에게 준다. 터미널이 더할 것은 "어느 세션이 어느 브라우저를 띄웠는지" 묶어 주는 정도일 수 있다.
-- 다른 프로그램의 속: 앱마다 다르다(접근성 트리 AT-SPI, 앱의 자체 API). 일반적인 길은 없다.
+- 다른 프로그램의 속: 앱마다 다르다(접근성 트리 AT-SPI, 앱의 자체 API). 일반적인 방법은 없다.
 - subline이 맡기: 창을 띄우고 놓는 것은 컴포지터의 일이고, 창의 그림·입력·접근성 트리를 에이전트에게 주는 자리로는 subline이 더 가깝다. subline-terminal은 세션과 그 창을 잇는 쪽.
 
 ## 나중
@@ -730,7 +730,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ### 키 (2026-10-19)
 
-사람: "단축키가 동작하지 않는 것 같아." 목록 화면(`start = "pick"`)에서 Cmd+N·Cmd+W가 검색어에 들어가고, 찾기 중에는 찾는 말에 들어가고, 터미널의 키가 아닌 Cmd+T는 셸에 `t`를 쳤다. [설계](design.md)의 "macOS의 키"를 바꿔 고쳤다(core의 시험은 `view/tests.rs`). AppKit을 거치는 길은 맥에서 손으로 본다:
+사람: "단축키가 동작하지 않는 것 같아." 목록 화면(`start = "pick"`)에서 Cmd+N·Cmd+W가 검색어에 들어가고, 찾기 중에는 찾는 말에 들어가고, 터미널의 키가 아닌 Cmd+T는 셸에 `t`를 쳤다. [설계](design.md)의 "macOS의 키"를 바꿔 고쳤다(core의 테스트는 `view/tests.rs`). AppKit을 거치는 길은 맥에서 손으로 본다:
 
 | 할 일 | 기대 결과 |
 | --- | --- |
@@ -744,7 +744,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ## 기기에서 확인할 것 (T5~)
 
-2026-10-17 T6~T11을 마치고 설치한 판(프로토콜 7). 창 시험이 headless에서 보는 것 말고, 손과 눈으로만 알 수 있는 것.
+2026-10-17 T6~T11을 마치고 설치한 버전(프로토콜 7). 창 테스트가 headless에서 보는 것 말고, 손과 눈으로만 알 수 있는 것.
 
 | 할 일 | 기대 결과 |
 | --- | --- |
@@ -754,7 +754,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | Ctrl+= / Ctrl+- / Ctrl+0 | 글자가 커지고 작아지고 돌아온다 |
 | Ctrl+Shift+, 로 설정 파일을 열어 `size = 18` 저장 | 열린 창이 곧 따른다 |
 | 설정에 `[window]` `opacity = 0.85` | 창 뒤가 비친다 |
-| `tools/install.sh` 뒤 열려 있던 창 | 새 판으로 다시 떠서 같은 세션에 붙는다(프로토콜 4 설치 때 열려 있던 옛 창만은 닫혔다) |
+| `tools/install.sh` 뒤 열려 있던 창 | 새 버전으로 다시 떠서 같은 세션에 붙는다(프로토콜 4 설치 때 열려 있던 옛 창만은 닫혔다) |
 | Claude Code에서 Shift+Enter | 보내지 않고 줄을 바꾼다 |
 | Claude Code가 입력을 기다릴 때 다른 창을 보고 있기 | 데스크톱 알림(Claude Code의 알림 설정이 터미널 알림일 때) |
 | Claude Code나 nvim 안의 복사(OSC 52) | 클립보드에 간다 |

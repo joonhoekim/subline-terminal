@@ -33,7 +33,7 @@ subline-terminal $version, macOS $MACOS_MINIMUM 이상(Apple silicon, Intel)
     bash install-app.sh
 
 subline-terminal.app이 ~/Applications에 들어가고, 셸에서 쓰는 subline-terminal은
-~/.local/bin에 이어진다(그 폴더가 PATH에 있어야 한다). 이미 깔려 있으면 새 판으로
+~/.local/bin에 링크된다(그 폴더가 PATH에 있어야 한다). 이미 설치되어 있으면 새 버전으로
 바뀌고, 돌고 있는 세션과 창은 이어진다.
 
 Apple의 공증을 받지 않은 앱이라, 다른 맥에서 받은 그대로 열면 macOS가 막는다.

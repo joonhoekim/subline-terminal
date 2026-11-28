@@ -1,6 +1,6 @@
 # 사용 안내
 
-subline-terminal을 깔고 쓰는 법. 설계와 내력은 [design.md](design.md), 진행 상태는 [plan.md](plan.md)에 있다.
+subline-terminal을 설치하고 쓰는 법. 설계와 경위는 [design.md](design.md), 진행 상태는 [plan.md](plan.md)에 있다.
 
 ## 무엇인가
 
@@ -21,7 +21,7 @@ Rust는 1.95 이상이 필요하다(`Cargo.toml`의 `rust-version`, edition 2024
 
 ### NixOS
 
-flake가 `packages.<system>.default`(= `subline-terminal`)와 `overlays.default`를 낸다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있고, EGL(libGL)은 rpath로 이어 두었다.
+flake가 `packages.<system>.default`(= `subline-terminal`)와 `overlays.default`를 낸다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있고, EGL(libGL)은 rpath로 링크해 두었다.
 
 시스템 flake에 입력으로 넣고 overlay로 쓴다.
 
@@ -49,9 +49,9 @@ flake가 `packages.<system>.default`(= `subline-terminal`)와 `overlays.default`
 }
 ```
 
-- `inputs.nixpkgs.follows`는 그 nixpkgs의 rustc가 1.95 이상일 때만 쓴다. 아니면 그 줄을 빼서 flake 자신의 nixos-unstable로 짓게 둔다.
+- `inputs.nixpkgs.follows`는 그 nixpkgs의 rustc가 1.95 이상일 때만 쓴다. 아니면 그 줄을 빼서 flake 자신의 nixos-unstable로 빌드하게 둔다.
 - overlay 없이 `subline-terminal.packages.${pkgs.stdenv.hostPlatform.system}.default`를 직접 넣어도 된다. home-manager라면 `home.packages`에 넣는다.
-- 기본 브랜치가 아닌 판은 URL에 `?ref=브랜치`를 붙인다.
+- 기본 브랜치가 아닌 버전은 URL에 `?ref=브랜치`를 붙인다.
 
 설치하지 않고 띄우거나 프로필에 넣기:
 
@@ -60,9 +60,9 @@ nix run git+ssh://git@github.com/joonhoekim/subline-terminal
 nix profile add git+ssh://git@github.com/joonhoekim/subline-terminal   # 옛 Nix는 nix profile install
 ```
 
-갈아타기: `nixos-rebuild switch` 뒤 새 판으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 디스크의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 판으로 바꾼다. 세션은 이어진다. 판을 가리는 값은 파일 크기와 수정 시각인데 Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 판으로 알아채지 못할 수 있다(확인 필요).
+핫 리스타트: `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 디스크의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다. 버전을 가리는 값은 파일 크기와 수정 시각인데 Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 버전으로 알아채지 못할 수 있다(확인 필요).
 
-작업 트리를 띄우기(개발): `tools/dev.sh [인자...]`. flake의 개발 환경(`nix develop .#subline-terminal`)에서 debug로 짓고, 제 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다.
+작업 트리를 띄우기(개발): `tools/dev.sh [인자...]`. flake의 개발 환경(`nix develop .#subline-terminal`)에서 debug로 빌드하고, 제 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다.
 
 ### Linux, Nix 없이 (Debian 등)
 
@@ -77,7 +77,7 @@ nix profile add git+ssh://git@github.com/joonhoekim/subline-terminal   # 옛 Nix
 
 있으면 좋은 것: 알림 `notify-send`(`libnotify-bin`), 링크 열기 `xdg-open`(`xdg-utils`), 글꼴. 기본 글꼴은 시스템의 고정폭(fontconfig의 `monospace`, `fc-match`가 있을 때)이고, 그것이 없으면 JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono 중 먼저 있는 것이다(`fonts-dejavu-core` 등). 한글을 보려면 한글 글꼴이 있어야 한다(예: `fonts-noto-cjk`, 확인 필요).
 
-배포판의 rustc가 1.95보다 낮으면 rustup으로 깐다.
+배포판의 rustc가 1.95보다 낮으면 rustup으로 설치한다.
 
 ```sh
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -85,11 +85,11 @@ cd subline-terminal
 tools/install.sh
 ```
 
-`tools/install.sh`는 release로 짓고 다음을 깐다.
+`tools/install.sh`는 release로 빌드하고 다음을 설치한다.
 
 - `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald` (`PREFIX`로 바꾼다)
 - `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop`과 아이콘 (기본 `~/.local/share`)
-- 데몬이 돌고 있으면 `subline-terminal upgrade`로 새 판으로 바꾼다. 세션과 창은 이어진다.
+- 데몬이 돌고 있으면 `subline-terminal upgrade`로 새 버전으로 바꾼다. 세션과 창은 이어진다.
 
 `~/.local/bin`이 `PATH`에 있어야 한다. 갱신은 `git pull` 뒤 `tools/install.sh`를 다시 돌리는 것으로 끝난다.
 
@@ -99,9 +99,9 @@ tools/install.sh
 
 ### macOS, nix-darwin
 
-flake는 일부러 Linux만 낸다. macOS는 개인정보 보호 권한(로컬 네트워크, 폴더 등)을 앱의 서명에 묶는데, 앱을 각 맥에서 `tools/install.sh`로 짓고 서명해야 다시 지어도 권한이 이어진다(`flake.nix`의 주석). 그래서 nix-darwin에서는 앱을 Nix로 깔지 않는다.
+flake는 일부러 Linux만 낸다. macOS는 개인정보 보호 권한(로컬 네트워크, 폴더 등)을 앱의 서명에 묶는데, 앱을 각 맥에서 `tools/install.sh`로 빌드하고 서명해야 다시 빌드해도 권한이 이어진다(`flake.nix`의 주석). 그래서 nix-darwin에서는 앱을 Nix로 설치하지 않는다.
 
-- Nix는 도구를 대는 데만 쓴다. 예: nix-darwin의 `environment.systemPackages`에 `pkgs.rustup`을 넣고 rustup으로 툴체인을 받는다. nixpkgs의 `cargo`·`rustc`로 직접 지어도 될 수 있지만 시험하지 않았다(확인 필요).
+- Nix는 도구를 대는 데만 쓴다. 예: nix-darwin의 `environment.systemPackages`에 `pkgs.rustup`을 넣고 rustup으로 툴체인을 받는다. nixpkgs의 `cargo`·`rustc`로 직접 빌드해도 될 수 있지만 테스트하지 않았다(확인 필요).
 - `codesign`, `lipo`, `sips`, `iconutil`, `qlmanage`과 링커는 macOS와 Xcode Command Line Tools의 것을 쓴다(`xcode-select --install`).
 - 설치는 아래 "macOS, Nix 없이"와 같다.
 
@@ -116,10 +116,10 @@ tools/install.sh
 
 `tools/install.sh`가 하는 일:
 
-- release로 짓고 `subline-terminal.app`을 만들어 `~/Applications`에 넣는다(`APPS`로 바꾼다). 새 앱을 옆에 놓고 이름을 바꿔 넣으므로, 돌고 있는 앱을 덮어쓰지 않는다.
-- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 잇는다(`PREFIX`로 바꾼다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
-- 데몬이 돌고 있으면 새 판으로 바꾼다. 세션과 창은 이어진다.
-- 서명은 `SUBLINE_TERMINAL_SIGN`이 가리키는 신원(키체인의 자체 서명 인증서 이름)으로, 없으면 ad hoc으로 한다. 신원을 주면 다시 지어도 macOS가 권한을 다시 묻지 않는다.
+- release로 빌드하고 `subline-terminal.app`을 만들어 `~/Applications`에 넣는다(`APPS`로 바꾼다). 새 앱을 옆에 놓고 이름을 바꿔 넣으므로, 돌고 있는 앱을 덮어쓰지 않는다.
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 링크한다(`PREFIX`로 바꾼다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
+- 데몬이 돌고 있으면 새 버전으로 바꾼다. 세션과 창은 이어진다.
+- 서명은 `SUBLINE_TERMINAL_SIGN`이 가리키는 신원(키체인의 자체 서명 인증서 이름)으로, 없으면 ad hoc으로 한다. 신원을 주면 다시 빌드해도 macOS가 권한을 다시 묻지 않는다.
 
 다른 맥으로 옮기기:
 
@@ -128,7 +128,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 tools/package-macos.sh          # target/subline-terminal-macos-VERSION.zip
 ```
 
-zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`, `읽어보기.txt`가 들어 있다. 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 깐다. 앱을 손으로 옮겨 열었다면 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기".
+zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`, `읽어보기.txt`가 들어 있다. 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 설치한다. 앱을 손으로 옮겨 열었다면 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기".
 
 macOS에서 알아 둘 것:
 
@@ -139,7 +139,7 @@ macOS에서 알아 둘 것:
 
 ### Windows
 
-[Rust](https://rustup.rs)(MSVC 툴체인, Visual Studio Build Tools의 C++ 도구)와 [Git for Windows](https://gitforwindows.org)를 깔고, Git Bash에서:
+[Rust](https://rustup.rs)(MSVC 툴체인, Visual Studio Build Tools의 C++ 도구)와 [Git for Windows](https://gitforwindows.org)를 설치하고, Git Bash에서:
 
 ```sh
 cd subline-terminal
@@ -148,13 +148,13 @@ tools/install.sh
 
 `tools/install.sh`가 하는 일:
 
-- release로 짓고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 돌고 있는 프로그램은 `.old`로 이름을 바꿔 비키고, 다음 설치가 지운다.
+- release로 빌드하고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 돌고 있는 프로그램은 `.old`로 이름을 바꿔 비키고, 다음 설치가 지운다.
 - 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다. `%USERPROFILE%` 같은 항목은 그대로 둔다), 시작 메뉴에 `subline-terminal`을 만든다.
-- 데몬이 돌고 있고 세션이 없으면 새 판으로 바꾼다. 세션이 돌면 옛 데몬을 그대로 쓴다(프로토콜이 바뀐 판이면 세션을 끝내라고 말한다). Windows에는 갈아타기가 없다.
+- 데몬이 돌고 있고 세션이 없으면 새 버전으로 바꾼다. 세션이 돌면 옛 데몬을 그대로 쓴다(프로토콜이 바뀐 버전이면 세션을 끝내라고 말한다). Windows에는 핫 리스타트가 없다.
 
-다른 PC에 깔 것은 Git Bash에서 `tools/package-windows.sh`가 만든다([Inno Setup 6](https://jrsoftware.org)이 있어야 한다. `ISCC`로 그 `ISCC.exe`를 가리킬 수 있다):
+다른 PC에 설치할 것은 Git Bash에서 `tools/package-windows.sh`가 만든다([Inno Setup 6](https://jrsoftware.org)이 있어야 한다. `ISCC`로 그 `ISCC.exe`를 가리킬 수 있다):
 
-- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 깔고, 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻는다. 설정은 남는다.
+- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 설치하고, 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻는다. 설정은 남는다.
 - `target/subline-terminal-windows-VERSION.zip`: 풀어서 `powershell -ExecutionPolicy Bypass -File install.ps1`(`tools/install.sh`와 같은 일), 또는 그 폴더의 `subline-terminalw.exe`를 바로 연다.
 - 둘 다 서명하지 않았다: 브라우저로 받은 것은 처음 열 때 SmartScreen이 묻는다("추가 정보" → "실행"). Visual C++ 재배포 패키지는 필요 없다.
 
@@ -189,7 +189,7 @@ Windows에서 알아 둘 것:
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 행) | `subline-terminal capture NAME [-n LINES]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
-| 데몬을 디스크의 새 판으로 바꾸기 | `subline-terminal upgrade` |
+| 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal upgrade` |
 
 - 이름을 주지 않으면 만든 시각으로 짓는다. `run`의 세션은 프로그램 파일 이름으로 짓는다(겹치면 `-1`, `-2`).
 - 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
@@ -292,7 +292,7 @@ subline-terminal status clear
 - `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
 - `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(브랜치와 함께)을 찍는다. 없으면 아무것도 찍지 않는다.
 - `peers --changed`는 쉬지 않는(idle이 아닌) 세션만, 이 세션이 지난번 `peers`로 받은 것과 달라졌을 때만 찍는다. 에이전트의 hook에서 프롬프트마다 부르기 좋다.
-- `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 판으로 바뀌어도 이어 간다.
+- `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 버전으로 바뀌어도 이어 간다.
 
 어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.
 
@@ -321,7 +321,7 @@ Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 
 - 세션 크기는 창과 같이 마지막으로 입력한 쪽을 따르고, 크기가 바뀌면 화면 전체를 다시 보낸다.
 - 바깥 터미널이 세션을 가진 동안(마지막으로 입력한 동안) 프로그램의 질의(장치 속성, 색과 밝기, 터미널 이름, kitty 키보드)에는 바깥 터미널이 답한다.
 - 셸의 OSC 133은 바깥에도 그대로 가므로 VS Code의 셸 연동(명령 표시)이 쓴다.
-- 데몬이 새 판으로 바뀌면 다시 붙는다(그 사이에 친 키는 사라질 수 있다).
+- 데몬이 새 버전으로 바뀌면 다시 붙는다(그 사이에 친 키는 사라질 수 있다).
 - Windows에서는 아직 없다.
 
 VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(macOS는 `.osx`, `path`는 VS Code가 찾을 수 있게 전체 경로로):
@@ -418,7 +418,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 | 키 | prefix 키가 없다. 터미널의 동작은 Ctrl+Shift(macOS는 Cmd도)에 있고, 나머지 키는 모두 프로그램에 간다 | tmux는 prefix(Ctrl+B), zellij는 모드 키 |
 | 그리기 | 데몬이 해석한 화면을 창이 직접 그린다. 픽셀 스크롤과 관성, 핀치 확대, 터치 선택, 입력기(한글 조합) 처리, kitty 키보드 프로토콜이 터미널 자체의 기능이다 | 바깥 터미널이 그린다. 스크롤은 copy mode 등 그 도구의 방식 |
 | 스크롤백 | 다시 붙어도 데몬의 스크롤백을 그대로 스크롤한다 | 그 도구의 버퍼를 그 도구의 키로 본다 |
-| 판 갈기 | 데몬을 새 판으로 바꿔도 세션이 이어진다(`upgrade`, `install.sh`) | 서버를 새 판으로 바꾸려면 세션을 끝내야 한다 |
+| 핫 리스타트 | 데몬을 새 버전으로 바꿔도 세션이 이어진다(`upgrade`, `install.sh`) | 서버를 새 버전으로 바꾸려면 세션을 끝내야 한다 |
 | 세션 고르기 | 창 왼쪽의 사이드바(미리보기, 배지) | `choose-tree`, zellij의 session manager |
 
 ### 없는 것
