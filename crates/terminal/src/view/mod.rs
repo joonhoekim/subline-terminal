@@ -272,6 +272,9 @@ pub struct View {
     /// What the pointer is over, what a press (the pointer's or a finger's) holds, and the
     /// topbar tooltip's hold and whether it shows.
     hover: Option<Target>,
+    /// The link the pointer is over, underlined, and the cell it was looked for at.
+    link_under: Option<links::Link>,
+    link_cell: Option<(usize, usize)>,
     pressed: Option<Target>,
     tip: Option<(u64, bool)>,
     /// What the window is to do, in order, taken by `effects`.
@@ -358,6 +361,8 @@ impl View {
             ime_cursor: None,
             holds: 0,
             hover: None,
+            link_under: None,
+            link_cell: None,
             pressed: None,
             tip: None,
             out: Vec::new(),

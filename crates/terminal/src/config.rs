@@ -146,7 +146,7 @@ pub const KNOBS: &[Knob] = &[
         Kind::Text,
         "",
         "",
-        "What opens a file (a full path or a file: link, the settings file too): a program and its arguments, the path in place of {} or after them. A folder keeps the desktop's. Empty: xdg-open; on macOS the text editor (open -t); on Windows Notepad",
+        "What opens a file (a full path, a file: link, a path written in the session's text, the settings file too): a program and its arguments, the path in place of {} or after them, {line} and {col} the place written after a path (code --goto {}:{line}:{col}). A folder keeps the desktop's. Empty: xdg-open; on macOS the text editor (open -t); on Windows Notepad",
     ),
     knob(
         "language",

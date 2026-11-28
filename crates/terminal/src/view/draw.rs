@@ -167,10 +167,7 @@ impl View {
             let (mut asking, mut bells, mut unseen) = (0, 0, 0);
             for s in others {
                 match (crate::status::shown(s), s.bell, s.unseen) {
-                    (
-                        Some((subline_terminal_proto::Activity::Waiting | subline_terminal_proto::Activity::Done | subline_terminal_proto::Activity::Error, _)),
-                        ..,
-                    ) => asking += 1,
+                    (Some((proto::Activity::Waiting | proto::Activity::Done | proto::Activity::Error, _)), ..) => asking += 1,
                     (_, true, _) => bells += 1,
                     (_, false, true) => unseen += 1,
                     _ => {}
@@ -315,6 +312,16 @@ impl View {
         let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
         let live = picked.is_none() && self.browse.is_none();
         let screen = picked.as_ref().or(browsed).or(self.screen.as_ref().filter(|_| self.browse.is_none()));
+        let lined = self.link_under.as_ref().filter(|_| live).zip(screen).map(|(link, screen)| {
+            let mut screen = screen.clone();
+            for &(row, col) in &link.cells {
+                if let Some(cell) = screen.cells.get_mut(row * screen.cols as usize + col) {
+                    cell.flags |= proto::flags::UNDERLINE;
+                }
+            }
+            screen
+        });
+        let screen = lined.as_ref().or(screen);
         let selected = self.selection.filter(|_| live).zip(screen).map(|(sel, screen)| sel.span(screen));
         let found = self.find.as_ref().zip(screen.filter(|_| live)).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
         let sharp = self.sharp && self.pinch.is_none() && self.zoom != 1.0;

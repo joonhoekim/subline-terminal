@@ -30,6 +30,7 @@ impl View {
         };
         match notice {
             Notice::Screen(screen) => {
+                (self.link_under, self.link_cell) = (None, None);
                 // Output arrived while looking back: the daemon kept the view still by looking
                 // further up, and the scroller follows.
                 // (A screen answering an older place the window has since scrolled from is no

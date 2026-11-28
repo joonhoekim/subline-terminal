@@ -82,7 +82,7 @@ impl View {
     }
 
     /// The menu at a surface point: the link there, the selection, and what is always there.
-    pub(super) fn show_menu(&mut self, at: (f64, f64), link: Option<String>) {
+    pub(super) fn show_menu(&mut self, at: (f64, f64), link: Option<links::Link>) {
         let mut items: Vec<menu::Item> = link.map(menu::Item::OpenLink).into_iter().collect();
         if self.selection.zip(self.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
             items.push(menu::Item::Copy);
@@ -126,7 +126,7 @@ impl View {
     pub(super) fn menu_do(&mut self, item: Option<menu::Item>) {
         self.menu = None;
         match item {
-            Some(menu::Item::OpenLink(link)) => self.open(&link),
+            Some(menu::Item::OpenLink(link)) => self.open_link(&link),
             Some(menu::Item::Copy) => self.copy_selection(),
             Some(menu::Item::Paste) => self.paste_clipboard(),
             Some(menu::Item::NewWindow) => self.send(Request::Cwd),
@@ -191,14 +191,56 @@ impl View {
         }
     }
 
-    pub(super) fn link_at(&self, at: (f64, f64)) -> Option<String> {
+    pub(super) fn link_at(&self, at: (f64, f64)) -> Option<links::Link> {
         let screen = self.screen.as_ref()?;
-        links::at(screen, self.cell_at(at)?)
+        links::at(screen, self.cell_at(at)?, &self.ground(), &|path| path.exists())
+    }
+
+    /// Where a path written in the session's text is looked for: its folder and the top of
+    /// that folder's git tree. Under ssh the folder is this machine's and the text another's.
+    pub(super) fn ground(&self) -> links::Ground {
+        let info = self.list.sessions.iter().find(|s| s.name == self.name);
+        let away = info.and_then(|s| s.program.as_deref()).is_some_and(|p| matches!(p, "ssh" | "mosh" | "mosh-client"));
+        let folder = info.and_then(|s| s.cwd.as_deref()).filter(|_| !away).map(std::path::PathBuf::from);
+        let top = folder.as_deref().and_then(crate::status::tree).map(|tree| tree.root).filter(|root| Some(root) != folder.as_ref());
+        links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect() }
+    }
+
+    /// The link under the pointer is underlined: looked for when the pointer comes to another
+    /// cell, not while it selects or a program has the mouse.
+    fn follow_link(&mut self, at: (f64, f64)) {
+        let asked = self.screen.as_ref().is_some_and(|s| s.modes.mouse);
+        let cell = self.cell_at(at).filter(|_| self.picker.is_none() && self.browse.is_none() && !self.selecting_with_pointer && !asked);
+        if cell == self.link_cell {
+            return;
+        }
+        let on = |link: &links::Link| cell.is_some_and(|c| link.cells.contains(&c));
+        let link = match self.link_under.take() {
+            Some(link) if on(&link) => Some(link),
+            _ => cell.and_then(|_| self.link_at(at)),
+        };
+        self.set_link_under(link, cell);
+    }
+
+    pub(super) fn set_link_under(&mut self, link: Option<links::Link>, cell: Option<(usize, usize)>) {
+        self.link_cell = cell;
+        if link != self.link_under {
+            self.link_under = link;
+            self.changed();
+        }
+    }
+
+    pub(super) fn open_link(&mut self, link: &links::Link) {
+        self.open_at(&link.target, link.place);
     }
 
     /// In what the settings name for it, else the desktop's.
     pub(super) fn open(&mut self, link: &str) {
-        match opener::chosen(link, &self.config.open_url, &self.config.open_file) {
+        self.open_at(link, None);
+    }
+
+    fn open_at(&mut self, link: &str, place: Option<links::Place>) {
+        match opener::chosen(link, place, &self.config.open_url, &self.config.open_file) {
             Some((setting, words)) => opener::run(setting, &words),
             None => self.out.push(Effect::Open(link.to_owned())),
         }
@@ -265,7 +307,8 @@ impl View {
         }
         match kind {
             Pointer::Press(Some(b)) => self.press(b, position),
-            Pointer::Press(None) | Pointer::Over | Pointer::Leave => {}
+            Pointer::Leave => self.set_link_under(None, None),
+            Pointer::Press(None) | Pointer::Over => {}
             Pointer::Motion if self.edge_drag => self.edge_drag_to(position),
             Pointer::Motion if self.bar_drag.is_some() => self.bar_drag_to(position.1),
             Pointer::Motion if self.along_drag.is_some() => self.along_drag_to(position.0),
@@ -277,6 +320,7 @@ impl View {
                 } else if self.selecting_with_pointer {
                     self.select_to(position);
                 }
+                self.follow_link(position);
             }
             Pointer::Release(_) if self.edge_drag => self.edge_done(),
             Pointer::Release(_) if self.bar_drag.take().is_some() || self.along_drag.take().is_some() => {
@@ -374,7 +418,7 @@ impl View {
         match b {
             mouse::Button::Left if self.modifiers.ctrl => {
                 if let Some(link) = self.link_at(position) {
-                    self.open(&link);
+                    self.open_link(&link);
                 }
             }
             mouse::Button::Left => self.click(position),

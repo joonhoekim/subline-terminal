@@ -5,7 +5,7 @@ use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
-    OpenLink(String),
+    OpenLink(crate::links::Link),
     Copy,
     Paste,
     NewWindow,

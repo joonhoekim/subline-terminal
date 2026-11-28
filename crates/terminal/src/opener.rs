@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use subline_terminal_proto as proto;
 
+use crate::links::Place;
+
 #[derive(Debug, PartialEq)]
 pub enum Target {
     Url(String),
@@ -51,15 +53,19 @@ fn percent_decoded(s: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// The command line `line` with `what` in place of each `{}`, or after it when it has none.
-pub fn command(line: &str, what: &str) -> Vec<String> {
+/// The command line `line` with `what` in place of each `{}`, or after it when it has none;
+/// `{line}` and `{col}` are the place in a file, 1 when none was written.
+pub fn command(line: &str, what: &str, place: Option<Place>) -> Vec<String> {
     let mut words = proto::command(line);
     if words.is_empty() {
         return words;
     }
+    let (at_line, at_col) = place.map_or((1, 1), |(line, col)| (line, col.unwrap_or(1)));
+    let placed = |w: &str| w.replace("{line}", &at_line.to_string()).replace("{col}", &at_col.to_string());
     if words.iter().any(|w| w.contains("{}")) {
-        words.iter_mut().for_each(|w| *w = w.replace("{}", what));
+        words.iter_mut().for_each(|w| *w = placed(w).replace("{}", what));
     } else {
+        words.iter_mut().for_each(|w| *w = placed(w));
         words.push(what.to_owned());
     }
     words
@@ -67,11 +73,11 @@ pub fn command(line: &str, what: &str) -> Vec<String> {
 
 /// The setting that gives `link` a program, and that program with its arguments; none when it
 /// is the desktop's.
-pub fn chosen(link: &str, url: &str, file: &str) -> Option<(&'static str, Vec<String>)> {
+pub fn chosen(link: &str, place: Option<Place>, url: &str, file: &str) -> Option<(&'static str, Vec<String>)> {
     let (setting, words) = match target(link) {
         Target::File(path) if path.is_dir() => return None,
-        Target::File(path) => ("open.file", command(file, &path.to_string_lossy())),
-        Target::Url(link) => ("open.url", command(url, &link)),
+        Target::File(path) => ("open.file", command(file, &path.to_string_lossy(), place)),
+        Target::Url(link) => ("open.url", command(url, &link, None)),
     };
     (!words.is_empty()).then_some((setting, words))
 }
@@ -95,14 +101,17 @@ mod tests {
 
     #[test]
     fn the_target_goes_in_place_of_braces_or_last() {
-        assert_eq!(command("firefox --new-tab", "https://x.org"), ["firefox", "--new-tab", "https://x.org"]);
-        assert_eq!(command("code --goto {} -r", "/a b"), ["code", "--goto", "/a b", "-r"]);
+        assert_eq!(command("firefox --new-tab", "https://x.org", None), ["firefox", "--new-tab", "https://x.org"]);
+        assert_eq!(command("code --goto {} -r", "/a b", None), ["code", "--goto", "/a b", "-r"]);
         assert_eq!(
-            command(r#""C:\Program Files\Notepad++\notepad++.exe" -n1 "{}""#, r"C:\a b.txt"),
+            command(r#""C:\Program Files\Notepad++\notepad++.exe" -n1 "{}""#, r"C:\a b.txt", None),
             [r"C:\Program Files\Notepad++\notepad++.exe", "-n1", r"C:\a b.txt"]
         );
-        assert_eq!(command("open -a Safari --args --url={}", "x"), ["open", "-a", "Safari", "--args", "--url=x"]);
-        assert!(command("  ", "x").is_empty());
+        assert_eq!(command("open -a Safari --args --url={}", "x", None), ["open", "-a", "Safari", "--args", "--url=x"]);
+        assert!(command("  ", "x", None).is_empty());
+        assert_eq!(command("code --goto {}:{line}:{col}", "/a.rs", Some((12, Some(5)))), ["code", "--goto", "/a.rs:12:5"]);
+        assert_eq!(command("code --goto {}:{line}:{col}", "/a.rs", Some((12, None))), ["code", "--goto", "/a.rs:12:1"]);
+        assert_eq!(command("vim +{line}", "/a.rs", None), ["vim", "+1", "/a.rs"], "no place written is the first line");
     }
 
     #[test]
@@ -129,11 +138,11 @@ mod tests {
     fn what_is_not_set_and_folders_are_the_desktops() {
         let dir = std::env::temp_dir();
         let link = dir.to_string_lossy().into_owned();
-        assert_eq!(chosen(&link, "browser", "editor"), None, "a folder");
-        assert_eq!(chosen("https://x.org", "", "editor"), None);
+        assert_eq!(chosen(&link, None, "browser", "editor"), None, "a folder");
+        assert_eq!(chosen("https://x.org", None, "", "editor"), None);
         let file = dir.join("subline-terminal-opened.txt").to_string_lossy().into_owned();
-        assert_eq!(chosen(&file, "browser", ""), None);
-        assert_eq!(chosen(&file, "browser", "editor"), Some(("open.file", vec!["editor".into(), file.clone()])));
-        assert_eq!(chosen("https://x.org", "browser {}", "editor"), Some(("open.url", vec!["browser".into(), "https://x.org".into()])));
+        assert_eq!(chosen(&file, None, "browser", ""), None);
+        assert_eq!(chosen(&file, None, "browser", "editor"), Some(("open.file", vec!["editor".into(), file.clone()])));
+        assert_eq!(chosen("https://x.org", None, "browser {}", "editor"), Some(("open.url", vec!["browser".into(), "https://x.org".into()])));
     }
 }

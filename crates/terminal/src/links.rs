@@ -1,6 +1,9 @@
 //! Links on the screen: hyperlinks the program marked (OSC 8), and addresses written out in the
 //! text.
 
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
 use subline_terminal_proto::{Screen, flags};
 
 const SCHEMES: &[&str] = &["https://", "http://", "file://", "ftp://", "mailto:"];
@@ -13,7 +16,7 @@ fn breaks(c: char) -> bool {
 }
 
 /// The address written through `col` of `text`, a row's characters, cell by cell.
-pub fn in_text(text: &[char], col: usize) -> Option<String> {
+pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
     if col >= text.len() || breaks(text[col]) {
         return None;
     }
@@ -44,19 +47,181 @@ pub fn in_text(text: &[char], col: usize) -> Option<String> {
         }
         url.pop();
     }
-    (url.len() > scheme.len() && start + word[..at].chars().count() + url.chars().count() > col).then_some(url)
+    let from = start + word[..at].chars().count();
+    let to = from + url.chars().count();
+    (url.len() > scheme.len() && to > col).then_some((url, from..to))
 }
 
-/// The link at cell (row, col) of the screen, OSC 8's first.
-pub fn at(screen: &Screen, (row, col): (usize, usize)) -> Option<String> {
+/// A link on the screen: an address, or a file's full path with the line and column written
+/// after it, and the cells it is written on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    pub target: String,
+    pub place: Option<Place>,
+    pub cells: Vec<(usize, usize)>,
+}
+
+/// A line, and a column when one is given, both from 1.
+pub type Place = (u32, Option<u32>);
+
+/// Where paths written in the text are looked for: `~/` in `home`, others in each of `bases`.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Ground {
+    pub home: Option<PathBuf>,
+    pub bases: Vec<PathBuf>,
+}
+
+/// Rows the terminal wrapped are read as one line this far up and down.
+const JOINED: usize = 16;
+
+/// A line as it was written: the rows it was wrapped over joined, a wide character one
+/// character, each with its cell.
+struct Line {
+    chars: Vec<char>,
+    cells: Vec<(usize, usize)>,
+}
+
+fn line_through(screen: &Screen, row: usize) -> Option<Line> {
+    let cols = screen.cols as usize;
+    let rows = screen.cells.len().checked_div(cols)?;
+    let goes_on = |r: usize| screen.cells[(r + 1) * cols - 1].flags & flags::WRAPPED != 0;
+    if row >= rows {
+        return None;
+    }
+    let (mut first, mut last) = (row, row);
+    while first > 0 && row - first < JOINED && goes_on(first - 1) {
+        first -= 1;
+    }
+    while last + 1 < rows && last - row < JOINED && goes_on(last) {
+        last += 1;
+    }
+    let mut line = Line { chars: Vec::new(), cells: Vec::new() };
+    for r in first..=last {
+        for (c, cell) in screen.cells[r * cols..(r + 1) * cols].iter().enumerate().filter(|(_, cell)| cell.flags & flags::WIDE_SPACER == 0) {
+            line.chars.push(if cell.c == '\0' { ' ' } else { cell.c });
+            line.cells.push((r, c));
+        }
+    }
+    Some(line)
+}
+
+/// The pairs a path may be written between; the innermost round the place looked at is tried
+/// first, then those round it, then the word whole (`app/[id]/page.tsx` has a pair of its own).
+const PAIRS: &[(char, char)] = &[('`', '`'), ('"', '"'), ('\'', '\''), ('(', ')'), ('[', ']'), ('<', '>'), ('{', '}')];
+
+/// The line and column written after a path: `a.rs:12:5`, `a.rs:12`, `a.ts(12,5)`, `a.md#L12`.
+fn placed(word: &str) -> (&str, Option<Place>) {
+    let number = |s: &str| s.parse::<u32>().ok().filter(|n| *n > 0 && s.bytes().all(|b| b.is_ascii_digit()));
+    if let Some((path, inside)) = word.strip_suffix(')').and_then(|w| w.rsplit_once('(')) {
+        let (line, col) = inside.split_once(',').map_or((inside, None), |(l, c)| (l, Some(c.trim())));
+        if let Some(line) = number(line).filter(|_| col.is_none_or(|c| number(c).is_some())) {
+            return (path, Some((line, col.and_then(number))));
+        }
+    }
+    if let Some((path, line)) = word.rsplit_once("#L").and_then(|(p, l)| Some((p, number(l)?))) {
+        return (path, Some((line, None)));
+    }
+    let mut parts = word.rsplitn(3, ':');
+    match (parts.next().and_then(number), parts.next(), parts.next()) {
+        (Some(col), Some(line), Some(path)) if number(line).is_some() => (path, number(line).map(|l| (l, Some(col)))),
+        (Some(line), Some(_), _) => (&word[..word.rfind(':').unwrap_or(word.len())], Some((line, None))),
+        _ => (word, None),
+    }
+}
+
+/// Python's `File "app.py", line 12`: the line told after the closing quote.
+fn line_after(rest: &[char]) -> Option<Place> {
+    let rest: String = rest.iter().take(24).collect();
+    let digits = rest.strip_prefix("\", line ").or_else(|| rest.strip_prefix("', line "))?;
+    let line: String = digits.chars().take_while(char::is_ascii_digit).collect();
+    line.parse().ok().filter(|n| *n > 0).map(|n| (n, None))
+}
+
+/// The file or folder `path` names on `ground`, when there is one. A word without `/` or `.`
+/// is not looked for: every word of the text would be.
+fn found(path: &str, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    if !path.contains(['/', '\\', '.']) || !path.chars().any(char::is_alphanumeric) || path.contains("://") {
+        return None;
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        return ground.home.as_ref().map(|home| home.join(rest)).filter(|p| exists(p));
+    }
+    if Path::new(path).is_absolute() {
+        return Some(PathBuf::from(path)).filter(|p| exists(p));
+    }
+    ground.bases.iter().map(|base| base.join(path)).find(|p| exists(p))
+}
+
+/// The path written through `at` of `text`, a line's characters: the file it names on `ground`,
+/// the place after it, and the characters it takes. What follows a path that is not of it (a
+/// full stop, `에서는` after it in a sentence) is found by looking for the file without it:
+/// characters outside ASCII and punctuation are let go from the end one by one, ASCII letters
+/// and digits never (`main.rs` missing is not `main.r`).
+pub fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+    if at >= text.len() || text[at].is_whitespace() {
+        return None;
+    }
+    let (mut start, mut end) = (at, at + 1);
+    while start > 0 && !text[start - 1].is_whitespace() {
+        start -= 1;
+    }
+    while end < text.len() && !text[end].is_whitespace() {
+        end += 1;
+    }
+    let mut spans = vec![(start, end)];
+    while let Some(&(from, to)) = spans.last() {
+        let inner = PAIRS
+            .iter()
+            .filter_map(|&(open, close)| Some(((from..at).rev().find(|&i| text[i] == open)? + 1, (at + 1..to).find(|&i| text[i] == close)?)))
+            .max_by_key(|(open, _)| *open);
+        match inner {
+            Some(inner) => spans.push(inner),
+            None => break,
+        }
+    }
+    spans.into_iter().rev().find_map(|(mut from, mut to)| {
+        while from < at && PAIRS.iter().any(|(open, _)| *open == text[from]) {
+            from += 1;
+        }
+        loop {
+            if to <= at {
+                return None;
+            }
+            let word: String = text[from..to].iter().collect();
+            let (path, place) = placed(&word);
+            if let Some(file) = found(path, ground, exists) {
+                return Some((file, place.or_else(|| line_after(&text[to..])), from..to));
+            }
+            let last = text[to - 1];
+            if last.is_ascii_alphanumeric() {
+                return None;
+            }
+            to -= 1;
+        }
+    })
+}
+
+/// The link at cell (row, col) of the screen: OSC 8's first, then an address written in the
+/// text, then a path that names a file on `ground`.
+pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<Link> {
     let cols = screen.cols as usize;
     let cells = screen.cells.get(row * cols..(row + 1) * cols)?;
     if let Some(i) = cells.get(col)?.link {
-        return screen.links.get(i as usize).cloned();
+        let on = (0..cols).filter(|&c| cells[c].link == Some(i)).map(|c| (row, c)).collect();
+        return screen.links.get(i as usize).map(|target| Link { target: target.clone(), place: None, cells: on });
     }
-    // Cells as characters: a wide one's spacer stays a cell so columns line up.
-    let text: Vec<char> = cells.iter().map(|c| if c.flags & flags::WIDE_SPACER != 0 { '\0' } else { c.c }).collect();
-    in_text(&text, col)
+    let line = line_through(screen, row)?;
+    // A wide character's second cell is its first.
+    let at = line
+        .cells
+        .iter()
+        .position(|&cell| cell == (row, col))
+        .or_else(|| line.cells.iter().position(|&cell| Some(cell) == col.checked_sub(1).map(|c| (row, c))))?;
+    if let Some((target, span)) = in_text(&line.chars, at) {
+        return Some(Link { target, place: None, cells: line.cells[span].to_vec() });
+    }
+    let (file, place, span) = path_in(&line.chars, at, ground, exists)?;
+    Some(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span].to_vec() })
 }
 
 #[cfg(test)]
@@ -64,7 +229,117 @@ mod tests {
     use super::*;
 
     fn find(line: &str, col: usize) -> Option<String> {
-        in_text(&line.chars().collect::<Vec<_>>(), col)
+        in_text(&line.chars().collect::<Vec<_>>(), col).map(|(url, _)| url)
+    }
+
+    #[cfg(unix)]
+    const FILES: &[&str] = &[
+        "/r/src/main.rs",
+        "/r/apps/page.tsx",
+        "/r/index.ts",
+        "/r/app.py",
+        "/r/app/[id]/page.tsx",
+        "/r/README.md",
+        "/r/docs",
+        "/home/me/notes/todo.md",
+        "/etc/hosts",
+    ];
+
+    #[cfg(unix)]
+    fn ground() -> Ground {
+        Ground { home: Some("/home/me".into()), bases: vec!["/r".into()] }
+    }
+
+    #[cfg(unix)]
+    /// The path found at the first character of `on` in `line`.
+    fn path(line: &str, on: &str) -> Option<(String, Option<Place>)> {
+        let text: Vec<char> = line.chars().collect();
+        let at = line[..line.find(on).unwrap()].chars().count();
+        let exists = |p: &Path| FILES.contains(&p.to_str().unwrap().trim_end_matches('/'));
+        path_in(&text, at, &ground(), &exists).map(|(file, place, _)| (file.to_string_lossy().into_owned(), place))
+    }
+
+    #[cfg(unix)]
+    fn file(path: &str) -> Option<(String, Option<Place>)> {
+        Some((path.into(), None))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_in_the_text_is_a_link_when_the_file_is_there() {
+        assert_eq!(path("  --> src/main.rs:12:5", "main"), Some(("/r/src/main.rs".into(), Some((12, Some(5))))));
+        assert_eq!(path("src/main.rs:12: unused", "src"), Some(("/r/src/main.rs".into(), Some((12, None)))));
+        assert_eq!(path("index.ts(12,5): error", "index"), Some(("/r/index.ts".into(), Some((12, Some(5))))));
+        assert_eq!(path("see README.md#L3 first", "README"), Some(("/r/README.md".into(), Some((3, None)))));
+        assert_eq!(path("  File \"app.py\", line 12, in <module>", "app"), Some(("/r/app.py".into(), Some((12, None)))));
+        assert_eq!(path("in ~/notes/todo.md.", "notes"), file("/home/me/notes/todo.md"), "home, and the sentence's full stop");
+        assert_eq!(path("cat /etc/hosts", "etc"), file("/etc/hosts"));
+        assert_eq!(path("the docs/ folder", "docs"), file("/r/docs/"), "a folder too");
+        assert_eq!(path("src/gone.rs:3", "gone"), None, "no such file");
+        assert_eq!(path("df.info() and System.Net", "info"), None, "code is no file");
+        assert_eq!(path("main is here", "main"), None, "a word without a slash or a dot is not looked for");
+        assert_eq!(path("see https://example.com/src/main.rs", "src"), None, "an address is not a path");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_a_sentence_puts_round_a_path_is_not_the_path() {
+        assert_eq!(path("apps/page.tsx에 있다", "apps"), file("/r/apps/page.tsx"), "a particle after it");
+        assert_eq!(path("apps/page.tsx에서는 그렇다", "page"), file("/r/apps/page.tsx"));
+        assert_eq!(path("apps/page.tsx에 있다", "에"), None, "the particle itself is no link");
+        assert_eq!(path("고친 곳은 `apps/page.tsx`에 있다", "apps"), file("/r/apps/page.tsx"), "in backticks");
+        assert_eq!(path("(src/main.rs:12)를 보면", "src"), Some(("/r/src/main.rs".into(), Some((12, None)))));
+        assert_eq!(path("\"src/main.rs\", 'index.ts'", "index"), file("/r/index.ts"));
+        assert_eq!(path("app/[id]/page.tsx", "id"), file("/r/app/[id]/page.tsx"), "brackets of the path's own, from inside them");
+        assert_eq!(path("app/[id]/page.tsx", "page"), file("/r/app/[id]/page.tsx"));
+        assert_eq!(path("src/main.r", "src"), None, "letters are never let go to find a file");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_wrapped_over_rows_is_one_and_a_wide_character_one_character() {
+        use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes};
+        let cols = 12;
+        let cell = |c, flags| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags, underline: None, link: None };
+        let row = |text: &str, wrapped: bool| {
+            let mut row = Vec::new();
+            for c in text.chars() {
+                let wide = !c.is_ascii();
+                row.push(cell(c, if wide { flags::WIDE } else { 0 }));
+                if wide {
+                    row.push(cell(' ', flags::WIDE_SPACER));
+                }
+            }
+            row.resize(cols, cell(' ', 0));
+            if wrapped {
+                row[cols - 1].flags |= flags::WRAPPED;
+            }
+            row
+        };
+        let cells = [row("go https://e", true), row("xample.com/a", false), row("고침 src/mai", true), row("n.rs에 있다", false)].concat();
+        let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false, blinking: false };
+        let screen = Screen {
+            cols: cols as u16,
+            rows: 4,
+            cells,
+            cursor,
+            modes: Modes::default(),
+            offset: 0,
+            history: 0,
+            above: 0,
+            links: Vec::new(),
+            scrolled: 0,
+            images: vec![],
+        };
+        let exists = |p: &Path| FILES.contains(&p.to_str().unwrap());
+        let link = |cell| at(&screen, cell, &ground(), &exists);
+        let url = link((1, 3)).unwrap();
+        assert_eq!((url.target.as_str(), url.cells.first(), url.cells.len()), ("https://example.com/a", Some(&(0, 3)), 21));
+        let file = link((2, 6)).unwrap();
+        assert_eq!((file.target.as_str(), file.cells.first(), file.cells.last()), ("/r/src/main.rs", Some(&(2, 5)), Some(&(3, 3))));
+        assert_eq!(link((3, 1)).map(|l| l.target), Some("/r/src/main.rs".into()), "from its second row");
+        assert_eq!(link((3, 4)), None, "the particle");
+        assert_eq!(link((2, 1)), None, "a wide character's second cell is no link either");
     }
 
     #[test]

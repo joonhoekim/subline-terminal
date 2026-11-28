@@ -572,6 +572,35 @@ fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
 }
 
 #[test]
+fn a_path_written_in_the_sessions_folder_is_underlined_under_the_pointer_and_opens_at_its_place() {
+    let dir = std::env::temp_dir().join(format!("subline-terminal-links-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "").unwrap();
+    let config = config::Config { open_file: "subline-terminal-no-such-editor {}:{line}".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["`src/main.rs:12`에", "src/gone.rs"], Modes::default());
+    let name = rig.view.name.clone();
+    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
+    let l = rig.view.layout();
+    let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
+    rig.view.pointer(point(0.5, 5.5), Pointer::Motion);
+    let link = rig.view.link_under.clone().expect("the path under the pointer");
+    assert_eq!((link.target.as_str(), link.place), (dir.join("src/main.rs").to_str().unwrap(), Some((12, None))));
+    assert_eq!(link.cells.len(), "src/main.rs:12".len(), "the path and its place, not the backticks or the particle");
+    rig.view.pointer(point(1.5, 2.5), Pointer::Motion);
+    assert_eq!(rig.view.link_under, None, "no such file, no link");
+    rig.view.pointer(point(0.5, 5.5), Pointer::Motion);
+    assert!(rig.view.link_under.is_some());
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    rig.view.effects();
+    rig.view.pointer(point(0.5, 5.5), Pointer::Press(Some(mouse::Button::Left)));
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Open(_))), "to the settings' editor, not the desktop");
+    rig.view.notice(Notice::Screen(screen(&["other"], Modes::default())));
+    assert_eq!(rig.view.link_under, None, "the screen changed under it");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed() {
     let mut rig = beside_sidebar(&["other"]);
     let words = |rig: &Rig| rig.view.context().map(|c| c.words);
