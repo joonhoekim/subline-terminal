@@ -108,15 +108,6 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn base64_pads_what_does_not_fill_three_bytes() {
-        let text = |s: &str| super::base64(s.as_bytes());
-        assert_eq!([text(""), text("f"), text("fo"), text("foo"), text("foob")], ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
-    }
-}
-
 /// PowerShell's integration, which the daemon gives every PowerShell it starts after the user's
 /// profile (and `subline-terminal shell-integration powershell` prints): the prompt's marks
 /// (OSC 133, with the last command's status, and where a command starts when PSReadLine reads
@@ -156,3 +147,12 @@ pub const POWERSHELL: &str = r#"if ($env:TERM_PROGRAM -eq 'subline-terminal' -an
 pub const RESET: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?1016l\x1b[?2031l\x1b[?2048l\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[0m";
 
 pub const REDRAW: &[u8] = b"\x1b[57400~";
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_pads_what_does_not_fill_three_bytes() {
+        let text = |s: &str| super::base64(s.as_bytes());
+        assert_eq!([text(""), text("f"), text("fo"), text("foo"), text("foob")], ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
+    }
+}
