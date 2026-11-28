@@ -10,7 +10,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
+use subline_terminal_proto::{Activity, Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
 
 use crate::bindings::{Keymap, Local, Place};
 use crate::keys::{self, Key, Keysym, Modifiers};
@@ -763,6 +763,16 @@ impl Picker {
                         c.put(r, end - 1 - width(&when)..end, &when, DIM, bg, 0);
                     }
                     let mut col = 3;
+                    let doing = crate::status::shown(s);
+                    if let Some((state, mark)) = doing {
+                        let colour = match state {
+                            Activity::Waiting => YELLOW,
+                            Activity::Done => GREEN,
+                            Activity::Error => RED,
+                            Activity::Busy | Activity::Idle => ACCENT,
+                        };
+                        col = c.put(r + 1, col..end, mark, colour, bg, flags::BOLD) + 1;
+                    }
                     if let Some(p) = s.progress {
                         let colour = match p.kind {
                             subline_terminal_proto::ProgressKind::Error => RED,
@@ -771,7 +781,8 @@ impl Picker {
                         };
                         col = c.put(r + 1, col..end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
                     }
-                    c.put(r + 1, col..end, &fit_title(&s.title, end.saturating_sub(col + 1)), DIM, bg, 0);
+                    let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
+                    c.put(r + 1, col..end, &fit_title(note.unwrap_or(&s.title), end.saturating_sub(col + 1)), DIM, bg, 0);
                 }
                 Item::New => {
                     let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };
@@ -1060,6 +1071,23 @@ mod tests {
         let none = side(&p);
         assert!(!none.join("\n").contains('✕'), "none ended, no button: {none:#?}");
         assert!(none[19].contains("⚙ 설정"));
+    }
+
+    #[test]
+    fn a_sessions_second_row_says_what_it_is_doing_before_its_title() {
+        let mut p = picker();
+        let said = |state, note: &str| Some(subline_terminal_proto::Status { state, note: note.into(), since_ms: 0 });
+        let mut build = session("build", 0, None);
+        build.status = said(Activity::Waiting, "permission");
+        p.set_sessions(vec![session("main", 1, None), build.clone()]);
+        let (row, _) = find(&p, "build");
+        assert!(side(&p)[row + 1].contains("? permission"), "{:?}", side(&p)[row + 1]);
+        build.status = said(Activity::Done, "");
+        p.set_sessions(vec![session("main", 1, None), build.clone()]);
+        assert!(side(&p)[row + 1].contains("✓ build's title"), "no note, the title: {:?}", side(&p)[row + 1]);
+        build.status = said(Activity::Idle, "edited a.rs");
+        p.set_sessions(vec![session("main", 1, None), build]);
+        assert!(side(&p)[row + 1].trim_start_matches(['│', ' ']).starts_with("build's title"), "idle shows nothing: {:?}", side(&p)[row + 1]);
     }
 
     #[test]

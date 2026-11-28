@@ -164,8 +164,23 @@ impl View {
         let ended = self.ended.or(info.and_then(|i| i.ended)).map(lang::t().ended_bar);
         let marks = if self.side_cols() == 0 {
             let others = self.list.sessions.iter().filter(|s| s.name != self.name);
-            let (bells, unseen) = others.fold((0, 0), |(b, u), s| (b + s.bell as usize, u + (s.unseen && !s.bell) as usize));
-            [(bells > 0).then(|| format!("! {bells}")), (unseen > 0).then(|| format!("• {unseen}"))].into_iter().flatten().collect::<Vec<_>>().join("  ")
+            let (mut asking, mut bells, mut unseen) = (0, 0, 0);
+            for s in others {
+                match (crate::status::shown(s), s.bell, s.unseen) {
+                    (
+                        Some((subline_terminal_proto::Activity::Waiting | subline_terminal_proto::Activity::Done | subline_terminal_proto::Activity::Error, _)),
+                        ..,
+                    ) => asking += 1,
+                    (_, true, _) => bells += 1,
+                    (_, false, true) => unseen += 1,
+                    _ => {}
+                }
+            }
+            [(asking > 0).then(|| format!("? {asking}")), (bells > 0).then(|| format!("! {bells}")), (unseen > 0).then(|| format!("• {unseen}"))]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("  ")
         } else {
             String::new()
         };

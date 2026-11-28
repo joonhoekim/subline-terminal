@@ -101,6 +101,25 @@ pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
     Some((guess, false))
 }
 
+/// What a list of sessions shows of what one does: what its program said unless that is idle,
+/// and of what is guessed only waiting, which no clock changes. With its mark, a cell wide.
+pub fn shown(s: &SessionInfo) -> Option<(Activity, &'static str)> {
+    let state = match &s.status {
+        _ if s.ended.is_some() => return None,
+        Some(said) => said.state,
+        None if s.program.is_some() && s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
+        None => return None,
+    };
+    let mark = match state {
+        Activity::Idle => return None,
+        Activity::Busy => "▸",
+        Activity::Waiting => "?",
+        Activity::Done => "✓",
+        Activity::Error => "✕",
+    };
+    Some((state, mark))
+}
+
 fn progress_word(kind: ProgressKind) -> &'static str {
     match kind {
         ProgressKind::Normal => "normal",
@@ -495,6 +514,19 @@ mod tests {
         std::fs::create_dir_all(dir.join("wt/src")).unwrap();
         std::fs::write(dir.join("wt/.git"), format!("gitdir: {}\n", dir.join("main/.git/worktrees/wt").display())).unwrap();
         std::fs::write(dir.join("main/.git/worktrees/wt/commondir"), "../..\n").unwrap();
+    }
+
+    #[test]
+    fn a_list_shows_what_was_said_and_of_guesses_only_waiting() {
+        let dir = PathBuf::from("/r");
+        let said = |state| shown(&session(1, &dir, Some("claude"), Some(state))).map(|(_, mark)| mark);
+        assert_eq!([said(Activity::Busy), said(Activity::Waiting), said(Activity::Done), said(Activity::Error)], [Some("▸"), Some("?"), Some("✓"), Some("✕")]);
+        assert_eq!(said(Activity::Idle), None);
+        let quiet = session(1, &dir, Some("codex"), None);
+        assert_eq!(shown(&SessionInfo { active_ms: 5000, ..quiet.clone() }), None, "writing or quiet is not told apart without a clock");
+        assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, ..quiet.clone() }).map(|(a, _)| a), Some(Activity::Waiting), "it rang last");
+        assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, program: None, ..quiet.clone() }), None, "the shell rang");
+        assert_eq!(shown(&SessionInfo { ended: Some(Some(0)), ..session(1, &dir, Some("claude"), Some(Activity::Busy)) }), None);
     }
 
     fn session(id: u64, cwd: &Path, program: Option<&str>, status: Option<Activity>) -> SessionInfo {
