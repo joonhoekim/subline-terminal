@@ -1093,6 +1093,22 @@ fn the_pointer_over_a_row_of_the_palette_lights_that_row() {
     assert_eq!(rig.view.palette_rows().unwrap().into_iter().find(|(k, _)| k == i).unwrap().1[0].bg, before);
 }
 
+#[test]
+fn a_held_arrow_moves_through_the_palette_and_types_nothing() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.open_palette();
+    rig.inputs();
+    let down = Key { keysym: Keysym::Down, utf8: None };
+    rig.view.key(&down);
+    rig.view.key_repeat(&down);
+    rig.view.key_repeat(&down);
+    let commands = rig.view.commands.as_ref().unwrap();
+    assert_eq!(commands.query, "");
+    assert_eq!(commands.selected, 3);
+    assert!(rig.inputs().is_empty());
+}
+
 /// Logical point of the `text` in the sidebar, as drawn without the keys.
 fn on_side(rig: &mut Rig, text: &str) -> (f64, f64) {
     let side = rig.view.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();

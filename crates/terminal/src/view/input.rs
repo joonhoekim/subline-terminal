@@ -4,6 +4,10 @@ use super::*;
 
 impl View {
     pub fn key(&mut self, event: &Key) {
+        self.key_kind(event, keys::Kind::Press);
+    }
+
+    fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
         if self.menu.take().is_some() {
             self.changed();
         }
@@ -71,7 +75,7 @@ impl View {
         {
             return;
         }
-        self.key_to_session(event);
+        self.key_as(event, kind);
     }
 
     /// The terminal's own key `sym` is with the modifiers held, unless the settings await a key
@@ -250,10 +254,6 @@ impl View {
         }
     }
 
-    fn key_to_session(&mut self, event: &Key) {
-        self.key_as(event, keys::Kind::Press);
-    }
-
     pub(super) fn key_as(&mut self, event: &Key, kind: keys::Kind) {
         let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
         let Some(bytes) = keys::encode_event(event.keysym, event.utf8.as_deref(), &self.modifiers, &modes, kind) else {
@@ -266,12 +266,11 @@ impl View {
         }
     }
 
-    /// A key held down, repeating; the terminal's own keys repeat as pressed.
+    /// A key held down, repeating: the terminal's own keys and the overlays' repeat as pressed,
+    /// and only the program hears it as a repeat.
     pub fn key_repeat(&mut self, event: &Key) {
-        if self.picker.is_some() || self.action(event.keysym).is_some() {
-            return self.key(event);
-        }
-        self.key_as(event, keys::Kind::Repeat);
+        let kind = if self.action(event.keysym).is_some() { keys::Kind::Press } else { keys::Kind::Repeat };
+        self.key_kind(event, kind);
     }
 
     /// Focus came or went: the program hears it when it asked to.
