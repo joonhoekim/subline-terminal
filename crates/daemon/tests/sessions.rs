@@ -814,11 +814,17 @@ fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() 
     a.until_text("own-program");
 }
 
+/// The bash `PATH` finds.
+#[cfg(unix)]
+fn path_bash() -> PathBuf {
+    std::env::split_paths(&std::env::var("PATH").unwrap_or_default()).map(|d| d.join("bash")).find(|p| p.is_file()).expect("a bash")
+}
+
 /// A client environment for a bash session in the daemon's folder: what `PATH` finds bash with.
 #[cfg(unix)]
 fn bash_env(daemon: &Daemon, more: &[&str]) -> Vec<Vec<u8>> {
     let path = std::env::var("PATH").unwrap_or_default();
-    let bash = std::env::split_paths(&path).map(|d| d.join("bash")).find(|p| p.is_file()).expect("a bash");
+    let bash = path_bash();
     let mut env = vec![format!("HOME={}", daemon.dir.display()), format!("SHELL={}", bash.display()), format!("PATH={path}")];
     env.extend(more.iter().map(|v| v.to_string()));
     env.into_iter().map(String::into_bytes).collect()
@@ -879,15 +885,13 @@ fn an_old_bash_has_its_prompts_marked_and_runs_nothing_half_typed() {
 #[cfg(unix)]
 #[test]
 fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
-    let version = Command::new("bash").args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"]).output().unwrap();
+    let version = Command::new(path_bash()).args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"]).output().unwrap();
     if String::from_utf8_lossy(&version.stdout).trim().parse::<u32>().unwrap_or(0) < 501 {
         eprintln!("skipped: the bash on PATH has no array of prompt hooks");
         return;
     }
     let daemon = Daemon::start("hooks");
-    let bash = bash_env(&daemon, &[]).remove(1);
-    let bash = String::from_utf8(bash).unwrap().trim_start_matches("SHELL=").to_owned();
-    drop(bash_session(&daemon, &bash, "PS1='$ '\nPROMPT_COMMAND=(: 'PS1=\"user> \"')\n", "b", "user>"));
+    drop(bash_session(&daemon, &path_bash().to_string_lossy(), "PS1='$ '\nPROMPT_COMMAND=(: 'PS1=\"user> \"')\n", "b", "user>"));
     let mut o = Outside::attach(&daemon, "b", SIZE, None);
     o.client.send(Request::Input(b"\n".to_vec()));
     let deadline = Instant::now() + Duration::from_secs(10);

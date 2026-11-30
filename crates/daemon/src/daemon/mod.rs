@@ -220,7 +220,7 @@ impl Daemon {
         for s in &mut self.sessions {
             if let Some(reader) = s.reader.take() {
                 // The reader owns the PTY: kept, not dropped, so its fd stays open.
-                stopped.push(reader.join());
+                stopped.push((s.id, reader.join()));
             }
         }
         // What they told as they stopped (a title, a notification) is in what goes over.
@@ -255,7 +255,8 @@ impl Daemon {
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
         let mut revived = Vec::new();
-        for (s, stopped) in self.sessions.iter_mut().filter(|s| s.ended.is_none()).zip(stopped) {
+        for (id, stopped) in stopped {
+            let Some(s) = self.sessions.iter_mut().find(|s| s.id == id && s.ended.is_none()) else { continue };
             std::mem::forget(stopped);
             // Safety: dup of an fd this process holds open.
             let fd = unsafe { libc::dup(s.fd) };
@@ -536,8 +537,9 @@ impl Daemon {
         let Some(s) = self.session_mut(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
+            // Another asked while one is under way.
             #[cfg(unix)]
-            Ev::Upgrade { .. } => return,
+            Ev::Upgrade { client, .. } => return self.reply(client, Notice::Error("an upgrade is under way".into())),
             Ev::Answer(answer) => {
                 if answers {
                     s.send(Msg::Input(answer.into_bytes().into()));

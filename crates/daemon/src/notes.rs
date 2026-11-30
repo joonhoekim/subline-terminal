@@ -277,17 +277,21 @@ impl Scan {
                     out.append(&mut self.held);
                     self.state = State::OscLong;
                 }
+                (State::OscLong, 0x1b) => self.state = State::OscLongEsc,
                 (State::OscLong, _) => {
                     out.push(b);
-                    self.state = match b {
-                        0x07 => State::Ground,
-                        0x1b => State::OscLongEsc,
-                        _ => State::OscLong,
-                    };
+                    if b == 0x07 {
+                        self.state = State::Ground;
+                    }
                 }
-                (State::OscLongEsc, _) => {
-                    out.push(b);
+                (State::OscLongEsc, b'\\') => {
+                    out.extend_from_slice(b"\x1b\\");
                     self.state = State::Ground;
+                }
+                // Another escape cut the string short.
+                (State::OscLongEsc, _) => {
+                    self.state = State::Ground;
+                    self.feed(&[0x1b, b], out, found);
                 }
                 (State::OscEsc, b'\\') => {
                     self.held.push(b);
@@ -674,6 +678,14 @@ mod tests {
         scan.feed(b"\x07x", &mut out, &mut |_| {});
         assert!(scan.quiet());
         assert_eq!(out, [long.as_slice(), b"\x07x"].concat());
+        // Another escape ends it and is read as one.
+        out.clear();
+        scan.feed(&long, &mut out, &mut |_| {});
+        scan.feed(b"\x1b[1", &mut out, &mut |_| {});
+        assert!(!scan.quiet(), "in the control sequence");
+        scan.feed(b"m", &mut out, &mut |_| {});
+        assert!(scan.quiet());
+        assert_eq!(out, [long.as_slice(), b"\x1b[1m"].concat());
     }
 
     #[test]

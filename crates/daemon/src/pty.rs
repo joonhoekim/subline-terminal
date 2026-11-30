@@ -334,8 +334,8 @@ pub fn exited(pid: i32) -> bool {
 }
 
 /// Ends the program: the hang-up a closed terminal sends, to its process group (the shell leads
-/// its session) and the one in front. Whatever ignores it is killed a second later; the program
-/// is reaped.
+/// its session) and the one in front. What is left of either group a second later is killed;
+/// the program is reaped.
 pub fn hang_up(pid: i32, fd: Fd) {
     let front = front_group(fd);
     let other = front > 0 && front != pid;
@@ -348,11 +348,13 @@ pub fn hang_up(pid: i32, fd: Fd) {
     }
     std::thread::spawn(move || {
         let by = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        // Safety: signal 0 only asks whether the group is there; a group's id is no other's while
+        // the group is there, its leader reaped or not.
+        let there = |group| unsafe { libc::killpg(group, 0) } == 0;
         let mut reaped = false;
         loop {
             reaped = reaped || exited(pid);
-            // Safety: signal 0 only asks whether the group is there.
-            if reaped && (!other || unsafe { libc::killpg(front, 0) } != 0) {
+            if reaped && !there(pid) && !(other && there(front)) {
                 return;
             }
             if std::time::Instant::now() >= by {
@@ -360,13 +362,13 @@ pub fn hang_up(pid: i32, fd: Fd) {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        // Safety: the program is not reaped yet, so its pid is not another's.
+        // Safety: as above; the program is our child.
         unsafe {
+            libc::killpg(pid, libc::SIGKILL);
             if other {
                 libc::killpg(front, libc::SIGKILL);
             }
             if !reaped {
-                libc::killpg(pid, libc::SIGKILL);
                 let mut status = 0;
                 libc::waitpid(pid, &mut status, 0);
             }
