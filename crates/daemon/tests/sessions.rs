@@ -211,6 +211,19 @@ fn names_stay_unique_and_sessions_end() {
     assert_eq!(names, ["main", "1"]);
 }
 
+#[cfg(unix)]
+#[test]
+fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
+    let daemon = Daemon::start("kill");
+    let mut a = attached(&daemon, "x");
+    let pid_file = daemon.dir.join("pid");
+    a.send(Request::Input(format!("bash -c 'trap \"\" HUP; echo $$ > {}; exec sleep 30'\n", pid_file.display()).into_bytes()));
+    let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
+    a.send(Request::Kill { name: "x".into() });
+    let alive = |pid: i32| Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    wait("the program to end", || (!alive(pid)).then_some(()));
+}
+
 #[test]
 fn a_session_runs_a_program_of_its_own_named_after_it() {
     let daemon = Daemon::start("run");

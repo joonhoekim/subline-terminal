@@ -196,7 +196,7 @@ pub fn in_front(_: Fd, pid: i32) -> bool {
 
 /// Ends the program: what its console's close would do in a while, now, as a console of another
 /// build left behind keeps it (and what else runs in it) alive.
-pub fn hang_up(pid: i32) {
+pub fn hang_up(pid: i32, _: Fd) {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
         System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess},
@@ -274,7 +274,7 @@ mod tests {
         assert!(super::in_front(super::Fd, me));
         let mut child = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         assert!(!super::in_front(super::Fd, me));
-        super::hang_up(child.id() as i32);
+        super::hang_up(child.id() as i32, super::Fd);
         child.wait().unwrap();
         assert!(super::in_front(super::Fd, me), "and ended");
     }

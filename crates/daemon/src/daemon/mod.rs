@@ -517,7 +517,7 @@ impl Daemon {
         let mut s = self.sessions.remove(i);
         s.send(Msg::Shutdown);
         if s.ended.is_none() {
-            pty::hang_up(s.pid);
+            pty::hang_up(s.pid, s.fd);
         }
         if let Some(reader) = s.reader.take() {
             thread::spawn(move || drop(reader.join()));

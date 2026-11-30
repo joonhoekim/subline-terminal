@@ -333,15 +333,45 @@ pub fn exited(pid: i32) -> bool {
     r == pid || r == -1
 }
 
-/// Ends the program: the hang-up a closed terminal sends. Reaped by the next SIGCHLD check, or
-/// here when it goes at once.
-pub fn hang_up(pid: i32) {
-    // Safety: signalling and reaping our own child.
+/// Ends the program: the hang-up a closed terminal sends, to its process group (the shell leads
+/// its session) and the one in front. Whatever ignores it is killed a second later; the program
+/// is reaped.
+pub fn hang_up(pid: i32, fd: Fd) {
+    let front = front_group(fd);
+    let other = front > 0 && front != pid;
+    // Safety: signalling our own child's group and the group in front on its terminal.
     unsafe {
-        libc::kill(pid, libc::SIGHUP);
-        let mut status = 0;
-        libc::waitpid(pid, &mut status, libc::WNOHANG);
+        libc::killpg(pid, libc::SIGHUP);
+        if other {
+            libc::killpg(front, libc::SIGHUP);
+        }
     }
+    std::thread::spawn(move || {
+        let by = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let mut reaped = false;
+        loop {
+            reaped = reaped || exited(pid);
+            // Safety: signal 0 only asks whether the group is there.
+            if reaped && (!other || unsafe { libc::killpg(front, 0) } != 0) {
+                return;
+            }
+            if std::time::Instant::now() >= by {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // Safety: the program is not reaped yet, so its pid is not another's.
+        unsafe {
+            if other {
+                libc::killpg(front, libc::SIGKILL);
+            }
+            if !reaped {
+                libc::killpg(pid, libc::SIGKILL);
+                let mut status = 0;
+                libc::waitpid(pid, &mut status, 0);
+            }
+        }
+    });
 }
 
 impl Drop for Pty {
