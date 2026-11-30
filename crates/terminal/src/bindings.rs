@@ -171,7 +171,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
     (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
     (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
-    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
+    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
     (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it", &["Ctrl+Shift+P"]),
     (
         Action::History,
@@ -191,7 +191,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
         &["Ctrl+Shift+J"],
     ),
-    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &["Ctrl+Shift+`"]),
+    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &[]),
     (
         Action::OpenOutput,
         "open-output",
@@ -268,7 +268,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
     (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
     (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
-    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T"]),
+    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
     (
         Action::Palette,
         "palette",
@@ -293,7 +293,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
         &["Ctrl+Shift+J", "Cmd+J"],
     ),
-    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &["Ctrl+Shift+`"]),
+    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &[]),
     (
         Action::OpenOutput,
         "open-output",

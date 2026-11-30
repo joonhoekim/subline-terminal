@@ -515,23 +515,23 @@ fn ctrl_tab_goes_on_to_the_next_session_and_back_round() {
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"), "before the first, the last");
     rig.view.key(&key('T'));
     assert!(rig.requests().iter().any(|r| matches!(r, Request::New { .. })));
+    rig.view.key(&key('~'));
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::New { .. })), "Ctrl+Shift+` too, as in VS Code");
 }
 
 #[test]
 fn the_last_session_key_goes_back_to_the_one_before_and_again_back() {
     let mut rig = beside_sidebar(&["b", "c"]);
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('~'));
+    rig.view.perform(bindings::Action::LastSession);
     assert_eq!(attach_asked(&rig.requests()), None, "none before");
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::Tab);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"));
     rig.view.notice(Notice::Attached { name: "b".into() });
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('~'));
+    rig.view.perform(bindings::Action::LastSession);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("s"));
     rig.view.notice(Notice::Attached { name: "s".into() });
-    rig.view.key(&key('~'));
+    rig.view.perform(bindings::Action::LastSession);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"), "and back");
 }
 
@@ -546,8 +546,7 @@ fn a_session_that_ended_is_not_the_one_to_go_back_to() {
     press_key(&mut rig, Keysym::Tab);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"));
     rig.view.notice(Notice::Attached { name: "c".into() });
-    rig.view.set_modifiers(ctrl_shift());
-    rig.view.key(&key('~'));
+    rig.view.perform(bindings::Action::LastSession);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("s"), "the one before the one that ended");
 }
 
