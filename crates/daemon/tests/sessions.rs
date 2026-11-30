@@ -213,6 +213,22 @@ fn names_stay_unique_and_sessions_end() {
 
 #[cfg(unix)]
 #[test]
+fn an_ended_program_leaves_the_mouse_to_the_window() {
+    let daemon = Daemon::start("ended-mouse");
+    let mut a = daemon.client();
+    let command = ["sh", "-c", "printf '\\033[?1002h\\033[?1006h\\033[?2004hgone'; exit 0"].map(String::from).to_vec();
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command });
+    a.until("the exit", |n| matches!(n, Notice::Exited { code: Some(0) }).then_some(()));
+    a.send(Request::Attach { name: "sh".into(), size: SIZE });
+    let modes = a.until("the screen", |n| match n {
+        Notice::Screen(s) if s.text().iter().any(|l| l.contains("gone")) => Some(s.modes),
+        _ => None,
+    });
+    assert!(!modes.mouse && !modes.bracketed_paste, "{modes:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
     let daemon = Daemon::start("kill");
     let mut a = attached(&daemon, "x");

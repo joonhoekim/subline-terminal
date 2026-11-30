@@ -680,6 +680,8 @@ impl Daemon {
             Event::ChildExit(status) => {
                 let code = status.code();
                 s.ended = Some(code);
+                // Left to the window: clicks and drags select on what stays, not go to the program.
+                feed(&mut s.term.lock(), b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1004l\x1b[?2004l");
                 s.status = None;
                 s.progress = None;
                 dirty.insert(id);
