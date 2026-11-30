@@ -741,6 +741,17 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 기기에서 확인할 것(A1~A5): 태블릿에서 `cargo test`와 Linux 타깃의 clippy. Claude Code가 출력을 내는 동안 `tools/install.sh`로 핫 리스타트해서 화면이 깨지지 않는지, 제목이 그대로인지.
 
+| 단계 | 무엇 | 건드리는 곳 | 상태 |
+| --- | --- | --- | --- |
+| B1 | `hook claude`는 세션의 터미널에서 대화형으로 도는 Claude Code(`CLAUDE_CODE_ENTRYPOINT=cli`)만 알린다. 세션은 그 변수와 `CLAUDECODE`를 클라이언트에게서 받지 않는다 | CLI, 데몬 | 됨 |
+| B3 | 질문·계획의 승인(PreToolUse)에 waiting, API 오류로 끝난 턴(StopFailure)에 error, URL 대화상자·팀원의 권한 알림에 waiting. guide의 hook 목록 | CLI, guide | 됨 |
+| B4 | idle 보고는 done·error를 덮지 않는다(design.md R1) | 데몬 | 됨 |
+| B5 | 끝난 프로그램이 켜 둔 마우스 보고·focus·bracketed paste를 끈다 | 데몬 | 됨 |
+
+- 확인해 보고 하지 않은 것: hook의 순서가 뒤바뀌는 것(Claude Code가 command hook을 기다린다), macOS에서 PTY가 끝없이 읽히는 것(자식이 터미널을 닫아도 데몬이 쉰다), 셸로 새는 fd(0·1·2뿐, 업그레이드 뒤에도).
+
+기기에서 확인할 것(B): guide의 새 hook 목록을 `~/.claude/settings.json`에 넣고, Claude Code가 질문하거나 계획 승인을 물을 때 사이드바가 ?(waiting)인지, 질문에 Esc를 누르거나 계획을 거절한 뒤의 상태, 턴이 끝나면 ✓(done)가 남는지.
+
 ## 아이디어 (2026-11-06)
 
 사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 구현하지 않는다.
