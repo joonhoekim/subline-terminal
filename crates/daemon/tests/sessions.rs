@@ -840,6 +840,64 @@ fn on_macos_bash_reads_what_a_login_bash_reads() {
     a.until_text("<profile||function>");
 }
 
+/// A session `name` of `bash` with `rc` as what it reads first (a login bash on macOS, an
+/// interactive one elsewhere), at the prompt `prompt`.
+#[cfg(unix)]
+fn bash_session(daemon: &Daemon, bash: &str, rc: &str, name: &str, prompt: &str) -> Client {
+    std::fs::write(daemon.dir.join(".bash_profile"), rc).unwrap();
+    std::fs::write(daemon.dir.join(".bashrc"), rc).unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let env = [format!("HOME={}", daemon.dir.display()), format!("SHELL={bash}"), format!("PATH={path}")];
+    let mut c = daemon.client();
+    c.send(Request::Environment(env.into_iter().map(String::into_bytes).collect()));
+    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None });
+    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    c.until_text(prompt);
+    c
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_old_bash_has_its_prompts_marked_and_runs_nothing_half_typed() {
+    let daemon = Daemon::start("bash3");
+    let mut a = bash_session(&daemon, "/bin/bash", "PS1='$ '\n", "old", "$");
+    a.send(Request::Input(b"echo half".to_vec()));
+    a.until_text("echo half");
+    // Its prompt says it cannot draw it again: nothing is sent to it.
+    a.send(Request::RedrawPrompts);
+    let redrawn = a.until("what was drawn again", |n| match n {
+        Notice::Redrawn(r) => Some(r.clone()),
+        _ => None,
+    });
+    assert!(redrawn.next.contains(&"old".to_owned()) && redrawn.now.is_empty(), "{redrawn:?}");
+    a.send(Request::Input(b"-$((1+1))\n".to_vec()));
+    a.until_text("half-2");
+    let screen = a.screen.as_ref().unwrap().text();
+    assert!(!screen.iter().any(|l| l.contains("57400") || l.contains("bad substitution")), "{screen:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
+    let version = Command::new("bash").args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"]).output().unwrap();
+    if String::from_utf8_lossy(&version.stdout).trim().parse::<u32>().unwrap_or(0) < 501 {
+        eprintln!("skipped: the bash on PATH has no array of prompt hooks");
+        return;
+    }
+    let daemon = Daemon::start("hooks");
+    let bash = bash_env(&daemon, &[]).remove(1);
+    let bash = String::from_utf8(bash).unwrap().trim_start_matches("SHELL=").to_owned();
+    drop(bash_session(&daemon, &bash, "PS1='$ '\nPROMPT_COMMAND=(: 'PS1=\"user> \"')\n", "b", "user>"));
+    let mut o = Outside::attach(&daemon, "b", SIZE, None);
+    o.client.send(Request::Input(b"\n".to_vec()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let marked = b"\x1b]133;A;redo\x07user> ";
+    while !o.bytes.windows(marked.len()).any(|w| w == marked) {
+        assert!(Instant::now() < deadline, "the prompt marked around the user's: {:?}", String::from_utf8_lossy(&o.bytes));
+        o.take(Duration::from_millis(50));
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {

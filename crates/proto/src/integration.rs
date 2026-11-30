@@ -7,14 +7,24 @@
 /// nothing ("shell"); the last command's status and time for it; a key ([`REDRAW`]) to draw
 /// the prompt again; where a command starts and how it ended (133 C, D).
 pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 3 ]; then
+    # Where a command starts and ends, its time and the key to draw the prompt again need bash 5
+    # (PS0, EPOCHREALTIME, READLINE_LINE, ${var@P}): an older one (macOS's 3.2) has the marks
+    # of its prompts and its folder.
+    __st_full=
+    (( BASH_VERSINFO[0] >= 5 )) && __st_full=1
     # Over an older integration: its hooks stay, the functions are redefined.
     if [ -z "${__st_on:-}" ]; then
         __st_own=$PS1
-        PS0='${PS1:$((__st_t0=${EPOCHREALTIME/./}, 0)):0}'"${PS0:-}"
-        PROMPT_COMMAND="__st_status${PROMPT_COMMAND:+;$PROMPT_COMMAND};__st_prompt"
+        [ -n "$__st_full" ] && PS0='${PS1:$((__st_t0=${EPOCHREALTIME/./}, 0)):0}'"${PS0:-}"
+        # From 5.1 the hooks may be an array: all of the user's go between.
+        if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+            PROMPT_COMMAND=(__st_status "${PROMPT_COMMAND[@]}" __st_prompt)
+        else
+            PROMPT_COMMAND="__st_status${PROMPT_COMMAND:+;$PROMPT_COMMAND};__st_prompt"
+        fi
     fi
     # A command starts: its mark, before what it writes.
-    [[ ${PS0:-} == *'133;C'* ]] || PS0='\e]133;C\a'"${PS0:-}"
+    [ -z "$__st_full" ] || [[ ${PS0:-} == *'133;C'* ]] || PS0='\e]133;C\a'"${PS0:-}"
     __st_on=3
     __st_bin=${SUBLINE_TERMINAL_BIN:-subline-terminal}
     __st_status() {
@@ -40,14 +50,14 @@ pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st
             __st_again=
         fi
         p=$("$__st_bin" prompt --status "$__st_s" --duration "${__st_d:-}" 2>/dev/null) || p=
-        PS1='\[\e]133;A;redo\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
+        PS1='\[\e]133;A'"${__st_full:+;redo}"'\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
         __st_set=$PS1
     }
     # The terminal's key to draw the prompt again: the line typed is put aside, an empty line
     # accepted (a new prompt), the line given back where the cursor was.
     __st_aside() { __st_line=$READLINE_LINE __st_point=$READLINE_POINT READLINE_LINE= READLINE_POINT=0 __st_again=1; }
     __st_back() { READLINE_LINE=$__st_line READLINE_POINT=$__st_point; }
-    for __st_m in emacs vi-insert; do
+    [ -n "$__st_full" ] && for __st_m in emacs vi-insert; do
         bind -m $__st_m -x '"\e[57401~": __st_aside' 2>/dev/null
         bind -m $__st_m '"\e[57402~": accept-line' 2>/dev/null
         bind -m $__st_m -x '"\e[57403~": __st_back' 2>/dev/null
