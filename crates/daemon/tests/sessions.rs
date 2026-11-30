@@ -227,6 +227,35 @@ fn an_ended_program_leaves_the_mouse_to_the_window() {
     assert!(!modes.mouse && !modes.bracketed_paste, "{modes:?}");
 }
 
+/// Context switches of all of `pid`'s threads, and the CPU it took in clock ticks.
+#[cfg(target_os = "linux")]
+fn woken(pid: u32) -> (u64, u64) {
+    let mut switches = 0;
+    for task in std::fs::read_dir(format!("/proc/{pid}/task")).unwrap().flatten() {
+        let status = std::fs::read_to_string(task.path().join("status")).unwrap_or_default();
+        switches += status
+            .lines()
+            .filter(|l| l.starts_with("voluntary_ctxt_switches") || l.starts_with("nonvoluntary_ctxt_switches"))
+            .filter_map(|l| l.split_whitespace().last()?.parse::<u64>().ok())
+            .sum::<u64>();
+    }
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let fields: Vec<&str> = stat[stat.rfind(')').unwrap() + 2..].split_whitespace().collect();
+    (switches, fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_with_nothing_to_do_sleeps() {
+    let daemon = Daemon::start("idle");
+    let _a = attached(&daemon, "idle");
+    std::thread::sleep(Duration::from_secs(1));
+    let before = woken(daemon.child.id());
+    std::thread::sleep(Duration::from_secs(3));
+    let after = woken(daemon.child.id());
+    assert!(after.0 - before.0 <= 10 && after.1 - before.1 <= 5, "woken {} times, {} ticks of CPU in 3 s", after.0 - before.0, after.1 - before.1);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_prompt_after_a_killed_program_turns_off_what_it_left_on() {
