@@ -648,10 +648,8 @@ fn took(ms: u64) -> String {
 
 impl View {
     fn send(&mut self, request: Request) {
-        if proto::write(&mut self.daemon, &request).is_err() {
-            eprintln!("subline-terminal: the daemon went away");
-            self.exit = true;
-        }
+        // A daemon gone (an upgrade) is the reader's to tell: `daemon_gone` connects again.
+        let _ = proto::write(&mut self.daemon, &request);
     }
 
     /// The margin round the text, physical pixels.
