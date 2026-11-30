@@ -394,14 +394,7 @@ fn an_upgrade_keeps_the_sessions_running() {
     // Asked to become the program it is, it stays; another install of it, it becomes.
     a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
-    let program = daemon.dir.join("subline-terminald");
-    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::Upgrade { program });
-    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
-        Ok(None) => Some(()),
-        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
-        _ => None,
-    });
+    upgrade(&daemon, &mut a);
 
     let mut b = daemon.client();
     let list = b.sessions();
@@ -412,6 +405,71 @@ fn an_upgrade_keeps_the_sessions_running() {
     b.until_text(&pid_line.replace("before", "after"));
     b.send(Request::Input(b"exit 4\n".to_vec()));
     b.until("the exit", |n| matches!(n, Notice::Exited { code: Some(4) }).then_some(()));
+}
+
+/// Has the daemon become another install of itself, which takes the sessions over; `a` asked.
+#[cfg(unix)]
+fn upgrade(daemon: &Daemon, a: &mut Client) {
+    let program = daemon.dir.join("subline-terminald");
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
+    a.send(Request::Upgrade { program });
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
+    let daemon = Daemon::start("upgrade-midway");
+    let fifo = daemon.dir.join("go");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let mut a = attached(&daemon, "keep");
+    // Half a title and half of "é"; the rest once the upgrade is asked for.
+    a.send(Request::Input(
+        format!(
+            "printf 'mark%s\\n' ed; printf '\\033]2;ti\\303'; read x < {0}; sleep 0.05; printf '\\251tle\\007'; printf '%s%s\\n' -af ter\n",
+            fifo.display()
+        )
+        .into_bytes(),
+    ));
+    a.until_text("marked");
+    std::thread::sleep(Duration::from_millis(200));
+    let program = daemon.dir.join("subline-terminald");
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
+    a.send(Request::Upgrade { program });
+    std::fs::write(&fifo, "x\n").unwrap();
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+    let mut b = daemon.client();
+    b.send(Request::Attach { name: "keep".into(), size: SIZE });
+    b.until_text("-after");
+    let screen = b.screen.as_ref().unwrap().text();
+    assert!(screen.iter().any(|l| l.trim_end() == "-after"), "no rest of the escape as text: {screen:?}");
+    assert_eq!(b.sessions()[0].title, "ti\u{e9}tle");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_upgrade_draws_what_a_synchronized_update_holds() {
+    let daemon = Daemon::start("upgrade-sync");
+    let fifo = daemon.dir.join("go");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let mut a = attached(&daemon, "keep");
+    a.send(Request::Input(format!("read x < {0}; printf '\\033[?2026hin-%s' sync; sleep 5\n", fifo.display()).into_bytes()));
+    std::thread::sleep(Duration::from_millis(200));
+    std::fs::write(&fifo, "x\n").unwrap();
+    // Before the update's own time runs out.
+    std::thread::sleep(Duration::from_millis(30));
+    upgrade(&daemon, &mut a);
+    let mut b = daemon.client();
+    b.send(Request::Attach { name: "keep".into(), size: SIZE });
+    b.until_text("in-sync");
 }
 
 /// A shell attached as `name`, at its prompt.
@@ -1334,14 +1392,7 @@ fn an_upgrade_keeps_the_pictures() {
         format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\'\n").into_bytes(),
     ));
     let before = pictures(&mut a, "the picture", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1, cols: 2, rows: 1 }]);
-    let program = daemon.dir.join("subline-terminald");
-    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::Upgrade { program });
-    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
-        Ok(None) => Some(()),
-        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
-        _ => None,
-    });
+    upgrade(&daemon, &mut a);
 
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });

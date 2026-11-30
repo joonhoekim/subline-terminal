@@ -228,8 +228,7 @@ impl Daemon {
             }
             #[cfg(unix)]
             Request::Upgrade { program } => {
-                let err = self.upgrade(&program);
-                self.reply(client, Notice::Error(format!("could not become {}: {err}", program.display())));
+                let _ = self.events.send((0, crate::session::Ev::Upgrade { program, client }));
             }
             // Nothing hands a ConPTY over: with none running this daemon ends for the new one,
             // which the client starts once the connection closes.
@@ -245,7 +244,7 @@ impl Daemon {
         }
     }
 
-    fn reply(&self, client: u64, notice: Notice) {
+    pub(super) fn reply(&self, client: u64, notice: Notice) {
         if let Some(c) = self.clients.get(&client) {
             let _ = c.out.send(notice);
         }

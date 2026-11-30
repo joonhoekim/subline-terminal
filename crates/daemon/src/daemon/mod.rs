@@ -209,16 +209,23 @@ impl Daemon {
         Ok(id)
     }
 
-    /// Becomes `program`, which takes every session over; returns only if it could not.
+    /// Becomes `program`, which takes every session over; tells `client` if it could not.
     #[cfg(unix)]
-    fn upgrade(&mut self, program: &std::path::Path) -> io::Error {
+    pub(crate) fn upgrade(&mut self, program: &std::path::Path, client: u64, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
         let mut stopped = Vec::new();
-        for s in &mut self.sessions {
+        // All told first: each may read on a little for the rest of an escape.
+        for s in &self.sessions {
             s.send(Msg::Shutdown);
+        }
+        for s in &mut self.sessions {
             if let Some(reader) = s.reader.take() {
                 // The reader owns the PTY: kept, not dropped, so its fd stays open.
                 stopped.push(reader.join());
             }
+        }
+        // What they told as they stopped (a title, a notification) is in what goes over.
+        for (id, event) in events.try_iter() {
+            self.event(id, event, dirty);
         }
         let saved = upgrade::Saved {
             next: self.next,
@@ -268,7 +275,7 @@ impl Daemon {
                 s.reader = Some(reader);
             }
         }
-        err
+        self.reply(client, Notice::Error(format!("could not become {}: {err}", program.display())));
     }
 
     /// The sessions an older self left.
@@ -529,6 +536,8 @@ impl Daemon {
         let Some(s) = self.session_mut(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
+            #[cfg(unix)]
+            Ev::Upgrade { .. } => return,
             Ev::Answer(answer) => {
                 if answers {
                     s.send(Msg::Input(answer.into_bytes().into()));

@@ -15,7 +15,7 @@ use std::{
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     thread::JoinHandle,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use alacritty_terminal::{
@@ -29,9 +29,12 @@ use alacritty_terminal::{
 };
 use polling::{Event as PollingEvent, Events, PollMode, Poller};
 
-use crate::{pictures, pty};
+use crate::{notes::Quiet, pictures, pty};
 
 const READ_BUFFER_SIZE: usize = 0x10_0000;
+/// Told to stop in the middle of an escape or a character, it reads on this long for the rest:
+/// what it holds is lost when it stops, and the next reader would take the rest as text.
+const STOP_WAIT: Duration = Duration::from_millis(200);
 /// Read at most this much while the terminal is locked.
 const MAX_LOCKED_READ: usize = u16::MAX as usize;
 
@@ -56,6 +59,7 @@ pub struct EventLoop<T: EventedPty, U: EventListener> {
 impl<T, U> EventLoop<T, U>
 where
     T: EventedPty + OnResize + Send + 'static,
+    T::Reader: Quiet,
     U: EventListener + Send + 'static,
 {
     pub fn new(terminal: Arc<FairMutex<Term<U>>>, event_proxy: U, pty: T, parsed: Parsed, graphics: Graphics<U>) -> io::Result<Self> {
@@ -176,6 +180,10 @@ where
         Ok(())
     }
 
+    fn quiet(&mut self, state: &State) -> bool {
+        self.pty.reader().quiet() && state.pictures.quiet()
+    }
+
     pub fn spawn(mut self) -> JoinHandle<(Self, State)> {
         thread::spawn_named("PTY reader", move || {
             let mut state = State::default();
@@ -191,10 +199,25 @@ where
             }
 
             let mut events = Events::with_capacity(NonZeroUsize::new(1024).unwrap());
+            let mut stop_by = None;
 
             'event_loop: loop {
+                if let Some(by) = stop_by {
+                    // What the reader holds beyond the read goes first.
+                    if !self.quiet(&state) {
+                        let _ = self.pty_read(&mut state, &mut buf);
+                    }
+                    if self.quiet(&state) || Instant::now() >= by {
+                        break;
+                    }
+                }
+
                 let handler = state.parser.sync_timeout();
-                let timeout = handler.sync_timeout().map(|st| st.saturating_duration_since(Instant::now()));
+                let mut timeout = handler.sync_timeout().map(|st| st.saturating_duration_since(Instant::now()));
+                if let Some(by) = stop_by {
+                    let left = by.saturating_duration_since(Instant::now());
+                    timeout = Some(timeout.map_or(left, |t| t.min(left)));
+                }
 
                 events.clear();
                 if let Err(err) = self.poll.wait(&mut events, timeout) {
@@ -209,6 +232,9 @@ where
 
                 // A synchronized update timed out.
                 if events.is_empty() && self.rx.peek().is_none() {
+                    if state.parser.sync_timeout().sync_timeout().is_none_or(|t| t > Instant::now()) {
+                        continue;
+                    }
                     let mut terminal = self.terminal.lock();
                     state.parser.stop_sync(&mut *terminal);
                     (self.parsed)(&[], 0);
@@ -218,7 +244,7 @@ where
                 }
 
                 if !self.drain_recv_channel(&mut state) {
-                    break;
+                    stop_by.get_or_insert(Instant::now() + STOP_WAIT);
                 }
 
                 for event in events.iter() {
@@ -270,6 +296,13 @@ where
                     interest.writable = needs_write;
                     self.pty.reregister(&self.poll, interest, poll_opts).unwrap();
                 }
+            }
+
+            // What a synchronized update holds back is drawn: the terminal is all there is of it now.
+            if state.parser.sync_timeout().sync_timeout().is_some() {
+                let mut terminal = self.terminal.lock();
+                state.parser.stop_sync(&mut *terminal);
+                (self.parsed)(&[], 0);
             }
 
             let _ = self.pty.deregister(&self.poll);

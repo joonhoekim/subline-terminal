@@ -31,6 +31,13 @@ pub(crate) enum Ev {
     Found(notes::Found),
     /// What a graphics command is answered with.
     Answer(String),
+    /// A client asked the daemon to become another install of it: done where the events are
+    /// read, so that what the readers tell as they stop is taken in before.
+    #[cfg(unix)]
+    Upgrade {
+        program: std::path::PathBuf,
+        client: u64,
+    },
 }
 
 pub(crate) type Events = mpsc::Sender<(u64, Ev)>;

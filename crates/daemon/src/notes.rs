@@ -71,6 +71,9 @@ enum State {
     Esc,
     Osc,
     OscEsc,
+    /// An OSC too long to hold, going on as it comes until it ends.
+    OscLong,
+    OscLongEsc,
     Csi,
     Dcs,
     DcsEsc,
@@ -164,6 +167,11 @@ pub fn mark(uri: &str) -> Option<Mark> {
 }
 
 impl Scan {
+    /// Between escapes and characters: nothing begun is waiting for the rest of it.
+    fn quiet(&self) -> bool {
+        self.state == State::Ground && self.held.is_empty() && self.partial.is_empty()
+    }
+
     /// Reads output on into `out`, the stream the terminal is to see, telling what was found.
     pub fn feed(&mut self, bytes: &[u8], out: &mut Vec<u8>, found: &mut impl FnMut(Found)) {
         for &b in bytes {
@@ -267,6 +275,18 @@ impl Scan {
                 (State::Osc, _) => {
                     self.held.push(b);
                     out.append(&mut self.held);
+                    self.state = State::OscLong;
+                }
+                (State::OscLong, _) => {
+                    out.push(b);
+                    self.state = match b {
+                        0x07 => State::Ground,
+                        0x1b => State::OscLongEsc,
+                        _ => State::OscLong,
+                    };
+                }
+                (State::OscLongEsc, _) => {
+                    out.push(b);
                     self.state = State::Ground;
                 }
                 (State::OscEsc, b'\\') => {
@@ -574,6 +594,17 @@ impl<R> Output<R> {
     }
 }
 
+/// A reader of output that can tell it stopped between escapes and characters.
+pub trait Quiet {
+    fn quiet(&self) -> bool;
+}
+
+impl<R> Quiet for Output<R> {
+    fn quiet(&self) -> bool {
+        self.pending.is_empty() && self.scan.quiet()
+    }
+}
+
 impl<R: std::io::Read> Output<R> {
     /// What the source has, `len` bytes at most, scanned into what is pending; how much came.
     fn take(&mut self, len: usize) -> std::io::Result<usize> {
@@ -632,6 +663,17 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn an_osc_too_long_to_hold_goes_on_whole_and_ends_where_it_ends() {
+        let (mut scan, mut out) = (Scan::default(), Vec::new());
+        let long = [b"\x1b]52;c;".as_slice(), &[b'A'; LONGEST + 10]].concat();
+        scan.feed(&long, &mut out, &mut |_| {});
+        assert!(!scan.quiet(), "still in the OSC");
+        scan.feed(b"\x07x", &mut out, &mut |_| {});
+        assert!(scan.quiet());
+        assert_eq!(out, [long.as_slice(), b"\x07x"].concat());
     }
 
     #[test]

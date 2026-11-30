@@ -57,6 +57,11 @@ pub struct Split {
 }
 
 impl Split {
+    /// Not inside a command or the start of one.
+    pub fn quiet(&self) -> bool {
+        matches!(self.at, At::Text)
+    }
+
     /// The next piece of `bytes`, which it takes off their front; none when more must come.
     pub fn next<'a>(&mut self, bytes: &mut &'a [u8]) -> Option<Piece<'a>> {
         loop {
