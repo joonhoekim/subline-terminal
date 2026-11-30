@@ -247,6 +247,13 @@ pub(crate) fn alt_screen(term: &Term<Proxy>) -> bool {
     term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN)
 }
 
+/// A title without the spinner glyphs before it (Braille dots, geometric shapes, dingbat stars).
+pub(crate) fn listed_title(title: &str) -> &str {
+    let spinner = |c: char| matches!(c, '\u{2800}'..='\u{28FF}' | '\u{25A0}'..='\u{25FF}' | '\u{2722}'..='\u{273D}');
+    let rest = title.trim_start_matches(spinner);
+    if rest.len() == title.len() { title } else { rest.trim_start() }
+}
+
 /// Bytes the terminal takes as if the program wrote them.
 pub(crate) fn feed(term: &mut Term<Proxy>, bytes: &[u8]) {
     Processor::<StdSyncHandler>::new().advance(term, bytes);
@@ -258,4 +265,19 @@ pub(crate) fn window_size(size: Size) -> WindowSize {
 
 pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listed_title;
+
+    #[test]
+    fn a_titles_spinner_is_not_in_the_list() {
+        assert_eq!(listed_title("◐ Fix the build"), "Fix the build");
+        assert_eq!(listed_title("◑ Fix the build"), "Fix the build");
+        assert_eq!(listed_title("✳ Claude Code"), "Claude Code");
+        assert_eq!(listed_title("⠋ cargo"), "cargo");
+        assert_eq!(listed_title("* not a spinner"), "* not a spinner");
+        assert_eq!(listed_title(" vim"), " vim", "as it was when nothing is cut");
+    }
 }

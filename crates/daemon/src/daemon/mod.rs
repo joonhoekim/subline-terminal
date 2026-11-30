@@ -30,7 +30,7 @@ use crate::{
     pictures::Pictures,
     pty, screen,
     server::locked,
-    session::{Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
+    session::{self, Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
 };
 
 const HISTORY: usize = 10_000;
@@ -638,10 +638,16 @@ impl Daemon {
                     self.list_changed();
                 }
             }
+            // The window's title as the program set it; the list's without the spinner some
+            // animate at its start (Claude Code's turns every second), which would change it each turn.
             Event::Title(title) => {
-                s.title = title.clone();
+                let listed = session::listed_title(&title).to_owned();
+                let changed = s.title != listed;
+                s.title = listed;
                 self.tell_attached(id, Notice::Title(title));
-                self.list_changed();
+                if changed {
+                    self.list_changed();
+                }
             }
             Event::ResetTitle => {
                 s.title.clear();
