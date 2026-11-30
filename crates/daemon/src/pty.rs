@@ -284,6 +284,18 @@ pub fn front_group(fd: Fd) -> i32 {
     unsafe { libc::tcgetpgrp(fd) }
 }
 
+/// Tells the program in front its size changed, so that it draws again: setting the size it
+/// already has tells it nothing.
+pub fn size_changed(fd: Fd) {
+    // Safety: signalling the terminal's foreground group.
+    unsafe {
+        let group = libc::tcgetpgrp(fd);
+        if group > 0 {
+            libc::killpg(group, libc::SIGWINCH);
+        }
+    }
+}
+
 /// The name of the program leading `group`, unless it is the shell's (`pid`).
 #[cfg(target_os = "linux")]
 pub fn front_of(group: i32, pid: i32) -> Option<String> {

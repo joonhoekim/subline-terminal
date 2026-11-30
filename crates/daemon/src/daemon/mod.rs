@@ -304,8 +304,8 @@ impl Daemon {
                     Ok((sender, reader)) => {
                         session.pty = Some(sender);
                         session.reader = Some(reader);
-                        // A full-screen program draws again when told its size.
-                        session.send(Msg::Resize(window_size(v.size)));
+                        // A full-screen program draws again: the dump is not all it set.
+                        pty::size_changed(v.fd);
                     }
                     Err(_) => session.ended = Some(None),
                 }

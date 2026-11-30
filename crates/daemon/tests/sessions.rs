@@ -456,6 +456,19 @@ fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
 
 #[cfg(unix)]
 #[test]
+fn after_an_upgrade_the_program_in_front_draws_again() {
+    let daemon = Daemon::start("upgrade-redraw");
+    let mut a = attached(&daemon, "keep");
+    a.send(Request::Input(b"bash -c \"trap 'printf w%sd\\\\\\\\n inche' WINCH; printf 'tr%s\\\\\\\\n' apped; while :; do sleep 0.1; done\"\n".to_vec()));
+    a.until_text("trapped");
+    upgrade(&daemon, &mut a);
+    let mut b = daemon.client();
+    b.send(Request::Attach { name: "keep".into(), size: SIZE });
+    b.until_text("winched");
+}
+
+#[cfg(unix)]
+#[test]
 fn an_upgrade_draws_what_a_synchronized_update_holds() {
     let daemon = Daemon::start("upgrade-sync");
     let fifo = daemon.dir.join("go");
@@ -1389,7 +1402,7 @@ fn an_upgrade_keeps_the_pictures() {
     let daemon = Daemon::start("upgrade-pictures");
     let mut a = attached(&daemon, "keep");
     a.send(Request::Input(
-        format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\'\n").into_bytes(),
+        format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\\\n'\n").into_bytes(),
     ));
     let before = pictures(&mut a, "the picture", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1, cols: 2, rows: 1 }]);
     upgrade(&daemon, &mut a);
