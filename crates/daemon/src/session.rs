@@ -247,9 +247,10 @@ pub(crate) fn alt_screen(term: &Term<Proxy>) -> bool {
     term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN)
 }
 
-/// A title without the spinner glyphs before it (Braille dots, geometric shapes, dingbat stars).
+/// A title without the spinner glyphs before it (Braille dots, circles half filled, dingbat
+/// stars).
 pub(crate) fn listed_title(title: &str) -> &str {
-    let spinner = |c: char| matches!(c, '\u{2800}'..='\u{28FF}' | '\u{25A0}'..='\u{25FF}' | '\u{2722}'..='\u{273D}');
+    let spinner = |c: char| matches!(c, '\u{2800}'..='\u{28FF}' | '\u{25D0}'..='\u{25D3}' | '\u{2722}'..='\u{273D}');
     let rest = title.trim_start_matches(spinner);
     if rest.len() == title.len() { title } else { rest.trim_start() }
 }
@@ -279,5 +280,6 @@ mod tests {
         assert_eq!(listed_title("⠋ cargo"), "cargo");
         assert_eq!(listed_title("* not a spinner"), "* not a spinner");
         assert_eq!(listed_title(" vim"), " vim", "as it was when nothing is cut");
+        assert_eq!(listed_title("▶ song"), "▶ song", "a shape that says something");
     }
 }

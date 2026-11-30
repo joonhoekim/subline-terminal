@@ -536,6 +536,22 @@ fn the_last_session_key_goes_back_to_the_one_before_and_again_back() {
 }
 
 #[test]
+fn a_session_that_ended_is_not_the_one_to_go_back_to() {
+    let mut rig = beside_sidebar(&["b", "c"]);
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Tab);
+    rig.requests();
+    rig.view.notice(Notice::Attached { name: "b".into() });
+    rig.view.notice(Notice::Exited { code: Some(0) });
+    press_key(&mut rig, Keysym::Tab);
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"));
+    rig.view.notice(Notice::Attached { name: "c".into() });
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('~'));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("s"), "the one before the one that ended");
+}
+
+#[test]
 fn the_settings_cover_the_window_and_their_sessions_tab_gives_the_list_the_keys() {
     let mut rig = beside_sidebar(&[]);
     rig.view.set_modifiers(ctrl_shift());

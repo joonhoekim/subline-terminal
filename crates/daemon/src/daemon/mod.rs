@@ -472,6 +472,10 @@ impl Daemon {
         s.bell = false;
         c.session = Some(id);
         let _ = c.out.send(Notice::Attached { name: s.name.clone() });
+        // A window's title is the session's from now: the one it showed before had another.
+        if !bytes {
+            let _ = c.out.send(Notice::Title(s.title.clone()));
+        }
         if bytes {
             let term = s.term.lock();
             locked(&s.tap).join(client, c.out.clone(), &s.dump(&term, true));

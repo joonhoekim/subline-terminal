@@ -177,7 +177,7 @@ impl View {
                 }
             }
             Action::LastSession => {
-                if let Some(name) = self.last.clone().filter(|n| self.list.running().contains(n)) {
+                if let Some(name) = self.last.clone().filter(|n| *n != self.name && self.list.running().contains(n)) {
                     self.choose(picker::Choice::Attach(name));
                 }
             }

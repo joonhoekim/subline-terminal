@@ -293,7 +293,8 @@ impl View {
 
     /// The session shown is left for `to` (a new one: `None`): the one to go back to.
     fn leaving(&mut self, to: Option<&str>) {
-        if !self.name.is_empty() && to != Some(self.name.as_str()) {
+        // One that ended is no session to go back to: the one before it stays.
+        if !self.name.is_empty() && self.ended.is_none() && to != Some(self.name.as_str()) {
             self.last = Some(self.name.clone());
         }
     }

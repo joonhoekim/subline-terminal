@@ -51,8 +51,9 @@ pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st
         fi
         p=$("$__st_bin" prompt --status "$__st_s" --duration "${__st_d:-}" 2>/dev/null) || p=
         # What a program killed while it ran left on (the mouse, focus and size reports, kitty's
-        # keys) goes, before the prompt; not bracketed paste, which readline has just turned on.
-        PS1='\[\e[?1000l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?1016l\e[?1004l\e[?2048l\e[?2031l\e[<99u\]'
+        # keys, a hidden cursor) goes, before the prompt; not bracketed paste, which readline has
+        # just turned on.
+        PS1='\[\e[?1000l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?1016l\e[?1004l\e[?2048l\e[?2031l\e[<99u\e[?25h\]'
         PS1+='\[\e]133;A'"${__st_full:+;redo}"'\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
         __st_set=$PS1
     }
@@ -140,8 +141,9 @@ pub const POWERSHELL: &str = r#"if ($env:TERM_PROGRAM -eq 'subline-terminal' -an
         }
         $own = & $global:__st_own
         $global:LASTEXITCODE = $code
-        # What a program killed while it ran left on (the mouse, focus and size reports, kitty's keys) goes.
-        $left = "$e[?1000l$e[?1002l$e[?1003l$e[?1005l$e[?1006l$e[?1016l$e[?1004l$e[?2048l$e[?2031l$e[<99u"
+        # What a program killed while it ran left on (the mouse, focus and size reports, kitty's
+        # keys, a hidden cursor) goes.
+        $left = "$e[?1000l$e[?1002l$e[?1003l$e[?1005l$e[?1006l$e[?1016l$e[?1004l$e[?2048l$e[?2031l$e[<99u$e[?25h"
         "$out$left$e]133;A$a$own$e]133;B$a"
     }
     if (Test-Path Function:\PSConsoleHostReadLine) {

@@ -211,6 +211,17 @@ fn names_stay_unique_and_sessions_end() {
     assert_eq!(names, ["main", "1"]);
 }
 
+#[test]
+fn a_window_that_comes_to_a_session_gets_its_title() {
+    let daemon = Daemon::start("title");
+    let mut a = attached(&daemon, "titled");
+    a.send(Request::Input(printf(&daemon, "\\e]2;the-title\\a")));
+    a.until("the title", |n| matches!(n, Notice::Title(t) if t == "the-title").then_some(()));
+    let mut b = attached(&daemon, "other");
+    b.send(Request::Attach { name: "titled".into(), size: SIZE });
+    b.until("its title", |n| matches!(n, Notice::Title(t) if t == "the-title").then_some(()));
+}
+
 #[cfg(unix)]
 #[test]
 fn an_ended_program_leaves_the_mouse_to_the_window() {
@@ -249,11 +260,13 @@ fn woken(pid: u32) -> (u64, u64) {
 fn a_daemon_with_nothing_to_do_sleeps() {
     let daemon = Daemon::start("idle");
     let _a = attached(&daemon, "idle");
-    std::thread::sleep(Duration::from_secs(1));
+    std::thread::sleep(Duration::from_secs(2));
     let before = woken(daemon.child.id());
     std::thread::sleep(Duration::from_secs(3));
     let after = woken(daemon.child.id());
-    assert!(after.0 - before.0 <= 10 && after.1 - before.1 <= 5, "woken {} times, {} ticks of CPU in 3 s", after.0 - before.0, after.1 - before.1);
+    // A thread that ended takes its switches with it: not below none.
+    let (woke, ticks) = (after.0.saturating_sub(before.0), after.1 - before.1);
+    assert!(woke <= 10 && ticks <= 5, "woken {woke} times, {ticks} ticks of CPU in 3 s");
 }
 
 #[cfg(unix)]
