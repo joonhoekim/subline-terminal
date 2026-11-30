@@ -229,6 +229,21 @@ fn an_ended_program_leaves_the_mouse_to_the_window() {
 
 #[cfg(unix)]
 #[test]
+fn the_prompt_after_a_killed_program_turns_off_what_it_left_on() {
+    let daemon = Daemon::start("left-on");
+    let mut a = daemon.client();
+    a.send(Request::Environment(bash_env(&daemon, &[])));
+    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.until_text("$");
+    a.send(Request::Input(b"printf '\\033[?1002h\\033[?1006h\\033[>1u'; sleep 30\n".to_vec()));
+    a.until("the modes on", |n| matches!(n, Notice::Screen(s) if s.modes.mouse && s.modes.kitty != 0).then_some(()));
+    a.send(Request::Input(b"\x03".to_vec()));
+    a.until("the modes off at the prompt", |n| matches!(n, Notice::Screen(s) if !s.modes.mouse && s.modes.kitty == 0).then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
 fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
     let daemon = Daemon::start("kill");
     let mut a = attached(&daemon, "x");
