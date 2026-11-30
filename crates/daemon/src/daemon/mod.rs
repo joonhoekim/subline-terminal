@@ -4,6 +4,8 @@ mod requests;
 
 #[cfg(unix)]
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 use std::{
     collections::{HashMap, HashSet},
     io,
@@ -70,6 +72,12 @@ pub(crate) struct Daemon {
     build: String,
     /// When the sessions were last sent to the subscribers, milliseconds since the Unix epoch.
     pushed_ms: u64,
+    /// The install to become, and the client that asked: done where the events are read, so
+    /// that what the readers tell as they stop is taken in before.
+    #[cfg(unix)]
+    upgrade_to: Option<(std::path::PathBuf, u64)>,
+    /// The programs of sessions ended, being waited out.
+    ending: Vec<JoinHandle<()>>,
 }
 
 impl Daemon {
@@ -83,6 +91,9 @@ impl Daemon {
             listener,
             build,
             pushed_ms: 0,
+            #[cfg(unix)]
+            upgrade_to: None,
+            ending: Vec::new(),
         }
     }
 
@@ -209,9 +220,22 @@ impl Daemon {
         Ok(id)
     }
 
+    /// The upgrade asked for, ahead of the events still waiting.
+    #[cfg(unix)]
+    pub(crate) fn upgrade_asked(&mut self, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
+        if let Some((program, client)) = self.upgrade_to.take() {
+            self.upgrade(&program, client, events, dirty);
+        }
+    }
+
     /// Becomes `program`, which takes every session over; tells `client` if it could not.
     #[cfg(unix)]
-    pub(crate) fn upgrade(&mut self, program: &std::path::Path, client: u64, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
+    fn upgrade(&mut self, program: &std::path::Path, client: u64, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
+        // The exec ends the threads that see to these.
+        let by = Instant::now() + Duration::from_millis(1500);
+        while self.ending.iter().any(|t| !t.is_finished()) && Instant::now() < by {
+            thread::sleep(Duration::from_millis(10));
+        }
         let mut stopped = Vec::new();
         // All told first: each may read on a little for the rest of an escape.
         for s in &self.sessions {
@@ -224,9 +248,21 @@ impl Daemon {
             }
         }
         // What they told as they stopped (a title, a notification) is in what goes over.
+        // Of a backlog too long to take in, the programs' ends: they were reaped, and tell no more.
+        let by = Instant::now() + Duration::from_millis(200);
         for (id, event) in events.try_iter() {
-            self.event(id, event, dirty);
+            if Instant::now() < by || matches!(event, Ev::Term(Event::ChildExit(_))) {
+                self.event(id, event, dirty);
+            }
         }
+        // Typed or answered, and not taken by the program yet.
+        let mut unsent = Vec::new();
+        for (id, stopped) in &mut stopped {
+            if let Ok((reader, state)) = stopped {
+                unsent.push((*id, reader.unsent(state)));
+            }
+        }
+        unsent.retain(|(_, bytes)| !bytes.is_empty());
         let saved = upgrade::Saved {
             next: self.next,
             sessions: self
@@ -251,18 +287,21 @@ impl Daemon {
                 .filter_map(|s| s.status.as_ref().map(|(status, group)| upgrade::SavedStatus { id: s.id, status: status.clone(), group: *group }))
                 .collect(),
             pictures: self.sessions.iter().map(|s| upgrade::SavedPictures::of(s.id, &locked(&s.pictures))).collect(),
+            unsent,
         };
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
         let mut revived = Vec::new();
         for (id, stopped) in stopped {
             let Some(s) = self.sessions.iter_mut().find(|s| s.id == id && s.ended.is_none()) else { continue };
-            std::mem::forget(stopped);
             // Safety: dup of an fd this process holds open.
             let fd = unsafe { libc::dup(s.fd) };
             if fd < 0 {
+                // Kept open: closed, the program would be hung up on.
+                std::mem::forget(stopped);
                 continue;
             }
+            drop(stopped);
             // Safety: the fd was just made by dup.
             let Ok(pty) = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(fd) }, s.pid) else { continue };
             s.fd = pty.fd();
@@ -274,6 +313,9 @@ impl Daemon {
             {
                 s.pty = Some(sender);
                 s.reader = Some(reader);
+                if let Some((_, bytes)) = saved.unsent.iter().find(|(u, _)| *u == id) {
+                    s.send(Msg::Input(bytes.clone().into()));
+                }
             }
         }
         self.reply(client, Notice::Error(format!("could not become {}: {err}", program.display())));
@@ -298,7 +340,9 @@ impl Daemon {
             session.seen_ms = extra.as_ref().map_or(v.active_ms, |e| e.seen_ms);
             session.bell = extra.as_ref().is_some_and(|e| e.bell);
             session.status = saved.statuses.iter().find(|a| a.id == v.id).map(|a| (a.status.clone(), a.group));
-            if v.fd >= 0 && v.ended.is_none() {
+            if v.fd >= 0 && v.ended.is_none() && pty::reaped(v.pid) {
+                session.ended = Some(None);
+            } else if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);
                 match pty.and_then(|pty| self.read(v.id, &session.term, &session.tap, &session.pictures, pty)) {
@@ -307,11 +351,11 @@ impl Daemon {
                         session.reader = Some(reader);
                         // A full-screen program draws again: the dump is not all it set.
                         pty::size_changed(v.fd);
+                        if let Some(i) = saved.unsent.iter().position(|(id, _)| *id == v.id) {
+                            session.send(Msg::Input(saved.unsent.swap_remove(i).1.into()));
+                        }
                     }
                     Err(_) => session.ended = Some(None),
-                }
-                if pty::exited(v.pid) {
-                    session.ended = Some(None);
                 }
             }
             self.sessions.push(session);
@@ -522,7 +566,8 @@ impl Daemon {
         let mut s = self.sessions.remove(i);
         s.send(Msg::Shutdown);
         if s.ended.is_none() {
-            pty::hang_up(s.pid, s.fd);
+            self.ending.retain(|t| !t.is_finished());
+            self.ending.extend(pty::hang_up(s.pid, s.fd));
         }
         if let Some(reader) = s.reader.take() {
             thread::spawn(move || drop(reader.join()));
@@ -541,9 +586,8 @@ impl Daemon {
         let Some(s) = self.session_mut(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
-            // Another asked while one is under way.
             #[cfg(unix)]
-            Ev::Upgrade { client, .. } => return self.reply(client, Notice::Error("an upgrade is under way".into())),
+            Ev::Wake => return,
             Ev::Answer(answer) => {
                 if answers {
                     s.send(Msg::Input(answer.into_bytes().into()));

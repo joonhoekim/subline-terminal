@@ -5,7 +5,7 @@
 use std::{
     ffi::CString,
     fs::File,
-    io::{self, Read},
+    io::{self, Read, Write},
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
         unix::{net::UnixStream, process::CommandExt},
@@ -13,6 +13,7 @@ use std::{
     path::Path,
     process::{Command, ExitStatus, Stdio},
     sync::Arc,
+    thread::JoinHandle,
 };
 
 use alacritty_terminal::{
@@ -174,6 +175,8 @@ impl Pty {
         // The exec kept it open: the programs started from now on do not get it.
         set_cloexec(master.as_raw_fd(), true);
         let (sender, signals) = UnixStream::pair()?;
+        // As a SIGCHLD would: the program may have ended while no reader was told.
+        (&sender).write_all(b"x")?;
         let sig_id = pipe::register(SIGCHLD, sender)?;
         signals.set_nonblocking(true)?;
         let file = File::from(master);
@@ -338,10 +341,19 @@ pub fn exited(pid: i32) -> bool {
     r == pid || r == -1
 }
 
+/// Whether `pid` is no child of ours to wait for: an older self reaped it and did not say so.
+pub fn reaped(pid: i32) -> bool {
+    // Safety: only looks, leaving the child to be waited for.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) == -1
+    }
+}
+
 /// Ends the program: the hang-up a closed terminal sends, to its process group (the shell leads
 /// its session) and the one in front. What is left of either group a second later is killed;
 /// the program is reaped.
-pub fn hang_up(pid: i32, fd: Fd) {
+pub fn hang_up(pid: i32, fd: Fd) -> Option<JoinHandle<()>> {
     let front = front_group(fd);
     let other = front > 0 && front != pid;
     // Safety: signalling our own child's group and the group in front on its terminal.
@@ -351,15 +363,20 @@ pub fn hang_up(pid: i32, fd: Fd) {
             libc::killpg(front, libc::SIGHUP);
         }
     }
-    std::thread::spawn(move || {
+    Some(std::thread::spawn(move || {
         let by = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        // Safety: signal 0 only asks whether the group is there; a group's id is no other's while
-        // the group is there, its leader reaped or not.
-        let there = |group| unsafe { libc::killpg(group, 0) } == 0;
+        // A group's id is no other's while the group is there, its leader reaped or not; one seen
+        // gone is not asked about or signalled again.
+        let mut groups = vec![pid];
+        if other {
+            groups.push(front);
+        }
         let mut reaped = false;
         loop {
             reaped = reaped || exited(pid);
-            if reaped && !there(pid) && !(other && there(front)) {
+            // Safety: signal 0 only asks whether the group is there.
+            groups.retain(|&g| unsafe { libc::killpg(g, 0) } == 0 || (g == pid && !reaped));
+            if groups.is_empty() {
                 return;
             }
             if std::time::Instant::now() >= by {
@@ -367,18 +384,17 @@ pub fn hang_up(pid: i32, fd: Fd) {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        // Safety: as above; the program is our child.
+        // Safety: the groups still there, and our own child.
         unsafe {
-            libc::killpg(pid, libc::SIGKILL);
-            if other {
-                libc::killpg(front, libc::SIGKILL);
+            for g in groups {
+                libc::killpg(g, libc::SIGKILL);
             }
             if !reaped {
                 let mut status = 0;
                 libc::waitpid(pid, &mut status, 0);
             }
         }
-    });
+    }))
 }
 
 impl Drop for Pty {
@@ -447,6 +463,18 @@ pub fn cstring(s: &std::ffi::OsStr) -> CString {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_child_is_reaped_once_it_was_waited_for() {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id() as i32;
+        assert!(!super::reaped(pid), "running");
+        child.kill().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!super::reaped(pid), "its status not taken");
+        child.wait().unwrap();
+        assert!(super::reaped(pid));
+    }
+
     #[test]
     fn a_process_is_found_in_its_folder() {
         let here = std::env::current_dir().unwrap().canonicalize().unwrap();

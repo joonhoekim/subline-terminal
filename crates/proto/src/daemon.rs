@@ -68,7 +68,15 @@ pub fn connect_or_start() -> io::Result<Stream> {
             write(&mut stream, &Request::Upgrade { program })?;
             // The daemon closes every connection as it execs (on Windows, as it ends).
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-            while let Ok(Some(notice)) = read::<Notice>(&mut stream) {
+            loop {
+                let notice = match read::<Notice>(&mut stream) {
+                    Ok(Some(notice)) => notice,
+                    // Still there: it did not become the new one.
+                    Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                        return Err(io::Error::other("the daemon running did not upgrade in time"));
+                    }
+                    Ok(None) | Err(_) => break,
+                };
                 if let Notice::Error(err) = notice {
                     // A Windows daemon with sessions running stays: one of this version will do.
                     #[cfg(windows)]

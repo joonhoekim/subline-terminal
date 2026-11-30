@@ -29,6 +29,19 @@ pub struct Saved {
     pub statuses: Vec<SavedStatus>,
     /// The sessions' pictures: after the statuses, as they are after the rest.
     pub pictures: Vec<SavedPictures>,
+    /// What a session's program was still to be sent, by id: after the pictures, as they are
+    /// after the rest.
+    pub unsent: Vec<(u64, Vec<u8>)>,
+}
+
+/// The state as daemons of protocols 23 to 25 left it, before what was unsent.
+#[derive(Debug, Deserialize)]
+struct SavedBeforeUnsent {
+    next: u64,
+    sessions: Vec<SavedSession>,
+    extras: Vec<SavedExtra>,
+    statuses: Vec<SavedStatus>,
+    pictures: Vec<SavedPictures>,
 }
 
 /// The state as daemons of protocols 20 to 22 left it.
@@ -213,14 +226,17 @@ fn parse(bytes: &[u8]) -> io::Result<Saved> {
     if let Ok(saved) = postcard::from_bytes(bytes) {
         return Ok(saved);
     }
+    if let Ok(SavedBeforeUnsent { next, sessions, extras, statuses, pictures }) = postcard::from_bytes(bytes) {
+        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent: Vec::new() });
+    }
     if let Ok(SavedBeforePictures { next, sessions, extras, statuses }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses, pictures: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses, pictures: Vec::new(), unsent: Vec::new() });
     }
     if let Ok(SavedBeforeStatuses { next, sessions, extras }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses: Vec::new(), pictures: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new() });
     }
     let SavedBefore { next, sessions } = postcard::from_bytes(bytes).map_err(io::Error::other)?;
-    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new(), pictures: Vec::new() })
+    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new() })
 }
 
 #[cfg(test)]
@@ -262,9 +278,22 @@ fn an_older_selfs_state_reads_without_the_extras() {
     let mut pictures = Pictures::default();
     pictures.restore(7, Picture::new(2, 1, 1, vec![1, 2, 3, 4], (3, 3), (2, 1), 0));
     pictures.version = 5;
-    let new = Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status], pictures: vec![SavedPictures::of(3, &pictures)] };
+    #[derive(Serialize)]
+    struct BeforeUnsent<'a> {
+        next: u64,
+        sessions: &'a [SavedSession],
+        extras: &'a [SavedExtra],
+        statuses: &'a [SavedStatus],
+        pictures: &'a [SavedPictures],
+    }
+    let pictures = vec![SavedPictures::of(3, &pictures)];
+    let before = BeforeUnsent { next: 4, sessions: &[], extras: std::slice::from_ref(&extra), statuses: std::slice::from_ref(&status), pictures: &pictures };
+    let read = parse(&postcard::to_stdvec(&before).unwrap()).unwrap();
+    assert_eq!((read.statuses[0].group, read.pictures.len(), read.unsent.len()), (12, 1, 0));
+    let unsent = vec![(3, b"typed".to_vec())];
+    let new = Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status], pictures, unsent };
     let mut read = parse(&postcard::to_stdvec(&new).unwrap()).unwrap();
-    assert_eq!((read.extras[0].used_ms, read.statuses[0].group), (9, 12));
+    assert_eq!((read.extras[0].used_ms, read.statuses[0].group, &read.unsent[0].1[..]), (9, 12, &b"typed"[..]));
     let pictures = read.pictures.remove(0).restored();
     let p = pictures.get(7).unwrap();
     assert_eq!((pictures.version, p.version, p.natural, p.grid, &p.rgba[..]), (5, 2, (3, 3), (2, 1), &[1, 2, 3, 4][..]));

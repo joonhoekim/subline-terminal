@@ -20,7 +20,8 @@ pub const BASH: &str = r#"if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st
         if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
             PROMPT_COMMAND=(__st_status "${PROMPT_COMMAND[@]}" __st_prompt)
         else
-            PROMPT_COMMAND="__st_status${PROMPT_COMMAND:+;$PROMPT_COMMAND};__st_prompt"
+            # On lines of their own: the user's may end in a semicolon or a comment.
+            PROMPT_COMMAND="__st_status"$'\n'"${PROMPT_COMMAND:-}"$'\n'"__st_prompt"
         fi
     fi
     # A command starts: its mark, before what it writes.
@@ -157,12 +158,12 @@ pub const POWERSHELL: &str = r#"if ($env:TERM_PROGRAM -eq 'subline-terminal' -an
 }
 "#;
 
-/// What the daemon types to a shell at its prompt to have the prompt drawn again.
 /// What a terminal is put back to before a session is drawn on it as bytes and after: the main
 /// screen, no mouse, paste, focus or kitty keyboard reports, normal cursor keys and keypad, the
-/// cursor shown, plain text.
-pub const RESET: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?1016l\x1b[?2031l\x1b[?2048l\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[0m";
+/// cursor shown, plain text, wrapped and not inserted, ASCII, its own colours.
+pub const RESET: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?1016l\x1b[?2031l\x1b[?2048l\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[0m\x1b[?7h\x1b[4l\x1b[20l\x1b[?1005l\x1b(B\x1b)B\x1b*B\x1b+B\x0f\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\";
 
+/// What the daemon types to a shell at its prompt to have the prompt drawn again.
 pub const REDRAW: &[u8] = b"\x1b[57400~";
 
 #[cfg(test)]

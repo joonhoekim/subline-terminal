@@ -215,7 +215,7 @@ fn names_stay_unique_and_sessions_end() {
 fn a_window_that_comes_to_a_session_gets_its_title() {
     let daemon = Daemon::start("title");
     let mut a = attached(&daemon, "titled");
-    a.send(Request::Input(printf(&daemon, "\\e]2;the-title\\a")));
+    a.send(Request::Input(printf(&daemon, "\\033]2;the-title\\007")));
     a.until("the title", |n| matches!(n, Notice::Title(t) if t == "the-title").then_some(()));
     let mut b = attached(&daemon, "other");
     b.send(Request::Attach { name: "titled".into(), size: SIZE });
@@ -568,6 +568,192 @@ fn an_upgrade_that_fails_leaves_the_sessions_as_they_were() {
         c.send(Request::Input(format!("printf 'still-%s\\n' {word}\n").into_bytes()));
         c.until_text(&format!("still-{word}"));
     }
+}
+
+/// A session in the middle of an escape: its reader waits for the rest when told to stop.
+#[cfg(unix)]
+fn mid_escape(daemon: &Daemon) -> Client {
+    let mut c = attached(daemon, "mid");
+    c.send(Request::Input(b"printf 'mar%s\\033]2;half' ked; sleep 60\n".to_vec()));
+    c.until_text("marked");
+    std::thread::sleep(Duration::from_millis(200));
+    c
+}
+
+/// `program` ends with 3 while the upgrade to `to` waits for another session's escape.
+#[cfg(unix)]
+fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
+    let mut a = mid_escape(daemon);
+    let fifo = daemon.dir.join("go");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let mut b = daemon.client();
+    let command = ["sh".into(), "-c".into(), format!("read x < {}; exit 3", fifo.display())].to_vec();
+    b.send(Request::Run { name: Some("b".into()), size: SIZE, cwd: None, command });
+    b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    std::thread::sleep(Duration::from_millis(300));
+    a.send(Request::Upgrade { program: to });
+    std::thread::sleep(Duration::from_millis(60));
+    std::fs::write(&fifo, "x\n").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let mut c = daemon.client();
+    wait("its status", || c.sessions().iter().any(|s| s.name == "b" && s.ended == Some(Some(3))).then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_ends_as_the_readers_stop_ends_with_its_status() {
+    let daemon = Daemon::start("upgrade-end");
+    let program = daemon.dir.join("subline-terminald");
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
+    ends_as_the_readers_stop(&daemon, program);
+    let daemon = Daemon::start("upgrade-end-fails");
+    ends_as_the_readers_stop(&daemon, daemon.dir.join("nothing-here"));
+}
+
+#[cfg(unix)]
+#[test]
+fn each_client_that_asks_for_an_upgrade_that_fails_is_told() {
+    let daemon = Daemon::start("upgrade-two");
+    let mut a = mid_escape(&daemon);
+    let mut b = daemon.client();
+    for c in [&mut a, &mut b] {
+        c.send(Request::Upgrade { program: daemon.dir.join("nothing-here") });
+    }
+    for c in [&mut a, &mut b] {
+        c.until("the refusal", |n| matches!(n, Notice::Error(_)).then_some(()));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
+    let daemon = Daemon::start("upgrade-flood");
+    let mut a = attached(&daemon, "calm");
+    let mut f = daemon.client();
+    f.send(Request::Run {
+        name: Some("flood".into()),
+        size: SIZE,
+        cwd: None,
+        command: ["sh", "-c", "exec yes \"$(printf '\\007\\007\\007\\007\\007\\007\\007\\007')\""].map(String::from).to_vec(),
+    });
+    f.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    f.send(Request::Detach);
+    std::thread::sleep(Duration::from_millis(1500));
+    let started = Instant::now();
+    upgrade(&daemon, &mut a);
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    let mut c = daemon.client();
+    c.send(Request::Kill { name: "flood".into() });
+    assert_eq!(c.sessions().len(), 1);
+}
+
+/// All of what was typed comes to a program that reads it only after the upgrade to `to`.
+#[cfg(unix)]
+fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
+    let mut a = attached(daemon, "x");
+    let out = daemon.dir.join("out");
+    a.send(Request::Input(format!("stty raw -echo; echo rdy-$((1+1)); sleep 1.5; exec cat > {}\n", out.display()).into_bytes()));
+    a.until_text("rdy-2");
+    a.send(Request::Input(vec![b'q'; 60000]));
+    std::thread::sleep(Duration::from_millis(200));
+    a.send(Request::Upgrade { program: to });
+    wait("all that was typed", || std::fs::metadata(&out).is_ok_and(|m| m.len() == 60000).then_some(()));
+    assert!(std::fs::read(&out).unwrap().iter().all(|b| *b == b'q'));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_was_typed_and_not_read_yet_goes_through_an_upgrade() {
+    let daemon = Daemon::start("upgrade-typed");
+    let program = daemon.dir.join("subline-terminald");
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
+    typed_is_read_after(&daemon, program);
+    let daemon = Daemon::start("upgrade-typed-fails");
+    typed_is_read_after(&daemon, daemon.dir.join("nothing-here"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_session_ended_just_before_an_upgrade_is_ended_all_the_same() {
+    let daemon = Daemon::start("upgrade-kill");
+    let (mut a, mut z) = (attached(&daemon, "x"), attached(&daemon, "z"));
+    let pid_file = daemon.dir.join("pid");
+    a.send(Request::Input(format!("bash -c 'trap \"\" HUP; echo $$ > {}; exec sleep 30'\n", pid_file.display()).into_bytes()));
+    let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
+    z.send(Request::Kill { name: "x".into() });
+    upgrade(&daemon, &mut z);
+    let alive = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    wait("the program to end", || (!alive()).then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_in_the_shells_own_group_that_ignores_the_hang_up_ends_too() {
+    let daemon = Daemon::start("kill-group");
+    let mut a = daemon.client();
+    let pid_file = daemon.dir.join("pid");
+    let script = format!("(trap '' HUP; exec sleep 30) & echo $! > {}; wait", pid_file.display());
+    a.send(Request::Run { name: Some("r".into()), size: SIZE, cwd: None, command: ["sh".into(), "-c".into(), script].to_vec() });
+    let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
+    std::thread::sleep(Duration::from_millis(300));
+    a.send(Request::Kill { name: "r".into() });
+    let alive = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    wait("the program to end", || (!alive()).then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_upgrades_leave_no_fds_behind() {
+    let daemon = Daemon::start("upgrade-fd-count");
+    let mut a = attached(&daemon, "a");
+    let mut b = attached(&daemon, "b");
+    let count = || {
+        let out = Command::new("lsof").args(["-n", "-P", "-p", &daemon.child.id().to_string()]).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().count())
+    };
+    let Some(before) = count() else {
+        eprintln!("skipped: no lsof");
+        return;
+    };
+    for _ in 0..3 {
+        a.send(Request::Upgrade { program: daemon.dir.join("nothing-here") });
+        a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("could not become")).then_some(()));
+    }
+    b.send(Request::Input(b"echo go-$((1+1))\n".to_vec()));
+    b.until_text("go-2");
+    assert!(count().unwrap() <= before + 2, "{before} then {:?}", count());
+}
+
+/// Where the first wait for the rest runs out: a picture's command cut in two.
+#[cfg(unix)]
+#[test]
+fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
+    let daemon = Daemon::start("upgrade-picture-cut");
+    let fifo = daemon.dir.join("go");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let mut a = attached(&daemon, "keep");
+    let (head, tail) = RED_GREEN.split_at(4);
+    a.send(Request::Input(
+        format!(
+            "printf 'mark%s\\n' ed; printf '\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{head}'; read x < {}; sleep 0.05; printf '{tail}\\033\\\\\\n'\n",
+            fifo.display()
+        )
+        .into_bytes(),
+    ));
+    a.until_text("marked");
+    std::thread::sleep(Duration::from_millis(200));
+    let program = daemon.dir.join("subline-terminald");
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
+    a.send(Request::Upgrade { program });
+    std::fs::write(&fifo, "x\n").unwrap();
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+    let mut b = daemon.client();
+    b.send(Request::Attach { name: "keep".into(), size: SIZE });
+    pictures(&mut b, "the picture", |i| !i.is_empty());
 }
 
 #[cfg(unix)]
@@ -1007,6 +1193,22 @@ fn an_old_bash_has_its_prompts_marked_and_runs_nothing_half_typed() {
     a.until_text("half-2");
     let screen = a.screen.as_ref().unwrap().text();
     assert!(!screen.iter().any(|l| l.contains("57400") || l.contains("bad substitution")), "{screen:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_old_bashs_prompt_hook_may_end_in_a_semicolon_or_a_comment() {
+    for (i, hook) in ["hook=$((hook+1));", "hook=$((hook+1)) # a comment", "hook=$((hook+1))\n"].iter().enumerate() {
+        let daemon = Daemon::start(&format!("bash3-hook-{i}"));
+        let mut a = bash_session(&daemon, "/bin/bash", &format!("PS1='$ '\nPROMPT_COMMAND='{hook}'\n"), "b", "$");
+        a.send(Request::Input(b"echo \"ran-$hook-${PS1:0:2}\"\n".to_vec()));
+        a.until("the hook run, and the prompt ours", |n| match n {
+            Notice::Screen(s) => s.text().iter().any(|l| l.starts_with("ran-") && l.contains("\\[") && !l.starts_with("ran--")).then_some(()),
+            _ => None,
+        });
+        let screen = a.screen.as_ref().unwrap().text();
+        assert!(!screen.iter().any(|l| l.contains("syntax error")), "{screen:?}");
+    }
 }
 
 #[cfg(unix)]

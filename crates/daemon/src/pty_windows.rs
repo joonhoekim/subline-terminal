@@ -198,7 +198,7 @@ pub fn in_front(_: Fd, pid: i32) -> bool {
 
 /// Ends the program: what its console's close would do in a while, now, as a console of another
 /// build left behind keeps it (and what else runs in it) alive.
-pub fn hang_up(pid: i32, _: Fd) {
+pub fn hang_up(pid: i32, _: Fd) -> Option<std::thread::JoinHandle<()>> {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
         System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess},
@@ -211,6 +211,7 @@ pub fn hang_up(pid: i32, _: Fd) {
             CloseHandle(process);
         }
     }
+    None
 }
 
 impl EventedReadWrite for Pty {

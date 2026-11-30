@@ -226,7 +226,13 @@ impl Daemon {
             }
             #[cfg(unix)]
             Request::Upgrade { program } => {
-                let _ = self.events.send((0, crate::session::Ev::Upgrade { program, client }));
+                if self.upgrade_to.is_some() {
+                    self.reply(client, Notice::Error("an upgrade is under way".into()));
+                } else if self.events.send((0, crate::session::Ev::Wake)).is_ok() {
+                    self.upgrade_to = Some((program, client));
+                } else {
+                    self.reply(client, Notice::Error("the daemon cannot upgrade: its events are not read".into()));
+                }
             }
             // Nothing hands a ConPTY over: with none running this daemon ends for the new one,
             // which the client starts once the connection closes.

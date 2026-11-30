@@ -160,7 +160,7 @@ pub fn dump<T>(term: &Term<T>, title: &str, pictures: bool) -> Vec<u8> {
     out.push_str("\x1b[0m");
     // Origin mode puts the cursor home: before it is placed. The scroll region is not dumped
     // (alacritty keeps it to itself), so positions are the screen's either way.
-    if mode.contains(TermMode::ORIGIN) {
+    if mode.contains(TermMode::ORIGIN) && pictures {
         out.push_str("\x1b[?6h");
     }
     let saved = &grid.saved_cursor;
@@ -202,7 +202,11 @@ pub fn dump<T>(term: &Term<T>, title: &str, pictures: bool) -> Vec<u8> {
         }
     }
     // On unless a program turned them off.
-    for (m, off) in [(TermMode::LINE_WRAP, "\x1b[?7l"), (TermMode::ALTERNATE_SCROLL, "\x1b[?1007l"), (TermMode::URGENCY_HINTS, "\x1b[?1042l")] {
+    if !mode.contains(TermMode::LINE_WRAP) {
+        out.push_str("\x1b[?7l");
+    }
+    // A terminal of a client's own starts with these as it likes: not known how to put them back.
+    for (m, off) in [(TermMode::ALTERNATE_SCROLL, "\x1b[?1007l"), (TermMode::URGENCY_HINTS, "\x1b[?1042l")].into_iter().filter(|_| pictures) {
         if !mode.contains(m) {
             out.push_str(off);
         }
@@ -276,6 +280,22 @@ mod tests {
                 assert!(x.c == y.c && x.fg == y.fg && (x.flags & !Flags::WRAPLINE) == (y.flags & !Flags::WRAPLINE), "line {l} col {c}: {x:?} {y:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_terminal_drawn_on_is_put_back() {
+        let set = b"\x1b[?7l\x1b[4h\x1b[20h\x1b[?6h\x1b[?1005h\x1b[?1007l\x1b[?1042l\x1b(0\x1b)0\x1b]4;3;rgb:01/02/03\x07\x1b]11;rgb:10/20/30\x07";
+        let drawn = dump(&term(20, 6, set), "", false);
+        let before = term(20, 6, b"\r\n\r\nab");
+        let mut outer = term(20, 6, b"\r\n\r\nab");
+        let mut p: Processor<StdSyncHandler> = Processor::new();
+        p.advance(&mut outer, &drawn);
+        let at = outer.grid().cursor.point;
+        p.advance(&mut outer, subline_terminal_proto::RESET.as_bytes());
+        assert_eq!(outer.mode(), before.mode());
+        assert_eq!((outer.colors()[3], outer.colors()[257]), (None, None));
+        assert_eq!(outer.grid().cursor.charsets, before.grid().cursor.charsets);
+        assert_eq!(outer.grid().cursor.point, at, "the shell goes on below");
     }
 
     #[test]

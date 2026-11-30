@@ -34,11 +34,9 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>
         match events.recv_timeout(wait) {
             Ok((id, event)) => {
                 let mut d = locked(&daemon);
-                match event {
-                    #[cfg(unix)]
-                    Ev::Upgrade { program, client } => d.upgrade(&program, client, &events, &mut dirty),
-                    event => d.event(id, event, &mut dirty),
-                }
+                d.event(id, event, &mut dirty);
+                #[cfg(unix)]
+                d.upgrade_asked(&events, &mut dirty);
                 drop(d);
                 if !dirty.is_empty() {
                     since.get_or_insert_with(Instant::now);

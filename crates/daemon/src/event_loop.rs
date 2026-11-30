@@ -180,6 +180,21 @@ where
         Ok(())
     }
 
+    /// What a stopped loop was given and did not write to the program; a size it was given is set.
+    #[cfg(unix)]
+    pub fn unsent(&mut self, state: &mut State) -> Vec<u8> {
+        let mut bytes = state.take_current().map_or(Vec::new(), |w| w.remaining_bytes().to_vec());
+        state.write_list.drain(..).for_each(|b| bytes.extend_from_slice(&b));
+        while let Some(msg) = self.rx.recv() {
+            match msg {
+                Msg::Input(b) => bytes.extend_from_slice(&b),
+                Msg::Resize(size) => self.pty.on_resize(size),
+                Msg::Shutdown => {}
+            }
+        }
+        bytes
+    }
+
     fn quiet(&mut self, state: &State) -> bool {
         self.pty.reader().quiet() && state.pictures.quiet()
     }
@@ -207,7 +222,7 @@ where
                     if !self.quiet(&state) {
                         let _ = self.pty_read(&mut state, &mut buf);
                     }
-                    if self.quiet(&state) || Instant::now() >= by {
+                    if (self.quiet(&state) && !state.needs_write()) || Instant::now() >= by {
                         break;
                     }
                 }
