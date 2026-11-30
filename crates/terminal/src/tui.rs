@@ -68,28 +68,38 @@ pub fn query(typed: &str) -> Vec<char> {
     typed.trim().chars().flat_map(char::to_lowercase).collect()
 }
 
-/// `query` (small letters) found in `text` in order, maybe apart: a score, higher for letters
-/// together and at a word's start, and which characters of `text` they are.
+/// Each word of `query` (small letters) found in `text`, the words in any order and each one's
+/// letters in order, maybe apart: a score, higher for letters together and at a word's start,
+/// and which characters of `text` they are.
 pub fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
-    if query.is_empty() {
-        return Some((0, Vec::new()));
-    }
     let chars: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
-    let (mut at, mut score, mut last, mut found) = (0, 0, None::<usize>, Vec::new());
-    for &q in query {
-        let i = (at..chars.len()).find(|&i| chars[i] == q)?;
-        score += 1;
-        if last.is_some_and(|l| l + 1 == i) {
-            score += 5;
-        }
-        if i == 0 || !chars[i - 1].is_alphanumeric() {
-            score += 3;
-        }
-        found.push(i);
-        last = Some(i);
-        at = i + 1;
+    let (mut score, mut found) = (0, Vec::new());
+    for word in query.split(|c| c.is_whitespace()).filter(|w| !w.is_empty()) {
+        let (s, at) = word_in(word, &chars)?;
+        score += s;
+        found.extend(at);
     }
-    Some((score - (found[0] as i32).min(10), found))
+    found.sort_unstable();
+    found.dedup();
+    Some((score - found.first().map_or(0, |&f| f as i32).min(10), found))
+}
+
+/// One word's letters in `chars`: where they come whole if they do anywhere, else the first of
+/// each in order, whichever scores more.
+fn word_in(word: &[char], chars: &[char]) -> Option<(i32, Vec<usize>)> {
+    let score = |at: &[usize]| {
+        at.iter()
+            .enumerate()
+            .map(|(n, &i)| 1 + if n > 0 && at[n - 1] + 1 == i { 5 } else { 0 } + if i == 0 || !chars[i - 1].is_alphanumeric() { 3 } else { 0 })
+            .sum::<i32>()
+    };
+    let mut apart = Vec::new();
+    for &q in word {
+        let from = apart.last().map_or(0, |&l| l + 1);
+        apart.push((from..chars.len()).find(|&i| chars[i] == q)?);
+    }
+    let whole = (0..=chars.len().saturating_sub(word.len())).filter(|&i| chars[i..].starts_with(word)).map(|i| (i..i + word.len()).collect::<Vec<_>>());
+    std::iter::once(apart).chain(whole).map(|at| (score(&at), at)).max_by_key(|(s, at)| (*s, std::cmp::Reverse(at[0])))
 }
 
 /// Cells being drawn, and what pressing each does.

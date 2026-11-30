@@ -1180,6 +1180,12 @@ mod tests {
         assert_eq!(p.query(), "claude-work", "filled in");
         assert_eq!(fuzzy(&['b', 'd'], "cargo-build").map(|f| f.1), Some(vec![6, 10]));
         assert_eq!(fuzzy(&['z'], "cargo"), None);
+        let q = |t: &str| tui::query(t);
+        assert_eq!(fuzzy(&q("web 3000"), "3000 web").map(|f| f.1), Some(vec![0, 1, 2, 3, 5, 6, 7]), "words in any order");
+        assert_eq!(fuzzy(&q("web zz"), "3000 web"), None, "every word");
+        assert_eq!(fuzzy(&q("ab"), "a-x-ab").map(|f| f.1), Some(vec![4, 5]), "together, though later");
+        let score = |query: &str, text: &str| fuzzy(&q(query), text).unwrap().0;
+        assert!(score("build", "cargo-build") > score("build", "b-u-i-l-d"));
     }
 
     #[test]
