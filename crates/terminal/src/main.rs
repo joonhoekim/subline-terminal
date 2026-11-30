@@ -39,6 +39,8 @@ mod view;
 #[cfg(windows)]
 mod windows;
 
+use std::time::{Duration, Instant};
+
 use subline_terminal_proto::{self as proto, Notice, Request};
 
 pub enum Start {
@@ -124,18 +126,48 @@ fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn send(name: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let mut daemon = proto::connect()?;
-    proto::write(&mut daemon, &Request::Send { name: name.to_owned(), bytes: text.as_bytes().to_vec() })?;
-    proto::write(&mut daemon, &Request::List)?;
-    while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
-        match notice {
-            Notice::Error(err) => return Err(err.into()),
-            Notice::Sessions(_) => break,
-            _ => {}
+/// `send NAME TEXT [--wait [MS]] [--timeout 1m]`: with `--wait`, until the session wrote and
+/// then wrote nothing for MS ms (500); 2 when the time ran out first.
+fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::error::Error>> {
+    const USAGE: &str = "send NAME TEXT [--wait [MS]] [--timeout 1m]";
+    let (mut quiet, mut timeout) = (None, Duration::from_secs(60));
+    let mut words = rest.iter().peekable();
+    while let Some(word) = words.next() {
+        match *word {
+            "--wait" => {
+                let ms = words.next_if(|w| w.parse::<u64>().is_ok()).and_then(|w| w.parse().ok());
+                quiet = Some(Duration::from_millis(ms.unwrap_or(500)));
+            }
+            "--timeout" => timeout = words.next().and_then(|t| status::duration(t)).ok_or(USAGE)?,
+            _ => return Err(USAGE.into()),
         }
     }
-    Ok(())
+    let mut daemon = proto::connect()?;
+    // The last output's time, None once the session ended or went.
+    let written = |daemon: &mut proto::Stream| -> Result<Option<u64>, Box<dyn std::error::Error>> {
+        let list = ask(daemon, &Request::List, |n| if let Notice::Sessions(list) = n { Some(list) } else { None })?;
+        Ok(list.into_iter().find(|s| s.name == name).filter(|s| s.ended.is_none()).map(|s| s.active_ms))
+    };
+    let before = written(&mut daemon)?;
+    proto::write(&mut daemon, &Request::Send { name: name.to_owned(), bytes: text.as_bytes().to_vec() })?;
+    let after = written(&mut daemon)?;
+    let (Some(quiet), Some(mut seen)) = (quiet, before) else { return Ok(0) };
+    // Output came when the time of the last one changed; it settled when it has not for `quiet`.
+    let (until, mut came, mut changed) = (Instant::now() + timeout, false, Instant::now());
+    let mut now = after;
+    loop {
+        match now {
+            None => return Ok(0),
+            Some(t) if t != seen => (seen, came, changed) = (t, true, Instant::now()),
+            Some(_) if came && changed.elapsed() >= quiet => return Ok(0),
+            Some(_) => {}
+        }
+        if Instant::now() >= until {
+            return Ok(2);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        now = written(&mut daemon)?;
+    }
 }
 
 /// What `pick` takes from the notices that answer `request`, or the daemon's error.
@@ -263,7 +295,7 @@ fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     Ok(command.status.unwrap_or(0))
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [MS]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -337,7 +369,11 @@ fn main() {
             Ok(())
         }
         ["kill", name] => kill(name),
-        ["send", name, text] => send(name, text),
+        ["send", name, text, rest @ ..] => send(name, text, rest).map(|code| {
+            if code != 0 {
+                std::process::exit(code)
+            }
+        }),
         ["capture", name] => capture(name, None),
         ["capture", name, "-n", n] => n.parse().map_err(|_| format!("not a number of lines: {n}").into()).and_then(|n| capture(name, Some(n))),
         ["history", name] => history(name),

@@ -244,7 +244,7 @@ impl Waiter {
 const WAITED_FOR: [&str; 6] = ["busy", "idle", "waiting", "done", "error", "ended"];
 
 /// `20m`, `90s`, `2h`, or seconds alone.
-fn duration(text: &str) -> Option<Duration> {
+pub fn duration(text: &str) -> Option<Duration> {
     let (number, unit) = match text.strip_suffix(['s', 'm', 'h']) {
         Some(number) => (number, text.chars().last()?),
         None => (text, 's'),

@@ -281,6 +281,13 @@ subline-terminal send build $'cargo test\n'   # 그 세션에서 cargo test 실�
 subline-terminal attach build                 # 나중에 창으로 본다
 ```
 
+`--wait [MS]`를 붙이면 보낸 뒤 세션의 출력이 오고 MS(기본 500) 동안 더 오지 않을 때까지 기다린다. 그 뒤 `capture`로 읽는다. 셸의 명령이면 그 명령이 끝날 때까지 기다리는 `exec`가 맞고, `--wait`는 REPL처럼 프롬프트를 표시하지 않는 프로그램에 쓴다. 입력의 echo도 출력이므로, 말없이 오래 계산하는 프로그램에는 MS를 넉넉히 준다. spinner처럼 쉬지 않고 그리는 프로그램(Claude Code 등)은 잠잠해지지 않으니 `wait NAME --for idle,waiting`을 쓴다. `--timeout`(기본 1분)이 지나면 코드 2로 끝나고, 세션이 끝나면 곧 끝난다.
+
+```sh
+subline-terminal send py $'print(sum(range(10)))\n' --wait
+subline-terminal capture py -n 3
+```
+
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다.
 
 ### 세션을 다른 프로그램과 같이 쓰기
