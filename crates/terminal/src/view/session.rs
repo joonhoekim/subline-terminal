@@ -219,6 +219,7 @@ impl View {
         match choice {
             picker::Choice::New(name) => {
                 self.picker = None;
+                self.leaving(None);
                 self.switched();
                 self.send(Request::New { name, size, cwd });
                 self.attached_prefs();
@@ -228,6 +229,7 @@ impl View {
             picker::Choice::Attach(name) if current.as_ref() == Some(&name) => self.picker = None,
             picker::Choice::Attach(name) => {
                 self.picker = None;
+                self.leaving(Some(&name));
                 self.switched();
                 self.send(Request::Attach { name, size });
                 self.attached_prefs();
@@ -287,6 +289,13 @@ impl View {
             let _ = std::fs::write(&path, "# subline-terminal's settings: `subline-terminal config schema` lists them.\n");
         }
         self.open(&path.to_string_lossy());
+    }
+
+    /// The session shown is left for `to` (a new one: `None`): the one to go back to.
+    fn leaving(&mut self, to: Option<&str>) {
+        if !self.name.is_empty() && to != Some(self.name.as_str()) {
+            self.last = Some(self.name.clone());
+        }
     }
 
     /// Another session is coming to this window: what the window kept of the one before goes.

@@ -172,6 +172,8 @@ pub struct View {
     /// The pictures of the session shown that its screens named.
     pictures: picture::Pictures,
     name: String,
+    /// The session this window showed before the one it shows.
+    last: Option<String>,
     title: String,
     /// What the window's title was set to.
     window_title: String,
@@ -318,6 +320,7 @@ impl View {
             screen: None,
             pictures: picture::Pictures::default(),
             name: String::new(),
+            last: None,
             title: String::new(),
             window_title: String::new(),
             frames: 0,

@@ -130,6 +130,7 @@ impl View {
                 | Action::NewSession
                 | Action::NextSession
                 | Action::NextWaiting
+                | Action::LastSession
                 | Action::PreviousSession
                 | Action::GoTo(_)),
             ) => {

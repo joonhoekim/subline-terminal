@@ -44,6 +44,7 @@ pub enum Action {
     History,
     EndSession,
     NextWaiting,
+    LastSession,
     OpenOutput,
     OpenScrollback,
     Hints,
@@ -190,6 +191,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
         &["Ctrl+Shift+J"],
     ),
+    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &["Ctrl+Shift+`"]),
     (
         Action::OpenOutput,
         "open-output",
@@ -291,6 +293,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
         &["Ctrl+Shift+J", "Cmd+J"],
     ),
+    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &["Ctrl+Shift+`"]),
     (
         Action::OpenOutput,
         "open-output",

@@ -176,6 +176,11 @@ impl View {
                     self.choose(picker::Choice::Attach(name));
                 }
             }
+            Action::LastSession => {
+                if let Some(name) = self.last.clone().filter(|n| self.list.running().contains(n)) {
+                    self.choose(picker::Choice::Attach(name));
+                }
+            }
             Action::PreviousSession => self.step_session(-1),
             Action::GoTo(n) => {
                 if let Some(name) = self.list.running().get(n as usize - 1).cloned() {

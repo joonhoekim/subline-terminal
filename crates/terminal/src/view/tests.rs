@@ -518,6 +518,24 @@ fn ctrl_tab_goes_on_to_the_next_session_and_back_round() {
 }
 
 #[test]
+fn the_last_session_key_goes_back_to_the_one_before_and_again_back() {
+    let mut rig = beside_sidebar(&["b", "c"]);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('~'));
+    assert_eq!(attach_asked(&rig.requests()), None, "none before");
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Tab);
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"));
+    rig.view.notice(Notice::Attached { name: "b".into() });
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('~'));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("s"));
+    rig.view.notice(Notice::Attached { name: "s".into() });
+    rig.view.key(&key('~'));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"), "and back");
+}
+
+#[test]
 fn the_settings_cover_the_window_and_their_sessions_tab_gives_the_list_the_keys() {
     let mut rig = beside_sidebar(&[]);
     rig.view.set_modifiers(ctrl_shift());
