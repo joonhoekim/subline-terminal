@@ -566,6 +566,14 @@ pub struct Hook {
 }
 
 const WRITING: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit"];
+/// Tools that wait for the person's answer, asked for whatever the permissions say.
+const ASKING: &[&str] = &["AskUserQuestion", "ExitPlanMode"];
+
+/// Whether a Claude Code of this entrypoint (`CLAUDE_CODE_ENTRYPOINT`) is the one at the
+/// session's terminal: not a `claude -p` run in it, nor an editor's Claude started from it.
+pub fn claude_at_terminal(entrypoint: Option<&str>) -> bool {
+    entrypoint.is_none_or(|e| e == "cli")
+}
 
 pub fn claude_event(input: &Value, here: &Path) -> Hook {
     let tool = &input["tool_input"];
@@ -574,14 +582,21 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
     let (status, peers) = match input["hook_event_name"].as_str().unwrap_or_default() {
         "SessionStart" => (status(Activity::Idle, Note::Set(String::new())), Some(false)),
         "UserPromptSubmit" => (status(Activity::Busy, Note::Keep), Some(true)),
+        "PreToolUse" if input["tool_name"].as_str().is_some_and(|t| ASKING.contains(&t)) => (status(Activity::Waiting, Note::Keep), None),
+        // A question or a plan turned down: it works on.
+        "PostToolUseFailure" => (status(Activity::Busy, Note::Keep), None),
         "PostToolUse" => match written {
             Some(file) => (status(Activity::Busy, Note::Edited(file.to_owned(), here.to_owned())), None),
             None => (status(Activity::Busy, Note::Keep), None),
         },
         "Stop" => (status(Activity::Idle, Note::Keep), None),
+        // The turn ended on an error (the API's).
+        "StopFailure" => (status(Activity::Error, Note::Keep), None),
         "Notification" => match input["notification_type"].as_str() {
             Some("idle_prompt") => (status(Activity::Idle, Note::Keep), None),
-            Some("permission_prompt" | "elicitation_dialog") | None => (status(Activity::Waiting, Note::Keep), None),
+            Some("permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" | "worker_permission_prompt") | None => {
+                (status(Activity::Waiting, Note::Keep), None)
+            }
             Some(_) => (None, None),
         },
         "SessionEnd" => (Some(None), None),
@@ -595,6 +610,9 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
 /// agent.
 pub fn claude_hook() {
     if proto::own_session().is_none() && std::env::var_os("SUBLINE_TERMINAL_SESSION").is_none() {
+        return;
+    }
+    if !claude_at_terminal(std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref()) {
         return;
     }
     let Ok(list) = all() else { return };
@@ -741,6 +759,25 @@ mod tests {
         assert_eq!(event(edit).status, status(Activity::Busy, Note::Edited("/r/a.rs".into(), here.into())));
         let read = json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": { "file_path": "/r/a.rs" } });
         assert_eq!(event(read).status, status(Activity::Busy, Note::Keep), "only what writes");
+        let tool = |name: &str, tool| event(json!({ "hook_event_name": name, "tool_name": tool })).status;
+        assert_eq!(tool("PreToolUse", "AskUserQuestion"), status(Activity::Waiting, Note::Keep));
+        assert_eq!(tool("PreToolUse", "ExitPlanMode"), status(Activity::Waiting, Note::Keep));
+        assert_eq!(tool("PreToolUse", "Bash"), None);
+        assert_eq!(tool("PostToolUseFailure", "ExitPlanMode"), status(Activity::Busy, Note::Keep));
+        assert_eq!(event(json!({ "hook_event_name": "StopFailure", "error": "rate_limit" })).status, status(Activity::Error, Note::Keep));
+        assert_eq!(
+            event(json!({ "hook_event_name": "Notification", "notification_type": "worker_permission_prompt" })).status,
+            status(Activity::Waiting, Note::Keep)
+        );
+    }
+
+    #[test]
+    fn only_the_claude_code_at_the_terminal_tells_the_sessions_status() {
+        assert!(claude_at_terminal(Some("cli")));
+        assert!(claude_at_terminal(None), "one too old to say");
+        for other in ["sdk-cli", "sdk-ts", "claude-vscode", "mcp"] {
+            assert!(!claude_at_terminal(Some(other)), "{other}");
+        }
     }
 
     #[test]
