@@ -727,6 +727,20 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - R1~R12는 2026-11-28 맥에서 구현했다: 단위·데몬·core·CLI 테스트와 macOS·Windows 타깃의 clippy까지. 아래 "기기에서 확인할 것 (R1~R12)"이 남았다.
 - 의존성은 2026-11-28 `cargo update`로 올렸다. `alacritty_terminal`은 0.26.0이 최신 릴리스다. Linux 타깃의 clippy는 태블릿에서 본다.
 
+### cmux 조사에서 찾은 결함 (2026-11-30)
+
+[cmux 자세히](research/cmux/README.md#subline-terminal에서-확인한-것)에서 확인한 것을 고쳤다. 맥에서 단위·데몬 테스트와 macOS·Windows 타깃의 clippy까지 했다.
+
+| 단계 | 무엇 | 건드리는 곳 | 상태 |
+| --- | --- | --- | --- |
+| A1 | 핫 리스타트가 escape나 문자의 가운데에서 멈추지 않는다(최대 200ms 더 읽는다), synchronized update가 붙잡은 것을 그린다, 멈추는 동안 온 제목·알림을 넘긴다, 되살린 뒤 앞의 프로그램에 SIGWINCH | 데몬 | 됨 |
+| A2 | dump가 모드(autowrap, origin, insert, LNM, 1005, 1007, 1042), 저장한 커서, 문자 집합, pen, 프로그램이 정한 색을 나른다. scroll region과 tab stop은 `alacritty_terminal`이 내놓지 않아 빠진다 | 데몬 | 됨 |
+| A3 | 세션 끝내기: 셸의 그룹과 앞의 그룹에 SIGHUP, 1초 뒤 남은 것에 SIGKILL, 셸을 거둔다 | 데몬 | 됨 |
+| A4 | bash 5 미만(macOS의 3.2): 프롬프트의 표시와 폴더만, 다시 그리기 키와 명령의 표시·시간은 없다 | 셸 연동 | 됨 |
+| A5 | bash 5.1부터 `PROMPT_COMMAND`가 배열이면 연동의 hook이 처음과 끝에 | 셸 연동 | 됨 |
+
+기기에서 확인할 것(A1~A5): 태블릿에서 `cargo test`와 Linux 타깃의 clippy. Claude Code가 출력을 내는 동안 `tools/install.sh`로 핫 리스타트해서 화면이 깨지지 않는지, 제목이 그대로인지.
+
 ## 아이디어 (2026-11-06)
 
 사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 구현하지 않는다.
