@@ -171,6 +171,8 @@ impl Pty {
     /// A PTY and program this process already has (after an upgrade's exec).
     pub fn adopt(master: OwnedFd, pid: i32) -> io::Result<Self> {
         nonblocking(master.as_raw_fd());
+        // The exec kept it open: the programs started from now on do not get it.
+        set_cloexec(master.as_raw_fd(), true);
         let (sender, signals) = UnixStream::pair()?;
         let sig_id = pipe::register(SIGCHLD, sender)?;
         signals.set_nonblocking(true)?;
