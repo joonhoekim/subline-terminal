@@ -542,6 +542,36 @@ fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
 
 #[cfg(unix)]
 #[test]
+fn a_session_made_after_an_upgrade_has_no_other_sessions_terminal() {
+    let daemon = Daemon::start("upgrade-fds");
+    let mut a = attached(&daemon, "kept");
+    upgrade(&daemon, &mut a);
+    let mut b = attached(&daemon, "made");
+    b.send(Request::Input(b"for f in 3 4 5 6 7 8 9; do if (: <&$f) 2>/dev/null; then printf 'has%s\\n' -$f; fi; done; printf 'all%s\\n' -told\n".to_vec()));
+    b.until_text("all-told");
+    let screen = b.screen.as_ref().unwrap().text();
+    assert!(!screen.iter().any(|l| l.starts_with("has-")), "{screen:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_upgrade_that_fails_leaves_the_sessions_as_they_were() {
+    let daemon = Daemon::start("upgrade-fails");
+    let mut ended = attached(&daemon, "ended");
+    ended.send(Request::Input(b"exit\n".to_vec()));
+    ended.until("the exit", |n| matches!(n, Notice::Exited { .. }).then_some(()));
+    let mut a = attached(&daemon, "a");
+    let mut b = attached(&daemon, "b");
+    a.send(Request::Upgrade { program: daemon.dir.join("nothing-here") });
+    a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("could not become")).then_some(()));
+    for (c, word) in [(&mut a, "one"), (&mut b, "two")] {
+        c.send(Request::Input(format!("printf 'still-%s\\n' {word}\n").into_bytes()));
+        c.until_text(&format!("still-{word}"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn after_an_upgrade_the_program_in_front_draws_again() {
     let daemon = Daemon::start("upgrade-redraw");
     let mut a = attached(&daemon, "keep");
@@ -569,6 +599,25 @@ fn an_upgrade_draws_what_a_synchronized_update_holds() {
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     b.until_text("in-sync");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_spinner_turning_in_a_title_does_not_send_the_list_again() {
+    let daemon = Daemon::start("title-spinner");
+    let mut a = attached(&daemon, "s");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    a.send(Request::Input(b"for i in 1 2 3 4 5 6 7 8 9 10; do printf '\\033]2;\\342\\227\\220 work\\007'; sleep 0.02; printf '\\033]2;\\342\\227\\221 work\\007'; sleep 0.02; done; printf '\\033]2;over\\007'\n".to_vec()));
+    let mut lists = 0;
+    watcher.until("the last title", |n| match n {
+        Notice::Sessions(list) => {
+            lists += usize::from(list[0].title == "work");
+            (list[0].title == "over").then_some(())
+        }
+        _ => None,
+    });
+    assert!(lists < 8, "{lists} lists for one title");
 }
 
 /// A shell attached as `name`, at its prompt.

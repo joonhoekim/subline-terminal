@@ -144,6 +144,17 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     assert_eq!(out.status.code(), Some(2));
     assert!(started.elapsed() < Duration::from_secs(5));
     daemon.run(&["send", "s", "\u{3}"]).unwrap();
+    // Renamed meanwhile: not a session that ended.
+    let waiting = daemon.command(&["send", "s", "x", "--wait", "5s"]).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let mut direct = subline_terminal_proto::Stream::connect(daemon.dir.join("sock")).unwrap();
+    for (from, to) in [("s", "t"), ("t", "s")] {
+        subline_terminal_proto::write(&mut direct, &subline_terminal_proto::Request::Rename { from: from.into(), to: to.into() }).unwrap();
+        std::thread::sleep(Duration::from_millis(if to == "t" { 1000 } else { 100 }));
+    }
+    let out = waiting.wait_with_output().unwrap();
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("no session s"), "{out:?}");
+    daemon.run(&["send", "s", "\u{3}"]).unwrap();
     // The session ends: no more to wait for, though it asked for long.
     let started = std::time::Instant::now();
     daemon.run(&["send", "s", "exit\n", "--wait", "5s", "--timeout", "10s"]).unwrap();

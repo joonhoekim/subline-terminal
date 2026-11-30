@@ -272,6 +272,34 @@ pub(crate) fn now_ms() -> u64 {
 mod tests {
     use super::listed_title;
 
+    /// A session with no PTY: nothing is in front (-1).
+    #[cfg(unix)]
+    #[test]
+    fn what_a_program_gone_from_the_front_finished_does_not_hold_off_the_nexts_idle() {
+        use std::sync::{Arc, mpsc};
+
+        use alacritty_terminal::{
+            Term,
+            sync::FairMutex,
+            term::{Config, test::TermSize},
+        };
+        use subline_terminal_proto::{Activity, Size, Status};
+
+        use super::{Proxy, Session};
+
+        let proxy = Proxy { session: 1, events: mpsc::channel().0 };
+        let term = Term::new(Config::default(), &TermSize::new(8, 2), proxy);
+        let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
+        let mut s = Session::new(1, "s".into(), Arc::new(FairMutex::new(term)), size, 1, -1);
+        let done = |group| Some((Status { state: Activity::Done, note: "old".into(), since_ms: 0 }, group));
+        (s.front_group, s.status) = (-1, done(-1));
+        s.tell(Some((Activity::Idle, "new".into())));
+        assert_eq!(s.status.as_ref().map(|(st, _)| st.state), Some(Activity::Done), "its own idle leaves its done");
+        (s.front_group, s.status) = (7, done(7));
+        s.tell(Some((Activity::Idle, "new".into())));
+        assert_eq!(s.status.map(|(st, _)| (st.state, st.note)), Some((Activity::Idle, "new".into())));
+    }
+
     #[test]
     fn a_titles_spinner_is_not_in_the_list() {
         assert_eq!(listed_title("◐ Fix the build"), "Fix the build");

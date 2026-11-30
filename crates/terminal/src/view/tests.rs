@@ -536,6 +536,27 @@ fn the_last_session_key_goes_back_to_the_one_before_and_again_back() {
 }
 
 #[test]
+fn a_key_typed_as_the_daemon_goes_does_not_close_the_window() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    drop(rig.daemon);
+    for c in "typed".chars() {
+        rig.view.key(&key(c));
+    }
+    assert!(!rig.view.exited(), "it connects again once the reader tells");
+}
+
+#[test]
+fn the_session_shown_is_not_attached_again_as_the_one_before() {
+    let mut rig = beside_sidebar(&["b"]);
+    // A new session asked for and not made (a name taken): the one shown is the one left.
+    rig.view.perform(bindings::Action::NewSession);
+    rig.requests();
+    rig.view.perform(bindings::Action::LastSession);
+    assert_eq!(attach_asked(&rig.requests()), None);
+}
+
+#[test]
 fn a_session_that_ended_is_not_the_one_to_go_back_to() {
     let mut rig = beside_sidebar(&["b", "c"]);
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
