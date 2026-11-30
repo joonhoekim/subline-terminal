@@ -583,7 +583,9 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
         "SessionStart" => (status(Activity::Idle, Note::Set(String::new())), Some(false)),
         "UserPromptSubmit" => (status(Activity::Busy, Note::Keep), Some(true)),
         "PreToolUse" if input["tool_name"].as_str().is_some_and(|t| ASKING.contains(&t)) => (status(Activity::Waiting, Note::Keep), None),
-        // A question or a plan turned down: it works on.
+        // The question or the plan failed: it works on, unless the person stopped it (no Stop
+        // comes then).
+        "PostToolUseFailure" if input["is_interrupt"].as_bool() == Some(true) => (status(Activity::Idle, Note::Keep), None),
         "PostToolUseFailure" => (status(Activity::Busy, Note::Keep), None),
         "PostToolUse" => match written {
             Some(file) => (status(Activity::Busy, Note::Edited(file.to_owned(), here.to_owned())), None),
@@ -764,6 +766,8 @@ mod tests {
         assert_eq!(tool("PreToolUse", "ExitPlanMode"), status(Activity::Waiting, Note::Keep));
         assert_eq!(tool("PreToolUse", "Bash"), None);
         assert_eq!(tool("PostToolUseFailure", "ExitPlanMode"), status(Activity::Busy, Note::Keep));
+        let stopped = json!({ "hook_event_name": "PostToolUseFailure", "tool_name": "AskUserQuestion", "is_interrupt": true });
+        assert_eq!(event(stopped).status, status(Activity::Idle, Note::Keep));
         assert_eq!(event(json!({ "hook_event_name": "StopFailure", "error": "rate_limit" })).status, status(Activity::Error, Note::Keep));
         assert_eq!(
             event(json!({ "hook_event_name": "Notification", "notification_type": "worker_permission_prompt" })).status,

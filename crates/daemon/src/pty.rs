@@ -105,6 +105,9 @@ impl Pty {
             command.env_clear().envs(env.iter().cloned());
         }
         command.env_remove(subline_terminal_proto::SHELL_VAR);
+        for var in subline_terminal_proto::RUN_VARS {
+            command.env_remove(var);
+        }
         // The shell the settings chose is the session's $SHELL too: programs that start "the
         // user's shell" (vim's :sh, a subshell) would start the one the client had.
         if let (None, Some(chosen)) = (program, chosen.first()) {

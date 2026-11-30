@@ -335,7 +335,7 @@ subline-terminal status clear
 
 어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.
 
-Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 있다. hook의 JSON(stdin)을 읽어 위와 같이 한다(권한·질문·계획의 승인을 기다릴 때 waiting, API 오류로 끝나면 error, 세션이 끝나면 `status clear`). 세션의 터미널에서 도는 Claude Code만 상태를 알린다: 그 안에서 돈 `claude -p`나 세션에서 띄운 편집기의 Claude는 알리지 않는다. `~/.claude/settings.json`:
+Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 있다. hook의 JSON(stdin)을 읽어 위와 같이 한다(권한·질문·계획의 승인을 기다릴 때 waiting, API 오류로 끝나면 error, 세션이 끝나면 `status clear`). 세션의 터미널에서 대화형으로 도는 Claude Code만 상태를 알린다: 그 안에서 돈 `claude -p`나, 세션에서 띄운 편집기의 Claude 패널은 알리지 않는다. Claude Code는 상태를 터미널에도 직접 알리므로(OSC 7501) hook은 그것이 닿지 않을 때(tmux 안, 이전 버전)의 보완이고, 메모(고친 파일)와 `peers`는 hook으로만 온다. `~/.claude/settings.json`:
 
 ```json
 {

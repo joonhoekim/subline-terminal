@@ -7,6 +7,11 @@ use std::path::PathBuf;
 /// with; never in a session's own.
 pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
 
+/// What a program sets for the programs it runs about its own run, which a session started from
+/// one of those does not take over: Claude Code's, which would tell the Claude Code in the
+/// session it runs under another.
+pub const RUN_VARS: [&str; 2] = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"];
+
 /// A session's [`crate::SessionInfo::id`], in its programs' environment.
 pub const ID_VAR: &str = "SUBLINE_TERMINAL_ID";
 

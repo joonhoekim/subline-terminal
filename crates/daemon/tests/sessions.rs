@@ -923,6 +923,18 @@ fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from() {
+    let daemon = Daemon::start("run-vars");
+    let mut a = daemon.client();
+    a.send(Request::Environment(bash_env(&daemon, &["CLAUDECODE=1", "CLAUDE_CODE_ENTRYPOINT=sdk-cli", "CLAUDE_CODE_USE_BEDROCK=1"])));
+    a.send(Request::New { name: Some("c".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.send(Request::Input(b"echo \"<$CLAUDECODE|$CLAUDE_CODE_ENTRYPOINT|$CLAUDE_CODE_USE_BEDROCK>\"\n".to_vec()));
+    a.until_text("<||1>");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {

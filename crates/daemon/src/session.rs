@@ -175,11 +175,11 @@ impl Session {
     /// What its program says it is doing (OSC 7501 or the `status` command); `None` clears it.
     /// Saying idle leaves done and error: those go once the session is used.
     pub(crate) fn tell(&mut self, status: Option<(proto::Activity, String)>) {
+        self.look_in_front();
         let finished = self.status.as_ref().is_some_and(|(s, _)| matches!(s.state, proto::Activity::Done | proto::Activity::Error));
         if finished && matches!(status, Some((proto::Activity::Idle, _))) {
             return;
         }
-        self.look_in_front();
         let group = self.front_group;
         self.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now_ms() }, group));
     }
