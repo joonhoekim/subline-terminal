@@ -647,6 +647,11 @@ fn what_a_program_says_it_is_doing_is_the_sessions_status() {
     b.until("done", |n| {
         matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.status.as_ref().is_some_and(|st| st.state == proto::Activity::Done))).then_some(())
     });
+    // Another that says idle (a hook as the turn ends) does not take that away.
+    let mut c = daemon.client();
+    let id = c.sessions()[0].id;
+    c.send(Request::SetStatus { id, status: Some((proto::Activity::Idle, String::new())) });
+    assert_eq!(c.sessions()[0].status.as_ref().map(|st| st.state), Some(proto::Activity::Done));
     a.send(Request::Input(b" ".to_vec()));
     b.until("seen", |n| {
         matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.status.as_ref().is_some_and(|st| st.state == proto::Activity::Idle))).then_some(())

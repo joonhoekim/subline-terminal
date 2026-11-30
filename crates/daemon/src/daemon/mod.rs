@@ -611,9 +611,7 @@ impl Daemon {
                 return self.tell_owner(id, notice);
             }
             Ev::Found(notes::Found::Told(told)) => {
-                s.look_in_front();
-                let group = s.front_group;
-                s.status = told.state.map(|state| (proto::Status { state, note: told.note, since_ms: now_ms() }, group));
+                s.tell(told.state.map(|state| (state, told.note)));
                 if let Some(percent) = told.progress {
                     s.progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent });
                 }

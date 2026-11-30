@@ -172,6 +172,18 @@ impl Session {
         std::mem::replace(&mut self.front, front.clone()) != front || gone
     }
 
+    /// What its program says it is doing (OSC 7501 or the `status` command); `None` clears it.
+    /// Saying idle leaves done and error: those go once the session is used.
+    pub(crate) fn tell(&mut self, status: Option<(proto::Activity, String)>) {
+        let finished = self.status.as_ref().is_some_and(|(s, _)| matches!(s.state, proto::Activity::Done | proto::Activity::Error));
+        if finished && matches!(status, Some((proto::Activity::Idle, _))) {
+            return;
+        }
+        self.look_in_front();
+        let group = self.front_group;
+        self.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now_ms() }, group));
+    }
+
     /// The session was used: what its program said it finished or failed at has been seen.
     pub(crate) fn seen_what_it_said(&mut self) -> bool {
         match &mut self.status {
