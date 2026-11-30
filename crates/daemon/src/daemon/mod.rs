@@ -220,6 +220,12 @@ impl Daemon {
         Ok(id)
     }
 
+    /// What is to end before the upgrade asked for, when one is.
+    #[cfg(unix)]
+    pub(crate) fn upgrade_waits_for(&mut self) -> Option<Vec<JoinHandle<()>>> {
+        self.upgrade_to.is_some().then(|| std::mem::take(&mut self.ending))
+    }
+
     /// The upgrade asked for, ahead of the events still waiting.
     #[cfg(unix)]
     pub(crate) fn upgrade_asked(&mut self, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
@@ -231,11 +237,6 @@ impl Daemon {
     /// Becomes `program`, which takes every session over; tells `client` if it could not.
     #[cfg(unix)]
     fn upgrade(&mut self, program: &std::path::Path, client: u64, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
-        // The exec ends the threads that see to these.
-        let by = Instant::now() + Duration::from_millis(1500);
-        while self.ending.iter().any(|t| !t.is_finished()) && Instant::now() < by {
-            thread::sleep(Duration::from_millis(10));
-        }
         let mut stopped = Vec::new();
         // All told first: each may read on a little for the rest of an escape.
         for s in &self.sessions {
@@ -248,10 +249,17 @@ impl Daemon {
             }
         }
         // What they told as they stopped (a title, a notification) is in what goes over.
-        // Of a backlog too long to take in, the programs' ends: they were reaped, and tell no more.
+        // Of a backlog too long to take in, the programs' ends (they were reaped, and tell no more)
+        // and their questions (they wait for the answers).
         let by = Instant::now() + Duration::from_millis(200);
         for (id, event) in events.try_iter() {
-            if Instant::now() < by || matches!(event, Ev::Term(Event::ChildExit(_))) {
+            let owed = matches!(
+                event,
+                Ev::Term(Event::ChildExit(_) | Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_))
+                    | Ev::Answer(_)
+                    | Ev::Found(notes::Found::Ask(_))
+            );
+            if owed || Instant::now() < by {
                 self.event(id, event, dirty);
             }
         }
@@ -342,6 +350,8 @@ impl Daemon {
             session.status = saved.statuses.iter().find(|a| a.id == v.id).map(|a| (a.status.clone(), a.group));
             if v.fd >= 0 && v.ended.is_none() && pty::reaped(v.pid) {
                 session.ended = Some(None);
+                // Safety: the fd was kept open across the exec for this session alone.
+                drop(unsafe { OwnedFd::from_raw_fd(v.fd) });
             } else if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);

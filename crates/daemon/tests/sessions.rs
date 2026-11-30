@@ -647,6 +647,18 @@ fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
     assert_eq!(c.sessions().len(), 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_program_that_ends_with_input_unread_is_seen_to_end() {
+    let daemon = Daemon::start("unread");
+    let mut a = daemon.client();
+    let command = ["sh", "-c", "stty raw -echo; echo rdy; sleep 0.6; exit 3"].map(String::from).to_vec();
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command });
+    a.until_text("rdy");
+    a.send(Request::Input(vec![b'q'; 60000]));
+    a.until("the exit", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
+}
+
 /// All of what was typed comes to a program that reads it only after the upgrade to `to`.
 #[cfg(unix)]
 fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {

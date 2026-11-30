@@ -36,7 +36,16 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>
                 let mut d = locked(&daemon);
                 d.event(id, event, &mut dirty);
                 #[cfg(unix)]
-                d.upgrade_asked(&events, &mut dirty);
+                if let Some(ending) = d.upgrade_waits_for() {
+                    drop(d);
+                    // The exec ends the threads that see to these.
+                    let by = Instant::now() + Duration::from_millis(1500);
+                    while ending.iter().any(|t| !t.is_finished()) && Instant::now() < by {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    d = locked(&daemon);
+                    d.upgrade_asked(&events, &mut dirty);
+                }
                 drop(d);
                 if !dirty.is_empty() {
                     since.get_or_insert_with(Instant::now);

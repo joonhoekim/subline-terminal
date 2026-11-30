@@ -222,7 +222,7 @@ where
                     if !self.quiet(&state) {
                         let _ = self.pty_read(&mut state, &mut buf);
                     }
-                    if (self.quiet(&state) && !state.needs_write()) || Instant::now() >= by {
+                    if self.quiet(&state) || Instant::now() >= by {
                         break;
                     }
                 }
@@ -298,8 +298,11 @@ where
                             if event.writable
                                 && let Err(err) = self.pty_write(&mut state)
                             {
+                                // The program's side is closed: nobody is left to write to, and
+                                // its end is still to come.
                                 eprintln!("subline-terminald: writing the PTY: {err}");
-                                break 'event_loop;
+                                state.writing = None;
+                                state.write_list.clear();
                             }
                         }
                         _ => (),
