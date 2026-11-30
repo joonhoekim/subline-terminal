@@ -754,15 +754,16 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 | 단계 | 무엇 | 건드리는 곳 | 상태 |
 | --- | --- | --- | --- |
-| C1 | `last-session`(Ctrl+Shift+`): 창이 전에 보인 세션으로, 다시 누르면 돌아온다. 세션에 붙는 창은 그 세션의 제목을 곧 받는다 | 창, 데몬 | 됨 |
+| C1 | `last-session`(기본 키 없음): 창이 전에 보인 세션으로, 다시 누르면 돌아온다. 세션에 붙는 창은 그 세션의 제목을 곧 받는다. `new-session`에 Ctrl+Shift+`(VS Code의 새 터미널 키) | 창, 데몬 | 됨 |
 | C2 | 찾기(목록, palette, 설정): 낱말마다 따로, 순서는 상관없이. 글자가 붙어 있으면 그 자리 | 창 | 됨 |
 | C3 | 목록의 제목에서 앞의 spinner(Claude Code의 ◐◑✳, Braille)를 뺀다: `ls --watch`와 사이드바가 1초마다 바뀌지 않는다 | 데몬 | 됨 |
 | C4 | bash·PowerShell 연동의 프롬프트가 죽은 프로그램이 켜 둔 마우스·focus·크기 보고, kitty 키, 숨긴 커서를 되돌린다 | 셸 연동 | 됨 |
 | C5 | 쉬는 데몬은 깨지 않는다(Linux 테스트) | 데몬 테스트 | 됨 |
 
+- D2 `send --wait`(2026-11-30): 보낸 뒤 출력이 잠잠해질 때까지 기다린다(REPL 따위, 셸은 `exec`). 프로토콜은 그대로(목록의 마지막 출력 시각). D1(이벤트 `seq`)과 D3(Claude Code agent teams의 tmux shim)은 쓸 곳이 생기면 한다.
 - 하지 않은 것: `next-waiting`의 "지금은 말고"(같은 등급끼리는 이미 차례로 돈다), 데몬의 incarnation id(`Notice::Hello`는 바꾸지 않고, 쓸 곳이 아직 없다), 소켓의 상대 확인(소켓 폴더가 0700).
 
-기기에서 확인할 것(C): 태블릿에서 `a_daemon_with_nothing_to_do_sleeps`가 도는지. Claude Code를 Ctrl+C로 끊은 뒤 프롬프트에서 마우스로 글을 고르고 키가 제대로 가는지. 두 세션을 Ctrl+Shift+`로 오갈 때 창 제목.
+기기에서 확인할 것(C): 태블릿에서 `a_daemon_with_nothing_to_do_sleeps`가 도는지. Claude Code를 Ctrl+C로 끊은 뒤 프롬프트에서 마우스로 글을 고르고 키가 제대로 가는지. palette의 last-session으로 두 세션을 오갈 때 창 제목, Ctrl+Shift+`로 새 세션.
 
 ## 아이디어 (2026-11-06)
 

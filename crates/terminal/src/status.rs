@@ -245,6 +245,9 @@ const WAITED_FOR: [&str; 6] = ["busy", "idle", "waiting", "done", "error", "ende
 
 /// `20m`, `90s`, `2h`, or seconds alone.
 pub fn duration(text: &str) -> Option<Duration> {
+    if let Some(ms) = text.strip_suffix("ms") {
+        return ms.parse().ok().map(Duration::from_millis);
+    }
     let (number, unit) = match text.strip_suffix(['s', 'm', 'h']) {
         Some(number) => (number, text.chars().last()?),
         None => (text, 's'),

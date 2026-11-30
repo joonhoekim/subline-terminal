@@ -130,14 +130,13 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
     assert!(ended.contains("s has ended"), "{ended}");
 }
 
-/// `ls --json`'s session `name`.
 #[cfg(unix)]
 #[test]
 fn send_waits_for_what_a_program_writes_to_settle() {
     let daemon = Daemon::start("send-wait");
     let made = output(daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success());
-    daemon.run(&["send", "s", "sh -c 'echo a; sleep 0.3; echo done-$((1+1))'\n", "--wait"]).unwrap();
+    daemon.run(&["send", "s", "sh -c 'echo a; sleep 0.3; echo done-$((1+1))'\n", "--wait", "1s"]).unwrap();
     assert!(daemon.run(&["capture", "s"]).unwrap().contains("\ndone-2"), "all of it, the pause in it waited out");
     // Output that does not stop: the time runs out.
     let started = std::time::Instant::now();
@@ -145,11 +144,16 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     assert_eq!(out.status.code(), Some(2));
     assert!(started.elapsed() < Duration::from_secs(5));
     daemon.run(&["send", "s", "\u{3}"]).unwrap();
-    // The session ends: no more to wait for.
-    daemon.run(&["send", "s", "exit\n", "--wait", "--timeout", "10"]).unwrap();
-    assert!(daemon.run(&["send", "s", "x", "--bad"]).unwrap_err().contains("send NAME TEXT"));
+    // The session ends: no more to wait for, though it asked for long.
+    let started = std::time::Instant::now();
+    daemon.run(&["send", "s", "exit\n", "--wait", "5s", "--timeout", "10s"]).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(3));
+    for bad in [&["s", "x", "--bad"][..], &["s", "--wait"], &["s", "x", "--timeout", "1s"]] {
+        assert!(daemon.run(&[&["send"][..], bad].concat()).unwrap_err().contains("send NAME TEXT"), "{bad:?}");
+    }
 }
 
+/// `ls --json`'s session `name`.
 #[cfg(unix)]
 fn listed(daemon: &Daemon, name: &str) -> serde_json::Value {
     let list: serde_json::Value = serde_json::from_str(&daemon.run(&["ls", "--json"]).unwrap()).unwrap();

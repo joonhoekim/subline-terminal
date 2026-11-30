@@ -126,27 +126,33 @@ fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// `send NAME TEXT [--wait [MS]] [--timeout 1m]`: with `--wait`, until the session wrote and
-/// then wrote nothing for MS ms (500); 2 when the time ran out first.
+/// `send NAME TEXT [--wait [500ms]] [--timeout 1m]`: with `--wait`, until the session wrote
+/// and then wrote nothing for that long; 2 when the time ran out first.
 fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::error::Error>> {
-    const USAGE: &str = "send NAME TEXT [--wait [MS]] [--timeout 1m]";
-    let (mut quiet, mut timeout) = (None, Duration::from_secs(60));
+    const USAGE: &str = "send NAME TEXT [--wait [500ms]] [--timeout 1m]";
+    // `send NAME --wait` would type the flag.
+    if matches!(text, "--wait" | "--timeout") {
+        return Err(USAGE.into());
+    }
+    let (mut quiet, mut timeout) = (None, None);
     let mut words = rest.iter().peekable();
     while let Some(word) = words.next() {
         match *word {
-            "--wait" => {
-                let ms = words.next_if(|w| w.parse::<u64>().is_ok()).and_then(|w| w.parse().ok());
-                quiet = Some(Duration::from_millis(ms.unwrap_or(500)));
-            }
-            "--timeout" => timeout = words.next().and_then(|t| status::duration(t)).ok_or(USAGE)?,
+            "--wait" => quiet = Some(words.next_if(|w| status::duration(w).is_some()).and_then(|w| status::duration(w)).unwrap_or(Duration::from_millis(500))),
+            "--timeout" => timeout = Some(words.next().and_then(|t| status::duration(t)).ok_or(USAGE)?),
             _ => return Err(USAGE.into()),
         }
     }
+    if timeout.is_some() && quiet.is_none() {
+        return Err(USAGE.into());
+    }
+    let timeout = timeout.unwrap_or(Duration::from_secs(60));
     let mut daemon = proto::connect()?;
-    // The last output's time, None once the session ended or went.
+    // The last output's time, None once the session ended.
     let written = |daemon: &mut proto::Stream| -> Result<Option<u64>, Box<dyn std::error::Error>> {
         let list = ask(daemon, &Request::List, |n| if let Notice::Sessions(list) = n { Some(list) } else { None })?;
-        Ok(list.into_iter().find(|s| s.name == name).filter(|s| s.ended.is_none()).map(|s| s.active_ms))
+        let s = list.into_iter().find(|s| s.name == name).ok_or_else(|| format!("no session {name} (renamed or ended)"))?;
+        Ok(s.ended.is_none().then_some(s.active_ms))
     };
     let before = written(&mut daemon)?;
     proto::write(&mut daemon, &Request::Send { name: name.to_owned(), bytes: text.as_bytes().to_vec() })?;
@@ -295,7 +301,7 @@ fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     Ok(command.status.unwrap_or(0))
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [MS]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
