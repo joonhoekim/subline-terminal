@@ -9,13 +9,14 @@ use subline_terminal_proto::IMAGE_CELL;
 
 use alacritty_terminal::{
     Term,
+    grid::Charsets,
     grid::Dimensions,
     index::{Column, Line},
     term::{
         TermMode,
         cell::{Cell, Flags},
     },
-    vte::ansi::{Color, CursorShape, NamedColor},
+    vte::ansi::{CharsetIndex, Color, CursorShape, NamedColor, StandardCharset},
 };
 
 fn color(out: &mut String, c: Color, fg: bool) {
@@ -36,6 +37,17 @@ fn color(out: &mut String, c: Color, fg: bool) {
         Color::Spec(rgb) => {
             let _ = write!(out, ";{};2;{};{};{}", base + 8, rgb.r, rgb.g, rgb.b);
         }
+    }
+}
+
+/// Designates the four character sets as `sets` has them.
+fn charsets(out: &mut String, sets: &Charsets) {
+    for (index, intro) in [(CharsetIndex::G0, '('), (CharsetIndex::G1, ')'), (CharsetIndex::G2, '*'), (CharsetIndex::G3, '+')] {
+        let set = match sets[index] {
+            StandardCharset::Ascii => 'B',
+            StandardCharset::SpecialCharacterAndLineDrawing => '0',
+        };
+        let _ = write!(out, "\x1b{intro}{set}");
     }
 }
 
@@ -146,8 +158,25 @@ pub fn dump<T>(term: &Term<T>, title: &str, pictures: bool) -> Vec<u8> {
         out.push_str("\x1b]8;;\x1b\\");
     }
     out.push_str("\x1b[0m");
+    // Origin mode puts the cursor home: before it is placed. The scroll region is not dumped
+    // (alacritty keeps it to itself), so positions are the screen's either way.
+    if mode.contains(TermMode::ORIGIN) {
+        out.push_str("\x1b[?6h");
+    }
+    let saved = &grid.saved_cursor;
+    let save = saved.point != Default::default() || !same_style(&saved.template, &Cell::default()) || saved.charsets != Default::default();
+    if save {
+        let _ = write!(out, "\x1b[{};{}H", saved.point.line.0 + 1, saved.point.column.0 + 1);
+        out.push_str(&sgr(&saved.template));
+        charsets(&mut out, &saved.charsets);
+        out.push_str("\x1b7");
+    }
+    if save || grid.cursor.charsets != Default::default() {
+        charsets(&mut out, &grid.cursor.charsets);
+    }
     let cursor = grid.cursor.point;
     let _ = write!(out, "\x1b[{};{}H", cursor.line.0 + 1, cursor.column.0 + 1);
+    out.push_str(&sgr(&grid.cursor.template));
     let style = term.cursor_style();
     let shape = match style.shape {
         CursorShape::Underline => 4,
@@ -164,10 +193,24 @@ pub fn dump<T>(term: &Term<T>, title: &str, pictures: bool) -> Vec<u8> {
         (TermMode::MOUSE_MOTION, "\x1b[?1003h"),
         (TermMode::SGR_MOUSE, "\x1b[?1006h"),
         (TermMode::FOCUS_IN_OUT, "\x1b[?1004h"),
+        (TermMode::UTF8_MOUSE, "\x1b[?1005h"),
+        (TermMode::INSERT, "\x1b[4h"),
+        (TermMode::LINE_FEED_NEW_LINE, "\x1b[20h"),
     ] {
         if mode.contains(m) {
             out.push_str(on);
         }
+    }
+    // On unless a program turned them off.
+    for (m, off) in [(TermMode::LINE_WRAP, "\x1b[?7l"), (TermMode::ALTERNATE_SCROLL, "\x1b[?1007l"), (TermMode::URGENCY_HINTS, "\x1b[?1042l")] {
+        if !mode.contains(m) {
+            out.push_str(off);
+        }
+    }
+    // The colours a program set (the window's own are not in the terminal).
+    for (i, rgb) in (0..259).filter_map(|i| term.colors()[i].map(|rgb| (i, rgb))) {
+        let rgb = format!("rgb:{:02x}/{:02x}/{:02x}", rgb.r, rgb.g, rgb.b);
+        let _ = if i < 256 { write!(out, "\x1b]4;{i};{rgb}\x1b\\") } else { write!(out, "\x1b]{};{rgb}\x1b\\", i - 246) };
     }
     let kitty = [
         (TermMode::DISAMBIGUATE_ESC_CODES, 1),
@@ -233,6 +276,25 @@ mod tests {
                 assert!(x.c == y.c && x.fg == y.fg && (x.flags & !Flags::WRAPLINE) == (y.flags & !Flags::WRAPLINE), "line {l} col {c}: {x:?} {y:?}");
             }
         }
+    }
+
+    #[test]
+    fn modes_the_saved_cursor_the_pen_and_a_programs_colours_go_across() {
+        let a = term(
+            20,
+            6,
+            b"ab\x1b[3;4H\x1b[1;31m\x1b)0\x1b7\x1b[0m\x1b)B\x1b(0\x1b[5;2H\x1b[4m\x1b[?7l\x1b[4h\x1b[20h\x1b[?1005h\x1b[?1007l\x1b[?1042l\x1b]4;3;rgb:01/02/03\x07\x1b]11;rgb:10/20/30\x07\x1b[?6h\x1b[2;3H",
+        );
+        let b = term(20, 6, &dump(&a, "", true));
+        assert_eq!(b.mode(), a.mode());
+        let (ga, gb) = (a.grid(), b.grid());
+        assert_eq!((gb.cursor.point, gb.cursor.charsets), (ga.cursor.point, ga.cursor.charsets));
+        assert!(same_style(&gb.cursor.template, &ga.cursor.template), "the pen");
+        assert_eq!((gb.saved_cursor.point, gb.saved_cursor.charsets), (ga.saved_cursor.point, ga.saved_cursor.charsets));
+        assert!(same_style(&gb.saved_cursor.template, &ga.saved_cursor.template), "the saved pen");
+        assert_eq!((b.colors()[3], b.colors()[257]), (a.colors()[3], a.colors()[257]));
+        assert!(a.colors()[257].is_some() && a.mode().contains(TermMode::ORIGIN));
+        assert_eq!(lines(&a), lines(&b));
     }
 
     #[test]
