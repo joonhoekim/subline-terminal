@@ -43,6 +43,7 @@ use std::time::{Duration, Instant};
 
 use subline_terminal_proto::{self as proto, Notice, Request};
 
+#[derive(Debug, PartialEq)]
 pub enum Start {
     /// As the settings' `start` says.
     Chosen,
@@ -50,8 +51,11 @@ pub enum Start {
     Pick,
     New(Option<String>),
     Attach(String),
-    /// A new session running this program and its arguments.
-    Run(Vec<String>),
+    /// A new session running this program and its arguments, by this name if one is given.
+    Run {
+        name: Option<String>,
+        command: Vec<String>,
+    },
 }
 
 #[cfg(windows)]
@@ -301,7 +305,7 @@ fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     Ok(command.status.unwrap_or(0))
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--name NAME] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -325,8 +329,31 @@ fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Err
     if warnings.is_empty() { Ok(()) } else { Err(format!("{} warnings", warnings.len()).into()) }
 }
 
+fn usage() -> ! {
+    eprintln!("{USAGE}");
+    std::process::exit(2);
+}
+
 fn is_detached(word: &str) -> bool {
     matches!(word, "-d" | "--detached")
+}
+
+/// The words after `run` (`[-d] [--name NAME] [--] PROGRAM [ARGS...]`, the options in any order):
+/// whether it is detached, the name, and the program with its arguments.
+fn run_words(mut words: &[&str]) -> Option<(bool, Option<String>, Vec<String>)> {
+    let (mut detached, mut name) = (false, None);
+    loop {
+        match words {
+            [word, rest @ ..] if is_detached(word) && !detached => (detached, words) = (true, rest),
+            ["--name", given, rest @ ..] if name.is_none() => (name, words) = (Some(given.to_string()), rest),
+            ["--", rest @ ..] => {
+                words = rest;
+                break;
+            }
+            _ => break,
+        }
+    }
+    (!words.is_empty()).then(|| (detached, name, words.iter().map(|w| w.to_string()).collect()))
 }
 
 /// What a window is opened on, for the commands that open one.
@@ -337,8 +364,10 @@ pub fn window(words: &[&str]) -> Option<Start> {
         ["new"] => Start::New(None),
         ["new", name] if !is_detached(name) => Start::New(Some(name.to_string())),
         ["attach", name] if !name.starts_with("--") => Start::Attach(name.to_string()),
-        ["run", "--", command @ ..] if !command.is_empty() => Start::Run(command.iter().map(|c| c.to_string()).collect()),
-        ["run", command @ ..] if command.first().is_some_and(|c| *c != "--" && !is_detached(c)) => Start::Run(command.iter().map(|c| c.to_string()).collect()),
+        ["run", rest @ ..] => match run_words(rest)? {
+            (false, name, command) => Start::Run { name, command },
+            (true, ..) => return None,
+        },
         _ => return None,
     })
 }
@@ -357,10 +386,11 @@ fn main() {
     let result = match words.as_slice() {
         ["new", "-d" | "--detached"] => detached(None, None),
         ["new", "-d" | "--detached", name] => detached(Some(name.to_string()), None),
-        ["run", "-d" | "--detached", "--", command @ ..] if !command.is_empty() => detached(None, Some(command.iter().map(|c| c.to_string()).collect())),
-        ["run", "-d" | "--detached", command @ ..] if command.first().is_some_and(|c| *c != "--") => {
-            detached(None, Some(command.iter().map(|c| c.to_string()).collect()))
-        }
+        // Without -d, `window` took it.
+        ["run", rest @ ..] => match run_words(rest) {
+            Some((true, name, command)) => detached(name, Some(command)),
+            _ => usage(),
+        },
         ["attach", "--here", name] => here::run(name, false).map(|code| std::process::exit(code)),
         ["attach", "--here", "--create", name] => here::run(name, true).map(|code| std::process::exit(code)),
         ["ls"] => list(),
@@ -410,13 +440,32 @@ fn main() {
             Ok(())
         }
         ["config", "check", rest @ ..] if rest.len() <= 1 => check(rest.first().map(std::path::PathBuf::from)),
-        _ => {
-            eprintln!("{USAGE}");
-            std::process::exit(2);
-        }
+        _ => usage(),
     };
     if let Err(err) = result {
         eprintln!("subline-terminal: {err}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(name: Option<&str>, command: &[&str]) -> Start {
+        Start::Run { name: name.map(str::to_owned), command: command.iter().map(|w| w.to_string()).collect() }
+    }
+
+    #[test]
+    fn run_takes_a_name_and_the_detached_mark_in_any_order_before_the_program() {
+        assert_eq!(window(&["run", "make", "-d"]), Some(run(None, &["make", "-d"])));
+        assert_eq!(window(&["run", "--name", "build", "make"]), Some(run(Some("build"), &["make"])));
+        assert_eq!(window(&["run", "--name", "x", "--", "--name", "y"]), Some(run(Some("x"), &["--name", "y"])));
+        assert_eq!(window(&["run", "--name", "build"]), None, "no program");
+        assert_eq!(window(&["run", "--name", "build", "-d", "make"]), None, "detached: not a window's");
+        let detached = |words: &[&str]| run_words(words).map(|(d, name, command)| (d, name, command.join(" ")));
+        assert_eq!(detached(&["-d", "--name", "w1", "claude", "--resume"]), Some((true, Some("w1".into()), "claude --resume".into())));
+        assert_eq!(detached(&["--name", "w1", "--detached", "--", "-d"]), Some((true, Some("w1".into()), "-d".into())));
+        assert_eq!(detached(&["-d", "-d", "x"]), Some((true, None, "-d x".into())), "the second -d is the program");
     }
 }

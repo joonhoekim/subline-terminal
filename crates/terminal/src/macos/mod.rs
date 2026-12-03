@@ -141,7 +141,7 @@ impl App {
         self.pending = None;
         for path in paths {
             let (command, cwd) = script(&path, is_executable(&path));
-            if let Err(err) = self.open(Start::Run(command), cwd, None) {
+            if let Err(err) = self.open(Start::Run { name: None, command }, cwd, None) {
                 eprintln!("subline-terminal: {}: {err}", path.display());
             }
         }
@@ -563,7 +563,10 @@ fn words(start: &Start) -> Vec<String> {
         Start::New(None) => vec!["new".into()],
         Start::New(Some(name)) => vec!["new".into(), name.clone()],
         Start::Attach(name) => vec!["attach".into(), name.clone()],
-        Start::Run(command) => ["run", "--"].into_iter().map(str::to_owned).chain(command.iter().cloned()).collect(),
+        Start::Run { name, command } => {
+            let name = name.iter().flat_map(|name| ["--name".to_owned(), name.clone()]);
+            ["run".to_owned()].into_iter().chain(name).chain(["--".to_owned()]).chain(command.iter().cloned()).collect()
+        }
     }
 }
 

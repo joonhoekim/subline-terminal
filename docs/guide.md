@@ -178,8 +178,8 @@ Windows에서 알아 둘 것:
 | 새 세션으로 창 열기 | `subline-terminal new [NAME]` |
 | 있는 세션에 창으로 붙기 | `subline-terminal attach NAME` |
 | 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |
-| 셸 대신 프로그램을 도는 세션 | `subline-terminal run [--] PROGRAM [ARGS...]` |
-| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--] PROGRAM [ARGS...]` |
+| 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
+| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--name NAME] [--] PROGRAM [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |

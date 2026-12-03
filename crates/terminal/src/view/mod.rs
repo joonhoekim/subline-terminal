@@ -767,7 +767,7 @@ impl View {
                 }
                 Start::New(name) => Request::New { name, size, cwd },
                 Start::Attach(name) => Request::Attach { name, size },
-                Start::Run(command) => Request::Run { name: None, size, cwd, command },
+                Start::Run { name, command } => Request::Run { name, size, cwd, command },
             };
             self.send(request);
             self.attached_prefs();
