@@ -1,7 +1,7 @@
 //! The view without a window: input in, what it asks of the window and the daemon out. The
 //! daemon is the other end of a socket pair, read here.
 
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen};
 
@@ -10,7 +10,25 @@ use crate::tui::Canvas;
 
 struct Rig {
     view: View,
-    daemon: proto::Stream,
+    /// The daemon's ends of the window's connections, in the order they were opened: the
+    /// window's own first, then the pane's.
+    daemon: Rc<RefCell<Vec<proto::Stream>>>,
+}
+
+/// Connections that are socket pairs, the daemon's ends kept for the test.
+struct Pairs(Rc<RefCell<Vec<proto::Stream>>>);
+
+impl Connector for Pairs {
+    fn connect(&mut self, _: LinkKind) -> std::io::Result<proto::Stream> {
+        let (ours, theirs) = proto::Stream::pair()?;
+        theirs.set_read_timeout(Some(Duration::from_millis(200)))?;
+        self.0.borrow_mut().push(theirs);
+        Ok(ours)
+    }
+
+    fn successor(&self, _: &std::path::Path) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 impl Rig {
@@ -25,26 +43,46 @@ impl Rig {
     }
 
     fn with(start: Start, config: config::Config) -> Self {
-        let (ours, theirs) = proto::Stream::pair().unwrap();
-        theirs.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
-        let mut view = View::new(start, config, ours, (800, 400));
+        let daemon = Rc::new(RefCell::new(Vec::new()));
+        let mut view = View::new(start, config, Box::new(Pairs(daemon.clone())), (800, 400)).unwrap();
         view.set_scale(2.0);
-        Self { view, daemon: theirs }
+        Self { view, daemon }
     }
 
-    /// The requests sent since the last look.
-    fn requests(&mut self) -> Vec<Request> {
+    /// The requests sent on connection `i` (in the order opened) since the last look.
+    fn requests_on(&mut self, i: usize) -> Vec<Request> {
         let mut out = Vec::new();
-        self.daemon.set_nonblocking(true).unwrap();
-        while let Ok(Some(request)) = proto::read::<Request>(&mut self.daemon) {
+        let mut daemon = self.daemon.borrow_mut();
+        let Some(stream) = daemon.get_mut(i) else { return out };
+        stream.set_nonblocking(true).unwrap();
+        while let Ok(Some(request)) = proto::read::<Request>(stream) {
             out.push(request);
         }
-        self.daemon.set_nonblocking(false).unwrap();
+        stream.set_nonblocking(false).unwrap();
         out
+    }
+
+    /// The requests sent on every connection since the last look, a connection's after the
+    /// one's opened before it.
+    fn requests(&mut self) -> Vec<Request> {
+        let opened = self.daemon.borrow().len();
+        (0..opened).flat_map(|i| self.requests_on(i)).collect()
     }
 
     fn inputs(&mut self) -> Vec<Vec<u8>> {
         self.requests().into_iter().filter_map(|r| if let Request::Input(bytes) = r { Some(bytes) } else { None }).collect()
+    }
+
+    /// A notice on the focused pane's connection.
+    fn notice(&mut self, notice: Notice) {
+        let link = self.view.pane().link.id();
+        self.view.notice(link, notice);
+    }
+
+    /// A notice on the window's own connection.
+    fn window(&mut self, notice: Notice) {
+        let link = self.view.window.id();
+        self.view.notice(link, notice);
     }
 
     /// A frame drawn, for what drawing it tells.
@@ -55,8 +93,8 @@ impl Rig {
     /// A session attached, showing `rows`.
     fn attached(&mut self, rows: &[&str], modes: Modes) {
         self.view.set_size((800, 400));
-        self.view.notice(Notice::Attached { name: "s".into() });
-        self.view.notice(Notice::Screen(screen(rows, modes)));
+        self.notice(Notice::Attached { name: "s".into() });
+        self.notice(Notice::Screen(screen(rows, modes)));
         self.requests();
         self.view.effects();
     }
@@ -104,10 +142,13 @@ fn key(c: char) -> Key {
 #[test]
 fn the_first_size_starts_the_session_and_later_ones_resize_it() {
     let mut rig = Rig::new(Start::New(Some("a".into())));
+    let listened: Vec<LinkId> = rig.view.effects().into_iter().filter_map(|e| if let Effect::Listen(id, _) = e { Some(id) } else { None }).collect();
+    assert_eq!(listened, [rig.view.window.id(), rig.view.pane().link.id()], "the window reads both connections");
     rig.view.set_size((800, 400));
-    let first = rig.requests();
-    assert_eq!(first.first(), Some(&Request::Subscribe));
-    let Some(Request::New { name, size, .. }) = first.get(1) else { panic!("{first:?}") };
+    assert_eq!(rig.requests_on(0), [Request::Subscribe], "the window's own connection subscribes to the list");
+    let first = rig.requests_on(1);
+    // Told none, the session starts in the daemon's environment.
+    let Some(Request::New { name, size, .. }) = first.first() else { panic!("{first:?}") };
     assert_eq!(name.as_deref(), Some("a"));
     assert!(size.cols > 2 && size.rows > 1, "{size:?}");
     rig.view.set_size((400, 400));
@@ -131,11 +172,11 @@ fn the_title_follows_the_session_and_a_screen_asks_for_a_frame() {
     let mut rig = Rig::new(Start::New(None));
     rig.view.set_size((800, 400));
     rig.view.effects();
-    rig.view.notice(Notice::Attached { name: "work".into() });
+    rig.notice(Notice::Attached { name: "work".into() });
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Title(t) if t == "work")));
-    rig.view.notice(Notice::Title("vim".into()));
+    rig.notice(Notice::Title("vim".into()));
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Title(t) if t == "work — vim")));
-    rig.view.notice(Notice::Screen(screen(&["hello"], Modes::default())));
+    rig.notice(Notice::Screen(screen(&["hello"], Modes::default())));
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Redraw)));
     assert!(rig.view.dirty());
 }
@@ -168,7 +209,7 @@ fn many_lines_are_asked_about_before_they_go_to_a_program_that_would_run_each() 
     rig.view.paste("a\nb".into());
     assert_eq!(rig.inputs(), [b"a\rb".to_vec()]);
     rig.view.paste_clipboard();
-    rig.view.notice(Notice::Screen(screen(&["$ "], Modes { bracketed_paste: true, ..Modes::default() })));
+    rig.notice(Notice::Screen(screen(&["$ "], Modes { bracketed_paste: true, ..Modes::default() })));
     rig.view.paste("a\nb".into());
     assert_eq!(rig.inputs(), [b"\x1b[200~a\rb\x1b[201~".to_vec()]);
     let config = config::Config { paste_confirm: "multiline".into(), ..alone() };
@@ -182,7 +223,7 @@ fn many_lines_are_asked_about_before_they_go_to_a_program_that_would_run_each() 
 fn a_held_finger_selects_the_word_and_letting_go_offers_it() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello world"], Modes::default());
-    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
     let layout = rig.view.layout();
     let at = (layout.origin.0 as f64 / 2.0 + 7.5 * cw, layout.origin.1 as f64 / 2.0 + 0.5 * ch);
     rig.view.touch_down(1, at);
@@ -203,10 +244,10 @@ fn a_hold_after_the_finger_moved_or_went_selects_nothing() {
     let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
     rig.view.touch_motion(1, 10, (40.0, 120.0));
     rig.view.hold_elapsed(id, hold);
-    assert!(rig.view.selection.is_none());
+    assert!(rig.view.pane().selection.is_none());
     rig.view.touch_up(1, 20);
     rig.view.hold_elapsed(id, hold);
-    assert!(rig.view.selection.is_none());
+    assert!(rig.view.pane().selection.is_none());
 }
 
 #[test]
@@ -229,15 +270,15 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     rig.view.magnify_begin((200.0, 100.0));
     rig.view.magnify(1.0);
     rig.view.magnify_end();
-    assert!(rig.view.zoom > 1.5, "{}", rig.view.zoom);
-    let pan = rig.view.pan;
+    assert!(rig.view.pane().zoom > 1.5, "{}", rig.view.pane().zoom);
+    let pan = rig.view.pane().pan;
     assert!(rig.view.drag_begin((200.0, 100.0)));
     rig.view.touch_motion(DRAG, 10, (150.0, 100.0));
     rig.view.touch_motion(DRAG, 20, (100.0, 60.0));
-    assert!(rig.view.pan.0 < pan.0 && rig.view.pan.1 < pan.1, "left and up: {pan:?} to {:?}", rig.view.pan);
+    assert!(rig.view.pane().pan.0 < pan.0 && rig.view.pane().pan.1 < pan.1, "left and up: {pan:?} to {:?}", rig.view.pane().pan);
     rig.view.touch_up(DRAG, 30);
     assert!(rig.view.moving(), "it slides on");
-    assert!(rig.view.selection.is_none() && rig.view.menu.is_none(), "no tap, no hold");
+    assert!(rig.view.pane().selection.is_none() && rig.view.menu.is_none(), "no tap, no hold");
 }
 
 #[test]
@@ -248,7 +289,7 @@ fn a_trackpad_pinch_only_zooms_about_where_it_began() {
     rig.view.magnify_begin((x as f64, y as f64));
     rig.view.magnify(1.0);
     rig.view.magnify(0.25);
-    let (zoom, pan) = (rig.view.zoom, rig.view.pan);
+    let (zoom, pan) = (rig.view.pane().zoom, rig.view.pane().pan);
     assert!(zoom > 2.0, "{zoom}");
     assert!(pan.0 < 0.0 && (pan.0 * y - pan.1 * x).abs() < 0.01, "about the point it began at: {zoom} {pan:?}");
 }
@@ -267,7 +308,7 @@ fn the_terminals_keys_work_while_finding_and_paste_into_what_is_found() {
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(Selection::Clipboard))));
     rig.view.set_modifiers(Modifiers::default());
     rig.view.paste("ab".into());
-    assert_eq!(rig.view.find.as_ref().map(|f| f.query.as_str()), Some("ab"), "not bracketed, not the letter V");
+    assert_eq!(rig.view.pane().find.as_ref().map(|f| f.query.as_str()), Some("ab"), "not bracketed, not the letter V");
     rig.view.set_modifiers(ctrl_shift());
     rig.view.key(&key('W'));
     assert!(rig.view.exited());
@@ -376,7 +417,7 @@ fn beside_sidebar(names: &[&str]) -> Rig {
     rig.attached(&["$ "], Modes::default());
     let mut all = vec![proto::SessionInfo { attached: 1, ..info("s") }];
     all.extend(names.iter().map(|n| info(n)));
-    rig.view.notice(Notice::Sessions(all));
+    rig.window(Notice::Sessions(all));
     rig.requests();
     rig.view.effects();
     rig
@@ -394,16 +435,17 @@ fn press_key(rig: &mut Rig, sym: Keysym) {
 fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows() {
     let mut rig = Rig::sided(Start::Pick);
     rig.view.set_size((800, 400));
-    assert!(rig.requests().contains(&Request::List));
+    assert_eq!(rig.requests_on(0), [Request::Subscribe], "the list comes as the window subscribes");
+    assert_eq!(attach_asked(&rig.requests()), None, "not before it comes");
     let at = |name: &str, used_ms, attached, ended| proto::SessionInfo { used_ms, attached, ended, ..info(name) };
-    rig.view.notice(Notice::Sessions(vec![at("shown", 9, 1, None), at("old", 3, 0, None), at("used", 5, 0, None), at("gone", 8, 0, Some(None))]));
+    rig.window(Notice::Sessions(vec![at("shown", 9, 1, None), at("old", 3, 0, None), at("used", 5, 0, None), at("gone", 8, 0, Some(None))]));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("used"));
-    rig.view.notice(Notice::Sessions(vec![at("x", 1, 0, None)]));
+    rig.window(Notice::Sessions(vec![at("x", 1, 0, None)]));
     assert_eq!(attach_asked(&rig.requests()), None, "only when the window opens");
 
     let mut rig = Rig::sided(Start::Pick);
     rig.view.set_size((800, 400));
-    rig.view.notice(Notice::Sessions(vec![at("shown", 9, 1, None)]));
+    rig.window(Notice::Sessions(vec![at("shown", 9, 1, None)]));
     assert!(rig.requests().iter().any(|r| matches!(r, Request::New { .. })), "none free: a new one");
 }
 
@@ -411,20 +453,21 @@ fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows()
 fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
     let mut rig = Rig::sided(Start::New(None));
     rig.view.set_size((800, 400));
-    let size = match rig.requests().get(1) {
+    let requests = rig.requests_on(1);
+    let size = match requests.iter().find(|r| matches!(r, Request::New { .. })) {
         Some(Request::New { size, .. }) => *size,
-        other => panic!("{other:?}"),
+        _ => panic!("{requests:?}"),
     };
-    assert_eq!(size.cols, rig.view.full_grid().cols - rig.view.config.sidebar_width as u16, "less the list");
-    rig.view.notice(Notice::Attached { name: "s".into() });
-    rig.view.notice(Notice::Screen(screen(&["$ "], Modes::default())));
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
+    assert_eq!(size.cols, rig.view.full_grid().cols - rig.view.shared.config.sidebar_width as u16, "less the list");
+    rig.notice(Notice::Attached { name: "s".into() });
+    rig.notice(Notice::Screen(screen(&["$ "], Modes::default())));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
     rig.requests();
     let side = rig.view.list.side_screen(28, rig.view.full_grid().rows, false).text();
     assert!(side.iter().any(|l| l.contains("● s")) && side.iter().any(|l| l.contains("○ other")), "{side:#?}");
     rig.view.key(&key('a'));
     assert_eq!(rig.inputs(), [b"a".to_vec()], "the keys go to the session");
-    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
     let (ox, oy) = rig.view.side_origin();
     let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
     rig.view.pointer((ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch), Pointer::Press(Some(mouse::Button::Left)));
@@ -443,7 +486,7 @@ fn the_list_with_the_keys_finds_looks_at_what_it_chooses_and_takes_it_up() {
     let requests = rig.requests();
     assert!(requests.iter().any(|r| matches!(r, Request::Peek { name, .. } if name == "build")), "looked at: {requests:?}");
     assert_eq!(attach_asked(&requests), None, "not attached");
-    rig.view.notice(Notice::Peek { name: "build".into(), screen: Some(screen(&["building"], Modes::default())) });
+    rig.window(Notice::Peek { name: "build".into(), screen: Some(screen(&["building"], Modes::default())) });
     rig.view.key(&key('x'));
     assert!(rig.inputs().is_empty(), "no key to the session or the one looked at");
     press_key(&mut rig, Keysym::BackSpace);
@@ -462,8 +505,8 @@ fn the_list_with_the_keys_finds_looks_at_what_it_chooses_and_takes_it_up() {
 #[test]
 fn a_session_that_ends_stays_under_a_bar_until_it_is_cleared_away() {
     let mut rig = beside_sidebar(&["other"]);
-    rig.view.notice(Notice::Exited { code: Some(1) });
-    assert!(!rig.view.exited() && rig.view.ended == Some(Some(1)));
+    rig.notice(Notice::Exited { code: Some(1) });
+    assert!(!rig.view.exited() && rig.view.pane().ended == Some(Some(1)));
     assert!(rig.view.labels().iter().any(|l| l.text.contains("코드 1") || l.text.contains("code 1")));
     rig.view.key(&key('a'));
     assert!(rig.inputs().is_empty(), "no keys to an ended session");
@@ -495,11 +538,7 @@ fn a_key_goes_to_the_session_that_waits() {
     rig.view.key(&key('J'));
     assert_eq!(attach_asked(&rig.requests()), None, "none waits");
     let waiting = proto::Status { state: proto::Activity::Waiting, note: String::new(), since_ms: 0 };
-    rig.view.notice(Notice::Sessions(vec![
-        proto::SessionInfo { attached: 1, ..info("s") },
-        info("b"),
-        proto::SessionInfo { status: Some(waiting), ..info("c") },
-    ]));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("b"), proto::SessionInfo { status: Some(waiting), ..info("c") }]));
     rig.view.key(&key('J'));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"));
 }
@@ -527,10 +566,10 @@ fn the_last_session_key_goes_back_to_the_one_before_and_again_back() {
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::Tab);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"));
-    rig.view.notice(Notice::Attached { name: "b".into() });
+    rig.notice(Notice::Attached { name: "b".into() });
     rig.view.perform(bindings::Action::LastSession);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("s"));
-    rig.view.notice(Notice::Attached { name: "s".into() });
+    rig.notice(Notice::Attached { name: "s".into() });
     rig.view.perform(bindings::Action::LastSession);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"), "and back");
 }
@@ -539,11 +578,59 @@ fn the_last_session_key_goes_back_to_the_one_before_and_again_back() {
 fn a_key_typed_as_the_daemon_goes_does_not_close_the_window() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    drop(rig.daemon);
+    rig.daemon.borrow_mut().clear();
     for c in "typed".chars() {
         rig.view.key(&key(c));
     }
     assert!(!rig.view.exited(), "it connects again once the reader tells");
+}
+
+#[test]
+fn a_connection_that_ends_takes_the_window_to_the_daemon_again_and_the_pane_back_to_its_session() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.focus(true);
+    rig.view.set_env(vec![b"HOME=/h".to_vec()]);
+    rig.requests();
+    let (window, pane) = (rig.view.window.id(), rig.view.pane().link.id());
+    rig.view.link_ended(pane);
+    assert!(!rig.view.exited());
+    let listened: Vec<LinkId> = rig.view.effects().into_iter().filter_map(|e| if let Effect::Listen(id, _) = e { Some(id) } else { None }).collect();
+    assert_eq!(listened, [rig.view.window.id(), rig.view.pane().link.id()], "both connections anew");
+    assert!(!listened.contains(&window) && !listened.contains(&pane), "under new ids");
+    assert_eq!(rig.requests_on(2), [Request::Subscribe], "the window's own first");
+    let again = rig.requests_on(3);
+    assert!(matches!(again.first(), Some(Request::Environment(env)) if env.contains(&b"HOME=/h".to_vec())), "the environment the window was told: {again:?}");
+    assert!(matches!(again.get(1), Some(Request::Attach { name, .. }) if name == "s"), "the pane's session again: {again:?}");
+    assert!(again.contains(&Request::Focus(true)), "{again:?}");
+
+    // The other connection's end, and what the old ones said late, are of connections gone.
+    rig.view.link_ended(window);
+    assert_eq!(rig.daemon.borrow().len(), 4, "not connected again");
+    rig.view.notice(pane, Notice::Screen(screen(&["old"], Modes::default())));
+    rig.view.notice(window, Notice::Sessions(vec![info("old")]));
+    assert!(rig.view.list.sessions.is_empty());
+    rig.notice(Notice::Screen(screen(&["new"], Modes::default())));
+    assert_eq!(rig.view.pane().screen.as_ref().map(|s| s.text()[0].clone()).as_deref(), Some("new"));
+}
+
+#[test]
+fn notices_are_of_the_connection_they_came_on() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.notice(Notice::Sessions(vec![info("s"), info("other")]));
+    assert!(rig.view.list.sessions.is_empty(), "the list is the window's own connection's");
+    rig.window(Notice::Sessions(vec![info("s"), info("other")]));
+    assert_eq!(rig.view.list.sessions.len(), 2);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.set_modifiers(Modifiers::default());
+    press_key(&mut rig, Keysym::Down);
+    assert!(rig.requests_on(0).iter().any(|r| matches!(r, Request::Peek { name, .. } if name == "other")), "looked at on the window's");
+    rig.notice(Notice::Peek { name: "other".into(), screen: Some(screen(&["looked at"], Modes::default())) });
+    assert!(rig.view.browse.as_ref().is_some_and(|(_, s)| s.is_none()), "not an answer on the pane's");
+    rig.window(Notice::Peek { name: "other".into(), screen: Some(screen(&["looked at"], Modes::default())) });
+    assert!(rig.view.browse.as_ref().is_some_and(|(_, s)| s.is_some()));
 }
 
 #[test]
@@ -562,11 +649,11 @@ fn a_session_that_ended_is_not_the_one_to_go_back_to() {
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::Tab);
     rig.requests();
-    rig.view.notice(Notice::Attached { name: "b".into() });
-    rig.view.notice(Notice::Exited { code: Some(0) });
+    rig.notice(Notice::Attached { name: "b".into() });
+    rig.notice(Notice::Exited { code: Some(0) });
     press_key(&mut rig, Keysym::Tab);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"));
-    rig.view.notice(Notice::Attached { name: "c".into() });
+    rig.notice(Notice::Attached { name: "c".into() });
     rig.view.perform(bindings::Action::LastSession);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("s"), "the one before the one that ended");
 }
@@ -585,7 +672,7 @@ fn the_settings_cover_the_window_and_their_sessions_tab_gives_the_list_the_keys(
 #[test]
 fn a_first_press_on_the_session_while_the_list_has_the_keys_only_takes_them_back() {
     let mut rig = beside_sidebar(&[]);
-    rig.view.notice(Notice::Screen(screen(&["$ "], Modes { mouse: true, ..Modes::default() })));
+    rig.notice(Notice::Screen(screen(&["$ "], Modes { mouse: true, ..Modes::default() })));
     rig.view.set_modifiers(ctrl_shift());
     rig.view.key(&key('L'));
     rig.view.set_modifiers(Modifiers::default());
@@ -603,20 +690,20 @@ fn beside_the_list_long_lines_and_the_zoomed_page_keep_to_the_pane() {
     let left = rig.view.pane_left() as f64;
     assert!(left > 0.0);
     let (bw, _) = rig.view.buffer_size();
-    let pad = (rig.view.config.padding * rig.view.scale as f32) as f64;
+    let pad = (rig.view.shared.config.padding * rig.view.shared.scale as f32) as f64;
     assert_eq!(rig.view.pane_width(), bw as f64 - pad - left);
-    rig.view.unwrap = true;
+    rig.view.pane_mut().unwrap = true;
     let mut long = screen(&["$ "], Modes::default());
     long.cols = 300;
     long.cells = (0..300).map(|_| proto::Cell { c: 'x', ..Canvas::<()>::blank() }).collect();
-    rig.view.notice(Notice::Screen(long));
-    let cw = rig.view.fonts.cell_width as f64;
+    rig.notice(Notice::Screen(long));
+    let cw = rig.view.shared.fonts.cell_width as f64;
     assert_eq!(rig.view.max_hscroll(), 300.0 * cw - rig.view.pane_width(), "the last cells can be reached");
-    rig.view.zoom = 2.0;
+    rig.view.pane_mut().zoom = 2.0;
     assert_eq!(rig.view.pan_range()[0], bw as f64 - left, "the zoomed page moves over the pane only");
-    rig.view.pan = (-10_000.0, 0.0);
+    rig.view.pane_mut().pan = (-10_000.0, 0.0);
     rig.view.clamp_pan();
-    assert_eq!(rig.view.pan.0 as f64, -(bw as f64 - left));
+    assert_eq!(rig.view.pane().pan.0 as f64, -(bw as f64 - left));
 }
 
 #[test]
@@ -645,13 +732,13 @@ fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
     let opened = |view: &mut View| view.effects().into_iter().filter(|e| matches!(e, Effect::Open(_))).count();
     let mut rig = Rig::new(Start::New(None));
     rig.view.effects();
-    rig.view.open("https://example.com");
+    rig.view.shared.open("https://example.com");
     assert_eq!(opened(&mut rig.view), 1);
     // One that cannot start is told, and nothing else happens.
     let config = config::Config { open_url: "subline-terminal-no-such-browser {}".into(), ..alone() };
     let mut rig = Rig::with(Start::New(None), config);
     rig.view.effects();
-    rig.view.open("https://example.com");
+    rig.view.shared.open("https://example.com");
     assert_eq!(opened(&mut rig.view), 0);
 }
 
@@ -663,24 +750,24 @@ fn a_path_written_in_the_sessions_folder_is_underlined_under_the_pointer_and_ope
     let config = config::Config { open_file: "subline-terminal-no-such-editor {}:{line}".into(), ..alone() };
     let mut rig = Rig::with(Start::New(None), config);
     rig.attached(&["`src/main.rs:12`에", "src/gone.rs"], Modes::default());
-    let name = rig.view.name.clone();
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
+    let name = rig.view.pane().name.clone();
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
     let l = rig.view.layout();
     let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
     rig.view.pointer(point(0.5, 5.5), Pointer::Motion);
-    let link = rig.view.link_under.clone().expect("the path under the pointer");
+    let link = rig.view.pane().link_under.clone().expect("the path under the pointer");
     assert_eq!((link.target.as_str(), link.place), (dir.join("src/main.rs").to_str().unwrap(), Some((12, None))));
     assert_eq!(link.cells.len(), "src/main.rs:12".len(), "the path and its place, not the backticks or the particle");
     rig.view.pointer(point(1.5, 2.5), Pointer::Motion);
-    assert_eq!(rig.view.link_under, None, "no such file, no link");
+    assert_eq!(rig.view.pane().link_under, None, "no such file, no link");
     rig.view.pointer(point(0.5, 5.5), Pointer::Motion);
-    assert!(rig.view.link_under.is_some());
+    assert!(rig.view.pane().link_under.is_some());
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
     rig.view.effects();
     rig.view.pointer(point(0.5, 5.5), Pointer::Press(Some(mouse::Button::Left)));
     assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Open(_))), "to the settings' editor, not the desktop");
-    rig.view.notice(Notice::Screen(screen(&["other"], Modes::default())));
-    assert_eq!(rig.view.link_under, None, "the screen changed under it");
+    rig.notice(Notice::Screen(screen(&["other"], Modes::default())));
+    assert_eq!(rig.view.pane().link_under, None, "the screen changed under it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -729,7 +816,7 @@ fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_th
     assert!(rig.requests().contains(&Request::Kill { name: "s".into() }));
     assert!(!rig.view.exited() && !rig.view.side_focus, "the window stays, the keys back at the session");
     // Ended, the same key clears it away for the one used last.
-    rig.view.notice(Notice::Exited { code: None });
+    rig.notice(Notice::Exited { code: None });
     rig.requests();
     rig.view.key(&key('Q'));
     let requests = rig.requests();
@@ -764,8 +851,8 @@ fn the_keys_of_finding_and_of_the_history_are_the_settings() {
     let right = rig.view.context().unwrap().right;
     assert_eq!(right, format!("F3 {} · ⇧⏎ {} · Esc {}", lang::t().find_older, lang::t().find_newer, lang::t().close));
     let found = |line| proto::Match { line, col: 0, len: 1 };
-    rig.view.notice(Notice::Found(vec![found(0), found(1), found(2)]));
-    let at = |rig: &Rig| rig.view.find.as_ref().unwrap().current;
+    rig.notice(Notice::Found(vec![found(0), found(1), found(2)]));
+    let at = |rig: &Rig| rig.view.pane().find.as_ref().unwrap().current;
     press_key(&mut rig, Keysym::F3);
     assert_eq!(at(&rig), 1, "the key set goes on");
     rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
@@ -776,7 +863,7 @@ fn the_keys_of_finding_and_of_the_history_are_the_settings() {
     rig.view.set_modifiers(Modifiers::default());
     press_key(&mut rig, Keysym::Escape);
     rig.view.open_history();
-    rig.view.notice(Notice::History(vec![]));
+    rig.notice(Notice::History(vec![]));
     assert!(rig.view.context().unwrap().right.contains(&format!("⌥C {}", lang::t().copy_output)));
 }
 
@@ -794,7 +881,7 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     let open = |rig: &mut Rig| {
         rig.view.set_modifiers(Modifiers::default());
         rig.view.open_history();
-        rig.view.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
+        rig.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
         rig.requests();
         rig.view.effects();
         rig.view.set_modifiers(ctrl);
@@ -804,28 +891,28 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     assert_eq!(copied(&mut rig).as_deref(), Some("cargo test"), "the command alone");
     rig.view.key(&key('b'));
     assert_eq!(rig.requests(), [Request::CommandOutput { below: 2 }]);
-    rig.view.notice(Notice::CommandOutput("ok\n".into()));
+    rig.notice(Notice::CommandOutput("ok\n".into()));
     assert_eq!(copied(&mut rig).as_deref(), Some("$ cargo test\nok\n"), "under its command");
     rig.view.key(&key('c'));
-    rig.view.notice(Notice::CommandOutput("ok\n".into()));
+    rig.notice(Notice::CommandOutput("ok\n".into()));
     assert_eq!(copied(&mut rig).as_deref(), Some("ok\n"), "the output alone again after");
 
     // Typed at the prompt, not run: only while the shell is in front.
-    let name = rig.view.name.clone();
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("vim".into()), ..info(&name) }]));
+    let name = rig.view.pane().name.clone();
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("vim".into()), ..info(&name) }]));
     rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
-    assert!(rig.inputs().is_empty() && rig.view.history.is_some(), "a program is in front");
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info(&name) }]));
+    assert!(rig.inputs().is_empty() && rig.view.pane().history.is_some(), "a program is in front");
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info(&name) }]));
     rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
     assert_eq!(rig.inputs(), [b"cargo test".to_vec()]);
-    assert!(rig.view.history.is_none());
+    assert!(rig.view.pane().history.is_none());
 
     // Opened: written to a file of its own.
     open(&mut rig);
     rig.view.set_modifiers(ctrl_shift());
     rig.view.key(&key('O'));
     assert_eq!(rig.requests(), [Request::CommandOutput { below: 2 }], "the chosen command's, from the history");
-    rig.view.notice(Notice::CommandOutput("line one\nline two\n".into()));
+    rig.notice(Notice::CommandOutput("line one\nline two\n".into()));
     let written: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).collect();
     assert_eq!(written.len(), 1);
     assert_eq!(std::fs::read_to_string(&written[0]).unwrap(), "line one\nline two\n");
@@ -834,7 +921,7 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     press_key(&mut rig, Keysym::Escape);
     rig.view.perform(bindings::Action::OpenScrollback);
     assert!(rig.requests().iter().any(|r| matches!(r, Request::Peek { offset: 0, .. })));
-    rig.view.notice(Notice::Peek { name: name.clone(), screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });
+    rig.notice(Notice::Peek { name: name.clone(), screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });
     let all: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| std::fs::read_to_string(f.path()).unwrap()).collect();
     assert!(all.contains(&"$ cargo test\nok\n".to_owned()), "{all:?}");
     std::fs::remove_dir_all(&dir).unwrap();
@@ -848,21 +935,21 @@ fn a_long_commands_end_is_told_unless_the_window_is_watching_it() {
     rig.attached(&["$ "], Modes::default());
     rig.view.focus(false);
     rig.view.effects();
-    rig.view.notice(ended("s", 45_000));
+    rig.notice(ended("s", 45_000));
     assert_eq!(told(&mut rig), Some(("s".into(), "cargo test · ✕ 101 · 45.0s".into())));
-    rig.view.notice(ended("s", 29_000));
+    rig.notice(ended("s", 29_000));
     assert_eq!(told(&mut rig), None, "shorter than the settings' time");
     rig.view.focus(true);
     rig.view.effects();
-    rig.view.notice(ended("s", 45_000));
+    rig.notice(ended("s", 45_000));
     assert_eq!(told(&mut rig), None, "watched");
-    rig.view.notice(ended("other", 45_000));
+    rig.notice(ended("other", 45_000));
     assert_eq!(told(&mut rig).map(|t| t.0), Some("other".into()), "another session's, though this window is focused");
     let mut rig = Rig::with(Start::New(None), config::Config { command_after: 0.0, ..alone() });
     rig.attached(&["$ "], Modes::default());
     rig.view.focus(false);
     rig.view.effects();
-    rig.view.notice(ended("s", 450_000));
+    rig.notice(ended("s", 450_000));
     assert_eq!(told(&mut rig), None, "0 never tells");
 }
 
@@ -874,7 +961,7 @@ fn ctrl_click_opens_a_link_where_the_program_takes_the_mouse_and_the_rest_goes_t
     let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
     rig.view.set_modifiers(Modifiers { ctrl: true, ..Modifiers::default() });
     rig.view.pointer(point(0.5, 6.5), Pointer::Motion);
-    assert!(rig.view.link_under.is_some(), "underlined while Ctrl is held");
+    assert!(rig.view.pane().link_under.is_some(), "underlined while Ctrl is held");
     rig.view.effects();
     rig.view.pointer(point(0.5, 6.5), Pointer::Press(Some(mouse::Button::Left)));
     rig.view.pointer(point(0.5, 6.5), Pointer::Release(Some(mouse::Button::Left)));
@@ -884,7 +971,7 @@ fn ctrl_click_opens_a_link_where_the_program_takes_the_mouse_and_the_rest_goes_t
     assert!(!rig.inputs().is_empty(), "no link there: the program gets the click");
     rig.view.set_modifiers(Modifiers::default());
     rig.view.pointer(point(0.5, 7.5), Pointer::Motion);
-    assert!(rig.view.link_under.is_none(), "without Ctrl the program's");
+    assert!(rig.view.pane().link_under.is_none(), "without Ctrl the program's");
 }
 
 #[test]
@@ -895,8 +982,8 @@ fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
     let config = config::Config { open_file: "subline-terminal-no-such-editor".into(), ..alone() };
     let mut rig = Rig::with(Start::New(None), config);
     rig.attached(&["d3b1b4b fix", "see src/a.rs:3", "https://x.org"], Modes::default());
-    let name = rig.view.name.clone();
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
+    let name = rig.view.pane().name.clone();
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
     let copied = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
     let start = |rig: &mut Rig| {
         rig.view.set_modifiers(ctrl_shift());
@@ -905,14 +992,14 @@ fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
         rig.view.effects();
     };
     start(&mut rig);
-    let labels: Vec<String> = rig.view.hints.as_ref().unwrap().hints.iter().map(|h| h.label.clone()).collect();
+    let labels: Vec<String> = rig.view.pane().hints.as_ref().unwrap().hints.iter().map(|h| h.label.clone()).collect();
     assert_eq!(labels, ["a", "s", "d"], "the hash, the path, the address, from the top");
     assert_eq!(rig.view.context().unwrap().words, lang::t().hints_bar);
     rig.view.key(&Key { keysym: Keysym::Shift_L, utf8: None });
-    assert!(rig.view.hints.is_some(), "Shift alone is no key");
+    assert!(rig.view.pane().hints.is_some(), "Shift alone is no key");
     rig.view.key(&key('a'));
     assert_eq!(copied(&mut rig).as_deref(), Some("d3b1b4b"), "a hash is copied");
-    assert!(rig.view.hints.is_none() && rig.inputs().is_empty(), "and the letter is not typed");
+    assert!(rig.view.pane().hints.is_none() && rig.inputs().is_empty(), "and the letter is not typed");
     start(&mut rig);
     rig.view.key(&key('S'));
     assert_eq!(copied(&mut rig), Some(dir.join("src/a.rs").to_string_lossy().into_owned()), "with Shift a path is copied, whole");
@@ -921,7 +1008,7 @@ fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Open(url) if url == "https://x.org")), "an address is opened");
     start(&mut rig);
     rig.view.key(&key('x'));
-    assert!(rig.view.hints.is_none() && rig.inputs().is_empty(), "another key stops, and is not typed");
+    assert!(rig.view.pane().hints.is_none() && rig.inputs().is_empty(), "another key stops, and is not typed");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -929,7 +1016,7 @@ fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
 fn the_keys_move_a_cursor_of_the_terminals_own_and_copy_what_is_selected() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ echo one two", "one two", "$ "], Modes::default());
-    let at = |rig: &Rig| rig.view.select.as_ref().map(|s| s.cursor);
+    let at = |rig: &Rig| rig.view.pane().select.as_ref().map(|s| s.cursor);
     rig.view.set_modifiers(ctrl_shift());
     rig.view.key(&Key { keysym: Keysym::space, utf8: Some(" ".into()) });
     rig.view.set_modifiers(Modifiers::default());
@@ -944,14 +1031,14 @@ fn the_keys_move_a_cursor_of_the_terminals_own_and_copy_what_is_selected() {
     rig.view.key(&key('0'));
     rig.view.key(&key('e'));
     assert_eq!(at(&rig), Some((1, 2)), "the end of the row below's first word");
-    let screen = rig.view.screen.clone().unwrap();
-    assert_eq!(rig.view.select_span(&screen), Some(((0, 7), (1, 2))), "marked from where it began to the cursor");
+    let screen = rig.view.pane().screen.clone().unwrap();
+    assert_eq!(rig.view.pane().select_span(&screen), Some(((0, 7), (1, 2))), "marked from where it began to the cursor");
     assert!(rig.inputs().is_empty(), "nothing is typed to the program");
     rig.view.key(&key('y'));
     assert_eq!(rig.requests(), [Request::TextRows { top: 2, bottom: 1 }]);
-    assert!(rig.view.select.is_none(), "copying ends it");
+    assert!(rig.view.pane().select.is_none(), "copying ends it");
     rig.view.effects();
-    rig.view.notice(Notice::TextRows(vec![("$ echo one two      ".into(), false), ("one two             ".into(), false)]));
+    rig.notice(Notice::TextRows(vec![("$ echo one two      ".into(), false), ("one two             ".into(), false)]));
     let copied = rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
     assert_eq!(copied.as_deref(), Some("one two\none"));
 
@@ -962,11 +1049,11 @@ fn the_keys_move_a_cursor_of_the_terminals_own_and_copy_what_is_selected() {
     rig.view.key(&key('k'));
     rig.view.key(&key('o'));
     assert_eq!(at(&rig), Some((1, 0)), "the cursor at the other end");
-    assert_eq!(rig.view.select_span(&screen), Some(((0, 0), (1, 19))), "whole rows");
+    assert_eq!(rig.view.pane().select_span(&screen), Some(((0, 0), (1, 19))), "whole rows");
     rig.view.key(&Key { keysym: Keysym::Escape, utf8: None });
-    assert!(rig.view.select.as_ref().is_some_and(|s| s.anchor.is_none()), "Esc lets the selection go");
+    assert!(rig.view.pane().select.as_ref().is_some_and(|s| s.anchor.is_none()), "Esc lets the selection go");
     rig.view.key(&Key { keysym: Keysym::Escape, utf8: None });
-    assert!(rig.view.select.is_none(), "and then ends");
+    assert!(rig.view.pane().select.is_none(), "and then ends");
     assert!(rig.inputs().is_empty());
 }
 
@@ -975,7 +1062,7 @@ fn a_folder_too_long_for_the_topbar_keeps_its_end() {
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
     let cwd = "/srv/projects/a/very/long/way/down/to/subline-terminal";
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(cwd.into()), ..info("s") }]));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(cwd.into()), ..info("s") }]));
     let rest = |rig: &Rig| rig.view.topbar().unwrap().words[2].text.clone();
     assert_eq!(rest(&rig), format!(" · {cwd}"), "room for it all");
     rig.view.set_size((300, 400));
@@ -990,14 +1077,14 @@ fn an_empty_history_says_why_once_the_daemon_has_answered() {
     rig.view.open_history();
     assert!(rig.requests().contains(&Request::History));
     assert_eq!(rig.view.history_body().unwrap().text, "", "not yet heard");
-    rig.view.notice(Notice::History(vec![]));
+    rig.notice(Notice::History(vec![]));
     let said = rig.view.history_body().unwrap().text;
     assert!(!said.is_empty() && lang::t().history_empty.starts_with(&said), "{said:?}");
 }
 
 /// The middle of a rectangle of buffer pixels, as a surface point.
 fn middle(rig: &Rig, (x, y, w, h): (f32, f32, f32, f32)) -> (f64, f64) {
-    let s = rig.view.scale;
+    let s = rig.view.shared.scale;
     ((x + w / 2.0) as f64 / s, (y + h / 2.0) as f64 / s)
 }
 
@@ -1027,7 +1114,7 @@ fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_doe
 
     rig.view.hold_elapsed(id, hold);
     let tip = rig.view.tip_label().expect("after the rest");
-    let key = rig.view.config.keys.short_of(bindings::Action::Find).unwrap();
+    let key = rig.view.shared.config.keys.short_of(bindings::Action::Find).unwrap();
     assert_eq!(tip.text, format!("{}  {key}", (lang::t().action)(bindings::Action::Find)));
     assert!(tip.rect.1 >= find.1 + find.3, "under the button");
     assert_eq!(redraws(&mut rig), 1);
@@ -1083,7 +1170,7 @@ fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
     let rows = rig.view.full_grid().rows;
     let side = rig.view.list.side_screen(rig.view.side_shown() as u16, rows, false);
     let row = side.text().iter().position(|l| l.contains("other")).unwrap();
-    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
     let (ox, oy) = rig.view.side_origin();
     let at = |row: f64| (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch);
     rig.view.pointer(at(row as f64), Pointer::Motion);
@@ -1168,7 +1255,7 @@ fn on_side(rig: &mut Rig, text: &str) -> (f64, f64) {
     let side = rig.view.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
     let row = side.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {side:#?}"));
     let col = unicode_width::UnicodeWidthStr::width(&side[row][..side[row].find(text).unwrap()]) as f64;
-    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
     let (ox, oy) = rig.view.side_origin();
     (ox as f64 / 2.0 + (col + 0.5) * cw, oy as f64 / 2.0 + (row as f64 + 0.5) * ch)
 }
@@ -1182,7 +1269,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
     let gone = proto::SessionInfo { ended: Some(Some(0)), ..info("gone") };
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("build"), gone]));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("build"), gone]));
     rig.requests();
     let t = lang::t();
     // The right button on a running one: rename or end it.
@@ -1218,7 +1305,7 @@ fn a_programs_progress_shows_in_the_list_and_along_the_topbar() {
     rig.attached(&["$ "], Modes::default());
     let far = |kind, percent| Some(proto::Progress { kind, percent });
     let told = |rig: &mut Rig, progress| {
-        rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("cargo".into()), progress, ..info("s") }]));
+        rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("cargo".into()), progress, ..info("s") }]));
         let bar = rig.view.topbar().unwrap();
         (bar.words[2].text.clone(), bar.words.iter().find(|l| l.text.is_empty() && l.rect.3 < 8.0).map(|l| l.rect.2))
     };
@@ -1242,7 +1329,7 @@ fn a_program_that_asked_for_pixels_hears_the_mouse_in_them() {
     rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
     assert_eq!(rig.inputs(), [b"\x1b[<0;4;2M".to_vec()]);
     rig.view.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
-    rig.view.notice(Notice::Screen(screen(&["full screen", ""], Modes { sgr_pixels: true, ..cells })));
+    rig.notice(Notice::Screen(screen(&["full screen", ""], Modes { sgr_pixels: true, ..cells })));
     rig.requests();
     rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
     let size = rig.view.full_grid();
@@ -1271,9 +1358,9 @@ fn asked(rig: &mut Rig) -> Vec<u32> {
 fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.view.notice(Notice::Screen(pictured(1)));
+    rig.notice(Notice::Screen(pictured(1)));
     assert_eq!(asked(&mut rig), [1]);
-    rig.view.notice(Notice::Screen(pictured(1)));
+    rig.notice(Notice::Screen(pictured(1)));
     assert_eq!(asked(&mut rig), [0u32; 0], "asked once");
     let mut atlas = scene::Atlas::default();
     let frame = rig.view.frame(&mut atlas, &mut Nowhere);
@@ -1281,7 +1368,7 @@ fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes(
     let state = rig.view.probe_state();
     assert_eq!((state.picture_cells, state.pictured_cells, state.pictures.len()), (8, 0, 0));
     rig.view.effects();
-    rig.view.notice(image(1));
+    rig.notice(image(1));
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Redraw)));
     let frame = rig.view.frame(&mut atlas, &mut Nowhere);
     let [drawn] = &frame.pictures[..] else { panic!("one picture") };
@@ -1299,32 +1386,32 @@ fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes(
     assert_eq!((state.picture_cells, state.pictured_cells, state.pictures), (8, 8, vec![(1, 1, 8, 2)]));
     let mut sel = selection::Selection::new((0, 0), selection::Unit::Char);
     sel.head = (2, 1);
-    assert_eq!(sel.text(rig.view.screen.as_ref().unwrap()), "\n\n$", "copied as blanks");
+    assert_eq!(sel.text(rig.view.pane().screen.as_ref().unwrap()), "\n\n$", "copied as blanks");
 }
 
 #[test]
 fn a_picture_changed_is_asked_for_again_and_one_the_session_lacks_only_once() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.view.notice(Notice::Screen(pictured(1)));
-    rig.view.notice(image(1));
+    rig.notice(Notice::Screen(pictured(1)));
+    rig.notice(image(1));
     assert_eq!(asked(&mut rig), [1]);
-    rig.view.notice(Notice::Screen(pictured(2)));
+    rig.notice(Notice::Screen(pictured(2)));
     assert_eq!(asked(&mut rig), [1], "other pixels under the id");
-    rig.view.notice(image(2));
+    rig.notice(image(2));
     let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
     assert_eq!((frame.pictures[0].version, frame.pictures[0].rgba[0]), (2, 2));
-    rig.view.notice(Notice::Screen(pictured(3)));
+    rig.notice(Notice::Screen(pictured(3)));
     assert_eq!(asked(&mut rig), [1]);
     rig.view.effects();
-    rig.view.notice(Notice::Image { id: 1, version: 0, width: 0, height: 0, rgba: vec![] });
+    rig.notice(Notice::Image { id: 1, version: 0, width: 0, height: 0, rgba: vec![] });
     assert!(rig.view.effects().is_empty(), "nothing to draw");
-    rig.view.notice(Notice::Screen(pictured(3)));
+    rig.notice(Notice::Screen(pictured(3)));
     assert_eq!(asked(&mut rig), [0u32; 0], "the session has none: not asked again");
     let mut rows = pictured(3);
     rows.cells[45].c = 'x';
-    let rows = rig.view.screen.as_ref().unwrap().rows_to(&rows).unwrap();
-    rig.view.notice(Notice::Rows(rows));
+    let rows = rig.view.pane().screen.as_ref().unwrap().rows_to(&rows).unwrap();
+    rig.notice(Notice::Rows(rows));
     assert_eq!(asked(&mut rig), [0u32; 0], "nor when only rows change");
 }
 
@@ -1332,18 +1419,18 @@ fn a_picture_changed_is_asked_for_again_and_one_the_session_lacks_only_once() {
 fn another_session_does_not_get_the_pictures_of_the_one_before() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.view.notice(Notice::Screen(pictured(1)));
-    rig.view.notice(image(1));
-    rig.view.notice(Notice::Screen(pictured(2)));
+    rig.notice(Notice::Screen(pictured(1)));
+    rig.notice(image(1));
+    rig.notice(Notice::Screen(pictured(2)));
     assert_eq!(asked(&mut rig), [1, 1]);
     rig.view.choose(picker::Choice::Attach("other".into()));
     assert!(rig.view.probe_state().pictures.is_empty(), "dropped with the session");
-    rig.view.notice(image(2));
+    rig.notice(image(2));
     assert!(rig.view.probe_state().pictures.is_empty(), "the answer to what was asked of the session before");
-    rig.view.notice(Notice::Attached { name: "other".into() });
-    rig.view.notice(Notice::Screen(pictured(1)));
+    rig.notice(Notice::Attached { name: "other".into() });
+    rig.notice(Notice::Screen(pictured(1)));
     assert_eq!(asked(&mut rig), [1], "the same id is another picture there");
-    rig.view.notice(image(1));
+    rig.notice(image(1));
     assert_eq!(rig.view.probe_state().pictures, [(1, 1, 8, 2)]);
     // Looked at from the list, another session's cells are not drawn with these pictures.
     rig.view.browse = Some(("third".into(), Some(pictured(1))));
@@ -1355,12 +1442,12 @@ fn another_session_does_not_get_the_pictures_of_the_one_before() {
 fn a_finger_on_the_list_chooses_there_even_when_the_program_asked_for_the_mouse() {
     let mut rig = Rig::sided(Start::New(None));
     rig.view.set_size((800, 400));
-    rig.view.notice(Notice::Attached { name: "s".into() });
-    rig.view.notice(Notice::Screen(screen(&["full screen"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() })));
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
+    rig.notice(Notice::Attached { name: "s".into() });
+    rig.notice(Notice::Screen(screen(&["full screen"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() })));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
     rig.requests();
     let side = rig.view.list.side_screen(28, rig.view.full_grid().rows, false).text();
-    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
     let (ox, oy) = rig.view.side_origin();
     let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
     rig.view.touch_down(1, (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch));
@@ -1374,12 +1461,12 @@ fn a_finger_on_the_list_chooses_there_even_when_the_program_asked_for_the_mouse(
 fn a_finger_on_a_session_in_the_list_shows_it_though_the_program_asks_for_the_mouse() {
     let mut rig = Rig::sided(Start::New(None));
     rig.view.set_size((800, 400));
-    rig.view.notice(Notice::Attached { name: "s".into() });
-    rig.view.notice(Notice::Screen(screen(&["full screen"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() })));
-    rig.view.notice(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
+    rig.notice(Notice::Attached { name: "s".into() });
+    rig.notice(Notice::Screen(screen(&["full screen"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() })));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
     rig.requests();
     let side = rig.view.list.side_screen(28, rig.view.full_grid().rows, false).text();
-    let (cw, ch) = (rig.view.fonts.cell_width as f64 / 2.0, rig.view.fonts.cell_height as f64 / 2.0);
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
     let (ox, oy) = rig.view.side_origin();
     let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
     rig.view.touch_down(1, (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch));

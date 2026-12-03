@@ -439,7 +439,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - 데몬의 클라이언트 하나가 세션 하나를 보는 지금의 모델(`Client`의 스크롤 위치, 크기, 환경, `own()`, `leave()`)이 pane 하나와 그대로 맞는다. 그래서 연결을 나누는 일로는 프로토콜과 데몬이 바뀌지 않는다. 바뀌는 것은 배치 맡기기, 옆에 띄우기, 프로그램 바꾸기(`respawn-pane`)를 더하는 것뿐이다.
   - 연결 하나에 pane 여럿을 싣지 않는다. 그러려면 데몬의 `Client`를 보기마다 나누고, 붙은 세션에 대한 요청과 알림 열다섯 가지씩에 pane을 붙여야 한다.
   - 창의 연결: `Subscribe`, `Kill`, `Rename`, `RedrawPrompts`, 미리보기의 `Peek`을 보낸다. `Sessions`, `Elsewhere`, 아무도 붙지 않은 세션의 `CommandEnded`, `Redrawn`, 미리보기의 `Peek`, `Kill`·`Rename`의 거절을 받는다.
-  - pane의 연결: 열자마자 `Environment`, 그다음 `New`·`Run`·`Attach`와 `Colors`·`Unwrap`을 보낸다. 그 뒤로 붙은 세션에 대한 것을 모두 보낸다(`Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, 스크롤백의 `Peek`, `Focus`).
+  - pane의 연결: 창이 환경을 받았으면(macOS에서 띄운 셸의 것, 설정의 셸) 열자마자 `Environment`, 그다음 `New`·`Run`·`Attach`와 `Colors`·`Unwrap`을 보낸다. 그 뒤로 붙은 세션에 대한 것을 모두 보낸다(`Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, 스크롤백의 `Peek`, `Focus`).
     - 붙은 세션의 알림을 모두 받는다. 옆에 띄우라는 알림(`Notice::ShowBeside`)도 이 연결로 온다. 그래서 어느 pane 옆인지 안다.
     - 거절(`Notice::Error`)도 그 연결로 오니 어디서 났는지 짐작하지 않는다. 첫 화면 전에 거절이 오거나 연결을 열지 못하면 그 pane을 닫고 창의 문맥 줄에 이유를 보인다. 마지막 pane이면 지금처럼 창을 닫는다.
   - 설정이 바뀌면 `Environment`와 `Colors`는 모든 pane의 연결에 보낸다.

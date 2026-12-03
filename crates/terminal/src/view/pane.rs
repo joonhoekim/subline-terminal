@@ -1,0 +1,409 @@
+//! A pane: a session shown in the window, with what the window keeps of it. What is done to the
+//! session attached (its notices, input, scrolling, finding, selecting) is the pane's; the window
+//! hands each method what all its panes share, and where the pane is.
+
+use std::time::Instant;
+
+use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
+
+use super::{Shared, link::Link, select};
+use crate::{find, links, picture, scroll, selection};
+
+/// A pane's number in its window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct PaneId(pub(super) u32);
+
+/// Where a pane is in the window and what lies over it, as the window tells it; buffer pixels.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Place {
+    pub(super) buffer: (i32, i32),
+    /// The topbar's height.
+    pub(super) top: f32,
+    /// Where the pane begins across (0: the window's edge, which zoom keeps to), and the width
+    /// its lines are shown in.
+    pub(super) left: f32,
+    pub(super) width: f64,
+    /// Rows at the pane's bottom the context line lies over.
+    pub(super) covered: usize,
+    /// The settings lie over the window: the pane shows no bars and is not moved along.
+    pub(super) overlaid: bool,
+    /// The pane's scrollbar's thumb is held, or the bar's along its bottom.
+    pub(super) bar_held: bool,
+    pub(super) along_held: bool,
+}
+
+/// What is done with a command's output once the daemon sends it.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) enum OutputTo {
+    #[default]
+    Clipboard,
+    /// The clipboard, under the command it is of.
+    ClipboardUnder(String),
+    /// A file, opened in `open.file`'s program.
+    File,
+}
+
+/// The commands typed in the session as shown over its right side: the newest first, as the
+/// daemon tells them; which is chosen.
+#[derive(Debug, Default)]
+pub(super) struct History {
+    pub(super) commands: Vec<proto::Command>,
+    pub(super) selected: usize,
+    /// The daemon has answered: until then no commands is not yet none.
+    pub(super) heard: bool,
+}
+
+pub(super) struct Pane {
+    pub(super) link: Link,
+    pub(super) name: String,
+    /// The session this pane showed before the one it shows.
+    pub(super) last: Option<String>,
+    pub(super) title: String,
+    pub(super) screen: Option<Screen>,
+    /// The pictures of the session shown that its screens named.
+    pub(super) pictures: picture::Pictures,
+    pub(super) sent: Option<Size>,
+    /// Lines up from the bottom this pane looks, as last asked of the daemon, and whether it was
+    /// asked for the line above too.
+    pub(super) offset: usize,
+    pub(super) asked_above: bool,
+    /// Output came while looking back, and has not been seen.
+    pub(super) unseen: bool,
+    pub(super) scroller: scroll::Scroller,
+    /// The prompts' lines up from the bottom, for the scrollbar's ticks.
+    pub(super) prompt_lines: Vec<usize>,
+    /// When the scrollbar goes away.
+    pub(super) bar_until: Option<Instant>,
+    /// A jump to a prompt waiting for the daemon's prompts: up, or down.
+    pub(super) pending_jump: Option<bool>,
+    /// Long lines shown whole (the daemon joins what it wrapped), and how far along the view is,
+    /// buffer pixels; the cursor followed sideways after typing.
+    pub(super) unwrap: bool,
+    pub(super) hscroll: scroll::Scroller,
+    pub(super) follow_cursor: bool,
+    /// When the bar along the bottom goes away, and where the view was along when last drawn.
+    pub(super) along_until: Option<Instant>,
+    pub(super) along_seen: f64,
+    /// The view's zoom (1 is none) and where the zoomed page sits, in buffer pixels; the PTY's
+    /// size stays as it is.
+    pub(super) zoom: f32,
+    pub(super) pan: (f32, f32),
+    /// Glyphs are drawn at the zoom once a pinch has settled, sharp.
+    pub(super) sharp: bool,
+    /// The zoomed page moved about by a finger, across and down, as paper: `px` is minus the pan.
+    pub(super) panner: [scroll::Scroller; 2],
+    /// The wheel's leftover on a full-screen program.
+    pub(super) wheel: f64,
+    pub(super) selection: Option<selection::Selection>,
+    /// Selecting with the keys: its cursor and where selecting began.
+    pub(super) select: Option<select::Select>,
+    /// A selection was copied and its rows are on their way.
+    pub(super) select_cut: Option<select::Cut>,
+    /// The screen's links, paths and hashes labelled, waiting for a label to be typed.
+    pub(super) hints: Option<crate::hints::Hints>,
+    /// The find bar, while it is up.
+    pub(super) find: Option<find::Find>,
+    /// The commands typed in the session, over its right side, while they are shown.
+    pub(super) history: Option<History>,
+    /// The session shown ended, with this code: its last screen stays under a bar.
+    pub(super) ended: Option<Option<i32>>,
+    /// Where the command output asked for goes when it comes.
+    pub(super) output_to: OutputTo,
+    /// The whole history was asked for, to be opened as a file.
+    pub(super) scrollback_asked: bool,
+    /// Text of many lines waiting to be pasted, asked about along the bottom.
+    pub(super) pending_paste: Option<String>,
+    /// The link the pointer is over, underlined, and the cell it was looked for at.
+    pub(super) link_under: Option<links::Link>,
+    pub(super) link_cell: Option<(usize, usize)>,
+    /// The cell the program last heard of the mouse at.
+    pub(super) mouse_cell: Option<(usize, usize)>,
+}
+
+impl Pane {
+    pub(super) fn new(link: Link, unwrap: bool) -> Self {
+        Self {
+            link,
+            name: String::new(),
+            last: None,
+            title: String::new(),
+            screen: None,
+            pictures: picture::Pictures::default(),
+            sent: None,
+            offset: 0,
+            asked_above: false,
+            unseen: false,
+            scroller: scroll::Scroller::default(),
+            prompt_lines: Vec::new(),
+            bar_until: None,
+            pending_jump: None,
+            unwrap,
+            hscroll: scroll::Scroller::default(),
+            follow_cursor: false,
+            along_until: None,
+            along_seen: 0.0,
+            zoom: 1.0,
+            pan: (0.0, 0.0),
+            sharp: false,
+            panner: Default::default(),
+            wheel: 0.0,
+            selection: None,
+            select: None,
+            select_cut: None,
+            hints: None,
+            find: None,
+            history: None,
+            ended: None,
+            output_to: OutputTo::Clipboard,
+            scrollback_asked: false,
+            pending_paste: None,
+            link_under: None,
+            link_cell: None,
+            mouse_cell: None,
+        }
+    }
+
+    pub(super) fn send(&mut self, request: Request) {
+        self.link.send(&request);
+    }
+
+    /// What the session hears of the pane once it is attached: the window's colours, and how it
+    /// shows long lines; neither while the settings lie over the window.
+    pub(super) fn attached_prefs(&mut self, shared: &Shared, overlaid: bool) {
+        self.send_colors(shared, overlaid);
+        if self.unwrap && !overlaid {
+            self.send(Request::Unwrap(true));
+        }
+    }
+
+    /// The window's colours to the session, which answers programs that ask with them.
+    pub(super) fn send_colors(&mut self, shared: &Shared, overlaid: bool) {
+        if !overlaid {
+            self.send(Request::Colors(shared.palette.colors()));
+        }
+    }
+
+    /// The session shown is left for `to` (a new one: `None`): the one to go back to.
+    pub(super) fn leaving(&mut self, to: Option<&str>) {
+        // One that ended is no session to go back to: the one before it stays.
+        if !self.name.is_empty() && self.ended.is_none() && to != Some(self.name.as_str()) {
+            self.last = Some(self.name.clone());
+        }
+    }
+
+    /// Another session is coming to this pane: what it kept of the one before goes.
+    pub(super) fn switched(&mut self) {
+        self.offset = 0;
+        self.asked_above = false;
+        self.scroller.reset();
+        self.hscroll.reset();
+        self.selection = None;
+        self.find = None;
+        self.unseen = false;
+        self.prompt_lines.clear();
+        self.pictures.clear();
+    }
+
+    /// On a new connection (to the new daemon), the session shown attached again at `size`.
+    pub(super) fn connected(&mut self, link: Link, size: Size, shared: &Shared, overlaid: bool) {
+        self.link = link;
+        self.pictures = picture::Pictures::default();
+        self.sent = Some(size);
+        self.offset = 0;
+        self.asked_above = false;
+        self.scroller.reset();
+        if !self.name.is_empty() {
+            let name = self.name.clone();
+            self.send(Request::Attach { name, size });
+            self.attached_prefs(shared, overlaid);
+        }
+    }
+
+    /// The notices of the session that are the pane's alone.
+    pub(super) fn notice(&mut self, shared: &mut Shared, place: &Place, notice: Notice) {
+        match notice {
+            // Rows of the screen shown, on it.
+            Notice::Rows(rows) => {
+                let Some(mut screen) = self.screen.take() else { return };
+                if screen.apply(rows) {
+                    self.screen_came(shared, place, screen);
+                }
+            }
+            Notice::Screen(screen) => self.screen_came(shared, place, screen),
+            Notice::Clipboard(text) => shared.set_clipboard(text),
+            Notice::Found(matches) => {
+                if let Some(find) = &mut self.find {
+                    find.matches = matches;
+                    find.current = 0;
+                    self.show_found(shared, place);
+                    shared.changed();
+                }
+            }
+            Notice::History(commands) => {
+                if let Some(h) = &mut self.history {
+                    h.selected = h.selected.min(commands.len().saturating_sub(1));
+                    h.commands = commands;
+                    h.heard = true;
+                    shared.changed();
+                }
+            }
+            Notice::Prompts(prompts) => {
+                self.prompt_lines.clone_from(&prompts);
+                self.jump_to_prompt(shared, place, prompts);
+                shared.changed();
+            }
+            Notice::CommandOutput(text) => self.output_came(shared, text),
+            Notice::TextRows(rows) => self.select_rows_came(shared, rows),
+            Notice::Peek { name, screen } if self.scrollback_asked && name == self.name => {
+                self.scrollback_asked = false;
+                if let Some(screen) = screen {
+                    let mut lines = screen.text();
+                    while lines.last().is_some_and(String::is_empty) {
+                        lines.pop();
+                    }
+                    shared.open_text(&self.name, &(lines.join("\n") + "\n"));
+                }
+            }
+            Notice::Image { id, version, width, height, rgba } => {
+                if self.pictures.arrived(id, picture::Picture { version, width, height, rgba: rgba.into() }) {
+                    shared.changed();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn screen_came(&mut self, shared: &mut Shared, place: &Place, screen: Screen) {
+        (self.link_under, self.link_cell, self.hints) = (None, None, None);
+        // New output moved what is selected up with the rows.
+        if let Some(select) = self.select.as_mut().filter(|_| screen.scrolled > 0) {
+            select.cursor.0 += screen.scrolled;
+            if let Some((anchor, _)) = &mut select.anchor {
+                anchor.0 += screen.scrolled;
+            }
+        }
+        // Output arrived while looking back: the daemon kept the view still by looking further
+        // up, and the scroller follows.
+        // (A screen answering an older place the pane has since scrolled from is no new output.)
+        if self.offset > 0 && screen.scrolled > 0 {
+            self.scroller.px += screen.scrolled as f64 * shared.fonts.cell_height as f64;
+            self.offset += screen.scrolled;
+            self.unseen = true;
+        }
+        for id in self.pictures.screen(&screen) {
+            self.send(Request::Image { id });
+        }
+        let cursor = (screen.cursor.visible && screen.offset == 0).then_some(screen.cursor.col as usize);
+        self.screen = Some(screen);
+        if let Some(col) = cursor.filter(|_| std::mem::take(&mut self.follow_cursor)) {
+            self.show_col(shared, place, col);
+        }
+        shared.changed();
+    }
+
+    /// A command's output, come from the daemon, goes where it was asked for.
+    fn output_came(&mut self, shared: &mut Shared, text: String) {
+        match std::mem::take(&mut self.output_to) {
+            OutputTo::Clipboard => shared.set_clipboard(text),
+            OutputTo::ClipboardUnder(command) => shared.set_clipboard(format!("$ {command}\n{text}")),
+            OutputTo::File => shared.open_text(&self.name, &text),
+        }
+    }
+
+    /// Every TICK: the scrollbar's prompts kept up while it shows, the history while it is shown,
+    /// and the bars let go after they lingered.
+    pub(super) fn tick(&mut self, shared: &mut Shared, place: &Place) {
+        if self.scrollbar(shared, place).is_some() {
+            self.send(Request::Prompts);
+        }
+        if self.history.is_some() {
+            self.send(Request::History);
+        }
+        if self.along_until.is_some_and(|t| t <= Instant::now()) {
+            self.along_until = None;
+            shared.changed();
+        }
+        if self.bar_until.is_some_and(|t| t <= Instant::now()) {
+            self.bar_until = None;
+            shared.changed();
+        }
+    }
+
+    /// Moves what moves by itself (the scrollers sliding on, the page settling) on to `now`.
+    pub(super) fn animate(&mut self, shared: &mut Shared, place: &Place, now: Instant) {
+        if self.scroller.is_moving() {
+            self.scroller.step(self.max_scroll(shared), now);
+            self.follow_scroll(shared, place);
+            shared.dirty = true;
+        }
+        if self.hscroll.is_moving() {
+            self.hscroll.step(self.max_hscroll(shared, place), now);
+            shared.dirty = true;
+        }
+        if self.panner.iter().any(scroll::Scroller::is_moving) {
+            let range = self.pan_range(place);
+            for (p, max) in self.panner.iter_mut().zip(range) {
+                p.step(max, now);
+            }
+            self.pan = (-self.panner[0].px as f32, -self.panner[1].px as f32);
+            shared.dirty = true;
+        }
+    }
+
+    /// Whether something moves by itself, wanting frames until it stops.
+    pub(super) fn moving(&self) -> bool {
+        self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(scroll::Scroller::is_moving)
+    }
+
+    pub(super) fn max_scroll(&self, shared: &Shared) -> f64 {
+        self.screen.as_ref().map_or(0.0, |s| s.history as f64 * shared.fonts.cell_height as f64)
+    }
+
+    /// How far the view can be moved along: long lines are shown whole and are wider than it.
+    pub(super) fn max_hscroll(&self, shared: &Shared, place: &Place) -> f64 {
+        let Some(screen) = self.screen.as_ref().filter(|s| self.unwrap && !s.modes.alt_screen && !place.overlaid) else { return 0.0 };
+        (screen.cols as f64 * shared.fonts.cell_width as f64 - place.width).max(0.0)
+    }
+
+    /// Keeps the zoomed page over the whole pane.
+    pub(super) fn clamp_pan(&mut self, place: &Place) {
+        let (w, h) = place.buffer;
+        let (z, w) = (self.zoom, w as f32 - place.left);
+        self.pan = ((self.pan.0).clamp(w * (1.0 - z), 0.0), (self.pan.1).clamp(h as f32 * (1.0 - z), 0.0));
+    }
+
+    /// How far the zoomed page can move, across and down, buffer pixels.
+    pub(super) fn pan_range(&self, place: &Place) -> [f64; 2] {
+        let (w, h) = place.buffer;
+        let z = self.zoom as f64 - 1.0;
+        [(w as f64 - place.left as f64) * z, h as f64 * z]
+    }
+
+    /// After a pinch: back to none when nearly none, else the font at the zoom for sharp glyphs.
+    pub(super) fn zoom_settled(&mut self, shared: &mut Shared) {
+        if self.zoom < 1.05 {
+            self.zoom = 1.0;
+            self.pan = (0.0, 0.0);
+        }
+        self.panner.iter_mut().for_each(scroll::Scroller::reset);
+        self.sharp = self.zoom != 1.0;
+        shared.changed();
+    }
+
+    /// Whether the program takes pasted text in brackets.
+    pub(super) fn bracketed(&self) -> bool {
+        self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste)
+    }
+
+    /// The selection's text onto the clipboard.
+    pub(super) fn copy_selection(&self, shared: &mut Shared) {
+        let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };
+        shared.set_clipboard(sel.text(screen));
+    }
+
+    /// A selection made: it is the primary selection, for a middle click to paste.
+    pub(super) fn selected(&self, shared: &mut Shared) {
+        let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };
+        shared.set_primary(sel.text(screen));
+    }
+}

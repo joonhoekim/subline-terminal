@@ -5,7 +5,7 @@ use super::*;
 
 /// A place in the session's text: the row, counted up from the bottom of its screen, and the
 /// column.
-type Place = (usize, usize);
+type Mark = (usize, usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Span {
@@ -15,9 +15,9 @@ pub(super) enum Span {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Select {
-    pub(super) cursor: Place,
+    pub(super) cursor: Mark,
     /// Where selecting began, and whether by characters or whole lines.
-    pub(super) anchor: Option<(Place, Span)>,
+    pub(super) anchor: Option<(Mark, Span)>,
 }
 
 /// What is copied once the rows asked for come: the columns the first and the last row are cut
@@ -67,19 +67,36 @@ pub(super) fn selected_text(rows: &[(String, bool)], cut: Cut) -> String {
 }
 
 impl View {
-    /// Selecting with the keys begins, at the terminal's cursor when it is shown, or ends.
+    /// Selecting with the keys begins in the focused pane, or ends.
     pub(super) fn toggle_select(&mut self) {
+        let live = self.browse.is_none() && self.picker.is_none();
+        let (pane, shared) = self.parts();
+        pane.toggle_select(shared, live);
+    }
+
+    /// A key while selecting with the keys.
+    pub(super) fn select_key(&mut self, event: &Key) {
+        let (place, ctrl) = (self.place(), self.modifiers.ctrl);
+        let (pane, shared) = self.parts();
+        pane.select_key(shared, &place, event, ctrl);
+    }
+}
+
+impl Pane {
+    /// Selecting with the keys begins, at the terminal's cursor when it is shown, or ends; it
+    /// begins only on the session's own screen (`live`).
+    pub(super) fn toggle_select(&mut self, shared: &mut Shared, live: bool) {
         if self.select.take().is_some() || self.unwrap {
-            return self.changed();
+            return shared.changed();
         }
-        let Some(screen) = self.screen.as_ref().filter(|_| self.browse.is_none() && self.picker.is_none()) else { return };
+        let Some(screen) = self.screen.as_ref().filter(|_| live) else { return };
         let rows = screen.rows as usize;
         let row =
             if screen.offset == 0 && screen.cursor.visible { screen.cursor.row as usize } else { screen.above as usize + (rows - screen.above as usize) / 2 };
         let col = if screen.offset == 0 && screen.cursor.visible { screen.cursor.col as usize } else { 0 };
         self.selection = None;
         self.select = Some(Select { cursor: (screen.offset + rows - 1 - row.min(rows - 1), col), anchor: None });
-        self.changed();
+        shared.changed();
     }
 
     /// The screen's row a place is on, when it is on the screen.
@@ -109,8 +126,8 @@ impl View {
     }
 
     /// The view scrolled, no further than it must, so that row `up` is on it.
-    fn select_show(&mut self, up: usize) {
-        let covered = self.covered_rows();
+    fn select_show(&mut self, shared: &Shared, place: &Place, up: usize) {
+        let covered = place.covered;
         let Some(screen) = &self.screen else { return };
         let rows = (screen.rows - screen.above) as usize;
         let offset = if up < self.offset + covered {
@@ -121,12 +138,12 @@ impl View {
             return;
         };
         let offset = offset.min(screen.history);
-        self.scroller.jump(offset as f64 * self.fonts.cell_height as f64 - self.scroller.px, self.max_scroll());
-        self.follow_scroll();
+        self.scroller.jump(offset as f64 * shared.fonts.cell_height as f64 - self.scroller.px, self.max_scroll(shared));
+        self.follow_scroll(shared, place);
     }
 
     /// A key while selecting: a movement, a selection begun or turned round, the copy, or the end.
-    pub(super) fn select_key(&mut self, event: &Key) {
+    fn select_key(&mut self, shared: &mut Shared, place: &Place, event: &Key, ctrl: bool) {
         if event.keysym.is_modifier_key() {
             return;
         }
@@ -138,7 +155,6 @@ impl View {
         let row = Self::select_row(screen, up);
         let cell = |row: usize, col: usize| screen.cells.get(row * cols + col).map_or(' ', |c| if c.c == '\0' { ' ' } else { c.c });
         let last_col = |row: usize| (0..cols).rev().find(|&c| !cell(row, c).is_whitespace()).unwrap_or(0);
-        let ctrl = self.modifiers.ctrl;
         let typed = event.utf8.as_deref().filter(|_| !ctrl).unwrap_or("");
         let mut ends = false;
         match (event.keysym, typed) {
@@ -210,15 +226,15 @@ impl View {
         if !ends {
             let up = select.cursor.0;
             self.select = Some(select);
-            self.select_show(up);
+            self.select_show(shared, place, up);
         }
-        self.changed();
+        shared.changed();
     }
 
     /// The rows asked for when the selection was copied came.
-    pub(super) fn select_rows_came(&mut self, rows: Vec<(String, bool)>) {
+    pub(super) fn select_rows_came(&mut self, shared: &mut Shared, rows: Vec<(String, bool)>) {
         if let Some(cut) = self.select_cut.take() {
-            self.set_clipboard(selected_text(&rows, cut));
+            shared.set_clipboard(selected_text(&rows, cut));
         }
     }
 }

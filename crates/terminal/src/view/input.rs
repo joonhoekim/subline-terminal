@@ -11,31 +11,31 @@ impl View {
         if self.menu.take().is_some() {
             self.changed();
         }
-        if self.pending_paste.is_some() && event.keysym.is_modifier_key() {
+        if self.pane().pending_paste.is_some() && event.keysym.is_modifier_key() {
             return;
         }
-        if let Some(text) = self.pending_paste.take() {
+        if let Some(text) = self.pane_mut().pending_paste.take() {
             if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
-                self.paste_now(text);
+                self.paste_now(self.focus, text);
             }
             return self.changed();
         }
-        if self.hints.is_some() && event.keysym.is_modifier_key() {
+        if self.pane().hints.is_some() && event.keysym.is_modifier_key() {
             return;
         }
-        if let Some(mut hints) = self.hints.take() {
+        if let Some(mut hints) = self.pane_mut().hints.take() {
             let text = event.utf8.as_deref().filter(|t| !self.modifiers.ctrl && !self.modifiers.alt && t.chars().all(char::is_alphabetic) && !t.is_empty());
             match text.map(|t| hints.typed(t)) {
-                Some(crate::hints::Typed::More) => self.hints = Some(hints),
+                Some(crate::hints::Typed::More) => self.pane_mut().hints = Some(hints),
                 Some(crate::hints::Typed::Picked(links::Spot::Link(link), false)) => self.open_link(&link),
-                Some(crate::hints::Typed::Picked(links::Spot::Link(link), true)) => self.set_clipboard(link.target),
-                Some(crate::hints::Typed::Picked(links::Spot::Hash(hash, _), _)) => self.set_clipboard(hash),
+                Some(crate::hints::Typed::Picked(links::Spot::Link(link), true)) => self.shared.set_clipboard(link.target),
+                Some(crate::hints::Typed::Picked(links::Spot::Hash(hash, _), _)) => self.shared.set_clipboard(hash),
                 Some(crate::hints::Typed::Nothing) | None => {}
             }
             return self.changed();
         }
         let action = self.action(event.keysym);
-        if self.select.is_some() {
+        if self.pane().select.is_some() {
             return match action {
                 Some(action @ (bindings::Action::SelectMode | bindings::Action::FontBigger | bindings::Action::FontSmaller | bindings::Action::FontReset)) => {
                     self.perform(action);
@@ -49,20 +49,20 @@ impl View {
         if self.commands.is_some() {
             return self.palette_key(event, action);
         }
-        if self.history.is_some() {
+        if self.pane().history.is_some() {
             return self.history_key(event, action);
         }
         if self.side_focus && self.side_shown() > 0 {
             return self.side_key(event, action);
         }
         // An ended session takes no keys: Enter clears it away.
-        if self.ended.is_some() && action.is_none() {
+        if self.pane().ended.is_some() && action.is_none() {
             if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
                 self.dismiss();
             }
             return;
         }
-        if self.find.is_some() && action != Some(bindings::Action::Find) {
+        if self.pane().find.is_some() && action != Some(bindings::Action::Find) {
             if let Some(action) = action
                 && self.perform(action)
             {
@@ -84,14 +84,14 @@ impl View {
         if self.picker.as_ref().is_some_and(picker::Picker::recording) {
             return None;
         }
-        self.config.keys.action(sym, &self.modifiers)
+        self.shared.config.keys.action(sym, &self.modifiers)
     }
 
     /// Whether `sym` with `m` held is one of the terminal's own keys here, or the settings await
     /// it: the window keeps the others for the system.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn takes_key(&self, sym: Keysym, m: &Modifiers) -> bool {
-        self.picker.as_ref().is_some_and(picker::Picker::recording) || self.config.keys.action(sym, m).is_some()
+        self.picker.as_ref().is_some_and(picker::Picker::recording) || self.shared.config.keys.action(sym, m).is_some()
     }
 
     /// A key on the overlay: the terminal's keys that make sense over it, the overlay's own
@@ -124,60 +124,75 @@ impl View {
     /// Does what a key of the terminal's own asks; false leaves the key to the program.
     pub(super) fn perform(&mut self, action: bindings::Action) -> bool {
         use bindings::Action;
-        let alt_screen = self.screen.as_ref().is_some_and(|s| s.modes.alt_screen);
+        let alt_screen = self.pane().screen.as_ref().is_some_and(|s| s.modes.alt_screen);
         match action {
-            Action::Copy => self.copy_selection(),
+            Action::Copy => {
+                let (pane, shared) = self.parts();
+                pane.copy_selection(shared);
+            }
             Action::Paste => self.paste_clipboard(),
             Action::FontBigger => self.set_font_size(self.font_size + FONT_STEP),
             Action::FontSmaller => self.set_font_size(self.font_size - FONT_STEP),
-            Action::FontReset => self.set_font_size(self.config.size),
+            Action::FontReset => self.set_font_size(self.shared.config.size),
             // In the session's folder, once the daemon tells it.
-            Action::NewWindow => self.send(Request::Cwd),
+            Action::NewWindow => self.pane_mut().send(Request::Cwd),
             Action::Palette => self.open_palette(),
             Action::History => self.open_history(),
             Action::Find => {
-                self.find = match self.find.take() {
+                let pane = self.pane_mut();
+                pane.find = match pane.find.take() {
                     Some(_) => None,
                     None => Some(find::Find::default()),
                 };
                 self.changed();
             }
             Action::PreviousCommand | Action::NextCommand => {
-                self.pending_jump = Some(action == Action::PreviousCommand);
-                self.send(Request::Prompts);
+                let pane = self.pane_mut();
+                pane.pending_jump = Some(action == Action::PreviousCommand);
+                pane.send(Request::Prompts);
             }
-            Action::ToggleWrap => self.set_unwrap(!self.unwrap),
+            Action::ToggleWrap => {
+                let unwrap = !self.pane().unwrap;
+                self.set_unwrap(unwrap);
+            }
             Action::CopyOutput | Action::OpenOutput => {
-                self.output_to = if action == Action::OpenOutput { OutputTo::File } else { OutputTo::Clipboard };
-                let below = self.offset;
-                self.send(Request::CommandOutput { below });
+                let pane = self.pane_mut();
+                pane.output_to = if action == Action::OpenOutput { OutputTo::File } else { OutputTo::Clipboard };
+                let below = pane.offset;
+                pane.send(Request::CommandOutput { below });
             }
             Action::SelectMode => self.toggle_select(),
             Action::Hints => {
-                let Some(screen) = self.screen.as_ref().filter(|_| self.browse.is_none()) else { return true };
+                let ground = self.ground();
+                let browsing = self.browse.is_some();
+                let pane = self.pane_mut();
+                let Some(screen) = pane.screen.as_ref().filter(|_| !browsing) else { return true };
                 let known = std::cell::RefCell::new(std::collections::HashMap::new());
                 let exists = |path: &std::path::Path| *known.borrow_mut().entry(path.to_owned()).or_insert_with(|| path.exists());
-                let hints = crate::hints::Hints::of(links::spots(screen, &self.ground(), &exists));
-                self.hints = (!hints.hints.is_empty()).then_some(hints);
+                let hints = crate::hints::Hints::of(links::spots(screen, &ground, &exists));
+                pane.hints = (!hints.hints.is_empty()).then_some(hints);
                 self.changed();
             }
             Action::OpenScrollback => {
-                if let Some(screen) = &self.screen {
-                    self.scrollback_asked = true;
+                let pane = self.pane_mut();
+                if let Some(screen) = &pane.screen {
                     let rows = (screen.history + screen.rows as usize).min(u16::MAX as usize) as u16;
-                    self.send(Request::Peek { name: self.name.clone(), offset: 0, rows });
+                    pane.scrollback_asked = true;
+                    let name = pane.name.clone();
+                    pane.send(Request::Peek { name, offset: 0, rows });
                 }
             }
             Action::PickSession | Action::Sessions => self.side_focus(),
             Action::Sidebar => self.toggle_expanded(),
             Action::NextSession => self.step_session(1),
             Action::NextWaiting => {
-                if let Some(name) = self.list.waiting_after(&self.name) {
+                if let Some(name) = self.list.waiting_after(&self.pane().name) {
                     self.choose(picker::Choice::Attach(name));
                 }
             }
             Action::LastSession => {
-                if let Some(name) = self.last.clone().filter(|n| *n != self.name && self.list.running().contains(n)) {
+                let pane = self.pane();
+                if let Some(name) = pane.last.clone().filter(|n| *n != pane.name && self.list.running().contains(n)) {
                     self.choose(picker::Choice::Attach(name));
                 }
             }
@@ -190,27 +205,30 @@ impl View {
             Action::NewSession => self.choose(picker::Choice::New(None)),
             Action::CloseWindow => self.close(),
             Action::RenameSession => {
-                let name = self.name.clone();
+                let name = self.pane().name.clone();
                 self.side_focus();
                 self.list.rename(&name);
                 self.changed();
             }
-            Action::EndSession if self.ended.is_some() => self.dismiss(),
+            Action::EndSession if self.pane().ended.is_some() => self.dismiss(),
             // The list asks, as when its own key is pressed on the session: the second ends it.
             Action::EndSession => {
-                let name = self.name.clone();
+                let name = self.pane().name.clone();
                 self.side_focus();
                 self.list.ask_end(&name);
                 self.changed();
             }
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
             Action::ScrollPageUp | Action::ScrollPageDown => {
-                let page = self.screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
+                let page = self.pane().screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
                 self.scroll(if action == Action::ScrollPageUp { -page } else { page }, self.pointer_at);
             }
             Action::ScrollTop => {
-                self.scroller.jump(self.max_scroll(), self.max_scroll());
-                self.follow_scroll();
+                let place = self.place();
+                let (pane, shared) = self.parts();
+                let max = pane.max_scroll(shared);
+                pane.scroller.jump(max, max);
+                pane.follow_scroll(shared, &place);
                 self.changed();
             }
             Action::ScrollBottom => self.go_to_bottom(),
@@ -221,7 +239,7 @@ impl View {
             | Action::DeleteToLineStart
             | Action::DeleteToLineEnd
             | Action::DeleteWordForward
-                if self.find.is_some() =>
+                if self.pane().find.is_some() =>
             {
                 return false;
             }
@@ -233,17 +251,19 @@ impl View {
             Action::DeleteToLineEnd => self.send_key(Keysym::k, Some("\x0b"), Modifiers { ctrl: true, ..Modifiers::default() }),
             Action::DeleteWordForward => self.send_key(Keysym::d, Some("d"), Modifiers { alt: true, ..Modifiers::default() }),
             Action::ClearHistory => {
-                self.send(Request::ClearHistory);
-                self.selection = None;
+                let pane = self.pane_mut();
+                pane.send(Request::ClearHistory);
+                pane.selection = None;
                 self.go_to_bottom();
             }
             Action::SelectAll => {
-                if let Some(s) = &self.screen {
+                let (pane, shared) = self.parts();
+                if let Some(s) = &pane.screen {
                     let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);
                     all.head = (s.rows as usize - 1, s.cols as usize - 1);
-                    self.selection = Some(all);
-                    self.selected();
-                    self.changed();
+                    pane.selection = Some(all);
+                    pane.selected(shared);
+                    shared.changed();
                 }
             }
             Action::OpenConfig => self.open_settings(),
@@ -253,19 +273,19 @@ impl View {
 
     /// `sym` sent to the program as if pressed with `m`, whatever is held.
     fn send_key(&mut self, sym: Keysym, text: Option<&str>, m: Modifiers) {
-        let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
+        let modes = self.pane().screen.as_ref().map(|s| s.modes).unwrap_or_default();
         if let Some(bytes) = keys::encode_event(sym, text, &m, &modes, keys::Kind::Press) {
             self.typed(bytes);
         }
     }
 
     pub(super) fn key_as(&mut self, event: &Key, kind: keys::Kind) {
-        let modes = self.screen.as_ref().map(|s| s.modes).unwrap_or_default();
+        let modes = self.pane().screen.as_ref().map(|s| s.modes).unwrap_or_default();
         let Some(bytes) = keys::encode_event(event.keysym, event.utf8.as_deref(), &self.modifiers, &modes, kind) else {
             return;
         };
         if kind == keys::Kind::Release {
-            self.send(Request::Input(bytes));
+            self.pane_mut().send(Request::Input(bytes));
         } else {
             self.typed(bytes);
         }
@@ -282,17 +302,25 @@ impl View {
     pub fn focus(&mut self, on: bool) {
         self.focused = on;
         self.blink_on = true;
-        if !self.name.is_empty() {
-            self.send(Request::Focus(on));
+        let pane = self.pane_mut();
+        if !pane.name.is_empty() {
+            pane.send(Request::Focus(on));
         }
         self.changed();
     }
 
-    /// What was typed goes to the session, and the window back to the live screen.
+    /// What was typed goes to the focused pane's session, and it back to the live screen.
     pub fn typed(&mut self, bytes: Vec<u8>) {
-        self.selection = None;
+        self.typed_to(self.focus, bytes);
+    }
+
+    /// What was typed goes to what has the keys: an overlay, else pane `id`'s session.
+    fn typed_to(&mut self, id: PaneId, bytes: Vec<u8>) {
         self.blink_on = true;
-        self.follow_cursor = self.unwrap;
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.selection = None;
+            pane.follow_cursor = pane.unwrap;
+        }
         if let Some(picker) = &mut self.picker {
             if let Some(choice) = picker.typed(&String::from_utf8_lossy(&bytes)) {
                 self.choose(choice);
@@ -311,56 +339,58 @@ impl View {
             self.follow_browse();
             return self.changed();
         }
-        if let Some(find) = &mut self.find {
+        let place = self.place();
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        if let Some(find) = &mut pane.find {
             find.query.push_str(&String::from_utf8_lossy(&bytes));
             let query = find.query.clone();
-            return self.send(Request::Find { query });
+            return pane.send(Request::Find { query });
         }
-        if self.offset != 0 || self.scroller.px != 0.0 {
-            self.scroller.reset();
-            self.follow_scroll();
-        }
-        self.send(Request::Input(bytes));
+        pane.back_to_live(&self.shared, &place);
+        pane.send(Request::Input(bytes));
     }
 
     pub(super) fn paste_clipboard(&mut self) {
-        self.pasting_primary = false;
-        self.out.push(Effect::Paste(Selection::Clipboard));
+        self.paste_to = Some((self.focus, Selection::Clipboard));
+        self.shared.out.push(Effect::Paste(Selection::Clipboard));
     }
 
     pub(super) fn paste_primary(&mut self) {
-        self.pasting_primary = true;
-        self.out.push(Effect::Paste(Selection::Primary));
+        self.paste_to = Some((self.focus, Selection::Primary));
+        self.shared.out.push(Effect::Paste(Selection::Primary));
     }
 
-    fn pastes_to_session(&self) -> bool {
-        self.picker.is_none() && self.find.is_none() && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0)
+    fn pastes_to_session(&self, id: PaneId) -> bool {
+        let finding = self.panes.get(&id).is_some_and(|p| p.find.is_some());
+        self.picker.is_none() && !finding && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0)
     }
 
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
     /// asked for them. Control characters but the tab and the line's end are dropped: an
     /// escape would end the brackets early or be a key the text never meant. Text of many
     /// lines going to the session waits to be asked about as the settings say
-    /// (`paste.confirm`); a middle click's does not.
+    /// (`paste.confirm`); a middle click's does not. It goes to the pane it was asked for in.
     pub fn paste(&mut self, text: String) {
+        let (id, from) = self.paste_to.take().unwrap_or((self.focus, Selection::Clipboard));
         let text: String = text.replace("\r\n", "\r").replace('\n', "\r").chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\r')).collect();
-        let to_session = self.pastes_to_session();
-        let bracketed = to_session && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
-        let asks = match self.config.paste_confirm.as_str() {
+        let to_session = self.pastes_to_session(id);
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let bracketed = to_session && pane.bracketed();
+        let asks = match self.shared.config.paste_confirm.as_str() {
             "never" => false,
             "multiline" => true,
             _ => !bracketed,
         };
-        if to_session && asks && !self.pasting_primary && text.contains('\r') {
-            self.pending_paste = Some(text);
+        if to_session && asks && from != Selection::Primary && text.contains('\r') {
+            pane.pending_paste = Some(text);
             return self.changed();
         }
-        self.paste_now(text);
+        self.paste_now(id, text);
     }
 
-    pub(super) fn paste_now(&mut self, text: String) {
-        let bracketed = self.pastes_to_session() && self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
+    pub(super) fn paste_now(&mut self, id: PaneId, text: String) {
+        let bracketed = self.pastes_to_session(id) && self.panes.get(&id).is_some_and(Pane::bracketed);
         let bytes = if bracketed { format!("\x1b[200~{text}\x1b[201~") } else { text };
-        self.typed(bytes.into_bytes());
+        self.typed_to(id, bytes.into_bytes());
     }
 }

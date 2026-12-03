@@ -3,43 +3,42 @@
 use super::*;
 
 impl View {
-    /// Keeps the zoomed page over the whole window.
+    /// Keeps the focused pane's zoomed page over the whole pane.
     pub(super) fn clamp_pan(&mut self) {
-        let (w, h) = self.buffer_size();
-        let (z, w) = (self.zoom, w as f32 - self.pane_left());
-        self.pan = ((self.pan.0).clamp(w * (1.0 - z), 0.0), (self.pan.1).clamp(h as f32 * (1.0 - z), 0.0));
+        let place = self.place();
+        self.pane_mut().clamp_pan(&place);
     }
 
-    /// How far the zoomed page can move, across and down, buffer pixels.
+    /// How far the focused pane's zoomed page can move, across and down, buffer pixels.
     pub(super) fn pan_range(&self) -> [f64; 2] {
-        let (w, h) = self.buffer_size();
-        let z = self.zoom as f64 - 1.0;
-        [(w as f64 - self.pane_left() as f64) * z, h as f64 * z]
+        self.pane().pan_range(&self.place())
     }
 
     fn pinch_moved(&mut self) {
         let Some(p) = &self.pinch else { return };
-        let (s, left) = (self.scale, self.pane_left() as f64);
+        let (s, left) = (self.shared.scale, self.pane_left() as f64);
         let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s - left, (p.at[0].1 + p.at[1].1) / 2.0 * s);
         let distance = ((p.at[0].0 - p.at[1].0).hypot(p.at[0].1 - p.at[1].1)).max(1.0);
         let z = (p.zoom as f64 * distance / p.distance).clamp(1.0, MAX_ZOOM as f64);
         // The point of the page under the fingers' middle when they began stays under it.
         let page = ((p.middle.0 * s - left - p.pan.0 as f64) / p.zoom as f64, (p.middle.1 * s - p.pan.1 as f64) / p.zoom as f64);
-        self.zoom = z as f32;
-        self.pan = ((middle.0 - page.0 * z) as f32, (middle.1 - page.1 * z) as f32);
+        let pane = self.pane_mut();
+        pane.zoom = z as f32;
+        pane.pan = ((middle.0 - page.0 * z) as f32, (middle.1 - page.1 * z) as f32);
         self.clamp_pan();
         self.changed();
     }
 
     /// After a pinch: back to none when nearly none, else the font at the zoom for sharp glyphs.
     fn zoom_settled(&mut self) {
-        if self.zoom < 1.05 {
-            self.zoom = 1.0;
-            self.pan = (0.0, 0.0);
-        }
-        self.panner.iter_mut().for_each(scroll::Scroller::reset);
-        self.sharp = self.zoom != 1.0;
-        self.changed();
+        let (pane, shared) = self.parts();
+        pane.zoom_settled(shared);
+    }
+
+    /// The focused pane's zoom back to none.
+    fn unzoom(&mut self) {
+        self.pane_mut().zoom = 1.0;
+        self.zoom_settled();
     }
 
     /// A finger down at a surface point.
@@ -48,7 +47,9 @@ impl View {
         if let Some(f) = &self.finger {
             if self.pinch.is_none() && self.picker.is_none() && !on_side {
                 self.begin_pinch([f.id, id], [f.last, position]);
-                self.selecting_with_pointer = false;
+                if matches!(self.grab, Some(Grab::Select(_))) {
+                    self.grab = None;
+                }
             }
             return;
         }
@@ -67,7 +68,7 @@ impl View {
         if self.commands.is_some() {
             return self.palette_press(position);
         }
-        if self.history.is_some() {
+        if self.pane().history.is_some() {
             return self.history_press(position);
         }
         if (self.picker.is_none() && self.edge_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
@@ -76,7 +77,7 @@ impl View {
         }
         let hold = (self.picker.is_none() && (self.side_cell(position).is_none() || self.side_session(position))).then(|| {
             self.holds += 1;
-            self.out.push(Effect::Hold { id, hold: self.holds, after: HOLD });
+            self.shared.out.push(Effect::Hold { id, hold: self.holds, after: HOLD });
             self.holds
         });
         self.finger = Some(Finger::new(id, position, false, hold));
@@ -118,12 +119,15 @@ impl View {
             return self.menu_do(press);
         }
         let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
-        if self.edge_drag {
-            return self.edge_done();
+        match self.grab {
+            Some(Grab::Edge) => return self.edge_done(),
+            Some(Grab::Bar(..) | Grab::Along(..)) => {
+                self.grab = None;
+                return self.changed();
+            }
+            _ => {}
         }
-        if self.bar_drag.take().is_some() || self.along_drag.take().is_some() {
-            return self.changed();
-        }
+        let (t, zoomed) = (time as f64 / 1000.0, self.pane().zoom != 1.0);
         if finger.selecting {
             // Let go: the menu, with the link when it was held on one and not moved.
             let link = self.link_at(finger.start).filter(|_| !finger.moved);
@@ -131,35 +135,35 @@ impl View {
             self.show_menu(if finger.moved { finger.last } else { finger.start }, link);
         } else if finger.moved && (self.picker.is_some() || self.side_cell(finger.start).is_some()) {
             self.changed();
-        } else if finger.moved && self.zoom != 1.0 {
+        } else if finger.moved && zoomed {
             let now = std::time::Instant::now();
-            self.panner.iter_mut().for_each(|p| p.release(time as f64 / 1000.0, now));
+            let pane = self.pane_mut();
+            pane.panner.iter_mut().for_each(|p| p.release(t, now));
             if finger.into_history {
                 // The slide goes on in the history, the page held at its edge.
-                self.panner[1].reset();
-                self.panner[1].px = -self.pan.1 as f64;
+                pane.panner[1].reset();
+                pane.panner[1].px = -pane.pan.1 as f64;
             }
             if finger.into_along {
-                self.panner[0].reset();
-                self.panner[0].px = -self.pan.0 as f64;
+                pane.panner[0].reset();
+                pane.panner[0].px = -pane.pan.0 as f64;
             }
-            self.scroller.release(time as f64 / 1000.0, now);
-            self.hscroll.release(time as f64 / 1000.0, now);
+            pane.scroller.release(t, now);
+            pane.hscroll.release(t, now);
             self.changed();
         } else if finger.moved && finger.sideways == Some(true) {
-            self.hscroll.release(time as f64 / 1000.0, std::time::Instant::now());
+            self.pane_mut().hscroll.release(t, std::time::Instant::now());
             self.changed();
         } else if finger.moved {
-            self.scroller.release(time as f64 / 1000.0, std::time::Instant::now());
+            self.pane_mut().scroller.release(t, std::time::Instant::now());
             self.changed();
         } else {
-            if self.selection.take().is_some() {
+            if self.pane_mut().selection.take().is_some() {
                 self.changed();
             }
             let now = std::time::Instant::now();
-            if self.zoom != 1.0 && self.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
-                self.zoom = 1.0;
-                self.zoom_settled();
+            if zoomed && self.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
+                self.unzoom();
                 self.last_tap = None;
                 return;
             }
@@ -167,7 +171,7 @@ impl View {
             if self.picker.is_none()
                 && self.side_cell(finger.start).is_none()
                 && !self.on_badge(finger.start)
-                && self.screen.as_ref().is_some_and(|s| s.modes.mouse)
+                && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
                 && self.report(mouse::Button::Left, mouse::Event::Press, finger.start)
             {
                 self.report(mouse::Button::Left, mouse::Event::Release, finger.start);
@@ -186,14 +190,13 @@ impl View {
             }
             return;
         }
-        if self.edge_drag && self.finger.as_ref().is_some_and(|f| f.id == id) {
-            return self.edge_drag_to(position);
-        }
-        if self.bar_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
-            return self.bar_drag_to(position.1);
-        }
-        if self.along_drag.is_some() && self.finger.as_ref().is_some_and(|f| f.id == id) {
-            return self.along_drag_to(position.0);
+        if self.finger.as_ref().is_some_and(|f| f.id == id) {
+            match self.grab {
+                Some(Grab::Edge) => return self.edge_drag_to(position),
+                Some(Grab::Bar(..)) => return self.bar_drag_to(position.1),
+                Some(Grab::Along(..)) => return self.along_drag_to(position.0),
+                _ => {}
+            }
         }
         if self.pressed.is_some() && self.target_at(position) != self.pressed {
             self.set_hover(self.hover, None);
@@ -221,35 +224,39 @@ impl View {
         if self.picker.is_some() {
             return;
         }
-        if self.zoom != 1.0 {
+        if self.panes[&self.focus].zoom != 1.0 {
             return self.pan_drag((dx, dy), time);
         }
         let sideways = *f.sideways.get_or_insert_with(|| hmax > 0.0 && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
+        let (s, t) = (self.shared.scale, time as f64 / 1000.0);
         if sideways {
             // Along the long lines, as the finger first went: following it, sliding on.
-            self.hscroll.drag(-dx * self.scale, hmax, time as f64 / 1000.0);
+            self.pane_mut().hscroll.drag(-dx * s, hmax, t);
             self.changed();
             return;
         }
-        if self.screen.as_ref().is_some_and(|s| s.modes.alt_screen || s.modes.mouse) {
-            self.scroll(-dy / (self.fonts.cell_height as f64 / self.scale), position);
+        if self.pane().screen.as_ref().is_some_and(|s| s.modes.alt_screen || s.modes.mouse) {
+            self.scroll(-dy / (self.shared.fonts.cell_height as f64 / s), position);
             return;
         }
         // Pulling the page down shows what was above, as on paper.
-        self.scroller.drag(dy * self.scale, self.max_scroll(), time as f64 / 1000.0);
-        self.follow_scroll();
-        self.changed();
+        let place = self.place();
+        let (pane, shared) = self.parts();
+        pane.scroller.drag(dy * s, pane.max_scroll(shared), t);
+        pane.follow_scroll(shared, &place);
+        shared.changed();
     }
 
     /// Zoomed in, a finger moves the page about, as it scrolls: past the sides it gives, and
     /// let go it slides on. Past the top or bottom the history goes on scrolling, when there is
     /// one; past a side, along the long lines.
     fn pan_drag(&mut self, (dx, dy): (f64, f64), time: u32) {
-        let (s, t, range, hmax) = (self.scale, time as f64 / 1000.0, self.pan_range(), self.max_hscroll());
-        let pan = [self.pan.0 as f64, self.pan.1 as f64];
-        let history = self.screen.as_ref().is_some_and(|s| !s.modes.alt_screen && !s.modes.mouse);
+        let (s, t, range, hmax, place) = (self.shared.scale, time as f64 / 1000.0, self.pan_range(), self.max_hscroll(), self.place());
+        let (pane, shared) = (self.panes.get_mut(&self.focus).expect("the focused pane is the window's"), &mut self.shared);
+        let pan = [pane.pan.0 as f64, pane.pan.1 as f64];
+        let history = pane.screen.as_ref().is_some_and(|s| !s.modes.alt_screen && !s.modes.mouse);
         for (i, d) in [dx, dy].into_iter().enumerate() {
-            self.panner[i].px = -pan[i];
+            pane.panner[i].px = -pan[i];
             let mut by = -d * s;
             if i == 0 && hmax > 0.0 {
                 let past;
@@ -258,7 +265,7 @@ impl View {
                     f.into_along = past != 0.0;
                 }
                 if past != 0.0 {
-                    self.hscroll.drag(past, hmax, t);
+                    pane.hscroll.drag(past, hmax, t);
                 }
             }
             if i == 1 && history {
@@ -268,16 +275,17 @@ impl View {
                     f.into_history = past != 0.0;
                 }
                 if past != 0.0 {
-                    self.scroller.drag(-past, self.max_scroll(), t);
+                    let max = pane.max_scroll(shared);
+                    pane.scroller.drag(-past, max, t);
                 }
             }
-            self.panner[i].drag(by, range[i], t);
+            pane.panner[i].drag(by, range[i], t);
         }
-        self.pan = (-self.panner[0].px as f32, -self.panner[1].px as f32);
+        pane.pan = (-pane.panner[0].px as f32, -pane.panner[1].px as f32);
         if history {
-            self.follow_scroll();
+            pane.follow_scroll(shared, &place);
         }
-        self.changed();
+        shared.changed();
     }
 
     /// The touches taken by the compositor.
@@ -312,12 +320,16 @@ impl View {
     /// Two fingers at `at` begin to zoom: what one finger did stops.
     fn begin_pinch(&mut self, ids: [i32; 2], at: [(f64, f64); 2]) {
         let [a, b] = at;
-        self.sharp = false;
-        self.bar_drag = None;
+        if matches!(self.grab, Some(Grab::Bar(..))) {
+            self.grab = None;
+        }
         self.finger = None;
-        self.panner.iter_mut().for_each(scroll::Scroller::reset);
+        let pane = self.pane_mut();
+        pane.sharp = false;
+        pane.panner.iter_mut().for_each(scroll::Scroller::reset);
+        let (zoom, pan) = (pane.zoom, pane.pan);
         let (middle, distance) = (((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), (a.0 - b.0).hypot(a.1 - b.1).max(1.0));
-        self.pinch = Some(Pinch { ids, at, zoom: self.zoom, pan: self.pan, middle, distance });
+        self.pinch = Some(Pinch { ids, at, zoom, pan, middle, distance });
     }
 
     /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), about where it began.
@@ -337,16 +349,15 @@ impl View {
     /// A trackpad's double tap with two fingers: a zoomed view back to its size.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn smart_magnify(&mut self) {
-        if self.zoom != 1.0 {
-            self.zoom = 1.0;
-            self.zoom_settled();
+        if self.pane().zoom != 1.0 {
+            self.unzoom();
         }
     }
 
     /// Whether something moves by itself, wanting frames (`animate`) until it stops.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn moving(&self) -> bool {
-        self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(scroll::Scroller::is_moving)
+        self.panes.values().any(Pane::moving)
     }
 }
 

@@ -6,24 +6,29 @@ impl View {
     /// A press on the list's right edge, or `slop` columns from it, takes it to drag.
     pub(super) fn edge_press(&mut self, (x, y): (f64, f64), slop: usize) -> bool {
         let cols = self.side_cols();
-        let row = (y * self.scale - self.side_origin().1 as f64) / self.fonts.cell_height as f64;
+        let row = (y * self.shared.scale - self.side_origin().1 as f64) / self.shared.fonts.cell_height as f64;
         let col = self.side_col(x);
-        self.edge_drag = cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop;
-        self.edge_drag
+        let on = cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop;
+        if on {
+            self.grab = Some(Grab::Edge);
+        } else if self.grab == Some(Grab::Edge) {
+            self.grab = None;
+        }
+        on
     }
 
     /// The edge dragged across: the list follows, the session keeps its size until let go.
     pub(super) fn edge_drag_to(&mut self, (x, _): (f64, f64)) {
         let full = self.full_grid().cols as f64;
-        self.config.sidebar_width = (self.side_col(x) + 0.5).round().clamp(16.0, 60.0_f64.min(full - 40.0).max(16.0)) as f32;
+        self.shared.config.sidebar_width = (self.side_col(x) + 0.5).round().clamp(16.0, 60.0_f64.min(full - 40.0).max(16.0)) as f32;
         self.changed();
     }
 
     /// The edge let go: the session takes the rest, and the width is written down.
     pub(super) fn edge_done(&mut self) {
-        self.edge_drag = false;
+        self.grab = None;
         self.fit();
-        write_setting("sessions.sidebar_width", self.config.sidebar_width as i64);
+        write_setting("sessions.sidebar_width", self.shared.config.sidebar_width as i64);
         self.changed();
     }
 
@@ -50,7 +55,8 @@ impl View {
         self.drawer = self.side_cols() == 0;
         self.side_focus = true;
         self.list.side_follow();
-        self.send(Request::List);
+        // What the daemon does not tell as it changes (the times seen and used) is asked for.
+        self.window.send(&Request::List);
         self.changed();
     }
 
@@ -67,7 +73,7 @@ impl View {
         use picker::Choice;
         match choice {
             Choice::Close => self.side_unfocus(),
-            Choice::Attach(name) if name == self.name => self.side_unfocus(),
+            Choice::Attach(name) if name == self.pane().name => self.side_unfocus(),
             c @ (Choice::Attach(_) | Choice::New(_) | Choice::Open(_)) => {
                 self.side_unfocus();
                 self.choose(c);
@@ -82,7 +88,7 @@ impl View {
     /// While the list has the keys, the session chosen on it is looked at, not attached, until
     /// it is taken up or the keys go back.
     pub(super) fn follow_browse(&mut self) {
-        let chosen = self.list.chosen_name().filter(|n| self.side_focus && *n != self.name);
+        let chosen = self.list.chosen_name().filter(|n| self.side_focus && *n != self.pane().name);
         if chosen.as_ref() == self.browse.as_ref().map(|(n, _)| n) {
             return;
         }
@@ -95,7 +101,7 @@ impl View {
     pub(super) fn ask_browse(&mut self) {
         if let Some((name, _)) = &self.browse {
             let (name, rows) = (name.clone(), self.grid().rows);
-            self.send(Request::Peek { name, offset: 0, rows });
+            self.window.send(&Request::Peek { name, offset: 0, rows });
         }
     }
 
@@ -111,7 +117,7 @@ impl View {
                 self.list.side_follow();
                 match self.list.end() {
                     // The session shown ended: the keys go back to it, for what it says.
-                    Some(picker::Choice::Kill(name)) if name == self.name => {
+                    Some(picker::Choice::Kill(name)) if name == self.pane().name => {
                         self.side_unfocus();
                         self.choose(picker::Choice::Kill(name));
                     }
@@ -160,8 +166,8 @@ impl View {
     /// The settings over the window.
     pub(super) fn open_settings(&mut self) {
         self.side_unfocus();
-        let mut page = picker::Picker::over(&self.name);
-        page.set_keymap(&self.config.keys);
+        let mut page = picker::Picker::over(&self.pane().name);
+        page.set_keymap(&self.shared.config.keys);
         page.show(picker::Tab::Settings);
         self.picker = Some(page);
         self.set_title();
@@ -175,7 +181,7 @@ impl View {
             .list
             .sessions
             .iter()
-            .filter(|s| s.ended.is_none() && s.attached == 0 && Some(s.name.as_str()) != gone)
+            .filter(|s| s.ended.is_none() && s.attached == 0 && !self.shows(&s.name) && Some(s.name.as_str()) != gone)
             .max_by_key(|s| s.used_ms)
             .map(|s| s.name.clone());
         self.choose(match recent {
@@ -186,8 +192,8 @@ impl View {
 
     /// The session shown, ended, cleared away: another comes in its place.
     pub(super) fn dismiss(&mut self) {
-        let name = self.name.clone();
-        self.send(Request::Kill { name: name.clone() });
+        let name = self.pane().name.clone();
+        self.window.send(&Request::Kill { name: name.clone() });
         self.go_recent(Some(&name));
     }
 
@@ -197,7 +203,7 @@ impl View {
         if running.is_empty() {
             return;
         }
-        let at = running.iter().position(|n| *n == self.name).map_or(0, |i| i as isize);
+        let at = running.iter().position(|n| *n == self.pane().name).map_or(0, |i| i as isize);
         let to = (at + by).rem_euclid(running.len() as isize) as usize;
         self.choose(picker::Choice::Attach(running[to].clone()));
     }

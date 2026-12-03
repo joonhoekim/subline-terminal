@@ -74,8 +74,8 @@ struct App {
     scale: f64,
     /// The client area, pixels.
     client: (u32, u32),
-    notices: mpsc::Sender<Option<Notice>>,
-    received: mpsc::Receiver<Option<Notice>>,
+    notices: mpsc::Sender<(view::LinkId, Option<Notice>)>,
+    received: mpsc::Receiver<(view::LinkId, Option<Notice>)>,
     probes: mpsc::Receiver<probe::Asked>,
     /// What this window last put on the clipboard.
     copied: Option<String>,
@@ -207,7 +207,7 @@ impl App {
                     self.view.reconnect();
                 }
             },
-            Effect::Listen(reader) => listen(reader, self.notices.clone(), self.hwnd as usize),
+            Effect::Listen(link, reader) => listen(link, reader, self.notices.clone(), self.hwnd as usize),
             Effect::ForgetGlyphs => self.renderer.forget_glyphs(),
             // The swap chain follows the client area (WM_SIZE); the view draws into its part.
             Effect::Resized => {}
@@ -463,10 +463,10 @@ impl App {
     }
 
     fn notices(&mut self) {
-        while let Ok(notice) = self.received.try_recv() {
+        while let Ok((link, notice)) = self.received.try_recv() {
             match notice {
-                Some(notice) => self.view.notice(notice),
-                None => self.view.daemon_gone(),
+                Some(notice) => self.view.notice(link, notice),
+                None => self.view.link_ended(link),
             }
         }
     }
@@ -580,12 +580,12 @@ fn open(target: String) {
     });
 }
 
-/// The daemon's notices, read on a thread of their own and posted to the window; `None` when it
-/// went.
-fn listen(mut reader: proto::Stream, notices: mpsc::Sender<Option<Notice>>, hwnd: usize) {
+/// The daemon's notices on connection `link`, read on a thread of their own and posted to the
+/// window; `None` when the connection closed or the daemon went.
+fn listen(link: view::LinkId, mut reader: proto::Stream, notices: mpsc::Sender<(view::LinkId, Option<Notice>)>, hwnd: usize) {
     std::thread::spawn(move || {
         let post = |notice| {
-            let sent = notices.send(notice).is_ok();
+            let sent = notices.send((link, notice)).is_ok();
             // Safety: posting to a window that may have gone is harmless.
             sent && unsafe { PostMessageW(hwnd as HWND, WM_NOTICE, 0, 0) } != 0
         };
@@ -879,8 +879,6 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         start => start,
     };
     lang::set(lang::resolve(&config.language));
-    let daemon = proto::connect_or_start()?;
-    let reader = daemon.try_clone()?;
     // Safety: before any window; a manifest that set it already makes this fail, harmlessly.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let (hwnd, dpi) = create_window()?;
@@ -888,7 +886,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let client = client_size(hwnd);
     let renderer = Renderer::new(::windows::Win32::Foundation::HWND(hwnd), client)?;
     let logical = ((client.0 as f64 / scale).round() as u32, (client.1 as f64 / scale).round() as u32);
-    let mut view = View::new(start, config, daemon, logical);
+    let mut view = View::new(start, config, Box::new(view::Daemon), logical)?;
     view.set_scale(scale);
     view.set_size(logical);
     let (notices, received) = mpsc::channel();
@@ -900,7 +898,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         ime: ime::Ime::default(),
         scale,
         client,
-        notices: notices.clone(),
+        notices,
         received,
         probes,
         copied: None,
@@ -914,7 +912,8 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         touching: Vec::new(),
         framed: None,
     };
-    app.frame();
+    // The view's first connections are read from now.
+    app.apply();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     let at = hwnd as usize;
     // Safety: posting to a window that may have gone is harmless.
@@ -928,7 +927,6 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
-    listen(reader, notices, hwnd as usize);
     let at = hwnd as usize;
     // Safety: posting to a window that may have gone is harmless.
     probe::listen(asked, move || unsafe {

@@ -19,24 +19,49 @@ fn output_dir() -> Option<std::path::PathBuf> {
     Some(cache.unwrap_or_else(std::env::temp_dir).join("subline-terminal").join("output"))
 }
 
+impl Shared {
+    /// `text` written to a file of its own, named after session `name`, and opened in what
+    /// opens files; files written so more than a day ago go.
+    pub(super) fn open_text(&mut self, name: &str, text: &str) {
+        let Some(dir) = output_dir() else { return };
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > day)) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+        let name: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect();
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let path = dir.join(format!("{name}-{at}.txt"));
+        match std::fs::write(&path, text) {
+            Ok(()) => self.open(&path.to_string_lossy()),
+            Err(err) => eprintln!("subline-terminal: {}: {err}", path.display()),
+        }
+    }
+}
+
 impl View {
     /// The commands typed in the session over its right side, with the keys.
     pub(super) fn open_history(&mut self) {
         self.side_unfocus();
-        self.find = None;
         self.commands = None;
-        self.history = Some(History::default());
-        self.send(Request::History);
+        let pane = self.pane_mut();
+        pane.find = None;
+        pane.history = Some(History::default());
+        pane.send(Request::History);
         self.changed();
     }
 
     pub(super) fn history_key(&mut self, event: &Key, action: Option<bindings::Action>) {
         use bindings::{Action, Local, Place};
-        let local = self.config.keys.local(Place::History, event.keysym, &self.modifiers);
-        let Some(h) = &mut self.history else { return };
+        let local = self.shared.config.keys.local(Place::History, event.keysym, &self.modifiers);
+        let Some(h) = &mut self.pane_mut().history else { return };
         let n = h.commands.len();
         match (event.keysym, action) {
-            (_, Some(Action::History)) | (Keysym::Escape, _) => self.history = None,
+            (_, Some(Action::History)) | (Keysym::Escape, _) => self.pane_mut().history = None,
             (_, Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow | Action::Palette))) => {
                 self.perform(action);
             }
@@ -49,7 +74,7 @@ impl View {
             _ if local == Some(Local::HistoryCopy) => self.history_copy(None),
             _ if local == Some(Local::HistoryCopyCommand) => {
                 if let Some(text) = self.history_command() {
-                    self.set_clipboard(text);
+                    self.shared.set_clipboard(text);
                 }
             }
             _ if local == Some(Local::HistoryCopyBoth) => {
@@ -64,9 +89,11 @@ impl View {
 
     /// Scrolls to command `i` (the chosen one when none), its prompt at the top; the history goes.
     fn history_go(&mut self, i: Option<usize>) {
-        let Some(h) = self.history.take() else { return };
+        let Some(h) = self.pane_mut().history.take() else { return };
         if let Some(c) = h.commands.get(i.unwrap_or(h.selected)) {
-            self.show_line(c.line, true);
+            let place = self.place();
+            let (pane, shared) = self.parts();
+            pane.show_line(shared, &place, c.line, true);
         }
         self.changed();
     }
@@ -78,81 +105,52 @@ impl View {
 
     /// Asks for command `i`'s output (the chosen one's when none), to go `to` when it comes.
     fn history_output(&mut self, i: Option<usize>, to: OutputTo) {
-        let Some(line) = self.history.as_ref().and_then(|h| h.commands.get(i.unwrap_or(h.selected))).map(|c| c.line) else { return };
-        self.output_to = to;
-        self.send(Request::CommandOutput { below: line });
+        let pane = self.pane_mut();
+        let Some(line) = pane.history.as_ref().and_then(|h| h.commands.get(i.unwrap_or(h.selected))).map(|c| c.line) else { return };
+        pane.output_to = to;
+        pane.send(Request::CommandOutput { below: line });
     }
 
     fn history_command(&self) -> Option<String> {
-        self.history.as_ref().and_then(|h| h.commands.get(h.selected)).map(|c| c.text.clone())
+        self.pane().history.as_ref().and_then(|h| h.commands.get(h.selected)).map(|c| c.text.clone())
     }
 
     /// The chosen command typed at the prompt, not run: only while the shell is in front, and a
     /// command of many lines only where it is taken as pasted (each line would run).
     fn history_insert(&mut self) {
         let Some(text) = self.history_command() else { return };
-        let info = self.list.sessions.iter().find(|s| s.name == self.name);
-        let at_prompt = self.ended.is_none() && info.is_some_and(|s| s.program.is_none()) && self.screen.as_ref().is_some_and(|s| !s.modes.alt_screen);
-        let pasted = self.screen.as_ref().is_some_and(|s| s.modes.bracketed_paste);
-        if !at_prompt || (text.contains('\n') && !pasted) {
+        let info = self.shown_info();
+        let pane = self.pane();
+        let at_prompt = pane.ended.is_none() && info.is_some_and(|s| s.program.is_none()) && pane.screen.as_ref().is_some_and(|s| !s.modes.alt_screen);
+        if !at_prompt || (text.contains('\n') && !pane.bracketed()) {
             return;
         }
-        self.history = None;
-        self.paste_now(text.replace('\n', "\r"));
-    }
-
-    /// A command's output, come from the daemon, goes where it was asked for.
-    pub(super) fn output_came(&mut self, text: String) {
-        match std::mem::take(&mut self.output_to) {
-            OutputTo::Clipboard => self.set_clipboard(text),
-            OutputTo::ClipboardUnder(command) => self.set_clipboard(format!("$ {command}\n{text}")),
-            OutputTo::File => self.open_text(&text),
-        }
-    }
-
-    /// `text` written to a file of its own and opened in what opens files; files written so
-    /// more than a day ago go.
-    pub(super) fn open_text(&mut self, text: &str) {
-        let Some(dir) = output_dir() else { return };
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
-        let day = std::time::Duration::from_secs(24 * 60 * 60);
-        for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > day)) {
-                let _ = std::fs::remove_file(old.path());
-            }
-        }
-        let name: String = self.name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect();
-        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-        let path = dir.join(format!("{name}-{at}.txt"));
-        match std::fs::write(&path, text) {
-            Ok(()) => self.open(&path.to_string_lossy()),
-            Err(err) => eprintln!("subline-terminal: {}: {err}", path.display()),
-        }
+        self.pane_mut().history = None;
+        self.paste_now(self.focus, text.replace('\n', "\r"));
     }
 
     /// Where the history lies over the session's right side, buffer pixels.
     fn history_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        self.history.as_ref()?;
+        self.pane().history.as_ref()?;
         let (bw, bh) = self.buffer_size();
         let pad = self.pad();
         let top = self.bar_height() + pad;
         let bottom = self.context_line().map_or(bh as f32 - pad, |l| l[0].rect.1);
         let pane = bw as f32 - self.pane_left().max(pad) - pad;
-        let w = (48.0 * self.fonts.cell_width).min(pane * 0.6).max(pane.min(24.0 * self.fonts.cell_width));
+        let cw = self.shared.fonts.cell_width;
+        let w = (48.0 * cw).min(pane * 0.6).max(pane.min(24.0 * cw));
         Some((bw as f32 - pad - w, top, w, (bottom - top).max(0.0)))
     }
 
     /// The history's rows, the newest lowest, those that fit around the chosen one.
     pub(super) fn history_rows(&self) -> Option<Vec<HistoryRow>> {
-        let h = self.history.as_ref()?;
+        let h = self.pane().history.as_ref()?;
         let rect = self.history_rect()?;
-        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let row_h = (ch * 1.5).round();
         let fit = ((rect.3 / row_h).floor() as usize).max(1);
         let first = h.selected.saturating_sub(fit - 1);
-        let p = &self.palette;
+        let p = &self.shared.palette;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let rows = h
             .commands
@@ -210,13 +208,14 @@ impl View {
     /// The history's ground, under its rows: with nothing in it, why.
     pub(super) fn history_body(&self) -> Option<Label> {
         let rect = self.history_rect()?;
-        let empty = self.history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
+        let empty = self.pane().history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
         let mut text = if empty { lang::t().history_empty } else { "" };
-        if unicode_width::UnicodeWidthStr::width(text) as f32 * self.fonts.cell_width > rect.2 {
+        if unicode_width::UnicodeWidthStr::width(text) as f32 * self.shared.fonts.cell_width > rect.2 {
             text = text.split(" · ").next().unwrap_or_default();
         }
-        let (text, fg) = (text.to_owned(), self.palette.mix(0.55));
-        Some(Label { text, rect, bg: self.palette.mix(0.06), fg, bold: false, alpha: 0.97 })
+        let p = &self.shared.palette;
+        let (text, fg) = (text.to_owned(), p.mix(0.55));
+        Some(Label { text, rect, bg: p.mix(0.06), fg, bold: false, alpha: 0.97 })
     }
 
     /// A press while the history is shown: a row goes to its command, its button copies the
@@ -234,17 +233,18 @@ impl View {
         if self.history_rect().is_some_and(|r| self.inside(at, r)) || self.context_line().is_some_and(|l| self.inside(at, l[0].rect)) {
             return;
         }
-        self.history = None;
+        self.pane_mut().history = None;
         self.changed();
     }
 
     /// The command palette up, with the keys.
     pub(super) fn open_palette(&mut self) {
         self.side_unfocus();
-        self.find = None;
-        self.history = None;
-        let sessions: Vec<String> = self.list.sessions.iter().filter(|s| s.name != self.name && s.ended.is_none()).map(|s| s.name.clone()).collect();
-        self.commands = Some(crate::commands::Commands::new(&self.config.keys, &sessions, crate::schemes::names()));
+        let pane = self.pane_mut();
+        pane.find = None;
+        pane.history = None;
+        let sessions: Vec<String> = self.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
+        self.commands = Some(crate::commands::Commands::new(&self.shared.config.keys, &sessions, crate::schemes::names()));
         self.changed();
     }
 
@@ -297,12 +297,12 @@ impl View {
         let commands = self.commands.as_ref()?;
         let line = self.context_line()?[0].rect;
         let found = commands.found();
-        let (cw, ch) = (self.fonts.cell_width, self.fonts.cell_height);
+        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let h = (ch * 1.5).round();
         let top = self.bar_height() + self.pad();
         let fit = (((line.1 - top) / h).floor().max(1.0) as usize).min(10);
         let first = commands.selected.saturating_sub(fit - 1);
-        let p = &self.palette;
+        let p = &self.shared.palette;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let shown: Vec<_> = found.iter().enumerate().skip(first).take(fit).collect();
         let rows = shown

@@ -69,7 +69,7 @@ struct App {
     window: Window,
     loop_handle: LoopHandle<'static, App>,
     qh: QueueHandle<App>,
-    notices: channel::Sender<Option<Notice>>,
+    notices: channel::Sender<(view::LinkId, Option<Notice>)>,
     gpu: Option<(Gpu, Renderer)>,
     /// Drawn at a fractional scale through a viewport, when the compositor offers it.
     fractional: Option<scale::Fractional>,
@@ -154,7 +154,7 @@ impl App {
                 eprintln!("subline-terminal: could not become {}: {err}", exe.display());
                 self.view.reconnect();
             }
-            Effect::Listen(reader) => listen(reader, self.notices.clone()),
+            Effect::Listen(link, reader) => listen(link, reader, self.notices.clone()),
             Effect::ForgetGlyphs => {
                 if let Some((gpu, renderer)) = &mut self.gpu {
                     renderer.forget_glyphs(&gpu.gl);
@@ -485,15 +485,16 @@ impl ProvidesRegistryState for App {
 delegate_registry!(App);
 smithay_client_toolkit::delegate_dispatch2!(App);
 
-/// The daemon's notices, read on a thread of their own; `None` when it went (an upgrade).
-fn listen(mut reader: UnixStream, notices: channel::Sender<Option<Notice>>) {
+/// The daemon's notices on connection `link`, read on a thread of their own; `None` when the
+/// connection closed or the daemon went (an upgrade).
+fn listen(link: view::LinkId, mut reader: UnixStream, notices: channel::Sender<(view::LinkId, Option<Notice>)>) {
     std::thread::spawn(move || {
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
-            if notices.send(Some(notice)).is_err() {
+            if notices.send((link, Some(notice))).is_err() {
                 return;
             }
         }
-        let _ = notices.send(None);
+        let _ = notices.send((link, None));
     });
 }
 
@@ -508,8 +509,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         start => start,
     };
     lang::set(lang::resolve(&config.language));
-    let daemon = proto::connect_or_start()?;
-    let reader = daemon.try_clone()?;
+    let view = View::new(start, config, Box::new(view::Daemon), DEFAULT_SIZE)?;
     let conn = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init(&conn)?;
     let qh = queue.handle();
@@ -517,13 +517,12 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let loop_handle = event_loop.handle();
     WaylandSource::new(conn.clone(), queue).insert(loop_handle.clone()).map_err(|e| e.error)?;
 
-    let (notices, received) = channel::channel::<Option<Notice>>();
-    listen(reader, notices.clone());
+    let (notices, received) = channel::channel::<(view::LinkId, Option<Notice>)>();
     loop_handle
         .insert_source(received, |event, _, app: &mut App| {
             match event {
-                channel::Event::Msg(Some(notice)) => app.view.notice(notice),
-                channel::Event::Msg(None) => app.view.daemon_gone(),
+                channel::Event::Msg((link, Some(notice))) => app.view.notice(link, notice),
+                channel::Event::Msg((link, None)) => app.view.link_ended(link),
                 channel::Event::Closed => {}
             }
             app.apply();
@@ -585,8 +584,10 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         primary_text: None,
         ime: ime::Ime::default(),
         text_inputs,
-        view: View::new(start, config, daemon, DEFAULT_SIZE),
+        view,
     };
+    // The view's first connections are read from now.
+    app.apply();
     probe::listen(&app.loop_handle);
     app.loop_handle
         .insert_source(Timer::from_duration(view::TICK), |_, _, app: &mut App| {

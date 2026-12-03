@@ -103,81 +103,81 @@ impl View {
     /// clipboard and the primary selection.
     pub fn probe_state(&self) -> State {
         let grid = self.grid();
-        let screen = self.screen.as_ref();
+        let pane = self.pane();
+        let place = self.place();
+        let scale = self.shared.scale;
+        let screen = pane.screen.as_ref();
         let places = screen.map(crate::picture::places).unwrap_or_default();
         State {
-            name: self.name.clone(),
+            name: pane.name.clone(),
             title: self.window_title.clone(),
             picker: self.picker.as_ref().map(|p| p.screen(self.full_grid().cols, grid.rows).text()),
             sidebar: (self.side_shown() > 0 && self.picker.is_none())
                 .then(|| self.list.side_screen(self.side_shown() as u16, grid.rows, self.side_focus).text()),
             side_focus: self.side_focus,
             browse: self.browse.as_ref().map(|(n, _)| n.clone()),
-            ended: self.ended,
-            side_origin: (self.side_origin().0 / self.scale as f32, self.side_origin().1 / self.scale as f32),
+            ended: pane.ended,
+            side_origin: (self.side_origin().0 / scale as f32, self.side_origin().1 / scale as f32),
             lines: screen.map(|s| s.text()).unwrap_or_default(),
             cols: grid.cols,
             rows: grid.rows,
-            offset: self.offset,
+            offset: pane.offset,
             shown_offset: screen.map_or(0, |s| s.offset),
             history: screen.map_or(0, |s| s.history),
-            scroll_px: self.scroller.px,
-            unwrap: self.unwrap,
-            along_px: self.hscroll.px,
+            scroll_px: pane.scroller.px,
+            unwrap: pane.unwrap,
+            along_px: pane.hscroll.px,
             screen_cols: screen.map_or(0, |s| s.cols),
-            scrolling: self.scroller.is_moving()
-                || self.hscroll.is_moving()
-                || self.panner.iter().any(crate::scroll::Scroller::is_moving)
-                || self.finger.is_some(),
+            scrolling: pane.moving() || self.finger.is_some(),
             alt_screen: screen.is_some_and(|s| s.modes.alt_screen),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
-            zoom: self.zoom,
-            pan: self.pan,
-            sharp: self.sharp,
-            badge: self.badge().map(|b| logical(b.rect, self.scale)),
-            close: self.topbar().and_then(|t| t.buttons.into_iter().find(|(b, _)| *b == super::TopButton::Close)).map(|(_, l)| logical(l.rect, self.scale)),
+            zoom: pane.zoom,
+            pan: pane.pan,
+            sharp: pane.sharp,
+            badge: self.badge().map(|b| logical(b.rect, scale)),
+            close: self.topbar().and_then(|t| t.buttons.into_iter().find(|(b, _)| *b == super::TopButton::Close)).map(|(_, l)| logical(l.rect, scale)),
             topbar: self.topbar().map(|t| {
                 let words = t.words.iter().skip(1).map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
-                (words, t.buttons.iter().map(|(b, l)| (b.name().to_owned(), logical(l.rect, self.scale))).collect())
+                (words, t.buttons.iter().map(|(b, l)| (b.name().to_owned(), logical(l.rect, scale))).collect())
             }),
-            scrollbar: self.scrollbar().map(|bar| {
-                let (top, height) = bar.thumb(self.lines_up());
-                let s = self.scale as f32;
-                (top / s, height / s, self.prompt_lines.len() + self.find.as_ref().map_or(0, |f| f.matches.len()))
+            scrollbar: pane.scrollbar(&self.shared, &place).map(|bar| {
+                let (top, height) = bar.thumb(pane.lines_up(&self.shared));
+                let s = scale as f32;
+                (top / s, height / s, pane.prompt_lines.len() + pane.find.as_ref().map_or(0, |f| f.matches.len()))
             }),
-            along_bar: self.along_bar().map(|bar| {
-                let (left, width) = bar.thumb(self.hscroll.px);
-                let s = self.scale as f32;
+            along_bar: pane.along_bar(&self.shared, &place).map(|bar| {
+                let (left, width) = bar.thumb(pane.hscroll.px);
+                let s = scale as f32;
                 (left / s, width / s, bar.track.1 / s)
             }),
-            find: self.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
+            find: pane.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
             palette: self.commands.as_ref().map(|c| {
                 let rows = self.palette_rows().unwrap_or_default();
-                let at = rows.first().map_or((0.0, 0.0, 0.0, 0.0), |(_, l)| logical(l[0].rect, self.scale));
+                let at = rows.first().map_or((0.0, 0.0, 0.0, 0.0), |(_, l)| logical(l[0].rect, scale));
                 (c.query.clone(), rows.iter().map(|(_, l)| l[1].text.clone()).collect(), c.selected, at)
             }),
-            commands: self.history.as_ref().map(|h| {
+            commands: pane.history.as_ref().map(|h| {
                 let rows = self.history_rows().unwrap_or_default();
                 let mut rows: Vec<_> = rows
                     .iter()
-                    .map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, self.scale)))
+                    .map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, scale)))
                     .collect();
                 rows.reverse();
                 (rows.iter().map(|r| r.0.clone()).collect(), h.selected, rows.iter().map(|r| r.1).collect())
             }),
-            context: self.context_line().map(|l| (l[1].text.clone(), logical(l[0].rect, self.scale))),
-            menu: self.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, self.scale))).collect()),
-            selection: self.selection.zip(screen).map(|(sel, s)| sel.text(s)),
+            context: self.context_line().map(|l| (l[1].text.clone(), logical(l[0].rect, scale))),
+            menu: self.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, scale))).collect()),
+            selection: pane.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: None,
             primary: None,
             font_size: self.font_size,
-            font: self.fonts.family.clone(),
-            background: self.palette.background.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect(),
-            cell: (self.fonts.cell_width / self.scale as f32, self.fonts.cell_height / self.scale as f32),
-            pad: self.config.padding,
+            font: self.shared.fonts.family.clone(),
+            background: self.shared.palette.background.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect(),
+            cell: (self.shared.fonts.cell_width / scale as f32, self.shared.fonts.cell_height / scale as f32),
+            pad: self.shared.config.padding,
             origin: {
                 let l = self.layout();
-                (l.origin.0 / self.scale as f32, l.origin.1 / self.scale as f32)
+                (l.origin.0 / scale as f32, l.origin.1 / scale as f32)
             },
             frames: self.frames,
             blinking: screen.is_some_and(|s| s.cursor.blinking),
@@ -185,11 +185,11 @@ impl View {
             pointer: self.pointer_at,
             focused: self.focused,
             size: self.size,
-            scale: self.scale,
+            scale,
             buffer: self.buffer_size(),
             picture_cells: places.len(),
-            pictured_cells: places.iter().filter(|(_, p)| self.pictures.get(p.id).is_some_and(|(_, cols, rows)| p.col < cols && p.row < rows)).count(),
-            pictures: self.pictures.held().into_iter().map(|(id, p)| (id, p.version, p.width, p.height)).collect(),
+            pictured_cells: places.iter().filter(|(_, p)| pane.pictures.get(p.id).is_some_and(|(_, cols, rows)| p.col < cols && p.row < rows)).count(),
+            pictures: pane.pictures.held().into_iter().map(|(id, p)| (id, p.version, p.width, p.height)).collect(),
             textures: Vec::new(),
         }
     }

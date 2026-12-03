@@ -2,18 +2,18 @@
 
 use super::*;
 
-impl View {
+impl Pane {
     /// The scrollbar, while scrolling, looking back or a little after.
-    pub(super) fn scrollbar(&self) -> Option<scrollbar::Bar> {
-        let screen = self.screen.as_ref().filter(|s| self.picker.is_none() && s.history > 0 && !s.modes.alt_screen)?;
-        let shown = self.offset > 0 || self.scroller.is_moving() || self.bar_drag.is_some() || self.bar_until.is_some_and(|t| t > std::time::Instant::now());
+    pub(super) fn scrollbar(&self, shared: &Shared, place: &Place) -> Option<scrollbar::Bar> {
+        let screen = self.screen.as_ref().filter(|s| !place.overlaid && s.history > 0 && !s.modes.alt_screen)?;
+        let shown = self.offset > 0 || self.scroller.is_moving() || place.bar_held || self.bar_until.is_some_and(|t| t > std::time::Instant::now());
         if !shown {
             return None;
         }
-        let s = self.scale as f32;
-        let (bw, bh) = self.buffer_size();
+        let s = shared.scale as f32;
+        let (bw, bh) = place.buffer;
         let (w, margin) = ((6.0 * s).round(), (3.0 * s).round());
-        let top = self.bar_height() + margin;
+        let top = place.top + margin;
         Some(scrollbar::Bar {
             track: (bw as f32 - w - margin, top, w, bh as f32 - top - margin),
             history: screen.history,
@@ -23,24 +23,23 @@ impl View {
     }
 
     /// The lines up the view is, part of one too.
-    pub(super) fn lines_up(&self) -> f64 {
-        self.scroller.px.clamp(0.0, self.max_scroll()) / self.fonts.cell_height as f64
+    pub(super) fn lines_up(&self, shared: &Shared) -> f64 {
+        self.scroller.px.clamp(0.0, self.max_scroll(shared)) / shared.fonts.cell_height as f64
     }
 
     /// The bar along the bottom while long lines shown whole are moved along, or a little after.
-    pub(super) fn along_bar(&self) -> Option<scrollbar::Along> {
-        let max = self.max_hscroll();
-        let shown =
-            self.hscroll.px > 0.0 || self.hscroll.is_moving() || self.along_drag.is_some() || self.along_until.is_some_and(|t| t > std::time::Instant::now());
+    pub(super) fn along_bar(&self, shared: &Shared, place: &Place) -> Option<scrollbar::Along> {
+        let max = self.max_hscroll(shared, place);
+        let shown = self.hscroll.px > 0.0 || self.hscroll.is_moving() || place.along_held || self.along_until.is_some_and(|t| t > std::time::Instant::now());
         if max <= 0.0 || !shown {
             return None;
         }
-        let s = self.scale as f32;
-        let (bw, bh) = self.buffer_size();
+        let s = shared.scale as f32;
+        let (bw, bh) = place.buffer;
         let (h, margin) = ((6.0 * s).round(), (3.0 * s).round());
-        let pad = self.config.padding * s;
-        let left = self.pane_left().max(pad);
-        let view = self.pane_width();
+        let pad = shared.config.padding * s;
+        let left = place.left.max(pad);
+        let view = place.width;
         Some(scrollbar::Along {
             track: (left, bh as f32 - h - margin, bw as f32 - left - 2.0 * margin - 6.0 * s, h),
             total: view + max,
@@ -49,95 +48,9 @@ impl View {
         })
     }
 
-    pub(super) fn along_grab(&mut self, (x, y): (f64, f64)) -> bool {
-        let Some(bar) = self.along_bar() else { return false };
-        let s = self.scale;
-        let (bx, by) = ((x * s) as f32, (y * s) as f32);
-        let (tx, ty, tw, th) = bar.track;
-        if by < ty - 18.0 * s as f32 || by > ty + th || bx < tx || bx > tx + tw {
-            return false;
-        }
-        let (left, width) = bar.thumb(self.hscroll.px);
-        self.along_drag = Some(if bx >= left && bx <= left + width { bx - left } else { width / 2.0 });
-        self.along_drag_to(x);
-        true
-    }
-
-    pub(super) fn along_drag_to(&mut self, x: f64) {
-        let (Some(bar), Some(grab)) = (self.along_bar(), self.along_drag) else { return };
-        let to = bar.at((x * self.scale) as f32 - grab);
-        self.hscroll.jump(to - self.hscroll.px, self.max_hscroll());
-        self.changed();
-    }
-
-    pub(super) fn scrollbar_labels(&self) -> Vec<Label> {
-        let along = self.along_bar().map(|bar| {
-            let (left, width) = bar.thumb(self.hscroll.px);
-            let (_, y, _, h) = bar.track;
-            let p = &self.palette;
-            Label {
-                text: String::new(),
-                rect: (left, y, width, h),
-                bg: p.foreground,
-                fg: p.foreground,
-                bold: false,
-                alpha: if self.along_drag.is_some() { 0.8 } else { 0.45 },
-            }
-        });
-        let mut out = self.scrollbar_labels_up();
-        out.extend(along);
-        out
-    }
-
-    fn scrollbar_labels_up(&self) -> Vec<Label> {
-        let Some(bar) = self.scrollbar() else { return Vec::new() };
-        let p = &self.palette;
-        let (x, _, w, _) = bar.track;
-        let s = self.scale as f32;
-        let patch = |rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
-        let mut out = Vec::new();
-        let tick = |y: f32| (x - 3.0 * s, (y - s).round(), w + 3.0 * s, (2.0 * s).max(1.0));
-        out.extend(self.prompt_lines.iter().map(|&l| patch(tick(bar.tick(l)), p.foreground, 0.5)));
-        if let Some(find) = &self.find {
-            for (i, m) in find.matches.iter().enumerate() {
-                let current = i == find.current;
-                out.push(patch(tick(bar.tick(m.line)), if current { p.cursor } else { p.rgb(subline_terminal_proto::Color::Indexed(3)) }, 1.0));
-            }
-        }
-        let (top, height) = bar.thumb(self.lines_up());
-        out.push(patch((x, top, w, height), p.foreground, if self.bar_drag.is_some() { 0.8 } else { 0.45 }));
-        out
-    }
-
-    /// A press at a surface point on the scrollbar takes the thumb (at once to there, off it);
-    /// false when it is not on it.
-    pub(super) fn bar_grab(&mut self, (x, y): (f64, f64)) -> bool {
-        let Some(bar) = self.scrollbar() else { return false };
-        let s = self.scale;
-        let (bx, by) = ((x * s) as f32, (y * s) as f32);
-        let (tx, ty, _, th) = bar.track;
-        if bx < tx - 18.0 * s as f32 || by < ty || by > ty + th {
-            return false;
-        }
-        let (top, height) = bar.thumb(self.lines_up());
-        let grab = if by >= top && by <= top + height { by - top } else { height / 2.0 };
-        self.bar_drag = Some(grab);
-        self.bar_drag_to(y);
-        true
-    }
-
-    pub(super) fn bar_drag_to(&mut self, y: f64) {
-        let (Some(bar), Some(grab)) = (self.scrollbar(), self.bar_drag) else { return };
-        let up = bar.up_at((y * self.scale) as f32 - grab);
-        self.scroller.jump(up * self.fonts.cell_height as f64 - self.scroller.px, self.max_scroll());
-        self.follow_scroll();
-        self.changed();
-    }
-
-    /// Keys while the find bar is up.
-    pub(super) fn find_key(&mut self, event: &Key) {
-        use bindings::{Local, Place};
-        let local = self.config.keys.local(Place::Find, event.keysym, &self.modifiers);
+    /// Keys while the find bar is up; `local` is what the settings make of the key there.
+    pub(super) fn find_key(&mut self, shared: &mut Shared, place: &Place, event: &Key, local: Option<bindings::Local>) {
+        use bindings::Local;
         let Some(find) = &mut self.find else { return };
         let mut search = None;
         match event.keysym {
@@ -146,7 +59,7 @@ impl View {
                 if n > 0 {
                     find.current = if local == Some(Local::FindNewer) { (find.current + n - 1) % n } else { (find.current + 1) % n };
                 }
-                self.show_found();
+                self.show_found(shared, place);
             }
             Keysym::Escape => self.find = None,
             Keysym::BackSpace => {
@@ -163,23 +76,23 @@ impl View {
         if let Some(query) = search {
             self.send(Request::Find { query });
         }
-        self.changed();
+        shared.changed();
     }
 
     /// Scrolls to the match shown when it is out of sight.
-    pub(super) fn show_found(&mut self) {
+    pub(super) fn show_found(&mut self, shared: &mut Shared, place: &Place) {
         let Some(m) = self.find.as_ref().and_then(find::Find::shown) else { return };
-        self.show_line(m.line, false);
+        self.show_line(shared, place, m.line, false);
         if self.unwrap {
-            self.show_col(m.col as usize + m.len as usize);
-            self.show_col(m.col as usize);
+            self.show_col(shared, place, m.col as usize + m.len as usize);
+            self.show_col(shared, place, m.col as usize);
         }
     }
 
     /// Scrolls so that line `up` (up from the bottom) is in sight, not under the context line:
     /// at the top when asked, else in the middle unless it is already shown.
-    pub(super) fn show_line(&mut self, up: usize, at_top: bool) {
-        let covered = self.covered_rows();
+    pub(super) fn show_line(&mut self, shared: &mut Shared, place: &Place, up: usize, at_top: bool) {
+        let covered = place.covered;
         let Some(screen) = &self.screen else { return };
         let rows = (screen.rows - screen.above) as usize;
         let offset = if at_top {
@@ -190,21 +103,184 @@ impl View {
             up.saturating_sub((rows + covered) / 2)
         };
         let offset = offset.min(screen.history);
-        self.scroller.jump(offset as f64 * self.fonts.cell_height as f64 - self.scroller.px, self.max_scroll());
-        self.follow_scroll();
-        self.changed();
+        self.scroller.jump(offset as f64 * shared.fonts.cell_height as f64 - self.scroller.px, self.max_scroll(shared));
+        self.follow_scroll(shared, place);
+        shared.changed();
     }
 
     /// The prompts came: to the one above the view's top, or below it.
-    pub(super) fn jump_to_prompt(&mut self, prompts: Vec<usize>) {
+    pub(super) fn jump_to_prompt(&mut self, shared: &mut Shared, place: &Place, prompts: Vec<usize>) {
         let (Some(up), Some(screen)) = (self.pending_jump.take(), &self.screen) else { return };
         let top = self.offset + (screen.rows - screen.above) as usize - 1;
         let target = if up { prompts.iter().copied().filter(|&l| l > top).min() } else { prompts.iter().copied().filter(|&l| l < top).max() };
         match target {
-            Some(line) => self.show_line(line, true),
-            None if !up => self.go_to_bottom(),
+            Some(line) => self.show_line(shared, place, line, true),
+            None if !up => self.go_to_bottom(shared, place),
             None => {}
         }
+    }
+
+    /// Back to the live screen.
+    pub(super) fn go_to_bottom(&mut self, shared: &mut Shared, place: &Place) {
+        self.scroller.reset();
+        self.follow_scroll(shared, place);
+        shared.changed();
+    }
+
+    /// Long lines whole or wrapped: the view goes back to the bottom and the left.
+    pub(super) fn set_unwrap(&mut self, shared: &mut Shared, on: bool) {
+        self.unwrap = on;
+        self.hscroll.reset();
+        self.scroller.reset();
+        self.offset = 0;
+        self.unseen = false;
+        self.send(Request::Unwrap(on));
+        shared.changed();
+    }
+
+    /// Moves along to show `col`, when it is out of sight.
+    pub(super) fn show_col(&mut self, shared: &mut Shared, place: &Place, col: usize) {
+        let (cw, view) = (shared.fonts.cell_width as f64, place.width);
+        let (x, now) = (col as f64 * cw, self.hscroll.px);
+        let to = if x < now {
+            (x - 4.0 * cw).max(0.0)
+        } else if x + cw > now + view {
+            x + 4.0 * cw - view
+        } else {
+            return;
+        };
+        self.hscroll.jump(to - now, self.max_hscroll(shared, place));
+        shared.changed();
+    }
+
+    /// Asks the daemon for the lines the scroller has come to.
+    pub(super) fn follow_scroll(&mut self, shared: &Shared, place: &Place) {
+        if self.scrollbar(shared, place).is_none() {
+            // The bar comes up: with the prompts' ticks.
+            self.send(Request::Prompts);
+        }
+        self.bar_until = Some(std::time::Instant::now() + BAR_LINGER);
+        let lines = (self.scroller.px.clamp(0.0, self.max_scroll(shared)) / shared.fonts.cell_height as f64).floor() as usize;
+        if lines == 0 {
+            self.unseen = false;
+        }
+        if lines != self.offset || !self.asked_above {
+            self.offset = lines;
+            self.asked_above = true;
+            self.send(Request::Scroll { offset: lines, above: 1 });
+        }
+    }
+
+    /// The live screen again, if the pane looked back: what was typed shows.
+    pub(super) fn back_to_live(&mut self, shared: &Shared, place: &Place) {
+        if self.offset != 0 || self.scroller.px != 0.0 {
+            self.scroller.reset();
+            self.follow_scroll(shared, place);
+        }
+    }
+}
+
+impl View {
+    pub(super) fn along_grab(&mut self, (x, y): (f64, f64)) -> bool {
+        let Some(bar) = self.pane().along_bar(&self.shared, &self.place()) else { return false };
+        let s = self.shared.scale;
+        let (bx, by) = ((x * s) as f32, (y * s) as f32);
+        let (tx, ty, tw, th) = bar.track;
+        if by < ty - 18.0 * s as f32 || by > ty + th || bx < tx || bx > tx + tw {
+            return false;
+        }
+        let (left, width) = bar.thumb(self.pane().hscroll.px);
+        self.grab = Some(Grab::Along(self.focus, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }));
+        self.along_drag_to(x);
+        true
+    }
+
+    pub(super) fn along_drag_to(&mut self, x: f64) {
+        let Some(Grab::Along(id, grab)) = self.grab else { return };
+        let place = self.place();
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(bar) = pane.along_bar(&self.shared, &place) else { return };
+        let to = bar.at((x * self.shared.scale) as f32 - grab);
+        pane.hscroll.jump(to - pane.hscroll.px, pane.max_hscroll(&self.shared, &place));
+        self.changed();
+    }
+
+    pub(super) fn scrollbar_labels(&self) -> Vec<Label> {
+        let place = self.place();
+        let pane = self.pane();
+        let along = pane.along_bar(&self.shared, &place).map(|bar| {
+            let (left, width) = bar.thumb(pane.hscroll.px);
+            let (_, y, _, h) = bar.track;
+            let p = &self.shared.palette;
+            Label {
+                text: String::new(),
+                rect: (left, y, width, h),
+                bg: p.foreground,
+                fg: p.foreground,
+                bold: false,
+                alpha: if place.along_held { 0.8 } else { 0.45 },
+            }
+        });
+        let mut out = self.scrollbar_labels_up(&place);
+        out.extend(along);
+        out
+    }
+
+    fn scrollbar_labels_up(&self, place: &Place) -> Vec<Label> {
+        let pane = self.pane();
+        let Some(bar) = pane.scrollbar(&self.shared, place) else { return Vec::new() };
+        let p = &self.shared.palette;
+        let (x, _, w, _) = bar.track;
+        let s = self.shared.scale as f32;
+        let patch = |rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
+        let mut out = Vec::new();
+        let tick = |y: f32| (x - 3.0 * s, (y - s).round(), w + 3.0 * s, (2.0 * s).max(1.0));
+        out.extend(pane.prompt_lines.iter().map(|&l| patch(tick(bar.tick(l)), p.foreground, 0.5)));
+        if let Some(find) = &pane.find {
+            for (i, m) in find.matches.iter().enumerate() {
+                let current = i == find.current;
+                out.push(patch(tick(bar.tick(m.line)), if current { p.cursor } else { p.rgb(subline_terminal_proto::Color::Indexed(3)) }, 1.0));
+            }
+        }
+        let (top, height) = bar.thumb(pane.lines_up(&self.shared));
+        out.push(patch((x, top, w, height), p.foreground, if place.bar_held { 0.8 } else { 0.45 }));
+        out
+    }
+
+    /// A press at a surface point on the scrollbar takes the thumb (at once to there, off it);
+    /// false when it is not on it.
+    pub(super) fn bar_grab(&mut self, (x, y): (f64, f64)) -> bool {
+        let Some(bar) = self.pane().scrollbar(&self.shared, &self.place()) else { return false };
+        let s = self.shared.scale;
+        let (bx, by) = ((x * s) as f32, (y * s) as f32);
+        let (tx, ty, _, th) = bar.track;
+        if bx < tx - 18.0 * s as f32 || by < ty || by > ty + th {
+            return false;
+        }
+        let (top, height) = bar.thumb(self.pane().lines_up(&self.shared));
+        let grab = if by >= top && by <= top + height { by - top } else { height / 2.0 };
+        self.grab = Some(Grab::Bar(self.focus, grab));
+        self.bar_drag_to(y);
+        true
+    }
+
+    pub(super) fn bar_drag_to(&mut self, y: f64) {
+        let Some(Grab::Bar(id, grab)) = self.grab else { return };
+        let place = self.place();
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(bar) = pane.scrollbar(&self.shared, &place) else { return };
+        let up = bar.up_at((y * self.shared.scale) as f32 - grab);
+        pane.scroller.jump(up * self.shared.fonts.cell_height as f64 - pane.scroller.px, pane.max_scroll(&self.shared));
+        pane.follow_scroll(&self.shared, &place);
+        self.changed();
+    }
+
+    /// Keys while the find bar is up.
+    pub(super) fn find_key(&mut self, event: &Key) {
+        let local = self.shared.config.keys.local(bindings::Place::Find, event.keysym, &self.modifiers);
+        let place = self.place();
+        let (pane, shared) = self.parts();
+        pane.find_key(shared, &place, event, local);
     }
 
     pub(super) fn on_badge(&self, at: (f64, f64)) -> bool {
@@ -224,13 +300,13 @@ impl View {
             }
             Some(TopButton::More) => self.open_palette(),
             Some(TopButton::History) => {
-                if self.history.take().is_none() {
+                if self.pane_mut().history.take().is_none() {
                     self.open_history();
                 }
                 self.changed();
             }
             Some(TopButton::Close) => self.close(),
-            None if self.config.decorations == config::Decorations::Client => self.out.push(Effect::MoveWindow),
+            None if self.shared.config.decorations == config::Decorations::Client => self.shared.out.push(Effect::MoveWindow),
             None => {}
         }
         true
@@ -238,81 +314,46 @@ impl View {
 
     /// Back to the live screen.
     pub(super) fn go_to_bottom(&mut self) {
-        self.scroller.reset();
-        self.follow_scroll();
-        self.changed();
+        let place = self.place();
+        let (pane, shared) = self.parts();
+        pane.go_to_bottom(shared, &place);
     }
 
-    /// Long lines whole or wrapped: the view goes back to the bottom and the left.
     pub(super) fn set_unwrap(&mut self, on: bool) {
-        self.unwrap = on;
-        self.hscroll.reset();
-        self.scroller.reset();
-        self.offset = 0;
-        self.unseen = false;
-        self.send(Request::Unwrap(on));
-        self.changed();
-    }
-
-    /// Moves along to show `col`, when it is out of sight.
-    pub(super) fn show_col(&mut self, col: usize) {
-        let (cw, view) = (self.fonts.cell_width as f64, self.pane_width());
-        let (x, now) = (col as f64 * cw, self.hscroll.px);
-        let to = if x < now {
-            (x - 4.0 * cw).max(0.0)
-        } else if x + cw > now + view {
-            x + 4.0 * cw - view
-        } else {
-            return;
-        };
-        self.hscroll.jump(to - now, self.max_hscroll());
-        self.changed();
-    }
-
-    /// Asks the daemon for the lines the scroller has come to.
-    pub(super) fn follow_scroll(&mut self) {
-        if self.scrollbar().is_none() {
-            // The bar comes up: with the prompts' ticks.
-            self.send(Request::Prompts);
-        }
-        self.bar_until = Some(std::time::Instant::now() + BAR_LINGER);
-        let lines = (self.scroller.px.clamp(0.0, self.max_scroll()) / self.fonts.cell_height as f64).floor() as usize;
-        if lines == 0 {
-            self.unseen = false;
-        }
-        if lines != self.offset || !self.asked_above {
-            self.offset = lines;
-            self.asked_above = true;
-            self.send(Request::Scroll { offset: lines, above: 1 });
-        }
+        let (pane, shared) = self.parts();
+        pane.set_unwrap(shared, on);
     }
 
     /// Lines of wheel or finger: through the history, or as arrow keys to a full-screen program.
     pub(super) fn scroll(&mut self, lines: f64, at: (f64, f64)) {
-        let Some(screen) = &self.screen else { return };
-        if screen.modes.mouse && !self.modifiers.shift {
-            self.wheel += lines;
-            let whole = self.wheel.trunc();
-            self.wheel -= whole;
+        let Some(modes) = self.pane().screen.as_ref().map(|s| s.modes) else { return };
+        let shift = self.modifiers.shift;
+        let pane = self.pane_mut();
+        if modes.mouse && !shift {
+            pane.wheel += lines;
+            let whole = pane.wheel.trunc();
+            pane.wheel -= whole;
             let b = if whole < 0.0 { mouse::Button::WheelUp } else { mouse::Button::WheelDown };
             for _ in 0..whole.abs() as usize {
                 self.report(b, mouse::Event::Press, at);
             }
             return;
         }
-        if screen.modes.alt_screen {
-            self.wheel += lines;
-            let whole = self.wheel.trunc();
-            self.wheel -= whole;
+        if modes.alt_screen {
+            pane.wheel += lines;
+            let whole = pane.wheel.trunc();
+            pane.wheel -= whole;
             let key = if whole < 0.0 { Keysym::Up } else { Keysym::Down };
-            let bytes = keys::encode(key, None, &Modifiers::default(), &screen.modes).unwrap_or_default();
+            let bytes = keys::encode(key, None, &Modifiers::default(), &modes).unwrap_or_default();
             for _ in 0..whole.abs() as usize {
-                self.send(Request::Input(bytes.clone()));
+                pane.send(Request::Input(bytes.clone()));
             }
             return;
         }
-        self.scroller.jump(-lines * self.fonts.cell_height as f64, self.max_scroll());
-        self.follow_scroll();
-        self.changed();
+        let place = self.place();
+        let (pane, shared) = self.parts();
+        pane.scroller.jump(-lines * shared.fonts.cell_height as f64, pane.max_scroll(shared));
+        pane.follow_scroll(shared, &place);
+        shared.changed();
     }
 }

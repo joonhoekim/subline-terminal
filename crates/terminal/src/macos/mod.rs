@@ -34,7 +34,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
 use serde::{Deserialize, Serialize};
-use subline_terminal_proto::{self as proto, Notice, Request};
+use subline_terminal_proto::{self as proto, Notice};
 
 use crate::{
     Start, config, lang,
@@ -239,7 +239,7 @@ impl App {
                     w.ns.performWindowDragWithEvent(&event);
                 }
             }
-            Effect::Listen(reader) => listen(reader, id),
+            Effect::Listen(link, reader) => listen(link, reader, id),
             Effect::ForgetGlyphs => w.renderer.forget_glyphs(),
             Effect::Resized => w.layer_size(),
             Effect::Hold { id: finger, hold, after: delay } => after(delay, move |app| {
@@ -313,11 +313,6 @@ impl App {
         };
         lang::set(lang::resolve(&config.language));
         config.for_sessions();
-        let mut daemon = proto::connect_or_start()?;
-        if let Some(env) = &env {
-            proto::write(&mut daemon, &Request::Environment(proto::with_shell(env.clone())))?;
-        }
-        let reader = daemon.try_clone()?;
 
         let id = self.next;
         self.next += 1;
@@ -345,7 +340,7 @@ impl App {
         if let Some(layer) = content.metal_layer() {
             layer.setDevice(Some(&renderer.device));
         }
-        let mut view = View::new(start, config, daemon, DEFAULT_SIZE);
+        let mut view = View::new(start, config, Box::new(core::Daemon), DEFAULT_SIZE)?;
         if let Some(env) = env {
             view.set_env(env);
         }
@@ -373,7 +368,6 @@ impl App {
         w.layer_size();
         w.view.set_size((size.width as u32, size.height as u32));
         self.windows.insert(id, w);
-        listen(reader, id);
         if probe::probed() {
             ns.orderBack(None);
         } else {
@@ -430,14 +424,15 @@ fn open(target: &str) {
     }
 }
 
-/// The daemon's notices to window `id`, read on a thread of their own and handed to the main
-/// thread; the end of them when the daemon went (an upgrade).
-fn listen(mut reader: UnixStream, id: u64) {
+/// The daemon's notices on window `id`'s connection `link`, read on a thread of their own and
+/// handed to the main thread; the end of them when the connection closed or the daemon went (an
+/// upgrade).
+fn listen(link: core::LinkId, mut reader: UnixStream, id: u64) {
     std::thread::spawn(move || {
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
-            DispatchQueue::main().exec_async(move || window(id, move |w| w.view.notice(notice)));
+            DispatchQueue::main().exec_async(move || window(id, move |w| w.view.notice(link, notice)));
         }
-        DispatchQueue::main().exec_async(move || window(id, |w| w.view.daemon_gone()));
+        DispatchQueue::main().exec_async(move || window(id, move |w| w.view.link_ended(link)));
     });
 }
 
