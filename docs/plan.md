@@ -766,6 +766,55 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 기기에서 확인할 것(C): 태블릿에서 `a_daemon_with_nothing_to_do_sleeps`가 도는지. Claude Code를 Ctrl+C로 끊은 뒤 프롬프트에서 마우스로 글을 고르고 키가 제대로 가는지. palette의 last-session으로 두 세션을 오갈 때 창 제목, Ctrl+Shift+`로 새 세션.
 
+## 창 안의 분할 (2026-12-03 계획, 프로토콜 그대로)
+
+[설계](design.md#창-안의-분할-2026-12-03). P1, P2는 동작이 바뀌지 않는 정리다. 단계마다 창 테스트가 통과한다. core 테스트는 P1에서 연결 여럿을 받게 고치고, 그 뒤로는 통과한다.
+
+### P1 `Pane`과 `Link`
+
+- `Shared`를 떼어 내고, `view/pane.rs`의 `Pane`으로 세션의 필드와 그것만 쓰는 메서드를 옮긴다. `View`는 `HashMap<PaneId, Pane>`(아직 하나)와 포커스를 갖는다. 누른 채 끄는 것은 `Grab` 하나로.
+- 연결을 창의 것과 pane의 것으로 나누고 `Link`로 감싼다: `LinkId`, `Effect::Listen(LinkId, Stream)`, `View::notice(LinkId, …)`, `View::link_ended(LinkId)`, 연결기, 다시 붙기, 핫 리스타트(살아 있는 연결 하나가 끊기면 모두 다시). 세 플랫폼의 읽는 스레드가 id를 달아 보낸다. `List`를 다시 묻는 곳을 지운다.
+- core 테스트의 `Rig`가 연결 여럿을 받는다(연 순서로, 연결마다의 요청과 모든 요청). 한 연결의 요청 순서를 보던 테스트는 그 연결을 보게 고친다. 다시 붙기의 core 테스트를 더한다.
+- 완료 기준: 동작이 그대로이고 창 테스트(핫 리스타트 포함)가 통과한다. `View`에 세션의 필드가 남지 않는다.
+
+### P2 자리를 한 곳에서
+
+- `panes.rs`: `Tree<PaneId>`(리프 하나로 시작)와 사각형 셈. `View`가 터미널 영역을 주고 pane마다 사각형을 받는다.
+- 스크롤바, 줄 펴기 막대, 명령 기록 패널, 배지, 문맥 줄(pane의 것과 창의 것으로 나눈다), 핀치의 이동 범위, 입력기 커서, 누른 자리 찾기가 pane의 사각형을 쓴다.
+- probe의 `panes`(pane마다 세션, 사각형, 행·열, 스크롤)와 `focused`. 평평한 필드는 포커스된 pane의 값으로 둔다.
+- 완료 기준: 동작이 그대로다. 사각형 셈의 단위 테스트.
+
+### P3 pane 여럿을 그린다
+
+- `scene::Frame`을 pane의 목록으로. 세 백엔드가 pane마다 scissor와 변환을 바꾸어 그린다. 그림 텍스처의 키는 (pane, id), 선명한 글자 크기는 pane마다.
+- 아틀라스: 만드는 도중에 비우지 않고, 넘치면 비우고 한 번 더, 그래도 넘치면 늘여 그린다.
+- 경계, 흐리게 덮기(`panes.dim`), 포커스되지 않은 pane의 빈 상자 커서.
+- 완료 기준: scene 테스트가 pane 둘의 clip과 변환, 아틀라스가 넘칠 때를 본다. 한 pane의 창 테스트가 그대로 통과한다. macOS와 Windows는 clippy로.
+
+### P4 나누기, 닫기, 포커스, 핫 리스타트
+
+- `panes.rs`: 나누기(최소 크기 검사), 닫기, 이웃 고르기(최근 순서), 순서로 돌기, 인자 목록으로 쓰고 읽기(왕복 테스트, 이름에 공백·탭·줄바꿈·`--`).
+- 키: `split`, `split-right`, `split-down`, `focus-*`, `next-pane`, `previous-pane`, `close-pane`(Ctrl+Shift+W·⌘W를 `close-window`에서 옮긴다), `pane-to-window`. palette와 메뉴에도, 상단바의 나누기 단추. 나눈 창에서만 가져가는 키.
+- 사이드바: 보이는 세션들의 표시, 이미 보이는 세션을 고르면 그 pane으로, 건너뛰기와 최근 세션에서 빼기, `list-end-others`가 보이는 세션을 남기기, pane마다의 `last-session`, [옆에 열기]와 `list-open-beside`, 미리보기.
+- 포커스 알림(1004)과 `Focus`, 입력기 확정, 알림 배너와 pane의 알림 배지, pane을 닫은 안내, pane의 연결에 온 거절.
+- `restore`, `reopen_args`, macOS의 `REOPEN`을 인자 목록의 JSON으로(옛 꼴도 읽는다)(같은 인자의 다른 창을 지우던 것도 창의 id로 고친다).
+- 완료 기준: `panes.rs` 단위 테스트. core 테스트: 나누면 새 연결이 그 폴더에서 새 세션을 열고, 닫으면 `Detach` 뒤 그 연결이 닫히고, 이미 보이는 세션을 고르면 포커스만 옮기고, `Focus`는 포커스된 pane의 연결로만 간다. 창 테스트: 나누고 양쪽에 치기, pane 둘인 창이 핫 리스타트 뒤 같은 배치와 세션으로 돌아온다. macOS와 Windows는 probe의 그림으로(pane 둘).
+
+### P5 포인터와 손가락
+
+- 누르면 포커스, 휠은 포인터 아래의 pane, 경계 끌기(놓을 때 `Resize`, 두 번 누르면 반반), 손가락의 넓은 잡는 자리, 핀치와 끌기를 시작한 pane에 묶기.
+- 완료 기준: core 테스트와 창 테스트(경계를 끌어 두 pane의 행·열이 바뀐다).
+
+### P6 크기와 한 pane만 보기
+
+- `resize-panes`(pane의 문맥 줄), `equalize-panes`, `zoom-pane`, 창이 좁을 때의 순서(사이드바 접기, 그다음 포커스된 pane만).
+- 완료 기준: core 테스트(한 pane만 보면 그 pane만 `Resize`를 보내고 되돌리면 돌아온다, 창을 줄이면 사이드바가 먼저 접힌다).
+
+### P7 손으로 확인
+
+- "기기에서 확인할 것"에 더한다: Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기.
+- 주인에게 묻는다: 이미 Alt를 쓰는 기본 키(`toggle-wrap`의 Alt+Z, macOS의 Option+←→·Option+Fn+Delete)를 바꿀지.
+
 ## 아이디어 (2026-11-06)
 
 사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 구현하지 않는다.
