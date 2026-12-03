@@ -901,6 +901,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 ### P10 손으로 확인 (2026-12-04 모음, 확인 대기)
 
 - 손가락으로 경계 끌기와 헤더 길게 눌러 옮기기는 P5의 표에, 자리가 모자랄 때는 P8의 표에, agent teams의 teammate는 P9의 표에 있다. 나머지는 아래 표다.
+- macOS의 창(probe, 따로 띄운 데몬)에서 확인함: 창의 셸에서 친 `run --beside --name w -- sh`가 stack에 pane을 열고 이름을 찍으며 포커스는 리더에 남는다. 가짜 `claude`로 `subline-terminal claude`를 띄우면 `--teammate-mode tmux`와 `TMUX`·`TMUX_PANE`을 받고, `split-window`·`respawn-pane`·`select-pane -T`·`list-panes`로 `researcher` pane이 리더 옆에 열린다.
 - 태블릿에서 한꺼번에 돌릴 것: `cargo test`(P1~P9의 창 테스트), 창의 `OLD_BUILD` 테스트(프로토콜 26에서 29까지 바뀌었으므로 cc74ba1 앞의 빌드에서 한 번), Linux 타깃의 clippy.
 
 기기에서 확인할 것(P10):
