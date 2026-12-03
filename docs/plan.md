@@ -898,9 +898,19 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | teammate를 끝내게 하기 | 그 pane이 닫히고 세션이 목록에서 빠진다 |
 | `~/.local/state/subline-terminal/terminal.log` | 모르는 tmux 명령이 없다(있으면 새 버전의 Claude Code가 부르는 것) |
 
-### P10 손으로 확인
+### P10 손으로 확인 (2026-12-04 모음, 확인 대기)
 
-- "기기에서 확인할 것"에 더한다: 한글을 조합하는 중에 다른 pane을 누르면 조합한 글이 원래 pane에 한 번만 들어간다(Linux는 입력기를 껐다 켜서 버린다), Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기와 헤더 길게 눌러 옮기기, master stack에 pane을 더하다 자리가 모자랄 때 문맥 줄에 이유가 보이고 세션은 사이드바에 남는다, Claude Code 워커를 `run --beside`로 띄우기, `subline-terminal claude`로 agent teams의 teammate 띄우기.
+- 손가락으로 경계 끌기와 헤더 길게 눌러 옮기기는 P5의 표에, 자리가 모자랄 때는 P8의 표에, agent teams의 teammate는 P9의 표에 있다. 나머지는 아래 표다.
+- 태블릿에서 한꺼번에 돌릴 것: `cargo test`(P1~P9의 창 테스트), 창의 `OLD_BUILD` 테스트(프로토콜 26에서 29까지 바뀌었으므로 cc74ba1 앞의 빌드에서 한 번), Linux 타깃의 clippy.
+
+기기에서 확인할 것(P10):
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| pane 둘에서 한글을 조합하는 중(예: "하" 조합 중)에 다른 pane을 마우스로·손가락으로 누르기 | 조합한 글이 원래 pane에 한 번만 들어가고, 누른 pane에는 들어가지 않는다(Linux는 입력기를 껐다 켜서 버린다) |
+| Windows에서 PowerShell 세션을 `split`, `split-down`으로 나누고 각 pane에서 치기, 경계 끌기 | 나뉜 pane마다 PowerShell이 제 크기로 다시 그려지고, 키는 포커스된 pane에 간다 |
+| macOS에서 ⌘D·⌘⇧D(나누기), ⌘W(pane 닫기), ⌘⇧Enter(한 pane만 보기) | 각 키가 그 동작을 하고 프로그램에는 가지 않는다 |
+| Claude Code에게 guide.md의 워커 흐름대로 `subline-terminal run --beside --name w -- claude …`로 워커를 띄우게 하기 | 워커가 옆 pane에서 돌고, 리더의 키는 그대로 리더에 간다. 워커 세션에 `TMUX`가 없다 |
 
 ## 아이디어 (2026-11-06)
 
