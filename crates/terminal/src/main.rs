@@ -5,6 +5,7 @@
 // Much of what fingers and the window's own title bar do is for Linux's alone.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
+mod beside;
 mod bindings;
 mod boxes;
 mod commands;
@@ -322,7 +323,7 @@ fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     Ok(command.status.unwrap_or(0))
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | run [-d] [--name NAME] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | attach --beside [--focus] NAME | run [-d | --beside [--focus]] [--name NAME] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -355,13 +356,27 @@ fn is_detached(word: &str) -> bool {
     matches!(word, "-d" | "--detached")
 }
 
-/// The words after `run` (`[-d] [--name NAME] [--] PROGRAM [ARGS...]`, the options in any order):
-/// whether it is detached, the name, and the program with its arguments.
-fn run_words(mut words: &[&str]) -> Option<(bool, Option<String>, Vec<String>)> {
-    let (mut detached, mut name) = (false, None);
+/// What the words after `run` ask.
+#[derive(Debug, PartialEq)]
+struct RunWords {
+    detached: bool,
+    /// Shown beside the session it runs in, taking the keys when `focus`.
+    beside: bool,
+    focus: bool,
+    name: Option<String>,
+    /// The program and its arguments.
+    command: Vec<String>,
+}
+
+/// The words after `run` (`[-d | --beside [--focus]] [--name NAME] [--] PROGRAM [ARGS...]`, the
+/// options in any order).
+fn run_words(mut words: &[&str]) -> Option<RunWords> {
+    let (mut detached, mut beside, mut focus, mut name) = (false, false, false, None);
     loop {
         match words {
             [word, rest @ ..] if is_detached(word) && !detached => (detached, words) = (true, rest),
+            ["--beside", rest @ ..] if !beside => (beside, words) = (true, rest),
+            ["--focus", rest @ ..] if !focus => (focus, words) = (true, rest),
             ["--name", given, rest @ ..] if name.is_none() => (name, words) = (Some(given.to_string()), rest),
             ["--", rest @ ..] => {
                 words = rest;
@@ -370,7 +385,9 @@ fn run_words(mut words: &[&str]) -> Option<(bool, Option<String>, Vec<String>)> 
             _ => break,
         }
     }
-    (!words.is_empty()).then(|| (detached, name, words.iter().map(|w| w.to_string()).collect()))
+    let command: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+    let fits = !command.is_empty() && !(detached && beside) && (beside || !focus);
+    fits.then_some(RunWords { detached, beside, focus, name, command })
 }
 
 /// What a window is opened on, for the commands that open one.
@@ -382,8 +399,8 @@ pub fn window(words: &[&str]) -> Option<Start> {
         ["new", name] if !is_detached(name) => Start::New(Some(name.to_string())),
         ["attach", name] if !name.starts_with("--") => Start::Attach(name.to_string()),
         ["run", rest @ ..] => match run_words(rest)? {
-            (false, name, command) => Start::Run { name, command },
-            (true, ..) => return None,
+            RunWords { detached: false, beside: false, name, command, .. } => Start::Run { name, command },
+            _ => return None,
         },
         ["restore", ..] => Start::Restore(panes::read_args(words)?),
         _ => return None,
@@ -404,11 +421,14 @@ fn main() {
     let result = match words.as_slice() {
         ["new", "-d" | "--detached"] => detached(None, None),
         ["new", "-d" | "--detached", name] => detached(Some(name.to_string()), None),
-        // Without -d, `window` took it.
+        // Without -d or --beside, `window` took it.
         ["run", rest @ ..] => match run_words(rest) {
-            Some((true, name, command)) => detached(name, Some(command)),
+            Some(RunWords { beside: true, focus, name, command, .. }) => beside::run(name, command, focus),
+            Some(RunWords { detached: true, name, command, .. }) => detached(name, Some(command)),
             _ => usage(),
         },
+        ["attach", "--beside", name] if !name.starts_with("--") => beside::attach(name, false),
+        ["attach", "--beside", "--focus", name] | ["attach", "--focus", "--beside", name] => beside::attach(name, true),
         ["attach", "--here", name] => here::run(name, false).map(|code| std::process::exit(code)),
         ["attach", "--here", "--create", name] => here::run(name, true).map(|code| std::process::exit(code)),
         ["ls"] => list(),
@@ -481,10 +501,27 @@ mod tests {
         assert_eq!(window(&["run", "--name", "x", "--", "--name", "y"]), Some(run(Some("x"), &["--name", "y"])));
         assert_eq!(window(&["run", "--name", "build"]), None, "no program");
         assert_eq!(window(&["run", "--name", "build", "-d", "make"]), None, "detached: not a window's");
-        let detached = |words: &[&str]| run_words(words).map(|(d, name, command)| (d, name, command.join(" ")));
+        let detached = |words: &[&str]| run_words(words).map(|w| (w.detached, w.name, w.command.join(" ")));
         assert_eq!(detached(&["-d", "--name", "w1", "claude", "--resume"]), Some((true, Some("w1".into()), "claude --resume".into())));
         assert_eq!(detached(&["--name", "w1", "--detached", "--", "-d"]), Some((true, Some("w1".into()), "-d".into())));
         assert_eq!(detached(&["-d", "-d", "x"]), Some((true, None, "-d x".into())), "the second -d is the program");
+    }
+
+    #[test]
+    fn run_beside_takes_focus_and_a_name_and_is_not_a_windows() {
+        let words = |w: &[&str]| run_words(w);
+        let beside = |focus, name: Option<&str>, command: &[&str]| RunWords {
+            detached: false,
+            beside: true,
+            focus,
+            name: name.map(str::to_owned),
+            command: command.iter().map(|w| w.to_string()).collect(),
+        };
+        assert_eq!(words(&["--beside", "--name", "w1", "--", "worker", "--focus"]), Some(beside(false, Some("w1"), &["worker", "--focus"])));
+        assert_eq!(words(&["--focus", "--beside", "worker"]), Some(beside(true, None, &["worker"])));
+        assert_eq!(words(&["--focus", "worker"]), None, "--focus only beside");
+        assert_eq!(words(&["--beside", "-d", "worker"]), None, "beside or detached");
+        assert_eq!(window(&["run", "--beside", "worker"]), None, "not a window's");
     }
 
     #[test]

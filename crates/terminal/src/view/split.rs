@@ -48,14 +48,15 @@ impl View {
     }
 
     /// Why the panes were left as they were, on the window's line; `small` when a pane would
-    /// have been too small.
-    fn refuse(&mut self, refusal: panes::Refusal, small: &'static str) {
+    /// have been too small. The words said, if any.
+    fn refuse(&mut self, refusal: panes::Refusal, small: &'static str) -> Option<&'static str> {
         let words = match refusal {
             panes::Refusal::TooSmall => small,
             panes::Refusal::NotMasterStack => lang::t().not_master_stack,
-            panes::Refusal::NoPane => return,
+            panes::Refusal::NoPane => return None,
         };
         self.tell(words.to_owned(), Tone::Alarm, TOLD_FOR);
+        Some(words)
     }
 
     /// The pane showing session `name`.
@@ -110,11 +111,12 @@ impl View {
             return;
         }
         if let Err(refusal) = self.layout_with(self.focus, PaneId(self.next_pane), placement) {
-            return self.refuse(refusal, lang::t().no_room);
+            self.refuse(refusal, lang::t().no_room);
+            return;
         }
         if self.pane().name.is_empty() {
             let cwd = self.cwd();
-            self.open_pane(self.focus, placement, Opening::New(cwd));
+            let _ = self.open_pane(self.focus, placement, Opening::New(cwd), true);
             return;
         }
         self.pane_mut().ask_cwd(CwdFor::Split(placement));
@@ -127,29 +129,28 @@ impl View {
             CwdFor::NewWindow => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd }),
             CwdFor::Split(placement) => {
                 let cwd = cwd.or_else(|| self.cwd());
-                self.open_pane(id, placement, Opening::New(cwd));
+                let _ = self.open_pane(id, placement, Opening::New(cwd), true);
             }
         }
     }
 
     /// A new pane from pane `from`, with its own connection, showing `opening`; it takes the
-    /// keys. None when there is no room or no connection, said on the window's line.
-    pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, opening: Opening) -> Option<PaneId> {
+    /// keys when `focus`, and else a pane zoomed shows the others again. Not opened when there
+    /// is no room or no connection: why, said on the window's line.
+    pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, opening: Opening, focus: bool) -> Result<PaneId, String> {
         let id = PaneId(self.next_pane);
         let small = if matches!(opening, Opening::Attach(_)) { lang::t().no_room_kept } else { lang::t().no_room };
         let tree = match self.layout_with(from, id, placement) {
             Ok(tree) => tree,
-            Err(refusal) => {
-                self.refuse(refusal, small);
-                return None;
-            }
+            Err(refusal) => return Err(self.refuse(refusal, small).unwrap_or(lang::t().beside_gone).to_owned()),
         };
         let env = self.env_told.then(|| self.session_env());
         let link = match self.links.open(LinkKind::Pane, env, &mut self.shared.out) {
             Ok(link) => link,
             Err(err) => {
-                self.tell((lang::t().pane_failed)(&err.to_string()), Tone::Alarm, TOLD_FOR);
-                return None;
+                let words = (lang::t().pane_failed)(&err.to_string());
+                self.tell(words.clone(), Tone::Alarm, TOLD_FOR);
+                return Err(words);
             }
         };
         self.next_pane += 1;
@@ -168,11 +169,16 @@ impl View {
         pane.send(request);
         pane.attached_prefs(&self.shared, overlaid);
         pane.sent = Some(size);
-        self.focus_pane(id);
+        if focus {
+            self.focus_pane(id);
+        } else {
+            self.zoomed = false;
+            self.sync_list();
+        }
         self.fit();
         self.first_split_hint();
         self.changed();
-        Some(id)
+        Ok(id)
     }
 
     /// Session `name` in a new pane, or the keys to the pane that shows it.
@@ -180,7 +186,33 @@ impl View {
         match self.pane_showing(&name) {
             Some(id) => self.focus_pane(id),
             None if self.refused_narrow() => {}
-            None => drop(self.open_pane(self.focus, Placement::Mode, Opening::Attach(name))),
+            None => drop(self.open_pane(self.focus, Placement::Mode, Opening::Attach(name), true)),
+        }
+    }
+
+    /// A program in pane `from`'s session asked for session `name` beside it: a new pane where
+    /// the mode puts one from `from`, taking the keys only when `focus`; shown already, the keys
+    /// go there when `focus`. Either way a pane zoomed shows the others again. Answered on
+    /// `from`'s connection with `ticket`, with why not.
+    pub(super) fn show_beside(&mut self, from: PaneId, name: String, focus: bool, ticket: u64) {
+        let result = match self.pane_showing(&name) {
+            Some(id) => {
+                if focus {
+                    self.focus_pane(id);
+                }
+                if self.zoomed {
+                    self.zoomed = false;
+                    self.sync_list();
+                    self.fit();
+                    self.changed();
+                }
+                Ok(())
+            }
+            None if self.refused_narrow() => Err(lang::t().narrow.to_owned()),
+            None => self.open_pane(from, Placement::Mode, Opening::Attach(name), focus).map(drop),
+        };
+        if let Some(pane) = self.panes.get_mut(&from) {
+            pane.send(Request::Shown { ticket, result });
         }
     }
 
@@ -327,7 +359,9 @@ impl View {
                 self.resized();
                 self.changed();
             }
-            Err(refusal) => self.refuse(refusal, lang::t().too_small),
+            Err(refusal) => {
+                self.refuse(refusal, lang::t().too_small);
+            }
         }
     }
 

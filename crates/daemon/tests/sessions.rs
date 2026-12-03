@@ -909,10 +909,10 @@ fn kept_layouts_go_over_an_upgrade() {
 }
 
 /// A daemon of an earlier build (`$OLD_BUILD`: the folder with its subline-terminald) hands its
-/// sessions to this one in a state without layouts kept.
+/// sessions to this one in a state without layouts kept or what a session is beside.
 #[cfg(unix)]
 #[test]
-fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept() {
+fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside() {
     let Some(old) = std::env::var_os("OLD_BUILD").map(PathBuf::from) else {
         eprintln!("skipped: no $OLD_BUILD");
         return;
@@ -926,7 +926,8 @@ fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept() {
     a.until_text("from-the-old-42");
     upgrade(&daemon, &mut a);
     let mut b = daemon.client();
-    assert_eq!(b.sessions().into_iter().map(|s| s.name).collect::<Vec<_>>(), ["kept"]);
+    let list = b.sessions();
+    assert_eq!(list.iter().map(|s| (s.name.as_str(), s.beside)).collect::<Vec<_>>(), [("kept", None)]);
     assert!(b.take_layouts().is_empty());
     b.send(Request::Attach { name: "kept".into(), size: SIZE });
     b.until_text("from-the-old-42");
@@ -2012,4 +2013,197 @@ fn attaching_as_bytes_makes_the_session_when_asked_and_only_then() {
     }
     let list = c.sessions();
     assert_eq!((list[0].name.as_str(), list[0].attached), ("made", 1));
+}
+
+fn info_of(list: &[SessionInfo], name: &str) -> SessionInfo {
+    list.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no session {name} in {list:?}")).clone()
+}
+
+/// What `run --beside --name NAME -- sh` in session `of` asks: the session made and left at once,
+/// then shown beside `of`.
+fn run_beside(daemon: &Daemon, of: u64, name: &str) -> Client {
+    let mut cli = daemon.client();
+    cli.send(Request::Run { name: Some(name.into()), size: SIZE, cwd: None, command: vec![shell_program()] });
+    cli.until("made", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    cli.send(Request::Detach);
+    cli.send(Request::ShowBeside { of, name: name.into(), focus: false });
+    cli
+}
+
+fn shell_program() -> String {
+    #[cfg(unix)]
+    return SHELL.into();
+    #[cfg(windows)]
+    return system("cmd.exe").to_string_lossy().into_owned();
+}
+
+fn told_to_show(c: &mut Client) -> (String, bool, u64) {
+    c.until("told to show a session beside", |n| match n {
+        Notice::ShowBeside { name, focus, ticket } => Some((name.clone(), *focus, *ticket)),
+        _ => None,
+    })
+}
+
+fn shown(c: &mut Client) -> (u64, Result<(), String>) {
+    c.until("the answer", |n| match n {
+        Notice::Shown { id, result } => Some((*id, result.clone())),
+        _ => None,
+    })
+}
+
+#[test]
+fn one_windows_pane_is_told_to_show_a_session_beside_and_its_answer_goes_to_who_asked() {
+    let daemon = Daemon::start("beside");
+    let mut used = attached(&daemon, "lead");
+    let mut other = daemon.client();
+    other.send(Request::Attach { name: "lead".into(), size: SIZE });
+    other.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    used.send(Request::Input(line("echo typed", "echo typed")));
+    // Attached last, it owns the session: but it draws it in a terminal of its own.
+    let mut here = daemon.client();
+    here.send(Request::AttachBytes { name: "lead".into(), size: SIZE, cwd: None });
+    here.until("the bytes", |n| matches!(n, Notice::Bytes(_)).then_some(()));
+    let lead = info_of(&used.sessions(), "lead").id;
+
+    let mut cli = run_beside(&daemon, lead, "worker");
+    let (name, focus, ticket) = told_to_show(&mut used);
+    assert_eq!((name.as_str(), focus), ("worker", false));
+    // The pane the window opens.
+    let wide = Size { cols: 100, rows: 30, ..SIZE };
+    let mut pane = daemon.client();
+    pane.send(Request::Attach { name: "worker".into(), size: wide });
+    pane.until("the worker at the pane's size", |n| matches!(n, Notice::Screen(s) if s.cols == 100).then_some(()));
+    used.send(Request::Shown { ticket, result: Ok(()) });
+    let (id, result) = shown(&mut cli);
+    assert_eq!(result, Ok(()));
+
+    let list = cli.sessions();
+    let worker = info_of(&list, "worker");
+    assert_eq!((worker.id, worker.beside, worker.attached), (id, Some(lead), 1), "the connection that asked left it");
+    assert_eq!(info_of(&list, "lead").beside, None);
+    for c in [&mut other, &mut here] {
+        c.sessions();
+        assert!(!c.notices.iter().any(|n| matches!(n, Notice::ShowBeside { .. })), "one window told");
+    }
+    cli.send(Request::Peek { name: "worker".into(), offset: 0, rows: 1 });
+    let cols = cli.until("the look", |n| match n {
+        Notice::Peek { screen: Some(s), .. } => Some(s.cols),
+        _ => None,
+    });
+    assert_eq!(cols, 100, "the pane's size, not the asking connection's");
+}
+
+#[test]
+fn with_no_window_showing_the_session_asking_the_answer_is_no_at_once() {
+    let daemon = Daemon::start("beside-none");
+    let mut lead = attached(&daemon, "lead");
+    let id = info_of(&lead.sessions(), "lead").id;
+    lead.send(Request::Detach);
+    let mut here = daemon.client();
+    here.send(Request::AttachBytes { name: "lead".into(), size: SIZE, cwd: None });
+    here.until("the bytes", |n| matches!(n, Notice::Bytes(_)).then_some(()));
+    let mut cli = run_beside(&daemon, id, "worker");
+    let (_, result) = shown(&mut cli);
+    assert_eq!(result, Err("no window shows lead".into()));
+    assert_eq!(info_of(&cli.sessions(), "worker").beside, Some(id), "beside it all the same");
+    cli.send(Request::ShowBeside { of: 999, name: "worker".into(), focus: true });
+    assert!(shown(&mut cli).1.is_err(), "asked from no session");
+    cli.send(Request::ShowBeside { of: id, name: "nope".into(), focus: true });
+    cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
+}
+
+#[test]
+fn a_window_gone_before_it_answers_is_an_answer_of_no_and_an_answer_not_the_told_ones_is_dropped() {
+    let daemon = Daemon::start("beside-gone");
+    let mut window = attached(&daemon, "lead");
+    let lead = info_of(&window.sessions(), "lead").id;
+    let mut other = daemon.client();
+    other.send(Request::Attach { name: "lead".into(), size: SIZE });
+    other.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    // The owner, attached last, draws it as bytes: of the windows' panes the one typed into last
+    // is told.
+    window.send(Request::Input(line("echo typed", "echo typed")));
+    window.sessions();
+    let mut here = daemon.client();
+    here.send(Request::AttachBytes { name: "lead".into(), size: SIZE, cwd: None });
+    here.until("the bytes", |n| matches!(n, Notice::Bytes(_)).then_some(()));
+
+    let mut cli = run_beside(&daemon, lead, "worker");
+    let (_, _, ticket) = told_to_show(&mut window);
+    other.send(Request::Shown { ticket, result: Err("not mine to answer".into()) });
+    other.send(Request::Shown { ticket: ticket + 7, result: Ok(()) });
+    other.sessions();
+    cli.sessions();
+    assert!(!cli.notices.iter().any(|n| matches!(n, Notice::Shown { .. })), "answers of a pane not told");
+    window.send(Request::Shown { ticket, result: Ok(()) });
+    assert_eq!(shown(&mut cli).1, Ok(()), "the told one's");
+
+    cli.send(Request::ShowBeside { of: lead, name: "worker".into(), focus: false });
+    let (_, _, again) = told_to_show(&mut window);
+    assert!(again > ticket);
+    drop(window);
+    assert_eq!(shown(&mut cli).1, Err("the window closed before it answered".into()));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_session_is_beside_and_the_tickets_go_over_an_upgrade() {
+    let daemon = Daemon::start("beside-upgrade");
+    let mut a = attached(&daemon, "lead");
+    let lead = info_of(&a.sessions(), "lead").id;
+    let cli = run_beside(&daemon, lead, "worker");
+    let (_, _, before) = told_to_show(&mut a);
+    drop(cli);
+    upgrade(&daemon, &mut a);
+    let mut b = daemon.client();
+    assert_eq!(info_of(&b.sessions(), "worker").beside, Some(lead));
+    b.send(Request::Attach { name: "lead".into(), size: SIZE });
+    b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let mut cli = daemon.client();
+    cli.send(Request::ShowBeside { of: lead, name: "worker".into(), focus: false });
+    let (_, _, after) = told_to_show(&mut b);
+    assert!(after > before, "{after} after {before}");
+    // The window come back answers what it was told before: no answer to this one.
+    b.send(Request::Shown { ticket: before, result: Err("old".into()) });
+    b.send(Request::Shown { ticket: after, result: Ok(()) });
+    assert_eq!(shown(&mut cli).1, Ok(()));
+    b.send(Request::Kill { name: "lead".into() });
+    assert_eq!(info_of(&b.sessions(), "worker").beside, None, "the session it was beside gone");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size() {
+    let daemon = Daemon::start("respawn");
+    let mut a = attached(&daemon, "lead");
+    let small = Size { cols: 60, rows: 20, ..SIZE };
+    let mut w = attached(&daemon, "pane");
+    w.send(Request::Resize(small));
+    w.send(Request::Input(b"echo the-old-one\n".to_vec()));
+    w.until_text("the-old-one");
+    let lead = info_of(&a.sessions(), "lead").id;
+    let mut cli = daemon.client();
+    cli.send(Request::ShowBeside { of: lead, name: "pane".into(), focus: false });
+    let (_, _, ticket) = told_to_show(&mut a);
+    a.send(Request::Shown { ticket, result: Ok(()) });
+    assert_eq!(shown(&mut cli).1, Ok(()));
+    let before = info_of(&cli.sessions(), "pane");
+
+    let command = ["sh", "-c", "echo new-in-$SUBLINE_TERMINAL_ID-$SUBLINE_TERMINAL_SESSION-$(stty size); exec sh"];
+    cli.send(Request::Respawn { name: "pane".into(), command: command.iter().map(|w| w.to_string()).collect() });
+    let expected = format!("new-in-{}-pane-20 60", before.id);
+    w.until("the new program", |n| match n {
+        Notice::Screen(s) => {
+            let text = s.text();
+            text.iter().any(|l| l == &expected).then(|| assert!(!text.iter().any(|l| l.contains("the-old-one")), "{text:?}"))
+        }
+        _ => None,
+    });
+    w.send(Request::Input(b"echo still-$((6*7))\n".to_vec()));
+    w.until_text("still-42");
+    let after = info_of(&w.sessions(), "pane");
+    assert_eq!((after.id, after.ended, after.beside), (before.id, None, Some(lead)));
+    assert!(!w.notices.iter().any(|n| matches!(n, Notice::Exited { .. })), "the old program's end untold");
+    cli.send(Request::Respawn { name: "nope".into(), command: vec![] });
+    cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
 }

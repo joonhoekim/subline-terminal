@@ -74,6 +74,8 @@ pub struct Words {
     /// Why a pane was not opened, or the panes not changed.
     pub no_room: &'static str,
     pub no_room_kept: &'static str,
+    /// Not opened: the pane to open it beside is no longer there.
+    pub beside_gone: &'static str,
     pub too_small: &'static str,
     pub not_master_stack: &'static str,
     pub pane_failed: fn(&str) -> String,
@@ -263,6 +265,7 @@ pub static KO: Words = Words {
     open_beside: "옆에 열기",
     no_room: "자리가 모자라 열지 않았다",
     no_room_kept: "자리가 모자라 열지 않았다. 세션은 목록에 있다",
+    beside_gone: "옆에 열 pane이 없다. 세션은 목록에 있다",
     too_small: "자리가 모자라 바꾸지 않았다",
     not_master_stack: "master stack 모양이 아니다(retile-panes)",
     pane_failed: |e| format!("pane을 열지 못했다: {e}"),
@@ -479,6 +482,7 @@ pub static EN: Words = Words {
     open_beside: "Open beside",
     no_room: "No room: not opened",
     no_room_kept: "No room: not opened. The session is in the list",
+    beside_gone: "The pane to open it beside is gone. The session is in the list",
     too_small: "No room: left as it was",
     not_master_stack: "Not in master stack's shape (retile-panes)",
     pane_failed: |e| format!("Could not open a pane: {e}"),
@@ -695,6 +699,7 @@ pub static JA: Words = Words {
     open_beside: "横に開く",
     no_room: "場所が足りず開かなかった",
     no_room_kept: "場所が足りず開かなかった。セッションは一覧にある",
+    beside_gone: "隣に開くpaneがない。セッションは一覧にある",
     too_small: "場所が足りず変えなかった",
     not_master_stack: "master stack の形ではない (retile-panes)",
     pane_failed: |e| format!("ペインを開けなかった: {e}"),

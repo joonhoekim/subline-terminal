@@ -6,7 +6,7 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{asks, lines, pty, screen, server::locked};
+use crate::{asks, lines, pty, screen, server::locked, session::now_ms};
 
 impl Daemon {
     pub(crate) fn handle(&mut self, client: u64, request: Request) {
@@ -42,6 +42,9 @@ impl Daemon {
                 (None, None) => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
             Request::Input(bytes) => {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.used_ms = now_ms();
+                }
                 if let Some(id) = current {
                     self.own(client, id);
                 }
@@ -144,6 +147,9 @@ impl Daemon {
             Request::Focus(focused) => {
                 if let Some(c) = self.clients.get_mut(&client) {
                     c.focused = focused;
+                    if focused {
+                        c.used_ms = now_ms();
+                    }
                 }
                 if let Some(id) = current.filter(|_| focused) {
                     self.own(client, id);
@@ -234,6 +240,19 @@ impl Daemon {
             Request::TakeLayouts => {
                 let batch = self.layouts.take();
                 self.reply(client, Notice::Layouts(batch));
+            }
+            Request::ShowBeside { of, name, focus } => self.show_beside(client, of, &name, focus),
+            Request::Shown { ticket, result } => self.shown(client, ticket, result),
+            Request::Respawn { name, command } => {
+                let program = (!command.is_empty()).then_some(command.as_slice());
+                match self.by_name(&name).map(|id| self.respawn(client, id, program)) {
+                    None => self.reply(client, Notice::Error(format!("no session {name}"))),
+                    Some(Err(err)) => {
+                        let what = program.map_or("a shell", |p| p[0].as_str());
+                        self.reply(client, Notice::Error(format!("could not start {what} in {name}: {err}")));
+                    }
+                    Some(Ok(())) => {}
+                }
             }
             // An old window asks for the program this daemon already is: nothing to become.
             Request::Upgrade { program } if proto::stamp(&program) == self.build => {

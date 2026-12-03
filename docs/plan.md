@@ -861,13 +861,23 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | pane 셋인 창을 닫고 Mod+Enter(macOS는 Dock에서 새 창) | 같은 배치 방식과 모양, 포커스로 돌아온다. 한 번 더 열면 최근 세션 하나 |
 | macOS에서 나눈 창 둘을 열어 둔 채 Cmd+Q, 다시 앱을 연다 | 두 창이 연 순서대로 돌아온다 |
 
-### P8 프로그램이 옆에 띄우기, 프로그램 바꾸기 (프로토콜 28)
+### P8 프로그램이 옆에 띄우기, 프로그램 바꾸기 (2026-12-04 됨, 프로토콜 28)
 
 - `Request::ShowBeside { of, name, focus }`, `Notice::ShowBeside { name, focus, ticket }`, `Request::Shown { ticket, result }`, `Notice::Shown { id, result }`, `SessionInfo.beside`, `Request::Respawn { name, command }`.
 - 데몬: `Client.used_ms`, 받을 클라이언트 고르기(창의 pane인 owner, 아니면 가장 최근의 창 pane, 없으면 거절. `tell_owner`를 쓰지 않는다), 창의 답을 CLI에 넘기기(받은 연결이 끊기면 바로 거절, 모르는 ticket은 버린다), `beside`를 덤프에 넣기, 부른 세션이 지워지면 지우기, `Respawn`.
 - CLI: `run --beside [--focus] [--name NAME]`(만든 뒤 `Detach`), `attach --beside [--focus] NAME`(붙지 않는다), 답을 5초까지 기다리기. 창: 알림을 받은 pane을 기준으로 더하기, `--focus`가 없으면 포커스를 옮기지 않기, 한 pane만 보기를 풀기, 자리가 모자라면 창의 문맥 줄과 답.
 - 사용 안내에 워커 흐름의 예시(`run --beside --name`, `send`, `wait --next`, 결과 파일).
 - 완료 기준: 데몬 테스트(받을 클라이언트는 하나이고 `attach --here`는 받지 않는다, 보이는 창이 없으면 거절, 창의 연결이 답하기 전에 끊기면 거절, CLI의 연결은 세션의 크기를 바꾸지 않는다, `beside`가 핫 리스타트 뒤에도 있다, `Respawn` 뒤 같은 id와 이름에서 새 프로그램이 돈다), core 테스트(알림을 받으면 포커스는 그대로 두고 stack 끝에 pane이 생기고 답한다), 창 테스트(창의 셸에서 `run --beside`를 치면 pane이 생기고 키는 그 셸에 남는다), 이전 버전에서 핫 리스타트하는 테스트.
+- 정한 것(세션 밖에서 부를 때, 종료 코드, `run --beside`의 환경, `Respawn`의 폴더·환경·답, 옛 프로그램의 이벤트를 버리는 `source`)은 [설계](design.md#구조)에 있다.
+- 태블릿에서 돌릴 것: 창 테스트 `run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_shell`, 창의 `OLD_BUILD` 테스트.
+
+기기에서 확인할 것(P8):
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| 창의 셸에서 `subline-terminal run --beside --name w -- sh`, 이어서 치기 | stack 끝에 `w`의 pane이 열리고 이름이 찍힌다. 치는 글은 원래 셸에 간다 |
+| `--focus`를 붙여 한 번 더(다른 이름) | 새 pane이 키를 받는다 |
+| 창을 좁혀 자리가 모자랄 때 | 창 아래 줄과 명령의 stderr에 이유, 세션은 사이드바에 |
 
 ### P9 tmux 호환 (`subline-terminal claude`)
 

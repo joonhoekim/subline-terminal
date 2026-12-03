@@ -408,6 +408,7 @@ fn info(name: &str) -> proto::SessionInfo {
         status: None,
         notified_ms: 0,
         progress: None,
+        beside: None,
     }
 }
 
@@ -1830,6 +1831,56 @@ fn a_session_opened_beside_gets_a_pane_of_its_own() {
     assert_eq!(rig.requests_on(2).first(), Some(&Request::Attach { name: "t".into(), size: rig.view.grid_of(new) }));
     rig.view.choose(picker::Choice::Beside("s".into()));
     assert_eq!((rig.view.focus, rig.view.panes.len()), (first, 2), "shown already: the keys go there");
+}
+
+/// Session `name` asked for beside pane `from`'s session, on that pane's connection.
+fn asked_beside(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64) {
+    let link = rig.view.panes[&from].link.id();
+    rig.view.notice(link, Notice::ShowBeside { name: name.into(), focus, ticket });
+}
+
+#[test]
+fn a_session_asked_for_beside_a_pane_goes_at_the_stacks_end_and_the_keys_stay() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    let two = split_by_key(&mut rig, "t");
+    let second = rig.view.focus;
+    with(&mut rig, ctrl_shift(), Keysym::Return);
+    assert!(rig.view.zoomed);
+    rig.requests();
+    rig.view.effects();
+
+    asked_beside(&mut rig, first, "w", false, 7);
+    let new = *rig.view.tree.panes().last().unwrap();
+    assert_eq!(rig.view.tree.panes(), [first, second, new], "at the stack's end");
+    assert_eq!(rig.view.focus, second, "the keys stay");
+    assert!(!rig.view.zoomed, "every pane shown");
+    let opened = rig.daemon.borrow().len() - 1;
+    assert_eq!(rig.requests_on(opened).first(), Some(&Request::Attach { name: "w".into(), size: rig.view.grid_of(new) }));
+    assert!(!rig.requests_on(opened).iter().any(|r| matches!(r, Request::Focus(_))), "nor told it has them");
+    assert_eq!(rig.requests_on(1), [Request::Shown { ticket: 7, result: Ok(()) }], "answered on the pane told");
+    assert!(rig.requests_on(two).iter().all(|r| matches!(r, Request::Resize(_))), "{two}: only made room");
+
+    // Shown already in a pane the zoomed one hides: every pane shown again, the keys left.
+    rig.view.focus_pane(first);
+    with(&mut rig, ctrl_shift(), Keysym::Return);
+    assert!(rig.view.zoomed);
+    rig.requests();
+    asked_beside(&mut rig, first, "t", false, 8);
+    assert_eq!((rig.view.focus, rig.view.panes.len(), rig.view.zoomed), (first, 3, false));
+    assert_eq!(shown(&rig), [first, second, new]);
+    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: 8, result: Ok(()) }));
+    asked_beside(&mut rig, first, "t", true, 9);
+    assert_eq!((rig.view.focus, rig.view.panes.len()), (second, 3), "shown already: the keys go there");
+    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: 9, result: Ok(()) }));
+
+    rig.view.set_size((120, 400));
+    rig.requests();
+    asked_beside(&mut rig, first, "x", false, 10);
+    let refused = rig.requests_on(1);
+    let [Request::Shown { ticket: 10, result: Err(why) }] = refused.as_slice() else { panic!("{refused:?}") };
+    assert_eq!(rig.view.panes.len(), 3);
+    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(why.as_str()), "said on the window's line too");
 }
 
 #[test]

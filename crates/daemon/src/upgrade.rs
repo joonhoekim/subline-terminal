@@ -35,6 +35,24 @@ pub struct Saved {
     /// The layouts of windows that closed, batches the newest first: after what was unsent,
     /// as it is after the rest.
     pub layouts: Vec<Vec<subline_terminal_proto::Layout>>,
+    /// The session each was shown beside, by id: after the layouts, as they are after the rest.
+    pub beside: Vec<(u64, u64)>,
+    /// The last ticket a window was given to answer a session shown beside another with, so
+    /// that one given before is never taken for one given after.
+    pub tickets: u64,
+}
+
+/// The state as daemons of protocol 27 left it, before what each session is beside and the
+/// tickets.
+#[derive(Debug, Deserialize)]
+struct SavedBeforeBeside {
+    next: u64,
+    sessions: Vec<SavedSession>,
+    extras: Vec<SavedExtra>,
+    statuses: Vec<SavedStatus>,
+    pictures: Vec<SavedPictures>,
+    unsent: Vec<(u64, Vec<u8>)>,
+    layouts: Vec<Vec<subline_terminal_proto::Layout>>,
 }
 
 /// The state as daemons of protocol 26 left it, before the layouts.
@@ -240,20 +258,43 @@ fn parse(bytes: &[u8]) -> io::Result<Saved> {
     if let Ok(saved) = postcard::from_bytes(bytes) {
         return Ok(saved);
     }
+    if let Ok(SavedBeforeBeside { next, sessions, extras, statuses, pictures, unsent, layouts }) = postcard::from_bytes(bytes) {
+        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent, layouts, beside: Vec::new(), tickets: 0 });
+    }
     if let Ok(SavedBeforeLayouts { next, sessions, extras, statuses, pictures, unsent }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent, layouts: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent, layouts: Vec::new(), beside: Vec::new(), tickets: 0 });
     }
     if let Ok(SavedBeforeUnsent { next, sessions, extras, statuses, pictures }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent: Vec::new(), layouts: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent: Vec::new(), layouts: Vec::new(), beside: Vec::new(), tickets: 0 });
     }
     if let Ok(SavedBeforePictures { next, sessions, extras, statuses }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses, pictures: Vec::new(), unsent: Vec::new(), layouts: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses, pictures: Vec::new(), unsent: Vec::new(), layouts: Vec::new(), beside: Vec::new(), tickets: 0 });
     }
     if let Ok(SavedBeforeStatuses { next, sessions, extras }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new(), layouts: Vec::new() });
+        return Ok(Saved {
+            next,
+            sessions,
+            extras,
+            statuses: Vec::new(),
+            pictures: Vec::new(),
+            unsent: Vec::new(),
+            layouts: Vec::new(),
+            beside: Vec::new(),
+            tickets: 0,
+        });
     }
     let SavedBefore { next, sessions } = postcard::from_bytes(bytes).map_err(io::Error::other)?;
-    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new(), layouts: Vec::new() })
+    Ok(Saved {
+        next,
+        sessions,
+        extras: Vec::new(),
+        statuses: Vec::new(),
+        pictures: Vec::new(),
+        unsent: Vec::new(),
+        layouts: Vec::new(),
+        beside: Vec::new(),
+        tickets: 0,
+    })
 }
 
 #[cfg(test)]
@@ -322,10 +363,33 @@ fn an_older_selfs_state_reads_without_the_extras() {
     assert_eq!((&read.unsent[0].1[..], read.layouts.len()), (&b"typed"[..], 0));
     use subline_terminal_proto::layout::{Layout, Mode, Node};
     let layouts = vec![vec![Layout { mode: Mode::Bsp, root: Node::Pane("kept".into()), focus: 0, zoom: true }]];
-    let new = Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status], pictures, unsent, layouts: layouts.clone() };
+    #[derive(Serialize)]
+    struct BeforeBeside<'a> {
+        next: u64,
+        sessions: &'a [SavedSession],
+        extras: &'a [SavedExtra],
+        statuses: &'a [SavedStatus],
+        pictures: &'a [SavedPictures],
+        unsent: &'a [(u64, Vec<u8>)],
+        layouts: &'a [Vec<Layout>],
+    }
+    let before = BeforeBeside { next: 4, sessions: &[], extras: &[], statuses: &[], pictures: &[], unsent: &[], layouts: &layouts };
+    let read = parse(&postcard::to_stdvec(&before).unwrap()).unwrap();
+    assert_eq!((&read.layouts, read.beside.len()), (&layouts, 0));
+    let new = Saved {
+        next: 4,
+        sessions: vec![session],
+        extras: vec![extra],
+        statuses: vec![status],
+        pictures,
+        unsent,
+        layouts: layouts.clone(),
+        beside: vec![(3, 1)],
+        tickets: 5,
+    };
     let mut read = parse(&postcard::to_stdvec(&new).unwrap()).unwrap();
     assert_eq!((read.extras[0].used_ms, read.statuses[0].group, &read.unsent[0].1[..]), (9, 12, &b"typed"[..]));
-    assert_eq!(read.layouts, layouts);
+    assert_eq!((&read.layouts, &read.beside[..], read.tickets), (&layouts, &[(3, 1)][..], 5));
     let pictures = read.pictures.remove(0).restored();
     let p = pictures.get(7).unwrap();
     assert_eq!((pictures.version, p.version, p.natural, p.grid, &p.rgba[..]), (5, 2, (3, 3), (2, 1), &[1, 2, 3, 4][..]));

@@ -54,6 +54,10 @@ pub(crate) type Reader = EventLoop<pty::Pty, Proxy>;
 
 pub(crate) struct Session {
     pub(crate) id: u64,
+    /// The number its terminal's and reader's events come with: its id, but once its program
+    /// was replaced, a number of the new one's, so that what the old reader still told is not
+    /// taken as the new program's.
+    pub(crate) source: u64,
     pub(crate) name: String,
     pub(crate) title: String,
     pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
@@ -97,6 +101,8 @@ pub(crate) struct Session {
     /// How far the program says it has come (OSC 9;4).
     pub(crate) progress: Option<proto::Progress>,
     pub(crate) pictures: Arc<Mutex<Pictures>>,
+    /// The session whose program asked for this one to be shown beside it.
+    pub(crate) beside: Option<u64>,
 }
 
 impl Session {
@@ -105,6 +111,7 @@ impl Session {
         let pictures = Pictures::of_cells((size.cell_width, size.cell_height));
         Self {
             id,
+            source: id,
             name,
             title: String::new(),
             term,
@@ -131,6 +138,7 @@ impl Session {
             kept: asks::Kept::default(),
             progress: None,
             pictures: Arc::new(Mutex::new(pictures)),
+            beside: None,
         }
     }
 
@@ -150,6 +158,7 @@ impl Session {
             status: self.status.as_ref().map(|(s, _)| s.clone()),
             notified_ms: self.notified_ms,
             progress: self.progress.filter(|_| self.ended.is_none()),
+            beside: self.beside,
         }
     }
 

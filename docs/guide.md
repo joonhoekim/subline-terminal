@@ -180,6 +180,7 @@ Windows에서 알아 둘 것:
 | 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |
 | 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
 | 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--name NAME] [--] PROGRAM [ARGS...]` |
+| 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] NAME` |
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
@@ -236,6 +237,24 @@ Windows에서 알아 둘 것:
 layout = "master-stack"   # 또는 "bsp": 포커스의 pane을 긴 쪽으로 반 나눈다
 master = 0.667            # master stack에서 master의 너비
 dim = 0.3                 # 포커스가 없는 pane을 흐리게, 0이면 그대로
+```
+
+### 프로그램이 옆에 띄우기
+
+세션 안의 프로그램은 제 옆의 pane에 다른 세션을 띄울 수 있다. 도우미를 띄워 일을 나눠 맡기는 프로그램을 위한 것이다.
+
+- `run --beside [--name NAME] -- PROGRAM`은 새 세션에서 PROGRAM을 띄우고, 이 명령을 부른 세션을 보이는 창에 그 세션을 pane으로 연다(배치가 새 pane을 두는 자리에). `attach --beside NAME`은 있는 세션을 그렇게 연다.
+- 키는 부른 쪽 pane에 그대로 있다. 사람이 칠 때처럼 새 pane으로 옮기려면 `--focus`. 한 pane만 보던 창은 모든 pane을 다시 보인다.
+- 창이 pane을 열었다고 답하면(5초까지 기다린다) 세션 이름을 찍는다. 띄우지 못하면(부른 세션을 보이는 창이 없다, 자리가 모자라다, 답이 없다) 이유를 stderr에 쓰고 이름을 찍고 0으로 끝난다. 세션은 목록에 남아 사이드바에서 열 수 있다.
+- 옆에 띄운 세션은 부른 세션을 기억한다(`ls --json`의 `beside`, 부른 세션의 id). 부른 세션을 목록에서 지우면 없어진다.
+
+도우미를 띄우고 일을 맡겨 끝나기를 기다리는 흐름은 있는 명령으로 한다. 결과는 도우미가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
+
+```sh
+name=$(subline-terminal run --beside --name helper-1 -- my-helper)
+subline-terminal send "$name" $'Summarize src/ into /tmp/helper-1.md, then stop.\r'
+subline-terminal wait "$name" --for idle,waiting,done --next --timeout 20m
+cat /tmp/helper-1.md
 ```
 
 ### 사이드바

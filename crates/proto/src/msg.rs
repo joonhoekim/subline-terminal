@@ -153,6 +153,29 @@ pub enum Request {
     /// The newest batch [`Request::KeepLayouts`] kept, no longer kept: answered with
     /// [`Notice::Layouts`], so no two windows take the same batch.
     TakeLayouts,
+    /// Session `name` shown in a pane beside session `of` (its [`SessionInfo::id`]) in a window
+    /// that shows `of`, taking the keys when `focus`: the daemon tells one window's pane
+    /// ([`Notice::ShowBeside`]) and hands its answer on ([`Notice::Shown`]). `name` is beside
+    /// `of` from now on ([`SessionInfo::beside`]), shown or not. The client that asks need not
+    /// show a session.
+    ShowBeside {
+        of: u64,
+        name: String,
+        focus: bool,
+    },
+    /// A window's answer to [`Notice::ShowBeside`] `ticket`, on the connection it came on: the
+    /// pane opened (or the session shown already), or why not.
+    Shown {
+        ticket: u64,
+        result: Result<(), String>,
+    },
+    /// Session `name` runs `command` (a program and its arguments; none: the shell) in place of
+    /// its program, which ends untold: the session keeps its number, name, size and what it is
+    /// beside, and its screen and history start empty.
+    Respawn {
+        name: String,
+        command: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -229,6 +252,20 @@ pub enum Notice {
     TextRows(Vec<(String, bool)>),
     /// What [`Request::TakeLayouts`] took: a batch, empty when none was kept.
     Layouts(Vec<crate::Layout>),
+    /// To the pane that shows the session a [`Request::ShowBeside`] is beside: session `name`
+    /// to be shown in a pane beside it, taking the keys when `focus`; answered with
+    /// [`Request::Shown`] and `ticket`.
+    ShowBeside {
+        name: String,
+        focus: bool,
+        ticket: u64,
+    },
+    /// The answer to [`Request::ShowBeside`] of session `id`: shown, or why not (no window
+    /// shows the session it is beside, no room there, the window gone before it answered).
+    Shown {
+        id: u64,
+        result: Result<(), String>,
+    },
 }
 
 /// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),
@@ -408,6 +445,9 @@ pub struct SessionInfo {
     pub notified_ms: u64,
     /// How far its program says it has come (OSC 9;4), while it says.
     pub progress: Option<Progress>,
+    /// The session (its id) whose program asked for it to be shown beside it
+    /// ([`Request::ShowBeside`]), while that one is in the list.
+    pub beside: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

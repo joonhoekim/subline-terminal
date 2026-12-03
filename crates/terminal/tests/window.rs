@@ -1450,6 +1450,22 @@ fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
 }
 
 #[test]
+fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_shell() {
+    let Some((rig, win)) = shell("lead") else { return };
+    rig.type_text("echo \"<$(subline-terminal run --beside --name worker -- sh)>\"\n");
+    let s = win.until("the worker's pane, the keys left", |s| pane_names(s) == ["lead", "worker"] && s["focus"] == 0 && Win::at_prompt(s));
+    assert!(Win::has_line(&s, "<worker>"), "the name printed once the window answered");
+    rig.type_text("echo still-$((6*7))\n");
+    let s = win.until("typed in the shell that asked", |s| s["name"] == "lead" && Win::has_line(s, "still-42"));
+    assert_eq!(s["focus"], 0);
+    let ls = rig.cli(&["ls", "--json"]);
+    let list: serde_json::Value = serde_json::from_str(&ls).unwrap();
+    let id = |name: &str| list.as_array().unwrap().iter().find(|s| s["name"] == name).map(|s| s["id"].clone()).unwrap();
+    let worker = list.as_array().unwrap().iter().find(|s| s["name"] == "worker").unwrap();
+    assert_eq!(worker["beside"], id("lead"), "{ls}");
+}
+
+#[test]
 fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
     let Some(mut rig) = Rig::start("three") else { return };
     let window = rig.dir.join("bin/subline-terminal");

@@ -939,6 +939,7 @@ mod tests {
             status: None,
             notified_ms: 0,
             progress: None,
+            beside: None,
         }
     }
 

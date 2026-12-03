@@ -463,8 +463,13 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - 데몬은 `tell_owner`를 쓰지 않는다(그것은 owner가 없으면 붙은 클라이언트 모두에 알린다). 받을 클라이언트는 하나다: 창의 pane이고(`attach --here`가 아니다) 지금 `of`를 보는 owner. owner가 그렇지 않으면, 그런 클라이언트 가운데 가장 최근에 입력했거나 포커스를 받은 것이다. 이것을 고르려고 `Client`에 마지막으로 입력했거나 포커스를 받은 시각(`used_ms`)을 둔다. 고를 것이 없으면 CLI에 거절한다.
   - 받은 클라이언트에 `Notice::ShowBeside { name, focus, ticket }`을 보내고, `name`의 `beside`를 `of`로 둔다. 데몬은 `ticket`과 CLI의 연결을 답이 올 때까지 기억한다.
   - 창은 그 알림을 받은 pane을 기준으로 새 pane을 열고 `Attach`한 뒤, 알림을 받은 연결로 `Request::Shown { ticket, result }`를 보낸다(못 열었으면 그 이유). 데몬은 그것을 CLI에 넘긴다(`Notice::Shown { id, result }`, `id`는 새 세션의 id).
-  - 알림을 받은 연결이 답하기 전에 끊기면 데몬이 바로 거절로 답한다. CLI가 먼저 끊겼거나 모르는 `ticket`(핫 리스타트 앞의 것)이면 답을 버린다. 5초는 CLI가 센다. 데몬에는 시각으로 깨는 장치를 두지 않는다.
+  - 알림을 받은 연결이 답하기 전에 끊기면 데몬이 바로 거절로 답한다. CLI가 먼저 끊겼거나 모르는 `ticket`(핫 리스타트 앞의 것)이면 답을 버린다. 알림을 받지 않은 연결이 보낸 `ticket`도 버린다. `ticket`의 번호는 덤프로 넘겨 핫 리스타트 뒤에도 이어 가므로, 핫 리스타트 앞의 `ticket`이 뒤의 것과 겹치지 않는다. 5초는 CLI가 센다. 데몬에는 시각으로 깨는 장치를 두지 않는다.
+  - `run --beside`는 `Run` 앞에 제 환경(`Environment`)을 보낸다. 부른 프로그램이 띄우는 것이므로 그 프로그램의 환경과 폴더에서 돈다.
+  - `SUBLINE_TERMINAL_ID`가 없으면(세션 밖) CLI가 요청을 보내지 않고 그 이유로 띄우지 못한 것이 된다. `attach --beside`의 세션이 없으면(그 이름의 세션이 없다는 데몬의 거절도) 1로 끝난다. `--beside`는 `-d`와 함께 쓰지 않고, `--focus`는 `--beside`와만 쓴다.
 - 프로그램 바꾸기: `Request::Respawn { name, command }`. 데몬은 그 세션의 프로그램을 끝내고(끝남은 알리지 않는다), 같은 세션(id, 이름, `beside`, 화면 크기)에서 `command`를 띄운다. 화면은 지운다.
+  - `command`가 비면 셸이다. 폴더는 세션의 폴더, 환경은 요청한 연결이 알린 것(없으면 데몬의 것)이다. 끝난 세션도 바꿀 수 있다. 성공은 답하지 않고, 실패만 `Notice::Error`로 답한다.
+  - 새 프로그램은 새 터미널을 받는다: 히스토리, 제목, 상태, 진행률, 그림, 프로그램이 켠 모드가 없어진다. 세션을 보는 클라이언트에는 `Attached`와 빈 `Title`을 다시 보낸다(창은 끝남 표시를 지우고 화면을 통째로 받는다). `attach --here`는 새 화면을 처음부터 받는다.
+  - 옛 프로그램의 터미널과 읽는 스레드가 남긴 이벤트는 새 프로그램의 것으로 받지 않는다: 세션마다 이벤트에 붙는 번호(`source`)를 두고, 바꿀 때 새 번호를 준다. 새 프로그램은 터미널, 그림, `attach --here`에 보내는 곳(클라이언트들은 옮겨 간다)도 새로 받으므로 옛 읽는 스레드가 마저 읽은 것은 어디에도 가지 않는다. 옛 읽는 스레드는 `kill`처럼 다른 스레드에서 기다려 닫는다(PTY를 닫는 일이 멈출 수 있다).
 - 그리기: `scene::Frame`이 pane마다 `{정점, 그림, 변환, clip, smooth}`를 갖는다.
   - 세 백엔드(GLES, Metal, D3D11)가 pane마다 scissor와 변환을 바꾸어 그린 뒤 헤더, 경계, 흐리게 덮기, 라벨, 드롭될 곳을 그린다.
   - 그림의 텍스처는 (pane, 그림 id)로 구분한다.
@@ -479,7 +484,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 - 배치 맡기기:
   - 배치의 형식은 `proto::Layout` 하나다: 배치 방식, 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기. `panes.rs`의 트리가 이것과 오가고, 핫 리스타트의 인자 목록도 이것을 쓰고 읽는다.
   - 요청은 창의 연결로 간다. `Request::KeepLayouts(Vec<Layout>)`는 묶음 하나를 맡긴다. `Request::TakeLayouts`는 가장 최근 묶음을 꺼내고, 답은 `Notice::Layouts(Vec<Layout>)`(없으면 빈 것)다. 꺼내기가 데몬에서 한 번에 일어나므로 두 창이 같은 묶음을 받지 않는다.
-- 핫 리스타트의 덤프: 맡은 묶음과 세션마다의 `beside`는 `upgrade.rs`의 `Saved` 끝에 새 필드(세션 id로 찾는 `beside` 목록, 묶음 목록)로 둔다. 세션의 구조(`SavedSession`, `SavedExtra`)는 바꾸지 않는다. 이전 버전용 `SavedBefore…` 구조들과 같이 쓰이기 때문이다. 지금의 `Saved` 모양은 `SavedBefore…`로 남겨 이전 버전의 덤프를 읽는다.
+- 핫 리스타트의 덤프: 맡은 묶음과 세션마다의 `beside`, 마지막으로 준 `ticket`의 번호는 `upgrade.rs`의 `Saved` 끝에 새 필드(묶음 목록, 세션 id로 찾는 `beside` 목록, 번호)로 둔다. 세션의 구조(`SavedSession`, `SavedExtra`)는 바꾸지 않는다. 이전 버전용 `SavedBefore…` 구조들과 같이 쓰이기 때문이다. 지금의 `Saved` 모양은 `SavedBefore…`로 남겨 이전 버전의 덤프를 읽는다.
 - 프로토콜: 새 variant는 enum의 끝에 붙인다. 프로토콜을 바꾸는 단계마다 버전을 올린다. 단계 사이에 설치해도 enum이 다른 두 빌드가 같은 버전으로 붙지 않게 하려는 것이다.
 - tmux 호환: `main`이 제 이름(`argv[0]`)이 `tmux`인지 먼저 본다. 명령 줄 읽기와 형식(`#{…}`) 채우기는 `tmux.rs` 하나에 둔다. 하는 일은 있는 CLI의 함수(`run --beside`, `send`, `kill`, `ls --json`)와 `Respawn`, 클립보드 쓰기를 부른다.
 

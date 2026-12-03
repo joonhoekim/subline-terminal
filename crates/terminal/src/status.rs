@@ -170,10 +170,11 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "activity": activity.map(|(a, _)| a.word()),
         "activity_told": activity.is_some_and(|(_, told)| told),
         "status": s.status.as_ref().map(|a| json!({ "state": a.state.word(), "note": a.note, "since_ms": a.since_ms })),
+        "beside": s.beside,
     })
 }
 
-fn sessions(daemon: &mut proto::Stream) -> Result<Vec<SessionInfo>> {
+pub fn sessions(daemon: &mut proto::Stream) -> Result<Vec<SessionInfo>> {
     proto::write(daemon, &Request::List)?;
     while let Some(notice) = proto::read::<Notice>(daemon)? {
         match notice {
@@ -704,6 +705,7 @@ mod tests {
             status: status.map(|state| Status { state, note: String::new(), since_ms: 0 }),
             notified_ms: 0,
             progress: None,
+            beside: None,
         }
     }
 

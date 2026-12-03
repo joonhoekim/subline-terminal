@@ -88,6 +88,14 @@ impl Tap {
         self.clients.retain(|(_, c)| c.send(Notice::Bytes(bytes.clone())).is_ok());
     }
 
+    /// A tap for another program's terminal, which this one's clients move to and start again
+    /// on from `dump`: what the program before still parses goes to none of them.
+    pub fn hand_over(&mut self, dump: &[u8]) -> Tap {
+        let mut tap = Tap { clients: std::mem::take(&mut self.clients), ..Tap::default() };
+        tap.again(dump);
+        tap
+    }
+
     fn start(dump: &[u8], unapplied: &[u8]) -> Vec<u8> {
         let mut bytes = subline_terminal_proto::RESET.as_bytes().to_vec();
         bytes.extend_from_slice(b"\x1b[H\x1b[2J\x1b[3J");

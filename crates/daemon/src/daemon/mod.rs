@@ -1,5 +1,6 @@
 //! The sessions and the clients, and what a client's requests and a session's events do to them.
 
+mod beside;
 mod requests;
 
 #[cfg(unix)]
@@ -62,6 +63,8 @@ struct Client {
     focused: bool,
     /// It draws its session as bytes in a terminal of its own.
     bytes: bool,
+    /// Milliseconds since the Unix epoch it last typed into its session or was given the keys.
+    used_ms: u64,
 }
 
 pub(crate) struct Daemon {
@@ -83,6 +86,8 @@ pub(crate) struct Daemon {
     ending: Vec<JoinHandle<()>>,
     /// The layouts of windows that closed.
     layouts: KeptLayouts,
+    /// The sessions asked to be shown beside another, until the window told answers.
+    waiting: beside::Waiting,
 }
 
 impl Daemon {
@@ -100,6 +105,7 @@ impl Daemon {
             upgrade_to: None,
             ending: Vec::new(),
             layouts: KeptLayouts::default(),
+            waiting: beside::Waiting::default(),
         }
     }
 
@@ -118,11 +124,13 @@ impl Daemon {
             subscribed: false,
             focused: false,
             bytes: false,
+            used_ms: 0,
         };
         self.clients.insert(client, c);
     }
 
     pub(crate) fn disconnect(&mut self, client: u64) {
+        self.unanswered(client);
         self.leave(client);
         self.clients.remove(&client);
         self.list_changed();
@@ -177,29 +185,30 @@ impl Daemon {
             .expect("a free name")
     }
 
-    fn term(&self, id: u64, size: Size) -> Arc<FairMutex<Term<Proxy>>> {
-        let proxy = Proxy { session: id, events: self.events.clone() };
+    /// A terminal whose events come with `source` ([`Session::source`]).
+    fn term(&self, source: u64, size: Size) -> Arc<FairMutex<Term<Proxy>>> {
+        let proxy = Proxy { session: source, events: self.events.clone() };
         let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
         Arc::new(FairMutex::new(Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy)))
     }
 
-    /// Starts reading the PTY into the session's terminal.
+    /// Starts reading the PTY into the session's terminal, its events coming with `source`.
     fn read(
         &self,
-        id: u64,
+        source: u64,
         term: &Arc<FairMutex<Term<Proxy>>>,
         tap: &Arc<Mutex<bytes::Tap>>,
         pictures: &Arc<Mutex<Pictures>>,
         mut pty: pty::Pty,
     ) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
-        let proxy = Proxy { session: id, events: self.events.clone() };
+        let proxy = Proxy { session: source, events: self.events.clone() };
         let events = self.events.clone();
-        pty.found_to(move |found| drop(events.send((id, Ev::Found(found)))));
+        pty.found_to(move |found| drop(events.send((source, Ev::Found(found)))));
         let (tap, pictures, events) = (tap.clone(), pictures.clone(), self.events.clone());
         let parsed = Box::new(move |bytes: &[u8], held| locked(&tap).parsed(bytes, held));
         let graphics = Box::new(move |term: &mut Term<Proxy>, body: &[u8]| {
             if let Some(answer) = locked(&pictures).command(term, body) {
-                let _ = events.send((id, Ev::Answer(answer)));
+                let _ = events.send((source, Ev::Answer(answer)));
             }
         });
         let reader = EventLoop::new(term.clone(), proxy, pty, parsed, graphics)?;
@@ -304,6 +313,8 @@ impl Daemon {
             pictures: self.sessions.iter().map(|s| upgrade::SavedPictures::of(s.id, &locked(&s.pictures))).collect(),
             unsent,
             layouts: self.layouts.saved(),
+            beside: self.sessions.iter().filter_map(|s| Some((s.id, s.beside?))).collect(),
+            tickets: self.waiting.last_ticket(),
         };
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
@@ -321,10 +332,10 @@ impl Daemon {
             // Safety: the fd was just made by dup.
             let Ok(pty) = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(fd) }, s.pid) else { continue };
             s.fd = pty.fd();
-            revived.push((s.id, s.term.clone(), s.tap.clone(), s.pictures.clone(), pty));
+            revived.push((s.id, s.source, s.term.clone(), s.tap.clone(), s.pictures.clone(), pty));
         }
-        for (id, term, tap, pictures, pty) in revived {
-            if let Ok((sender, reader)) = self.read(id, &term, &tap, &pictures, pty)
+        for (id, source, term, tap, pictures, pty) in revived {
+            if let Ok((sender, reader)) = self.read(source, &term, &tap, &pictures, pty)
                 && let Some(s) = self.session_mut(id)
             {
                 s.pty = Some(sender);
@@ -342,6 +353,7 @@ impl Daemon {
     pub(crate) fn resume(&mut self, mut saved: upgrade::Saved) {
         self.next = saved.next;
         self.layouts = KeptLayouts::from_saved(std::mem::take(&mut saved.layouts));
+        self.waiting = beside::Waiting::after(saved.tickets);
         for v in saved.sessions {
             let extra = saved.extras.iter().find(|e| e.id == v.id).cloned();
             let term = self.term(v.id, v.size);
@@ -357,6 +369,7 @@ impl Daemon {
             session.seen_ms = extra.as_ref().map_or(v.active_ms, |e| e.seen_ms);
             session.bell = extra.as_ref().is_some_and(|e| e.bell);
             session.status = saved.statuses.iter().find(|a| a.id == v.id).map(|a| (a.status.clone(), a.group));
+            session.beside = saved.beside.iter().find(|(id, _)| *id == v.id).map(|(_, of)| *of);
             if v.fd >= 0 && v.ended.is_none() && pty::reaped(v.pid) {
                 session.ended = Some(None);
                 // Safety: the fd was kept open across the exec for this session alone.
@@ -598,6 +611,9 @@ impl Daemon {
         };
         let mut s = self.sessions.remove(i);
         self.layouts.removed(&s.name);
+        for other in self.sessions.iter_mut().filter(|o| o.beside == Some(id)) {
+            other.beside = None;
+        }
         s.send(Msg::Shutdown);
         if s.ended.is_none() {
             self.ending.retain(|t| !t.is_finished());
@@ -614,7 +630,64 @@ impl Daemon {
         }
     }
 
-    pub(crate) fn event(&mut self, id: u64, event: Ev, dirty: &mut HashSet<u64>) {
+    /// Session `id`'s program ended, untold, and `program` (else the shell) started in its
+    /// place in its folder, in `client`'s environment: the same number, name, size and what it
+    /// is beside, on an empty screen. The windows showing it start over on that screen.
+    fn respawn(&mut self, client: u64, id: u64, program: Option<&[String]>) -> io::Result<()> {
+        let env = self.clients.get(&client).and_then(|c| c.env.clone());
+        let Some(s) = self.session(id) else { return Ok(()) };
+        let (name, size, cwd) = (s.name.clone(), s.size, s.folder());
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id, env.as_deref(), program)?;
+        let source = self.next;
+        self.next += 1;
+        let term = self.term(source, size);
+        let s = self.sessions.iter_mut().find(|s| s.id == id).expect("looked up above");
+        s.send(Msg::Shutdown);
+        if s.ended.is_none() {
+            self.ending.retain(|t| !t.is_finished());
+            self.ending.extend(pty::hang_up(s.pid, s.fd));
+        }
+        // Let go of off this thread, as closing a PTY may wait. What the old reader still tells
+        // comes with the old source and is dropped, and it parses into the old terminal, tap
+        // and pictures, which no client has from now on.
+        if let Some(reader) = s.reader.take() {
+            thread::spawn(move || drop(reader.join()));
+        }
+        s.pty = None;
+        (s.source, s.term, s.pid, s.fd) = (source, term, pty.pid(), pty.fd());
+        (s.ended, s.scrolled, s.front_group, s.front) = (None, 0, 0, None);
+        (s.status, s.progress, s.kept) = (None, None, asks::Kept::default());
+        s.title.clear();
+        s.pictures = Arc::new(Mutex::new(Pictures::of_cells((size.cell_width, size.cell_height))));
+        let tap = locked(&s.tap).hand_over(&s.dump(&s.term.lock(), true));
+        s.tap = Arc::new(Mutex::new(tap));
+        let (term, tap, pictures) = (s.term.clone(), s.tap.clone(), s.pictures.clone());
+        let started = self.read(source, &term, &tap, &pictures, pty);
+        let s = self.session_mut(id).expect("looked up above");
+        match started {
+            Ok((sender, reader)) => (s.pty, s.reader) = (Some(sender), Some(reader)),
+            Err(_) => s.ended = Some(None),
+        }
+        let shown: Vec<u64> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
+        self.tell_attached(id, Notice::Attached { name });
+        self.tell_attached(id, Notice::Title(String::new()));
+        for client in shown {
+            if let Some(c) = self.clients.get_mut(&client) {
+                (c.offset, c.anchor, c.seen_scrolled) = (0, None, None);
+            }
+            self.show(client);
+        }
+        if self.session(id).is_some_and(|s| s.ended.is_some()) {
+            self.tell_attached(id, Notice::Exited { code: None });
+        }
+        self.list_changed();
+        Ok(())
+    }
+
+    /// An event of the terminal or reader `source` ([`Session::source`]): none of a session's
+    /// now (its program replaced, or it is gone) is dropped.
+    pub(crate) fn event(&mut self, source: u64, event: Ev, dirty: &mut HashSet<u64>) {
+        let Some(id) = self.sessions.iter().find(|s| s.source == source).map(|s| s.id) else { return };
         let attached = self.attached(id);
         let answers = self.answers(id);
         let Some(s) = self.session_mut(id) else { return };
