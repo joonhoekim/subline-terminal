@@ -36,6 +36,17 @@ pub fn socket_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// `terminal.log` beside the socket, to append to: where a client says what no terminal shows
+/// it saying. Moved to `terminal.log.old` once it passed a megabyte.
+pub fn terminal_log() -> io::Result<std::fs::File> {
+    let dir = socket_dir()?;
+    let path = dir.join("terminal.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::rename(&path, dir.join("terminal.log.old"));
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(path)
+}
+
 /// A connection to the daemon, which says hello in the same version.
 pub fn connect() -> io::Result<Stream> {
     hello(Stream::connect(socket_path())?).map(|(stream, _)| stream).map_err(Into::into)

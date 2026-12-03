@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size, Stream};
+use subline_terminal_proto::{self as proto, Act, Notice, Request, Screen, SessionInfo, Size, Stream};
 use subline_terminal_testkit::{reinstall, remove, scratch, wait};
 
 const SIZE: Size = Size { cols: 80, rows: 24, cell_width: 10, cell_height: 20 };
@@ -2206,4 +2206,55 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
     assert!(!w.notices.iter().any(|n| matches!(n, Notice::Exited { .. })), "the old program's end untold");
     cli.send(Request::Respawn { name: "nope".into(), command: vec![] });
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
+}
+
+#[test]
+fn text_for_the_clipboard_goes_to_the_window_that_owns_the_session() {
+    let daemon = Daemon::start("clipboard");
+    let mut owner = attached(&daemon, "lead");
+    let mut other = daemon.client();
+    other.send(Request::Attach { name: "lead".into(), size: SIZE });
+    other.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    owner.send(Request::Input(line("echo typed", "echo typed")));
+    let id = info_of(&owner.sessions(), "lead").id;
+    let mut cli = daemon.client();
+    cli.send(Request::OfSession { id, act: Act::Clipboard("copied 한글".into()) });
+    owner.until("the clipboard", |n| matches!(n, Notice::Clipboard(t) if t == "copied 한글").then_some(()));
+    other.sessions();
+    assert!(!other.notices.iter().any(|n| matches!(n, Notice::Clipboard(_))), "the owner's alone");
+    cli.send(Request::OfSession { id: 999, act: Act::Clipboard(String::new()) });
+    cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session numbered 999").then_some(()));
+}
+
+/// Sessions done to by number: one renamed and another given its old name in between are not
+/// mixed up, and a name taken gets the next free one at once.
+#[cfg(unix)]
+#[test]
+fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between() {
+    let daemon = Daemon::start("of-session");
+    let mut a = attached(&daemon, "teammate");
+    let id = info_of(&a.sessions(), "teammate").id;
+    let mut cli = daemon.client();
+    // Another client renames it, and a new session takes its old name.
+    cli.send(Request::Rename { from: "teammate".into(), to: "moved".into() });
+    let _other = attached(&daemon, "teammate");
+    cli.send(Request::OfSession { id, act: Act::Send(b"echo sent-$((6*7))\n".to_vec()) });
+    a.until_text("sent-42");
+    cli.send(Request::OfSession { id, act: Act::Rename { to: "teammate".into() } });
+    cli.send(Request::OfSession { id, act: Act::Rename { to: "teammate".into() } });
+    let list = cli.sessions();
+    assert_eq!(info_of(&list, "teammate-1").id, id, "taken: the next free name, once");
+    assert_ne!(info_of(&list, "teammate").id, id);
+    let command = ["sh", "-c", "echo in-$(pwd); exec sh"].map(String::from).to_vec();
+    cli.send(Request::OfSession { id, act: Act::Respawn { command, cwd: Some("/".into()) } });
+    a.until("the new program in the folder given", |n| match n {
+        Notice::Screen(s) => s.text().iter().any(|l| l == "in-/").then_some(()),
+        _ => None,
+    });
+    cli.send(Request::OfSession { id, act: Act::Kill });
+    let list = cli.sessions();
+    assert!(list.iter().all(|s| s.id != id), "{list:?}");
+    assert!(list.iter().any(|s| s.name == "teammate"), "the other one stays");
+    cli.send(Request::OfSession { id, act: Act::Kill });
+    cli.until("gone", |n| matches!(n, Notice::Error(e) if e == &format!("no session numbered {id}")).then_some(()));
 }

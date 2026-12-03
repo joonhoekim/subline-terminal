@@ -768,7 +768,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ## 창 안의 분할 (2026-12-03 계획)
 
-[설계](design.md#창-안의-분할-2026-12-03). 프로토콜은 P7의 배치 맡기기와 P8의 옆에 띄우기·프로그램 바꾸기에서 바뀌고, 단계마다 버전을 올린다(27, 28). P1, P2는 동작이 바뀌지 않는 정리다. 단계마다 창 테스트가 통과한다. core 테스트는 P1에서 연결 여럿을 받게 고치고, 그 뒤로는 통과한다.
+[설계](design.md#창-안의-분할-2026-12-03). 프로토콜은 P7의 배치 맡기기와 P8의 옆에 띄우기·프로그램 바꾸기, P9의 id로 세션 다루기(클립보드 쓰기 포함)에서 바뀌고, 단계마다 버전을 올린다(27, 28, 29). P1, P2는 동작이 바뀌지 않는 정리다. 단계마다 창 테스트가 통과한다. core 테스트는 P1에서 연결 여럿을 받게 고치고, 그 뒤로는 통과한다.
 
 ### 포커스 알림을 데몬이 쓴다 (2026-12-03 됨, 프로토콜 26)
 
@@ -879,11 +879,24 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | `--focus`를 붙여 한 번 더(다른 이름) | 새 pane이 키를 받는다 |
 | 창을 좁혀 자리가 모자랄 때 | 창 아래 줄과 명령의 stderr에 이유, 세션은 사이드바에 |
 
-### P9 tmux 호환 (`subline-terminal claude`)
+### P9 tmux 호환 (`subline-terminal claude`) (2026-12-04 됨, 프로토콜 29)
 
-- `tmux.rs`: 전역 옵션(`-S`, `-L`), 명령 줄 읽기와 `#{…}` 채우기, [설계](design.md#tmux-호환-subline-terminal-claude)의 명령들(`respawn-pane`, `show-options`, `load-buffer`, 시작할 때의 `display-message` 포함). 모르는 명령은 1로 끝나며 로그에 남긴다.
-- 상태 폴더의 `tmux-shim/tmux` 링크. `subline-terminal claude`가 그 프로세스에만 `TMUX`, `TMUX_PANE`, PATH를 주고 `--teammate-mode tmux`로 띄운다. 새 세션에는 셋을 넘기지 않는다.
-- 완료 기준: 단위 테스트(Claude Code 2.1.335가 부르는 명령 줄들을 읽고 형식을 채운다). 데몬과 함께 도는 테스트: 가짜 `tmux`로 2.1.335의 teammate 띄우기를 차례로 부른다. `display-message -t %리더 -p '#{window_id}'`, `list-panes -t @리더 -F '#{pane_id}'`(리더가 첫 줄), `split-window -d -t %리더 -h -l 70% -P -F '#{pane_id}' -- cat`, `set-option -p … remain-on-exit failed`, `set-option -p … pane-border-format …`, `show-options -Av default-shell`, `respawn-pane -k -t %N -- CMD`, `select-layout -t @리더 main-vertical`, `resize-pane -t %리더 -x 30%`, `select-pane -t %N -T 이름`, `kill-pane -t %N`(모두 `-S X`를 붙여서). 세션이 생기고 프로그램이 바뀌고 이름이 바뀌고 지워진다. 손으로: agent teams를 켠 Claude Code에서 teammate 둘이 pane으로 뜬다(P10).
+- `tmux.rs`: 전역 옵션(`-S`, `-L`), 명령 줄 읽기(붙인 플래그, 줄인 이름)와 `#{…}` 채우기, [설계](design.md#tmux-호환-subline-terminal-claude)의 명령들(`display-message -p`, `split-window`, `respawn-pane`, `list-panes`, `send-keys`, `kill-pane`, `select-pane -T`, `show-options default-shell`, `load-buffer`, 모양·옵션 명령은 0). 모르는 명령과 플래그는 1로 끝나며 stderr와 `terminal.log`에 남긴다. `main`은 제 이름이 `tmux`면 이것만 한다(Unix).
+- `Request::OfSession { id, act }`(`Act`: `Respawn { command, cwd }`, `Send`, `Kill`, `Rename { to }`(데몬이 빈 이름을 한 번에 고른다), `Clipboard`): shim은 대상을 id로 정하고 id로 바꾼다. 데몬의 `respawn`이 폴더를 받는다.
+- `subline-terminal claude`: 상태 폴더의 `tmux-shim/tmux` 링크를 만들고(다른 곳을 가리키면 다시), 그 프로세스에만 `TMUX`(데몬 소켓, 소켓 맞은편의 pid), `TMUX_PANE`, PATH를 주고 `claude --teammate-mode tmux`를 exec한다. 이 셋은 모든 클라이언트가 보내는 환경(`proto::environment`, `without_shim`)에서 빠지므로 shim이 만드는 세션에도, Claude Code의 셸 도구에서 부른 `run --beside`·`run -d`·`new -d`·창에도 가지 않는다. `beside.rs`는 `start`(세션을 만들고 떨어지기, 셸이면 `New`)와 `show`(부른 세션을 받는다)로 나눴다. 터미널 로그를 여는 일은 `proto::terminal_log` 하나로.
+- 테스트: 단위(2.1.335가 부르는 명령 줄들, 다른 tmux 문법·받고 무시하는 플래그와 거절, 대상의 꼴(`N:0.P`), 리더가 다른 세션 옆에 띄운 세션일 때의 창, pane 순서, 형식, 키, PATH에 없는 낱말은 셸로, `without_shim`), 데몬 테스트(`Clipboard`가 owner 창에만, id로 다루면 이름이 바뀌고 옛 이름을 다른 세션이 가져도 그 세션이다, 이름이 겹치면 한 번에 `-1`, `Respawn`의 폴더), CLI 테스트(가짜 `claude`로 `subline-terminal claude`가 주는 것과 링크, 다른 세션 옆에 띄운 리더에서 `tmux -S X`로 teammate 띄우기 차례: 리더의 창은 리더 자신, 세션이 리더 옆에 생기고, 프로그램이 바뀌고, 환경(`TMUX`, `TMUX_PANE`, shim의 PATH, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`)이 새지 않고, `-e`가 들어가고, `-P`의 기본 출력으로 다시 가리키고, 이름이 바뀌고(`-1`), `list-panes` 순서, 이름이 바뀌고 옛 이름을 다른 세션이 가진 뒤 `kill-pane`이 그 pane을 지우고, 모르는 명령이 로그에 남는다. Claude Code의 프로그램에서 부른 `run -d`·`run --beside`의 세션에 셋이 없고 진짜 tmux의 `TMUX`는 남는다. `load-buffer`는 `-w`일 때만 리더를 보이는 연결의 클립보드에 간다), 창 테스트(창의 셸에서 `subline-terminal claude`로 띄운 가짜 claude의 `split-window`가 pane을 열고 키는 남는다, 태블릿에서 돌릴 것), 이전 버전(프로토콜 28)에서 핫 리스타트하는 데몬 테스트.
+- 정한 것(대상의 꼴, 리더의 창, `-d`가 없으면 포커스, 낱말 하나인 명령, 받고 무시하는 플래그, 터미널 필드의 값, `show-options`, `load-buffer`의 `-w`와 받는 창, 환경에서 빼는 것)은 [설계](design.md#tmux-호환-subline-terminal-claude)에 있다.
+- 태블릿에서 돌릴 것: 창 테스트 `a_teammate_claude_starts_through_tmux_opens_beside_it_and_the_keys_stay`, 창의 `OLD_BUILD` 테스트, Linux의 `SO_PEERCRED`(CLI 테스트가 `TMUX`의 pid를 본다).
+
+기기에서 확인할 것(P9):
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| 창의 셸에서 `subline-terminal claude`, agent teams를 켜고 teammate 둘을 띄우게 하기 | 리더 옆에 teammate 이름의 pane 둘(master stack의 stack), 키는 리더에. `ls --json`의 `beside`가 리더 |
+| 리더에서 글을 복사(Claude Code의 복사) | 클립보드에 간다 |
+| 리더 세션의 셸에서 `echo $TMUX`, teammate pane에서 `echo $TMUX` | 둘 다 비어 있다 |
+| teammate를 끝내게 하기 | 그 pane이 닫히고 세션이 목록에서 빠진다 |
+| `~/.local/state/subline-terminal/terminal.log` | 모르는 tmux 명령이 없다(있으면 새 버전의 Claude Code가 부르는 것) |
 
 ### P10 손으로 확인
 

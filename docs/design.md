@@ -317,33 +317,44 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄운다(`teammateMode`가 `tmux`이거나, `auto`이고 `TMUX`가 있을 때). `subline-terminal claude [ARGS...]`는 Claude Code가 tmux 대신 이 터미널의 pane을 쓰게 한다. macOS와 Linux만이다.
 
 - 지금 세션에서 `claude --teammate-mode tmux ARGS...`를 실행한다. 그 프로세스에만 세 가지를 준다.
-  - `TMUX=<데몬 소켓>,<데몬 pid>,0`: tmux가 있다는 표시이고, tmux와 같은 형식이다.
+  - `TMUX=<데몬 소켓>,<데몬 pid>,0`: tmux가 있다는 표시이고, tmux와 같은 형식이다. pid는 소켓 맞은편의 프로세스로 안다(macOS `LOCAL_PEERPID`, Linux `SO_PEERCRED`).
   - `TMUX_PANE=%<지금 세션의 id>`.
   - PATH 맨 앞의 `tmux`.
   - 세션 전체에 `TMUX`를 두지 않는다. 그러면 다른 프로그램이 tmux 안이라고 여긴다.
+  - `--teammate-mode tmux`는 사용자 인자 앞에 둔다. Claude Code의 하위 명령(`mcp` 따위)도 이 뒤에서 그대로 읽힌다.
+  - 세션 밖(`SUBLINE_TERMINAL_ID`가 없다)에서 부르면 이유를 쓰고 1로 끝난다. Windows에서는 지원하지 않는다고 쓰고 1로 끝난다.
 - `TMUX`가 있으면 Claude Code는 리더 자신도 tmux 안이라고 여긴다. 그래서 이렇게 된다.
   - 시작할 때 `display-message`로 터미널을 묻는다. shim이 tmux처럼 답한다.
-  - 클립보드에 쓸 때 `tmux load-buffer -w -`를 먼저 부르고, OSC 52를 tmux passthrough로 감싸 보낸다. shim은 `load-buffer`를 받아 데몬을 거쳐 그 세션을 보이는 창의 클립보드에 쓴다.
+  - 클립보드에 쓸 때 `tmux load-buffer -w -`를 먼저 부르고, OSC 52를 그대로 한 번, tmux passthrough로 감싸 한 번 보낸다. shim은 `load-buffer -w`를 받아 데몬을 거쳐 그 세션을 보이는 창의 클립보드에 쓴다(`Act::Clipboard`, 아래 "세션은 id로"). 데몬은 OSC 52처럼 그 세션의 owner 창에 `Notice::Clipboard`를 보낸다. owner가 `attach --here`로 보는 클라이언트면 아무것도 보내지 않는다: 그대로 보낸 OSC 52가 바깥 터미널에 간다.
   - 그림은 tmux passthrough가 있다고 답할 때만 그린다. shim은 passthrough가 없다고 답한다. 그래서 `subline-terminal claude`의 리더는 그림을 그리지 않는다. TODO(미결): passthrough를 받아 그림을 살리는 것.
-- `tmux`는 subline-terminal 바이너리를 가리키는 링크다(상태 폴더의 `tmux-shim/tmux`). 바이너리는 제 이름이 `tmux`면 아래 명령만 받는다.
+- `tmux`는 subline-terminal 바이너리를 가리키는 링크다(상태 폴더, 곧 데몬 소켓의 폴더의 `tmux-shim/tmux`). `subline-terminal claude`가 부를 때마다 만들고, 다른 곳을 가리키면 다시 만든다. 바이너리는 제 이름이 `tmux`면 아래 명령만 받는다.
+  - tmux처럼 읽는다: 플래그는 `-dP`처럼 붙여도 되고, 값은 같은 낱말(`-t%3`)이나 다음 낱말이다. `--`나 옵션이 아닌 첫 낱말에서 옵션이 끝난다. 줄인 이름(`splitw`, `display`, `lsp`, `send`, `killp`, `selectp`, `respawnp`, `show`, `loadb`, `selectl`, `resizep`, `set`, `setw`)도 받는다. `\;`로 명령을 잇는 것은 받지 않는다.
   - 앞에 붙는 전역 옵션 `-S PATH`와 `-L NAME`은 받고 무시한다. Claude Code는 모든 호출에 `-S <TMUX의 첫 쉼표 앞>`을 붙인다.
-  - pane id `%N`은 세션 id다. 창 `@N`과 tmux 세션 이름은 리더(`subline-terminal claude`를 부른 세션)의 id다. `-t`가 없으면 `TMUX_PANE`이다.
-  - `-V`: tmux 버전처럼 한 줄을 찍는다.
-  - `display-message -p [-t T] FORMAT`: `#{pane_id}`, `#{window_id}`, `#{session_name}`, `#{window_index}`, `#{pane_index}`, 그리고 시작할 때 묻는 터미널 필드(`#{client_termtype}`, `#{allow-passthrough}`, `#{focus-events}`, `#{pane_top}`, `#{pane_left}`, `#{status}`, `#{status-position}`, `#{window_bigger}`)를 채운다. 모르는 변수는 빈 글이다.
-  - `split-window [-d] [-h|-v] [-l N] [-t T] [-c DIR] [-P] [-F FORMAT] [-- COMMAND...]`: `run --beside`다(`COMMAND`가 없으면 셸).
+  - pane id `%N`은 세션 id다. 창 `@N`과 tmux 세션 이름은 리더(`subline-terminal claude`를 부른 세션, `TMUX_PANE`)의 id다. `-t`가 없으면 `TMUX_PANE`이다.
+    - `-t`는 `%N`, `@N`, 세션 이름 `N`과 그 뒤의 `:0`(창은 하나다), `.P`(pane의 자리, `list-panes`의 순서)를 받는다. 그래서 `split-window -P`가 찍는 `N:0.P`도 받는다. 창을 가리키면 그 첫 pane이다.
+    - pane의 창: 리더의 창은 리더 자신이다(리더가 다른 세션 옆에 띄운 세션이어도). 다른 세션의 창은 그 세션의 `beside`이고, 없으면 제 id다.
+  - 세션은 id로: shim은 대상을 세션 id로 정하고, 바꾸는 요청도 id로 보낸다(`Request::OfSession { id, act }`, `Act`는 `Respawn { command, cwd }`·`Send`·`Kill`·`Rename { to }`·`Clipboard`, 프로토콜 29). 그래서 teammate 둘을 한꺼번에 띄우는 동안 다른 세션의 이름이 바뀌거나 옛 이름을 다른 세션이 가져도 엉뚱한 세션을 건드리지 않는다. `Rename`은 데몬이 빈 이름(`to`, `to-1`, …)을 한 번에 고르고, 이미 그 이름들 가운데 하나면 그대로 둔다.
+  - `-V`: `tmux 3.4`를 찍는다.
+  - `display-message -p [-t T] [-F FORMAT | FORMAT]`: `#{pane_id}`, `#{window_id}`, `#{session_name}`, `#{window_index}`(늘 0), `#{pane_index}`(`list-panes`의 순서), `#{pane_title}`(세션 이름), `#{pane_dead}`, `#{pane_current_command}`(앞에 도는 프로그램, `SessionInfo.program`: 세션이 띄운 프로그램 자신이 앞에 있으면 빈 글이다), `#{pane_current_path}`, 그리고 시작할 때 묻는 터미널 필드를 채운다. 터미널 필드는 `client_termtype`이 `subline-terminal`, `allow-passthrough`가 `off`, `focus-events`가 `on`, `pane_top`·`pane_left`가 0, `status`가 `off`, `status-position`이 `bottom`, `window_bigger`가 0이다. 모르는 변수는 빈 글이고, `##`는 `#`이다. `-p`가 없으면(상태 줄에 띄우는 글) 아무것도 하지 않고 0으로 끝난다.
+  - `split-window [-bdfhvIPZ] [-l N] [-p N] [-t T] [-c DIR] [-e NAME=VALUE]... [-F FORMAT] [-- COMMAND...]`: `run --beside`다(`COMMAND`가 없으면 셸). `-e`는 새 세션의 환경에 더하고, 자리와 모양의 플래그(`-b`, `-f`, `-Z`, `-I`, `-l`, `-p`)는 받고 무시한다.
     - 부른 세션은 `-t`가 무엇이든 리더다. 그래서 `beside`는 한 겹이다.
-    - 방향과 크기는 무시하고 배치 방식이 정한다. `-P`면 새 pane id를 `-F`의 형식으로 찍는다.
+    - 방향과 크기는 무시하고 배치 방식이 정한다. `-P`면 새 pane을 `-F`의 형식(없으면 tmux처럼 `#{session_name}:#{window_index}.#{pane_index}`)으로 찍는다.
+    - `-d`가 없으면 tmux처럼 새 pane이 키를 받는다(`--focus`). Claude Code는 늘 `-d`를 준다.
+    - `COMMAND`가 낱말 하나면 셸의 명령 줄이다(`$SHELL -c`, 없으면 `/bin/sh`). 다만 프로그램 이름뿐인 낱말(영숫자와 `_-./`)이 PATH에 있으면 바로 실행해 세션이 그 이름(`cat`)을 받는다. PATH에 없으면(셸의 builtin이나 alias) 셸로 넘긴다. 낱말이 여럿이면 프로그램과 인자다. 세션 이름은 데몬이 프로그램에서 정한다. 폴더는 `-c`, 없으면 shim의 폴더다.
+    - 세션을 만든 연결에서 `beside`(`run --beside`의 `start`·`show`)를 그대로 쓴다. 띄우지 못한 이유는 stderr에 쓴다.
     - 세션이 생겼으면 창에 보이지 못했어도 그 id를 찍고 0으로 끝난다(teammate는 돌고, 사이드바에서 볼 수 있다). 세션을 만들지 못했을 때만 1이다.
-  - `respawn-pane [-k] -t T [-- COMMAND...]`: 그 세션의 프로그램을 끝내고, 같은 세션(id, 이름, `beside`)에서 `COMMAND`를 띄운다. Claude Code는 먼저 `cat`으로 pane을 만들고, teammate 명령을 이것으로 보낸다.
-  - `list-panes [-t T] [-F FORMAT]`: 리더가 첫 줄이고, 그다음은 리더 옆에 띄운 세션들(`beside`)을 만든 순서로 둔다. 지워진 세션은 뺀다.
+  - `respawn-pane [-k] -t T [-c DIR] [-e NAME=VALUE]... [-- COMMAND...]`: 그 세션의 프로그램을 끝내고, 같은 세션(id, 이름, `beside`)에서 `COMMAND`를 띄운다. Claude Code는 먼저 `cat`으로 pane을 만들고, teammate 명령을 이것으로 보낸다(`/bin/sh -c '…'`이거나 낱말 하나). `COMMAND`는 `split-window`와 같이 읽는다. `-k`가 없어도 끝낸다. 폴더는 `-c`, 없으면 세션의 폴더이고, `-e`는 환경에 더한다.
+  - `list-panes [-as] [-t T] [-F FORMAT]`(`-a`, `-s`는 받고 무시한다. 창은 하나다): 리더가 첫 줄이고, 그다음은 리더 옆에 띄운 세션들(`beside`)을 만든 순서로 둔다. 지워진 세션은 뺀다.
   - `send-keys [-t T] [-l] KEYS...`: 2.1.335의 teammate 띄우기는 부르지 않지만, tmux에 맞춘 다른 도구가 흔히 쓰므로 둔다. 글은 그대로 보내고, 키 이름(`Enter`, `Escape`, `Tab`, `C-c` 따위)은 그 바이트로 보낸다. `-l`이면 모두 글이다.
   - `kill-pane -t T`: 세션을 끝내고 목록에서 지운다.
-  - `select-pane -t T [-T TITLE] [-P STYLE]`: `-T`는 그 세션의 이름이 된다(겹치면 `-1`). 메모는 teammate가 상태를 알릴 때마다 덮이므로 쓰지 않는다. 포커스는 옮기지 않는다.
-  - `show-options -Av -t T default-shell`: 그 세션의 셸 경로를 찍는다.
-  - `load-buffer [-w] -`: stdin을 클립보드로 보낸다.
+  - `select-pane -t T [-T TITLE] [-P STYLE]`: `-T`는 그 세션의 이름이 된다(다른 세션과 겹치면 `-1`, `-2`, …). 메모는 teammate가 상태를 알릴 때마다 덮이므로 쓰지 않는다. 포커스는 옮기지 않으므로 `-T`가 없으면 아무것도 하지 않는다.
+  - `show-options -Av -t T default-shell`: 셸 경로를 찍는다: shim의 `$SHELL`(리더 세션의 셸이다), 절대 경로가 아니면 `/bin/sh`. `-v`가 없으면 `default-shell 경로`다. 다른 옵션은 1이다.
+  - `load-buffer [-w] -`: `-w`면 stdin을 클립보드로 보낸다. `-` 대신 파일 경로면 그 파일이다. 받는 창은 `TMUX_PANE`의 세션을 보이는 창이다. `-w`가 없으면 tmux의 버퍼에만 넣는 것이고 그 버퍼는 없으므로, 읽고 버린 뒤 0으로 끝난다(Claude Code는 `-w`가 실패할 때만 이것을 부른다).
   - 모양과 옵션만 바꾸는 명령(`select-layout`, `resize-pane`, `set-option`, `set-window-option`)은 아무것도 하지 않고 0으로 끝난다. Claude Code는 teammate마다 `set-option -p remain-on-exit`·`pane-border-format`, `select-layout main-vertical`, `resize-pane -x 30%`를 부른다.
-  - 그 밖의 명령은 1로 끝난다. stderr와 터미널 로그에 명령을 남겨, 새 버전의 Claude Code가 무엇을 부르는지 보게 한다.
+  - 그 밖의 명령과 받는 명령의 모르는 플래그는 1로 끝난다. stderr와 터미널 로그(데몬 소켓 옆의 `terminal.log`)에 명령 줄을 남겨, 새 버전의 Claude Code가 무엇을 부르는지 보게 한다. 받는 명령이 실패하면(없는 pane 따위) stderr에만 쓰고 1이다.
 - 새 세션에는 `TMUX`, `TMUX_PANE`, shim이 붙인 PATH를 넘기지 않는다. teammate가 제 안에서 또 teammate를 띄우지 않게 하고, 리더의 pane을 제 것으로 여기지 않게 하려는 것이다.
+  - 이 셋은 Claude Code가 띄우는 프로그램(셸 도구 따위)에도 가므로, 빼는 일은 모든 클라이언트가 보내는 환경(`proto::environment`)이 한다. 그래서 그 안에서 부른 `run --beside`, `run -d`, `new -d`, 창도 넘기지 않는다. `TMUX`는 이 데몬의 소켓을 가리킬 때만 빼고(`TMUX_PANE`도 그때 함께), 진짜 tmux의 것은 둔다. PATH에서는 shim의 폴더를 뺀다.
+  - Claude Code가 제 자식에 두는 `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` 따위는 데몬이 모든 세션에서 뺀다(`proto::RUN_VARS`). 그래서 shim이 띄운 셸 pane의 `claude`가 제가 다른 Claude Code 안에 있다고 여기지 않는다. teammate 명령은 필요한 것을 명령 줄에서 다시 준다(`env CLAUDECODE=1 …`).
 - 받는 명령은 Claude Code 2.1.335가 부르는 것이다. Claude Code 안에서 쓰는 명령이라 버전마다 바뀔 수 있다. 그 버전이 부르는 순서를 테스트로 둔다.
 
 ### 포커스와 입력
@@ -486,7 +497,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - 요청은 창의 연결로 간다. `Request::KeepLayouts(Vec<Layout>)`는 묶음 하나를 맡긴다. `Request::TakeLayouts`는 가장 최근 묶음을 꺼내고, 답은 `Notice::Layouts(Vec<Layout>)`(없으면 빈 것)다. 꺼내기가 데몬에서 한 번에 일어나므로 두 창이 같은 묶음을 받지 않는다.
 - 핫 리스타트의 덤프: 맡은 묶음과 세션마다의 `beside`, 마지막으로 준 `ticket`의 번호는 `upgrade.rs`의 `Saved` 끝에 새 필드(묶음 목록, 세션 id로 찾는 `beside` 목록, 번호)로 둔다. 세션의 구조(`SavedSession`, `SavedExtra`)는 바꾸지 않는다. 이전 버전용 `SavedBefore…` 구조들과 같이 쓰이기 때문이다. 지금의 `Saved` 모양은 `SavedBefore…`로 남겨 이전 버전의 덤프를 읽는다.
 - 프로토콜: 새 variant는 enum의 끝에 붙인다. 프로토콜을 바꾸는 단계마다 버전을 올린다. 단계 사이에 설치해도 enum이 다른 두 빌드가 같은 버전으로 붙지 않게 하려는 것이다.
-- tmux 호환: `main`이 제 이름(`argv[0]`)이 `tmux`인지 먼저 본다. 명령 줄 읽기와 형식(`#{…}`) 채우기는 `tmux.rs` 하나에 둔다. 하는 일은 있는 CLI의 함수(`run --beside`, `send`, `kill`, `ls --json`)와 `Respawn`, 클립보드 쓰기를 부른다.
+- tmux 호환: `main`이 제 이름(`argv[0]`)이 `tmux`인지 먼저 본다(Unix만). 명령 줄 읽기와 형식(`#{…}`) 채우기는 `tmux.rs` 하나에 둔다. 하는 일은 있는 CLI의 함수(`beside::start`·`beside::show`, 세션 목록)와 `Request::OfSession`을 부른다. 터미널 로그 파일을 여는 일은 `proto::terminal_log` 하나다(macOS 앱, Windows의 `subline-terminalw`와 같이 쓴다).
 
 ### 두지 않는 것
 

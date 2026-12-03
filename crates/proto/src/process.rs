@@ -52,9 +52,36 @@ pub fn set_shell(command: &str) {
     *SHELL.lock().unwrap_or_else(|e| e.into_inner()) = command.trim().to_owned();
 }
 
-/// This process's environment as `Request::Environment` carries it, with the shell asked for.
+/// This process's environment as `Request::Environment` carries it, with the shell asked for
+/// and without what `subline-terminal claude` gives Claude Code's process alone ([`without_shim`]).
 pub fn environment() -> Vec<Vec<u8>> {
-    with_shell(std::env::vars_os().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect())
+    with_shell(without_shim(std::env::vars_os()).into_iter().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect())
+}
+
+/// The folder of the link `subline-terminal claude` puts first on Claude Code's PATH as `tmux`.
+pub fn shim_dir() -> Option<PathBuf> {
+    Some(crate::socket_path().parent()?.join("tmux-shim"))
+}
+
+/// `vars` without what `subline-terminal claude` gives Claude Code's process alone, which the
+/// programs it starts inherit: `TMUX` when it names this daemon's socket and `TMUX_PANE` with
+/// it, and the shim's folder on `PATH`. A program in a session started from them would take
+/// itself for one in that tmux pane. A `TMUX` of a real tmux stays.
+pub fn without_shim(vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let mut vars: Vec<_> = vars.into_iter().collect();
+    let socket = crate::socket_path();
+    let ours = vars.iter().any(|(k, v)| k == "TMUX" && v.to_string_lossy().split(',').next().is_some_and(|s| std::path::Path::new(s) == socket));
+    if ours {
+        vars.retain(|(k, _)| k != "TMUX" && k != "TMUX_PANE");
+    }
+    if let Some(shim) = shim_dir() {
+        for (_, v) in vars.iter_mut().filter(|(k, _)| k == "PATH") {
+            if let Ok(path) = std::env::join_paths(std::env::split_paths(v).filter(|p| *p != shim)) {
+                *v = path;
+            }
+        }
+    }
+    vars
 }
 
 /// The variables a `Request::Environment` carries, as `environment` made them.
@@ -179,6 +206,19 @@ mod tests {
     use super::*;
     #[cfg(windows)]
     use std::path::Path;
+
+    #[test]
+    fn what_subline_terminal_claude_gave_its_process_is_not_handed_on_but_a_real_tmuxs_is() {
+        let var = |k: &str, v: &std::ffi::OsStr| (std::ffi::OsString::from(k), v.to_owned());
+        let shim = shim_dir().unwrap();
+        let path = std::env::join_paths([shim.clone(), "/bin".into(), shim]).unwrap();
+        let mut ours = crate::socket_path().into_os_string();
+        ours.push(",42,0");
+        let given = [var("TMUX", &ours), var("TMUX_PANE", "%3".as_ref()), var("PATH", &path), var("HOME", "/h".as_ref())];
+        assert_eq!(without_shim(given.clone()), [var("PATH", "/bin".as_ref()), var("HOME", "/h".as_ref())]);
+        let real = [var("TMUX", "/tmp/tmux-1/default,42,0".as_ref()), var("TMUX_PANE", "%3".as_ref())];
+        assert_eq!(without_shim(real.clone()), real);
+    }
 
     #[test]
     fn a_command_line_parts_at_spaces_but_not_in_quotes_and_keeps_backslashes() {

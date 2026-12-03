@@ -181,6 +181,7 @@ Windows에서 알아 둘 것:
 | 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
 | 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--name NAME] [--] PROGRAM [ARGS...]` |
 | 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] NAME` |
+| Claude Code의 teammate를 옆의 pane에 (macOS, Linux, 아래 "Claude Code의 agent teams") | `subline-terminal claude [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
@@ -256,6 +257,17 @@ subline-terminal send "$name" $'Summarize src/ into /tmp/helper-1.md, then stop.
 subline-terminal wait "$name" --for idle,waiting,done --next --timeout 20m
 cat /tmp/helper-1.md
 ```
+
+### Claude Code의 agent teams (`subline-terminal claude`)
+
+macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude [ARGS...]`로 띄우면 agent teams의 teammate가 그 옆의 pane에 뜬다. Claude Code가 tmux 안에서 teammate를 tmux pane에 띄우는 길을 그대로 쓴다.
+
+- `claude --teammate-mode tmux ARGS...`를 실행하고, 그 프로세스에만 `TMUX`, `TMUX_PANE`과 PATH 맨 앞의 `tmux`(상태 폴더의 `tmux-shim/tmux`, subline-terminal을 가리키는 링크)를 준다. 셸과 teammate의 세션에는 없고, Claude Code가 띄운 프로그램에서 `subline-terminal run --beside` 따위로 만든 세션에도 넘어가지 않는다. ARGS는 그대로 붙으므로 `subline-terminal claude --resume`이나 하위 명령도 된다. agent teams는 Claude Code 쪽 설정으로 켠다.
+- teammate는 각각 세션이고, 리더 세션 옆에 띄운 세션이다(`ls --json`의 `beside`). 이름은 Claude Code가 정한 teammate 이름이다(겹치면 `-1`). 키는 리더에 남는다.
+- 리더를 보이는 창이 없거나 자리가 모자라 pane으로 보이지 못해도 teammate는 돈다. 사이드바에서 열 수 있다.
+- 리더는 그림(kitty 그래픽)을 그리지 않는다: Claude Code가 tmux 안이라고 여겨 passthrough를 묻고, 없다는 답을 받는다. 복사는 된다.
+- 이 `tmux`는 Claude Code가 부르는 명령만 안다. 모르는 명령은 1로 끝나고, 그 명령 줄이 상태 폴더의 `terminal.log`에 남는다. Claude Code를 새 버전으로 올린 뒤 teammate가 뜨지 않으면 거기를 본다.
+- Windows에는 없다. teammate는 in-process로 돈다.
 
 ### 사이드바
 

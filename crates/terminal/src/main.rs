@@ -36,6 +36,8 @@ mod scrollbar;
 mod selection;
 mod settings;
 mod status;
+#[cfg(unix)]
+mod tmux;
 mod tui;
 mod view;
 #[cfg(windows)]
@@ -323,7 +325,7 @@ fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     Ok(command.status.unwrap_or(0))
 }
 
-const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | attach --beside [--focus] NAME | run [-d | --beside [--focus]] [--name NAME] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
+const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | attach --beside [--focus] NAME | run [-d | --beside [--focus]] [--name NAME] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | claude [ARGS...] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
@@ -408,6 +410,11 @@ pub fn window(words: &[&str]) -> Option<Start> {
 }
 
 fn main() {
+    #[cfg(unix)]
+    if tmux::called_as_tmux(std::env::args_os().next().as_deref()) {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        std::process::exit(tmux::main(&args));
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     if let Some(start) = window(&words) {
@@ -438,6 +445,10 @@ fn main() {
         ["status", words @ ..] => status::status(words),
         ["peers", words @ ..] => status::print_peers(words),
         ["wait", words @ ..] => status::wait(words).map(|code| std::process::exit(code)),
+        #[cfg(unix)]
+        ["claude", args @ ..] => tmux::claude(args),
+        #[cfg(not(unix))]
+        ["claude", ..] => Err("subline-terminal claude is for macOS and Linux: on Windows, run claude in a session and its teammates in-process".into()),
         ["hook", "claude"] => {
             status::claude_hook();
             Ok(())

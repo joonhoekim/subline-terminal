@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use alacritty_terminal::event_loop::Msg;
-use subline_terminal_proto::{self as proto, Notice, Request, Size};
+use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
 
 use super::Daemon;
 use crate::{asks, lines, pty, screen, server::locked, session::now_ms};
@@ -101,12 +101,8 @@ impl Daemon {
                 let to = to.trim().to_owned();
                 if to.is_empty() || self.by_name(&to).is_some() {
                     self.reply(client, Notice::Error(format!("the name {to:?} is taken or empty")));
-                } else if let Some(s) = self.sessions.iter_mut().find(|s| s.name == from) {
-                    s.name = to.clone();
-                    let id = s.id;
-                    self.layouts.renamed(&from, &to);
-                    self.tell_attached(id, Notice::Attached { name: to });
-                    self.list_changed();
+                } else if let Some(id) = self.by_name(&from) {
+                    self.rename(id, to);
                 } else {
                     self.reply(client, Notice::Error(format!("no session {from}")));
                 }
@@ -243,17 +239,34 @@ impl Daemon {
             }
             Request::ShowBeside { of, name, focus } => self.show_beside(client, of, &name, focus),
             Request::Shown { ticket, result } => self.shown(client, ticket, result),
-            Request::Respawn { name, command } => {
-                let program = (!command.is_empty()).then_some(command.as_slice());
-                match self.by_name(&name).map(|id| self.respawn(client, id, program)) {
-                    None => self.reply(client, Notice::Error(format!("no session {name}"))),
-                    Some(Err(err)) => {
-                        let what = program.map_or("a shell", |p| p[0].as_str());
-                        self.reply(client, Notice::Error(format!("could not start {what} in {name}: {err}")));
+            Request::Respawn { name, command } => match self.by_name(&name) {
+                Some(id) => self.respawn_for(client, id, &command, None),
+                None => self.reply(client, Notice::Error(format!("no session {name}"))),
+            },
+            Request::OfSession { id, act } => match self.session(id) {
+                None => self.reply(client, Notice::Error(format!("no session numbered {id}"))),
+                Some(s) => match act {
+                    Act::Respawn { command, cwd } => self.respawn_for(client, id, &command, cwd),
+                    Act::Send(bytes) => match self.session_mut(id) {
+                        Some(s) if s.ended.is_none() => s.send(Msg::Input(bytes.into())),
+                        _ => self.reply(client, Notice::Error(format!("session {id} has ended"))),
+                    },
+                    Act::Kill => {
+                        self.kill(id);
+                        self.list_changed();
                     }
-                    Some(Ok(())) => {}
-                }
-            }
+                    Act::Rename { to } => {
+                        let to = to.trim();
+                        if to.is_empty() {
+                            self.reply(client, Notice::Error("an empty name".into()));
+                        } else if !named_after(&s.name, to) {
+                            let to = self.free_name(Some(to));
+                            self.rename(id, to);
+                        }
+                    }
+                    Act::Clipboard(text) => self.tell_owner(id, Notice::Clipboard(text)),
+                },
+            },
             // An old window asks for the program this daemon already is: nothing to become.
             Request::Upgrade { program } if proto::stamp(&program) == self.build => {
                 self.reply(client, Notice::Error(format!("already running {}", program.display())));
@@ -282,6 +295,26 @@ impl Daemon {
         }
     }
 
+    /// Session `id` named `to`, a name no other session has.
+    fn rename(&mut self, id: u64, to: String) {
+        let Some(s) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
+        let from = std::mem::replace(&mut s.name, to.clone());
+        self.layouts.renamed(&from, &to);
+        self.tell_attached(id, Notice::Attached { name: to });
+        self.list_changed();
+    }
+
+    /// Session `id` running `command` (none: the shell) in place of its program, in `cwd` if
+    /// given; `client` is told when it could not start.
+    fn respawn_for(&mut self, client: u64, id: u64, command: &[String], cwd: Option<PathBuf>) {
+        let program = (!command.is_empty()).then_some(command);
+        if let Err(err) = self.respawn(client, id, program, cwd) {
+            let what = program.map_or("a shell", |p| p[0].as_str());
+            let name = self.session(id).map(|s| s.name.clone()).unwrap_or_default();
+            self.reply(client, Notice::Error(format!("could not start {what} in {name}: {err}")));
+        }
+    }
+
     pub(super) fn reply(&self, client: u64, notice: Notice) {
         if let Some(c) = self.clients.get(&client) {
             let _ = c.out.send(notice);
@@ -300,4 +333,10 @@ impl Daemon {
             }
         }
     }
+}
+
+/// Whether `name` is `to`, or `to` made free (`to-1`, `to-2`, …): renamed to `to` again, it stays.
+fn named_after(name: &str, to: &str) -> bool {
+    let number = name.strip_prefix(to).and_then(|rest| rest.strip_prefix('-'));
+    name == to || number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }

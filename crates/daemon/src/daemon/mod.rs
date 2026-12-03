@@ -631,12 +631,13 @@ impl Daemon {
     }
 
     /// Session `id`'s program ended, untold, and `program` (else the shell) started in its
-    /// place in its folder, in `client`'s environment: the same number, name, size and what it
-    /// is beside, on an empty screen. The windows showing it start over on that screen.
-    fn respawn(&mut self, client: u64, id: u64, program: Option<&[String]>) -> io::Result<()> {
+    /// place in `cwd` (else its folder), in `client`'s environment: the same number, name, size
+    /// and what it is beside, on an empty screen. The windows showing it start over on that
+    /// screen.
+    fn respawn(&mut self, client: u64, id: u64, program: Option<&[String]>, cwd: Option<std::path::PathBuf>) -> io::Result<()> {
         let env = self.clients.get(&client).and_then(|c| c.env.clone());
         let Some(s) = self.session(id) else { return Ok(()) };
-        let (name, size, cwd) = (s.name.clone(), s.size, s.folder());
+        let (name, size, cwd) = (s.name.clone(), s.size, cwd.or_else(|| s.folder()));
         let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id, env.as_deref(), program)?;
         let source = self.next;
         self.next += 1;

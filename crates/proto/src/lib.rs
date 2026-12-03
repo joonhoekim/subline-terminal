@@ -22,4 +22,4 @@ pub use msg::*;
 pub use process::*;
 
 /// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 28;
+pub const VERSION: u32 = 29;

@@ -670,12 +670,7 @@ fn log_to_file() {
     if unsafe { libc::isatty(2) } == 1 {
         return;
     }
-    let Ok(dir) = proto::socket_dir() else { return };
-    let path = dir.join("terminal.log");
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
-        let _ = std::fs::rename(&path, dir.join("terminal.log.old"));
-    }
-    let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
+    let Ok(file) = proto::terminal_log() else { return };
     use std::os::fd::AsRawFd;
     // Safety: both descriptors are open; 2 is replaced by the file.
     unsafe { libc::dup2(file.as_raw_fd(), 2) };

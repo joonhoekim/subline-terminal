@@ -176,6 +176,30 @@ pub enum Request {
         name: String,
         command: Vec<String>,
     },
+    /// `act` done to session `id` (its [`SessionInfo::id`]), by its number, which a rename
+    /// leaves: a session renamed in between, and another given its old name, are not mixed up.
+    /// Refused with [`Notice::Error`] when there is no such session; done, not answered.
+    OfSession {
+        id: u64,
+        act: Act,
+    },
+}
+
+/// What [`Request::OfSession`] does to a session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Act {
+    /// As [`Request::Respawn`], in `cwd` when given, else in the session's folder.
+    Respawn { command: Vec<String>, cwd: Option<PathBuf> },
+    /// As [`Request::Send`].
+    Send(Vec<u8>),
+    /// As [`Request::Kill`].
+    Kill,
+    /// Named `to`, or when another session has that name `to-1`, `to-2`, and so on; a name it
+    /// already has of those stays.
+    Rename { to: String },
+    /// Text on the clipboard of the window the session takes its size from, as its program's
+    /// OSC 52 would put it there.
+    Clipboard(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

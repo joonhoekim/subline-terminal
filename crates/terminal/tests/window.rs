@@ -1465,6 +1465,26 @@ fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_
     assert_eq!(worker["beside"], id("lead"), "{ls}");
 }
 
+/// `subline-terminal claude` in the window's shell, with a claude that starts a teammate as
+/// Claude Code 2.1.335 does: the teammate opens in a pane beside it and the keys stay.
+#[test]
+fn a_teammate_claude_starts_through_tmux_opens_beside_it_and_the_keys_stay() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some((rig, win)) = shell("lead") else { return };
+    let fake = rig.dir.join("fake");
+    std::fs::create_dir_all(&fake).unwrap();
+    let claude = fake.join("claude");
+    let script = "#!/bin/sh\necho \"<$(tmux -S \"${TMUX%%,*}\" split-window -d -t \"$TMUX_PANE\" -h -l 70% -P -F '#{pane_id}' -- cat)>\"\n";
+    std::fs::write(&claude, script).unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    rig.type_text(&format!("PATH={}:$PATH subline-terminal claude\n", fake.display()));
+    win.until("the teammate's pane, the keys left", |s| pane_names(s) == ["lead", "cat"] && s["focus"] == 0 && Win::at_prompt(s));
+    let list: serde_json::Value = serde_json::from_str(&rig.cli(&["ls", "--json"])).unwrap();
+    let cat = list.as_array().unwrap().iter().find(|s| s["name"] == "cat").unwrap()["id"].clone();
+    win.until("its pane printed", |s| Win::has_line(s, &format!("<%{cat}>")));
+}
+
 #[test]
 fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
     let Some(mut rig) = Rig::start("three") else { return };
