@@ -743,7 +743,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 | 단계 | 무엇 | 건드리는 곳 | 상태 |
 | --- | --- | --- | --- |
-| B1 | `hook claude`는 세션의 터미널에서 대화형으로 도는 Claude Code(`CLAUDE_CODE_ENTRYPOINT=cli`)만 알린다. 세션은 그 변수와 `CLAUDECODE`를 클라이언트에게서 받지 않는다 | CLI, 데몬 | 됨 |
+| B1 | `hook claude`는 세션의 터미널에서 대화형으로 도는 Claude Code(`CLAUDE_CODE_ENTRYPOINT=cli`)만 알린다. 세션은 그 변수와 `CLAUDECODE` 등 Claude Code가 자기 실행에 대해 하위 프로세스에 주는 변수(`proto::RUN_VARS`: 자식 세션 표시, 세션 id, 메시징 소켓 등)를 클라이언트에게서 받지 않는다 | CLI, 데몬 | 됨 |
 | B3 | 질문·계획의 승인(PreToolUse)에 waiting, API 오류로 끝난 턴(StopFailure)에 error, URL 대화상자·팀원의 권한 알림에 waiting. guide의 hook 목록 | CLI, guide | 됨 |
 | B4 | idle 보고는 done·error를 덮지 않는다(design.md R1) | 데몬 | 됨 |
 | B5 | 끝난 프로그램이 켜 둔 마우스 보고·focus·bracketed paste를 끈다 | 데몬 | 됨 |

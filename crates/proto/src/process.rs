@@ -9,8 +9,23 @@ pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
 
 /// What a program sets for the programs it runs about its own run, which a session started from
 /// one of those does not take over: Claude Code's, which would tell the Claude Code in the
-/// session it runs under another.
-pub const RUN_VARS: [&str; 2] = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"];
+/// session that it runs under another (as its child, which keeps no transcript) and hand it the
+/// other's session, process and messaging socket. Its settings (`CLAUDE_CODE_USE_BEDROCK` and
+/// the like) are not among them.
+pub const RUN_VARS: [&str; 12] = [
+    "AI_AGENT",
+    "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_EFFORT",
+    "CLAUDE_PID",
+];
 
 /// A session's [`crate::SessionInfo::id`], in its programs' environment.
 pub const ID_VAR: &str = "SUBLINE_TERMINAL_ID";
