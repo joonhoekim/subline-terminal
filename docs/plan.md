@@ -768,7 +768,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ## 창 안의 분할 (2026-12-03 계획)
 
-[설계](design.md#창-안의-분할-2026-12-03). 프로토콜은 P7의 배치 맡기기에서만 바뀐다. P1, P2는 동작이 바뀌지 않는 정리다. 단계마다 창 테스트가 통과한다. core 테스트는 P1에서 연결 여럿을 받게 고치고, 그 뒤로는 통과한다.
+[설계](design.md#창-안의-분할-2026-12-03). 프로토콜은 P7의 배치 맡기기와 P8의 옆에 띄우기·프로그램 바꾸기에서 바뀌고, 단계마다 버전을 올린다(27, 28). P1, P2는 동작이 바뀌지 않는 정리다. 단계마다 창 테스트가 통과한다. core 테스트는 P1에서 연결 여럿을 받게 고치고, 그 뒤로는 통과한다.
 
 ### 포커스 알림을 데몬이 쓴다 (2026-12-03 됨, 프로토콜 26)
 
@@ -785,46 +785,63 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ### P2 자리를 한 곳에서
 
-- `panes.rs`: `Tree<PaneId>`(리프 하나로 시작)와 사각형 셈. `View`가 터미널 영역을 주고 pane마다 사각형을 받는다.
+- `panes.rs`: 배치 방식과 트리(`Layout<PaneId>`, 리프 하나로 시작), 사각형 셈(헤더 행 포함, pane이 하나면 없다). `View`가 터미널 영역을 주고 pane마다 사각형을 받는다.
 - 스크롤바, 줄 펴기 막대, 명령 기록 패널, 배지, 문맥 줄(pane의 것과 창의 것으로 나눈다), 핀치의 이동 범위, 입력기 커서, 누른 자리 찾기가 pane의 사각형을 쓴다.
-- probe의 `panes`(pane마다 세션, 사각형, 행·열, 스크롤)와 `focused`. 평평한 필드는 포커스된 pane의 값으로 둔다.
-- 완료 기준: 동작이 그대로다. 사각형 셈의 단위 테스트.
+- probe의 `panes`(pane마다 세션, 사각형, 행·열, 스크롤), `focused`, `layout`. 평평한 필드는 포커스된 pane의 값으로 둔다.
+- 완료 기준: 동작이 그대로다. 사각형 셈의 단위 테스트(n개 자식의 비율, 칸 배수로 내림하기, 남는 픽셀, 헤더).
 
 ### P3 pane 여럿을 그린다
 
 - `scene::Frame`을 pane의 목록으로. 세 백엔드가 pane마다 scissor와 변환을 바꾸어 그린다. 그림 텍스처의 키는 (pane, id), 선명한 글자 크기는 pane마다.
 - 아틀라스: 만드는 도중에 비우지 않고, 넘치면 비우고 한 번 더, 그래도 넘치면 늘여 그린다.
-- 경계, 흐리게 덮기(`panes.dim`), 포커스되지 않은 pane의 빈 상자 커서.
-- 완료 기준: scene 테스트가 pane 둘의 clip과 변환, 아틀라스가 넘칠 때를 본다. 한 pane의 창 테스트가 그대로 통과한다. macOS와 Windows는 clippy로.
+- 헤더(상태 기호, 이름, 메모나 제목, 닫기 단추, 배지), 경계, 흐리게 덮기(`panes.dim`), 포커스되지 않은 pane의 빈 상자 커서.
+- 완료 기준: scene 테스트가 pane 둘의 clip과 변환, 헤더, 아틀라스가 넘칠 때를 본다. 한 pane의 창 테스트가 그대로 통과한다. macOS와 Windows는 clippy로.
 
 ### P4 나누기, 닫기, 포커스, 핫 리스타트
 
-- `panes.rs`: 나누기(최소 크기 검사), 닫기, 이웃 고르기(최근 순서), 순서로 돌기. 트리와 `proto::Layout`(타입만, 아직 메시지에는 싣지 않는다)을 오가고, `proto::Layout`을 인자 목록으로 쓰고 읽는다(왕복 테스트, 이름에 공백·탭·줄바꿈·`--`).
-- 키: `split`, `split-right`, `split-down`, `focus-*`, `next-pane`, `previous-pane`, `close-pane`(Ctrl+Shift+W·⌘W를 `close-window`에서 옮긴다), `pane-to-window`. palette와 메뉴에도, 상단바의 나누기 단추. 나눈 창에서만 가져가는 키.
+- `panes.rs`: 새 pane의 위치에 더하기(master stack, BSP), 방향을 정한 나누기, 닫기(master 승격), 트리의 형태 지키기(자식 하나인 노드 없애기, 같은 방향 합치기), 최소 크기 검사, 이웃 고르기(최근 순서), 앞 순서로 돌기, `promote`, 고르게, 다시 배치, 배치 방식 바꾸기. 트리와 `proto::Layout`(타입만, 아직 메시지에는 싣지 않는다)을 오가고, `proto::Layout`을 인자 목록으로 쓰고 읽는다(왕복 테스트, 이름에 공백·탭·줄바꿈·`--`).
+- 설정: `panes.layout`, `panes.master`, `panes.dim`.
+- 키: `split`, `split-right`, `split-down`, `focus-*`, `next-pane`, `previous-pane`, `promote-pane`, `equalize-panes`, `retile-panes`, `close-pane`(Ctrl+Shift+W·⌘W를 `close-window`에서 옮긴다), `pane-to-window`. palette(배치 방식 바꾸기 포함)와 메뉴에도, 상단바의 나누기 단추. 나눈 창에서만 가져가는 키, 처음 나눌 때의 안내.
 - 사이드바: 보이는 세션들의 표시, 이미 보이는 세션을 고르면 그 pane으로, 건너뛰기와 최근 세션에서 빼기, `list-end-others`가 보이는 세션을 남기기, pane마다의 `last-session`, [옆에 열기]와 `list-open-beside`, 미리보기.
-- `Focus`(포커스된 pane의 연결만), 입력기 확정, 알림 배너와 pane의 알림 배지, pane을 닫은 안내, pane의 연결에 온 거절.
+- `Focus`(포커스된 pane의 연결만), 입력기 확정, 알림 배너와 헤더의 알림 배지, pane을 닫은 안내(끝내는 키와 함께), 포커스를 옮기는 누름은 프로그램에 보내지 않기, pane의 연결에 온 거절, 다른 곳에서 지운 세션의 pane 닫기.
 - `restore`, `reopen_args`, macOS의 `REOPEN`을 인자 목록의 JSON으로(옛 꼴도 읽는다)(같은 인자의 다른 창을 지우던 것도 창의 id로 고친다).
-- 완료 기준: `panes.rs` 단위 테스트. core 테스트: 나누면 새 연결이 그 폴더에서 새 세션을 열고, 닫으면 `Detach` 뒤 그 연결이 닫히고, 이미 보이는 세션을 고르면 포커스만 옮기고, `Focus`는 포커스된 pane의 연결로만 간다. 창 테스트: 나누고 양쪽에 치기, pane 둘인 창이 핫 리스타트 뒤 같은 배치와 세션으로 돌아온다. macOS와 Windows는 probe의 그림으로(pane 둘).
+- 완료 기준: `panes.rs` 단위 테스트(master stack에 넷을 더한 모양, master를 닫으면 승격, master stack 모양이 아닐 때의 닫기·`promote`·고르게, 루트가 `column`일 때 더하기, BSP의 긴 쪽, 형태 지키기, 천분율 합 맞추기). core 테스트: 나누면 새 연결이 그 폴더에서 새 세션을 열고, 닫으면 `Detach` 뒤 그 연결이 닫히고, 이미 보이는 세션을 고르면 포커스만 옮기고, `Focus`는 포커스된 pane의 연결로만 간다. 창 테스트: 나누고 양쪽에 치기, pane 셋인 master stack 창이 핫 리스타트 뒤 같은 배치와 세션으로 돌아온다. macOS와 Windows는 probe의 그림으로(pane 셋).
 
-### P5 포인터와 손가락
+### P5 포인터, 손가락, docking
 
-- 누르면 포커스, 휠은 포인터 아래의 pane, 경계 끌기(놓을 때 `Resize`, 두 번 누르면 반반), 손가락의 넓은 잡는 자리, 핀치와 끌기를 시작한 pane에 묶기.
-- 완료 기준: core 테스트와 창 테스트(경계를 끌어 두 pane의 행·열이 바뀐다).
+- 누르면 포커스(헤더는 포커스만), 휠은 포인터 아래의 pane, 핀치와 끌기를 시작한 pane에 묶기.
+- 경계 끌기: 어느 경계든, 이웃한 두 몫만, 최소 크기에서 멈추기, 손을 뗄 때 `Resize`, 두 번 누르면 고르게(master 경계는 `panes.master`). 손가락의 넓은 잡는 자리.
+- docking: 헤더 끌기(손가락은 길게 누른 뒤), 드롭될 곳 셈(`panes.rs`, 끄는 pane을 뺀 모양 기준)과 그리기, 드롭과 위치 바꾸기, 영역의 변, Esc로 그만두기. 헤더의 닫기 단추, 헤더 두 번 누르기.
+- 완료 기준: `panes.rs`의 드롭될 곳 단위 테스트(대각선 삼각형, 가운데, 영역의 띠가 먼저, 자기 자신과 같은 모양이 되는 곳, 최소 크기를 못 지키는 곳). core 테스트(끌어 드롭하면 트리가 바뀌고 크기가 바뀐 pane만 `Resize`). 창 테스트(경계를 끌어 두 pane의 행·열이 바뀐다, 헤더를 끌어 stack의 pane을 왼쪽 변에 드롭한다).
 
-### P6 크기와 한 pane만 보기
+### P6 키로 크기와 위치, 한 pane만 보기
 
-- `resize-panes`(pane의 문맥 줄), `equalize-panes`, `zoom-pane`, 창이 좁을 때의 순서(사이드바 접기, 그다음 포커스된 pane만).
-- 완료 기준: core 테스트(한 pane만 보면 그 pane만 `Resize`를 보내고 되돌리면 돌아온다, 창을 줄이면 사이드바가 먼저 접힌다).
+- `resize-panes`(pane의 문맥 줄, 안에서 Ctrl+방향키로 옮기기와 `m`), `move-pane-*`, `zoom-pane`, 창이 좁을 때의 순서(사이드바 접기, 그다음 포커스된 pane만).
+- 완료 기준: core 테스트(한 pane만 보면 그 pane만 `Resize`를 보내고 되돌리면 돌아온다, 창을 줄이면 사이드바가 먼저 접힌다, `move-pane-left`가 이웃과 위치를 바꾸고 이웃이 없으면 아무것도 하지 않는다).
 
-### P7 다시 열면 배치를 되살린다 (프로토콜을 올린다)
+### P7 다시 열면 배치를 되살린다 (프로토콜 27)
 
-- `Request::KeepLayouts`, `Request::TakeLayouts`, `Notice::Layouts`. 데몬: 맡은 묶음 8개, 이름 바꾸기와 세션 지우기를 따라가기, 핫 리스타트의 덤프(묶음을 모르는 이전 덤프도 읽는다).
+- `Request::KeepLayouts`, `Request::TakeLayouts`, `Notice::Layouts`. 데몬: 맡은 묶음 8개, 이름 바꾸기와 세션 지우기를 따라가기, 핫 리스타트의 덤프(`Saved` 끝의 새 필드, 지금 모양은 `SavedBefore…`로 남겨 이전 덤프도 읽는다).
 - 창: pane이 둘 이상인 창을 닫을 때 맡기기, `Start::Recent`를 따로 두고 그것으로 열 때 꺼내기(다른 창에 보이는 세션의 pane은 `close-pane`처럼 뺀다), macOS의 Cmd+Q(창 모두를 한 묶음으로, 다시 띄우면 묶음의 배치마다 창).
-- 완료 기준: 데몬 테스트(맡기고 꺼내면 한 번만 나온다, 이름 바꾸기와 지우기를 따라간다, 핫 리스타트 뒤에도 있다), core 테스트(닫으면 맡기고, `recent`로 열면 되살린다), 창 테스트(pane 둘인 창을 닫았다 열면 같은 배치), 이전 버전(묶음을 모르는 덤프)에서 핫 리스타트하는 테스트.
+- 완료 기준: 데몬 테스트(맡기고 꺼내면 한 번만 나온다, 이름 바꾸기와 지우기를 따라간다, 핫 리스타트 뒤에도 있다), core 테스트(닫으면 맡기고, `recent`로 열면 되살린다), 창 테스트(pane 셋인 창을 닫았다 열면 같은 배치 방식과 배치), 이전 버전(묶음을 모르는 덤프)에서 핫 리스타트하는 테스트.
 
-### P8 손으로 확인
+### P8 프로그램이 옆에 띄우기, 프로그램 바꾸기 (프로토콜 28)
 
-- "기기에서 확인할 것"에 더한다: Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기.
+- `Request::ShowBeside { of, name, focus }`, `Notice::ShowBeside { name, focus, ticket }`, `Request::Shown`, `Notice::Shown { id, result }`, `SessionInfo.beside`, `Request::Respawn { name, command }`.
+- 데몬: 받을 클라이언트 고르기(창의 pane인 owner, 아니면 가장 최근의 창 pane, 없으면 거절. `tell_owner`를 쓰지 않는다), 창의 답을 CLI에 넘기기(5초), `beside`를 덤프에 넣기, 부른 세션이 지워지면 지우기, `Respawn`.
+- CLI: `run --beside [--focus] [--name NAME]`, `attach --beside [--focus] NAME`. 창: 알림을 받은 pane을 기준으로 더하기, `--focus`가 없으면 포커스를 옮기지 않기, 한 pane만 보기를 풀기, 자리가 모자라면 창의 문맥 줄과 답.
+- 사용 안내에 워커 흐름의 예시(`run --beside --name`, `send`, `wait --next`, 결과 파일).
+- 완료 기준: 데몬 테스트(받을 클라이언트는 하나이고 `attach --here`는 받지 않는다, 보이는 창이 없으면 거절, 창이 답하지 않으면 5초 뒤 거절, `beside`가 핫 리스타트 뒤에도 있다, `Respawn` 뒤 같은 id와 이름에서 새 프로그램이 돈다), core 테스트(알림을 받으면 포커스는 그대로 두고 stack 끝에 pane이 생기고 답한다), 창 테스트(창의 셸에서 `run --beside`를 치면 pane이 생기고 키는 그 셸에 남는다), 이전 버전에서 핫 리스타트하는 테스트.
+
+### P9 tmux 호환 (`subline-terminal claude`)
+
+- `tmux.rs`: 전역 옵션(`-S`, `-L`), 명령 줄 읽기와 `#{…}` 채우기, [설계](design.md#tmux-호환-subline-terminal-claude)의 명령들(`respawn-pane`, `show-options`, `load-buffer`, 시작할 때의 `display-message` 포함). 모르는 명령은 1로 끝나며 로그에 남긴다.
+- 상태 폴더의 `tmux-shim/tmux` 링크. `subline-terminal claude`가 그 프로세스에만 `TMUX`, `TMUX_PANE`, PATH를 주고 `--teammate-mode tmux`로 띄운다. 새 세션에는 셋을 넘기지 않는다.
+- 완료 기준: 단위 테스트(Claude Code 2.1.335가 부르는 명령 줄들을 읽고 형식을 채운다). 데몬과 함께 도는 테스트(가짜 `tmux`로 `-S X split-window -d -t %리더 -h -l 70% -P -F '#{pane_id}' -- cat`, `set-option -p … remain-on-exit failed`, `respawn-pane -k -t %N -- CMD`, `list-panes`(리더가 첫 줄), `send-keys`, `select-pane -T`, `kill-pane`을 차례로 불러 세션이 생기고 프로그램이 바뀌고 글이 가고 이름이 바뀌고 지워진다). 손으로: agent teams를 켠 Claude Code에서 teammate 둘이 pane으로 뜬다(P10).
+
+### P10 손으로 확인
+
+- "기기에서 확인할 것"에 더한다: Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기와 머리말 길게 눌러 옮기기, master stack에 pane을 더하다 자리가 모자랄 때 문맥 줄에 이유가 보이고 세션은 사이드바에 남는다, Claude Code 워커를 `run --beside`로 띄우기, `subline-terminal claude`로 agent teams의 teammate 띄우기.
 
 ## 아이디어 (2026-11-06)
 
