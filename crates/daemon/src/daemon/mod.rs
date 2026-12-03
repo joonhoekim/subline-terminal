@@ -19,7 +19,7 @@ use alacritty_terminal::{
     event_loop::Msg,
     grid::Dimensions,
     sync::FairMutex,
-    term::{Config, test::TermSize},
+    term::{Config, TermMode, test::TermSize},
 };
 use subline_terminal_proto::{self as proto, Notice, SessionInfo, Size};
 
@@ -57,6 +57,8 @@ struct Client {
     size: Option<Size>,
     /// It is sent the sessions whenever they change.
     subscribed: bool,
+    /// Its window has the keys.
+    focused: bool,
     /// It draws its session as bytes in a terminal of its own.
     bytes: bool,
 }
@@ -110,6 +112,7 @@ impl Daemon {
             env: None,
             size: None,
             subscribed: false,
+            focused: false,
             bytes: false,
         };
         self.clients.insert(client, c);
@@ -501,7 +504,20 @@ impl Daemon {
         if let Some(size) = size {
             self.resize(id, size);
         }
+        self.refocus(id, Some(client));
         self.show_others(client, id);
+    }
+
+    /// Session `id` has the keys while a client showing it (but `leaving`) has them: its
+    /// program hears when that changes, if it asked to (mode 1004).
+    fn refocus(&mut self, id: u64, leaving: Option<u64>) {
+        let focused = self.clients.iter().any(|(k, c)| Some(*k) != leaving && c.session == Some(id) && c.focused);
+        let Some(s) = self.session_mut(id).filter(|s| s.focused != focused) else { return };
+        s.focused = focused;
+        if s.ended.is_none() && s.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
+            let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
+            s.send(Msg::Input(report.to_vec().into()));
+        }
     }
 
     /// The other windows showing session `id` see its new size even when nothing redraws.
@@ -537,6 +553,7 @@ impl Daemon {
         if let Some(code) = s.ended {
             let _ = c.out.send(Notice::Exited { code });
         }
+        self.refocus(id, None);
         self.show(client);
         self.list_changed();
     }

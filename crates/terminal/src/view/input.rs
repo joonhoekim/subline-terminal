@@ -278,15 +278,12 @@ impl View {
         self.key_kind(event, kind);
     }
 
-    /// Focus came or went: the program hears it when it asked to.
+    /// Focus came or went: the daemon tells the program when it asked to.
     pub fn focus(&mut self, on: bool) {
         self.focused = on;
         self.blink_on = true;
         if !self.name.is_empty() {
             self.send(Request::Focus(on));
-        }
-        if self.picker.is_none() && self.screen.as_ref().is_some_and(|s| s.modes.focus_events) {
-            self.send(Request::Input(if on { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() }));
         }
         self.changed();
     }

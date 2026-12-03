@@ -258,7 +258,6 @@ fn modes<T>(term: &Term<T>) -> Modes {
         mouse: mode.intersects(TermMode::MOUSE_MODE),
         mouse_motion: mode.contains(TermMode::MOUSE_MOTION),
         sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
-        focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
         kitty,
         mouse_drag: mode.contains(TermMode::MOUSE_DRAG),
         sgr_pixels: false,

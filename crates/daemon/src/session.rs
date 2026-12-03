@@ -80,6 +80,8 @@ pub(crate) struct Session {
     /// The client whose size it has and whose bells, notifications and clipboard it is: the
     /// one that used it last.
     pub(crate) owner: Option<u64>,
+    /// Whether its program was last told a window showing it has the keys (mode 1004).
+    pub(crate) focused: bool,
     /// The process group in front when last looked, and its program's name unless it is the
     /// shell's.
     pub(crate) front_group: i32,
@@ -120,6 +122,7 @@ impl Session {
             seen_ms: now_ms(),
             bell: false,
             owner: None,
+            focused: false,
             front_group: 0,
             front: None,
             tap: Arc::default(),

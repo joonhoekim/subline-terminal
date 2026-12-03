@@ -141,9 +141,15 @@ impl Daemon {
                 self.reply(client, Notice::Sessions(self.list()));
             }
             Request::Focus(focused) => {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.focused = focused;
+                }
                 if let Some(id) = current.filter(|_| focused) {
                     self.own(client, id);
                     self.list_changed();
+                }
+                if let Some(id) = current {
+                    self.refocus(id, None);
                 }
             }
             Request::HistoryOf { name } => match self.named(&name) {

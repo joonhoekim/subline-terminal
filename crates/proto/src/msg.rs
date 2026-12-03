@@ -101,8 +101,9 @@ pub enum Request {
     /// The sessions sent again whenever they change (made, ended, renamed, titled, attached,
     /// output unseen, a bell), and notifications of sessions no window shows.
     Subscribe,
-    /// This client has the keys (true) or lost them: the session it shows takes its size, and
-    /// its bells, notifications and clipboard go to it.
+    /// This client has the keys (true) or lost them. Having them, the session it shows takes
+    /// its size, and its bells, notifications and clipboard go to it. Either way the program
+    /// hears it (`CSI I`, `CSI O`) when it asked to (mode 1004).
     Focus(bool),
     /// The attached session's history goes, and the screen above its prompt (or above the
     /// cursor's line while a program runs) with it; a full-screen program's screen stays.
@@ -582,7 +583,6 @@ pub struct Modes {
     pub mouse: bool,
     pub mouse_motion: bool,
     pub sgr_mouse: bool,
-    pub focus_events: bool,
     /// The kitty keyboard protocol's flags the program turned on (`kitty::*`).
     pub kitty: u8,
     /// Motion with a button held is wanted (1002); `mouse_motion` is any motion (1003).

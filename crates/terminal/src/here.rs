@@ -128,7 +128,7 @@ mod unix {
                 loop {
                     match std::io::stdin().lock().read(&mut buf) {
                         Ok(0) | Err(_) => finish(0, None),
-                        Ok(n) => send(&Request::Input(buf[..n].to_vec())),
+                        Ok(n) => typed(&buf[..n]).iter().for_each(&send),
                     }
                 }
             });
@@ -171,6 +171,36 @@ mod unix {
                     *writer.lock().unwrap() = stream.try_clone()?;
                 }
             }
+        }
+    }
+
+    /// What was typed, as requests. The terminal's focus reports (the session asked for them
+    /// with mode 1004, passed on) go as `Focus`: as input they would take the session.
+    fn typed(bytes: &[u8]) -> Vec<Request> {
+        let mut requests = Vec::new();
+        let mut rest = bytes;
+        while let Some(at) = rest.windows(3).position(|w| w == b"\x1b[I" || w == b"\x1b[O") {
+            if at > 0 {
+                requests.push(Request::Input(rest[..at].to_vec()));
+            }
+            requests.push(Request::Focus(rest[at + 2] == b'I'));
+            rest = &rest[at + 3..];
+        }
+        if !rest.is_empty() {
+            requests.push(Request::Input(rest.to_vec()));
+        }
+        requests
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn focus_reports_typed_go_as_focus() {
+            assert_eq!(typed(b"ls\r"), [Request::Input(b"ls\r".to_vec())]);
+            assert_eq!(typed(b"a\x1b[Ob\x1b[I"), [Request::Input(b"a".to_vec()), Request::Focus(false), Request::Input(b"b".to_vec()), Request::Focus(true)]);
+            assert_eq!(typed(b"\x1b[1;5D"), [Request::Input(b"\x1b[1;5D".to_vec())], "other keys stay");
         }
     }
 }
