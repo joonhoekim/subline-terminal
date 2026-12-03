@@ -49,9 +49,11 @@ pub struct State {
     pub browse: Option<String>,
     pub ended: Option<Option<i32>>,
     /// The panes in front order, which of them has the keys, and how they are laid out; the
-    /// fields about a session are the focused pane's.
+    /// fields about a session are the focused pane's. While the focused pane shows alone
+    /// (`alone`), the others have the places they have in the tree.
     pub panes: Vec<Pane>,
     pub focus: usize,
+    pub alone: bool,
     pub layout: Layout,
     /// The list's first cell, logical pixels.
     pub side_origin: (f32, f32),
@@ -143,7 +145,7 @@ impl View {
         let place = self.place_in(&a, self.focus);
         let scale = self.shared.scale;
         let arranged = &a.tiles;
-        let order: Vec<_> = arranged.tiles.iter().map(|(id, _)| *id).collect();
+        let order = self.tree.panes();
         let screen = pane.screen.as_ref();
         let places = screen.map(crate::picture::places).unwrap_or_default();
         State {
@@ -155,9 +157,9 @@ impl View {
             side_focus: self.side_focus,
             browse: self.browse.as_ref().map(|(n, _)| n.clone()),
             ended: pane.ended,
-            panes: arranged
-                .tiles
+            panes: order
                 .iter()
+                .filter_map(|id| arranged.tile(*id).map(|tile| (id, tile)))
                 .map(|(id, tile)| {
                     let pane = &self.panes[id];
                     let (name, rect) = (pane.name.clone(), logical(tile.rect.tuple(), scale));
@@ -165,6 +167,7 @@ impl View {
                 })
                 .collect(),
             focus: order.iter().position(|id| *id == self.focus).unwrap_or_default(),
+            alone: self.alone(),
             layout: Layout {
                 mode: self.tree.mode().name(),
                 tree: tree(self.tree.root(), &order),

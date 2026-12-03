@@ -246,6 +246,7 @@ impl View {
 
     /// The command palette up, with the keys.
     pub(super) fn open_palette(&mut self) {
+        self.keys_away();
         self.side_unfocus();
         let pane = self.pane_mut();
         pane.find = None;

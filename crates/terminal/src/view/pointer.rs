@@ -99,6 +99,9 @@ impl View {
         items.extend([menu::Item::Paste, menu::Item::NewWindow, menu::Item::Split, menu::Item::SplitRight, menu::Item::SplitDown]);
         if self.panes.len() > 1 {
             items.extend(self.tree.master().map(|_| menu::Item::Promote));
+            if !self.narrow() {
+                items.push(if self.zoomed { menu::Item::Unzoom } else { menu::Item::Zoom });
+            }
             items.push(menu::Item::ClosePane);
         }
         self.menu_over(at, items);
@@ -159,6 +162,7 @@ impl View {
             Some(menu::Item::SplitRight) => self.split(Placement::Side(panes::Side::Right)),
             Some(menu::Item::SplitDown) => self.split(Placement::Side(panes::Side::Bottom)),
             Some(menu::Item::Promote) => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
+            Some(menu::Item::Zoom | menu::Item::Unzoom) => self.toggle_zoom(),
             Some(menu::Item::ClosePane) => self.close_focused(),
             Some(menu::Item::OpenBeside(name)) => self.open_beside(name),
             Some(menu::Item::RenameSession(name)) => {

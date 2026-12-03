@@ -209,15 +209,21 @@ Windows에서 알아 둘 것:
 | Ctrl+Shift+←→↑↓ | `focus-left` 등 | 그쪽의 pane으로. 여럿이면 마지막에 포커스를 가졌던 것 |
 | Ctrl+Shift+] · [ (macOS Cmd+] · [도) | `next-pane`, `previous-pane` | 다음·이전 pane |
 | Ctrl+Shift+M | `promote-pane` | 포커스의 pane을 master 자리로 (master stack에서) |
+| Ctrl+Shift+S | `resize-panes` | 키로 크기와 위치 바꾸기(아래) |
+| Ctrl+Shift+Enter (macOS Cmd+Shift+Enter도) | `zoom-pane` | 포커스의 pane만 터미널 영역 전체에 보이기, 다시 누르면 되돌리기 |
+| (없음) | `move-pane-left` 등 | 그쪽의 pane과 자리 바꾸기 |
 | Ctrl+Shift+W (macOS Cmd+W도) | `close-pane` | pane 닫기. 세션은 목록에 남는다. 마지막 pane이면 창이 닫힌다 |
 | (없음) | `equalize-panes`, `retile-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, pane의 세션을 새 창으로, 창 닫기 |
 
-- pane의 키(←→↑↓, ] [, M)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 처음 나눌 때 창 아래 줄이 한 번 알려 준다.
+- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 처음 나눌 때 창 아래 줄이 그 키들을 한 번 알려 준다.
 - 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
 - 휠과 손가락의 스크롤, 핀치는 그 아래의 pane이 받는다(포커스는 그대로).
 - pane 사이의 경계를 끌면 크기가 바뀌고, 두 번 누르면 고르게 된다.
+- `resize-panes`(Ctrl+Shift+S) 동안은 pane 아래 줄에 키가 보인다. ←→는 포커스의 pane의 오른쪽 경계(없으면 왼쪽)를 4칸씩, ↑↓는 아래 경계(없으면 위)를 2행씩 옮긴다. Shift와 함께면 네 배다. Ctrl+방향키는 그쪽의 pane과 자리를 바꾸고, `m`은 master와 바꾸고, `=`는 고르게 한다. Esc·Enter로 끝내고, 다른 키(한글 입력 포함)도 끝내며 프로그램에는 가지 않는다. 다른 pane·사이드바·palette로 키가 가거나 창이 포커스를 잃어도 끝난다. macOS는 Ctrl+방향키를 Spaces·Mission Control이 쓰므로, 시스템 설정에서 풀지 않았다면 command palette의 `move-pane-*`를 쓴다. 세션의 크기는 마지막 키에서 0.1초 뒤에 바뀐다.
+- 한 pane만 보기(Ctrl+Shift+Enter, pane 머리를 두 번 누르기, 메뉴의 [한 pane만 보기]): 포커스의 pane이 머리 없이 터미널 영역 전체를 차지하고, 상단바에 `pane 2/3만`처럼 보인다. 가려진 pane의 세션은 크기가 그대로다. 포커스를 옮기거나 나누거나 배치를 바꾸면 먼저 풀린다. 핫 리스타트 뒤에도 그대로다.
 - pane 머리를 누르면 포커스만 옮긴다. 오른쪽 끝의 ✕는 그 pane을 닫는다. 머리를 끌면(손가락은 길게 누른 뒤) pane을 옮긴다: 다른 pane의 변에 놓으면 그 pane과 반씩 나누고, 가운데에 놓으면 둘이 자리를 바꾸고, 창 가장자리에 놓으면 그 변 전체에서 1/3을 받는다. Esc로 그만둔다.
 - 나눌 자리가 모자라면(pane마다 20칸 × 5행) 열지 않고 창 아래 줄에 말한다.
+- 창이 좁아지면 먼저 사이드바가 접히고(pane들이 가장 작을 때의 너비가 남지 않으면), 그래도 pane들이 들어가지 않으면 포커스의 pane만 보인다(한 pane만 보기와 같은 모습). 그동안 포커스 키는 보이는 pane을 바꾸고, 나누기·[옆에 열기]·옮기기·크기 바꾸기·한 pane만 보기·배치 바꾸기는 창 아래 줄에 이유를 말하고 하지 않는다. 넓어지면 되돌아간다.
 - 사이드바는 창의 pane들이 보이는 세션에 표시를 한다. 그런 세션을 고르면 그 pane으로 포커스가 간다. Ctrl+Tab과 최근 세션 고르기는 그 세션들을 건너뛴다. 사이드바의 세션 메뉴와 command palette의 [옆에 열기], 목록의 Ctrl+Enter(`list-open-beside`)는 그 세션을 새 pane에 연다.
 - 포커스가 없는 pane에서 벨이나 알림이 오면 그 pane의 머리에 `!`를 단다. 창에 포커스가 없을 때는 알림을 띄운다.
 - 다른 곳에서 목록에서 지운 세션의 pane은 닫힌다(pane이 하나면 최근 세션으로 간다).
@@ -273,7 +279,7 @@ dim = 0.3                 # 포커스가 없는 pane을 흐리게, 0이면 그�
 | 찾기 | `find-newer` | Shift+Enter | 뒤의 찾은 곳으로 |
 
 ↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다.
-- 창이 좁으면(목록 + 40칸 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
+- 창이 좁으면(목록 + 40칸 미만, 나눈 창은 목록 + pane들이 가장 작을 때의 너비 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
 
 ### 그 밖의 키
 

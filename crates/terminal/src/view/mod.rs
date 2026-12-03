@@ -27,6 +27,7 @@ mod overlays;
 mod pane;
 mod pointer;
 mod probe;
+mod resize;
 mod scrolling;
 mod select;
 mod session;
@@ -59,6 +60,8 @@ const HOLD: Duration = Duration::from_millis(450);
 pub const DRAG: i32 = -3;
 /// The hold a topbar button's tooltip waits on, as a finger's would.
 const TIP: i32 = -4;
+/// The hold the panes' sizes wait on after a key of `resize-panes`.
+const SETTLE: i32 = -5;
 /// How long the pointer rests on a topbar button before its tooltip shows.
 const TIP_AFTER: Duration = Duration::from_millis(500);
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
@@ -147,7 +150,8 @@ pub enum Effect {
     ForgetGlyphs,
     /// The buffer's size changed: the size or the scale.
     Resized,
-    /// `View::hold_elapsed(id, hold)` after this long, unless the finger went.
+    /// `View::hold_elapsed(id, hold)` after this long: a finger resting, the pointer on a topbar
+    /// button, or the keys sizing the panes resting.
     Hold {
         id: i32,
         hold: u64,
@@ -266,9 +270,16 @@ pub struct View {
     focus: PaneId,
     /// The panes by when they last had the keys, the latest first.
     recent: Vec<PaneId>,
-    /// The focused pane alone over the terminal area: kept from a layout restored, and handed on
-    /// with it.
+    /// The focused pane alone over the terminal area (`zoom-pane`): kept from a layout restored,
+    /// and handed on with it.
     zoomed: bool,
+    /// The keys size and place the panes (`resize-panes`), on the focused pane's line.
+    resizing: bool,
+    /// The hold after which the panes' sessions are told the sizes the keys gave them.
+    settle: Option<u64>,
+    /// The key that ended `resize-panes`: the program, which did not hear it pressed, does not
+    /// hear it let go.
+    ended_by: Option<Keysym>,
     /// The number the next pane takes.
     next_pane: u32,
     start: Option<Start>,
@@ -302,6 +313,8 @@ pub struct View {
     grab: Option<Grab>,
     /// When a border was last pressed, and which: pressed again soon, its split is made even.
     border_pressed: Option<(std::time::Instant, Vec<usize>, usize)>,
+    /// When a header was last pressed, and whose: pressed again soon, the pane shows alone.
+    header_pressed: Option<(std::time::Instant, PaneId)>,
     /// The menu up after a hold or a right click, and the press on it (an item, or beside it)
     /// waiting for its release.
     menu: Option<menu::Menu>,
@@ -383,6 +396,9 @@ impl View {
             focus,
             recent: vec![focus],
             zoomed: false,
+            resizing: false,
+            settle: None,
+            ended_by: None,
             next_pane: focus.0 + 1,
             start: Some(start),
             restoring: None,
@@ -401,6 +417,7 @@ impl View {
             last_tap: None,
             grab: None,
             border_pressed: None,
+            header_pressed: None,
             menu: None,
             menu_press: None,
             font_previewed: false,
@@ -523,15 +540,27 @@ impl View {
         self.modifiers = modifiers;
     }
 
-    /// A key let go: the program hears of it when it asked (the kitty protocol).
+    /// A key let go: the program hears of it when it asked (the kitty protocol), unless the keys
+    /// size the panes or it ended that.
     pub fn key_release(&mut self, event: &Key) {
-        if self.picker.is_none() {
+        if self.ended_by.take_if(|k| *k == event.keysym).is_some() {
+            return;
+        }
+        if self.picker.is_none() && !self.resizing {
             self.key_as(event, keys::Kind::Release);
         }
     }
 
-    /// The input method's text: being composed, and what it committed.
+    /// The input method's text: being composed, and what it committed. While the keys size the
+    /// panes or select, text is no key of theirs: it ends them and is dropped.
     pub fn input_method(&mut self, preedit: String, commit: Option<String>) {
+        if (self.resizing || self.pane().select.is_some()) && (!preedit.is_empty() || commit.is_some()) {
+            self.preedit.clear();
+            self.shared.out.push(Effect::DiscardComposing);
+            self.keys_away();
+            self.pane_mut().select = None;
+            return self.changed();
+        }
         self.preedit = preedit;
         if let Some(text) = commit {
             self.typed(text.into_bytes());
@@ -629,6 +658,9 @@ enum Line {
     List,
     /// What the window says for a while (`View::told`).
     Told,
+    /// The keys sizing and placing the panes; the window's line saying why one did nothing
+    /// shows over it.
+    Resize,
     Browse,
     ListKeys,
     Ended,
@@ -765,9 +797,11 @@ impl View {
         panes::Room { area: self.area(), cell, pad: self.pad() }
     }
 
-    /// Where each pane is, and the borders between them.
+    /// Where each pane shown is, and the borders between them: the focused one alone while it
+    /// is zoomed or the window too narrow for every pane.
     fn arranged(&self) -> panes::Arranged<PaneId> {
-        self.tree.arrange(self.room())
+        let room = self.room();
+        if self.alone() { self.tree.arrange_alone(self.focus, room) } else { self.tree.arrange(room) }
     }
 
     /// Where each pane is and the context lines over them.
@@ -830,13 +864,19 @@ impl View {
     }
 
     /// Cells the sidebar takes at the left: none when it is collapsed, or the window has no
-    /// room for it and 40 cells of terminal.
+    /// room for it and the least the terminal takes beside it.
     fn side_cols(&self) -> usize {
-        if !self.expanded {
-            return 0;
-        }
         let w = self.shared.config.sidebar_width as usize;
-        if self.full_grid().cols as usize >= w + 40 { w } else { 0 }
+        if self.expanded && w <= self.side_room() { w } else { 0 }
+    }
+
+    /// The most cells the sidebar can take and leave the terminal the least it takes: 40 cells
+    /// for one pane, the panes' least for more.
+    fn side_room(&self) -> usize {
+        let (cell, pad) = ((self.shared.fonts.cell_width, self.shared.fonts.cell_height), self.pad());
+        let least = if self.panes.len() > 1 { self.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
+        let (w, _) = self.buffer_size();
+        ((w as f32 - least) / cell.0 + 1e-3).floor().max(0.0) as usize
     }
 
     /// Cells the list is drawn in at the left: beside the session, or over it as a drawer.

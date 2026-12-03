@@ -14,7 +14,7 @@ const DOCK_AFTER: f64 = 4.0;
 /// pointer's, and a finger's.
 const EDGE_BAND: f64 = 12.0;
 const EDGE_BAND_FINGER: f64 = 24.0;
-/// Two presses on a border this close together make it even.
+/// Two presses on a border this close together make it even; on a header, show its pane alone.
 const DOUBLE_PRESS: Duration = Duration::from_millis(400);
 
 /// A pane's header at a point: the pane, and whether the point is on its close button.
@@ -54,6 +54,7 @@ impl View {
     /// even. False when there is none there.
     pub(super) fn border_press(&mut self, at: (f64, f64), finger: bool) -> bool {
         let Some(border) = self.border_at(at, finger) else { return false };
+        self.keys_away();
         let now = Instant::now();
         let twice = self
             .border_pressed
@@ -107,8 +108,8 @@ impl View {
     }
 
     /// A press on a header: its button closes the pane; elsewhere the pane takes the keys, and
-    /// the left button holds the pane, to be dragged. Its program hears nothing of it. False
-    /// when there is no header there.
+    /// the left button holds the pane, to be dragged, or pressed twice shows it alone. Its
+    /// program hears nothing of it. False when there is no header there.
     pub(super) fn header_press(&mut self, at: (f64, f64), left: bool) -> bool {
         let Some(Header { pane, close }) = self.header_at(at) else { return false };
         if close {
@@ -118,22 +119,36 @@ impl View {
             return true;
         }
         self.focus_pane(pane);
-        if left {
+        if left && !self.header_twice(pane) {
             self.grab = Some(Grab::Header(pane, at));
         }
         true
     }
 
     /// A finger let go on a header without moving: its button closes the pane, elsewhere the
-    /// pane takes the keys. False when it is not on one.
+    /// pane takes the keys, and tapped twice shows alone. False when it is not on one.
     pub(super) fn header_tap(&mut self, at: (f64, f64)) -> bool {
         let Some(Header { pane, close }) = self.header_at(at) else { return false };
         if close {
             self.close_said(pane);
         } else {
             self.focus_pane(pane);
+            self.header_twice(pane);
         }
         true
+    }
+
+    /// Pane `pane`'s header pressed: the second press soon after shows the pane alone, and is
+    /// true.
+    fn header_twice(&mut self, pane: PaneId) -> bool {
+        let now = Instant::now();
+        let twice = self.header_pressed.take().is_some_and(|(then, p)| p == pane && now.duration_since(then) < DOUBLE_PRESS);
+        if twice {
+            self.toggle_zoom();
+        } else {
+            self.header_pressed = Some((now, pane));
+        }
+        twice
     }
 
     /// A finger held on a header: the pane is dragged from there. False when it is not on one.
@@ -141,6 +156,7 @@ impl View {
         match self.header_at(at) {
             Some(Header { pane, close: false }) => {
                 self.focus_pane(pane);
+                self.keys_away();
                 self.grab = Some(Grab::Dock { pane, at, finger: true });
                 self.changed();
                 true
@@ -155,6 +171,7 @@ impl View {
     pub(super) fn dock_drag_to(&mut self, at: (f64, f64)) {
         match self.grab {
             Some(Grab::Header(pane, from)) if (at.0 - from.0).hypot(at.1 - from.1) >= DOCK_AFTER => {
+                self.keys_away();
                 self.grab = Some(Grab::Dock { pane, at, finger: false });
                 self.changed();
             }

@@ -226,16 +226,16 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
   - TODO(미결): master stack에서 stack이 넘칠 때 오래된 pane을 헤더 한 행으로 접는 것.
 - 창이 좁아지면 이 순서로 줄인다.
   - 먼저 사이드바가 저절로 접힌다. 기준은 목록 + 트리의 최소 너비이고, 지금의 "목록 + 40칸"을 대신한다.
-  - 그래도 모자라면 포커스된 pane만 보인다(한 pane만 보기와 같은 모습, 상단바에 표시).
+  - 그래도 모자라면(터미널 영역이 트리의 최소 너비나 높이보다 작다) 포커스된 pane만 보인다(한 pane만 보기와 같은 모습, 상단바에 표시). 가려진 pane의 PTY는 그대로다.
   - 넓어지면 되돌린다. 글자 크기를 키울 때도 같다. 비율은 바뀌지 않는다.
-  - 좁아서 포커스된 pane만 보이는 동안 포커스·순서 키는 보이는 pane을 바꾼다. 나누기, 옮기기, 옆에 띄우기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`는 창의 문맥 줄에 이유를 보이고 하지 않는다.
+  - 좁아서 포커스된 pane만 보이는 동안 포커스·순서 키는 보이는 pane을 바꾼다. 나누기, 옮기기(`move-pane-*`, `promote-pane`), 옆에 띄우기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, 배치 방식 바꾸기는 창의 문맥 줄에 이유를 보이고 하지 않는다.
 - 포커스되지 않은 pane은 흐리게 한다(`panes.dim`, 0~1, 기본 0.3, 0이면 끔). 그 pane의 커서는 빈 상자다(목록이 키를 가진 동안의 터미널 커서처럼). 사이드바가 키를 가진 동안에도 포커스된 pane은 흐리게 하지 않는다.
 - 상단바와 창의 제목은 포커스된 pane의 세션을 보인다. 사이드바는 이 창에 보이는 세션을 모두 표시한다(포커스된 pane의 것은 지금처럼 강하게). 상단바의 단추(찾기, 명령 기록)는 포커스된 pane에 한다. 상단바에 나누기 단추(`split`)를 더한다.
-- 처음 나눌 때 창의 문맥 줄에 한 번 안내한다: Ctrl+Shift+방향키와 Ctrl+Shift+Enter가 이제 pane의 키이고, `[keys]`에서 바꿀 수 있다는 것. 한 번 보였는지는 설정 폴더의 상태 파일에 둔다.
+- 처음 나눌 때 창의 문맥 줄에 한 번 안내한다: 나눈 창이 프로그램에게서 가져가는 키(포커스의 방향키, `next-pane`·`previous-pane`, `promote-pane`, `resize-panes`, `zoom-pane`. 기본은 `^⇧←→↑↓ ] [ M S ⏎`)가 이제 pane의 키이고, `[keys]`에서 바꿀 수 있다는 것. 키는 지금 묶인 것으로 보인다. 한 번 보였는지는 설정 폴더의 상태 파일에 둔다.
 - 한 pane만 보기(`zoom-pane`):
   - 포커스된 pane이 헤더 없이 터미널 영역 전체를 차지한다. 트리는 그대로 두고 그리기만 바꾼다.
   - 그 pane은 새 크기로 PTY를 바꾸고, 가려진 pane의 PTY는 그대로다.
-  - 한 pane만 보는 중에 나누거나 포커스를 옮기거나 옆에 띄우면 먼저 풀린다. 상단바에 보는 중임을 표시한다.
+  - 한 pane만 보는 중에 나누거나 포커스를 옮기거나 옆에 띄우면 먼저 풀린다. 보이는 pane을 닫아도 풀린다(남은 pane들이 한 번 크기를 받고, 닫는 pane은 받지 않는다). 가려진 pane을 닫으면(다른 곳에서 지운 세션) 그대로 본다. 배치를 바꾸는 것(`resize-panes`, `move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, 배치 방식 바꾸기)도 먼저 풀린다. 바꾸지 못하면 그대로 둔다. 그래서 한 pane만 보는 중에 거절하는 동작은 없다. 상단바에 보는 중임을 표시한다.
 
 ### 크기와 위치
 
@@ -245,7 +245,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
   - 두 번 누르면 그 노드의 비율을 고르게 한다. master가 있고 루트의 경계면 master의 비율을 `panes.master`로 한다.
 - `resize-panes`(키로 크기와 위치 바꾸기):
   - →·←는 포커스된 pane의 오른쪽 경계(없으면 왼쪽 경계)를, ↑·↓는 아래 경계(없으면 위 경계)를 그 방향으로 4칸·2행씩 옮긴다. Shift와 함께면 네 배다.
-  - Ctrl+방향키는 `move-pane-*`, `m`은 `promote-pane`, `=`는 `equalize-panes`다. Esc·Enter는 끝낸다. 다른 키는 끝내고 프로그램에 가지 않는다.
+  - Ctrl+방향키는 `move-pane-*`, `m`은 `promote-pane`, `=`는 `equalize-panes`다. Esc·Enter는 끝낸다. 다른 키는 끝내고 프로그램에 가지 않는다(그 키를 놓은 것도). 입력기가 조합하거나 확정한 글도 끝내고 버린다. 들어갈 때 조합하던 글은 먼저 그 pane에 확정한다. 키가 다른 곳으로 가도 끝난다: 포커스가 다른 pane으로, 창이 포커스를 잃을 때, 사이드바·palette·설정이 키를 가져갈 때, 경계 끌기나 docking을 시작할 때. 끝날 때 기다리던 `Resize`는 바로 보낸다.
   - pane의 문맥 줄에 키를 보인다. 마지막 키에서 100ms 뒤에 `Resize`를 보낸다.
 - `equalize-panes`: 노드마다 자식의 비율을 고르게 한다. master가 있으면 루트에서 master의 비율은 `panes.master`다.
 - `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. BSP는 `equalize-panes`와 같다.
@@ -403,6 +403,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - Ctrl+Shift+←→↑↓는 PowerShell의 PSReadLine과 micro가 선택에 쓴다. WezTerm도 이 키를 pane 포커스에 쓴다.
   - Ctrl+Shift+Enter는 PSReadLine(Windows 모드)이 아래에 줄 넣기에 쓰고, kitty는 새 창(분할)에 쓴다.
   - Ctrl+Shift+M은 Windows Terminal에서 mark mode다.
+  - macOS는 Ctrl+방향키를 기본으로 Spaces와 Mission Control에 쓴다. 그래서 `resize-panes` 안의 Ctrl+방향키(`move-pane-*`)는 사용자가 시스템 설정에서 그 키를 풀지 않으면 창에 오지 않는다. 그때는 command palette의 `move-pane-*`를 쓴다.
   - 처음 나눌 때의 안내가 이것을 알린다.
 - Ctrl+Shift+[ ]는 US 배열의 키 자리다. 그 자리에 다른 글자가 있는 배열(독일어 따위)에서는 `[keys]`로 바꾸거나 방향 키를 쓴다.
 - 모두 `[keys]`와 command palette에 있다. 배치 방식을 바꾸는 것은 palette에만 있다.

@@ -157,14 +157,17 @@ pub struct Border {
 /// The rectangles a layout comes to in an area.
 #[derive(Debug, Clone)]
 pub struct Arranged<T> {
-    /// Each pane's, in front order: left to right and top to bottom through the tree.
+    /// Each pane's shown, in front order: left to right and top to bottom through the tree.
     pub tiles: Vec<(T, Tile)>,
     pub borders: Vec<Border>,
+    /// While one pane is shown alone, the others with the tiles they have in the tree.
+    pub hidden: Vec<(T, Tile)>,
 }
 
 impl<T: Copy + PartialEq> Arranged<T> {
+    /// The pane's tile, shown or not.
     pub fn tile(&self, pane: T) -> Option<&Tile> {
-        self.tiles.iter().find(|(p, _)| *p == pane).map(|(_, t)| t)
+        self.tiles.iter().chain(&self.hidden).find(|(p, _)| *p == pane).map(|(_, t)| t)
     }
 
     /// Whether every pane has `MIN_COLS` × `MIN_ROWS` or more.
@@ -237,6 +240,62 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// takes what is left. Panes have a header a row high when there is more than one.
     pub fn arrange(&self, room: Room) -> Arranged<T> {
         arranged(&self.root, room)
+    }
+
+    /// `pane` alone over the whole area, with no header; the others hidden, with the tiles they
+    /// have in the tree in the room grown to the least it takes (`least_room`).
+    pub fn arrange_alone(&self, pane: T, room: Room) -> Arranged<T> {
+        let mut out = arranged(&Node::Pane(pane), room);
+        out.hidden = arranged(&self.root, self.least_room(room)).tiles.into_iter().filter(|(p, _)| *p != pane).collect();
+        out
+    }
+
+    /// The least the panes take across and down, buffer pixels: `MIN_COLS` × `MIN_ROWS` in
+    /// each, inside its margins and under its header.
+    pub fn least(&self, cell: (f32, f32), pad: f32) -> (f32, f32) {
+        let header = if self.root.count() > 1 { cell.1 } else { 0.0 };
+        let pane = (f32::from(MIN_COLS) * cell.0 + 2.0 * pad, f32::from(MIN_ROWS) * cell.1 + 2.0 * pad + header);
+        self.root.least(pane)
+    }
+
+    /// Whether the area holds the least the panes take (`least`): the shares are not looked at,
+    /// so a pane may still be smaller than `MIN_COLS` × `MIN_ROWS` where its share is.
+    pub fn fits(&self, room: Room) -> bool {
+        let (w, h) = self.least(room.cell, room.pad);
+        room.area.w + 0.01 >= w && room.area.h + 0.01 >= h
+    }
+
+    /// The room, its area grown to the least the panes take where it is smaller.
+    pub fn least_room(&self, room: Room) -> Room {
+        let (w, h) = self.least(room.cell, room.pad);
+        Room { area: Rect { w: room.area.w.max(w), h: room.area.h.max(h), ..room.area }, ..room }
+    }
+
+    /// The border between `pane` and what is toward `side` of it, at the level of the tree where
+    /// the two meet: its split, the child before it, and where it is along the split (buffer
+    /// pixels, the end of that child).
+    pub fn border_beside(&self, pane: T, side: Side, room: Room) -> Option<(Vec<usize>, usize, f32)> {
+        let a = self.arrange(room);
+        let r = a.tile(pane)?.rect;
+        let (dir, _) = side.split();
+        let at = match side {
+            Side::Left => r.x,
+            Side::Right => r.right(),
+            Side::Top => r.y,
+            Side::Bottom => r.bottom(),
+        };
+        a.borders
+            .iter()
+            .find(|b| {
+                let l = b.line;
+                let ours = matches!(self.root.at(&b.node), Some(Node::Split { dir: d, .. }) if *d == dir);
+                let (on, along) = match dir {
+                    Dir::Row => (l.x == at.floor(), l.y <= r.y + 0.5 && l.bottom() >= r.bottom() - 0.5),
+                    Dir::Column => (l.y == at.floor(), l.x <= r.x + 0.5 && l.right() >= r.right() - 0.5),
+                };
+                ours && on && along
+            })
+            .map(|b| (b.node.clone(), b.after, at))
     }
 
     /// The master, in master stack while the tree is of its shape: a `row` of two whose first
@@ -542,6 +601,17 @@ impl<T: Copy + PartialEq> Node<T> {
         match self {
             Self::Pane(_) => 1,
             Self::Split { children, .. } => children.iter().map(|(_, c)| c.count()).sum(),
+        }
+    }
+
+    /// Across and down, with each pane taking `pane`: side by side the sum, else the most.
+    fn least(&self, pane: (f32, f32)) -> (f32, f32) {
+        match self {
+            Self::Pane(_) => pane,
+            Self::Split { dir, children } => children.iter().map(|(_, c)| c.least(pane)).fold((0.0, 0.0), |(w, h), (cw, ch)| match dir {
+                Dir::Row => (w + cw, h.max(ch)),
+                Dir::Column => (w.max(cw), h + ch),
+            }),
         }
     }
 
@@ -866,7 +936,7 @@ fn read_node<'a, 'w>(words: &'a [&'w str]) -> Option<(layout::Node, &'a [&'w str
 
 fn arranged<T: Copy + PartialEq>(root: &Node<T>, room: Room) -> Arranged<T> {
     let header = if root.count() > 1 { room.cell.1 } else { 0.0 };
-    let mut out = Arranged { tiles: Vec::new(), borders: Vec::new() };
+    let mut out = Arranged { tiles: Vec::new(), borders: Vec::new(), hidden: Vec::new() };
     arrange(root, room.area, (None, None), &Metrics { cell: room.cell, pad: room.pad, header }, &mut Vec::new(), &mut out);
     out
 }
@@ -1518,5 +1588,64 @@ mod tests {
         assert_eq!(restored.layout.panes(), [1, 2], "the second pane of a left out");
         assert!(restored.layout.arrange(ROOM).tile(1).unwrap().cols > 0);
         assert_eq!((restored.focus, restored.zoom), (2, false), "the nearest kept; not the one zoomed");
+    }
+
+    #[test]
+    fn the_least_the_panes_take_adds_up_side_by_side_and_takes_the_most_across() {
+        let pane_w = 20.0 * CELL.0 + 2.0 * PAD;
+        let pane_h = 5.0 * CELL.1 + 2.0 * PAD;
+        assert_eq!(Layout::new(Mode::MasterStack, 1).least(CELL, PAD), (pane_w, pane_h), "alone, no header");
+        assert_eq!(stacked(3).least(CELL, PAD), (2.0 * pane_w, 2.0 * (pane_h + CELL.1)), "the master beside a stack of two, each with a header");
+        let l = stacked(3);
+        let (w, h) = l.least(CELL, PAD);
+        assert!(l.fits(Room { area: Rect { w, h, ..AREA }, ..ROOM }));
+        assert!(!l.fits(Room { area: Rect { w: w - 1.0, h, ..AREA }, ..ROOM }), "a pixel too narrow");
+        assert!(!l.fits(Room { area: Rect { w, h: h - 1.0, ..AREA }, ..ROOM }), "a pixel too short");
+        let small = Room { area: Rect { w: 100.0, h: 50.0, ..AREA }, ..ROOM };
+        assert_eq!(l.least_room(small).area, Rect { w, h, ..AREA }, "grown to it");
+        assert_eq!(l.least_room(ROOM), ROOM, "kept where it holds it");
+    }
+
+    #[test]
+    fn a_pane_alone_takes_the_whole_area_and_the_others_keep_their_tiles() {
+        let l = stacked(3);
+        let a = l.arrange_alone(2, ROOM);
+        let one = Layout::new(Mode::MasterStack, 2).arrange(ROOM);
+        assert_eq!(a.tiles, one.tiles, "as if it were the only one: no header");
+        assert!(a.borders.is_empty());
+        let tree = l.arrange(ROOM);
+        assert_eq!(a.hidden, vec![(1, *tree.tile(1).unwrap()), (3, *tree.tile(3).unwrap())]);
+        assert_eq!(a.tile(3), tree.tile(3), "a hidden pane's tile is found too");
+        assert_eq!(a.neighbour(2, Side::Left, &[]), None, "no pane shown beside it");
+        let small = Room { area: Rect { w: 100.0, h: 50.0, ..AREA }, ..ROOM };
+        let hidden = l.arrange_alone(2, small).tile(1).copied().unwrap();
+        assert!(hidden.cols >= MIN_COLS && hidden.rows >= MIN_ROWS, "hidden in a room too small, as big as the least: {hidden:?}");
+    }
+
+    #[test]
+    fn the_border_beside_a_pane_is_the_one_at_the_level_where_they_meet() {
+        let l = stacked(3);
+        let a = l.arrange(ROOM);
+        let (master, top) = (rect(&a, 1), rect(&a, 2));
+        assert_eq!(l.border_beside(1, Side::Right, ROOM), Some((vec![], 0, master.right())));
+        assert_eq!(l.border_beside(1, Side::Left, ROOM), None, "the area's edge");
+        assert_eq!(l.border_beside(1, Side::Bottom, ROOM), None);
+        assert_eq!(l.border_beside(3, Side::Left, ROOM), Some((vec![], 0, master.right())), "the root's, along the whole stack");
+        assert_eq!(l.border_beside(2, Side::Bottom, ROOM), Some((vec![1], 0, top.bottom())));
+        assert_eq!(l.border_beside(3, Side::Top, ROOM), Some((vec![1], 0, top.bottom())));
+        assert_eq!(l.border_beside(2, Side::Top, ROOM), None);
+        let mut nested = Layout::with_root(
+            Mode::Bsp,
+            split(
+                Dir::Row,
+                vec![(0.5, pane(1)), (0.5, split(Dir::Column, vec![(0.5, pane(2)), (0.5, split(Dir::Row, vec![(0.5, pane(3)), (0.5, pane(4))]))]))],
+            ),
+        );
+        let three = rect(&nested.arrange(ROOM), 3);
+        assert_eq!(nested.border_beside(3, Side::Right, ROOM), Some((vec![1, 1], 0, three.right())), "the innermost row's");
+        assert_eq!(nested.border_beside(3, Side::Left, ROOM).map(|b| b.0), Some(vec![]), "the root's");
+        let (node, after, at) = nested.border_beside(3, Side::Right, ROOM).unwrap();
+        assert!(nested.move_border(&node, after, at + 4.0 * CELL.0, ROOM));
+        assert_eq!(nested.arrange(ROOM).tile(3).unwrap().cols, nested.arrange(ROOM).tile(4).unwrap().cols + 8, "four cells from one to the other");
     }
 }

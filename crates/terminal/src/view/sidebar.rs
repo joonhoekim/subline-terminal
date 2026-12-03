@@ -19,8 +19,8 @@ impl View {
 
     /// The edge dragged across: the list follows, the session keeps its size until let go.
     pub(super) fn edge_drag_to(&mut self, (x, _): (f64, f64)) {
-        let full = self.full_grid().cols as f64;
-        self.shared.config.sidebar_width = (self.side_col(x) + 0.5).round().clamp(16.0, 60.0_f64.min(full - 40.0).max(16.0)) as f32;
+        let most = 60.0_f64.min(self.side_room() as f64).max(16.0);
+        self.shared.config.sidebar_width = (self.side_col(x) + 0.5).round().clamp(16.0, most) as f32;
         self.changed();
     }
 
@@ -35,6 +35,7 @@ impl View {
     /// A press on the sidebar's cell: the keys come to it, and a session pressed is shown here.
     pub(super) fn side_tap(&mut self, row: usize, col: usize) {
         let (cols, rows, shift) = (self.side_shown() as u16, self.full_grid().rows, self.modifiers.shift);
+        self.keys_away();
         self.side_focus = true;
         if let Some(choice) = self.list.side_tap(row, col, cols, rows, shift) {
             self.side_choose(choice);
@@ -52,6 +53,7 @@ impl View {
 
     /// The keys to the list, to search it and choose; over the session when it is collapsed.
     pub(super) fn side_focus(&mut self) {
+        self.keys_away();
         self.drawer = self.side_cols() == 0;
         self.side_focus = true;
         self.list.side_follow();
@@ -168,6 +170,7 @@ impl View {
 
     /// The settings over the window.
     pub(super) fn open_settings(&mut self) {
+        self.keys_away();
         self.side_unfocus();
         let mut page = picker::Picker::over(&self.pane().name);
         page.set_keymap(&self.shared.config.keys);

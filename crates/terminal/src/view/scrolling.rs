@@ -188,7 +188,7 @@ impl View {
             let (tx, ty, tw, th) = bar.track;
             by >= ty - 18.0 * s as f32 && by <= ty + th && bx >= tx && bx <= tx + tw
         };
-        let found = self.tree.panes().into_iter().find_map(|id| {
+        let found = self.shown().into_iter().find_map(|id| {
             let pane = &self.panes[&id];
             pane.along_bar(&self.shared, &self.place_of(id)).filter(on).map(|bar| (id, bar.thumb(pane.hscroll.px)))
         });
@@ -255,7 +255,7 @@ impl View {
     pub(super) fn bar_grab(&mut self, (x, y): (f64, f64)) -> bool {
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
-        let found = self.tree.panes().into_iter().find_map(|id| {
+        let found = self.shown().into_iter().find_map(|id| {
             let (pane, place) = (&self.panes[&id], self.place_of(id));
             let bar = pane.scrollbar(&self.shared, &place)?;
             let (tx, ty, _, th) = bar.track;

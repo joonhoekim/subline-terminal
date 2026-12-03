@@ -28,7 +28,7 @@ pub(super) struct Told {
 }
 
 /// How long the window's line says why something was not done, or what closing a pane did.
-const TOLD_FOR: Duration = Duration::from_secs(4);
+pub(super) const TOLD_FOR: Duration = Duration::from_secs(4);
 /// How long the first split's hint stays.
 const HINT_FOR: Duration = Duration::from_secs(10);
 
@@ -76,14 +76,20 @@ impl View {
         a.tiles.iter().find(|(_, t)| x >= t.rect.x && x < t.rect.right() && y >= t.rect.y && y < t.rect.bottom()).map(|(id, _)| *id)
     }
 
-    /// The tree, to change its shape: what is held by its place in it (a border, a header, a
-    /// pane dragged) is let go, as that place may be another's after.
+    /// The tree, to change its shape: what is held by its place in it is let go, as that place
+    /// may be another's after.
     pub(super) fn tree_mut(&mut self) -> &mut panes::Layout<PaneId> {
+        self.drop_layout_grab();
+        &mut self.tree
+    }
+
+    /// What is held by its place among the panes (a border, a header, a pane dragged) let go as
+    /// it is.
+    pub(super) fn drop_layout_grab(&mut self) {
         if matches!(self.grab, Some(Grab::Border { .. } | Grab::Header(..) | Grab::Dock { .. })) {
             self.grab = None;
             self.changed();
         }
-        &mut self.tree
     }
 
     /// The tree with pane `new` opened from `from` as `placement` says, or why it cannot be.
@@ -100,6 +106,9 @@ impl View {
     /// A new pane on a new session in the focused pane's session's folder, once the daemon
     /// tells it.
     pub(super) fn split(&mut self, placement: Placement) {
+        if self.refused_narrow() {
+            return;
+        }
         if let Err(refusal) = self.layout_with(self.focus, PaneId(self.next_pane), placement) {
             return self.refuse(refusal, lang::t().no_room);
         }
@@ -170,27 +179,47 @@ impl View {
     pub(super) fn open_beside(&mut self, name: String) {
         match self.pane_showing(&name) {
             Some(id) => self.focus_pane(id),
+            None if self.refused_narrow() => {}
             None => drop(self.open_pane(self.focus, Placement::Mode, Opening::Attach(name))),
         }
     }
 
     /// The keys to pane `id`: what was being composed goes to the pane it was typed in, and what
-    /// held the other's keys for a moment (a paste asked about, labels, selecting with the keys)
-    /// is called off. The daemon hears which pane has them.
+    /// held the other's keys for a moment (a paste asked about, labels, selecting with the keys,
+    /// sizing the panes) is called off. A pane zoomed shows the others again; while the window
+    /// is narrow, `id` shows in its place. The daemon hears which pane has them.
     pub(super) fn focus_pane(&mut self, id: PaneId) {
         if id == self.focus || !self.panes.contains_key(&id) {
             return;
         }
+        self.commit_preedit();
+        if self.move_focus(id) {
+            self.fit();
+        }
+    }
+
+    /// What is being composed typed into the focused pane, and the input method told to drop
+    /// it.
+    pub(super) fn commit_preedit(&mut self) {
         if !self.preedit.is_empty() {
             let text = std::mem::take(&mut self.preedit);
             self.typed(text.into_bytes());
             self.shared.out.push(Effect::DiscardComposing);
         }
+    }
+
+    /// The keys to pane `id` as `focus_pane` gives them, the pane that had them perhaps closed
+    /// already; whether the panes' grids may have changed (zoom or sizing with the keys ended,
+    /// or `id` shown alone in another's place), to be fitted.
+    fn move_focus(&mut self, id: PaneId) -> bool {
+        let refit = self.alone() || (self.resizing && self.settle.is_some());
+        (self.resizing, self.settle) = (false, None);
         let focused = self.focused;
-        let left = self.pane_mut();
-        (left.pending_paste, left.hints, left.select) = (None, None, None);
-        if focused {
-            left.tell_focus(false);
+        if let Some(left) = self.panes.get_mut(&self.focus) {
+            (left.pending_paste, left.hints, left.select) = (None, None, None);
+            if focused {
+                left.tell_focus(false);
+            }
         }
         self.focus = id;
         self.zoomed = false;
@@ -205,17 +234,19 @@ impl View {
         self.sync_list();
         self.set_title();
         self.changed();
+        refit
     }
 
     /// The keys to the pane toward `side`, of those there the one that had them last.
     pub(super) fn focus_toward(&mut self, side: panes::Side) {
-        if let Some(to) = self.arranged().neighbour(self.focus, side, &self.recent) {
+        if let Some(to) = self.tree_arranged().neighbour(self.focus, side, &self.recent) {
             self.focus_pane(to);
         }
     }
 
     /// Pane `id` closed, its session going on: the window leaves it (`Detach`) and closes its
-    /// connection, the others share its room, and the one that had the keys last takes them.
+    /// connection, the others share its room, and the one that had the keys last takes them; a
+    /// pane shown alone shows the others again. Only the panes left are resized, once.
     /// `said` goes on the window's line. The last pane closes the window.
     pub(super) fn close_pane(&mut self, id: PaneId, said: Option<(String, Tone)>) {
         if !self.panes.contains_key(&id) {
@@ -225,15 +256,21 @@ impl View {
             return self.close();
         }
         if id == self.focus {
-            let order = self.tree.panes();
-            let to = self.recent.iter().chain(&order).copied().find(|p| *p != id && self.panes.contains_key(p)).expect("another pane");
-            self.focus_pane(to);
+            self.commit_preedit();
         }
+        let order = self.tree.panes();
         let mut pane = self.panes.remove(&id).expect("held above");
         pane.send(Request::Detach);
         pane.link.close();
         self.tree_mut().close(id);
         self.recent.retain(|p| *p != id);
+        if id == self.focus {
+            let to = self.recent.iter().chain(&order).copied().find(|p| self.panes.contains_key(p)).expect("another pane");
+            self.move_focus(to);
+        }
+        if self.panes.len() == 1 {
+            (self.zoomed, self.resizing, self.settle) = (false, false, None);
+        }
         if matches!(self.grab, Some(Grab::Bar(p, _) | Grab::Along(p, _) | Grab::Select(p) | Grab::Mouse(p, _)) if p == id) {
             self.grab = None;
         }
@@ -278,12 +315,16 @@ impl View {
     }
 
     /// The layout changed by `change` (given the focused pane, the room and the master's share),
-    /// the panes resized; or why not, said.
+    /// every pane shown again and resized; or why not, said. Not while the window is narrow.
     pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, f32) -> Result<(), panes::Refusal>) {
+        if self.refused_narrow() {
+            return;
+        }
         let (focus, room, master) = (self.focus, self.room(), self.shared.config.master);
         match change(self.tree_mut(), focus, room, master) {
             Ok(()) => {
-                self.fit();
+                self.zoomed = false;
+                self.resized();
                 self.changed();
             }
             Err(refusal) => self.refuse(refusal, lang::t().too_small),
@@ -448,29 +489,54 @@ impl View {
         }
         use bindings::Action;
         let keys = &self.shared.config.keys;
-        let arrows: Vec<String> =
-            [Action::FocusLeft, Action::FocusRight, Action::FocusUp, Action::FocusDown].iter().filter_map(|a| keys.short_of(*a)).collect();
-        let mut said = joined_arrows(&arrows);
-        said.extend(keys.short_of(Action::PromotePane));
+        let taken = [
+            Action::FocusLeft,
+            Action::FocusRight,
+            Action::FocusUp,
+            Action::FocusDown,
+            Action::NextPane,
+            Action::PreviousPane,
+            Action::PromotePane,
+            Action::ResizePanes,
+            Action::ZoomPane,
+        ];
+        let said: Vec<String> = taken.iter().filter_map(|a| keys.short_of(*a)).collect();
         if said.is_empty() {
             return;
         }
-        self.tell((lang::t().split_hint)(&said.join(" ")), Tone::Look, HINT_FOR);
+        self.tell((lang::t().split_hint)(&said_together(&said)), Tone::Look, HINT_FOR);
         write_hint_seen(&self.state_file);
     }
 }
 
-/// Keys that differ only in their arrow said once: `^⇧←→↑↓`.
-fn joined_arrows(keys: &[String]) -> Vec<String> {
-    let split = |k: &String| k.char_indices().last().map(|(i, c)| (k[..i].to_owned(), c));
-    let parts: Vec<(String, char)> = keys.iter().filter_map(split).collect();
-    let arrow = |c: char| matches!(c, '←' | '→' | '↑' | '↓');
-    match parts.first() {
-        Some((prefix, _)) if parts.len() == keys.len() && parts.iter().all(|(p, c)| p == prefix && arrow(*c)) => {
-            vec![format!("{prefix}{}", parts.iter().map(|(_, c)| *c).collect::<String>())]
-        }
-        _ => keys.to_vec(),
+/// Keys said in a short line: one with the modifiers of the key before it by its key alone,
+/// arrows run together (`^⇧←→↑↓ ] [ M`).
+fn said_together(keys: &[String]) -> String {
+    fn split(k: &str) -> Option<(&str, char)> {
+        k.char_indices().last().map(|(i, c)| (&k[..i], c))
     }
+    let modifiers = |p: &str| p.chars().last().is_some_and(|c| !c.is_alphanumeric());
+    let arrow = |c: char| matches!(c, '←' | '→' | '↑' | '↓');
+    let mut out = String::new();
+    let mut before: Option<(&str, char)> = None;
+    for key in keys {
+        match (split(key), before) {
+            (Some((prefix, c)), Some((was, last))) if prefix == was && modifiers(prefix) => {
+                if !(arrow(c) && arrow(last)) {
+                    out.push(' ');
+                }
+                out.push(c);
+            }
+            _ => {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(key);
+            }
+        }
+        before = split(key);
+    }
+    out
 }
 
 /// Whether the state file says the first split's hint was shown.
@@ -490,13 +556,13 @@ fn write_hint_seen(path: &std::path::Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::joined_arrows;
+    use super::said_together;
 
     #[test]
-    fn arrow_keys_of_the_same_modifiers_are_said_once() {
+    fn keys_of_the_same_modifiers_are_said_by_their_key_and_arrows_run_together() {
         let keys = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(joined_arrows(&keys(&["^⇧←", "^⇧→", "^⇧↑", "^⇧↓"])), ["^⇧←→↑↓"]);
-        assert_eq!(joined_arrows(&keys(&["^⇧←", "⌘→"])), ["^⇧←", "⌘→"], "rebound apart");
-        assert_eq!(joined_arrows(&keys(&["^H", "^L"])), ["^H", "^L"]);
+        assert_eq!(said_together(&keys(&["^⇧←", "^⇧→", "^⇧↑", "^⇧↓", "^⇧]", "^⇧[", "^⇧M", "^⇧S", "^⇧⏎"])), "^⇧←→↑↓ ] [ M S ⏎");
+        assert_eq!(said_together(&keys(&["^⇧←", "⌘→", "⌘M"])), "^⇧← ⌘→ M", "rebound apart");
+        assert_eq!(said_together(&keys(&["F5", "F6"])), "F5 F6", "no modifiers to share");
     }
 }

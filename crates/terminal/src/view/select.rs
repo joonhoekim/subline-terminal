@@ -69,6 +69,9 @@ pub(super) fn selected_text(rows: &[(String, bool)], cut: Cut) -> String {
 impl View {
     /// Selecting with the keys begins in the focused pane, or ends.
     pub(super) fn toggle_select(&mut self) {
+        if self.pane().select.is_none() {
+            self.commit_preedit();
+        }
         let live = self.browse.is_none() && self.picker.is_none();
         let (pane, shared) = self.parts();
         pane.toggle_select(shared, live);

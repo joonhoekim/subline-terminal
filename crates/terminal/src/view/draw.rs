@@ -22,7 +22,7 @@ impl View {
     /// The pane whose badge is at a surface point.
     pub(super) fn badge_at(&self, at: (f64, f64)) -> Option<PaneId> {
         let a = self.arrangement();
-        self.panes.keys().copied().find(|&id| self.badge(&a, id).is_some_and(|b| self.inside(at, b.rect)))
+        a.tiles.tiles.iter().map(|(id, _)| *id).find(|&id| self.badge(&a, id).is_some_and(|b| self.inside(at, b.rect)))
     }
 
     /// What pane `id`'s own line is up for.
@@ -34,6 +34,8 @@ impl View {
             Some(Line::Paste)
         } else if pane.select.is_some() {
             Some(Line::Select)
+        } else if self.resizing && id == self.focus && !self.alone() {
+            Some(Line::Resize)
         } else if pane.hints.is_some() {
             Some(Line::Hints)
         } else if pane.history.is_some() {
@@ -121,6 +123,7 @@ impl View {
                 Context { words, right, tone: Tone::Alarm, caret: None }
             }
             Line::Select => Context { words: t.select_bar.into(), right: t.select_keys.into(), tone: Tone::Look, caret: None },
+            Line::Resize => Context { words: t.resize_bar.into(), right: t.resize_keys.into(), tone: Tone::Look, caret: None },
             Line::Hints => plain(t.hints_bar.into(), lang::hints(&[(Some("Esc"), t.cancel)])),
             Line::Palette => {
                 let query = self.commands.as_ref().map_or("", |c| c.query.as_str());
@@ -278,6 +281,10 @@ impl View {
             (program, far) => program.or(far),
         };
         let ended = pane.ended.or(info.and_then(|i| i.ended)).map(lang::t().ended_bar);
+        let alone = self.alone().then(|| {
+            let order = self.tree.panes();
+            (lang::t().alone_mark)(order.iter().position(|p| *p == self.focus).unwrap_or_default() + 1, order.len())
+        });
         let marks = if self.side_cols() == 0 {
             let others = self.list.sessions.iter().filter(|s| !self.shows(&s.name));
             let (mut asking, mut bells, mut unseen) = (0, 0, 0);
@@ -289,13 +296,13 @@ impl View {
                     _ => {}
                 }
             }
-            [(asking > 0).then(|| format!("? {asking}")), (bells > 0).then(|| format!("! {bells}")), (unseen > 0).then(|| format!("• {unseen}"))]
+            [alone, (asking > 0).then(|| format!("? {asking}")), (bells > 0).then(|| format!("! {bells}")), (unseen > 0).then(|| format!("• {unseen}"))]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join("  ")
         } else {
-            String::new()
+            alone.unwrap_or_default()
         };
         let rest = fit_parts([cwd, program, ended], &name, &marks, room, cw);
         let name_w = (width(&name) + 2.0 * cw).min(room);

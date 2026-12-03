@@ -59,17 +59,40 @@ pub enum Action {
     NextPane,
     PreviousPane,
     PromotePane,
+    MovePaneLeft,
+    MovePaneRight,
+    MovePaneUp,
+    MovePaneDown,
+    ResizePanes,
     EqualizePanes,
     RetilePanes,
+    ZoomPane,
     ClosePane,
     PaneToWindow,
 }
 
 impl Action {
-    /// Moving between panes and the master: the terminal takes these keys only in a window of
-    /// more than one pane, and leaves them to the program otherwise.
+    /// Moving between panes, their sizes and places, and one alone: the terminal takes these
+    /// keys only in a window of more than one pane, and leaves them to the program otherwise.
     pub fn of_panes(self) -> bool {
-        matches!(self, Self::FocusLeft | Self::FocusRight | Self::FocusUp | Self::FocusDown | Self::NextPane | Self::PreviousPane | Self::PromotePane)
+        matches!(
+            self,
+            Self::FocusLeft
+                | Self::FocusRight
+                | Self::FocusUp
+                | Self::FocusDown
+                | Self::NextPane
+                | Self::PreviousPane
+                | Self::PromotePane
+                | Self::MovePaneLeft
+                | Self::MovePaneRight
+                | Self::MovePaneUp
+                | Self::MovePaneDown
+                | Self::ResizePanes
+                | Self::EqualizePanes
+                | Self::RetilePanes
+                | Self::ZoomPane
+        )
     }
 }
 
@@ -165,6 +188,12 @@ const FOCUS_DOWN: &str = "The keys to the pane below (in a split window)";
 const NEXT_PANE: &str = "The keys to the next pane, left to right and top to bottom (in a split window)";
 const PREVIOUS_PANE: &str = "The keys to the pane before (in a split window)";
 const PROMOTE_PANE: &str = "Swaps the focused pane and the master in master-stack; the master swaps with the stack's first (in a split window)";
+const MOVE_PANE_LEFT: &str = "Swaps the focused pane with the pane at the left, chosen as focus-left chooses it (in a split window)";
+const MOVE_PANE_RIGHT: &str = "Swaps the focused pane with the pane at the right (in a split window)";
+const MOVE_PANE_UP: &str = "Swaps the focused pane with the pane above (in a split window)";
+const MOVE_PANE_DOWN: &str = "Swaps the focused pane with the pane below (in a split window)";
+const RESIZE_PANES: &str = "Sizes and places the panes with the keys: the arrows move the focused pane's border, with Shift four times as far; Ctrl+arrows swap it with the pane there, m with the master, = makes the panes even; Esc or Enter ends, and any other key ends without being typed (in a split window)";
+const ZOOM_PANE: &str = "Shows the focused pane alone over the terminal area, or every pane again (in a split window)";
 const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
 const RETILE_PANES: &str = "Lays the panes out in the layout's shape again: in master-stack the first the master, the others stacked at its right";
 const CLOSE_PANE: &str = "Closes the focused pane, its session going on; the last pane closes the window";
@@ -260,8 +289,14 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextPane, "next-pane", NEXT_PANE, &["Ctrl+Shift+]"]),
     (Action::PreviousPane, "previous-pane", PREVIOUS_PANE, &["Ctrl+Shift+["]),
     (Action::PromotePane, "promote-pane", PROMOTE_PANE, &["Ctrl+Shift+M"]),
+    (Action::MovePaneLeft, "move-pane-left", MOVE_PANE_LEFT, &[]),
+    (Action::MovePaneRight, "move-pane-right", MOVE_PANE_RIGHT, &[]),
+    (Action::MovePaneUp, "move-pane-up", MOVE_PANE_UP, &[]),
+    (Action::MovePaneDown, "move-pane-down", MOVE_PANE_DOWN, &[]),
+    (Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
     (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
     (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter"]),
     (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W"]),
     (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
@@ -376,8 +411,14 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextPane, "next-pane", NEXT_PANE, &["Ctrl+Shift+]", "Cmd+]"]),
     (Action::PreviousPane, "previous-pane", PREVIOUS_PANE, &["Ctrl+Shift+[", "Cmd+["]),
     (Action::PromotePane, "promote-pane", PROMOTE_PANE, &["Ctrl+Shift+M"]),
+    (Action::MovePaneLeft, "move-pane-left", MOVE_PANE_LEFT, &[]),
+    (Action::MovePaneRight, "move-pane-right", MOVE_PANE_RIGHT, &[]),
+    (Action::MovePaneUp, "move-pane-up", MOVE_PANE_UP, &[]),
+    (Action::MovePaneDown, "move-pane-down", MOVE_PANE_DOWN, &[]),
+    (Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
     (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
     (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter", "Cmd+Shift+Enter"]),
     (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W", "Cmd+W"]),
     (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
@@ -756,6 +797,9 @@ mod tests {
         assert_eq!(k.action(Keysym::braceright, &cs), Some(Action::NextPane), "Shift+] arrives as }}");
         assert_eq!(k.action(Keysym::braceleft, &cs), Some(Action::PreviousPane));
         assert_eq!(k.action(Keysym::M, &cs), Some(Action::PromotePane));
+        assert_eq!(k.action(Keysym::S, &cs), Some(Action::ResizePanes));
+        assert_eq!(k.action(Keysym::Return, &cs), Some(Action::ZoomPane));
+        assert_eq!(k.action(Keysym::KP_Enter, &cs), Some(Action::ZoomPane), "the keypad's Enter too");
         assert_eq!(k.short_of(Action::FocusUp).as_deref(), Some("^⇧↑"));
         assert_eq!(k.short_of(Action::CloseWindow), None, "no key: close-pane closes the last pane's window");
         let cmd = |shift| Modifiers { logo: true, shift, ..Default::default() };
@@ -764,6 +808,7 @@ mod tests {
         assert_eq!(k.action(Keysym::D, &cmd(true)), mac.then_some(Action::SplitDown));
         assert_eq!(k.action(Keysym::bracketright, &cmd(false)), mac.then_some(Action::NextPane));
         assert_eq!(k.action(Keysym::w, &cmd(false)), mac.then_some(Action::ClosePane));
+        assert_eq!(k.action(Keysym::Return, &cmd(true)), mac.then_some(Action::ZoomPane));
     }
 
     #[test]

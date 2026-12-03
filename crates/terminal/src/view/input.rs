@@ -8,6 +8,7 @@ impl View {
     }
 
     fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
+        self.ended_by = None;
         if self.menu.take().is_some() {
             self.changed();
         }
@@ -57,6 +58,9 @@ impl View {
         }
         if self.side_focus && self.side_shown() > 0 {
             return self.side_key(event, action);
+        }
+        if self.resizing {
+            return self.resize_key(event);
         }
         // An ended session takes no keys: Enter clears it away.
         if self.pane().ended.is_some() && action.is_none() {
@@ -165,8 +169,14 @@ impl View {
             Action::NextPane => self.focus_pane(self.tree.next(self.focus)),
             Action::PreviousPane => self.focus_pane(self.tree.previous(self.focus)),
             Action::PromotePane => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
+            Action::MovePaneLeft => self.move_pane(panes::Side::Left),
+            Action::MovePaneRight => self.move_pane(panes::Side::Right),
+            Action::MovePaneUp => self.move_pane(panes::Side::Top),
+            Action::MovePaneDown => self.move_pane(panes::Side::Bottom),
+            Action::ResizePanes => self.start_resizing(),
             Action::EqualizePanes => self.rearrange(|tree, _, room, master| tree.equalize(room, master)),
             Action::RetilePanes => self.rearrange(|tree, _, room, master| tree.retile(room, master)),
+            Action::ZoomPane => self.toggle_zoom(),
             Action::ClosePane => self.close_focused(),
             Action::PaneToWindow => self.pane_to_window(),
             Action::Palette => self.open_palette(),
@@ -335,6 +345,7 @@ impl View {
     pub fn focus(&mut self, on: bool) {
         if !on {
             self.end_layout_grab();
+            self.keys_away();
         }
         self.focused = on;
         self.blink_on = true;
