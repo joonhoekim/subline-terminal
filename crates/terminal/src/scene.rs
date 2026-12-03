@@ -49,8 +49,8 @@ pub struct Content<'a> {
     /// Buffer pixels.
     pub size: (i32, i32),
     pub panes: Vec<PaneContent<'a>>,
-    /// Over the panes and under the sidebar: the panes' headers, the borders between them, and
-    /// the panes without the keys dimmed.
+    /// Over the panes and under the sidebar: the panes' headers, the borders between them, the
+    /// panes without the keys dimmed, and where a pane dragged would dock.
     pub chrome: &'a [Label],
     pub labels: &'a [Label],
     /// Cells beside the screen (the sessions), where they go, what is composed in them, and

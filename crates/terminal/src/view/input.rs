@@ -11,6 +11,9 @@ impl View {
         if self.menu.take().is_some() {
             self.changed();
         }
+        if matches!(self.grab, Some(Grab::Dock { .. })) && event.keysym == Keysym::Escape {
+            return self.dock_cancel();
+        }
         if self.pane().pending_paste.is_some() && event.keysym.is_modifier_key() {
             return;
         }
@@ -193,7 +196,7 @@ impl View {
             }
             Action::SelectMode => self.toggle_select(),
             Action::Hints => {
-                let ground = self.ground();
+                let ground = self.ground(self.focus);
                 let browsing = self.browse.is_some();
                 let pane = self.pane_mut();
                 let Some(screen) = pane.screen.as_ref().filter(|_| !browsing) else { return true };
@@ -251,7 +254,7 @@ impl View {
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let page = self.pane().screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
-                self.scroll(if action == Action::ScrollPageUp { -page } else { page }, self.pointer_at);
+                self.scroll(self.focus, if action == Action::ScrollPageUp { -page } else { page }, self.pointer_at);
             }
             Action::ScrollTop => {
                 let place = self.place();
@@ -330,6 +333,9 @@ impl View {
 
     /// Focus came or went: the daemon tells the program when it asked to.
     pub fn focus(&mut self, on: bool) {
+        if !on {
+            self.end_layout_grab();
+        }
         self.focused = on;
         self.blink_on = true;
         self.pane_mut().tell_focus(on);

@@ -76,6 +76,16 @@ impl View {
         a.tiles.iter().find(|(_, t)| x >= t.rect.x && x < t.rect.right() && y >= t.rect.y && y < t.rect.bottom()).map(|(id, _)| *id)
     }
 
+    /// The tree, to change its shape: what is held by its place in it (a border, a header, a
+    /// pane dragged) is let go, as that place may be another's after.
+    pub(super) fn tree_mut(&mut self) -> &mut panes::Layout<PaneId> {
+        if matches!(self.grab, Some(Grab::Border { .. } | Grab::Header(..) | Grab::Dock { .. })) {
+            self.grab = None;
+            self.changed();
+        }
+        &mut self.tree
+    }
+
     /// The tree with pane `new` opened from `from` as `placement` says, or why it cannot be.
     fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
         let mut tree = self.tree.clone();
@@ -134,7 +144,7 @@ impl View {
             }
         };
         self.next_pane += 1;
-        self.tree = tree;
+        *self.tree_mut() = tree;
         self.panes.insert(id, Pane::new(link, !self.shared.config.wrap));
         let size = self.grid_of(id);
         let overlaid = self.picker.is_some();
@@ -222,10 +232,16 @@ impl View {
         let mut pane = self.panes.remove(&id).expect("held above");
         pane.send(Request::Detach);
         pane.link.close();
-        self.tree.close(id);
+        self.tree_mut().close(id);
         self.recent.retain(|p| *p != id);
         if matches!(self.grab, Some(Grab::Bar(p, _) | Grab::Along(p, _) | Grab::Select(p) | Grab::Mouse(p, _)) if p == id) {
             self.grab = None;
+        }
+        if self.pinch.as_ref().is_some_and(|p| p.pane == id) {
+            self.pinch = None;
+        }
+        if self.finger.as_ref().is_some_and(|f| f.pane == Some(id)) {
+            self.finger = None;
         }
         if self.paste_to.is_some_and(|(p, _)| p == id) {
             self.paste_to = None;
@@ -240,9 +256,14 @@ impl View {
 
     /// `close-pane`: the focused pane closed, and how to end its session said.
     pub(super) fn close_focused(&mut self) {
+        self.close_said(self.focus);
+    }
+
+    /// Pane `id` closed, and how to end its session said.
+    pub(super) fn close_said(&mut self, id: PaneId) {
         let key = self.shared.config.keys.short_of(bindings::Action::EndSession);
         let said = (lang::t().pane_closed)(key.as_deref());
-        self.close_pane(self.focus, Some((said, Tone::Plain)));
+        self.close_pane(id, Some((said, Tone::Plain)));
     }
 
     /// The focused pane's session in a new window, and the pane closed.
@@ -260,7 +281,7 @@ impl View {
     /// the panes resized; or why not, said.
     pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, f32) -> Result<(), panes::Refusal>) {
         let (focus, room, master) = (self.focus, self.room(), self.shared.config.master);
-        match change(&mut self.tree, focus, room, master) {
+        match change(self.tree_mut(), focus, room, master) {
             Ok(()) => {
                 self.fit();
                 self.changed();
@@ -364,14 +385,14 @@ impl View {
         });
         let Some(restored) = restored else { return self.go_recent(None) };
         self.next_pane = next;
-        self.tree = restored.layout;
+        *self.tree_mut() = restored.layout;
         let env = self.env_told.then(|| self.session_env());
         for (id, _) in &kept[1..] {
             match self.links.open(LinkKind::Pane, env.clone(), &mut self.shared.out) {
                 Ok(link) => drop(self.panes.insert(*id, Pane::new(link, !self.shared.config.wrap))),
                 Err(err) => {
                     eprintln!("subline-terminal: {err}");
-                    self.tree.close(*id);
+                    self.tree_mut().close(*id);
                 }
             }
         }

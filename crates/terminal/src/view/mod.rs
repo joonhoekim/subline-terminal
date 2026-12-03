@@ -19,6 +19,7 @@ use crate::{
     schemes, scroll, scrollbar, selection, tui,
 };
 
+mod drag;
 mod draw;
 mod input;
 mod link;
@@ -63,10 +64,11 @@ const TIP_AFTER: Duration = Duration::from_millis(500);
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
 const MAGNIFY_SPAN: f64 = 200.0;
 
-/// A finger on the window: where it went down and is, whether it moved past a tap, whether it
-/// has held long enough to select, and the hold it waits for.
+/// A finger on the window: the pane it went down on, where it went down and is, whether it moved
+/// past a tap, whether it has held long enough to select, and the hold it waits for.
 struct Finger {
     id: i32,
+    pane: Option<PaneId>,
     start: (f64, f64),
     last: (f64, f64),
     moved: bool,
@@ -82,14 +84,15 @@ struct Finger {
 }
 
 impl Finger {
-    fn new(id: i32, at: (f64, f64), moved: bool, hold: Option<u64>) -> Self {
-        Self { id, start: at, last: at, moved, selecting: false, hold, into_history: false, sideways: None, into_along: false }
+    fn new(id: i32, pane: Option<PaneId>, at: (f64, f64), moved: bool, hold: Option<u64>) -> Self {
+        Self { id, pane, start: at, last: at, moved, selecting: false, hold, into_history: false, sideways: None, into_along: false }
     }
 }
 
-/// Two fingers zooming the view: where they are, and the zoom, pan, middle and distance when
-/// they began.
+/// Two fingers zooming a pane's view: the pane, where they are, and the zoom, pan, middle and
+/// distance when they began.
 struct Pinch {
+    pane: PaneId,
     ids: [i32; 2],
     at: [(f64, f64); 2],
     zoom: f32,
@@ -171,7 +174,7 @@ pub enum Pointer {
 }
 
 /// Something held down and dragged: what the pointer or a finger moves until let go.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Grab {
     /// A pane's scrollbar's thumb, this far below its top (buffer pixels).
     Bar(PaneId, f32),
@@ -183,6 +186,13 @@ enum Grab {
     Select(PaneId),
     /// A button the program in a pane hears of.
     Mouse(PaneId, mouse::Button),
+    /// A border between panes: its split's place in the tree, the child before it, and how far
+    /// from its line it is held (buffer pixels).
+    Border { node: Vec<usize>, after: usize, offset: f32 },
+    /// A pane's header pressed where, not yet moved far enough to drag the pane.
+    Header(PaneId, (f64, f64)),
+    /// A pane dragged by its header, over a surface point, to dock where it is let go.
+    Dock { pane: PaneId, at: (f64, f64), finger: bool },
 }
 
 /// What the window and each of its panes use: the text's fonts, the settings, the colours, the
@@ -290,6 +300,8 @@ pub struct View {
     last_tap: Option<std::time::Instant>,
     /// Held down and being dragged.
     grab: Option<Grab>,
+    /// When a border was last pressed, and which: pressed again soon, its split is made even.
+    border_pressed: Option<(std::time::Instant, Vec<usize>, usize)>,
     /// The menu up after a hold or a right click, and the press on it (an item, or beside it)
     /// waiting for its release.
     menu: Option<menu::Menu>,
@@ -388,6 +400,7 @@ impl View {
             pinch: None,
             last_tap: None,
             grab: None,
+            border_pressed: None,
             menu: None,
             menu_press: None,
             font_previewed: false,
@@ -935,8 +948,14 @@ impl View {
     }
 
     /// How far the focused pane can be moved along.
+    #[cfg(test)]
     fn max_hscroll(&self) -> f64 {
-        self.pane().max_hscroll(&self.shared, &self.place())
+        self.max_hscroll_of(self.focus)
+    }
+
+    /// How far pane `id` can be moved along.
+    fn max_hscroll_of(&self, id: PaneId) -> f64 {
+        self.panes[&id].max_hscroll(&self.shared, &self.place_of(id))
     }
 
     /// The row and column of pane `id` under a surface point, with how far into the cell it is,

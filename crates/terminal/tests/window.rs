@@ -1480,3 +1480,84 @@ fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
         assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= 2.0), "{a:?} where it was at {b:?}");
     }
 }
+
+fn pane_count(s: &serde_json::Value) -> usize {
+    s["panes"].as_array().unwrap().len()
+}
+
+/// A window on session `name` split twice: the master at the left, two stacked at its right.
+fn three_panes(name: &str) -> Option<(Rig, Win)> {
+    let (rig, win) = shell(name)?;
+    for n in [2, 3] {
+        rig.chord(&[key::CTRL, key::SHIFT, key::D]);
+        win.until("another pane at its prompt", |s| pane_count(s) == n && Win::at_prompt(s));
+    }
+    Some((rig, win))
+}
+
+fn grid(s: &serde_json::Value, pane: usize) -> (u64, u64) {
+    let p = &s["panes"][pane];
+    (p["cols"].as_u64().unwrap(), p["rows"].as_u64().unwrap())
+}
+
+/// Presses at `from`, moves to `to` on the way through `via`, and lets go.
+fn drag(rig: &Rig, from: (f64, f64), via: (f64, f64), to: (f64, f64)) {
+    rig.point(from);
+    rig.button(true);
+    rig.point(via);
+    rig.point(to);
+    rig.button(false);
+}
+
+#[test]
+fn dragging_a_border_resizes_the_two_panes_beside_it_and_their_sessions() {
+    let Some((rig, win)) = three_panes("border") else { return };
+    let s = win.state().unwrap();
+    let ((master, master_rows), (top, top_rows), bottom) = (grid(&s, 0), grid(&s, 1), grid(&s, 2));
+    let border = |s: &serde_json::Value, node: &[usize]| {
+        let b = s["layout"]["borders"].as_array().unwrap().iter().find(|b| b[0] == serde_json::json!(node)).unwrap().clone();
+        let r: Vec<f64> = b[2].as_array().unwrap().iter().map(f).collect();
+        (r[0], r[1], r[2], r[3])
+    };
+    let (x, y, _, h) = border(&s, &[]);
+    let at = (x, y + h / 2.0);
+    drag(&rig, at, (at.0 - 40.0, at.1), (at.0 - 120.0, at.1));
+    let s = win.until("the master narrower, the stack wider", |s| grid(s, 0).0 < master && grid(s, 1).0 > top);
+    assert_eq!(grid(&s, 0).1, master_rows, "as tall as it was");
+    assert_eq!(grid(&s, 1).0, grid(&s, 2).0, "the stack's panes as wide as each other");
+    let (cols, rows) = grid(&s, 2);
+    rig.type_text("stty size\n");
+    win.until("the session told its new width", |s| Win::has_line(s, &format!("{rows} {cols}")));
+
+    let (x, y, w, _) = border(&s, &[1]);
+    let (master, at) = (grid(&s, 0), (x + w / 2.0, y));
+    drag(&rig, at, (at.0, at.1 + 20.0), (at.0, at.1 + 60.0));
+    let s = win.until("the top of the stack taller", |s| grid(s, 1).1 > top_rows && grid(s, 2).1 < bottom.1);
+    assert_eq!(grid(&s, 0), master, "the master left alone");
+    let (cols, rows) = grid(&s, 2);
+    rig.type_text("stty size\n");
+    win.until("the session told its new height", |s| Win::has_line(s, &format!("{rows} {cols}")));
+    rig.shot("border-dragged");
+}
+
+#[test]
+fn a_stack_pane_dragged_by_its_header_to_the_left_edge_takes_a_third_there() {
+    let Some((rig, win)) = three_panes("dock") else { return };
+    let s = win.state().unwrap();
+    let names = pane_names(&s);
+    let cell_h = f(&s["cell"][1]);
+    let rect = |pane: usize| -> Vec<f64> { s["panes"][pane]["rect"].as_array().unwrap().iter().map(f).collect() };
+    let (bottom, master) = (rect(2), rect(0));
+    let header = (bottom[0] + bottom[2] * 0.3, bottom[1] + cell_h / 2.0);
+    let edge = (master[0] + 4.0, master[1] + master[3] / 2.0);
+    drag(&rig, header, (master[0] + master[2] / 2.0, edge.1), edge);
+    let s = win.until("three panes in a row, the dragged one first", |s| {
+        pane_names(s) == [names[2].clone(), names[0].clone(), names[1].clone()] && s["layout"]["tree"]["children"].as_array().is_some_and(|c| c.len() == 3)
+    });
+    assert_eq!(s["focus"], 0, "the pane dragged has the keys");
+    assert_eq!(s["name"], names[2].as_str(), "and is still on its session");
+    let width = f(&s["panes"][0]["rect"][2]);
+    let total: f64 = s["panes"].as_array().unwrap().iter().map(|p| f(&p["rect"][2])).sum();
+    assert!((width / total - 1.0 / 3.0).abs() < 0.03, "a third: {width} of {total}");
+    rig.shot("docked-left");
+}

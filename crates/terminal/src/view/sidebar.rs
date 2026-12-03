@@ -195,9 +195,14 @@ impl View {
 
     /// The focused pane's session, ended, cleared away: the pane closes, or alone shows another.
     pub(super) fn dismiss(&mut self) {
-        let name = self.pane().name.clone();
+        self.dismiss_pane(self.focus);
+    }
+
+    /// Pane `id`'s ended session cleared away.
+    pub(super) fn dismiss_pane(&mut self, id: PaneId) {
+        let Some(name) = self.panes.get(&id).map(|p| p.name.clone()) else { return };
         self.kill(name);
-        self.cleared(self.focus);
+        self.cleared(id);
     }
 
     /// The sessions running that no other pane shows, in the list's order: another by `by` from

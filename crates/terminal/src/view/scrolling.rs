@@ -328,18 +328,20 @@ impl View {
         pane.set_unwrap(shared, on);
     }
 
-    /// Lines of wheel or finger: through the history, or as arrow keys to a full-screen program.
-    pub(super) fn scroll(&mut self, lines: f64, at: (f64, f64)) {
-        let Some(modes) = self.pane().screen.as_ref().map(|s| s.modes) else { return };
+    /// Lines of wheel or finger in pane `id`: through the history, or as arrow keys to a
+    /// full-screen program.
+    pub(super) fn scroll(&mut self, id: PaneId, lines: f64, at: (f64, f64)) {
+        let Some(modes) = self.panes.get(&id).and_then(|p| p.screen.as_ref()).map(|s| s.modes) else { return };
         let shift = self.modifiers.shift;
-        let pane = self.pane_mut();
+        let place = self.place_of(id);
+        let Some(pane) = self.panes.get_mut(&id) else { return };
         if modes.mouse && !shift {
             pane.wheel += lines;
             let whole = pane.wheel.trunc();
             pane.wheel -= whole;
             let b = if whole < 0.0 { mouse::Button::WheelUp } else { mouse::Button::WheelDown };
             for _ in 0..whole.abs() as usize {
-                self.report(self.focus, b, mouse::Event::Press, at);
+                self.report(id, b, mouse::Event::Press, at);
             }
             return;
         }
@@ -354,8 +356,7 @@ impl View {
             }
             return;
         }
-        let place = self.place();
-        let (pane, shared) = self.parts();
+        let shared = &mut self.shared;
         pane.scroller.jump(-lines * shared.fonts.cell_height as f64, pane.max_scroll(shared));
         pane.follow_scroll(shared, &place);
         shared.changed();

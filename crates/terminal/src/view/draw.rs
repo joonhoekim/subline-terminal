@@ -369,7 +369,7 @@ impl View {
     }
 
     /// Over the panes when there are more than one: each one's header, the borders between
-    /// them, and those without the keys dimmed.
+    /// them, those without the keys dimmed, and where a pane dragged would dock.
     pub(super) fn chrome(&self, a: &Arrangement) -> Vec<Label> {
         if a.tiles.tiles.len() < 2 || self.picker.is_some() {
             return Vec::new();
@@ -388,7 +388,7 @@ impl View {
                 .map(|(x, y, w, h)| patch(Rect { x, y, w, h }, p.cursor, 1.0))
         });
         // The borders lie on the first pixels of the pane after them: over its dimming.
-        headers.flatten().chain(dimmed).chain(borders).chain(framed.into_iter().flatten()).collect()
+        headers.flatten().chain(dimmed).chain(borders).chain(framed.into_iter().flatten()).chain(self.dock_label()).collect()
     }
 
     /// Pane `id`'s header in `rect`, its words from `x`: how its session stands, its name, its
@@ -399,7 +399,7 @@ impl View {
         let p = &self.shared.palette;
         let cw = self.shared.fonts.cell_width;
         let (bg, fg, dim) = if id == self.focus { (p.mix(0.16), p.foreground, p.mix(0.6)) } else { (p.mix(0.06), p.mix(0.6), p.mix(0.4)) };
-        let close = (rect.right() - rect.h, rect.y, rect.h, rect.h);
+        let close = drag::close_button(rect).tuple();
         let mut out = vec![Label { text: String::new(), rect: rect.tuple(), bg, fg, bold: false, alpha: 1.0 }];
         let mut right = close.0;
         if pane.alerted {
