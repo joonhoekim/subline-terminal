@@ -57,6 +57,8 @@ pub enum Start {
         name: Option<String>,
         command: Vec<String>,
     },
+    /// Panes as a window had them before a hot restart (`panes::write_args`).
+    Restore(proto::Layout),
 }
 
 #[cfg(windows)]
@@ -369,6 +371,7 @@ pub fn window(words: &[&str]) -> Option<Start> {
             (false, name, command) => Start::Run { name, command },
             (true, ..) => return None,
         },
+        ["restore", ..] => Start::Restore(panes::read_args(words)?),
         _ => return None,
     })
 }
@@ -468,5 +471,15 @@ mod tests {
         assert_eq!(detached(&["-d", "--name", "w1", "claude", "--resume"]), Some((true, Some("w1".into()), "claude --resume".into())));
         assert_eq!(detached(&["--name", "w1", "--detached", "--", "-d"]), Some((true, Some("w1".into()), "-d".into())));
         assert_eq!(detached(&["-d", "-d", "x"]), Some((true, None, "-d x".into())), "the second -d is the program");
+    }
+
+    #[test]
+    fn restore_opens_a_window_on_the_layout_written() {
+        let saved = proto::Layout { mode: panes::Mode::Bsp, root: proto::layout::Node::Pane("--x".into()), focus: 0, zoom: false };
+        let args = panes::write_args(&saved);
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        assert_eq!(words, ["restore", "bsp", "pane", "--x"]);
+        assert_eq!(window(&words), Some(Start::Restore(saved)));
+        assert_eq!(window(&["restore", "bsp", "pane"]), None, "no name");
     }
 }

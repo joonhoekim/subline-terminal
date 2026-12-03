@@ -58,8 +58,6 @@ pub const DRAG: i32 = -3;
 const TIP: i32 = -4;
 /// How long the pointer rests on a topbar button before its tooltip shows.
 const TIP_AFTER: Duration = Duration::from_millis(500);
-/// How far a pane without the keys fades toward the background.
-const DIM: f32 = 0.3;
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
 const MAGNIFY_SPAN: f64 = 200.0;
 
@@ -341,13 +339,14 @@ impl View {
         let link = links.open(LinkKind::Pane, None, &mut shared.out)?;
         let focus = PaneId(0);
         let pane = Pane::new(link, !shared.config.wrap);
+        let mode = shared.config.layout;
         Ok(Self {
             config_stamp: proto::stamp(&config::path()),
             shared,
             links,
             window,
             panes: HashMap::from([(focus, pane)]),
-            tree: panes::Layout::new(panes::Mode::default(), focus),
+            tree: panes::Layout::new(mode, focus),
             focus,
             start: Some(start),
             font_size,
@@ -712,10 +711,15 @@ impl View {
         Rect { x: left, y: top, w: (w as f32 - left).max(0.0), h: (h as f32 - top).max(0.0) }
     }
 
+    /// What the panes share.
+    fn room(&self) -> panes::Room {
+        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
+        panes::Room { area: self.area(), cell, pad: self.pad() }
+    }
+
     /// Where each pane is, and the borders between them.
     fn arranged(&self) -> panes::Arranged<PaneId> {
-        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        self.tree.arrange(self.area(), cell, self.pad())
+        self.tree.arrange(self.room())
     }
 
     /// Where each pane is and the context lines over them.
@@ -844,6 +848,15 @@ impl View {
                 Start::New(name) => Some(Request::New { name, size, cwd }),
                 Start::Attach(name) => Some(Request::Attach { name, size }),
                 Start::Run { name, command } => Some(Request::Run { name, size, cwd, command }),
+                // Only the focused pane's session: the other panes are not opened again yet.
+                Start::Restore(saved) => {
+                    let mut names = Vec::new();
+                    let restored = panes::Layout::from_proto(&saved, |name| {
+                        names.push(name.to_owned());
+                        Some(names.len() - 1)
+                    });
+                    restored.map(|r| Request::Attach { name: names.swap_remove(r.focus), size })
+                }
             };
             let (pane, shared) = self.parts();
             if let Some(request) = request {

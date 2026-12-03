@@ -1576,10 +1576,14 @@ fn with_two_panes_each_has_a_header_and_the_one_without_the_keys_is_dimmed() {
     assert_eq!(close.rect, (two.rect.right() - two.header.unwrap().h, two.rect.y, two.header.unwrap().h, two.header.unwrap().h), "at its right end");
     let border = a.tiles.borders[0].line.tuple();
     assert!(chrome.iter().any(|l| l.rect == border && l.alpha == 1.0), "the border between them");
-    let dimmed: Vec<_> = chrome.iter().filter(|l| l.bg == p.background && l.alpha == DIM).map(|l| l.rect).collect();
+    let dim = rig.view.shared.config.dim;
+    let dimmed: Vec<_> = chrome.iter().filter(|l| l.bg == p.background && l.alpha == dim).map(|l| l.rect).collect();
     assert_eq!(dimmed, [two.body.tuple()], "only the pane without the keys, below its header");
     let at = |f: &dyn Fn(&Label) -> bool| chrome.iter().position(f).unwrap();
-    assert!(at(&|l| l.rect == border) > at(&|l| l.alpha == DIM), "the border is not dimmed with the pane it lies on");
+    assert!(at(&|l| l.rect == border) > at(&|l| l.alpha == dim), "the border is not dimmed with the pane it lies on");
+    rig.view.shared.config.dim = 0.0;
+    let chrome = rig.view.chrome(&a);
+    assert!(!chrome.iter().any(|l| l.rect == two.body.tuple()), "panes.dim = 0: none dimmed");
 }
 
 #[test]

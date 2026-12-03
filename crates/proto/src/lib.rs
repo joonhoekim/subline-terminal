@@ -5,6 +5,7 @@ mod daemon;
 mod frame;
 pub mod image;
 mod integration;
+pub mod layout;
 mod msg;
 mod process;
 
@@ -16,6 +17,7 @@ pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 pub use daemon::*;
 pub use frame::*;
 pub use integration::*;
+pub use layout::Layout;
 pub use msg::*;
 pub use process::*;
 

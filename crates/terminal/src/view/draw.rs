@@ -372,7 +372,8 @@ impl View {
         let patch = |rect: Rect, bg, alpha| Label { text: String::new(), rect: rect.tuple(), bg, fg: bg, bold: false, alpha };
         let headers = a.tiles.tiles.iter().filter_map(|(id, tile)| tile.header.map(|rect| self.header(*id, rect, tile.text.x)));
         let borders = a.tiles.borders.iter().map(|b| patch(b.line, p.mix(0.25), 1.0));
-        let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.focus).map(|(_, tile)| patch(tile.body, p.background, DIM));
+        let dim = self.shared.config.dim;
+        let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.focus && dim > 0.0).map(|(_, tile)| patch(tile.body, p.background, dim));
         // The borders lie on the first pixels of the pane after them: over its dimming.
         headers.flatten().chain(dimmed).chain(borders).collect()
     }

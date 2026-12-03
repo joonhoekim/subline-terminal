@@ -562,6 +562,7 @@ fn words(start: &Start) -> Vec<String> {
             let name = name.iter().flat_map(|name| ["--name".to_owned(), name.clone()]);
             ["run".to_owned()].into_iter().chain(name).chain(["--".to_owned()]).chain(command.iter().cloned()).collect()
         }
+        Start::Restore(layout) => crate::panes::write_args(layout),
     }
 }
 

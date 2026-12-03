@@ -25,6 +25,7 @@ use toml::Value;
 use crate::{
     bindings::{self, Combo, Keymap},
     palette::{Palette, Rgb},
+    panes::Mode,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -68,6 +69,8 @@ pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
 pub const STARTS: &[&str] = &["recent", "new"];
 pub const PASTE_CONFIRMS: &[&str] = &["unbracketed", "multiline", "never"];
 pub const HINT_STYLES: &[&str] = &["box", "underline", "label"];
+/// `panes::Mode`'s names.
+pub const LAYOUTS: &[&str] = &["master-stack", "bsp"];
 /// The named colours a hint may take, as the colour theme has them.
 pub const HINT_COLORS: &[&str] = &["yellow", "red", "green", "blue", "magenta", "cyan"];
 
@@ -201,6 +204,27 @@ pub const KNOBS: &[Knob] = &[
         "",
         "bash's integration goes along over ssh: a plain ssh HOST typed in a session starts bash there with it (prompts to jump between, the output of a command, the history), writing nothing there. ssh with a command, a forward or a RemoteCommand is as it was. For new sessions",
     ),
+    knob(
+        "panes.layout",
+        Kind::Choice(LAYOUTS),
+        "\"master-stack\"",
+        "",
+        "Where a new window puts a new pane, and the shape retiling gives the panes: master-stack, a big pane at the left and the others stacked at its right; bsp, the focused pane halved along its longer side",
+    ),
+    knob(
+        "panes.master",
+        Kind::Number { min: 0.2, max: 0.8, step: 0.05 },
+        "0.667",
+        "",
+        "How much of the width the master pane takes, in master-stack, when the stack begins and when the panes are made even",
+    ),
+    knob(
+        "panes.dim",
+        Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
+        "0.3",
+        "",
+        "How far the panes without the keys fade toward the background; 0 not at all",
+    ),
     knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
@@ -252,6 +276,12 @@ pub struct Config {
     pub ssh_integration: bool,
     /// Seconds a command runs before its end is told; 0 never.
     pub command_after: f32,
+    /// Where a new window puts a new pane, and the shape the panes are retiled into.
+    pub layout: Mode,
+    /// The master pane's share of the width.
+    pub master: f32,
+    /// How far the panes without the keys fade toward the background, 0 to 1.
+    pub dim: f32,
     /// A command line; empty: the daemon's own choice.
     pub shell: String,
     /// Command lines; empty: the desktop's.
@@ -283,6 +313,9 @@ impl Default for Config {
             sidebar_width: 28.0,
             command_after: 30.0,
             ssh_integration: false,
+            layout: Mode::MasterStack,
+            master: 0.667,
+            dim: 0.3,
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
@@ -409,6 +442,8 @@ impl Config {
                     "window.padding" => self.padding = v as f32,
                     "sessions.sidebar_width" => self.sidebar_width = v as f32,
                     "notify.command_after" => self.command_after = v as f32,
+                    "panes.master" => self.master = v as f32,
+                    "panes.dim" => self.dim = v as f32,
                     "window.opacity" => {
                         self.opacity = v as f32;
                         self.palette.opacity = v as f32;
@@ -457,6 +492,7 @@ impl Config {
                     "paste.confirm" => self.paste_confirm = s.clone(),
                     "hints.style" => self.hint_style = s.clone(),
                     "hints.color" => self.hint_color = s.clone(),
+                    "panes.layout" => self.layout = Mode::named(s).expect("one of LAYOUTS"),
                     "window.decorations" => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
                     _ => unreachable!("a choice knob is set here"),
                 }
@@ -592,6 +628,22 @@ mod tests {
         assert_eq!(c.keys.local(Place::List, Keysym::x, &Modifiers { ctrl: true, ..none }), None);
         assert_eq!(c.keys.local(Place::Find, Keysym::F3, &none), Some(Local::FindOlder));
         assert_eq!(c.keys.local(Place::History, Keysym::c, &Modifiers { ctrl: true, ..none }), None);
+    }
+
+    #[test]
+    fn panes_are_laid_out_as_set_within_their_ranges() {
+        let c = Config::default();
+        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, 0.667, 0.3));
+        let (c, warnings) = Config::parse("[panes]\nlayout = \"bsp\"\nmaster = 0.5\ndim = 0\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((c.layout, c.master, c.dim), (Mode::Bsp, 0.5, 0.0));
+        let (c, warnings) = Config::parse("[panes]\nlayout = \"tabs\"\nmaster = 0.9\ndim = 1.5\n");
+        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, 0.667, 0.3), "the defaults kept");
+        let text = warnings.join("\n");
+        for key in ["panes.layout:", "panes.master:", "panes.dim:"] {
+            assert!(text.contains(key), "{key} in {text}");
+        }
+        assert!(LAYOUTS.iter().all(|name| Mode::named(name).is_some_and(|m| m.name() == *name)));
     }
 
     #[test]

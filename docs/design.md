@@ -194,7 +194,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 - "칸"은 글자 하나의 자리(cell)만 뜻한다.
 - 핀치로 크게 보는 것은 "핀치 확대"이고, pane 하나만 터미널 영역 전체에 보이는 것은 "한 pane만 보기"다.
 - 앞 순서는 트리를 왼쪽·위부터 도는 pane의 순서다.
-- master stack에서 왼쪽의 큰 pane을 master, 그 오른쪽에 위아래로 쌓인 pane들을 stack이라고 부른다. 트리가 master stack 모양이라는 것은 루트가 `row`이고 자식이 둘이며 첫 자식이 pane이라는 뜻이다. 그때 그 pane이 master, 둘째 자식(pane이거나 `column`)이 stack이다.
+- master stack에서 왼쪽의 큰 pane을 master, 그 오른쪽에 위아래로 쌓인 pane들을 stack이라고 부른다. 트리가 master stack 모양이라는 것은 루트가 `row`이고 자식이 둘이며 첫 자식이 pane이라는 뜻이다. 배치 방식이 master stack이고 트리가 이 모양일 때만 그 pane이 master, 둘째 자식(pane이거나 `column`)이 stack이다. BSP에는 트리의 모양과 상관없이 master가 없다.
 
 ### 모양
 
@@ -210,7 +210,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
     - master의 비율은 설정 `panes.master`(기본 0.667, 0.2~0.8)다.
   - BSP에서 새 pane의 위치는 포커스된 pane을 긴 쪽으로 반씩 나눈 곳이다. 열 수가 행 수의 두 배를 넘으면 오른쪽, 아니면 아래다.
   - 새 창의 배치 방식은 설정 `panes.layout`(`master-stack`, `bsp`)이 정한다. palette의 [배치: master stack]·[배치: BSP]는 그 창의 배치 방식을 바꾼다. master stack으로 바꾸면 지금 pane들을 그 모양으로 다시 배치한다(`retile-panes`와 같다). BSP로 바꾸면 트리를 그대로 둔다.
-- 닫기: 리프를 빼고, 남은 형제들이 뺀 비율을 제 비율에 따라 나눠 갖는다. 예외는 하나다: 트리가 master stack 모양이고 master를 닫으면, stack의 첫 pane이 master 위치로 가고 master의 비율을 그대로 받는다.
+- 닫기: 리프를 빼고, 남은 형제들이 뺀 비율을 제 비율에 따라 나눠 갖는다. 예외는 하나다: master를 닫으면, stack의 첫 pane이 master 위치로 가고 master의 비율을 그대로 받는다.
 - 경계와 여백:
   - pane마다 안쪽 여백(`window.padding`)을 둔다. 경계는 이웃한 두 pane의 여백 사이 가운데에 1픽셀 줄로 그린다(테마의 전경색을 옅게).
   - 분할 노드의 비율로 자식마다 너비(또는 높이)를 셈하고, 여백과 헤더를 뺀 안쪽이 칸의 배수가 되도록 내림한다. 남는 픽셀은 마지막 자식이 받는다.
@@ -221,7 +221,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
   - 누르면 포커스를 받는다(프로그램에 가지 않는다). 끌면 docking이다([크기와 위치](#크기와-위치)). 두 번 누르면 한 pane만 보기다. 헤더 위에서는 메뉴를 열지 않는다. 손가락으로 길게 누르면 docking을 시작한다.
   - 헤더의 행은 PTY에 들어가지 않는다. 그래서 pane이 하나에서 둘이 되면 원래 pane의 PTY가 한 행 줄어든다. pane이 하나면 헤더가 없다(지금과 같다).
 - 최소 크기: pane은 헤더를 빼고 20칸 × 5행보다 작아지지 않는다.
-  - 그보다 작아질 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, master stack으로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다. 경계 끌기는 거기서 멈춘다.
+  - 어느 pane을 그보다 작게 만들 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, master stack으로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다. 창이 줄어 이미 그보다 작은 pane은 더 작아지지 않는 한 다른 곳의 동작을 막지 않는다. 경계 끌기는 거기서 멈춘다.
   - stack이 넘쳐 새 pane을 더하지 못할 때 문맥 줄은 "자리가 모자라 열지 않았다. 세션은 목록에 있다"를 보인다.
   - TODO(미결): master stack에서 stack이 넘칠 때 오래된 pane을 헤더 한 행으로 접는 것.
 - 창이 좁아지면 이 순서로 줄인다.
@@ -242,12 +242,12 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 - 경계 끌기: 어느 경계든 끌 수 있다.
   - 경계를 잡는 범위는 마우스는 양쪽 4, 손가락은 양쪽 12 논리 픽셀이다. 그 위에 오면 크기 바꾸기 포인터를 보인다.
   - 끄는 동안은 pane들을 새 크기로 그리기만 하고, 손을 뗄 때 `Resize`를 보낸다.
-  - 두 번 누르면 그 노드의 비율을 고르게 한다. 트리가 master stack 모양이고 루트의 경계면 master의 비율을 `panes.master`로 한다.
+  - 두 번 누르면 그 노드의 비율을 고르게 한다. master가 있고 루트의 경계면 master의 비율을 `panes.master`로 한다.
 - `resize-panes`(키로 크기와 위치 바꾸기):
   - →·←는 포커스된 pane의 오른쪽 경계(없으면 왼쪽 경계)를, ↑·↓는 아래 경계(없으면 위 경계)를 그 방향으로 4칸·2행씩 옮긴다. Shift와 함께면 네 배다.
   - Ctrl+방향키는 `move-pane-*`, `m`은 `promote-pane`, `=`는 `equalize-panes`다. Esc·Enter는 끝낸다. 다른 키는 끝내고 프로그램에 가지 않는다.
   - pane의 문맥 줄에 키를 보인다. 마지막 키에서 100ms 뒤에 `Resize`를 보낸다.
-- `equalize-panes`: 노드마다 자식의 비율을 고르게 한다. 트리가 master stack 모양이면 루트에서 master의 비율은 `panes.master`다.
+- `equalize-panes`: 노드마다 자식의 비율을 고르게 한다. master가 있으면 루트에서 master의 비율은 `panes.master`다.
 - `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. BSP는 `equalize-panes`와 같다.
 - docking(끌어 옮기기): 헤더를 잡고 끌면 pane을 옮긴다.
   - 마우스는 4 논리 픽셀을 움직인 뒤부터, 손가락은 헤더를 길게 누른 뒤부터다. 끄는 동안 드롭될 곳을 반투명한 사각형으로 보인다.
@@ -258,7 +258,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
   - 옮겨도 세션, 연결, 포커스는 그대로다. 크기가 바뀐 pane만 `Resize`를 보낸다.
 - 키로 옮기기:
   - `move-pane-left`·`-right`·`-up`·`-down`: 그 방향의 pane(포커스 옮기기와 같은 규칙으로 고른다)과 위치를 바꾼다. 그 방향에 pane이 없으면 아무것도 하지 않는다. 영역의 변 전체로 드롭하는 것은 docking만 한다.
-  - `promote-pane`: 트리가 master stack 모양이면 포커스된 pane과 master의 위치를 바꾼다. 포커스된 pane이 master면 stack의 첫 pane과 바꾼다. 모양이 아니면 창의 문맥 줄에 "master stack 모양이 아니다(`retile-panes`)"를 보이고 하지 않는다.
+  - `promote-pane`: master가 있으면 포커스된 pane과 master의 위치를 바꾼다. 포커스된 pane이 master면 stack의 첫 pane과 바꾼다. 모양이 아니면 창의 문맥 줄에 "master stack 모양이 아니다(`retile-panes`)"를 보이고 하지 않는다.
 
 ### pane과 세션
 

@@ -53,7 +53,7 @@ fn group(key: &str) -> &'static str {
     match key.split('.').next() {
         _ if key.starts_with("keys.") => "keys",
         Some("colors") => "colors",
-        Some("window") | Some("wrap") | Some("sessions") | Some("hints") => "window",
+        Some("window") | Some("wrap") | Some("sessions") | Some("hints") | Some("panes") => "window",
         Some("prompt") => "prompt",
         Some("language") => "language",
         Some("start") => "start",
