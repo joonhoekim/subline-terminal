@@ -69,6 +69,9 @@ impl View {
 
     /// What pane `id`'s connection is told of the session it shows.
     fn pane_notice(&mut self, id: PaneId, notice: Notice) {
+        if !self.panes.contains_key(&id) {
+            return;
+        }
         match notice {
             Notice::Attached { name } => {
                 if let Some(current) = self.picker.as_mut().and_then(|p| p.current.as_mut()) {
@@ -94,9 +97,7 @@ impl View {
             // The session shown ended: its last screen stays under a bar until another is
             // chosen or it is cleared away.
             Notice::Exited { code } => {
-                if let Some(pane) = self.panes.get_mut(&id) {
-                    pane.ended = Some(code);
-                }
+                self.panes.get_mut(&id).expect("held above").ended = Some(code);
                 self.changed();
             }
             Notice::Error(err) => self.refused(err),
@@ -105,10 +106,9 @@ impl View {
             Notice::Notify { title, body } => self.notify(title, body),
             Notice::Bell => self.notify(String::new(), lang::t().bell.into()),
             notice => {
-                let place = self.place();
-                if let Some(pane) = self.panes.get_mut(&id) {
-                    pane.notice(&mut self.shared, &place, notice);
-                }
+                let place = self.place_of(id);
+                let (pane, shared) = (self.panes.get_mut(&id).expect("held above"), &mut self.shared);
+                pane.notice(shared, &place, notice);
             }
         }
     }
@@ -169,7 +169,7 @@ impl View {
     }
 
     pub(super) fn choose(&mut self, choice: picker::Choice) {
-        let size = self.grid();
+        let size = self.grid_of(self.focus);
         let cwd = self.cwd();
         let current = self.picker.as_ref().and_then(|p| p.current.clone());
         match choice {
@@ -320,9 +320,10 @@ impl View {
             Err(err) => return self.gone(err),
         };
         self.window.send(&Request::Subscribe);
-        let (size, overlaid, env) = (self.grid(), self.picker.is_some(), self.env_told.then(|| self.session_env()));
+        let (overlaid, env) = (self.picker.is_some(), self.env_told.then(|| self.session_env()));
         let ids: Vec<PaneId> = self.panes.keys().copied().collect();
         for id in ids {
+            let size = self.grid_of(id);
             let link = match self.links.open_by(LinkKind::Pane, env.clone(), deadline, &mut self.shared.out) {
                 Ok(link) => link,
                 Err(err) => return self.gone(err),

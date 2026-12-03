@@ -231,7 +231,7 @@ impl View {
                 pane.follow_scroll(shared, &place);
                 self.changed();
             }
-            Action::ScrollBottom => self.go_to_bottom(),
+            Action::ScrollBottom => self.go_to_bottom(self.focus),
             Action::LineStart
             | Action::LineEnd
             | Action::WordBack
@@ -254,7 +254,7 @@ impl View {
                 let pane = self.pane_mut();
                 pane.send(Request::ClearHistory);
                 pane.selection = None;
-                self.go_to_bottom();
+                self.go_to_bottom(self.focus);
             }
             Action::SelectAll => {
                 let (pane, shared) = self.parts();
@@ -339,7 +339,10 @@ impl View {
             self.follow_browse();
             return self.changed();
         }
-        let place = self.place();
+        if !self.panes.contains_key(&id) {
+            return;
+        }
+        let place = self.place_of(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
         if let Some(find) = &mut pane.find {
             find.query.push_str(&String::from_utf8_lossy(&bytes));

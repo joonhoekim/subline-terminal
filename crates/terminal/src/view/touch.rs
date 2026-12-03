@@ -16,12 +16,13 @@ impl View {
 
     fn pinch_moved(&mut self) {
         let Some(p) = &self.pinch else { return };
-        let (s, left) = (self.shared.scale, self.pane_left() as f64);
-        let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s - left, (p.at[0].1 + p.at[1].1) / 2.0 * s);
+        let body = self.place().body;
+        let (s, left, top) = (self.shared.scale, body.x as f64, body.y as f64);
+        let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s - left, (p.at[0].1 + p.at[1].1) / 2.0 * s - top);
         let distance = ((p.at[0].0 - p.at[1].0).hypot(p.at[0].1 - p.at[1].1)).max(1.0);
         let z = (p.zoom as f64 * distance / p.distance).clamp(1.0, MAX_ZOOM as f64);
         // The point of the page under the fingers' middle when they began stays under it.
-        let page = ((p.middle.0 * s - left - p.pan.0 as f64) / p.zoom as f64, (p.middle.1 * s - p.pan.1 as f64) / p.zoom as f64);
+        let page = ((p.middle.0 * s - left - p.pan.0 as f64) / p.zoom as f64, (p.middle.1 * s - top - p.pan.1 as f64) / p.zoom as f64);
         let pane = self.pane_mut();
         pane.zoom = z as f32;
         pane.pan = ((middle.0 - page.0 * z) as f32, (middle.1 - page.1 * z) as f32);
@@ -71,7 +72,9 @@ impl View {
         if self.pane().history.is_some() {
             return self.history_press(position);
         }
-        if (self.picker.is_none() && self.edge_press(position, 1)) || (!self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position))) {
+        if (self.picker.is_none() && self.edge_press(position, 1))
+            || (self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)))
+        {
             self.finger = Some(Finger::new(id, position, true, None));
             return;
         }
@@ -170,11 +173,11 @@ impl View {
             self.last_tap = Some(now);
             if self.picker.is_none()
                 && self.side_cell(finger.start).is_none()
-                && !self.on_badge(finger.start)
+                && self.badge_at(finger.start).is_none()
                 && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
-                && self.report(mouse::Button::Left, mouse::Event::Press, finger.start)
+                && self.report(self.focus, mouse::Button::Left, mouse::Event::Press, finger.start)
             {
-                self.report(mouse::Button::Left, mouse::Event::Release, finger.start);
+                self.report(self.focus, mouse::Button::Left, mouse::Event::Release, finger.start);
                 return;
             }
             self.tap(finger.start);

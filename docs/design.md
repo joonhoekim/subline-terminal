@@ -470,7 +470,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - 예: `restore master-stack row 2 667 pane 이름 333 column 2 500 pane 이름 500 pane 이름 focus 2 zoom`. 분할 노드는 방향, 자식 수, 그리고 자식마다 천분율 비율과 그 자식이다. `focus N`은 앞 순서의 pane 번호로 0부터다.
   - macOS의 `REOPEN`은 창마다의 인자 목록을 JSON 배열로 담는다(지금의 탭·줄바꿈 잇기는 이름의 탭·줄바꿈에서 깨진다). 새 프로그램은 JSON이 아니면 옛 탭·줄바꿈 형식으로 읽는다(이전 버전에서 오는 한 번).
   - 되살릴 때 없는 세션의 pane은 빼고, 하나도 남지 않으면 `pick`처럼 연다. pane이 하나고 배치 방식이 설정의 것과 같으면 지금처럼 `attach 이름`이다. 이름이 `--`로 시작하거나 배치 방식이 설정과 다르면 `restore bsp pane 이름`처럼 배치 방식과 함께 쓴다.
-- probe: `panes`(pane마다 세션, 사각형, 행·열, 스크롤)와 `focused`, `layout`(배치 방식과 트리). 지금의 평평한 필드는 포커스된 pane의 값으로 둔다.
+- probe: `panes`(pane마다 세션, 사각형, 행·열, 스크롤)와 `focus`(포커스된 pane의 번호. 창의 포커스는 이미 `focused`다), `layout`(배치 방식과 트리). 지금의 평평한 필드는 포커스된 pane의 값으로 둔다.
 - 배치 맡기기:
   - 배치의 형식은 `proto::Layout` 하나다: 배치 방식, 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기. `panes.rs`의 트리가 이것과 오가고, 핫 리스타트의 인자 목록도 이것을 쓰고 읽는다.
   - 요청은 창의 연결로 간다. `Request::KeepLayouts(Vec<Layout>)`는 묶음 하나를 맡긴다. `Request::TakeLayouts`는 가장 최근 묶음을 꺼내고, 답은 `Notice::Layouts(Vec<Layout>)`(없으면 빈 것)다. 꺼내기가 데몬에서 한 번에 일어나므로 두 창이 같은 묶음을 받지 않는다.

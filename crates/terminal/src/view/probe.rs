@@ -3,9 +3,38 @@
 use serde::Serialize;
 
 use super::View;
+use crate::panes;
 
 /// Left, top, width and height.
 pub type Rect = (f32, f32, f32, f32);
+
+/// A pane: its session, where it is in logical pixels, its grid, and how far it looks back.
+#[derive(Serialize)]
+pub struct Pane {
+    pub name: String,
+    pub rect: Rect,
+    pub cols: u16,
+    pub rows: u16,
+    pub offset: usize,
+    pub scroll_px: f64,
+}
+
+/// How the panes share the terminal area: the layout mode, the tree (a pane is its place in
+/// `panes`), and the borders (the split's children's places from the root, the child before the
+/// border, and its line in logical pixels).
+#[derive(Serialize)]
+pub struct Layout {
+    pub mode: &'static str,
+    pub tree: Tree,
+    pub borders: Vec<(Vec<usize>, usize, Rect)>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Tree {
+    Pane(usize),
+    Split { dir: &'static str, children: Vec<(f32, Tree)> },
+}
 
 #[derive(Serialize)]
 pub struct State {
@@ -19,6 +48,11 @@ pub struct State {
     pub side_focus: bool,
     pub browse: Option<String>,
     pub ended: Option<Option<i32>>,
+    /// The panes in front order, which of them has the keys, and how they are laid out; the
+    /// fields about a session are the focused pane's.
+    pub panes: Vec<Pane>,
+    pub focus: usize,
+    pub layout: Layout,
     /// The list's first cell, logical pixels.
     pub side_origin: (f32, f32),
     /// The rows drawn, trailing blanks cut.
@@ -102,21 +136,39 @@ impl View {
     /// The view's state for the window tests; the window fills in what it put on the
     /// clipboard and the primary selection.
     pub fn probe_state(&self) -> State {
-        let grid = self.grid();
+        let grid = self.grid_of(self.focus);
+        let full = self.full_grid();
         let pane = self.pane();
         let place = self.place();
         let scale = self.shared.scale;
+        let arranged = self.arranged();
+        let order: Vec<_> = arranged.tiles.iter().map(|(id, _)| *id).collect();
         let screen = pane.screen.as_ref();
         let places = screen.map(crate::picture::places).unwrap_or_default();
         State {
             name: pane.name.clone(),
             title: self.window_title.clone(),
-            picker: self.picker.as_ref().map(|p| p.screen(self.full_grid().cols, grid.rows).text()),
+            picker: self.picker.as_ref().map(|p| p.screen(full.cols, full.rows).text()),
             sidebar: (self.side_shown() > 0 && self.picker.is_none())
-                .then(|| self.list.side_screen(self.side_shown() as u16, grid.rows, self.side_focus).text()),
+                .then(|| self.list.side_screen(self.side_shown() as u16, full.rows, self.side_focus).text()),
             side_focus: self.side_focus,
             browse: self.browse.as_ref().map(|(n, _)| n.clone()),
             ended: pane.ended,
+            panes: arranged
+                .tiles
+                .iter()
+                .map(|(id, tile)| {
+                    let pane = &self.panes[id];
+                    let (name, rect) = (pane.name.clone(), logical(tile.rect.tuple(), scale));
+                    Pane { name, rect, cols: tile.cols, rows: tile.rows, offset: pane.offset, scroll_px: pane.scroller.px }
+                })
+                .collect(),
+            focus: order.iter().position(|id| *id == self.focus).unwrap_or_default(),
+            layout: Layout {
+                mode: self.tree.mode().name(),
+                tree: tree(self.tree.root(), &order),
+                borders: arranged.borders.iter().map(|b| (b.node.clone(), b.after, logical(b.line.tuple(), scale))).collect(),
+            },
             side_origin: (self.side_origin().0 / scale as f32, self.side_origin().1 / scale as f32),
             lines: screen.map(|s| s.text()).unwrap_or_default(),
             cols: grid.cols,
@@ -134,7 +186,7 @@ impl View {
             zoom: pane.zoom,
             pan: pane.pan,
             sharp: pane.sharp,
-            badge: self.badge().map(|b| logical(b.rect, scale)),
+            badge: self.badge(self.focus).map(|b| logical(b.rect, scale)),
             close: self.topbar().and_then(|t| t.buttons.into_iter().find(|(b, _)| *b == super::TopButton::Close)).map(|(_, l)| logical(l.rect, scale)),
             topbar: self.topbar().map(|t| {
                 let words = t.words.iter().skip(1).map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
@@ -157,7 +209,7 @@ impl View {
                 (c.query.clone(), rows.iter().map(|(_, l)| l[1].text.clone()).collect(), c.selected, at)
             }),
             commands: pane.history.as_ref().map(|h| {
-                let rows = self.history_rows().unwrap_or_default();
+                let rows = self.history_rows(self.focus).unwrap_or_default();
                 let mut rows: Vec<_> = rows
                     .iter()
                     .map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, scale)))
@@ -192,6 +244,13 @@ impl View {
             pictures: pane.pictures.held().into_iter().map(|(id, p)| (id, p.version, p.width, p.height)).collect(),
             textures: Vec::new(),
         }
+    }
+}
+
+fn tree<T: PartialEq>(node: &panes::Node<T>, order: &[T]) -> Tree {
+    match node {
+        panes::Node::Pane(pane) => Tree::Pane(order.iter().position(|p| p == pane).unwrap_or_default()),
+        panes::Node::Split { dir, children } => Tree::Split { dir: dir.name(), children: children.iter().map(|(share, c)| (*share, tree(c, order))).collect() },
     }
 }
 

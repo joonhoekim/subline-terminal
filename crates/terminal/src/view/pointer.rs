@@ -3,13 +3,12 @@
 use super::*;
 
 impl View {
-    /// A press on the context line: taken by it, the ended session cleared away by its button.
+    /// A press on a context line: taken by it, the focused pane's ended session cleared away by
+    /// its button.
     fn context_press(&mut self, at: (f64, f64)) -> bool {
-        let Some(line) = self.context_line() else { return false };
-        if !self.inside(at, line[0].rect) {
-            return false;
-        }
-        if self.context().is_some_and(|c| c.tone == Tone::Ended) && line.get(2).is_some_and(|b| self.inside(at, b.rect)) {
+        let lines = self.context_lines();
+        let Some((id, context, line)) = lines.iter().find(|(_, _, line)| self.inside(at, line[0].rect)) else { return false };
+        if *id == Some(self.focus) && context.tone == Tone::Ended && line.get(2).is_some_and(|b| self.inside(at, b.rect)) {
             self.dismiss();
         }
         true
@@ -146,13 +145,15 @@ impl View {
     }
 
     pub(super) fn select_from(&mut self, at: (f64, f64), unit: selection::Unit) {
-        self.pane_mut().selection = self.cell_at(at).map(|cell| selection::Selection::new(cell, unit));
+        self.pane_mut().selection = self.cell_at(self.focus, at).map(|cell| selection::Selection::new(cell, unit));
         self.changed();
     }
 
+    /// The selection followed to a surface point, in the pane it is being made in.
     pub(super) fn select_to(&mut self, at: (f64, f64)) {
-        let Some(cell) = self.cell_at(at) else { return };
-        if let Some(sel) = &mut self.pane_mut().selection
+        let id = if let Some(Grab::Select(id)) = self.grab { id } else { self.focus };
+        let Some(cell) = self.cell_at(id, at) else { return };
+        if let Some(sel) = self.panes.get_mut(&id).and_then(|p| p.selection.as_mut())
             && sel.head != cell
         {
             sel.head = cell;
@@ -162,7 +163,7 @@ impl View {
 
     /// A click on the screen: a selection by characters, words or lines as the clicks come.
     fn click(&mut self, at: (f64, f64)) {
-        let Some(cell) = self.cell_at(at) else { return };
+        let Some(cell) = self.cell_at(self.focus, at) else { return };
         let now = std::time::Instant::now();
         let count = match self.last_click {
             Some((t, was, n)) if was == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
@@ -180,16 +181,20 @@ impl View {
         pane.selected(shared);
     }
 
-    /// Tells the program of the mouse when it asked and Shift is not held; false otherwise.
-    pub(super) fn report(&mut self, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
-        let Some(modes) = self.pane().screen.as_ref().map(|s| s.modes).filter(|m| m.mouse && self.picker.is_none() && !self.modifiers.shift) else {
+    /// Tells the program in pane `id` of the mouse when it asked and Shift is not held; false
+    /// otherwise.
+    pub(super) fn report(&mut self, id: PaneId, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
+        let screen = self.panes.get(&id).and_then(|p| p.screen.as_ref());
+        let Some(modes) = screen.map(|s| s.modes).filter(|m| m.mouse && self.picker.is_none() && !self.modifiers.shift) else {
             return false;
         };
-        let Some(cell) = self.mouse_at(at) else { return false };
+        let Some(cell) = self.mouse_at(id, at) else { return false };
         let m = mouse::Mods { shift: false, alt: self.modifiers.alt, ctrl: self.modifiers.ctrl };
         match mouse::encode(button, event, cell, m, &modes) {
             Some(bytes) => {
-                self.pane_mut().send(Request::Input(bytes));
+                if let Some(pane) = self.panes.get_mut(&id) {
+                    pane.send(Request::Input(bytes));
+                }
                 true
             }
             None => event != mouse::Event::Press,
@@ -198,7 +203,7 @@ impl View {
 
     pub(super) fn link_at(&self, at: (f64, f64)) -> Option<links::Link> {
         let screen = self.pane().screen.as_ref()?;
-        links::at(screen, self.cell_at(at)?, &self.ground(), &|path| path.exists())
+        links::at(screen, self.cell_at(self.focus, at)?, &self.ground(), &|path| path.exists())
     }
 
     /// Where a path written in the session's text is looked for: its folder and the top of
@@ -216,7 +221,7 @@ impl View {
     fn follow_link(&mut self, at: (f64, f64)) {
         let asked = self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse) && !self.modifiers.ctrl;
         let selecting = matches!(self.grab, Some(Grab::Select(_)));
-        let cell = self.cell_at(at).filter(|_| self.picker.is_none() && self.browse.is_none() && !selecting && !asked);
+        let cell = self.cell_at(self.focus, at).filter(|_| self.picker.is_none() && self.browse.is_none() && !selecting && !asked);
         if cell == self.pane().link_cell {
             return;
         }
@@ -243,8 +248,8 @@ impl View {
 
     /// A click or a tap at a surface point: on the picker, a choice.
     pub(super) fn tap(&mut self, (x, y): (f64, f64)) {
-        if self.on_badge((x, y)) {
-            return self.go_to_bottom();
+        if let Some(id) = self.badge_at((x, y)) {
+            return self.go_to_bottom(id);
         }
         if let Some((row, col)) = self.side_cell((x, y)) {
             return self.side_tap(row, col);
@@ -289,10 +294,12 @@ impl View {
                 Some(Grab::Bar(..)) => self.bar_drag_to(position.1),
                 Some(Grab::Along(..)) => self.along_drag_to(position.0),
                 grab => {
-                    let held = if let Some(Grab::Mouse(_, b)) = grab { b } else { mouse::Button::None };
-                    let cell = self.mouse_at(position);
-                    if cell != self.pane().mouse_cell && self.report(held, mouse::Event::Motion, position) {
-                        self.pane_mut().mouse_cell = cell;
+                    let (id, held) = if let Some(Grab::Mouse(id, b)) = grab { (id, b) } else { (self.focus, mouse::Button::None) };
+                    let cell = self.mouse_at(id, position);
+                    if cell != self.panes[&id].mouse_cell && self.report(id, held, mouse::Event::Motion, position) {
+                        if let Some(pane) = self.panes.get_mut(&id) {
+                            pane.mouse_cell = cell;
+                        }
                     } else if matches!(grab, Some(Grab::Select(_))) {
                         self.select_to(position);
                     }
@@ -305,9 +312,9 @@ impl View {
                     self.grab = None;
                     self.changed();
                 }
-                Some(Grab::Mouse(_, held)) if b == Some(held) => {
+                Some(Grab::Mouse(id, held)) if b == Some(held) => {
                     self.grab = None;
-                    self.report(held, mouse::Event::Release, position);
+                    self.report(id, held, mouse::Event::Release, position);
                 }
                 Some(Grab::Select(_)) if b == Some(mouse::Button::Left) => {
                     self.grab = None;
@@ -345,8 +352,8 @@ impl View {
     fn press(&mut self, b: mouse::Button, position: (f64, f64)) {
         // One thing is held at a time: a button the program heard pressed hears it let go
         // before another press takes the grab.
-        if let Some(Grab::Mouse(_, held)) = self.grab.take_if(|g| matches!(g, Grab::Mouse(..))) {
-            self.report(held, mouse::Event::Release, position);
+        if let Some(Grab::Mouse(id, held)) = self.grab.take_if(|g| matches!(g, Grab::Mouse(..))) {
+            self.report(id, held, mouse::Event::Release, position);
         }
         if self.menu.is_some() {
             let item = self.menu_item_at(position);
@@ -368,7 +375,7 @@ impl View {
             }
             return;
         }
-        if b == mouse::Button::Left && !self.on_badge(position) && (self.bar_grab(position) || self.along_grab(position)) {
+        if b == mouse::Button::Left && self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)) {
             return;
         }
         if self.picker.is_none() && b == mouse::Button::Left && self.edge_press(position, 0) {
@@ -390,7 +397,7 @@ impl View {
         if self.picker.is_none() && b == mouse::Button::Left && self.context_press(position) {
             return;
         }
-        if self.picker.is_some() || self.on_badge(position) {
+        if self.picker.is_some() || self.badge_at(position).is_some() {
             if b == mouse::Button::Left {
                 self.tap(position);
             }
@@ -405,7 +412,7 @@ impl View {
         {
             return self.open_link(&link);
         }
-        if self.report(b, mouse::Event::Press, position) {
+        if self.report(self.focus, b, mouse::Event::Press, position) {
             self.grab = Some(Grab::Mouse(self.focus, b));
             return;
         }

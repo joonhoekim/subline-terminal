@@ -687,23 +687,55 @@ fn a_first_press_on_the_session_while_the_list_has_the_keys_only_takes_them_back
 #[test]
 fn beside_the_list_long_lines_and_the_zoomed_page_keep_to_the_pane() {
     let mut rig = beside_sidebar(&[]);
-    let left = rig.view.pane_left() as f64;
-    assert!(left > 0.0);
+    let place = rig.view.place();
+    let (left, width, body) = (place.text.x as f64, place.text.w as f64, place.body.x as f64);
     let (bw, _) = rig.view.buffer_size();
     let pad = (rig.view.shared.config.padding * rig.view.shared.scale as f32) as f64;
-    assert_eq!(rig.view.pane_width(), bw as f64 - pad - left);
+    let side = rig.view.shared.config.sidebar_width as f64 * rig.view.shared.fonts.cell_width as f64;
+    assert_eq!((left, body), (pad + side, side), "the cells right after the list's");
+    assert_eq!(width, bw as f64 - pad - left);
     rig.view.pane_mut().unwrap = true;
     let mut long = screen(&["$ "], Modes::default());
     long.cols = 300;
     long.cells = (0..300).map(|_| proto::Cell { c: 'x', ..Canvas::<()>::blank() }).collect();
     rig.notice(Notice::Screen(long));
     let cw = rig.view.shared.fonts.cell_width as f64;
-    assert_eq!(rig.view.max_hscroll(), 300.0 * cw - rig.view.pane_width(), "the last cells can be reached");
+    assert_eq!(rig.view.max_hscroll(), 300.0 * cw - width, "the last cells can be reached");
     rig.view.pane_mut().zoom = 2.0;
-    assert_eq!(rig.view.pan_range()[0], bw as f64 - left, "the zoomed page moves over the pane only");
+    assert_eq!(rig.view.pan_range()[0], bw as f64 - body, "the zoomed page moves over the pane only");
     rig.view.pane_mut().pan = (-10_000.0, 0.0);
     rig.view.clamp_pan();
-    assert_eq!(rig.view.pane().pan.0 as f64, -(bw as f64 - left));
+    assert_eq!(rig.view.pane().pan.0 as f64, -(bw as f64 - body));
+}
+
+#[test]
+fn the_probe_tells_the_one_pane_beside_the_list_as_its_flat_fields_do() {
+    let rig = beside_sidebar(&[]);
+    let state = rig.view.probe_state();
+    let [pane] = &state.panes[..] else { panic!("one pane: {}", state.panes.len()) };
+    assert_eq!((pane.name.as_str(), pane.cols, pane.rows, pane.offset), (state.name.as_str(), state.cols, state.rows, state.offset));
+    let (x, y) = (state.origin.0 - state.pad, state.origin.1 - state.pad);
+    let near = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| [a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3].iter().all(|d| d.abs() < 0.01);
+    assert!(x > 0.0, "right of the list");
+    assert!(near(pane.rect, (x, y, state.size.0 as f32 - x, state.size.1 as f32 - y)), "the rest of the window, its margin round the cells: {:?}", pane.rect);
+    assert_eq!(state.focus, 0);
+    let layout = serde_json::to_value(&state.layout).unwrap();
+    assert_eq!(layout, serde_json::json!({ "mode": "master-stack", "tree": 0, "borders": [] }));
+}
+
+#[test]
+fn the_lists_line_lies_over_an_ended_pane_and_the_pane_shows_its_own_again_after() {
+    let mut rig = beside_sidebar(&["other"]);
+    rig.notice(Notice::Exited { code: Some(1) });
+    let words = |rig: &Rig| rig.view.context().map(|c| c.words);
+    assert_eq!(words(&rig), Some((lang::t().ended_bar)(Some(1))));
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('L'));
+    rig.view.set_modifiers(Modifiers::default());
+    assert_eq!(words(&rig).as_deref(), Some(rig.view.list.side_keys().as_str()), "the window's line over the pane's");
+    assert_eq!(rig.view.context_lines().len(), 1, "one line where they meet");
+    press_key(&mut rig, Keysym::Escape);
+    assert_eq!(words(&rig), Some((lang::t().ended_bar)(Some(1))));
 }
 
 #[test]
@@ -723,7 +755,7 @@ fn beside_the_list_the_wheel_turns_it_and_the_input_method_follows_the_keys() {
     rig.view.key(&key('L'));
     rig.view.frame(&mut atlas, &mut Nowhere);
     let rect = rig.view.effects().into_iter().find_map(|e| if let Effect::ImeCursor(r) = e { Some(r) } else { None });
-    let left = (rig.view.pane_left() / 2.0) as i32;
+    let left = (rig.view.place().text.x / 2.0) as i32;
     assert!(rect.is_some_and(|r| r.0 < left), "on the list's search: {rect:?}");
 }
 
@@ -1076,9 +1108,9 @@ fn an_empty_history_says_why_once_the_daemon_has_answered() {
     rig.attached(&["$ "], Modes::default());
     rig.view.open_history();
     assert!(rig.requests().contains(&Request::History));
-    assert_eq!(rig.view.history_body().unwrap().text, "", "not yet heard");
+    assert_eq!(rig.view.history_body(rig.view.focus).unwrap().text, "", "not yet heard");
     rig.notice(Notice::History(vec![]));
-    let said = rig.view.history_body().unwrap().text;
+    let said = rig.view.history_body(rig.view.focus).unwrap().text;
     assert!(!said.is_empty() && lang::t().history_empty.starts_with(&said), "{said:?}");
 }
 

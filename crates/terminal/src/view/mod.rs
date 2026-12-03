@@ -13,6 +13,7 @@ use crate::{
     keys::{self, Key, Keysym, Modifiers},
     lang, links, menu, mouse, opener,
     palette::Palette,
+    panes::{self, Rect},
     picker,
     scene::{self, Label, Layout},
     schemes, scroll, scrollbar, selection, tui,
@@ -244,8 +245,9 @@ pub struct View {
     links: Links,
     /// The window's own connection: the list, and what is done to sessions not shown.
     window: Link,
-    /// The sessions shown, and the one that has the keys.
+    /// The sessions shown, how they share the terminal area, and the one that has the keys.
     panes: HashMap<PaneId, Pane>,
+    tree: panes::Layout<PaneId>,
     focus: PaneId,
     start: Option<Start>,
     /// Logical pixels: the one the font keys change.
@@ -343,6 +345,7 @@ impl View {
             links,
             window,
             panes: HashMap::from([(focus, pane)]),
+            tree: panes::Layout::new(panes::Mode::default(), focus),
             focus,
             start: Some(start),
             font_size,
@@ -443,20 +446,26 @@ impl View {
     /// Moves what moves by itself (the scrollers sliding on, the page settling) on to `now`;
     /// true when a frame is wanted.
     pub fn animate(&mut self, now: std::time::Instant) -> bool {
-        let place = self.place();
-        let (pane, shared) = self.parts();
-        pane.animate(shared, &place, now);
+        for id in self.tree.panes() {
+            let place = self.place_of(id);
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.animate(&mut self.shared, &place, now);
+            }
+        }
         self.shared.dirty
     }
 
     /// Every TICK: the settings file read again when it changed, the session looked at from the
-    /// list asked for again, and what the pane keeps up.
+    /// list asked for again, and what the panes keep up.
     pub fn tick(&mut self) {
         self.reload();
         self.ask_browse();
-        let place = self.place();
-        let (pane, shared) = self.parts();
-        pane.tick(shared, &place);
+        for id in self.tree.panes() {
+            let place = self.place_of(id);
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.tick(&mut self.shared, &place);
+            }
+        }
     }
 
     /// Every BLINK: a blinking cursor's phase.
@@ -558,6 +567,38 @@ impl TopButton {
     }
 }
 
+/// What a context line is up for: a pane's (what has its keys for a moment, or its session
+/// ended) along its bottom, or the window's along the terminal area's. Where the window's lies
+/// over a pane's, the one first here shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Line {
+    Paste,
+    Select,
+    Hints,
+    Palette,
+    History,
+    Find,
+    /// The list's refusals, questions and a name being typed.
+    List,
+    Browse,
+    ListKeys,
+    Ended,
+}
+
+/// The context lines shown: the window's, and the panes' that it does not lie over.
+struct Lines {
+    window: Option<(Line, Rect)>,
+    panes: Vec<(PaneId, Line, Rect)>,
+}
+
+impl Lines {
+    /// The line along the bottom of pane `id`: its own, or the window's over it.
+    fn over(&self, id: PaneId, tile: &panes::Tile) -> Option<(Line, Rect)> {
+        let own = self.panes.iter().find(|(p, ..)| *p == id).map(|&(_, line, rect)| (line, rect));
+        own.or(self.window.filter(|(_, rect)| rect.meets(&tile.body)))
+    }
+}
+
 /// What the context line says, and the words before where typing goes when it takes it.
 struct Context {
     words: String,
@@ -618,17 +659,52 @@ impl View {
 
     /// Where the focused pane is, and what lies over it.
     fn place(&self) -> Place {
-        let held = |id: PaneId| id == self.focus;
+        self.place_of(self.focus)
+    }
+
+    /// Where pane `id` is, and what lies over it.
+    fn place_of(&self, id: PaneId) -> Place {
+        let arranged = self.arranged();
+        let tile = self.tile_in(&arranged, id);
+        let covered = self.lines_in(&arranged).over(id, &tile).map_or(0, |(_, r)| (r.h / self.shared.fonts.cell_height).ceil() as usize);
         Place {
-            buffer: self.buffer_size(),
-            top: self.bar_height(),
-            left: self.pane_left(),
-            width: self.pane_width(),
-            covered: self.covered_rows(),
+            body: tile.body,
+            text: tile.text,
+            covered,
             overlaid: self.picker.is_some(),
-            bar_held: matches!(self.grab, Some(Grab::Bar(id, _)) if held(id)),
-            along_held: matches!(self.grab, Some(Grab::Along(id, _)) if held(id)),
+            bar_held: matches!(self.grab, Some(Grab::Bar(held, _)) if held == id),
+            along_held: matches!(self.grab, Some(Grab::Along(held, _)) if held == id),
         }
+    }
+
+    /// The window less the topbar and the sidebar beside it, buffer pixels: what the panes share.
+    fn area(&self) -> Rect {
+        let (w, h) = self.buffer_size();
+        let top = self.bar_height();
+        // The sidebar's cells begin a margin in from the window's edge: the area begins a margin
+        // before they end, so that a pane's margin puts its cells right after them.
+        let left = self.side_cols() as f32 * self.shared.fonts.cell_width;
+        Rect { x: left, y: top, w: (w as f32 - left).max(0.0), h: (h as f32 - top).max(0.0) }
+    }
+
+    /// Where each pane is, and the borders between them.
+    fn arranged(&self) -> panes::Arranged<PaneId> {
+        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
+        self.tree.arrange(self.area(), cell, self.pad())
+    }
+
+    fn tile_in(&self, arranged: &panes::Arranged<PaneId>, id: PaneId) -> panes::Tile {
+        *arranged.tile(id).expect("every pane is in the layout")
+    }
+
+    /// The grid that fits pane `id`, as its session is told it.
+    fn grid_of(&self, id: PaneId) -> Size {
+        self.grid_in(&self.tile_in(&self.arranged(), id))
+    }
+
+    fn grid_in(&self, tile: &panes::Tile) -> Size {
+        let fonts = &self.shared.fonts;
+        Size { cols: tile.cols, rows: tile.rows, cell_width: fonts.cell_width as u16, cell_height: fonts.cell_height as u16 }
     }
 
     /// The environment sessions started from this window take: its own when it was given one,
@@ -642,13 +718,31 @@ impl View {
         self.shared.pad()
     }
 
-    /// Where the session's screen goes: right of the sidebar, unless the list is over it.
+    /// Where the screen drawn goes: the settings' over the whole window, else the focused
+    /// pane's.
     fn layout(&self) -> Layout {
-        let mut l = self.base_layout();
-        if self.picker.is_none() {
-            l.origin.0 += self.side_cols() as f32 * l.cell.0;
-        }
-        l
+        if self.picker.is_some() { self.window_layout() } else { self.pane_layout(self.focus) }
+    }
+
+    /// Cells from the window's top left, inside the margin and below the topbar.
+    fn window_layout(&self) -> Layout {
+        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
+        let (pad, top) = (self.pad(), self.bar_height());
+        Layout { origin: (pad, pad + top), pad, top, cell, scale: self.shared.scale as f32, shift: 0.0 }
+    }
+
+    /// Where pane `id`'s screen goes: its cells, scrolled and moved along.
+    fn pane_layout(&self, id: PaneId) -> Layout {
+        let pane = &self.panes[&id];
+        let place = self.place_of(id);
+        let window = self.window_layout();
+        let browsed = id == self.focus && self.browse.is_some();
+        let shift = match (&pane.screen, &self.picker) {
+            (Some(screen), None) if !browsed => (pane.scroller.px - screen.offset as f64 * window.cell.1 as f64) as f32,
+            _ => 0.0,
+        };
+        let along = pane.hscroll.px.clamp(0.0, pane.max_hscroll(&self.shared, &place)) as f32;
+        Layout { origin: (place.text.x - along, place.text.y), shift, ..window }
     }
 
     /// Cells the sidebar takes at the left: none when it is collapsed, or the window has no
@@ -669,24 +763,6 @@ impl View {
         }
     }
 
-    /// Where the session's pane begins across, buffer pixels: right of the sidebar, else the
-    /// window's edge. Zoom keeps to the pane, about this edge.
-    fn pane_left(&self) -> f32 {
-        let cols = if self.picker.is_none() { self.side_cols() } else { 0 };
-        if cols == 0 {
-            return 0.0;
-        }
-        self.pad() + cols as f32 * self.shared.fonts.cell_width
-    }
-
-    /// The width the session's lines are shown in, buffer pixels.
-    fn pane_width(&self) -> f64 {
-        let (bw, _) = self.buffer_size();
-        let pad = self.pad() as f64;
-        let side = if self.pane_left() > 0.0 { self.pane_left() as f64 - pad } else { 0.0 };
-        bw as f64 - 2.0 * pad - side
-    }
-
     /// The list's column across from a surface point, a fraction of one too.
     fn side_col(&self, x: f64) -> f64 {
         (x * self.shared.scale - self.pad() as f64) / self.shared.fonts.cell_width as f64
@@ -694,8 +770,7 @@ impl View {
 
     /// The sidebar's place: where its first cell is, buffer pixels.
     fn side_origin(&self) -> (f32, f32) {
-        let l = self.base_layout();
-        (l.pad, l.pad + l.top)
+        self.window_layout().origin
     }
 
     /// The sidebar's cell at a surface point, when it is shown there and the list is not over it.
@@ -705,30 +780,10 @@ impl View {
             return None;
         }
         let (ox, oy) = self.side_origin();
-        let l = self.base_layout();
+        let l = self.window_layout();
         let col = (x * self.shared.scale - ox as f64) / l.cell.0 as f64;
         let row = (y * self.shared.scale - oy as f64) / l.cell.1 as f64;
         (col >= 0.0 && row >= 0.0 && (col as usize) < cols).then_some((row as usize, col as usize))
-    }
-
-    fn base_layout(&self) -> Layout {
-        let pane = self.pane();
-        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        let shift = match (&pane.screen, &self.picker) {
-            (Some(screen), None) if self.browse.is_none() => (pane.scroller.px - screen.offset as f64 * cell.1 as f64) as f32,
-            _ => 0.0,
-        };
-        let pad = self.pad();
-        let top = self.bar_height();
-        let along = pane.hscroll.px.clamp(0.0, self.max_hscroll()) as f32;
-        Layout { origin: (pad - along, pad + top), pad, top, cell, scale: self.shared.scale as f32, shift }
-    }
-
-    /// The session's grid: the window's, less the sidebar.
-    fn grid(&self) -> Size {
-        let mut size = self.full_grid();
-        size.cols -= self.side_cols() as u16;
-        size
     }
 
     /// The grid that fits the window.
@@ -741,9 +796,9 @@ impl View {
     }
 
     pub fn fit(&mut self) {
-        let size = self.grid();
         let overlaid = self.picker.is_some();
         if let Some(start) = self.start.take() {
+            let size = self.grid_of(self.focus);
             self.window.send(&Request::Subscribe);
             let cwd = self.cwd();
             let request = match start {
@@ -764,16 +819,14 @@ impl View {
             }
             pane.attached_prefs(shared, overlaid);
             pane.sent = Some(size);
-        } else if !overlaid && self.pane().sent != Some(size) {
-            let pane = self.pane_mut();
-            pane.send(Request::Resize(size));
-            pane.sent = Some(size);
+        } else if !overlaid {
+            for (id, tile) in self.arranged().tiles {
+                let size = self.grid_in(&tile);
+                let Some(pane) = self.panes.get_mut(&id).filter(|p| p.sent != Some(size)) else { continue };
+                pane.send(Request::Resize(size));
+                pane.sent = Some(size);
+            }
         }
-    }
-
-    /// Rows of the session the context line lies over.
-    fn covered_rows(&self) -> usize {
-        self.context_line().map_or(0, |l| (l[0].rect.3 / self.shared.fonts.cell_height).ceil() as usize)
     }
 
     /// The topbar's height, buffer pixels: none when it is off and the window manager draws
@@ -805,40 +858,42 @@ impl View {
         self.pane().max_hscroll(&self.shared, &self.place())
     }
 
-    /// The row and column under a surface point, with how far into the cell it is, kept on the
-    /// screen.
-    fn grid_at(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
-        let pane = self.pane();
+    /// The row and column of pane `id` under a surface point, with how far into the cell it is,
+    /// kept on its screen.
+    fn grid_at(&self, id: PaneId, (x, y): (f64, f64)) -> Option<(f64, f64)> {
+        let pane = &self.panes[&id];
         let screen = pane.screen.as_ref()?;
-        let l = self.layout();
+        let (l, body) = (self.pane_layout(id), self.place_of(id).body);
         let s = self.shared.scale;
-        let left = self.pane_left() as f64;
-        let x = ((x * s - left - pane.pan.0 as f64) / pane.zoom as f64 + left) / s;
-        let y = (y * s - pane.pan.1 as f64) / pane.zoom as f64 / s;
-        let col = ((x * s - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
-        let row = (y * s - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;
+        let (x, y) = (
+            (x * s - body.x as f64 - pane.pan.0 as f64) / pane.zoom as f64 + body.x as f64,
+            (y * s - body.y as f64 - pane.pan.1 as f64) / pane.zoom as f64 + body.y as f64,
+        );
+        let col = ((x - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
+        let row = (y - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;
         Some((row.clamp(screen.above as f64, screen.rows as f64 - 0.001), col))
     }
 
-    fn cell_at(&self, at: (f64, f64)) -> Option<selection::Point> {
-        self.grid_at(at).map(|(row, col)| (row as usize, col as usize))
+    fn cell_at(&self, id: PaneId, at: (f64, f64)) -> Option<selection::Point> {
+        self.grid_at(id, at).map(|(row, col)| (row as usize, col as usize))
     }
 
-    /// The cell under a surface point as a program counts it: on the screen shown, from 0.
-    fn screen_cell(&self, at: (f64, f64)) -> Option<(usize, usize)> {
-        let above = self.pane().screen.as_ref()?.above as usize;
-        self.cell_at(at).map(|(row, col)| (col, row - above))
+    /// The cell of pane `id` under a surface point as a program counts it: on the screen shown,
+    /// from 0.
+    fn screen_cell(&self, id: PaneId, at: (f64, f64)) -> Option<(usize, usize)> {
+        let above = self.panes[&id].screen.as_ref()?.above as usize;
+        self.cell_at(id, at).map(|(row, col)| (col, row - above))
     }
 
-    /// Where the mouse is as the program hears it: the cell, or the pixel of the cells as
-    /// their size was told when it asked for pixels (1016).
-    fn mouse_at(&self, at: (f64, f64)) -> Option<(usize, usize)> {
-        let screen = self.pane().screen.as_ref()?;
+    /// Where the mouse is as the program in pane `id` hears it: the cell, or the pixel of the
+    /// cells as their size was told when it asked for pixels (1016).
+    fn mouse_at(&self, id: PaneId, at: (f64, f64)) -> Option<(usize, usize)> {
+        let screen = self.panes[&id].screen.as_ref()?;
         if !screen.modes.sgr_pixels {
-            return self.screen_cell(at);
+            return self.screen_cell(id, at);
         }
-        let (row, col) = self.grid_at(at)?;
-        let cell = self.full_grid();
+        let (row, col) = self.grid_at(id, at)?;
+        let cell = self.grid_of(id);
         Some(((col * cell.cell_width as f64) as usize, ((row - screen.above as f64) * cell.cell_height as f64) as usize))
     }
 }

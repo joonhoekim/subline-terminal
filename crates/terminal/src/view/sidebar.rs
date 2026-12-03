@@ -100,7 +100,7 @@ impl View {
     /// The session looked at, asked for again.
     pub(super) fn ask_browse(&mut self) {
         if let Some((name, _)) = &self.browse {
-            let (name, rows) = (name.clone(), self.grid().rows);
+            let (name, rows) = (name.clone(), self.grid_of(self.focus).rows);
             self.window.send(&Request::Peek { name, offset: 0, rows });
         }
     }

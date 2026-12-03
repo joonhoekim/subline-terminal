@@ -3,104 +3,203 @@
 use super::*;
 
 impl View {
-    /// "New output" at the bottom right while looking back, buffer pixels.
-    pub(super) fn badge(&self) -> Option<Label> {
-        if !self.pane().unseen || self.picker.is_some() {
+    /// "New output" at pane `id`'s bottom right while it looks back, buffer pixels.
+    pub(super) fn badge(&self, id: PaneId) -> Option<Label> {
+        if !self.panes[&id].unseen || self.picker.is_some() {
             return None;
         }
         let text = lang::t().new_output.to_owned();
         let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
-        let (bw, bh) = self.buffer_size();
+        let arranged = self.arranged();
+        let tile = self.tile_in(&arranged, id);
+        let body = tile.body;
         let margin = 2.0 * self.pad();
-        let above = self.context_line().map_or(0.0, |l| bh as f32 - l[0].rect.1);
-        let rect = (bw as f32 - w - margin, bh as f32 - h - margin - above, w, h);
+        let above = self.lines_in(&arranged).over(id, &tile).map_or(0.0, |(_, r)| body.bottom() - r.y);
+        let rect = (body.right() - w - margin, body.bottom() - h - margin - above, w, h);
         Some(Label { text, rect, bg: self.shared.palette.cursor, fg: self.shared.palette.background, bold: true, alpha: 1.0 })
     }
 
-    /// What the line along the pane's bottom says: what has the keys for a moment (finding,
-    /// the list's refusals, questions and a name being typed), else the session looked at from
-    /// the list, the list's keys, or the session shown ended.
-    pub(super) fn context(&self) -> Option<Context> {
+    /// The pane whose badge is at a surface point.
+    pub(super) fn badge_at(&self, at: (f64, f64)) -> Option<PaneId> {
+        self.panes.keys().copied().find(|&id| self.badge(id).is_some_and(|b| self.inside(at, b.rect)))
+    }
+
+    /// What pane `id`'s own line is up for.
+    fn pane_line(&self, id: PaneId) -> Option<Line> {
+        let pane = &self.panes[&id];
+        if self.picker.is_some() {
+            None
+        } else if pane.pending_paste.is_some() {
+            Some(Line::Paste)
+        } else if pane.select.is_some() {
+            Some(Line::Select)
+        } else if pane.hints.is_some() {
+            Some(Line::Hints)
+        } else if pane.history.is_some() {
+            Some(Line::History)
+        } else if pane.find.is_some() {
+            Some(Line::Find)
+        } else {
+            pane.ended.map(|_| Line::Ended)
+        }
+    }
+
+    /// What the window's line is up for: the palette, or the list while it has the keys.
+    pub(super) fn window_line(&self) -> Option<Line> {
         if self.picker.is_some() {
             return None;
         }
-        let t = lang::t();
-        let preedit = self.preedit.as_str();
-        let pane = self.pane();
-        if let Some(text) = &pane.pending_paste {
-            let first = text.split('\r').find(|line| !line.trim().is_empty()).unwrap_or("").trim();
-            let words = format!("{} · {first}", (t.paste_ask)(text.trim_end_matches('\r').split('\r').count()));
-            let right = lang::hints(&[(Some("⏎"), t.paste), (Some("Esc"), t.cancel)]);
-            return Some(Context { words, right, tone: Tone::Alarm, caret: None });
-        }
-        if pane.select.is_some() {
-            return Some(Context { words: t.select_bar.into(), right: t.select_keys.into(), tone: Tone::Look, caret: None });
-        }
-        if pane.hints.is_some() {
-            let right = lang::hints(&[(Some("Esc"), t.cancel)]);
-            return Some(Context { words: t.hints_bar.into(), right, tone: Tone::Plain, caret: None });
-        }
-        if let Some(commands) = &self.commands {
-            let caret = format!("{}{}", t.palette_label, commands.query);
-            return Some(Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) });
-        }
-        if let Some(h) = &pane.history {
-            let copy = self.shared.config.keys.short_of_local(bindings::Local::HistoryCopy);
-            let right = lang::hints(&[(Some("↑↓"), t.choose), (Some("⏎"), t.go), (copy.as_deref(), t.copy_output), (Some("Esc"), t.close)]);
-            return Some(Context { words: (t.history_title)(h.commands.len()), right, tone: Tone::Plain, caret: None });
-        }
-        if let Some(find) = &pane.find {
-            let words = find.label(preedit);
-            let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
-            let key = |local| self.shared.config.keys.short_of_local(local);
-            let (older, newer) = (key(bindings::Local::FindOlder), key(bindings::Local::FindNewer));
-            let right = lang::hints(&[(older.as_deref(), t.find_older), (newer.as_deref(), t.find_newer), (Some("Esc"), t.close)]);
-            return Some(Context { words, right, tone: Tone::Plain, caret: Some(caret) });
+        if self.commands.is_some() {
+            return Some(Line::Palette);
         }
         let say = (self.side_focus && self.side_shown() > 0).then(|| self.list.say());
         match say {
-            Some(picker::Say::Alarm(words)) => return Some(Context { words, right: String::new(), tone: Tone::Alarm, caret: None }),
-            Some(picker::Say::Typing { label, text, why }) => {
-                let caret = format!("{label}{text}");
-                let words = format!("{caret}{preedit}▏");
-                return Some(Context { words, right: why.map(|w| format!("⚠ {w}")).unwrap_or_default(), tone: Tone::Plain, caret: Some(caret) });
-            }
-            _ => {}
+            Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
+            _ if self.browse.is_some() => Some(Line::Browse),
+            Some(picker::Say::Keys(_)) => Some(Line::ListKeys),
+            None => None,
         }
-        if let Some((name, _)) = &self.browse {
-            return Some(Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None });
-        }
-        if let Some(picker::Say::Keys(keys)) = say {
-            return Some(Context { words: keys, right: String::new(), tone: Tone::Plain, caret: None });
-        }
-        let code = pane.ended?;
-        Some(Context { words: (t.ended_bar)(code), right: t.dismiss.into(), tone: Tone::Ended, caret: None })
     }
 
-    /// The context line: the bar, its words, and at the right the keys, why, or the button.
+    /// A context line's height, buffer pixels.
+    fn line_rect_height(&self) -> f32 {
+        (self.shared.fonts.cell_height * 1.6).round()
+    }
+
+    /// Where the window's line goes: along the terminal area's bottom, its width.
+    pub(super) fn window_line_rect(&self) -> Rect {
+        let (area, pad, h) = (self.area(), self.pad(), self.line_rect_height());
+        Rect { x: area.x + pad, y: area.bottom() - h - pad, w: (area.w - 2.0 * pad).max(0.0), h }
+    }
+
+    /// The lines shown in an arrangement of the panes.
+    pub(super) fn lines_in(&self, arranged: &panes::Arranged<PaneId>) -> Lines {
+        let (pad, h) = (self.pad(), self.line_rect_height());
+        let own: Vec<(PaneId, Line, Rect)> = arranged
+            .tiles
+            .iter()
+            .filter_map(|(id, tile)| {
+                let rect = Rect { x: tile.text.x, y: tile.body.bottom() - h - pad, w: tile.text.w, h };
+                self.pane_line(*id).map(|line| (*id, line, rect))
+            })
+            .collect();
+        let window = self.window_line().map(|line| (line, self.window_line_rect()));
+        let window = window.filter(|(line, rect)| !own.iter().any(|(_, l, r)| l < line && r.meets(rect)));
+        let panes = own.into_iter().filter(|(_, l, r)| !window.is_some_and(|(line, rect)| line < *l && r.meets(&rect))).collect();
+        Lines { window, panes }
+    }
+
+    pub(super) fn lines(&self) -> Lines {
+        self.lines_in(&self.arranged())
+    }
+
+    /// The line along the focused pane's bottom, its own or the window's, and where it is.
+    fn focused_line(&self) -> Option<(Line, Rect)> {
+        let arranged = self.arranged();
+        self.lines_in(&arranged).over(self.focus, &self.tile_in(&arranged, self.focus))
+    }
+
+    /// What the line along the focused pane's bottom says, its own or the window's: what has
+    /// the keys for a moment (finding, the list's refusals, questions and a name being typed),
+    /// else the session looked at from the list, the list's keys, or the session shown ended.
+    #[cfg(test)]
+    pub(super) fn context(&self) -> Option<Context> {
+        self.focused_line().map(|(line, _)| self.context_of(line, self.focus))
+    }
+
+    /// What `line` says, pane `id`'s when it is a pane's.
+    fn context_of(&self, line: Line, id: PaneId) -> Context {
+        let t = lang::t();
+        let preedit = self.preedit.as_str();
+        let pane = &self.panes[&id];
+        let plain = |words: String, right: String| Context { words, right, tone: Tone::Plain, caret: None };
+        match line {
+            Line::Paste => {
+                let text = pane.pending_paste.as_deref().unwrap_or_default();
+                let first = text.split('\r').find(|line| !line.trim().is_empty()).unwrap_or("").trim();
+                let words = format!("{} · {first}", (t.paste_ask)(text.trim_end_matches('\r').split('\r').count()));
+                let right = lang::hints(&[(Some("⏎"), t.paste), (Some("Esc"), t.cancel)]);
+                Context { words, right, tone: Tone::Alarm, caret: None }
+            }
+            Line::Select => Context { words: t.select_bar.into(), right: t.select_keys.into(), tone: Tone::Look, caret: None },
+            Line::Hints => plain(t.hints_bar.into(), lang::hints(&[(Some("Esc"), t.cancel)])),
+            Line::Palette => {
+                let query = self.commands.as_ref().map_or("", |c| c.query.as_str());
+                let caret = format!("{}{query}", t.palette_label);
+                Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) }
+            }
+            Line::History => {
+                let copy = self.shared.config.keys.short_of_local(bindings::Local::HistoryCopy);
+                let right = lang::hints(&[(Some("↑↓"), t.choose), (Some("⏎"), t.go), (copy.as_deref(), t.copy_output), (Some("Esc"), t.close)]);
+                plain((t.history_title)(pane.history.as_ref().map_or(0, |h| h.commands.len())), right)
+            }
+            Line::Find => {
+                let words = pane.find.as_ref().map(|f| f.label(preedit)).unwrap_or_default();
+                let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
+                let key = |local| self.shared.config.keys.short_of_local(local);
+                let (older, newer) = (key(bindings::Local::FindOlder), key(bindings::Local::FindNewer));
+                let right = lang::hints(&[(older.as_deref(), t.find_older), (newer.as_deref(), t.find_newer), (Some("Esc"), t.close)]);
+                Context { words, right, tone: Tone::Plain, caret: Some(caret) }
+            }
+            Line::List | Line::ListKeys => match self.list.say() {
+                picker::Say::Alarm(words) => Context { words, right: String::new(), tone: Tone::Alarm, caret: None },
+                picker::Say::Typing { label, text, why } => {
+                    let caret = format!("{label}{text}");
+                    let words = format!("{caret}{preedit}▏");
+                    Context { words, right: why.map(|w| format!("⚠ {w}")).unwrap_or_default(), tone: Tone::Plain, caret: Some(caret) }
+                }
+                picker::Say::Keys(keys) => plain(keys, String::new()),
+            },
+            Line::Browse => {
+                let name = self.browse.as_ref().map_or("", |(name, _)| name.as_str());
+                Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }
+            }
+            Line::Ended => Context { words: (t.ended_bar)(pane.ended.flatten()), right: t.dismiss.into(), tone: Tone::Ended, caret: None },
+        }
+    }
+
+    /// The line along the focused pane's bottom, its own or the window's.
     pub(super) fn context_line(&self) -> Option<Vec<Label>> {
-        let Context { words, right, tone, .. } = self.context()?;
+        let (line, rect) = self.focused_line()?;
+        Some(self.line_labels(&self.context_of(line, self.focus), rect))
+    }
+
+    /// Every line shown: the panes' and the window's, with the pane each is of.
+    pub(super) fn context_lines(&self) -> Vec<(Option<PaneId>, Context, Vec<Label>)> {
+        let Lines { window, panes } = self.lines();
+        let panes = panes.into_iter().map(|(id, line, rect)| (Some(id), self.context_of(line, id), rect));
+        let window = window.map(|(line, rect)| (None, self.context_of(line, self.focus), rect));
+        panes
+            .chain(window)
+            .map(|(id, context, rect)| {
+                let labels = self.line_labels(&context, rect);
+                (id, context, labels)
+            })
+            .collect()
+    }
+
+    /// A context line in `rect`: the bar, its words, and at the right the keys, why, or the
+    /// button.
+    fn line_labels(&self, context: &Context, rect: Rect) -> Vec<Label> {
+        let Context { words, right, tone, .. } = context;
         let p = &self.shared.palette;
         let (bg, fg) = match tone {
             Tone::Plain => (p.mix(0.12), p.foreground),
             Tone::Look => (p.cursor, p.background),
             Tone::Alarm | Tone::Ended => (p.rgb(proto::Color::Indexed(1)), p.background),
         };
-        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        let (bw, bh) = self.buffer_size();
-        let pad = self.pad();
-        let left = self.pane_left().max(pad);
-        let h = (ch * 1.6).round();
-        let rect = (left, bh as f32 - h - pad, bw as f32 - left - pad, h);
+        let cw = self.shared.fonts.cell_width;
+        let (rect, h) = (rect.tuple(), rect.h);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let right_w = if right.is_empty() { 0.0 } else { width(&right) + 2.0 * cw };
-        let text_w = (width(&words) + 2.0 * cw).min(rect.2 - right_w).max(0.0);
+        let right_w = if right.is_empty() { 0.0 } else { width(right) + 2.0 * cw };
+        let text_w = (width(words) + 2.0 * cw).min(rect.2 - right_w).max(0.0);
         let mut out = vec![
             Label { text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },
-            Label { text: words, rect: (rect.0, rect.1, text_w, h), bg, fg, bold: true, alpha: 0.0 },
+            Label { text: words.clone(), rect: (rect.0, rect.1, text_w, h), bg, fg, bold: true, alpha: 0.0 },
         ];
         if right_w > 0.0 && right_w + text_w <= rect.2 {
+            let right = right.clone();
             out.push(match tone {
                 Tone::Ended => Label {
                     text: right,
@@ -121,14 +220,14 @@ impl View {
                 _ => Label { text: right, rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
             });
         }
-        Some(out)
+        out
     }
 
-    /// Where the input method composes when the context line takes what is typed, surface
-    /// pixels.
+    /// Where the input method composes when a context line takes what is typed, surface pixels.
     pub(super) fn context_caret(&self) -> Option<(i32, i32, i32, i32)> {
-        let caret = self.context()?.caret?;
-        let line = self.context_line()?;
+        let lines = self.context_lines();
+        let typed = |id: &Option<PaneId>, c: &Context| c.caret.is_some() && id.is_none_or(|id| id == self.focus);
+        let (_, Context { caret: Some(caret), .. }, line) = lines.iter().find(|(id, c, _)| typed(id, c))? else { return None };
         let (cw, s) = (self.shared.fonts.cell_width, self.shared.scale as f32);
         let x = line[0].rect.0 + cw * (1.0 + unicode_width::UnicodeWidthStr::width(caret.as_str()) as f32);
         let y = line[0].rect.1 + (line[0].rect.3 - self.shared.fonts.cell_height) / 2.0;
@@ -227,12 +326,12 @@ impl View {
 
     pub(super) fn labels(&self) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
-        bar.chain(self.scrollbar_labels())
-            .chain(self.badge())
+        let ids = self.tree.panes();
+        bar.chain(ids.iter().flat_map(|&id| self.scrollbar_labels(id)))
+            .chain(ids.iter().filter_map(|&id| self.badge(id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
-            .chain(self.history_body())
-            .chain(self.history_rows().into_iter().flatten().flat_map(|r| r.labels))
-            .chain(self.context_line().into_iter().flatten())
+            .chain(ids.iter().flat_map(|&id| self.history_body(id).into_iter().chain(self.history_rows(id).into_iter().flatten().flat_map(|r| r.labels))))
+            .chain(self.context_lines().into_iter().flat_map(|(_, _, l)| l))
             .chain(self.menu_labels())
             .chain(self.tip_label())
             .collect()
@@ -269,8 +368,7 @@ impl View {
 
     /// The frame to draw now, glyphs put into the atlas on the way.
     pub fn frame(&mut self, atlas: &mut scene::Atlas, texture: &mut dyn scene::Texture) -> scene::Frame {
-        let pane = self.pane_mut();
-        if pane.hscroll.px != pane.along_seen {
+        for pane in self.panes.values_mut().filter(|p| p.hscroll.px != p.along_seen) {
             pane.along_seen = pane.hscroll.px;
             pane.along_until = Some(std::time::Instant::now() + BAR_LINGER);
         }
@@ -278,6 +376,7 @@ impl View {
         let grid = self.full_grid();
         let size = self.buffer_size();
         let layout = self.layout();
+        let body = self.place().body;
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
@@ -322,7 +421,7 @@ impl View {
         let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.list.side_screen(side_cols as u16, grid.rows, self.side_focus)));
         // The sidebar has the keys: the input method composes on its search line.
         if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys && caret.is_none()) {
-            let ((ox, oy), cell) = (self.side_origin(), self.base_layout().cell);
+            let ((ox, oy), cell) = (self.side_origin(), self.window_layout().cell);
             self.tell_ime(self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell));
         }
         let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
@@ -351,19 +450,15 @@ impl View {
         let selected = if pane.select.is_some() && live { screen.and_then(|screen| pane.select_span(screen)) } else { selected };
         let found = pane.find.as_ref().zip(screen.filter(|_| live)).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
         let sharp = pane.sharp && self.pinch.is_none() && pane.zoom != 1.0;
-        let left = self.pane_left();
         let (layout, view) = if sharp {
             self.shared.fonts.draw = self.shared.fonts.size * pane.zoom;
-            (zoomed(layout, pane, left), (1.0, 0.0, 0.0))
+            (zoomed(layout, pane, body), (1.0, 0.0, 0.0))
         } else {
             self.shared.fonts.draw = self.shared.fonts.size;
-            (layout, (pane.zoom, pane.pan.0 + left * (1.0 - pane.zoom), pane.pan.1))
+            (layout, (pane.zoom, pane.pan.0 + body.x * (1.0 - pane.zoom), pane.pan.1 + body.y * (1.0 - pane.zoom)))
         };
         let cursor_on = self.blink_on || picked.is_some();
-        let side_layout = {
-            let l = self.base_layout();
-            scene::Layout { origin: self.side_origin(), shift: 0.0, ..l }
-        };
+        let side_layout = self.window_layout();
         let focused = self.focused && !(self.side_focus && side.is_some()) && self.browse.is_none();
         let over = self.side_cols() == 0;
         let content = scene::Content {
@@ -405,12 +500,12 @@ impl View {
 }
 
 /// `layout` drawn at `pane`'s zoom, sharp: the cells themselves bigger, moved by the pan about
-/// the pane's left edge.
-fn zoomed(layout: Layout, pane: &Pane, left: f32) -> Layout {
+/// the top left of the pane's `body`.
+fn zoomed(layout: Layout, pane: &Pane, body: Rect) -> Layout {
     let z = pane.zoom;
     let at = |v: f32, pan: f32, from: f32| (v - from) * z + from + pan;
     Layout {
-        origin: (at(layout.origin.0, pane.pan.0, left), at(layout.origin.1, pane.pan.1, 0.0)),
+        origin: (at(layout.origin.0, pane.pan.0, body.x), at(layout.origin.1, pane.pan.1, body.y)),
         pad: layout.pad,
         top: layout.top,
         cell: (layout.cell.0 * z, layout.cell.1 * z),

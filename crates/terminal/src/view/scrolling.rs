@@ -11,11 +11,11 @@ impl Pane {
             return None;
         }
         let s = shared.scale as f32;
-        let (bw, bh) = place.buffer;
+        let body = place.body;
         let (w, margin) = ((6.0 * s).round(), (3.0 * s).round());
-        let top = place.top + margin;
+        let top = body.y + margin;
         Some(scrollbar::Bar {
-            track: (bw as f32 - w - margin, top, w, bh as f32 - top - margin),
+            track: (body.right() - w - margin, top, w, body.bottom() - top - margin),
             history: screen.history,
             rows: (screen.rows - screen.above) as usize,
             min_thumb: 24.0 * s,
@@ -35,13 +35,11 @@ impl Pane {
             return None;
         }
         let s = shared.scale as f32;
-        let (bw, bh) = place.buffer;
+        let (body, left) = (place.body, place.text.x);
         let (h, margin) = ((6.0 * s).round(), (3.0 * s).round());
-        let pad = shared.config.padding * s;
-        let left = place.left.max(pad);
-        let view = place.width;
+        let view = place.text.w as f64;
         Some(scrollbar::Along {
-            track: (left, bh as f32 - h - margin, bw as f32 - left - 2.0 * margin - 6.0 * s, h),
+            track: (left, body.bottom() - h - margin, body.right() - left - 2.0 * margin - 6.0 * s, h),
             total: view + max,
             view,
             min_thumb: 24.0 * s,
@@ -140,7 +138,7 @@ impl Pane {
 
     /// Moves along to show `col`, when it is out of sight.
     pub(super) fn show_col(&mut self, shared: &mut Shared, place: &Place, col: usize) {
-        let (cw, view) = (shared.fonts.cell_width as f64, place.width);
+        let (cw, view) = (shared.fonts.cell_width as f64, place.text.w as f64);
         let (x, now) = (col as f64 * cw, self.hscroll.px);
         let to = if x < now {
             (x - 4.0 * cw).max(0.0)
@@ -181,23 +179,28 @@ impl Pane {
 }
 
 impl View {
+    /// A press at a surface point on a pane's bar along its bottom takes the thumb (at once to
+    /// there, off it); false when it is on none.
     pub(super) fn along_grab(&mut self, (x, y): (f64, f64)) -> bool {
-        let Some(bar) = self.pane().along_bar(&self.shared, &self.place()) else { return false };
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
-        let (tx, ty, tw, th) = bar.track;
-        if by < ty - 18.0 * s as f32 || by > ty + th || bx < tx || bx > tx + tw {
-            return false;
-        }
-        let (left, width) = bar.thumb(self.pane().hscroll.px);
-        self.grab = Some(Grab::Along(self.focus, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }));
+        let on = |bar: &scrollbar::Along| {
+            let (tx, ty, tw, th) = bar.track;
+            by >= ty - 18.0 * s as f32 && by <= ty + th && bx >= tx && bx <= tx + tw
+        };
+        let found = self.tree.panes().into_iter().find_map(|id| {
+            let pane = &self.panes[&id];
+            pane.along_bar(&self.shared, &self.place_of(id)).filter(on).map(|bar| (id, bar.thumb(pane.hscroll.px)))
+        });
+        let Some((id, (left, width))) = found else { return false };
+        self.grab = Some(Grab::Along(id, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }));
         self.along_drag_to(x);
         true
     }
 
     pub(super) fn along_drag_to(&mut self, x: f64) {
         let Some(Grab::Along(id, grab)) = self.grab else { return };
-        let place = self.place();
+        let place = self.place_of(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(bar) = pane.along_bar(&self.shared, &place) else { return };
         let to = bar.at((x * self.shared.scale) as f32 - grab);
@@ -205,9 +208,10 @@ impl View {
         self.changed();
     }
 
-    pub(super) fn scrollbar_labels(&self) -> Vec<Label> {
-        let place = self.place();
-        let pane = self.pane();
+    /// Pane `id`'s scrollbar and its bar along the bottom, while they show.
+    pub(super) fn scrollbar_labels(&self, id: PaneId) -> Vec<Label> {
+        let place = self.place_of(id);
+        let pane = &self.panes[&id];
         let along = pane.along_bar(&self.shared, &place).map(|bar| {
             let (left, width) = bar.thumb(pane.hscroll.px);
             let (_, y, _, h) = bar.track;
@@ -221,13 +225,12 @@ impl View {
                 alpha: if place.along_held { 0.8 } else { 0.45 },
             }
         });
-        let mut out = self.scrollbar_labels_up(&place);
+        let mut out = self.scrollbar_labels_up(pane, &place);
         out.extend(along);
         out
     }
 
-    fn scrollbar_labels_up(&self, place: &Place) -> Vec<Label> {
-        let pane = self.pane();
+    fn scrollbar_labels_up(&self, pane: &Pane, place: &Place) -> Vec<Label> {
         let Some(bar) = pane.scrollbar(&self.shared, place) else { return Vec::new() };
         let p = &self.shared.palette;
         let (x, _, w, _) = bar.track;
@@ -247,26 +250,28 @@ impl View {
         out
     }
 
-    /// A press at a surface point on the scrollbar takes the thumb (at once to there, off it);
-    /// false when it is not on it.
+    /// A press at a surface point on a pane's scrollbar takes the thumb (at once to there, off
+    /// it); false when it is on none.
     pub(super) fn bar_grab(&mut self, (x, y): (f64, f64)) -> bool {
-        let Some(bar) = self.pane().scrollbar(&self.shared, &self.place()) else { return false };
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
-        let (tx, ty, _, th) = bar.track;
-        if bx < tx - 18.0 * s as f32 || by < ty || by > ty + th {
-            return false;
-        }
-        let (top, height) = bar.thumb(self.pane().lines_up(&self.shared));
+        let found = self.tree.panes().into_iter().find_map(|id| {
+            let (pane, place) = (&self.panes[&id], self.place_of(id));
+            let bar = pane.scrollbar(&self.shared, &place)?;
+            let (tx, ty, _, th) = bar.track;
+            let on = bx >= tx - 18.0 * s as f32 && bx <= place.body.right() && by >= ty && by <= ty + th;
+            on.then(|| (id, bar.thumb(pane.lines_up(&self.shared))))
+        });
+        let Some((id, (top, height))) = found else { return false };
         let grab = if by >= top && by <= top + height { by - top } else { height / 2.0 };
-        self.grab = Some(Grab::Bar(self.focus, grab));
+        self.grab = Some(Grab::Bar(id, grab));
         self.bar_drag_to(y);
         true
     }
 
     pub(super) fn bar_drag_to(&mut self, y: f64) {
         let Some(Grab::Bar(id, grab)) = self.grab else { return };
-        let place = self.place();
+        let place = self.place_of(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(bar) = pane.scrollbar(&self.shared, &place) else { return };
         let up = bar.up_at((y * self.shared.scale) as f32 - grab);
@@ -281,10 +286,6 @@ impl View {
         let place = self.place();
         let (pane, shared) = self.parts();
         pane.find_key(shared, &place, event, local);
-    }
-
-    pub(super) fn on_badge(&self, at: (f64, f64)) -> bool {
-        self.badge().is_some_and(|b| self.inside(at, b.rect))
     }
 
     /// A press on the title bar: closing, or moving the window. False when it is not on it.
@@ -312,11 +313,11 @@ impl View {
         true
     }
 
-    /// Back to the live screen.
-    pub(super) fn go_to_bottom(&mut self) {
-        let place = self.place();
-        let (pane, shared) = self.parts();
-        pane.go_to_bottom(shared, &place);
+    /// Pane `id` back to its live screen.
+    pub(super) fn go_to_bottom(&mut self, id: PaneId) {
+        let place = self.place_of(id);
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        pane.go_to_bottom(&mut self.shared, &place);
     }
 
     pub(super) fn set_unwrap(&mut self, on: bool) {
@@ -335,7 +336,7 @@ impl View {
             pane.wheel -= whole;
             let b = if whole < 0.0 { mouse::Button::WheelUp } else { mouse::Button::WheelDown };
             for _ in 0..whole.abs() as usize {
-                self.report(b, mouse::Event::Press, at);
+                self.report(self.focus, b, mouse::Event::Press, at);
             }
             return;
         }

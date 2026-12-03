@@ -7,7 +7,7 @@ use std::time::Instant;
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
 use super::{Shared, link::Link, select};
-use crate::{find, links, picture, scroll, selection};
+use crate::{find, links, panes::Rect, picture, scroll, selection};
 
 /// A pane's number in its window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -16,14 +16,12 @@ pub(super) struct PaneId(pub(super) u32);
 /// Where a pane is in the window and what lies over it, as the window tells it; buffer pixels.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Place {
-    pub(super) buffer: (i32, i32),
-    /// The topbar's height.
-    pub(super) top: f32,
-    /// Where the pane begins across (0: the window's edge, which zoom keeps to), and the width
-    /// its lines are shown in.
-    pub(super) left: f32,
-    pub(super) width: f64,
-    /// Rows at the pane's bottom the context line lies over.
+    /// Below the pane's header: what its screen, bars and lines lie in, and the zoomed page is
+    /// kept over.
+    pub(super) body: Rect,
+    /// Inside the margin: where its cells go, and the width its lines are shown in.
+    pub(super) text: Rect,
+    /// Rows at the pane's bottom a context line lies over.
     pub(super) covered: usize,
     /// The settings lie over the window: the pane shows no bars and is not moved along.
     pub(super) overlaid: bool,
@@ -362,21 +360,19 @@ impl Pane {
     /// How far the view can be moved along: long lines are shown whole and are wider than it.
     pub(super) fn max_hscroll(&self, shared: &Shared, place: &Place) -> f64 {
         let Some(screen) = self.screen.as_ref().filter(|s| self.unwrap && !s.modes.alt_screen && !place.overlaid) else { return 0.0 };
-        (screen.cols as f64 * shared.fonts.cell_width as f64 - place.width).max(0.0)
+        (screen.cols as f64 * shared.fonts.cell_width as f64 - place.text.w as f64).max(0.0)
     }
 
     /// Keeps the zoomed page over the whole pane.
     pub(super) fn clamp_pan(&mut self, place: &Place) {
-        let (w, h) = place.buffer;
-        let (z, w) = (self.zoom, w as f32 - place.left);
-        self.pan = ((self.pan.0).clamp(w * (1.0 - z), 0.0), (self.pan.1).clamp(h as f32 * (1.0 - z), 0.0));
+        let (w, h, z) = (place.body.w, place.body.h, self.zoom);
+        self.pan = ((self.pan.0).clamp(w * (1.0 - z), 0.0), (self.pan.1).clamp(h * (1.0 - z), 0.0));
     }
 
     /// How far the zoomed page can move, across and down, buffer pixels.
     pub(super) fn pan_range(&self, place: &Place) -> [f64; 2] {
-        let (w, h) = place.buffer;
         let z = self.zoom as f64 - 1.0;
-        [(w as f64 - place.left as f64) * z, h as f64 * z]
+        [place.body.w as f64 * z, place.body.h as f64 * z]
     }
 
     /// After a pinch: back to none when nearly none, else the font at the zoom for sharp glyphs.
