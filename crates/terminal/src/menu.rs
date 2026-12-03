@@ -1,4 +1,4 @@
-//! The small menu a held finger (or the right button) brings up: a row of buttons over where it
+//! The small menu a held finger (or the right button) brings up: rows of buttons over where it
 //! was pressed, with what can be done there (on the terminal, or on a session in the sidebar).
 
 use unicode_width::UnicodeWidthStr;
@@ -9,6 +9,12 @@ pub enum Item {
     Copy,
     Paste,
     NewWindow,
+    Split,
+    SplitRight,
+    SplitDown,
+    Promote,
+    ClosePane,
+    OpenBeside(String),
     RenameSession(String),
     EndSession(String),
     RemoveSession(String),
@@ -21,6 +27,12 @@ impl Item {
             Item::Copy => crate::lang::t().copy,
             Item::Paste => crate::lang::t().paste,
             Item::NewWindow => crate::lang::t().new_window,
+            Item::Split => crate::lang::t().split,
+            Item::SplitRight => crate::lang::t().split_right,
+            Item::SplitDown => crate::lang::t().split_down,
+            Item::Promote => crate::lang::t().promote,
+            Item::ClosePane => crate::lang::t().close_pane,
+            Item::OpenBeside(_) => crate::lang::t().open_beside,
             Item::RenameSession(_) => crate::lang::t().rename_session,
             Item::EndSession(_) => crate::lang::t().end_session,
             Item::RemoveSession(_) => crate::lang::t().remove_session,
@@ -34,28 +46,39 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// The row centred over `at`, a little above it to stay clear of the finger, or below when
-    /// there is no room above; kept within the window under `top`.
+    /// The buttons in rows centred over `at`, as many to a row as the window's width holds, a
+    /// little above it to stay clear of the finger, or below when there is no room above; kept
+    /// within the window under `top`.
     pub fn at(items: Vec<Item>, at: (f32, f32), cell: (f32, f32), size: (f32, f32), top: f32, scale: f32) -> Self {
         let (cw, ch) = cell;
         let h = (ch * 2.2).max(40.0 * scale).round();
         let gap = scale.round().max(1.0);
-        let widths: Vec<f32> = items.iter().map(|i| (i.words().width() as f32 * cw + 3.0 * cw).max(h * 1.4).round()).collect();
-        let total = widths.iter().sum::<f32>() + gap * (widths.len().saturating_sub(1)) as f32;
         let margin = 8.0 * scale;
-        let x = (at.0 - total / 2.0).min(size.0 - total - margin).max(margin);
-        let above = at.1 - h - 1.5 * ch;
-        let y = if above >= top + margin { above } else { (at.1 + 1.5 * ch).min(size.1 - h - margin) };
-        let mut left = x;
-        let items = items
-            .into_iter()
-            .zip(widths)
-            .map(|(item, w)| {
-                let rect = (left, y, w, h);
+        let room = (size.0 - 2.0 * margin).max(0.0);
+        let mut rows: Vec<Vec<(Item, f32)>> = vec![Vec::new()];
+        for item in items {
+            let w = (item.words().width() as f32 * cw + 3.0 * cw).max(h * 1.4).round();
+            let row = rows.last_mut().expect("a row");
+            let used: f32 = row.iter().map(|(_, w)| w + gap).sum();
+            if !row.is_empty() && used + w > room {
+                rows.push(vec![(item, w)]);
+            } else {
+                row.push((item, w));
+            }
+        }
+        let tall = h * rows.len() as f32 + gap * (rows.len() - 1) as f32;
+        let above = at.1 - tall - 1.5 * ch;
+        let y = if above >= top + margin { above } else { (at.1 + 1.5 * ch).min(size.1 - tall - margin) };
+        let mut items = Vec::new();
+        for (i, row) in rows.into_iter().enumerate() {
+            let total = row.iter().map(|(_, w)| *w).sum::<f32>() + gap * row.len().saturating_sub(1) as f32;
+            let mut left = (at.0 - total / 2.0).min(size.0 - total - margin).max(margin);
+            let y = y + (h + gap) * i as f32;
+            for (item, w) in row {
+                items.push((item, (left, y, w, h)));
                 left += w + gap;
-                (item, rect)
-            })
-            .collect();
+            }
+        }
         Self { items }
     }
 
@@ -82,5 +105,16 @@ mod tests {
         let (_, y, ..) = m.items[0].1;
         let (lx, _, lw, _) = m.items[2].1;
         assert!(y > 10.0 && lx + lw <= 800.0, "below, kept in");
+    }
+
+    #[test]
+    fn buttons_the_width_does_not_hold_go_on_in_another_row() {
+        let items = vec![Item::Paste, Item::NewWindow, Item::Split, Item::SplitRight, Item::SplitDown, Item::ClosePane];
+        let m = Menu::at(items, (200.0, 500.0), (10.0, 20.0), (400.0, 600.0), 0.0, 1.0);
+        let rows: Vec<f32> = m.items.iter().map(|(_, r)| r.1).collect();
+        assert!(rows.windows(2).all(|w| w[0] <= w[1]) && rows[0] < rows[rows.len() - 1], "{rows:?}");
+        assert!(m.items.iter().all(|(_, (x, _, w, _))| *x >= 8.0 && x + w <= 392.0), "within the window");
+        let last = m.items.last().unwrap().1;
+        assert!(last.1 + last.3 < 500.0, "all above the press");
     }
 }

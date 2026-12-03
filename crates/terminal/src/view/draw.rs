@@ -45,7 +45,8 @@ impl View {
         }
     }
 
-    /// What the window's line is up for: the palette, or the list while it has the keys.
+    /// What the window's line is up for: the palette, the list while it has the keys, or what
+    /// the window says for a while.
     pub(super) fn window_line(&self) -> Option<Line> {
         if self.picker.is_some() {
             return None;
@@ -56,6 +57,7 @@ impl View {
         let say = (self.side_focus && self.side_shown() > 0).then(|| self.list.say());
         match say {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
+            _ if self.told.is_some() => Some(Line::Told),
             _ if self.browse.is_some() => Some(Line::Browse),
             Some(picker::Say::Keys(_)) => Some(Line::ListKeys),
             None => None,
@@ -146,6 +148,10 @@ impl View {
                     Context { words, right: why.map(|w| format!("⚠ {w}")).unwrap_or_default(), tone: Tone::Plain, caret: Some(caret) }
                 }
                 picker::Say::Keys(keys) => plain(keys, String::new()),
+            },
+            Line::Told => match &self.told {
+                Some(told) => Context { words: told.words.clone(), right: String::new(), tone: told.tone, caret: None },
+                None => plain(String::new(), String::new()),
             },
             Line::Browse => {
                 let name = self.browse.as_ref().map_or("", |(name, _)| name.as_str());
@@ -250,7 +256,7 @@ impl View {
             (which, Label { text: which.icon().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
         };
         let mut buttons = vec![button(0.0, TopButton::Sidebar)];
-        let mut right = vec![TopButton::History, TopButton::Find, TopButton::More];
+        let mut right = vec![TopButton::Split, TopButton::History, TopButton::Find, TopButton::More];
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }
@@ -374,8 +380,15 @@ impl View {
         let borders = a.tiles.borders.iter().map(|b| patch(b.line, p.mix(0.25), 1.0));
         let dim = self.shared.config.dim;
         let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.focus && dim > 0.0).map(|(_, tile)| patch(tile.body, p.background, dim));
+        // The session chosen on the list is another pane's: that pane is framed, not looked at.
+        let chosen = self.list.chosen_name().filter(|_| self.side_focus).and_then(|n| self.pane_showing(&n)).filter(|id| *id != self.focus);
+        let framed = chosen.and_then(|id| a.tiles.tile(id)).map(|t| {
+            let (r, w) = (t.rect, (2.0 * self.shared.scale as f32).round());
+            [(r.x, r.y, r.w, w), (r.x, r.bottom() - w, r.w, w), (r.x, r.y, w, r.h), (r.right() - w, r.y, w, r.h)]
+                .map(|(x, y, w, h)| patch(Rect { x, y, w, h }, p.cursor, 1.0))
+        });
         // The borders lie on the first pixels of the pane after them: over its dimming.
-        headers.flatten().chain(dimmed).chain(borders).collect()
+        headers.flatten().chain(dimmed).chain(borders).chain(framed.into_iter().flatten()).collect()
     }
 
     /// Pane `id`'s header in `rect`, its words from `x`: how its session stands, its name, its

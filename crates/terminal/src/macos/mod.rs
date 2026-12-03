@@ -44,8 +44,8 @@ use render::Renderer;
 use view::TermView;
 
 const DEFAULT_SIZE: (u32, u32) = (900, 560);
-/// The windows to open as well when a new install takes the app's place: one `ARGS` a line,
-/// tab-separated.
+/// The windows to open as well when a new install takes the app's place: each one's `ARGS`, a
+/// JSON array of arrays.
 const REOPEN: &str = "SUBLINE_TERMINAL_REOPEN";
 
 /// A window asked of the app: `subline-terminal WORDS`, run in `cwd` with `env`.
@@ -210,7 +210,7 @@ impl App {
                 }
                 return;
             }
-            Effect::Become(exe, args) => return self.become_(exe, args),
+            Effect::Become(exe, args) => return self.become_(id, exe, args),
             _ => {}
         }
         let Some(w) = self.windows.get_mut(&id) else { return };
@@ -234,6 +234,7 @@ impl App {
             Effect::Open(target) => open(&target),
             Effect::Notify { title, body } => notify::post(&title, &body, id),
             Effect::ImeCursor(rect) => w.content.set_cursor(rect),
+            Effect::DiscardComposing => w.content.discard_composing(),
             Effect::MoveWindow => {
                 if let Some(event) = NSApplication::sharedApplication(self.mtm).currentEvent() {
                     w.ns.performWindowDragWithEvent(&event);
@@ -260,18 +261,18 @@ impl App {
         }
     }
 
-    /// A new install takes the app's place: it opens this window with `args`, and the others
+    /// A new install takes the app's place: it opens window `id` with `args`, and the others
     /// again as they are, and this app ends. It is a new process: AppKit exec'd in place has
     /// died later in the system's own services (EXC_GUARD on a mach port).
-    fn become_(&mut self, exe: PathBuf, args: Vec<String>) {
+    fn become_(&mut self, id: u64, exe: PathBuf, args: Vec<String>) {
         use std::os::unix::process::CommandExt;
-        let others: Vec<String> = self.windows.values().map(|w| w.view.reopen_args()).filter(|a| *a != args).map(|a| a.join("\t")).collect();
+        let others: Vec<Vec<String>> = self.windows.iter().filter(|(other, _)| **other != id).map(|(_, w)| w.view.reopen_args()).collect();
         // The new app is not to hand its windows over to this one.
         if let Ok(path) = app_socket() {
             let _ = std::fs::remove_file(path);
         }
         let mut new = std::process::Command::new(&exe);
-        new.args(&args).env(REOPEN, others.join("\n")).stdin(std::process::Stdio::null());
+        new.args(&args).env(REOPEN, serde_json::to_string(&others).unwrap_or_default()).stdin(std::process::Stdio::null());
         // Safety: setsid is async-signal-safe and only changes the child.
         unsafe {
             new.pre_exec(|| {
@@ -550,6 +551,11 @@ fn menu(mtm: MainThreadMarker, app: &NSApplication) {
     app.setWindowsMenu(Some(&window_menu));
 }
 
+/// The windows `REOPEN` names: JSON, or one a line and tab-separated as builds before wrote it.
+fn reopened(text: &str) -> Vec<Vec<String>> {
+    serde_json::from_str(text).unwrap_or_else(|_| text.lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').map(str::to_owned).collect()).collect())
+}
+
 /// The words that open `start`'s window.
 fn words(start: &Start) -> Vec<String> {
     match start {
@@ -685,8 +691,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         Claim::App(listener) => listener,
     };
     log_to_file();
-    let reopen: Vec<Vec<String>> =
-        std::env::var(REOPEN).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').map(str::to_owned).collect()).collect();
+    let reopen = reopened(&std::env::var(REOPEN).unwrap_or_default());
     // Safety: no other thread has started yet.
     unsafe { std::env::remove_var(REOPEN) };
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
@@ -758,6 +763,14 @@ mod tests {
         assert_eq!(run("/x/a.tcsh"), ["tcsh", "/x/a.tcsh"]);
         assert_eq!(run("/x/a.sh"), ["sh", "/x/a.sh"]);
         assert_eq!(run("/x/a.command"), ["sh", "/x/a.command"]);
+    }
+
+    #[test]
+    fn the_windows_to_open_again_are_json_and_the_old_form_is_still_read() {
+        let windows = vec![vec!["restore".to_owned(), "bsp".into(), "pane".into(), "a\tb\nc".into()], vec!["attach".into(), "x".into()]];
+        assert_eq!(reopened(&serde_json::to_string(&windows).unwrap()), windows, "a name with a tab and a newline");
+        assert_eq!(reopened("attach\tx\npick\n"), [vec!["attach".to_owned(), "x".into()], vec!["pick".into()]]);
+        assert!(reopened("").is_empty());
     }
 
     #[test]

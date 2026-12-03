@@ -30,13 +30,15 @@ mod scrolling;
 mod select;
 mod session;
 mod sidebar;
+mod split;
 #[cfg(test)]
 mod tests;
 mod touch;
 
 pub use link::{Connector, Daemon, LinkId, LinkKind};
 use link::{Link, Links};
-use pane::{History, OutputTo, Pane, PaneId, Place};
+use pane::{CwdFor, History, OutputTo, Pane, PaneId, Place};
+use split::{Placement, Told};
 
 const FONT_STEP: f32 = 1.0;
 const MAX_ZOOM: f32 = 4.0;
@@ -122,6 +124,9 @@ pub enum Effect {
     },
     /// Where the cursor is (logical x, y, width, height), for the input method's candidates.
     ImeCursor((i32, i32, i32, i32)),
+    /// The input method drops what it composes: the view took it as typed, into the pane that
+    /// had the keys.
+    DiscardComposing,
     /// The title bar was pressed: the window moves with the pointer.
     MoveWindow,
     /// Another window: `subline-terminal ARGS`, in `cwd`.
@@ -249,7 +254,23 @@ pub struct View {
     panes: HashMap<PaneId, Pane>,
     tree: panes::Layout<PaneId>,
     focus: PaneId,
+    /// The panes by when they last had the keys, the latest first.
+    recent: Vec<PaneId>,
+    /// The focused pane alone over the terminal area: kept from a layout restored, and handed on
+    /// with it.
+    zoomed: bool,
+    /// The number the next pane takes.
+    next_pane: u32,
     start: Option<Start>,
+    /// The panes to show again once the sessions are known (`Start::Restore`).
+    restoring: Option<proto::Layout>,
+    /// What the window's line says for a while: a refusal, or what a change to the panes did.
+    told: Option<Told>,
+    /// The sessions this window asked the daemon to end, by id: their going from the list is
+    /// not another's doing.
+    ending: Vec<u64>,
+    /// Where the hints shown once are written down.
+    state_file: PathBuf,
     /// Logical pixels: the one the font keys change.
     font_size: f32,
     /// The settings file's size and time, to see it change.
@@ -348,7 +369,14 @@ impl View {
             panes: HashMap::from([(focus, pane)]),
             tree: panes::Layout::new(mode, focus),
             focus,
+            recent: vec![focus],
+            zoomed: false,
+            next_pane: focus.0 + 1,
             start: Some(start),
+            restoring: None,
+            told: None,
+            ending: Vec::new(),
+            state_file: config::state_path(),
             font_size,
             window_title: String::new(),
             frames: 0,
@@ -461,6 +489,7 @@ impl View {
     pub fn tick(&mut self) {
         self.reload();
         self.ask_browse();
+        self.told_lapsed();
         for id in self.tree.panes() {
             let place = self.place_of(id);
             if let Some(pane) = self.panes.get_mut(&id) {
@@ -529,6 +558,7 @@ enum Target {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum TopButton {
     Sidebar,
+    Split,
     History,
     Find,
     More,
@@ -539,6 +569,7 @@ impl TopButton {
     fn icon(self) -> char {
         match self {
             Self::Sidebar => crate::boxes::SIDEBAR,
+            Self::Split => crate::boxes::SPLIT,
             Self::History => crate::boxes::HISTORY,
             Self::Find => crate::boxes::FIND,
             Self::More => crate::boxes::PALETTE,
@@ -550,6 +581,7 @@ impl TopButton {
     fn name(self) -> &'static str {
         match self {
             Self::Sidebar => "sidebar",
+            Self::Split => "split",
             Self::History => "history",
             Self::Find => "find",
             Self::More => "palette",
@@ -560,6 +592,7 @@ impl TopButton {
     fn action(self) -> bindings::Action {
         match self {
             Self::Sidebar => bindings::Action::Sidebar,
+            Self::Split => bindings::Action::Split,
             Self::History => bindings::Action::History,
             Self::Find => bindings::Action::Find,
             Self::More => bindings::Action::Palette,
@@ -581,6 +614,8 @@ enum Line {
     Find,
     /// The list's refusals, questions and a name being typed.
     List,
+    /// What the window says for a while (`View::told`).
+    Told,
     Browse,
     ListKeys,
     Ended,
@@ -848,14 +883,10 @@ impl View {
                 Start::New(name) => Some(Request::New { name, size, cwd }),
                 Start::Attach(name) => Some(Request::Attach { name, size }),
                 Start::Run { name, command } => Some(Request::Run { name, size, cwd, command }),
-                // Only the focused pane's session: the other panes are not opened again yet.
+                // The panes whose sessions are still there, once the sessions are known.
                 Start::Restore(saved) => {
-                    let mut names = Vec::new();
-                    let restored = panes::Layout::from_proto(&saved, |name| {
-                        names.push(name.to_owned());
-                        Some(names.len() - 1)
-                    });
-                    restored.map(|r| Request::Attach { name: names.swap_remove(r.focus), size })
+                    self.restoring = Some(saved);
+                    None
                 }
             };
             let (pane, shared) = self.parts();

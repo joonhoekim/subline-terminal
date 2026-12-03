@@ -31,19 +31,21 @@ impl View {
     fn window_notice(&mut self, notice: Notice) {
         match notice {
             Notice::Sessions(sessions) => {
-                self.list.set_sessions(sessions.clone());
+                self.sessions_went(&sessions);
                 if !self.side_focus {
                     self.list.choose_current();
                 }
                 if let Some(picker) = &mut self.picker {
                     picker.set_sessions(sessions);
                 }
-                if std::mem::take(&mut self.starting) {
+                if let Some(saved) = self.restoring.take() {
+                    self.restore(saved);
+                } else if std::mem::take(&mut self.starting) {
                     self.go_recent(None);
                 }
                 self.changed();
             }
-            Notice::Error(err) => self.refused(err),
+            Notice::Error(err) => self.refused(err, self.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::Redrawn(done) => {
                 if let Some(picker) = &mut self.picker {
@@ -74,18 +76,17 @@ impl View {
         }
         match notice {
             Notice::Attached { name } => {
-                if let Some(current) = self.picker.as_mut().and_then(|p| p.current.as_mut()) {
-                    current.clone_from(&name);
+                if id == self.focus {
+                    if let Some(current) = self.picker.as_mut().and_then(|p| p.current.as_mut()) {
+                        current.clone_from(&name);
+                    }
+                    self.list.side_follow();
+                    self.browse = None;
                 }
-                self.list.current = Some(name.clone());
-                self.list.side_follow();
-                if !self.side_focus {
-                    self.list.choose_current();
-                }
-                self.browse = None;
                 if let Some(pane) = self.panes.get_mut(&id) {
-                    (pane.ended, pane.name) = (None, name);
+                    (pane.ended, pane.gone, pane.name) = (None, false, name);
                 }
+                self.sync_list();
                 self.set_title();
             }
             Notice::Title(title) => {
@@ -97,14 +98,20 @@ impl View {
             // The session shown ended: its last screen stays under a bar until another is
             // chosen or it is cleared away.
             Notice::Exited { code } => {
-                self.panes.get_mut(&id).expect("held above").ended = Some(code);
+                let pane = self.panes.get_mut(&id).expect("held above");
+                pane.ended = Some(code);
+                if pane.gone {
+                    return self.cleared(id);
+                }
                 self.changed();
             }
-            Notice::Error(err) => self.refused(err),
+            // A pane whose session never came (gone, or a name taken) closes, and says why.
+            Notice::Error(err) if self.panes.len() > 1 && self.panes[&id].screen.is_none() => self.close_pane(id, Some((err, Tone::Alarm))),
+            Notice::Error(err) => self.refused(err, id),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
-            Notice::Cwd(cwd) => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd: cwd.filter(|d| d.is_dir()) }),
-            Notice::Notify { title, body } => self.notify(title, body),
-            Notice::Bell => self.notify(String::new(), lang::t().bell.into()),
+            Notice::Cwd(cwd) => self.cwd_came(id, cwd),
+            Notice::Notify { title, body } => self.notify(id, title, body),
+            Notice::Bell => self.notify(id, String::new(), lang::t().bell.into()),
             notice => {
                 let place = self.place_of(id);
                 let (pane, shared) = (self.panes.get_mut(&id).expect("held above"), &mut self.shared);
@@ -114,8 +121,8 @@ impl View {
     }
 
     /// A request refused: told on the list while choosing (a name taken), else said; a window
-    /// whose session never came closes.
-    fn refused(&mut self, err: String) {
+    /// whose pane `of` never showed its session closes.
+    fn refused(&mut self, err: String, of: PaneId) {
         if self.picker.is_none() && self.side_focus {
             self.list.error(err);
             self.changed();
@@ -124,7 +131,7 @@ impl View {
             self.changed();
         } else {
             eprintln!("subline-terminal: {err}");
-            if self.pane().screen.is_none() {
+            if self.panes.get(&of).is_some_and(|p| p.screen.is_none()) {
                 self.exit = true;
             }
         }
@@ -179,21 +186,31 @@ impl View {
             }
             // The list over the session shown, its own chosen: back to it as it was.
             picker::Choice::Attach(name) if current.as_ref() == Some(&name) => self.picker = None,
+            // Another pane shows it: the keys go there.
+            picker::Choice::Attach(name) if self.shown_beside(&name) => {
+                self.picker = None;
+                self.open_beside(name);
+            }
             picker::Choice::Attach(name) => {
                 self.picker = None;
                 let to = name.clone();
                 self.show_session(Some(&to), Request::Attach { name, size });
             }
             picker::Choice::Open(name) => {
-                self.shared.out.push(Effect::NewWindow { args: vec!["attach".into(), name], cwd: None });
+                let args = self.open_args(&name);
+                self.shared.out.push(Effect::NewWindow { args, cwd: None });
                 if current.is_some() {
                     self.picker = None;
                 }
             }
-            picker::Choice::Kill(name) => self.window.send(&Request::Kill { name }),
+            picker::Choice::Beside(name) => {
+                self.picker = None;
+                self.open_beside(name);
+            }
+            picker::Choice::Kill(name) => self.kill(name),
             picker::Choice::KillAll(names) => {
                 for name in names {
-                    self.window.send(&Request::Kill { name });
+                    self.kill(name);
                 }
             }
             picker::Choice::Rename { from, to } => self.window.send(&Request::Rename { from, to }),
@@ -273,15 +290,6 @@ impl View {
         self.reconnect();
     }
 
-    /// What `subline-terminal` is given to show this window again: its session, or the picker.
-    pub fn reopen_args(&self) -> Vec<String> {
-        let name = &self.pane().name;
-        match name.is_empty() {
-            true => vec!["pick".to_owned()],
-            false => vec!["attach".to_owned(), name.clone()],
-        }
-    }
-
     /// The folder new sessions start in: this one's own when it was given one, else the
     /// program's.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -341,15 +349,6 @@ impl View {
     fn gone(&mut self, err: std::io::Error) {
         eprintln!("subline-terminal: the daemon went away: {err}");
         self.exit = true;
-    }
-
-    /// A desktop notification for what the program asked, while the window is not looked at.
-    fn notify(&mut self, title: String, body: String) {
-        if self.focused {
-            return;
-        }
-        let title = if title.is_empty() { self.pane().name.clone() } else { title };
-        self.shared.out.push(Effect::Notify { title, body });
     }
 
     /// The window's colours to every pane's session.

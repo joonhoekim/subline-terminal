@@ -74,7 +74,7 @@ impl View {
         match choice {
             Choice::Close => self.side_unfocus(),
             Choice::Attach(name) if name == self.pane().name => self.side_unfocus(),
-            c @ (Choice::Attach(_) | Choice::New(_) | Choice::Open(_)) => {
+            c @ (Choice::Attach(_) | Choice::New(_) | Choice::Open(_) | Choice::Beside(_)) => {
                 self.side_unfocus();
                 self.choose(c);
             }
@@ -86,9 +86,9 @@ impl View {
     }
 
     /// While the list has the keys, the session chosen on it is looked at, not attached, until
-    /// it is taken up or the keys go back.
+    /// it is taken up or the keys go back; one a pane shows is not (its pane is marked instead).
     pub(super) fn follow_browse(&mut self) {
-        let chosen = self.list.chosen_name().filter(|n| self.side_focus && *n != self.pane().name);
+        let chosen = self.list.chosen_name().filter(|n| self.side_focus && self.pane_showing(n).is_none());
         if chosen.as_ref() == self.browse.as_ref().map(|(n, _)| n) {
             return;
         }
@@ -112,7 +112,9 @@ impl View {
         let m = self.modifiers;
         match action {
             Some(Action::Sidebar) => self.toggle_expanded(),
-            Some(Action::Sessions | Action::PickSession) => {}
+            Some(Action::Sessions | Action::PickSession | Action::FocusLeft | Action::FocusUp | Action::FocusDown) => {}
+            // The sidebar is no pane: right of it are the panes, the one that had the keys last.
+            Some(Action::FocusRight) => self.side_unfocus(),
             Some(Action::EndSession) => {
                 self.list.side_follow();
                 match self.list.end() {
@@ -129,6 +131,7 @@ impl View {
                 action @ (Action::OpenConfig
                 | Action::NewWindow
                 | Action::CloseWindow
+                | Action::ClosePane
                 | Action::Paste
                 | Action::FontBigger
                 | Action::FontSmaller
@@ -190,16 +193,17 @@ impl View {
         });
     }
 
-    /// The session shown, ended, cleared away: another comes in its place.
+    /// The focused pane's session, ended, cleared away: the pane closes, or alone shows another.
     pub(super) fn dismiss(&mut self) {
         let name = self.pane().name.clone();
-        self.window.send(&Request::Kill { name: name.clone() });
-        self.go_recent(Some(&name));
+        self.kill(name);
+        self.cleared(self.focus);
     }
 
-    /// The sessions running, in the list's order: another by `by` from the one shown.
+    /// The sessions running that no other pane shows, in the list's order: another by `by` from
+    /// the one shown.
     pub(super) fn step_session(&mut self, by: isize) {
-        let running = self.list.running();
+        let running: Vec<String> = self.list.running().into_iter().filter(|n| !self.shown_beside(n)).collect();
         if running.is_empty() {
             return;
         }

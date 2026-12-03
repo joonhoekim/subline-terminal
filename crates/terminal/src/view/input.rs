@@ -91,7 +91,14 @@ impl View {
     /// it: the window keeps the others for the system.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn takes_key(&self, sym: Keysym, m: &Modifiers) -> bool {
-        self.picker.as_ref().is_some_and(picker::Picker::recording) || self.shared.config.keys.action(sym, m).is_some()
+        self.picker.as_ref().is_some_and(picker::Picker::recording) || self.shared.config.keys.action(sym, m).is_some_and(|a| self.takes(a))
+    }
+
+    /// Whether the terminal does `action` here: the keys between panes only in a split window,
+    /// and `focus-right` while the list has the keys, to give them back.
+    fn takes(&self, action: bindings::Action) -> bool {
+        let back = action == bindings::Action::FocusRight && self.side_focus && self.side_shown() > 0;
+        !action.of_panes() || self.panes.len() > 1 || back
     }
 
     /// A key on the overlay: the terminal's keys that make sense over it, the overlay's own
@@ -107,7 +114,15 @@ impl View {
                     picker.show(picker::Tab::Sessions);
                 }
             }
-            Some(action @ (Action::NewWindow | Action::CloseWindow | Action::Paste | Action::FontBigger | Action::FontSmaller | Action::FontReset)) => {
+            Some(
+                action @ (Action::NewWindow
+                | Action::CloseWindow
+                | Action::ClosePane
+                | Action::Paste
+                | Action::FontBigger
+                | Action::FontSmaller
+                | Action::FontReset),
+            ) => {
                 self.perform(action);
             }
             _ => {
@@ -126,6 +141,7 @@ impl View {
         use bindings::Action;
         let alt_screen = self.pane().screen.as_ref().is_some_and(|s| s.modes.alt_screen);
         match action {
+            _ if !self.takes(action) => return false,
             Action::Copy => {
                 let (pane, shared) = self.parts();
                 pane.copy_selection(shared);
@@ -135,7 +151,21 @@ impl View {
             Action::FontSmaller => self.set_font_size(self.font_size - FONT_STEP),
             Action::FontReset => self.set_font_size(self.shared.config.size),
             // In the session's folder, once the daemon tells it.
-            Action::NewWindow => self.pane_mut().send(Request::Cwd),
+            Action::NewWindow => self.pane_mut().ask_cwd(CwdFor::NewWindow),
+            Action::Split => self.split(Placement::Mode),
+            Action::SplitRight => self.split(Placement::Side(panes::Side::Right)),
+            Action::SplitDown => self.split(Placement::Side(panes::Side::Bottom)),
+            Action::FocusLeft => self.focus_toward(panes::Side::Left),
+            Action::FocusRight => self.focus_toward(panes::Side::Right),
+            Action::FocusUp => self.focus_toward(panes::Side::Top),
+            Action::FocusDown => self.focus_toward(panes::Side::Bottom),
+            Action::NextPane => self.focus_pane(self.tree.next(self.focus)),
+            Action::PreviousPane => self.focus_pane(self.tree.previous(self.focus)),
+            Action::PromotePane => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
+            Action::EqualizePanes => self.rearrange(|tree, _, room, master| tree.equalize(room, master)),
+            Action::RetilePanes => self.rearrange(|tree, _, room, master| tree.retile(room, master)),
+            Action::ClosePane => self.close_focused(),
+            Action::PaneToWindow => self.pane_to_window(),
             Action::Palette => self.open_palette(),
             Action::History => self.open_history(),
             Action::Find => {
@@ -192,7 +222,7 @@ impl View {
             }
             Action::LastSession => {
                 let pane = self.pane();
-                if let Some(name) = pane.last.clone().filter(|n| *n != pane.name && self.list.running().contains(n)) {
+                if let Some(name) = pane.last.clone().filter(|n| *n != pane.name && self.list.running().contains(n) && !self.shown_beside(n)) {
                     self.choose(picker::Choice::Attach(name));
                 }
             }
@@ -302,10 +332,7 @@ impl View {
     pub fn focus(&mut self, on: bool) {
         self.focused = on;
         self.blink_on = true;
-        let pane = self.pane_mut();
-        if !pane.name.is_empty() {
-            pane.send(Request::Focus(on));
-        }
+        self.pane_mut().tell_focus(on);
         self.changed();
     }
 

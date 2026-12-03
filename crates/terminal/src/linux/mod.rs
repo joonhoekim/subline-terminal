@@ -135,6 +135,7 @@ impl App {
             Effect::Open(target) => spawn(std::process::Command::new("xdg-open").arg(target)),
             Effect::Notify { title, body } => spawn(std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body])),
             Effect::ImeCursor(rect) => self.ime.set_cursor(rect),
+            Effect::DiscardComposing => self.ime.discard(),
             Effect::MoveWindow => {
                 if let Some(seat) = &self.seat {
                     self.window.move_(seat, self.serial);

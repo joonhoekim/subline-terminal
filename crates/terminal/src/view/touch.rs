@@ -171,6 +171,12 @@ impl View {
                 return;
             }
             self.last_tap = Some(now);
+            // A tap on another pane only gives it the keys.
+            if let Some(id) =
+                self.pane_at(finger.start).filter(|id| *id != self.focus && self.picker.is_none() && !self.side_focus && self.side_cell(finger.start).is_none())
+            {
+                return self.focus_pane(id);
+            }
             if self.picker.is_none()
                 && self.side_cell(finger.start).is_none()
                 && self.badge_at(finger.start).is_none()

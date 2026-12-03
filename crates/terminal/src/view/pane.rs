@@ -2,11 +2,11 @@
 //! session attached (its notices, input, scrolling, finding, selecting) is the pane's; the window
 //! hands each method what all its panes share, and where the pane is.
 
-use std::time::Instant;
+use std::{collections::VecDeque, time::Instant};
 
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
-use super::{Shared, link::Link, select};
+use super::{Shared, link::Link, select, split::Placement};
 use crate::{find, links, panes::Rect, picture, scroll, selection};
 
 /// A pane's number in its window.
@@ -39,6 +39,13 @@ pub(super) enum OutputTo {
     ClipboardUnder(String),
     /// A file, opened in `open.file`'s program.
     File,
+}
+
+/// What a folder the daemon tells (`Cwd`) is for: a new window there, or a new pane.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum CwdFor {
+    NewWindow,
+    Split(Placement),
 }
 
 /// The commands typed in the session as shown over its right side: the newest first, as the
@@ -105,8 +112,13 @@ pub(super) struct Pane {
     pub(super) history: Option<History>,
     /// The session shown ended, with this code: its last screen stays under a bar.
     pub(super) ended: Option<Option<i32>>,
+    /// The session went from the list by another's doing before it told the pane it ended:
+    /// once it does, the pane goes on as when it is cleared away.
+    pub(super) gone: bool,
     /// Where the command output asked for goes when it comes.
     pub(super) output_to: OutputTo,
+    /// What the folders asked for are for, in the order asked.
+    pub(super) cwd_for: VecDeque<CwdFor>,
     /// The whole history was asked for, to be opened as a file.
     pub(super) scrollback_asked: bool,
     /// Text of many lines waiting to be pasted, asked about along the bottom.
@@ -155,7 +167,9 @@ impl Pane {
             find: None,
             history: None,
             ended: None,
+            gone: false,
             output_to: OutputTo::Clipboard,
+            cwd_for: VecDeque::new(),
             scrollback_asked: false,
             pending_paste: None,
             link_under: None,
@@ -167,6 +181,20 @@ impl Pane {
 
     pub(super) fn send(&mut self, request: Request) {
         self.link.send(&request);
+    }
+
+    /// The session's folder asked for, for `what`.
+    pub(super) fn ask_cwd(&mut self, what: CwdFor) {
+        self.cwd_for.push_back(what);
+        self.send(Request::Cwd);
+    }
+
+    /// Whether the pane has the keys, told to the daemon once a session was asked for: it tells
+    /// the program (mode 1004), and the pane with them sets the session's size.
+    pub(super) fn tell_focus(&mut self, on: bool) {
+        if !self.name.is_empty() || self.sent.is_some() {
+            self.send(Request::Focus(on));
+        }
     }
 
     /// What the session hears of the pane once it is attached: the window's colours, and how it
@@ -209,6 +237,8 @@ impl Pane {
     /// On a new connection (to the new daemon), the session shown attached again at `size`.
     pub(super) fn connected(&mut self, link: Link, size: Size, shared: &Shared, overlaid: bool) {
         self.link = link;
+        // What was asked of the daemon gone is not answered.
+        self.cwd_for.clear();
         self.pictures = picture::Pictures::default();
         self.sent = Some(size);
         self.offset = 0;

@@ -338,6 +338,11 @@ pub fn path() -> PathBuf {
     config.join("subline-terminal").join("config.toml")
 }
 
+/// What the window keeps of its own beside the settings: hints it has shown once.
+pub fn state_path() -> PathBuf {
+    path().with_file_name("state.toml")
+}
+
 pub fn hex(s: &str) -> Option<Rgb> {
     hex_bytes(s).map(|c| c.map(|v| v as f32 / 255.0))
 }

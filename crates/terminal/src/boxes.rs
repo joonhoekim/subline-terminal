@@ -246,6 +246,7 @@ pub const HISTORY: char = '\u{10fff1}';
 pub const FIND: char = '\u{10fff2}';
 pub const PALETTE: char = '\u{10fff3}';
 pub const CLOSE: char = '\u{10fff4}';
+pub const SPLIT: char = '\u{10fff5}';
 
 /// A stroke of an icon, in the icon's box from 0 to 1.
 enum Stroke {
@@ -267,6 +268,7 @@ pub fn icon(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>> {
         FIND => &[Ring((0.42, 0.42), 0.4), Line((0.72, 0.72), (1.0, 1.0))],
         PALETTE => &[Line((0.08, 0.22), (0.42, 0.5)), Line((0.42, 0.5), (0.08, 0.78)), Line((0.56, 0.84), (0.96, 0.84))],
         CLOSE => &[Line((0.12, 0.12), (0.88, 0.88)), Line((0.88, 0.12), (0.12, 0.88))],
+        SPLIT => &[Frame((0.0, 0.1), (1.0, 0.9), 0.14), Line((0.5, 0.1), (0.5, 0.9))],
         _ => return None,
     };
     let side = w.min(h);
@@ -380,7 +382,7 @@ mod tests {
     fn icons_stay_in_their_button_and_are_only_icons() {
         for side in [30.0, 45.0, 60.0] {
             let button = (100.0, 4.0, side, side);
-            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE] {
+            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE, SPLIT] {
                 let s = icon(c, button).unwrap();
                 assert!(!s.is_empty());
                 let b = bounds(&s);

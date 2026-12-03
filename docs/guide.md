@@ -193,10 +193,40 @@ Windows에서 알아 둘 것:
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal upgrade` |
 
 - 이름을 주지 않으면 만든 시각으로 짓는다. `run`의 세션은 프로그램 파일 이름으로 짓는다(겹치면 `-1`, `-2`).
-- 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
+- pane이나 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도. pane이 하나면 창이 닫힌다) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
 - 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 끝난 세션은 치울 때까지 목록에 남는다.
 - 같은 세션을 두 창이 볼 수 있다. 세션 크기는 마지막으로 입력했거나 포커스를 받은 창을 따른다.
 - 세션 안에는 `SUBLINE_TERMINAL_SESSION`(만들 때의 세션 이름)과 `SUBLINE_TERMINAL_ID`(세션 번호, 이름을 바꿔도 그대로)가 있다.
+
+### pane
+
+창 하나를 pane 여럿으로 나눠 세션을 나란히 본다. pane마다 세션 하나를 보이고, 키는 포커스를 가진 pane에 간다.
+
+| 키 (기본값) | `[keys]`의 이름 | 하는 일 |
+| --- | --- | --- |
+| Ctrl+Shift+D | `split` | 새 pane, 새 세션(지금 세션의 폴더에서). 자리는 배치(`panes.layout`)가 정한다 |
+| (없음, macOS Cmd+D·Cmd+Shift+D) | `split-right`, `split-down` | 오른쪽·아래에 나누기 |
+| Ctrl+Shift+←→↑↓ | `focus-left` 등 | 그쪽의 pane으로. 여럿이면 마지막에 포커스를 가졌던 것 |
+| Ctrl+Shift+] · [ (macOS Cmd+] · [도) | `next-pane`, `previous-pane` | 다음·이전 pane |
+| Ctrl+Shift+M | `promote-pane` | 포커스의 pane을 master 자리로 (master stack에서) |
+| Ctrl+Shift+W (macOS Cmd+W도) | `close-pane` | pane 닫기. 세션은 목록에 남는다. 마지막 pane이면 창이 닫힌다 |
+| (없음) | `equalize-panes`, `retile-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, pane의 세션을 새 창으로, 창 닫기 |
+
+- pane의 키(←→↑↓, ] [, M)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 처음 나눌 때 창 아래 줄이 한 번 알려 준다.
+- 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
+- 나눌 자리가 모자라면(pane마다 20칸 × 5행) 열지 않고 창 아래 줄에 말한다.
+- 사이드바는 창의 pane들이 보이는 세션에 표시를 한다. 그런 세션을 고르면 그 pane으로 포커스가 간다. Ctrl+Tab과 최근 세션 고르기는 그 세션들을 건너뛴다. 사이드바의 세션 메뉴와 command palette의 [옆에 열기], 목록의 Ctrl+Enter(`list-open-beside`)는 그 세션을 새 pane에 연다.
+- 포커스가 없는 pane에서 벨이나 알림이 오면 그 pane의 머리에 `!`를 단다. 창에 포커스가 없을 때는 알림을 띄운다.
+- 다른 곳에서 목록에서 지운 세션의 pane은 닫힌다(pane이 하나면 최근 세션으로 간다).
+- 창이 핫 리스타트하면 pane과 배치를 그대로 연다. 그사이 없어진 세션의 pane은 빠진다.
+- 배치는 command palette의 [배치: master stack], [배치: BSP]로 바꾼다. 설정은 `[panes]`에:
+
+```toml
+[panes]
+layout = "master-stack"   # 또는 "bsp": 포커스의 pane을 긴 쪽으로 반 나눈다
+master = 0.667            # master stack에서 master의 너비
+dim = 0.3                 # 포커스가 없는 pane을 흐리게, 0이면 그대로
+```
 
 ### 사이드바
 
@@ -215,7 +245,7 @@ Windows에서 알아 둘 것:
 
 - 목록은 돌고 있는 세션 먼저, 만든 순서다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
 - 세션의 둘째 줄은 프로그램이 알린 상태로 시작한다: `▸` busy, `?` waiting, `✓` done, `✕` error. 그 뒤는 알린 메모, 없으면 제목이다.
-- 목록에서 ^D는 한 번 묻고, 한 번 더 누르면 이 창의 세션 말고 모두 끝낸다.
+- 목록에서 ^D는 한 번 묻고, 한 번 더 누르면 이 창의 pane들이 보이는 세션 말고 모두 끝낸다.
 
 목록·설정·명령 기록·찾기가 키를 가진 동안의 키도 `[keys]`에서 바꾸고 끈다. 화면의 안내는 지금 걸린 키를 보인다.
 
@@ -224,8 +254,9 @@ Windows에서 알아 둘 것:
 | 목록 | `list-new` | Ctrl+N | 새 세션 (찾던 말이 이름) |
 | 목록 | `list-rename` | Ctrl+R | 고른 세션 이름 바꾸기 |
 | 목록 | `list-end` | Ctrl+X, Delete | 고른 세션 끝내기 (두 번), 끝난 세션은 치우기 |
-| 목록 | `list-end-others` | Ctrl+D | 이 창의 세션 말고 모두 끝내기 (두 번) |
+| 목록 | `list-end-others` | Ctrl+D | 이 창의 pane들이 보이는 세션 말고 모두 끝내기 (두 번) |
 | 목록 | `list-open-window` | Shift+Enter | 고른 세션을 새 창에 |
+| 목록 | `list-open-beside` | Ctrl+Enter | 고른 세션을 새 pane에 |
 | 설정 | `settings-default` | Delete | 기본값으로 |
 | 설정 | `settings-off` | Ctrl+X | 고른 키 끄기 |
 | 설정 | `settings-preview` | Ctrl+P | 색 테마 목록의 미리보기 켜고 끄기 |
@@ -479,7 +510,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
 ### 없는 것
 
-- 창 나누기(pane)와 터미널 안의 탭은 두지 않는다(설계에서 확정). 오른쪽에 보이는 세션은 늘 하나이고, 여러 세션을 나란히 보려면 창을 여러 개 연다. 배치는 창 관리자의 일이다.
+- 터미널 안의 탭은 두지 않는다. 세션은 사이드바에서 고른다.
 - 다른 기계에서 붙기: 데몬은 같은 사용자의 로컬 유닉스 소켓만 받는다. SSH 너머에서는 붙지 못한다(같은 기계의 다른 터미널 안에서는 `attach --here`).
 - 레이아웃 파일, 플러그인, 스크립트용 명령 체계(tmux의 명령 언어·훅, zellij의 KDL 레이아웃·WASM 플러그인)는 없다. CLI는 위의 표에 있는 것이 전부다.
 - 재부팅 뒤 세션 되살리기(tmux-resurrect, zellij의 session resurrection 같은 것)는 없다.

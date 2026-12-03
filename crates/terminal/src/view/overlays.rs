@@ -62,7 +62,7 @@ impl View {
         let n = h.commands.len();
         match (event.keysym, action) {
             (_, Some(Action::History)) | (Keysym::Escape, _) => self.pane_mut().history = None,
-            (_, Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow | Action::Palette))) => {
+            (_, Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow | Action::ClosePane | Action::Palette))) => {
                 self.perform(action);
             }
             // The newest is lowest: Up goes to older ones.
@@ -258,7 +258,7 @@ impl View {
     /// A key while the palette is up: the keys that change the window go on doing so.
     pub(super) fn palette_key(&mut self, event: &Key, action: Option<bindings::Action>) {
         use bindings::Action;
-        if let Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow)) = action {
+        if let Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow | Action::ClosePane)) = action {
             self.perform(action);
             return;
         }
@@ -282,7 +282,9 @@ impl View {
                     Entry::Action(action) => {
                         self.perform(action);
                     }
+                    Entry::Layout(mode) => self.rearrange(|tree, _, room, master| tree.set_mode(mode, room, master)),
                     Entry::Session(name) => self.choose(picker::Choice::Attach(name)),
+                    Entry::Beside(name) => self.open_beside(name),
                     Entry::Setting(key) => {
                         self.open_settings();
                         if let Some(page) = &mut self.picker {

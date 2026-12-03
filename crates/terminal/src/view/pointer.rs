@@ -80,26 +80,40 @@ impl View {
         }
     }
 
-    /// The menu at a surface point: the link there, the selection, and what is always there.
+    /// The menu at a surface point: the link there, the selection, what is always there, and
+    /// the panes' (the master, closing) when there are more than one.
     pub(super) fn show_menu(&mut self, at: (f64, f64), link: Option<links::Link>) {
         let mut items: Vec<menu::Item> = link.map(menu::Item::OpenLink).into_iter().collect();
         let pane = self.pane();
         if pane.selection.zip(pane.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
             items.push(menu::Item::Copy);
         }
-        items.extend([menu::Item::Paste, menu::Item::NewWindow]);
+        items.extend([menu::Item::Paste, menu::Item::NewWindow, menu::Item::Split, menu::Item::SplitRight, menu::Item::SplitDown]);
+        if self.panes.len() > 1 {
+            items.extend(self.tree.master().map(|_| menu::Item::Promote));
+            items.push(menu::Item::ClosePane);
+        }
         self.menu_over(at, items);
     }
 
-    /// The menu of the session at `at` in the sidebar, when there is one: renaming it, and
-    /// ending it while it runs or taking it off the list once it ended.
+    /// The menu of the session at `at` in the sidebar, when there is one: renaming it, ending it
+    /// while it runs or taking it off the list once it ended, and showing it beside the focused
+    /// pane while it runs.
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
         let Some((row, col)) = self.side_cell(at) else { return false };
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
         let Some(s) = self.list.side_session_at(row, col, cols, rows) else { return false };
         let name = s.name.clone();
-        let last = if s.ended.is_some() { menu::Item::RemoveSession(name.clone()) } else { menu::Item::EndSession(name.clone()) };
-        self.menu_over(at, vec![menu::Item::RenameSession(name), last]);
+        let mut items = vec![menu::Item::RenameSession(name.clone())];
+        if s.ended.is_some() {
+            items.push(menu::Item::RemoveSession(name));
+        } else {
+            items.push(menu::Item::EndSession(name.clone()));
+            if name != self.pane().name {
+                items.push(menu::Item::OpenBeside(name));
+            }
+        }
+        self.menu_over(at, items);
         true
     }
 
@@ -132,7 +146,13 @@ impl View {
                 pane.copy_selection(shared);
             }
             Some(menu::Item::Paste) => self.paste_clipboard(),
-            Some(menu::Item::NewWindow) => self.pane_mut().send(Request::Cwd),
+            Some(menu::Item::NewWindow) => self.pane_mut().ask_cwd(CwdFor::NewWindow),
+            Some(menu::Item::Split) => self.split(Placement::Mode),
+            Some(menu::Item::SplitRight) => self.split(Placement::Side(panes::Side::Right)),
+            Some(menu::Item::SplitDown) => self.split(Placement::Side(panes::Side::Bottom)),
+            Some(menu::Item::Promote) => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
+            Some(menu::Item::ClosePane) => self.close_focused(),
+            Some(menu::Item::OpenBeside(name)) => self.open_beside(name),
             Some(menu::Item::RenameSession(name)) => {
                 self.side_focus();
                 self.list.rename(&name);
@@ -392,6 +412,11 @@ impl View {
         // The first press while the list has the keys only gives them back.
         if self.side_focus && self.picker.is_none() {
             self.side_unfocus();
+            return;
+        }
+        // A press on another pane only gives it the keys: the program there hears nothing of it.
+        if let Some(id) = self.pane_at(position).filter(|id| *id != self.focus && self.picker.is_none()) {
+            self.focus_pane(id);
             return;
         }
         if self.picker.is_none() && b == mouse::Button::Left && self.context_press(position) {

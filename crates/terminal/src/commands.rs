@@ -12,7 +12,11 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 pub enum Entry {
     Action(Action),
+    /// The window's panes laid out in this mode.
+    Layout(crate::panes::Mode),
     Session(String),
+    /// A session shown in a new pane of the window.
+    Beside(String),
     Setting(&'static str),
     Theme(String),
 }
@@ -46,10 +50,21 @@ impl Commands {
         let actions = bindings::ACTIONS.iter().filter(|(a, ..)| !matches!(a, Action::GoTo(_) | Action::PickSession | Action::Palette)).map(|(a, name, ..)| {
             Item { entry: Entry::Action(*a), words: (t().action)(*a).to_owned(), side: keymap.short_of(*a).unwrap_or_default(), also: name }
         });
-        let sessions = sessions.iter().map(|s| Item { entry: Entry::Session(s.clone()), words: s.clone(), side: t().kind_session.into(), also: "" });
+        let layouts = [(crate::panes::Mode::MasterStack, "master stack"), (crate::panes::Mode::Bsp, "BSP")].into_iter().map(|(mode, name)| Item {
+            entry: Entry::Layout(mode),
+            words: (t().layout_named)(name),
+            side: t().kind_layout.into(),
+            also: mode.name(),
+        });
+        let sessions = sessions.iter().flat_map(|s| {
+            [
+                Item { entry: Entry::Session(s.clone()), words: s.clone(), side: t().kind_session.into(), also: "" },
+                Item { entry: Entry::Beside(s.clone()), words: s.clone(), side: t().open_beside.into(), also: "" },
+            ]
+        });
         let settings = config::KNOBS.iter().map(|k| Item { entry: Entry::Setting(k.key), words: k.key.to_owned(), side: t().kind_setting.into(), also: "" });
         let themes = themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "" });
-        Self { query: String::new(), items: actions.chain(sessions).chain(settings).chain(themes).collect(), selected: 0 }
+        Self { query: String::new(), items: actions.chain(layouts).chain(sessions).chain(settings).chain(themes).collect(), selected: 0 }
     }
 
     /// What the query finds, best first (in the list's order while it is empty), with the
@@ -131,6 +146,8 @@ mod tests {
         let all = c.found();
         assert_eq!(all[0].0.entry, Entry::Action(Action::Copy), "the actions first, in order");
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Session("build".into())));
+        assert!(all.iter().any(|(i, _)| i.entry == Entry::Beside("build".into())), "or beside");
+        assert!(all.iter().any(|(i, _)| i.entry == Entry::Layout(crate::panes::Mode::Bsp)));
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Setting("window.topbar")));
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Theme("nord".into())));
         c.typed("찾기");

@@ -374,6 +374,16 @@ impl TermView {
         self.ivars().borrow_mut().cursor = rect;
     }
 
+    /// The input method drops what it composes, the view having taken it as typed.
+    pub fn discard_composing(&self) {
+        let marked = std::mem::take(&mut self.ivars().borrow_mut().marked);
+        if !marked.is_empty()
+            && let Some(input) = self.inputContext()
+        {
+            input.discardMarkedText();
+        }
+    }
+
     /// An event's point in the view, logical pixels from the top left.
     fn at(&self, event: &NSEvent) -> (f64, f64) {
         let p = self.convertPoint_fromView(event.locationInWindow(), None);

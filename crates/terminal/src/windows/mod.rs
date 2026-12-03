@@ -185,6 +185,10 @@ impl App {
                 let s = |v: i32| (v as f64 * self.scale).round() as i32;
                 self.ime.set_cursor(self.hwnd, (s(x), s(y), s(w), s(h)));
             }
+            Effect::DiscardComposing => {
+                self.ime.preedit.clear();
+                ime::cancel(self.hwnd);
+            }
             Effect::MoveWindow => {
                 // Safety: the move is posted, to run in DefWindowProc once this is done.
                 unsafe {

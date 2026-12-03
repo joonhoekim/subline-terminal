@@ -26,6 +26,8 @@ pub enum Choice {
     Attach(String),
     /// A new window shows it.
     Open(String),
+    /// A new pane of this window shows it.
+    Beside(String),
     Kill(String),
     /// These sessions: every one but this window's, or those that ended.
     KillAll(Vec<String>),
@@ -55,8 +57,12 @@ pub enum Choice {
 #[derive(Default)]
 pub struct Picker {
     pub sessions: Vec<SessionInfo>,
-    /// The session this window shows, when the list is over it.
+    /// The session this window shows, when the list is over it: the focused pane's.
     pub current: Option<String>,
+    /// The sessions the window's other panes show, and those of them that rang or asked for
+    /// a notification while another pane had the keys.
+    pub shown: Vec<String>,
+    pub alerted: Vec<String>,
     query: String,
     /// Into the items shown (the sessions found, then a new one).
     selected: usize,
@@ -261,8 +267,9 @@ impl Picker {
         Some(Choice::New(name))
     }
 
-    /// The chosen item taken up: here, or in a new window.
-    fn take(&mut self, new_window: bool) -> Option<Choice> {
+    /// The chosen item taken up: here, in a new window (`Choice::Open`) or in a new pane
+    /// (`Choice::Beside`); a new session only here.
+    fn take(&mut self, how: fn(String) -> Choice) -> Option<Choice> {
         self.confirm = None;
         match self.chosen_item() {
             Item::New => self.new_session(),
@@ -271,7 +278,7 @@ impl Picker {
                 if s.ended.is_some() {
                     return None;
                 }
-                Some(if new_window { Choice::Open(s.name.clone()) } else { Choice::Attach(s.name.clone()) })
+                Some(how(s.name.clone()))
             }
         }
     }
@@ -287,8 +294,9 @@ impl Picker {
         None
     }
 
+    /// The sessions the window does not show.
     fn others(&self) -> Vec<String> {
-        self.sessions.iter().filter(|s| self.current.as_ref() != Some(&s.name)).map(|s| s.name.clone()).collect()
+        self.sessions.iter().filter(|s| self.current.as_ref() != Some(&s.name) && !self.shown.contains(&s.name)).map(|s| s.name.clone()).collect()
     }
 
     /// The end of every other session asked: the second ask ends them.
@@ -369,7 +377,7 @@ impl Picker {
                 None
             }
             Hit::Settings(h) => Self::settings_done(self.settings.as_mut()?.act(h)),
-            Hit::Item(i) if i == self.selected => self.take(shift),
+            Hit::Item(i) if i == self.selected => self.take(if shift { Choice::Open } else { Choice::Attach }),
             Hit::Item(i) => {
                 self.selected = i;
                 self.confirm = None;
@@ -472,7 +480,8 @@ impl Picker {
             }
             Some(Local::ListEnd) => return self.end(),
             Some(Local::ListEndOthers) => return self.end_others(),
-            Some(Local::ListOpenWindow) => return self.take(true),
+            Some(Local::ListOpenWindow) => return self.take(Choice::Open),
+            Some(Local::ListOpenBeside) => return self.take(Choice::Beside),
             _ => {}
         }
         match sym {
@@ -482,7 +491,7 @@ impl Picker {
             Keysym::Page_Down => self.selected = (self.selected + 5).min(last),
             Keysym::Home if self.query.is_empty() => self.selected = 0,
             Keysym::End if self.query.is_empty() => self.selected = last,
-            Keysym::Return | Keysym::KP_Enter => return self.take(false),
+            Keysym::Return | Keysym::KP_Enter => return self.take(Choice::Attach),
             Keysym::Escape if !self.query.is_empty() => {
                 self.query.clear();
                 self.selected = 0;
@@ -626,7 +635,7 @@ impl Picker {
         match what {
             Hit::Item(k) => {
                 self.selected = k;
-                self.take(shift)
+                self.take(if shift { Choice::Open } else { Choice::Attach })
             }
             Hit::Tab(Tab::Settings) => Some(Choice::Settings),
             Hit::Collapse => Some(Choice::Collapse),
@@ -745,11 +754,13 @@ impl Picker {
                 Item::Session(i) => {
                     let s = &self.sessions[i];
                     let here = self.current.as_ref() == Some(&s.name);
-                    if here {
-                        c.put(r, 0..end, "▌", ACCENT, bg, 0);
-                        c.put(r + 1, 0..end, "▌", ACCENT, bg, 0);
+                    let beside = !here && self.shown.contains(&s.name);
+                    if here || beside {
+                        let colour = if here { ACCENT } else { DIM };
+                        c.put(r, 0..end, "▌", colour, bg, 0);
+                        c.put(r + 1, 0..end, "▌", colour, bg, 0);
                     }
-                    let (dot, colour) = match (s.ended, here, s.attached) {
+                    let (dot, colour) = match (s.ended, here || beside, s.attached) {
                         (Some(_), ..) => ("✕", RED),
                         (None, true, _) => ("●", GREEN),
                         (None, false, 0) => ("○", Color::Foreground),
@@ -758,7 +769,7 @@ impl Picker {
                     c.put(r, 1..end, dot, colour, bg, 0);
                     let when = ago(s.active_ms);
                     // A bell, else output not seen, before the time.
-                    let mark = match (s.bell, s.unseen && !here) {
+                    let mark = match (s.bell || self.alerted.contains(&s.name), s.unseen && !here && !beside) {
                         (true, _) => Some(("!", YELLOW)),
                         (false, true) => Some(("•", ACCENT)),
                         _ => None,
@@ -1027,6 +1038,25 @@ mod tests {
         key(&mut p, Keysym::Down, None, false, false);
         assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None, "asked again after Down");
         assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillAll(vec!["old".into(), "build".into()])));
+    }
+
+    #[test]
+    fn the_sessions_other_panes_show_are_marked_and_not_ended_with_the_others() {
+        let mut p = picker();
+        p.shown = vec!["build".into()];
+        let rows = side(&p);
+        let row = |name: &str| rows.iter().find(|l| l.contains(&format!("● {name}")) || l.contains(&format!("✕ {name}"))).unwrap().clone();
+        assert!(row("main").starts_with('▌') && row("build").starts_with('▌'), "{rows:#?}");
+        assert!(!row("old").starts_with('▌'));
+        key(&mut p, Keysym::d, Some("\u{4}"), true, false);
+        assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillAll(vec!["old".into()])), "the one shown beside kept");
+    }
+
+    #[test]
+    fn ctrl_enter_opens_the_chosen_session_beside() {
+        let mut p = picker();
+        typing(&mut p, "bu");
+        assert_eq!(key(&mut p, Keysym::Return, Some("\r"), true, false), Some(Choice::Beside("build".into())));
     }
 
     #[test]

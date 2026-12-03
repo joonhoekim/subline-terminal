@@ -797,7 +797,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - 헤더(상태 기호, 이름, 메모나 제목, 닫기 단추, 배지), 경계, 흐리게 덮기(`panes.dim`), 포커스되지 않은 pane의 빈 상자 커서.
 - 완료 기준: scene 테스트가 pane 둘의 clip과 변환, 헤더, 아틀라스가 넘칠 때를 본다. 한 pane의 창 테스트가 그대로 통과한다. macOS와 Windows는 clippy로.
 
-### P4 나누기, 닫기, 포커스, 핫 리스타트
+### P4 나누기, 닫기, 포커스, 핫 리스타트 (2026-12-04 됨)
 
 - `panes.rs`: 새 pane의 위치에 더하기(master stack, BSP), 방향을 정한 나누기, 닫기(master 승격), 트리의 형태 지키기(자식 하나인 노드 없애기, 같은 방향 합치기), 최소 크기 검사, 이웃 고르기(최근 순서), 앞 순서로 돌기, `promote`, 고르게, 다시 배치, 배치 방식 바꾸기. 트리와 `proto::Layout`(타입만, 아직 메시지에는 싣지 않는다)을 오가고, `proto::Layout`을 인자 목록으로 쓰고 읽는다(왕복 테스트, 이름에 공백·탭·줄바꿈·`--`).
 - 설정: `panes.layout`, `panes.master`, `panes.dim`.
@@ -841,7 +841,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ### P10 손으로 확인
 
-- "기기에서 확인할 것"에 더한다: Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기와 헤더 길게 눌러 옮기기, master stack에 pane을 더하다 자리가 모자랄 때 문맥 줄에 이유가 보이고 세션은 사이드바에 남는다, Claude Code 워커를 `run --beside`로 띄우기, `subline-terminal claude`로 agent teams의 teammate 띄우기.
+- "기기에서 확인할 것"에 더한다: 한글을 조합하는 중에 다른 pane을 누르면 조합한 글이 원래 pane에 한 번만 들어간다(Linux는 입력기를 껐다 켜서 버린다), Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기와 헤더 길게 눌러 옮기기, master stack에 pane을 더하다 자리가 모자랄 때 문맥 줄에 이유가 보이고 세션은 사이드바에 남는다, Claude Code 워커를 `run --beside`로 띄우기, `subline-terminal claude`로 agent teams의 teammate 띄우기.
 
 ## 아이디어 (2026-11-06)
 

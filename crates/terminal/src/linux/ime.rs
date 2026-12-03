@@ -36,6 +36,15 @@ impl Ime {
         }
     }
 
+    /// What is being composed dropped, the view having taken it as typed: turned off and on.
+    pub fn discard(&mut self) {
+        (self.pending_preedit, self.pending_commit) = (None, None);
+        if self.active {
+            self.disable();
+            self.enable();
+        }
+    }
+
     fn enable(&mut self) {
         let Some(input) = &self.input else { return };
         self.active = true;

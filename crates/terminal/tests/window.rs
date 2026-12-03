@@ -115,7 +115,7 @@ fn holding_then_dragging_selects_and_the_menu_copies() {
     win.until("the word held", |s| s["selection"] == "alpha");
     rig.touch_more(&[&[Win::cell(&s, row, 8), Win::cell(&s, row, 14)]], 30, true);
     let m = win.until("the menu", |s| !s["menu"].is_null());
-    assert_eq!(menu_words(&m), ["복사", "붙여넣기", "새 창"]);
+    assert_eq!(menu_words(&m), ["복사", "붙여넣기", "새 창", "새 pane", "오른쪽에 나누기", "아래에 나누기"]);
     assert!(m["copied"].is_null(), "nothing copied before it is asked");
     rig.shot("menu");
     rig.tap(menu_item(&m, "복사"));
@@ -1421,4 +1421,62 @@ fn a_pictures_cells_without_the_picture_are_counted_and_left_blank() {
     assert_eq!(s["pictured_cells"], 0);
     assert_eq!((s["pictures"].as_array().map(Vec::len), s["textures"].as_array().map(Vec::len)), (Some(0), Some(0)));
     rig.shot("picture-cells");
+}
+
+fn pane_names(s: &serde_json::Value) -> Vec<String> {
+    s["panes"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
+    let Some((rig, win)) = shell("split") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::D]);
+    let s = win.until("two panes, the new one at its prompt", |s| s["panes"].as_array().unwrap().len() == 2 && s["focus"] == 1 && Win::at_prompt(s));
+    let new = pane_names(&s)[1].clone();
+    assert_ne!(new, "split");
+    rig.type_text("echo on-the-right\n");
+    win.until("typed in the new pane", |s| s["name"] == new.as_str() && Win::has_line(s, "on-the-right"));
+    rig.chord(&[key::CTRL, key::SHIFT, key::LEFT]);
+    win.until("the keys back to the first", |s| s["focus"] == 0 && s["name"] == "split");
+    rig.type_text("echo on-the-left\n");
+    let s = win.until("typed in the first pane", |s| Win::has_line(s, "on-the-left"));
+    assert!(!Win::has_line(&s, "on-the-right"), "each its own session");
+    let ls = rig.cli(&["ls"]);
+    assert!(ls.lines().any(|l| l.starts_with(&format!("{new}\t"))), "{ls}");
+    // Closing a pane leaves its session.
+    rig.chord(&[key::CTRL, key::SHIFT, key::W]);
+    win.until("one pane", |s| s["panes"].as_array().unwrap().len() == 1);
+    assert!(rig.cli(&["ls"]).lines().any(|l| l.starts_with("split\tdetached")), "{}", rig.cli(&["ls"]));
+}
+
+#[test]
+fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
+    let Some(mut rig) = Rig::start("three") else { return };
+    let window = rig.dir.join("bin/subline-terminal");
+    std::fs::copy(env!("CARGO_BIN_EXE_subline-terminal"), &window).unwrap();
+    let win = rig.open_with(&window, &["new", "three"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.chord(&[key::CTRL, key::SHIFT, key::D]);
+    win.until("two panes", |s| s["panes"].as_array().unwrap().len() == 2 && Win::at_prompt(s));
+    rig.chord(&[key::CTRL, key::SHIFT, key::D]);
+    let before = win.until("three panes", |s| s["panes"].as_array().unwrap().len() == 3 && Win::at_prompt(s));
+    assert_eq!(before["layout"]["mode"], "master-stack");
+    rig.type_text("echo in-the-third\n");
+    win.until("the echo", |s| Win::has_line(s, "in-the-third"));
+    let program = rig.dir.join("bin/subline-terminald");
+    for (from, to) in [(program.clone(), &program), (window.clone(), &window)] {
+        let copy = rig.dir.join("copy");
+        std::fs::copy(&from, &copy).unwrap();
+        reinstall(&copy, to);
+    }
+    rig.cli(&["upgrade"]);
+    let after = win.until("the window back with its panes", |s| s["panes"].as_array().unwrap().len() == 3 && Win::has_line(s, "in-the-third"));
+    assert_eq!(pane_names(&after), pane_names(&before));
+    assert_eq!((&after["layout"]["mode"], &after["focus"]), (&before["layout"]["mode"], &before["focus"]));
+    let rects = |s: &serde_json::Value| {
+        s["panes"].as_array().unwrap().iter().map(|p| p["rect"].as_array().unwrap().iter().map(f).collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
+    for (a, b) in rects(&after).iter().zip(rects(&before)) {
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= 2.0), "{a:?} where it was at {b:?}");
+    }
 }

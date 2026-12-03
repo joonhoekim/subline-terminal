@@ -296,6 +296,9 @@ impl View {
         }
         match bar.buttons.iter().find(|(_, l)| self.inside(at, l.rect)).map(|(b, _)| *b) {
             Some(TopButton::Sidebar) => self.toggle_expanded(),
+            Some(TopButton::Split) => {
+                self.perform(bindings::Action::Split);
+            }
             Some(TopButton::Find) => {
                 self.perform(bindings::Action::Find);
             }

@@ -1,8 +1,6 @@
 //! How a window's terminal area is shared among its panes: the layout mode, the tree of rows and
 //! columns, and the rectangles it comes to. Knows nothing of the window.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "the window splits, closes and moves between panes with their keys"))]
-
 /// A rectangle, buffer pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rect {
@@ -151,6 +149,7 @@ impl<T: Copy + PartialEq> Arranged<T> {
     }
 
     /// Whether every pane has `MIN_COLS` × `MIN_ROWS` or more.
+    #[cfg(test)]
     pub fn fits(&self) -> bool {
         self.tiles.iter().all(|(_, t)| t.cols >= MIN_COLS && t.rows >= MIN_ROWS)
     }
@@ -300,20 +299,6 @@ impl<T: Copy + PartialEq> Layout<T> {
         let shaped = self.master().is_some();
         self.change(room, |root| {
             root.even_all();
-            if shaped {
-                root.set_master_share(master);
-            }
-        })
-    }
-
-    /// The children of the split at `node` (as `Border::node` says) even; the root's, when there
-    /// is a master, the master's share `master`.
-    pub fn equalize_node(&mut self, node: &[usize], room: Room, master: f32) -> Result<(), Refusal> {
-        let shaped = node.is_empty() && self.master().is_some();
-        self.change(room, |root| {
-            if let Some(Node::Split { children, .. }) = root.at_mut(node) {
-                even(children);
-            }
             if shaped {
                 root.set_master_share(master);
             }
@@ -493,16 +478,6 @@ impl<T: Copy + PartialEq> Node<T> {
             Self::Pane(p) if *p == b => *p = a,
             Self::Pane(_) => {}
             Self::Split { children, .. } => children.iter_mut().for_each(|(_, c)| c.swap(a, b)),
-        }
-    }
-
-    fn at_mut(&mut self, path: &[usize]) -> Option<&mut Self> {
-        match path {
-            [] => Some(self),
-            [first, rest @ ..] => match self {
-                Self::Split { children, .. } => children.get_mut(*first)?.1.at_mut(rest),
-                Self::Pane(_) => None,
-            },
         }
     }
 
@@ -959,12 +934,6 @@ mod tests {
         let mut l = Layout::with_root(Mode::MasterStack, root.clone());
         l.equalize(wide, MASTER).unwrap();
         assert_eq!(shape(l.root()), "row(667:1 333:column(500:2 500:row(500:3 500:4)))");
-        let mut l = Layout::with_root(Mode::MasterStack, root.clone());
-        l.equalize_node(&[1], wide, MASTER).unwrap();
-        assert_eq!(shape(l.root()), "row(500:1 500:column(500:2 500:row(600:3 400:4)))", "that split alone");
-        let mut l = Layout::with_root(Mode::MasterStack, root.clone());
-        l.equalize_node(&[], wide, MASTER).unwrap();
-        assert_eq!(shape(l.root()), "row(667:1 333:column(700:2 300:row(600:3 400:4)))", "the root's border: the master's share");
         let mut l = Layout::with_root(Mode::MasterStack, root.clone());
         assert_eq!(l.equalize(ROOM, MASTER), Err(Refusal::TooSmall), "15 columns each in the stack's row");
         assert_eq!(l.root(), &root);

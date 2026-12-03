@@ -49,6 +49,28 @@ pub enum Action {
     OpenScrollback,
     Hints,
     SelectMode,
+    Split,
+    SplitRight,
+    SplitDown,
+    FocusLeft,
+    FocusRight,
+    FocusUp,
+    FocusDown,
+    NextPane,
+    PreviousPane,
+    PromotePane,
+    EqualizePanes,
+    RetilePanes,
+    ClosePane,
+    PaneToWindow,
+}
+
+impl Action {
+    /// Moving between panes and the master: the terminal takes these keys only in a window of
+    /// more than one pane, and leaves them to the program otherwise.
+    pub fn of_panes(self) -> bool {
+        matches!(self, Self::FocusLeft | Self::FocusRight | Self::FocusUp | Self::FocusDown | Self::NextPane | Self::PreviousPane | Self::PromotePane)
+    }
 }
 
 /// What a key does on one of the terminal's own screens, while that screen has the keys.
@@ -59,6 +81,7 @@ pub enum Local {
     ListEnd,
     ListEndOthers,
     ListOpenWindow,
+    ListOpenBeside,
     SettingsDefault,
     SettingsOff,
     SettingsPreview,
@@ -84,7 +107,7 @@ pub enum Place {
 impl Local {
     pub fn place(self) -> Place {
         match self {
-            Local::ListNew | Local::ListRename | Local::ListEnd | Local::ListEndOthers | Local::ListOpenWindow => Place::List,
+            Local::ListNew | Local::ListRename | Local::ListEnd | Local::ListEndOthers | Local::ListOpenWindow | Local::ListOpenBeside => Place::List,
             Local::SettingsDefault | Local::SettingsOff | Local::SettingsPreview | Local::SettingsAllFonts | Local::SettingsSessions => Place::Settings,
             Local::HistoryCopy | Local::HistoryCopyCommand | Local::HistoryCopyBoth | Local::HistoryInsert => Place::History,
             Local::FindOlder | Local::FindNewer => Place::Find,
@@ -103,6 +126,7 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     (Local::ListEnd, "list-end", "While the sessions have the keys: ends the session chosen, pressed twice; clears one that ended away", &["Ctrl+X", "Delete"]),
     (Local::ListEndOthers, "list-end-others", "While the sessions have the keys: ends every session but the window's, pressed twice", &["Ctrl+D"]),
     (Local::ListOpenWindow, "list-open-window", "While the sessions have the keys: shows the session chosen in a new window", &["Shift+Enter"]),
+    (Local::ListOpenBeside, "list-open-beside", "While the sessions have the keys: shows the session chosen in a new pane of this window", &["Ctrl+Enter"]),
     (Local::SettingsDefault, "settings-default", "In the settings: puts the default back", &["Delete"]),
     (Local::SettingsOff, "settings-off", "In the settings: turns the key chosen off", &["Ctrl+X"]),
     (
@@ -131,6 +155,21 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     (Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
 ];
 
+const SPLIT: &str = "Opens a new pane on a new session in the focused pane's folder: at the end of the stack in master-stack, the focused pane halved along its longer side in bsp";
+const SPLIT_RIGHT: &str = "Halves the focused pane, a new pane on a new session at its right, whatever the layout";
+const SPLIT_DOWN: &str = "Halves the focused pane, a new pane on a new session below it, whatever the layout";
+const FOCUS_LEFT: &str = "The keys to the pane at the left, the one that had them last of those there (in a split window)";
+const FOCUS_RIGHT: &str = "The keys to the pane at the right (in a split window); from the sessions, back to the panes";
+const FOCUS_UP: &str = "The keys to the pane above (in a split window)";
+const FOCUS_DOWN: &str = "The keys to the pane below (in a split window)";
+const NEXT_PANE: &str = "The keys to the next pane, left to right and top to bottom (in a split window)";
+const PREVIOUS_PANE: &str = "The keys to the pane before (in a split window)";
+const PROMOTE_PANE: &str = "Swaps the focused pane and the master in master-stack; the master swaps with the stack's first (in a split window)";
+const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
+const RETILE_PANES: &str = "Lays the panes out in the layout's shape again: in master-stack the first the master, the others stacked at its right";
+const CLOSE_PANE: &str = "Closes the focused pane, its session going on; the last pane closes the window";
+const PANE_TO_WINDOW: &str = "Shows the focused pane's session in a new window and closes the pane";
+
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
 #[cfg(not(target_os = "macos"))]
 pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
@@ -147,7 +186,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         &["Ctrl+Shift+L"],
     ),
     (Action::PickSession, "pick-session", "The same as sessions", &[]),
-    (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W"]),
+    (Action::CloseWindow, "close-window", "Closes the window; its sessions go on", &[]),
     (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
     (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
     (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
@@ -211,6 +250,20 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends",
         &["Ctrl+Shift+Space"],
     ),
+    (Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
+    (Action::SplitRight, "split-right", SPLIT_RIGHT, &[]),
+    (Action::SplitDown, "split-down", SPLIT_DOWN, &[]),
+    (Action::FocusLeft, "focus-left", FOCUS_LEFT, &["Ctrl+Shift+Left"]),
+    (Action::FocusRight, "focus-right", FOCUS_RIGHT, &["Ctrl+Shift+Right"]),
+    (Action::FocusUp, "focus-up", FOCUS_UP, &["Ctrl+Shift+Up"]),
+    (Action::FocusDown, "focus-down", FOCUS_DOWN, &["Ctrl+Shift+Down"]),
+    (Action::NextPane, "next-pane", NEXT_PANE, &["Ctrl+Shift+]"]),
+    (Action::PreviousPane, "previous-pane", PREVIOUS_PANE, &["Ctrl+Shift+["]),
+    (Action::PromotePane, "promote-pane", PROMOTE_PANE, &["Ctrl+Shift+M"]),
+    (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
+    (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W"]),
+    (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]),
@@ -239,7 +292,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         &["Ctrl+Shift+L", "Cmd+L"],
     ),
     (Action::PickSession, "pick-session", "The same as sessions", &[]),
-    (Action::CloseWindow, "close-window", "Closes the window; the session goes on", &["Ctrl+Shift+W", "Cmd+W"]),
+    (Action::CloseWindow, "close-window", "Closes the window; its sessions go on", &[]),
     (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
     (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
     (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
@@ -313,6 +366,20 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends",
         &["Ctrl+Shift+Space"],
     ),
+    (Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
+    (Action::SplitRight, "split-right", SPLIT_RIGHT, &["Cmd+D"]),
+    (Action::SplitDown, "split-down", SPLIT_DOWN, &["Cmd+Shift+D"]),
+    (Action::FocusLeft, "focus-left", FOCUS_LEFT, &["Ctrl+Shift+Left"]),
+    (Action::FocusRight, "focus-right", FOCUS_RIGHT, &["Ctrl+Shift+Right"]),
+    (Action::FocusUp, "focus-up", FOCUS_UP, &["Ctrl+Shift+Up"]),
+    (Action::FocusDown, "focus-down", FOCUS_DOWN, &["Ctrl+Shift+Down"]),
+    (Action::NextPane, "next-pane", NEXT_PANE, &["Ctrl+Shift+]", "Cmd+]"]),
+    (Action::PreviousPane, "previous-pane", PREVIOUS_PANE, &["Ctrl+Shift+[", "Cmd+["]),
+    (Action::PromotePane, "promote-pane", PROMOTE_PANE, &["Ctrl+Shift+M"]),
+    (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
+    (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W", "Cmd+W"]),
+    (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2", "Cmd+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3", "Cmd+3"]),
@@ -513,6 +580,10 @@ fn short<T: PartialEq>(bound: &[(Combo, T)], what: T) -> Option<String> {
     let key = match c.key {
         Keysym::Return => "⏎".to_owned(),
         Keysym::Delete => "Del".to_owned(),
+        Keysym::Left => "←".to_owned(),
+        Keysym::Right => "→".to_owned(),
+        Keysym::Up => "↑".to_owned(),
+        Keysym::Down => "↓".to_owned(),
         key => combo_text(key, &Modifiers::default())?,
     };
     let mods = [(c.ctrl, "^"), (c.alt, "⌥"), (c.shift, "⇧"), (c.logo, "⌘")];
@@ -655,7 +726,7 @@ mod tests {
     fn ending_the_session_has_a_key_that_is_not_the_windows() {
         let k = Keymap::default();
         assert_eq!(k.action(Keysym::Q, &mods(true, true)), Some(Action::EndSession));
-        assert_eq!(k.action(Keysym::W, &mods(true, true)), Some(Action::CloseWindow));
+        assert_eq!(k.action(Keysym::W, &mods(true, true)), Some(Action::ClosePane), "with one pane it closes the window");
         assert_eq!(k.action(Keysym::q, &Modifiers { logo: true, ..Default::default() }), None, "Cmd+Q is the app's");
     }
 
@@ -673,6 +744,26 @@ mod tests {
         assert_eq!(k.action(Keysym::O, &mods(true, true)), Some(Action::OpenOutput), "the sessions have one key, L: O opens output");
         let copies = k.local(Place::History, Keysym::c, &Modifiers { logo: true, ..Default::default() });
         assert_eq!(copies, cfg!(target_os = "macos").then_some(Local::HistoryCopy));
+    }
+
+    #[test]
+    fn the_panes_keys_are_ctrl_shift_and_close_pane_takes_close_windows() {
+        let k = Keymap::default();
+        let cs = mods(true, true);
+        assert_eq!(k.action(Keysym::D, &cs), Some(Action::Split));
+        assert_eq!(k.action(Keysym::Left, &cs), Some(Action::FocusLeft));
+        assert_eq!(k.action(Keysym::Down, &cs), Some(Action::FocusDown));
+        assert_eq!(k.action(Keysym::braceright, &cs), Some(Action::NextPane), "Shift+] arrives as }}");
+        assert_eq!(k.action(Keysym::braceleft, &cs), Some(Action::PreviousPane));
+        assert_eq!(k.action(Keysym::M, &cs), Some(Action::PromotePane));
+        assert_eq!(k.short_of(Action::FocusUp).as_deref(), Some("^⇧↑"));
+        assert_eq!(k.short_of(Action::CloseWindow), None, "no key: close-pane closes the last pane's window");
+        let cmd = |shift| Modifiers { logo: true, shift, ..Default::default() };
+        let mac = cfg!(target_os = "macos");
+        assert_eq!(k.action(Keysym::d, &cmd(false)), mac.then_some(Action::SplitRight));
+        assert_eq!(k.action(Keysym::D, &cmd(true)), mac.then_some(Action::SplitDown));
+        assert_eq!(k.action(Keysym::bracketright, &cmd(false)), mac.then_some(Action::NextPane));
+        assert_eq!(k.action(Keysym::w, &cmd(false)), mac.then_some(Action::ClosePane));
     }
 
     #[test]
