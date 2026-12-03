@@ -194,18 +194,18 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 - "칸"은 글자 하나의 자리(cell)만 뜻한다.
 - 핀치로 크게 보는 것은 "핀치 확대"이고, pane 하나만 터미널 영역 전체에 보이는 것은 "한 pane만 보기"다.
 - 앞 순서는 트리를 왼쪽·위부터 도는 pane의 순서다.
-- master stack에서 왼쪽의 큰 pane을 master, 그 오른쪽에 위아래로 쌓인 pane들을 stack이라고 부른다. 트리가 master stack 모양이라는 것은 루트가 `row`이고 그 첫 자식이 pane이라는 뜻이고, 그때 그 pane이 master다.
+- master stack에서 왼쪽의 큰 pane을 master, 그 오른쪽에 위아래로 쌓인 pane들을 stack이라고 부른다. 트리가 master stack 모양이라는 것은 루트가 `row`이고 자식이 둘이며 첫 자식이 pane이라는 뜻이다. 그때 그 pane이 master, 둘째 자식(pane이거나 `column`)이 stack이다.
 
 ### 모양
 
-- pane 하나에 세션 하나. pane이 하나뿐인 창은 상단바의 나누기 단추 말고는 지금과 같다. 포커스·순서·크기·옮기기·한 pane만 보기의 키는 pane이 하나뿐이면 프로그램에 간다([키](#키)).
+- pane 하나에 세션 하나. pane이 하나뿐인 창은 상단바의 나누기 단추 말고는 지금과 같다. 포커스·순서·`promote-pane`·크기와 위치·한 pane만 보기의 키는 pane이 하나뿐이면 프로그램에 간다([키](#키)).
 - 배치는 트리다.
   - 분할 노드는 방향(`row`: 가로로 늘어놓는다, `column`: 위아래로 쌓는다)과 자식 둘 이상을 갖는다. 자식마다 비율이 있고, 합은 1이다. 리프는 pane이다.
   - 트리는 늘 이 형태로 둔다. 자식이 하나 남은 분할 노드는 그 자식으로 바꾼다. 부모와 같은 방향인 분할 노드는 그 자식들을 부모에 바로 넣는다(비율은 곱한다). 그래서 한 줄로 늘어선 pane들은 늘 한 노드의 자식이다.
   - 경계는 한 노드에서 이웃한 두 자식 사이에 있다. 끌면 그 둘의 비율만 바뀐다.
 - 배치 방식은 창마다 하나다: master stack(기본)과 BSP. 배치 방식이 정하는 것은 둘이다: 새 pane이 들어갈 위치(아래 "새 pane의 위치"), 그리고 다시 배치할 때의 모양(`retile-panes`). 끌어 조절하기, docking, 방향을 정한 나누기, 닫기, 포커스는 배치 방식과 상관없다.
-  - master stack에서 새 pane의 위치는 stack의 끝(아래)이고, stack의 pane들은 높이를 고르게 나눈다.
-    - 루트가 `row`면 그 마지막 자식이 stack이다. 그것이 pane이면 그 pane과 새 pane을 `column`으로 묶고, `column`이면 끝에 더한다.
+  - master stack에서 새 pane의 위치는 stack의 끝(아래)이고, stack 노드의 자식들은 높이를 고르게 나눈다.
+    - 루트가 `row`면(master stack 모양이든, docking으로 자식이 셋 이상이 되었든) 그 마지막 자식에 더한다. 그것이 pane이면 그 pane과 새 pane을 `column`으로 묶고, `column`이면 끝에 더한다.
     - 루트가 `row`가 아니면(pane이 하나이거나, docking으로 루트가 위아래로 나뉘었다) 루트와 새 pane을 `row`로 묶고, 옛 루트가 master의 비율을 받는다.
     - master의 비율은 설정 `panes.master`(기본 0.667, 0.2~0.8)다.
   - BSP에서 새 pane의 위치는 포커스된 pane을 긴 쪽으로 반씩 나눈 곳이다. 열 수가 행 수의 두 배를 넘으면 오른쪽, 아니면 아래다.
@@ -221,14 +221,14 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
   - 누르면 포커스를 받는다(프로그램에 가지 않는다). 끌면 docking이다([크기와 위치](#크기와-위치)). 두 번 누르면 한 pane만 보기다. 헤더 위에서는 메뉴를 열지 않는다. 손가락으로 길게 누르면 docking을 시작한다.
   - 헤더의 행은 PTY에 들어가지 않는다. 그래서 pane이 하나에서 둘이 되면 원래 pane의 PTY가 한 행 줄어든다. pane이 하나면 헤더가 없다(지금과 같다).
 - 최소 크기: pane은 헤더를 빼고 20칸 × 5행보다 작아지지 않는다.
-  - 그보다 작아질 나누기, 더하기, 드롭은 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다. 경계 끌기는 거기서 멈춘다.
+  - 그보다 작아질 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, master stack으로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다. 경계 끌기는 거기서 멈춘다.
   - stack이 넘쳐 새 pane을 더하지 못할 때 문맥 줄은 "자리가 모자라 열지 않았다. 세션은 목록에 있다"를 보인다.
   - TODO(미결): master stack에서 stack이 넘칠 때 오래된 pane을 헤더 한 행으로 접는 것.
 - 창이 좁아지면 이 순서로 줄인다.
   - 먼저 사이드바가 저절로 접힌다. 기준은 목록 + 트리의 최소 너비이고, 지금의 "목록 + 40칸"을 대신한다.
   - 그래도 모자라면 포커스된 pane만 보인다(한 pane만 보기와 같은 모습, 상단바에 표시).
   - 넓어지면 되돌린다. 글자 크기를 키울 때도 같다. 비율은 바뀌지 않는다.
-  - 좁아서 포커스된 pane만 보이는 동안 포커스·순서 키는 보이는 pane을 바꾼다. 나누기, 옮기기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`는 창의 문맥 줄에 이유를 보이고 하지 않는다.
+  - 좁아서 포커스된 pane만 보이는 동안 포커스·순서 키는 보이는 pane을 바꾼다. 나누기, 옮기기, 옆에 띄우기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`는 창의 문맥 줄에 이유를 보이고 하지 않는다.
 - 포커스되지 않은 pane은 흐리게 한다(`panes.dim`, 0~1, 기본 0.3, 0이면 끔). 그 pane의 커서는 빈 상자다(목록이 키를 가진 동안의 터미널 커서처럼). 사이드바가 키를 가진 동안에도 포커스된 pane은 흐리게 하지 않는다.
 - 상단바와 창의 제목은 포커스된 pane의 세션을 보인다. 사이드바는 이 창에 보이는 세션을 모두 표시한다(포커스된 pane의 것은 지금처럼 강하게). 상단바의 단추(찾기, 명령 기록)는 포커스된 pane에 한다. 상단바에 나누기 단추(`split`)를 더한다.
 - 처음 나눌 때 창의 문맥 줄에 한 번 안내한다: Ctrl+Shift+방향키와 Ctrl+Shift+Enter가 이제 pane의 키이고, `[keys]`에서 바꿀 수 있다는 것. 한 번 보였는지는 설정 폴더의 상태 파일에 둔다.
@@ -251,7 +251,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 - `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. BSP는 `equalize-panes`와 같다.
 - docking(끌어 옮기기): 헤더를 잡고 끌면 pane을 옮긴다.
   - 마우스는 4 논리 픽셀을 움직인 뒤부터, 손가락은 헤더를 길게 누른 뒤부터다. 끄는 동안 드롭될 곳을 반투명한 사각형으로 보인다.
-  - 드롭될 곳은 끄는 pane을 트리에서 뺀 모양을 기준으로 셈한다. 최소 크기도 그 기준으로 검사하고, 지키지 못하는 곳은 보이지 않는다.
+  - 드롭될 곳은 지금 화면의 사각형으로 정한다. 드롭한 결과는 끄는 pane을 트리에서 빼고 그곳에 넣은 트리다(가운데면 두 pane을 바꾼 트리). 최소 크기는 그 결과로 검사하고, 지키지 못하는 곳은 보이지 않는다.
   - 터미널 영역의 가장자리(안쪽 12, 손가락 24 논리 픽셀) 위: 영역의 그 변 전체에 드롭하고, 터미널 영역의 1/3을 받는다. 이 띠가 pane의 가장자리보다 먼저다.
   - 다른 pane 위: 그 pane을 대각선으로 넷으로 나눈 삼각형 가운데, 포인터가 있는 쪽의 변을 고른다. 포인터가 가운데(너비·높이의 가운데 1/2 안)에 있으면 두 pane의 위치를 바꾼다. 변 쪽이면 그 pane과 반씩 나눈다.
   - 끄는 pane 자신 위, 또는 지금과 같은 모양이 되는 곳에서 손을 떼면 아무것도 하지 않는다. 그 밖의 곳(사이드바, 상단바, 창 밖)에서 손을 떼거나 Esc를 누르면 그만둔다.
@@ -277,7 +277,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
   - 마지막 pane을 닫으면 창이 닫힌다.
 - pane의 세션이 끝나면 그 pane에 지금처럼 "끝남 (코드 N)"과 [치우기]를 띄운다.
   - 치우면 세션을 목록에서 지운다. pane이 여럿이면 그 pane을 닫고, 하나뿐이면 지금처럼 최근 세션을 보인다.
-  - 다른 곳에서 세션을 지워도(`kill`, 다른 창의 [치우기]) 그 세션을 보이던 pane은 같다.
+  - 다른 곳에서 세션을 지워도(`kill`, 다른 창의 [치우기]) 그 세션을 보이던 pane은 치울 때와 같이 된다: 여럿이면 닫히고, 하나뿐이면 최근 세션을 보인다.
 - 배치는 창의 것이고, 창을 닫으면 데몬에 맡긴다. 다시 열면 되살린다 \[확정\].
   - pane이 둘 이상인 창이 닫히면 그 배치를 데몬에 맡긴다. 창이 닫히는 길은 창의 닫기 단추, `close-window`, 마지막 pane을 닫는 `close-pane`, macOS의 Cmd+Q다. 배치에는 배치 방식, 트리, 비율, 세션 이름, 포커스, 한 pane만 보기가 들어간다.
   - 맡기는 단위는 함께 닫힌 창들의 묶음이다. 창 하나를 닫으면 배치 하나이고, macOS의 Cmd+Q는 그 앱의 창 모두다. 창이 죽은 것(강제 종료)은 맡기지 못한다.
@@ -290,7 +290,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
     - 지금은 창이 뜰 때 `recent`를 `Start::Pick`으로 바꾼다. `Start::Recent`를 따로 두어 그것만 꺼낸다.
     - `new`, `attach`, `run`, `pick`은 꺼내지 않는다. 새 버전의 데몬이 떠서 창이 새 프로그램이 될 때 세션 고르기 화면으로 다시 뜨는 창도 꺼내지 않는다.
   - 되살릴 때 다른 창에 보이는 세션의 pane은 뺀다.
-    - pane을 빼는 것은 그 pane을 `close-pane`으로 닫는 것과 같다([모양](#모양)의 닫기). 포커스된 pane이 빠지면 앞 순서로 가장 가까운 pane이 포커스를 받는다. 한 pane만 보던 pane이 빠지면 푼다.
+    - pane을 빼는 것은 그 pane을 `close-pane`으로 닫는 것과 같다([모양](#모양)의 닫기). 다만 되살린 창에는 포커스의 기록이 없으므로, 포커스된 pane이 빠지면 앞 순서로 가장 가까운 pane이 포커스를 받는다. 한 pane만 보던 pane이 빠지면 푼다.
     - 남는 pane이 없는 배치는 넘어가고 다음 배치를 본다. 핫 리스타트로 되살릴 때 없는 세션의 pane을 빼는 것도 이 규칙이다.
   - 핫 리스타트로 창이 새 프로그램이 될 때는 데몬을 거치지 않고 배치를 인자로 넘긴다([구조](#구조)). Windows는 핫 리스타트가 없다. 하지만 새 버전을 설치해도 세션이 돌면 데몬이 그대로 살므로, 맡긴 배치도 산다.
 
@@ -298,14 +298,14 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 
 - `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`는 새 세션을 연다. 그리고 부른 프로그램이 도는 세션(`SUBLINE_TERMINAL_ID`, 아래에서 "부른 세션")을 보이는 창에 그 세션을 pane으로 보인다.
 - `attach --beside [--focus] NAME`은 있는 세션을 그렇게 보인다.
-- 둘 다 창이 pane을 열거나 열지 못한 것을 데몬이 확인한 뒤, 세션 이름을 찍고 끝난다(`-d`처럼 창을 기다리지 않는다).
+- 둘 다 창이 pane을 열었는지 답을 받은 뒤(5초까지 기다린다) 세션 이름을 찍고 끝난다. 답이 없거나 그 사이 데몬이 핫 리스타트하면 그 이유를 stderr에 쓰고, 이름을 찍고 0으로 끝난다.
 - 어느 창인가: 부른 세션의 PTY 크기를 정하는 창의 pane(데몬의 `owner`)이다. 데몬이 그 pane의 연결에 알리면, 창은 새 pane의 위치에 pane을 더한다. BSP면 그 pane을 나눈다.
 - 포커스는 `--focus`가 없으면 옮기지 않는다. 에이전트가 워커를 띄울 때 부른 쪽에서 치던 입력이 끊기지 않게 하려는 것이다. 사람이 직접 칠 때는 `--focus`를 준다. 한 pane만 보던 중이면 풀어서 보인다.
 - 띄우지 못할 때 세션은 떨어진 채 남고, 명령은 이유를 stderr에 쓰고 0으로 끝난다.
   - 부른 세션을 보이는 창이 없는 경우: 세션이 떨어져 있거나, 세션 밖에서 불렀거나, 부른 세션을 `attach --here`만 보이고 있다.
   - 창에 자리가 모자란 경우: 창의 문맥 줄에도 보인다.
   - 이미 그 창에 보이는 세션이면 아무것도 하지 않는다(`--focus`면 그 pane으로 포커스만).
-- 데몬은 옆에 띄운 세션마다 부른 세션을 기억한다(`SessionInfo.beside`, `ls --json`에도 나온다). tmux 호환의 `list-panes`가 이것을 쓴다. 부른 세션이 목록에서 지워지면 지운다.
+- 데몬은 옆에 띄운 세션마다 부른 세션을 기억한다(`SessionInfo.beside`, `ls --json`에도 나온다). 띄우지 못했어도 둔다: 그 세션은 여전히 부른 쪽의 것이고, 사이드바에서 열 수 있다. tmux 호환의 `list-panes`가 이것을 쓴다. 부른 세션이 목록에서 지워지면 지운다.
 - 워커를 띄우고 기다리는 흐름은 있는 명령으로 한다: `run --beside --name w1 -- claude`, `send`, `wait w1 --for idle,waiting,done --next`. 결과는 워커가 파일로 쓰게 한다(`capture`는 보이는 화면만 읽는다). 예시는 [사용 안내](guide.md)에 둔다.
 
 ### tmux 호환 (`subline-terminal claude`)
@@ -329,14 +329,15 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - `split-window [-d] [-h|-v] [-l N] [-t T] [-c DIR] [-P] [-F FORMAT] [-- COMMAND...]`: `run --beside`다(`COMMAND`가 없으면 셸).
     - 부른 세션은 `-t`가 무엇이든 리더다. 그래서 `beside`는 한 겹이다.
     - 방향과 크기는 무시하고 배치 방식이 정한다. `-P`면 새 pane id를 `-F`의 형식으로 찍는다.
+    - 세션이 생겼으면 창에 보이지 못했어도 그 id를 찍고 0으로 끝난다(teammate는 돌고, 사이드바에서 볼 수 있다). 세션을 만들지 못했을 때만 1이다.
   - `respawn-pane [-k] -t T [-- COMMAND...]`: 그 세션의 프로그램을 끝내고, 같은 세션(id, 이름, `beside`)에서 `COMMAND`를 띄운다. Claude Code는 먼저 `cat`으로 pane을 만들고, teammate 명령을 이것으로 보낸다.
   - `list-panes [-t T] [-F FORMAT]`: 리더가 첫 줄이고, 그다음은 리더 옆에 띄운 세션들(`beside`)을 만든 순서로 둔다. 지워진 세션은 뺀다.
-  - `send-keys [-t T] [-l] KEYS...`: 글은 그대로 보내고, 키 이름(`Enter`, `Escape`, `Tab`, `C-c` 따위)은 그 바이트로 보낸다. `-l`이면 모두 글이다.
+  - `send-keys [-t T] [-l] KEYS...`: 2.1.335의 teammate 띄우기는 부르지 않지만, tmux에 맞춘 다른 도구가 흔히 쓰므로 둔다. 글은 그대로 보내고, 키 이름(`Enter`, `Escape`, `Tab`, `C-c` 따위)은 그 바이트로 보낸다. `-l`이면 모두 글이다.
   - `kill-pane -t T`: 세션을 끝내고 목록에서 지운다.
   - `select-pane -t T [-T TITLE] [-P STYLE]`: `-T`는 그 세션의 이름이 된다(겹치면 `-1`). 메모는 teammate가 상태를 알릴 때마다 덮이므로 쓰지 않는다. 포커스는 옮기지 않는다.
   - `show-options -Av -t T default-shell`: 그 세션의 셸 경로를 찍는다.
   - `load-buffer [-w] -`: stdin을 클립보드로 보낸다.
-  - 모양과 옵션만 바꾸는 명령(`select-layout`, `resize-pane`, `set-option`, `set-window-option`)은 아무것도 하지 않고 0으로 끝난다.
+  - 모양과 옵션만 바꾸는 명령(`select-layout`, `resize-pane`, `set-option`, `set-window-option`)은 아무것도 하지 않고 0으로 끝난다. Claude Code는 teammate마다 `set-option -p remain-on-exit`·`pane-border-format`, `select-layout main-vertical`, `resize-pane -x 30%`를 부른다.
   - 그 밖의 명령은 1로 끝난다. stderr와 터미널 로그에 명령을 남겨, 새 버전의 Claude Code가 무엇을 부르는지 보게 한다.
 - 새 세션에는 `TMUX`, `TMUX_PANE`, shim이 붙인 PATH를 넘기지 않는다. teammate가 제 안에서 또 teammate를 띄우지 않게 하고, 리더의 pane을 제 것으로 여기지 않게 하려는 것이다.
 - 받는 명령은 Claude Code 2.1.335가 부르는 것이다. Claude Code 안에서 쓰는 명령이라 버전마다 바뀔 수 있다. 그 버전이 부르는 순서를 테스트로 둔다.
@@ -396,7 +397,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 | `close-window` | 없음 | | 창을 닫는다 |
 | `pane-to-window` | 없음 | | 포커스된 pane의 세션을 새 창에 보이고 pane을 닫는다 |
 
-- 포커스·순서·`promote-pane`·크기·한 pane만 보기의 키는 pane이 둘 이상일 때만 터미널이 가져간다. 나누지 않은 창에서는 그대로 프로그램에 간다.
+- 포커스·순서·`promote-pane`·크기와 위치·한 pane만 보기의 키는 pane이 둘 이상일 때만 터미널이 가져간다. 나누지 않은 창에서는 그대로 프로그램에 간다.
   - 예외: 목록이 키를 가진 동안 `focus-right`는 pane이 하나여도 터미널이 가져간다([포커스와 입력](#포커스와-입력)).
 - 다른 프로그램과 겹치는 키:
   - Ctrl+Shift+←→↑↓는 PowerShell의 PSReadLine과 micro가 선택에 쓴다. WezTerm도 이 키를 pane 포커스에 쓴다.
@@ -453,10 +454,11 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - "이 창에 보이는 세션"은 pane들의 세션 이름으로 셈한다. `SessionInfo.attached`를 쓰지 않는 것은 두 연결의 알림 순서가 맞지 않아서다. 사이드바와 `ls`의 "붙음 N"은 세션을 보이는 pane의 수가 된다.
   - 나누기의 폴더: pane이 `Cwd`를 묻고, 답이 오면 그 폴더에서 새 pane을 연다. 답이 무엇에 쓰일지는 명령 출력을 보낼 곳처럼 기억한다.
 - 옆에 띄우기:
-  - CLI는 세션을 만들거나 찾은 뒤 `Request::ShowBeside { of, name, focus }`를 보낸다(`of`는 부른 세션의 id).
-  - 데몬은 `tell_owner`를 쓰지 않는다(그것은 owner가 없으면 붙은 클라이언트 모두에 알린다). 받을 클라이언트는 하나다: 창의 pane이고(`attach --here`가 아니다) 지금 `of`를 보는 owner. owner가 그렇지 않으면, 그런 클라이언트 가운데 가장 최근에 입력했거나 포커스를 받은 것이다. 없으면 CLI에 거절한다.
-  - 받은 클라이언트에 `Notice::ShowBeside { name, focus, ticket }`을 보내고, `name`의 `beside`를 `of`로 둔다.
-  - 창은 그 알림을 받은 pane을 기준으로 새 pane을 열고 `Attach`한 뒤, `Request::Shown { ticket, result }`로 열었는지(못 열었으면 그 이유)를 답한다. 데몬은 그것을 CLI에 넘긴다(`Notice::Shown { id, result }`, `id`는 새 세션의 id). 창이 5초 안에 답하지 않으면 데몬이 거절로 답한다.
+  - CLI의 연결은 세션에 붙지 않는다. `run --beside`는 `Run`으로 세션을 만든 뒤 바로 `Detach`한다(붙은 채면 그 연결이 owner가 되고 크기를 80 × 24로 바꾼다). `attach --beside`는 `Attach`를 쓰지 않고 이름만 보낸다. 그다음 `Request::ShowBeside { of, name, focus }`를 보낸다(`of`는 부른 세션의 id).
+  - 데몬은 `tell_owner`를 쓰지 않는다(그것은 owner가 없으면 붙은 클라이언트 모두에 알린다). 받을 클라이언트는 하나다: 창의 pane이고(`attach --here`가 아니다) 지금 `of`를 보는 owner. owner가 그렇지 않으면, 그런 클라이언트 가운데 가장 최근에 입력했거나 포커스를 받은 것이다. 이것을 고르려고 `Client`에 마지막으로 입력했거나 포커스를 받은 시각(`used_ms`)을 둔다. 고를 것이 없으면 CLI에 거절한다.
+  - 받은 클라이언트에 `Notice::ShowBeside { name, focus, ticket }`을 보내고, `name`의 `beside`를 `of`로 둔다. 데몬은 `ticket`과 CLI의 연결을 답이 올 때까지 기억한다.
+  - 창은 그 알림을 받은 pane을 기준으로 새 pane을 열고 `Attach`한 뒤, 알림을 받은 연결로 `Request::Shown { ticket, result }`를 보낸다(못 열었으면 그 이유). 데몬은 그것을 CLI에 넘긴다(`Notice::Shown { id, result }`, `id`는 새 세션의 id).
+  - 알림을 받은 연결이 답하기 전에 끊기면 데몬이 바로 거절로 답한다. CLI가 먼저 끊겼거나 모르는 `ticket`(핫 리스타트 앞의 것)이면 답을 버린다. 5초는 CLI가 센다. 데몬에는 시각으로 깨는 장치를 두지 않는다.
 - 프로그램 바꾸기: `Request::Respawn { name, command }`. 데몬은 그 세션의 프로그램을 끝내고(끝남은 알리지 않는다), 같은 세션(id, 이름, `beside`, 화면 크기)에서 `command`를 띄운다. 화면은 지운다.
 - 그리기: `scene::Frame`이 pane마다 `{정점, 그림, 변환, clip, smooth}`를 갖는다.
   - 세 백엔드(GLES, Metal, D3D11)가 pane마다 scissor와 변환을 바꾸어 그린 뒤 헤더, 경계, 흐리게 덮기, 라벨, 드롭될 곳을 그린다.
@@ -467,7 +469,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - 앞 순서로 쓰고, 세션 이름은 늘 인자 하나다. 그래서 이름에 무엇이 들어 있어도 이스케이프가 없다.
   - 예: `restore master-stack row 2 667 pane 이름 333 column 2 500 pane 이름 500 pane 이름 focus 2 zoom`. 분할 노드는 방향, 자식 수, 그리고 자식마다 천분율 비율과 그 자식이다. `focus N`은 앞 순서의 pane 번호로 0부터다.
   - macOS의 `REOPEN`은 창마다의 인자 목록을 JSON 배열로 담는다(지금의 탭·줄바꿈 잇기는 이름의 탭·줄바꿈에서 깨진다). 새 프로그램은 JSON이 아니면 옛 탭·줄바꿈 형식으로 읽는다(이전 버전에서 오는 한 번).
-  - 되살릴 때 없는 세션의 pane은 빼고, 하나도 남지 않으면 `pick`처럼 연다. pane이 하나면 지금처럼 `attach 이름`이다(이름이 `--`로 시작하면 `restore master-stack pane 이름`처럼 배치 방식과 함께 쓴다).
+  - 되살릴 때 없는 세션의 pane은 빼고, 하나도 남지 않으면 `pick`처럼 연다. pane이 하나고 배치 방식이 설정의 것과 같으면 지금처럼 `attach 이름`이다. 이름이 `--`로 시작하거나 배치 방식이 설정과 다르면 `restore bsp pane 이름`처럼 배치 방식과 함께 쓴다.
 - probe: `panes`(pane마다 세션, 사각형, 행·열, 스크롤)와 `focused`, `layout`(배치 방식과 트리). 지금의 평평한 필드는 포커스된 pane의 값으로 둔다.
 - 배치 맡기기:
   - 배치의 형식은 `proto::Layout` 하나다: 배치 방식, 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기. `panes.rs`의 트리가 이것과 오가고, 핫 리스타트의 인자 목록도 이것을 쓰고 읽는다.
@@ -478,7 +480,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 ### 두지 않는 것
 
-pane 안의 탭, 떠 있는 pane, 레이아웃 파일과 두 방식 밖의 미리 정한 레이아웃, 여러 pane에 같이 입력하기, 사이드바의 세션을 pane으로 끌어 드롭하기, 창 밖으로 끌어 새 창 만들기, 창 사이로 pane 옮기기, Windows의 tmux 호환. 필요해지면 따로 정한다.
+pane 안의 탭, 떠 있는 pane, 배치 파일과 두 방식 밖의 미리 정한 배치, 여러 pane에 같이 입력하기, 사이드바의 세션을 pane으로 끌어 드롭하기, 창 밖으로 끌어 새 창 만들기, 창 사이로 pane 옮기기, Windows의 tmux 호환. 필요해지면 따로 정한다.
 
 ## 조사에서 고른 기능 (2026-11-28)
 

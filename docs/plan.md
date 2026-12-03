@@ -783,10 +783,10 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 - core 테스트의 `Rig`가 연결 여럿을 받는다(연 순서로, 연결마다의 요청과 모든 요청). 한 연결의 요청 순서를 보던 테스트는 그 연결을 보게 고친다. 다시 붙기의 core 테스트를 더한다.
 - 완료 기준: 동작이 그대로이고 창 테스트(핫 리스타트 포함)가 통과한다. `View`에 세션의 필드가 남지 않는다.
 
-### P2 자리를 한 곳에서
+### P2 위치와 크기를 한 곳에서
 
 - `panes.rs`: 배치 방식과 트리(`Layout<PaneId>`, 리프 하나로 시작), 사각형 셈(헤더 행 포함, pane이 하나면 없다). `View`가 터미널 영역을 주고 pane마다 사각형을 받는다.
-- 스크롤바, 줄 펴기 막대, 명령 기록 패널, 배지, 문맥 줄(pane의 것과 창의 것으로 나눈다), 핀치의 이동 범위, 입력기 커서, 누른 자리 찾기가 pane의 사각형을 쓴다.
+- 스크롤바, 줄 펴기 막대, 명령 기록 패널, 배지, 문맥 줄(pane의 것과 창의 것으로 나눈다), 핀치의 이동 범위, 입력기 커서, 누른 곳 찾기가 pane의 사각형을 쓴다.
 - probe의 `panes`(pane마다 세션, 사각형, 행·열, 스크롤), `focused`, `layout`. 평평한 필드는 포커스된 pane의 값으로 둔다.
 - 완료 기준: 동작이 그대로다. 사각형 셈의 단위 테스트(n개 자식의 비율, 칸 배수로 내림하기, 남는 픽셀, 헤더).
 
@@ -810,7 +810,7 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 ### P5 포인터, 손가락, docking
 
 - 누르면 포커스(헤더는 포커스만), 휠은 포인터 아래의 pane, 핀치와 끌기를 시작한 pane에 묶기.
-- 경계 끌기: 어느 경계든, 이웃한 두 몫만, 최소 크기에서 멈추기, 손을 뗄 때 `Resize`, 두 번 누르면 고르게(master 경계는 `panes.master`). 손가락의 넓은 잡는 자리.
+- 경계 끌기: 어느 경계든, 이웃한 두 비율만, 최소 크기에서 멈추기, 손을 뗄 때 `Resize`, 두 번 누르면 고르게(master 경계는 `panes.master`). 손가락의 넓은 잡는 자리.
 - docking: 헤더 끌기(손가락은 길게 누른 뒤), 드롭될 곳 셈(`panes.rs`, 끄는 pane을 뺀 모양 기준)과 그리기, 드롭과 위치 바꾸기, 영역의 변, Esc로 그만두기. 헤더의 닫기 단추, 헤더 두 번 누르기.
 - 완료 기준: `panes.rs`의 드롭될 곳 단위 테스트(대각선 삼각형, 가운데, 영역의 띠가 먼저, 자기 자신과 같은 모양이 되는 곳, 최소 크기를 못 지키는 곳). core 테스트(끌어 드롭하면 트리가 바뀌고 크기가 바뀐 pane만 `Resize`). 창 테스트(경계를 끌어 두 pane의 행·열이 바뀐다, 헤더를 끌어 stack의 pane을 왼쪽 변에 드롭한다).
 
@@ -827,21 +827,21 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 ### P8 프로그램이 옆에 띄우기, 프로그램 바꾸기 (프로토콜 28)
 
-- `Request::ShowBeside { of, name, focus }`, `Notice::ShowBeside { name, focus, ticket }`, `Request::Shown`, `Notice::Shown { id, result }`, `SessionInfo.beside`, `Request::Respawn { name, command }`.
-- 데몬: 받을 클라이언트 고르기(창의 pane인 owner, 아니면 가장 최근의 창 pane, 없으면 거절. `tell_owner`를 쓰지 않는다), 창의 답을 CLI에 넘기기(5초), `beside`를 덤프에 넣기, 부른 세션이 지워지면 지우기, `Respawn`.
-- CLI: `run --beside [--focus] [--name NAME]`, `attach --beside [--focus] NAME`. 창: 알림을 받은 pane을 기준으로 더하기, `--focus`가 없으면 포커스를 옮기지 않기, 한 pane만 보기를 풀기, 자리가 모자라면 창의 문맥 줄과 답.
+- `Request::ShowBeside { of, name, focus }`, `Notice::ShowBeside { name, focus, ticket }`, `Request::Shown { ticket, result }`, `Notice::Shown { id, result }`, `SessionInfo.beside`, `Request::Respawn { name, command }`.
+- 데몬: `Client.used_ms`, 받을 클라이언트 고르기(창의 pane인 owner, 아니면 가장 최근의 창 pane, 없으면 거절. `tell_owner`를 쓰지 않는다), 창의 답을 CLI에 넘기기(받은 연결이 끊기면 바로 거절, 모르는 ticket은 버린다), `beside`를 덤프에 넣기, 부른 세션이 지워지면 지우기, `Respawn`.
+- CLI: `run --beside [--focus] [--name NAME]`(만든 뒤 `Detach`), `attach --beside [--focus] NAME`(붙지 않는다), 답을 5초까지 기다리기. 창: 알림을 받은 pane을 기준으로 더하기, `--focus`가 없으면 포커스를 옮기지 않기, 한 pane만 보기를 풀기, 자리가 모자라면 창의 문맥 줄과 답.
 - 사용 안내에 워커 흐름의 예시(`run --beside --name`, `send`, `wait --next`, 결과 파일).
-- 완료 기준: 데몬 테스트(받을 클라이언트는 하나이고 `attach --here`는 받지 않는다, 보이는 창이 없으면 거절, 창이 답하지 않으면 5초 뒤 거절, `beside`가 핫 리스타트 뒤에도 있다, `Respawn` 뒤 같은 id와 이름에서 새 프로그램이 돈다), core 테스트(알림을 받으면 포커스는 그대로 두고 stack 끝에 pane이 생기고 답한다), 창 테스트(창의 셸에서 `run --beside`를 치면 pane이 생기고 키는 그 셸에 남는다), 이전 버전에서 핫 리스타트하는 테스트.
+- 완료 기준: 데몬 테스트(받을 클라이언트는 하나이고 `attach --here`는 받지 않는다, 보이는 창이 없으면 거절, 창의 연결이 답하기 전에 끊기면 거절, CLI의 연결은 세션의 크기를 바꾸지 않는다, `beside`가 핫 리스타트 뒤에도 있다, `Respawn` 뒤 같은 id와 이름에서 새 프로그램이 돈다), core 테스트(알림을 받으면 포커스는 그대로 두고 stack 끝에 pane이 생기고 답한다), 창 테스트(창의 셸에서 `run --beside`를 치면 pane이 생기고 키는 그 셸에 남는다), 이전 버전에서 핫 리스타트하는 테스트.
 
 ### P9 tmux 호환 (`subline-terminal claude`)
 
 - `tmux.rs`: 전역 옵션(`-S`, `-L`), 명령 줄 읽기와 `#{…}` 채우기, [설계](design.md#tmux-호환-subline-terminal-claude)의 명령들(`respawn-pane`, `show-options`, `load-buffer`, 시작할 때의 `display-message` 포함). 모르는 명령은 1로 끝나며 로그에 남긴다.
 - 상태 폴더의 `tmux-shim/tmux` 링크. `subline-terminal claude`가 그 프로세스에만 `TMUX`, `TMUX_PANE`, PATH를 주고 `--teammate-mode tmux`로 띄운다. 새 세션에는 셋을 넘기지 않는다.
-- 완료 기준: 단위 테스트(Claude Code 2.1.335가 부르는 명령 줄들을 읽고 형식을 채운다). 데몬과 함께 도는 테스트(가짜 `tmux`로 `-S X split-window -d -t %리더 -h -l 70% -P -F '#{pane_id}' -- cat`, `set-option -p … remain-on-exit failed`, `respawn-pane -k -t %N -- CMD`, `list-panes`(리더가 첫 줄), `send-keys`, `select-pane -T`, `kill-pane`을 차례로 불러 세션이 생기고 프로그램이 바뀌고 글이 가고 이름이 바뀌고 지워진다). 손으로: agent teams를 켠 Claude Code에서 teammate 둘이 pane으로 뜬다(P10).
+- 완료 기준: 단위 테스트(Claude Code 2.1.335가 부르는 명령 줄들을 읽고 형식을 채운다). 데몬과 함께 도는 테스트: 가짜 `tmux`로 2.1.335의 teammate 띄우기를 차례로 부른다. `display-message -t %리더 -p '#{window_id}'`, `list-panes -t @리더 -F '#{pane_id}'`(리더가 첫 줄), `split-window -d -t %리더 -h -l 70% -P -F '#{pane_id}' -- cat`, `set-option -p … remain-on-exit failed`, `set-option -p … pane-border-format …`, `show-options -Av default-shell`, `respawn-pane -k -t %N -- CMD`, `select-layout -t @리더 main-vertical`, `resize-pane -t %리더 -x 30%`, `select-pane -t %N -T 이름`, `kill-pane -t %N`(모두 `-S X`를 붙여서). 세션이 생기고 프로그램이 바뀌고 이름이 바뀌고 지워진다. 손으로: agent teams를 켠 Claude Code에서 teammate 둘이 pane으로 뜬다(P10).
 
 ### P10 손으로 확인
 
-- "기기에서 확인할 것"에 더한다: Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기와 머리말 길게 눌러 옮기기, master stack에 pane을 더하다 자리가 모자랄 때 문맥 줄에 이유가 보이고 세션은 사이드바에 남는다, Claude Code 워커를 `run --beside`로 띄우기, `subline-terminal claude`로 agent teams의 teammate 띄우기.
+- "기기에서 확인할 것"에 더한다: Windows에서 PowerShell과 나누기, macOS의 ⌘ 키, 태블릿에서 손가락으로 경계 끌기와 헤더 길게 눌러 옮기기, master stack에 pane을 더하다 자리가 모자랄 때 문맥 줄에 이유가 보이고 세션은 사이드바에 남는다, Claude Code 워커를 `run --beside`로 띄우기, `subline-terminal claude`로 agent teams의 teammate 띄우기.
 
 ## 아이디어 (2026-11-06)
 
