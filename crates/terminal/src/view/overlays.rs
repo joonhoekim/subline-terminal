@@ -131,13 +131,12 @@ impl View {
 
     /// Where pane `id`'s history lies over its right side, buffer pixels: over the terminal
     /// area's, across, when the pane is narrower than the history's least width.
-    fn history_rect(&self, id: PaneId) -> Option<(f32, f32, f32, f32)> {
+    fn history_rect(&self, a: &Arrangement, id: PaneId) -> Option<(f32, f32, f32, f32)> {
         self.panes[&id].history.as_ref()?;
-        let arranged = self.arranged();
-        let tile = self.tile_in(&arranged, id);
+        let tile = a.tile(id);
         let (pad, cw) = (self.pad(), self.shared.fonts.cell_width);
         let top = tile.body.y + pad;
-        let bottom = self.lines_in(&arranged).over(id, &tile).map_or(tile.body.bottom() - pad, |(_, r)| r.y);
+        let bottom = a.lines.over(id, tile).map_or(tile.body.bottom() - pad, |(_, r)| r.y);
         let least = 24.0 * cw;
         let (right, room) = if tile.text.w >= least {
             (tile.body.right(), tile.text.w)
@@ -150,9 +149,9 @@ impl View {
     }
 
     /// Pane `id`'s history's rows, the newest lowest, those that fit around the chosen one.
-    pub(super) fn history_rows(&self, id: PaneId) -> Option<Vec<HistoryRow>> {
+    pub(super) fn history_rows(&self, a: &Arrangement, id: PaneId) -> Option<Vec<HistoryRow>> {
         let h = self.panes[&id].history.as_ref()?;
-        let rect = self.history_rect(id)?;
+        let rect = self.history_rect(a, id)?;
         let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let row_h = (ch * 1.5).round();
         let fit = ((rect.3 / row_h).floor() as usize).max(1);
@@ -213,8 +212,8 @@ impl View {
     }
 
     /// Pane `id`'s history's ground, under its rows: with nothing in it, why.
-    pub(super) fn history_body(&self, id: PaneId) -> Option<Label> {
-        let rect = self.history_rect(id)?;
+    pub(super) fn history_body(&self, a: &Arrangement, id: PaneId) -> Option<Label> {
+        let rect = self.history_rect(a, id)?;
         let empty = self.panes[&id].history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
         let mut text = if empty { lang::t().history_empty } else { "" };
         if unicode_width::UnicodeWidthStr::width(text) as f32 * self.shared.fonts.cell_width > rect.2 {
@@ -228,7 +227,8 @@ impl View {
     /// A press while the focused pane's history is shown: a row goes to its command, its button
     /// copies the output, the line keeps it, elsewhere puts it away.
     pub(super) fn history_press(&mut self, at: (f64, f64)) {
-        let rows = self.history_rows(self.focus).unwrap_or_default();
+        let a = self.arrangement();
+        let rows = self.history_rows(&a, self.focus).unwrap_or_default();
         if let Some(row) = rows.iter().find(|r| {
             self.inside(at, (r.labels[0].rect.0, r.labels[0].rect.1, r.labels[3].rect.0 + r.labels[3].rect.2 - r.labels[0].rect.0, r.labels[0].rect.3))
         }) {
@@ -237,7 +237,7 @@ impl View {
             }
             return self.history_go(Some(row.index));
         }
-        if self.history_rect(self.focus).is_some_and(|r| self.inside(at, r)) || self.context_line().is_some_and(|l| self.inside(at, l[0].rect)) {
+        if self.history_rect(&a, self.focus).is_some_and(|r| self.inside(at, r)) || self.context_line().is_some_and(|l| self.inside(at, l[0].rect)) {
             return;
         }
         self.pane_mut().history = None;

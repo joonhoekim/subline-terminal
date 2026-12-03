@@ -256,7 +256,7 @@ fn a_frame_tells_the_input_method_where_the_cursor_is_once() {
     rig.attached(&["$ "], Modes::default());
     let mut atlas = scene::Atlas::default();
     let frame = rig.view.frame(&mut atlas, &mut Nowhere);
-    assert!(!frame.screen.is_empty());
+    assert!(!frame.panes[0].vertices.is_empty());
     assert!(!rig.view.dirty());
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::ImeCursor(_))));
     rig.view.frame(&mut atlas, &mut Nowhere);
@@ -507,7 +507,7 @@ fn a_session_that_ends_stays_under_a_bar_until_it_is_cleared_away() {
     let mut rig = beside_sidebar(&["other"]);
     rig.notice(Notice::Exited { code: Some(1) });
     assert!(!rig.view.exited() && rig.view.pane().ended == Some(Some(1)));
-    assert!(rig.view.labels().iter().any(|l| l.text.contains("코드 1") || l.text.contains("code 1")));
+    assert!(rig.view.labels(&rig.view.arrangement()).iter().any(|l| l.text.contains("코드 1") || l.text.contains("code 1")));
     rig.view.key(&key('a'));
     assert!(rig.inputs().is_empty(), "no keys to an ended session");
     rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
@@ -733,7 +733,7 @@ fn the_lists_line_lies_over_an_ended_pane_and_the_pane_shows_its_own_again_after
     rig.view.key(&key('L'));
     rig.view.set_modifiers(Modifiers::default());
     assert_eq!(words(&rig).as_deref(), Some(rig.view.list.side_keys().as_str()), "the window's line over the pane's");
-    assert_eq!(rig.view.context_lines().len(), 1, "one line where they meet");
+    assert_eq!(rig.view.context_lines(&rig.view.arrangement()).len(), 1, "one line where they meet");
     press_key(&mut rig, Keysym::Escape);
     assert_eq!(words(&rig), Some((lang::t().ended_bar)(Some(1))));
 }
@@ -817,7 +817,7 @@ fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed()
     rig.view.key(&key('2'));
     rig.view.input_method("한".into(), None);
     assert_eq!(words(&rig), Some(format!("{}s2한▏", lang::t().new_name)));
-    let caret = rig.view.context_caret().expect("typed on the line");
+    let caret = rig.view.context_caret(&rig.view.arrangement()).expect("typed on the line");
     let line = rig.view.context_line().unwrap()[0].rect;
     assert!(caret.1 as f32 >= line.1 / 2.0 && caret.0 as f32 > line.0 / 2.0, "{caret:?} on {line:?}");
     rig.frame();
@@ -1108,9 +1108,9 @@ fn an_empty_history_says_why_once_the_daemon_has_answered() {
     rig.attached(&["$ "], Modes::default());
     rig.view.open_history();
     assert!(rig.requests().contains(&Request::History));
-    assert_eq!(rig.view.history_body(rig.view.focus).unwrap().text, "", "not yet heard");
+    assert_eq!(rig.view.history_body(&rig.view.arrangement(), rig.view.focus).unwrap().text, "", "not yet heard");
     rig.notice(Notice::History(vec![]));
-    let said = rig.view.history_body(rig.view.focus).unwrap().text;
+    let said = rig.view.history_body(&rig.view.arrangement(), rig.view.focus).unwrap().text;
     assert!(!said.is_empty() && lang::t().history_empty.starts_with(&said), "{said:?}");
 }
 
@@ -1396,14 +1396,14 @@ fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes(
     assert_eq!(asked(&mut rig), [0u32; 0], "asked once");
     let mut atlas = scene::Atlas::default();
     let frame = rig.view.frame(&mut atlas, &mut Nowhere);
-    assert!(frame.pictures.is_empty());
+    assert!(frame.panes[0].pictures.is_empty());
     let state = rig.view.probe_state();
     assert_eq!((state.picture_cells, state.pictured_cells, state.pictures.len()), (8, 0, 0));
     rig.view.effects();
     rig.notice(image(1));
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Redraw)));
     let frame = rig.view.frame(&mut atlas, &mut Nowhere);
-    let [drawn] = &frame.pictures[..] else { panic!("one picture") };
+    let [drawn] = &frame.panes[0].pictures[..] else { panic!("one picture") };
     assert_eq!((drawn.id, drawn.version, drawn.width, drawn.height), (1, 1, 8, 2));
     assert_eq!(drawn.vertices.len(), 8 * 6 * scene::FLOATS);
     let (layout, v) = (rig.view.layout(), &drawn.vertices);
@@ -1432,7 +1432,7 @@ fn a_picture_changed_is_asked_for_again_and_one_the_session_lacks_only_once() {
     assert_eq!(asked(&mut rig), [1], "other pixels under the id");
     rig.notice(image(2));
     let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
-    assert_eq!((frame.pictures[0].version, frame.pictures[0].rgba[0]), (2, 2));
+    assert_eq!((frame.panes[0].pictures[0].version, frame.panes[0].pictures[0].rgba[0]), (2, 2));
     rig.notice(Notice::Screen(pictured(3)));
     assert_eq!(asked(&mut rig), [1]);
     rig.view.effects();
@@ -1467,7 +1467,7 @@ fn another_session_does_not_get_the_pictures_of_the_one_before() {
     // Looked at from the list, another session's cells are not drawn with these pictures.
     rig.view.browse = Some(("third".into(), Some(pictured(1))));
     let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
-    assert!(frame.pictures[0].vertices.is_empty() && frame.pictures.len() == 1, "kept, not drawn");
+    assert!(frame.panes[0].pictures[0].vertices.is_empty() && frame.panes[0].pictures.len() == 1, "kept, not drawn");
 }
 
 #[test]
@@ -1506,4 +1506,91 @@ fn a_finger_on_a_session_in_the_list_shows_it_though_the_program_asks_for_the_mo
     let requests = rig.requests();
     assert_eq!(attach_asked(&requests).as_deref(), Some("other"), "{requests:?}");
     assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "the program hears nothing of it: {requests:?}");
+}
+
+impl Rig {
+    /// A second pane at the right of the first, showing session `name`; the first keeps the keys.
+    fn beside(&mut self, name: &str, rows: &[&str]) -> PaneId {
+        let view = &mut self.view;
+        let id = PaneId(1);
+        let link = view.links.open(LinkKind::Pane, None, &mut view.shared.out).unwrap();
+        let heard = link.id();
+        view.panes.insert(id, Pane::new(link, false));
+        let first = panes::Node::Pane(view.focus);
+        view.tree = panes::Layout::with_root(
+            panes::Mode::MasterStack,
+            panes::Node::Split { dir: panes::Dir::Row, children: vec![(0.5, first), (0.5, panes::Node::Pane(id))] },
+        );
+        view.notice(heard, Notice::Attached { name: name.into() });
+        view.notice(heard, Notice::Screen(screen(rows, Modes::default())));
+        self.requests();
+        self.view.effects();
+        id
+    }
+}
+
+#[test]
+fn each_pane_is_drawn_in_its_own_rectangle_through_its_own_zoom() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["left"], Modes::default());
+    let other = rig.beside("t", &["right"]);
+    rig.view.panes.get_mut(&other).unwrap().zoom = 2.0;
+    let a = rig.view.arrangement();
+    let (one, two) = (*a.tile(rig.view.focus), *a.tile(other));
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    let ids: Vec<u32> = frame.panes.iter().map(|p| p.id).collect();
+    assert_eq!(ids, [rig.view.focus.0, other.0], "in front order");
+    let clip = |r: Rect| (r.x.floor() as i32, r.y.floor() as i32, (r.right().ceil() - r.x.floor()) as i32, (r.bottom().ceil() - r.y.floor()) as i32);
+    assert_eq!(frame.panes[0].clip, clip(one.text));
+    assert_eq!(frame.panes[1].clip, clip(two.text));
+    assert!(frame.panes[0].clip.0 + frame.panes[0].clip.2 <= frame.panes[1].clip.0, "side by side");
+    assert_eq!((frame.panes[0].view, frame.panes[0].smooth), ((1.0, 0.0, 0.0), false));
+    let body = two.body;
+    assert_eq!((frame.panes[1].view, frame.panes[1].smooth), ((2.0, -body.x, -body.y), true), "zoomed about its own body's corner");
+    rig.view.panes.get_mut(&other).unwrap().sharp = true;
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert_eq!((frame.panes[0].view, frame.panes[1].view, frame.panes[1].smooth), ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), false), "its cells drawn bigger");
+}
+
+#[test]
+fn with_two_panes_each_has_a_header_and_the_one_without_the_keys_is_dimmed() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["left"], Modes::default());
+    assert!(rig.view.chrome(&rig.view.arrangement()).is_empty(), "one pane: as it was");
+    let other = rig.beside("build", &["right"]);
+    let mut build = info("build");
+    build.status = Some(proto::Status { state: proto::Activity::Waiting, note: "asks".into(), since_ms: 0 });
+    rig.window(Notice::Sessions(vec![info("s"), build]));
+    rig.view.panes.get_mut(&other).unwrap().alerted = true;
+    let a = rig.view.arrangement();
+    let (one, two) = (*a.tile(rig.view.focus), *a.tile(other));
+    let chrome = rig.view.chrome(&a);
+    let texts: Vec<&str> = chrome.iter().map(|l| l.text.as_str()).filter(|t| !t.is_empty()).collect();
+    assert_eq!(texts, ["s", crate::boxes::CLOSE.encode_utf8(&mut [0; 4]), "!", "?", "build", "asks", crate::boxes::CLOSE.encode_utf8(&mut [0; 4])]);
+    let header = |tile: &panes::Tile| chrome.iter().find(|l| l.rect == tile.header.unwrap().tuple()).expect("its header's ground");
+    let p = &rig.view.shared.palette;
+    assert_eq!((header(&one).bg, header(&two).bg), (p.mix(0.16), p.mix(0.06)), "strong where the keys are");
+    let name = chrome.iter().find(|l| l.text == "build").unwrap();
+    assert_eq!((name.rect.0, name.rect.1), (two.text.x + 2.0 * rig.view.shared.fonts.cell_width, two.rect.y), "after its mark, from where its cells begin");
+    let close = chrome.iter().rfind(|l| l.text.starts_with(crate::boxes::CLOSE)).unwrap();
+    assert_eq!(close.rect, (two.rect.right() - two.header.unwrap().h, two.rect.y, two.header.unwrap().h, two.header.unwrap().h), "at its right end");
+    let border = a.tiles.borders[0].line.tuple();
+    assert!(chrome.iter().any(|l| l.rect == border && l.alpha == 1.0), "the border between them");
+    let dimmed: Vec<_> = chrome.iter().filter(|l| l.bg == p.background && l.alpha == DIM).map(|l| l.rect).collect();
+    assert_eq!(dimmed, [two.body.tuple()], "only the pane without the keys, below its header");
+    let at = |f: &dyn Fn(&Label) -> bool| chrome.iter().position(f).unwrap();
+    assert!(at(&|l| l.rect == border) > at(&|l| l.alpha == DIM), "the border is not dimmed with the pane it lies on");
+}
+
+#[test]
+fn a_pane_without_the_keys_draws_its_cursor_as_an_empty_box() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["a"], Modes::default());
+    rig.view.focused = true;
+    let other = rig.beside("t", &["a"]);
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    let cursor = rig.view.shared.palette.cursor;
+    let filled = |vertices: &[f32]| vertices.chunks(6 * scene::FLOATS).filter(|q| q[4..7] == cursor).count();
+    assert_eq!(filled(&frame.panes[0].vertices), 1, "a block where the keys go");
+    assert_eq!(filled(&frame.panes[1].vertices), 4, "four sides of a box in pane {other:?}");
 }

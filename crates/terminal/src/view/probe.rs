@@ -139,9 +139,10 @@ impl View {
         let grid = self.grid_of(self.focus);
         let full = self.full_grid();
         let pane = self.pane();
-        let place = self.place();
+        let a = self.arrangement();
+        let place = self.place_in(&a, self.focus);
         let scale = self.shared.scale;
-        let arranged = self.arranged();
+        let arranged = &a.tiles;
         let order: Vec<_> = arranged.tiles.iter().map(|(id, _)| *id).collect();
         let screen = pane.screen.as_ref();
         let places = screen.map(crate::picture::places).unwrap_or_default();
@@ -186,7 +187,7 @@ impl View {
             zoom: pane.zoom,
             pan: pane.pan,
             sharp: pane.sharp,
-            badge: self.badge(self.focus).map(|b| logical(b.rect, scale)),
+            badge: self.badge(&a, self.focus).map(|b| logical(b.rect, scale)),
             close: self.topbar().and_then(|t| t.buttons.into_iter().find(|(b, _)| *b == super::TopButton::Close)).map(|(_, l)| logical(l.rect, scale)),
             topbar: self.topbar().map(|t| {
                 let words = t.words.iter().skip(1).map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
@@ -209,7 +210,7 @@ impl View {
                 (c.query.clone(), rows.iter().map(|(_, l)| l[1].text.clone()).collect(), c.selected, at)
             }),
             commands: pane.history.as_ref().map(|h| {
-                let rows = self.history_rows(self.focus).unwrap_or_default();
+                let rows = self.history_rows(&a, self.focus).unwrap_or_default();
                 let mut rows: Vec<_> = rows
                     .iter()
                     .map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, scale)))
@@ -228,7 +229,7 @@ impl View {
             cell: (self.shared.fonts.cell_width / scale as f32, self.shared.fonts.cell_height / scale as f32),
             pad: self.shared.config.padding,
             origin: {
-                let l = self.layout();
+                let l = self.layout_in(&a);
                 (l.origin.0 / scale as f32, l.origin.1 / scale as f32)
             },
             frames: self.frames,

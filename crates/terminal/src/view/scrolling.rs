@@ -209,8 +209,8 @@ impl View {
     }
 
     /// Pane `id`'s scrollbar and its bar along the bottom, while they show.
-    pub(super) fn scrollbar_labels(&self, id: PaneId) -> Vec<Label> {
-        let place = self.place_of(id);
+    pub(super) fn scrollbar_labels(&self, a: &Arrangement, id: PaneId) -> Vec<Label> {
+        let place = self.place_in(a, id);
         let pane = &self.panes[&id];
         let along = pane.along_bar(&self.shared, &place).map(|bar| {
             let (left, width) = bar.thumb(pane.hscroll.px);

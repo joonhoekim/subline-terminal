@@ -1,5 +1,5 @@
-//! Drawing a frame (scene.rs) with Direct3D 11 on a flip-model swap chain: the screen through the
-//! view and clipped to the margin, then the labels over it, each in one draw call.
+//! Drawing a frame (scene.rs) with Direct3D 11 on a flip-model swap chain: each pane through its
+//! view and clipped to its rectangle, then the labels over them, each in one draw call.
 
 use windows::{
     Win32::{
@@ -369,7 +369,7 @@ impl Renderer {
     }
 
     fn render(&mut self, target: &ID3D11Texture2D, size: (i32, i32), frame: &Frame) -> windows::core::Result<()> {
-        let floats = frame.screen.len() + frame.labels.len();
+        let floats = frame.panes.iter().map(|p| p.vertices.len()).sum::<usize>() + frame.labels.len();
         self.reserve(floats)?;
         let Some((buffer, _)) = &self.vertices else { return Ok(()) };
         // Safety: COM calls on this renderer's objects; the mapped buffers are written within
@@ -381,9 +381,11 @@ impl Renderer {
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if floats > 0 {
                 self.context.Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
-                let out = mapped.pData as *mut f32;
-                std::ptr::copy_nonoverlapping(frame.screen.as_ptr(), out, frame.screen.len());
-                std::ptr::copy_nonoverlapping(frame.labels.as_ptr(), out.add(frame.screen.len()), frame.labels.len());
+                let mut out = mapped.pData as *mut f32;
+                for vertices in frame.panes.iter().map(|p| &p.vertices).chain([&frame.labels]) {
+                    std::ptr::copy_nonoverlapping(vertices.as_ptr(), out, vertices.len());
+                    out = out.add(vertices.len());
+                }
                 self.context.Unmap(buffer, 0);
             }
             let [r, g, b, a] = frame.clear;
@@ -402,10 +404,14 @@ impl Renderer {
             self.context.PSSetShader(&self.ps, None);
             self.context.VSSetConstantBuffers(0, Some(&[Some(self.uniforms.clone())]));
             self.context.PSSetShaderResources(0, Some(std::slice::from_ref(&self.texture_view)));
-            let (x, y, w, h) = frame.clip;
-            self.pass(size, frame.view, frame.smooth, RECT { left: x, top: y, right: x + w, bottom: y + h }, 0, frame.screen.len())?;
+            let mut first = 0;
+            for pane in &frame.panes {
+                let (x, y, w, h) = pane.clip;
+                self.pass(size, pane.view, pane.smooth, RECT { left: x, top: y, right: x + w, bottom: y + h }, first, pane.vertices.len())?;
+                first += pane.vertices.len();
+            }
             let whole = RECT { left: 0, top: 0, right: size.0, bottom: size.1 };
-            self.pass(size, (1.0, 0.0, 0.0), false, whole, frame.screen.len(), frame.labels.len())?;
+            self.pass(size, (1.0, 0.0, 0.0), false, whole, first, frame.labels.len())?;
             self.context.OMSetRenderTargets(None, None);
         }
         Ok(())

@@ -43,12 +43,31 @@ pub struct Layout {
     pub shift: f32,
 }
 
-/// What the frame shows, besides the fonts, the palette and the atlas.
+/// What the frame shows, besides the fonts, the palette and the atlas: the panes, each drawn
+/// through its own zoom and clipped to its own rectangle, then what lies over them as it is.
 pub struct Content<'a> {
-    pub screen: Option<&'a Screen>,
     /// Buffer pixels.
     pub size: (i32, i32),
+    pub panes: Vec<PaneContent<'a>>,
+    /// Over the panes and under the sidebar: the panes' headers, the borders between them, and
+    /// the panes without the keys dimmed.
+    pub chrome: &'a [Label],
+    pub labels: &'a [Label],
+    /// Cells beside the screen (the sessions), where they go, what is composed in them, and
+    /// whether they lie over the panes: drawn as the labels are.
+    pub side: Option<(&'a Screen, Layout, &'a str, bool)>,
+}
+
+/// What a pane shows.
+#[derive(Clone, Copy)]
+pub struct PaneContent<'a> {
+    /// Tells its pictures from another pane's, which name theirs by the same ids.
+    pub id: u32,
+    pub screen: Option<&'a Screen>,
     pub layout: Layout,
+    /// What it is drawn inside, buffer pixels: left, top, width and height.
+    pub clip: (f32, f32, f32, f32),
+    pub zoom: Zoom,
     pub focused: bool,
     pub cursor_on: bool,
     pub preedit: &'a str,
@@ -57,34 +76,60 @@ pub struct Content<'a> {
     /// Rows' cells to draw a box round (row, first and last column): what hints label.
     pub boxed: &'a [(usize, usize, usize)],
     pub box_color: subline_terminal_proto::Color,
-    /// The zoom, and where the zoomed page sits.
-    pub view: (f32, f32, f32),
-    pub labels: &'a [Label],
-    /// Cells beside the screen (the sessions), where they go, what is composed in them, and
-    /// whether they lie over the screen: drawn as the labels are, the screen clipped right of
-    /// them unless they lie over it.
-    pub side: Option<(&'a Screen, Layout, &'a str, bool)>,
-    /// The pictures the window holds, and whether they are this screen's: another session's
+    /// The pictures the pane holds, and whether they are this screen's: another session's
     /// cells looked at name pictures by the same ids.
     pub pictures: &'a Pictures,
     pub pictured: bool,
 }
 
-/// A frame: the screen drawn through the view and clipped to the margin, then the labels over
-/// it as they are.
+/// How a pane is zoomed: a point `p` is drawn at `p * scale + offset` (`view` is the scale and
+/// the offset across and down).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zoom {
+    pub view: (f32, f32, f32),
+    /// Its glyphs are drawn at the zoom's size, sharp, rather than stretched from the font's.
+    pub sharp: bool,
+}
+
+impl Zoom {
+    pub const NONE: Self = Self { view: (1.0, 0.0, 0.0), sharp: false };
+}
+
+impl Layout {
+    /// The cells themselves drawn bigger, where the zoom puts them.
+    fn zoomed(self, (z, dx, dy): (f32, f32, f32)) -> Self {
+        Self {
+            origin: (self.origin.0 * z + dx, self.origin.1 * z + dy),
+            cell: (self.cell.0 * z, self.cell.1 * z),
+            scale: self.scale * z,
+            shift: self.shift * z,
+            ..self
+        }
+    }
+}
+
+/// A frame: each pane drawn through its view and clipped to its rectangle, then the labels over
+/// them as they are.
 pub struct Frame {
     /// Premultiplied by its alpha, as Wayland and Core Animation take it.
     pub clear: [f32; 4],
-    pub screen: Vec<f32>,
+    pub panes: Vec<PaneFrame>,
+    /// The headers, borders, sidebar and labels, unclipped.
+    pub labels: Vec<f32>,
+}
+
+/// A pane in a frame.
+pub struct PaneFrame {
+    pub id: u32,
+    pub vertices: Vec<f32>,
     pub view: (f32, f32, f32),
     /// Top-left x, y, width and height, buffer pixels.
     pub clip: (i32, i32, i32, i32),
-    /// Glyphs stretched while a pinch goes on are smoothed; drawn at their size, sharp.
+    /// Glyphs stretched by the view are smoothed; drawn at their size, sharp.
     pub smooth: bool,
-    pub labels: Vec<f32>,
-    /// Every picture the window holds, by id: a texture each, those no longer here to be
-    /// dropped. Their quads are drawn as `screen` is, after its first `under` floats (the
-    /// cells' backgrounds) and before the rest.
+    /// Every picture the pane holds, by id: a texture each (told apart by the pane's id and
+    /// theirs), those no longer here to be dropped. Their quads are drawn as `vertices` are,
+    /// after its first `under` floats (the cells' backgrounds) and before the rest.
     pub pictures: Vec<Drawn>,
     pub under: usize,
 }
@@ -120,18 +165,42 @@ pub trait Texture {
     fn clear(&mut self);
 }
 
-/// Glyph images packed in rows into one texture; a full atlas starts over.
-#[derive(Default)]
+/// Glyph images packed in rows into one texture. A glyph that does not fit is left out of the
+/// frame and the frame marked: `build` starts the atlas over and builds the frame again, as
+/// clearing it while building would leave the glyphs already placed pointing at what is gone.
 pub struct Atlas {
     slots: HashMap<CacheKey, Option<Slot>>,
+    /// The texture's side, pixels.
+    side: i32,
     x: i32,
     y: i32,
     row: i32,
+    /// A glyph did not fit since the frame began.
+    overflowed: bool,
+    /// The sharp sizes (pane and glyph size) whose glyphs did not fit even in an empty atlas:
+    /// their panes are stretched until a zoom or the font's size changes.
+    stretched: Option<Vec<(u32, f32)>>,
+}
+
+impl Default for Atlas {
+    fn default() -> Self {
+        Self::sized(ATLAS)
+    }
 }
 
 impl Atlas {
+    fn sized(side: i32) -> Self {
+        Self { slots: HashMap::new(), side, x: 0, y: 0, row: 0, overflowed: false, stretched: None }
+    }
+
     /// Forgets the glyphs drawn: another font is coming.
     pub fn forget(&mut self, texture: &mut dyn Texture) {
+        self.stretched = None;
+        self.start_over(texture);
+    }
+
+    /// Empties the atlas for the glyphs to come.
+    fn start_over(&mut self, texture: &mut dyn Texture) {
         self.slots.clear();
         (self.x, self.y, self.row) = (0, 0, 0);
         texture.clear();
@@ -141,35 +210,33 @@ impl Atlas {
         if let Some(slot) = self.slots.get(&key) {
             return *slot;
         }
-        let slot = fonts.image(key).filter(|i| i.placement.width > 0 && i.placement.height > 0).map(|image| {
+        let image = fonts.image(key).filter(|i| i.placement.width > 0 && i.placement.height > 0).map(|image| {
             let (w, h) = (image.placement.width as i32, image.placement.height as i32);
             let (left, top) = (image.placement.left, image.placement.top);
             let (pixels, color) = font::rgba(image);
             (w, h, left, top, pixels, color)
         });
-        let slot = slot.map(|(w, h, left, top, pixels, color)| {
-            if self.x + w + 1 > ATLAS {
-                self.x = 0;
-                self.y += self.row + 1;
-                self.row = 0;
-            }
-            if self.y + h + 1 > ATLAS {
-                self.slots.clear();
-                texture.clear();
-                self.x = 0;
-                self.y = 0;
-                self.row = 0;
-            }
-            texture.upload(self.x, self.y, w, h, &pixels);
-            let s = ATLAS as f32;
-            let slot =
-                Slot { uv: [self.x as f32 / s, self.y as f32 / s, (self.x + w) as f32 / s, (self.y + h) as f32 / s], left, top, width: w, height: h, color };
-            self.x += w + 1;
-            self.row = self.row.max(h);
-            slot
-        });
-        self.slots.insert(key, slot);
-        slot
+        let Some((w, h, left, top, pixels, color)) = image.filter(|(w, h, ..)| *w < self.side && *h < self.side) else {
+            // Nothing to draw, or more than the whole atlas holds.
+            self.slots.insert(key, None);
+            return None;
+        };
+        if self.x + w + 1 > self.side {
+            self.x = 0;
+            self.y += self.row + 1;
+            self.row = 0;
+        }
+        if self.y + h + 1 > self.side {
+            self.overflowed = true;
+            return None;
+        }
+        texture.upload(self.x, self.y, w, h, &pixels);
+        let s = self.side as f32;
+        let slot = Slot { uv: [self.x as f32 / s, self.y as f32 / s, (self.x + w) as f32 / s, (self.y + h) as f32 / s], left, top, width: w, height: h, color };
+        self.x += w + 1;
+        self.row = self.row.max(h);
+        self.slots.insert(key, Some(slot));
+        Some(slot)
     }
 }
 
@@ -219,7 +286,7 @@ impl Builder<'_> {
 
     /// `reach`: the left edge, top and bottom the screen's lines go on to from its first column,
     /// first row and last row.
-    fn screen(&mut self, fonts: &mut Fonts, palette: &Palette, c: &Content, reach: Option<(f32, f32, f32)>) {
+    fn screen(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, reach: Option<(f32, f32, f32)>) {
         let layout = c.layout;
         let (cw, ch) = layout.cell;
         if let Some(screen) = c.screen {
@@ -233,8 +300,8 @@ impl Builder<'_> {
                 }
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
                 let (x, y) = (layout.origin.0 + col * cw, layout.origin.1 + (row - screen.above as f32) * ch + layout.shift);
-                // Long lines shown whole run far past the window.
-                if c.view.0 == 1.0 && (x + 2.0 * cw < 0.0 || x > c.size.0 as f32) {
+                // Long lines shown whole run far past the pane.
+                if c.zoom.view.0 == 1.0 && (x + 2.0 * cw < c.clip.0 || x > c.clip.0 + c.clip.2) {
                     continue;
                 }
                 let bold = cell.flags & flags::BOLD != 0;
@@ -426,33 +493,48 @@ impl Builder<'_> {
     }
 }
 
-/// The frame for `content`, glyphs not yet in the atlas put there on the way.
+/// The frame for `content`, glyphs not yet in the atlas put there on the way. When they do not
+/// all fit, the atlas starts over and the frame is built again; when they still do not, the
+/// zoomed panes are drawn stretched from glyphs at the font's size.
 pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, palette: &Palette, content: &Content) -> Frame {
+    let zooms: Vec<(u32, f32)> = content.panes.iter().filter(|p| p.zoom.sharp).map(|p| (p.id, p.zoom.view.0 * fonts.size)).collect();
+    let mut stretch = !zooms.is_empty() && atlas.stretched.as_ref() == Some(&zooms);
+    let mut started_over = false;
+    loop {
+        atlas.overflowed = false;
+        let frame = build_once(atlas, texture, fonts, palette, content, stretch);
+        if !atlas.overflowed {
+            return frame;
+        }
+        if !started_over {
+            started_over = true;
+        } else if !zooms.is_empty() && !stretch {
+            stretch = true;
+            atlas.stretched = Some(zooms.clone());
+        } else {
+            return frame;
+        }
+        atlas.start_over(texture);
+    }
+}
+
+fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, palette: &Palette, content: &Content, stretch: bool) -> Frame {
     let mut builder = Builder { atlas, texture, vertices: Vec::new(), pictures: HashMap::new(), under: 0 };
-    builder.screen(fonts, palette, content, None);
-    let screen = std::mem::take(&mut builder.vertices);
-    let under = builder.under;
-    let held = content.pictures.held().into_iter();
-    let pictures = held
-        .map(|(id, p)| Drawn {
-            id,
-            version: p.version,
-            width: p.width,
-            height: p.height,
-            rgba: p.rgba.clone(),
-            vertices: builder.pictures.remove(&id).unwrap_or_default(),
-        })
-        .collect();
-    let mut left = 0;
+    let panes = content.panes.iter().map(|pane| builder.pane(fonts, palette, pane, stretch)).collect();
+    fonts.draw = fonts.size;
+    builder.labels(fonts, content.chrome);
     if let Some((side, layout, preedit, over)) = content.side {
-        let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
         let w = side.cols as f32 * layout.cell.0;
         if over {
             builder.rect((0.0, layout.top, layout.origin.0 + w, content.size.1 as f32 - layout.top), palette.background);
         }
-        let plain = Content {
+        let none = Pictures::default();
+        let plain = PaneContent {
+            id: 0,
             screen: Some(side),
             layout,
+            clip: (0.0, 0.0, content.size.0 as f32, content.size.1 as f32),
+            zoom: Zoom::NONE,
             focused: true,
             cursor_on: true,
             preedit,
@@ -460,31 +542,49 @@ pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, pa
             found: &[],
             boxed: &[],
             box_color: subline_terminal_proto::Color::Indexed(3),
-            view: (1.0, 0.0, 0.0),
-            labels: &[],
-            side: None,
+            pictures: &none,
             pictured: false,
-            ..*content
         };
         // Its lines go on to the window's edges, through the margin.
         builder.screen(fonts, palette, &plain, Some((0.0, layout.top, content.size.1 as f32)));
-        fonts.draw = zoomed;
-        if !over {
-            left = w as i32;
-        }
     }
     builder.labels(fonts, content.labels);
-    let (bg, a, size) = (palette.background, palette.opacity, content.size);
-    let (pad, top) = (content.layout.pad as i32, content.layout.top as i32);
-    Frame {
-        clear: [bg[0] * a, bg[1] * a, bg[2] * a, a],
-        screen,
-        view: content.view,
-        clip: (pad + left, pad + top, (size.0 - 2 * pad - left).max(0), (size.1 - 2 * pad - top).max(0)),
-        smooth: content.view.0 != 1.0,
-        labels: builder.vertices,
-        pictures,
-        under,
+    let (bg, a) = (palette.background, palette.opacity);
+    Frame { clear: [bg[0] * a, bg[1] * a, bg[2] * a, a], panes, labels: builder.vertices }
+}
+
+impl Builder<'_> {
+    /// Pane `c`, its zoomed glyphs `stretch`ed from the font's size rather than drawn at the
+    /// zoom's.
+    fn pane(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, stretch: bool) -> PaneFrame {
+        let sharp = c.zoom.sharp && !stretch;
+        let (layout, view) = if sharp { (c.layout.zoomed(c.zoom.view), (1.0, 0.0, 0.0)) } else { (c.layout, c.zoom.view) };
+        fonts.draw = if sharp { fonts.size * c.zoom.view.0 } else { fonts.size };
+        let c = PaneContent { layout, zoom: Zoom { view, sharp: false }, ..*c };
+        self.screen(fonts, palette, &c, None);
+        let held = c.pictures.held().into_iter();
+        let pictures = held
+            .map(|(id, p)| Drawn {
+                id,
+                version: p.version,
+                width: p.width,
+                height: p.height,
+                rgba: p.rgba.clone(),
+                vertices: self.pictures.remove(&id).unwrap_or_default(),
+            })
+            .collect();
+        self.pictures.clear();
+        let (x, y, w, h) = c.clip;
+        let (left, top) = (x.floor(), y.floor());
+        PaneFrame {
+            id: c.id,
+            vertices: std::mem::take(&mut self.vertices),
+            view,
+            clip: (left as i32, top as i32, ((x + w).ceil() - left).max(0.0) as i32, ((y + h).ceil() - top).max(0.0) as i32),
+            smooth: view.0 != 1.0,
+            pictures,
+            under: std::mem::take(&mut self.under),
+        }
     }
 }
 
@@ -510,6 +610,31 @@ mod tests {
         fn clear(&mut self) {
             self.clears += 1;
         }
+    }
+
+    /// Pane 0 showing `screen` from `layout`, clipped to its margin in a window 400 × 200.
+    fn shown<'a>(screen: Option<&'a Screen>, layout: Layout, pictures: &'a Pictures) -> PaneContent<'a> {
+        let clip = (layout.pad, layout.pad + layout.top, 400.0 - 2.0 * layout.pad, 200.0 - 2.0 * layout.pad - layout.top);
+        PaneContent {
+            id: 0,
+            screen,
+            layout,
+            clip,
+            zoom: Zoom::NONE,
+            focused: true,
+            cursor_on: true,
+            preedit: "",
+            selected: None,
+            found: &[],
+            boxed: &[],
+            box_color: Color::Indexed(3),
+            pictures,
+            pictured: false,
+        }
+    }
+
+    fn window<'a>(panes: Vec<PaneContent<'a>>, labels: &'a [Label]) -> Content<'a> {
+        Content { size: (400, 200), panes, chrome: &[], labels, side: None }
     }
 
     fn screen(text: &str) -> Screen {
@@ -540,29 +665,14 @@ mod tests {
         let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
         let labels = [Label { text: "×".into(), rect: (0.0, 0.0, 30.0, 30.0), bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 }];
         let shown = screen("abba");
-        let content = |labels| Content {
-            screen: Some(&shown),
-            size: (400, 200),
-            layout,
-            focused: true,
-            cursor_on: true,
-            preedit: "",
-            selected: None,
-            found: &[],
-            boxed: &[],
-            box_color: subline_terminal_proto::Color::Indexed(3),
-            view: (1.0, 0.0, 0.0),
-            labels,
-            side: None,
-            pictures: &none,
-            pictured: false,
-        };
+        let content = |labels| window(vec![self::shown(Some(&shown), layout, &none)], labels);
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&labels));
+        let [pane] = &frame.panes[..] else { panic!("one pane") };
         // Four cells of background, four glyphs, the cursor's block.
-        assert_eq!(frame.screen.len(), (4 + 4 + 1) * 6 * FLOATS);
+        assert_eq!(pane.vertices.len(), (4 + 4 + 1) * 6 * FLOATS);
         assert_eq!(frame.labels.len(), 2 * 6 * FLOATS);
         assert_eq!(texture.uploads, 3, "a, b and ×");
-        assert_eq!(frame.clip, (4, 34, 392, 162));
+        assert_eq!((pane.clip, pane.view, pane.smooth), ((4, 34, 392, 162), (1.0, 0.0, 0.0), false));
         build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&[]));
         assert_eq!(texture.uploads, 3, "drawn again from the atlas");
         atlas.forget(&mut texture);
@@ -594,23 +704,7 @@ mod tests {
             scrolled: 0,
             images: vec![],
         };
-        let content = Content {
-            screen: None,
-            size: (400, 200),
-            layout,
-            focused: true,
-            cursor_on: true,
-            preedit: "",
-            selected: None,
-            found: &[],
-            boxed: &[],
-            box_color: subline_terminal_proto::Color::Indexed(3),
-            view: (1.0, 0.0, 0.0),
-            labels: &[],
-            side: Some((&side, layout, "", false)),
-            pictures: &none,
-            pictured: false,
-        };
+        let content = Content { side: Some((&side, layout, "", false)), ..window(vec![shown(None, layout, &none)], &[]) };
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
         let quads: Vec<(f32, f32, f32, f32)> = frame.labels.chunks(6 * FLOATS).map(|q| (q[0], q[1], q[4 * FLOATS], q[4 * FLOATS + 1])).collect();
         assert!(quads.iter().any(|q| q.0 == 0.0), "from the left edge: {quads:?}");
@@ -631,23 +725,7 @@ mod tests {
             .into_iter()
             .map(|c| Label { text: c.into(), rect, bg: palette.background, fg, bold: true, alpha: 1.0 })
             .collect();
-        let content = Content {
-            screen: None,
-            size: (400, 200),
-            layout,
-            focused: true,
-            cursor_on: true,
-            preedit: "",
-            selected: None,
-            found: &[],
-            boxed: &[],
-            box_color: subline_terminal_proto::Color::Indexed(3),
-            view: (1.0, 0.0, 0.0),
-            labels: &labels,
-            side: None,
-            pictures: &none,
-            pictured: false,
-        };
+        let content = window(vec![shown(None, layout, &none)], &labels);
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
         assert_eq!(texture.uploads, 0);
         let vertices: Vec<&[f32]> = frame.labels.chunks(FLOATS).collect();
@@ -671,26 +749,10 @@ mod tests {
         for (fg, bg) in [([0.8, 0.8, 0.9], [0.1, 0.1, 0.2]), ([0.2, 0.2, 0.3], [0.9, 0.9, 1.0])] {
             let mut palette = Palette::default();
             (palette.foreground, palette.background) = (fg, bg);
-            let content = Content {
-                screen: Some(&shown),
-                size: (400, 200),
-                layout,
-                focused: true,
-                cursor_on: false,
-                preedit: "",
-                selected: None,
-                found: &[],
-                boxed: &[],
-                box_color: Color::Indexed(3),
-                view: (1.0, 0.0, 0.0),
-                labels: &[],
-                side: None,
-                pictures: &none,
-                pictured: false,
-            };
+            let content = window(vec![PaneContent { cursor_on: false, ..self::shown(Some(&shown), layout, &none) }], &[]);
             let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &palette, &content);
             let halfway: Vec<f32> = (0..3).map(|i| (fg[i] + bg[i]) / 2.0).collect();
-            let drawn = frame.screen.chunks(FLOATS).next().expect("the glyph");
+            let drawn = frame.panes[0].vertices.chunks(FLOATS).next().expect("the glyph");
             for i in 0..3 {
                 assert!((drawn[4 + i] - halfway[i]).abs() < 1e-6, "{:?} is not {halfway:?}", &drawn[4..7]);
             }
@@ -725,28 +787,13 @@ mod tests {
         waiting.screen(&shown);
         pictures.screen(&shown);
         assert!(pictures.arrived(1, picture(1, 40, 20)));
-        let content = |pictures, pictured, selected| Content {
-            screen: Some(&shown),
-            size: (400, 200),
-            layout,
-            focused: true,
-            cursor_on: true,
-            preedit: "",
-            selected,
-            found: &[],
-            boxed: &[],
-            box_color: subline_terminal_proto::Color::Indexed(3),
-            view: (1.0, 0.0, 0.0),
-            labels: &[],
-            side: None,
-            pictures,
-            pictured,
-        };
+        let content = |pictures, pictured, selected| window(vec![PaneContent { selected, pictured, ..self::shown(Some(&shown), layout, pictures) }], &[]);
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&waiting, true, None));
-        assert!(frame.screen.is_empty() && frame.pictures.is_empty(), "not here yet: its cells are blank");
+        let pane = &frame.panes[0];
+        assert!(pane.vertices.is_empty() && pane.pictures.is_empty(), "not here yet: its cells are blank");
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&pictures, true, None));
-        assert!(frame.screen.is_empty());
-        let [drawn] = &frame.pictures[..] else { panic!("one picture") };
+        assert!(frame.panes[0].vertices.is_empty());
+        let [drawn] = &frame.panes[0].pictures[..] else { panic!("one picture") };
         assert_eq!((drawn.id, drawn.version, drawn.width, drawn.height, drawn.rgba.len()), (1, 1, 40, 20, 40 * 20 * 4));
         let got = quads(&drawn.vertices);
         assert_eq!(got.len(), 8);
@@ -754,10 +801,103 @@ mod tests {
         assert_eq!(got[6], ((4.0 + 2.0 * cw, 34.0 + ch, cw, ch), [0.5, 0.5, 0.75, 1.0]), "the row's first cell told the others theirs");
         assert!(drawn.vertices.chunks(FLOATS).all(|v| v[4..] == [1.0, 1.0, 1.0, 1.0, 2.0]), "its own colours");
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&pictures, true, Some(((0, 3), (0, 4)))));
-        assert_eq!((frame.under, frame.screen.len()), (2 * 6 * FLOATS, 3 * 6 * FLOATS), "the selection under the picture, and over its cell");
-        assert_eq!(frame.screen[frame.under + 7], 0.5, "seen through");
+        let pane = &frame.panes[0];
+        assert_eq!((pane.under, pane.vertices.len()), (2 * 6 * FLOATS, 3 * 6 * FLOATS), "the selection under the picture, and over its cell");
+        assert_eq!(pane.vertices[pane.under + 7], 0.5, "seen through");
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&pictures, false, None));
-        assert!(frame.screen.is_empty() && frame.pictures[0].vertices.is_empty(), "another session's cells: kept, not drawn");
+        let pane = &frame.panes[0];
+        assert!(pane.vertices.is_empty() && pane.pictures[0].vertices.is_empty(), "another session's cells: kept, not drawn");
         assert_eq!(texture.uploads, 0, "no glyph for the cells");
+    }
+
+    #[test]
+    fn each_pane_is_clipped_to_its_rectangle_and_zoomed_by_its_own_view() {
+        let mut fonts = Fonts::new(None, 26.0, 1.2);
+        let palette = Palette::default();
+        let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let none = Pictures::default();
+        let cell = (fonts.cell_width, fonts.cell_height);
+        let left = Layout { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell, scale: 1.0, shift: 0.0 };
+        let right = Layout { origin: (204.0, 4.0), ..left };
+        let shown = screen("a");
+        let zoom = Zoom { view: (2.0, -204.0, -4.0), sharp: false };
+        let panes = |sharp| {
+            vec![
+                PaneContent { clip: (4.0, 4.0, 191.5, 192.0), ..self::shown(Some(&shown), left, &none) },
+                PaneContent { id: 7, clip: (204.0, 4.0, 192.0, 192.0), zoom: Zoom { sharp, ..zoom }, ..self::shown(Some(&shown), right, &none) },
+            ]
+        };
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(false), &[]));
+        let [one, two] = &frame.panes[..] else { panic!("two panes") };
+        assert_eq!((one.id, one.clip, one.view, one.smooth), (0, (4, 4, 192, 192), (1.0, 0.0, 0.0), false), "the clip rounded outward");
+        assert_eq!((two.id, two.clip, two.view, two.smooth), (7, (204, 4, 192, 192), zoom.view, true), "stretched by its view");
+        assert_eq!(quads(&two.vertices)[0].0, (204.0, 4.0, cell.0, cell.1), "its cells where its layout puts them");
+        assert_eq!(texture.uploads, 1, "one glyph at the font's size");
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(true), &[]));
+        let [one, two] = &frame.panes[..] else { panic!("two panes") };
+        assert_eq!((one.view, two.view, two.smooth), ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), false), "drawn at the zoom");
+        let ((x, y, w, h), _) = quads(&two.vertices)[0];
+        assert_eq!((x, y, w, h), (204.0 * 2.0 - 204.0, 4.0 * 2.0 - 4.0, cell.0 * 2.0, cell.1 * 2.0), "its cells twice as big where the view puts them");
+        assert_eq!(quads(&one.vertices)[0].0, (4.0, 4.0, cell.0, cell.1), "the other pane as it was");
+        assert_eq!(texture.uploads, 2, "the glyph again at twice the size, for that pane only");
+    }
+
+    /// The images glyph `c` has at `size`.
+    fn glyph(fonts: &mut Fonts, c: &str, size: f32) -> (i32, i32) {
+        fonts.draw = size;
+        let key = fonts.shape(c, Face { bold: false, italic: false })[0].key;
+        let image = fonts.image(key).expect("an image");
+        let size = (image.placement.width as i32, image.placement.height as i32);
+        fonts.draw = fonts.size;
+        size
+    }
+
+    #[test]
+    fn a_full_atlas_starts_over_after_the_frame_and_the_frame_is_built_again() {
+        let mut fonts = Fonts::new(None, 26.0, 1.2);
+        let palette = Palette::default();
+        let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
+        let none = Pictures::default();
+        let layout = Layout { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
+        let mut shown = screen("ab");
+        shown.cursor.visible = false;
+        let content = window(vec![self::shown(Some(&shown), layout, &none)], &[]);
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
+        let all = frame.panes[0].vertices.clone();
+        // Earlier frames' glyphs fill it.
+        atlas.slots.clear();
+        atlas.y = atlas.side;
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
+        assert_eq!(texture.clears, 1, "started over once");
+        assert_eq!(frame.panes[0].vertices, all, "no glyph left out, none where another went");
+        assert_eq!(texture.uploads, 4, "a and b, then again");
+    }
+
+    #[test]
+    fn when_the_zoomed_glyphs_do_not_fit_at_all_their_pane_is_stretched_from_the_fonts_size() {
+        let mut fonts = Fonts::new(None, 26.0, 1.2);
+        let palette = Palette::default();
+        let big = [glyph(&mut fonts, "a", 104.0), glyph(&mut fonts, "b", 104.0)];
+        // Room for either zoomed glyph, not both; the font's fit.
+        let side = big.iter().map(|(w, h)| *w.max(h)).max().unwrap() + 2;
+        let (mut atlas, mut texture) = (Atlas::sized(side), Counted::default());
+        let none = Pictures::default();
+        let layout = Layout { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
+        let mut shown = screen("ab");
+        shown.cursor.visible = false;
+        let zoom = Zoom { view: (4.0, -12.0, -12.0), sharp: true };
+        let panes = |zoom| vec![self::shown(Some(&shown), layout, &none), PaneContent { id: 1, zoom, ..self::shown(Some(&shown), layout, &none) }];
+        let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(zoom), &[]));
+        assert_eq!(texture.clears, 2, "started over, then over again for the font's size alone");
+        let [one, two] = &frame.panes[..] else { panic!("two panes") };
+        assert_eq!((two.view, two.smooth), (zoom.view, true), "stretched");
+        let glyphs = |vertices: &[f32]| vertices.chunks(6 * FLOATS).filter(|q| q[8] != 0.0).count();
+        assert_eq!((glyphs(&one.vertices), glyphs(&two.vertices)), (2, 2), "every glyph drawn");
+        assert_eq!(fonts.draw, fonts.size);
+        build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(zoom), &[]));
+        assert_eq!(texture.clears, 2, "stretched at once while the zoom stays");
+        let uploads = texture.uploads;
+        build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(Zoom { view: (3.0, -8.0, -8.0), ..zoom }), &[]));
+        assert!(texture.uploads > uploads, "another zoom tried sharp again");
     }
 }

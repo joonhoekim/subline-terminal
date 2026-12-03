@@ -137,6 +137,12 @@ impl<T: Copy + PartialEq> Layout<T> {
         Self { mode, root: Node::Pane(pane) }
     }
 
+    /// The panes as `root` has them.
+    #[cfg(test)]
+    pub fn with_root(mode: Mode, root: Node<T>) -> Self {
+        Self { mode, root }
+    }
+
     pub fn mode(&self) -> Mode {
         self.mode
     }

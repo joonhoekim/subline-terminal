@@ -116,6 +116,9 @@ pub(super) struct Pane {
     pub(super) link_cell: Option<(usize, usize)>,
     /// The cell the program last heard of the mouse at.
     pub(super) mouse_cell: Option<(usize, usize)>,
+    /// A notice or the bell came while another pane had the keys: a badge on the header until
+    /// this one has them.
+    pub(super) alerted: bool,
 }
 
 impl Pane {
@@ -158,6 +161,7 @@ impl Pane {
             link_under: None,
             link_cell: None,
             mouse_cell: None,
+            alerted: false,
         }
     }
 

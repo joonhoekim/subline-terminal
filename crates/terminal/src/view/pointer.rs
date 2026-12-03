@@ -6,9 +6,9 @@ impl View {
     /// A press on a context line: taken by it, the focused pane's ended session cleared away by
     /// its button.
     fn context_press(&mut self, at: (f64, f64)) -> bool {
-        let lines = self.context_lines();
-        let Some((id, context, line)) = lines.iter().find(|(_, _, line)| self.inside(at, line[0].rect)) else { return false };
-        if *id == Some(self.focus) && context.tone == Tone::Ended && line.get(2).is_some_and(|b| self.inside(at, b.rect)) {
+        let lines = self.context_lines(&self.arrangement());
+        let Some(ShownLine { pane, context, labels: line }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) else { return false };
+        if *pane == Some(self.focus) && context.tone == Tone::Ended && line.get(2).is_some_and(|b| self.inside(at, b.rect)) {
             self.dismiss();
         }
         true

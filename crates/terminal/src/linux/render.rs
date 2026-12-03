@@ -1,6 +1,6 @@
-//! Drawing a frame (scene.rs) with GLES on an EGL window surface: a draw call for the screen
-//! (two, and one for each picture between them, when it shows pictures) and one for the labels
-//! over it.
+//! Drawing a frame (scene.rs) with GLES on an EGL window surface: a draw call for each pane's
+//! screen (two, and one for each picture between them, when it shows pictures), each clipped
+//! to its pane, and one for the labels over them.
 
 use std::{collections::HashMap, ffi::c_void};
 
@@ -155,8 +155,8 @@ pub struct Renderer {
     view: glow::UniformLocation,
     texture: glow::Texture,
     atlas: Atlas,
-    /// A texture for each picture held, of the version it was made from.
-    pictures: HashMap<u32, (u32, glow::Texture)>,
+    /// A texture for each picture held, by pane and id, of the version it was made from.
+    pictures: HashMap<(u32, u32), (u32, glow::Texture)>,
     max_texture: u32,
 }
 
@@ -207,26 +207,27 @@ impl Renderer {
 
     /// The pictures there are textures of: id and version.
     pub fn pictures(&self) -> Vec<(u32, u32)> {
-        let mut pictures: Vec<_> = self.pictures.iter().map(|(id, (version, _))| (*id, *version)).collect();
+        let mut pictures: Vec<_> = self.pictures.iter().map(|((_, id), (version, _))| (*id, *version)).collect();
         pictures.sort_unstable();
         pictures
     }
 
     /// A texture for each of the frame's pictures, new ones and new versions put there (made
     /// smaller when the GPU takes none so big), those of pictures gone deleted.
-    fn keep_pictures(&mut self, gl: &glow::Context, pictures: &[scene::Drawn]) {
+    fn keep_pictures(&mut self, gl: &glow::Context, panes: &[scene::PaneFrame]) {
+        let pictures = || panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
         // Safety: the textures belong to the current context, and each picture has width ×
         // height pixels (the view takes no other from the daemon).
         unsafe {
-            self.pictures.retain(|id, (_, texture)| {
-                let kept = pictures.iter().any(|p| p.id == *id);
+            self.pictures.retain(|key, (_, texture)| {
+                let kept = pictures().any(|(k, _)| k == *key);
                 if !kept {
                     gl.delete_texture(*texture);
                 }
                 kept
             });
-            for p in pictures {
-                let texture = match self.pictures.get(&p.id) {
+            for (key, p) in pictures() {
+                let texture = match self.pictures.get(&key) {
                     Some((version, _)) if *version == p.version => continue,
                     Some((_, texture)) => *texture,
                     None => match gl.create_texture() {
@@ -252,7 +253,7 @@ impl Renderer {
                 // GLES 2 draws a texture whose sides are not powers of two only clamped.
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-                self.pictures.insert(p.id, (p.version, texture));
+                self.pictures.insert(key, (p.version, texture));
             }
         }
     }
@@ -260,17 +261,13 @@ impl Renderer {
     /// Draws the frame `build` makes, `size` buffer pixels, putting glyphs into the atlas.
     pub fn draw(&mut self, gl: &glow::Context, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> scene::Frame) {
         let frame = build(&mut self.atlas, &mut GlTexture { gl, texture: self.texture });
-        self.keep_pictures(gl, &frame.pictures);
+        self.keep_pictures(gl, &frame.panes);
         // Safety: the buffer, program and texture belong to the current context.
         unsafe {
             gl.viewport(0, 0, size.0, size.1);
             let [r, g, b, a] = frame.clear;
             gl.clear_color(r, g, b, a);
             gl.clear(glow::COLOR_BUFFER_BIT);
-            // GL counts the scissor's y up from the bottom.
-            let (x, y, w, h) = frame.clip;
-            gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(x, size.1 - y - h, w, h);
             gl.enable(glow::BLEND);
             gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
@@ -283,17 +280,23 @@ impl Renderer {
                 gl.enable_vertex_attrib_array(i as u32);
                 gl.vertex_attrib_pointer_f32(i as u32, n, glow::FLOAT, false, stride, offset * 4);
             }
-            let (under, over) = frame.screen.split_at(frame.under.min(frame.screen.len()));
-            self.pass(gl, under, frame.view, frame.smooth);
-            // A picture is stretched to its cells: always smoothed.
-            for p in frame.pictures.iter().filter(|p| !p.vertices.is_empty()) {
-                if let Some((_, texture)) = self.pictures.get(&p.id) {
-                    gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
-                    self.pass(gl, &p.vertices, frame.view, true);
+            gl.enable(glow::SCISSOR_TEST);
+            for pane in &frame.panes {
+                // GL counts the scissor's y up from the bottom.
+                let (x, y, w, h) = pane.clip;
+                gl.scissor(x, size.1 - y - h, w, h);
+                let (under, over) = pane.vertices.split_at(pane.under.min(pane.vertices.len()));
+                self.pass(gl, under, pane.view, pane.smooth);
+                // A picture is stretched to its cells: always smoothed.
+                for p in pane.pictures.iter().filter(|p| !p.vertices.is_empty()) {
+                    if let Some((_, texture)) = self.pictures.get(&(pane.id, p.id)) {
+                        gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
+                        self.pass(gl, &p.vertices, pane.view, true);
+                    }
                 }
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+                self.pass(gl, over, pane.view, pane.smooth);
             }
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
-            self.pass(gl, over, frame.view, frame.smooth);
             gl.disable(glow::SCISSOR_TEST);
             if !frame.labels.is_empty() {
                 self.pass(gl, &frame.labels, (1.0, 0.0, 0.0), false);

@@ -58,6 +58,8 @@ pub const DRAG: i32 = -3;
 const TIP: i32 = -4;
 /// How long the pointer rests on a topbar button before its tooltip shows.
 const TIP_AFTER: Duration = Duration::from_millis(500);
+/// How far a pane without the keys fades toward the background.
+const DIM: f32 = 0.3;
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
 const MAGNIFY_SPAN: f64 = 200.0;
 
@@ -599,6 +601,26 @@ impl Lines {
     }
 }
 
+/// Where each pane is and the context lines over them, worked out once for what needs them
+/// together.
+struct Arrangement {
+    tiles: panes::Arranged<PaneId>,
+    lines: Lines,
+}
+
+impl Arrangement {
+    fn tile(&self, id: PaneId) -> &panes::Tile {
+        self.tiles.tile(id).expect("every pane is in the layout")
+    }
+}
+
+/// A context line shown: the pane it is of (none, the window's), what it says, and its labels.
+struct ShownLine {
+    pane: Option<PaneId>,
+    context: Context,
+    labels: Vec<Label>,
+}
+
 /// What the context line says, and the words before where typing goes when it takes it.
 struct Context {
     words: String,
@@ -664,9 +686,12 @@ impl View {
 
     /// Where pane `id` is, and what lies over it.
     fn place_of(&self, id: PaneId) -> Place {
-        let arranged = self.arranged();
-        let tile = self.tile_in(&arranged, id);
-        let covered = self.lines_in(&arranged).over(id, &tile).map_or(0, |(_, r)| (r.h / self.shared.fonts.cell_height).ceil() as usize);
+        self.place_in(&self.arrangement(), id)
+    }
+
+    fn place_in(&self, a: &Arrangement, id: PaneId) -> Place {
+        let tile = a.tile(id);
+        let covered = a.lines.over(id, tile).map_or(0, |(_, r)| (r.h / self.shared.fonts.cell_height).ceil() as usize);
         Place {
             body: tile.body,
             text: tile.text,
@@ -693,13 +718,16 @@ impl View {
         self.tree.arrange(self.area(), cell, self.pad())
     }
 
-    fn tile_in(&self, arranged: &panes::Arranged<PaneId>, id: PaneId) -> panes::Tile {
-        *arranged.tile(id).expect("every pane is in the layout")
+    /// Where each pane is and the context lines over them.
+    fn arrangement(&self) -> Arrangement {
+        let tiles = self.arranged();
+        let lines = self.lines_in(&tiles);
+        Arrangement { tiles, lines }
     }
 
     /// The grid that fits pane `id`, as its session is told it.
     fn grid_of(&self, id: PaneId) -> Size {
-        self.grid_in(&self.tile_in(&self.arranged(), id))
+        self.grid_in(self.arranged().tile(id).expect("every pane is in the layout"))
     }
 
     fn grid_in(&self, tile: &panes::Tile) -> Size {
@@ -721,7 +749,11 @@ impl View {
     /// Where the screen drawn goes: the settings' over the whole window, else the focused
     /// pane's.
     fn layout(&self) -> Layout {
-        if self.picker.is_some() { self.window_layout() } else { self.pane_layout(self.focus) }
+        self.layout_in(&self.arrangement())
+    }
+
+    fn layout_in(&self, a: &Arrangement) -> Layout {
+        if self.picker.is_some() { self.window_layout() } else { self.pane_layout_in(a, self.focus) }
     }
 
     /// Cells from the window's top left, inside the margin and below the topbar.
@@ -732,9 +764,9 @@ impl View {
     }
 
     /// Where pane `id`'s screen goes: its cells, scrolled and moved along.
-    fn pane_layout(&self, id: PaneId) -> Layout {
+    fn pane_layout_in(&self, a: &Arrangement, id: PaneId) -> Layout {
         let pane = &self.panes[&id];
-        let place = self.place_of(id);
+        let place = self.place_in(a, id);
         let window = self.window_layout();
         let browsed = id == self.focus && self.browse.is_some();
         let shift = match (&pane.screen, &self.picker) {
@@ -837,7 +869,12 @@ impl View {
 
     /// The session shown as the list has it.
     fn shown_info(&self) -> Option<&proto::SessionInfo> {
-        let name = &self.pane().name;
+        self.info_of(self.focus)
+    }
+
+    /// Pane `id`'s session as the list has it.
+    fn info_of(&self, id: PaneId) -> Option<&proto::SessionInfo> {
+        let name = &self.panes[&id].name;
         self.list.sessions.iter().find(|s| s.name == *name)
     }
 
@@ -863,7 +900,8 @@ impl View {
     fn grid_at(&self, id: PaneId, (x, y): (f64, f64)) -> Option<(f64, f64)> {
         let pane = &self.panes[&id];
         let screen = pane.screen.as_ref()?;
-        let (l, body) = (self.pane_layout(id), self.place_of(id).body);
+        let a = self.arrangement();
+        let (l, body) = (self.pane_layout_in(&a, id), a.tile(id).body);
         let s = self.shared.scale;
         let (x, y) = (
             (x * s - body.x as f64 - pane.pan.0 as f64) / pane.zoom as f64 + body.x as f64,

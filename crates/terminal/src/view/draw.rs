@@ -4,25 +4,25 @@ use super::*;
 
 impl View {
     /// "New output" at pane `id`'s bottom right while it looks back, buffer pixels.
-    pub(super) fn badge(&self, id: PaneId) -> Option<Label> {
+    pub(super) fn badge(&self, a: &Arrangement, id: PaneId) -> Option<Label> {
         if !self.panes[&id].unseen || self.picker.is_some() {
             return None;
         }
         let text = lang::t().new_output.to_owned();
         let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
-        let arranged = self.arranged();
-        let tile = self.tile_in(&arranged, id);
+        let tile = a.tile(id);
         let body = tile.body;
         let margin = 2.0 * self.pad();
-        let above = self.lines_in(&arranged).over(id, &tile).map_or(0.0, |(_, r)| body.bottom() - r.y);
+        let above = a.lines.over(id, tile).map_or(0.0, |(_, r)| body.bottom() - r.y);
         let rect = (body.right() - w - margin, body.bottom() - h - margin - above, w, h);
         Some(Label { text, rect, bg: self.shared.palette.cursor, fg: self.shared.palette.background, bold: true, alpha: 1.0 })
     }
 
     /// The pane whose badge is at a surface point.
     pub(super) fn badge_at(&self, at: (f64, f64)) -> Option<PaneId> {
-        self.panes.keys().copied().find(|&id| self.badge(id).is_some_and(|b| self.inside(at, b.rect)))
+        let a = self.arrangement();
+        self.panes.keys().copied().find(|&id| self.badge(&a, id).is_some_and(|b| self.inside(at, b.rect)))
     }
 
     /// What pane `id`'s own line is up for.
@@ -90,14 +90,10 @@ impl View {
         Lines { window, panes }
     }
 
-    pub(super) fn lines(&self) -> Lines {
-        self.lines_in(&self.arranged())
-    }
-
     /// The line along the focused pane's bottom, its own or the window's, and where it is.
     fn focused_line(&self) -> Option<(Line, Rect)> {
-        let arranged = self.arranged();
-        self.lines_in(&arranged).over(self.focus, &self.tile_in(&arranged, self.focus))
+        let a = self.arrangement();
+        a.lines.over(self.focus, a.tile(self.focus))
     }
 
     /// What the line along the focused pane's bottom says, its own or the window's: what has
@@ -165,16 +161,16 @@ impl View {
         Some(self.line_labels(&self.context_of(line, self.focus), rect))
     }
 
-    /// Every line shown: the panes' and the window's, with the pane each is of.
-    pub(super) fn context_lines(&self) -> Vec<(Option<PaneId>, Context, Vec<Label>)> {
-        let Lines { window, panes } = self.lines();
-        let panes = panes.into_iter().map(|(id, line, rect)| (Some(id), self.context_of(line, id), rect));
+    /// Every line shown: the panes' and the window's.
+    pub(super) fn context_lines(&self, a: &Arrangement) -> Vec<ShownLine> {
+        let Lines { window, panes } = &a.lines;
+        let panes = panes.iter().map(|&(id, line, rect)| (Some(id), self.context_of(line, id), rect));
         let window = window.map(|(line, rect)| (None, self.context_of(line, self.focus), rect));
         panes
             .chain(window)
-            .map(|(id, context, rect)| {
+            .map(|(pane, context, rect)| {
                 let labels = self.line_labels(&context, rect);
-                (id, context, labels)
+                ShownLine { pane, context, labels }
             })
             .collect()
     }
@@ -224,10 +220,10 @@ impl View {
     }
 
     /// Where the input method composes when a context line takes what is typed, surface pixels.
-    pub(super) fn context_caret(&self) -> Option<(i32, i32, i32, i32)> {
-        let lines = self.context_lines();
-        let typed = |id: &Option<PaneId>, c: &Context| c.caret.is_some() && id.is_none_or(|id| id == self.focus);
-        let (_, Context { caret: Some(caret), .. }, line) = lines.iter().find(|(id, c, _)| typed(id, c))? else { return None };
+    pub(super) fn context_caret(&self, a: &Arrangement) -> Option<(i32, i32, i32, i32)> {
+        let lines = self.context_lines(a);
+        let typed = |l: &&ShownLine| l.context.caret.is_some() && l.pane.is_none_or(|id| id == self.focus);
+        let ShownLine { context: Context { caret: Some(caret), .. }, labels: line, .. } = lines.iter().find(typed)? else { return None };
         let (cw, s) = (self.shared.fonts.cell_width, self.shared.scale as f32);
         let x = line[0].rect.0 + cw * (1.0 + unicode_width::UnicodeWidthStr::width(caret.as_str()) as f32);
         let y = line[0].rect.1 + (line[0].rect.3 - self.shared.fonts.cell_height) / 2.0;
@@ -324,14 +320,14 @@ impl View {
         Some(Topbar { words, buttons })
     }
 
-    pub(super) fn labels(&self) -> Vec<Label> {
+    pub(super) fn labels(&self, a: &Arrangement) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
-        let ids = self.tree.panes();
-        bar.chain(ids.iter().flat_map(|&id| self.scrollbar_labels(id)))
-            .chain(ids.iter().filter_map(|&id| self.badge(id)))
+        let ids: Vec<PaneId> = a.tiles.tiles.iter().map(|(id, _)| *id).collect();
+        bar.chain(ids.iter().flat_map(|&id| self.scrollbar_labels(a, id)))
+            .chain(ids.iter().filter_map(|&id| self.badge(a, id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
-            .chain(ids.iter().flat_map(|&id| self.history_body(id).into_iter().chain(self.history_rows(id).into_iter().flatten().flat_map(|r| r.labels))))
-            .chain(self.context_lines().into_iter().flat_map(|(_, _, l)| l))
+            .chain(ids.iter().flat_map(|&id| self.history_body(a, id).into_iter().chain(self.history_rows(a, id).into_iter().flatten().flat_map(|r| r.labels))))
+            .chain(self.context_lines(a).into_iter().flat_map(|l| l.labels))
             .chain(self.menu_labels())
             .chain(self.tip_label())
             .collect()
@@ -366,22 +362,81 @@ impl View {
             .collect()
     }
 
+    /// Over the panes when there are more than one: each one's header, the borders between
+    /// them, and those without the keys dimmed.
+    pub(super) fn chrome(&self, a: &Arrangement) -> Vec<Label> {
+        if a.tiles.tiles.len() < 2 || self.picker.is_some() {
+            return Vec::new();
+        }
+        let p = &self.shared.palette;
+        let patch = |rect: Rect, bg, alpha| Label { text: String::new(), rect: rect.tuple(), bg, fg: bg, bold: false, alpha };
+        let headers = a.tiles.tiles.iter().filter_map(|(id, tile)| tile.header.map(|rect| self.header(*id, rect, tile.text.x)));
+        let borders = a.tiles.borders.iter().map(|b| patch(b.line, p.mix(0.25), 1.0));
+        let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.focus).map(|(_, tile)| patch(tile.body, p.background, DIM));
+        // The borders lie on the first pixels of the pane after them: over its dimming.
+        headers.flatten().chain(dimmed).chain(borders).collect()
+    }
+
+    /// Pane `id`'s header in `rect`, its words from `x`: how its session stands, its name, its
+    /// note or title, a badge when it wants looking at, and the button that closes it; strong
+    /// while the pane has the keys.
+    fn header(&self, id: PaneId, rect: Rect, x: f32) -> Vec<Label> {
+        let pane = &self.panes[&id];
+        let p = &self.shared.palette;
+        let cw = self.shared.fonts.cell_width;
+        let (bg, fg, dim) = if id == self.focus { (p.mix(0.16), p.foreground, p.mix(0.6)) } else { (p.mix(0.06), p.mix(0.6), p.mix(0.4)) };
+        let close = (rect.right() - rect.h, rect.y, rect.h, rect.h);
+        let mut out = vec![Label { text: String::new(), rect: rect.tuple(), bg, fg, bold: false, alpha: 1.0 }];
+        let mut right = close.0;
+        if pane.alerted {
+            right -= 2.0 * cw;
+            out.push(Label { text: "!".into(), rect: (right, rect.y, 2.0 * cw, rect.h), bg, fg: p.rgb(tui::YELLOW), bold: true, alpha: 0.0 });
+        }
+        let info = self.info_of(id);
+        let doing = info.and_then(crate::status::shown);
+        let note = info.and_then(|i| i.status.as_ref()).map(|said| said.note.as_str()).filter(|n| doing.is_some() && !n.is_empty());
+        let mark = doing.map(|(state, mark)| {
+            let colour = match state {
+                proto::Activity::Waiting => tui::YELLOW,
+                proto::Activity::Done => tui::GREEN,
+                proto::Activity::Error => tui::RED,
+                proto::Activity::Busy | proto::Activity::Idle => tui::ACCENT,
+            };
+            (mark, p.rgb(colour), true)
+        });
+        let words = [mark, Some((pane.name.as_str(), fg, true)), Some((note.unwrap_or(&pane.title), dim, false))];
+        let mut x = x;
+        for (text, fg, bold) in words.into_iter().flatten().filter(|(text, ..)| !text.is_empty()) {
+            let room = ((right - cw - x) / cw).floor().max(0.0) as usize;
+            if room < 2 {
+                break;
+            }
+            let text = tui::fit(text, room);
+            let w = tui::width(&text) as f32 * cw;
+            out.push(Label { text, rect: (x, rect.y, w, rect.h), bg, fg, bold, alpha: 0.0 });
+            x += w + cw;
+        }
+        out.push(Label { text: crate::boxes::CLOSE.into(), rect: close, bg, fg: dim, bold: true, alpha: 0.0 });
+        out
+    }
+
     /// The frame to draw now, glyphs put into the atlas on the way.
     pub fn frame(&mut self, atlas: &mut scene::Atlas, texture: &mut dyn scene::Texture) -> scene::Frame {
         for pane in self.panes.values_mut().filter(|p| p.hscroll.px != p.along_seen) {
             pane.along_seen = pane.hscroll.px;
             pane.along_until = Some(std::time::Instant::now() + BAR_LINGER);
         }
-        let labels = self.labels();
+        let a = self.arrangement();
+        let labels = self.labels(&a);
+        let chrome = self.chrome(&a);
         let grid = self.full_grid();
         let size = self.buffer_size();
-        let layout = self.layout();
-        let body = self.place().body;
+        let layout = self.layout_in(&a);
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
         let side_keys = self.side_focus && self.side_shown() > 0 && self.picker.is_none();
-        let caret = self.context_caret();
+        let caret = self.context_caret(&a);
         if let Some(rect) = caret {
             self.tell_ime(rect);
         } else if let Some(c) = self.pane().screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.pane().offset == 0 && !side_keys) {
@@ -425,58 +480,88 @@ impl View {
             self.tell_ime(self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell));
         }
         let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
-        let live = picked.is_none() && self.browse.is_none();
-        let pane = &self.panes[&self.focus];
-        let screen = picked.as_ref().or(browsed).or(pane.screen.as_ref().filter(|_| self.browse.is_none()));
-        let lined = pane.link_under.as_ref().filter(|_| live).zip(screen).map(|(link, screen)| {
-            let mut screen = screen.clone();
-            for &(row, col) in &link.cells {
-                if let Some(cell) = screen.cells.get_mut(row * screen.cols as usize + col) {
-                    cell.flags |= proto::flags::UNDERLINE;
-                }
-            }
-            screen
-        });
         let config = &self.shared.config;
-        let (lined, boxed) = match (pane.hints.as_ref().filter(|_| live), screen) {
-            (Some(hints), Some(screen)) => {
-                let (over, boxed) = hints.over(screen, crate::hints::Style::of(&config.hint_style), crate::hints::color_of(&config.hint_color));
-                (Some(over), boxed)
-            }
-            _ => (lined, Vec::new()),
-        };
-        let screen = lined.as_ref().or(screen);
-        let selected = pane.selection.filter(|_| live).zip(screen).map(|(sel, screen)| sel.span(screen));
-        let selected = if pane.select.is_some() && live { screen.and_then(|screen| pane.select_span(screen)) } else { selected };
-        let found = pane.find.as_ref().zip(screen.filter(|_| live)).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
-        let sharp = pane.sharp && self.pinch.is_none() && pane.zoom != 1.0;
-        let (layout, view) = if sharp {
-            self.shared.fonts.draw = self.shared.fonts.size * pane.zoom;
-            (zoomed(layout, pane, body), (1.0, 0.0, 0.0))
-        } else {
-            self.shared.fonts.draw = self.shared.fonts.size;
-            (layout, (pane.zoom, pane.pan.0 + body.x * (1.0 - pane.zoom), pane.pan.1 + body.y * (1.0 - pane.zoom)))
-        };
-        let cursor_on = self.blink_on || picked.is_some();
-        let side_layout = self.window_layout();
+        let (hint_style, hint_color) = (crate::hints::Style::of(&config.hint_style), crate::hints::color_of(&config.hint_color));
+        let dressed: Vec<Dressed> = a
+            .tiles
+            .tiles
+            .iter()
+            .map(|(id, _)| {
+                let pane = &self.panes[id];
+                let here = *id == self.focus;
+                // The settings and the session looked at from the list are shown in the focused
+                // pane's place, the settings alone.
+                let live = picked.is_none() && !(here && self.browse.is_some());
+                let screen = match (here, &picked) {
+                    (true, _) => picked.as_ref().or(browsed).or(pane.screen.as_ref().filter(|_| self.browse.is_none())),
+                    (false, Some(_)) => None,
+                    (false, None) => pane.screen.as_ref(),
+                };
+                let lined = pane.link_under.as_ref().filter(|_| live).zip(screen).map(|(link, screen)| {
+                    let mut screen = screen.clone();
+                    for &(row, col) in &link.cells {
+                        if let Some(cell) = screen.cells.get_mut(row * screen.cols as usize + col) {
+                            cell.flags |= proto::flags::UNDERLINE;
+                        }
+                    }
+                    screen
+                });
+                let (lined, boxed) = match (pane.hints.as_ref().filter(|_| live), screen) {
+                    (Some(hints), Some(screen)) => {
+                        let (over, boxed) = hints.over(screen, hint_style, hint_color);
+                        (Some(over), boxed)
+                    }
+                    _ => (lined, Vec::new()),
+                };
+                let shown = lined.as_ref().or(screen);
+                let selected = pane.selection.filter(|_| live).zip(shown).map(|(sel, screen)| sel.span(screen));
+                let selected = if pane.select.is_some() && live { shown.and_then(|screen| pane.select_span(screen)) } else { selected };
+                let found = pane.find.as_ref().zip(shown.filter(|_| live)).map(|(f, s)| f.on_screen(s)).unwrap_or_default();
+                Dressed { id: *id, screen, lined, boxed, found, selected, live }
+            })
+            .collect();
         let focused = self.focused && !(self.side_focus && side.is_some()) && self.browse.is_none();
+        let preedit = if side_keys || caret.is_some() { "" } else { self.preedit.as_str() };
+        let window = self.window_layout();
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        let whole = (window.pad, window.pad + window.top, (w - 2.0 * window.pad).max(0.0), (h - 2.0 * window.pad - window.top).max(0.0));
+        let layouts: Vec<Layout> = dressed.iter().map(|d| self.pane_layout_in(&a, d.id)).collect();
+        let panes = dressed
+            .iter()
+            .zip(layouts)
+            .map(|(d, layout)| {
+                let pane = &self.panes[&d.id];
+                let tile = a.tile(d.id);
+                let here = d.id == self.focus;
+                let (layout, clip) = if here && picked.is_some() { (window, whole) } else { (layout, tile.text.tuple()) };
+                let (z, body) = (pane.zoom, tile.body);
+                let sharp = pane.sharp && z != 1.0 && !(here && self.pinch.is_some());
+                scene::PaneContent {
+                    id: d.id.0,
+                    screen: d.lined.as_ref().or(d.screen),
+                    layout,
+                    clip,
+                    zoom: scene::Zoom { view: (z, pane.pan.0 + body.x * (1.0 - z), pane.pan.1 + body.y * (1.0 - z)), sharp },
+                    focused: here && focused,
+                    cursor_on: !here || self.blink_on || picked.is_some(),
+                    preedit: if here { preedit } else { "" },
+                    selected: d.selected,
+                    found: &d.found,
+                    boxed: &d.boxed,
+                    box_color: hint_color,
+                    pictures: &pane.pictures,
+                    pictured: d.live,
+                }
+            })
+            .collect();
+        let side_layout = self.window_layout();
         let over = self.side_cols() == 0;
         let content = scene::Content {
-            screen,
             size,
-            layout,
-            focused,
-            cursor_on,
-            preedit: if side_keys || caret.is_some() { "" } else { &self.preedit },
-            selected,
-            found: &found,
-            boxed: &boxed,
-            box_color: crate::hints::color_of(&self.shared.config.hint_color),
-            view,
+            panes,
+            chrome: &chrome,
             labels: &labels,
             side: side.as_ref().map(|s| (s, side_layout, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),
-            pictures: &pane.pictures,
-            pictured: live,
         };
         let frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
         self.frames += 1;
@@ -499,19 +584,18 @@ impl View {
     }
 }
 
-/// `layout` drawn at `pane`'s zoom, sharp: the cells themselves bigger, moved by the pan about
-/// the top left of the pane's `body`.
-fn zoomed(layout: Layout, pane: &Pane, body: Rect) -> Layout {
-    let z = pane.zoom;
-    let at = |v: f32, pan: f32, from: f32| (v - from) * z + from + pan;
-    Layout {
-        origin: (at(layout.origin.0, pane.pan.0, body.x), at(layout.origin.1, pane.pan.1, body.y)),
-        pad: layout.pad,
-        top: layout.top,
-        cell: (layout.cell.0 * z, layout.cell.1 * z),
-        scale: layout.scale * z,
-        shift: layout.shift * z,
-    }
+/// What a pane shows in a frame besides its own: the screen in its place (the settings, or the
+/// session looked at from the list), that screen with its links underlined or hints over it,
+/// and what is found and selected on it.
+struct Dressed<'a> {
+    id: PaneId,
+    screen: Option<&'a Screen>,
+    lined: Option<Screen>,
+    boxed: Vec<(usize, usize, usize)>,
+    found: Vec<(usize, usize, usize, bool)>,
+    selected: Option<((usize, usize), (usize, usize))>,
+    /// Its own session's screen, live.
+    live: bool,
 }
 
 /// The topbar's words after the name (` · folder · program · ended`) in `room` pixels beside

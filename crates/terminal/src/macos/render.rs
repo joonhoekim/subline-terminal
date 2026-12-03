@@ -1,5 +1,5 @@
-//! Drawing a frame (scene.rs) with Metal on the view's CAMetalLayer: the screen through the view
-//! and clipped to the margin, then the labels over it, each in one draw call.
+//! Drawing a frame (scene.rs) with Metal on the view's CAMetalLayer: each pane through its view
+//! and clipped to its rectangle, then the labels over them, each in one draw call.
 
 use std::ptr::NonNull;
 
@@ -138,16 +138,7 @@ impl Renderer {
         color.setStoreAction(MTLStoreAction::Store);
         let Some(buffer) = self.queue.commandBuffer() else { return };
         let Some(encoder) = buffer.renderCommandEncoderWithDescriptor(&pass) else { return };
-        encoder.setRenderPipelineState(&self.pipeline);
-        // Safety: texture 0 is the atlas the fragment shader samples.
-        unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
-        let (x, y, w, h) = frame.clip;
-        let clip = MTLScissorRect { x: x.max(0) as usize, y: y.max(0) as usize, width: w.max(1) as usize, height: h.max(1) as usize };
-        encoder.setScissorRect(clip);
-        self.pass(&encoder, &frame.screen, size, frame.view, frame.smooth);
-        encoder.setScissorRect(MTLScissorRect { x: 0, y: 0, width: size.0.max(1) as usize, height: size.1.max(1) as usize });
-        self.pass(&encoder, &frame.labels, size, (1.0, 0.0, 0.0), false);
-        encoder.endEncoding();
+        self.encode(&encoder, &frame, size);
         let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = ProtocolObject::from_retained(drawable);
         buffer.presentDrawable(&drawable);
         buffer.commit();
@@ -172,15 +163,7 @@ impl Renderer {
         color.setStoreAction(MTLStoreAction::Store);
         let buffer = self.queue.commandBuffer()?;
         let encoder = buffer.renderCommandEncoderWithDescriptor(&pass)?;
-        encoder.setRenderPipelineState(&self.pipeline);
-        // Safety: texture 0 is the atlas the fragment shader samples.
-        unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
-        let (x, y, cw, ch) = frame.clip;
-        encoder.setScissorRect(MTLScissorRect { x: x.max(0) as usize, y: y.max(0) as usize, width: cw.max(1) as usize, height: ch.max(1) as usize });
-        self.pass(&encoder, &frame.screen, size, frame.view, frame.smooth);
-        encoder.setScissorRect(MTLScissorRect { x: 0, y: 0, width: w, height: h });
-        self.pass(&encoder, &frame.labels, size, (1.0, 0.0, 0.0), false);
-        encoder.endEncoding();
+        self.encode(&encoder, &frame, size);
         buffer.commit();
         buffer.waitUntilCompleted();
         let mut pixels = vec![0u8; w * h * 4];
@@ -190,6 +173,24 @@ impl Renderer {
             p.swap(0, 2);
         }
         Some(pixels)
+    }
+
+    /// Each pane clipped to its rectangle, then the labels over the whole target, `size` pixels.
+    fn encode(&self, encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>, frame: &Frame, size: (i32, i32)) {
+        encoder.setRenderPipelineState(&self.pipeline);
+        // Safety: texture 0 is the atlas the fragment shader samples.
+        unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
+        let (w, h) = (size.0.max(1), size.1.max(1));
+        for pane in &frame.panes {
+            // Metal takes no scissor reaching past the target.
+            let (x, y) = (pane.clip.0.clamp(0, w - 1), pane.clip.1.clamp(0, h - 1));
+            let (cw, ch) = ((pane.clip.0 + pane.clip.2).min(w) - x, (pane.clip.1 + pane.clip.3).min(h) - y);
+            encoder.setScissorRect(MTLScissorRect { x: x as usize, y: y as usize, width: cw.max(1) as usize, height: ch.max(1) as usize });
+            self.pass(encoder, &pane.vertices, size, pane.view, pane.smooth);
+        }
+        encoder.setScissorRect(MTLScissorRect { x: 0, y: 0, width: w as usize, height: h as usize });
+        self.pass(encoder, &frame.labels, size, (1.0, 0.0, 0.0), false);
+        encoder.endEncoding();
     }
 
     fn pass(&self, encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>, vertices: &[f32], size: (i32, i32), view: (f32, f32, f32), smooth: bool) {
