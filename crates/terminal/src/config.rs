@@ -88,7 +88,7 @@ pub const KNOBS: &[Knob] = &[
         Kind::Bool,
         "true",
         "",
-        "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Alt+Z switches a window)",
+        "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Ctrl+Shift+G switches a window)",
     ),
     knob("line_height", Kind::Number { min: 1.0, max: 2.5, step: 0.05 }, "1.3", "×", "A row's height, times the text's size"),
     knob(

@@ -243,9 +243,9 @@ Windows에서 알아 둘 것:
 
 ### 그 밖의 키
 
-복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 그 출력을 편집기로 열기 Ctrl+Shift+O(명령 기록에서는 고른 명령의 출력. 스크롤백 전체는 command palette의 `open-scrollback`. 파일은 캐시 폴더의 `subline-terminal/output/`에 쓰고 `open.file`의 프로그램이 연다. 하루가 지난 파일은 다음에 쓸 때 지운다), 긴 줄 접기·펴기 Alt+Z, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다), 왼쪽 Option+←/→는 한 단어 앞·뒤로(Alt+B·Alt+F) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K), Option+Fn+Delete는 다음 단어를(Alt+D) 지운다. Ctrl+Shift+K(macOS Cmd+K도)는 스크롤백을 지우고 프롬프트를 화면 맨 위에 남긴다. 모든 키와 설명은 `subline-terminal config schema`에 있다.
+복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 그 출력을 편집기로 열기 Ctrl+Shift+O(명령 기록에서는 고른 명령의 출력. 스크롤백 전체는 command palette의 `open-scrollback`. 파일은 캐시 폴더의 `subline-terminal/output/`에 쓰고 `open.file`의 프로그램이 연다. 하루가 지난 파일은 다음에 쓸 때 지운다), 긴 줄 접기·펴기 Ctrl+Shift+G, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K) 지운다. 기본 키에는 Alt(Option)를 쓰지 않는다(창 관리자가 쓴다). 한 단어 앞·뒤와 다음 단어 지우기는 `[keys]`의 `word-back`·`word-forward`·`delete-word-forward`에 키를 주면 된다. Ctrl+Shift+K(macOS Cmd+K도)는 스크롤백을 지우고 프롬프트를 화면 맨 위에 남긴다. 모든 키와 설명은 `subline-terminal config schema`에 있다.
 
-키보드로 선택하기(Ctrl+Shift+Space): 화면에 선택 커서가 생기고 vi처럼 움직인다. `h j k l`·방향키, `w b e`(낱말), `0 ^ $`(행의 처음·첫 글자·끝), `g G`(스크롤백의 맨 위·맨 아래), `H M L`(화면의 위·가운데·아래), Ctrl+U·Ctrl+D(반 화면), PageUp·PageDown. `v`로 글자 단위, `V`로 행 단위 선택을 시작하고 `o`로 반대쪽 끝으로 간다. `y`나 Enter가 복사하고 끝낸다. Esc는 선택을 풀고, 한 번 더 누르면 끝낸다. 스크롤백으로 넘어가는 긴 선택도 된다. 긴 줄을 접지 않고 보는 중(Alt+Z)에는 쓰지 못한다.
+키보드로 선택하기(Ctrl+Shift+Space): 화면에 선택 커서가 생기고 vi처럼 움직인다. `h j k l`·방향키, `w b e`(낱말), `0 ^ $`(행의 처음·첫 글자·끝), `g G`(스크롤백의 맨 위·맨 아래), `H M L`(화면의 위·가운데·아래), Ctrl+U·Ctrl+D(반 화면), PageUp·PageDown. `v`로 글자 단위, `V`로 행 단위 선택을 시작하고 `o`로 반대쪽 끝으로 간다. `y`나 Enter가 복사하고 끝낸다. Esc는 선택을 풀고, 한 번 더 누르면 끝낸다. 스크롤백으로 넘어가는 긴 선택도 된다. 긴 줄을 접지 않고 보는 중(Ctrl+Shift+G)에는 쓰지 못한다.
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 창이 다른 세션을 보이고 있을 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 

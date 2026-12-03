@@ -148,7 +148,7 @@
 | 서명과 내놓기 | \[확정\] (2026-10-18): 빌드한 앱을 다른 맥으로 옮겨 쓰는 것과 각 맥에서 직접 빌드하는 것 둘 다 된다. 사람: "빌드한 앱을 복사해서 옮기는 경우를 상정해서 그렇게 만들어두기를 부탁할게. 개별 머신에서 직접 빌드하는 것도 별개로 가능하면 best.." 옮길 것은 `tools/package-macos.sh`의 zip(Apple silicon과 Intel을 한 프로그램에, macOS 13 이상), 받은 맥에서 `bash install-app.sh`가 격리 표시를 지우고 설치한다. 직접 빌드는 `tools/install.sh`. 서명은 `SUBLINE_TERMINAL_SIGN`의 신원(자체 서명 인증서), 없으면 ad hoc: 어느 쪽도 Apple의 공증이 아니라 Gatekeeper는 받은 앱을 막고(install-app.sh가 푼다), 차이는 다시 빌드했을 때 권한을 다시 묻는지뿐이다. 공증(Developer ID, 유료)은 두지 않는다 |
 | 테스트 | 단위와 데몬 테스트는 macOS에서도 돈다. 창 테스트는 core 테스트(이벤트를 넣고 상태와 할 일을 본다)로 대신하고, macOS의 진짜 창은 손으로 확인한다 |
 
-macOS의 키 (2026-10-19) \[확정\]: 터미널의 키는 Linux와 같다(Ctrl+Shift 바탕, 목록 화면의 Ctrl+Tab·Ctrl+N 따위도). macOS의 관례가 있는 것에만 Cmd를 함께 건다: 복사 Cmd+C, 붙여넣기 Cmd+V, 새 창 Cmd+N, 창 닫기 Cmd+W(2026-12-03부터 `close-pane`: pane이 하나면 창을 닫는다), 찾기 Cmd+F, 모두 선택 Cmd+A, 세션 목록 Cmd+L, 설정 Cmd+,, 글자 크기 Cmd+=/-/0, 줄의 처음·끝 Cmd+←/→(프로그램에 Home·End로 보낸다, `[keys]`의 `line-start`·`line-end`, 2026-10-24: 사람: "macOS에서 Cmd+방향키가 안돼. 가장 왼쪽/오른쪽으로 가는 좌우가 안돼." bash 프롬프트와 TUI 앱의 입력창에서), 한 단어 앞·뒤 왼쪽 Option+←/→(프로그램에 Alt+B·Alt+F로 보낸다, `word-back`·`word-forward`, 사람: "Option+좌우 방향키로 단어 단위 이동도 들어가면 좋겠어."), 줄 지우기 Cmd+Backspace·Cmd+Fn+Delete(Ctrl+U·Ctrl+K)와 다음 단어 지우기 Option+Fn+Delete(Alt+D)(2026-10-24, `delete-to-line-start`·`delete-to-line-end`·`delete-word-forward`, 사람: "Cmd + Backspace 는 맥에서, 해당 라인의 시작부터 현재 커서까지를 지우는 동작을 하잖아." 터미널만이 아니라 맥의 다른 프로그램에서도 통하는 키만 넣는다. Cmd+↑/↓, Cmd+Shift+[ / ]는 앱마다 달라서 넣지 않는다: "Cmd + 위/아래 또는 Cmd+Shift+/ 는 (적어도 지금은) 넣고 싶지 않아."), 스크롤백 지우기 Cmd+K(`clear-history`, 2026-10-24, 사람: "3번 스크롤백을 넣어보자." 스크롤백과 프롬프트 위의 화면이 지워지고, 셸이 앞에 있으면 프롬프트가, 프로그램이 돌면 커서의 줄이 맨 위에 남는다. 전체 화면 프로그램의 화면은 그대로다). 터미널의 키가 아닌 Cmd 조합은 프로그램에 가지 않고 macOS에 돌아간다(Cmd+\` 같은 시스템의 키). 사람: "난 이걸 ctrl+shift 로 써도 상관 없어. 난 오히려 Cmd를 끼웠일 때가 문제인 거 같은데. … ctrl+tab 으로 설정/리스트를 전환해야 하는데, Cmd+tab은 macOS가 전역으로 갖고 있는 단축키잖아." 왼쪽 Option은 Meta(Alt), 오른쪽 Option은 macOS가 만드는 글자를 친다. 메뉴의 키(Cmd+Q, Cmd+H, Cmd+M)가 먼저다. `[keys]`에는 `Cmd+`로도 쓴다(`Super+`와 같다).
+macOS의 키 (2026-10-19) \[확정\]: 터미널의 키는 Linux와 같다(Ctrl+Shift 바탕, 목록 화면의 Ctrl+Tab·Ctrl+N 따위도). macOS의 관례가 있는 것에만 Cmd를 함께 건다: 복사 Cmd+C, 붙여넣기 Cmd+V, 새 창 Cmd+N, 창 닫기 Cmd+W(2026-12-03부터 `close-pane`: pane이 하나면 창을 닫는다), 찾기 Cmd+F, 모두 선택 Cmd+A, 세션 목록 Cmd+L, 설정 Cmd+,, 글자 크기 Cmd+=/-/0, 줄의 처음·끝 Cmd+←/→(프로그램에 Home·End로 보낸다, `[keys]`의 `line-start`·`line-end`, 2026-10-24: 사람: "macOS에서 Cmd+방향키가 안돼. 가장 왼쪽/오른쪽으로 가는 좌우가 안돼." bash 프롬프트와 TUI 앱의 입력창에서), 줄 지우기 Cmd+Backspace·Cmd+Fn+Delete(Ctrl+U·Ctrl+K)(2026-10-24, `delete-to-line-start`·`delete-to-line-end`, 사람: "Cmd + Backspace 는 맥에서, 해당 라인의 시작부터 현재 커서까지를 지우는 동작을 하잖아." 터미널만이 아니라 맥의 다른 프로그램에서도 통하는 키만 넣는다. Cmd+↑/↓, Cmd+Shift+[ / ]는 앱마다 달라서 넣지 않는다: "Cmd + 위/아래 또는 Cmd+Shift+/ 는 (적어도 지금은) 넣고 싶지 않아."), 스크롤백 지우기 Cmd+K(`clear-history`, 2026-10-24, 사람: "3번 스크롤백을 넣어보자." 스크롤백과 프롬프트 위의 화면이 지워지고, 셸이 앞에 있으면 프롬프트가, 프로그램이 돌면 커서의 줄이 맨 위에 남는다. 전체 화면 프로그램의 화면은 그대로다). 터미널의 키가 아닌 Cmd 조합은 프로그램에 가지 않고 macOS에 돌아간다(Cmd+\` 같은 시스템의 키). 사람: "난 이걸 ctrl+shift 로 써도 상관 없어. 난 오히려 Cmd를 끼웠일 때가 문제인 거 같은데. … ctrl+tab 으로 설정/리스트를 전환해야 하는데, Cmd+tab은 macOS가 전역으로 갖고 있는 단축키잖아." 왼쪽 Option은 Meta(Alt), 오른쪽 Option은 macOS가 만드는 글자를 친다. 메뉴의 키(Cmd+Q, Cmd+H, Cmd+M)가 먼저다. 한 단어 앞·뒤와 다음 단어 지우기(`word-back`·`word-forward`·`delete-word-forward`, 프로그램에 Alt+B·Alt+F·Alt+D를 보낸다)에는 기본 키가 없다(2026-12-03까지 Option+←/→, Option+Fn+Delete였다. 기본 키에 Alt를 쓰지 않는다: [창 안의 분할의 키](#키)). `[keys]`에는 `Cmd+`로도 쓴다(`Super+`와 같다).
 
 목록과 찾기 중의 키 (2026-10-19, 2026-10-20 사이드바로) \[확정\]: 그 위에서도 터미널의 키가 먼저다. 사이드바가 키를 가진 동안에는 새 창, 창 닫기, 글자 크기, 붙여넣기(검색어에), 설정 페이지가 돈다. 찾기 중에는 찾기 말고 모든 키가 돌고 붙여넣기는 찾는 말에 들어간다. 설정에서 키를 받아 적는 동안만 키가 그대로 그리로 간다.
 
@@ -236,7 +236,7 @@ macOS에서 정할 것 \[미결\]: 위의 키가 맞는지(특히 Option), 묶�
 
 ### 키
 
-이 절의 키에 Alt(macOS의 Option)는 쓰지 않는다 \[확정\]: rift-grid 같은 창 관리자가 모든 키를 Alt에 둔다. 이미 Alt를 쓰는 기본 키(`toggle-wrap`의 Alt+Z, macOS의 Option+←→·Option+Fn+Delete)를 바꿀지는 \[미결\]이다. Linux·Windows는 Ctrl+Shift 바탕이고, macOS는 그 키들에 iTerm2·Ghostty의 관례인 ⌘ 키를 더한다(Linux·Windows에 기본 키가 없는 것에도).
+기본 키에 Alt(macOS의 Option)는 쓰지 않는다 \[확정\]: rift-grid 같은 창 관리자가 모든 키를 Alt에 둔다. 그래서 `toggle-wrap`은 Ctrl+Shift+G이고, macOS의 단어 이동·지우기에는 기본 키가 없다. 테스트가 모든 기본 키를 본다. Linux·Windows는 Ctrl+Shift 바탕이고, macOS는 그 키들에 iTerm2·Ghostty의 관례인 ⌘ 키를 더한다(Linux·Windows에 기본 키가 없는 것에도).
 
 | 이름 | Linux·Windows | macOS에 더하는 것 | 하는 일 |
 | --- | --- | --- | --- |
@@ -400,7 +400,7 @@ Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 글 속의 파일 경
 - 움직임: `h j k l`과 방향키, `w b e`, `0 ^ $`(Home·End), `g G`, `H M L`, Ctrl+U·Ctrl+D, PageUp·PageDown. 커서가 화면 밖으로 가면 필요한 만큼만 스크롤한다.
 - 선택: `v`(글자), `V`(행), `o`(반대쪽 끝으로). `y`나 Enter는 복사하고 나오고, Esc는 선택을, 한 번 더 누르면 모드를 끝낸다.
 - 자리는 화면의 맨 아래 행에서 위로 센 행과 열로 기억한다. 그래서 선택이 화면보다 길어도 된다: 복사할 때 데몬에 그 행들의 글을 물어(`Request::TextRows`) 창이 열에 맞춰 자르고, 터미널이 접은 줄은 다시 잇는다.
-- 두지 않은 것: 사각형 선택, 모드 안의 찾기(찾기는 모드 밖에서 한다), 줄을 접지 않고 보는 중(Alt+Z)의 선택 모드. 안의 키는 `[keys]`로 바꾸지 않는다.
+- 두지 않은 것: 사각형 선택, 모드 안의 찾기(찾기는 모드 밖에서 한다), 줄을 접지 않고 보는 중(Ctrl+Shift+G)의 선택 모드. 안의 키는 `[keys]`로 바꾸지 않는다.
 
 ## 정할 것
 

@@ -166,7 +166,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
-    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
+    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Ctrl+Shift+G"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
     (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
     (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
@@ -247,11 +247,11 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
     (Action::LineStart, "line-start", "Sends the program Home: the start of the line in a shell", &["Cmd+Left"]),
     (Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &["Cmd+Right"]),
-    (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &["Alt+Left"]),
-    (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &["Alt+Right"]),
+    (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &[]),
+    (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &[]),
     (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &["Cmd+Backspace"]),
     (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &["Cmd+Delete"]),
-    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &["Alt+Delete"]),
+    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
     (
         Action::ClearHistory,
         "clear-history",
@@ -263,7 +263,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F", "Cmd+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
-    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Alt+Z"]),
+    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Ctrl+Shift+G"]),
     (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
     (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
     (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
@@ -589,11 +589,11 @@ mod tests {
         assert_eq!(k.action(Keysym::Left, &cmd(false)), Some(Action::LineStart));
         assert_eq!(k.action(Keysym::Right, &cmd(false)), Some(Action::LineEnd));
         let alt = Modifiers { alt: true, ..Default::default() };
-        assert_eq!(k.action(Keysym::Left, &alt), Some(Action::WordBack));
-        assert_eq!(k.action(Keysym::Right, &alt), Some(Action::WordForward));
+        assert_eq!(k.action(Keysym::Left, &alt), None, "Option is the window manager's");
+        assert_eq!(k.action(Keysym::Right, &alt), None);
         assert_eq!(k.action(Keysym::BackSpace, &cmd(false)), Some(Action::DeleteToLineStart));
         assert_eq!(k.action(Keysym::Delete, &cmd(false)), Some(Action::DeleteToLineEnd));
-        assert_eq!(k.action(Keysym::Delete, &alt), Some(Action::DeleteWordForward));
+        assert_eq!(k.action(Keysym::Delete, &alt), None);
         assert_eq!(k.action(Keysym::BackSpace, &alt), None, "Alt+Backspace is the program's: a word back");
         assert_eq!(k.action(Keysym::k, &cmd(false)), Some(Action::ClearHistory));
         assert_eq!(k.action(Keysym::Page_Up, &mods(false, true)), Some(Action::ScrollPageUp));
@@ -616,6 +616,16 @@ mod tests {
         assert_eq!(Combo::parse("F5").unwrap().key, Keysym::F5);
         assert!(Combo::parse("Hyper+C").is_err());
         assert!(Combo::parse("Ctrl+Nope").is_err());
+    }
+
+    #[test]
+    fn no_default_key_holds_alt() {
+        for (name, _, keys) in listed() {
+            for key in keys {
+                assert!(!Combo::parse(key).unwrap().alt, "{name}'s {key}: window managers such as rift-grid keep Alt");
+            }
+        }
+        assert_eq!(Keymap::default().action(Keysym::G, &mods(true, true)), Some(Action::ToggleWrap));
     }
 
     #[test]
