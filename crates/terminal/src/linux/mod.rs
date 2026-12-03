@@ -504,11 +504,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     for w in &warnings {
         eprintln!("subline-terminal: {}: {w}", config::path().display());
     }
-    let start = match start {
-        Start::Chosen if config.start == "recent" => Start::Pick,
-        Start::Chosen => Start::New(None),
-        start => start,
-    };
+    let start = start.as_set(&config.start);
     lang::set(lang::resolve(&config.language));
     let view = View::new(start, config, Box::new(view::Daemon), DEFAULT_SIZE)?;
     let conn = Connection::connect_to_env()?;

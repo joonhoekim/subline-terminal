@@ -1925,6 +1925,113 @@ fn three_panes_handed_on_come_back_as_they_were() {
     assert_eq!(attach_asked(&none.requests()).as_deref(), Some("x"));
 }
 
+fn kept(requests: &[Request]) -> Vec<proto::Layout> {
+    requests.iter().find_map(|r| if let Request::KeepLayouts(batch) = r { Some(batch.clone()) } else { None }).unwrap_or_default()
+}
+
+#[test]
+fn a_window_of_panes_closed_leaves_its_layout_with_the_daemon_and_one_of_one_pane_does_not() {
+    let mut rig = panes_rig(false);
+    rig.notice(Notice::Attached { name: "a".into() });
+    split_by_key(&mut rig, "b");
+    split_by_key(&mut rig, "c");
+    rig.view.perform(bindings::Action::ZoomPane);
+    rig.requests();
+    let handed_on = rig.view.handed_on();
+    rig.view.close();
+    let batch = kept(&rig.requests_on(0));
+    assert_eq!(batch, std::slice::from_ref(&handed_on), "one batch of its one layout, on the window's connection");
+    assert_eq!((batch[0].names(), batch[0].focus, batch[0].zoom), (vec!["a", "b", "c"], 2, true));
+    assert!(rig.view.exited());
+
+    let mut one = panes_rig(false);
+    one.view.close();
+    let requests = one.requests();
+    assert!(kept(&requests).is_empty() && requests.contains(&Request::Detach), "{requests:?}");
+}
+
+#[test]
+fn windows_closing_together_keep_every_layout_in_their_order_of_one_pane_too() {
+    let mut split = panes_rig(false);
+    split.notice(Notice::Attached { name: "a".into() });
+    split_by_key(&mut split, "b");
+    let mut one = panes_rig(false);
+    one.notice(Notice::Attached { name: "c".into() });
+    let mut closing = panes_rig(false);
+    closing.notice(Notice::Attached { name: "d".into() });
+    closing.view.close();
+    let batch = View::closing_together([&one.view, &closing.view, &split.view]);
+    assert_eq!(batch.iter().map(proto::Layout::names).collect::<Vec<_>>(), [vec!["c"], vec!["a", "b"]], "not the one already closed");
+}
+
+/// A window opened as `start = recent`, told the sessions `there`, then the batch `batch`.
+fn recent(there: Vec<proto::SessionInfo>, batch: Vec<proto::Layout>) -> Rig {
+    let mut rig = Rig::new(Start::Recent);
+    rig.view.set_size((800, 400));
+    assert_eq!(rig.requests_on(0), [Request::Subscribe, Request::TakeLayouts], "the sessions, then the layouts kept");
+    rig.window(Notice::Sessions(there.into_iter().enumerate().map(|(i, s)| proto::SessionInfo { id: i as u64, ..s }).collect()));
+    assert_eq!(attach_asked(&rig.requests()), None, "not before the layouts come");
+    rig.window(Notice::Layouts(batch));
+    rig
+}
+
+fn names_of(rig: &Rig) -> Vec<String> {
+    rig.view.tree.panes().iter().map(|p| rig.view.panes[p].name.clone()).collect()
+}
+
+#[test]
+fn a_window_opened_as_recent_takes_back_the_layout_kept_last() {
+    let mut rig = panes_rig(false);
+    rig.notice(Notice::Attached { name: "a".into() });
+    split_by_key(&mut rig, "b");
+    split_by_key(&mut rig, "c");
+    rig.view.rearrange(|tree, _, room, master| tree.set_mode(panes::Mode::Bsp, room, master));
+    let focus = rig.view.tree.panes().iter().position(|p| *p == rig.view.focus);
+    let args = rig.view.reopen_args();
+    rig.requests();
+    rig.view.close();
+    let batch = kept(&rig.requests_on(0));
+
+    let mut back = recent(["a", "b", "c"].map(info).to_vec(), batch);
+    assert_eq!(names_of(&back), ["a", "b", "c"]);
+    assert_eq!(back.view.tree.mode(), panes::Mode::Bsp);
+    assert_eq!(back.view.tree.panes().iter().position(|p| *p == back.view.focus), focus);
+    assert_eq!(back.view.reopen_args(), args, "the same tree and shares");
+    let attached: Vec<String> = (1..4).filter_map(|i| attach_asked(&back.requests_on(i))).collect();
+    assert_eq!(attached, ["a", "b", "c"], "each on its own connection");
+    assert!(!back.view.effects().iter().any(|e| matches!(e, Effect::NewWindow { .. })));
+}
+
+#[test]
+fn of_a_batch_taken_back_each_other_layout_opens_a_window_and_sessions_shown_elsewhere_are_left_out() {
+    use proto::layout::{Dir, Node};
+    let pane = |name: &str| Node::Pane(name.to_owned());
+    let layout = |names: &[&str]| {
+        let stack = match &names[1..] {
+            [one] => pane(one),
+            rest => Node::Split { dir: Dir::Column, children: rest.iter().map(|n| (500, pane(n))).collect() },
+        };
+        proto::Layout {
+            mode: panes::Mode::MasterStack,
+            root: Node::Split { dir: Dir::Row, children: vec![(600, pane(names[0])), (400, stack)] },
+            focus: 0,
+            zoom: false,
+        }
+    };
+    let shown = proto::SessionInfo { attached: 1, ..info("shown") };
+    let there = vec![info("a"), info("b"), shown, info("d")];
+    let mut rig = recent(there, vec![layout(&["a", "shown", "b"]), layout(&["d", "a"]), layout(&["shown", "gone"])]);
+    assert_eq!(names_of(&rig), ["a", "b"], "the session another window shows left out, as closing its pane");
+    let opened: Vec<Vec<String>> =
+        rig.view.effects().into_iter().filter_map(|e| if let Effect::NewWindow { args, .. } = e { Some(args) } else { None }).collect();
+    assert_eq!(opened, [["restore", "master-stack", "pane", "d"]], "a taken by the first; the last with nothing left");
+
+    let mut none = recent(vec![info("x")], vec![layout(&["gone", "shown"])]);
+    assert_eq!(none.requests_on(0), [Request::TakeLayouts], "nothing left of it: the batch before");
+    none.window(Notice::Layouts(Vec::new()));
+    assert_eq!(attach_asked(&none.requests()).as_deref(), Some("x"), "none kept: the session used last");
+}
+
 fn start_of(words: &[&str]) -> Start {
     crate::window(words).unwrap()
 }

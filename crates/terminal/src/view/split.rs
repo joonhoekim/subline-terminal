@@ -405,6 +405,40 @@ impl View {
         self.window.send(&Request::Kill { name });
     }
 
+    /// A batch of layouts taken back from the daemon (`Start::Recent`): each without the panes of
+    /// sessions gone, shown in another window or in a layout before it. The first with panes
+    /// left is this window's, and each after it opens a window of its own. With none left the
+    /// next batch is taken, and with none kept the session used last is shown.
+    pub(super) fn took(&mut self, batch: Vec<proto::Layout>) {
+        if !self.taking {
+            return;
+        }
+        if batch.is_empty() {
+            self.taking = false;
+            return self.go_recent(None);
+        }
+        let mut claimed: Vec<String> = Vec::new();
+        let mut left = Vec::new();
+        for mut layout in batch {
+            let free = |name: &str| !claimed.iter().any(|n| n == name) && self.list.sessions.iter().any(|s| s.name == name && s.attached == 0);
+            if layout.retain(free) {
+                claimed.extend(layout.names().into_iter().map(str::to_owned));
+                left.push(layout);
+            }
+        }
+        if left.is_empty() {
+            self.window.send(&Request::TakeLayouts);
+            return;
+        }
+        self.taking = false;
+        let mut left = left.into_iter();
+        let first = left.next().expect("one left");
+        for other in left {
+            self.shared.out.push(Effect::NewWindow { args: panes::write_args(&other), cwd: None });
+        }
+        self.restore(first);
+    }
+
     /// The panes `saved` had, of the sessions still there: the first in the window's first
     /// pane, the others each with a connection of its own. With none left, the session to show
     /// is chosen as `pick` chooses it.
@@ -478,7 +512,7 @@ impl View {
         match order.as_slice() {
             [one] if self.panes[one].name.is_empty() => vec!["pick".to_owned()],
             [one] if self.tree.mode() == self.shared.config.layout => self.open_args(&self.panes[one].name),
-            _ => panes::write_args(&self.tree.to_proto(self.focus, self.zoomed, |p| self.panes[&p].name.clone())),
+            _ => panes::write_args(&self.handed_on()),
         }
     }
 

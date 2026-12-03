@@ -101,6 +101,7 @@ impl Daemon {
                 } else if let Some(s) = self.sessions.iter_mut().find(|s| s.name == from) {
                     s.name = to.clone();
                     let id = s.id;
+                    self.layouts.renamed(&from, &to);
                     self.tell_attached(id, Notice::Attached { name: to });
                     self.list_changed();
                 } else {
@@ -225,6 +226,14 @@ impl Daemon {
                 if let Some(id) = current {
                     self.clear_history(id);
                 }
+            }
+            Request::KeepLayouts(batch) => {
+                let there: Vec<&str> = self.sessions.iter().map(|s| s.name.as_str()).collect();
+                self.layouts.keep(batch, |name| there.contains(&name));
+            }
+            Request::TakeLayouts => {
+                let batch = self.layouts.take();
+                self.reply(client, Notice::Layouts(batch));
             }
             // An old window asks for the program this daemon already is: nothing to become.
             Request::Upgrade { program } if proto::stamp(&program) == self.build => {

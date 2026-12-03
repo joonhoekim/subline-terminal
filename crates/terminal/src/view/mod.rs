@@ -340,6 +340,8 @@ pub struct View {
     browse: Option<(String, Option<Screen>)>,
     /// The window waits for the sessions to choose the one it starts on.
     starting: bool,
+    /// The window waits for the layouts kept to take one back (`Start::Recent`).
+    taking: bool,
     /// This program's file, and its size and time when it started.
     exe: (std::path::PathBuf, String),
     exit: bool,
@@ -431,6 +433,7 @@ impl View {
             side_focus: false,
             browse: None,
             starting: false,
+            taking: false,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
             preedit: String::new(),
@@ -494,12 +497,46 @@ impl View {
         &self.exe.0
     }
 
-    /// The window closed: the sessions go on without it.
+    /// The window closed: the sessions go on without it, and the daemon keeps its layout when
+    /// it has panes to lay out.
     pub fn close(&mut self) {
+        if let Some(layout) = self.kept_layout() {
+            self.keep_layouts(vec![layout]);
+        }
+        self.leave();
+    }
+
+    /// The window closes with the others, whose layouts are kept together (`keep_layouts`).
+    pub fn leave(&mut self) {
         for pane in self.panes.values_mut() {
             pane.send(Request::Detach);
         }
         self.exit = true;
+    }
+
+    /// The layout the window hands on as it closes: none for a single pane, which opens again
+    /// as the settings' `start` says.
+    pub fn kept_layout(&self) -> Option<proto::Layout> {
+        (self.panes.len() > 1).then(|| self.handed_on())
+    }
+
+    /// The panes as they are handed on, each by its session's name.
+    fn handed_on(&self) -> proto::Layout {
+        self.tree.to_proto(self.focus, self.zoomed, |p| self.panes[&p].name.clone())
+    }
+
+    /// The batch kept as windows close together (the app quits): every window's layout, of a
+    /// single pane too, in the order given; none of a window already closing.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn closing_together<'a>(views: impl IntoIterator<Item = &'a View>) -> Vec<proto::Layout> {
+        views.into_iter().filter(|v| !v.exit).map(View::handed_on).collect()
+    }
+
+    /// Windows' layouts, closed together, for the daemon to keep until a window takes them back.
+    pub fn keep_layouts(&mut self, batch: Vec<proto::Layout>) {
+        if !batch.is_empty() {
+            self.window.send(&Request::KeepLayouts(batch));
+        }
     }
 
     /// Moves what moves by itself (the scrollers sliding on, the page settling) on to `now`;
@@ -931,6 +968,12 @@ impl View {
                 // comes as the window subscribes.
                 Start::Pick => {
                     self.starting = true;
+                    None
+                }
+                // Answered after the sessions, which the layouts are shown with.
+                Start::Recent => {
+                    self.taking = true;
+                    self.window.send(&Request::TakeLayouts);
                     None
                 }
                 Start::New(name) => Some(Request::New { name, size, cwd }),

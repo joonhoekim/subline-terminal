@@ -28,6 +28,7 @@ use crate::upgrade;
 use crate::{
     asks, bytes,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
+    layouts::KeptLayouts,
     lines, notes,
     pictures::Pictures,
     pty, screen,
@@ -80,6 +81,8 @@ pub(crate) struct Daemon {
     upgrade_to: Option<(std::path::PathBuf, u64)>,
     /// The programs of sessions ended, being waited out.
     ending: Vec<JoinHandle<()>>,
+    /// The layouts of windows that closed.
+    layouts: KeptLayouts,
 }
 
 impl Daemon {
@@ -96,6 +99,7 @@ impl Daemon {
             #[cfg(unix)]
             upgrade_to: None,
             ending: Vec::new(),
+            layouts: KeptLayouts::default(),
         }
     }
 
@@ -299,6 +303,7 @@ impl Daemon {
                 .collect(),
             pictures: self.sessions.iter().map(|s| upgrade::SavedPictures::of(s.id, &locked(&s.pictures))).collect(),
             unsent,
+            layouts: self.layouts.saved(),
         };
         let err = upgrade::exec(program, &saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
@@ -336,6 +341,7 @@ impl Daemon {
     #[cfg(unix)]
     pub(crate) fn resume(&mut self, mut saved: upgrade::Saved) {
         self.next = saved.next;
+        self.layouts = KeptLayouts::from_saved(std::mem::take(&mut saved.layouts));
         for v in saved.sessions {
             let extra = saved.extras.iter().find(|e| e.id == v.id).cloned();
             let term = self.term(v.id, v.size);
@@ -591,6 +597,7 @@ impl Daemon {
             return;
         };
         let mut s = self.sessions.remove(i);
+        self.layouts.removed(&s.name);
         s.send(Msg::Shutdown);
         if s.ended.is_none() {
             self.ending.retain(|t| !t.is_finished());

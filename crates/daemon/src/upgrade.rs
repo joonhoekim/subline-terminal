@@ -32,6 +32,20 @@ pub struct Saved {
     /// What a session's program was still to be sent, by id: after the pictures, as they are
     /// after the rest.
     pub unsent: Vec<(u64, Vec<u8>)>,
+    /// The layouts of windows that closed, batches the newest first: after what was unsent,
+    /// as it is after the rest.
+    pub layouts: Vec<Vec<subline_terminal_proto::Layout>>,
+}
+
+/// The state as daemons of protocol 26 left it, before the layouts.
+#[derive(Debug, Deserialize)]
+struct SavedBeforeLayouts {
+    next: u64,
+    sessions: Vec<SavedSession>,
+    extras: Vec<SavedExtra>,
+    statuses: Vec<SavedStatus>,
+    pictures: Vec<SavedPictures>,
+    unsent: Vec<(u64, Vec<u8>)>,
 }
 
 /// The state as daemons of protocols 23 to 25 left it, before what was unsent.
@@ -226,17 +240,20 @@ fn parse(bytes: &[u8]) -> io::Result<Saved> {
     if let Ok(saved) = postcard::from_bytes(bytes) {
         return Ok(saved);
     }
+    if let Ok(SavedBeforeLayouts { next, sessions, extras, statuses, pictures, unsent }) = postcard::from_bytes(bytes) {
+        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent, layouts: Vec::new() });
+    }
     if let Ok(SavedBeforeUnsent { next, sessions, extras, statuses, pictures }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses, pictures, unsent: Vec::new(), layouts: Vec::new() });
     }
     if let Ok(SavedBeforePictures { next, sessions, extras, statuses }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses, pictures: Vec::new(), unsent: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses, pictures: Vec::new(), unsent: Vec::new(), layouts: Vec::new() });
     }
     if let Ok(SavedBeforeStatuses { next, sessions, extras }) = postcard::from_bytes(bytes) {
-        return Ok(Saved { next, sessions, extras, statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new() });
+        return Ok(Saved { next, sessions, extras, statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new(), layouts: Vec::new() });
     }
     let SavedBefore { next, sessions } = postcard::from_bytes(bytes).map_err(io::Error::other)?;
-    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new() })
+    Ok(Saved { next, sessions, extras: Vec::new(), statuses: Vec::new(), pictures: Vec::new(), unsent: Vec::new(), layouts: Vec::new() })
 }
 
 #[cfg(test)]
@@ -291,9 +308,24 @@ fn an_older_selfs_state_reads_without_the_extras() {
     let read = parse(&postcard::to_stdvec(&before).unwrap()).unwrap();
     assert_eq!((read.statuses[0].group, read.pictures.len(), read.unsent.len()), (12, 1, 0));
     let unsent = vec![(3, b"typed".to_vec())];
-    let new = Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status], pictures, unsent };
+    #[derive(Serialize)]
+    struct BeforeLayouts<'a> {
+        next: u64,
+        sessions: &'a [SavedSession],
+        extras: &'a [SavedExtra],
+        statuses: &'a [SavedStatus],
+        pictures: &'a [SavedPictures],
+        unsent: &'a [(u64, Vec<u8>)],
+    }
+    let before = BeforeLayouts { next: 4, sessions: &[], extras: &[], statuses: &[], pictures: &[], unsent: &unsent };
+    let read = parse(&postcard::to_stdvec(&before).unwrap()).unwrap();
+    assert_eq!((&read.unsent[0].1[..], read.layouts.len()), (&b"typed"[..], 0));
+    use subline_terminal_proto::layout::{Layout, Mode, Node};
+    let layouts = vec![vec![Layout { mode: Mode::Bsp, root: Node::Pane("kept".into()), focus: 0, zoom: true }]];
+    let new = Saved { next: 4, sessions: vec![session], extras: vec![extra], statuses: vec![status], pictures, unsent, layouts: layouts.clone() };
     let mut read = parse(&postcard::to_stdvec(&new).unwrap()).unwrap();
     assert_eq!((read.extras[0].used_ms, read.statuses[0].group, &read.unsent[0].1[..]), (9, 12, &b"typed"[..]));
+    assert_eq!(read.layouts, layouts);
     let pictures = read.pictures.remove(0).restored();
     let p = pictures.get(7).unwrap();
     assert_eq!((pictures.version, p.version, p.natural, p.grid, &p.rgba[..]), (5, 2, (3, 3), (2, 1), &[1, 2, 3, 4][..]));

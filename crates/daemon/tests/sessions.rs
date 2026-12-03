@@ -56,12 +56,16 @@ struct Daemon {
 
 impl Daemon {
     fn start(name: &str) -> Self {
+        Self::start_program(name, env!("CARGO_BIN_EXE_subline-terminald").as_ref())
+    }
+
+    fn start_program(name: &str, program: &std::path::Path) -> Self {
         let dir = scratch(&format!("subline-terminal-{name}"));
         #[cfg(unix)]
         let shell = PathBuf::from(SHELL);
         #[cfg(windows)]
         let shell = system("cmd.exe");
-        let child = Command::new(env!("CARGO_BIN_EXE_subline-terminald"))
+        let child = Command::new(program)
             .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
             .env("SHELL", shell)
             .env("HOME", &dir)
@@ -75,12 +79,20 @@ impl Daemon {
     }
 
     fn client(&self) -> Client {
+        let client = self.client_of_any_version();
+        assert!(matches!(client.notices.last(), Some(Notice::Hello { version, .. }) if *version == proto::VERSION), "{:?}", client.notices.last());
+        client
+    }
+
+    /// A client of a daemon of whatever protocol: of an older one, it says only what that one
+    /// knows too.
+    fn client_of_any_version(&self) -> Client {
         // The socket file is there between bind and listen.
         let mut stream = wait("the daemon listening", || Stream::connect(self.dir.join("sock")).ok());
         stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
         proto::write(&mut stream, &Request::Hello { version: proto::VERSION }).unwrap();
         let mut client = Client { stream, screen: None, notices: Vec::new() };
-        client.until("hello", |n| matches!(n, Notice::Hello { version, .. } if *version == proto::VERSION).then_some(()));
+        client.until("hello", |n| matches!(n, Notice::Hello { .. }).then_some(()));
         client
     }
 }
@@ -816,6 +828,110 @@ fn a_spinner_turning_in_a_title_does_not_send_the_list_again() {
         _ => None,
     });
     assert!(lists < 8, "{lists} lists for one title");
+}
+
+fn layout(names: &[&str], focus: u32) -> proto::Layout {
+    use proto::layout::{Dir, Mode, Node};
+    let children = names.iter().map(|n| (1000 / names.len() as u16, Node::Pane(n.to_string()))).collect();
+    proto::Layout { mode: Mode::MasterStack, root: Node::Split { dir: Dir::Row, children }, focus, zoom: false }
+}
+
+impl Client {
+    fn take_layouts(&mut self) -> Vec<proto::Layout> {
+        self.send(Request::TakeLayouts);
+        self.until("the layouts", |n| match n {
+            Notice::Layouts(batch) => Some(batch.clone()),
+            _ => None,
+        })
+    }
+}
+
+/// Sessions `names` made by `c`, the last attached.
+fn made(c: &mut Client, names: &[&str]) {
+    for name in names {
+        c.send(Request::New { name: Some(name.to_string()), size: SIZE, cwd: None });
+        c.until("attached", |n| matches!(n, Notice::Attached { name: made } if made == name).then_some(()));
+    }
+}
+
+#[test]
+fn layouts_kept_are_taken_once_by_one_window_the_newest_first() {
+    let daemon = Daemon::start("layouts");
+    let mut a = daemon.client();
+    made(&mut a, &["a", "b", "c"]);
+    a.send(Request::KeepLayouts(vec![layout(&["a", "b"], 1)]));
+    a.send(Request::KeepLayouts(vec![layout(&["c", "a"], 0), layout(&["b", "c"], 0)]));
+    // Kept by the time the list comes.
+    a.sessions();
+    let mut b = daemon.client();
+    assert_eq!(b.take_layouts(), [layout(&["c", "a"], 0), layout(&["b", "c"], 0)], "the newest batch, as it was kept");
+    assert_eq!(a.take_layouts(), [layout(&["a", "b"], 1)], "the one before, to another window");
+    assert!(b.take_layouts().is_empty(), "each taken once");
+}
+
+#[test]
+fn kept_layouts_follow_sessions_renamed_and_removed() {
+    let daemon = Daemon::start("layouts-follow");
+    let mut a = daemon.client();
+    made(&mut a, &["a", "b", "c"]);
+    a.send(Request::KeepLayouts(vec![layout(&["a", "b", "c"], 2), layout(&["b", "gone"], 0)]));
+    a.send(Request::KeepLayouts(vec![layout(&["c", "b"], 0)]));
+    a.send(Request::Rename { from: "a".into(), to: "renamed".into() });
+    a.send(Request::Kill { name: "c".into() });
+    let batch = a.take_layouts();
+    assert_eq!(batch.iter().map(proto::Layout::names).collect::<Vec<_>>(), [["b"]], "c's pane gone");
+    let batch = a.take_layouts();
+    assert_eq!(
+        batch.iter().map(proto::Layout::names).collect::<Vec<_>>(),
+        [vec!["renamed", "b"], vec!["b"]],
+        "renamed; of a session never there, kept without"
+    );
+    assert_eq!(batch[0].focus, 1, "the focused pane gone: the nearest");
+    a.send(Request::KeepLayouts(vec![layout(&["renamed", "b"], 0)]));
+    a.send(Request::Kill { name: "renamed".into() });
+    a.send(Request::Kill { name: "b".into() });
+    assert!(a.take_layouts().is_empty(), "a batch left without panes goes");
+}
+
+#[cfg(unix)]
+#[test]
+fn kept_layouts_go_over_an_upgrade() {
+    let daemon = Daemon::start("layouts-upgrade");
+    let mut a = daemon.client();
+    made(&mut a, &["a", "b"]);
+    a.send(Request::KeepLayouts(vec![layout(&["a", "b"], 1)]));
+    a.send(Request::KeepLayouts(vec![layout(&["b", "a"], 0)]));
+    upgrade(&daemon, &mut a);
+    let mut b = daemon.client();
+    assert_eq!(b.take_layouts(), [layout(&["b", "a"], 0)]);
+    assert_eq!(b.take_layouts(), [layout(&["a", "b"], 1)]);
+    assert!(b.take_layouts().is_empty());
+}
+
+/// A daemon of an earlier build (`$OLD_BUILD`: the folder with its subline-terminald) hands its
+/// sessions to this one in a state without layouts kept.
+#[cfg(unix)]
+#[test]
+fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept() {
+    let Some(old) = std::env::var_os("OLD_BUILD").map(PathBuf::from) else {
+        eprintln!("skipped: no $OLD_BUILD");
+        return;
+    };
+    let daemon = Daemon::start_program("layouts-older", &old.join("subline-terminald"));
+    let mut a = daemon.client_of_any_version();
+    // Requests every protocol has, in the same places.
+    a.send(Request::New { name: Some("kept".into()), size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    a.send(Request::Input(b"echo from-the-old-$((6*7))\n".to_vec()));
+    a.until_text("from-the-old-42");
+    upgrade(&daemon, &mut a);
+    let mut b = daemon.client();
+    assert_eq!(b.sessions().into_iter().map(|s| s.name).collect::<Vec<_>>(), ["kept"]);
+    assert!(b.take_layouts().is_empty());
+    b.send(Request::Attach { name: "kept".into(), size: SIZE });
+    b.until_text("from-the-old-42");
+    b.send(Request::KeepLayouts(vec![layout(&["kept", "kept"], 0)]));
+    assert_eq!(b.take_layouts().len(), 1);
 }
 
 /// A shell attached as `name`, at its prompt.

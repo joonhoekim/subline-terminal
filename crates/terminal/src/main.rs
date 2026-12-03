@@ -50,6 +50,9 @@ pub enum Start {
     Chosen,
     /// The session picker when there are sessions, else a new one.
     Pick,
+    /// The newest layouts kept as windows closed, taken back from the daemon: one in this
+    /// window, each other in a window of its own. With none kept, as `Pick`.
+    Recent,
     New(Option<String>),
     Attach(String),
     /// A new session running this program and its arguments, by this name if one is given.
@@ -59,6 +62,17 @@ pub enum Start {
     },
     /// Panes as a window had them before a hot restart (`panes::write_args`).
     Restore(proto::Layout),
+}
+
+impl Start {
+    /// What `Chosen` is with the settings' `start`.
+    pub fn as_set(self, start: &str) -> Self {
+        match self {
+            Self::Chosen if start == "recent" => Self::Recent,
+            Self::Chosen => Self::New(None),
+            start => start,
+        }
+    }
 }
 
 #[cfg(windows)]

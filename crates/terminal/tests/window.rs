@@ -1473,12 +1473,32 @@ fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
     let after = win.until("the window back with its panes", |s| s["panes"].as_array().unwrap().len() == 3 && Win::has_line(s, "in-the-third"));
     assert_eq!(pane_names(&after), pane_names(&before));
     assert_eq!((&after["layout"]["mode"], &after["focus"]), (&before["layout"]["mode"], &before["focus"]));
-    let rects = |s: &serde_json::Value| {
-        s["panes"].as_array().unwrap().iter().map(|p| p["rect"].as_array().unwrap().iter().map(f).collect::<Vec<_>>()).collect::<Vec<_>>()
-    };
     for (a, b) in rects(&after).iter().zip(rects(&before)) {
         assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= 2.0), "{a:?} where it was at {b:?}");
     }
+}
+
+fn rects(s: &serde_json::Value) -> Vec<Vec<f64>> {
+    s["panes"].as_array().unwrap().iter().map(|p| p["rect"].as_array().unwrap().iter().map(f).collect()).collect()
+}
+
+#[test]
+fn a_window_of_three_panes_closed_opens_again_as_it_was_once() {
+    let Some((mut rig, mut win)) = three_panes("again") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::LEFT]);
+    let before = win.until("the keys on the master", |s| s["focus"] == 0);
+    rig.close();
+    rig::wait("the window to go", || win.gone().then_some(()));
+    // As the settings' `start = recent` says.
+    let again = rig.open(&[]);
+    let after = again.until("the three panes back", |s| pane_count(s) == 3 && pane_names(s) == pane_names(&before));
+    assert_eq!((&after["layout"]["mode"], &after["focus"]), (&before["layout"]["mode"], &before["focus"]));
+    for (a, b) in rects(&after).iter().zip(rects(&before)) {
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= 2.0), "{a:?} where it was at {b:?}");
+    }
+    // Taken back once: another window shows a session alone.
+    let another = rig.open(&[]);
+    another.until("a window of one pane", |s| pane_count(s) == 1 && Win::at_prompt(s));
 }
 
 fn pane_count(s: &serde_json::Value) -> usize {

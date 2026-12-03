@@ -7,6 +7,7 @@ mod bytes;
 mod daemon;
 mod dump;
 mod event_loop;
+mod layouts;
 mod lines;
 mod notes;
 mod pictures;

@@ -45,6 +45,7 @@ impl View {
                 }
                 self.changed();
             }
+            Notice::Layouts(batch) => self.took(batch),
             Notice::Error(err) => self.refused(err, self.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::Redrawn(done) => {
@@ -328,6 +329,10 @@ impl View {
             Err(err) => return self.gone(err),
         };
         self.window.send(&Request::Subscribe);
+        // Its answer went with the daemon.
+        if self.taking {
+            self.window.send(&Request::TakeLayouts);
+        }
         let (overlaid, env) = (self.picker.is_some(), self.env_told.then(|| self.session_env()));
         let ids: Vec<PaneId> = self.panes.keys().copied().collect();
         for id in ids {

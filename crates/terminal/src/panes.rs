@@ -566,22 +566,25 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// The layout `saved` was made from; none when no pane is left. `open` gives each session's
-    /// pane, in front order, or none for one not to be shown: that pane is closed as `close`
-    /// closes it, as is a session's second pane. When it was the focused one, the nearest kept
-    /// in front order is focused and zoom ends.
+    /// pane, in front order, or none for one not to be shown: that pane is taken out as
+    /// `proto::Layout::retain` takes it out (as `close` closes it), as is a session's second pane.
     pub fn from_proto(saved: &proto::Layout, mut open: impl FnMut(&str) -> Option<T>) -> Option<Restored<T>> {
+        let mut saved = saved.clone();
+        let mut opened: Vec<(String, T)> = Vec::new();
+        let kept = saved.retain(|name| {
+            if opened.iter().any(|(n, _)| n == name) {
+                return false;
+            }
+            open(name).map(|pane| opened.push((name.to_owned(), pane))).is_some()
+        });
+        if !kept {
+            return None;
+        }
         let mut names = Vec::new();
         let mut root = indexed(&saved.root, &mut names)?;
         root.normalise();
-        let mut places = Layout { mode: saved.mode, root };
-        let opened: Vec<Option<T>> = names.iter().enumerate().map(|(i, name)| if names[..i].contains(name) { None } else { open(name) }).collect();
-        for gone in (0..opened.len()).filter(|&i| opened[i].is_none()) {
-            places.close(gone);
-        }
-        let wanted = saved.focus as usize;
-        let focus = (0..opened.len()).filter(|&i| opened[i].is_some()).min_by_key(|&i| (i.abs_diff(wanted), i))?;
-        let pane = |i: usize| opened[i].expect("a pane kept was opened");
-        Some(Restored { layout: places.map(pane), focus: pane(focus), zoom: saved.zoom && focus == wanted })
+        let pane = |i: usize| opened.iter().find(|(n, _)| *n == names[i]).expect("a pane kept was opened").1;
+        Some(Restored { layout: Layout { mode: saved.mode, root }.map(pane), focus: pane(saved.focus as usize), zoom: saved.zoom })
     }
 
     fn map<U>(self, f: impl Fn(T) -> U) -> Layout<U> {

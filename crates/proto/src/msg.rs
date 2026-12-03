@@ -146,6 +146,13 @@ pub enum Request {
         top: usize,
         bottom: usize,
     },
+    /// The layouts of windows that closed together, a batch for a window opened later to take
+    /// back. The daemon keeps the newest few batches, the panes of sessions renamed renamed and
+    /// those of sessions gone taken out.
+    KeepLayouts(Vec<crate::Layout>),
+    /// The newest batch [`Request::KeepLayouts`] kept, no longer kept: answered with
+    /// [`Notice::Layouts`], so no two windows take the same batch.
+    TakeLayouts,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -220,6 +227,8 @@ pub enum Notice {
     /// What [`Request::TextRows`] asked for, from the top: each row's text, and whether its
     /// line goes on in the next row.
     TextRows(Vec<(String, bool)>),
+    /// What [`Request::TakeLayouts`] took: a batch, empty when none was kept.
+    Layouts(Vec<crate::Layout>),
 }
 
 /// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),

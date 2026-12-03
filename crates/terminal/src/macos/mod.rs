@@ -135,6 +135,19 @@ impl App {
         }
     }
 
+    /// The app quits (⌘Q): every window's layout is kept in one batch, in the order the windows
+    /// opened, for the next window opened as the settings' `start = recent` says to open again,
+    /// each in a window of its own.
+    fn quit(&mut self) {
+        let batch = View::closing_together(self.windows.values().map(|w| &w.view));
+        if let Some(w) = self.windows.values_mut().find(|w| !w.view.exited()) {
+            w.view.keep_layouts(batch);
+        }
+        for w in self.windows.values_mut() {
+            w.view.leave();
+        }
+    }
+
     /// Files opened with the app (a script double-clicked in the Finder): each runs in a window
     /// of its own, in its folder.
     fn open_files(&mut self, paths: Vec<PathBuf>) {
@@ -307,11 +320,7 @@ impl App {
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", config::path().display());
         }
-        let start = match start {
-            Start::Chosen if config.start == "recent" => Start::Pick,
-            Start::Chosen => Start::New(None),
-            start => start,
-        };
+        let start = start.as_set(&config.start);
         lang::set(lang::resolve(&config.language));
         config.for_sessions();
 
@@ -468,6 +477,11 @@ define_class!(
             app(App::launched);
         }
 
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _: &NSNotification) {
+            app(App::quit);
+        }
+
         #[unsafe(method(application:openURLs:))]
         fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
             let paths: Vec<PathBuf> = urls.iter().filter_map(|url| url.to_file_path()).collect();
@@ -559,7 +573,8 @@ fn reopened(text: &str) -> Vec<Vec<String>> {
 /// The words that open `start`'s window.
 fn words(start: &Start) -> Vec<String> {
     match start {
-        Start::Chosen => vec![],
+        // Each the app's settings choose.
+        Start::Chosen | Start::Recent => vec![],
         Start::Pick => vec!["pick".into()],
         Start::New(None) => vec!["new".into()],
         Start::New(Some(name)) => vec!["new".into(), name.clone()],

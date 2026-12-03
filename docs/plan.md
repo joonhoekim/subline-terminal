@@ -845,11 +845,21 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | Ctrl+Shift+Enter, 헤더를 두 번 누르기 | 그 pane만 영역을 차지하고 상단바에 `pane N/3만`. 다시 누르면 돌아온다 |
 | 창을 천천히 좁히기 | 사이드바가 먼저 접히고, 더 좁히면 포커스된 pane만 보인다. Ctrl+Shift+←→가 보이는 pane을 바꾼다 |
 
-### P7 다시 열면 배치를 되살린다 (프로토콜 27)
+### P7 다시 열면 배치를 되살린다 (2026-12-04 됨, 프로토콜 27)
 
 - `Request::KeepLayouts`, `Request::TakeLayouts`, `Notice::Layouts`. 데몬: 맡은 묶음 8개, 이름 바꾸기와 세션 지우기를 따라가기, 핫 리스타트의 덤프(`Saved` 끝의 새 필드, 지금 모양은 `SavedBefore…`로 남겨 이전 덤프도 읽는다).
 - 창: pane이 둘 이상인 창을 닫을 때 맡기기, `Start::Recent`를 따로 두고 그것으로 열 때 꺼내기(다른 창에 보이는 세션의 pane은 `close-pane`처럼 뺀다), macOS의 Cmd+Q(창 모두를 한 묶음으로, 다시 띄우면 묶음의 배치마다 창).
 - 완료 기준: 데몬 테스트(맡기고 꺼내면 한 번만 나온다, 이름 바꾸기와 지우기를 따라간다, 핫 리스타트 뒤에도 있다), core 테스트(닫으면 맡기고, `recent`로 열면 되살린다), 창 테스트(pane 셋인 창을 닫았다 열면 같은 배치 방식과 배치), 이전 버전(묶음을 모르는 덤프)에서 핫 리스타트하는 테스트.
+- 정한 것(묶음의 순서, 앞 배치가 가져간 세션, 다음 묶음, `retain`, `REOPEN`과 Cmd+Q)은 [설계](design.md#pane과-세션)에 있다.
+- 이전 버전에서 핫 리스타트하는 데몬 테스트: `OLD_BUILD=그 target/release cargo test -p subline-terminald --test sessions older`(그 폴더의 `subline-terminald`만 쓴다).
+- 태블릿에서 돌릴 것: 창 테스트 `a_window_of_three_panes_closed_opens_again_as_it_was_once`, 창의 `OLD_BUILD` 테스트.
+
+기기에서 확인할 것(P7):
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| pane 셋인 창을 닫고 Mod+Enter(macOS는 Dock에서 새 창) | 같은 배치 방식과 모양, 포커스로 돌아온다. 한 번 더 열면 최근 세션 하나 |
+| macOS에서 나눈 창 둘을 열어 둔 채 Cmd+Q, 다시 앱을 연다 | 두 창이 연 순서대로 돌아온다 |
 
 ### P8 프로그램이 옆에 띄우기, 프로그램 바꾸기 (프로토콜 28)
 

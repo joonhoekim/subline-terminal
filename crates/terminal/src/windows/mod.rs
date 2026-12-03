@@ -877,11 +877,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     for w in &warnings {
         eprintln!("subline-terminal: {}: {w}", config::path().display());
     }
-    let start = match start {
-        Start::Chosen if config.start == "recent" => Start::Pick,
-        Start::Chosen => Start::New(None),
-        start => start,
-    };
+    let start = start.as_set(&config.start);
     lang::set(lang::resolve(&config.language));
     // Safety: before any window; a manifest that set it already makes this fail, harmlessly.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
