@@ -840,9 +840,11 @@ mod tests {
 
     #[test]
     fn a_line_alone_runs_in_the_shell_unless_it_is_a_programs_name_on_path() {
-        let path = Some(OsStr::new("/bin:/usr/bin"));
+        let exe = std::env::current_exe().unwrap();
+        let path = Some(exe.parent().unwrap().as_os_str());
+        let name = exe.file_name().unwrap().to_str().unwrap().to_owned();
         assert_eq!(program(vec![], path), None);
-        assert_eq!(program(vec!["cat".into()], path), Some(vec!["cat".into()]));
+        assert_eq!(program(vec![name.clone()], path), Some(vec![name]));
         let shell = |line: &str| Some(vec![default_shell(), "-c".into(), line.into()]);
         assert_eq!(program(vec!["no-such-program-here".into()], path), shell("no-such-program-here"), "a builtin or an alias");
         assert_eq!(program(vec!["cd /w && claude".into()], path), shell("cd /w && claude"));

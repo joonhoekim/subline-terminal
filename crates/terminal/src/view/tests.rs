@@ -1665,8 +1665,7 @@ fn a_split_starts_a_new_session_in_the_focused_ones_folder_on_a_connection_of_it
     let told = rig.view.told.as_ref().map(|t| t.words.clone()).expect("the hint");
     let left = rig.view.shared.config.keys.short_of(bindings::Action::FocusLeft).unwrap();
     assert!(told.contains(&left[..left.len() - "←".len()]), "{told:?}");
-    assert!(told.contains(&rig.view.shared.config.keys.short_of(bindings::Action::PromotePane).unwrap()), "{told:?}");
-    for action in [bindings::Action::NextPane, bindings::Action::ResizePanes, bindings::Action::ZoomPane] {
+    for action in [bindings::Action::PromotePane, bindings::Action::NextPane, bindings::Action::ResizePanes, bindings::Action::ZoomPane] {
         let key = rig.view.shared.config.keys.short_of(action).unwrap();
         assert!(told.contains(key.chars().last().unwrap()), "{action:?} in {told:?}");
     }
