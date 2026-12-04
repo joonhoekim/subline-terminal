@@ -1175,13 +1175,13 @@ fn scrolling_about_without_output_is_not_new_output() {
 }
 
 #[test]
-fn alt_z_shows_long_lines_whole_to_move_along_sideways() {
+fn toggle_wrap_shows_long_lines_whole_to_move_along_sideways() {
     let Some((mut rig, win)) = shell("unwrap") else { return };
     rig.type_text("printf 'a%.0s' {1..300}; echo; echo short\n");
     let s = win.until("the long line, wrapped", |s| Win::has_line(s, "short") && Win::at_prompt(s));
     let cols = s["cols"].as_u64().unwrap() as usize;
     assert!(Win::lines(&s).iter().any(|l| l.len() == cols && l.chars().all(|c| c == 'a')), "wrapped at {cols}");
-    rig.chord(&[key::ALT, key::Z]);
+    rig.chord(&[key::CTRL, key::SHIFT, key::G]);
     let s = win.until("whole", |s| s["unwrap"] == true && Win::lines(s).iter().any(|l| l.len() == 300 && l.chars().all(|c| c == 'a')));
     assert!(s["screen_cols"].as_u64() >= Some(300));
     rig.locate(&win);
@@ -1204,14 +1204,14 @@ fn alt_z_shows_long_lines_whole_to_move_along_sideways() {
     rig.type_text(&format!("echo {}", "b".repeat(250)));
     win.until("along with the cursor", |s| f(&s["along_px"]) > 0.0);
     rig.chord(&[key::CTRL, key::C]);
-    rig.chord(&[key::ALT, key::Z]);
+    rig.chord(&[key::CTRL, key::SHIFT, key::G]);
     win.until("wrapped again", |s| s["unwrap"] == false && f(&s["along_px"]) == 0.0 && s["screen_cols"] == s["cols"]);
 }
 
 #[test]
 fn finding_in_long_lines_shown_whole_goes_along_to_the_match() {
     let Some((rig, win)) = shell("findlong") else { return };
-    rig.chord(&[key::ALT, key::Z]);
+    rig.chord(&[key::CTRL, key::SHIFT, key::G]);
     rig.type_text("printf 'a%.0s' {1..250}; echo needle; echo end\n");
     win.until("the output", |s| Win::has_line(s, "end") && Win::at_prompt(s));
     rig.chord(&[key::CTRL, key::SHIFT, key::F]);
@@ -1225,7 +1225,7 @@ fn a_bar_along_the_bottom_shows_where_the_view_is_along_and_drags_it() {
     let Some(mut rig) = Rig::start_without_keyboard("alongbar") else { return };
     let win = rig.open(&["new", "alongbar"]);
     win.until("the prompt", Win::at_prompt);
-    rig.chord(&[key::ALT, key::Z]);
+    rig.chord(&[key::CTRL, key::SHIFT, key::G]);
     rig.type_text("printf 'a%.0s' {1..600}; echo\n");
     let s = win.until("the long line", |s| s["screen_cols"].as_u64() >= Some(600) && Win::at_prompt(s));
     assert!(s["along_bar"].is_null(), "none at the start");
@@ -1571,7 +1571,8 @@ fn dragging_a_border_resizes_the_two_panes_beside_it_and_their_sessions() {
     let s = win.state().unwrap();
     let ((master, master_rows), (top, top_rows), bottom) = (grid(&s, 0), grid(&s, 1), grid(&s, 2));
     let border = |s: &serde_json::Value, node: &[usize]| {
-        let b = s["layout"]["borders"].as_array().unwrap().iter().find(|b| b[0] == serde_json::json!(node)).unwrap().clone();
+        let b = s["layout"]["borders"].as_array().unwrap().iter().find(|b| b[0] == serde_json::json!(node));
+        let b = b.unwrap_or_else(|| panic!("no border at {node:?} in {}", s["layout"])).clone();
         let r: Vec<f64> = b[2].as_array().unwrap().iter().map(f).collect();
         (r[0], r[1], r[2], r[3])
     };
