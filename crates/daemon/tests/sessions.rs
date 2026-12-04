@@ -815,10 +815,19 @@ fn an_upgrade_draws_what_a_synchronized_update_holds() {
 #[test]
 fn a_spinner_turning_in_a_title_does_not_send_the_list_again() {
     let daemon = Daemon::start("title-spinner");
+    let fifo = daemon.dir.join("never");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "s");
     let mut watcher = daemon.client();
     watcher.send(Request::Subscribe);
-    a.send(Request::Input(b"for i in 1 2 3 4 5 6 7 8 9 10; do printf '\\033]2;\\342\\227\\220 work\\007'; sleep 0.02; printf '\\033]2;\\342\\227\\221 work\\007'; sleep 0.02; done; printf '\\033]2;over\\007'\n".to_vec()));
+    // The shell waits by itself: a sleep would be another program in front each time, and the
+    // list goes again for that.
+    let wait = "read -t 0.02 -u 3";
+    let spin = format!(
+        "exec 3<>{}; for i in 1 2 3 4 5 6 7 8 9 10; do printf '\\033]2;\\342\\227\\220 work\\007'; {wait}; printf '\\033]2;\\342\\227\\221 work\\007'; {wait}; done; printf '\\033]2;over\\007'\n",
+        fifo.display()
+    );
+    a.send(Request::Input(spin.into_bytes()));
     let mut lists = 0;
     watcher.until("the last title", |n| match n {
         Notice::Sessions(list) => {
