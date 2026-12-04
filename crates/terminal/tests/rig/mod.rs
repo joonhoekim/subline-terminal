@@ -264,9 +264,9 @@ impl Rig {
     pub fn window(&self) -> Option<(u64, [f64; 4])> {
         let state = self.ipc(json!("state"))["state"].clone();
         let focused = state["focused_window"].as_u64()?;
-        state["workspaces"].as_array()?.iter().flat_map(|w| w["columns"].as_array().into_iter().flatten()).find_map(|c| {
-            let w = &c["window"];
-            let tile = c["tile"].as_array()?;
+        state["cells"].as_array()?.iter().flat_map(|c| c["tiles"].as_array().into_iter().flatten()).find_map(|t| {
+            let w = &t["window"];
+            let tile = t["tile"].as_array()?;
             (w["id"].as_u64() == Some(focused) && w["app_id"].as_str() == Some(APP_ID))
                 .then(|| (focused, [0, 1, 2, 3].map(|i| tile[i].as_f64().unwrap_or(0.0))))
         })
