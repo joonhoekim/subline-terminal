@@ -2237,6 +2237,7 @@ fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between(
     let mut cli = daemon.client();
     // Another client renames it, and a new session takes its old name.
     cli.send(Request::Rename { from: "teammate".into(), to: "moved".into() });
+    cli.sessions();
     let _other = attached(&daemon, "teammate");
     cli.send(Request::OfSession { id, act: Act::Send(b"echo sent-$((6*7))\n".to_vec()) });
     a.until_text("sent-42");
