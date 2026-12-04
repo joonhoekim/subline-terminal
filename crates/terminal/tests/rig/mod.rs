@@ -159,6 +159,9 @@ impl Rig {
             .env("SHELL", bash())
             .env("SUBLINE_TERMINAL_SOCKET", d.join("st.sock"))
             .env("SUBLINE_TERMINALD", d.join("bin/subline-terminald"))
+            // NixOS's /etc/bashrc otherwise sets PATH anew, and a session's shell would find an
+            // installed subline-terminal before the one under test.
+            .env("__NIXOS_SET_ENVIRONMENT_DONE", "1")
             .stdin(Stdio::null());
         if let Some(log) = std::env::var_os("RIG_LOG") {
             c.env("RUST_LOG", log);
@@ -393,7 +396,7 @@ impl Rig {
     }
 
     pub fn screenshot(&self, path: &Path) {
-        self.ipc(json!({ "screenshot": { "path": path } }));
+        self.ipc(json!({ "screenshot": { "path": path, "rendition": { "clean": { "cursor": false } } } }));
     }
 
     /// Waits for subline's animations (a window opening) to end.
