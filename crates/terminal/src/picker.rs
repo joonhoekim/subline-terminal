@@ -662,17 +662,6 @@ impl Picker {
         if self.simple { 1 } else { 3 + self.preview }
     }
 
-    /// The rows left empty between the sidebar's buttons, to set them apart; none when it is
-    /// simple, for a small window.
-    fn gap(&self) -> usize {
-        if self.simple { 0 } else { 1 }
-    }
-
-    /// The sidebar's row of the search, under its title and the new session's button.
-    fn search_row(&self) -> usize {
-        2 + 2 * self.gap()
-    }
-
     /// The sidebar turned `lines` down (less than 0: up) by the wheel.
     pub fn scroll_side(&mut self, lines: f64) {
         self.wheel += lines / self.item_rows() as f64;
@@ -733,7 +722,7 @@ impl Picker {
         }
         let cursor = Cursor {
             col: (1 + width(t().search) + width(&self.query)).min(canvas.cols - 2) as u16,
-            row: self.search_row() as u16,
+            row: SEARCH_ROW as u16,
             shape: CursorShape::Beam,
             visible: focused && self.renaming.is_none(),
             blinking: false,
@@ -782,20 +771,19 @@ impl Picker {
         let ended = self.sessions.iter().filter(|s| s.ended.is_some()).count();
         let clear = (ended > 0).then(|| format!("✕ {} {ended}", t().clear_ended));
         let beside = clear.as_ref().is_some_and(|w| pill_width(&settings, None) + 1 + pill_width(w, None) <= right + 1 - left);
-        let gap = self.gap();
         let (settings_right, bottom_rows) = match &clear {
             Some(words) if beside => {
                 let at = right + 1 - pill_width(words, None);
                 pill(&mut c, last, (at, right), words, None, Hit::ClearEnded);
-                (at - 2, 2 + gap)
+                (at - 2, 2)
             }
             Some(words) => {
-                pill(&mut c, last.saturating_sub(2 + 2 * gap), (left, right), words, None, Hit::ClearEnded);
-                (right, 3 + 2 * gap)
+                pill(&mut c, last - 2, (left, right), words, None, Hit::ClearEnded);
+                (right, 3)
             }
-            None => (right, 2 + gap),
+            None => (right, 2),
         };
-        pill(&mut c, last - 1 - gap, (left, right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
+        pill(&mut c, last - 1, (left, right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
         pill(&mut c, last, (left, settings_right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
 
         // At the top: a new session, of the name searched for when there is one, then the
@@ -808,17 +796,16 @@ impl Picker {
             (true, false) => self.keymap.short_of_local(Local::ListNew),
             (false, _) => self.keys.new.clone(),
         };
-        let search_row = self.search_row();
-        pill(&mut c, search_row - 1 - gap, (left, right), &fit(&new, right.saturating_sub(left + 1)), new_key.as_deref(), Hit::New);
+        pill(&mut c, NEW_ROW, (left, right), &fit(&new, right.saturating_sub(left + 1)), new_key.as_deref(), Hit::New);
         if focused || !self.query.is_empty() {
-            let col = c.put(search_row, 1..end, t().search, ACCENT, Color::Background, flags::BOLD);
-            c.put(search_row, col..end, &self.query, Color::Foreground, Color::Background, 0);
+            let col = c.put(SEARCH_ROW, 1..end, t().search, ACCENT, Color::Background, flags::BOLD);
+            c.put(SEARCH_ROW, col..end, &self.query, Color::Foreground, Color::Background, 0);
         } else {
-            pill(&mut c, search_row, (left, right), t().side_find, self.keys.find.as_deref(), Hit::Find);
+            pill(&mut c, SEARCH_ROW, (left, right), t().side_find, self.keys.find.as_deref(), Hit::Find);
         }
-        c.put(search_row + 1, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
+        c.put(SEARCH_ROW + 1, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
         let selected = self.selected.min(items.len().saturating_sub(1));
-        let (top, bottom) = (search_row + 2, rows.saturating_sub(bottom_rows).max(search_row + 3));
+        let (top, bottom) = (SEARCH_ROW + 2, rows.saturating_sub(bottom_rows).max(SEARCH_ROW + 3));
         let each = self.item_rows();
         let room = ((bottom - top) / each).max(1);
         if items.is_empty() {
@@ -981,6 +968,10 @@ impl Picker {
         c
     }
 }
+
+/// The sidebar's rows under its title: the new session's button, then the search.
+const NEW_ROW: usize = 1;
+const SEARCH_ROW: usize = 2;
 
 /// A pill button's cells: its round ends, its words and its key a cell apart.
 fn pill_width(words: &str, key: Option<&str>) -> usize {
@@ -1163,32 +1154,31 @@ mod tests {
         let lines = p.side_screen(30, 20, false).text();
         assert!(lines[0].starts_with(" 세션 · 3"), "{:?}", lines[0]);
         let button = |row: usize| lines[row].trim_end().trim_end_matches('│').trim().to_owned();
-        assert_eq!(button(2).trim_matches(['\u{e0b6}', '\u{e0b4}']).trim(), "+ 새 세션", "the unbound one without a key");
+        assert_eq!(button(1).trim_matches(['\u{e0b6}', '\u{e0b4}']).trim(), "+ 새 세션", "the unbound one without a key");
         let key = if cfg!(target_os = "macos") { "⌘L" } else { "^⇧L" };
-        assert!(button(4).starts_with("\u{e0b6}찾기 ") && button(4).ends_with(&format!("{key}\u{e0b4}")), "{:?}", lines[4]);
+        assert!(button(2).starts_with("\u{e0b6}찾기 ") && button(2).ends_with(&format!("{key}\u{e0b4}")), "{:?}", lines[2]);
         assert!(!lines.join("\n").contains("숨기기"), "the topbar's button hides the sidebar");
-        assert!([1, 3].iter().all(|&row| button(row).is_empty()), "a row between the buttons sets them apart: {lines:#?}");
-        assert_eq!(p.side_tap(2, 2, 30, 20, false), Some(Choice::New(None)));
-        assert_eq!(p.side_tap(4, 2, 30, 20, false), Some(Choice::Find));
-        assert_eq!(p.side_tap(4, 27, 30, 20, false), Some(Choice::Find), "the whole row is the button");
+        assert_eq!(p.side_tap(1, 2, 30, 20, false), Some(Choice::New(None)));
+        assert_eq!(p.side_tap(2, 2, 30, 20, false), Some(Choice::Find));
+        assert_eq!(p.side_tap(2, 27, 30, 20, false), Some(Choice::Find), "the whole row is the button");
         let narrow = p.side_screen(10, 20, false).text();
-        assert!(narrow[4].contains("찾기") && !narrow[4].contains(key), "narrow: the key goes: {:?}", narrow[4]);
+        assert!(narrow[2].contains("찾기") && !narrow[2].contains(key), "narrow: the key goes: {:?}", narrow[2]);
         p.side_screen(30, 20, true);
-        assert_ne!(p.side_tap(4, 2, 30, 20, false), Some(Choice::Find), "with the keys the line is the search's");
+        assert_ne!(p.side_tap(2, 2, 30, 20, false), Some(Choice::Find), "with the keys the line is the search's");
     }
 
     #[test]
     fn the_new_sessions_button_takes_the_name_searched_for_and_says_the_key_that_does_it() {
         let mut p = picker();
-        assert!(side(&p)[2].contains("+ 새 세션") && side(&p)[2].contains("^N"), "with the keys, the list's key: {:?}", side(&p)[2]);
+        assert!(side(&p)[1].contains("+ 새 세션") && side(&p)[1].contains("^N"), "with the keys, the list's key: {:?}", side(&p)[1]);
         typing(&mut p, "bu");
-        assert!(side(&p)[2].contains("+ 새 세션 \"bu\""), "{:?}", side(&p)[2]);
-        assert_eq!(p.side_tap(2, 3, 30, 20, false), Some(Choice::New(Some("bu".into()))));
+        assert!(side(&p)[1].contains("+ 새 세션 \"bu\""), "{:?}", side(&p)[1]);
+        assert_eq!(p.side_tap(1, 3, 30, 20, false), Some(Choice::New(Some("bu".into()))));
         typing(&mut p, "z");
         let lines = side(&p);
-        assert!(lines[2].contains('⏎'), "nothing found: Enter starts it: {:?}", lines[2]);
-        assert!(lines[6].contains("없음"), "{:?}", lines[6]);
-        assert_eq!(p.side_session_at(6, 2, 30, 20), None);
+        assert!(lines[1].contains('⏎'), "nothing found: Enter starts it: {:?}", lines[1]);
+        assert!(lines[4].contains("없음"), "{:?}", lines[4]);
+        assert_eq!(p.side_session_at(4, 2, 30, 20), None);
         assert_eq!(key(&mut p, Keysym::Down, None, false, false), None, "nothing to choose");
         assert_eq!(key(&mut p, Keysym::Tab, Some("\t"), false, false), None, "nor to fill in");
         assert_eq!(p.query(), "buz");
@@ -1236,11 +1226,6 @@ mod tests {
         assert_eq!(p.side_tap(0, col, 30, 20, false), None);
         assert!(p.simple);
         let lines = side(&p);
-        assert!(
-            lines[1].contains("+ 새 세션") && lines[2].contains("찾기") && lines[19].contains("설정") && lines[18].contains("도움말"),
-            "no rows between the buttons: {lines:#?}"
-        );
-        let (row, _) = find(&p, "● main");
         assert!(lines[row].contains("● main") && lines[row + 1].contains("○ build") && lines[row + 2].contains("✕ old"), "a row each: {lines:#?}");
         assert!(!lines.join("\n").contains("main's title"));
         assert_eq!(p.side_tap(row + 1, 3, 30, 20, false), Some(Choice::Attach("build".into())));
@@ -1278,7 +1263,7 @@ mod tests {
     fn the_help_page_scrolls_and_esc_leaves_it() {
         let mut p = picker();
         let (row, col) = find(&p, "? 도움말");
-        assert_eq!(row, 17, "over the settings, a row between");
+        assert_eq!(row, 18, "over the settings");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Help));
         p.show(Tab::Help);
         let page = p.screen(80, 12);
@@ -1316,7 +1301,7 @@ mod tests {
         assert!(!side(&p)[19].contains("^⇧,"), "no key, none shown");
         p.keys.settings = Some("^⇧,".into());
         assert!(side(&p)[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "{:?}", side(&p)[19]);
-        assert!(side(&p)[5].ends_with("─┤"), "the line under the search meets the edge");
+        assert!(side(&p)[3].ends_with("─┤"), "the line under the search meets the edge");
     }
 
     #[test]
@@ -1329,9 +1314,9 @@ mod tests {
         assert_eq!(p.side_tap(19, at, 50, 20, false), Some(Choice::KillAll(vec!["old".into()])));
         assert_eq!(p.side_tap(19, 2, 50, 20, false), Some(Choice::Settings));
         let narrow = side(&p);
-        assert!(narrow[15].contains("✕ 끝난 세션 정리 1") && narrow[17].contains("? 도움말") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
+        assert!(narrow[17].contains("✕ 끝난 세션 정리 1") && narrow[18].contains("? 도움말") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
         assert!(narrow[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "the settings keep their key: {:?}", narrow[19]);
-        assert_eq!(p.side_tap(15, 3, 30, 20, false), Some(Choice::KillAll(vec!["old".into()])));
+        assert_eq!(p.side_tap(17, 3, 30, 20, false), Some(Choice::KillAll(vec!["old".into()])));
         p.set_sessions(vec![session("main", 1, None)]);
         let none = side(&p);
         assert!(!none.join("\n").contains('✕'), "none ended, no button: {none:#?}");
@@ -1472,7 +1457,7 @@ mod tests {
         // A new session of a name taken is refused beside the search, which stays.
         typing(&mut p, "old");
         assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), None);
-        assert!(side(&p)[4].contains("찾기 › old"));
+        assert!(side(&p)[2].contains("찾기 › old"));
         assert!(matches!(p.say(), Say::Alarm(a) if a.starts_with("⚠")));
     }
 }
