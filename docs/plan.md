@@ -902,12 +902,13 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 
 - 손가락으로 경계 끌기와 헤더 길게 눌러 옮기기는 P5의 표에, 자리가 모자랄 때는 P8의 표에, agent teams의 teammate는 P9의 표에 있다. 나머지는 아래 표다.
 - macOS의 창(probe, 따로 띄운 데몬)에서 확인함: 창의 셸에서 친 `run --beside --name w -- sh`가 stack에 pane을 열고 이름을 찍으며 포커스는 리더에 남는다. 가짜 `claude`로 `subline-terminal claude`를 띄우면 `--teammate-mode tmux`와 `TMUX`·`TMUX_PANE`을 받고, `split-window`·`respawn-pane`·`select-pane -T`·`list-panes`로 `researcher` pane이 리더 옆에 열린다.
-- 태블릿에서 한꺼번에 돌릴 것: `cargo test`(P1~P9의 창 테스트), 창의 `OLD_BUILD` 테스트(프로토콜 26에서 29까지 바뀌었으므로 cc74ba1 앞의 빌드에서 한 번), Linux 타깃의 clippy.
+- 태블릿에서 돌린 것(2026-12-04): 단위 284, CLI 11(`TMUX`의 pid를 `SO_PEERCRED`로), 데몬 단위 48과 sessions 69 중 68, 창 63(무시 7), 프로토콜 26 빌드(30a18dc)에서 핫 리스타트하는 데몬 테스트와 창 테스트, Linux 타깃 clippy 경고 0. 실패한 하나 `a_spinner_turning_in_a_title_does_not_send_the_list_again`(목록 8~17번, 30a18dc에서도 난다)은 그 뒤 테스트를 고쳤고 태블릿에서는 아직 다시 돌리지 않았다(아래 표). rig는 지금의 subline에 맞췄다: 창은 `state`의 `cells`·`tiles`에서 찾고, `screenshot`은 `rendition`(셸과 창만, 커서 없이)을 주고, NixOS의 `/etc/bashrc`가 PATH를 다시 쓰지 않게 한다.
 
 기기에서 확인할 것(P10):
 
 | 할 일 | 기대 결과 |
 | --- | --- |
+| 태블릿에서 `nix develop -c cargo test -p subline-terminald --test sessions` | 모두 통과한다(`a_spinner_turning_in_a_title_does_not_send_the_list_again` 포함) |
 | pane 둘에서 한글을 조합하는 중(예: "하" 조합 중)에 다른 pane을 마우스로·손가락으로 누르기 | 조합한 글이 원래 pane에 한 번만 들어가고, 누른 pane에는 들어가지 않는다(Linux는 입력기를 껐다 켜서 버린다) |
 | Windows에서 PowerShell 세션을 `split`, `split-down`으로 나누고 각 pane에서 치기, 경계 끌기 | 나뉜 pane마다 PowerShell이 제 크기로 다시 그려지고, 키는 포커스된 pane에 간다 |
 | macOS에서 ⌘D·⌘⇧D(나누기), ⌘W(pane 닫기), ⌘⇧Enter(한 pane만 보기) | 각 키가 그 동작을 하고 프로그램에는 가지 않는다 |
