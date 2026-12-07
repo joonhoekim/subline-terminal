@@ -32,7 +32,10 @@ bundle() {
 <key>NSLocalNetworkUsageDescription</key><string>Programs in the terminal's sessions reach machines on the local network.</string>
 </dict></plist>
 EOF
-    codesign --force --sign "$sign" "$out/Contents/MacOS/subline-terminald"
+    # macOS keeps the daemon's local network permission under its signing identifier, ad hoc
+    # signatures too; without --identifier a bare program signed ad hoc is named after its own
+    # hash, a name no later build has.
+    codesign --force --sign "$sign" --identifier subline-terminald "$out/Contents/MacOS/subline-terminald"
     codesign --force --sign "$sign" "$out"
 }
 

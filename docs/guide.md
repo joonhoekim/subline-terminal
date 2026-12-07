@@ -119,7 +119,7 @@ tools/install.sh
 - release로 빌드하고 `subline-terminal.app`을 만들어 `~/Applications`에 넣는다(`APPS`로 바꾼다). 새 앱을 옆에 놓고 이름을 바꿔 넣으므로, 돌고 있는 앱을 덮어쓰지 않는다.
 - `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 링크한다(`PREFIX`로 바꾼다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
 - 데몬이 돌고 있으면 새 버전으로 바꾼다. 세션과 창은 이어진다.
-- 서명은 `SUBLINE_TERMINAL_SIGN`이 가리키는 신원(키체인의 자체 서명 인증서 이름)으로, 없으면 ad hoc으로 한다. 신원을 주면 다시 빌드해도 macOS가 권한을 다시 묻지 않는다.
+- 서명은 ad hoc이고, `SUBLINE_TERMINAL_SIGN`이 있으면 그 신원(키체인의 코드 서명 인증서 이름)으로 한다. 데몬은 어느 쪽이든 서명 식별자를 `subline-terminald`로 두므로, 다시 빌드해도 로컬 네트워크 권한이 이어진다(새 빌드의 첫 접속 한 번은 막히고 곧 풀린다).
 
 다른 맥으로 옮기기:
 
