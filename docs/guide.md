@@ -103,7 +103,7 @@ flake는 일부러 Linux만 낸다. macOS는 개인정보 보호 권한(로컬 �
 
 - Nix는 도구를 대는 데만 쓴다. 예: nix-darwin의 `environment.systemPackages`에 `pkgs.rustup`을 넣고 rustup으로 툴체인을 받는다. nixpkgs의 `cargo`·`rustc`로 직접 빌드해도 될 수 있지만 테스트하지 않았다(확인 필요).
 - `codesign`, `lipo`, `sips`, `iconutil`, `qlmanage`과 링커는 macOS와 Xcode Command Line Tools의 것을 쓴다(`xcode-select --install`).
-- 설치는 아래 "macOS, Nix 없이"와 같다.
+- 설치는 아래 "macOS, Nix 없이"와 같다. 새 버전으로 바꿀 때도 nix-darwin 설정은 그대로 두고 `tools/install.sh`만 다시 돌린다(도는 데몬은 세션을 유지한 채 핫 리스타트한다).
 
 ### macOS, Nix 없이
 
