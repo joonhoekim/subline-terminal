@@ -20,6 +20,9 @@ pub enum Item {
     RenameSession(String),
     EndSession(String),
     RemoveSession(String),
+    OpenWindow(String),
+    /// The sessions marked in the sidebar ended, those already ended taken off the list.
+    EndSessions(Vec<String>),
 }
 
 impl Item {
@@ -40,6 +43,8 @@ impl Item {
             Item::RenameSession(_) => crate::lang::t().rename_session,
             Item::EndSession(_) => crate::lang::t().end_session,
             Item::RemoveSession(_) => crate::lang::t().remove_session,
+            Item::OpenWindow(_) => crate::lang::t().open_window,
+            Item::EndSessions(_) => crate::lang::t().end_marked,
         }
     }
 }

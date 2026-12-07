@@ -108,18 +108,23 @@ impl View {
     }
 
     /// The menu of the session at `at` in the sidebar, when there is one: renaming it, ending it
-    /// while it runs or taking it off the list once it ended, and showing it beside the focused
-    /// pane while it runs.
+    /// while it runs or taking it off the list once it ended, and showing it in a new window or
+    /// beside the focused pane while it runs. On one of those marked, ending them all.
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
         let Some((row, col)) = self.side_cell(at) else { return false };
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
         let Some(s) = self.list.side_session_at(row, col, cols, rows) else { return false };
         let name = s.name.clone();
+        if self.list.marked().contains(&name) {
+            self.menu_over(at, vec![menu::Item::EndSessions(self.list.marked().to_vec())]);
+            return true;
+        }
         let mut items = vec![menu::Item::RenameSession(name.clone())];
         if s.ended.is_some() {
             items.push(menu::Item::RemoveSession(name));
         } else {
             items.push(menu::Item::EndSession(name.clone()));
+            items.push(menu::Item::OpenWindow(name.clone()));
             if name != self.pane().name {
                 items.push(menu::Item::OpenBeside(name));
             }
@@ -170,6 +175,11 @@ impl View {
                 self.list.rename(&name);
             }
             Some(menu::Item::EndSession(name) | menu::Item::RemoveSession(name)) => self.choose(picker::Choice::Kill(name)),
+            Some(menu::Item::OpenWindow(name)) => self.choose(picker::Choice::Open(name)),
+            Some(menu::Item::EndSessions(names)) => {
+                self.list.unmark();
+                self.choose(picker::Choice::KillAll(names));
+            }
             None => {}
         }
         self.pane_mut().selection = None;

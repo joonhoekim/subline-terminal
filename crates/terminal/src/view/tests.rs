@@ -633,6 +633,34 @@ fn the_keys_move_the_session_shown_or_chosen_and_go_to_the_sessions_and_back() {
 }
 
 #[test]
+fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_from_its_menu() {
+    let (mut rig, at) = three_beside();
+    let (b, c) = (at(&rig, "b"), at(&rig, "c"));
+    rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
+    let items: Vec<menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    assert!(items.contains(&menu::Item::OpenWindow("c".into())), "{items:?}");
+    rig.view.menu_do(Some(menu::Item::OpenWindow("c".into())));
+    let effects = rig.view.effects();
+    assert!(effects.iter().any(|e| matches!(e, Effect::NewWindow { args, .. } if args.iter().any(|a| a == "c"))), "{effects:?}");
+
+    rig.view.set_modifiers(Modifiers { shift: true, ..Default::default() });
+    rig.view.pointer(b, Pointer::Press(Some(mouse::Button::Left)));
+    rig.view.pointer(b, Pointer::Release(Some(mouse::Button::Left)));
+    rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Left)));
+    rig.view.pointer(c, Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!(attach_asked(&rig.requests()), None, "marked, not shown");
+    assert_eq!(rig.view.list.marked(), ["b", "c"]);
+    rig.view.set_modifiers(Modifiers::default());
+    rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
+    let items: Vec<menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    assert_eq!(items, [menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
+    rig.view.menu_do(items.into_iter().next());
+    let killed: Vec<String> = rig.requests().into_iter().filter_map(|r| if let Request::Kill { name } = r { Some(name) } else { None }).collect();
+    assert_eq!(killed, ["b", "c"]);
+    assert!(rig.view.list.marked().is_empty());
+}
+
+#[test]
 fn collapsing_gives_the_session_the_whole_width_and_the_list_comes_over_it_for_a_while() {
     let mut rig = beside_sidebar(&["other"]);
     let full = rig.view.full_grid().cols;
@@ -1455,7 +1483,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     // The right button on a running one: rename or end it.
     let at = on_side(&mut rig, "build");
     rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
-    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_beside]);
+    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside]);
     let end = rig.view.menu.as_ref().unwrap().items[1].1;
     rig.view.pointer(((end.0 + 1.0) as f64 / 2.0, (end.1 + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
     assert!(rig.requests().contains(&Request::Kill { name: "build".into() }));
@@ -1475,7 +1503,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     let (id, hold) = hold.expect("a hold asked for on a session");
     rig.view.hold_elapsed(id, hold);
     rig.view.touch_up(1, 600);
-    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_beside]);
+    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside]);
     assert_eq!(attach_asked(&rig.requests()), None, "not taken up");
 }
 

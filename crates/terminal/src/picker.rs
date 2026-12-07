@@ -97,6 +97,9 @@ pub struct Picker {
     side_focused: std::cell::Cell<bool>,
     /// A session dragged to another place among the running ones.
     moving: Option<Moving>,
+    /// The sessions marked in the sidebar, to end together, and their end asked once.
+    marked: Vec<String>,
+    confirm_marked: bool,
     /// The keys the sidebar shows, as the keymap has them.
     pub keys: SideKeys,
     /// How many of a session's last lines the sidebar shows under it.
@@ -204,6 +207,7 @@ impl Picker {
         let left = chosen.as_ref().is_some_and(|name| ran(&self.sessions, name) && !ran(&sessions, name)).then_some(self.selected);
         self.sessions = sessions;
         self.moving.take_if(|m| !ran(&self.sessions, &m.name));
+        self.marked.retain(|name| self.sessions.iter().any(|s| s.name == *name));
         // The rename sent went through: the one chosen is the session by its new name.
         if let Some((from, to)) = self.sent_rename.clone().filter(|(_, to)| self.taken(to)) {
             self.sent_rename = None;
@@ -388,6 +392,13 @@ impl Picker {
 
     /// The end of the chosen session asked: the second ask ends it.
     pub fn end(&mut self) -> Option<Choice> {
+        if !self.marked.is_empty() {
+            if std::mem::take(&mut self.confirm_marked) {
+                return Some(Choice::KillAll(std::mem::take(&mut self.marked)));
+            }
+            self.confirm_marked = true;
+            return None;
+        }
         let name = self.chosen_name()?;
         if self.confirm.as_ref() == Some(&name) {
             self.confirm = None;
@@ -612,6 +623,7 @@ impl Picker {
         // A modifier pressed on the way to the key asked again calls nothing off.
         if local != Some(Local::ListEnd) && !sym.is_modifier_key() {
             self.confirm = None;
+            self.confirm_marked = false;
         }
         if local != Some(Local::ListEndOthers) && !sym.is_modifier_key() {
             self.confirm_all = false;
@@ -641,6 +653,7 @@ impl Picker {
                 self.selected = 0;
                 self.line_error = None;
             }
+            Keysym::Escape if !self.marked.is_empty() => self.unmark(),
             Keysym::Escape => return Some(Choice::Close),
             Keysym::BackSpace => {
                 self.query.pop();
@@ -730,11 +743,22 @@ impl Picker {
     /// asked put away: the sidebar as it is while the terminal has the keys.
     pub fn choose_current(&mut self) {
         (self.renaming, self.confirm, self.confirm_all, self.line_error) = (None, None, false, None);
+        self.unmark();
         self.query.clear();
         let items = self.items();
         if let Some(i) = items.iter().position(|&i| self.current.as_ref() == Some(&self.sessions[i].name)) {
             self.selected = i;
         }
+    }
+
+    /// The sessions marked in the sidebar.
+    pub fn marked(&self) -> &[String] {
+        &self.marked
+    }
+
+    pub fn unmark(&mut self) {
+        self.marked.clear();
+        self.confirm_marked = false;
     }
 
     /// The sessions running, in the list's order.
@@ -786,9 +810,21 @@ impl Picker {
         self.error = None;
         let what = self.side_hit_at(row, col, cols, rows)?;
         match what {
+            // With Shift a session is marked, or its mark taken off: those marked end together.
+            Hit::Item(k) if shift => {
+                self.selected = k;
+                self.confirm_marked = false;
+                let name = self.chosen_name()?;
+                match self.marked.iter().position(|n| *n == name) {
+                    Some(at) => drop(self.marked.remove(at)),
+                    None => self.marked.push(name),
+                }
+                None
+            }
             Hit::Item(k) => {
                 self.selected = k;
-                self.take(if shift { Choice::Open } else { Choice::Attach })
+                self.unmark();
+                self.take(Choice::Attach)
             }
             Hit::Tab(Tab::Settings) => Some(Choice::Settings),
             Hit::Tab(Tab::Help) => Some(Choice::Help),
@@ -924,9 +960,10 @@ impl Picker {
         for (k, &i) in items.iter().enumerate().skip(first).take(room) {
             let r = top + each * (k - first);
             let s = &self.sessions[i];
+            let marked = self.marked.contains(&s.name);
             let chosen = match &self.moving {
                 Some(m) => m.name == s.name,
-                None => focused && k == selected,
+                None => marked || (focused && k == selected),
             };
             let bg = if chosen { SURFACE } else { Color::Background };
             // Under all but a session in one row, the line between it and the next.
@@ -947,6 +984,7 @@ impl Picker {
                 }
             }
             let (dot, colour) = match (s.ended, here || beside, s.attached) {
+                _ if marked => ("✓", ACCENT),
                 (Some(_), ..) => ("✕", RED),
                 (None, true, _) => ("●", GREEN),
                 (None, false, 0) => ("○", Color::Foreground),
@@ -1022,6 +1060,10 @@ impl Picker {
         }
         if self.confirm.is_some() {
             return Say::Alarm(t().sure.into());
+        }
+        if self.confirm_marked {
+            let hint = (t().end_others_hint)(&self.keymap.short_of_local(Local::ListEnd).unwrap_or_default());
+            return Say::Alarm(format!("{}{hint}", (t().end_marked_sure)(self.marked.len())));
         }
         if self.confirm_all {
             let n = self.others().len();
@@ -1419,6 +1461,35 @@ mod tests {
     }
 
     #[test]
+    fn shift_marks_sessions_in_the_sidebar_to_end_together() {
+        let mut p = numbered();
+        p.simple = true;
+        let (top, _) = find(&p, "main");
+        assert_eq!(p.side_tap(top + 1, 3, 30, 20, true), None, "marked, not shown");
+        assert_eq!(p.side_tap(top + 3, 3, 30, 20, true), None);
+        assert_eq!(p.marked(), ["build", "old"]);
+        let lines = side(&p);
+        assert!(lines[top + 1].contains("✓ build") && lines[top + 3].contains("✓ old") && !lines[top].contains('✓'), "{lines:#?}");
+        assert_eq!(p.side_tap(top + 3, 3, 30, 20, true), None);
+        assert_eq!(p.marked(), ["build"], "again takes the mark off");
+        p.side_tap(top + 2, 3, 30, 20, true);
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+        assert!(matches!(p.say(), Say::Alarm(a) if a.contains("세션 2개")), "{:?}", p.say());
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::KillAll(vec!["build".into(), "more".into()])));
+        assert!(p.marked().is_empty());
+
+        p.side_tap(top + 1, 3, 30, 20, true);
+        assert_eq!(key(&mut p, Keysym::Escape, None, false, false), None, "Esc takes the marks off first");
+        assert!(p.marked().is_empty());
+        p.side_tap(top + 1, 3, 30, 20, true);
+        assert_eq!(p.side_tap(top, 3, 30, 20, false), Some(Choice::Attach("main".into())));
+        assert!(p.marked().is_empty(), "a press without Shift too");
+        p.side_tap(top + 1, 3, 30, 20, true);
+        p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
+        assert!(p.marked().is_empty(), "one that went is not marked");
+    }
+
+    #[test]
     fn the_time_is_short_and_in_a_badge() {
         let mut p = picker();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
@@ -1459,7 +1530,6 @@ mod tests {
         let mut p = picker();
         let (row, col) = find(&p, "build");
         assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Attach("build".into())), "at once");
-        assert_eq!(p.side_tap(row + 1, col, 30, 20, true), Some(Choice::Open("build".into())), "Shift: a new window");
         let (row, col) = find(&p, "old");
         assert_eq!(p.side_tap(row, col, 30, 20, false), None, "an ended one cannot be taken up");
         let (row, col) = find(&p, "⚙ 설정");
