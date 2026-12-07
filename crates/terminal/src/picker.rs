@@ -16,7 +16,7 @@ use crate::bindings::{Keymap, Local, Place};
 use crate::keys::{self, Key, Keysym, Modifiers};
 use crate::lang::t;
 use crate::settings::{self, Settings};
-use crate::tui::{self, ACCENT, Canvas, DIM, GREEN, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
+use crate::tui::{self, ACCENT, Canvas, DIM, GREEN, RAISED, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
 
 /// What a choice asks the window to do.
 #[derive(Debug, PartialEq)]
@@ -97,6 +97,8 @@ pub struct Picker {
     pub keys: SideKeys,
     /// How many of a session's last lines the sidebar shows under it.
     pub preview: usize,
+    /// The sidebar shows a session in one row: its name and when it last wrote.
+    pub simple: bool,
     /// The list's and the settings' own keys.
     keymap: Keymap,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
@@ -138,6 +140,7 @@ pub enum Hit {
     New,
     Find,
     ClearEnded,
+    Simple,
 }
 
 impl From<settings::Hit> for Hit {
@@ -160,9 +163,9 @@ fn ago(ms: u64) -> String {
     let s = now.saturating_sub(ms) / 1000;
     match s {
         0..60 => t().just_now.into(),
-        60..3600 => (t().minutes_ago)(s / 60),
-        3600..86400 => (t().hours_ago)(s / 3600),
-        _ => (t().days_ago)(s / 86400),
+        60..3600 => (t().minutes)(s / 60),
+        3600..86400 => (t().hours)(s / 3600),
+        _ => (t().days)(s / 86400),
     }
 }
 
@@ -406,6 +409,11 @@ impl Picker {
             }
             Hit::New => self.new_session(),
             Hit::Find => Some(Choice::Find),
+            Hit::Simple => {
+                self.simple = !self.simple;
+                self.side_top = None;
+                None
+            }
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
         }
     }
@@ -640,9 +648,10 @@ impl Picker {
         round.filter_map(|s| wants(s).map(|rank| (rank, s))).min_by_key(|(rank, _)| *rank).map(|(_, s)| s.name.clone())
     }
 
-    /// The rows a session takes in the sidebar: its name, what it is doing, its last lines.
+    /// The rows a session takes in the sidebar: its name alone, or its name, what it is
+    /// doing, its last lines and the line under them.
     fn item_rows(&self) -> usize {
-        2 + self.preview
+        if self.simple { 1 } else { 3 + self.preview }
     }
 
     /// The sidebar turned `lines` down (less than 0: up) by the wheel.
@@ -673,6 +682,11 @@ impl Picker {
             Hit::Tab(Tab::Help) => Some(Choice::Help),
             Hit::New => self.new_session(),
             Hit::Find => Some(Choice::Find),
+            Hit::Simple => {
+                self.simple = !self.simple;
+                self.side_top = None;
+                None
+            }
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
             _ => None,
         }
@@ -733,6 +747,13 @@ impl Picker {
         if col + width(&count) < end {
             c.put(0, col..end, &count, DIM, Color::Background, 0);
         }
+        let simple = t().side_simple;
+        let at = end.saturating_sub(2 + width(simple) + 1);
+        if at > col + width(&count) {
+            let (fg, fill) = if self.simple { (Color::Background, ACCENT) } else { (Color::Foreground, SURFACE) };
+            badge(&mut c, 0, at, simple, fg, fill, Color::Background);
+            c.hit(0, at..end - 1, Hit::Simple);
+        }
         // At the bottom: help over the settings, always in sight, and clearing the ended
         // sessions beside the settings when there are, or above both when it does not fit.
         let (left, right) = (1, end.saturating_sub(2).max(3));
@@ -791,16 +812,21 @@ impl Picker {
             let r = top + each * (k - first);
             let chosen = focused && k == selected;
             let bg = if chosen { SURFACE } else { Color::Background };
-            for row in r..r + each {
+            // Under all but a session in one row, the line between it and the next.
+            let filled = if self.simple { each } else { each - 1 };
+            for row in r..r + filled {
                 c.fill(row, 0..end, bg);
                 c.hit(row, 0..end, Hit::Item(k));
+            }
+            if !self.simple {
+                c.put(r + filled, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
             }
             let s = &self.sessions[i];
             let here = self.current.as_ref() == Some(&s.name);
             let beside = !here && self.shown.contains(&s.name);
             if here || beside {
                 let colour = if here { ACCENT } else { DIM };
-                for row in r..r + each {
+                for row in r..r + filled {
                     c.put(row, 0..end, "▌", colour, bg, 0);
                 }
             }
@@ -818,11 +844,12 @@ impl Picker {
                 (false, true) => Some(("•", ACCENT)),
                 _ => None,
             };
-            let name_end = end.saturating_sub(width(&when) + 2 + if mark.is_some() { 2 } else { 0 }).max(4);
-            if let Some((m, colour)) = mark
-                && name_end + 2 + width(&when) < end
-            {
-                c.put(r, end - 3 - width(&when)..end, m, colour, bg, flags::BOLD);
+            // The time as a badge at the right, the mark before it.
+            let badge_at = end.saturating_sub(width(&when) + 3);
+            let name_end = badge_at.saturating_sub(1 + if mark.is_some() { 2 } else { 0 }).max(4);
+            let fits = name_end < badge_at;
+            if let Some((m, colour)) = mark.filter(|_| fits) {
+                c.put(r, badge_at - 2..end, m, colour, bg, flags::BOLD);
             }
             let fg = match (s.ended.is_some(), here || chosen) {
                 (true, _) => DIM,
@@ -833,8 +860,11 @@ impl Picker {
             let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
             let called = if numbered { fit_title(&s.title, name_end.saturating_sub(3)) } else { fit(&s.name, name_end.saturating_sub(3)) };
             c.put(r, 3..name_end, &called, fg, bg, if here || chosen { flags::BOLD } else { 0 });
-            if name_end + 1 + width(&when) <= end {
-                c.put(r, end - 1 - width(&when)..end, &when, DIM, bg, 0);
+            if fits {
+                badge(&mut c, r, badge_at, &when, Color::Foreground, if chosen { Color::Background } else { RAISED }, bg);
+            }
+            if self.simple {
+                continue;
             }
             let mut col = 3;
             let doing = crate::status::shown(s);
@@ -938,6 +968,14 @@ const SEARCH_ROW: usize = 2;
 /// A pill button's cells: its round ends, its words and its key a cell apart.
 fn pill_width(words: &str, key: Option<&str>) -> usize {
     2 + width(words) + key.map_or(0, |k| 1 + width(k))
+}
+
+/// `words` as a badge on `row` from `at`: round ends of `fill` on `under`, the words between.
+fn badge<H: Copy>(c: &mut Canvas<H>, row: usize, at: usize, words: &str, fg: Color, fill: Color, under: Color) {
+    let end = c.cols;
+    c.put(row, at..end, "\u{e0b6}", fill, under, 0);
+    let after = c.put(row, at + 1..end, words, fg, fill, 0);
+    c.put(row, after..end, "\u{e0b4}", fill, under, 0);
 }
 
 /// A pill button on `row` from `left` to `right` (its round ends there), its words at the
@@ -1147,20 +1185,53 @@ mod tests {
         let three = SessionInfo { cwd: Some("/srv/www".into()), ..session("3", 0, None) };
         let bare = SessionInfo { title: String::new(), ..session("4", 0, None) };
         p.set_sessions(vec![session("main", 1, None), build, three, bare]);
-        let (row, _) = find(&p, "build");
-        assert!(side(&p)[row + 2].contains("○ 3"), "no lines asked for, two rows each: {:#?}", side(&p));
+        let tall = |p: &Picker| p.side_screen(30, 40, true).text();
+        let row = |p: &Picker, text: &str| tall(p).iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {:#?}", tall(p)));
+        let at = row(&p, "○ build");
+        assert!(
+            tall(&p)[at + 2].starts_with("────") && tall(&p)[at + 3].contains("○ 3"),
+            "no lines asked for: two rows and a line under them: {:#?}",
+            tall(&p)
+        );
         p.preview = 2;
-        let lines = side(&p);
-        let (row, col) = find(&p, "build");
-        assert!(lines[row + 2].contains("▏Compiling x") && lines[row + 3].contains("▏Finished dev"), "the last two: {lines:#?}");
-        assert_eq!(p.side_session_at(row + 3, col, 30, 20).map(|s| s.name.as_str()), Some("build"), "its rows are the session's");
-        assert_eq!(p.side_tap(row + 3, col, 30, 20, false), Some(Choice::Attach("build".into())));
-        let (row, _) = find(&p, "3's title");
-        assert!(lines[row].contains("○ 3's title") && lines[row + 1].contains("/srv/www"), "the title, and the folder under it: {lines:#?}");
-        let tall = p.side_screen(30, 30, true).text();
-        assert!(tall[row + 4].contains("○ 4"), "no title to show: the number: {tall:#?}");
+        let lines = tall(&p);
+        let at = row(&p, "○ build");
+        assert!(lines[at + 2].contains("▏Compiling x") && lines[at + 3].contains("▏Finished dev"), "the last two: {lines:#?}");
+        assert_eq!(p.side_session_at(at + 3, 3, 30, 40).map(|s| s.name.as_str()), Some("build"), "its rows are the session's");
+        assert_eq!(p.side_tap(at + 4, 3, 30, 40, false), None, "the line between two sessions is neither's");
+        assert_eq!(p.side_tap(at + 3, 3, 30, 40, false), Some(Choice::Attach("build".into())));
+        let at = row(&p, "3's title");
+        assert!(lines[at].contains("○ 3's title") && lines[at + 1].contains("/srv/www"), "the title, and the folder under it: {lines:#?}");
+        assert!(lines[at + 5].contains("○ 4"), "no title to show: the number: {lines:#?}");
         typing(&mut p, "3");
         assert_eq!(p.chosen_name().as_deref(), Some("3"), "found by the number all the same");
+    }
+
+    #[test]
+    fn simple_shows_each_session_in_a_row_and_its_button_switches_it() {
+        let mut p = picker();
+        p.preview = 2;
+        let (top, col) = find(&p, "간단히");
+        assert_eq!(top, 0);
+        let (row, _) = find(&p, "● main");
+        assert!(side(&p)[row + 4].starts_with("────"), "a line under each: {:#?}", side(&p));
+        assert_eq!(p.side_tap(0, col, 30, 20, false), None);
+        assert!(p.simple);
+        let lines = side(&p);
+        assert!(lines[row].contains("● main") && lines[row + 1].contains("○ build") && lines[row + 2].contains("✕ old"), "a row each: {lines:#?}");
+        assert!(!lines.join("\n").contains("main's title"));
+        assert_eq!(p.side_tap(row + 1, 3, 30, 20, false), Some(Choice::Attach("build".into())));
+        p.side_tap(0, col, 30, 20, false);
+        assert!(!p.simple);
+    }
+
+    #[test]
+    fn the_time_is_short_and_in_a_badge() {
+        let mut p = picker();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        p.set_sessions(vec![SessionInfo { active_ms: now - 600_000, ..session("main", 1, None) }, SessionInfo { active_ms: now, ..session("b", 0, None) }]);
+        let lines = side(&p);
+        assert!(lines.iter().any(|l| l.contains("\u{e0b6}10분\u{e0b4}")) && lines.iter().any(|l| l.contains("\u{e0b6}방금\u{e0b4}")), "{lines:#?}");
     }
 
     #[test]
@@ -1290,7 +1361,7 @@ mod tests {
         let text = side(&p).join("\n");
         assert!(text.contains("s20") && !text.contains("s1 "), "{text}");
         p.side_follow();
-        p.scroll_side(-40.0);
+        p.scroll_side(-200.0);
         let text = side(&p).join("\n");
         assert!(text.contains("s0 ") || text.contains("s0\n") || text.contains("○ s0"), "turned back to the top: {text}");
     }

@@ -1246,7 +1246,8 @@ fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
     let cols = rig.view.side_shown();
     let side = rig.view.list.side_screen(cols as u16, rows, false);
     let bg = |r: usize| (0..cols - 1).map(|c| side.cells[r * cols + c].bg).collect::<Vec<_>>();
-    assert!(bg(row).iter().chain(&bg(row + 1)).all(|&c| c == tui::SURFACE), "{:?}", bg(row));
+    assert!(bg(row).iter().chain(&bg(row + 1)).all(|&c| c == tui::SURFACE || c == tui::RAISED), "{:?}", bg(row));
+    assert_eq!((bg(row)[5], bg(row + 1)[5]), (tui::SURFACE, tui::SURFACE));
     assert!(bg(row - 2).iter().all(|&c| c != tui::SURFACE), "the session above is not lifted");
 
     rig.view.touch_down(1, at(row as f64));
@@ -1335,6 +1336,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     let gone = proto::SessionInfo { ended: Some(Some(0)), ..info("gone") };
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("build"), gone]));
     rig.requests();
+    rig.view.list.simple = true;
     let t = lang::t();
     // The right button on a running one: rename or end it.
     let at = on_side(&mut rig, "build");

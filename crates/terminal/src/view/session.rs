@@ -413,6 +413,7 @@ impl View {
             config.sidebar_width = old.sidebar_width;
         }
         let shell = config.shell != old.shell;
+        let simple = config.simple != old.simple;
         if config.keys != old.keys || config.language != old.language {
             self.shared.out.push(Effect::Menu);
         }
@@ -425,6 +426,9 @@ impl View {
         }
         self.list.set_keymap(&config.keys);
         self.list.preview = config.preview_lines;
+        if simple {
+            self.list.simple = config.simple;
+        }
         if let Some(page) = &mut self.picker {
             page.set_keymap(&config.keys);
         }

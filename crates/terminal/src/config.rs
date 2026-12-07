@@ -239,6 +239,13 @@ pub const KNOBS: &[Knob] = &[
         "lines",
         "How many of a session's last lines the sessions beside the terminal show under it: the end of its newest command's output, or what its program says (an agent's answer); 0 shows none",
     ),
+    knob(
+        "sessions.simple",
+        Kind::Bool,
+        "false",
+        "",
+        "A new window's sessions beside the terminal take one row each, the name and when it last wrote: for many sessions in a small window (Simple at the sidebar's top switches each window)",
+    ),
     knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
@@ -288,6 +295,7 @@ pub struct Config {
     /// Cells.
     pub sidebar_width: f32,
     pub preview_lines: usize,
+    pub simple: bool,
     /// bash's integration wraps ssh in new sessions.
     pub ssh_integration: bool,
     /// Seconds a command runs before its end is told; 0 never.
@@ -329,6 +337,7 @@ impl Default for Config {
             sidebar: true,
             sidebar_width: 28.0,
             preview_lines: 2,
+            simple: false,
             command_after: 30.0,
             ssh_integration: false,
             layout: Mode::MasterStack,
@@ -478,6 +487,7 @@ impl Config {
             }
             (Kind::Bool, Value::Boolean(b)) => match knob.key {
                 "sessions.sidebar" => self.sidebar = *b,
+                "sessions.simple" => self.simple = *b,
                 "window.topbar" => self.topbar = *b,
                 "shell_integration.ssh" => self.ssh_integration = *b,
                 "wrap" => self.wrap = *b,
