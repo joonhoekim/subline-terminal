@@ -650,13 +650,20 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     rig.view.pointer(c, Pointer::Release(Some(mouse::Button::Left)));
     assert_eq!(rig.view.list.marked(), ["s", "b", "c"], "Shift: from the one shown to the one pressed");
     let own = at(&rig, "s");
-    rig.view.set_modifiers(Modifiers { ctrl: true, ..Default::default() });
+    let one_more = if cfg!(target_os = "macos") { Modifiers { logo: true, ..Default::default() } } else { Modifiers { ctrl: true, ..Default::default() } };
+    rig.view.set_modifiers(one_more);
     rig.view.pointer(own, Pointer::Press(Some(mouse::Button::Left)));
     rig.view.pointer(own, Pointer::Release(Some(mouse::Button::Left)));
     rig.view.pointer(b, Pointer::Motion);
     assert!(!rig.view.list.moving(), "a marking press drags nothing");
     assert_eq!(attach_asked(&rig.requests()), None, "marked, not shown");
-    assert_eq!(rig.view.list.marked(), ["b", "c"], "Ctrl: the one pressed alone");
+    assert_eq!(rig.view.list.marked(), ["b", "c"], "Ctrl, on macOS Cmd: the one pressed alone");
+    if cfg!(target_os = "macos") {
+        rig.view.set_modifiers(Modifiers { ctrl: true, ..Default::default() });
+        rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Left)));
+        assert!(rig.view.menu.take().is_some(), "Ctrl and a press there: the menu");
+        assert_eq!(rig.view.list.marked(), ["b", "c"]);
+    }
     rig.view.set_modifiers(Modifiers::default());
     rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
     let items: Vec<menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();

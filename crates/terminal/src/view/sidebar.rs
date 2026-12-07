@@ -106,10 +106,11 @@ impl View {
         self.changed();
     }
 
-    /// How a press on a session counts with the modifiers held.
+    /// How a press on a session counts with the modifiers held: one more is marked with Ctrl,
+    /// on macOS with Cmd (Ctrl and a press is the right button's there).
     pub(super) fn side_press(&self) -> picker::Press {
         let m = self.modifiers;
-        match (m.shift, m.ctrl || m.logo) {
+        match (m.shift, if cfg!(target_os = "macos") { m.logo } else { m.ctrl }) {
             (true, _) => picker::Press::Range,
             (false, true) => picker::Press::Toggle,
             (false, false) => picker::Press::Plain,

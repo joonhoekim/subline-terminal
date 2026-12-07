@@ -488,6 +488,8 @@ impl View {
             return;
         }
         if let Some((row, col)) = self.side_cell(position) {
+            // On macOS Ctrl and the left button are the right one.
+            let b = if cfg!(target_os = "macos") && left && self.modifiers.ctrl { mouse::Button::Right } else { b };
             match b {
                 mouse::Button::Left => {
                     // Shown at once, and held: dragged, it moves among the others.
