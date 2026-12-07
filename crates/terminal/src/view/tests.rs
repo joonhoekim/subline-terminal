@@ -644,12 +644,17 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     assert!(effects.iter().any(|e| matches!(e, Effect::NewWindow { args, .. } if args.iter().any(|a| a == "c"))), "{effects:?}");
 
     rig.view.set_modifiers(Modifiers { shift: true, ..Default::default() });
-    rig.view.pointer(b, Pointer::Press(Some(mouse::Button::Left)));
-    rig.view.pointer(b, Pointer::Release(Some(mouse::Button::Left)));
     rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Left)));
     rig.view.pointer(c, Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!(rig.view.list.marked(), ["s", "b", "c"], "Shift: from the one shown to the one pressed");
+    let own = at(&rig, "s");
+    rig.view.set_modifiers(Modifiers { ctrl: true, ..Default::default() });
+    rig.view.pointer(own, Pointer::Press(Some(mouse::Button::Left)));
+    rig.view.pointer(own, Pointer::Release(Some(mouse::Button::Left)));
+    rig.view.pointer(b, Pointer::Motion);
+    assert!(!rig.view.list.moving(), "a marking press drags nothing");
     assert_eq!(attach_asked(&rig.requests()), None, "marked, not shown");
-    assert_eq!(rig.view.list.marked(), ["b", "c"]);
+    assert_eq!(rig.view.list.marked(), ["b", "c"], "Ctrl: the one pressed alone");
     rig.view.set_modifiers(Modifiers::default());
     rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
     let items: Vec<menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
@@ -658,6 +663,32 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     let killed: Vec<String> = rig.requests().into_iter().filter_map(|r| if let Request::Kill { name } = r { Some(name) } else { None }).collect();
     assert_eq!(killed, ["b", "c"]);
     assert!(rig.view.list.marked().is_empty());
+}
+
+#[test]
+fn a_finger_and_a_trackpads_two_turn_the_sessions_under_them() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.window(Notice::Sessions((0..40).map(|n| info(&format!("n{n}"))).collect()));
+    rig.view.effects();
+    let row = rig.view.shared.fonts.cell_height as f64 / 2.0;
+    let (ox, oy) = rig.view.side_origin();
+    let at = (ox as f64 / 2.0 + 20.0, oy as f64 / 2.0 + 12.0 * row);
+    let first = |rig: &Rig| {
+        rig.view.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false);
+        rig.view.list.side_first.get()
+    };
+    assert_eq!(first(&rig), 0);
+    rig.view.touch_down(1, at);
+    rig.view.touch_motion(1, 10, (at.0, at.1 - 8.0 * row));
+    rig.view.touch_up(1, 20);
+    let after = first(&rig);
+    assert!(after > 0, "a finger moved up shows those further down");
+    assert_eq!(attach_asked(&rig.requests()), None, "and takes none up");
+    assert!(rig.view.drag_begin(at), "a trackpad's two fingers too");
+    rig.view.touch_motion(DRAG, 30, (at.0, at.1 + 40.0 * row));
+    rig.view.touch_up(DRAG, 40);
+    assert_eq!(first(&rig), 0, "and back");
 }
 
 #[test]

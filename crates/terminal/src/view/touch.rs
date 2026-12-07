@@ -279,9 +279,21 @@ impl View {
             f.hold = None;
         }
         let Some(f) = self.finger.as_ref() else { return };
+        // The sessions and a page over the window turn with the finger, a row for a row.
+        if self.picker.is_some() || self.side_cell(f.start).is_some() {
+            let row = self.shared.fonts.cell_height as f64 / self.shared.scale;
+            let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
+            let lines = (f.last.1 - position.1) / row;
+            f.last = position;
+            match &mut self.picker {
+                Some(page) => page.scroll(lines),
+                None => self.list.scroll_side(lines),
+            }
+            return self.changed();
+        }
         // A header is held to drag its pane, not to scroll, but a trackpad's two fingers scroll
-        // as the wheel does; the list scrolls itself.
-        if self.side_cell(f.start).is_some() || (f.id != DRAG && self.header_at(f.start).is_some()) {
+        // as the wheel does.
+        if f.id != DRAG && self.header_at(f.start).is_some() {
             return;
         }
         let on = self.finger_pane(f);
@@ -289,9 +301,6 @@ impl View {
         let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
-        if self.picker.is_some() {
-            return;
-        }
         if self.panes[&on].zoom != 1.0 {
             return self.pan_drag(on, (dx, dy), time);
         }
@@ -377,9 +386,10 @@ impl View {
 
     /// Two fingers on a trackpad began to move the page from a surface point: as one finger on
     /// the screen would, sliding on by the terminal's own physics when let go (`touch_motion` and
-    /// `touch_up` with `DRAG`). False when the picker is up: the wheel's way then.
+    /// `touch_up` with `DRAG`); over the sessions or a page it turns them. False while two
+    /// fingers zoom.
     pub fn drag_begin(&mut self, at: (f64, f64)) -> bool {
-        if self.picker.is_some() || self.pinch.is_some() || self.side_cell(at).is_some() {
+        if self.pinch.is_some() {
             return false;
         }
         self.finger = Some(Finger::new(DRAG, self.pane_under(at), at, true, None));

@@ -92,13 +92,23 @@ impl View {
 
     /// A press on the sidebar's cell: the keys come to it, and a session pressed is shown here.
     pub(super) fn side_tap(&mut self, row: usize, col: usize) {
-        let (cols, rows, shift) = (self.side_shown() as u16, self.full_grid().rows, self.modifiers.shift);
+        let (cols, rows, how) = (self.side_shown() as u16, self.full_grid().rows, self.side_press());
         self.keys_away();
         self.side_focus = true;
-        if let Some(choice) = self.list.side_tap(row, col, cols, rows, shift) {
+        if let Some(choice) = self.list.side_tap(row, col, cols, rows, how) {
             self.side_choose(choice);
         }
         self.changed();
+    }
+
+    /// How a press on a session counts with the modifiers held.
+    pub(super) fn side_press(&self) -> picker::Press {
+        let m = self.modifiers;
+        match (m.shift, m.ctrl || m.logo) {
+            (true, _) => picker::Press::Range,
+            (false, true) => picker::Press::Toggle,
+            (false, false) => picker::Press::Plain,
+        }
     }
 
     /// The sidebar collapsed, the session alone, or brought back beside it.

@@ -491,7 +491,7 @@ impl View {
             match b {
                 mouse::Button::Left => {
                     // Shown at once, and held: dragged, it moves among the others.
-                    let name = self.side_running_at(position).filter(|_| !self.modifiers.shift);
+                    let name = self.side_running_at(position).filter(|_| self.side_press() == picker::Press::Plain);
                     self.side_tap(row, col);
                     self.grab = name.map(|name| Grab::Session { name, from: position, finger: false });
                 }

@@ -100,6 +100,9 @@ pub struct Picker {
     /// The sessions marked in the sidebar, to end together, and their end asked once.
     marked: Vec<String>,
     confirm_marked: bool,
+    /// The session a range marked with Shift starts from: the one pressed last without it;
+    /// none, the session shown.
+    anchor: Option<String>,
     /// The keys the sidebar shows, as the keymap has them.
     pub keys: SideKeys,
     /// How many of a session's last lines the sidebar shows under it.
@@ -110,6 +113,16 @@ pub struct Picker {
     keymap: Keymap,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
     pub lit: Option<(Hit, bool)>,
+}
+
+/// How a session in the sidebar is pressed: alone, to be shown; with Shift, marking all from
+/// the one pressed or shown before to it; with Ctrl or Cmd, marking it beside those marked,
+/// or taking its mark off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Plain,
+    Range,
+    Toggle,
 }
 
 /// A session dragged in the sidebar: its name, the place among the running ones it would take,
@@ -641,8 +654,20 @@ impl Picker {
             _ => {}
         }
         match sym {
-            Keysym::Up => self.selected = self.selected.saturating_sub(1),
-            Keysym::Down => self.selected = (self.selected + 1).min(last),
+            // With Shift the arrows mark from where they began to where they come.
+            Keysym::Up | Keysym::Down => {
+                let from = self.chosen_name();
+                self.selected = if sym == Keysym::Up { self.selected.saturating_sub(1) } else { (self.selected + 1).min(last) };
+                if !m.shift {
+                    self.unmark();
+                    self.anchor = None;
+                } else if from.is_some() {
+                    if self.marked.is_empty() {
+                        self.anchor = from;
+                    }
+                    self.mark_to(self.selected);
+                }
+            }
             Keysym::Page_Up => self.selected = self.selected.saturating_sub(5),
             Keysym::Page_Down => self.selected = (self.selected + 5).min(last),
             Keysym::Home if self.query.is_empty() => self.selected = 0,
@@ -744,6 +769,7 @@ impl Picker {
     pub fn choose_current(&mut self) {
         (self.renaming, self.confirm, self.confirm_all, self.line_error) = (None, None, false, None);
         self.unmark();
+        self.anchor = None;
         self.query.clear();
         let items = self.items();
         if let Some(i) = items.iter().position(|&i| self.current.as_ref() == Some(&self.sessions[i].name)) {
@@ -758,6 +784,37 @@ impl Picker {
 
     pub fn unmark(&mut self) {
         self.marked.clear();
+        self.confirm_marked = false;
+    }
+
+    /// Where marking starts from, when it is still on the list.
+    fn anchor(&self) -> Option<String> {
+        self.anchor.clone().or_else(|| self.current.clone()).filter(|name| self.taken(name))
+    }
+
+    /// Every item from where marking starts to item `to` marked, and no other.
+    fn mark_to(&mut self, to: usize) {
+        let items = self.items();
+        let name = |k: usize| self.sessions[items[k]].name.clone();
+        let from = self.anchor().and_then(|a| items.iter().position(|&i| self.sessions[i].name == a)).unwrap_or(to);
+        self.anchor = Some(name(from));
+        self.marked = (from.min(to)..=from.max(to)).map(name).collect();
+        self.confirm_marked = false;
+    }
+
+    /// The item's mark put on or taken off; the first marked so takes with it the one marking
+    /// starts from, the session shown.
+    fn mark_one(&mut self, name: String) {
+        if self.marked.is_empty()
+            && let Some(first) = self.anchor().filter(|first| *first != name)
+        {
+            self.marked.push(first);
+        }
+        match self.marked.iter().position(|n| *n == name) {
+            Some(at) => drop(self.marked.remove(at)),
+            None => self.marked.push(name.clone()),
+        }
+        self.anchor = Some(name);
         self.confirm_marked = false;
     }
 
@@ -796,7 +853,7 @@ impl Picker {
         let whole = self.wheel.trunc();
         self.wheel -= whole;
         let top = self.side_top.unwrap_or(self.side_first.get()) as f64 + whole;
-        self.side_top = Some(top.clamp(0.0, self.items().len().saturating_sub(1) as f64) as usize);
+        self.side_top = Some(top.clamp(0.0, self.items().len().saturating_sub(self.side_room.get().max(1)) as f64) as usize);
     }
 
     /// The sidebar scrolled to keep the chosen item in sight again.
@@ -806,24 +863,25 @@ impl Picker {
 
     /// A press on cell (row, col) of the sidebar, `cols` × `rows`: a session pressed is taken up
     /// at once.
-    pub fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, shift: bool) -> Option<Choice> {
+    pub fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, how: Press) -> Option<Choice> {
         self.error = None;
         let what = self.side_hit_at(row, col, cols, rows)?;
         match what {
-            // With Shift a session is marked, or its mark taken off: those marked end together.
-            Hit::Item(k) if shift => {
+            // Marked, sessions end together; they are not shown for it.
+            Hit::Item(k) if how == Press::Range => {
                 self.selected = k;
-                self.confirm_marked = false;
-                let name = self.chosen_name()?;
-                match self.marked.iter().position(|n| *n == name) {
-                    Some(at) => drop(self.marked.remove(at)),
-                    None => self.marked.push(name),
-                }
+                self.mark_to(k);
+                None
+            }
+            Hit::Item(k) if how == Press::Toggle => {
+                self.selected = k;
+                self.mark_one(self.chosen_name()?);
                 None
             }
             Hit::Item(k) => {
                 self.selected = k;
                 self.unmark();
+                self.anchor = self.chosen_name();
                 self.take(Choice::Attach)
             }
             Hit::Tab(Tab::Settings) => Some(Choice::Settings),
@@ -965,7 +1023,11 @@ impl Picker {
                 Some(m) => m.name == s.name,
                 None => marked || (focused && k == selected),
             };
-            let bg = if chosen { SURFACE } else { Color::Background };
+            let bg = match (marked, chosen) {
+                (true, _) => tui::PRESSED,
+                (false, true) => SURFACE,
+                (false, false) => Color::Background,
+            };
             // Under all but a session in one row, the line between it and the next.
             let filled = if self.simple { each } else { each - 1 };
             for row in r..r + filled {
@@ -1048,6 +1110,16 @@ impl Picker {
             for (n, line) in last.iter().enumerate() {
                 c.put(r + 2 + n, 2..end, "▏", DIM, bg, 0);
                 c.put(r + 2 + n, 3..end, &fit(line, end.saturating_sub(4)), DIM, bg, 0);
+            }
+        }
+        // More sessions than there is room for: where the ones shown are among them all, down
+        // the list's edge.
+        if items.len() > room {
+            let track = bottom - top;
+            let thumb = (track * room / items.len()).max(1);
+            let at = top + (track - thumb) * first / (items.len() - room);
+            for row in at..at + thumb {
+                c.put(row, end..cols, "▐", Color::Foreground, Color::Background, 0);
             }
         }
         c
@@ -1308,13 +1380,13 @@ mod tests {
         let key = if cfg!(target_os = "macos") { "⌘L" } else { "^⇧L" };
         assert!(button(2).starts_with("\u{e0b6}찾기 ") && button(2).ends_with(&format!("{key}\u{e0b4}")), "{:?}", lines[2]);
         assert!(!lines.join("\n").contains("숨기기"), "the topbar's button hides the sidebar");
-        assert_eq!(p.side_tap(1, 2, 30, 20, false), Some(Choice::New(None)));
-        assert_eq!(p.side_tap(2, 2, 30, 20, false), Some(Choice::Find));
-        assert_eq!(p.side_tap(2, 27, 30, 20, false), Some(Choice::Find), "the whole row is the button");
+        assert_eq!(p.side_tap(1, 2, 30, 20, Press::Plain), Some(Choice::New(None)));
+        assert_eq!(p.side_tap(2, 2, 30, 20, Press::Plain), Some(Choice::Find));
+        assert_eq!(p.side_tap(2, 27, 30, 20, Press::Plain), Some(Choice::Find), "the whole row is the button");
         let narrow = p.side_screen(10, 20, false).text();
         assert!(narrow[2].contains("찾기") && !narrow[2].contains(key), "narrow: the key goes: {:?}", narrow[2]);
         p.side_screen(30, 20, true);
-        assert_ne!(p.side_tap(2, 2, 30, 20, false), Some(Choice::Find), "with the keys the line is the search's");
+        assert_ne!(p.side_tap(2, 2, 30, 20, Press::Plain), Some(Choice::Find), "with the keys the line is the search's");
     }
 
     #[test]
@@ -1323,7 +1395,7 @@ mod tests {
         assert!(side(&p)[1].contains("+ 새 세션") && side(&p)[1].contains("^N"), "with the keys, the list's key: {:?}", side(&p)[1]);
         typing(&mut p, "bu");
         assert!(side(&p)[1].contains("+ 새 세션 \"bu\""), "{:?}", side(&p)[1]);
-        assert_eq!(p.side_tap(1, 3, 30, 20, false), Some(Choice::New(Some("bu".into()))));
+        assert_eq!(p.side_tap(1, 3, 30, 20, Press::Plain), Some(Choice::New(Some("bu".into()))));
         typing(&mut p, "z");
         let lines = side(&p);
         assert!(lines[1].contains('⏎'), "nothing found: Enter starts it: {:?}", lines[1]);
@@ -1356,8 +1428,8 @@ mod tests {
         let at = row(&p, "○ build");
         assert!(lines[at + 2].contains("▏Compiling x") && lines[at + 3].contains("▏Finished dev"), "the last two: {lines:#?}");
         assert_eq!(p.side_session_at(at + 3, 3, 30, 40).map(|s| s.name.as_str()), Some("build"), "its rows are the session's");
-        assert_eq!(p.side_tap(at + 4, 3, 30, 40, false), None, "the line between two sessions is neither's");
-        assert_eq!(p.side_tap(at + 3, 3, 30, 40, false), Some(Choice::Attach("build".into())));
+        assert_eq!(p.side_tap(at + 4, 3, 30, 40, Press::Plain), None, "the line between two sessions is neither's");
+        assert_eq!(p.side_tap(at + 3, 3, 30, 40, Press::Plain), Some(Choice::Attach("build".into())));
         let at = row(&p, "3's title");
         assert!(lines[at].contains("○ 3's title") && lines[at + 1].contains("/srv/www"), "the title, and the folder under it: {lines:#?}");
         assert!(lines[at + 5].contains("○ 4"), "no title to show: the number: {lines:#?}");
@@ -1373,13 +1445,13 @@ mod tests {
         assert_eq!(top, 0);
         let (row, _) = find(&p, "● main");
         assert!(side(&p)[row + 4].starts_with("────"), "a line under each: {:#?}", side(&p));
-        assert_eq!(p.side_tap(0, col, 30, 20, false), None);
+        assert_eq!(p.side_tap(0, col, 30, 20, Press::Plain), None);
         assert!(p.simple);
         let lines = side(&p);
         assert!(lines[row].contains("● main") && lines[row + 1].contains("○ build") && lines[row + 2].contains("✕ old"), "a row each: {lines:#?}");
         assert!(!lines.join("\n").contains("main's title"));
-        assert_eq!(p.side_tap(row + 1, 3, 30, 20, false), Some(Choice::Attach("build".into())));
-        p.side_tap(0, col, 30, 20, false);
+        assert_eq!(p.side_tap(row + 1, 3, 30, 20, Press::Plain), Some(Choice::Attach("build".into())));
+        p.side_tap(0, col, 30, 20, Press::Plain);
         assert!(!p.simple);
     }
 
@@ -1461,32 +1533,62 @@ mod tests {
     }
 
     #[test]
-    fn shift_marks_sessions_in_the_sidebar_to_end_together() {
+    fn shift_marks_a_range_and_ctrl_one_more_to_end_together() {
         let mut p = numbered();
-        p.simple = true;
+        (p.simple, p.current) = (true, Some("main".into()));
         let (top, _) = find(&p, "main");
-        assert_eq!(p.side_tap(top + 1, 3, 30, 20, true), None, "marked, not shown");
-        assert_eq!(p.side_tap(top + 3, 3, 30, 20, true), None);
-        assert_eq!(p.marked(), ["build", "old"]);
-        let lines = side(&p);
+        let press = |p: &mut Picker, k: usize, how| p.side_tap(top + k, 3, 30, 20, how);
+        assert_eq!(press(&mut p, 2, Press::Range), None, "marked, not shown");
+        assert_eq!(p.marked(), ["main", "build", "more"], "from the one shown to the one pressed");
+        assert_eq!(press(&mut p, 1, Press::Range), None);
+        assert_eq!(p.marked(), ["main", "build"], "from the same one again");
+        press(&mut p, 3, Press::Toggle);
+        press(&mut p, 0, Press::Toggle);
+        assert_eq!(p.marked(), ["build", "old"], "one more, and one less");
+        let (lines, canvas) = (side(&p), p.side(30, 20, false));
         assert!(lines[top + 1].contains("✓ build") && lines[top + 3].contains("✓ old") && !lines[top].contains('✓'), "{lines:#?}");
-        assert_eq!(p.side_tap(top + 3, 3, 30, 20, true), None);
-        assert_eq!(p.marked(), ["build"], "again takes the mark off");
-        p.side_tap(top + 2, 3, 30, 20, true);
+        let shade = |row: usize| canvas.cells[row * canvas.cols + 5].bg;
+        assert_eq!((shade(top), shade(top + 1), shade(top + 3)), (Color::Background, tui::PRESSED, tui::PRESSED), "and shaded");
+
+        assert_eq!(press(&mut p, 1, Press::Plain), Some(Choice::Attach("build".into())));
+        assert!(p.marked().is_empty(), "a press alone takes the marks off");
+        press(&mut p, 3, Press::Range);
+        assert_eq!(p.marked(), ["build", "more", "old"], "from the one pressed alone");
         assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
-        assert!(matches!(p.say(), Say::Alarm(a) if a.contains("세션 2개")), "{:?}", p.say());
-        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::KillAll(vec!["build".into(), "more".into()])));
+        assert!(matches!(p.say(), Say::Alarm(a) if a.contains("세션 3개")), "{:?}", p.say());
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::KillAll(vec!["build".into(), "more".into(), "old".into()])));
         assert!(p.marked().is_empty());
 
-        p.side_tap(top + 1, 3, 30, 20, true);
+        p.choose_current();
+        press(&mut p, 2, Press::Toggle);
+        assert_eq!(p.marked(), ["main", "more"], "the first marked takes the one shown with it");
         assert_eq!(key(&mut p, Keysym::Escape, None, false, false), None, "Esc takes the marks off first");
         assert!(p.marked().is_empty());
-        p.side_tap(top + 1, 3, 30, 20, true);
-        assert_eq!(p.side_tap(top, 3, 30, 20, false), Some(Choice::Attach("main".into())));
-        assert!(p.marked().is_empty(), "a press without Shift too");
-        p.side_tap(top + 1, 3, 30, 20, true);
+        key(&mut p, Keysym::Up, None, false, true);
+        assert_eq!(p.marked(), ["build", "more"], "Shift and an arrow, from the one chosen");
+        key(&mut p, Keysym::Up, None, false, true);
+        assert_eq!(p.marked(), ["main", "build", "more"]);
+        key(&mut p, Keysym::Down, None, false, false);
+        assert!(p.marked().is_empty(), "an arrow alone takes them off");
+        press(&mut p, 1, Press::Toggle);
         p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
-        assert!(p.marked().is_empty(), "one that went is not marked");
+        assert_eq!(p.marked(), ["main"], "one that went is not marked");
+    }
+
+    #[test]
+    fn a_list_longer_than_its_room_shows_where_it_is_down_its_edge() {
+        let mut p = Picker { simple: true, ..Default::default() };
+        p.set_sessions((0..40).map(|n| session(&format!("s{n}"), 0, None)).collect());
+        let thumb = |p: &Picker| side(p).iter().enumerate().filter(|(_, l)| l.ends_with('▐')).map(|(row, _)| row).collect::<Vec<_>>();
+        let top = thumb(&p);
+        assert!(!top.is_empty() && top[0] == find(&p, "s0").0, "at the top: {top:?}");
+        p.scroll_side(500.0);
+        let bottom = thumb(&p);
+        assert!(bottom[0] > top[0] && side(&p).iter().any(|l| l.contains("s39")), "at the end: {bottom:?}");
+        p.scroll_side(-1.0);
+        assert!(!side(&p).iter().any(|l| l.contains("s39")), "a notch back from the end goes back");
+        p.set_sessions(vec![session("one", 0, None)]);
+        assert!(thumb(&p).is_empty(), "none when all are shown");
     }
 
     #[test]
@@ -1503,7 +1605,7 @@ mod tests {
         let mut p = picker();
         let (row, col) = find(&p, "? 도움말");
         assert_eq!(row, 18, "over the settings");
-        assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Help));
+        assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), Some(Choice::Help));
         p.show(Tab::Help);
         let page = p.screen(80, 12);
         assert!(page.text()[0].contains(" 도움말 ") && !page.cursor.visible, "{:?}", page.text()[0]);
@@ -1529,13 +1631,13 @@ mod tests {
     fn a_press_on_a_session_takes_it_up_and_the_settings_button_is_at_the_bottom() {
         let mut p = picker();
         let (row, col) = find(&p, "build");
-        assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Attach("build".into())), "at once");
+        assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), Some(Choice::Attach("build".into())), "at once");
         let (row, col) = find(&p, "old");
-        assert_eq!(p.side_tap(row, col, 30, 20, false), None, "an ended one cannot be taken up");
+        assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), None, "an ended one cannot be taken up");
         let (row, col) = find(&p, "⚙ 설정");
         assert_eq!(row, 19, "the bottom row");
-        assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Settings));
-        assert_eq!(p.side_tap(row, 27, 30, 20, false), Some(Choice::Settings), "the whole row is the button");
+        assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), Some(Choice::Settings));
+        assert_eq!(p.side_tap(row, 27, 30, 20, Press::Plain), Some(Choice::Settings), "the whole row is the button");
         assert!(!side(&p)[19].contains("^⇧,"), "no key, none shown");
         p.keys.settings = Some("^⇧,".into());
         assert!(side(&p)[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "{:?}", side(&p)[19]);
@@ -1549,12 +1651,12 @@ mod tests {
         let wide = p.side_screen(50, 20, true).text();
         assert!(wide[19].contains("⚙ 설정") && wide[19].contains("✕ 끝난 세션 정리 1"), "beside: {:?}", wide[19]);
         let at = width(&wide[19][..wide[19].find('✕').unwrap()]);
-        assert_eq!(p.side_tap(19, at, 50, 20, false), Some(Choice::KillAll(vec!["old".into()])));
-        assert_eq!(p.side_tap(19, 2, 50, 20, false), Some(Choice::Settings));
+        assert_eq!(p.side_tap(19, at, 50, 20, Press::Plain), Some(Choice::KillAll(vec!["old".into()])));
+        assert_eq!(p.side_tap(19, 2, 50, 20, Press::Plain), Some(Choice::Settings));
         let narrow = side(&p);
         assert!(narrow[17].contains("✕ 끝난 세션 정리 1") && narrow[18].contains("? 도움말") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
         assert!(narrow[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "the settings keep their key: {:?}", narrow[19]);
-        assert_eq!(p.side_tap(17, 3, 30, 20, false), Some(Choice::KillAll(vec!["old".into()])));
+        assert_eq!(p.side_tap(17, 3, 30, 20, Press::Plain), Some(Choice::KillAll(vec!["old".into()])));
         p.set_sessions(vec![session("main", 1, None)]);
         let none = side(&p);
         assert!(!none.join("\n").contains('✕'), "none ended, no button: {none:#?}");
