@@ -150,6 +150,8 @@ pub enum Effect {
     ForgetGlyphs,
     /// The buffer's size changed: the size or the scale.
     Resized,
+    /// The keys or the language changed: a menu bar the platform keeps says them anew.
+    Menu,
     /// `View::hold_elapsed(id, hold)` after this long: a finger resting, the pointer on a topbar
     /// button, or the keys sizing the panes resting.
     Hold {

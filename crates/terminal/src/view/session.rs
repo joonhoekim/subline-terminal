@@ -413,6 +413,9 @@ impl View {
             config.sidebar_width = old.sidebar_width;
         }
         let shell = config.shell != old.shell;
+        if config.keys != old.keys || config.language != old.language {
+            self.shared.out.push(Effect::Menu);
+        }
         self.shared.fonts.line = config.line_height;
         self.shared.palette = config.palette.clone();
         lang::set(lang::resolve(&config.language));

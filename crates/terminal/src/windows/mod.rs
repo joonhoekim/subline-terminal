@@ -215,6 +215,7 @@ impl App {
             Effect::ForgetGlyphs => self.renderer.forget_glyphs(),
             // The swap chain follows the client area (WM_SIZE); the view draws into its part.
             Effect::Resized => {}
+            Effect::Menu => {}
             Effect::Hold { id, hold, after } => {
                 let timer = HOLDS + self.next_hold;
                 self.next_hold = (self.next_hold + 1) % 1024;

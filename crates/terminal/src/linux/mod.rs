@@ -161,6 +161,7 @@ impl App {
                     renderer.forget_glyphs(&gpu.gl);
                 }
             }
+            Effect::Menu => {}
             Effect::Resized => {
                 let (w, h) = self.view.buffer_size();
                 if let Some((gpu, _)) = &self.gpu {

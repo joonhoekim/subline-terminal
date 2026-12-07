@@ -581,6 +581,14 @@ impl Combo {
         Ok(combo)
     }
 
+    /// The character Shift makes of the key on a US keyboard, when the combination has Shift
+    /// and such a key: `?` of Shift+/.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn shifted(&self) -> Option<char> {
+        let key = self.key.key_char().filter(|_| self.shift)?;
+        SHIFTED.iter().find(|(plain, _)| *plain == key).map(|(_, shifted)| *shifted)
+    }
+
     pub fn matches(&self, sym: Keysym, m: &Modifiers) -> bool {
         if (self.ctrl, self.shift, self.alt, self.logo) != (m.ctrl, m.shift, m.alt, m.logo) {
             return false;
@@ -600,7 +608,7 @@ impl Combo {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Keymap {
     actions: Vec<(Combo, Action)>,
     locals: Vec<(Combo, Local)>,
@@ -657,6 +665,12 @@ impl Keymap {
     /// What the key does on the screen `place`, of that screen's own keys.
     pub fn local(&self, place: Place, sym: Keysym, m: &Modifiers) -> Option<Local> {
         self.locals.iter().find(|(c, l)| l.place() == place && c.matches(sym, m)).map(|(_, l)| *l)
+    }
+
+    /// The combinations that do `action`, first the one the screens show.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn combos(&self, action: Action) -> impl Iterator<Item = &Combo> {
+        self.actions.iter().filter(move |(_, a)| *a == action).map(|(c, _)| c)
     }
 
     pub fn short_of(&self, action: Action) -> Option<String> {

@@ -8,6 +8,7 @@
 //! socket) with the folder and the environment it was run in, and ends.
 
 mod keyboard;
+mod menu;
 mod notify;
 mod probe;
 mod render;
@@ -26,11 +27,10 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
     runtime::{NSObject, ProtocolObject},
-    sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString,
-    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSWindow,
+    NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
 use serde::{Deserialize, Serialize};
@@ -256,6 +256,7 @@ impl App {
             Effect::Listen(link, reader) => listen(link, reader, id),
             Effect::ForgetGlyphs => w.renderer.forget_glyphs(),
             Effect::Resized => w.layer_size(),
+            Effect::Menu => menu::build(self.mtm, w.view.keymap()),
             Effect::Hold { id: finger, hold, after: delay } => after(delay, move |app| {
                 if let Some(w) = app.windows.get_mut(&id) {
                     w.view.hold_elapsed(finger, hold);
@@ -322,6 +323,7 @@ impl App {
         }
         let start = start.as_set(&config.start);
         lang::set(lang::resolve(&config.language));
+        menu::build(mtm, &config.keys);
         config.for_sessions();
 
         let id = self.next;
@@ -488,6 +490,20 @@ define_class!(
             app(move |app| app.open_files(paths));
         }
     }
+
+    impl AppDelegate {
+        // An item of the terminal's in the menu bar: the window in front does it.
+        #[unsafe(method(menuAction:))]
+        fn menu_action(&self, item: &NSMenuItem) {
+            if let Some(action) = menu::chosen(self.mtm(), item) {
+                app(move |app| {
+                    if let Some(w) = app.windows.values_mut().find(|w| w.ns.isKeyWindow()) {
+                        w.view.act(action);
+                    }
+                });
+            }
+        }
+    }
 );
 
 impl AppDelegate {
@@ -538,31 +554,6 @@ impl WindowDelegate {
         // Safety: NSObject's init.
         unsafe { msg_send![super(this), init] }
     }
-}
-
-/// The menu bar: the app's menu (Hide, Quit) and the Window menu, whose keys come first.
-fn menu(mtm: MainThreadMarker, app: &NSApplication) {
-    let item = |title: &str, action: Option<objc2::runtime::Sel>, key: &str| {
-        // Safety: a new menu item with an action the responder chain answers.
-        unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(title), action, &NSString::from_str(key)) }
-    };
-    let bar = NSMenu::new(mtm);
-    let app_menu = NSMenu::new(mtm);
-    app_menu.addItem(&item("Hide subline-terminal", Some(sel!(hide:)), "h"));
-    app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-    app_menu.addItem(&item("Quit subline-terminal", Some(sel!(terminate:)), "q"));
-    let app_item = item("", None, "");
-    app_item.setSubmenu(Some(&app_menu));
-    bar.addItem(&app_item);
-    let window_menu = NSMenu::new(mtm);
-    window_menu.setTitle(&NSString::from_str("Window"));
-    window_menu.addItem(&item("Minimize", Some(sel!(performMiniaturize:)), "m"));
-    window_menu.addItem(&item("Zoom", Some(sel!(performZoom:)), ""));
-    let window_item = item("Window", None, "");
-    window_item.setSubmenu(Some(&window_menu));
-    bar.addItem(&window_item);
-    app.setMainMenu(Some(&bar));
-    app.setWindowsMenu(Some(&window_menu));
 }
 
 /// The windows `REOPEN` names: JSON, or one a line and tab-separated as builds before wrote it.
@@ -717,7 +708,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     ns_app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let delegate = AppDelegate::new(mtm);
     ns_app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    menu(mtm, &ns_app);
+    menu::build(mtm, &crate::bindings::Keymap::default());
     NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
 
     // A bare start is what the Finder and the Dock launch with, files to open or not: its window

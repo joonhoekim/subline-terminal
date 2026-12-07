@@ -114,13 +114,7 @@ impl View {
         use bindings::Action;
         let m = self.modifiers;
         match action {
-            // The page asked for while another is up takes its place.
-            Some(action @ (Action::OpenConfig | Action::Help)) => {
-                let tab = if action == Action::Help { picker::Tab::Help } else { picker::Tab::Settings };
-                if let Some(picker) = self.picker.as_mut().filter(|p| p.tab != tab) {
-                    picker.show(tab);
-                }
-            }
+            Some(action @ (Action::OpenConfig | Action::Help)) => self.turn_page(action),
             // The sessions: the settings go and the list beside the session has the keys.
             Some(Action::Sessions | Action::PickSession) => {
                 if let Some(picker) = &mut self.picker {
@@ -147,6 +141,32 @@ impl View {
         self.page_left();
         self.preview_kept();
         self.changed();
+    }
+
+    /// The page `action` asks for (the settings or the help) in the place of the one that is up.
+    fn turn_page(&mut self, action: bindings::Action) {
+        let tab = if action == bindings::Action::Help { picker::Tab::Help } else { picker::Tab::Settings };
+        if let Some(picker) = self.picker.as_mut().filter(|p| p.tab != tab) {
+            picker.show(tab);
+        }
+    }
+
+    /// What the terminal does asked for without its key, from a menu.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn act(&mut self, action: bindings::Action) {
+        use bindings::Action;
+        if self.picker.is_some() && matches!(action, Action::OpenConfig | Action::Help) {
+            self.turn_page(action);
+        } else {
+            self.perform(action);
+        }
+        self.changed();
+    }
+
+    /// The keys as the settings have them.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn keymap(&self) -> &bindings::Keymap {
+        &self.shared.config.keys
     }
 
     /// Does what a key of the terminal's own asks; false leaves the key to the program.

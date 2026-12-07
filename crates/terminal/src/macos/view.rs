@@ -464,9 +464,7 @@ impl TermView {
             }
             return false;
         }
-        if let Some(menu) = objc2_app_kit::NSApplication::sharedApplication(self.mtm()).mainMenu()
-            && menu.performKeyEquivalent(event)
-        {
+        if super::menu::did_key(self.mtm(), event) {
             return true;
         }
         if !super::takes_key(self.ivars().borrow().id, Self::raw_key(event, &m).keysym, &m) {

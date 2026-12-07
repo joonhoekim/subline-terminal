@@ -693,6 +693,11 @@ fn the_help_covers_the_window_from_its_key_and_the_sidebars_button_and_the_wheel
 
     rig.view.side_choose(picker::Choice::Help);
     assert_eq!(shown(&rig), Some(picker::Tab::Help), "the sidebar's button");
+    rig.view.act(bindings::Action::OpenConfig);
+    assert_eq!(shown(&rig), Some(picker::Tab::Settings), "asked from a menu, the settings take its place");
+    rig.view.picker = None;
+    rig.view.act(bindings::Action::Help);
+    assert_eq!(shown(&rig), Some(picker::Tab::Help));
 }
 
 #[test]
