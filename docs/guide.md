@@ -494,6 +494,7 @@ sidebar_width = 28
 
 [window]
 decorations = "client"    # 제목 표시줄을 주지 않는 데스크톱에서
+topbar_folders = 2        # 상단바의 폴더를 마지막 두 개만(…/git/subline-terminal). 0(기본)이면 전체 경로
 
 [keys]
 new-window = "Ctrl+N"

@@ -275,6 +275,7 @@ impl View {
             Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
             _ => c,
         });
+        let cwd = cwd.map(|c| last_folders(&c, self.shared.config.topbar_folders));
         let progress = info.and_then(|i| i.progress);
         let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::status::progress_text)) {
             (Some(program), Some(far)) => Some(format!("{program} {far}")),
@@ -643,9 +644,29 @@ fn fit_parts(mut parts: [Option<String>; 3], name: &str, marks: &str, room: f32,
     }
 }
 
+/// `path` as its last `n` folders after an ellipsis, when that is shorter; whole at 0.
+fn last_folders(path: &str, n: usize) -> String {
+    let folders: Vec<&str> = path.split('/').filter(|f| !f.is_empty()).collect();
+    if n == 0 || folders.len() <= n {
+        return path.to_owned();
+    }
+    let last = format!("…/{}", folders[folders.len() - n..].join("/"));
+    if tui::width(&last) < tui::width(path) { last } else { path.to_owned() }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::fit_parts;
+    use super::{fit_parts, last_folders};
+
+    #[test]
+    fn the_topbars_folder_is_its_last_folders_when_the_settings_ask() {
+        assert_eq!(last_folders("/private/tmp/work/deep/here", 0), "/private/tmp/work/deep/here", "whole unless asked");
+        assert_eq!(last_folders("/private/tmp/work/deep/here", 2), "…/deep/here");
+        assert_eq!(last_folders("~/git/subline-terminal", 1), "…/subline-terminal");
+        assert_eq!(last_folders("~/git", 2), "~/git", "no more folders than asked for");
+        assert_eq!(last_folders("~/a", 1), "~/a", "no shorter cut");
+        assert_eq!(last_folders("/", 1), "/");
+    }
 
     #[test]
     fn the_topbar_cuts_the_folder_then_drops_it_then_the_program() {

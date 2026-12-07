@@ -121,6 +121,13 @@ pub const KNOBS: &[Knob] = &[
         "The bar along the top: the session's name, folder and program, with buttons for the sidebar, finding and the settings; with decorations = client it is the title bar too",
     ),
     knob(
+        "window.topbar_folders",
+        Kind::Number { min: 0.0, max: 9.0, step: 1.0 },
+        "0",
+        "folders",
+        "How much of the session's folder the bar along the top shows: its last so many folders, or at 0 the whole path",
+    ),
+    knob(
         "prompt.theme",
         Kind::Theme,
         "\"shell\"",
@@ -251,6 +258,7 @@ pub struct Config {
     pub palette: Palette,
     pub decorations: Decorations,
     pub topbar: bool,
+    pub topbar_folders: usize,
     pub keys: Keymap,
     /// Long lines wrapped as the terminal wrapped them, or shown whole.
     pub wrap: bool,
@@ -297,6 +305,7 @@ impl Default for Config {
             palette: Palette::default(),
             decorations: Decorations::None,
             topbar: true,
+            topbar_folders: 0,
             keys: Keymap::default(),
             wrap: true,
             prompt_theme: "shell".into(),
@@ -445,6 +454,7 @@ impl Config {
                     "size" => self.size = v as f32,
                     "line_height" => self.line_height = v as f32,
                     "window.padding" => self.padding = v as f32,
+                    "window.topbar_folders" => self.topbar_folders = v as usize,
                     "sessions.sidebar_width" => self.sidebar_width = v as f32,
                     "notify.command_after" => self.command_after = v as f32,
                     "panes.master" => self.master = v as f32,
