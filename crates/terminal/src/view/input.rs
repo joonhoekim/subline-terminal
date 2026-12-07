@@ -102,11 +102,15 @@ impl View {
     }
 
     /// Whether the terminal does `action` here: the keys between panes only in a split window,
-    /// and those that go a way from the pane with the keys while the sessions are shown beside
-    /// it too, to go to them and back.
+    /// and while the sessions are shown beside the panes, the one that goes left to them, and
+    /// in them those that go up, down and back right.
     fn takes(&self, action: bindings::Action) -> bool {
         use bindings::Action;
-        let beside = matches!(action, Action::FocusLeft | Action::FocusRight | Action::FocusUp | Action::FocusDown) && self.side_shown() > 0;
+        let beside = match action {
+            Action::FocusLeft => self.side_cols() > 0 || self.side_focus,
+            Action::FocusRight | Action::FocusUp | Action::FocusDown => self.side_focus,
+            _ => false,
+        };
         !action.of_panes() || self.panes.len() > 1 || beside
     }
 

@@ -217,7 +217,7 @@ Windows에서 알아 둘 것:
 | Ctrl+Shift+W (macOS Cmd+W도) | `close-pane` | pane 닫기. 세션은 목록에 남는다. 마지막 pane이면 창이 닫힌다 |
 | (없음) | `equalize-panes`, `retile-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, pane의 세션을 새 창으로, 창 닫기 |
 
-- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. ←→↑↓만은 사이드바가 보이는 동안 pane이 하나여도 터미널이 가진다(목록으로 가고 돌아오는 데 쓴다). I·J·K·L 같은 키로도 옮기려면 `[keys]`의 `focus-up`·`focus-left`·`focus-down`·`focus-right`에 준다. 처음 나눌 때 창 아래 줄이 그 키들을 한 번 알려 준다.
+- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 사이드바가 보이는 동안은 pane이 하나여도 ←를 터미널이 가지고(목록으로 간다), 목록이 키를 가진 동안은 ↑↓→도 가진다. 그 밖에는 프로그램에 간다. I·J·K·L 같은 키로도 옮기려면 `[keys]`의 `focus-up`·`focus-left`·`focus-down`·`focus-right`에 준다. 처음 나눌 때 창 아래 줄이 그 키들을 한 번 알려 준다.
 - 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
 - 휠과 손가락의 스크롤, 핀치는 그 아래의 pane이 받는다(포커스는 그대로).
 - pane 사이의 경계를 끌면 크기가 바뀌고, 두 번 누르면 고르게 된다.

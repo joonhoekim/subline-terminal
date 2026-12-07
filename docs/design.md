@@ -431,7 +431,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 | `pane-to-window` | 없음 | | 포커스된 pane의 세션을 새 창에 보이고 pane을 닫는다 |
 
 - 포커스·순서·`promote-pane`·크기와 위치·한 pane만 보기의 키는 pane이 둘 이상일 때만 터미널이 가져간다. 나누지 않은 창에서는 그대로 프로그램에 간다.
-  - 예외(2026-12-08): 사이드바가 보이는 동안(펴져 있거나 접힌 채 위에 떠 있거나) `focus-left`·`-right`·`-up`·`-down`은 pane이 하나여도 터미널이 가져간다. 맨 왼쪽 pane에서 `focus-left`는 목록에 키를 주고(펴져 있을 때), 목록에서 `focus-up`·`-down`은 ↑↓처럼 세션을 고르고, `focus-right`는 키를 pane에 돌려준다([포커스와 입력](#포커스와-입력)). 사이드바의 버튼은 포커스가 가는 곳이 아니다.
+  - 예외(2026-12-08): pane이 하나여도 사이드바가 펴져 있는 동안 `focus-left`를, 목록이 키를 가진 동안 `focus-left`·`-right`·`-up`·`-down`을 터미널이 가져간다(갈 곳이 있을 때만이다: pane이 하나일 때 `focus-up`·`-down`·`-right`는 프로그램에 간다). 맨 왼쪽 pane에서 `focus-left`는 목록에 키를 주고(펴져 있을 때), 목록에서 `focus-up`·`-down`은 ↑↓처럼 세션을 고르고, `focus-right`는 키를 pane에 돌려준다([포커스와 입력](#포커스와-입력)). 사이드바의 버튼은 포커스가 가는 곳이 아니다.
   - 기본 키에는 Ctrl+Shift만 쓴다. I·J·K·L은 J·K·L이 다른 일에 걸려 있어 기본값으로 주지 않고, `[keys]`에서 건다.
 - 다른 프로그램과 겹치는 키:
   - Ctrl+Shift+←→↑↓는 PowerShell의 PSReadLine과 micro가 선택에 쓴다. WezTerm도 이 키를 pane 포커스에 쓴다.

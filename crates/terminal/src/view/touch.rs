@@ -415,6 +415,7 @@ impl View {
             Some(Grab::Bar(..)) => self.grab = None,
             Some(Grab::Border { .. }) => self.border_done(),
             Some(Grab::Dock { .. }) => self.dock_cancel(),
+            Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
             _ => {}
         }
         self.finger = None;

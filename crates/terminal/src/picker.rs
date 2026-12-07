@@ -220,13 +220,18 @@ impl Picker {
         let left = chosen.as_ref().is_some_and(|name| ran(&self.sessions, name) && !ran(&sessions, name)).then_some(self.selected);
         self.sessions = sessions;
         self.moving.take_if(|m| !ran(&self.sessions, &m.name));
-        self.marked.retain(|name| self.sessions.iter().any(|s| s.name == *name));
-        // The rename sent went through: the one chosen is the session by its new name.
-        if let Some((from, to)) = self.sent_rename.clone().filter(|(_, to)| self.taken(to)) {
+        // The rename sent went through: the one chosen is the session by its new name, and so
+        // is one marked.
+        let renamed = self.sent_rename.clone().filter(|(_, to)| self.taken(to));
+        if let Some((from, to)) = &renamed {
             self.sent_rename = None;
-            if chosen.as_ref() == Some(&from) {
-                chosen = Some(to);
+            for name in chosen.iter_mut().chain(&mut self.marked).chain(&mut self.anchor).filter(|name| *name == from) {
+                name.clone_from(to);
             }
+        }
+        self.marked.retain(|name| self.sessions.iter().any(|s| s.name == *name));
+        if self.marked.is_empty() {
+            self.confirm_marked = false;
         }
         let items = self.items();
         let first = match (chosen, std::mem::replace(&mut self.seeded, true)) {
@@ -234,7 +239,7 @@ impl Picker {
             _ => self.current.clone().or_else(|| self.sessions.iter().find(|s| s.ended.is_none() && s.attached == 0).map(|s| s.name.clone())),
         };
         let running = items.iter().filter(|&&i| self.sessions[i].ended.is_none()).count();
-        self.selected = match left.filter(|_| self.sent_rename.is_none() && running > 0) {
+        self.selected = match left.filter(|_| renamed.is_none() && running > 0) {
             Some(at) => at.min(running - 1),
             None => first.and_then(|name| items.iter().position(|&i| self.sessions[i].name == name)).unwrap_or(0).min(items.len().saturating_sub(1)),
         };
@@ -282,7 +287,8 @@ impl Picker {
             && let Some(from) = items.iter().position(|&i| self.sessions[i].name == m.name)
         {
             let i = items.remove(from);
-            items.insert(m.to.min(items.len()), i);
+            let running = items.iter().filter(|&&i| self.sessions[i].ended.is_none()).count();
+            items.insert(m.to.min(running), i);
         }
         items
     }
@@ -462,10 +468,15 @@ impl Picker {
     }
 
     fn search(&mut self, text: &str) {
-        self.line_error = None;
         self.query.push_str(text);
-        self.selected = 0;
-        self.confirm = None;
+        self.searched();
+    }
+
+    /// What is searched for changed: the best found is chosen, and what was marked, asked or
+    /// dragged among the sessions shown before is let go.
+    fn searched(&mut self) {
+        (self.selected, self.line_error, self.confirm, self.anchor, self.moving) = (0, None, None, None, None);
+        self.unmark();
     }
 
     pub fn redrawn(&mut self, done: subline_terminal_proto::Redrawn) {
@@ -655,9 +666,17 @@ impl Picker {
         }
         match sym {
             // With Shift the arrows mark from where they began to where they come.
-            Keysym::Up | Keysym::Down => {
+            Keysym::Up | Keysym::Down | Keysym::Page_Up | Keysym::Page_Down | Keysym::Home | Keysym::End => {
                 let from = self.chosen_name();
-                self.selected = if sym == Keysym::Up { self.selected.saturating_sub(1) } else { (self.selected + 1).min(last) };
+                self.selected = match sym {
+                    Keysym::Up => self.selected.saturating_sub(1),
+                    Keysym::Down => (self.selected + 1).min(last),
+                    Keysym::Page_Up => self.selected.saturating_sub(5),
+                    Keysym::Page_Down => (self.selected + 5).min(last),
+                    Keysym::Home if self.query.is_empty() => 0,
+                    Keysym::End if self.query.is_empty() => last,
+                    _ => self.selected,
+                };
                 if !m.shift {
                     self.unmark();
                     self.anchor = None;
@@ -668,28 +687,22 @@ impl Picker {
                     self.mark_to(self.selected);
                 }
             }
-            Keysym::Page_Up => self.selected = self.selected.saturating_sub(5),
-            Keysym::Page_Down => self.selected = (self.selected + 5).min(last),
-            Keysym::Home if self.query.is_empty() => self.selected = 0,
-            Keysym::End if self.query.is_empty() => self.selected = last,
             Keysym::Return | Keysym::KP_Enter => return self.take(Choice::Attach),
             Keysym::Escape if !self.query.is_empty() => {
                 self.query.clear();
-                self.selected = 0;
-                self.line_error = None;
+                self.searched();
             }
             Keysym::Escape if !self.marked.is_empty() => self.unmark(),
             Keysym::Escape => return Some(Choice::Close),
             Keysym::BackSpace => {
                 self.query.pop();
-                self.selected = 0;
-                self.line_error = None;
+                self.searched();
             }
             // The search filled in to the best found.
             Keysym::Tab => {
                 if let Some(&i) = self.items().first() {
                     self.query = self.sessions[i].name.clone();
-                    self.selected = 0;
+                    self.searched();
                 }
             }
             _ => {
@@ -820,9 +833,7 @@ impl Picker {
 
     /// The sessions running, in the list's order.
     pub fn running(&self) -> Vec<String> {
-        let mut running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
-        running.sort_by_key(|s| self.sessions.iter().position(|o| o.name == s.name));
-        running.into_iter().map(|s| s.name.clone()).collect()
+        self.sessions.iter().filter(|s| s.ended.is_none()).map(|s| s.name.clone()).collect()
     }
 
     /// The session that most wants looking at, from the one after `name` round the list: one
@@ -869,12 +880,12 @@ impl Picker {
         match what {
             // Marked, sessions end together; they are not shown for it.
             Hit::Item(k) if how == Press::Range => {
-                self.selected = k;
+                (self.selected, self.confirm) = (k, None);
                 self.mark_to(k);
                 None
             }
             Hit::Item(k) if how == Press::Toggle => {
-                self.selected = k;
+                (self.selected, self.confirm) = (k, None);
                 self.mark_one(self.chosen_name()?);
                 None
             }
@@ -1573,6 +1584,27 @@ mod tests {
         press(&mut p, 1, Press::Toggle);
         p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
         assert_eq!(p.marked(), ["main"], "one that went is not marked");
+    }
+
+    #[test]
+    fn what_is_marked_or_asked_does_not_outlast_a_search_or_another_mark() {
+        let mut p = numbered();
+        (p.simple, p.current) = (true, Some("main".into()));
+        let (top, _) = find(&p, "main");
+        p.side_tap(top + 2, 3, 30, 20, Press::Range);
+        typing(&mut p, "ol");
+        assert!(p.marked().is_empty(), "those marked are out of sight: not marked");
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::Kill("old".into())), "the one found alone");
+        key(&mut p, Keysym::Escape, None, false, false);
+
+        key(&mut p, Keysym::Down, None, false, false);
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "build's end asked once");
+        p.side_tap(top + 2, 3, 30, 20, Press::Toggle);
+        assert!(matches!(p.say(), Say::Keys(_)), "a mark calls it off: {:?}", p.say());
+        assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "and those marked are asked afresh");
+        p.set_sessions(vec![SessionInfo { id: 3, ..session("old", 0, Some(None)) }]);
+        assert!(matches!(p.say(), Say::Keys(_)), "none marked left, nothing asked: {:?}", p.say());
     }
 
     #[test]

@@ -493,7 +493,9 @@ impl View {
                     // Shown at once, and held: dragged, it moves among the others.
                     let name = self.side_running_at(position).filter(|_| self.side_press() == picker::Press::Plain);
                     self.side_tap(row, col);
-                    self.grab = name.map(|name| Grab::Session { name, from: position, finger: false });
+                    // Not when showing it moved the list under the pointer.
+                    let held = name.filter(|name| self.side_running_at(position).as_ref() == Some(name));
+                    self.grab = held.map(|name| Grab::Session { name, from: position, finger: false });
                 }
                 mouse::Button::Right => drop(self.side_menu(position)),
                 _ => {}

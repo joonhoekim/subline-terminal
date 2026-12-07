@@ -613,6 +613,8 @@ fn the_keys_move_the_session_shown_or_chosen_and_go_to_the_sessions_and_back() {
     assert_eq!(moves(&rig.requests()), [(1, Some(2))]);
     assert!(rig.inputs().is_empty(), "the program hears none of it");
 
+    press_key(&mut rig, Keysym::Up);
+    assert_eq!(rig.inputs().len(), 1, "with one pane there is nowhere up: the program's key");
     press_key(&mut rig, Keysym::Left);
     assert!(rig.view.side_focus, "left of the only pane are the sessions");
     press_key(&mut rig, Keysym::Down);
@@ -689,6 +691,18 @@ fn a_finger_and_a_trackpads_two_turn_the_sessions_under_them() {
     rig.view.touch_motion(DRAG, 30, (at.0, at.1 + 40.0 * row));
     rig.view.touch_up(DRAG, 40);
     assert_eq!(first(&rig), 0, "and back");
+}
+
+#[test]
+fn a_session_another_took_off_the_list_gives_its_place_to_the_one_that_was_next() {
+    let used = |name: &str, id: u64, used_ms: u64| proto::SessionInfo { id, used_ms, ..info(name) };
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.window(Notice::Sessions(vec![used("a", 1, 90), proto::SessionInfo { attached: 1, id: 2, ..info("s") }, used("c", 3, 20), used("d", 4, 80)]));
+    rig.requests();
+    rig.notice(Notice::Exited { code: Some(0) });
+    rig.window(Notice::Sessions(vec![used("a", 1, 90), used("c", 3, 20), used("d", 4, 80)]));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"), "not a, used last");
 }
 
 #[test]

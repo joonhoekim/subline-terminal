@@ -47,6 +47,10 @@ impl View {
     pub(super) fn reorder_cancel(&mut self) {
         self.grab = None;
         self.list.move_cancel();
+        // The finger that dragged it does not press what it is over when it goes.
+        if let Some(f) = &mut self.finger {
+            f.moved = true;
+        }
         self.changed();
     }
 
@@ -98,6 +102,7 @@ impl View {
         if let Some(choice) = self.list.side_tap(row, col, cols, rows, how) {
             self.side_choose(choice);
         }
+        self.follow_browse();
         self.changed();
     }
 
@@ -113,6 +118,7 @@ impl View {
 
     /// The sidebar collapsed, the session alone, or brought back beside it.
     pub(super) fn toggle_expanded(&mut self) {
+        self.end_layout_grab();
         self.expanded = !self.expanded;
         self.side_unfocus();
         self.fit();
@@ -257,6 +263,7 @@ impl View {
     }
 
     fn open_page(&mut self, tab: picker::Tab) {
+        self.end_layout_grab();
         self.keys_away();
         self.side_unfocus();
         let mut page = picker::Picker::over(&self.pane().name);
@@ -269,12 +276,14 @@ impl View {
 
     /// The session to start on: the one used last that no window shows, else a new one. When
     /// `gone` is cleared away, the one to go to is the nearest to it on the list that no
-    /// window shows, the next before the one above.
+    /// window shows, the next before the one above; when another took it off the list, the
+    /// nearest to where it was.
     pub(super) fn go_recent(&mut self, gone: Option<&str>) {
         let sessions = &self.list.sessions;
         let free = |s: &&proto::SessionInfo| s.ended.is_none() && s.attached == 0 && !self.shows(&s.name) && Some(s.name.as_str()) != gone;
-        let near = gone.and_then(|name| sessions.iter().position(|s| s.name == name)).and_then(|at| {
-            let (before, after) = sessions.split_at(at);
+        let was = |name: &str| self.went.iter().find(|(n, _)| n == name).map(|(_, at)| *at);
+        let near = gone.and_then(|name| sessions.iter().position(|s| s.name == name).or_else(|| was(name))).and_then(|at| {
+            let (before, after) = sessions.split_at(at.min(sessions.len()));
             after.iter().find(free).or_else(|| before.iter().rev().find(free))
         });
         let recent = near.or_else(|| sessions.iter().filter(free).max_by_key(|s| s.used_ms)).map(|s| s.name.clone());
