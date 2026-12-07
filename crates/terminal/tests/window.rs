@@ -1577,7 +1577,8 @@ fn dragging_a_border_resizes_the_two_panes_beside_it_and_their_sessions() {
         (r[0], r[1], r[2], r[3])
     };
     let (x, y, _, h) = border(&s, &[]);
-    let at = (x, y + h / 2.0);
+    // A quarter down, beside the top of the stack: halfway is where the bottom one's header starts.
+    let at = (x, y + h / 4.0);
     drag(&rig, at, (at.0 - 40.0, at.1), (at.0 - 120.0, at.1));
     let s = win.until("the master narrower, the stack wider", |s| grid(s, 0).0 < master && grid(s, 1).0 > top);
     assert_eq!(grid(&s, 0).1, master_rows, "as tall as it was");
@@ -1587,7 +1588,8 @@ fn dragging_a_border_resizes_the_two_panes_beside_it_and_their_sessions() {
     win.until("the session told its new width", |s| Win::has_line(s, &format!("{rows} {cols}")));
 
     let (x, y, w, _) = border(&s, &[1]);
-    let (master, at) = (grid(&s, 0), (x + w / 2.0, y));
+    // Just above it: the bottom pane's header starts on the line itself.
+    let (master, at) = (grid(&s, 0), (x + w / 2.0, y - 2.0));
     drag(&rig, at, (at.0, at.1 + 20.0), (at.0, at.1 + 60.0));
     let s = win.until("the top of the stack taller", |s| grid(s, 1).1 > top_rows && grid(s, 2).1 < bottom.1);
     assert_eq!(grid(&s, 0), master, "the master left alone");
