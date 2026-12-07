@@ -229,8 +229,10 @@ impl Picker {
                 name.clone_from(to);
             }
         }
+        // Fewer marked than were asked about: they are asked about again.
+        let marked = self.marked.len();
         self.marked.retain(|name| self.sessions.iter().any(|s| s.name == *name));
-        if self.marked.is_empty() {
+        if self.marked.len() < marked {
             self.confirm_marked = false;
         }
         let items = self.items();
@@ -666,6 +668,7 @@ impl Picker {
         }
         match sym {
             // With Shift the arrows mark from where they began to where they come.
+            Keysym::Home | Keysym::End if !self.query.is_empty() => {}
             Keysym::Up | Keysym::Down | Keysym::Page_Up | Keysym::Page_Down | Keysym::Home | Keysym::End => {
                 let from = self.chosen_name();
                 self.selected = match sym {
@@ -673,9 +676,8 @@ impl Picker {
                     Keysym::Down => (self.selected + 1).min(last),
                     Keysym::Page_Up => self.selected.saturating_sub(5),
                     Keysym::Page_Down => (self.selected + 5).min(last),
-                    Keysym::Home if self.query.is_empty() => 0,
-                    Keysym::End if self.query.is_empty() => last,
-                    _ => self.selected,
+                    Keysym::Home => 0,
+                    _ => last,
                 };
                 if !m.shift {
                     self.unmark();
@@ -695,13 +697,14 @@ impl Picker {
             Keysym::Escape if !self.marked.is_empty() => self.unmark(),
             Keysym::Escape => return Some(Choice::Close),
             Keysym::BackSpace => {
-                self.query.pop();
-                self.searched();
+                if self.query.pop().is_some() {
+                    self.searched();
+                }
             }
             // The search filled in to the best found.
             Keysym::Tab => {
-                if let Some(&i) = self.items().first() {
-                    self.query = self.sessions[i].name.clone();
+                if let Some(name) = self.items().first().map(|&i| self.sessions[i].name.clone()).filter(|name| *name != self.query) {
+                    self.query = name;
                     self.searched();
                 }
             }
@@ -878,7 +881,7 @@ impl Picker {
         self.error = None;
         let what = self.side_hit_at(row, col, cols, rows)?;
         match what {
-            // Marked, sessions end together; they are not shown for it.
+            // Marked, sessions end together; they are not taken up for it.
             Hit::Item(k) if how == Press::Range => {
                 (self.selected, self.confirm) = (k, None);
                 self.mark_to(k);

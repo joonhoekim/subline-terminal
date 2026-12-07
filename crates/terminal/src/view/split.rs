@@ -422,10 +422,15 @@ impl View {
         let away: Vec<PaneId> =
             self.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
         self.ending.retain(|id| !gone.contains(id));
-        let was = |name: &str| self.list.sessions.iter().position(|s| s.name == name).map(|at| (name.to_owned(), at));
+        // Its place in the list as it comes: after those before it that stay.
+        let was = |name: &str| {
+            let at = self.list.sessions.iter().position(|s| s.name == name)?;
+            let stay = self.list.sessions[..at].iter().filter(|s| !gone.contains(&s.id)).count();
+            Some((name.to_owned(), stay))
+        };
         let went: Vec<(String, usize)> = away.iter().filter_map(|p| was(&self.panes.get(p)?.name)).collect();
         let mut kept = std::mem::take(&mut self.went);
-        kept.retain(|(name, _)| self.shows(name));
+        kept.retain(|(name, _)| self.shows(name) && !went.iter().any(|(again, _)| again == name));
         kept.extend(went);
         self.went = kept;
         self.list.set_sessions(sessions.to_vec());

@@ -106,9 +106,10 @@ impl View {
     /// in them those that go up, down and back right.
     fn takes(&self, action: bindings::Action) -> bool {
         use bindings::Action;
+        let in_list = self.side_focus && self.side_shown() > 0;
         let beside = match action {
-            Action::FocusLeft => self.side_cols() > 0 || self.side_focus,
-            Action::FocusRight | Action::FocusUp | Action::FocusDown => self.side_focus,
+            Action::FocusLeft => self.side_cols() > 0 || in_list,
+            Action::FocusRight | Action::FocusUp | Action::FocusDown => in_list,
             _ => false,
         };
         !action.of_panes() || self.panes.len() > 1 || beside

@@ -701,8 +701,8 @@ fn a_session_another_took_off_the_list_gives_its_place_to_the_one_that_was_next(
     rig.window(Notice::Sessions(vec![used("a", 1, 90), proto::SessionInfo { attached: 1, id: 2, ..info("s") }, used("c", 3, 20), used("d", 4, 80)]));
     rig.requests();
     rig.notice(Notice::Exited { code: Some(0) });
-    rig.window(Notice::Sessions(vec![used("a", 1, 90), used("c", 3, 20), used("d", 4, 80)]));
-    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"), "not a, used last");
+    rig.window(Notice::Sessions(vec![used("c", 3, 20), used("d", 4, 80)]));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"), "though the one before it went too, and d was used last");
 }
 
 #[test]
