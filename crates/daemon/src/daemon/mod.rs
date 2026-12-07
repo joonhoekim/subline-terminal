@@ -501,6 +501,19 @@ impl Daemon {
         }
     }
 
+    /// Session `id` taken to just before session `before` in the list, or to its end. False
+    /// when either is not there.
+    fn move_session(&mut self, id: u64, before: Option<u64>) -> bool {
+        let Some(from) = self.sessions.iter().position(|s| s.id == id) else { return false };
+        if before.is_some_and(|b| b == id || self.session(b).is_none()) {
+            return false;
+        }
+        let session = self.sessions.remove(from);
+        let to = before.and_then(|b| self.sessions.iter().position(|s| s.id == b)).unwrap_or(self.sessions.len());
+        self.sessions.insert(to, session);
+        true
+    }
+
     /// The sessions to the clients that subscribed.
     fn list_changed(&mut self) {
         self.pushed_ms = now_ms();

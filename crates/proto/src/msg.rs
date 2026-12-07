@@ -191,6 +191,13 @@ pub enum Request {
         id: u64,
         lines: Vec<String>,
     },
+    /// Session `id` moved in the list to just before session `before`, or to its end: the order
+    /// every list and the keys that go by it follow. Refused with [`Notice::Error`] when there
+    /// is no such session; done, not answered.
+    Move {
+        id: u64,
+        before: Option<u64>,
+    },
 }
 
 /// What [`Request::OfSession`] does to a session.

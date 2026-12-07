@@ -12,8 +12,8 @@ impl View {
         if self.menu.take().is_some() {
             self.changed();
         }
-        if matches!(self.grab, Some(Grab::Dock { .. })) && event.keysym == Keysym::Escape {
-            return self.dock_cancel();
+        if matches!(self.grab, Some(Grab::Dock { .. } | Grab::Reorder)) && event.keysym == Keysym::Escape {
+            return self.end_layout_grab();
         }
         if self.pane().pending_paste.is_some() && event.keysym.is_modifier_key() {
             return;
@@ -102,10 +102,12 @@ impl View {
     }
 
     /// Whether the terminal does `action` here: the keys between panes only in a split window,
-    /// and `focus-right` while the list has the keys, to give them back.
+    /// and those that go a way from the pane with the keys while the sessions are shown beside
+    /// it too, to go to them and back.
     fn takes(&self, action: bindings::Action) -> bool {
-        let back = action == bindings::Action::FocusRight && self.side_focus && self.side_shown() > 0;
-        !action.of_panes() || self.panes.len() > 1 || back
+        use bindings::Action;
+        let beside = matches!(action, Action::FocusLeft | Action::FocusRight | Action::FocusUp | Action::FocusDown) && self.side_shown() > 0;
+        !action.of_panes() || self.panes.len() > 1 || beside
     }
 
     /// A key on the overlay: the terminal's keys that make sense over it, the overlay's own
@@ -192,6 +194,8 @@ impl View {
             Action::FocusRight => self.focus_toward(panes::Side::Right),
             Action::FocusUp => self.focus_toward(panes::Side::Top),
             Action::FocusDown => self.focus_toward(panes::Side::Bottom),
+            Action::MoveSessionUp => self.move_session(-1),
+            Action::MoveSessionDown => self.move_session(1),
             Action::NextPane => self.focus_pane(self.tree.next(self.focus)),
             Action::PreviousPane => self.focus_pane(self.tree.previous(self.focus)),
             Action::PromotePane => self.rearrange(|tree, focus, _, _| tree.promote(focus)),

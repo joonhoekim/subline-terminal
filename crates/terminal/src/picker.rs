@@ -92,7 +92,11 @@ pub struct Picker {
     /// The first item the sidebar last showed, and whether it had the keys then: a press is
     /// on what was drawn.
     pub side_first: std::cell::Cell<usize>,
+    /// How many items it had room for.
+    side_room: std::cell::Cell<usize>,
     side_focused: std::cell::Cell<bool>,
+    /// A session dragged to another place among the running ones.
+    moving: Option<Moving>,
     /// The keys the sidebar shows, as the keymap has them.
     pub keys: SideKeys,
     /// How many of a session's last lines the sidebar shows under it.
@@ -103,6 +107,14 @@ pub struct Picker {
     keymap: Keymap,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
     pub lit: Option<(Hit, bool)>,
+}
+
+/// A session dragged in the sidebar: its name, the place among the running ones it would take,
+/// and the sidebar's row it was last dragged over.
+struct Moving {
+    name: String,
+    to: usize,
+    row: Option<isize>,
 }
 
 /// The keys the sidebar shows: none when unbound.
@@ -191,6 +203,7 @@ impl Picker {
         let ran = |list: &[SessionInfo], name: &str| list.iter().any(|s| s.name == name && s.ended.is_none());
         let left = chosen.as_ref().is_some_and(|name| ran(&self.sessions, name) && !ran(&sessions, name)).then_some(self.selected);
         self.sessions = sessions;
+        self.moving.take_if(|m| !ran(&self.sessions, &m.name));
         // The rename sent went through: the one chosen is the session by its new name.
         if let Some((from, to)) = self.sent_rename.clone().filter(|(_, to)| self.taken(to)) {
             self.sent_rename = None;
@@ -246,7 +259,98 @@ impl Picker {
             .collect();
         let ended = |i: usize| self.sessions[i].ended.is_some();
         found.sort_by_key(|&(score, i)| (-score, ended(i), i));
-        found.into_iter().map(|(_, i)| i).collect()
+        let mut items: Vec<usize> = found.into_iter().map(|(_, i)| i).collect();
+        // The one dragged is shown where it would go.
+        if let Some(m) = &self.moving
+            && let Some(from) = items.iter().position(|&i| self.sessions[i].name == m.name)
+        {
+            let i = items.remove(from);
+            items.insert(m.to.min(items.len()), i);
+        }
+        items
+    }
+
+    /// What moves the running session `name` to be the `to`th of them: its id and the id of the
+    /// one it then comes before, none when it is the last. None when it is there already.
+    fn placed(&self, name: &str, to: usize) -> Option<(u64, Option<u64>)> {
+        let mut running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
+        let at = running.iter().position(|s| s.name == name)?;
+        let to = to.min(running.len() - 1);
+        if to == at {
+            return None;
+        }
+        let session = running.remove(at);
+        running.insert(to, session);
+        Some((session.id, running.get(to + 1).map(|next| next.id)))
+    }
+
+    /// The list in the order the daemon is asked for, until it tells it; the one chosen stays
+    /// chosen.
+    fn place(&mut self, (id, before): (u64, Option<u64>)) {
+        let chosen = self.chosen_name();
+        let Some(from) = self.sessions.iter().position(|s| s.id == id) else { return };
+        let session = self.sessions.remove(from);
+        let to = before.and_then(|b| self.sessions.iter().position(|s| s.id == b)).unwrap_or(self.sessions.len());
+        self.sessions.insert(to, session);
+        if let Some(k) = chosen.and_then(|name| self.items().iter().position(|&i| self.sessions[i].name == name)) {
+            self.selected = k;
+        }
+    }
+
+    /// The running session `name` moved `by` places down the running ones (less than 0: up),
+    /// while nothing is searched for: what to ask the daemon, the list already so. None past
+    /// either end.
+    pub fn move_by(&mut self, name: &str, by: isize) -> Option<(u64, Option<u64>)> {
+        if !self.query.is_empty() {
+            return None;
+        }
+        let at = self.running().iter().position(|n| n == name)?;
+        let moved = self.placed(name, at.checked_add_signed(by)?)?;
+        self.place(moved);
+        Some(moved)
+    }
+
+    /// The running session `name` is dragged from its place; false while the list is searched
+    /// or when it is not running.
+    pub fn move_start(&mut self, name: &str) -> bool {
+        let at = self.running().iter().position(|n| n == name).filter(|_| self.query.is_empty());
+        self.moving = at.map(|to| Moving { name: name.to_owned(), to, row: None });
+        self.moving.is_some()
+    }
+
+    /// The one dragged is over the sidebar's `row` (less than 0: above it): it takes the place
+    /// of the item there. Past the items shown, the list turns one item that way for each row
+    /// the pointer goes on.
+    pub fn move_over(&mut self, row: isize) {
+        let running = self.running().len() as isize;
+        let (each, first, room) = (self.item_rows() as isize, self.side_first.get() as isize, self.side_room.get() as isize);
+        let Some(m) = self.moving.as_mut().filter(|m| m.row != Some(row)) else { return };
+        m.row = Some(row);
+        let to = (first + (row - (SEARCH_ROW as isize + 2)).div_euclid(each)).clamp(0, running - 1);
+        m.to = to as usize;
+        if to < first {
+            self.side_top = Some(to as usize);
+        } else if to >= first + room {
+            self.side_top = Some((to + 1 - room) as usize);
+        }
+    }
+
+    /// The one dragged let go: what to ask the daemon, the list already so. None when it is
+    /// where it was.
+    pub fn move_done(&mut self) -> Option<(u64, Option<u64>)> {
+        let m = self.moving.take()?;
+        let moved = self.placed(&m.name, m.to)?;
+        self.place(moved);
+        Some(moved)
+    }
+
+    /// The one dragged goes back where it was.
+    pub fn move_cancel(&mut self) {
+        self.moving = None;
+    }
+
+    pub fn moving(&self) -> bool {
+        self.moving.is_some()
     }
 
     /// The session chosen; none when the search finds none.
@@ -816,9 +920,14 @@ impl Picker {
             None => selected.saturating_sub(room - 1),
         };
         self.side_first.set(first);
+        self.side_room.set(room);
         for (k, &i) in items.iter().enumerate().skip(first).take(room) {
             let r = top + each * (k - first);
-            let chosen = focused && k == selected;
+            let s = &self.sessions[i];
+            let chosen = match &self.moving {
+                Some(m) => m.name == s.name,
+                None => focused && k == selected,
+            };
             let bg = if chosen { SURFACE } else { Color::Background };
             // Under all but a session in one row, the line between it and the next.
             let filled = if self.simple { each } else { each - 1 };
@@ -829,7 +938,6 @@ impl Picker {
             if !self.simple {
                 c.put(r + filled, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
             }
-            let s = &self.sessions[i];
             let here = self.current.as_ref() == Some(&s.name);
             let beside = !here && self.shown.contains(&s.name);
             if here || beside {
@@ -1248,6 +1356,66 @@ mod tests {
         key(&mut p, Keysym::Down, None, false, false);
         p.set_sessions(names[..3].iter().map(|n| session(n, 0, None)).collect());
         assert_eq!(p.chosen_name().as_deref(), Some("c"), "d, the last, went: the one before");
+    }
+
+    /// `main`, `build` and `more` running and `old` ended, their ids 1 to 4.
+    fn numbered() -> Picker {
+        let mut p = Picker::default();
+        let list = [("main", None), ("build", None), ("old", Some(None)), ("more", None)];
+        p.set_sessions(list.iter().zip(1..).map(|((name, ended), id)| SessionInfo { id, ..session(name, 0, *ended) }).collect());
+        p
+    }
+
+    #[test]
+    fn a_session_moves_a_place_among_the_running_ones_by_a_key() {
+        let mut p = numbered();
+        assert_eq!(p.move_by("build", -1), Some((2, Some(1))), "before main");
+        assert_eq!(p.running(), ["build", "main", "more"], "the list is so before the daemon tells it");
+        assert_eq!(p.move_by("build", -1), None, "the first stays");
+        assert_eq!(p.move_by("main", 1), Some((1, None)), "over the ended one, to the end");
+        assert_eq!(p.running(), ["build", "more", "main"]);
+        assert_eq!(p.move_by("main", 1), None, "the last stays");
+        assert_eq!(p.move_by("old", -1), None, "one ended does not move");
+        key(&mut p, Keysym::Up, None, false, false);
+        assert_eq!(p.chosen_name().as_deref(), Some("more"), "main was chosen, and stayed so as it moved");
+        assert_eq!(p.move_by("more", 1), Some((4, None)));
+        assert_eq!(p.chosen_name().as_deref(), Some("more"), "the one chosen goes with it");
+        typing(&mut p, "m");
+        assert_eq!(p.move_by("more", -1), None, "not among what a search found");
+    }
+
+    #[test]
+    fn a_session_dragged_is_shown_where_it_would_go_and_let_go_stays() {
+        let mut p = numbered();
+        p.simple = true;
+        let (top, _) = find(&p, "main");
+        assert!(!p.move_start("old") && !p.moving(), "one ended is not dragged");
+        assert!(p.move_start("main"));
+        p.move_over(top as isize + 2);
+        let lines = side(&p);
+        assert!(lines[top].contains("build") && lines[top + 1].contains("more") && lines[top + 2].contains("main"), "{lines:#?}");
+        assert!(lines[top + 3].contains("old"), "the ended stay under them: {lines:#?}");
+        p.move_over(top as isize + 9);
+        assert!(side(&p)[top + 2].contains("main"), "no further than the last running one");
+        p.move_over(-3);
+        assert!(side(&p)[top].contains("main"), "nor than the first");
+        assert_eq!(p.move_done(), None, "let go where it was");
+        assert!(p.move_start("main"));
+        p.move_over(top as isize + 1);
+        p.move_cancel();
+        assert_eq!(p.running(), ["main", "build", "more"], "called off");
+        assert!(p.move_start("more"));
+        p.move_over(top as isize);
+        assert_eq!(p.move_done(), Some((4, Some(1))));
+        assert_eq!(p.running(), ["more", "main", "build"]);
+        p.simple = false;
+        assert!(p.move_start("more"));
+        let each = p.item_rows() as isize;
+        p.move_over(top as isize + each + each - 1);
+        assert_eq!(p.move_done(), Some((4, Some(2))), "a session's rows are its place, the line under it too");
+        assert!(p.move_start("build"));
+        p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
+        assert!(!p.moving(), "the one dragged went");
     }
 
     #[test]

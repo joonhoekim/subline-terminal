@@ -271,8 +271,11 @@ impl View {
 
     /// The keys to the pane toward `side`, of those there the one that had them last.
     pub(super) fn focus_toward(&mut self, side: panes::Side) {
-        if let Some(to) = self.tree_arranged().neighbour(self.focus, side, &self.recent) {
-            self.focus_pane(to);
+        match self.tree_arranged().neighbour(self.focus, side, &self.recent) {
+            Some(to) => self.focus_pane(to),
+            // Left of the leftmost pane are the sessions, when they are shown.
+            None if matches!(side, panes::Side::Left) && self.side_cols() > 0 => self.side_focus(),
+            None => {}
         }
     }
 

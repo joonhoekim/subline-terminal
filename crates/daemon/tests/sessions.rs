@@ -1125,6 +1125,45 @@ fn the_list_has_a_sessions_last_lines_and_what_its_program_says_they_are() {
 }
 
 #[test]
+fn a_session_moves_in_the_list_and_stays_there() {
+    let daemon = Daemon::start("move");
+    let _held: Vec<_> = ["a", "b", "c"].iter().map(|name| attached(&daemon, name)).collect();
+    let mut c = daemon.client();
+    let names = |c: &mut Client| c.sessions().iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+    let id = |c: &mut Client, name: &str| c.sessions().iter().find(|s| s.name == name).expect("the session").id;
+    let (a, b, last) = (id(&mut c, "a"), id(&mut c, "b"), id(&mut c, "c"));
+    let mut watching = daemon.client();
+    watching.send(Request::Subscribe);
+    c.send(Request::Move { id: last, before: Some(a) });
+    watching.until("the new order told", |n| matches!(n, Notice::Sessions(s) if s[0].name == "c").then_some(()));
+    assert_eq!(names(&mut c), ["c", "a", "b"]);
+    c.send(Request::Move { id: last, before: None });
+    assert_eq!(names(&mut c), ["a", "b", "c"], "to the end");
+    c.send(Request::Move { id: b, before: Some(b) });
+    c.until("before itself is refused", |n| matches!(n, Notice::Error(_)).then_some(()));
+    c.send(Request::Move { id: b, before: Some(last + 100) });
+    c.until("before one not there is refused", |n| matches!(n, Notice::Error(_)).then_some(()));
+    assert_eq!(names(&mut c), ["a", "b", "c"]);
+    c.send(Request::Move { id: b, before: Some(a) });
+    let _late = attached(&daemon, "d");
+    assert_eq!(names(&mut c), ["b", "a", "c", "d"], "a new one comes after them all");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_order_sessions_were_moved_to_goes_through_an_upgrade() {
+    let daemon = Daemon::start("move-upgrade");
+    let _held: Vec<_> = ["a", "b", "c"].iter().map(|name| attached(&daemon, name)).collect();
+    let mut c = daemon.client();
+    let list = c.sessions();
+    c.send(Request::Move { id: list[2].id, before: Some(list[0].id) });
+    assert_eq!(c.sessions()[0].name, "c");
+    upgrade(&daemon, &mut c);
+    let names: Vec<String> = daemon.client().sessions().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["c", "a", "b"]);
+}
+
+#[test]
 fn rows_are_read_as_text_with_whether_their_line_goes_on() {
     let daemon = Daemon::start("rows");
     let mut a = attached(&daemon, "a");

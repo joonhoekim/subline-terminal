@@ -192,6 +192,13 @@ impl Daemon {
                 }
                 _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
             },
+            Request::Move { id, before } => {
+                if self.move_session(id, before) {
+                    self.list_changed();
+                } else {
+                    self.reply(client, Notice::Error(format!("no session {id} to move there")));
+                }
+            }
             Request::Peek { name, offset, rows } => {
                 let screen = self.named(&name).map(|s| screen::peek(&s.term.lock(), offset, rows.max(1) as usize, &locked(&s.pictures)));
                 self.reply(client, Notice::Peek { name, screen });

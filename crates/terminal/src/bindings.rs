@@ -70,6 +70,8 @@ pub enum Action {
     ClosePane,
     PaneToWindow,
     Help,
+    MoveSessionUp,
+    MoveSessionDown,
 }
 
 impl Action {
@@ -182,10 +184,10 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
 const SPLIT: &str = "Opens a new pane on a new session in the focused pane's folder: at the end of the stack in master-stack, the focused pane halved along its longer side in bsp";
 const SPLIT_RIGHT: &str = "Halves the focused pane, a new pane on a new session at its right, whatever the layout";
 const SPLIT_DOWN: &str = "Halves the focused pane, a new pane on a new session below it, whatever the layout";
-const FOCUS_LEFT: &str = "The keys to the pane at the left, the one that had them last of those there (in a split window)";
+const FOCUS_LEFT: &str = "The keys to the pane at the left, the one that had them last of those there; from the leftmost, to the sessions beside it (in a split window, or with the sessions shown)";
 const FOCUS_RIGHT: &str = "The keys to the pane at the right (in a split window); from the sessions, back to the panes";
-const FOCUS_UP: &str = "The keys to the pane above (in a split window)";
-const FOCUS_DOWN: &str = "The keys to the pane below (in a split window)";
+const FOCUS_UP: &str = "The keys to the pane above (in a split window); in the sessions, the one above chosen";
+const FOCUS_DOWN: &str = "The keys to the pane below (in a split window); in the sessions, the one below chosen";
 const NEXT_PANE: &str = "The keys to the next pane, left to right and top to bottom (in a split window)";
 const PREVIOUS_PANE: &str = "The keys to the pane before (in a split window)";
 const PROMOTE_PANE: &str = "Swaps the focused pane and the master in master-stack; the master swaps with the stack's first (in a split window)";
@@ -198,6 +200,8 @@ const ZOOM_PANE: &str = "Shows the focused pane alone over the terminal area, or
 const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
 const RETILE_PANES: &str = "Lays the panes out in the layout's shape again: in master-stack the first the master, the others stacked at its right";
 const CLOSE_PANE: &str = "Closes the focused pane, its session going on; the last pane closes the window";
+const MOVE_SESSION_UP: &str = "Moves the session shown, or the one chosen while the sessions have the keys, a place up among the running ones";
+const MOVE_SESSION_DOWN: &str = "Moves it a place down";
 const HELP: &str = "Shows what the terminal is and its keys over the window";
 const PANE_TO_WINDOW: &str = "Shows the focused pane's session in a new window and closes the pane";
 
@@ -302,6 +306,8 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter"]),
     (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W"]),
     (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
+    (Action::MoveSessionUp, "move-session-up", MOVE_SESSION_UP, &["Ctrl+Shift+PageUp"]),
+    (Action::MoveSessionDown, "move-session-down", MOVE_SESSION_DOWN, &["Ctrl+Shift+PageDown"]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]),
@@ -425,6 +431,8 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter", "Cmd+Shift+Enter"]),
     (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W", "Cmd+W"]),
     (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
+    (Action::MoveSessionUp, "move-session-up", MOVE_SESSION_UP, &["Ctrl+Shift+PageUp"]),
+    (Action::MoveSessionDown, "move-session-down", MOVE_SESSION_DOWN, &["Ctrl+Shift+PageDown"]),
     (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
     (Action::GoTo(2), "session-2", "The second", &["Ctrl+2", "Cmd+2"]),
     (Action::GoTo(3), "session-3", "The third", &["Ctrl+3", "Cmd+3"]),

@@ -533,6 +533,105 @@ fn a_session_cleared_away_gives_its_place_to_the_next_on_the_list_not_the_one_us
     }
 }
 
+/// Session `s` beside the list, with `b` and `c` after it, their ids 1 to 3; and the surface
+/// point of the middle of a session's first row.
+fn three_beside() -> (Rig, impl Fn(&Rig, &str) -> (f64, f64)) {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let list = [("s", 1), ("b", 0), ("c", 0)].iter().zip(1..).map(|((name, attached), id)| proto::SessionInfo { id, attached: *attached, ..info(name) });
+    rig.window(Notice::Sessions(list.collect()));
+    rig.requests();
+    rig.view.effects();
+    let at = |rig: &Rig, name: &str| {
+        let side = rig.view.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
+        let row = side.iter().position(|l| l.contains(&format!(" {name} "))).unwrap_or_else(|| panic!("{name} in {side:#?}")) as f64;
+        let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
+        let (ox, oy) = rig.view.side_origin();
+        (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch)
+    };
+    (rig, at)
+}
+
+fn moves(requests: &[Request]) -> Vec<(u64, Option<u64>)> {
+    requests.iter().filter_map(|r| if let Request::Move { id, before } = r { Some((*id, *before)) } else { None }).collect()
+}
+
+#[test]
+fn a_session_dragged_in_the_sidebar_is_moved_where_it_is_let_go() {
+    let (mut rig, at) = three_beside();
+    let (from, to) = (at(&rig, "b"), at(&rig, "c"));
+    rig.view.pointer(from, Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"), "pressed, it is shown");
+    rig.view.pointer((from.0 + 1.0, from.1 + 1.0), Pointer::Motion);
+    assert!(!rig.view.list.moving(), "not for a hand that shook");
+    rig.view.pointer(to, Pointer::Motion);
+    assert!(rig.view.list.moving());
+    assert_eq!(at(&rig, "b"), to, "shown where it would go");
+    rig.view.pointer(to, Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!(moves(&rig.requests()), [(2, None)]);
+    assert_eq!(rig.view.list.running(), ["s", "c", "b"]);
+
+    rig.view.pointer(at(&rig, "c"), Pointer::Press(Some(mouse::Button::Left)));
+    rig.view.pointer(at(&rig, "s"), Pointer::Motion);
+    press_key(&mut rig, Keysym::Escape);
+    rig.view.pointer(at(&rig, "s"), Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!(moves(&rig.requests()), [], "Esc calls it off");
+    assert_eq!(rig.view.list.running(), ["s", "c", "b"]);
+}
+
+#[test]
+fn a_finger_held_on_a_session_gets_its_menu_and_dragged_on_moves_it() {
+    let (mut rig, at) = three_beside();
+    let (from, to) = (at(&rig, "c"), at(&rig, "s"));
+    rig.view.touch_down(1, from);
+    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
+    let (id, hold) = hold.expect("a hold asked for");
+    rig.view.hold_elapsed(id, hold);
+    assert!(rig.view.menu.is_some(), "its menu");
+    rig.view.touch_motion(1, 300, to);
+    assert!(rig.view.menu.is_none() && rig.view.list.moving(), "dragged: the menu goes");
+    rig.view.touch_up(1, 600);
+    assert_eq!(moves(&rig.requests()), [(3, Some(1))]);
+    assert_eq!(attach_asked(&rig.requests()), None, "not shown for that");
+
+    rig.view.touch_down(1, from);
+    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
+    let (id, hold) = hold.expect("a hold asked for");
+    rig.view.hold_elapsed(id, hold);
+    rig.view.touch_up(1, 600);
+    assert!(rig.view.menu.is_some() && !rig.view.list.moving(), "let go without moving, the menu stays");
+    assert_eq!(moves(&rig.requests()), []);
+}
+
+#[test]
+fn the_keys_move_the_session_shown_or_chosen_and_go_to_the_sessions_and_back() {
+    let (mut rig, _) = three_beside();
+    rig.view.set_modifiers(ctrl_shift());
+    press_key(&mut rig, Keysym::Page_Down);
+    assert_eq!(moves(&rig.requests()), [(1, Some(3))], "the one shown, a place down");
+    press_key(&mut rig, Keysym::Page_Up);
+    assert_eq!(moves(&rig.requests()), [(1, Some(2))]);
+    assert!(rig.inputs().is_empty(), "the program hears none of it");
+
+    press_key(&mut rig, Keysym::Left);
+    assert!(rig.view.side_focus, "left of the only pane are the sessions");
+    press_key(&mut rig, Keysym::Down);
+    assert_eq!(rig.view.list.chosen_name().as_deref(), Some("b"), "down the sessions");
+    press_key(&mut rig, Keysym::Page_Down);
+    assert_eq!(moves(&rig.requests()), [(2, None)], "the one chosen");
+    assert_eq!(rig.view.list.chosen_name().as_deref(), Some("b"));
+    press_key(&mut rig, Keysym::Up);
+    assert_eq!(rig.view.list.chosen_name().as_deref(), Some("c"));
+    press_key(&mut rig, Keysym::Right);
+    assert!(!rig.view.side_focus, "and back to the pane");
+    assert!(rig.inputs().is_empty());
+
+    rig.view.key(&key('B'));
+    press_key(&mut rig, Keysym::Left);
+    assert!(!rig.view.side_focus, "collapsed, there is nothing at the left");
+    assert_eq!(rig.inputs().len(), 1, "and the program gets the key");
+}
+
 #[test]
 fn collapsing_gives_the_session_the_whole_width_and_the_list_comes_over_it_for_a_while() {
     let mut rig = beside_sidebar(&["other"]);

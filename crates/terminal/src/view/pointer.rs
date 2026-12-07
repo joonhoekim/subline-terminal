@@ -364,6 +364,7 @@ impl View {
             Some(Grab::Along(..)) => return self.along_drag_to(position.0),
             Some(Grab::Border { .. }) => return self.border_drag_to(position),
             Some(Grab::Header(..) | Grab::Dock { .. }) => return self.dock_drag_to(position),
+            Some(Grab::Session { .. } | Grab::Reorder) => return self.reorder_drag_to(position),
             Some(Grab::Mouse(id, b)) => (Some(id), b),
             Some(Grab::Select(id)) => (Some(id), mouse::Button::None),
             None => (self.screen_under(position), mouse::Button::None),
@@ -390,7 +391,8 @@ impl View {
                 self.changed();
             }
             Some(Grab::Border { .. }) => self.border_done(),
-            Some(Grab::Header(..)) => self.grab = None,
+            Some(Grab::Header(..) | Grab::Session { .. }) => self.grab = None,
+            Some(Grab::Reorder) => self.reorder_done(),
             Some(Grab::Dock { .. }) => self.dock_done(),
             Some(Grab::Mouse(id, held)) if b == Some(held) => {
                 self.grab = None;
@@ -477,7 +479,12 @@ impl View {
         }
         if let Some((row, col)) = self.side_cell(position) {
             match b {
-                mouse::Button::Left => self.side_tap(row, col),
+                mouse::Button::Left => {
+                    // Shown at once, and held: dragged, it moves among the others.
+                    let name = self.side_running_at(position).filter(|_| !self.modifiers.shift);
+                    self.side_tap(row, col);
+                    self.grab = name.map(|name| Grab::Session { name, from: position, finger: false });
+                }
                 mouse::Button::Right => drop(self.side_menu(position)),
                 _ => {}
             }

@@ -204,12 +204,14 @@ impl View {
         self.rearrange(|tree, _, room, _| tree.dock(pane, zone.dock, room));
     }
 
-    /// What is held by its place among the panes let go, as a new press or the window losing
-    /// the pointer ends it: a border stays where it was dragged, a pane dragged goes back.
+    /// What is held by its place among the panes or the sessions let go, as a new press or the
+    /// window losing the pointer ends it: a border stays where it was dragged, a pane or a
+    /// session dragged goes back.
     pub(super) fn end_layout_grab(&mut self) {
         match self.grab {
             Some(Grab::Border { .. }) => self.border_done(),
             Some(Grab::Header(..) | Grab::Dock { .. }) => self.dock_cancel(),
+            Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
             _ => {}
         }
     }

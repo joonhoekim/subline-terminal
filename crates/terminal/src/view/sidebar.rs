@@ -2,7 +2,65 @@
 
 use super::*;
 
+/// Logical pixels the pointer moves a session pressed in the sidebar before it drags it.
+const REORDER_AFTER: f64 = 4.0;
+
 impl View {
+    /// The running session at a surface point of the sidebar.
+    pub(super) fn side_running_at(&self, at: (f64, f64)) -> Option<String> {
+        let (row, col) = self.side_cell(at)?;
+        let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
+        self.list.side_session_at(row, col, cols, rows).filter(|s| s.ended.is_none()).map(|s| s.name.clone())
+    }
+
+    /// The session held in the sidebar follows the point: once it has moved far enough it is
+    /// dragged, shown at the place it would take, and a menu over it goes.
+    pub(super) fn reorder_drag_to(&mut self, at: (f64, f64)) {
+        if let Some(Grab::Session { name, from, finger }) = &self.grab {
+            let after = if *finger { TAP_SLOP } else { REORDER_AFTER };
+            if (at.0 - from.0).hypot(at.1 - from.1) < after {
+                return;
+            }
+            self.grab = self.list.move_start(name).then_some(Grab::Reorder);
+            if self.grab.is_some() {
+                self.menu = None;
+            }
+        }
+        if self.grab != Some(Grab::Reorder) {
+            return;
+        }
+        let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_layout().cell.1 as f64;
+        self.list.move_over(row.floor() as isize);
+        self.changed();
+    }
+
+    /// The session dragged let go: the daemon is asked to keep it there.
+    pub(super) fn reorder_done(&mut self) {
+        self.grab = None;
+        if let Some((id, before)) = self.list.move_done() {
+            self.window.send(&Request::Move { id, before });
+        }
+        self.changed();
+    }
+
+    /// The session dragged put back where it was.
+    pub(super) fn reorder_cancel(&mut self) {
+        self.grab = None;
+        self.list.move_cancel();
+        self.changed();
+    }
+
+    /// The session chosen while the list has the keys, else the focused pane's, moved `by`
+    /// places down the running ones (less than 0: up).
+    pub(super) fn move_session(&mut self, by: isize) {
+        let name = self.list.chosen_name().filter(|_| self.side_focus).unwrap_or_else(|| self.pane().name.clone());
+        if let Some((id, before)) = self.list.move_by(&name, by) {
+            self.window.send(&Request::Move { id, before });
+            self.list.side_follow();
+            self.changed();
+        }
+    }
+
     /// A press on the list's right edge, or `slop` columns from it, takes it to drag.
     pub(super) fn edge_press(&mut self, (x, y): (f64, f64), slop: usize) -> bool {
         let cols = self.side_cols();
@@ -114,7 +172,14 @@ impl View {
         let m = self.modifiers;
         match action {
             Some(Action::Sidebar) => self.toggle_expanded(),
-            Some(Action::Sessions | Action::PickSession | Action::FocusLeft | Action::FocusUp | Action::FocusDown) => {}
+            Some(Action::Sessions | Action::PickSession | Action::FocusLeft) => {}
+            // Up and down the sessions, as the arrows alone go.
+            Some(way @ (Action::FocusUp | Action::FocusDown)) => {
+                let keysym = if way == Action::FocusUp { Keysym::Up } else { Keysym::Down };
+                self.list.side_follow();
+                self.list.key(&Key { keysym, utf8: None }, &Modifiers::default());
+                self.follow_browse();
+            }
             // The sidebar is no pane: right of it are the panes, the one that had the keys last.
             Some(Action::FocusRight) => self.side_unfocus(),
             Some(Action::EndSession) => {
@@ -144,6 +209,8 @@ impl View {
                 | Action::NextWaiting
                 | Action::LastSession
                 | Action::PreviousSession
+                | Action::MoveSessionUp
+                | Action::MoveSessionDown
                 | Action::GoTo(_)),
             ) => {
                 self.perform(action);

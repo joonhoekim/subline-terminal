@@ -208,7 +208,7 @@ Windows에서 알아 둘 것:
 | --- | --- | --- |
 | Ctrl+Shift+D | `split` | 새 pane, 새 세션(지금 세션의 폴더에서). 자리는 배치(`panes.layout`)가 정한다 |
 | (없음, macOS Cmd+D·Cmd+Shift+D) | `split-right`, `split-down` | 오른쪽·아래에 나누기 |
-| Ctrl+Shift+←→↑↓ | `focus-left` 등 | 그쪽의 pane으로. 여럿이면 마지막에 포커스를 가졌던 것 |
+| Ctrl+Shift+←→↑↓ | `focus-left` 등 | 그쪽의 pane으로. 여럿이면 마지막에 포커스를 가졌던 것. 맨 왼쪽 pane에서 ←는 사이드바의 세션 목록으로, 목록에서 ↑↓는 세션 고르기, →는 pane으로 |
 | Ctrl+Shift+] · [ (macOS Cmd+] · [도) | `next-pane`, `previous-pane` | 다음·이전 pane |
 | Ctrl+Shift+M | `promote-pane` | 포커스의 pane을 master 자리로 (master stack에서) |
 | Ctrl+Shift+S | `resize-panes` | 키로 크기와 위치 바꾸기(아래) |
@@ -217,7 +217,7 @@ Windows에서 알아 둘 것:
 | Ctrl+Shift+W (macOS Cmd+W도) | `close-pane` | pane 닫기. 세션은 목록에 남는다. 마지막 pane이면 창이 닫힌다 |
 | (없음) | `equalize-panes`, `retile-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, pane의 세션을 새 창으로, 창 닫기 |
 
-- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 처음 나눌 때 창 아래 줄이 그 키들을 한 번 알려 준다.
+- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. ←→↑↓만은 사이드바가 보이는 동안 pane이 하나여도 터미널이 가진다(목록으로 가고 돌아오는 데 쓴다). I·J·K·L 같은 키로도 옮기려면 `[keys]`의 `focus-up`·`focus-left`·`focus-down`·`focus-right`에 준다. 처음 나눌 때 창 아래 줄이 그 키들을 한 번 알려 준다.
 - 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
 - 휠과 손가락의 스크롤, 핀치는 그 아래의 pane이 받는다(포커스는 그대로).
 - pane 사이의 경계를 끌면 크기가 바뀌고, 두 번 누르면 고르게 된다.
@@ -281,6 +281,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | Ctrl+Shift+R | 지금 세션 이름 바꾸기 |
 | Ctrl+Shift+Q | 지금 세션 끝내기: 한 번 묻고, 한 번 더 누르면 끝낸다. 창은 남는다. 끝난 세션에서는 치운다 |
 | Ctrl+1~9 (macOS Cmd+1~9도) | n번째 돌고 있는 세션 |
+| Ctrl+Shift+PageUp · PageDown | 세션을 목록에서 한 칸 위·아래로(`move-session-up`, `move-session-down`): 목록이 키를 가진 동안은 고른 세션, 아니면 보고 있는 세션 |
 | Ctrl+Shift+J (macOS Cmd+J도) | 사람을 기다리는 다음 세션: waiting, 없으면 done·error, 없으면 벨이 울린 것, 없으면 안 본 출력이 있는 것 |
 | Ctrl+Shift+, (macOS Cmd+,) | 설정 탭 |
 | Ctrl+Shift+/ (macOS Cmd+Shift+/도) | 도움말 탭(`help`): 이 터미널이 무엇인지와 자주 쓰는 키를 지금 걸린 대로 보인다. ↑↓·휠로 스크롤, Esc로 닫는다 |
@@ -290,7 +291,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - 세션 아래에는 그 세션의 마지막 줄들이 보인다(`sessions.preview_lines`, 기본 2): 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝이다. Claude Code는 hook을 걸어 두면 보낸 프롬프트와 마지막 답변의 끝이 보인다(걸지 않으면 입력 칸 둘레의 글이 보인다).
 - 숫자로 붙은 이름(`1`, `2`)은 세션에 제목이 있으면 제목으로 보인다.
 - 세션이 많거나 창이 작으면 사이드바 맨 위의 `Simple`을 누른다: 세션마다 이름과 시간만 한 행에 보인다. 다시 누르면 돌아온다.
-- 목록은 돌고 있는 세션 먼저, 만든 순서다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
+- 목록은 돌고 있는 세션 먼저, 만든 순서다. 순서는 바꿀 수 있다: 세션을 끌어 놓거나(마우스와 펜은 누른 채 끌고, 손가락은 길게 눌러 메뉴가 뜬 뒤 그대로 끈다. Esc로 그만둔다) Ctrl+Shift+PageUp·PageDown을 누른다. 돌고 있는 세션끼리만 옮기고, 찾는 말이 있는 동안은 옮기지 않는다. 순서는 데몬이 가져서 모든 창, `ls`, Ctrl+1~9가 같이 따르고 핫 리스타트 뒤에도 남는다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
 - 세션의 둘째 줄은 프로그램이 알린 상태로 시작한다: `▸` busy, `?` waiting, `✓` done, `✕` error. 그 뒤는 알린 메모, 없으면 제목이다.
 - 목록에서 ^D는 한 번 묻고, 한 번 더 누르면 이 창의 pane들이 보이는 세션 말고 모두 끝낸다.
 

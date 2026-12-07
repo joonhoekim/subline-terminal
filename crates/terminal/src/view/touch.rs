@@ -119,9 +119,17 @@ impl View {
         let Some(f) = self.finger.as_ref().filter(|f| f.id == id && !f.moved && f.hold == Some(hold)) else { return };
         let (at, pane) = (f.start, f.pane);
         if self.side_cell(at).is_some() {
-            // Held on a session in the sidebar: its menu, and the finger does nothing more.
-            self.finger = None;
+            // Held on a session in the sidebar: its menu, and a running one is held to be
+            // dragged among the others; else the finger does nothing more.
+            let name = self.side_running_at(at);
             self.side_menu(at);
+            match (name, &mut self.finger) {
+                (Some(name), Some(f)) => {
+                    f.hold = None;
+                    self.grab = Some(Grab::Session { name, from: at, finger: true });
+                }
+                _ => self.finger = None,
+            }
             return;
         }
         if let Some(f) = &mut self.finger {
@@ -157,6 +165,8 @@ impl View {
             }
             Some(Grab::Border { .. }) => return self.border_done(),
             Some(Grab::Dock { .. }) => return self.dock_done(),
+            Some(Grab::Session { .. }) => return self.grab = None,
+            Some(Grab::Reorder) => return self.reorder_done(),
             _ => {}
         }
         if finger.id != DRAG && self.header_at(finger.start).is_some() {
@@ -248,6 +258,7 @@ impl View {
                 Some(Grab::Along(..)) => return self.along_drag_to(position.0),
                 Some(Grab::Border { .. }) => return self.border_drag_to(position),
                 Some(Grab::Dock { .. }) => return self.dock_drag_to(position),
+                Some(Grab::Session { .. } | Grab::Reorder) => return self.reorder_drag_to(position),
                 _ => {}
             }
         }
@@ -354,6 +365,7 @@ impl View {
             match self.grab {
                 Some(Grab::Border { .. }) => self.border_done(),
                 Some(Grab::Dock { .. }) => self.dock_cancel(),
+                Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
                 _ => {}
             }
         }

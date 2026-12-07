@@ -10,7 +10,23 @@ use crate::tui::{ACCENT, Canvas, DIM, fit, more_marks, width, wrap};
 fn sections() -> [(&'static str, &'static [Action]); 4] {
     use Action::*;
     [
-        (t().help_sessions, &[NewSession, Sessions, NextSession, PreviousSession, GoTo(1), LastSession, NextWaiting, RenameSession, EndSession, Sidebar]),
+        (
+            t().help_sessions,
+            &[
+                NewSession,
+                Sessions,
+                NextSession,
+                PreviousSession,
+                GoTo(1),
+                LastSession,
+                NextWaiting,
+                RenameSession,
+                EndSession,
+                MoveSessionUp,
+                MoveSessionDown,
+                Sidebar,
+            ],
+        ),
         (t().help_panes, &[Split, SplitRight, SplitDown, FocusLeft, FocusRight, FocusUp, FocusDown, NextPane, PromotePane, ZoomPane, ResizePanes, ClosePane]),
         (
             t().help_screen,

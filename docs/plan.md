@@ -977,6 +977,26 @@ W5(2026-10-25 됨): 사람: "서명 없이 인스톨러 두는 건 어때?" → 
 | 목록에 키를 주고(Cmd+L) 가운데 세션을 끝내기 | 고른 자리가 다음 세션에 남는다 |
 | 사이드바 위의 `Simple` 누르기, 다시 누르기 | 세션이 한 행씩 보이고 버튼이 강조색이 된다. 다시 누르면 돌아온다. 설정의 `sessions.simple`을 바꾸면 열린 창도 따른다 |
 
+## 세션 순서 바꾸기, 사이드바로 가는 포커스 키 (2026-12-08 됨, 프로토콜 31)
+
+[설계](design.md#세션-매니저-사이드바-2026-10-20)의 "순서", [pane의 키](design.md#포커스와-입력).
+
+- 프로토콜 31: `Request::Move`(enum 끝). 핫 리스타트의 저장 형식은 그대로다(세션을 목록의 순서로 저장한다).
+- 데몬: `Daemon::move_session`. 터미널: `Picker`의 `move_by`·`move_start`·`move_over`·`move_done`, `Grab::Session`·`Grab::Reorder`, `move-session-up`·`-down`, 맨 왼쪽 pane의 `focus-left`가 목록으로.
+- 테스트: 단위(`picker`), core(`view/tests.rs`의 끌기·손가락·키), 데몬(`a_session_moves_in_the_list_and_stays_there`, `the_order_sessions_were_moved_to_goes_through_an_upgrade`).
+
+기기에서 확인할 것(손으로):
+
+| 할 일 | 기대 결과 |
+| --- | --- |
+| 태블릿에서 이전 버전(프로토콜 30)을 release로 빌드해 `OLD_BUILD`로 `window older` 테스트, Linux 타깃 clippy | 통과한다 |
+| 사이드바의 세션을 마우스로 끌어 다른 자리에 놓기 | 끄는 동안 세션이 포인터 자리에 보이고 다른 세션이 비켜난다. 놓으면 남고, `ls`와 다른 창도 같은 순서다. Esc로 그만두면 제자리 |
+| 태블릿에서 손가락으로 세션을 길게 눌러 메뉴가 뜬 뒤 그대로 끌기, 펜으로 끌기 | 메뉴가 닫히고 세션이 따라온다. 놓으면 남는다. 끌지 않고 떼면 메뉴가 남는다 |
+| Ctrl+Shift+PageUp·PageDown(맥은 Fn+Ctrl+Shift+↑↓) | 보고 있는 세션이 한 칸씩 옮겨 간다. 목록에 키가 있을 때는 고른 세션이 옮겨 간다 |
+| 설치(핫 리스타트)한 뒤 `ls` | 바꾼 순서 그대로다 |
+| pane이 하나인 창에서 Ctrl+Shift+←, ↑↓, → | 목록에 키가 가고, 세션을 고르고, pane으로 돌아온다. 사이드바를 접으면 그 키는 프로그램에 간다 |
+| `[keys]`에 `focus-up = ["Ctrl+Shift+Up", "Ctrl+Shift+I"]`처럼 I·J·K·L 걸기 | 화살표와 같이 움직인다 |
+
 ## 아이디어 (2026-11-06)
 
 사람이 남긴 것. 둘 다 \[미결\]이고, 정하기 전에는 구현하지 않는다.

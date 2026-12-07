@@ -199,6 +199,10 @@ enum Grab {
     Header(PaneId, (f64, f64)),
     /// A pane dragged by its header, over a surface point, to dock where it is let go.
     Dock { pane: PaneId, at: (f64, f64), finger: bool },
+    /// A running session pressed in the sidebar where, not yet moved far enough to drag it.
+    Session { name: String, from: (f64, f64), finger: bool },
+    /// A session dragged in the sidebar, to the place among the others where it is let go.
+    Reorder,
 }
 
 /// What the window and each of its panes use: the text's fonts, the settings, the colours, the
