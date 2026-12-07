@@ -114,7 +114,13 @@ impl View {
         use bindings::Action;
         let m = self.modifiers;
         match action {
-            Some(Action::OpenConfig) => {}
+            // The page asked for while another is up takes its place.
+            Some(action @ (Action::OpenConfig | Action::Help)) => {
+                let tab = if action == Action::Help { picker::Tab::Help } else { picker::Tab::Settings };
+                if let Some(picker) = self.picker.as_mut().filter(|p| p.tab != tab) {
+                    picker.show(tab);
+                }
+            }
             // The sessions: the settings go and the list beside the session has the keys.
             Some(Action::Sessions | Action::PickSession) => {
                 if let Some(picker) = &mut self.picker {
@@ -310,6 +316,7 @@ impl View {
                 }
             }
             Action::OpenConfig => self.open_settings(),
+            Action::Help => self.open_help(),
         }
         true
     }

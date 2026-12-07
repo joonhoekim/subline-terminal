@@ -234,7 +234,7 @@ impl View {
             picker::Choice::Font(None) => self.font_kept(),
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Settings => self.open_settings(),
-            picker::Choice::Collapse => self.toggle_expanded(),
+            picker::Choice::Help => self.open_help(),
             picker::Choice::Find => self.side_focus(),
             picker::Choice::Close if current.is_some() => self.picker = None,
             picker::Choice::Close => self.exit = true,

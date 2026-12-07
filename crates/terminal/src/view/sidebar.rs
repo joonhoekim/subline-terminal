@@ -81,7 +81,7 @@ impl View {
                 self.choose(c);
             }
             Choice::Settings => self.open_settings(),
-            Choice::Collapse => self.toggle_expanded(),
+            Choice::Help => self.open_help(),
             c => self.choose(c),
         }
         self.follow_browse();
@@ -131,6 +131,7 @@ impl View {
             }
             Some(
                 action @ (Action::OpenConfig
+                | Action::Help
                 | Action::NewWindow
                 | Action::CloseWindow
                 | Action::ClosePane
@@ -170,11 +171,20 @@ impl View {
 
     /// The settings over the window.
     pub(super) fn open_settings(&mut self) {
+        self.open_page(picker::Tab::Settings);
+    }
+
+    /// What the terminal is and its keys, over the window.
+    pub(super) fn open_help(&mut self) {
+        self.open_page(picker::Tab::Help);
+    }
+
+    fn open_page(&mut self, tab: picker::Tab) {
         self.keys_away();
         self.side_unfocus();
         let mut page = picker::Picker::over(&self.pane().name);
         page.set_keymap(&self.shared.config.keys);
-        page.show(picker::Tab::Settings);
+        page.show(tab);
         self.picker = Some(page);
         self.set_title();
         self.changed();

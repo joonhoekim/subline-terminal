@@ -12,6 +12,7 @@ mod commands;
 mod config;
 mod find;
 mod font;
+mod help;
 mod here;
 mod hints;
 mod keys;

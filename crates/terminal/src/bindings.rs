@@ -69,6 +69,7 @@ pub enum Action {
     ZoomPane,
     ClosePane,
     PaneToWindow,
+    Help,
 }
 
 impl Action {
@@ -197,6 +198,7 @@ const ZOOM_PANE: &str = "Shows the focused pane alone over the terminal area, or
 const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
 const RETILE_PANES: &str = "Lays the panes out in the layout's shape again: in master-stack the first the master, the others stacked at its right";
 const CLOSE_PANE: &str = "Closes the focused pane, its session going on; the last pane closes the window";
+const HELP: &str = "Shows what the terminal is and its keys over the window";
 const PANE_TO_WINDOW: &str = "Shows the focused pane's session in a new window and closes the pane";
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
@@ -230,7 +232,8 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
     (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &["Ctrl+Shift+K"]),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
-    (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,"]),
+    (Action::OpenConfig, "open-config", "Shows the settings over the window, changed in place", &["Ctrl+Shift+,"]),
+    (Action::Help, "help", HELP, &["Ctrl+Shift+/"]),
     (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
@@ -347,7 +350,8 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
         &["Ctrl+Shift+K", "Cmd+K"],
     ),
     (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A", "Cmd+A"]),
-    (Action::OpenConfig, "open-config", "Shows the settings (the list's other page), changed in place", &["Ctrl+Shift+,", "Cmd+,"]),
+    (Action::OpenConfig, "open-config", "Shows the settings over the window, changed in place", &["Ctrl+Shift+,", "Cmd+,"]),
+    (Action::Help, "help", HELP, &["Ctrl+Shift+/", "Cmd+Shift+/"]),
     (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F", "Cmd+F"]),
     (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
     (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),

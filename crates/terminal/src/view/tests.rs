@@ -671,6 +671,31 @@ fn the_settings_cover_the_window_and_their_sessions_tab_gives_the_list_the_keys(
 }
 
 #[test]
+fn the_help_covers_the_window_from_its_key_and_the_sidebars_button_and_the_wheel_turns_it() {
+    let mut rig = beside_sidebar(&[]);
+    let shown = |rig: &Rig| rig.view.picker.as_ref().map(|p| p.tab);
+    rig.view.set_modifiers(ctrl_shift());
+    rig.view.key(&key('?'));
+    assert_eq!(shown(&rig), Some(picker::Tab::Help));
+    rig.view.key(&key(','));
+    assert_eq!(shown(&rig), Some(picker::Tab::Settings), "the settings asked for take its place");
+    rig.view.key(&key('?'));
+    assert_eq!(shown(&rig), Some(picker::Tab::Help));
+    rig.view.set_modifiers(Modifiers::default());
+    let rows = |rig: &Rig| rig.view.probe_state().picker.unwrap();
+    let before = rows(&rig);
+    let offset = rig.view.pane().offset;
+    rig.view.pointer((300.0, 200.0), Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: 1 });
+    assert_eq!(rig.view.pane().offset, offset, "the session under it stays");
+    assert_ne!(rows(&rig), before, "turned");
+    press_key(&mut rig, Keysym::Escape);
+    assert!(rig.view.picker.is_none() && !rig.view.side_focus);
+
+    rig.view.side_choose(picker::Choice::Help);
+    assert_eq!(shown(&rig), Some(picker::Tab::Help), "the sidebar's button");
+}
+
+#[test]
 fn a_first_press_on_the_session_while_the_list_has_the_keys_only_takes_them_back() {
     let mut rig = beside_sidebar(&[]);
     rig.notice(Notice::Screen(screen(&["$ "], Modes { mouse: true, ..Modes::default() })));

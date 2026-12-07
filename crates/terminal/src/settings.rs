@@ -17,7 +17,7 @@ use crate::{
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
-    tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, width},
+    tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, more_marks, width, wrap},
 };
 
 /// One line of the page: a setting (`colors.palette` as its 16 colours), or an action's keys.
@@ -1133,35 +1133,6 @@ fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
 
 fn hex(text: &str) -> Option<Color> {
     config::hex_bytes(text).map(|[r, g, b]| Color::Rgb(r, g, b))
-}
-
-/// How many of a list are out of sight above row `top` and below `bottom`, at the right of
-/// the list's column ending at `end`.
-fn more_marks<H: Copy>(c: &mut Canvas<H>, (top, bottom): (usize, usize), end: usize, above: usize, below: usize) {
-    let mut mark = |row: usize, more: String| c.put(row, end.saturating_sub(width(&more) + 1)..end, &more, DIM, Color::Background, 0);
-    if above > 0 {
-        mark(top - 1, format!(" ↑ +{above} "));
-    }
-    if below > 0 {
-        mark(bottom, format!(" ↓ +{below} "));
-    }
-}
-
-/// `text` in lines of at most `w` cells, broken at spaces.
-fn wrap(text: &str, w: usize) -> Vec<String> {
-    let mut out = vec![String::new()];
-    for word in text.split(' ') {
-        let line = out.last_mut().expect("a line");
-        if !line.is_empty() && width(line) + 1 + width(word) > w {
-            out.push(word.to_owned());
-        } else {
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-    }
-    out
 }
 
 #[cfg(test)]

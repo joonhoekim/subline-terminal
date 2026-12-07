@@ -413,6 +413,13 @@ impl View {
     /// The wheel turned: the list under the pointer, else the pane under it, which keeps the
     /// keys where they were.
     fn wheel(&mut self, position: (f64, f64), horizontal: f64, vertical: f64, discrete: i32) {
+        if self.picker.is_some() {
+            let lines = self.wheel_lines(vertical, discrete);
+            if let Some(page) = &mut self.picker {
+                page.scroll(lines);
+            }
+            return self.changed();
+        }
         if self.side_cell(position).is_some() {
             let lines = self.wheel_lines(vertical, discrete);
             self.list.scroll_side(lines);

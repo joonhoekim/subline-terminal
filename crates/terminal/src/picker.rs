@@ -48,8 +48,8 @@ pub enum Choice {
     Font(Option<String>),
     /// The settings over the window.
     Settings,
-    /// The sidebar collapsed.
-    Collapse,
+    /// The help page over the window.
+    Help,
     /// The keys to the sidebar's search.
     Find,
 }
@@ -64,7 +64,7 @@ pub struct Picker {
     pub shown: Vec<String>,
     pub alerted: Vec<String>,
     query: String,
-    /// Into the items shown (the sessions found, then a new one).
+    /// Into the sessions found.
     selected: usize,
     /// A session being renamed, and the name typed so far.
     renaming: Option<(String, String)>,
@@ -82,6 +82,9 @@ pub struct Picker {
     sent_rename: Option<(String, String)>,
     pub tab: Tab,
     settings: Option<Settings>,
+    /// The help page's first row shown, and how far it could go when last drawn.
+    help_top: usize,
+    help_most: std::cell::Cell<usize>,
     /// What the wheel turned short of a whole item.
     wheel: f64,
     /// The sidebar's first item shown, as the wheel left it; none: as the chosen one needs.
@@ -101,25 +104,18 @@ pub struct Picker {
 /// The keys the sidebar shows: none when unbound.
 #[derive(Default)]
 pub struct SideKeys {
+    pub new: Option<String>,
     pub find: Option<String>,
-    pub hide: Option<String>,
+    pub help: Option<String>,
     pub settings: Option<String>,
 }
 
 impl SideKeys {
     pub fn of(keymap: &crate::bindings::Keymap) -> Self {
         use crate::bindings::Action;
-        Self { find: keymap.short_of(Action::Sessions), hide: keymap.short_of(Action::Sidebar), settings: keymap.short_of(Action::OpenConfig) }
+        let key = |action| keymap.short_of(action);
+        Self { new: key(Action::NewSession), find: key(Action::Sessions), help: key(Action::Help), settings: key(Action::OpenConfig) }
     }
-}
-
-/// What is being typed on the search line: the new name, or the search.
-/// Said of a name another session has.
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Item {
-    Session(usize),
-    New,
 }
 
 /// What the list says along the pane's bottom: a refusal or a question, a name being typed and
@@ -137,7 +133,7 @@ pub enum Hit {
     Tab(Tab),
     Settings(settings::Hit),
     Item(usize),
-    Collapse,
+    New,
     Find,
     ClearEnded,
 }
@@ -154,6 +150,7 @@ pub enum Tab {
     #[default]
     Sessions,
     Settings,
+    Help,
 }
 
 fn ago(ms: u64) -> String {
@@ -197,8 +194,7 @@ impl Picker {
             (Some(name), true) => Some(name),
             _ => self.current.clone().or_else(|| self.sessions.iter().find(|s| s.ended.is_none() && s.attached == 0).map(|s| s.name.clone())),
         };
-        self.selected =
-            first.and_then(|name| items.iter().position(|i| matches!(i, Item::Session(s) if self.sessions[*s].name == name))).unwrap_or(0).min(items.len() - 1);
+        self.selected = first.and_then(|name| items.iter().position(|&i| self.sessions[i].name == name)).unwrap_or(0).min(items.len().saturating_sub(1));
     }
 
     /// What a refused request said: a rename comes back as it was typed, to be mended; anything
@@ -221,9 +217,9 @@ impl Picker {
         tui::query(&self.query)
     }
 
-    /// The sessions the search finds, best first, then a new one; with no search, those
-    /// running before those ended, each as they were made.
-    fn items(&self) -> Vec<Item> {
+    /// The sessions the search finds, best first; with no search, those running before those
+    /// ended, each as they were made.
+    fn items(&self) -> Vec<usize> {
         let q = self.query_chars();
         let mut found: Vec<(i32, usize)> = self
             .sessions
@@ -237,19 +233,13 @@ impl Picker {
             .collect();
         let ended = |i: usize| self.sessions[i].ended.is_some();
         found.sort_by_key(|&(score, i)| (-score, ended(i), i));
-        found.into_iter().map(|(_, i)| Item::Session(i)).chain([Item::New]).collect()
+        found.into_iter().map(|(_, i)| i).collect()
     }
 
-    fn chosen_item(&self) -> Item {
-        let items = self.items();
-        items[self.selected.min(items.len() - 1)]
-    }
-
+    /// The session chosen; none when the search finds none.
     fn chosen_session(&self) -> Option<&SessionInfo> {
-        match self.chosen_item() {
-            Item::Session(i) => self.sessions.get(i),
-            Item::New => None,
-        }
+        let items = self.items();
+        items.get(self.selected.min(items.len().saturating_sub(1))).and_then(|&i| self.sessions.get(i))
     }
 
     pub fn chosen_name(&self) -> Option<String> {
@@ -267,19 +257,15 @@ impl Picker {
         Some(Choice::New(name))
     }
 
-    /// The chosen item taken up: here, in a new window (`Choice::Open`) or in a new pane
-    /// (`Choice::Beside`); a new session only here.
+    /// The chosen session taken up: here, in a new window (`Choice::Open`) or in a new pane
+    /// (`Choice::Beside`). When the search finds none, a new session of the name searched for,
+    /// here.
     fn take(&mut self, how: fn(String) -> Choice) -> Option<Choice> {
         self.confirm = None;
-        match self.chosen_item() {
-            Item::New => self.new_session(),
-            Item::Session(i) => {
-                let s = &self.sessions[i];
-                if s.ended.is_some() {
-                    return None;
-                }
-                Some(how(s.name.clone()))
-            }
+        match self.chosen_session().map(|s| (s.ended.is_some(), s.name.clone())) {
+            None => self.new_session(),
+            Some((true, _)) => None,
+            Some((false, name)) => Some(how(name)),
         }
     }
 
@@ -320,7 +306,7 @@ impl Picker {
 
     /// The end of session `name` asked once, as the list's key on it does.
     pub fn ask_end(&mut self, name: &str) {
-        if let Some(i) = self.items().iter().position(|i| matches!(i, Item::Session(s) if self.sessions[*s].name == name)) {
+        if let Some(i) = self.items().iter().position(|&i| self.sessions[i].name == name) {
             self.selected = i;
             (self.confirm, self.confirm_all) = (Some(name.to_owned()), false);
         }
@@ -328,7 +314,7 @@ impl Picker {
 
     /// Starts renaming a session, as the list's key on it does.
     pub fn rename(&mut self, name: &str) {
-        if let Some(i) = self.items().iter().position(|i| matches!(i, Item::Session(s) if self.sessions[*s].name == name)) {
+        if let Some(i) = self.items().iter().position(|&i| self.sessions[i].name == name) {
             self.selected = i;
         }
         self.renaming = Some((name.to_owned(), name.to_owned()));
@@ -355,6 +341,39 @@ impl Picker {
             self.settings = Some(page);
         }
         self.tab = tab;
+        self.help_top = 0;
+    }
+
+    /// The help page turned `lines` down (less than 0: up), kept within what it has.
+    pub fn scroll(&mut self, lines: f64) {
+        if self.tab != Tab::Help {
+            return;
+        }
+        self.wheel += lines;
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        self.help_top = (self.help_top as f64 + whole).clamp(0.0, self.help_most.get() as f64) as usize;
+    }
+
+    /// A key on the help page: it scrolls, and Esc or the settings' key for the sessions
+    /// leaves it.
+    fn help_key(&mut self, event: &Key, m: &Modifiers) -> Option<Choice> {
+        if self.keymap.local(Place::Settings, event.keysym, m) == Some(Local::SettingsSessions) {
+            self.show(Tab::Sessions);
+            return None;
+        }
+        let page = 10.0;
+        match event.keysym {
+            Keysym::Escape => return Some(Choice::Close),
+            Keysym::Up => self.scroll(-1.0),
+            Keysym::Down => self.scroll(1.0),
+            Keysym::Page_Up => self.scroll(-page),
+            Keysym::Page_Down | Keysym::space => self.scroll(page),
+            Keysym::Home => self.help_top = 0,
+            Keysym::End => self.help_top = self.help_most.get(),
+            _ => {}
+        }
+        None
     }
 
     fn settings_done(done: Option<settings::Done>) -> Option<Choice> {
@@ -383,7 +402,7 @@ impl Picker {
                 self.confirm = None;
                 None
             }
-            Hit::Collapse => Some(Choice::Collapse),
+            Hit::New => self.new_session(),
             Hit::Find => Some(Choice::Find),
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
         }
@@ -409,6 +428,9 @@ impl Picker {
     }
 
     pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Choice> {
+        if self.tab == Tab::Help {
+            return self.help_key(event, m);
+        }
         if self.tab == Tab::Settings
             && let Some(page) = &mut self.settings
         {
@@ -462,7 +484,7 @@ impl Picker {
             }
             return None;
         }
-        let last = self.items().len() - 1;
+        let last = self.items().len().saturating_sub(1);
         let sym = event.keysym;
         let local = self.keymap.local(Place::List, sym, m);
         // A modifier pressed on the way to the key asked again calls nothing off.
@@ -505,7 +527,7 @@ impl Picker {
             }
             // The search filled in to the best found.
             Keysym::Tab => {
-                if let Item::Session(i) = self.items()[0] {
+                if let Some(&i) = self.items().first() {
                     self.query = self.sessions[i].name.clone();
                     self.selected = 0;
                 }
@@ -521,6 +543,9 @@ impl Picker {
 
     /// Typed text (an input method's commit): into the name being edited, or the search.
     pub fn typed(&mut self, text: &str) -> Option<Choice> {
+        if self.tab == Tab::Help {
+            return None;
+        }
         if self.tab == Tab::Settings
             && let Some(page) = &mut self.settings
         {
@@ -563,7 +588,7 @@ impl Picker {
             (Some(page), Tab::Settings) => page.line().1,
             _ => 2 + width(label) + width(editing),
         };
-        let cursor = Cursor { col: at.min(cols - 2) as u16, row: 1, shape: CursorShape::Beam, visible: true, blinking: false };
+        let cursor = Cursor { col: at.min(cols - 2) as u16, row: 1, shape: CursorShape::Beam, visible: self.tab != Tab::Help, blinking: false };
         Screen {
             cols: cols as u16,
             rows: rows as u16,
@@ -585,7 +610,7 @@ impl Picker {
         (self.renaming, self.confirm, self.confirm_all, self.line_error) = (None, None, false, None);
         self.query.clear();
         let items = self.items();
-        if let Some(i) = items.iter().position(|i| matches!(i, Item::Session(s) if self.current.as_ref() == Some(&self.sessions[*s].name))) {
+        if let Some(i) = items.iter().position(|&i| self.current.as_ref() == Some(&self.sessions[i].name)) {
             self.selected = i;
         }
     }
@@ -619,7 +644,7 @@ impl Picker {
         let whole = self.wheel.trunc();
         self.wheel -= whole;
         let top = self.side_top.unwrap_or(self.side_first.get()) as f64 + whole;
-        self.side_top = Some(top.clamp(0.0, (self.items().len() - 1) as f64) as usize);
+        self.side_top = Some(top.clamp(0.0, self.items().len().saturating_sub(1) as f64) as usize);
     }
 
     /// The sidebar scrolled to keep the chosen item in sight again.
@@ -638,7 +663,8 @@ impl Picker {
                 self.take(if shift { Choice::Open } else { Choice::Attach })
             }
             Hit::Tab(Tab::Settings) => Some(Choice::Settings),
-            Hit::Collapse => Some(Choice::Collapse),
+            Hit::Tab(Tab::Help) => Some(Choice::Help),
+            Hit::New => self.new_session(),
             Hit::Find => Some(Choice::Find),
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
             _ => None,
@@ -653,10 +679,7 @@ impl Picker {
     /// The session at cell (row, col) of the sidebar, `cols` × `rows`.
     pub fn side_session_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<&SessionInfo> {
         match self.side_hit_at(row, col, cols, rows)? {
-            Hit::Item(k) => match self.items().get(k)? {
-                Item::Session(i) => self.sessions.get(*i),
-                Item::New => None,
-            },
+            Hit::Item(k) => self.sessions.get(*self.items().get(k)?),
             _ => None,
         }
     }
@@ -670,7 +693,7 @@ impl Picker {
         }
         let cursor = Cursor {
             col: (1 + width(t().search) + width(&self.query)).min(canvas.cols - 2) as u16,
-            row: 1,
+            row: SEARCH_ROW as u16,
             shape: CursorShape::Beam,
             visible: focused && self.renaming.is_none(),
             blinking: false,
@@ -691,7 +714,7 @@ impl Picker {
     }
 
     fn side(&self, cols: u16, rows: u16, focused: bool) -> Canvas<Hit> {
-        let (cols, rows) = (cols.max(8) as usize, rows.max(6) as usize);
+        let (cols, rows) = (cols.max(8) as usize, rows.max(9) as usize);
         self.side_focused.set(focused);
         let mut c = Canvas::new(cols, rows);
         let end = cols - 1;
@@ -703,120 +726,123 @@ impl Picker {
         if col + width(&count) < end {
             c.put(0, col..end, &count, DIM, Color::Background, 0);
         }
-        // At the bottom: the settings' one button always in sight, and clearing the ended
-        // sessions beside it when there are, or above it when both do not fit.
+        // At the bottom: help over the settings, always in sight, and clearing the ended
+        // sessions beside the settings when there are, or above both when it does not fit.
         let (left, right) = (1, end.saturating_sub(2).max(3));
+        let last = rows - 1;
         let settings = format!("⚙ {}", t().tab_settings.trim());
+        let help = format!("? {}", t().tab_help.trim());
         let ended = self.sessions.iter().filter(|s| s.ended.is_some()).count();
         let clear = (ended > 0).then(|| format!("✕ {} {ended}", t().clear_ended));
         let beside = clear.as_ref().is_some_and(|w| pill_width(&settings, None) + 1 + pill_width(w, None) <= right + 1 - left);
-        let bottom_rows = match &clear {
+        let (settings_right, bottom_rows) = match &clear {
             Some(words) if beside => {
                 let at = right + 1 - pill_width(words, None);
-                pill(&mut c, rows - 1, (at, right), words, None, Hit::ClearEnded);
-                pill(&mut c, rows - 1, (left, at - 2), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
-                1
+                pill(&mut c, last, (at, right), words, None, Hit::ClearEnded);
+                (at - 2, 2)
             }
             Some(words) => {
-                pill(&mut c, rows - 2, (left, right), words, None, Hit::ClearEnded);
-                pill(&mut c, rows - 1, (left, right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
-                2
+                pill(&mut c, last - 2, (left, right), words, None, Hit::ClearEnded);
+                (right, 3)
             }
-            None => {
-                pill(&mut c, rows - 1, (left, right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
-                1
-            }
+            None => (right, 2),
         };
-        if focused || !self.query.is_empty() {
-            let col = c.put(1, 1..end, t().search, ACCENT, Color::Background, flags::BOLD);
-            c.put(1, col..end, &self.query, Color::Foreground, Color::Background, 0);
-        } else {
-            let buttons = [(t().side_find, self.keys.find.as_deref(), Hit::Find), (t().side_hide, self.keys.hide.as_deref(), Hit::Collapse)];
-            pills(&mut c, 1, (left, right), &buttons);
-        }
-        c.put(2, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
+        pill(&mut c, last - 1, (left, right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
+        pill(&mut c, last, (left, settings_right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
+
+        // At the top: a new session, of the name searched for when there is one, then the
+        // search, a button until it has the keys.
         let items = self.items();
-        let selected = self.selected.min(items.len() - 1);
-        let (top, bottom) = (3, rows.saturating_sub(bottom_rows).max(4));
+        let name = self.query.trim();
+        let new = format!("+ {}", if name.is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(name) });
+        let new_key = match (focused, items.is_empty()) {
+            (true, true) => Some("⏎".to_owned()),
+            (true, false) => self.keymap.short_of_local(Local::ListNew),
+            (false, _) => self.keys.new.clone(),
+        };
+        pill(&mut c, NEW_ROW, (left, right), &fit(&new, right.saturating_sub(left + 1)), new_key.as_deref(), Hit::New);
+        if focused || !self.query.is_empty() {
+            let col = c.put(SEARCH_ROW, 1..end, t().search, ACCENT, Color::Background, flags::BOLD);
+            c.put(SEARCH_ROW, col..end, &self.query, Color::Foreground, Color::Background, 0);
+        } else {
+            pill(&mut c, SEARCH_ROW, (left, right), t().side_find, self.keys.find.as_deref(), Hit::Find);
+        }
+        c.put(SEARCH_ROW + 1, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
+        let selected = self.selected.min(items.len().saturating_sub(1));
+        let (top, bottom) = (SEARCH_ROW + 2, rows.saturating_sub(bottom_rows).max(SEARCH_ROW + 3));
         let room = ((bottom - top) / 2).max(1);
+        if items.is_empty() {
+            c.put(top, 1..end, t().find_none.trim(), DIM, Color::Background, 0);
+        }
         let first = match self.side_top {
             Some(t) => t.min(items.len().saturating_sub(room)),
             None => selected.saturating_sub(room - 1),
         };
         self.side_first.set(first);
-        for (k, &item) in items.iter().enumerate().skip(first).take(room) {
+        for (k, &i) in items.iter().enumerate().skip(first).take(room) {
             let r = top + 2 * (k - first);
             let chosen = focused && k == selected;
             let bg = if chosen { SURFACE } else { Color::Background };
             c.fill(r, 0..end, bg);
             c.fill(r + 1, 0..end, bg);
-            match item {
-                Item::Session(i) => {
-                    let s = &self.sessions[i];
-                    let here = self.current.as_ref() == Some(&s.name);
-                    let beside = !here && self.shown.contains(&s.name);
-                    if here || beside {
-                        let colour = if here { ACCENT } else { DIM };
-                        c.put(r, 0..end, "▌", colour, bg, 0);
-                        c.put(r + 1, 0..end, "▌", colour, bg, 0);
-                    }
-                    let (dot, colour) = match (s.ended, here || beside, s.attached) {
-                        (Some(_), ..) => ("✕", RED),
-                        (None, true, _) => ("●", GREEN),
-                        (None, false, 0) => ("○", Color::Foreground),
-                        (None, false, _) => ("●", YELLOW),
-                    };
-                    c.put(r, 1..end, dot, colour, bg, 0);
-                    let when = ago(s.active_ms);
-                    // A bell, else output not seen, before the time.
-                    let mark = match (s.bell || self.alerted.contains(&s.name), s.unseen && !here && !beside) {
-                        (true, _) => Some(("!", YELLOW)),
-                        (false, true) => Some(("•", ACCENT)),
-                        _ => None,
-                    };
-                    let name_end = end.saturating_sub(width(&when) + 2 + if mark.is_some() { 2 } else { 0 }).max(4);
-                    if let Some((m, colour)) = mark
-                        && name_end + 2 + width(&when) < end
-                    {
-                        c.put(r, end - 3 - width(&when)..end, m, colour, bg, flags::BOLD);
-                    }
-                    let fg = match (s.ended.is_some(), here || chosen) {
-                        (true, _) => DIM,
-                        (false, true) => ACCENT,
-                        (false, false) => Color::Foreground,
-                    };
-                    c.put(r, 3..name_end, &fit(&s.name, name_end.saturating_sub(3)), fg, bg, if here || chosen { flags::BOLD } else { 0 });
-                    if name_end + 1 + width(&when) <= end {
-                        c.put(r, end - 1 - width(&when)..end, &when, DIM, bg, 0);
-                    }
-                    let mut col = 3;
-                    let doing = crate::status::shown(s);
-                    if let Some((state, mark)) = doing {
-                        let colour = match state {
-                            Activity::Waiting => YELLOW,
-                            Activity::Done => GREEN,
-                            Activity::Error => RED,
-                            Activity::Busy | Activity::Idle => ACCENT,
-                        };
-                        col = c.put(r + 1, col..end, mark, colour, bg, flags::BOLD) + 1;
-                    }
-                    if let Some(p) = s.progress {
-                        let colour = match p.kind {
-                            subline_terminal_proto::ProgressKind::Error => RED,
-                            subline_terminal_proto::ProgressKind::Paused => YELLOW,
-                            _ => ACCENT,
-                        };
-                        col = c.put(r + 1, col..end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
-                    }
-                    let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
-                    c.put(r + 1, col..end, &fit_title(note.unwrap_or(&s.title), end.saturating_sub(col + 1)), DIM, bg, 0);
-                }
-                Item::New => {
-                    let words = if self.query.trim().is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(self.query.trim()) };
-                    c.put(r, 1..end, "＋", ACCENT, bg, 0);
-                    c.put(r, 3..end, &fit(&words, end.saturating_sub(4)), if chosen { ACCENT } else { DIM }, bg, 0);
-                }
+            let s = &self.sessions[i];
+            let here = self.current.as_ref() == Some(&s.name);
+            let beside = !here && self.shown.contains(&s.name);
+            if here || beside {
+                let colour = if here { ACCENT } else { DIM };
+                c.put(r, 0..end, "▌", colour, bg, 0);
+                c.put(r + 1, 0..end, "▌", colour, bg, 0);
             }
+            let (dot, colour) = match (s.ended, here || beside, s.attached) {
+                (Some(_), ..) => ("✕", RED),
+                (None, true, _) => ("●", GREEN),
+                (None, false, 0) => ("○", Color::Foreground),
+                (None, false, _) => ("●", YELLOW),
+            };
+            c.put(r, 1..end, dot, colour, bg, 0);
+            let when = ago(s.active_ms);
+            // A bell, else output not seen, before the time.
+            let mark = match (s.bell || self.alerted.contains(&s.name), s.unseen && !here && !beside) {
+                (true, _) => Some(("!", YELLOW)),
+                (false, true) => Some(("•", ACCENT)),
+                _ => None,
+            };
+            let name_end = end.saturating_sub(width(&when) + 2 + if mark.is_some() { 2 } else { 0 }).max(4);
+            if let Some((m, colour)) = mark
+                && name_end + 2 + width(&when) < end
+            {
+                c.put(r, end - 3 - width(&when)..end, m, colour, bg, flags::BOLD);
+            }
+            let fg = match (s.ended.is_some(), here || chosen) {
+                (true, _) => DIM,
+                (false, true) => ACCENT,
+                (false, false) => Color::Foreground,
+            };
+            c.put(r, 3..name_end, &fit(&s.name, name_end.saturating_sub(3)), fg, bg, if here || chosen { flags::BOLD } else { 0 });
+            if name_end + 1 + width(&when) <= end {
+                c.put(r, end - 1 - width(&when)..end, &when, DIM, bg, 0);
+            }
+            let mut col = 3;
+            let doing = crate::status::shown(s);
+            if let Some((state, mark)) = doing {
+                let colour = match state {
+                    Activity::Waiting => YELLOW,
+                    Activity::Done => GREEN,
+                    Activity::Error => RED,
+                    Activity::Busy | Activity::Idle => ACCENT,
+                };
+                col = c.put(r + 1, col..end, mark, colour, bg, flags::BOLD) + 1;
+            }
+            if let Some(p) = s.progress {
+                let colour = match p.kind {
+                    subline_terminal_proto::ProgressKind::Error => RED,
+                    subline_terminal_proto::ProgressKind::Paused => YELLOW,
+                    _ => ACCENT,
+                };
+                col = c.put(r + 1, col..end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
+            }
+            let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
+            c.put(r + 1, col..end, &fit_title(note.unwrap_or(&s.title), end.saturating_sub(col + 1)), DIM, bg, 0);
             c.hit(r, 0..end, Hit::Item(k));
             c.hit(r + 1, 0..end, Hit::Item(k));
         }
@@ -860,7 +886,7 @@ impl Picker {
         c.put(0, 0..cols, &format!("╭{}╮", line(cols - 2)), DIM, Color::Background, 0);
         // The pages as tabs on the frame's top.
         let mut col = 2;
-        for (tab, name) in [(Tab::Sessions, t().tab_sessions), (Tab::Settings, t().tab_settings)] {
+        for (tab, name) in [(Tab::Sessions, t().tab_sessions), (Tab::Settings, t().tab_settings), (Tab::Help, t().tab_help)] {
             let start = col;
             col = if tab == self.tab {
                 c.put(0, col..cols, name, Color::Background, ACCENT, flags::BOLD)
@@ -878,9 +904,16 @@ impl Picker {
         if let Some(page) = self.settings.as_ref().filter(|_| self.tab == Tab::Settings) {
             page.draw(&mut c, 3);
         }
+        if self.tab == Tab::Help {
+            self.help_most.set(crate::help::draw(&mut c, &self.keymap, self.help_top));
+        }
         c
     }
 }
+
+/// The sidebar's rows under its title: the new session's button, then the search.
+const NEW_ROW: usize = 1;
+const SEARCH_ROW: usize = 2;
 
 /// A pill button's cells: its round ends, its words and its key a cell apart.
 fn pill_width(words: &str, key: Option<&str>) -> usize {
@@ -902,21 +935,6 @@ fn pill(c: &mut Canvas<Hit>, row: usize, (left, right): (usize, usize), words: &
         c.put(row, right - width(key)..right, key, DIM, SURFACE, 0);
     }
     c.hit(row, left..right + 1, what);
-}
-
-/// Pills side by side on `row` within `left..=right`, each as wide as it needs: their keys go
-/// first when they do not all fit, then the last ones.
-fn pills(c: &mut Canvas<Hit>, row: usize, (left, right): (usize, usize), buttons: &[(&str, Option<&str>, Hit)]) {
-    let room = right + 1 - left;
-    let fits = |n: usize, keys: bool| buttons[..n].iter().map(|(w, k, _)| pill_width(w, k.filter(|_| keys))).sum::<usize>() + n.saturating_sub(1) <= room;
-    let Some((n, keys)) = (1..=buttons.len()).rev().flat_map(|n| [(n, true), (n, false)]).find(|&(n, keys)| fits(n, keys)) else { return };
-    let mut at = left;
-    for (words, key, what) in &buttons[..n] {
-        let key = key.filter(|_| keys);
-        let w = pill_width(words, key);
-        pill(c, row, (at, at + w - 1), words, key, *what);
-        at += w + 1;
-    }
 }
 
 #[cfg(test)]
@@ -1061,25 +1079,71 @@ mod tests {
     }
 
     #[test]
-    fn the_sidebars_hint_has_the_keymaps_keys_and_the_count_follows_the_title() {
+    fn the_sidebars_buttons_have_the_keymaps_keys_and_the_count_follows_the_title() {
         let mut p = picker();
         let mut keymap = crate::bindings::Keymap::default();
-        keymap.set(crate::bindings::Action::Sidebar, vec![]);
+        keymap.set(crate::bindings::Action::NewSession, vec![]);
         p.set_keymap(&keymap);
         let lines = p.side_screen(30, 20, false).text();
         assert!(lines[0].starts_with(" 세션 · 3"), "{:?}", lines[0]);
+        let button = |row: usize| lines[row].trim_end().trim_end_matches('│').trim().to_owned();
+        assert_eq!(button(1).trim_matches(['\u{e0b6}', '\u{e0b4}']).trim(), "+ 새 세션", "the unbound one without a key");
         let key = if cfg!(target_os = "macos") { "⌘L" } else { "^⇧L" };
-        let pills = format!("\u{e0b6}찾기 {key}\u{e0b4} \u{e0b6}숨기기\u{e0b4}");
-        assert_eq!(lines[1].trim_end().trim_end_matches('│').trim(), pills, "buttons, the unbound one without a key");
-        assert_eq!(p.side_tap(1, 2, 30, 20, false), Some(Choice::Find));
-        let hide = width(&lines[1][..lines[1].find("숨기기").unwrap()]);
-        assert_eq!(p.side_tap(1, hide, 30, 20, false), Some(Choice::Collapse));
-        let narrow = p.side_screen(20, 20, false).text();
-        assert_eq!(narrow[1].trim_end_matches(['│', ' ']).trim(), "\u{e0b6}찾기\u{e0b4} \u{e0b6}숨기기\u{e0b4}", "narrow: the keys go first");
-        let narrower = p.side_screen(10, 20, false).text();
-        assert_eq!(narrower[1].trim_end_matches(['│', ' ']).trim(), "\u{e0b6}찾기\u{e0b4}", "then Hide");
+        assert!(button(2).starts_with("\u{e0b6}찾기 ") && button(2).ends_with(&format!("{key}\u{e0b4}")), "{:?}", lines[2]);
+        assert!(!lines.join("\n").contains("숨기기"), "the topbar's button hides the sidebar");
+        assert_eq!(p.side_tap(1, 2, 30, 20, false), Some(Choice::New(None)));
+        assert_eq!(p.side_tap(2, 2, 30, 20, false), Some(Choice::Find));
+        assert_eq!(p.side_tap(2, 27, 30, 20, false), Some(Choice::Find), "the whole row is the button");
+        let narrow = p.side_screen(10, 20, false).text();
+        assert!(narrow[2].contains("찾기") && !narrow[2].contains(key), "narrow: the key goes: {:?}", narrow[2]);
         p.side_screen(30, 20, true);
-        assert_ne!(p.side_tap(1, 2, 30, 20, false), Some(Choice::Find), "with the keys the line is the search's");
+        assert_ne!(p.side_tap(2, 2, 30, 20, false), Some(Choice::Find), "with the keys the line is the search's");
+    }
+
+    #[test]
+    fn the_new_sessions_button_takes_the_name_searched_for_and_says_the_key_that_does_it() {
+        let mut p = picker();
+        assert!(side(&p)[1].contains("+ 새 세션") && side(&p)[1].contains("^N"), "with the keys, the list's key: {:?}", side(&p)[1]);
+        typing(&mut p, "bu");
+        assert!(side(&p)[1].contains("+ 새 세션 \"bu\""), "{:?}", side(&p)[1]);
+        assert_eq!(p.side_tap(1, 3, 30, 20, false), Some(Choice::New(Some("bu".into()))));
+        typing(&mut p, "z");
+        let lines = side(&p);
+        assert!(lines[1].contains('⏎'), "nothing found: Enter starts it: {:?}", lines[1]);
+        assert!(lines[4].contains("없음"), "{:?}", lines[4]);
+        assert_eq!(p.side_session_at(4, 2, 30, 20), None);
+        assert_eq!(key(&mut p, Keysym::Down, None, false, false), None, "nothing to choose");
+        assert_eq!(key(&mut p, Keysym::Tab, Some("\t"), false, false), None, "nor to fill in");
+        assert_eq!(p.query(), "buz");
+        p.scroll_side(3.0);
+        side(&p);
+    }
+
+    #[test]
+    fn the_help_page_scrolls_and_esc_leaves_it() {
+        let mut p = picker();
+        let (row, col) = find(&p, "? 도움말");
+        assert_eq!(row, 18, "over the settings");
+        assert_eq!(p.side_tap(row, col, 30, 20, false), Some(Choice::Help));
+        p.show(Tab::Help);
+        let page = p.screen(80, 12);
+        assert!(page.text()[0].contains(" 도움말 ") && !page.cursor.visible, "{:?}", page.text()[0]);
+        let first = page.text()[3].clone();
+        typing(&mut p, "x");
+        assert_eq!(p.typed("y"), None);
+        assert_eq!(p.query(), "", "nothing is typed into it");
+        key(&mut p, Keysym::Down, None, false, false);
+        assert_ne!(p.screen(80, 12).text()[3], first, "a row down");
+        key(&mut p, Keysym::End, None, false, false);
+        p.scroll(500.0);
+        let end = p.screen(80, 12).text();
+        p.scroll(-1.0);
+        assert_ne!(p.screen(80, 12).text(), end, "held at the end, a row back from it");
+        key(&mut p, Keysym::Home, None, false, false);
+        assert_eq!(p.screen(80, 12).text()[3], first);
+        assert_eq!(key(&mut p, Keysym::Escape, None, false, false), Some(Choice::Close));
+        assert_eq!(key(&mut p, Keysym::Tab, Some("\t"), true, false), None);
+        assert_eq!(p.tab, Tab::Sessions, "the settings' key for the sessions");
     }
 
     #[test]
@@ -1097,8 +1161,7 @@ mod tests {
         assert!(!side(&p)[19].contains("^⇧,"), "no key, none shown");
         p.keys.settings = Some("^⇧,".into());
         assert!(side(&p)[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "{:?}", side(&p)[19]);
-        assert!(side(&p)[2].ends_with("─┤"), "the line under the search meets the edge");
-        assert!(!side(&p)[0].contains('«'), "no collapse button of its own: Hide is");
+        assert!(side(&p)[3].ends_with("─┤"), "the line under the search meets the edge");
     }
 
     #[test]
@@ -1111,9 +1174,9 @@ mod tests {
         assert_eq!(p.side_tap(19, at, 50, 20, false), Some(Choice::KillAll(vec!["old".into()])));
         assert_eq!(p.side_tap(19, 2, 50, 20, false), Some(Choice::Settings));
         let narrow = side(&p);
-        assert!(narrow[18].contains("✕ 끝난 세션 정리 1") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
+        assert!(narrow[17].contains("✕ 끝난 세션 정리 1") && narrow[18].contains("? 도움말") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
         assert!(narrow[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "the settings keep their key: {:?}", narrow[19]);
-        assert_eq!(p.side_tap(18, 3, 30, 20, false), Some(Choice::KillAll(vec!["old".into()])));
+        assert_eq!(p.side_tap(17, 3, 30, 20, false), Some(Choice::KillAll(vec!["old".into()])));
         p.set_sessions(vec![session("main", 1, None)]);
         let none = side(&p);
         assert!(!none.join("\n").contains('✕'), "none ended, no button: {none:#?}");
@@ -1169,7 +1232,7 @@ mod tests {
         assert_eq!(p.side_session_at(row, col, 30, 20).map(|s| s.name.as_str()), Some("build"));
         assert_eq!(p.side_session_at(row + 1, col, 30, 20).map(|s| s.name.as_str()), Some("build"), "its second row too");
         let (row, col) = find(&p, "새 세션");
-        assert_eq!(p.side_session_at(row, col, 30, 20), None, "a new one is no session");
+        assert_eq!(p.side_session_at(row, col, 30, 20), None, "the button is no session");
         assert_eq!(p.side_session_at(0, 1, 30, 20), None);
     }
 
@@ -1192,15 +1255,7 @@ mod tests {
     fn fuzzy_finds_letters_apart_best_first_and_running_before_ended() {
         let mut p = Picker::default();
         p.set_sessions(vec![session("x-old", 0, Some(None)), session("claude-work", 0, None), session("cargo-build", 0, None), session("misc", 0, None)]);
-        let names = |p: &Picker| {
-            p.items()
-                .iter()
-                .filter_map(|i| match i {
-                    Item::Session(s) => Some(p.sessions[*s].name.clone()),
-                    Item::New => None,
-                })
-                .collect::<Vec<_>>()
-        };
+        let names = |p: &Picker| p.items().iter().map(|&i| p.sessions[i].name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&p), ["claude-work", "cargo-build", "misc", "x-old"], "running first, as made");
         assert_eq!(p.running(), ["claude-work", "cargo-build", "misc"]);
         typing(&mut p, "cw");
@@ -1262,7 +1317,7 @@ mod tests {
         // A new session of a name taken is refused beside the search, which stays.
         typing(&mut p, "old");
         assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), None);
-        assert!(side(&p)[1].contains("찾기 › old"));
+        assert!(side(&p)[2].contains("찾기 › old"));
         assert!(matches!(p.say(), Say::Alarm(a) if a.starts_with("⚠")));
     }
 }

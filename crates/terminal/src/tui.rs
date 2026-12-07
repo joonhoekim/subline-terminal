@@ -63,6 +63,45 @@ pub fn fit_title(text: &str, w: usize) -> String {
     if text.contains('/') { fit_end(text, w) } else { fit(text, w) }
 }
 
+/// `text` in lines of at most `w` cells, broken at spaces; a word longer than a line (text
+/// written without spaces) is broken where the line ends.
+pub fn wrap(text: &str, w: usize) -> Vec<String> {
+    let w = w.max(2);
+    let mut out = vec![String::new()];
+    for word in text.split(' ') {
+        let line = out.last_mut().expect("a line");
+        if !line.is_empty() && width(line) + 1 + width(word) <= w {
+            line.push(' ');
+            line.push_str(word);
+            continue;
+        }
+        if !line.is_empty() {
+            out.push(String::new());
+        }
+        for c in word.chars() {
+            let line = out.last_mut().expect("a line");
+            if width(line) + c.width().unwrap_or(0) > w {
+                out.push(c.to_string());
+            } else {
+                line.push(c);
+            }
+        }
+    }
+    out
+}
+
+/// How many of a list are out of sight above row `top` and below `bottom`, at the right of
+/// the list's column ending at `end`.
+pub fn more_marks<H: Copy>(c: &mut Canvas<H>, (top, bottom): (usize, usize), end: usize, above: usize, below: usize) {
+    let mut mark = |row: usize, more: String| c.put(row, end.saturating_sub(width(&more) + 1)..end, &more, DIM, Color::Background, 0);
+    if above > 0 {
+        mark(top - 1, format!(" ↑ +{above} "));
+    }
+    if below > 0 {
+        mark(bottom, format!(" ↓ +{below} "));
+    }
+}
+
 /// What is typed into a search line as [`fuzzy`] takes it: trimmed, in small letters.
 pub fn query(typed: &str) -> Vec<char> {
     typed.trim().chars().flat_map(char::to_lowercase).collect()
@@ -357,4 +396,12 @@ impl<H: Copy> Canvas<H> {
         }
         row + 1
     }
+}
+
+#[cfg(test)]
+#[test]
+fn text_wraps_at_spaces_and_a_word_longer_than_a_line_where_the_line_ends() {
+    assert_eq!(wrap("one two three", 7), ["one two", "three"]);
+    assert_eq!(wrap("a 가나다라마 b", 6), ["a", "가나다", "라마 b"]);
+    assert_eq!(wrap("", 5), [""]);
 }
