@@ -183,6 +183,14 @@ pub enum Request {
         id: u64,
         act: Act,
     },
+    /// The last lines of what the program in session `id` has to show, as it says them itself
+    /// (one whose screen does not end in them: an agent's answer above its input box), or none
+    /// to leave them to its screen again; the session forgets them once another program comes
+    /// in front.
+    Say {
+        id: u64,
+        lines: Vec<String>,
+    },
 }
 
 /// What [`Request::OfSession`] does to a session.
@@ -472,7 +480,14 @@ pub struct SessionInfo {
     /// The session (its id) whose program asked for it to be shown beside it
     /// ([`Request::ShowBeside`]), while that one is in the list.
     pub beside: Option<u64>,
+    /// The last lines of what it shows, up to [`TAIL_LINES`] with anything on them: as its
+    /// program said them ([`Request::Say`]), else the end of the newest command's output, else
+    /// of its screen.
+    pub tail: Vec<String>,
 }
+
+/// How many lines [`SessionInfo::tail`] has at most.
+pub const TAIL_LINES: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {

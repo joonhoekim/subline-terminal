@@ -270,12 +270,7 @@ impl View {
         let info = self.shown_info();
         let pane = self.pane();
         let name = if pane.name.is_empty() { self.window_title.clone() } else { pane.name.clone() };
-        let home = std::env::var("HOME").unwrap_or_default();
-        let cwd = info.and_then(|i| i.cwd.clone()).map(|c| match c.strip_prefix(&home) {
-            Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
-            _ => c,
-        });
-        let cwd = cwd.map(|c| last_folders(&c, self.shared.config.topbar_folders));
+        let cwd = info.and_then(|i| i.cwd.as_deref()).map(|c| last_folders(&tui::tilde(c), self.shared.config.topbar_folders));
         let progress = info.and_then(|i| i.progress);
         let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::status::progress_text)) {
             (Some(program), Some(far)) => Some(format!("{program} {far}")),

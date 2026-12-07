@@ -91,6 +91,29 @@ pub fn prompts<T>(term: &Term<T>, joined: bool) -> Vec<usize> {
     (0..units.len()).filter(|&up| marked(units[units.len() - 1 - up])).collect()
 }
 
+/// How far up from the bottom [`tail`] looks for prompts, and the characters it keeps of a line.
+const NEAR: usize = 400;
+const TAIL_CHARS: usize = 200;
+
+/// The last `most` lines with a letter or a digit on them of what the terminal shows: of the
+/// output of the newest command that wrote any, when the shell marked a prompt near the
+/// bottom (the prompt waiting under it is not what the session last showed); else of the screen.
+pub fn tail<T>(term: &Term<T>, most: usize) -> Vec<String> {
+    let cols = term.grid().columns();
+    let prompt = |up: usize| (0..cols).any(|c| term.grid()[line(term, up)][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some_and(|m| !m.typed)));
+    let prompts: Vec<usize> = (0..lines(term).min(NEAR)).filter(|&up| prompt(up)).collect();
+    let text = if prompts.is_empty() {
+        (0..term.grid().screen_lines()).rev().map(|up| row_text(term, up)).collect::<Vec<_>>().join("\n")
+    } else {
+        (0..prompts.len()).map(|i| output_after(term, &prompts, i)).find(|t| !t.trim().is_empty()).unwrap_or_default()
+    };
+    // Columns of words apart become words a space apart: a list shows them in less room.
+    let said = text.lines().rev().filter(|l| l.chars().any(char::is_alphanumeric)).map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
+    let mut last: Vec<String> = said.take(most).map(|l| l.chars().take(TAIL_CHARS).collect()).collect();
+    last.reverse();
+    last
+}
+
 /// The newest prompt's mark: whether its shell draws it again on the terminal's key; none when
 /// no prompt was marked.
 pub fn newest_prompt<T>(term: &Term<T>) -> Option<bool> {
@@ -349,6 +372,18 @@ mod tests {
         let wide = "\x1b]133;A\x07\r\nrepo\r\n~/abcdefghij> \x1b]133;B\x07";
         let t = term(format!("{wide}ls\r\n\x1b]133;C\x07\x1b]133;D;0\x07{wide}").as_bytes());
         assert_eq!(history(&t, false)[0].text, "ls");
+    }
+
+    #[test]
+    fn the_tail_is_the_end_of_the_newest_output_not_the_prompt_under_it_and_of_the_screen_without_prompts() {
+        let t = term(format!("{P}ls\r\none\r\n\r\n--\r\ntwo\r\n{P}true\r\n{P}").as_bytes());
+        assert_eq!(tail(&t, 4), ["one", "two"], "true wrote nothing, and rules and blanks are left out");
+        assert_eq!(tail(&t, 1), ["two"]);
+        let t = term(format!("{P}make\r\na\r\n  b   c\r\n").as_bytes());
+        assert_eq!(tail(&t, 4), ["a", "b c"], "a command still running; the space between words is one");
+        let t = term(b"x\r\ny\r\nz");
+        assert_eq!(tail(&t, 2), ["y", "z"], "no prompt marked: the screen");
+        assert_eq!(tail(&term(P.as_bytes()), 4), Vec::<String>::new());
     }
 
     #[test]

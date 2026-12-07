@@ -78,6 +78,8 @@ pub(crate) struct Daemon {
     build: String,
     /// When the sessions were last sent to the subscribers, milliseconds since the Unix epoch.
     pushed_ms: u64,
+    /// A session's last lines changed since: the sessions are to be sent again.
+    stale: bool,
     /// The install to become, and the client that asked: done where the events are read, so
     /// that what the readers tell as they stop is taken in before.
     #[cfg(unix)]
@@ -101,6 +103,7 @@ impl Daemon {
             listener,
             build,
             pushed_ms: 0,
+            stale: false,
             #[cfg(unix)]
             upgrade_to: None,
             ending: Vec::new(),
@@ -142,6 +145,25 @@ impl Daemon {
         for client in shown {
             self.show(client);
         }
+        for s in self.sessions.iter_mut().filter(|s| changed.contains(&s.id)) {
+            self.stale |= s.look_at_tail() && s.said.is_none();
+        }
+    }
+
+    /// The sessions sent again when their last lines changed since, a second after they were
+    /// last sent at the soonest (output that goes on changes them with every line): how long
+    /// until then, when that is not yet.
+    pub(crate) fn list_due(&mut self) -> Option<std::time::Duration> {
+        const APART: u64 = 1000;
+        if !self.stale {
+            return None;
+        }
+        let since = now_ms().saturating_sub(self.pushed_ms);
+        if since < APART {
+            return Some(std::time::Duration::from_millis(APART - since));
+        }
+        self.list_changed();
+        None
     }
 
     fn session(&self, id: u64) -> Option<&Session> {
@@ -370,6 +392,7 @@ impl Daemon {
             session.bell = extra.as_ref().is_some_and(|e| e.bell);
             session.status = saved.statuses.iter().find(|a| a.id == v.id).map(|a| (a.status.clone(), a.group));
             session.beside = saved.beside.iter().find(|(id, _)| *id == v.id).map(|(_, of)| *of);
+            session.look_at_tail();
             if v.fd >= 0 && v.ended.is_none() && pty::reaped(v.pid) {
                 session.ended = Some(None);
                 // Safety: the fd was kept open across the exec for this session alone.
@@ -481,6 +504,7 @@ impl Daemon {
     /// The sessions to the clients that subscribed.
     fn list_changed(&mut self) {
         self.pushed_ms = now_ms();
+        self.stale = false;
         let list = self.list();
         for c in self.clients.values().filter(|c| c.subscribed) {
             let _ = c.out.send(Notice::Sessions(list.clone()));

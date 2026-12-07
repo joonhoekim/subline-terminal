@@ -95,6 +95,8 @@ pub struct Picker {
     side_focused: std::cell::Cell<bool>,
     /// The keys the sidebar shows, as the keymap has them.
     pub keys: SideKeys,
+    /// How many of a session's last lines the sidebar shows under it.
+    pub preview: usize,
     /// The list's and the settings' own keys.
     keymap: Keymap,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
@@ -638,9 +640,14 @@ impl Picker {
         round.filter_map(|s| wants(s).map(|rank| (rank, s))).min_by_key(|(rank, _)| *rank).map(|(_, s)| s.name.clone())
     }
 
-    /// The sidebar turned `lines` down (less than 0: up) by the wheel, two rows an item.
+    /// The rows a session takes in the sidebar: its name, what it is doing, its last lines.
+    fn item_rows(&self) -> usize {
+        2 + self.preview
+    }
+
+    /// The sidebar turned `lines` down (less than 0: up) by the wheel.
     pub fn scroll_side(&mut self, lines: f64) {
-        self.wheel += lines / 2.0;
+        self.wheel += lines / self.item_rows() as f64;
         let whole = self.wheel.trunc();
         self.wheel -= whole;
         let top = self.side_top.unwrap_or(self.side_first.get()) as f64 + whole;
@@ -770,7 +777,8 @@ impl Picker {
         c.put(SEARCH_ROW + 1, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
         let selected = self.selected.min(items.len().saturating_sub(1));
         let (top, bottom) = (SEARCH_ROW + 2, rows.saturating_sub(bottom_rows).max(SEARCH_ROW + 3));
-        let room = ((bottom - top) / 2).max(1);
+        let each = self.item_rows();
+        let room = ((bottom - top) / each).max(1);
         if items.is_empty() {
             c.put(top, 1..end, t().find_none.trim(), DIM, Color::Background, 0);
         }
@@ -780,18 +788,21 @@ impl Picker {
         };
         self.side_first.set(first);
         for (k, &i) in items.iter().enumerate().skip(first).take(room) {
-            let r = top + 2 * (k - first);
+            let r = top + each * (k - first);
             let chosen = focused && k == selected;
             let bg = if chosen { SURFACE } else { Color::Background };
-            c.fill(r, 0..end, bg);
-            c.fill(r + 1, 0..end, bg);
+            for row in r..r + each {
+                c.fill(row, 0..end, bg);
+                c.hit(row, 0..end, Hit::Item(k));
+            }
             let s = &self.sessions[i];
             let here = self.current.as_ref() == Some(&s.name);
             let beside = !here && self.shown.contains(&s.name);
             if here || beside {
                 let colour = if here { ACCENT } else { DIM };
-                c.put(r, 0..end, "▌", colour, bg, 0);
-                c.put(r + 1, 0..end, "▌", colour, bg, 0);
+                for row in r..r + each {
+                    c.put(row, 0..end, "▌", colour, bg, 0);
+                }
             }
             let (dot, colour) = match (s.ended, here || beside, s.attached) {
                 (Some(_), ..) => ("✕", RED),
@@ -818,7 +829,10 @@ impl Picker {
                 (false, true) => ACCENT,
                 (false, false) => Color::Foreground,
             };
-            c.put(r, 3..name_end, &fit(&s.name, name_end.saturating_sub(3)), fg, bg, if here || chosen { flags::BOLD } else { 0 });
+            // A name the daemon gave (a number) says nothing: the title in its place.
+            let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
+            let called = if numbered { fit_title(&s.title, name_end.saturating_sub(3)) } else { fit(&s.name, name_end.saturating_sub(3)) };
+            c.put(r, 3..name_end, &called, fg, bg, if here || chosen { flags::BOLD } else { 0 });
             if name_end + 1 + width(&when) <= end {
                 c.put(r, end - 1 - width(&when)..end, &when, DIM, bg, 0);
             }
@@ -842,9 +856,15 @@ impl Picker {
                 col = c.put(r + 1, col..end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
             }
             let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
-            c.put(r + 1, col..end, &fit_title(note.unwrap_or(&s.title), end.saturating_sub(col + 1)), DIM, bg, 0);
-            c.hit(r, 0..end, Hit::Item(k));
-            c.hit(r + 1, 0..end, Hit::Item(k));
+            // Under a title in the name's place, or with no title, the folder.
+            let folder = s.cwd.as_deref().map(tui::tilde).unwrap_or_default();
+            let about = note.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
+            c.put(r + 1, col..end, &fit_title(about, end.saturating_sub(col + 1)), DIM, bg, 0);
+            let last = &s.tail[s.tail.len().saturating_sub(self.preview)..];
+            for (n, line) in last.iter().enumerate() {
+                c.put(r + 2 + n, 2..end, "▏", DIM, bg, 0);
+                c.put(r + 2 + n, 3..end, &fit(line, end.saturating_sub(4)), DIM, bg, 0);
+            }
         }
         c
     }
@@ -958,6 +978,7 @@ mod tests {
             notified_ms: 0,
             progress: None,
             beside: None,
+            tail: Vec::new(),
         }
     }
 
@@ -1117,6 +1138,29 @@ mod tests {
         assert_eq!(p.query(), "buz");
         p.scroll_side(3.0);
         side(&p);
+    }
+
+    #[test]
+    fn a_session_shows_its_last_lines_under_it_and_its_title_for_a_name_that_is_a_number() {
+        let mut p = picker();
+        let build = SessionInfo { tail: vec!["a".into(), "Compiling x".into(), "Finished dev".into()], ..session("build", 0, None) };
+        let three = SessionInfo { cwd: Some("/srv/www".into()), ..session("3", 0, None) };
+        let bare = SessionInfo { title: String::new(), ..session("4", 0, None) };
+        p.set_sessions(vec![session("main", 1, None), build, three, bare]);
+        let (row, _) = find(&p, "build");
+        assert!(side(&p)[row + 2].contains("○ 3"), "no lines asked for, two rows each: {:#?}", side(&p));
+        p.preview = 2;
+        let lines = side(&p);
+        let (row, col) = find(&p, "build");
+        assert!(lines[row + 2].contains("▏Compiling x") && lines[row + 3].contains("▏Finished dev"), "the last two: {lines:#?}");
+        assert_eq!(p.side_session_at(row + 3, col, 30, 20).map(|s| s.name.as_str()), Some("build"), "its rows are the session's");
+        assert_eq!(p.side_tap(row + 3, col, 30, 20, false), Some(Choice::Attach("build".into())));
+        let (row, _) = find(&p, "3's title");
+        assert!(lines[row].contains("○ 3's title") && lines[row + 1].contains("/srv/www"), "the title, and the folder under it: {lines:#?}");
+        let tall = p.side_screen(30, 30, true).text();
+        assert!(tall[row + 4].contains("○ 4"), "no title to show: the number: {tall:#?}");
+        typing(&mut p, "3");
+        assert_eq!(p.chosen_name().as_deref(), Some("3"), "found by the number all the same");
     }
 
     #[test]

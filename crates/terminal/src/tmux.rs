@@ -777,6 +777,7 @@ mod tests {
             notified_ms: 0,
             progress: None,
             beside,
+            tail: Vec::new(),
         }
     }
 

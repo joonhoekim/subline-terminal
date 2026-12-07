@@ -376,6 +376,7 @@ impl View {
         let expanded = config.sidebar;
         let mut list = picker::Picker::default();
         list.set_keymap(&config.keys);
+        list.preview = config.preview_lines;
         let mut shared = Shared {
             fonts: Fonts::new(config.font.as_deref(), font_size, config.line_height),
             palette: config.palette.clone(),

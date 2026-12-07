@@ -409,6 +409,7 @@ fn info(name: &str) -> proto::SessionInfo {
         notified_ms: 0,
         progress: None,
         beside: None,
+        tail: Vec::new(),
     }
 }
 

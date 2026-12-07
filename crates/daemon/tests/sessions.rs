@@ -1105,6 +1105,26 @@ fn what_a_program_says_it_is_doing_is_the_sessions_status() {
 }
 
 #[test]
+fn the_list_has_a_sessions_last_lines_and_what_its_program_says_they_are() {
+    let daemon = Daemon::start("tail");
+    let mut a = attached(&daemon, "a");
+    let mut b = daemon.client();
+    b.send(Request::Subscribe);
+    a.send(Request::Input(printf(&daemon, "one\\ntwo\\n")));
+    // Told to the subscribers though nothing else about the session changed.
+    let shown = |n: &Notice| matches!(n, Notice::Sessions(s) if s[0].tail.iter().any(|l| l == "two")).then_some(());
+    b.until("the end of its output", shown);
+    let mut c = daemon.client();
+    let id = c.sessions()[0].id;
+    c.send(Request::Say { id, lines: (1..=6).map(|n| format!("said {n}")).collect() });
+    assert_eq!(c.sessions()[0].tail, ["said 3", "said 4", "said 5", "said 6"], "the last of what its program says");
+    c.send(Request::Say { id, lines: Vec::new() });
+    assert!(c.sessions()[0].tail.iter().any(|l| l == "two"), "its screen's again");
+    c.send(Request::Say { id: id + 100, lines: vec!["x".into()] });
+    c.until("refused", |n| matches!(n, Notice::Error(_)).then_some(()));
+}
+
+#[test]
 fn rows_are_read_as_text_with_whether_their_line_goes_on() {
     let daemon = Daemon::start("rows");
     let mut a = attached(&daemon, "a");

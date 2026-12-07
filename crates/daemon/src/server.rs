@@ -26,10 +26,12 @@ pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
     let mut dirty = HashSet::new();
     let mut since: Option<Instant> = None;
+    // When the sessions are to be sent again for their last lines.
+    let mut list_due: Option<Instant> = None;
     loop {
         let wait = match since {
             Some(t) => FRAME.saturating_sub(t.elapsed()).min(SETTLE),
-            None => Duration::from_secs(3600),
+            None => list_due.map_or(Duration::from_secs(3600), |at| at.saturating_duration_since(Instant::now())),
         };
         match events.recv_timeout(wait) {
             Ok((id, event)) => {
@@ -57,7 +59,10 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        locked(&daemon).show_changed(&dirty);
+        let mut d = locked(&daemon);
+        d.show_changed(&dirty);
+        list_due = d.list_due().map(|wait| Instant::now() + wait);
+        drop(d);
         dirty.clear();
         since = None;
     }

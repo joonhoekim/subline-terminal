@@ -103,6 +103,11 @@ pub(crate) struct Session {
     pub(crate) pictures: Arc<Mutex<Pictures>>,
     /// The session whose program asked for this one to be shown beside it.
     pub(crate) beside: Option<u64>,
+    /// The last lines of what its terminal shows ([`crate::lines::tail`]), as last looked.
+    pub(crate) tail: Vec<String>,
+    /// The last lines its program said it has to show, and the process group in front when it
+    /// said them.
+    pub(crate) said: Option<(Vec<String>, i32)>,
 }
 
 impl Session {
@@ -139,6 +144,8 @@ impl Session {
             progress: None,
             pictures: Arc::new(Mutex::new(pictures)),
             beside: None,
+            tail: Vec::new(),
+            said: None,
         }
     }
 
@@ -159,7 +166,23 @@ impl Session {
             notified_ms: self.notified_ms,
             progress: self.progress.filter(|_| self.ended.is_none()),
             beside: self.beside,
+            tail: self.said.as_ref().map_or_else(|| self.tail.clone(), |(lines, _)| lines.clone()),
         }
+    }
+
+    /// Looks at the end of what its terminal shows again: whether it changed.
+    pub(crate) fn look_at_tail(&mut self) -> bool {
+        let tail = crate::lines::tail(&self.term.lock(), proto::TAIL_LINES);
+        std::mem::replace(&mut self.tail, tail.clone()) != tail
+    }
+
+    /// The last lines its program says it has to show ([`proto::Request::Say`]); none leaves
+    /// them to its terminal.
+    pub(crate) fn say(&mut self, lines: Vec<String>) {
+        self.look_in_front();
+        let group = self.front_group;
+        let lines: Vec<String> = lines.into_iter().rev().take(proto::TAIL_LINES).rev().collect();
+        self.said = (!lines.is_empty()).then_some((lines, group));
     }
 
     /// The folder the shell said it is in, else the one it is in.
@@ -175,7 +198,7 @@ impl Session {
             return false;
         }
         self.front_group = group;
-        let gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some();
+        let gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
         let front = pty::front_of(group, self.pid);
         std::mem::replace(&mut self.front, front.clone()) != front || gone
     }

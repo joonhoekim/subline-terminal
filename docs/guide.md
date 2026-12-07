@@ -287,6 +287,8 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 - 사이드바 맨 위에 [+ 새 세션]과 [찾기], 맨 아래에 [? 도움말]과 [⚙ 설정] 단추가 있다. 접기는 상단바 왼쪽 끝의 단추다.
 - 찾는 말이 있으면 [+ 새 세션]이 그 이름으로 만든다. 찾은 세션이 없으면 Enter도 그렇게 한다.
+- 세션 아래에는 그 세션의 마지막 줄들이 보인다(`sessions.preview_lines`, 기본 2): 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝이다. Claude Code는 hook을 걸어 두면 보낸 프롬프트와 마지막 답변의 끝이 보인다(걸지 않으면 입력 칸 둘레의 글이 보인다).
+- 숫자로 붙은 이름(`1`, `2`)은 세션에 제목이 있으면 제목으로 보인다.
 - 목록은 돌고 있는 세션 먼저, 만든 순서다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
 - 세션의 둘째 줄은 프로그램이 알린 상태로 시작한다: `▸` busy, `?` waiting, `✓` done, `✕` error. 그 뒤는 알린 메모, 없으면 제목이다.
 - 목록에서 ^D는 한 번 묻고, 한 번 더 누르면 이 창의 pane들이 보이는 세션 말고 모두 끝낸다.
@@ -396,6 +398,8 @@ subline-terminal status busy 'migrating the db'    # 이 세션: busy, 메모와
 subline-terminal status busy --edited src/db.rs    # 고친 파일을 메모에 (최근 셋)
 subline-terminal status idle                       # 메모는 그대로
 subline-terminal status clear
+subline-terminal say 'Done: 3 files changed'       # 사이드바에 보일 이 세션의 마지막 줄(여러 줄이면 끝의 4줄)
+subline-terminal say                               # 다시 화면의 끝을 보인다
 ```
 
 - 짐작(`activity_told: false`): 셸이 앞에 있으면 idle, 앞의 프로그램이 3초 안에 출력했으면 busy, 마지막 출력 뒤에 벨이나 알림(OSC 9 등)을 냈으면 waiting, 그 밖에는 idle. 시각으로 바뀌는 것이라 `ls --watch`는 짐작이 바뀐 것만으로는 새 줄을 찍지 않는다.
@@ -491,6 +495,7 @@ theme = "tokyo-night"
 [sessions]
 sidebar = true
 sidebar_width = 28
+preview_lines = 2         # 사이드바의 세션 아래에 보일 마지막 줄 수(0~4, 0이면 보이지 않는다)
 
 [window]
 decorations = "client"    # 제목 표시줄을 주지 않는 데스크톱에서

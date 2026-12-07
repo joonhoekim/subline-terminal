@@ -57,6 +57,15 @@ pub fn fit_end(text: &str, w: usize) -> String {
     std::iter::once('…').chain(kept.into_iter().rev()).collect()
 }
 
+/// `path` with the home folder at its start as `~`.
+pub fn tilde(path: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
+        _ => path.to_owned(),
+    }
+}
+
 /// A title cut to `w` cells: one with a path in it from the start, as the path's end tells
 /// sessions apart; the others from the end.
 pub fn fit_title(text: &str, w: usize) -> String {

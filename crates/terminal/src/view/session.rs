@@ -424,6 +424,7 @@ impl View {
             self.send_env();
         }
         self.list.set_keymap(&config.keys);
+        self.list.preview = config.preview_lines;
         if let Some(page) = &mut self.picker {
             page.set_keymap(&config.keys);
         }

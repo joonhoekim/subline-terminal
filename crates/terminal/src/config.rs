@@ -232,6 +232,13 @@ pub const KNOBS: &[Knob] = &[
         "",
         "How far the panes without the keys fade toward the background; 0 not at all",
     ),
+    knob(
+        "sessions.preview_lines",
+        Kind::Number { min: 0.0, max: 4.0, step: 1.0 },
+        "2",
+        "lines",
+        "How many of a session's last lines the sessions beside the terminal show under it: the end of its newest command's output, or what its program says (an agent's answer); 0 shows none",
+    ),
     knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
     knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
     knob(
@@ -280,6 +287,7 @@ pub struct Config {
     pub sidebar: bool,
     /// Cells.
     pub sidebar_width: f32,
+    pub preview_lines: usize,
     /// bash's integration wraps ssh in new sessions.
     pub ssh_integration: bool,
     /// Seconds a command runs before its end is told; 0 never.
@@ -320,6 +328,7 @@ impl Default for Config {
             opacity: 1.0,
             sidebar: true,
             sidebar_width: 28.0,
+            preview_lines: 2,
             command_after: 30.0,
             ssh_integration: false,
             layout: Mode::MasterStack,
@@ -456,6 +465,7 @@ impl Config {
                     "window.padding" => self.padding = v as f32,
                     "window.topbar_folders" => self.topbar_folders = v as usize,
                     "sessions.sidebar_width" => self.sidebar_width = v as f32,
+                    "sessions.preview_lines" => self.preview_lines = v as usize,
                     "notify.command_after" => self.command_after = v as f32,
                     "panes.master" => self.master = v as f32,
                     "panes.dim" => self.dim = v as f32,

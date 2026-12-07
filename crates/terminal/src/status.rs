@@ -420,6 +420,27 @@ pub fn status(words: &[&str]) -> Result<()> {
     set_own(&all()?, status)
 }
 
+/// The last lines of `text` with anything on them, as a session's last lines.
+pub fn last_lines(text: &str) -> Vec<String> {
+    let said = text.lines().rev().map(str::trim).filter(|l| !l.is_empty());
+    let mut last: Vec<String> = said.take(proto::TAIL_LINES).map(str::to_owned).collect();
+    last.reverse();
+    last
+}
+
+/// The last lines session `id` has to show are `text`'s; with none, its screen's again.
+fn set_said(id: u64, text: &str) -> Result<()> {
+    let mut daemon = proto::connect()?;
+    proto::write(&mut daemon, &Request::Say { id, lines: last_lines(text) })?;
+    sessions(&mut daemon).map(drop)
+}
+
+/// `say [TEXT...]`: what this session last has to show, for a program whose screen does not
+/// end in it; without text, the end of its screen again.
+pub fn say(words: &[&str]) -> Result<()> {
+    set_said(own_id(&all()?)?, &words.join(" "))
+}
+
 type Peers<'a> = (Vec<&'a SessionInfo>, Vec<(&'a SessionInfo, Tree)>);
 
 /// The other sessions at work in `here`'s working tree, and in the repository's other trees.
@@ -562,11 +583,12 @@ pub fn note_with(note: &str, file: &str) -> String {
 }
 
 /// What a Claude Code hook event is, in the commands any program can use: `status` (`Some(None)`
-/// for `status clear`), and `peers` (`Some(true)` for `--changed`).
+/// for `status clear`), `peers` (`Some(true)` for `--changed`), and `say` (empty for none).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Hook {
     pub status: Option<Option<(Activity, Note)>>,
     pub peers: Option<bool>,
+    pub say: Option<String>,
 }
 
 const WRITING: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit"];
@@ -608,7 +630,17 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
         "SessionEnd" => (Some(None), None),
         _ => (None, None),
     };
-    Hook { status, peers }
+    // Its screen ends in its input box: what was asked while it works, what it answered once
+    // it stops, what it asks while it waits.
+    let text = |key: &str| input[key].as_str().filter(|t| !t.trim().is_empty()).map(str::to_owned);
+    let say = match input["hook_event_name"].as_str().unwrap_or_default() {
+        "SessionStart" | "SessionEnd" => Some(String::new()),
+        "UserPromptSubmit" => text("prompt").map(|asked| last_lines(&asked).iter().map(|line| format!("› {line}\n")).collect()),
+        "Stop" => text("last_assistant_message"),
+        "Notification" if matches!(status, Some(Some((Activity::Waiting, _)))) => text("message"),
+        _ => None,
+    };
+    Hook { status, peers, say }
 }
 
 /// `hook claude`, for Claude Code's hooks: the event on stdin, done as `status` and `peers`
@@ -629,6 +661,9 @@ pub fn claude_hook() {
     let hook = claude_event(&input, &here);
     if let Some(status) = hook.status {
         let _ = set_own(&list, status);
+    }
+    if let (Some(said), Some(id)) = (&hook.say, own_in(&list)) {
+        let _ = set_said(id, said);
     }
     if let (Some(changed), Ok(list)) = (hook.peers, all()) {
         print!("{}", peers_told(&list, &here, changed));
@@ -706,6 +741,7 @@ mod tests {
             notified_ms: 0,
             progress: None,
             beside: None,
+            tail: Vec::new(),
         }
     }
 
@@ -751,17 +787,25 @@ mod tests {
         let here = Path::new("/r");
         let event = |v: Value| claude_event(&v, here);
         let status = |state, note| Some(Some((state, note)));
-        assert_eq!(event(json!({ "hook_event_name": "SessionStart" })), Hook { status: status(Activity::Idle, Note::Set(String::new())), peers: Some(false) });
+        assert_eq!(
+            event(json!({ "hook_event_name": "SessionStart" })),
+            Hook { status: status(Activity::Idle, Note::Set(String::new())), peers: Some(false), say: Some(String::new()) }
+        );
         assert_eq!(
             event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })),
-            Hook { status: status(Activity::Busy, Note::Keep), peers: Some(true) }
+            Hook { status: status(Activity::Busy, Note::Keep), peers: Some(true), say: Some("› x\n".into()) }
         );
-        assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Idle, Note::Keep), peers: None });
+        assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Idle, Note::Keep), peers: None, say: None });
+        let stopped = event(json!({ "hook_event_name": "Stop", "last_assistant_message": "Done.\n\n- a\n- b\n" }));
+        assert_eq!(stopped.say.as_deref().map(last_lines), Some(vec!["Done.".to_owned(), "- a".into(), "- b".into()]), "what it answered");
+        let asks = event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt", "message": "Claude needs your permission" }));
+        assert_eq!(asks.say.as_deref(), Some("Claude needs your permission"));
+        assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt", "message": "waiting" })).say, None);
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt" })).status, status(Activity::Waiting, Note::Keep));
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt" })).status, status(Activity::Idle, Note::Keep));
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "auth_success" })).status, None);
         assert_eq!(event(json!({ "hook_event_name": "SessionEnd" })).status, Some(None));
-        assert_eq!(event(json!({})), Hook { status: None, peers: None });
+        assert_eq!(event(json!({})), Hook { status: None, peers: None, say: None });
         let edit = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": { "file_path": "/r/a.rs" } });
         assert_eq!(event(edit).status, status(Activity::Busy, Note::Edited("/r/a.rs".into(), here.into())));
         let read = json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": { "file_path": "/r/a.rs" } });

@@ -185,6 +185,13 @@ impl Daemon {
                 }
                 _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
             },
+            Request::Say { id, lines } => match self.session_mut(id) {
+                Some(s) if s.ended.is_none() => {
+                    s.say(lines);
+                    self.list_changed();
+                }
+                _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
+            },
             Request::Peek { name, offset, rows } => {
                 let screen = self.named(&name).map(|s| screen::peek(&s.term.lock(), offset, rows.max(1) as usize, &locked(&s.pictures)));
                 self.reply(client, Notice::Peek { name, screen });
