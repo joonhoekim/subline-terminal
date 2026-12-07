@@ -406,6 +406,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - 알린 상태(`status`, `activity_told: true`)가 짐작보다 앞선다. 알린 때 앞에 있던 프로그램이 끝나거나 바뀌면 저절로 지워진다(셸에서 알린 것은 셸 앞에 다른 프로그램이 오면). `status STATE`만 주면 메모는 그대로이고, `--edited FILE`은 그 파일을 메모 `edited …`의 맨 앞에 더한다(트리 안이면 트리에서의 경로).
 - 프로그램은 명령 없이 OSC 7501로도 알린다: `printf '\e]7501;state=working\e\\'`. `state`는 `working`(busy), `blocked`(waiting), `done`, `error`, `idle`, `clear`이고, `msg=`(base64)는 메모, `progress=`(0~100)는 진행률이다. `id`가 있는 보고(프로그램의 하위 작업)는 읽지 않는다. `OSC 7501 ; ?`로 물으면 같은 글로 답한다.
 - `done`과 `error`는 그 세션을 다시 쓸 때(입력하거나 창이 포커스를 받을 때) `idle`이 된다.
+- `tail`은 세션의 마지막 줄들이다(4줄까지): 프로그램이 `say`로 알린 것, 없으면 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝. 사이드바가 세션 아래에 보이는 것이다.
 - `progress`는 앞의 프로그램이 알린 진행률(OSC 9;4: `cargo`, `systemd` 등)이다: `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0~100}`, 알리지 않으면 `null`. 창에서는 상단바 아래 가장자리의 막대와 사이드바의 `40%`로 보인다.
 - `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
 - `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(브랜치와 함께)을 찍는다. 없으면 아무것도 찍지 않는다.

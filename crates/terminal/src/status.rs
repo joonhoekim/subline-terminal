@@ -171,6 +171,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "activity_told": activity.is_some_and(|(_, told)| told),
         "status": s.status.as_ref().map(|a| json!({ "state": a.state.word(), "note": a.note, "since_ms": a.since_ms })),
         "beside": s.beside,
+        "tail": s.tail,
     })
 }
 
