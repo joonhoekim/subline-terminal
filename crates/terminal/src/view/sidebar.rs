@@ -190,16 +190,17 @@ impl View {
         self.changed();
     }
 
-    /// The session to start on, or the one to go to when `gone` is cleared away: the one used
-    /// last that no window shows, else a new one.
+    /// The session to start on: the one used last that no window shows, else a new one. When
+    /// `gone` is cleared away, the one to go to is the nearest to it on the list that no
+    /// window shows, the next before the one above.
     pub(super) fn go_recent(&mut self, gone: Option<&str>) {
-        let recent = self
-            .list
-            .sessions
-            .iter()
-            .filter(|s| s.ended.is_none() && s.attached == 0 && !self.shows(&s.name) && Some(s.name.as_str()) != gone)
-            .max_by_key(|s| s.used_ms)
-            .map(|s| s.name.clone());
+        let sessions = &self.list.sessions;
+        let free = |s: &&proto::SessionInfo| s.ended.is_none() && s.attached == 0 && !self.shows(&s.name) && Some(s.name.as_str()) != gone;
+        let near = gone.and_then(|name| sessions.iter().position(|s| s.name == name)).and_then(|at| {
+            let (before, after) = sessions.split_at(at);
+            after.iter().find(free).or_else(|| before.iter().rev().find(free))
+        });
+        let recent = near.or_else(|| sessions.iter().filter(free).max_by_key(|s| s.used_ms)).map(|s| s.name.clone());
         self.choose(match recent {
             Some(name) => picker::Choice::Attach(name),
             None => picker::Choice::New(None),

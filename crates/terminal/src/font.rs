@@ -61,6 +61,9 @@ pub struct Face {
     pub italic: bool,
 }
 
+/// How much wider than its cells a glyph may come before it is drawn smaller.
+const OVER: f32 = 1.2;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Placed {
     pub key: CacheKey,
@@ -132,31 +135,45 @@ impl Fonts {
     pub fn shape(&mut self, text: &str, face: Face) -> &[Placed] {
         let key = (text.to_owned(), face, self.draw.to_bits());
         if !self.shaped.contains_key(&key) {
-            let line = self.cell_height * self.draw / self.size;
-            let mut buffer = Buffer::new(&mut self.system, Metrics::new(self.draw, line));
-            let family = match (&self.emoji, text.chars().next()) {
-                (Some(emoji), Some(c)) if is_emoji(c, text) => Family::Name(emoji),
-                _ => Family::Monospace,
-            };
-            let attrs = Attrs::new().family(family).weight(if face.bold { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
-                Style::Italic
-            } else {
-                Style::Normal
-            });
-            buffer.set_text(text, &attrs, Shaping::Advanced, None);
-            buffer.shape_until_scroll(&mut self.system, false);
-            let placed = buffer
-                .layout_runs()
-                .flat_map(|run| {
-                    run.glyphs.iter().map(move |g| {
-                        let p = g.physical((0.0, run.line_y), 1.0);
-                        Placed { key: p.cache_key, x: p.x, y: p.y }
-                    })
-                })
-                .collect();
+            // A glyph wider than its cells (a fallback family's symbol, drawn at a wide
+            // character's width for a narrow one) would lie over the next cell: it is drawn
+            // smaller, as wide as its cells.
+            let room = crate::tui::width(text).max(1) as f32 * self.cell_width * self.draw / self.size;
+            let (mut placed, wide) = self.shape_at(text, face, self.draw);
+            if wide > room * OVER {
+                placed = self.shape_at(text, face, self.draw * room / wide).0;
+            }
             self.shaped.insert(key.clone(), placed);
         }
         &self.shaped[&key]
+    }
+
+    /// `text` shaped at `size`, and how wide it came.
+    fn shape_at(&mut self, text: &str, face: Face, size: f32) -> (Vec<Placed>, f32) {
+        let line = self.cell_height * self.draw / self.size;
+        let mut buffer = Buffer::new(&mut self.system, Metrics::new(size, line));
+        let family = match (&self.emoji, text.chars().next()) {
+            (Some(emoji), Some(c)) if is_emoji(c, text) => Family::Name(emoji),
+            _ => Family::Monospace,
+        };
+        let attrs = Attrs::new().family(family).weight(if face.bold { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
+            Style::Italic
+        } else {
+            Style::Normal
+        });
+        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.system, false);
+        let wide = buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max);
+        let placed = buffer
+            .layout_runs()
+            .flat_map(|run| {
+                run.glyphs.iter().map(move |g| {
+                    let p = g.physical((0.0, run.line_y), 1.0);
+                    Placed { key: p.cache_key, x: p.x, y: p.y }
+                })
+            })
+            .collect();
+        (placed, wide)
     }
 
     pub fn image(&mut self, key: CacheKey) -> Option<&SwashImage> {

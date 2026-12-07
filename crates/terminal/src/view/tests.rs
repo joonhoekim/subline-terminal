@@ -519,6 +519,21 @@ fn a_session_that_ends_stays_under_a_bar_until_it_is_cleared_away() {
 }
 
 #[test]
+fn a_session_cleared_away_gives_its_place_to_the_next_on_the_list_not_the_one_used_last() {
+    let used = |name: &str, used_ms: u64| proto::SessionInfo { used_ms, ..info(name) };
+    let own = || proto::SessionInfo { attached: 1, ..info("s") };
+    for (list, next) in [(vec![used("a", 90), own(), used("c", 20), used("d", 80)], "c"), (vec![used("a", 90), used("c", 20), own()], "c")] {
+        let mut rig = Rig::sided(Start::New(None));
+        rig.attached(&["$ "], Modes::default());
+        rig.window(Notice::Sessions(list));
+        rig.requests();
+        rig.notice(Notice::Exited { code: Some(0) });
+        rig.view.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+        assert_eq!(attach_asked(&rig.requests()).as_deref(), Some(next));
+    }
+}
+
+#[test]
 fn collapsing_gives_the_session_the_whole_width_and_the_list_comes_over_it_for_a_while() {
     let mut rig = beside_sidebar(&["other"]);
     let full = rig.view.full_grid().cols;
