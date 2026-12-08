@@ -1,0 +1,615 @@
+use super::*;
+
+fn session(name: &str, attached: u32, ended: Option<Option<i32>>) -> SessionInfo {
+    SessionInfo {
+        name: name.into(),
+        title: format!("{name}'s title"),
+        attached,
+        ended,
+        active_ms: 0,
+        used_ms: 0,
+        unseen: false,
+        bell: false,
+        cwd: None,
+        program: None,
+        id: 0,
+        status: None,
+        notified_ms: 0,
+        progress: None,
+        beside: None,
+        tail: Vec::new(),
+    }
+}
+
+fn key(p: &mut Picker, sym: Keysym, text: Option<&str>, ctrl: bool, shift: bool) -> Option<Choice> {
+    let event = Key { keysym: sym, utf8: text.map(str::to_owned) };
+    p.key(&event, &Modifiers { ctrl, shift, ..Default::default() })
+}
+
+fn typing(p: &mut Picker, text: &str) {
+    for c in text.chars() {
+        key(p, Keysym::new(c as u32), Some(&c.to_string()), false, false);
+    }
+}
+
+fn picker() -> Picker {
+    let mut p = Picker::over("main");
+    p.set_sessions(vec![session("old", 0, Some(Some(0))), session("main", 1, None), session("build", 0, None)]);
+    p
+}
+
+fn side(p: &Picker) -> Vec<String> {
+    p.side_screen(30, 20, true).text()
+}
+
+#[test]
+fn page_keys_go_a_screen_of_the_list() {
+    let mut p = Picker::over("s00");
+    p.set_sessions((0..40).map(|i| session(&format!("s{i:02}"), 0, None)).collect());
+    let shown = |p: &Picker, rows: u16| {
+        p.side_screen(30, rows, true);
+        p.side_room.get()
+    };
+    for rows in [20, 40] {
+        p.selected = 0;
+        let room = shown(&p, rows);
+        assert!(room > 2, "{room}");
+        key(&mut p, Keysym::Page_Down, None, false, false);
+        assert_eq!(p.selected, room - 1, "the last one seen is the first of the next screen ({rows} rows)");
+        key(&mut p, Keysym::Page_Down, None, false, false);
+        shown(&p, rows);
+        key(&mut p, Keysym::Page_Up, None, false, false);
+        assert_eq!(p.selected, room - 1, "and back");
+    }
+}
+
+/// The (row, col) of the first cell of `text` on the list.
+fn find(p: &Picker, text: &str) -> (usize, usize) {
+    let lines = side(p);
+    let row = lines.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {lines:#?}"));
+    (row, width(&lines[row][..lines[row].find(text).unwrap()]))
+}
+
+#[test]
+fn the_session_shown_comes_first_chosen_and_typing_searches() {
+    let mut p = picker();
+    let text = side(&p).join("\n");
+    assert!(text.contains("● main") && text.contains("✕ old") && text.contains("설정"), "{text}");
+    assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::Attach("main".into())));
+    typing(&mut p, "bu");
+    assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, true), Some(Choice::Open("build".into())), "found, in a new window");
+    typing(&mut p, "z");
+    assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::New(Some("buz".into()))), "nothing found: a new one of that name");
+    assert_eq!(key(&mut p, Keysym::Escape, None, false, false), None, "Esc clears the search first");
+    assert_eq!(key(&mut p, Keysym::Escape, None, false, false), Some(Choice::Close));
+}
+
+#[test]
+fn ending_is_asked_twice_and_renaming_edits_the_name() {
+    let mut p = picker();
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+    assert_eq!(p.say(), Say::Alarm("정말? 한 번 더".into()));
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::Kill("main".into())));
+    key(&mut p, Keysym::r, Some("\u{12}"), true, false);
+    key(&mut p, Keysym::BackSpace, None, false, false);
+    key(&mut p, Keysym::X, Some("X"), false, false);
+    assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::Rename { from: "main".into(), to: "maiX".into() }));
+    assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), Some(Choice::New(None)));
+}
+
+#[test]
+fn the_lists_keys_are_the_keymaps_and_its_hint_says_them() {
+    use crate::bindings::Combo;
+    let mut p = picker();
+    let mut keymap = Keymap::default();
+    keymap.set_local(Local::ListEnd, vec![Combo::parse("Alt+K").unwrap()]);
+    keymap.set_local(Local::ListRename, vec![]);
+    p.set_keymap(&keymap);
+    assert_eq!(p.side_keys(), "Esc 터미널로 · ^N 새로 · ⌥K 끝내기", "the one unbound left out");
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "Ctrl+X ends nothing now");
+    assert_eq!(key(&mut p, Keysym::Delete, None, false, false), None);
+    assert_eq!(p.say(), Say::Keys(p.side_keys()), "nor Delete");
+    let alt = Modifiers { alt: true, ..Default::default() };
+    let k = Key { keysym: Keysym::k, utf8: Some("k".into()) };
+    assert_eq!(p.key(&k, &alt), None);
+    p.key(&Key { keysym: Keysym::Alt_L, utf8: None }, &alt);
+    assert_eq!(p.key(&k, &alt), Some(Choice::Kill("main".into())), "a modifier between calls nothing off");
+    key(&mut p, Keysym::r, Some("\u{12}"), true, false);
+    assert_eq!(p.say(), Say::Keys(p.side_keys()), "renaming has no key");
+}
+
+#[test]
+fn an_end_asked_from_outside_is_ended_by_the_lists_key() {
+    let mut p = picker();
+    p.ask_end("build");
+    assert_eq!(p.say(), Say::Alarm("정말? 한 번 더".into()));
+    assert_eq!(p.end(), Some(Choice::Kill("build".into())));
+    p.ask_end("build");
+    key(&mut p, Keysym::Down, None, false, false);
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "another key called it off");
+}
+
+#[test]
+fn ending_all_the_others_is_asked_twice_and_any_other_key_calls_it_off() {
+    let mut p = picker();
+    assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None);
+    assert!(matches!(p.say(), Say::Alarm(a) if a.contains("세션 2개")), "{:?}", p.say());
+    key(&mut p, Keysym::Down, None, false, false);
+    assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), None, "asked again after Down");
+    assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillAll(vec!["old".into(), "build".into()])));
+}
+
+#[test]
+fn the_sessions_other_panes_show_are_marked_and_not_ended_with_the_others() {
+    let mut p = picker();
+    p.shown = vec!["build".into()];
+    let rows = side(&p);
+    let row = |name: &str| rows.iter().find(|l| l.contains(&format!("● {name}")) || l.contains(&format!("✕ {name}"))).unwrap().clone();
+    assert!(row("main").starts_with('▌') && row("build").starts_with('▌'), "{rows:#?}");
+    assert!(!row("old").starts_with('▌'));
+    key(&mut p, Keysym::d, Some("\u{4}"), true, false);
+    assert_eq!(key(&mut p, Keysym::d, Some("\u{4}"), true, false), Some(Choice::KillAll(vec!["old".into()])), "the one shown beside kept");
+}
+
+#[test]
+fn ctrl_enter_opens_the_chosen_session_beside() {
+    let mut p = picker();
+    typing(&mut p, "bu");
+    assert_eq!(key(&mut p, Keysym::Return, Some("\r"), true, false), Some(Choice::Beside("build".into())));
+}
+
+#[test]
+fn the_sidebars_buttons_have_the_keymaps_keys_and_the_count_follows_the_title() {
+    let mut p = picker();
+    let mut keymap = crate::bindings::Keymap::default();
+    keymap.set(crate::bindings::Action::NewSession, vec![]);
+    p.set_keymap(&keymap);
+    let lines = p.side_screen(30, 20, false).text();
+    assert!(lines[0].starts_with(" 세션 · 3"), "{:?}", lines[0]);
+    let button = |row: usize| lines[row].trim_end().trim_end_matches('│').trim().to_owned();
+    assert_eq!(button(1).trim_matches(['\u{e0b6}', '\u{e0b4}']).trim(), "+ 새 세션", "the unbound one without a key");
+    let key = if cfg!(target_os = "macos") { "⌘L" } else { "^⇧L" };
+    assert!(button(2).starts_with("\u{e0b6}찾기 ") && button(2).ends_with(&format!("{key}\u{e0b4}")), "{:?}", lines[2]);
+    assert!(!lines.join("\n").contains("숨기기"), "the topbar's button hides the sidebar");
+    assert_eq!(p.side_tap(1, 2, 30, 20, Press::Plain), Some(Choice::New(None)));
+    assert_eq!(p.side_tap(2, 2, 30, 20, Press::Plain), Some(Choice::Find));
+    assert_eq!(p.side_tap(2, 27, 30, 20, Press::Plain), Some(Choice::Find), "the whole row is the button");
+    let narrow = p.side_screen(10, 20, false).text();
+    assert!(narrow[2].contains("찾기") && !narrow[2].contains(key), "narrow: the key goes: {:?}", narrow[2]);
+    p.side_screen(30, 20, true);
+    assert_ne!(p.side_tap(2, 2, 30, 20, Press::Plain), Some(Choice::Find), "with the keys the line is the search's");
+}
+
+#[test]
+fn the_new_sessions_button_takes_the_name_searched_for_and_says_the_key_that_does_it() {
+    let mut p = picker();
+    assert!(side(&p)[1].contains("+ 새 세션") && side(&p)[1].contains("^N"), "with the keys, the list's key: {:?}", side(&p)[1]);
+    typing(&mut p, "bu");
+    assert!(side(&p)[1].contains("+ 새 세션 \"bu\""), "{:?}", side(&p)[1]);
+    assert_eq!(p.side_tap(1, 3, 30, 20, Press::Plain), Some(Choice::New(Some("bu".into()))));
+    typing(&mut p, "z");
+    let lines = side(&p);
+    assert!(lines[1].contains('⏎'), "nothing found: Enter starts it: {:?}", lines[1]);
+    assert!(lines[4].contains("없음"), "{:?}", lines[4]);
+    assert_eq!(p.side_session_at(4, 2, 30, 20), None);
+    assert_eq!(key(&mut p, Keysym::Down, None, false, false), None, "nothing to choose");
+    assert_eq!(key(&mut p, Keysym::Tab, Some("\t"), false, false), None, "nor to fill in");
+    assert_eq!(p.query(), "buz");
+    p.scroll_side(3.0);
+    side(&p);
+}
+
+#[test]
+fn a_session_shows_its_last_lines_under_it_and_its_title_for_a_name_that_is_a_number() {
+    let mut p = picker();
+    let build = SessionInfo { tail: vec!["a".into(), "Compiling x".into(), "Finished dev".into()], ..session("build", 0, None) };
+    let three = SessionInfo { cwd: Some("/srv/www".into()), ..session("3", 0, None) };
+    let bare = SessionInfo { title: String::new(), ..session("4", 0, None) };
+    p.set_sessions(vec![session("main", 1, None), build, three, bare]);
+    let tall = |p: &Picker| p.side_screen(30, 40, true).text();
+    let row = |p: &Picker, text: &str| tall(p).iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {:#?}", tall(p)));
+    let at = row(&p, "○ build");
+    assert!(tall(&p)[at + 2].starts_with("────") && tall(&p)[at + 3].contains("○ 3"), "no lines asked for: two rows and a line under them: {:#?}", tall(&p));
+    p.preview = 2;
+    let lines = tall(&p);
+    let at = row(&p, "○ build");
+    assert!(lines[at + 2].contains("▏Compiling x") && lines[at + 3].contains("▏Finished dev"), "the last two: {lines:#?}");
+    assert_eq!(p.side_session_at(at + 3, 3, 30, 40).map(|s| s.name.as_str()), Some("build"), "its rows are the session's");
+    assert_eq!(p.side_tap(at + 4, 3, 30, 40, Press::Plain), None, "the line between two sessions is neither's");
+    assert_eq!(p.side_tap(at + 3, 3, 30, 40, Press::Plain), Some(Choice::Attach("build".into())));
+    let at = row(&p, "3's title");
+    assert!(lines[at].contains("○ 3's title") && lines[at + 1].contains("/srv/www"), "the title, and the folder under it: {lines:#?}");
+    assert!(lines[at + 5].contains("○ 4"), "no title to show: the number: {lines:#?}");
+    typing(&mut p, "3");
+    assert_eq!(p.chosen_name().as_deref(), Some("3"), "found by the number all the same");
+}
+
+#[test]
+fn simple_shows_each_session_in_a_row_and_its_button_switches_it() {
+    let mut p = picker();
+    p.preview = 2;
+    let (top, col) = find(&p, "간단히");
+    assert_eq!(top, 0);
+    let (row, _) = find(&p, "● main");
+    assert!(side(&p)[row + 4].starts_with("────"), "a line under each: {:#?}", side(&p));
+    assert_eq!(p.side_tap(0, col, 30, 20, Press::Plain), None);
+    assert!(p.simple);
+    let lines = side(&p);
+    assert!(lines[row].contains("● main") && lines[row + 1].contains("○ build") && lines[row + 2].contains("✕ old"), "a row each: {lines:#?}");
+    assert!(!lines.join("\n").contains("main's title"));
+    assert_eq!(p.side_tap(row + 1, 3, 30, 20, Press::Plain), Some(Choice::Attach("build".into())));
+    p.side_tap(0, col, 30, 20, Press::Plain);
+    assert!(!p.simple);
+}
+
+#[test]
+fn the_one_chosen_ending_or_going_leaves_the_next_chosen() {
+    let names = ["a", "b", "c", "d"];
+    let all = |ended: &str| names.iter().map(|n| session(n, 0, (*n == ended).then_some(None))).collect::<Vec<_>>();
+    let mut p = Picker::default();
+    p.set_sessions(all(""));
+    key(&mut p, Keysym::Down, None, false, false);
+    assert_eq!(p.chosen_name().as_deref(), Some("b"));
+    p.set_sessions(all("b"));
+    assert_eq!(p.chosen_name().as_deref(), Some("c"), "b ended and went under the running ones: the next");
+    p.set_sessions(all("b"));
+    assert_eq!(p.chosen_name().as_deref(), Some("c"), "and stays");
+    key(&mut p, Keysym::Down, None, false, false);
+    p.set_sessions(names[..3].iter().map(|n| session(n, 0, None)).collect());
+    assert_eq!(p.chosen_name().as_deref(), Some("c"), "d, the last, went: the one before");
+}
+
+/// `main`, `build` and `more` running and `old` ended, their ids 1 to 4.
+fn numbered() -> Picker {
+    let mut p = Picker::default();
+    let list = [("main", None), ("build", None), ("old", Some(None)), ("more", None)];
+    p.set_sessions(list.iter().zip(1..).map(|((name, ended), id)| SessionInfo { id, ..session(name, 0, *ended) }).collect());
+    p
+}
+
+#[test]
+fn a_session_moves_a_place_among_the_running_ones_by_a_key() {
+    let mut p = numbered();
+    assert_eq!(p.move_by("build", -1), Some((2, Some(1))), "before main");
+    assert_eq!(p.running(), ["build", "main", "more"], "the list is so before the daemon tells it");
+    assert_eq!(p.move_by("build", -1), None, "the first stays");
+    assert_eq!(p.move_by("main", 1), Some((1, None)), "over the ended one, to the end");
+    assert_eq!(p.running(), ["build", "more", "main"]);
+    assert_eq!(p.move_by("main", 1), None, "the last stays");
+    assert_eq!(p.move_by("old", -1), None, "one ended does not move");
+    key(&mut p, Keysym::Up, None, false, false);
+    assert_eq!(p.chosen_name().as_deref(), Some("more"), "main was chosen, and stayed so as it moved");
+    assert_eq!(p.move_by("more", 1), Some((4, None)));
+    assert_eq!(p.chosen_name().as_deref(), Some("more"), "the one chosen goes with it");
+    typing(&mut p, "m");
+    assert_eq!(p.move_by("more", -1), None, "not among what a search found");
+}
+
+#[test]
+fn a_session_dragged_is_shown_where_it_would_go_and_let_go_stays() {
+    let mut p = numbered();
+    p.simple = true;
+    let (top, _) = find(&p, "main");
+    assert!(!p.move_start("old") && !p.moving(), "one ended is not dragged");
+    assert!(p.move_start("main"));
+    p.move_over(top as isize + 2);
+    let lines = side(&p);
+    assert!(lines[top].contains("build") && lines[top + 1].contains("more") && lines[top + 2].contains("main"), "{lines:#?}");
+    assert!(lines[top + 3].contains("old"), "the ended stay under them: {lines:#?}");
+    p.move_over(top as isize + 9);
+    assert!(side(&p)[top + 2].contains("main"), "no further than the last running one");
+    p.move_over(-3);
+    assert!(side(&p)[top].contains("main"), "nor than the first");
+    assert_eq!(p.move_done(), None, "let go where it was");
+    assert!(p.move_start("main"));
+    p.move_over(top as isize + 1);
+    p.move_cancel();
+    assert_eq!(p.running(), ["main", "build", "more"], "called off");
+    assert!(p.move_start("more"));
+    p.move_over(top as isize);
+    assert_eq!(p.move_done(), Some((4, Some(1))));
+    assert_eq!(p.running(), ["more", "main", "build"]);
+    p.simple = false;
+    assert!(p.move_start("more"));
+    let each = p.item_rows() as isize;
+    p.move_over(top as isize + each + each - 1);
+    assert_eq!(p.move_done(), Some((4, Some(2))), "a session's rows are its place, the line under it too");
+    assert!(p.move_start("build"));
+    p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
+    assert!(!p.moving(), "the one dragged went");
+}
+
+#[test]
+fn shift_marks_a_range_and_ctrl_one_more_to_end_together() {
+    let mut p = numbered();
+    (p.simple, p.current) = (true, Some("main".into()));
+    let (top, _) = find(&p, "main");
+    let press = |p: &mut Picker, k: usize, how| p.side_tap(top + k, 3, 30, 20, how);
+    assert_eq!(press(&mut p, 2, Press::Range), None, "marked, not shown");
+    assert_eq!(p.marked(), ["main", "build", "more"], "from the one shown to the one pressed");
+    assert_eq!(press(&mut p, 1, Press::Range), None);
+    assert_eq!(p.marked(), ["main", "build"], "from the same one again");
+    press(&mut p, 3, Press::Toggle);
+    press(&mut p, 0, Press::Toggle);
+    assert_eq!(p.marked(), ["build", "old"], "one more, and one less");
+    let (lines, canvas) = (side(&p), p.side(30, 20, false));
+    assert!(lines[top + 1].contains("✓ build") && lines[top + 3].contains("✓ old") && !lines[top].contains('✓'), "{lines:#?}");
+    let shade = |row: usize| canvas.cells[row * canvas.cols + 5].bg;
+    assert_eq!((shade(top), shade(top + 1), shade(top + 3)), (Color::Background, tui::PRESSED, tui::PRESSED), "and shaded");
+
+    assert_eq!(press(&mut p, 1, Press::Plain), Some(Choice::Attach("build".into())));
+    assert!(p.marked().is_empty(), "a press alone takes the marks off");
+    press(&mut p, 3, Press::Range);
+    assert_eq!(p.marked(), ["build", "more", "old"], "from the one pressed alone");
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+    assert!(matches!(p.say(), Say::Alarm(a) if a.contains("세션 3개")), "{:?}", p.say());
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::KillAll(vec!["build".into(), "more".into(), "old".into()])));
+    assert!(p.marked().is_empty());
+
+    p.choose_current();
+    press(&mut p, 2, Press::Toggle);
+    assert_eq!(p.marked(), ["main", "more"], "the first marked takes the one shown with it");
+    assert_eq!(key(&mut p, Keysym::Escape, None, false, false), None, "Esc takes the marks off first");
+    assert!(p.marked().is_empty());
+    key(&mut p, Keysym::Up, None, false, true);
+    assert_eq!(p.marked(), ["build", "more"], "Shift and an arrow, from the one chosen");
+    key(&mut p, Keysym::Up, None, false, true);
+    assert_eq!(p.marked(), ["main", "build", "more"]);
+    key(&mut p, Keysym::Down, None, false, false);
+    assert!(p.marked().is_empty(), "an arrow alone takes them off");
+    press(&mut p, 1, Press::Toggle);
+    p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
+    assert_eq!(p.marked(), ["main"], "one that went is not marked");
+}
+
+#[test]
+fn what_is_marked_or_asked_does_not_outlast_a_search_or_another_mark() {
+    let mut p = numbered();
+    (p.simple, p.current) = (true, Some("main".into()));
+    let (top, _) = find(&p, "main");
+    p.side_tap(top + 2, 3, 30, 20, Press::Range);
+    typing(&mut p, "ol");
+    assert!(p.marked().is_empty(), "those marked are out of sight: not marked");
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), Some(Choice::Kill("old".into())), "the one found alone");
+    key(&mut p, Keysym::Escape, None, false, false);
+
+    key(&mut p, Keysym::Down, None, false, false);
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "build's end asked once");
+    p.side_tap(top + 2, 3, 30, 20, Press::Toggle);
+    assert!(matches!(p.say(), Say::Keys(_)), "a mark calls it off: {:?}", p.say());
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "and those marked are asked afresh");
+    p.set_sessions(vec![SessionInfo { id: 3, ..session("old", 0, Some(None)) }]);
+    assert!(matches!(p.say(), Say::Keys(_)), "none marked left, nothing asked: {:?}", p.say());
+}
+
+#[test]
+fn a_list_longer_than_its_room_shows_where_it_is_down_its_edge() {
+    let mut p = Picker { simple: true, ..Default::default() };
+    p.set_sessions((0..40).map(|n| session(&format!("s{n}"), 0, None)).collect());
+    let thumb = |p: &Picker| side(p).iter().enumerate().filter(|(_, l)| l.ends_with('▐')).map(|(row, _)| row).collect::<Vec<_>>();
+    let top = thumb(&p);
+    assert!(!top.is_empty() && top[0] == find(&p, "s0").0, "at the top: {top:?}");
+    p.scroll_side(500.0);
+    let bottom = thumb(&p);
+    assert!(bottom[0] > top[0] && side(&p).iter().any(|l| l.contains("s39")), "at the end: {bottom:?}");
+    p.scroll_side(-1.0);
+    assert!(!side(&p).iter().any(|l| l.contains("s39")), "a notch back from the end goes back");
+    p.set_sessions(vec![session("one", 0, None)]);
+    assert!(thumb(&p).is_empty(), "none when all are shown");
+}
+
+#[test]
+fn the_time_is_short_and_in_a_badge() {
+    let mut p = picker();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+    p.set_sessions(vec![SessionInfo { active_ms: now - 600_000, ..session("main", 1, None) }, SessionInfo { active_ms: now, ..session("b", 0, None) }]);
+    let lines = side(&p);
+    assert!(lines.iter().any(|l| l.contains("\u{e0b6}10분\u{e0b4}")) && lines.iter().any(|l| l.contains("\u{e0b6}방금\u{e0b4}")), "{lines:#?}");
+}
+
+#[test]
+fn the_help_page_scrolls_and_esc_leaves_it() {
+    let mut p = picker();
+    let (row, col) = find(&p, "? 도움말");
+    assert_eq!(row, 18, "over the settings");
+    assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), Some(Choice::Help));
+    p.show(Tab::Help);
+    let page = p.screen(80, 12);
+    assert!(page.text()[0].contains(" 도움말 ") && !page.cursor.visible, "{:?}", page.text()[0]);
+    let first = page.text()[3].clone();
+    typing(&mut p, "x");
+    assert_eq!(p.typed("y"), None);
+    assert_eq!(p.query(), "", "nothing is typed into it");
+    key(&mut p, Keysym::Down, None, false, false);
+    assert_ne!(p.screen(80, 12).text()[3], first, "a row down");
+    key(&mut p, Keysym::End, None, false, false);
+    p.scroll(500.0);
+    let end = p.screen(80, 12).text();
+    p.scroll(-1.0);
+    assert_ne!(p.screen(80, 12).text(), end, "held at the end, a row back from it");
+    p.show(Tab::Settings);
+    let settings = p.screen(80, 12).text();
+    p.scroll(3.0);
+    assert_ne!(p.screen(80, 12).text(), settings, "the settings' list turns too");
+    p.show(Tab::Help);
+    key(&mut p, Keysym::End, None, false, false);
+    key(&mut p, Keysym::Home, None, false, false);
+    assert_eq!(p.screen(80, 12).text()[3], first);
+    assert_eq!(key(&mut p, Keysym::Escape, None, false, false), Some(Choice::Close));
+    assert_eq!(key(&mut p, Keysym::Tab, Some("\t"), true, false), None);
+    assert_eq!(p.tab, Tab::Sessions, "the settings' key for the sessions");
+}
+
+#[test]
+fn a_press_on_a_session_takes_it_up_and_the_settings_button_is_at_the_bottom() {
+    let mut p = picker();
+    let (row, col) = find(&p, "build");
+    assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), Some(Choice::Attach("build".into())), "at once");
+    let (row, col) = find(&p, "old");
+    assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), None, "an ended one cannot be taken up");
+    let (row, col) = find(&p, "⚙ 설정");
+    assert_eq!(row, 19, "the bottom row");
+    assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), Some(Choice::Settings));
+    assert_eq!(p.side_tap(row, 27, 30, 20, Press::Plain), Some(Choice::Settings), "the whole row is the button");
+    assert!(!side(&p)[19].contains("^⇧,"), "no key, none shown");
+    p.keys.settings = Some("^⇧,".into());
+    assert!(side(&p)[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "{:?}", side(&p)[19]);
+    assert!(side(&p)[3].ends_with("─┤"), "the line under the search meets the edge");
+}
+
+#[test]
+fn the_ended_sessions_go_at_once_by_a_button_beside_the_settings_or_above_them() {
+    let mut p = picker();
+    p.keys.settings = Some("^⇧,".into());
+    let wide = p.side_screen(50, 20, true).text();
+    assert!(wide[19].contains("⚙ 설정") && wide[19].contains("✕ 끝난 세션 정리 1"), "beside: {:?}", wide[19]);
+    let at = width(&wide[19][..wide[19].find('✕').unwrap()]);
+    assert_eq!(p.side_tap(19, at, 50, 20, Press::Plain), Some(Choice::KillAll(vec!["old".into()])));
+    assert_eq!(p.side_tap(19, 2, 50, 20, Press::Plain), Some(Choice::Settings));
+    let narrow = side(&p);
+    assert!(narrow[17].contains("✕ 끝난 세션 정리 1") && narrow[18].contains("? 도움말") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
+    assert!(narrow[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "the settings keep their key: {:?}", narrow[19]);
+    assert_eq!(p.side_tap(17, 3, 30, 20, Press::Plain), Some(Choice::KillAll(vec!["old".into()])));
+    p.set_sessions(vec![session("main", 1, None)]);
+    let none = side(&p);
+    assert!(!none.join("\n").contains('✕'), "none ended, no button: {none:#?}");
+    assert!(none[19].contains("⚙ 설정"));
+}
+
+#[test]
+fn a_sessions_second_row_says_what_it_is_doing_before_its_title() {
+    let mut p = picker();
+    let said = |state, note: &str| Some(subline_terminal_proto::Status { state, note: note.into(), since_ms: 0 });
+    let mut build = session("build", 0, None);
+    build.status = said(Activity::Waiting, "permission");
+    p.set_sessions(vec![session("main", 1, None), build.clone()]);
+    let (row, _) = find(&p, "build");
+    assert!(side(&p)[row + 1].contains("? permission"), "{:?}", side(&p)[row + 1]);
+    build.status = said(Activity::Done, "");
+    p.set_sessions(vec![session("main", 1, None), build.clone()]);
+    assert!(side(&p)[row + 1].contains("✓ build's title"), "no note, the title: {:?}", side(&p)[row + 1]);
+    build.status = said(Activity::Idle, "edited a.rs");
+    p.set_sessions(vec![session("main", 1, None), build]);
+    assert!(side(&p)[row + 1].trim_start_matches(['│', ' ']).starts_with("build's title"), "idle shows nothing: {:?}", side(&p)[row + 1]);
+}
+
+#[test]
+fn the_session_that_waits_comes_before_one_finished_one_that_rang_and_one_unseen() {
+    let mut p = picker();
+    let said =
+        |name: &str, state| SessionInfo { status: Some(subline_terminal_proto::Status { state, note: String::new(), since_ms: 0 }), ..session(name, 0, None) };
+    let all = |more: Vec<SessionInfo>| [vec![session("main", 1, None)], more].concat();
+    p.set_sessions(all(vec![session("a", 0, None), session("b", 0, None)]));
+    assert_eq!(p.waiting_after("main"), None, "none wants looking at");
+    p.set_sessions(all(vec![SessionInfo { unseen: true, ..session("a", 0, None) }, SessionInfo { bell: true, ..session("b", 0, None) }]));
+    assert_eq!(p.waiting_after("main").as_deref(), Some("b"), "a bell before output");
+    p.set_sessions(all(vec![
+        said("a", Activity::Done),
+        SessionInfo { bell: true, ..session("b", 0, None) },
+        said("c", Activity::Waiting),
+        said("d", Activity::Waiting),
+    ]));
+    assert_eq!(p.waiting_after("main").as_deref(), Some("c"));
+    assert_eq!(p.waiting_after("c").as_deref(), Some("d"), "the next of them round the list");
+    assert_eq!(p.waiting_after("d").as_deref(), Some("c"));
+    p.set_sessions(all(vec![said("a", Activity::Busy), SessionInfo { ended: Some(Some(0)), bell: true, ..session("b", 0, None) }]));
+    assert_eq!(p.waiting_after("main"), None, "not one at work nor one that ended");
+}
+
+#[test]
+fn a_session_in_the_sidebar_is_found_by_its_cell() {
+    let p = picker();
+    let (row, col) = find(&p, "build");
+    assert_eq!(p.side_session_at(row, col, 30, 20).map(|s| s.name.as_str()), Some("build"));
+    assert_eq!(p.side_session_at(row + 1, col, 30, 20).map(|s| s.name.as_str()), Some("build"), "its second row too");
+    let (row, col) = find(&p, "새 세션");
+    assert_eq!(p.side_session_at(row, col, 30, 20), None, "the button is no session");
+    assert_eq!(p.side_session_at(0, 1, 30, 20), None);
+}
+
+#[test]
+fn a_long_list_follows_the_chosen_one_and_the_wheel_turns_it() {
+    let mut p = Picker::default();
+    p.set_sessions((0..30).map(|i| session(&format!("s{i}"), 0, None)).collect());
+    for _ in 0..20 {
+        key(&mut p, Keysym::Down, None, false, false);
+    }
+    let text = side(&p).join("\n");
+    assert!(text.contains("s20") && !text.contains("s1 "), "{text}");
+    p.side_follow();
+    p.scroll_side(-200.0);
+    let text = side(&p).join("\n");
+    assert!(text.contains("s0 ") || text.contains("s0\n") || text.contains("○ s0"), "turned back to the top: {text}");
+}
+
+#[test]
+fn fuzzy_finds_letters_apart_best_first_and_running_before_ended() {
+    let mut p = Picker::default();
+    p.set_sessions(vec![session("x-old", 0, Some(None)), session("claude-work", 0, None), session("cargo-build", 0, None), session("misc", 0, None)]);
+    let names = |p: &Picker| p.items().iter().map(|&i| p.sessions[i].name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&p), ["claude-work", "cargo-build", "misc", "x-old"], "running first, as made");
+    assert_eq!(p.running(), ["claude-work", "cargo-build", "misc"]);
+    typing(&mut p, "cw");
+    assert_eq!(names(&p), ["claude-work"], "c…w, at words' starts");
+    key(&mut p, Keysym::BackSpace, None, false, false);
+    assert_eq!(names(&p)[..2], ["claude-work", "cargo-build"]);
+    key(&mut p, Keysym::Tab, Some("\t"), false, false);
+    assert_eq!(p.query(), "claude-work", "filled in");
+    assert_eq!(fuzzy(&['b', 'd'], "cargo-build").map(|f| f.1), Some(vec![6, 10]));
+    assert_eq!(fuzzy(&['z'], "cargo"), None);
+    let q = |t: &str| tui::query(t);
+    assert_eq!(fuzzy(&q("web 3000"), "3000 web").map(|f| f.1), Some(vec![0, 1, 2, 3, 5, 6, 7]), "words in any order");
+    assert_eq!(fuzzy(&q("web zz"), "3000 web"), None, "every word");
+    assert_eq!(fuzzy(&q("ab"), "a-x-ab").map(|f| f.1), Some(vec![4, 5]), "together, though later");
+    let score = |query: &str, text: &str| fuzzy(&q(query), text).unwrap().0;
+    assert!(score("build", "cargo-build") > score("build", "b-u-i-l-d"));
+}
+
+#[test]
+fn a_session_renamed_stays_chosen_by_its_new_name() {
+    let mut p = picker();
+    p.rename("build");
+    typing(&mut p, "d");
+    let choice = key(&mut p, Keysym::Return, None, false, false);
+    assert_eq!(choice, Some(Choice::Rename { from: "build".into(), to: "buildd".into() }));
+    p.set_sessions(vec![session("old", 0, Some(Some(0))), session("main", 1, None), session("buildd", 0, None)]);
+    assert_eq!(p.chosen_name().as_deref(), Some("buildd"), "not the first one");
+}
+
+#[test]
+fn a_refusal_shows_until_the_next_key() {
+    let mut p = Picker::default();
+    p.set_sessions((0..3).map(|i| session(&format!("s{i}"), 0, None)).collect());
+    p.error("the name \"s1\" is taken".into());
+    assert!(matches!(p.say(), Say::Alarm(a) if a.contains("is taken")));
+    assert_eq!(key(&mut p, Keysym::Down, None, false, false), None);
+    assert!(matches!(p.say(), Say::Keys(_)));
+    assert_eq!(p.selected, 0, "the key only put it away");
+}
+
+#[test]
+fn a_name_refused_stays_as_typed_to_be_mended() {
+    let mut p = picker();
+    key(&mut p, Keysym::r, Some("\u{12}"), true, false);
+    for _ in 0.."main".len() {
+        key(&mut p, Keysym::BackSpace, None, false, false);
+    }
+    typing(&mut p, "build");
+    assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), None, "taken, refused here");
+    let Say::Typing { text, why, .. } = p.say() else { panic!("{:?}", p.say()) };
+    assert!(text == "build" && why.is_some_and(|w| w.contains("같은 이")));
+    typing(&mut p, "2");
+    assert!(matches!(p.say(), Say::Typing { why: None, .. }), "gone as it is mended");
+    assert_eq!(key(&mut p, Keysym::Return, Some("\r"), false, false), Some(Choice::Rename { from: "main".into(), to: "build2".into() }));
+    // The daemon refuses it after all: back as typed.
+    p.error("the name \"build2\" is taken or empty".into());
+    assert!(matches!(p.say(), Say::Typing { text, .. } if text == "build2"));
+    key(&mut p, Keysym::Escape, None, false, false);
+    // A new session of a name taken is refused beside the search, which stays.
+    typing(&mut p, "old");
+    assert_eq!(key(&mut p, Keysym::n, Some("\u{e}"), true, false), None);
+    assert!(side(&p)[2].contains("찾기 › old"));
+    assert!(matches!(p.say(), Say::Alarm(a) if a.starts_with("⚠")));
+}
