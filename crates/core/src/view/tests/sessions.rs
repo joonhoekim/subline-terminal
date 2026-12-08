@@ -242,3 +242,44 @@ fn what_the_daemon_refuses_a_window_that_shows_its_session_is_said_on_the_window
     never.notice(Notice::Error("no session gone".into()));
     assert!(never.view.exited(), "a window that never showed a session closes");
 }
+
+#[test]
+fn ending_every_other_session_is_asked_on_the_list_and_the_second_press_ends_them_and_not_the_one_shown() {
+    let mut rig = beside_sidebar(&["a", "b"]);
+    rig.hold(ctrl_shift());
+    rig.key(&key('L'));
+    rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+    let ctrl_d = Key { keysym: Keysym::d, utf8: Some("\u{4}".into()) };
+    rig.key(&ctrl_d);
+    let asked = rig.view.context().expect("asked on the line along the bottom");
+    assert!(asked.tone == super::Tone::Alarm && asked.words.contains('2'), "{:?}", asked.words);
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Session(_, Act::Kill))), "not at once");
+    rig.key(&ctrl_d);
+    let killed: Vec<String> =
+        rig.requests().into_iter().filter_map(|r| if let Request::Session(proto::Target::Name(name), Act::Kill) = r { Some(name) } else { None }).collect();
+    assert_eq!(killed, ["a", "b"], "the one this window shows stays");
+    assert!(!rig.view.exited());
+}
+
+#[test]
+fn a_name_the_daemon_refuses_comes_back_to_the_line_as_typed() {
+    let mut rig = beside_sidebar(&["taken"]);
+    rig.hold(ctrl_shift());
+    rig.key(&key('R'));
+    rig.hold(Modifiers::default());
+    assert!(rig.view.sidebar.focused, "the list takes the name");
+    let words = |rig: &Rig| rig.view.context().map(|c| c.words).unwrap_or_default();
+    assert_eq!(words(&rig), format!("{}s▏", lang::t().new_name));
+    press_key(&mut rig, Keysym::BackSpace);
+    for c in "taken".chars() {
+        rig.key(&key(c));
+    }
+    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Session(_, Act::Rename { .. }))), "a name on the list is refused here");
+    assert!(words(&rig).starts_with(&format!("{}taken", lang::t().new_name)), "kept as typed: {}", words(&rig));
+    rig.key(&key('2'));
+    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert!(rig.requests().contains(&Request::named("s", Act::Rename { to: "taken2".into(), numbered: false })));
+    rig.window(Notice::Error("the name \"taken2\" is taken or empty".into()));
+    assert!(words(&rig).starts_with(&format!("{}taken2", lang::t().new_name)), "the daemon refused it: back as typed: {}", words(&rig));
+}

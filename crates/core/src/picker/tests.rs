@@ -617,3 +617,27 @@ fn a_name_refused_stays_as_typed_to_be_mended() {
     assert!(side(&p)[2].contains("찾기 › old"));
     assert!(matches!(p.say(), Say::Alarm(a) if a.starts_with("⚠")));
 }
+
+#[test]
+fn the_list_and_the_pages_say_their_words_in_the_language_set_from_the_next_draw() {
+    use crate::lang::{self, Lang};
+
+    let mut p = picker();
+    let said = |p: &Picker| side(p).join("\n");
+    let before = said(&p);
+    assert!(before.contains("설정"), "{before}");
+    lang::set(Lang::En);
+    let english = said(&p);
+    assert!(english.contains("Settings") && !english.contains("설정"), "the same list, drawn again: {english}");
+    assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None);
+    assert_eq!(p.say(), Say::Alarm(lang::t().sure.into()), "what it asks too");
+    let mut page = picker();
+    page.show(Tab::Help);
+    let title = |page: &Picker| page.screen(80, 12).text()[0].clone();
+    let en = title(&page);
+    lang::set(Lang::Ja);
+    let ja = title(&page);
+    assert!(en.contains(" Help ") && ja.contains(" ヘルプ ") && !ja.contains(" Help "), "the page over the window too: {en:?} {ja:?}");
+    assert!(said(&p).contains("設定"));
+    lang::set(Lang::Ko);
+}

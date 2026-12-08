@@ -12,7 +12,6 @@ mod bars;
 mod drawing;
 mod find;
 mod hot_restart;
-mod list_over_window;
 mod panes;
 mod programs;
 mod prompts;
