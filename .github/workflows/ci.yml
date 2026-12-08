@@ -1,4 +1,5 @@
-# Formatting, clippy and the tests on the three platforms, for main and for pull requests to it.
+# Formatting, clippy and the tests on the three platforms, for main, for pull requests to it,
+# and for a branch by hand (Actions, "CI", Run workflow).
 # The window tests open windows in a headless subline: without one they say so and pass.
 name: CI
 
@@ -7,6 +8,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
