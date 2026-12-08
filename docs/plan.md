@@ -19,9 +19,7 @@
 리팩터링에서 남긴 것:
 
 - 설정 페이지와 세션 목록이 한 `Picker`에 있다(`Tab`이 Sessions·Settings·Help) \[미결\].
-- Windows의 링크 풀기(`windows/mod.rs`의 `opening`·`percent_decoded`)가 `opener.rs`와 겹친다.
 - 세 창의 시작 코드(`linux`·`macos`·`windows`의 `mod.rs`)가 세 벌이다.
-- `main.rs`의 `cfg_attr(not(target_os = "linux"), allow(dead_code))`.
 - Metal이 그릴 때마다 buffer를 새로 만든다(`macos/render.rs`).
 - `scene::Label.rect`가 `panes::Rect`가 아니라 튜플이다.
 
@@ -81,6 +79,7 @@ subline-terminal 안에서 다른 프로그램(브라우저 등)을 띄우고 �
 
 | 할 일 | 기대 결과 |
 | --- | --- |
+| `cargo test -p subline-terminal` | 통과한다(링크를 푸는 코드를 `opener.rs`와 합쳤다: `only_addresses_go_to_the_shell_and_files_are_never_run`) |
 | pane의 경계와 사이드바의 오른쪽 변에 마우스 올리기, 끌기 | 좌우·상하 크기 바꾸기 포인터가 되고, 벗어나면 글자 포인터(I)로 돌아온다 |
 | `fastfetch --logo-type kitty-direct`나 `chafa -f kitty 그림`(Git Bash) | 그림이 칸에 맞게 보이고 스크롤하면 따라 움직인다(Direct3D의 그림 그리기는 clippy로만 검사했다) |
 | PowerShell 세션을 `split`, `split-down`으로 나누고 pane마다 치기, 경계 끌기 | pane마다 PowerShell이 제 크기로 다시 그려지고, 키는 포커스된 pane에 간다 |

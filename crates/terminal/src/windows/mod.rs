@@ -44,7 +44,7 @@ use windows_sys::{
 use crate::{
     Start, config,
     keys::{Key, Modifiers},
-    lang, mouse,
+    lang, mouse, opener,
     palette::Rgb,
     view::{self, Effect, Pointer, View},
 };
@@ -548,39 +548,16 @@ enum Opening {
 }
 
 fn opening(target: &str) -> Option<Opening> {
-    let lower = target.to_ascii_lowercase();
-    if ["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s)) {
-        return Some(Opening::Address(target.to_owned()));
-    }
-    let path = if lower.starts_with("file://") {
-        let rest = &target["file://".len()..];
-        let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-        let path = percent_decoded(path)?;
-        match host {
-            "" | "localhost" => path.strip_prefix('/')?.to_owned(),
-            host => format!("//{host}{path}"),
+    match opener::target(target) {
+        opener::Target::File(path) => {
+            let path = std::path::PathBuf::from(path.to_string_lossy().replace('/', "\\"));
+            path.is_absolute().then_some(Opening::Path(path))
         }
-    } else {
-        target.to_owned()
-    };
-    let path = std::path::PathBuf::from(path.replace('/', "\\"));
-    path.is_absolute().then_some(Opening::Path(path))
-}
-
-fn percent_decoded(s: &str) -> Option<String> {
-    let mut bytes = Vec::with_capacity(s.len());
-    let mut rest = s.as_bytes();
-    while let [b, more @ ..] = rest {
-        if *b == b'%' {
-            let hex = std::str::from_utf8(more.get(..2)?).ok()?;
-            bytes.push(u8::from_str_radix(hex, 16).ok()?);
-            rest = &more[2..];
-        } else {
-            bytes.push(*b);
-            rest = more;
+        opener::Target::Url(address) => {
+            let lower = address.to_ascii_lowercase();
+            ["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s)).then_some(Opening::Address(address))
         }
     }
-    String::from_utf8(bytes).ok()
 }
 
 /// On a thread of its own: the shell may take its time.
