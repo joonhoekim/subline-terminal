@@ -218,7 +218,7 @@ fn run_opens_a_session_of_the_program() {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
+#[ignore = "waits for the sessions listed over a window opened with no session named (the probe's `picker`): such a window now starts a session or shows the most recent one, and the sessions are listed in the sidebar (the probe's `sidebar`)"]
 fn the_picker_attaches_on_a_tap() {
     let Some(mut rig) = Rig::start("picker") else { return };
     let mut first = rig.open(&["new", "kept"]);
@@ -274,7 +274,7 @@ fn ctrl_c_stops_a_flood_soon() {
     flood(&rig, &win);
 }
 
-/// As on the tablet: a big display at twice the pixels.
+/// A big display at twice the pixels: more cells to draw for each screen of the flood.
 #[test]
 fn ctrl_c_stops_a_flood_soon_on_a_big_display() {
     let Some(mut rig) = Rig::start_with("flood2", (2560, 1600), 2.0) else { return };
@@ -445,7 +445,7 @@ fn ctrl_shift_r_renames_the_session_on_the_line_along_the_bottom() {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
+#[ignore = "waits for the sessions' page over the window after the settings' (the probe's `picker`): leaving the settings for the sessions now closes the page and gives the sidebar the keys (the probe's `sidebar` and `side_focus`)"]
 fn ctrl_shift_comma_shows_the_settings_which_change_the_window_at_once() {
     let Some((mut rig, win)) = shell("settings") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
@@ -585,7 +585,7 @@ fn a_font_from_its_list_is_the_windows_as_it_is_chosen() {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
+#[ignore = "reads the words of the sessions' list over the window (the probe's `picker`), which the sessions' key no longer opens: it gives the sidebar the keys, and the list's words are in the probe's `sidebar`"]
 fn the_language_set_changes_the_words_at_once() {
     let Some((rig, win)) = shell("lang") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::L]);
@@ -1270,7 +1270,7 @@ fn state_of(rig: &Rig, name: &str) -> String {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
+#[ignore = "chooses a session on the list over the window (the probe's `picker`), which the sessions' key no longer opens: it gives the sidebar the keys, and the list is in the probe's `sidebar`"]
 fn the_list_over_a_session_switches_this_window_or_opens_another() {
     let Some(mut rig) = Rig::start("list") else { return };
     let mut first = rig.open(&["new", "two"]);
@@ -1308,7 +1308,7 @@ fn the_list_over_a_session_switches_this_window_or_opens_another() {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
+#[ignore = "taps the buttons beside a session's details on the list over the window (the probe's `picker`): that list and its details are gone, and a session is ended from the sidebar (the probe's `sidebar`)"]
 fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
     let Some(mut rig) = Rig::start("buttons") else { return };
     let mut first = rig.open(&["new", "gone"]);
@@ -1337,7 +1337,7 @@ fn the_lists_buttons_open_a_window_and_end_a_session_asked_twice() {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
+#[ignore = "waits for the question on the list over the window (the probe's `picker`), which the sessions' key no longer opens: the sidebar has the keys, and what it asks is on the line along the bottom (the probe's `context`)"]
 fn ctrl_d_twice_ends_every_other_session() {
     let Some(mut rig) = Rig::start("others") else { return };
     for name in ["a", "b"] {
@@ -1358,7 +1358,7 @@ fn ctrl_d_twice_ends_every_other_session() {
 }
 
 #[test]
-#[ignore = "the list over the window is gone (sidebar-manager): to be written again for the sidebar on the tablet"]
+#[ignore = "waits for the name being typed on the list over the window (the probe's `picker`): a session is renamed on the line along the bottom now (the probe's `context`), where a name taken is refused"]
 fn a_name_taken_stays_as_typed_to_be_mended() {
     let Some(mut rig) = Rig::start("taken") else { return };
     let mut first = rig.open(&["new", "taken"]);
