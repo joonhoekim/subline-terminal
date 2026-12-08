@@ -500,7 +500,7 @@ impl View {
         }
         let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
         let config = &self.shared.config;
-        let (hint_style, hint_color) = (crate::hints::Style::of(&config.hint_style), crate::hints::color_of(&config.hint_color));
+        let (hint_style, hint_color) = (config.hint_style, config.hint_color.color());
         let dressed: Vec<Dressed> = a
             .tiles
             .tiles

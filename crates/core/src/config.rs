@@ -24,6 +24,7 @@ use toml::Value;
 
 use crate::{
     bindings::{self, Combo, Keymap},
+    hints,
     palette::{Palette, Rgb},
     panes::Mode,
     start::StartOn,
@@ -117,11 +118,8 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 }
 
 pub(crate) const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
-pub(crate) const HINT_STYLES: &[&str] = &["box", "underline", "label"];
 /// `panes::Mode`'s names.
 pub(crate) const LAYOUTS: &[&str] = &["master-stack", "bsp"];
-/// The named colours a hint may take, as the colour theme has them.
-pub(crate) const HINT_COLORS: &[&str] = &["yellow", "red", "green", "blue", "magenta", "cyan"];
 
 pub(crate) const KNOBS: &[Knob] = &[
     knob(
@@ -224,14 +222,14 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
     knob(
         "hints.style",
-        Kind::Choice(HINT_STYLES),
+        Kind::Choice(hints::Style::NAMES),
         "\"box\"",
         "",
         "How what hints label is shown (Ctrl+Shift+E): box, a box round the label and what it picks, which is underlined; underline, underlined alone; label, the label alone",
     ),
     knob(
         "hints.color",
-        Kind::Choice(HINT_COLORS),
+        Kind::Choice(hints::Tint::NAMES),
         "\"yellow\"",
         "",
         "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
@@ -320,9 +318,8 @@ pub struct Config {
     pub(crate) language: String,
     pub(crate) start: StartOn,
     pub(crate) paste_confirm: PasteConfirm,
-    /// How hints show what they pick (`HINT_STYLES`), and in which named colour (`HINT_COLORS`).
-    pub(crate) hint_style: String,
-    pub(crate) hint_color: String,
+    pub(crate) hint_style: hints::Style,
+    pub(crate) hint_color: hints::Tint,
     /// Times the text's size.
     pub(crate) line_height: f32,
     /// Logical pixels.
@@ -366,8 +363,8 @@ impl Default for Config {
             language: "auto".into(),
             start: StartOn::Recent,
             paste_confirm: PasteConfirm::Unbracketed,
-            hint_style: "box".into(),
-            hint_color: "yellow".into(),
+            hint_style: hints::Style::Box,
+            hint_color: hints::Tint::Yellow,
             line_height: 1.3,
             padding: 8.0,
             opacity: 1.0,
@@ -581,8 +578,8 @@ impl Config {
                     "language" => self.language = s.clone(),
                     "start" => self.start = StartOn::named(s).expect("one of its names"),
                     "paste.confirm" => self.paste_confirm = PasteConfirm::named(s).expect("one of its names"),
-                    "hints.style" => self.hint_style = s.clone(),
-                    "hints.color" => self.hint_color = s.clone(),
+                    "hints.style" => self.hint_style = hints::Style::named(s).expect("one of its names"),
+                    "hints.color" => self.hint_color = hints::Tint::named(s).expect("one of its names"),
                     "panes.layout" => self.layout = Mode::named(s).expect("one of LAYOUTS"),
                     "window.decorations" => self.decorations = Decorations::named(s).expect("one of its names"),
                     _ => unreachable!("a choice knob is set here"),

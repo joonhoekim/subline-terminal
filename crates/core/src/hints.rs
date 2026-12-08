@@ -3,7 +3,7 @@
 
 use subline_terminal_proto::{Cell, Color, Screen, flags};
 
-use crate::links::Spot;
+use crate::{config::choice, links::Spot};
 
 /// The letters of the labels, the keys the fingers rest on.
 const LETTERS: &[char] = &['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
@@ -25,29 +25,45 @@ pub(crate) enum Typed {
     Nothing,
 }
 
-/// How the spots labelled are shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Style {
-    /// A box round the label and the spot, which is underlined.
-    Box,
-    Underline,
-    Label,
-}
-
-impl Style {
-    pub(crate) fn of(setting: &str) -> Self {
-        match setting {
-            "underline" => Self::Underline,
-            "label" => Self::Label,
-            _ => Self::Box,
-        }
+choice! {
+    /// How the spots labelled are shown (the settings' `hints.style`).
+    pub(crate) enum Style {
+        /// A box round the label and the spot, which is underlined.
+        #[default]
+        Box = "box",
+        /// The spot underlined, without a box.
+        Underline = "underline",
+        /// The label alone.
+        Label = "label",
     }
 }
 
-/// The named colour of the settings' `hints.color`, the theme's.
-pub(crate) fn color_of(setting: &str) -> Color {
-    let i = crate::config::HINT_COLORS.iter().position(|c| *c == setting).unwrap_or(0);
-    Color::Indexed([3, 1, 2, 4, 5, 6][i])
+choice! {
+    /// The colour of the labels and boxes (the settings' `hints.color`): one of the colour
+    /// theme's named colours, so it follows the theme.
+    pub(crate) enum Tint {
+        #[default]
+        Yellow = "yellow",
+        Red = "red",
+        Green = "green",
+        Blue = "blue",
+        Magenta = "magenta",
+        Cyan = "cyan",
+    }
+}
+
+impl Tint {
+    /// The named colour, as cells have it.
+    pub(crate) fn color(self) -> Color {
+        Color::Indexed(match self {
+            Self::Red => 1,
+            Self::Green => 2,
+            Self::Yellow => 3,
+            Self::Blue => 4,
+            Self::Magenta => 5,
+            Self::Cyan => 6,
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -199,14 +215,17 @@ mod tests {
     #[test]
     fn the_other_styles_have_no_box_and_the_label_alone_no_underline_in_the_colour_set() {
         let hints = Hints::of(vec![hash("63d823f", 4)]);
-        let (under, boxes) = hints.over(&screen("123 63d823f "), Style::Underline, color_of("cyan"));
+        let (under, boxes) = hints.over(&screen("123 63d823f "), Style::Underline, Tint::Cyan.color());
         assert_eq!((boxes.len(), under.cells[4].flags & flags::UNDERLINE, under.cells[3].bg), (0, flags::UNDERLINE, Color::Indexed(6)));
-        let (label, boxes) = hints.over(&screen("123 63d823f "), Style::Label, color_of("nothing such"));
-        assert_eq!(
-            (boxes.len(), label.cells[4].flags & flags::UNDERLINE, label.cells[3].bg),
-            (0, 0, Color::Indexed(3)),
-            "yellow when the setting is none of them"
-        );
+        let (label, boxes) = hints.over(&screen("123 63d823f "), Style::Label, Tint::default().color());
+        assert_eq!((boxes.len(), label.cells[4].flags & flags::UNDERLINE, label.cells[3].bg), (0, 0, Color::Indexed(3)), "yellow unless another is set");
+    }
+
+    #[test]
+    fn each_tint_is_a_named_colour_of_its_own() {
+        let colors: Vec<Color> = Tint::ALL.iter().map(|t| t.color()).collect();
+        assert!(colors.iter().all(|c| matches!(c, Color::Indexed(1..=6))), "{colors:?}");
+        assert!(colors.iter().enumerate().all(|(i, c)| !colors[..i].contains(c)), "{colors:?}");
     }
 
     #[test]
