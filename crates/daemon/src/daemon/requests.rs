@@ -6,7 +6,7 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{asks, lines, pty, screen, server::locked, session::now_ms};
+use crate::{asks, lines, pty, screen, session::now_ms, sync::locked};
 
 impl Daemon {
     pub(crate) fn handle(&mut self, client: u64, request: Request) {

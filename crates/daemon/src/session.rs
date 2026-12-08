@@ -21,7 +21,7 @@ use crate::{
     notes,
     pictures::Pictures,
     pty,
-    server::locked,
+    sync::locked,
 };
 
 /// What a session tells the daemon: its terminal's events, and the notifications its program

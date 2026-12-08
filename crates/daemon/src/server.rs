@@ -4,23 +4,18 @@
 use std::{
     collections::HashSet,
     io,
-    sync::{Arc, Mutex, MutexGuard, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
 
 use subline_terminal_proto::{self as proto, Listener, Notice, Request, Stream};
 
-use crate::{daemon::Daemon, session::Ev};
+use crate::{daemon::Daemon, session::Ev, sync::locked};
 
 /// Output that comes close together is shown once.
 const SETTLE: Duration = Duration::from_millis(4);
 const FRAME: Duration = Duration::from_millis(16);
-
-/// A panic answering one client leaves the other sessions served, not every thread after it.
-pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// Session events, shown to the clients at most once a frame and soon after output settles.
 pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {

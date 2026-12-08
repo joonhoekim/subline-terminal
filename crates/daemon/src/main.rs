@@ -17,6 +17,7 @@ mod screen;
 mod server;
 mod session;
 mod shell;
+mod sync;
 #[cfg(unix)]
 mod upgrade;
 
@@ -37,7 +38,7 @@ use crate::{
 };
 
 #[cfg(unix)]
-use crate::server::locked;
+use crate::sync::locked;
 
 fn main() {
     #[cfg(unix)]

@@ -33,8 +33,8 @@ use crate::{
     lines, notes,
     pictures::Pictures,
     pty, screen,
-    server::locked,
     session::{self, Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
+    sync::locked,
 };
 
 const HISTORY: usize = 10_000;
