@@ -1,15 +1,23 @@
 # The macOS app bundle, for install.sh and package-macos.sh to source.
 
-# bundle OUT.app DIR: subline-terminal.app at OUT.app from the programs in DIR, with its
-# Info.plist and icon, signed by the identity $SUBLINE_TERMINAL_SIGN names (ad hoc without one).
+# bundle OUT.app DIR [NOTICES]: subline-terminal.app at OUT.app from the programs in DIR, with
+# its Info.plist, icon and LICENSE.txt, signed by the identity $SUBLINE_TERMINAL_SIGN names (ad
+# hoc without one). NOTICES (tools/notices.sh) goes in as THIRD-PARTY-NOTICES.txt: an app given
+# to others has it, one built and installed on the same Mac need not.
 bundle() {
-    local out=$1 bin=$2 root version sign=${SUBLINE_TERMINAL_SIGN:--}
+    local out=$1 bin=$2 notices=${3:-} root version sign=${SUBLINE_TERMINAL_SIGN:--}
     root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
     rm -rf "$out"
     mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
     cp "$bin/subline-terminal" "$bin/subline-terminald" "$out/Contents/MacOS/"
     bundle_icon "$root/tools/io.github.joonhoekim.SublineTerminal.svg" "$out/Contents/Resources/subline-terminal.icns"
+    cp "$root/LICENSE" "$out/Contents/Resources/LICENSE.txt"
+    if [ -n "$notices" ]; then
+        cp "$notices" "$out/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+    else
+        echo "the app has no THIRD-PARTY-NOTICES.txt: tools/package-macos.sh makes one to give to others" >&2
+    fi
     cat > "$out/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

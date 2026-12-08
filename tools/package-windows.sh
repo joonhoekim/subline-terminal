@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Makes subline-terminal to carry to other PCs, in Git Bash: in target/,
-#   subline-terminal-windows-VERSION.zip: the programs, install.ps1 (tools/windows-install.ps1)
-#   and 읽어보기.txt;
+#   subline-terminal-windows-VERSION.zip: the programs, install.ps1 (tools/windows-install.ps1),
+#   읽어보기.txt, LICENSE.txt and THIRD-PARTY-NOTICES.txt (tools/notices.sh, which needs
+#   cargo-about);
 #   subline-terminal-windows-VERSION-setup.exe: the same through Inno Setup 6
 #   (tools/windows-setup.iss), whose ISCC.exe is $ISCC, on PATH, or where Inno puts it.
 # Neither is signed: SmartScreen asks once about what a browser downloaded.
@@ -20,7 +21,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 name="subline-terminal-windows-$version"
 work=$(mktemp -d)
 mkdir "$work/$name"
-(cd "$root" && cargo about generate --fail tools/notices.hbs -o "$work/$name/THIRD-PARTY-NOTICES.txt")
+"$root/tools/notices.sh" "$work/$name/THIRD-PARTY-NOTICES.txt" x86_64-pc-windows-msvc
 for exe in subline-terminal subline-terminalw subline-terminald; do cp "$root/target/release/$exe.exe" "$work/$name/"; done
 cp "$root/tools/windows-install.ps1" "$work/$name/install.ps1"
 cp "$root/LICENSE" "$work/$name/LICENSE.txt"
@@ -44,6 +45,8 @@ subline-terminal $version, Windows 10 1809 이상(x64)
 
 지우기: 시작 메뉴의 subline-terminal, 그 폴더, 사용자 PATH의 그 항목을 지운다. 설정은
 %USERPROFILE%\.config\subline-terminal에 있다. setup.exe로 설치했다면 설정 → 앱에서 지운다.
+
+라이선스: GPL-3.0-or-later(LICENSE.txt, 함께 든 소프트웨어는 THIRD-PARTY-NOTICES.txt). 소스: https://github.com/joonhoekim/subline-terminal
 EOF
 rm -f "$root/target/$name.zip"
 # Entries named with / between folders, as unzip elsewhere expects, and in UTF-8.

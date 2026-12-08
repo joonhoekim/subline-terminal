@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Makes subline-terminal to carry to other Macs: target/subline-terminal-macos-VERSION.zip with
-# the app (Apple silicon and Intel in one program), install-app.sh and 읽어보기.txt. The app is
-# signed by the identity $SUBLINE_TERMINAL_SIGN names, ad hoc without one; neither is notarised
-# by Apple, so the Mac it goes to has to be told to trust it, which install-app.sh does.
+# the app (Apple silicon and Intel in one program), install-app.sh, 읽어보기.txt, LICENSE.txt and
+# THIRD-PARTY-NOTICES.txt (tools/notices.sh, which needs cargo-about); the app holds the last
+# two as well. The app is signed by the identity $SUBLINE_TERMINAL_SIGN names, ad hoc without
+# one; neither is notarised by Apple, so the Mac it goes to has to be told to trust it, which
+# install-app.sh does.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/tools/macos-bundle.sh"
@@ -23,7 +25,9 @@ for program in subline-terminal subline-terminald; do
     for target in "${targets[@]}"; do builds+=("$root/target/$target/release/$program"); done
     lipo -create -output "$work/bin/$program" "${builds[@]}"
 done
-bundle "$work/$name/subline-terminal.app" "$work/bin"
+"$root/tools/notices.sh" "$work/$name/THIRD-PARTY-NOTICES.txt" "${targets[@]}"
+cp "$root/LICENSE" "$work/$name/LICENSE.txt"
+bundle "$work/$name/subline-terminal.app" "$work/bin" "$work/$name/THIRD-PARTY-NOTICES.txt"
 cp "$root/tools/macos-install-app.sh" "$work/$name/install-app.sh"
 cat > "$work/$name/읽어보기.txt" << EOF
 subline-terminal $version, macOS $MACOS_MINIMUM 이상(Apple silicon, Intel)
@@ -39,6 +43,8 @@ subline-terminal.app이 ~/Applications에 들어가고, 셸에서 쓰는 subline
 Apple의 공증을 받지 않은 앱이라, 다른 맥에서 받은 그대로 열면 macOS가 막는다.
 install-app.sh가 그 표시(quarantine)를 지운다. 앱을 손으로 옮겨 열었다면 시스템 설정 →
 개인정보 보호 및 보안 → "그래도 열기".
+
+라이선스: GPL-3.0-or-later(LICENSE.txt, 함께 든 소프트웨어는 THIRD-PARTY-NOTICES.txt). 소스: https://github.com/joonhoekim/subline-terminal
 EOF
 mkdir -p "$root/target"
 rm -f "$root/target/$name.zip"

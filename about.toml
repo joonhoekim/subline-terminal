@@ -14,6 +14,13 @@ accepted = [
     "Zlib",
     "0BSD",
 ]
-targets = ["x86_64-pc-windows-msvc"]
+# Every target a program is built for. A package's notices name its own (tools/notices.sh).
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
