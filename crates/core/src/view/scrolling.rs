@@ -304,7 +304,7 @@ impl View {
             }
             Some(TopButton::More) => self.open_palette(),
             Some(TopButton::History) => {
-                if self.pane_mut().history.take().is_none() {
+                if self.pane_mut().command_history.take().is_none() {
                     self.open_history();
                 }
                 self.changed();

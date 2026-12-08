@@ -50,9 +50,9 @@ mod touch;
 use conn::{Conn, Conns};
 pub use conn::{ConnId, ConnKind, Connector, Daemon};
 use context::{Lines, ShownLine, Tone};
-pub use effect::{Abilities, Effect, Kept, Pointer, PointerShape, Primary, Selection};
+pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
 use geometry::Arrangement;
-use pane::{CwdFor, History, OutputTo, Pane, PaneId, Place};
+use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use split::{Placement, Told};
 use topbar::TopButton;
 
@@ -316,7 +316,7 @@ pub struct View {
     /// When and where the last click was, and how many came in a row there.
     last_click: Option<(std::time::Instant, selection::Point, u8)>,
     /// The command palette, while it is up.
-    commands: Option<crate::command_palette::Commands>,
+    palette: Option<crate::command_palette::Commands>,
     /// Choosing a session, rather than showing one.
     picker: Option<picker::Picker>,
     /// The sessions at the window's left.
@@ -352,7 +352,7 @@ pub struct View {
     pressed: Option<Target>,
     tip: Option<(u64, bool)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
-    paste_to: Option<(PaneId, Selection)>,
+    paste_to: Option<(PaneId, PasteSource)>,
     /// The folder new sessions start in, when not the program's.
     cwd: Option<std::path::PathBuf>,
     /// The environment new sessions start with, when not the program's.
@@ -428,7 +428,7 @@ impl View {
             pointer_shape: PointerShape::Usual,
             title_lead: None,
             last_click: None,
-            commands: None,
+            palette: None,
             picker: None,
             list,
             expanded,

@@ -9,7 +9,7 @@ fn the_terminals_keys_work_while_finding_and_paste_into_what_is_found() {
     rig.hold(ctrl_shift());
     rig.key(&key('F'));
     rig.key(&key('V'));
-    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(Selection::Clipboard))));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(PasteSource::Clipboard))));
     rig.hold(Modifiers::default());
     rig.view.paste("ab".into());
     assert_eq!(rig.view.pane().find.as_ref().map(|f| f.query.as_str()), Some("ab"), "not bracketed, not the letter V");
@@ -84,17 +84,17 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     rig.view.typed("한".as_bytes().to_vec());
     rig.view.paste_clipboard();
     rig.view.paste("ls\rpwd".into());
-    assert!(rig.inputs().is_empty() && rig.view.pane().history.is_some() && rig.view.pane().pending_paste.is_none());
+    assert!(rig.inputs().is_empty() && rig.view.pane().command_history.is_some() && rig.view.pane().pending_paste.is_none());
 
     // Typed at the prompt, not run: only while the shell is in front.
     let name = rig.view.pane().name.clone();
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("vim".into()), ..info(&name) }]));
     rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
-    assert!(rig.inputs().is_empty() && rig.view.pane().history.is_some(), "a program is in front");
+    assert!(rig.inputs().is_empty() && rig.view.pane().command_history.is_some(), "a program is in front");
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info(&name) }]));
     rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
     assert_eq!(rig.inputs(), [b"cargo test".to_vec()]);
-    assert!(rig.view.pane().history.is_none());
+    assert!(rig.view.pane().command_history.is_none());
 
     // Opened: written to a file of its own.
     open(&mut rig);
@@ -154,7 +154,7 @@ fn a_held_arrow_moves_through_the_palette_and_types_nothing() {
     rig.key(&down);
     rig.key_repeat(&down);
     rig.key_repeat(&down);
-    let commands = rig.view.commands.as_ref().unwrap();
+    let commands = rig.view.palette.as_ref().unwrap();
     assert_eq!(commands.query, "");
     assert_eq!(commands.selected, 3);
     assert!(rig.inputs().is_empty());

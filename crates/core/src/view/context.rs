@@ -77,7 +77,7 @@ impl View {
             Some(Line::Resize)
         } else if pane.hints.is_some() {
             Some(Line::Hints)
-        } else if pane.history.is_some() {
+        } else if pane.command_history.is_some() {
             Some(Line::History)
         } else if pane.find.is_some() {
             Some(Line::Find)
@@ -92,7 +92,7 @@ impl View {
         if self.picker.is_some() {
             return None;
         }
-        if self.commands.is_some() {
+        if self.palette.is_some() {
             return Some(Line::Palette);
         }
         let say = (self.side_focus && self.side_shown() > 0).then(|| self.list.say());
@@ -165,14 +165,14 @@ impl View {
             Line::Resize => Context { words: t.resize_bar.into(), right: t.resize_keys.into(), tone: Tone::Look, caret: None },
             Line::Hints => plain(t.hints_bar.into(), lang::hints(&[(Some("Esc"), t.cancel)])),
             Line::Palette => {
-                let query = self.commands.as_ref().map_or("", |c| c.query.as_str());
+                let query = self.palette.as_ref().map_or("", |c| c.query.as_str());
                 let caret = format!("{}{query}", t.palette_label);
                 Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) }
             }
             Line::History => {
                 let copy = self.shared.config.keys.short_of_local(bindings::Local::HistoryCopy);
                 let right = lang::hints(&[(Some("↑↓"), t.choose), (Some("⏎"), t.go), (copy.as_deref(), t.copy_output), (Some("Esc"), t.close)]);
-                plain((t.history_title)(pane.history.as_ref().map_or(0, |h| h.commands.len())), right)
+                plain((t.history_title)(pane.command_history.as_ref().map_or(0, |h| h.commands.len())), right)
             }
             Line::Find => {
                 let words = pane.find.as_ref().map(|f| f.label(preedit)).unwrap_or_default();

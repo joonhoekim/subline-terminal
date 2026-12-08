@@ -51,7 +51,7 @@ pub(super) enum CwdFor {
 /// The commands typed in the session as shown over its right side: the newest first, as the
 /// daemon tells them; which is chosen.
 #[derive(Debug, Default)]
-pub(super) struct History {
+pub(super) struct CommandHistory {
     pub(super) commands: Vec<proto::Command>,
     pub(super) selected: usize,
     /// The daemon has answered: until then no commands is not yet none.
@@ -109,7 +109,7 @@ pub(super) struct Pane {
     /// The find bar, while it is up.
     pub(super) find: Option<find::Find>,
     /// The commands typed in the session, over its right side, while they are shown.
-    pub(super) history: Option<History>,
+    pub(super) command_history: Option<CommandHistory>,
     /// The session shown ended, with this code: its last screen stays under a bar.
     pub(super) ended: Option<Option<i32>>,
     /// The session went from the list by another's doing before it told the pane it ended:
@@ -165,7 +165,7 @@ impl Pane {
             select_cut: None,
             hints: None,
             find: None,
-            history: None,
+            command_history: None,
             ended: None,
             gone: false,
             output_to: OutputTo::Clipboard,
@@ -272,7 +272,7 @@ impl Pane {
                 }
             }
             Notice::History(commands) => {
-                if let Some(h) = &mut self.history {
+                if let Some(h) = &mut self.command_history {
                     h.selected = h.selected.min(commands.len().saturating_sub(1));
                     h.commands = commands;
                     h.heard = true;
@@ -348,7 +348,7 @@ impl Pane {
         if self.scrollbar(shared, place).is_some() {
             self.send(Request::Prompts);
         }
-        if self.history.is_some() {
+        if self.command_history.is_some() {
             self.send(Request::History);
         }
         if self.along_until.is_some_and(|t| t <= Instant::now()) {

@@ -47,10 +47,10 @@ impl View {
     /// The commands typed in the session over its right side, with the keys.
     pub(super) fn open_history(&mut self) {
         self.side_unfocus();
-        self.commands = None;
+        self.palette = None;
         let pane = self.pane_mut();
         pane.find = None;
-        pane.history = Some(History::default());
+        pane.command_history = Some(CommandHistory::default());
         pane.send(Request::History);
         self.changed();
     }
@@ -58,10 +58,10 @@ impl View {
     pub(super) fn history_key(&mut self, event: &Key, action: Option<bindings::Action>) {
         use bindings::{Action, Local, Place};
         let local = self.shared.config.keys.local(Place::History, event.keysym, &self.modifiers);
-        let Some(h) = &mut self.pane_mut().history else { return };
+        let Some(h) = &mut self.pane_mut().command_history else { return };
         let n = h.commands.len();
         match (event.keysym, action) {
-            (_, Some(Action::History)) | (Keysym::Escape, _) => self.pane_mut().history = None,
+            (_, Some(Action::History)) | (Keysym::Escape, _) => self.pane_mut().command_history = None,
             (_, Some(action @ (Action::FontBigger | Action::FontSmaller | Action::FontReset | Action::CloseWindow | Action::ClosePane | Action::Palette))) => {
                 self.perform(action);
             }
@@ -89,7 +89,7 @@ impl View {
 
     /// Scrolls to command `i` (the chosen one when none), its prompt at the top; the history goes.
     fn history_go(&mut self, i: Option<usize>) {
-        let Some(h) = self.pane_mut().history.take() else { return };
+        let Some(h) = self.pane_mut().command_history.take() else { return };
         if let Some(c) = h.commands.get(i.unwrap_or(h.selected)) {
             let place = self.place();
             let (pane, shared) = self.parts();
@@ -106,13 +106,13 @@ impl View {
     /// Asks for command `i`'s output (the chosen one's when none), to go `to` when it comes.
     fn history_output(&mut self, i: Option<usize>, to: OutputTo) {
         let pane = self.pane_mut();
-        let Some(line) = pane.history.as_ref().and_then(|h| h.commands.get(i.unwrap_or(h.selected))).map(|c| c.line) else { return };
+        let Some(line) = pane.command_history.as_ref().and_then(|h| h.commands.get(i.unwrap_or(h.selected))).map(|c| c.line) else { return };
         pane.output_to = to;
         pane.send(Request::CommandOutput { below: line });
     }
 
     fn history_command(&self) -> Option<String> {
-        self.pane().history.as_ref().and_then(|h| h.commands.get(h.selected)).map(|c| c.text.clone())
+        self.pane().command_history.as_ref().and_then(|h| h.commands.get(h.selected)).map(|c| c.text.clone())
     }
 
     /// The chosen command typed at the prompt, not run: only while the shell is in front, and a
@@ -125,14 +125,14 @@ impl View {
         if !at_prompt || (text.contains('\n') && !pane.bracketed()) {
             return;
         }
-        self.pane_mut().history = None;
+        self.pane_mut().command_history = None;
         self.paste_now(self.focus, text.replace('\n', "\r"));
     }
 
     /// Where pane `id`'s history lies over its right side, buffer pixels: over the terminal
     /// area's, across, when the pane is narrower than the history's least width.
     fn history_rect(&self, a: &Arrangement, id: PaneId) -> Option<Rect> {
-        self.panes[&id].history.as_ref()?;
+        self.panes[&id].command_history.as_ref()?;
         let tile = a.tile(id);
         let (pad, cw) = (self.pad(), self.shared.fonts.cell_width);
         let top = tile.body.y + pad;
@@ -150,7 +150,7 @@ impl View {
 
     /// Pane `id`'s history's rows, the newest lowest, those that fit around the chosen one.
     pub(super) fn history_rows(&self, a: &Arrangement, id: PaneId) -> Option<Vec<HistoryRow>> {
-        let h = self.panes[&id].history.as_ref()?;
+        let h = self.panes[&id].command_history.as_ref()?;
         let rect = self.history_rect(a, id)?;
         let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let row_h = (ch * 1.5).round();
@@ -228,7 +228,7 @@ impl View {
     /// Pane `id`'s history's ground, under its rows: with nothing in it, why.
     pub(super) fn history_body(&self, a: &Arrangement, id: PaneId) -> Option<Label> {
         let rect = self.history_rect(a, id)?;
-        let empty = self.panes[&id].history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
+        let empty = self.panes[&id].command_history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
         let mut text = if empty { lang::t().history_empty } else { "" };
         if unicode_width::UnicodeWidthStr::width(text) as f32 * self.shared.fonts.cell_width > rect.w {
             text = text.split(" · ").next().unwrap_or_default();
@@ -255,7 +255,7 @@ impl View {
         if self.history_rect(&a, self.focus).is_some_and(|r| self.inside(at, r)) || self.context_line().is_some_and(|l| self.inside(at, l[0].rect)) {
             return;
         }
-        self.pane_mut().history = None;
+        self.pane_mut().command_history = None;
         self.changed();
     }
 
@@ -265,9 +265,9 @@ impl View {
         self.side_unfocus();
         let pane = self.pane_mut();
         pane.find = None;
-        pane.history = None;
+        pane.command_history = None;
         let sessions: Vec<String> = self.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
-        self.commands = Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names()));
+        self.palette = Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names()));
         self.changed();
     }
 
@@ -279,11 +279,11 @@ impl View {
             return;
         }
         if action == Some(Action::Palette) {
-            self.commands = None;
+            self.palette = None;
             return self.changed();
         }
         let m = self.modifiers;
-        let done = self.commands.as_mut().and_then(|c| c.key(event, &m));
+        let done = self.palette.as_mut().and_then(|c| c.key(event, &m));
         self.palette_done(done);
     }
 
@@ -291,9 +291,9 @@ impl View {
         use crate::command_palette::{Done, Entry};
         match done {
             None => {}
-            Some(Done::Close) => self.commands = None,
+            Some(Done::Close) => self.palette = None,
             Some(Done::Run(entry)) => {
-                self.commands = None;
+                self.palette = None;
                 match entry {
                     Entry::Action(action) => {
                         self.perform(action);
@@ -319,7 +319,7 @@ impl View {
     /// What the palette finds, as rows over the terminal area above the window's line, the
     /// chosen one marked: each row's place in what is found, and its words and side.
     pub(super) fn palette_rows(&self) -> Option<Vec<(usize, [Label; 3])>> {
-        let commands = self.commands.as_ref()?;
+        let commands = self.palette.as_ref()?;
         self.window_line()?;
         let line = self.window_line_rect();
         let found = commands.found();
@@ -370,13 +370,13 @@ impl View {
     pub(super) fn palette_press(&mut self, at: (f64, f64)) {
         let row = self.palette_rows().unwrap_or_default().into_iter().find(|(_, l)| self.inside(at, l[0].rect)).map(|(i, _)| i);
         if let Some(i) = row {
-            let done = self.commands.as_mut().and_then(|c| c.press(i));
+            let done = self.palette.as_mut().and_then(|c| c.press(i));
             return self.palette_done(done);
         }
         if self.inside(at, self.window_line_rect()) {
             return;
         }
-        self.commands = None;
+        self.palette = None;
         self.changed();
     }
 }

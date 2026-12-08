@@ -206,12 +206,12 @@ impl View {
                 (left / s, width / s, bar.track.y / s)
             }),
             find: pane.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
-            palette: self.commands.as_ref().map(|c| {
+            palette: self.palette.as_ref().map(|c| {
                 let rows = self.palette_rows().unwrap_or_default();
                 let at = rows.first().map_or((0.0, 0.0, 0.0, 0.0), |(_, l)| logical(l[0].rect, scale));
                 (c.query.clone(), rows.iter().map(|(_, l)| l[1].text.clone()).collect(), c.selected, at)
             }),
-            commands: pane.history.as_ref().map(|h| {
+            commands: pane.command_history.as_ref().map(|h| {
                 let rows = self.history_rows(&a, self.focus).unwrap_or_default();
                 let mut rows: Vec<_> = rows
                     .iter()

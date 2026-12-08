@@ -32,10 +32,10 @@ impl View {
         {
             return bar.buttons.iter().find(|(_, l)| self.inside(at, l.rect)).map(|(b, _)| Target::Top(*b));
         }
-        if self.commands.is_some() {
+        if self.palette.is_some() {
             return self.palette_rows()?.into_iter().find(|(_, l)| self.inside(at, l[0].rect)).map(|(i, _)| Target::Palette(i));
         }
-        if self.pane().history.is_some() {
+        if self.pane().command_history.is_some() {
             return None;
         }
         if let Some((row, col)) = self.side_cell(at) {
@@ -499,13 +499,13 @@ impl View {
         if left && self.bar_press(position) {
             return;
         }
-        if self.commands.is_some() {
+        if self.palette.is_some() {
             if left {
                 self.palette_press(position);
             }
             return;
         }
-        if self.pane().history.is_some() {
+        if self.pane().command_history.is_some() {
             if left {
                 self.history_press(position);
             }

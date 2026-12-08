@@ -255,7 +255,7 @@ fn resizing_ends_and_tells_the_sizes_when_the_keys_go_elsewhere() {
         pending(&mut rig);
         away(&mut rig.view);
         assert!(!rig.view.resizing && resized(&mut rig, conns[0]));
-        rig.view.commands = None;
+        rig.view.palette = None;
         rig.view.picker = None;
         rig.view.side_unfocus();
     }

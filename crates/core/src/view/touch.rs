@@ -81,10 +81,10 @@ impl View {
         if self.bar_press(position) {
             return;
         }
-        if self.commands.is_some() {
+        if self.palette.is_some() {
             return self.palette_press(position);
         }
-        if self.pane().history.is_some() {
+        if self.pane().command_history.is_some() {
             return self.history_press(position);
         }
         let pane = self.pane_under(position);

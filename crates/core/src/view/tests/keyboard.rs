@@ -97,7 +97,7 @@ fn a_key_and_the_pointer_bring_the_modifiers_held_with_them() {
     let shift = Modifiers { shift: true, ..Modifiers::default() };
     rig.view.key(&key('V'), ctrl_shift());
     assert!(
-        rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(Selection::Clipboard))),
+        rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(PasteSource::Clipboard))),
         "the terminal's own key, with no word of the modifiers before it"
     );
     rig.view.key(&key('v'), Modifiers::default());

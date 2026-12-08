@@ -85,6 +85,6 @@ fn where_the_system_has_a_primary_selection_the_window_sets_and_reads_it() {
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Primary(text) if text == "hello")));
     assert_eq!(rig.view.probe_state().primary.as_deref(), Some("hello"));
     rig.pointer(at(8.0), Pointer::Press(Some(mouse::Button::Middle)));
-    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(Selection::Primary))));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Paste(PasteSource::Primary))));
     assert!(rig.inputs().is_empty(), "until the window brings the text");
 }

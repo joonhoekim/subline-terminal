@@ -10,7 +10,7 @@ use crate::{mouse, palette::Rgb};
 
 /// Where pasted text comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Selection {
+pub enum PasteSource {
     Clipboard,
     /// What was last selected anywhere (X11's and Wayland's primary selection).
     Primary,
@@ -47,7 +47,7 @@ pub enum Effect {
     Clipboard(String),
     Primary(String),
     /// Read it, then hand the text to `View::paste`.
-    Paste(Selection),
+    Paste(PasteSource),
     /// A link or a file, in what the desktop opens it with.
     Open(String),
     /// A link or a file, in the program setting `setting` names for it: `words` are the program

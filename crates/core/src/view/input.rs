@@ -52,10 +52,10 @@ impl View {
         if self.picker.is_some() {
             return self.picker_key(event, action);
         }
-        if self.commands.is_some() {
+        if self.palette.is_some() {
             return self.palette_key(event, action);
         }
-        if self.pane().history.is_some() {
+        if self.pane().command_history.is_some() {
             return self.history_key(event, action);
         }
         if self.side_focus && self.side_shown() > 0 {
@@ -409,7 +409,7 @@ impl View {
             self.preview_kept();
             return self.changed();
         }
-        if let Some(commands) = &mut self.commands {
+        if let Some(commands) = &mut self.palette {
             commands.typed(&String::from_utf8_lossy(&bytes));
             return self.changed();
         }
@@ -425,7 +425,7 @@ impl View {
         }
         let place = self.place_of(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
-        if pane.history.is_some() {
+        if pane.command_history.is_some() {
             return;
         }
         if let Some(find) = &mut pane.find {
@@ -438,8 +438,8 @@ impl View {
     }
 
     pub(super) fn paste_clipboard(&mut self) {
-        self.paste_to = Some((self.focus, Selection::Clipboard));
-        self.shared.out.push(Effect::Paste(Selection::Clipboard));
+        self.paste_to = Some((self.focus, PasteSource::Clipboard));
+        self.shared.out.push(Effect::Paste(PasteSource::Clipboard));
     }
 
     pub(super) fn paste_primary(&mut self) {
@@ -449,11 +449,11 @@ impl View {
         };
         match kept {
             None => {
-                self.paste_to = Some((self.focus, Selection::Primary));
-                self.shared.out.push(Effect::Paste(Selection::Primary));
+                self.paste_to = Some((self.focus, PasteSource::Primary));
+                self.shared.out.push(Effect::Paste(PasteSource::Primary));
             }
             Some(Some(text)) => {
-                self.paste_to = Some((self.focus, Selection::Primary));
+                self.paste_to = Some((self.focus, PasteSource::Primary));
                 self.paste(text);
             }
             Some(None) => {}
@@ -461,8 +461,8 @@ impl View {
     }
 
     fn pastes_to_session(&self, id: PaneId) -> bool {
-        let taken = self.panes.get(&id).is_some_and(|p| p.find.is_some() || p.history.is_some());
-        self.picker.is_none() && !taken && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0)
+        let taken = self.panes.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
+        self.picker.is_none() && !taken && self.palette.is_none() && !(self.side_focus && self.side_shown() > 0)
     }
 
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
@@ -471,7 +471,7 @@ impl View {
     /// lines going to the session waits to be asked about as the settings say
     /// (`paste.confirm`); a middle click's does not. It goes to the pane it was asked for in.
     pub fn paste(&mut self, text: String) {
-        let (id, from) = self.paste_to.take().unwrap_or((self.focus, Selection::Clipboard));
+        let (id, from) = self.paste_to.take().unwrap_or((self.focus, PasteSource::Clipboard));
         let text: String = text.replace("\r\n", "\r").replace('\n', "\r").chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\r')).collect();
         let to_session = self.pastes_to_session(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
@@ -481,7 +481,7 @@ impl View {
             config::PasteConfirm::Multiline => true,
             config::PasteConfirm::Unbracketed => !bracketed,
         };
-        if to_session && asks && from != Selection::Primary && text.contains('\r') {
+        if to_session && asks && from != PasteSource::Primary && text.contains('\r') {
             pane.pending_paste = Some(text);
             return self.changed();
         }

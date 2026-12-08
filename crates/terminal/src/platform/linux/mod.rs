@@ -136,8 +136,8 @@ impl App {
             Effect::Title(title) => self.window.set_title(title),
             Effect::Clipboard(text) => self.set_clipboard(text),
             Effect::Primary(text) => self.set_primary(text),
-            Effect::Paste(view::Selection::Clipboard) => self.paste_clipboard(),
-            Effect::Paste(view::Selection::Primary) => self.paste_primary(),
+            Effect::Paste(view::PasteSource::Clipboard) => self.paste_clipboard(),
+            Effect::Paste(view::PasteSource::Primary) => self.paste_primary(),
             Effect::Open(target) => drop(spawn_detached(std::process::Command::new("xdg-open").arg(target))),
             Effect::Run { setting, words } => {
                 if let Err(why) = open_with(setting, &words) {
