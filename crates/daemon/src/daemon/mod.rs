@@ -27,7 +27,7 @@ use subline_terminal_proto::{self as proto, Notice, SessionInfo, Size};
 #[cfg(unix)]
 use crate::upgrade;
 use crate::{
-    asks,
+    answers,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     layouts::KeptLayouts,
     lines, notes,
@@ -377,7 +377,7 @@ impl Daemon {
         for v in saved.sessions {
             let term = self.term(v.id, v.size);
             feed(&mut term.lock(), &v.dump);
-            let kept = asks::Kept::in_dump(&v.dump);
+            let kept = answers::Kept::in_dump(&v.dump);
             let pictures = v.pictures.map(upgrade::SavedPictures::restored).unwrap_or_default();
             let mut session = Session::new(v.id, v.name, term, v.size, v.pid, v.fd);
             let cell = std::mem::replace(&mut *locked(&session.pictures), pictures).cell;
@@ -491,7 +491,7 @@ impl Daemon {
             && s.kept.resize
             && answers
         {
-            s.send(Msg::Input(asks::resized(size).into_bytes().into()));
+            s.send(Msg::Input(answers::resized(size).into_bytes().into()));
         }
     }
 
@@ -688,7 +688,7 @@ impl Daemon {
         s.pty = None;
         (s.source, s.term, s.pid, s.fd) = (source, term, pty.pid(), pty.fd());
         (s.ended, s.scrolled, s.front_group, s.front) = (None, 0, 0, None);
-        (s.status, s.progress, s.kept) = (None, None, asks::Kept::default());
+        (s.status, s.progress, s.kept) = (None, None, answers::Kept::default());
         s.title.clear();
         s.pictures = Arc::new(Mutex::new(Pictures::of_cells((size.cell_width, size.cell_height))));
         let tap = locked(&s.tap).hand_over(&s.dump(&s.term.lock(), true));
@@ -748,25 +748,25 @@ impl Daemon {
             Ev::Found(notes::Found::Mode(mode, on)) => {
                 s.kept.set(mode, on);
                 if mode == 2048 && on && answers {
-                    s.send(Msg::Input(asks::resized(s.size).into_bytes().into()));
+                    s.send(Msg::Input(answers::resized(s.size).into_bytes().into()));
                 }
                 dirty.insert(id);
                 return;
             }
             Ev::Found(notes::Found::Reset) => {
-                s.kept = asks::Kept::default();
+                s.kept = answers::Kept::default();
                 dirty.insert(id);
                 return;
             }
             Ev::Found(notes::Found::Ask(ask)) => {
                 if answers {
                     let text = match ask {
-                        notes::Ask::Scheme => asks::scheme(s.colors.dark()),
-                        notes::Ask::Version => asks::version(),
-                        notes::Ask::Status => asks::status(),
-                        notes::Ask::CellSize => asks::cell_size(s.size),
-                        notes::Ask::Caps(names) => asks::caps(&names),
-                        notes::Ask::Setting(setting) => asks::setting(&setting, &s.term.lock()),
+                        notes::Ask::Scheme => answers::scheme(s.colors.dark()),
+                        notes::Ask::Version => answers::version(),
+                        notes::Ask::Status => answers::status(),
+                        notes::Ask::CellSize => answers::cell_size(s.size),
+                        notes::Ask::Caps(names) => answers::caps(&names),
+                        notes::Ask::Setting(setting) => answers::setting(&setting, &s.term.lock()),
                     };
                     s.send(Msg::Input(text.into_bytes().into()));
                 }

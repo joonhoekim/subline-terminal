@@ -6,7 +6,7 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{asks, lines, pty, screen, session::now_ms, sync::locked};
+use crate::{answers, lines, pty, screen, session::now_ms, sync::locked};
 
 impl Daemon {
     pub(crate) fn handle(&mut self, client: u64, request: Request) {
@@ -234,7 +234,7 @@ impl Daemon {
                     let was = s.colors.dark();
                     s.colors = colors;
                     if was != colors.dark() && s.kept.scheme && answers {
-                        s.send(Msg::Input(asks::scheme(colors.dark()).into_bytes().into()));
+                        s.send(Msg::Input(answers::scheme(colors.dark()).into_bytes().into()));
                     }
                 }
             }

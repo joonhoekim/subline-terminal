@@ -16,7 +16,7 @@ use alacritty_terminal::{
 use subline_terminal_proto::{self as proto, SessionInfo, Size, Status};
 
 use crate::{
-    asks, dump,
+    answers, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     notes,
     pictures::Pictures,
@@ -98,7 +98,7 @@ pub(crate) struct Session {
     /// When it last rang or asked for a notification.
     pub(crate) notified_ms: u64,
     /// The modes the parser does not know, as the program set them.
-    pub(crate) kept: asks::Kept,
+    pub(crate) kept: answers::Kept,
     /// How far the program says it has come (OSC 9;4).
     pub(crate) progress: Option<proto::Progress>,
     pub(crate) pictures: Arc<Mutex<Pictures>>,
@@ -141,7 +141,7 @@ impl Session {
             tap: Arc::default(),
             status: None,
             notified_ms: 0,
-            kept: asks::Kept::default(),
+            kept: answers::Kept::default(),
             progress: None,
             pictures: Arc::new(Mutex::new(pictures)),
             beside: None,
