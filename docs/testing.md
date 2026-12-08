@@ -9,15 +9,24 @@
 | 층 | 무엇으로 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
 | 단위 | `cargo test`, 모듈의 `#[cfg(test)]`. core의 것만 돌리려면 `cargo test -p subline-terminal-core` | Linux, macOS, Windows | 창과 데몬 없이 되는 계산: 키의 바이트, 배치의 트리, 설정 읽기, 링크 찾기, tmux 명령 읽기 |
-| 데몬 | `cargo test -p subline-terminald`(`crates/daemon/tests`) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다 |
-| CLI | `cargo test -p subline-terminal --test cli` | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
-| core | `cargo test -p subline-terminal-core`(`crates/core`의 `view/tests.rs`) | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
-| 창 | `cargo test -p subline-terminal --test window` | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다([창 테스트](#창-테스트)) |
+| 데몬 | `cargo test -p subline-terminald --test sessions`(`crates/daemon/tests/sessions/`, 주제마다 파일 하나) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다(`hot_restart::`, Linux와 macOS) |
+| CLI | `cargo test -p subline-terminal --test cli`(`crates/terminal/tests/cli.rs`) | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
+| core | `cargo test -p subline-terminal-core`(`crates/core/src/view/tests/`, 주제마다 파일 하나) | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
+| 창 | `cargo test -p subline-terminal --test window`(`crates/terminal/tests/window/`, 주제마다 파일 하나) | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다([창 테스트](#창-테스트)) |
 | probe 창 | `$SUBLINE_TERMINAL_PROBE`를 준 창 | macOS, Windows | 창을 뒤에 띄워 상태를 읽고 그림을 받는다([probe](#probe)) |
 
 `cargo test`는 단위, 데몬, CLI, core, 창 테스트를 모두 돈다. 창 테스트는 subline이 없으면 건너뛴다.
 
-NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readline이 있는 bash와 libGL을 준다. stdenv의 bash는 readline이 없어 셸 연동이 프롬프트를 알리지 못한다.
+한 주제만 돌리려면 테스트 이름 앞의 모듈 이름을 준다. 예: `cargo test -p subline-terminald --test sessions hot_restart::`, `cargo test -p subline-terminal --test window panes::`.
+
+테스트가 기대하는 환경:
+
+- Rust는 `Cargo.toml`의 `rust-version`이다.
+- Linux에서 글자를 그리는 테스트(core의 글꼴과 프레임 테스트)는 설치된 글꼴을 쓴다. 고정폭 글꼴 하나와, 그 글꼴에 없는 글자를 대신 그리는 것을 보는 테스트를 위해 한글·한자·가나가 든 글꼴 하나가 있어야 한다(Debian과 Ubuntu에서는 `fonts-dejavu-core`, `fonts-noto-cjk`).
+- 테스트가 띄우는 세션은 `/bin/sh`(Windows는 cmd)를 돈다. dash여도 된다.
+- bash가 있어야 하는 테스트(셸 연동, 내장 프롬프트 따위)는 PATH의 첫 `bash`를 쓴다. 없으면 한 번 `tests that run bash SKIPPED: …`를 stderr에 찍고 그 테스트들은 아무것도 하지 않고 통과한다.
+
+NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readline이 있는 bash와 libGL을 준다. stdenv의 bash는 readline이 없어 셸 연동이 프롬프트를 알리지 못한다. flake의 패키지 빌드는 테스트를 돌리지 않는다.
 
 ## 무엇을 바꾸면 무엇을 돌리나
 
@@ -34,36 +43,40 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | macOS에서 AppKit이 먼저 받는 키 | [macOS의 키](#macos의-키) |
 | 설치 스크립트 | [설치한 뒤 확인](#설치한-뒤-확인) |
 | Windows의 setup | `tools/windows-setup-test.ps1` |
+| README의 그림에 보이는 것 | [README의 그림](#readme의-그림) |
 
 ## 테스트가 지키는 것
 
 - 상태가 기대한 값이 될 때까지 짧게 되풀이해 묻는다. 10초를 넘으면 실패한다. 고정 시간을 자지 않는다.
 - 픽셀은 비교하지 않는다. 스크린샷은 비어 있지 않은지만 본다.
 - 테스트의 프로세스를 끝낼 때는 그 프로세스의 환경(`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`)으로 찾는다. 이름으로 찾아 끝내면(`pkill -f`) 부른 셸이나 쓰고 있는 데몬까지 끝낼 수 있다.
-- 테스트가 함께 쓰는 것(기다리기, 임시 폴더, 새 버전 설치)은 `crates/testkit`에 한 번만 둔다.
+- 환경이 없어 건너뛰는 테스트는 왜 건너뛰는지를 stderr에 찍는다(`skipped: no $OLD_BUILD` 따위). 건너뛴 테스트는 통과로 센다.
+- 테스트가 함께 쓰는 것(기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트)은 `crates/testkit`에 한 번만 둔다.
 
 ## 창 테스트
 
-`crates/terminal/tests/window.rs`가 테스트이고 하네스는 `tests/rig`다.
+테스트는 `crates/terminal/tests/window/`에 주제마다 파일 하나로 있고, 하네스는 그 폴더의 `rig.rs`다.
 
-- 창 테스트는 [subline](https://github.com/joonhoekim/subline)이 있어야 돈다. 하네스는 subline을 `$SUBLINE`, `~/git/subline/target/release/subline`, PATH의 `subline` 순으로 찾는다. 없으면 `skipped: no subline`을 찍고 건너뛴다.
+- 창 테스트는 [subline](https://github.com/joonhoekim/subline)이 있어야 돈다. 하네스는 subline을 `$SUBLINE`, `~/git/subline/target/release/subline`, PATH의 `subline` 순으로 찾는다. 없으면 한 번 `window tests SKIPPED: …`로 시작하는 문단을 stderr에 찍고(왜 건너뛰는지와 `$SUBLINE`을 주면 돈다는 것), 테스트마다 아무것도 하지 않고 통과한다.
 - 테스트마다 격리한 headless subline(`--gpu`)을 띄우고, 거기에 데몬과 창을 띄운다. 홈, 설정, 런타임 폴더, 데몬 소켓이 모두 테스트의 것이다.
 - 키, 포인터, 터치는 subline의 IPC로 넣는다. 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다.
 - 한 번에 하나씩 돈다. GPU 컴포지터 여럿이 함께 돌면 시간이 뜻을 잃는다.
 - 테스트의 subline은 `keyboard.input_method = "external"`로 띄운다. 기본인 내장 한글 입력은 영문 키를 조합한다.
 - 터치 재생은 이벤트를 한꺼번에 보낸다. 그래서 스크롤의 속도는 Wayland 이벤트의 시각으로 잰다.
-- 하네스는 테스트의 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를 넣는다. 대부분의 테스트가 세션만 보이는 창의 칸 수를 센다.
+- 하네스는 테스트의 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를, `window`가 없으면 `window.topbar = false`를 넣는다. 대부분의 테스트가 세션만 보이는 창의 칸 수를 센다.
+- 창이 여는 프로그램(`xdg-open`, `notify-send`)은 하네스의 PATH에 둔 가짜가 받아 적는다.
+- `RIG_SHOTS=폴더`를 주면 테스트가 이름 붙인 지점의 스크린샷을 그 폴더에 남긴다.
 - `RIG_LOG=subline=debug`로 subline의 로그를 남긴다.
 - 셸의 `SUBLINE_SOCKET`은 쓰고 있는 subline 세션을 가리킨다. 테스트와 도구에서 `subline msg`를 부를 때는 늘 덮어쓴다.
 
 ## probe
 
-`$SUBLINE_TERMINAL_PROBE`에 소켓 경로를 주고 창을 열면 창이 그 소켓에서 듣는다. 연결마다 창의 상태를 JSON 한 줄로 답하고 닫는다. 상태에는 pane마다의 세션·사각형·행과 열·스크롤, 포커스, 배치의 트리, 사이드바의 상태가 들어 있다.
+`$SUBLINE_TERMINAL_PROBE`에 소켓 경로를 주고 창을 열면 창이 그 소켓에서 듣는다. 연결마다 한 줄로 답하고 닫는다. 연결에 `state` 한 줄을 쓰면 창의 상태를 JSON 한 줄로 바로 답한다. 아무것도 쓰지 않은 연결에는 0.1초를 기다린 뒤 상태를 답한다. 상태에는 pane마다의 세션·사각형·행과 열·스크롤, 포커스, 배치의 트리, 사이드바의 상태가 들어 있다.
 
 macOS와 Windows에서는:
 
 - probe를 준 창은 다른 창 뒤에 뜨고 키보드를 가져가지 않는다.
-- 연결에 `png PATH`를 먼저 쓰면 프레임을 화면 밖에서 그려 그 파일에 쓰고 `ok`로 답한다. 화면 기록 권한이 필요 없다.
+- 연결에 `png PATH`를 먼저 쓰면 프레임을 화면 밖에서 그려 그 파일에 쓰고 `ok`로 답한다. 화면 기록 권한이 필요 없다. 그리지 못하면 이유를 답한다. Linux의 창은 PNG를 그리지 않는다([스크린샷](#스크린샷)).
 - macOS와 Windows의 창은 창 테스트 대신 이 방법으로 본다. 창의 동작은 core 테스트가 덮는다.
 
 격리한 데몬에 probe 창을 여는 법:
@@ -99,18 +112,38 @@ echo "png $dir/look.png" | nc -U $dir/probe
 - 창 없이 재고, macOS와 Windows에서는 probe 창을 붙인 채로도 잰다.
 - 키에서 화면까지의 지연은 재지 않는다([로드맵](roadmap.md)).
 
+## README의 그림
+
+`tools/figures.sh [NAME...]`은 README의 그림(`docs/figures/`의 `sessions`, `panes`, `commands`)을 macOS의 창에서 다시 찍는다.
+
+- 먼저 `cargo build --release`. 스크립트는 `target/release`의 프로그램을 쓴다(`BIN`으로 바꾼다). 그림은 `OUT`(기본 `docs/figures`)에 쓴다.
+- 격리한 홈, 설정, 데몬 소켓에 세션들을 만들고 [probe](#probe) 창을 열어 `png PATH`로 받는다. 그림은 창의 내용만이다.
+- PATH에 bash 5 이상, git, vim, nc가 있어야 한다.
+- 글꼴은 그 기계에서 터미널이 찾는 것이다. 타일링 창 관리자는 창의 크기를 제 것으로 바꾼다. 창 관리자가 제목으로 창을 따로 두는 규칙이 있으면 `TITLE`에 그 제목을 준다.
+
 ## clippy
 
-- 커밋 전에 `cargo fmt --check`와 clippy를 본다. 경고는 0이다.
+- 커밋 전에 `cargo fmt --check`와 clippy를 본다. 경고는 0이다. CI는 clippy의 경고를 오류로 본다(`-D warnings`).
 - `tools/clippy.sh [cargo clippy의 인자...]`는 세 플랫폼의 코드를 어느 플랫폼에서나 검사한다: Linux, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`. 링크는 하지 않으므로 다른 플랫폼의 코드도 검사된다.
-- 먼저 `rustup target add aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc`.
+- rustup에 `Cargo.toml`의 `rust-version`의 toolchain이 있으면 그것으로 검사한다. CI가 쓰는 것과 같다. 없으면 기본 toolchain으로 검사하고, lint가 다를 수 있다는 것과 설치하는 명령을 stderr에 찍는다.
+- 먼저 `rustup target add aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc`(`rust-version`의 toolchain에는 `--toolchain 버전`을 붙여서).
 - Linux가 아닌 곳에서는 Linux 타깃의 빌드 스크립트가 pkg-config로 찾는 라이브러리를 빈 `.pc` 파일로 대신한다.
 - target 폴더는 `target/clippy`를 따로 쓴다(`CARGO_TARGET_DIR`로 바꾼다).
-- NixOS에서 Linux 타깃은 개발 환경 안에서, rustup의 clippy로 돌린다. flake의 rustc와 버전이 달라 target을 따로 쓴다.
+- NixOS에서 Linux 타깃은 개발 환경 안에서, rustup의 clippy로 돌린다. flake의 개발 환경에는 clippy가 없다. rustup의 rustc는 개발 환경의 것과 다른 컴파일러여서 target을 따로 쓴다.
 
   ```sh
   nix develop -c sh -c 'PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=target/clippy cargo clippy --all-targets'
   ```
+
+## CI
+
+`main`으로 가는 푸시와 `main`을 향한 풀 리퀘스트마다 `.github/workflows/ci.yml`이 Linux, macOS, Windows에서 돈다.
+
+- Rust는 clippy와 테스트 모두 `Cargo.toml`의 `rust-version`이다. 더 새 Rust에서 생긴 lint로 실패하지 않는다.
+- clippy: `cargo clippy --locked --all-targets -- -D warnings`. Linux에서는 `cargo fmt --check`도 본다.
+- 테스트: `cargo test --locked --workspace`.
+- Linux의 테스트에는 위의 글꼴 둘을 설치한다. 셸은 러너의 `/bin/sh`와 bash 그대로다.
+- 창 테스트는 CI에 subline이 없어 건너뛴다.
 
 ## macOS의 키
 
@@ -132,7 +165,7 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminal --test windo
 OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sessions older
 ```
 
-- `OLD_BUILD`는 바꾸기 전 빌드의 `subline-terminal`과 `subline-terminald`가 있는 폴더다. 없으면 `skipped: no $OLD_BUILD`를 찍고 건너뛴다.
+- 이름에 `older`가 든 테스트만 돈다. `OLD_BUILD`는 바꾸기 전 빌드의 `subline-terminal`과 `subline-terminald`가 있는 폴더다. 없으면 `skipped: no $OLD_BUILD`를 찍고 건너뛴다.
 - 데몬 쪽 테스트는 이전 데몬이 세션을 넘기는 것을, 창 쪽 테스트는 이전 버전의 창이 지금 버전의 창이 되는 것까지 본다. 창 쪽은 subline이 있어야 돈다.
 
 ## 설치한 뒤 확인
@@ -143,7 +176,7 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 | --- | --- |
 | 세션이 그대로인지 | `subline-terminal ls` |
 | 데몬이 아는 값(`tail`, `status`, `beside` 따위) | `subline-terminal ls --json` |
-| macOS에서 열려 있던 앱이 새 버전으로 넘어갔는지 | 터미널 로그(`~/.local/state/subline-terminal/terminal.log`)의 `takes over` |
+| macOS에서 열려 있던 앱이 새 버전으로 넘어갔는지 | 터미널 로그(데몬 소켓 옆의 `terminal.log`)의 `takes over` |
 | macOS의 서명이 신원으로 되었는지 | `codesign -d -r- ~/Applications/subline-terminal.app`이 `certificate leaf`를 낸다(`cdhash`면 ad hoc이다) |
 
 - 프로토콜을 올린 커밋도 같은 방법으로 설치한다. 핫 리스타트가 이전 버전의 데몬을 넘겨받는다.

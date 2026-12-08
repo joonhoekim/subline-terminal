@@ -10,7 +10,7 @@
 | --- | --- |
 | 프로그램이 정하는 포인터 모양(OSC 22) | 창은 core가 알리는 모양(`Effect::Pointer`)만 바꾼다. 프로그램이 보낸 모양은 받지 않는다([프로그램이 기대하는 것과 묻는 것](design/programs.md)) |
 | Windows의 `attach --here` | "not here on Windows yet"으로 끝난다([passthrough attach](design/attach-here.md)) |
-| 꺼 둔 창 테스트(`tests/window.rs`의 `#[ignore]`) | 창 위를 덮던 세션 목록에 맞춘 테스트들이다. probe의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다([테스트](testing.md#창-테스트)) |
+| 꺼 둔 창 테스트(`crates/terminal/tests/window/list_over_window.rs`의 `#[ignore]`) | 창 위를 덮는 세션 목록(probe의 `picker`)을 기다리는 테스트들이다. 세션 목록은 사이드바에 있다. probe의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다([테스트](testing.md#창-테스트)) |
 | ssh 너머의 `attach --here` | 되는지 확인해 [사용 안내](guide.md)에 적는다 |
 | bash 입력 행의 국기(🇰🇷) | 출력에서는 한 글리프로 그리는데([그리기](design/drawing.md)), 프롬프트에서 치는 중인 행에서는 글자 둘(KR)로 보인다. 그 행의 칸이 어떻게 놓이는지 봐야 한다 |
 | 키에서 화면까지의 지연 재기 | 재는 도구가 없다. `tools/bench.sh`는 큰 출력의 처리량만 잰다([테스트](testing.md#처리량)) |
