@@ -279,6 +279,8 @@ mod tests {
         assert!(!super::in_front(super::Fd, me));
         super::hang_up(child.id() as i32, super::Fd);
         child.wait().unwrap();
-        assert!(super::in_front(super::Fd, me), "and ended");
+        drop(child);
+        // Windows lists a process a moment longer than it runs.
+        subline_terminal_testkit::wait("the ended program to be gone", || super::in_front(super::Fd, me).then_some(()));
     }
 }
