@@ -55,6 +55,7 @@ use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
 use geometry::Arrangement;
 use ime::Ime;
+use input::KeysTo;
 use opening::Opening;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
@@ -421,18 +422,6 @@ impl View {
     /// goes by them.
     pub fn modifiers_changed(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
-    }
-
-    /// A key let go, with the modifiers held as it was: the program hears of it when it asked
-    /// (the kitty protocol), unless the keys size the panes or it ended that.
-    pub fn key_release(&mut self, event: &Key, modifiers: Modifiers) {
-        self.modifiers = modifiers;
-        if self.resize.ended_by.take_if(|k| *k == event.keysym).is_some() {
-            return;
-        }
-        if self.page.is_none() && !self.resize.on {
-            self.key_as(event, keys::Kind::Release);
-        }
     }
 }
 

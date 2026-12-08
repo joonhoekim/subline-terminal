@@ -240,3 +240,59 @@ fn a_key_let_go_is_heard_by_a_program_that_asked_unless_a_page_has_the_keys() {
     rig.key_release(&key('x'));
     assert!(rig.inputs().is_empty(), "not under a page");
 }
+
+#[test]
+fn what_takes_the_keys_alone_is_what_the_focused_panes_line_is_up_for() {
+    type Up = fn(&mut Rig);
+    let ups: [(Up, KeysTo, Option<Line>); 9] = [
+        (|_| {}, KeysTo::Session, None),
+        (with_paste_asked, KeysTo::PendingPaste, Some(Line::Paste)),
+        (with_hints, KeysTo::Hints, Some(Line::Hints)),
+        (|rig| rig.view.toggle_select(), KeysTo::Select, Some(Line::Select)),
+        (|rig| rig.view.open_settings(), KeysTo::Page, None),
+        (|rig| rig.view.open_palette(), KeysTo::Palette, Some(Line::Palette)),
+        (|rig| rig.view.open_history(), KeysTo::History, Some(Line::History)),
+        (|rig| rig.notice(Notice::Exited { code: Some(0) }), KeysTo::Ended, Some(Line::Ended)),
+        (
+            |rig| {
+                rig.view.perform(bindings::Action::Find);
+            },
+            KeysTo::Find,
+            Some(Line::Find),
+        ),
+    ];
+    for (up, keys, line) in ups {
+        let mut rig = shown();
+        up(&mut rig);
+        assert_eq!((rig.view.keys_to(), rig.view.line()), (keys, line));
+    }
+    let (mut rig, ..) = three_panes();
+    rig.view.start_resizing();
+    assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::Resize, Some(Line::Resize)));
+    let mut rig = beside_sidebar(&["other"]);
+    rig.view.side_focus();
+    assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::Sidebar, Some(Line::ListKeys)));
+}
+
+// TODO(미결): with two up, the line that shows is not always of what takes the keys.
+#[test]
+fn of_two_up_the_line_shown_is_the_lines_own_first_and_not_always_what_takes_the_keys() {
+    let mut rig = shown();
+    rig.view.toggle_select();
+    with_hints(&mut rig);
+    assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::Hints, Some(Line::Select)));
+
+    let mut rig = shown();
+    rig.notice(Notice::Exited { code: Some(0) });
+    rig.view.perform(bindings::Action::Find);
+    assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::Ended, Some(Line::Find)));
+
+    let (mut rig, ..) = three_panes();
+    rig.notice(Notice::Screen(screen(&["see https://example.com", "$ "], Modes::default())));
+    rig.view.start_resizing();
+    with_hints(&mut rig);
+    assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::Hints, Some(Line::Resize)));
+    rig.key(&escape());
+    rig.view.open_history();
+    assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::History, Some(Line::Resize)));
+}

@@ -64,7 +64,8 @@ pub(super) enum Tone {
 }
 
 impl View {
-    /// What pane `id`'s own line is up for.
+    /// What pane `id`'s own line is up for: the first of these the pane has up. The order is
+    /// the lines' own, not the one a key goes by (`KeysTo`).
     fn pane_line(&self, id: PaneId) -> Option<Line> {
         let pane = &self.panes.all[&id];
         if self.page.is_some() {
@@ -95,7 +96,7 @@ impl View {
         if self.palette.is_some() {
             return Some(Line::Palette);
         }
-        let say = (self.sidebar.focused && self.side_shown() > 0).then(|| self.sidebar.list.say());
+        let say = self.list_has_keys().then(|| self.sidebar.list.say());
         match say {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
             _ if self.told.is_some() => Some(Line::Told),
@@ -137,6 +138,12 @@ impl View {
     fn focused_line(&self) -> Option<(Line, Rect)> {
         let a = self.arrangement();
         a.lines.over(self.panes.focus, a.tile(self.panes.focus))
+    }
+
+    /// What the line along the focused pane's bottom is up for.
+    #[cfg(test)]
+    pub(super) fn line(&self) -> Option<Line> {
+        self.focused_line().map(|(line, _)| line)
     }
 
     /// What the line along the focused pane's bottom says, its own or the window's: what has

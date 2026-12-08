@@ -130,7 +130,7 @@ impl View {
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
-        let side_keys = self.sidebar.focused && self.side_shown() > 0 && self.page.is_none();
+        let side_keys = self.list_has_keys() && self.page.is_none();
         let caret = self.context_caret(&a);
         if let Some(rect) = caret {
             self.tell_ime(rect);

@@ -2,6 +2,34 @@
 
 use super::*;
 
+/// What takes a key: the first of these that is up, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum KeysTo {
+    /// The focused pane's paste asked about: Enter pastes it, another key lets it go.
+    PendingPaste,
+    /// The focused pane's hints.
+    Hints,
+    /// Selecting with the keys in the focused pane, but for the keys that end it and size the
+    /// font.
+    Select,
+    /// The page over the window.
+    Page,
+    Palette,
+    /// The focused pane's command history.
+    History,
+    /// The session list, while it has the keys and shows.
+    Sidebar,
+    /// Sizing and placing the panes.
+    Resize,
+    /// The focused pane's session ended: Enter clears it away, and only the terminal's own
+    /// keys go on to what is below.
+    Ended,
+    /// Finding in the focused pane, after the terminal's own keys.
+    Find,
+    /// The focused pane's session, after the terminal's own keys.
+    Session,
+}
+
 impl View {
     /// A key pressed, with the modifiers held as it was.
     pub fn key(&mut self, event: &Key, modifiers: Modifiers) {
@@ -9,7 +37,57 @@ impl View {
         self.key_kind(event, keys::Kind::Press);
     }
 
+    /// A key let go, with the modifiers held as it was: the program hears of it when it asked
+    /// (the kitty protocol), unless a page or sizing the panes has the keys, or it ended that.
+    pub fn key_release(&mut self, event: &Key, modifiers: Modifiers) {
+        self.modifiers = modifiers;
+        if self.resize.ended_by.take_if(|k| *k == event.keysym).is_some() {
+            return;
+        }
+        if !matches!(self.keys_to(), KeysTo::Page | KeysTo::Resize) {
+            self.key_as(event, keys::Kind::Release);
+        }
+    }
+
+    /// What a key goes to now.
+    pub(super) fn keys_to(&self) -> KeysTo {
+        let pane = self.pane();
+        if pane.pending_paste.is_some() {
+            KeysTo::PendingPaste
+        } else if pane.hints.is_some() {
+            KeysTo::Hints
+        } else if pane.select.is_some() {
+            KeysTo::Select
+        } else if self.page.is_some() {
+            KeysTo::Page
+        } else if self.palette.is_some() {
+            KeysTo::Palette
+        } else if pane.command_history.is_some() {
+            KeysTo::History
+        } else if self.list_has_keys() {
+            KeysTo::Sidebar
+        } else if self.resize.on {
+            KeysTo::Resize
+        } else if pane.ended.is_some() {
+            KeysTo::Ended
+        } else {
+            self.keys_past_ended()
+        }
+    }
+
+    /// What a key goes to when the focused pane's session having ended does not take it:
+    /// finding, else the session.
+    fn keys_past_ended(&self) -> KeysTo {
+        if self.pane().find.is_some() { KeysTo::Find } else { KeysTo::Session }
+    }
+
+    /// Whether the session list has the keys and shows.
+    pub(super) fn list_has_keys(&self) -> bool {
+        self.sidebar.focused && self.side_shown() > 0
+    }
+
     fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
+        use bindings::Action;
         self.resize.ended_by = None;
         if self.pointer.menu.take().is_some() {
             self.changed();
@@ -17,74 +95,67 @@ impl View {
         if matches!(self.pointer.grab, Some(Grab::Dock { .. } | Grab::Reorder)) && event.keysym == Keysym::Escape {
             return self.end_layout_grab();
         }
-        if self.pane().pending_paste.is_some() && event.keysym.is_modifier_key() {
+        let to = self.keys_to();
+        if matches!(to, KeysTo::PendingPaste | KeysTo::Hints) && event.keysym.is_modifier_key() {
             return;
-        }
-        if let Some(text) = self.pane_mut().pending_paste.take() {
-            if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
-                self.paste_now(self.panes.focus, text);
-            }
-            return self.changed();
-        }
-        if self.pane().hints.is_some() && event.keysym.is_modifier_key() {
-            return;
-        }
-        if let Some(mut hints) = self.pane_mut().hints.take() {
-            let text = event.utf8.as_deref().filter(|t| !self.modifiers.ctrl && !self.modifiers.alt && t.chars().all(char::is_alphabetic) && !t.is_empty());
-            match text.map(|t| hints.typed(t)) {
-                Some(crate::hints::Typed::More) => self.pane_mut().hints = Some(hints),
-                Some(crate::hints::Typed::Picked(links::Spot::Link(link), false)) => self.open_link(&link),
-                Some(crate::hints::Typed::Picked(links::Spot::Link(link), true)) => self.shared.set_clipboard(link.target),
-                Some(crate::hints::Typed::Picked(links::Spot::Hash(hash, _), _)) => self.shared.set_clipboard(hash),
-                Some(crate::hints::Typed::Nothing) | None => {}
-            }
-            return self.changed();
         }
         let action = self.action(event.keysym);
-        if self.pane().select.is_some() {
-            return match action {
-                Some(action @ (bindings::Action::SelectMode | bindings::Action::FontBigger | bindings::Action::FontSmaller | bindings::Action::FontReset)) => {
+        match to {
+            KeysTo::PendingPaste => self.paste_answered(event),
+            KeysTo::Hints => self.hints_key(event),
+            KeysTo::Select => match action {
+                Some(action @ (Action::SelectMode | Action::FontBigger | Action::FontSmaller | Action::FontReset)) => {
                     self.perform(action);
                 }
                 _ => self.select_key(event),
-            };
-        }
-        if self.page.is_some() {
-            return self.picker_key(event, action);
-        }
-        if self.palette.is_some() {
-            return self.palette_key(event, action);
-        }
-        if self.pane().command_history.is_some() {
-            return self.history_key(event, action);
-        }
-        if self.sidebar.focused && self.side_shown() > 0 {
-            return self.side_key(event, action);
-        }
-        if self.resize.on {
-            return self.resize_key(event);
-        }
-        // An ended session takes no keys: Enter clears it away.
-        if self.pane().ended.is_some() && action.is_none() {
-            if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
-                self.dismiss();
+            },
+            KeysTo::Page => self.picker_key(event, action),
+            KeysTo::Palette => self.palette_key(event, action),
+            KeysTo::History => self.history_key(event, action),
+            KeysTo::Sidebar => self.side_key(event, action),
+            KeysTo::Resize => self.resize_key(event),
+            KeysTo::Ended if action.is_none() => {
+                if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
+                    self.dismiss();
+                }
             }
-            return;
-        }
-        if self.pane().find.is_some() && action != Some(bindings::Action::Find) {
-            if let Some(action) = action
-                && self.perform(action)
-            {
-                return;
+            KeysTo::Ended | KeysTo::Find | KeysTo::Session => {
+                let to = if to == KeysTo::Ended { self.keys_past_ended() } else { to };
+                if let Some(action) = action
+                    && self.perform(action)
+                {
+                    return;
+                }
+                if to == KeysTo::Find && action != Some(Action::Find) { self.find_key(event) } else { self.key_as(event, kind) }
             }
-            return self.find_key(event);
         }
-        if let Some(action) = action
-            && self.perform(action)
+    }
+
+    /// A key while a paste is asked about: Enter pastes it, another lets it go; neither is
+    /// typed.
+    fn paste_answered(&mut self, event: &Key) {
+        if let Some(text) = self.pane_mut().pending_paste.take()
+            && matches!(event.keysym, Keysym::Return | Keysym::KP_Enter)
         {
-            return;
+            self.paste_now(self.panes.focus, text);
         }
-        self.key_as(event, kind);
+        self.changed();
+    }
+
+    /// A key while the hints are up: a letter narrows them or picks one, another key stops
+    /// them; none is typed. What is picked is opened, or copied (a link picked in capitals, a
+    /// hash).
+    fn hints_key(&mut self, event: &Key) {
+        let Some(mut hints) = self.pane_mut().hints.take() else { return };
+        let text = event.utf8.as_deref().filter(|t| !self.modifiers.ctrl && !self.modifiers.alt && t.chars().all(char::is_alphabetic) && !t.is_empty());
+        match text.map(|t| hints.typed(t)) {
+            Some(crate::hints::Typed::More) => self.pane_mut().hints = Some(hints),
+            Some(crate::hints::Typed::Picked(links::Spot::Link(link), false)) => self.open_link(&link),
+            Some(crate::hints::Typed::Picked(links::Spot::Link(link), true)) => self.shared.set_clipboard(link.target),
+            Some(crate::hints::Typed::Picked(links::Spot::Hash(hash, _), _)) => self.shared.set_clipboard(hash),
+            Some(crate::hints::Typed::Nothing) | None => {}
+        }
+        self.changed();
     }
 
     /// The terminal's own key `sym` is with the modifiers held, unless the settings await a key
@@ -107,7 +178,7 @@ impl View {
     /// in them those that go up, down and back right.
     fn takes(&self, action: bindings::Action) -> bool {
         use bindings::Action;
-        let in_list = self.sidebar.focused && self.side_shown() > 0;
+        let in_list = self.list_has_keys();
         let beside = match action {
             Action::FocusLeft => self.side_cols() > 0 || in_list,
             Action::FocusRight | Action::FocusUp | Action::FocusDown => in_list,
@@ -413,7 +484,7 @@ impl View {
             commands.typed(&String::from_utf8_lossy(&bytes));
             return self.changed();
         }
-        if self.sidebar.focused && self.side_shown() > 0 {
+        if self.list_has_keys() {
             if let Some(choice) = self.sidebar.list.typed(&String::from_utf8_lossy(&bytes)) {
                 self.side_choose(choice);
             }
@@ -462,7 +533,7 @@ impl View {
 
     fn pastes_to_session(&self, id: PaneId) -> bool {
         let taken = self.panes.all.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
-        self.page.is_none() && !taken && self.palette.is_none() && !(self.sidebar.focused && self.side_shown() > 0)
+        self.page.is_none() && !taken && self.palette.is_none() && !self.list_has_keys()
     }
 
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
