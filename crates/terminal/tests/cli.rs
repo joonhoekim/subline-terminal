@@ -27,11 +27,16 @@ fn daemon_program() -> PathBuf {
     program
 }
 
-/// A daemon in a folder of its own, which is its sessions' home: a bash there has a prompt of
-/// one line, whatever the system's bashrc makes it.
+/// A daemon in a folder of its own, which is its sessions' home: a bash there has the prompt
+/// `$ `, whatever the system's bashrc makes it. The tests read rows of the screen, and a prompt
+/// with the host's name and the folder in it takes more of a row than they leave for what is
+/// typed. Both of the files a bash started by the daemon may read first set it (macOS's reads
+/// what a login bash reads).
 fn start(name: &str) -> Daemon {
     let daemon = Daemon::start(&format!("cli-{name}"), &daemon_program());
-    std::fs::write(daemon.dir.join(".bashrc"), "PS1='$ '\n").unwrap();
+    for rc in [".bashrc", ".bash_profile"] {
+        std::fs::write(daemon.dir.join(rc), "PS1='$ '\n").unwrap();
+    }
     daemon
 }
 
