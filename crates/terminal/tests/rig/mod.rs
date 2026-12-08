@@ -55,6 +55,24 @@ fn subline() -> Option<PathBuf> {
     Some(built).filter(|p| p.is_file()).or_else(on_path)
 }
 
+/// Says once in a run that the window tests do not run, and how to make them. Written to
+/// stderr itself: the test harness keeps what a passing test prints, and a test that returns
+/// early passes.
+fn say_skipped() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        let why = match std::env::var_os("SUBLINE") {
+            Some(path) => format!("$SUBLINE ({}) is not a file", Path::new(&path).display()),
+            None => "there is no subline at ~/git/subline/target/release/subline or on PATH".to_owned(),
+        };
+        let said = format!(
+            "\nwindow tests SKIPPED: they open windows in a headless subline compositor, and {why}. \
+             Set $SUBLINE to its binary to run them; the tests below are reported ok without having run.\n\n"
+        );
+        let _ = std::io::stderr().write_all(said.as_bytes());
+    });
+}
+
 fn bin(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).parent().unwrap().to_owned();
     let path = dir.join(name);
@@ -84,7 +102,7 @@ impl Rig {
 
     fn start_full(name: &str, size: (u32, u32), scale: f64, subline_config: &str) -> Option<Self> {
         let Some(subline) = subline() else {
-            eprintln!("skipped: no subline (set $SUBLINE)");
+            say_skipped();
             return None;
         };
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
