@@ -918,7 +918,8 @@ fn kept_layouts_go_over_an_upgrade() {
 }
 
 /// A daemon of an earlier build (`$OLD_BUILD`: the folder with its subline-terminald) hands its
-/// sessions to this one in a state without layouts kept or what a session is beside.
+/// sessions to this one, in the state as that build writes it: one from the first published
+/// state on, whose fields this one reads and whose missing ones it takes as their defaults.
 #[cfg(unix)]
 #[test]
 fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside() {
@@ -2444,4 +2445,41 @@ fn what_a_program_said_its_last_lines_are_goes_with_it_when_it_is_respawned() {
     assert_eq!(info_of(&cli.sessions(), "pane").tail, ["said by the old one"]);
     respawn(&mut cli, "pane", &["sleep", "60"]);
     assert_ne!(info_of(&cli.sessions(), "pane").tail, ["said by the old one"]);
+}
+
+/// A daemon handed a state it cannot read (one of a build from before the state's first
+/// published shape) starts with no session, on the same socket, and the programs of the
+/// sessions it could not take over are hung up on.
+#[cfg(unix)]
+#[test]
+fn a_daemon_handed_a_state_it_cannot_read_starts_clean_and_ends_the_programs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let daemon = Daemon::start("upgrade-unreadable");
+    let mut a = attached(&daemon, "lost");
+    a.send(Request::Input(b"echo pid-$$-\n".to_vec()));
+    let pid = a.until("the shell's pid", |n| match n {
+        Notice::Screen(s) => s.text().iter().find_map(|l| Some(l.strip_prefix("pid-")?.strip_suffix('-')?.to_owned())),
+        _ => None,
+    });
+    let alive = |pid: &str| Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    assert!(alive(&pid));
+    // The new daemon as the exec starts it, but with an empty file for the state.
+    let (script, empty) = (daemon.dir.join("unreadable"), daemon.dir.join("empty"));
+    std::fs::write(&empty, "").unwrap();
+    let real = env!("CARGO_BIN_EXE_subline-terminald");
+    std::fs::write(&script, format!("#!/bin/sh\nexec '{real}' --resume 9 \"$3\" 9<'{}'\n", empty.display())).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    a.send(Request::Upgrade { program: script });
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+    let mut b = daemon.client();
+    assert!(b.sessions().is_empty(), "no session taken over");
+    wait("the program to be hung up on", || (!alive(&pid)).then_some(()));
+    let mut c = attached(&daemon, "new");
+    c.send(Request::Input(b"echo works-$((6*7))\n".to_vec()));
+    c.until_text("works-42");
 }

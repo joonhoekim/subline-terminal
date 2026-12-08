@@ -1,11 +1,36 @@
-//! The state one daemon leaves for the next: what it holds, and the bytes it is written as.
+//! The state one daemon hands the next: what it holds, and the bytes it is written as.
 //!
-//! The bytes are postcard's for [`Tables`]: its fields one after another, with nothing between
-//! or around them. A field is only ever added after the last, so what an older daemon wrote is
-//! the beginning of what a newer one writes, up to the end of a field. That is all that tells
-//! the daemons' states apart: there is no version in them.
+//! # The format
+//!
+//! A record is its fields one after another, each as postcard writes it, with nothing between
+//! or around them. The state is one record ([`Saved`]); each session in it is a record of its
+//! own ([`SavedSession`]), written as a string of bytes with its length before it, so that
+//! one can be read past without knowing all its fields. There is no version in the bytes.
+//!
+//! The format grows in one way, which is all that keeps two builds' states readable by each
+//! other:
+//!
+//! - A new field is added after the last field of its record, and read with
+//!   [`Fields::since`]: bytes that end before it are a build's from before the field, and it
+//!   reads as its default.
+//! - A field is never removed, reordered, or changed in what it is written as. The types of
+//!   the protocol written here (`Size`, `Status`, `Layout`) and those below that are written
+//!   whole (`SavedLife`, `SavedPictures`) are fields in that sense: none of them changes shape.
+//! - Bytes after the last field a build knows are not read: a newer build's fields.
+//! - Bytes that end inside a field are an error, and nothing of the state is taken. Bytes cut
+//!   off just where an added field begins cannot be told from an earlier build's, and read
+//!   as those.
+//!
+//! The fields every record has here are the first published build's: they are all required.
 
-use std::{io, os::fd::RawFd};
+use std::{
+    ffi::OsString,
+    io,
+    os::{
+        fd::RawFd,
+        unix::ffi::{OsStrExt, OsStringExt},
+    },
+};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use subline_terminal_proto::{Layout, Size, Status};
@@ -13,59 +38,71 @@ use subline_terminal_proto::{Layout, Size, Status};
 use crate::pictures::{Picture, Pictures};
 
 /// What a daemon hands the one it becomes.
-#[derive(Debug)]
-#[cfg_attr(test, derive(PartialEq))]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Saved {
-    /// The id the next session gets.
+    /// The number the next session or program gets.
     pub next: u64,
-    pub sessions: Vec<SavedSession>,
-    /// The layouts of windows that closed, batches the newest first.
-    pub layouts: Vec<Vec<Layout>>,
     /// The last ticket a window was given to answer a session shown beside another with, so
     /// that one given before is never taken for one given after.
     pub tickets: u64,
+    /// The layouts of windows that closed, batches the newest first.
+    pub layouts: Vec<Vec<Layout>>,
+    /// The sessions, in the list's order.
+    pub sessions: Vec<SavedSession>,
 }
 
-/// A session as it goes over.
-#[derive(Debug)]
-#[cfg_attr(test, derive(PartialEq))]
+/// A session as it goes over: what is the session's, then its program.
+#[derive(Debug, PartialEq)]
 pub(crate) struct SavedSession {
     pub id: u64,
     pub name: String,
-    pub title: String,
     pub size: Size,
-    pub ended: Option<Option<i32>>,
-    pub active_ms: u64,
-    /// The program and its PTY's master while it runs, -1 once it has ended.
-    pub pid: i32,
-    pub fd: RawFd,
-    pub dump: Vec<u8>,
-    /// `active_ms` from a daemon that kept neither.
-    pub used_ms: u64,
-    pub seen_ms: u64,
-    pub bell: bool,
-    /// What its program said it is doing, and the process group in front when it said it.
-    pub status: Option<(Status, i32)>,
-    /// None from a daemon that kept no pictures.
-    pub pictures: Option<SavedPictures>,
-    /// What its program was still to be sent.
-    pub unsent: Vec<u8>,
     /// The session it was shown beside.
     pub beside: Option<u64>,
+    /// The folder a shell in it last said it is in.
+    pub cwd: Option<std::path::PathBuf>,
+    pub active_ms: u64,
+    pub used_ms: u64,
+    pub seen_ms: u64,
+    pub notified_ms: u64,
+    pub bell: bool,
+    pub program: SavedProgram,
+}
+
+/// A session's program as it goes over.
+#[derive(Debug, PartialEq)]
+pub(crate) struct SavedProgram {
+    pub title: String,
+    /// Its terminal written out ([`crate::dump`]), with the modes kept beside it.
+    pub dump: Vec<u8>,
+    /// What it said it is doing, and the process group in front when it said it.
+    pub status: Option<(Status, i32)>,
+    /// The last lines it said it has to show, and the process group in front when it said them.
+    pub said: Option<(Vec<String>, i32)>,
+    pub pictures: SavedPictures,
+    pub life: SavedLife,
+}
+
+/// Whether a program runs as it goes over.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum SavedLife {
+    /// It runs: its pid, its PTY's master, kept open across the exec, and what it was still
+    /// to be sent.
+    Running { pid: i32, fd: RawFd, unsent: Vec<u8> },
+    /// It ended, with this code when one is known.
+    Ended(Option<i32>),
 }
 
 /// A session's pictures, the oldest first, and where its versions and the ids it gives have
 /// come to.
-#[derive(Debug)]
-#[cfg_attr(test, derive(PartialEq))]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SavedPictures {
     version: u32,
     next: u32,
     pictures: Vec<SavedPicture>,
 }
 
-#[derive(Serialize, Deserialize)]
-#[cfg_attr(test, derive(PartialEq))]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct SavedPicture {
     id: u32,
     version: u32,
@@ -113,98 +150,98 @@ impl SavedPictures {
 }
 
 impl Saved {
-    pub(crate) fn into_bytes(self) -> io::Result<Vec<u8>> {
-        postcard::to_stdvec(&Tables::from(self)).map_err(io::Error::other)
+    /// The PTYs' masters that are to stay open across the exec.
+    pub(crate) fn ptys(&self) -> Vec<RawFd> {
+        let running = |s: &SavedSession| match s.program.life {
+            SavedLife::Running { fd, .. } => Some(fd),
+            SavedLife::Ended(_) => None,
+        };
+        self.sessions.iter().filter_map(running).collect()
     }
 
-    /// The state in `bytes`, which a daemon of any protocol wrote: see [`Tables::read`].
+    pub(crate) fn to_bytes(&self) -> io::Result<Vec<u8>> {
+        let mut record = Record::default();
+        record.field(&self.next)?;
+        record.field(&self.tickets)?;
+        record.field(&self.layouts)?;
+        record.field(&self.sessions.iter().map(SavedSession::to_bytes).collect::<io::Result<Vec<_>>>()?)?;
+        Ok(record.0)
+    }
+
+    /// The state in `bytes`, as the module's doc says it is read.
     pub(crate) fn read(bytes: &[u8]) -> io::Result<Self> {
-        Tables::read(bytes).map(Self::from)
-    }
-}
-
-/// The state as it is written. A session's row is what the first daemons kept of it; what was
-/// kept since is in a table of its own after the rest, its rows found by the session's id.
-///
-/// The fields and the rows' own stay in this order, and a new field goes after the last: read
-/// it in [`Tables::read`] with [`Fields::since`].
-#[derive(Debug, Serialize)]
-struct Tables {
-    next: u64,
-    sessions: Vec<SessionRow>,
-    /// Since protocol 14, a row for every session.
-    extras: Vec<ExtraRow>,
-    /// Since protocol 20, a row for each session whose program said what it does.
-    statuses: Vec<StatusRow>,
-    /// Since protocol 23, a row for every session.
-    pictures: Vec<PicturesRow>,
-    /// Since protocol 26, a row (the id, the bytes) for each session with any.
-    unsent: Vec<(u64, Vec<u8>)>,
-    /// Since protocol 27.
-    layouts: Vec<Vec<Layout>>,
-    /// Since protocol 28, as the tickets: a row (the id, the id of the one it is beside) for
-    /// each session beside another.
-    beside: Vec<(u64, u64)>,
-    tickets: u64,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct SessionRow {
-    id: u64,
-    name: String,
-    title: String,
-    size: Size,
-    ended: Option<Option<i32>>,
-    active_ms: u64,
-    pid: i32,
-    fd: RawFd,
-    dump: Vec<u8>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct ExtraRow {
-    id: u64,
-    used_ms: u64,
-    seen_ms: u64,
-    bell: bool,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct StatusRow {
-    id: u64,
-    status: Status,
-    group: i32,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct PicturesRow {
-    id: u64,
-    version: u32,
-    next: u32,
-    pictures: Vec<SavedPicture>,
-}
-
-impl Tables {
-    /// The tables in `bytes`. One that the daemon that wrote them did not have yet is empty,
-    /// and what a newer daemon wrote after the last is not read.
-    ///
-    /// Bytes that end inside a field are an error. Bytes cut off just where a field ends
-    /// cannot be told from an older daemon's, and read as those.
-    fn read(bytes: &[u8]) -> io::Result<Self> {
         let mut fields = Fields(bytes);
         let next = fields.required("next")?;
-        let sessions = fields.required("sessions")?;
-        let extras = fields.since("extras")?;
-        let statuses = fields.since("statuses")?;
-        let pictures = fields.since("pictures")?;
-        let unsent = fields.since("unsent")?;
-        let layouts = fields.since("layouts")?;
-        let (beside, tickets) = fields.since("beside and tickets")?;
-        Ok(Self { next, sessions, extras, statuses, pictures, unsent, layouts, beside, tickets })
+        let tickets = fields.required("tickets")?;
+        let layouts = fields.required("layouts")?;
+        let sessions: Vec<Vec<u8>> = fields.required("sessions")?;
+        let sessions = sessions.iter().map(|bytes| SavedSession::read(bytes)).collect::<io::Result<_>>()?;
+        Ok(Self { next, tickets, layouts, sessions })
     }
 }
 
-/// What is left of a state's bytes, read a field at a time.
+impl SavedSession {
+    fn to_bytes(&self) -> io::Result<Vec<u8>> {
+        let (mut record, program) = (Record::default(), &self.program);
+        record.field(&self.id)?;
+        record.field(&self.name)?;
+        record.field(&self.size)?;
+        record.field(&self.beside)?;
+        record.field(&self.cwd.as_ref().map(|p| p.as_os_str().as_bytes()))?;
+        record.field(&self.active_ms)?;
+        record.field(&self.used_ms)?;
+        record.field(&self.seen_ms)?;
+        record.field(&self.notified_ms)?;
+        record.field(&self.bell)?;
+        record.field(&program.title)?;
+        record.field(&program.dump)?;
+        record.field(&program.status)?;
+        record.field(&program.said)?;
+        record.field(&program.pictures)?;
+        record.field(&program.life)?;
+        Ok(record.0)
+    }
+
+    fn read(bytes: &[u8]) -> io::Result<Self> {
+        let mut fields = Fields(bytes);
+        let id: u64 = fields.required("a session's id")?;
+        let field = |name: &str| format!("session {id}'s {name}");
+        Ok(Self {
+            id,
+            name: fields.required(&field("name"))?,
+            size: fields.required(&field("size"))?,
+            beside: fields.required(&field("beside"))?,
+            cwd: fields.required::<Option<Vec<u8>>>(&field("cwd"))?.map(|p| OsString::from_vec(p).into()),
+            active_ms: fields.required(&field("active_ms"))?,
+            used_ms: fields.required(&field("used_ms"))?,
+            seen_ms: fields.required(&field("seen_ms"))?,
+            notified_ms: fields.required(&field("notified_ms"))?,
+            bell: fields.required(&field("bell"))?,
+            program: SavedProgram {
+                title: fields.required(&field("title"))?,
+                dump: fields.required(&field("dump"))?,
+                status: fields.required(&field("status"))?,
+                said: fields.required(&field("said"))?,
+                pictures: fields.required(&field("pictures"))?,
+                life: fields.required(&field("life"))?,
+            },
+        })
+    }
+}
+
+/// A record being written, a field at a time.
+#[derive(Default)]
+struct Record(Vec<u8>);
+
+impl Record {
+    fn field(&mut self, value: &impl Serialize) -> io::Result<()> {
+        self.0 = postcard::to_extend(value, std::mem::take(&mut self.0)).map_err(io::Error::other)?;
+        Ok(())
+    }
+}
+
+/// What is left of a record's bytes, read a field at a time. What is left after the last
+/// field read is a newer build's, and is dropped unread.
 struct Fields<'a>(&'a [u8]);
 
 impl Fields<'_> {
@@ -215,92 +252,14 @@ impl Fields<'_> {
         Ok(field)
     }
 
-    /// The next field, or its default when the bytes end before it: the daemon that wrote
-    /// them did not have it yet. Fields that came in one protocol are read as one, a tuple, so
-    /// that the first without the second is an error.
+    /// The next field, or its default when the bytes end before it: the build that wrote them
+    /// did not have it yet. This is how a field added after the first published build is
+    /// read; fields added together are read as one, a tuple, so that the first without the
+    /// second is an error.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn since<T: DeserializeOwned + Default>(&mut self, name: &str) -> io::Result<T> {
         if self.0.is_empty() { Ok(T::default()) } else { self.required(name) }
     }
-}
-
-impl From<Saved> for Tables {
-    fn from(saved: Saved) -> Self {
-        let mut tables = Self {
-            next: saved.next,
-            sessions: Vec::new(),
-            extras: Vec::new(),
-            statuses: Vec::new(),
-            pictures: Vec::new(),
-            unsent: Vec::new(),
-            layouts: saved.layouts,
-            beside: Vec::new(),
-            tickets: saved.tickets,
-        };
-        for s in saved.sessions {
-            let id = s.id;
-            tables.extras.push(ExtraRow { id, used_ms: s.used_ms, seen_ms: s.seen_ms, bell: s.bell });
-            if let Some((status, group)) = s.status {
-                tables.statuses.push(StatusRow { id, status, group });
-            }
-            if let Some(SavedPictures { version, next, pictures }) = s.pictures {
-                tables.pictures.push(PicturesRow { id, version, next, pictures });
-            }
-            if !s.unsent.is_empty() {
-                tables.unsent.push((id, s.unsent));
-            }
-            if let Some(of) = s.beside {
-                tables.beside.push((id, of));
-            }
-            tables.sessions.push(SessionRow {
-                id,
-                name: s.name,
-                title: s.title,
-                size: s.size,
-                ended: s.ended,
-                active_ms: s.active_ms,
-                pid: s.pid,
-                fd: s.fd,
-                dump: s.dump,
-            });
-        }
-        tables
-    }
-}
-
-impl From<Tables> for Saved {
-    fn from(tables: Tables) -> Self {
-        let Tables { next, sessions, mut extras, mut statuses, mut pictures, mut unsent, layouts, mut beside, tickets } = tables;
-        let sessions = sessions
-            .into_iter()
-            .map(|s| {
-                let extra = taken(&mut extras, |e| e.id == s.id);
-                SavedSession {
-                    id: s.id,
-                    name: s.name,
-                    title: s.title,
-                    size: s.size,
-                    ended: s.ended,
-                    active_ms: s.active_ms,
-                    pid: s.pid,
-                    fd: s.fd,
-                    dump: s.dump,
-                    used_ms: extra.as_ref().map_or(s.active_ms, |e| e.used_ms),
-                    seen_ms: extra.as_ref().map_or(s.active_ms, |e| e.seen_ms),
-                    bell: extra.is_some_and(|e| e.bell),
-                    status: taken(&mut statuses, |r| r.id == s.id).map(|r| (r.status, r.group)),
-                    pictures: taken(&mut pictures, |r| r.id == s.id).map(|r| SavedPictures { version: r.version, next: r.next, pictures: r.pictures }),
-                    unsent: taken(&mut unsent, |(id, _)| *id == s.id).map(|(_, bytes)| bytes).unwrap_or_default(),
-                    beside: taken(&mut beside, |(id, _)| *id == s.id).map(|(_, of)| of),
-                }
-            })
-            .collect();
-        Self { next, sessions, layouts, tickets }
-    }
-}
-
-/// The first of `rows` that `is` the one looked for, out of them.
-fn taken<T>(rows: &mut Vec<T>, is: impl Fn(&T) -> bool) -> Option<T> {
-    rows.iter().position(is).map(|at| rows.swap_remove(at))
 }
 
 #[cfg(test)]
@@ -314,10 +273,6 @@ mod tests {
 
     const SIZE: Size = Size { cols: 80, rows: 24, cell_width: 8, cell_height: 16 };
 
-    fn status() -> Status {
-        Status { state: Activity::Busy, note: "x".into(), since_ms: 5 }
-    }
-
     /// A picture numbered 7, of the pictures' second version of five.
     fn pictures() -> Pictures {
         let mut pictures = Pictures::default();
@@ -326,242 +281,138 @@ mod tests {
         pictures
     }
 
-    fn layouts() -> Vec<Vec<Layout>> {
-        vec![vec![Layout { mode: Mode::Bsp, root: Node::Pane("kept".into()), focus: 0, zoom: true }]]
-    }
-
     /// A session running with everything kept of it, and one ended with as little as can be.
     fn saved() -> Saved {
         let kept = SavedSession {
             id: 3,
             name: "kept".into(),
-            title: "t".into(),
             size: SIZE,
-            ended: None,
+            beside: None,
+            cwd: Some("/w".into()),
             active_ms: 7,
-            pid: 41,
-            fd: 9,
-            dump: b"hi".to_vec(),
             used_ms: 9,
             seen_ms: 8,
+            notified_ms: 6,
             bell: true,
-            status: Some((status(), 12)),
-            pictures: Some(SavedPictures::of(&pictures())),
-            unsent: b"typed".to_vec(),
-            beside: None,
+            program: SavedProgram {
+                title: "t".into(),
+                dump: b"hi".to_vec(),
+                status: Some((Status { state: Activity::Busy, note: "x".into(), since_ms: 5 }, 12)),
+                said: Some((vec!["said".into()], 12)),
+                pictures: SavedPictures::of(&pictures()),
+                life: SavedLife::Running { pid: 41, fd: 9, unsent: b"typed".to_vec() },
+            },
         };
         let over = SavedSession {
             id: 4,
             name: "over".into(),
-            title: "t".into(),
             size: SIZE,
-            ended: Some(Some(2)),
+            beside: Some(3),
+            cwd: None,
             active_ms: 7,
-            pid: -1,
-            fd: -1,
-            dump: b"hi".to_vec(),
             used_ms: 7,
             seen_ms: 6,
+            notified_ms: 0,
             bell: false,
-            status: None,
-            pictures: Some(SavedPictures::of(&Pictures::default())),
-            unsent: Vec::new(),
-            beside: Some(3),
+            program: SavedProgram {
+                title: String::new(),
+                dump: Vec::new(),
+                status: None,
+                said: None,
+                pictures: SavedPictures::of(&Pictures::default()),
+                life: SavedLife::Ended(Some(2)),
+            },
         };
-        Saved { next: 5, sessions: vec![kept, over], layouts: layouts(), tickets: 6 }
+        let layouts = vec![vec![Layout { mode: Mode::Bsp, root: Node::Pane("kept".into()), focus: 0, zoom: true }]];
+        Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over] }
     }
 
-    /// `saved()` as the daemons of protocols 28 to 31 write it.
+    /// `saved()` as the first published build writes it.
     #[rustfmt::skip]
-    const WRITTEN: [u8; 110] = [
+    const WRITTEN: [u8; 115] = [
         5,
-        2,
-        3, 4, 107, 101, 112, 116, 1, 116, 80, 24, 8, 16, 0, 7, 82, 18, 2, 104, 105,
-        4, 4, 111, 118, 101, 114, 1, 116, 80, 24, 8, 16, 1, 1, 4, 7, 1, 1, 2, 104, 105,
-        2, 3, 9, 8, 1, 4, 7, 6, 0,
-        1, 3, 0, 1, 120, 5, 24,
-        2,
-        3, 5, 255, 255, 255, 7, 1, 7, 2, 1, 1, 3, 3, 2, 1, 0, 4, 1, 2, 3, 4,
-        4, 0, 255, 255, 255, 7, 0,
-        1, 3, 5, 116, 121, 112, 101, 100,
-        1, 1, 1, 0, 4, 107, 101, 112, 116, 0, 1,
-        1, 4, 3,
         6,
+        1, 1, 1, 0, 4, 107, 101, 112, 116, 0, 1,
+        2,
+        68,
+            3, 4, 107, 101, 112, 116, 80, 24, 8, 16, 0, 1, 2, 47, 119, 7, 9, 8, 6, 1,
+            1, 116, 2, 104, 105,
+            1, 0, 1, 120, 5, 24,
+            1, 1, 4, 115, 97, 105, 100, 24,
+            5, 255, 255, 255, 7, 1, 7, 2, 1, 1, 3, 3, 2, 1, 0, 4, 1, 2, 3, 4,
+            0, 82, 18, 5, 116, 121, 112, 101, 100,
+        31,
+            4, 4, 111, 118, 101, 114, 80, 24, 8, 16, 1, 3, 0, 7, 7, 6, 0, 0,
+            0, 0,
+            0,
+            0,
+            0, 255, 255, 255, 7, 0,
+            1, 1, 4,
     ];
 
     #[test]
-    fn the_state_is_written_as_it_always_was_and_reads_back() {
-        assert_eq!(saved().into_bytes().unwrap(), WRITTEN);
+    fn the_state_is_written_as_the_first_published_build_wrote_it_and_reads_back() {
+        assert_eq!(saved().to_bytes().unwrap(), WRITTEN);
         assert_eq!(Saved::read(&WRITTEN).unwrap(), saved());
-        let restored = Saved::read(&WRITTEN).unwrap().sessions.remove(0).pictures.unwrap().restored();
+        assert_eq!(saved().ptys(), [9]);
+        let restored = Saved::read(&WRITTEN).unwrap().sessions.remove(0).program.pictures.restored();
         let p = restored.get(7).unwrap();
         assert_eq!((restored.version, p.version, p.natural, p.grid, &p.rgba[..]), (5, 2, (3, 3), (2, 1), &[1, 2, 3, 4][..]));
     }
 
-    #[test]
-    fn what_a_newer_daemon_wrote_after_the_last_field_is_not_read() {
-        let mut bytes = WRITTEN.to_vec();
-        bytes.extend_from_slice(&[1, 0xff, 0xff, 0xff]);
-        assert_eq!(Saved::read(&bytes).unwrap(), saved());
-    }
-
-    /// Where each field of `tables` ends in its bytes, fields of one protocol as one.
-    fn ends(tables: &Tables) -> Vec<usize> {
-        fn len(field: &impl Serialize) -> usize {
-            postcard::to_stdvec(field).unwrap().len()
-        }
-        let Tables { next, sessions, extras, statuses, pictures, unsent, layouts, beside, tickets } = tables;
-        let lens = [len(next), len(sessions), len(extras), len(statuses), len(pictures), len(unsent), len(layouts), len(beside) + len(tickets)];
-        lens.iter()
-            .scan(0, |end, len| {
-                *end += len;
-                Some(*end)
-            })
-            .collect()
+    /// The state with a field after its last, and a field after the last of each session.
+    fn newer() -> Vec<u8> {
+        let saved = saved();
+        let sessions: Vec<Vec<u8>> = saved.sessions.iter().map(|s| [s.to_bytes().unwrap(), b"\x02a session's".to_vec()].concat()).collect();
+        let mut record = Record::default();
+        record.field(&saved.next).unwrap();
+        record.field(&saved.tickets).unwrap();
+        record.field(&saved.layouts).unwrap();
+        record.field(&sessions).unwrap();
+        record.field(&"the state's").unwrap();
+        record.0
     }
 
     #[test]
-    fn a_state_cut_short_reads_only_where_an_older_daemons_ends() {
-        let ends = ends(&Tables::from(saved()));
-        assert_eq!(ends.last(), Some(&WRITTEN.len()));
-        // The daemons of protocol 13 and before, 14 to 19, 20 to 22, 23 to 25, 26, 27, and since.
-        let older = &ends[1..];
-        for cut in 0..=WRITTEN.len() {
-            let read = Tables::read(&WRITTEN[..cut]);
-            let Some(known) = older.iter().position(|end| *end == cut) else {
-                assert!(read.is_err(), "{cut} bytes read as {read:?}");
-                continue;
-            };
-            // Written again, the tables it had are the same bytes and the others are empty.
-            let mut expected = WRITTEN[..cut].to_vec();
-            let fields_after = [7, 6, 5, 4, 3, 2, 0][known];
-            expected.resize(cut + fields_after, 0);
-            assert_eq!(postcard::to_stdvec(&read.unwrap()).unwrap(), expected, "{cut} bytes");
-        }
-        let inside_the_layouts = ends[6] - 1;
-        let err = Saved::read(&WRITTEN[..inside_the_layouts]).unwrap_err().to_string();
-        assert!(err.starts_with("layouts: "), "{err}");
+    fn what_a_newer_build_wrote_after_the_last_field_is_not_read() {
+        assert_ne!(newer(), WRITTEN);
+        assert_eq!(Saved::read(&newer()).unwrap(), saved());
     }
 
     #[test]
-    fn beside_without_the_tickets_is_an_error() {
-        let before_the_tickets = WRITTEN.len() - 1;
-        let err = Saved::read(&WRITTEN[..before_the_tickets]).unwrap_err().to_string();
-        assert!(err.starts_with("beside and tickets: "), "{err}");
+    fn a_field_added_later_reads_as_its_default_from_a_build_before_it() {
+        /// The state's fields, then one added after them.
+        fn added<T: DeserializeOwned + Default>(bytes: &[u8]) -> io::Result<T> {
+            let mut fields = Fields(bytes);
+            let _: (u64, u64, Vec<Vec<Layout>>, Vec<Vec<u8>>) = (fields.required("")?, fields.required("")?, fields.required("")?, fields.required("")?);
+            fields.since("added")
+        }
+        let later = postcard::to_extend(&"added", WRITTEN.to_vec()).unwrap();
+        assert_eq!(added::<String>(&WRITTEN).unwrap(), "");
+        assert_eq!(added::<String>(&later).unwrap(), "added");
+        assert!(added::<String>(&later[..later.len() - 1]).is_err(), "cut inside it");
+        // Two added together: the first without the second is no build's.
+        assert!(added::<(String, u32)>(&later).is_err());
     }
 
     #[test]
-    fn an_older_selfs_state_reads_without_the_extras() {
-        #[derive(Serialize)]
-        struct Before<'a> {
-            next: u64,
-            sessions: &'a [SessionRow],
+    fn a_state_cut_short_is_an_error() {
+        for cut in 0..WRITTEN.len() {
+            let read = Saved::read(&WRITTEN[..cut]);
+            assert!(read.is_err(), "cut at {cut} read {read:?}");
         }
-        let session =
-            SessionRow { id: 3, name: "kept".into(), title: String::new(), size: SIZE, ended: None, active_ms: 7, pid: 1, fd: -1, dump: b"hi".to_vec() };
-        let old = postcard::to_stdvec(&Before { next: 4, sessions: std::slice::from_ref(&session) }).unwrap();
-        let read = Tables::read(&old).unwrap();
-        assert_eq!((read.next, read.sessions[0].name.as_str(), read.extras.len()), (4, "kept", 0));
-        let extra = ExtraRow { id: 3, used_ms: 9, seen_ms: 8, bell: true };
-        #[derive(Serialize)]
-        struct BeforeStatuses<'a> {
-            next: u64,
-            sessions: &'a [SessionRow],
-            extras: &'a [ExtraRow],
-        }
-        let older = postcard::to_stdvec(&BeforeStatuses { next: 4, sessions: std::slice::from_ref(&session), extras: std::slice::from_ref(&extra) }).unwrap();
-        let read = Tables::read(&older).unwrap();
-        assert_eq!((read.extras[0].used_ms, read.statuses.len()), (9, 0));
-        let status = StatusRow { id: 3, status: status(), group: 12 };
-        #[derive(Serialize)]
-        struct BeforePictures<'a> {
-            next: u64,
-            sessions: &'a [SessionRow],
-            extras: &'a [ExtraRow],
-            statuses: &'a [StatusRow],
-        }
-        let before =
-            BeforePictures { next: 4, sessions: std::slice::from_ref(&session), extras: std::slice::from_ref(&extra), statuses: std::slice::from_ref(&status) };
-        let read = Tables::read(&postcard::to_stdvec(&before).unwrap()).unwrap();
-        assert_eq!((read.statuses[0].group, read.pictures.len()), (12, 0));
-        #[derive(Serialize)]
-        struct BeforeUnsent<'a> {
-            next: u64,
-            sessions: &'a [SessionRow],
-            extras: &'a [ExtraRow],
-            statuses: &'a [StatusRow],
-            pictures: &'a [PicturesRow],
-        }
-        let SavedPictures { version, next, pictures } = SavedPictures::of(&pictures());
-        let pictures = vec![PicturesRow { id: 3, version, next, pictures }];
-        let before =
-            BeforeUnsent { next: 4, sessions: &[], extras: std::slice::from_ref(&extra), statuses: std::slice::from_ref(&status), pictures: &pictures };
-        let read = Tables::read(&postcard::to_stdvec(&before).unwrap()).unwrap();
-        assert_eq!((read.statuses[0].group, read.pictures.len(), read.unsent.len()), (12, 1, 0));
-        let unsent = vec![(3, b"typed".to_vec())];
-        #[derive(Serialize)]
-        struct BeforeLayouts<'a> {
-            next: u64,
-            sessions: &'a [SessionRow],
-            extras: &'a [ExtraRow],
-            statuses: &'a [StatusRow],
-            pictures: &'a [PicturesRow],
-            unsent: &'a [(u64, Vec<u8>)],
-        }
-        let before = BeforeLayouts { next: 4, sessions: &[], extras: &[], statuses: &[], pictures: &[], unsent: &unsent };
-        let read = Tables::read(&postcard::to_stdvec(&before).unwrap()).unwrap();
-        assert_eq!((&read.unsent[0].1[..], read.layouts.len()), (&b"typed"[..], 0));
-        let layouts = layouts();
-        #[derive(Serialize)]
-        struct BeforeBeside<'a> {
-            next: u64,
-            sessions: &'a [SessionRow],
-            extras: &'a [ExtraRow],
-            statuses: &'a [StatusRow],
-            pictures: &'a [PicturesRow],
-            unsent: &'a [(u64, Vec<u8>)],
-            layouts: &'a [Vec<Layout>],
-        }
-        let before = BeforeBeside { next: 4, sessions: &[], extras: &[], statuses: &[], pictures: &[], unsent: &[], layouts: &layouts };
-        let read = Tables::read(&postcard::to_stdvec(&before).unwrap()).unwrap();
-        assert_eq!((&read.layouts, read.beside.len(), read.tickets), (&layouts, 0, 0));
-        let new = Tables {
-            next: 4,
-            sessions: vec![session],
-            extras: vec![extra],
-            statuses: vec![status],
-            pictures,
-            unsent,
-            layouts: layouts.clone(),
-            beside: vec![(3, 1)],
-            tickets: 5,
-        };
-        let mut read = Tables::read(&postcard::to_stdvec(&new).unwrap()).unwrap();
-        assert_eq!((read.extras[0].used_ms, read.statuses[0].group, &read.unsent[0].1[..]), (9, 12, &b"typed"[..]));
-        assert_eq!((&read.layouts, &read.beside[..], read.tickets), (&layouts, &[(3, 1)][..], 5));
-        let PicturesRow { version, next, pictures, .. } = read.pictures.remove(0);
-        let pictures = SavedPictures { version, next, pictures }.restored();
-        let p = pictures.get(7).unwrap();
-        assert_eq!((pictures.version, p.version, p.natural, p.grid, &p.rgba[..]), (5, 2, (3, 3), (2, 1), &[1, 2, 3, 4][..]));
+        let err = Saved::read(&WRITTEN[..WRITTEN.len() - 1]).unwrap_err().to_string();
+        assert!(err.starts_with("sessions: "), "{err}");
     }
 
     #[test]
-    fn a_session_gets_what_an_older_daemon_did_not_keep_of_it_as_a_new_one_has_it() {
-        let session =
-            SessionRow { id: 3, name: "kept".into(), title: String::new(), size: SIZE, ended: None, active_ms: 7, pid: 1, fd: -1, dump: b"hi".to_vec() };
-        let old = postcard::to_stdvec(&(4u64, vec![session])).unwrap();
-        let mut read = Saved::read(&old).unwrap();
-        assert_eq!((read.next, read.sessions.len(), read.layouts.len(), read.tickets), (4, 1, 0, 0));
-        let s = read.sessions.remove(0);
-        assert_eq!((s.name.as_str(), s.used_ms, s.seen_ms, s.bell), ("kept", 7, 7, false));
-        assert_eq!((s.status, s.pictures, s.unsent, s.beside), (None, None, Vec::new(), None));
-    }
-
-    #[test]
-    fn the_rows_of_a_session_that_is_not_there_go() {
-        let mut tables = Tables::from(saved());
-        tables.sessions.remove(0);
-        let read = Saved::from(tables);
-        assert_eq!(read.sessions, [saved().sessions.remove(1)]);
+    fn a_session_cut_short_is_an_error_that_names_it() {
+        let saved = saved();
+        let session = saved.sessions[0].to_bytes().unwrap();
+        for cut in 0..session.len() {
+            assert!(SavedSession::read(&session[..cut]).is_err(), "cut at {cut}");
+        }
+        let err = SavedSession::read(&session[..session.len() - 1]).unwrap_err().to_string();
+        assert!(err.starts_with("session 3's life: "), "{err}");
     }
 }

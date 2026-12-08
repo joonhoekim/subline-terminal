@@ -6,6 +6,7 @@ use std::{
     io::{self, Read, Seek, Write},
     os::fd::{AsRawFd, FromRawFd, RawFd},
     path::Path,
+    time::{Duration, Instant},
 };
 
 use super::Saved;
@@ -13,8 +14,8 @@ use crate::pty::{cstring, set_cloexec};
 
 /// Execs `program` with `saved`; returns only when that fails, with every fd as it was.
 pub(crate) fn exec(program: &Path, saved: Saved, listener: RawFd) -> io::Error {
-    let ptys: Vec<RawFd> = saved.sessions.iter().map(|s| s.fd).filter(|fd| *fd >= 0).collect();
-    let state = match write_state(saved) {
+    let ptys = saved.ptys();
+    let state = match write_state(&saved) {
         Ok(f) => f,
         Err(e) => return e,
     };
@@ -64,9 +65,9 @@ fn state_file() -> io::Result<File> {
     Ok(file)
 }
 
-fn write_state(saved: Saved) -> io::Result<File> {
+fn write_state(saved: &Saved) -> io::Result<File> {
     let mut file = state_file()?;
-    file.write_all(&saved.into_bytes()?)?;
+    file.write_all(&saved.to_bytes()?)?;
     file.rewind()?;
     Ok(file)
 }
@@ -78,4 +79,29 @@ pub(crate) fn read_state(fd: RawFd) -> io::Result<Saved> {
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
     Saved::read(&bytes)
+}
+
+/// The state handed over could not be read (`err`), so its sessions cannot be taken over:
+/// their PTYs, which the exec kept open, are closed, which hangs up on their programs, and the
+/// programs that end at that are reaped. The daemon then starts with no session.
+///
+/// Every fd but the standard three and `listener` is taken for one of those PTYs: this is
+/// for the start of the program, before it opens any of its own.
+pub(crate) fn abandon(err: &io::Error, listener: RawFd) {
+    eprintln!("subline-terminald: the state handed over cannot be read, and its sessions end: {err}");
+    // Safety: closes fds this process was handed and will not use; waits for its own children.
+    unsafe {
+        for fd in (3..libc::getdtablesize()).filter(|fd| *fd != listener) {
+            libc::close(fd);
+        }
+        let by = Instant::now() + Duration::from_secs(1);
+        loop {
+            match libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) {
+                -1 => break,
+                0 if Instant::now() >= by => break,
+                0 => std::thread::sleep(Duration::from_millis(20)),
+                _ => {}
+            }
+        }
+    }
 }

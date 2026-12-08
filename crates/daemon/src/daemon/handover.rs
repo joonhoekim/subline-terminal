@@ -82,29 +82,33 @@ impl Daemon {
     /// answered and not taken by its program yet.
     fn saved(&mut self) -> upgrade::Saved {
         let sessions = self.sessions.iter_mut().map(|s| {
-            let unsent = s.program.unsent().to_vec();
-            let (pid, fd) = s.program.process().unwrap_or((-1, -1));
+            let life = match s.program.process() {
+                Some((pid, fd)) => upgrade::SavedLife::Running { pid, fd, unsent: s.program.unsent().to_vec() },
+                None => upgrade::SavedLife::Ended(s.program.ended().flatten()),
+            };
             let program = &s.program;
             upgrade::SavedSession {
                 id: s.id.0,
                 name: s.name.clone(),
-                title: program.title.clone(),
                 size: s.size,
-                ended: program.ended(),
+                beside: s.beside.map(|of| of.0),
+                cwd: s.cwd.clone(),
                 active_ms: s.active_ms,
-                pid,
-                fd,
-                dump: program.dump(&program.term.lock(), dump::For::Daemon),
                 used_ms: s.used_ms,
                 seen_ms: s.seen_ms,
+                notified_ms: s.notified_ms,
                 bell: s.bell,
-                status: program.status.clone(),
-                pictures: Some(upgrade::SavedPictures::of(&locked(&program.pictures))),
-                unsent,
-                beside: s.beside.map(|of| of.0),
+                program: upgrade::SavedProgram {
+                    title: program.title.clone(),
+                    dump: program.dump(&program.term.lock(), dump::For::Daemon),
+                    status: program.status.clone(),
+                    said: program.said.clone(),
+                    pictures: upgrade::SavedPictures::of(&locked(&program.pictures)),
+                    life,
+                },
             }
         });
-        upgrade::Saved { next: self.next, sessions: sessions.collect(), layouts: self.layouts.saved(), tickets: self.waiting.last_ticket().0 }
+        upgrade::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions: sessions.collect() }
     }
 
     /// Still here: the PTYs are read again. One that cannot be stays stopped, its PTY open.
@@ -122,33 +126,33 @@ impl Daemon {
         self.layouts = KeptLayouts::from_saved(saved.layouts);
         self.waiting = beside::Waiting::after(Ticket(saved.tickets));
         for v in saved.sessions {
-            let id = SessionId(v.id);
-            // One that ran is ended, how unknown, unless its PTY is read again below.
-            let mut program = Program::ended_with(Source::of(id), v.size, &self.events, v.ended.flatten());
-            feed(&mut program.term.lock(), &v.dump);
-            program.kept = answers::Kept::in_dump(&v.dump);
-            if let Some(pictures) = v.pictures {
-                let mut kept = locked(&program.pictures);
-                let cell = kept.cell;
-                *kept = pictures.restored();
-                kept.cell = cell;
-            }
-            (program.title, program.status) = (v.title, v.status);
-            if v.ended.is_none() && v.fd >= 0 {
+            let (id, saved) = (SessionId(v.id), v.program);
+            let ended = match saved.life {
+                upgrade::SavedLife::Ended(code) => code,
+                // Ended, how unknown, unless its PTY is read again below.
+                upgrade::SavedLife::Running { .. } => None,
+            };
+            let mut program = Program::ended_with(Source::of(id), v.size, &self.events, ended);
+            feed(&mut program.term.lock(), &saved.dump);
+            program.kept = answers::Kept::in_dump(&saved.dump);
+            let cell = std::mem::replace(&mut *locked(&program.pictures), saved.pictures.restored()).cell;
+            locked(&program.pictures).cell = cell;
+            (program.title, program.status, program.said) = (saved.title, saved.status, saved.said);
+            if let upgrade::SavedLife::Running { pid, fd, unsent } = saved.life {
                 // Safety: the fd was kept open across the exec for this session alone.
-                let master = unsafe { OwnedFd::from_raw_fd(v.fd) };
-                // Reaped by the older self, which did not say so: the fd is let go.
-                if !pty::reaped(v.pid) && pty::Pty::adopt(master, v.pid).and_then(|pty| program.read(pty, &self.events)).is_ok() {
+                let master = unsafe { OwnedFd::from_raw_fd(fd) };
+                // Reaped by the daemon before, which did not say so: the fd is let go.
+                if !pty::reaped(pid) && pty::Pty::adopt(master, pid).and_then(|pty| program.read(pty, &self.events)).is_ok() {
                     // A full-screen program draws again: the dump is not all it set.
-                    pty::size_changed(v.fd);
-                    if !v.unsent.is_empty() {
-                        program.write(v.unsent);
+                    pty::size_changed(fd);
+                    if !unsent.is_empty() {
+                        program.write(unsent);
                     }
                 }
             }
             let mut session = Session::new(id, v.name, v.size, program);
-            (session.active_ms, session.used_ms, session.seen_ms) = (v.active_ms, v.used_ms, v.seen_ms);
-            (session.bell, session.beside) = (v.bell, v.beside.map(SessionId));
+            (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (v.active_ms, v.used_ms, v.seen_ms, v.notified_ms);
+            (session.bell, session.beside, session.cwd) = (v.bell, v.beside.map(SessionId), v.cwd);
             session.look_at_tail();
             self.sessions.push(session);
         }

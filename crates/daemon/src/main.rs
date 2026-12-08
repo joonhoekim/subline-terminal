@@ -24,8 +24,6 @@ mod text;
 #[cfg(unix)]
 mod upgrade;
 
-#[cfg(windows)]
-use std::io;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::{
@@ -50,17 +48,18 @@ fn main() {
     let resumed = match args.as_slice() {
         [flag, state, listener] if flag == "--resume" => match (state.parse::<RawFd>(), listener.parse::<RawFd>()) {
             (Ok(state), Ok(listener)) => {
+                let saved = upgrade::read_state(state).inspect_err(|err| upgrade::abandon(err, listener)).ok();
                 // Safety: the listening socket was kept open across the exec for this.
-                Some((upgrade::read_state(state), unsafe { Listener::from_raw_fd(listener) }))
+                Some((saved, unsafe { Listener::from_raw_fd(listener) }))
             }
             _ => None,
         },
         _ => None,
     };
     #[cfg(windows)]
-    let resumed = None::<(io::Result<std::convert::Infallible>, Listener)>;
+    let resumed = None::<(Option<std::convert::Infallible>, Listener)>;
     let (saved, listener) = match resumed {
-        Some((saved, listener)) => (saved.inspect_err(|e| eprintln!("subline-terminald: the older state: {e}")).ok(), listener),
+        Some(resumed) => resumed,
         None => match listen() {
             Ok(Some(l)) => (None, l),
             Ok(None) => return,

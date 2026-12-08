@@ -5,5 +5,5 @@
 mod exec;
 mod state;
 
-pub(crate) use exec::{exec, read_state};
-pub(crate) use state::{Saved, SavedPictures, SavedSession};
+pub(crate) use exec::{abandon, exec, read_state};
+pub(crate) use state::{Saved, SavedLife, SavedPictures, SavedProgram, SavedSession};
