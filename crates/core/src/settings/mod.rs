@@ -1,0 +1,817 @@
+//! The settings as a page of the list's screen (Ctrl+Shift+,): every setting and key of the
+//! schema in groups, its value as the file has it, changed in place and written back at once
+//! (the file's comments and order kept), which open windows follow.
+//!
+//! ←→ steps a number or a choice and flips a switch, Enter types a value or records a key,
+//! Delete puts the default back, ^X turns a key off (keys of the page's own, in `[keys]` too);
+//! typing searches. A value refused stays as
+//! typed with why beside it.
+//!
+//! A colour is the colour theme's: changed, it is written into a theme of one's own
+//! (`colors/NAME.toml`, made from the carried one in use), not into `[colors]`.
+//!
+//! Here are the page's entries, what is chosen on it and what its keys do. The settings file
+//! is read and written in `file`, the colour theme and its colours are changed in `themes`,
+//! the lists a value is chosen from are in `gallery`, and `draw` draws them all.
+
+mod draw;
+mod file;
+mod gallery;
+mod themes;
+
+use std::{cell::Cell, path::PathBuf};
+
+use toml_edit::{DocumentMut, Item, Value};
+
+use self::{
+    file::read,
+    gallery::{Gallery, font_names, listed, names, value_of},
+    themes::{Theme, theme_color},
+};
+use crate::{
+    bindings::{self, Local, Place, combo_text},
+    color_themes::Scheme,
+    config::{self, Kind},
+    keys::{self, Key, Keysym, Modifiers},
+    lang::t,
+    tui::{self, fuzzy, width},
+};
+
+/// One line of the page: a setting (`colors.palette` as two, eight colours each), or an
+/// action's keys.
+struct Entry {
+    key: String,
+    about: String,
+    kind: Kind,
+    default: String,
+    unit: &'static str,
+    group: &'static str,
+    /// Of the palette's lines, the first of its eight colours.
+    from: usize,
+}
+
+/// The colours on one of the palette's lines.
+const SWATCHES: usize = 8;
+
+const NAMED: [&str; 16] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "bright black",
+    "bright red",
+    "bright green",
+    "bright yellow",
+    "bright blue",
+    "bright magenta",
+    "bright cyan",
+    "bright white",
+];
+
+fn group(key: &str) -> &'static str {
+    match key.split('.').next() {
+        _ if key.starts_with("keys.") => "keys",
+        Some("colors") => "colors",
+        Some("window") | Some("wrap") | Some("sessions") | Some("hints") | Some("panes") => "window",
+        Some("prompt") => "prompt",
+        Some("language") => "language",
+        Some("start") => "start",
+        Some("shell") | Some("open") => "programs",
+        _ => "text",
+    }
+}
+
+fn group_name(id: &str) -> &'static str {
+    match id {
+        "keys" => t().group_keys,
+        "colors" => t().group_colors,
+        "window" => t().group_window,
+        "prompt" => t().group_prompt,
+        "language" => t().group_language,
+        "start" => t().group_start,
+        "programs" => t().group_programs,
+        _ => t().group_text,
+    }
+}
+
+/// What an entry is called in the screens' language: a setting's name, or what a key's action
+/// does. Empty for one without (a screen's own key).
+fn label(key: &str) -> &'static str {
+    match key.strip_prefix("keys.") {
+        Some(name) => bindings::ACTIONS.iter().find(|(_, n, ..)| *n == name).map_or("", |(action, ..)| (t().action)(*action)),
+        None => (t().setting)(key),
+    }
+}
+
+fn entries() -> Vec<Entry> {
+    let mut out = Vec::new();
+    for k in config::KNOBS {
+        if matches!(k.kind, Kind::Colors) {
+            for from in (0..NAMED.len()).step_by(SWATCHES) {
+                out.push(Entry {
+                    key: format!("colors.palette.{from}-{}", from + SWATCHES - 1),
+                    about: format!("The named colors {}", NAMED[from..from + SWATCHES].join(", ")),
+                    kind: Kind::Colors,
+                    default: String::new(),
+                    unit: "",
+                    group: "colors",
+                    from,
+                });
+            }
+            continue;
+        }
+        out.push(Entry { key: k.key.to_owned(), about: k.about.to_owned(), kind: k.kind, default: k.default(), unit: k.unit, group: group(k.key), from: 0 });
+    }
+    for (name, about, keys) in bindings::listed() {
+        let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
+        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys", from: 0 });
+    }
+    out.sort_by_key(|e| GROUPS.iter().position(|g| *g == e.group));
+    out
+}
+
+/// The groups, in the page's order.
+const GROUPS: [&str; 8] = ["start", "programs", "text", "colors", "window", "prompt", "language", "keys"];
+
+/// What a press on the page does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Hit {
+    Entry(usize),
+    /// A group of the list at the left, into `GROUPS`.
+    Group(usize),
+    /// A colour of a palette's line: the entry, and which of its eight.
+    Swatch(usize, usize),
+    Less,
+    More,
+    Edit,
+    Default,
+    Off,
+    File,
+    Back,
+    /// A theme of the list (Enter on prompt.theme), into those found.
+    Theme(usize),
+    Preview,
+    /// Every family in the fonts' list, or those of one width alone.
+    AllFonts,
+    /// The colour theme chosen in the list: a copy of one's own made, renamed, removed.
+    ThemeCopy,
+    ThemeRename,
+    ThemeRemove,
+    /// The line that brings the integration into a shell opened without it, copied.
+    CopyIntegration,
+}
+
+/// What the page asks of the window.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Done {
+    /// The file was written: read it again now.
+    Written,
+    /// The prompt's theme was written: the open sessions' prompts are to be drawn again.
+    Prompt,
+    OpenFile,
+    Close,
+    Copy(String),
+    /// The window in this colour theme for now, or (none) in its own again.
+    Preview(Option<String>),
+    /// The window in these colours for now (a colour being changed, as it is typed), or (none)
+    /// in its own again.
+    Colors(Option<Scheme>),
+    /// The window's text in this family for now (empty: the one it has when the settings name
+    /// none), or (none) in its own again.
+    Font(Option<String>),
+}
+
+/// What brings the integration into a bash opened without it.
+const INTEGRATION: &str = "eval \"$(subline-terminal shell-integration bash)\"";
+
+pub(crate) struct Settings {
+    path: PathBuf,
+    doc: DocumentMut,
+    entries: Vec<Entry>,
+    query: String,
+    /// Into the entries found.
+    selected: usize,
+    /// Which colour of a palette's line is the chosen one.
+    swatch: usize,
+    /// A value being typed, or a key waited for.
+    editing: Option<String>,
+    recording: bool,
+    /// Why the value typed (or the change) was refused, until it changes.
+    line_error: Option<String>,
+    /// The themes listed, each drawn, to choose from.
+    gallery: Option<Gallery>,
+    /// What the open sessions did with the theme last written.
+    pub(crate) redrawn: Option<subline_terminal_proto::Redrawn>,
+    /// The page's own keys.
+    pub(crate) keymap: bindings::Keymap,
+    /// The colour theme the file names, or why there is none.
+    theme: Result<Theme, String>,
+    turned: Turned,
+    /// What the wheel turned short of a whole line.
+    wheel: f64,
+}
+
+/// How far a list is turned: its first line (or card) shown and the furthest that can be, as
+/// last drawn, and whether it keeps the chosen one in sight (the wheel turns it away, a key
+/// brings it back).
+struct Turned {
+    first: Cell<usize>,
+    most: Cell<usize>,
+    /// How many of its items were shown.
+    room: Cell<usize>,
+    follows: bool,
+}
+
+impl Default for Turned {
+    fn default() -> Self {
+        Self { first: Cell::new(0), most: Cell::new(0), room: Cell::new(0), follows: true }
+    }
+}
+
+impl Turned {
+    fn by(&mut self, lines: f64) {
+        self.follows = false;
+        self.first.set((self.first.get() as f64 + lines).clamp(0.0, self.most.get() as f64) as usize);
+    }
+}
+
+impl Settings {
+    /// The settings file as it is now (none: an empty one, made when first written).
+    pub(crate) fn load() -> Self {
+        Self::open(config::path())
+    }
+
+    /// The file at `path`. One that cannot be read as settings shows as an empty one, with why
+    /// said: it is not written while it stays so.
+    fn open(path: PathBuf) -> Self {
+        let (doc, line_error) = match read(&path) {
+            Ok(doc) => (doc, None),
+            Err(why) => (DocumentMut::default(), Some(why)),
+        };
+        Self {
+            path,
+            theme: Theme::of(&doc),
+            doc,
+            entries: entries(),
+            query: String::new(),
+            selected: 0,
+            swatch: 0,
+            editing: None,
+            recording: false,
+            line_error,
+            gallery: None,
+            redrawn: None,
+            keymap: bindings::Keymap::default(),
+            turned: Turned::default(),
+            wheel: 0.0,
+        }
+    }
+
+    fn found(&self) -> Vec<usize> {
+        let q = tui::query(&self.query);
+        let mut found: Vec<(i32, usize)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let key = fuzzy(&q, &e.key).map(|(s, _)| s + 10);
+                let name = fuzzy(&q, label(&e.key)).map(|(s, _)| s + 5);
+                key.max(name).max(fuzzy(&q, &e.about).map(|(s, _)| s)).map(|s| (s, i))
+            })
+            .collect();
+        if !q.is_empty() {
+            found.sort_by_key(|&(s, i)| (-s, i));
+        }
+        found.into_iter().map(|(_, i)| i).collect()
+    }
+
+    fn chosen(&self) -> Option<&Entry> {
+        let found = self.found();
+        found.get(self.selected.min(found.len().saturating_sub(1))).map(|&i| &self.entries[i])
+    }
+
+    /// The setting `e` stands for: a palette's line is the colour chosen on it.
+    fn target(&self, e: &Entry) -> String {
+        match e.kind {
+            Kind::Colors => format!("colors.palette.{}", e.from + self.swatch),
+            _ => e.key.clone(),
+        }
+    }
+
+    /// The file's item at a dotted key (a palette colour within its list).
+    fn item(&self, key: &str) -> Option<Item> {
+        if let Some(i) = key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()) {
+            return self.doc.get("colors")?.get("palette")?.as_array()?.get(i).cloned().map(Item::Value);
+        }
+        let mut item = self.doc.as_item();
+        for part in key.split('.') {
+            item = item.get(part)?;
+        }
+        Some(item.clone())
+    }
+
+    /// The value as shown: the file's, else the default (dim); a colour is the theme's, dim
+    /// while it is the one the theme was made with.
+    fn shown(&self, e: &Entry) -> (String, bool) {
+        if theme_color(&e.key) {
+            return self.color(&self.target(e));
+        }
+        let text = |v: &Value| match v {
+            Value::String(s) => s.value().clone(),
+            Value::Array(a) => {
+                let all: Vec<String> = a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                if all.is_empty() { t().off.into() } else { all.join(", ") }
+            }
+            Value::Integer(i) => i.value().to_string(),
+            Value::Float(f) => f.value().to_string(),
+            Value::Boolean(b) => b.value().to_string(),
+            v => v.to_string().trim().to_owned(),
+        };
+        match self.item(&e.key).as_ref().and_then(Item::as_value) {
+            Some(v) => (text(v), true),
+            None => {
+                let v: Option<Value> = e.default.parse().ok();
+                (v.as_ref().map_or_else(|| t().automatic.to_owned(), text), false)
+            }
+        }
+    }
+
+    /// The first entry of `group` chosen, out of a search.
+    fn go_to_group(&mut self, group: &str) {
+        self.query.clear();
+        self.selected = self.found().iter().position(|&i| self.entries[i].group == group).unwrap_or(0);
+        (self.editing, self.recording, self.line_error) = (None, false, None);
+        self.turned.follows = true;
+    }
+
+    /// Tab: the group after the chosen entry's (`by` less than 0: before), round.
+    fn group_step(&mut self, by: i32) {
+        let now = self.chosen().map_or(0, |e| GROUPS.iter().position(|g| *g == e.group).unwrap_or(0));
+        self.go_to_group(GROUPS[(now as i32 + by).rem_euclid(GROUPS.len() as i32) as usize]);
+    }
+
+    /// ←→: a number by a step, a choice to the next, a switch flipped.
+    fn nudge(&mut self, by: i32) -> Option<Done> {
+        let e = self.chosen()?;
+        let (key, kind) = (e.key.clone(), e.kind);
+        let (now, _) = self.shown(e);
+        let value: Value = match kind {
+            Kind::Colors => {
+                self.swatch = (self.swatch as i32 + by).rem_euclid(SWATCHES as i32) as usize;
+                self.line_error = None;
+                return None;
+            }
+            Kind::Number { min, max, step, .. } => {
+                let (min, max, step) = (f64::from(min), f64::from(max), f64::from(step));
+                let v = now.parse::<f64>().unwrap_or(min) + f64::from(by) * step;
+                let v = (v.clamp(min, max) * 100.0).round() / 100.0;
+                if v.fract() == 0.0 { Value::from(v as i64) } else { Value::from(v) }
+            }
+            Kind::Choice { names: choices, .. } => {
+                let i = choices.iter().position(|c| *c == now).unwrap_or(0) as i32;
+                Value::from(choices[(i + by).rem_euclid(choices.len() as i32) as usize])
+            }
+            Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => {
+                let names = names(kind);
+                let i = names.iter().position(|c| *c == now).unwrap_or(0) as i32;
+                let name = &names[(i + by).rem_euclid(names.len() as i32) as usize];
+                return self.set(&key, value_of(kind, name));
+            }
+            Kind::Bool { .. } => Value::from(now != "true"),
+            _ => return None,
+        };
+        self.set(&key, Some(value))
+    }
+
+    /// The name in its list of what `e` is now: the fonts' first when no font is set.
+    fn now(&self, e: &Entry) -> String {
+        match self.shown(e) {
+            (_, false) if matches!(e.kind, Kind::Font { .. }) => t().font_default.into(),
+            (now, _) => now,
+        }
+    }
+
+    /// Enter: a switch flipped, a key waited for, or a value to type from what it is now.
+    fn edit(&mut self) -> Option<Done> {
+        let e = self.chosen()?;
+        match e.kind {
+            kind if listed(kind) => {
+                let now = self.now(e);
+                // A family not of one width is in the list of them all.
+                let font = matches!(e.kind, Kind::Font { .. });
+                let all = font && !names(e.kind).contains(&now) && font_names(true).contains(&now);
+                let selected = if all { font_names(true) } else { names(e.kind) }.iter().position(|n| *n == now).unwrap_or(0);
+                self.gallery =
+                    Some(Gallery { what: e.kind, query: String::new(), selected, preview: font, all, turned: Turned::default(), naming: None, removing: None });
+                None
+            }
+            Kind::Bool { .. } | Kind::Choice { .. } => self.nudge(1),
+            Kind::Keys => {
+                self.recording = true;
+                None
+            }
+            _ => {
+                self.editing = Some(self.shown(e).0).filter(|v| v != t().automatic).or(Some(String::new()));
+                None
+            }
+        }
+    }
+
+    /// The value typed, as the file writes it.
+    fn typed_value(&self, e: &Entry, text: &str) -> Value {
+        match e.kind {
+            Kind::Number { .. } => text
+                .trim()
+                .parse::<i64>()
+                .map(Value::from)
+                .or_else(|_| text.trim().parse::<f64>().map(Value::from))
+                .unwrap_or_else(|_| Value::from(text.trim())),
+            _ => Value::from(text.trim()),
+        }
+    }
+
+    fn default(&mut self) -> Option<Done> {
+        let key = self.target(self.chosen()?);
+        self.set(&key, None)
+    }
+
+    fn off(&mut self) -> Option<Done> {
+        let e = self.chosen().filter(|e| matches!(e.kind, Kind::Keys))?;
+        let key = e.key.clone();
+        self.set(&key, Some(Value::Array(Default::default())))
+    }
+
+    pub(crate) fn previewing(&self) -> bool {
+        self.gallery.as_ref().is_some_and(|g| g.preview) || self.tinting()
+    }
+
+    /// A key is awaited, to be written as a key's combination.
+    pub(crate) fn recording(&self) -> bool {
+        self.recording
+    }
+
+    pub(crate) fn act(&mut self, what: Hit) -> Option<Done> {
+        let was = self.tinting();
+        let done = self.acted(what);
+        self.tinted(was, done)
+    }
+
+    fn acted(&mut self, what: Hit) -> Option<Done> {
+        if let Some(g) = &mut self.gallery {
+            match what {
+                Hit::Theme(i) if i == g.selected => return self.pick(),
+                Hit::Theme(i) => g.selected = i,
+                Hit::Edit => return self.pick(),
+                Hit::Back => return self.close_gallery(),
+                Hit::Preview => return self.toggle_preview(),
+                Hit::AllFonts => return self.toggle_all(),
+                Hit::ThemeCopy => return self.name_theme(true),
+                Hit::ThemeRename => return self.name_theme(false),
+                Hit::ThemeRemove => return self.remove_theme(),
+                _ => return None,
+            }
+            return self.previewed();
+        }
+        match what {
+            Hit::Entry(i) | Hit::Swatch(i, _) => {
+                let swatch = if let Hit::Swatch(_, n) = what { n } else { self.swatch };
+                if (i, swatch) == (self.selected, self.swatch) {
+                    return self.edit();
+                }
+                (self.selected, self.swatch) = (i, swatch);
+                self.editing = None;
+                self.recording = false;
+                self.line_error = None;
+                None
+            }
+            Hit::Group(g) => {
+                self.go_to_group(GROUPS[g]);
+                None
+            }
+            Hit::Less => self.nudge(-1),
+            Hit::More => self.nudge(1),
+            Hit::Edit => self.edit(),
+            Hit::Default => self.default(),
+            Hit::Off => self.off(),
+            Hit::File => Some(Done::OpenFile),
+            Hit::Back => Some(Done::Close),
+            Hit::Theme(_) | Hit::Preview | Hit::AllFonts | Hit::ThemeCopy | Hit::ThemeRename | Hit::ThemeRemove => None,
+            Hit::CopyIntegration => Some(Done::Copy(INTEGRATION.into())),
+        }
+    }
+
+    /// The list (the cards, while they are up) turned `lines` down (less than 0: up) by the
+    /// wheel; the chosen one stays the chosen one.
+    pub(crate) fn scroll(&mut self, lines: f64) {
+        let (turned, each) = match &mut self.gallery {
+            Some(g) => {
+                let each = g.card_rows();
+                (&mut g.turned, each)
+            }
+            None => (&mut self.turned, 1.0),
+        };
+        self.wheel += lines / each;
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        turned.by(whole);
+    }
+
+    pub(crate) fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
+        let was = self.tinting();
+        let done = self.keyed(event, m);
+        self.tinted(was, done)
+    }
+
+    fn keyed(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
+        let sym = event.keysym;
+        if self.gallery.is_some() {
+            return self.gallery_key(event, m);
+        }
+        self.turned.follows = true;
+        if self.recording {
+            match sym {
+                Keysym::Escape => self.recording = false,
+                _ => {
+                    let combo = combo_text(sym, m)?;
+                    self.recording = false;
+                    let key = self.target(self.chosen()?);
+                    return self.set(&key, Some(Value::from(combo.as_str())));
+                }
+            }
+            return None;
+        }
+        if self.shift(sym) {
+            return None;
+        }
+        if let Some(text) = &mut self.editing {
+            match sym {
+                Keysym::Return | Keysym::KP_Enter => {
+                    let text = text.clone();
+                    let e = self.chosen()?;
+                    let (key, value) = (self.target(e), self.typed_value(e, &text));
+                    let done = self.set(&key, Some(value));
+                    if done.is_some() {
+                        self.editing = None;
+                    }
+                    return done;
+                }
+                Keysym::Escape => {
+                    self.editing = None;
+                    self.line_error = None;
+                }
+                Keysym::BackSpace => {
+                    text.pop();
+                    self.line_error = None;
+                }
+                _ => {
+                    if let Some(t) = keys::line_text(event, m) {
+                        text.push_str(t);
+                        self.line_error = None;
+                    }
+                }
+            }
+            return None;
+        }
+        let last = self.found().len().saturating_sub(1);
+        match self.keymap.local(Place::Settings, sym, m) {
+            Some(Local::SettingsDefault) => return self.default(),
+            Some(Local::SettingsOff) => return self.off(),
+            _ => {}
+        }
+        match sym {
+            Keysym::Tab | Keysym::ISO_Left_Tab if !m.ctrl && !m.alt => self.group_step(if m.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }),
+            Keysym::Up => self.selected = self.selected.saturating_sub(1),
+            Keysym::Down => self.selected = (self.selected + 1).min(last),
+            Keysym::Page_Up => self.selected = self.selected.saturating_sub(crate::tui::page_of(self.turned.room.get())),
+            Keysym::Page_Down => self.selected = (self.selected + crate::tui::page_of(self.turned.room.get())).min(last),
+            Keysym::Left => return self.nudge(-1),
+            Keysym::Right => return self.nudge(1),
+            Keysym::Return | Keysym::KP_Enter => return self.edit(),
+            Keysym::Escape if !self.query.is_empty() => {
+                self.query.clear();
+                self.selected = 0;
+            }
+            Keysym::Escape => return Some(Done::Close),
+            Keysym::BackSpace => {
+                self.query.pop();
+                self.selected = 0;
+            }
+            _ => {
+                if let Some(t) = keys::search_text(event, m) {
+                    self.query.push_str(t);
+                    self.selected = 0;
+                }
+            }
+        }
+        self.line_error = None;
+        None
+    }
+
+    /// Typed text (an input method's commit): into the value being typed, or the search.
+    pub(crate) fn typed(&mut self, text: &str) -> Option<Done> {
+        let was = self.tinting();
+        let done = self.typed_in(text);
+        self.tinted(was, done)
+    }
+
+    fn typed_in(&mut self, text: &str) -> Option<Done> {
+        self.turned.follows = true;
+        if let Some(g) = &mut self.gallery {
+            g.turned.follows = true;
+            if let Some(naming) = &mut g.naming {
+                naming.typed.push_str(text);
+                self.line_error = None;
+                return None;
+            }
+            if Self::toggles_preview(g, text) {
+                return self.toggle_preview();
+            }
+            g.query.push_str(text);
+            g.selected = 0;
+            return self.previewed();
+        }
+        match &mut self.editing {
+            Some(v) => v.push_str(text),
+            None => {
+                self.query.push_str(text);
+                self.selected = 0;
+            }
+        }
+        self.line_error = None;
+        None
+    }
+
+    /// The search line's text and where its cursor is.
+    pub(crate) fn line(&self) -> (String, usize) {
+        if let Some(naming) = self.gallery.as_ref().and_then(|g| g.naming.as_ref()) {
+            return (format!("{}{}", t().new_name, naming.typed), 2 + width(t().new_name) + width(&naming.typed));
+        }
+        if let Some(g) = &self.gallery {
+            let label = match g.what {
+                Kind::Scheme { .. } => t().scheme_search,
+                Kind::Theme { .. } => t().theme_search,
+                Kind::Font { .. } => t().font_search,
+                _ => t().search,
+            };
+            return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
+        }
+        let (label, text) = match (&self.editing, self.recording) {
+            (_, true) => (t().press_key, ""),
+            (Some(v), _) => (t().value, v.as_str()),
+            (None, _) => (t().search, self.query.as_str()),
+        };
+        (format!("{label}{text}"), 2 + width(label) + width(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{color_themes, tui::Canvas};
+    use subline_terminal_proto::flags;
+
+    pub(super) fn key(s: &mut Settings, sym: Keysym, text: Option<&str>, m: Modifiers) -> Option<Done> {
+        s.key(&Key { keysym: sym, utf8: text.map(str::to_owned) }, &m)
+    }
+
+    pub(super) fn typing(s: &mut Settings, text: &str) {
+        for c in text.chars() {
+            key(s, Keysym::new(c as u32), Some(&c.to_string()), Modifiers::default());
+        }
+    }
+
+    /// A page on a settings file of its own that has `text` (empty: no file yet), in the
+    /// test's folder.
+    pub(super) fn page(text: &str) -> (Settings, PathBuf) {
+        static PAGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = PAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = config::path().with_file_name(format!("page-{n}")).join("config.toml");
+        if !text.is_empty() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+        }
+        (Settings::open(path.clone()), path)
+    }
+
+    pub(super) fn choose(s: &mut Settings, wanted: &str) {
+        s.query.clear();
+        typing(s, wanted);
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some(wanted));
+    }
+
+    #[test]
+    fn a_value_refused_stays_as_typed_and_keys_are_recorded() {
+        let (mut s, path) = page("");
+        choose(&mut s, "colors.background");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(s.line().0, "값 › #1e1e2e");
+        for _ in 0..7 {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(&mut s, "red");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
+        assert!(s.line_error.is_some() && s.line().0 == "값 › red", "refused, kept");
+        key(&mut s, Keysym::Escape, None, Modifiers::default());
+        assert!(!path.exists(), "nothing written");
+
+        choose(&mut s, "keys.find");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert!(s.line().0.starts_with("누를 키를"));
+        key(&mut s, Keysym::Control_L, None, Modifiers { ctrl: true, ..Default::default() });
+        key(&mut s, Keysym::f, Some("\u{6}"), Modifiers { ctrl: true, alt: true, ..Default::default() });
+        assert!(std::fs::read_to_string(&path).unwrap().contains("find = \"Ctrl+Alt+F\""));
+        key(&mut s, Keysym::x, Some("\u{18}"), Modifiers { ctrl: true, ..Default::default() });
+        assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
+        // The page's own keys are the keymap's.
+        s.keymap.set_local(Local::SettingsOff, vec![bindings::Combo::parse("Alt+O").unwrap()]);
+        key(&mut s, Keysym::Delete, None, Modifiers::default());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Delete: the default back");
+        key(&mut s, Keysym::x, Some("\u{18}"), Modifiers { ctrl: true, ..Default::default() });
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Ctrl+X turns nothing off now");
+        key(&mut s, Keysym::o, Some("o"), Modifiers { alt: true, ..Default::default() });
+        assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
+    }
+
+    /// The colour at `wanted` typed anew.
+    pub(super) fn recolor(s: &mut Settings, wanted: &str, value: &str) -> Option<Done> {
+        choose(s, wanted);
+        key(s, Keysym::Return, Some("\r"), Modifiers::default());
+        for _ in 0..7 {
+            key(s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(s, value);
+        key(s, Keysym::Return, Some("\r"), Modifiers::default())
+    }
+
+    /// No themes of one's own made from `base` by a test before.
+    pub(super) fn fresh(base: &str) {
+        for name in color_themes::names().iter().filter(|n| n.starts_with(&format!("{base}-custom"))) {
+            let _ = std::fs::remove_file(color_themes::dir().join(format!("{name}.toml")));
+        }
+    }
+
+    #[test]
+    fn page_keys_go_a_screen_of_the_settings_and_of_the_themes() {
+        let (mut s, _) = page("");
+        let draw = |s: &Settings, rows: usize| {
+            let mut c = Canvas::<Hit>::new(100, rows);
+            s.draw(&mut c, 3);
+        };
+        for rows in [20, 40] {
+            s.selected = 0;
+            draw(&s, rows);
+            let room = s.turned.room.get();
+            assert!(room > 2 && room < rows, "{room}");
+            key(&mut s, Keysym::Page_Down, None, Modifiers::default());
+            assert_eq!(s.selected, room - 1, "{rows} rows");
+            key(&mut s, Keysym::Page_Up, None, Modifiers::default());
+            assert_eq!(s.selected, 0);
+        }
+        assert!({
+            draw(&s, 20);
+            let small = s.turned.room.get();
+            draw(&s, 40);
+            s.turned.room.get() > small
+        });
+
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        draw(&s, 20);
+        let (from, room) = (s.gallery.as_ref().unwrap().selected, s.gallery.as_ref().unwrap().turned.room.get());
+        assert!(room > 1, "{room}");
+        key(&mut s, Keysym::Page_Down, None, Modifiers::default());
+        assert_eq!(s.gallery.as_ref().unwrap().selected, from + room - 1);
+    }
+
+    #[test]
+    fn every_setting_has_a_name_in_each_language_and_is_found_by_it() {
+        let (mut s, _) = page("");
+        for lang in [crate::lang::Lang::En, crate::lang::Lang::Ja, crate::lang::Lang::Ko] {
+            crate::lang::set(lang);
+            for e in s.entries.iter().filter(|e| !e.key.starts_with("keys.")) {
+                assert!(!label(&e.key).is_empty(), "{} in {lang:?}", e.key);
+            }
+        }
+        assert_eq!((label("keys.copy"), label("keys.settings-off")), (t().copy, ""), "a key by what it does");
+        typing(&mut s, "줄 높이");
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("line_height"));
+        let mut c = Canvas::<Hit>::new(110, 20);
+        s.draw(&mut c, 3);
+        let rows: Vec<String> = c.cells.chunks(110).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
+        assert!(rows[3].contains("▌ 줄 높이  line_height"), "the name, then the key: {:?}", rows[3]);
+    }
+
+    #[test]
+    fn every_setting_and_key_is_on_the_page() {
+        let (s, _) = page("");
+        for k in config::KNOBS.iter().filter(|k| !matches!(k.kind, Kind::Colors)) {
+            assert!(s.entries.iter().any(|e| e.key == k.key), "{}", k.key);
+        }
+        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("keys.")).count(), bindings::listed().count());
+        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("colors.palette.")).count(), 2, "eight colours a line");
+    }
+}

@@ -1,0 +1,380 @@
+//! The list a value is chosen from (Enter on a theme, the font, a choice of many): what it
+//! lists and finds, each one's card, the preview on the window, and its keys.
+
+use toml_edit::Value;
+
+use super::{Done, Settings, Turned};
+use crate::{
+    bindings::{Local, Place},
+    config::Kind,
+    keys::{self, Key, Keysym, Modifiers},
+    lang::{self, t},
+    start::StartOn,
+    tui::{self, fuzzy},
+};
+
+pub(super) struct Gallery {
+    /// Prompt themes or colour themes.
+    pub(super) what: Kind,
+    pub(super) query: String,
+    /// Into the themes found.
+    pub(super) selected: usize,
+    /// The colour theme or the font chosen shown on the window as it is chosen, not yet written.
+    pub(super) preview: bool,
+    /// The fonts' list has every family, not those of one width alone.
+    pub(super) all: bool,
+    pub(super) turned: Turned,
+    /// A name being typed for the colour theme chosen: its copy's, or (not `copy`) its own.
+    pub(super) naming: Option<Naming>,
+    /// The colour theme whose removal was asked once.
+    pub(super) removing: Option<String>,
+}
+
+pub(super) struct Naming {
+    pub(super) of: String,
+    pub(super) typed: String,
+    pub(super) copy: bool,
+}
+
+impl Gallery {
+    pub(super) fn found(&self) -> Vec<String> {
+        let q = tui::query(&self.query);
+        let names = if matches!(self.what, Kind::Font { .. }) { font_names(self.all) } else { names(self.what) };
+        let mut found: Vec<(i32, usize, String)> = names
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, n)| {
+                let about = card(self.what, &n).0;
+                let s = fuzzy(&q, &n).map(|(s, _)| s + 10).max(fuzzy(&q, &about).map(|(s, _)| s))?;
+                Some((s, i, n))
+            })
+            .collect();
+        if !q.is_empty() {
+            found.sort_by_key(|&(s, i, _)| (-s, i));
+        }
+        found.into_iter().map(|(.., n)| n).collect()
+    }
+
+    pub(super) fn chosen(&self) -> Option<String> {
+        let found = self.found();
+        found.get(self.selected.min(found.len().saturating_sub(1))).cloned()
+    }
+
+    /// About how many rows a card takes: what a turn of the wheel is measured in.
+    pub(super) fn card_rows(&self) -> f64 {
+        match self.what {
+            Kind::Font { .. } => 2.0,
+            Kind::Choice { .. } => 3.0,
+            _ => 4.0,
+        }
+    }
+}
+
+/// Chosen from a list of them all rather than stepped through: the themes, and choices of more
+/// than three.
+pub(super) fn listed(kind: Kind) -> bool {
+    match kind {
+        Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => true,
+        Kind::Choice { names: choices, .. } => choices.len() > 3,
+        _ => false,
+    }
+}
+
+/// The fonts' list: the one the settings leave it to first, then the families installed, of one
+/// width or (`all`) every one.
+pub(super) fn font_names(all: bool) -> Vec<String> {
+    let installed = crate::font::installed().iter().filter(|f| all || f.mono).map(|f| f.name.clone());
+    std::iter::once(t().font_default.to_owned()).chain(installed).collect()
+}
+
+/// What a name of a list is written as: none for the fonts' first, which leaves it unset.
+pub(super) fn value_of(what: Kind, name: &str) -> Option<Value> {
+    (!(matches!(what, Kind::Font { .. }) && name == t().font_default)).then(|| Value::from(name))
+}
+
+pub(super) fn names(what: Kind) -> Vec<String> {
+    match what {
+        Kind::Font { .. } => font_names(false),
+        Kind::Scheme { .. } => crate::color_themes::names(),
+        Kind::Choice { names: choices, .. } => choices.iter().map(|c| c.to_string()).collect(),
+        _ => crate::prompt::names(),
+    }
+}
+
+/// A card in the list: what it is, then how it looks, a line each.
+pub(super) fn card(what: Kind, name: &str) -> (String, Vec<String>) {
+    if let Kind::Choice { names: choices, .. } = what {
+        // The languages' list shows each in its own words.
+        return match choices {
+            _ if choices == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
+            _ if choices == StartOn::NAMES => (if name == StartOn::New.name() { t().start_new } else { t().start_recent }.to_owned(), Vec::new()),
+            _ => (String::new(), Vec::new()),
+        };
+    }
+    if matches!(what, Kind::Font { .. }) {
+        let about = match crate::font::installed().iter().find(|f| f.name == name) {
+            _ if name == t().font_default => crate::font::default_family().unwrap_or_default().to_owned(),
+            Some(f) if !f.mono => t().font_not_mono.to_owned(),
+            _ => String::new(),
+        };
+        return (about, Vec::new());
+    }
+    if matches!(what, Kind::Scheme { .. }) {
+        return match crate::color_themes::load(name) {
+            Ok(s) => (s.about.clone(), s.sample().split('\n').map(str::to_owned).collect()),
+            Err(why) => (why, Vec::new()),
+        };
+    }
+    match crate::prompt::load(name) {
+        _ if name == "shell" => (t().shell_card.into(), Vec::new()),
+        Ok(t) => {
+            let about = t.about.clone();
+            let t = crate::prompt::Theme { space_before: false, ..t };
+            let moments = crate::prompt::moments();
+            let shown = moments.iter().take(2).map(|m| format!("{}ls -l", crate::prompt::shown(&crate::prompt::render(&t, m)))).collect::<Vec<_>>().join("\n");
+            (about, shown.split('\n').map(str::to_owned).collect())
+        }
+        Err(why) => (why, Vec::new()),
+    }
+}
+
+impl Settings {
+    /// The theme chosen in the list, written.
+    pub(super) fn pick(&mut self) -> Option<Done> {
+        let g = self.gallery.as_ref()?;
+        let value = value_of(g.what, &g.chosen()?);
+        let key = self.chosen()?.key.clone();
+        let done = self.set(&key, value);
+        if done.is_some() {
+            self.gallery = None;
+        }
+        done
+    }
+
+    /// P with nothing searched in the colour themes: the preview on or off.
+    pub(super) fn toggles_preview(g: &Gallery, text: &str) -> bool {
+        matches!(g.what, Kind::Scheme { .. }) && g.query.is_empty() && matches!(text, "p" | "P" | "ㅔ")
+    }
+
+    pub(super) fn toggle_preview(&mut self) -> Option<Done> {
+        let g = self.gallery.as_mut()?;
+        g.preview = !g.preview;
+        Some(Done::Preview(g.preview.then(|| g.chosen()).flatten()))
+    }
+
+    /// The preview following the theme chosen, when it is on.
+    pub(super) fn previewed(&self) -> Option<Done> {
+        let g = self.gallery.as_ref().filter(|g| g.preview)?;
+        if matches!(g.what, Kind::Font { .. }) {
+            return Some(Done::Font(g.chosen().map(|name| if name == t().font_default { String::new() } else { name })));
+        }
+        Some(Done::Preview(g.chosen()))
+    }
+
+    /// A with nothing searched in the fonts: every family, or those of one width.
+    fn toggles_all(g: &Gallery, text: &str) -> bool {
+        matches!(g.what, Kind::Font { .. }) && g.query.is_empty() && matches!(text, "a" | "A" | "ㅁ")
+    }
+
+    /// The fonts' list with every family or without, the one chosen kept where it still is.
+    pub(super) fn toggle_all(&mut self) -> Option<Done> {
+        let g = self.gallery.as_mut()?;
+        let chosen = g.chosen();
+        g.all = !g.all;
+        g.selected = chosen.and_then(|c| g.found().iter().position(|n| *n == c)).unwrap_or(0);
+        self.previewed()
+    }
+
+    /// The list put away: the window in its own colours again if it was showing another's.
+    pub(super) fn close_gallery(&mut self) -> Option<Done> {
+        let g = self.gallery.take().filter(|g| g.preview)?;
+        Some(if matches!(g.what, Kind::Font { .. }) { Done::Font(None) } else { Done::Preview(None) })
+    }
+
+    pub(super) fn gallery_key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
+        let g = self.gallery.as_mut()?;
+        g.turned.follows = true;
+        if let Some(naming) = &mut g.naming {
+            match event.keysym {
+                Keysym::Return | Keysym::KP_Enter => return self.named(),
+                Keysym::Escape => g.naming = None,
+                Keysym::BackSpace => {
+                    naming.typed.pop();
+                }
+                _ => {
+                    if let Some(t) = keys::line_text(event, m) {
+                        naming.typed.push_str(t);
+                    }
+                }
+            }
+            self.line_error = None;
+            return None;
+        }
+        let last = g.found().len().saturating_sub(1);
+        let text = keys::search_text(event, m).unwrap_or("");
+        let local = self.keymap.local(Place::Settings, event.keysym, m);
+        if matches!(g.what, Kind::Scheme { .. }) {
+            match local {
+                Some(Local::SettingsThemeCopy) => return self.name_theme(true),
+                Some(Local::SettingsThemeRename) => return self.name_theme(false),
+                Some(Local::SettingsOff | Local::SettingsDefault) => return self.remove_theme(),
+                _ => g.removing = None,
+            }
+        }
+        if (local == Some(Local::SettingsPreview) && matches!(g.what, Kind::Scheme { .. })) || Self::toggles_preview(g, text) {
+            return self.toggle_preview();
+        }
+        if (local == Some(Local::SettingsAllFonts) && matches!(g.what, Kind::Font { .. })) || Self::toggles_all(g, text) {
+            return self.toggle_all();
+        }
+        match event.keysym {
+            Keysym::Up | Keysym::Left => g.selected = g.selected.min(last).saturating_sub(1),
+            Keysym::Down | Keysym::Right => g.selected = (g.selected + 1).min(last),
+            Keysym::Page_Up => g.selected = g.selected.min(last).saturating_sub(crate::tui::page_of(g.turned.room.get())),
+            Keysym::Page_Down => g.selected = (g.selected + crate::tui::page_of(g.turned.room.get())).min(last),
+            Keysym::Return | Keysym::KP_Enter => return self.pick(),
+            Keysym::Escape if !g.query.is_empty() => {
+                g.query.clear();
+                g.selected = 0;
+            }
+            Keysym::Escape => return self.close_gallery(),
+            Keysym::BackSpace => {
+                g.query.pop();
+                g.selected = 0;
+            }
+            _ => {
+                if let Some(t) = keys::search_text(event, m) {
+                    g.query.push_str(t);
+                    g.selected = 0;
+                }
+            }
+        }
+        self.line_error = None;
+        self.previewed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::tests::{choose, key, page, typing};
+    use crate::{settings::Hit, tui::Canvas};
+    use subline_terminal_proto::Color;
+
+    #[test]
+    fn enter_on_the_theme_lists_them_drawn_and_one_is_chosen_from_the_list() {
+        let (mut s, path) = page("");
+        choose(&mut s, "prompt.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let text = |s: &Settings| {
+            let mut c = Canvas::<Hit>::new(100, 40);
+            s.draw(&mut c, 3);
+            c.cells.chunks(c.cols).map(|r| r.iter().map(|c| c.c).collect::<String>()).collect::<Vec<_>>()
+        };
+        let shown = text(&s);
+        assert!(shown.iter().any(|r| r.contains("shell") && r.contains("●")), "the one set now, marked: {shown:#?}");
+        assert!(shown.iter().filter(|r| r.contains("ls -l")).count() >= 4, "drawn: {shown:#?}");
+        typing(&mut s, "quiet");
+        let shown = text(&s);
+        assert!(shown[1].contains("› quiet") && !shown.iter().any(|r| r.contains("bold-candy")), "{shown:#?}");
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        let picked = s.gallery.as_ref().unwrap().chosen().unwrap();
+        assert!(picked.starts_with("quiet-"));
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Prompt));
+        assert!(s.gallery.is_none(), "back to the page");
+        assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("theme = \"{picked}\"")));
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        key(&mut s, Keysym::Escape, None, Modifiers::default());
+        assert!(s.gallery.is_none(), "Esc puts the list away, the page stays");
+    }
+
+    #[test]
+    fn a_colour_theme_is_chosen_from_its_list_and_its_colours_shown_as_defaults() {
+        let (mut s, path) = page("[colors]\ncursor = \"#ff0000\"\n");
+        choose(&mut s, "colors.background");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("#1e1e2e".to_owned(), false));
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        typing(&mut s, "latte");
+        let mut c = Canvas::<Hit>::new(100, 40);
+        s.draw(&mut c, 3);
+        assert!(c.cells.iter().any(|c| c.c == '█' && c.fg == Color::Rgb(0xd2, 0x0f, 0x39)), "its red drawn");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"catppuccin-latte\""));
+        let mut c = Canvas::<Hit>::new(110, 40);
+        s.draw(&mut c, 3);
+        let text: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(text.contains("1개"), "the cursor set apart is told: {text}");
+        choose(&mut s, "colors.background");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("#eff1f5".to_owned(), false), "the theme's, dim");
+    }
+
+    #[test]
+    fn a_font_is_tried_on_the_window_from_its_list_and_the_first_leaves_it_to_the_system() {
+        let (mut s, path) = page("font = \"No Such Family\"\n");
+        choose(&mut s, "font");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let g = s.gallery.as_ref().unwrap();
+        let mono = g.found();
+        assert_eq!(mono[0], t().font_default);
+        assert!(mono[1..].iter().all(|n| crate::font::installed().iter().any(|f| f.name == *n && f.mono)), "those of one width");
+        // The window follows the choice without being asked: the first is the system's own.
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::Up, None, Modifiers::default()), Some(Done::Font(Some(String::new()))));
+        if let Some(second) = mono.get(1) {
+            assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), Some(Done::Font(Some(second.clone()))));
+            key(&mut s, Keysym::Up, None, Modifiers::default());
+        }
+        // A: every family, the one chosen still chosen.
+        key(&mut s, Keysym::a, Some("a"), Modifiers::default());
+        let g = s.gallery.as_ref().unwrap();
+        assert_eq!((g.found().len(), g.chosen().as_deref()), (crate::font::installed().len() + 1, Some(t().font_default)));
+        assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Font(None)), "back to its own");
+        assert_eq!(s.shown(s.chosen().unwrap()).0, "No Such Family", "nothing written");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("font"), "the first takes the setting out");
+    }
+
+    #[test]
+    fn p_previews_the_colour_theme_chosen_until_esc_and_writes_nothing() {
+        let (mut s, path) = page("");
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::p, Some("p"), Modifiers::default()), Some(Done::Preview(Some("catppuccin-mocha".into()))));
+        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), Some(Done::Preview(Some("catppuccin-macchiato".into()))));
+        let mut c = Canvas::<Hit>::new(120, 40);
+        s.draw(&mut c, 3);
+        let text: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(text.contains("cargo build") && text.contains("error[E0425]"), "the scene beside");
+        assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Preview(None)), "back to its own");
+        assert!(!std::fs::read_to_string(&path).unwrap_or_default().contains("macchiato"), "nothing written");
+        // Off, the arrows only choose; P while searching is searched for.
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), None);
+        typing(&mut s, "ro");
+        assert_eq!(key(&mut s, Keysym::p, Some("p"), Modifiers::default()), None);
+        assert_eq!(s.gallery.as_ref().unwrap().query, "rop");
+        assert!(
+            matches!(key(&mut s, Keysym::p, Some("\u{10}"), Modifiers { ctrl: true, ..Default::default() }), Some(Done::Preview(Some(_)))),
+            "Ctrl+P always"
+        );
+    }
+
+    #[test]
+    fn a_choice_of_more_than_three_is_chosen_from_a_list_each_in_its_words() {
+        let (mut s, path) = page("[window]\ndecorations = \"none\"\n");
+        choose(&mut s, "window.decorations");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert!(s.gallery.is_none(), "two: Enter steps");
+        choose(&mut s, "language");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let mut c = Canvas::<Hit>::new(100, 40);
+        s.draw(&mut c, 3);
+        let text: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(text.contains("English") && text.contains("Sessions · Settings") && text.contains("日 本 語"), "{text}");
+        typing(&mut s, "ja");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("language = \"ja\""));
+    }
+}
