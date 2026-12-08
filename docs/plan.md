@@ -10,7 +10,7 @@
 | Windows의 `attach --here` | "not here on Windows yet"으로 끝난다 |
 | 꺼 둔 창 테스트 7개(`tests/window.rs`의 `#[ignore]`) | 창 위를 덮던 목록에 맞춘 테스트다. probe의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다(태블릿) |
 | ssh 너머의 `attach --here` | 되는지 확인해 사용 안내에 적는다 |
-| 국기(🇰🇷)와 ZWJ 이모지(👨‍👩‍👧) | 칸마다 갈라져 그려진다 |
+| bash 입력 행의 국기(🇰🇷) | 출력에서는 한 글리프로 그리는데, 프롬프트에서 치는 중인 행에서는 글자 둘(KR)로 보인다. 그 행의 칸이 어떻게 놓이는지 봐야 한다 |
 | 키에서 화면까지의 지연 재기 | 없다. `tools/bench.sh`는 큰 출력의 처리량만 잰다(2026-12-08 맥, release: 창 없이 66~69 MB/s, 창을 붙이고 64 MB/s) |
 
 리팩터링에서 남긴 것:

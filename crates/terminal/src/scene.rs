@@ -6,7 +6,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use cosmic_text::CacheKey;
-use subline_terminal_proto::{CursorShape, Screen, flags};
+use subline_terminal_proto::{Cell, CursorShape, Screen, flags};
 
 use crate::{
     font::{self, Face, Fonts},
@@ -250,6 +250,48 @@ struct Builder<'a> {
     under: usize,
 }
 
+fn text_of(cell: &Cell) -> String {
+    let mut text = String::from(cell.c);
+    text.extend(cell.extra.as_deref());
+    text
+}
+
+/// The cells that are one glyph together, which the grid keeps apart: a flag's two regional
+/// indicators, and emoji joined by ZWJ (a family, a skin tone's profession). The first cell's
+/// place has the whole text and the others' nothing; the glyph is drawn from the first.
+fn joined(screen: &Screen) -> HashMap<usize, String> {
+    const ZWJ: char = '\u{200d}';
+    let cols = screen.cols.max(1) as usize;
+    let cells = &screen.cells;
+    let flag = |cell: &Cell| ('\u{1f1e6}'..='\u{1f1ff}').contains(&cell.c) && cell.extra.is_none();
+    let mut out = HashMap::new();
+    let mut i = 0;
+    while i < cells.len() {
+        let row_end = ((i / cols + 1) * cols).min(cells.len());
+        let next = |from: usize| (from + 1..row_end).find(|&j| cells[j].flags & flags::WIDE_SPACER == 0);
+        let mut parts = vec![i];
+        if flag(&cells[i]) {
+            parts.extend(next(i).filter(|&j| flag(&cells[j])));
+        } else {
+            // A skin tone has cells of its own after the emoji it colours.
+            let tone = |cell: &Cell| ('\u{1f3fb}'..='\u{1f3ff}').contains(&cell.c);
+            while let Some(j) = next(parts[parts.len() - 1])
+                && (tone(&cells[j]) || (cells[j].c != ' ' && cells[parts[parts.len() - 1]].extra.as_deref().is_some_and(|e| e.ends_with(ZWJ))))
+            {
+                parts.push(j);
+            }
+        }
+        if let [first, rest @ ..] = &parts[..]
+            && !rest.is_empty()
+        {
+            out.insert(*first, parts.iter().map(|&j| text_of(&cells[j])).collect());
+            out.extend(rest.iter().map(|&j| (j, String::new())));
+        }
+        i = parts[parts.len() - 1] + 1;
+    }
+    out
+}
+
 fn quad(vertices: &mut Vec<f32>, (x, y, w, h): (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
     let [u0, v0, u1, v1] = uv;
     for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x, y + h, u0, v1), (x + w, y, u1, v0), (x + w, y + h, u1, v1), (x, y + h, u0, v1)] {
@@ -293,6 +335,7 @@ impl Builder<'_> {
         if let Some(screen) = c.screen {
             let cols = screen.cols as usize;
             let places: HashMap<usize, picture::Place> = if c.pictured { picture::places(screen).into_iter().collect() } else { HashMap::new() };
+            let joined = joined(screen);
             // Backgrounds first: a wide glyph reaches over the next cell, whose background would
             // cover its right half.
             for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
@@ -400,10 +443,11 @@ impl Builder<'_> {
                     }
                     continue;
                 }
-                let mut text = String::from(cell.c);
-                if let Some(extra) = &cell.extra {
-                    text.push_str(extra);
-                }
+                let text = match joined.get(&i) {
+                    Some(text) if text.is_empty() => continue,
+                    Some(text) => text.clone(),
+                    None => text_of(cell),
+                };
                 let face = Face { bold, italic: cell.flags & flags::ITALIC != 0 };
                 self.glyphs(fonts, &text, face, (x, y), fg);
                 let line = layout.scale.max(1.0).round();
@@ -842,6 +886,26 @@ mod tests {
         assert_eq!((x, y, w, h), (204.0 * 2.0 - 204.0, 4.0 * 2.0 - 4.0, cell.0 * 2.0, cell.1 * 2.0), "its cells twice as big where the view puts them");
         assert_eq!(quads(&one.vertices)[0].0, (4.0, 4.0, cell.0, cell.1), "the other pane as it was");
         assert_eq!(texture.uploads, 2, "the glyph again at twice the size, for that pane only");
+    }
+
+    #[test]
+    fn a_flags_two_cells_and_emoji_joined_by_zwj_are_one_glyphs_text() {
+        let cell = |c: char, extra: Option<&str>, flags: u16| Cell { c, extra: extra.map(str::to_owned), flags, ..screen("").cells[0].clone() };
+        let wide = |c: char, extra: Option<&str>| [cell(c, extra, flags::WIDE), cell(' ', None, flags::WIDE_SPACER)];
+        let mut shown = screen("");
+        let zwj = Some("\u{200d}");
+        let mut cells: Vec<Cell> = [wide('🇰', None), wide('🇷', None), wide('🇯', None)].concat();
+        cells.extend([cell('a', None, 0), cell(' ', None, 0), cell(' ', None, 0), cell('🇵', None, 0)]);
+        cells.extend([wide('👩', None), wide('\u{1f3fd}', zwj), wide('🚀', None), wide('👨', zwj), wide('👧', None)].concat());
+        shown.cells = cells;
+        let joined = joined(&shown);
+        assert_eq!(joined.get(&0).map(String::as_str), Some("🇰🇷"));
+        assert_eq!(joined.get(&2).map(String::as_str), Some(""), "the second is drawn with the first");
+        assert!(!joined.contains_key(&4) && !joined.contains_key(&9), "one alone, and one at the row's end with its pair on the next");
+        assert_eq!(joined.get(&10).map(String::as_str), Some("👩\u{1f3fd}\u{200d}🚀"), "a skin tone has its own cells");
+        assert_eq!((joined.get(&12).map(String::as_str), joined.get(&14).map(String::as_str)), (Some(""), Some("")));
+        assert_eq!(joined.get(&16).map(String::as_str), Some("👨\u{200d}👧"));
+        assert_eq!(joined.len(), 7);
     }
 
     /// The images glyph `c` has at `size`.
