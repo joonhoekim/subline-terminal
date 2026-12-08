@@ -2430,3 +2430,17 @@ fn a_client_attached_as_bytes_goes_on_with_the_respawned_program() {
     assert!(!out.text().iter().any(|l| l.contains("the-old-one")), "{:?}", out.text());
     assert_eq!(out.take(Duration::from_millis(100)), None, "the old program's end untold");
 }
+
+/// The program that said what its last lines are is gone: a silent one after it said nothing.
+#[cfg(unix)]
+#[test]
+fn what_a_program_said_its_last_lines_are_goes_with_it_when_it_is_respawned() {
+    let daemon = Daemon::start("respawn-said");
+    let _w = attached(&daemon, "pane");
+    let mut cli = daemon.client();
+    let id = info_of(&cli.sessions(), "pane").id;
+    cli.send(Request::Say { id, lines: vec!["said by the old one".into()] });
+    assert_eq!(info_of(&cli.sessions(), "pane").tail, ["said by the old one"]);
+    respawn(&mut cli, "pane", &["sleep", "60"]);
+    assert_ne!(info_of(&cli.sessions(), "pane").tail, ["said by the old one"]);
+}

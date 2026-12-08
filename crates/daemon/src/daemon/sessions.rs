@@ -131,10 +131,9 @@ impl Daemon {
         let source = Source(self.next);
         self.next += 1;
         // One that cannot be read has ended: the old one is gone all the same.
-        let mut new = Program::start(source, size, pty, &self.events).unwrap_or_else(|_| Program::ended_with(source, size, &self.events, None));
+        let new = Program::start(source, size, pty, &self.events).unwrap_or_else(|_| Program::ended_with(source, size, &self.events, None));
         let s = self.session_mut(id).expect("looked up above");
         new.take_clients_of(&s.program);
-        new.said = s.program.said.take();
         let old = std::mem::replace(&mut s.program, new);
         let ended = !s.program.running();
         self.end(old);
