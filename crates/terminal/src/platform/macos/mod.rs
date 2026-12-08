@@ -594,9 +594,9 @@ impl WindowDelegate {
     }
 }
 
-/// The windows `REOPEN` names: JSON, or one a line and tab-separated as builds before wrote it.
+/// The windows `REOPEN` names; none when it is not the JSON written there.
 fn reopened(text: &str) -> Vec<Vec<String>> {
-    serde_json::from_str(text).unwrap_or_else(|_| text.lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').map(str::to_owned).collect()).collect())
+    serde_json::from_str(text).unwrap_or_default()
 }
 
 /// What runs an opened script, and where: the script itself when it can be run, else the shell its
@@ -788,10 +788,10 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_to_open_again_are_json_and_the_old_form_is_still_read() {
+    fn the_windows_to_open_again_are_json() {
         let windows = vec![vec!["restore".to_owned(), "bsp".into(), "pane".into(), "a\tb\nc".into()], vec!["attach".into(), "x".into()]];
         assert_eq!(reopened(&serde_json::to_string(&windows).unwrap()), windows, "a name with a tab and a newline");
-        assert_eq!(reopened("attach\tx\npick\n"), [vec!["attach".to_owned(), "x".into()], vec!["pick".into()]]);
+        assert!(reopened("attach\tx\npick\n").is_empty(), "lines of words are not read");
         assert!(reopened("").is_empty());
     }
 

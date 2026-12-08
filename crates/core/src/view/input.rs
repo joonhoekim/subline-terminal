@@ -122,7 +122,7 @@ impl View {
         match action {
             Some(action @ (Action::OpenConfig | Action::Help)) => self.turn_page(action),
             // The sessions: the settings go and the list beside the session has the keys.
-            Some(Action::Sessions | Action::PickSession) => {
+            Some(Action::Sessions) => {
                 if let Some(picker) = &mut self.picker {
                     picker.show(picker::Tab::Sessions);
                 }
@@ -257,7 +257,7 @@ impl View {
                     pane.send(Request::Peek { name, offset: 0, rows });
                 }
             }
-            Action::PickSession | Action::Sessions => self.side_focus(),
+            Action::Sessions => self.side_focus(),
             Action::Sidebar => self.toggle_expanded(),
             Action::NextSession => self.step_session(1),
             Action::NextWaiting => {

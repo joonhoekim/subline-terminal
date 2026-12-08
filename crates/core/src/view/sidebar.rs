@@ -194,7 +194,7 @@ impl View {
         let m = self.modifiers;
         match action {
             Some(Action::Sidebar) => self.toggle_expanded(),
-            Some(Action::Sessions | Action::PickSession | Action::FocusLeft) => {}
+            Some(Action::Sessions | Action::FocusLeft) => {}
             // Up and down the sessions, as the arrows alone go.
             Some(way @ (Action::FocusUp | Action::FocusDown)) => {
                 let keysym = if way == Action::FocusUp { Keysym::Up } else { Keysym::Down };

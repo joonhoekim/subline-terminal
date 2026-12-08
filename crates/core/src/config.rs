@@ -74,9 +74,6 @@ pub(crate) const LAYOUTS: &[&str] = &["master-stack", "bsp"];
 /// The named colours a hint may take, as the colour theme has them.
 pub(crate) const HINT_COLORS: &[&str] = &["yellow", "red", "green", "blue", "magenta", "cyan"];
 
-/// Settings there were, read and left alone: files that have them stay without warnings.
-const RETIRED: &[&str] = &["sessions.split"];
-
 pub(crate) const KNOBS: &[Knob] = &[
     knob(
         "font",
@@ -471,9 +468,7 @@ impl Config {
         seen.sort_by_key(|(key, _)| key != "colors.theme");
         for (key, value) in seen {
             let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
-                if !RETIRED.contains(&key.as_str()) {
-                    warnings.push(format!("{key}: no such setting"));
-                }
+                warnings.push(format!("{key}: no such setting"));
                 continue;
             };
             if let Err(err) = config.set(knob, &value) {
@@ -539,8 +534,6 @@ impl Config {
                 }
             }
             (Kind::Choice(choices), Value::String(s)) => {
-                // The old name of recent.
-                let s = &if knob.key == "start" && s == "pick" { "recent".to_owned() } else { s.clone() };
                 if !choices.contains(&s.as_str()) {
                     return Err(format!("{s:?} is not one of {}", choices.join(", ")));
                 }
@@ -744,9 +737,16 @@ file = "code --goto {}"
     fn the_start_is_the_sessions_unless_a_new_one_is_chosen() {
         assert_eq!(Config::parse("").0.start, "recent");
         assert_eq!(Config::parse("start = \"new\"\n").0.start, "new");
-        assert_eq!(Config::parse("start = \"pick\"\n").0.start, "recent", "the old name");
-        assert!(Config::parse("[sessions]\nsplit = 20\n").1.is_empty(), "a retired setting says nothing");
         let (c, warnings) = Config::parse("start = \"list\"\n");
         assert_eq!((c.start.as_str(), warnings.len()), ("recent", 1));
+    }
+
+    #[test]
+    fn a_name_of_an_earlier_format_is_warned_of_as_any_unknown_one() {
+        let warned = |text: &str| Config::parse(text).1;
+        assert_eq!(warned("start = \"pick\"\n"), ["start: \"pick\" is not one of recent, new"]);
+        assert_eq!(warned("[sessions]\nsplit = 20\n"), ["sessions.split: no such setting"]);
+        assert_eq!(warned("[keys]\npick-session = \"Ctrl+Shift+O\"\n"), ["keys.pick-session: no such action"]);
+        assert_eq!(Config::parse("start = \"pick\"\n").0.start, "recent", "the default stays");
     }
 }
