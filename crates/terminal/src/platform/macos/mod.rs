@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use subline_terminal_core::{
     config,
     start::Start,
-    view::{self as core, Effect, View},
+    view::{BLINK, Daemon, Effect, LinkId, Selection, TICK, View},
 };
 use subline_terminal_proto::{self as proto, Notice};
 
@@ -210,7 +210,7 @@ impl App {
     fn effect(&mut self, id: u64, effect: Effect) {
         match effect {
             Effect::Primary(text) => return self.primary = Some(text),
-            Effect::Paste(core::Selection::Primary) => {
+            Effect::Paste(Selection::Primary) => {
                 if let (Some(text), Some(w)) = (self.primary.clone(), self.windows.get_mut(&id)) {
                     w.view.paste(text);
                 }
@@ -350,7 +350,7 @@ impl App {
         if let Some(layer) = content.metal_layer() {
             layer.setDevice(Some(&renderer.device));
         }
-        let mut view = View::new(start, config, Box::new(core::Daemon), DEFAULT_SIZE)?;
+        let mut view = View::new(start, config, Box::new(Daemon), DEFAULT_SIZE)?;
         if let Some(env) = env {
             view.set_env(env);
         }
@@ -467,7 +467,7 @@ fn open(target: &str) {
 /// The daemon's notices on window `id`'s connection `link`, read on a thread of their own and
 /// handed to the main thread; the end of them when the connection closed or the daemon went (an
 /// upgrade).
-fn listen(link: core::LinkId, mut reader: UnixStream, id: u64) {
+fn listen(link: LinkId, mut reader: UnixStream, id: u64) {
     std::thread::spawn(move || {
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
             DispatchQueue::main().exec_async(move || window(id, move |w| w.view.notice(link, notice)));
@@ -478,12 +478,12 @@ fn listen(link: core::LinkId, mut reader: UnixStream, id: u64) {
 
 fn tick(app_: &mut App) {
     app_.windows.values_mut().for_each(|w| w.view.tick());
-    after(core::TICK, tick);
+    after(TICK, tick);
 }
 
 fn blink(app_: &mut App) {
     app_.windows.values_mut().for_each(|w| w.view.blink());
-    after(core::BLINK, blink);
+    after(BLINK, blink);
 }
 
 define_class!(
@@ -760,8 +760,8 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     }
     probe::listen();
     notify::listen(mtm);
-    after(core::TICK, tick);
-    after(core::BLINK, blink);
+    after(TICK, tick);
+    after(BLINK, blink);
     ns_app.run();
     drop(delegate);
     Ok(())

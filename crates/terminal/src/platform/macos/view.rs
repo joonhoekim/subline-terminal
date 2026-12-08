@@ -20,7 +20,7 @@ use objc2_quartz_core::CAMetalLayer;
 use subline_terminal_core::{
     keys::{Key, Keysym, Modifiers},
     mouse,
-    view::{self as core, Pointer},
+    view::{DRAG, Pointer, PointerShape},
 };
 
 use super::keyboard;
@@ -52,7 +52,7 @@ pub struct Ivars {
     /// Where the finger that two on a trackpad stand for is, while they move the page.
     drag: Option<(f64, f64)>,
     /// The pointer's shape over the view.
-    pointer: core::PointerShape,
+    pointer: PointerShape,
 }
 
 define_class!(
@@ -120,9 +120,9 @@ define_class!(
             // The cursors that replace these two are macOS 15's; the app runs on 13.
             #[allow(deprecated)]
             let cursor = match self.ivars().borrow().pointer {
-                core::PointerShape::Usual => NSCursor::arrowCursor(),
-                core::PointerShape::Columns => NSCursor::resizeLeftRightCursor(),
-                core::PointerShape::Rows => NSCursor::resizeUpDownCursor(),
+                PointerShape::Usual => NSCursor::arrowCursor(),
+                PointerShape::Columns => NSCursor::resizeLeftRightCursor(),
+                PointerShape::Rows => NSCursor::resizeUpDownCursor(),
             };
             self.addCursorRect_cursor(self.bounds(), &cursor);
         }
@@ -395,7 +395,7 @@ impl TermView {
     }
 
     /// The pointer's shape over the view from now on.
-    pub fn set_pointer(&self, shape: core::PointerShape) {
+    pub fn set_pointer(&self, shape: PointerShape) {
         self.ivars().borrow_mut().pointer = shape;
         if let Some(window) = self.window() {
             window.invalidateCursorRectsForView(self);
@@ -447,10 +447,10 @@ impl TermView {
                 return;
             }
             if dx != 0.0 || dy != 0.0 {
-                app.view.touch_motion(core::DRAG, time, finger);
+                app.view.touch_motion(DRAG, time, finger);
             }
             if ended {
-                app.view.touch_up(core::DRAG, time);
+                app.view.touch_up(DRAG, time);
             }
         });
         true
