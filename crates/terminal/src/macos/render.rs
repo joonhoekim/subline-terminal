@@ -1,15 +1,22 @@
 //! Drawing a frame (scene.rs) with Metal on the view's CAMetalLayer: each pane through its view
 //! and clipped to its rectangle (the cells' backgrounds, its pictures each from a texture of
-//! its own, then the rest), then the labels over them, each in one draw call.
+//! its own, then the rest), then the labels over them, each in one draw call. A frame's vertices
+//! are in one buffer, which is used again once the GPU has done with the frame.
 
-use std::{collections::HashMap, ptr::NonNull};
+use std::{
+    collections::HashMap,
+    ptr::NonNull,
+    sync::{Arc, Mutex},
+};
 
+use block2::RcBlock;
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBlendFactor, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLDrawable, MTLLibrary,
-    MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder, MTLRenderPassDescriptor, MTLRenderPipelineDescriptor,
-    MTLRenderPipelineState, MTLResourceOptions, MTLScissorRect, MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLBlendFactor, MTLBuffer, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLDrawable,
+    MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder, MTLRenderPassDescriptor,
+    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLResourceOptions, MTLScissorRect, MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture,
+    MTLTextureDescriptor, MTLTextureUsage,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
@@ -99,6 +106,27 @@ pub struct Renderer {
     atlas: Atlas,
     /// A texture for each picture held, by pane and id, of the version it was made from.
     pictures: HashMap<(u32, u32), (u32, Texture)>,
+    spare: Arc<Spare>,
+}
+
+type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
+
+/// Vertex buffers no frame on the GPU reads any more, given back from Metal's own thread.
+#[derive(Default)]
+struct Spare(Mutex<Vec<Buffer>>);
+
+// Safety: a Metal buffer may be kept and released on any thread; here it only waits to be taken.
+unsafe impl Send for Spare {}
+unsafe impl Sync for Spare {}
+
+/// How many buffers wait to be used again: a frame drawn, one shown and one to spare.
+const SPARE: usize = 3;
+
+/// A frame's vertices, pass after pass in one buffer.
+struct Vertices {
+    buffer: Buffer,
+    /// Bytes written.
+    used: usize,
 }
 
 /// The longest side of a texture on every GPU macOS 13 runs on.
@@ -127,7 +155,7 @@ impl Renderer {
         };
         let texture = device.newTextureWithDescriptor(&described).ok_or("no atlas texture")?;
         scene::Texture::clear(&mut MetalTexture(&texture));
-        Ok(Self { device, queue, pipeline, texture, atlas: Atlas::default(), pictures: HashMap::new() })
+        Ok(Self { device, queue, pipeline, texture, atlas: Atlas::default(), pictures: HashMap::new(), spare: Arc::default() })
     }
 
     /// Forgets the glyphs drawn: another font is coming.
@@ -183,7 +211,7 @@ impl Renderer {
         color.setStoreAction(MTLStoreAction::Store);
         let Some(buffer) = self.queue.commandBuffer() else { return };
         let Some(encoder) = buffer.renderCommandEncoderWithDescriptor(&pass) else { return };
-        self.encode(&encoder, &frame, size);
+        self.encode(&buffer, &encoder, &frame, size);
         let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = ProtocolObject::from_retained(drawable);
         buffer.presentDrawable(&drawable);
         buffer.commit();
@@ -209,7 +237,7 @@ impl Renderer {
         color.setStoreAction(MTLStoreAction::Store);
         let buffer = self.queue.commandBuffer()?;
         let encoder = buffer.renderCommandEncoderWithDescriptor(&pass)?;
-        self.encode(&encoder, &frame, size);
+        self.encode(&buffer, &encoder, &frame, size);
         buffer.commit();
         buffer.waitUntilCompleted();
         let mut pixels = vec![0u8; w * h * 4];
@@ -222,7 +250,13 @@ impl Renderer {
     }
 
     /// Each pane clipped to its rectangle, then the labels over the whole target, `size` pixels.
-    fn encode(&self, encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>, frame: &Frame, size: (i32, i32)) {
+    fn encode(&self, command: &ProtocolObject<dyn MTLCommandBuffer>, encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>, frame: &Frame, size: (i32, i32)) {
+        let floats =
+            frame.labels.len() + frame.panes.iter().map(|p| p.vertices.len() + p.pictures.iter().map(|d| d.vertices.len()).sum::<usize>()).sum::<usize>();
+        let Some(mut vertices) = self.vertices(floats * size_of::<f32>()) else {
+            encoder.endEncoding();
+            return;
+        };
         encoder.setRenderPipelineState(&self.pipeline);
         // Safety: texture 0 is the atlas the fragment shader samples.
         unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
@@ -233,26 +267,58 @@ impl Renderer {
             let (cw, ch) = ((pane.clip.0 + pane.clip.2).min(w) - x, (pane.clip.1 + pane.clip.3).min(h) - y);
             encoder.setScissorRect(MTLScissorRect { x: x as usize, y: y as usize, width: cw.max(1) as usize, height: ch.max(1) as usize });
             let (under, over) = pane.vertices.split_at(pane.under.min(pane.vertices.len()));
-            self.pass(encoder, under, size, pane.view, pane.smooth);
+            vertices.pass(encoder, under, size, pane.view, pane.smooth);
             // A picture is stretched to its cells: always smoothed.
             for p in pane.pictures.iter().filter(|p| !p.vertices.is_empty()) {
                 if let Some((_, texture)) = self.pictures.get(&(pane.id, p.id)) {
                     // Safety: texture 0 is what the fragment shader samples.
                     unsafe { encoder.setFragmentTexture_atIndex(Some(texture), 0) };
-                    self.pass(encoder, &p.vertices, size, pane.view, true);
+                    vertices.pass(encoder, &p.vertices, size, pane.view, true);
                 }
             }
             // Safety: as above, the atlas again.
             unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
-            self.pass(encoder, over, size, pane.view, pane.smooth);
+            vertices.pass(encoder, over, size, pane.view, pane.smooth);
         }
         encoder.setScissorRect(MTLScissorRect { x: 0, y: 0, width: w as usize, height: h as usize });
-        self.pass(encoder, &frame.labels, size, (1.0, 0.0, 0.0), false);
+        vertices.pass(encoder, &frame.labels, size, (1.0, 0.0, 0.0), false);
         encoder.endEncoding();
+
+        let (spare, buffer) = (self.spare.clone(), vertices.buffer);
+        let done = RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+            let mut spare = spare.0.lock().unwrap_or_else(|e| e.into_inner());
+            if spare.len() < SPARE {
+                spare.push(buffer.clone());
+            }
+        });
+        // Safety: the block is copied by Metal and called once, when the GPU has drawn the frame.
+        unsafe { command.addCompletedHandler(RcBlock::as_ptr(&done)) };
     }
 
-    fn pass(&self, encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>, vertices: &[f32], size: (i32, i32), view: (f32, f32, f32), smooth: bool) {
-        if vertices.is_empty() {
+    /// A buffer of `bytes` or more for a frame's vertices: a spare one that is long enough, or a
+    /// new one with room to grow into.
+    fn vertices(&self, bytes: usize) -> Option<Vertices> {
+        let spare = {
+            let mut spare = self.spare.0.lock().unwrap_or_else(|e| e.into_inner());
+            spare.iter().position(|b| b.length() >= bytes).map(|i| spare.swap_remove(i)).or_else(|| {
+                // Too short for this frame: it would never be taken again.
+                spare.pop();
+                None
+            })
+        };
+        let buffer = match spare {
+            Some(buffer) => buffer,
+            None => self.device.newBufferWithLength_options(bytes.max(1 << 16).next_power_of_two(), MTLResourceOptions::StorageModeShared)?,
+        };
+        Some(Vertices { buffer, used: 0 })
+    }
+}
+
+impl Vertices {
+    /// Draws `vertices` from where they are copied to in the buffer.
+    fn pass(&mut self, encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>, vertices: &[f32], size: (i32, i32), view: (f32, f32, f32), smooth: bool) {
+        let bytes = size_of_val(vertices);
+        if bytes == 0 || self.used + bytes > self.buffer.length() {
             return;
         }
         let uniforms = Uniforms {
@@ -262,24 +328,17 @@ impl Renderer {
             smooth: if smooth { 1.0 } else { 0.0 },
             _after_smooth: [0.0; 3],
         };
-        // Safety: the vertices are copied into a buffer of their length.
-        let Some(buffer) = (unsafe {
-            self.device.newBufferWithBytes_length_options(
-                NonNull::new_unchecked(vertices.as_ptr() as *mut _),
-                vertices.len() * 4,
-                MTLResourceOptions::StorageModeShared,
-            )
-        }) else {
-            return;
-        };
-        // Safety: buffer 0 is the vertices and 1 the uniforms, as the shaders take them; the count
-        // matches the buffer.
+        // Safety: the buffer has `bytes` free past `used`, and no frame on the GPU reads it. Buffer
+        // 0 is the vertices and 1 the uniforms, as the shaders take them; the count matches what
+        // was copied.
         unsafe {
-            encoder.setVertexBuffer_offset_atIndex(Some(&buffer), 0, 0);
-            let bytes = NonNull::new_unchecked(&uniforms as *const Uniforms as *mut _);
-            encoder.setVertexBytes_length_atIndex(bytes, size_of::<Uniforms>(), 1);
-            encoder.setFragmentBytes_length_atIndex(bytes, size_of::<Uniforms>(), 1);
+            std::ptr::copy_nonoverlapping(vertices.as_ptr().cast::<u8>(), self.buffer.contents().as_ptr().cast::<u8>().add(self.used), bytes);
+            encoder.setVertexBuffer_offset_atIndex(Some(&self.buffer), self.used, 0);
+            let uniforms = NonNull::new_unchecked(&uniforms as *const Uniforms as *mut _);
+            encoder.setVertexBytes_length_atIndex(uniforms, size_of::<Uniforms>(), 1);
+            encoder.setFragmentBytes_length_atIndex(uniforms, size_of::<Uniforms>(), 1);
             encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, vertices.len() / FLOATS);
         }
+        self.used += bytes;
     }
 }
