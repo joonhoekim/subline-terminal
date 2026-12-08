@@ -70,9 +70,9 @@ impl View {
         let dim = p.mix(0.55);
         let cw = self.shared.fonts.cell_width;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let lit = |which| p.mix(if self.pressed == Some(Target::Top(which)) { 0.26 } else { 0.16 });
+        let lit = |which| p.mix(if self.pointer.pressed == Some(Target::Top(which)) { 0.26 } else { 0.16 });
         let button = |at: f32, which: TopButton| {
-            let bg = if self.pressed.or(self.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
+            let bg = if self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
             (which, Label { text: which.icon().into(), rect: Rect::new(at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
         };
         let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
@@ -150,7 +150,7 @@ impl View {
 
     /// The tooltip under the topbar button the pointer rested on: what it does, and its key.
     pub(super) fn tip_label(&self) -> Option<Label> {
-        let Some(Target::Top(which)) = self.hover.filter(|_| self.tip.is_some_and(|(_, shown)| shown)) else { return None };
+        let Some(Target::Top(which)) = self.pointer.hover.filter(|_| self.pointer.tip.is_some_and(|(_, shown)| shown)) else { return None };
         let bar = self.topbar()?;
         let (_, button) = bar.buttons.iter().find(|(b, _)| *b == which)?;
         let name = (lang::t().action)(which.action());

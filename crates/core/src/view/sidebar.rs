@@ -16,17 +16,17 @@ impl View {
     /// The session held in the sidebar follows the point: once it has moved far enough it is
     /// dragged, shown at the place it would take, and a menu over it goes.
     pub(super) fn reorder_drag_to(&mut self, at: (f64, f64)) {
-        if let Some(Grab::Session { name, from, by }) = &self.grab {
+        if let Some(Grab::Session { name, from, by }) = &self.pointer.grab {
             let after = by.of(REORDER_AFTER, TAP_SLOP);
             if (at.0 - from.0).hypot(at.1 - from.1) < after {
                 return;
             }
-            self.grab = self.list.move_start(name).then_some(Grab::Reorder);
-            if self.grab.is_some() {
-                self.menu = None;
+            self.pointer.grab = self.list.move_start(name).then_some(Grab::Reorder);
+            if self.pointer.grab.is_some() {
+                self.pointer.menu = None;
             }
         }
-        if self.grab != Some(Grab::Reorder) {
+        if self.pointer.grab != Some(Grab::Reorder) {
             return;
         }
         let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64;
@@ -36,7 +36,7 @@ impl View {
 
     /// The session dragged let go: the daemon is asked to keep it there.
     pub(super) fn reorder_done(&mut self) {
-        self.grab = None;
+        self.pointer.grab = None;
         if let Some((id, before)) = self.list.move_done() {
             self.window.send(&Request::Move { id, before });
         }
@@ -45,7 +45,7 @@ impl View {
 
     /// The session dragged put back where it was.
     pub(super) fn reorder_cancel(&mut self) {
-        self.grab = None;
+        self.pointer.grab = None;
         self.list.move_cancel();
         // The finger that dragged it does not press what it is over when it goes.
         if let Some(f) = &mut self.touch.finger {
@@ -77,9 +77,9 @@ impl View {
     pub(super) fn edge_press(&mut self, at: (f64, f64), slop: usize) -> bool {
         let on = self.edge_at(at, slop);
         if on {
-            self.grab = Some(Grab::Edge);
-        } else if self.grab == Some(Grab::Edge) {
-            self.grab = None;
+            self.pointer.grab = Some(Grab::Edge);
+        } else if self.pointer.grab == Some(Grab::Edge) {
+            self.pointer.grab = None;
         }
         on
     }
@@ -93,7 +93,7 @@ impl View {
 
     /// The edge let go: the session takes the rest, and the width is written down.
     pub(super) fn edge_done(&mut self) {
-        self.grab = None;
+        self.pointer.grab = None;
         self.fit();
         write_setting("sessions.sidebar_width", self.shared.config.sidebar_width as i64);
         self.changed();

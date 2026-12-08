@@ -2,6 +2,92 @@
 
 use super::*;
 
+/// What presses and drags: the pointer, or a finger, which takes things from further and moves
+/// further before it drags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum By {
+    Pointer,
+    Finger,
+}
+
+impl By {
+    /// `pointer` or `finger`, whichever this is.
+    pub(super) fn of<T>(self, pointer: T, finger: T) -> T {
+        match self {
+            Self::Pointer => pointer,
+            Self::Finger => finger,
+        }
+    }
+}
+
+/// Something held down and dragged: what the pointer or a finger moves until let go.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Grab {
+    /// A pane's scrollbar's thumb, this far below its top (buffer pixels).
+    Bar(PaneId, f32),
+    /// The thumb of the bar along a pane's bottom, this far right of its left.
+    Along(PaneId, f32),
+    /// The list's right edge.
+    Edge,
+    /// The left button over a pane's screen, selecting.
+    Select(PaneId),
+    /// A button the program in a pane hears of.
+    Mouse(PaneId, mouse::Button),
+    /// A border between panes: its split's place in the tree, the child before it, and how far
+    /// from its line it is held (buffer pixels).
+    Border { node: Vec<usize>, after: usize, offset: f32 },
+    /// A pane's header pressed where, not yet moved far enough to drag the pane.
+    Header(PaneId, (f64, f64)),
+    /// A pane dragged by its header, over a surface point, to dock where it is let go.
+    Dock { pane: PaneId, at: (f64, f64), by: By },
+    /// A running session pressed in the sidebar where, not yet moved far enough to drag it.
+    Session { name: String, from: (f64, f64), by: By },
+    /// A session dragged in the sidebar, to the place among the others where it is let go.
+    Reorder,
+}
+
+/// What a press lands on, drawn lifted while the pointer is over it or a press holds it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Target {
+    Top(TopButton),
+    Palette(usize),
+    Side(picker::Hit),
+    Picker(picker::Hit),
+}
+
+/// The pointer over the window, and what it or a finger holds: where it is and what it looks
+/// like, what it is over and what a press holds, the menu up, and what is dragged.
+#[derive(Default)]
+pub(super) struct PointerState {
+    pub(super) at: (f64, f64),
+    pub(super) shape: PointerShape,
+    /// What the pointer is over, what a press (the pointer's or a finger's) holds, and the
+    /// topbar tooltip's hold and whether it shows.
+    pub(super) hover: Option<Target>,
+    pub(super) pressed: Option<Target>,
+    pub(super) tip: Option<(u64, bool)>,
+    /// When and where the last click was, and how many came in a row there.
+    pub(super) last_click: Option<(std::time::Instant, selection::Point, u8)>,
+    /// The menu up after a hold or a right click, and the press on it (an item, or beside it)
+    /// waiting for its release.
+    pub(super) menu: Option<context_menu::Menu>,
+    pub(super) menu_press: Option<Option<context_menu::Item>>,
+    /// Held down and being dragged.
+    pub(super) grab: Option<Grab>,
+    /// When a border was last pressed, and which: pressed again soon, its split is made even.
+    pub(super) border_pressed: Option<(std::time::Instant, Vec<usize>, usize)>,
+    /// When a header was last pressed, and whose: pressed again soon, the pane shows alone.
+    pub(super) header_pressed: Option<(std::time::Instant, PaneId)>,
+}
+
+impl PointerState {
+    /// Pane `id` closed: what was held of it (its scrollbars, a selection, a button its program
+    /// hears of) is let go.
+    pub(super) fn pane_closed(&mut self, id: PaneId) {
+        self.grab.take_if(|g| matches!(g, Grab::Bar(p, _) | Grab::Along(p, _) | Grab::Select(p) | Grab::Mouse(p, _) if *p == id));
+    }
+}
+
 impl View {
     /// A press on a context line: taken by it. A pane's line gives that pane the keys, and the
     /// button of an ended session's clears it away.
@@ -24,7 +110,7 @@ impl View {
 
     /// What a press at a surface point would land on, as the presses find it.
     pub(super) fn target_at(&self, at: (f64, f64)) -> Option<Target> {
-        if self.menu.is_some() {
+        if self.pointer.menu.is_some() {
             return None;
         }
         if let Some(bar) = self.topbar()
@@ -52,16 +138,16 @@ impl View {
     /// What the pointer is over and what a press holds: drawn again when they change, the
     /// tooltip waited for anew on another topbar button.
     pub(super) fn set_hover(&mut self, hover: Option<Target>, pressed: Option<Target>) {
-        if hover != self.hover {
-            self.tip = None;
+        if hover != self.pointer.hover {
+            self.pointer.tip = None;
             if let Some(Target::Top(_)) = hover {
                 self.holds += 1;
-                self.tip = Some((self.holds, false));
+                self.pointer.tip = Some((self.holds, false));
                 self.shared.out.push(Effect::Hold { id: TIP, hold: self.holds, after: TIP_AFTER });
             }
         }
-        if (hover, pressed) != (self.hover, self.pressed) {
-            (self.hover, self.pressed) = (hover, pressed);
+        if (hover, pressed) != (self.pointer.hover, self.pointer.pressed) {
+            (self.pointer.hover, self.pointer.pressed) = (hover, pressed);
             self.changed();
         }
     }
@@ -69,7 +155,7 @@ impl View {
     /// The pointer's hover and press followed: during a drag (selecting, the scrollbars, the
     /// list's edge, a program's) it is over nothing.
     fn follow_pointer(&mut self, at: (f64, f64), kind: Pointer) {
-        let dragging = self.grab.is_some();
+        let dragging = self.pointer.grab.is_some();
         match kind {
             Pointer::Leave => self.set_hover(None, None),
             Pointer::Press(Some(mouse::Button::Left)) => {
@@ -82,7 +168,7 @@ impl View {
             }
             Pointer::Motion | Pointer::Over => {
                 let target = self.target_at(at).filter(|_| !dragging);
-                self.set_hover(target, self.pressed.filter(|p| Some(*p) == target));
+                self.set_hover(target, self.pointer.pressed.filter(|p| Some(*p) == target));
             }
             _ => {}
         }
@@ -149,18 +235,18 @@ impl View {
         let (bw, bh) = self.buffer_size();
         let s = self.shared.scale as f32;
         let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        self.menu = Some(context_menu::Menu::at(items, (at.0 as f32 * s, at.1 as f32 * s), cell, (bw as f32, bh as f32), self.bar_height(), s));
+        self.pointer.menu = Some(context_menu::Menu::at(items, (at.0 as f32 * s, at.1 as f32 * s), cell, (bw as f32, bh as f32), self.bar_height(), s));
         self.changed();
     }
 
     pub(super) fn menu_item_at(&self, at: (f64, f64)) -> Option<context_menu::Item> {
         let s = self.shared.scale as f32;
-        self.menu.as_ref()?.hit((at.0 as f32 * s, at.1 as f32 * s)).cloned()
+        self.pointer.menu.as_ref()?.hit((at.0 as f32 * s, at.1 as f32 * s)).cloned()
     }
 
     /// An item of the menu done, or (none) the menu put away with the selection.
     pub(super) fn menu_do(&mut self, item: Option<context_menu::Item>) {
-        self.menu = None;
+        self.pointer.menu = None;
         match item {
             Some(context_menu::Item::OpenLink(link)) => self.open_link(&link),
             Some(context_menu::Item::Copy) => {
@@ -199,7 +285,7 @@ impl View {
 
     /// The selection followed to a surface point, in the pane it is being made in.
     pub(super) fn select_to(&mut self, at: (f64, f64)) {
-        let id = if let Some(Grab::Select(id)) = self.grab { id } else { self.focus };
+        let id = if let Some(Grab::Select(id)) = self.pointer.grab { id } else { self.focus };
         let Some(cell) = self.cell_at(id, at) else { return };
         if let Some(sel) = self.panes.get_mut(&id).and_then(|p| p.selection.as_mut())
             && sel.head != cell
@@ -213,14 +299,14 @@ impl View {
     fn click(&mut self, at: (f64, f64)) {
         let Some(cell) = self.cell_at(self.focus, at) else { return };
         let now = std::time::Instant::now();
-        let count = match self.last_click {
+        let count = match self.pointer.last_click {
             Some((t, was, n)) if was == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
             _ => 1,
         };
-        self.last_click = Some((now, cell, count));
+        self.pointer.last_click = Some((now, cell, count));
         let unit = [selection::Unit::Char, selection::Unit::Word, selection::Unit::Line][count as usize - 1];
         self.select_from(at, unit);
-        self.grab = Some(Grab::Select(self.focus));
+        self.pointer.grab = Some(Grab::Select(self.focus));
     }
 
     /// A selection made: it is the primary selection, for a middle click to paste.
@@ -289,7 +375,7 @@ impl View {
         let Some(id) = id else { return };
         let pane = &self.panes[&id];
         let asked = pane.screen.as_ref().is_some_and(|s| s.modes.mouse) && !self.modifiers.ctrl;
-        let selecting = matches!(self.grab, Some(Grab::Select(_)));
+        let selecting = matches!(self.pointer.grab, Some(Grab::Select(_)));
         let browsed = id == self.focus && self.browse.is_some();
         let cell = self.cell_at(id, at).filter(|_| self.picker.is_none() && !browsed && !selecting && !asked);
         if cell == pane.link_cell {
@@ -353,9 +439,9 @@ impl View {
     /// as it was.
     pub fn pointer(&mut self, position: (f64, f64), kind: Pointer, modifiers: Modifiers) {
         self.modifiers = modifiers;
-        self.pointer_at = position;
+        self.pointer.at = position;
         self.follow_pointer(position, kind);
-        if matches!(kind, Pointer::Axis { .. }) && self.menu.take().is_some() {
+        if matches!(kind, Pointer::Axis { .. }) && self.pointer.menu.take().is_some() {
             self.changed();
         }
         match kind {
@@ -378,19 +464,19 @@ impl View {
     /// list's edge, under it or held.
     fn shape_pointer(&mut self, position: (f64, f64), kind: Pointer) {
         let along = |line: Rect| if line.w <= line.h { PointerShape::Columns } else { PointerShape::Rows };
-        let shape = match &self.grab {
+        let shape = match &self.pointer.grab {
             Some(Grab::Edge) => PointerShape::Columns,
             Some(Grab::Border { node, after, .. }) => {
                 let borders = self.arranged().borders;
-                borders.iter().find(|b| b.node == *node && b.after == *after).map_or(self.pointer_shape, |b| along(b.line))
+                borders.iter().find(|b| b.node == *node && b.after == *after).map_or(self.pointer.shape, |b| along(b.line))
             }
             Some(_) => PointerShape::Usual,
             None if matches!(kind, Pointer::Leave) => PointerShape::Usual,
             None if self.picker.is_none() && self.edge_at(position, 0) => PointerShape::Columns,
             None => self.border_at(position, By::Pointer).map_or(PointerShape::Usual, |b| along(b.line)),
         };
-        if shape != self.pointer_shape {
-            self.pointer_shape = shape;
+        if shape != self.pointer.shape {
+            self.pointer.shape = shape;
             self.shared.out.push(Effect::Pointer(shape));
         }
     }
@@ -398,7 +484,7 @@ impl View {
     /// The pointer moved: what it holds follows it, else the program under it hears of it when
     /// it asked, and a link there is underlined.
     fn pointer_moved(&mut self, position: (f64, f64)) {
-        let (id, held) = match self.grab {
+        let (id, held) = match self.pointer.grab {
             Some(Grab::Edge) => return self.edge_drag_to(position),
             Some(Grab::Bar(..)) => return self.bar_drag_to(position.1),
             Some(Grab::Along(..)) => return self.along_drag_to(position.0),
@@ -415,7 +501,7 @@ impl View {
                 if let Some(pane) = self.panes.get_mut(&id) {
                     pane.mouse_cell = cell;
                 }
-            } else if matches!(self.grab, Some(Grab::Select(_))) {
+            } else if matches!(self.pointer.grab, Some(Grab::Select(_))) {
                 self.select_to(position);
             }
         }
@@ -424,22 +510,22 @@ impl View {
 
     /// A button let go: what it held is done with.
     fn release(&mut self, b: Option<mouse::Button>, position: (f64, f64)) {
-        match self.grab {
+        match self.pointer.grab {
             Some(Grab::Edge) => self.edge_done(),
             Some(Grab::Bar(..) | Grab::Along(..)) => {
-                self.grab = None;
+                self.pointer.grab = None;
                 self.changed();
             }
             Some(Grab::Border { .. }) => self.border_done(),
-            Some(Grab::Header(..) | Grab::Session { .. }) => self.grab = None,
+            Some(Grab::Header(..) | Grab::Session { .. }) => self.pointer.grab = None,
             Some(Grab::Reorder) => self.reorder_done(),
             Some(Grab::Dock { .. }) => self.dock_done(),
             Some(Grab::Mouse(id, held)) if b == Some(held) => {
-                self.grab = None;
+                self.pointer.grab = None;
                 self.report(id, held, mouse::Event::Release, position);
             }
             Some(Grab::Select(id)) if b == Some(mouse::Button::Left) => {
-                self.grab = None;
+                self.pointer.grab = None;
                 let Some(pane) = self.panes.get_mut(&id) else { return };
                 if pane.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
                     pane.selection = None;
@@ -486,11 +572,11 @@ impl View {
     fn press(&mut self, b: mouse::Button, position: (f64, f64)) {
         // One thing is held at a time: a button the program heard pressed hears it let go
         // before another press takes the grab.
-        if let Some(Grab::Mouse(id, held)) = self.grab.take_if(|g| matches!(g, Grab::Mouse(..))) {
+        if let Some(Grab::Mouse(id, held)) = self.pointer.grab.take_if(|g| matches!(g, Grab::Mouse(..))) {
             self.report(id, held, mouse::Event::Release, position);
         }
         self.end_layout_grab();
-        if self.menu.is_some() {
+        if self.pointer.menu.is_some() {
             let item = self.menu_item_at(position);
             self.menu_do(item);
             return;
@@ -527,7 +613,7 @@ impl View {
                     self.side_tap(row, col);
                     // Not when showing it moved the list under the pointer.
                     let held = name.filter(|name| self.side_running_at(position).as_ref() == Some(name));
-                    self.grab = held.map(|name| Grab::Session { name, from: position, by: By::Pointer });
+                    self.pointer.grab = held.map(|name| Grab::Session { name, from: position, by: By::Pointer });
                 }
                 mouse::Button::Right => drop(self.side_menu(position)),
                 _ => {}
@@ -572,7 +658,7 @@ impl View {
             return self.open_link(&link);
         }
         if self.report(self.focus, b, mouse::Event::Press, position) {
-            self.grab = Some(Grab::Mouse(self.focus, b));
+            self.pointer.grab = Some(Grab::Mouse(self.focus, b));
             return;
         }
         match b {

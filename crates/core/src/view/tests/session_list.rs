@@ -105,9 +105,9 @@ fn a_finger_held_on_a_session_gets_its_menu_and_dragged_on_moves_it() {
     let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
     let (id, hold) = hold.expect("a hold asked for");
     rig.view.hold_elapsed(id, hold);
-    assert!(rig.view.menu.is_some(), "its menu");
+    assert!(rig.view.pointer.menu.is_some(), "its menu");
     rig.view.touch_motion(1, 300, to);
-    assert!(rig.view.menu.is_none() && rig.view.list.moving(), "dragged: the menu goes");
+    assert!(rig.view.pointer.menu.is_none() && rig.view.list.moving(), "dragged: the menu goes");
     rig.view.touch_up(1, 600);
     assert_eq!(moves(&rig.requests()), [(3, Some(1))]);
     assert_eq!(attach_asked(&rig.requests()), None, "not shown for that");
@@ -117,7 +117,7 @@ fn a_finger_held_on_a_session_gets_its_menu_and_dragged_on_moves_it() {
     let (id, hold) = hold.expect("a hold asked for");
     rig.view.hold_elapsed(id, hold);
     rig.view.touch_up(1, 600);
-    assert!(rig.view.menu.is_some() && !rig.view.list.moving(), "let go without moving, the menu stays");
+    assert!(rig.view.pointer.menu.is_some() && !rig.view.list.moving(), "let go without moving, the menu stays");
     assert_eq!(moves(&rig.requests()), []);
 }
 
@@ -157,7 +157,7 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     let (mut rig, at) = three_beside();
     let (b, c) = (at(&rig, "b"), at(&rig, "c"));
     rig.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
-    let items: Vec<context_menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    let items: Vec<context_menu::Item> = rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
     assert!(items.contains(&context_menu::Item::OpenWindow("c".into())), "{items:?}");
     rig.view.menu_do(Some(context_menu::Item::OpenWindow("c".into())));
     let effects = rig.view.effects();
@@ -179,12 +179,12 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     if cfg!(target_os = "macos") {
         rig.hold(Modifiers { ctrl: true, ..Default::default() });
         rig.pointer(c, Pointer::Press(Some(mouse::Button::Left)));
-        assert!(rig.view.menu.take().is_some(), "Ctrl and a press there: the menu");
+        assert!(rig.view.pointer.menu.take().is_some(), "Ctrl and a press there: the menu");
         assert_eq!(rig.view.list.marked(), ["b", "c"]);
     }
     rig.hold(Modifiers::default());
     rig.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
-    let items: Vec<context_menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    let items: Vec<context_menu::Item> = rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
     assert_eq!(items, [context_menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
     rig.view.menu_do(items.into_iter().next());
     let killed: Vec<String> = rig.requests().into_iter().filter_map(|r| if let Request::Kill { name } = r { Some(name) } else { None }).collect();
@@ -345,7 +345,7 @@ fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
     let (ox, oy) = rig.view.side_origin();
     let at = |row: f64| (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch);
     rig.pointer(at(row as f64), Pointer::Motion);
-    assert!(matches!(rig.view.hover, Some(Target::Side(_))), "{:?}", rig.view.hover);
+    assert!(matches!(rig.view.pointer.hover, Some(Target::Side(_))), "{:?}", rig.view.pointer.hover);
     rig.view.effects();
     rig.pointer(at(row as f64 + 1.0), Pointer::Motion);
     assert_eq!(redraws(&mut rig), 0, "its second row is the same session");
@@ -362,7 +362,7 @@ fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
     let side = rig.view.list.side_screen(cols as u16, rows, false);
     assert_eq!(side.cells[row * cols + 5].bg, tui::RAISED, "held");
     rig.view.touch_motion(1, 10, at(row as f64 - 4.0));
-    assert_eq!(rig.view.pressed, None, "the finger went off it");
+    assert_eq!(rig.view.pointer.pressed, None, "the finger went off it");
 
     rig.pointer((0.0, 0.0), Pointer::Leave);
     rig.frame();
@@ -380,7 +380,7 @@ fn on_side(rig: &mut Rig, text: &str) -> (f64, f64) {
 }
 
 fn menu_words(rig: &Rig) -> Vec<&'static str> {
-    rig.view.menu.as_ref().map(|m| m.items.iter().map(|(i, _)| i.words()).collect()).unwrap_or_default()
+    rig.view.pointer.menu.as_ref().map(|m| m.items.iter().map(|(i, _)| i.words()).collect()).unwrap_or_default()
 }
 
 #[test]
@@ -396,10 +396,10 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     let at = on_side(&mut rig, "build");
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
     assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside]);
-    let end = rig.view.menu.as_ref().unwrap().items[1].1;
+    let end = rig.view.pointer.menu.as_ref().unwrap().items[1].1;
     rig.pointer(((end.x + 1.0) as f64 / 2.0, (end.y + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
     assert!(rig.requests().contains(&Request::Kill { name: "build".into() }));
-    assert!(rig.view.menu.is_none());
+    assert!(rig.view.pointer.menu.is_none());
     // On an ended one: rename or take it off the list.
     let at = on_side(&mut rig, "gone");
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Right)));

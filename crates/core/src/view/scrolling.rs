@@ -193,13 +193,13 @@ impl View {
             pane.along_bar(&self.shared, &self.place_of(id)).filter(on).map(|bar| (id, bar.thumb(pane.hscroll.px)))
         });
         let Some((id, (left, width))) = found else { return false };
-        self.grab = Some(Grab::Along(id, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }));
+        self.pointer.grab = Some(Grab::Along(id, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }));
         self.along_drag_to(x);
         true
     }
 
     pub(super) fn along_drag_to(&mut self, x: f64) {
-        let Some(Grab::Along(id, grab)) = self.grab else { return };
+        let Some(Grab::Along(id, grab)) = self.pointer.grab else { return };
         let place = self.place_of(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(bar) = pane.along_bar(&self.shared, &place) else { return };
@@ -264,13 +264,13 @@ impl View {
         });
         let Some((id, (top, height))) = found else { return false };
         let grab = if by >= top && by <= top + height { by - top } else { height / 2.0 };
-        self.grab = Some(Grab::Bar(id, grab));
+        self.pointer.grab = Some(Grab::Bar(id, grab));
         self.bar_drag_to(y);
         true
     }
 
     pub(super) fn bar_drag_to(&mut self, y: f64) {
-        let Some(Grab::Bar(id, grab)) = self.grab else { return };
+        let Some(Grab::Bar(id, grab)) = self.pointer.grab else { return };
         let place = self.place_of(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(bar) = pane.scrollbar(&self.shared, &place) else { return };

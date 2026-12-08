@@ -53,6 +53,7 @@ use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
 use geometry::Arrangement;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
+use pointer::{By, Grab, PointerState, Target};
 use split::{Placement, Told};
 use topbar::TopButton;
 use touch::Touch;
@@ -83,50 +84,6 @@ const SETTLE: i32 = -5;
 const TIP_AFTER: Duration = Duration::from_millis(500);
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
 const MAGNIFY_SPAN: f64 = 200.0;
-
-/// What presses and drags: the pointer, or a finger, which takes things from further and moves
-/// further before it drags.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum By {
-    Pointer,
-    Finger,
-}
-
-impl By {
-    /// `pointer` or `finger`, whichever this is.
-    fn of<T>(self, pointer: T, finger: T) -> T {
-        match self {
-            Self::Pointer => pointer,
-            Self::Finger => finger,
-        }
-    }
-}
-
-/// Something held down and dragged: what the pointer or a finger moves until let go.
-#[derive(Debug, Clone, PartialEq)]
-enum Grab {
-    /// A pane's scrollbar's thumb, this far below its top (buffer pixels).
-    Bar(PaneId, f32),
-    /// The thumb of the bar along a pane's bottom, this far right of its left.
-    Along(PaneId, f32),
-    /// The list's right edge.
-    Edge,
-    /// The left button over a pane's screen, selecting.
-    Select(PaneId),
-    /// A button the program in a pane hears of.
-    Mouse(PaneId, mouse::Button),
-    /// A border between panes: its split's place in the tree, the child before it, and how far
-    /// from its line it is held (buffer pixels).
-    Border { node: Vec<usize>, after: usize, offset: f32 },
-    /// A pane's header pressed where, not yet moved far enough to drag the pane.
-    Header(PaneId, (f64, f64)),
-    /// A pane dragged by its header, over a surface point, to dock where it is let go.
-    Dock { pane: PaneId, at: (f64, f64), by: By },
-    /// A running session pressed in the sidebar where, not yet moved far enough to drag it.
-    Session { name: String, from: (f64, f64), by: By },
-    /// A session dragged in the sidebar, to the place among the others where it is let go.
-    Reorder,
-}
 
 /// What the window was last told of the view's own, to be told again when it changes
 /// (`Effect::Colors`, `Effect::Topbar`).
@@ -258,25 +215,12 @@ pub struct View {
     /// The modifiers held as of the last key, pointer event or change of them.
     modifiers: Modifiers,
     touch: Touch,
-    /// Held down and being dragged.
-    grab: Option<Grab>,
-    /// When a border was last pressed, and which: pressed again soon, its split is made even.
-    border_pressed: Option<(std::time::Instant, Vec<usize>, usize)>,
-    /// When a header was last pressed, and whose: pressed again soon, the pane shows alone.
-    header_pressed: Option<(std::time::Instant, PaneId)>,
-    /// The menu up after a hold or a right click, and the press on it (an item, or beside it)
-    /// waiting for its release.
-    menu: Option<context_menu::Menu>,
-    menu_press: Option<Option<context_menu::Item>>,
+    pointer: PointerState,
     /// The text is in a family being tried from the settings' list, not the settings' own.
     font_previewed: bool,
-    pointer_at: (f64, f64),
-    pointer_shape: PointerShape,
     /// The topbar is the window's title bar: this much of its left (logical pixels) is the
     /// window's own buttons'.
     title_lead: Option<f64>,
-    /// When and where the last click was, and how many came in a row there.
-    last_click: Option<(std::time::Instant, selection::Point, u8)>,
     /// The command palette, while it is up.
     palette: Option<crate::command_palette::Commands>,
     /// Choosing a session, rather than showing one.
@@ -308,11 +252,6 @@ pub struct View {
     ime_cursor: Option<(i32, i32, i32, i32)>,
     /// Holds told of: the latest's number.
     holds: u64,
-    /// What the pointer is over, what a press (the pointer's or a finger's) holds, and the
-    /// topbar tooltip's hold and whether it shows.
-    hover: Option<Target>,
-    pressed: Option<Target>,
-    tip: Option<(u64, bool)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
     /// The folder new sessions start in, when not the program's.
@@ -378,16 +317,9 @@ impl View {
             blink_on: true,
             modifiers: Modifiers::default(),
             touch: Touch::default(),
-            grab: None,
-            border_pressed: None,
-            header_pressed: None,
-            menu: None,
-            menu_press: None,
+            pointer: PointerState::default(),
             font_previewed: false,
-            pointer_at: (0.0, 0.0),
-            pointer_shape: PointerShape::Usual,
             title_lead: None,
-            last_click: None,
             palette: None,
             picker: None,
             list,
@@ -404,9 +336,6 @@ impl View {
             preedit: String::new(),
             ime_cursor: None,
             holds: 0,
-            hover: None,
-            pressed: None,
-            tip: None,
             paste_to: None,
             cwd: None,
             env: None,
@@ -577,15 +506,6 @@ impl View {
         self.preedit.clear();
         self.changed();
     }
-}
-
-/// What a press lands on, drawn lifted while the pointer is over it or a press holds it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Target {
-    Top(TopButton),
-    Palette(usize),
-    Side(picker::Hit),
-    Picker(picker::Hit),
 }
 
 /// A setting written into the file, as the settings screen writes it; the window reads it back.

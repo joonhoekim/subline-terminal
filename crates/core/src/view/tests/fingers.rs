@@ -16,7 +16,7 @@ fn a_held_finger_selects_the_word_and_letting_go_offers_it() {
     rig.view.touch_up(1, 600);
     let effects = rig.view.effects();
     assert!(effects.iter().any(|e| matches!(e, Effect::Primary(t) if t == "world")), "{effects:?}");
-    assert!(rig.view.menu.is_some(), "the menu comes up");
+    assert!(rig.view.pointer.menu.is_some(), "the menu comes up");
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     assert!(rig.view.pane().pan.0 < pan.0 && rig.view.pane().pan.1 < pan.1, "left and up: {pan:?} to {:?}", rig.view.pane().pan);
     rig.view.pan_end(30);
     assert!(rig.view.moving(), "it slides on");
-    assert!(rig.view.pane().selection.is_none() && rig.view.menu.is_none(), "no tap, no hold");
+    assert!(rig.view.pane().selection.is_none() && rig.view.pointer.menu.is_none(), "no tap, no hold");
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn a_trackpads_two_fingers_move_the_page_as_a_finger_on_the_screen_does() {
     rig.view.pan_by((0.0, 0.0), 500);
     rig.view.pan_end(30);
     assert!(rig.view.moving(), "lifted it slides on, a move of nothing having told it nothing");
-    assert!(rig.view.touch.finger.is_none() && rig.view.menu.is_none() && rig.view.pane().selection.is_none(), "no tap, no hold");
+    assert!(rig.view.touch.finger.is_none() && rig.view.pointer.menu.is_none() && rig.view.pane().selection.is_none(), "no tap, no hold");
 }
 
 #[test]

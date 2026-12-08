@@ -137,7 +137,7 @@ fn the_pointer_over_a_row_of_the_palette_lights_that_row() {
     let (i, labels) = rows.iter().find(|(i, _)| *i == 1).unwrap();
     let before = labels[0].bg;
     rig.pointer(middle(&rig, labels[0].rect), Pointer::Motion);
-    assert_eq!(rig.view.hover, Some(Target::Palette(*i)));
+    assert_eq!(rig.view.pointer.hover, Some(Target::Palette(*i)));
     let lit = rig.view.palette_rows().unwrap().into_iter().find(|(k, _)| k == i).unwrap().1[0].bg;
     assert_ne!(lit, before);
     rig.pointer((0.0, 0.0), Pointer::Leave);

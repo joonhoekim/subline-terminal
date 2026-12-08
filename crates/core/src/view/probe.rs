@@ -221,7 +221,7 @@ impl View {
                 (rows.iter().map(|r| r.0.clone()).collect(), h.selected, rows.iter().map(|r| r.1).collect())
             }),
             context: self.context_line().map(|l| (l[1].text.clone(), logical(l[0].rect, scale))),
-            menu: self.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, scale))).collect()),
+            menu: self.pointer.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, scale))).collect()),
             selection: pane.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.shared.copied.clone(),
             primary: self.shared.selected.clone(),
@@ -237,7 +237,7 @@ impl View {
             frames: self.frames,
             blinking: screen.is_some_and(|s| s.cursor.blinking),
             cursor_on: self.blink_on,
-            pointer: self.pointer_at,
+            pointer: self.pointer.at,
             focused: self.focused,
             size: self.size,
             scale,

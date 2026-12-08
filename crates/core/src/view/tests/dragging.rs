@@ -96,7 +96,7 @@ fn a_press_on_a_header_only_gives_the_keys_and_its_button_closes_the_pane() {
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "the focused pane's program hears nothing of a press on its header");
     rig.pointer(on_header(&rig, first, 0.3), Pointer::Press(Some(mouse::Button::Right)));
     assert_eq!(rig.view.focus, first);
-    assert!(rig.view.menu.is_none(), "no menu over a header");
+    assert!(rig.view.pointer.menu.is_none(), "no menu over a header");
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
     let close = drag::close_button(tile_of(&rig, second).header.unwrap());
     let at = middle(&rig, close);
@@ -218,7 +218,7 @@ fn a_finger_held_on_a_header_drags_the_pane_to_dock() {
     rig.view.touch_up(0, 30);
     assert_eq!(rig.view.tree.panes(), [first, third, second]);
     assert!(rig.view.panes.values().all(|p| p.selection.is_none()), "nothing selected by the hold");
-    assert!(rig.view.menu.is_none());
+    assert!(rig.view.pointer.menu.is_none());
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn a_finger_on_the_close_button_of_a_pane_below_a_border_closes_it() {
     let (id, hold) = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None }).unwrap();
     rig.view.hold_elapsed(id, hold);
     assert!(
-        matches!(rig.view.grab, Some(Grab::Dock { pane, .. }) if pane == first),
+        matches!(rig.view.pointer.grab, Some(Grab::Dock { pane, .. }) if pane == first),
         "the master's header held drags it, the root border beside it notwithstanding"
     );
 }
@@ -295,7 +295,7 @@ fn the_window_losing_focus_ends_a_drag_and_a_change_to_the_tree_lets_go_of_a_bor
     let over = middle(&rig, tile_of(&rig, first).body);
     rig.pointer(over, Pointer::Motion);
     rig.view.focus(false);
-    assert!(rig.view.grab.is_none());
+    assert!(rig.view.pointer.grab.is_none());
     left_release(&mut rig, over);
     assert_eq!(rig.view.tree.panes(), before, "nothing docked");
 
@@ -307,15 +307,15 @@ fn the_window_losing_focus_ends_a_drag_and_a_change_to_the_tree_lets_go_of_a_bor
     rig.pointer((at.0 - 60.0, at.1), Pointer::Motion);
     rig.requests();
     rig.view.focus(false);
-    assert!(rig.view.grab.is_none());
+    assert!(rig.view.pointer.grab.is_none());
     assert!(resized(&mut rig, conns[0]), "the border left where it was dragged, the panes told");
 
     let line = rig.view.arranged().borders[0].line;
     let at = ((line.x as f64) / s + 1.0, 100.0);
     left_press(&mut rig, at);
-    assert!(matches!(rig.view.grab, Some(Grab::Border { .. })));
+    assert!(matches!(rig.view.pointer.grab, Some(Grab::Border { .. })));
     rig.view.perform(bindings::Action::RetilePanes);
-    assert!(rig.view.grab.is_none(), "its place in the tree may be another's after");
+    assert!(rig.view.pointer.grab.is_none(), "its place in the tree may be another's after");
 }
 
 #[test]

@@ -54,7 +54,7 @@ fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_doe
     let [find, more] = [TopButton::Find, TopButton::More].map(|b| bar.buttons.iter().find(|(w, _)| *w == b).unwrap().1.rect);
     let plain = bar.buttons[0].1.bg;
     rig.pointer(middle(&rig, find), Pointer::Motion);
-    assert_eq!(rig.view.hover, Some(Target::Top(TopButton::Find)));
+    assert_eq!(rig.view.pointer.hover, Some(Target::Top(TopButton::Find)));
     let lit = rig.view.topbar().unwrap().buttons.into_iter().find(|(w, _)| *w == TopButton::Find).unwrap().1.bg;
     assert_ne!(lit, plain, "lighter");
     let effects = rig.view.effects();
@@ -84,7 +84,7 @@ fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_doe
     rig.view.effects();
 
     rig.pointer((0.0, 0.0), Pointer::Leave);
-    assert_eq!(rig.view.hover, None);
+    assert_eq!(rig.view.pointer.hover, None);
     assert!(rig.view.tip_label().is_none());
     assert_eq!(redraws(&mut rig), 1);
 }
@@ -98,22 +98,22 @@ fn a_press_on_a_topbar_button_looks_pressed_until_let_go_or_left() {
     rig.pointer(at, Pointer::Motion);
     let hovered = rect(&rig, TopButton::Find).bg;
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
-    assert_eq!(rig.view.pressed, Some(Target::Top(TopButton::Find)));
+    assert_eq!(rig.view.pointer.pressed, Some(Target::Top(TopButton::Find)));
     assert_ne!(rect(&rig, TopButton::Find).bg, hovered, "pressed is not only over it");
     rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
-    assert_eq!((rig.view.pressed, rig.view.hover), (None, Some(Target::Top(TopButton::Find))));
+    assert_eq!((rig.view.pointer.pressed, rig.view.pointer.hover), (None, Some(Target::Top(TopButton::Find))));
 
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
     rig.pointer((at.0, at.1 + 100.0), Pointer::Motion);
-    assert_eq!(rig.view.pressed, None, "moved away");
+    assert_eq!(rig.view.pointer.pressed, None, "moved away");
 
     // A finger: pressed while it is down, never over.
     rig.pointer(at, Pointer::Leave);
     rig.view.touch_down(1, at);
-    assert_eq!((rig.view.pressed, rig.view.hover), (Some(Target::Top(TopButton::Find)), None));
+    assert_eq!((rig.view.pointer.pressed, rig.view.pointer.hover), (Some(Target::Top(TopButton::Find)), None));
     rig.view.touch_up(1, 0);
-    assert_eq!(rig.view.pressed, None);
+    assert_eq!(rig.view.pointer.pressed, None);
     rig.view.touch_down(1, at);
     rig.view.touch_cancel();
-    assert_eq!(rig.view.pressed, None);
+    assert_eq!(rig.view.pointer.pressed, None);
 }

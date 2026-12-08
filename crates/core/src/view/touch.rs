@@ -117,8 +117,8 @@ impl View {
                 let middle = ((f.last.0 + position.0) / 2.0, (f.last.1 + position.1) / 2.0);
                 let pane = f.pane.or_else(|| self.pane_under(middle)).unwrap_or(self.focus);
                 self.begin_pinch(pane, [f.id, id], [f.last, position]);
-                if matches!(self.grab, Some(Grab::Select(_))) {
-                    self.grab = None;
+                if matches!(self.pointer.grab, Some(Grab::Select(_))) {
+                    self.pointer.grab = None;
                 }
             }
             return;
@@ -127,9 +127,9 @@ impl View {
             return;
         }
         let target = self.target_at(position);
-        self.set_hover(self.hover, target);
-        if self.menu.is_some() {
-            self.menu_press = Some(self.menu_item_at(position));
+        self.set_hover(self.pointer.hover, target);
+        if self.pointer.menu.is_some() {
+            self.pointer.menu_press = Some(self.menu_item_at(position));
             return;
         }
         if self.bar_press(position) {
@@ -164,8 +164,8 @@ impl View {
             return self.settled(hold);
         }
         if id == TIP {
-            if self.tip == Some((hold, false)) {
-                self.tip = Some((hold, true));
+            if self.pointer.tip == Some((hold, false)) {
+                self.pointer.tip = Some((hold, true));
                 self.changed();
             }
             return;
@@ -180,7 +180,7 @@ impl View {
             match (name, &mut self.touch.finger) {
                 (Some(name), Some(f)) => {
                     f.hold = None;
-                    self.grab = Some(Grab::Session { name, from: at, by: By::Finger });
+                    self.pointer.grab = Some(Grab::Session { name, from: at, by: By::Finger });
                 }
                 _ => self.touch.finger = None,
             }
@@ -203,23 +203,23 @@ impl View {
 
     /// A finger up, at `time` (milliseconds, the input's own clock).
     pub fn touch_up(&mut self, id: i32, time: u32) {
-        self.set_hover(self.hover, None);
+        self.set_hover(self.pointer.hover, None);
         if let Some(pinch) = self.touch.pinch.take_if(|p| p.ids.contains(&id)) {
             return self.magnify_settled(pinch.pane);
         }
-        if let Some(press) = self.menu_press.take() {
+        if let Some(press) = self.pointer.menu_press.take() {
             return self.menu_do(press);
         }
         let Some(finger) = self.touch.finger.take_if(|f| f.id == id) else { return };
-        match self.grab {
+        match self.pointer.grab {
             Some(Grab::Edge) => return self.edge_done(),
             Some(Grab::Bar(..) | Grab::Along(..)) => {
-                self.grab = None;
+                self.pointer.grab = None;
                 return self.changed();
             }
             Some(Grab::Border { .. }) => return self.border_done(),
             Some(Grab::Dock { .. }) => return self.dock_done(),
-            Some(Grab::Session { .. }) => return self.grab = None,
+            Some(Grab::Session { .. }) => return self.pointer.grab = None,
             Some(Grab::Reorder) => return self.reorder_done(),
             _ => {}
         }
@@ -306,7 +306,7 @@ impl View {
             return;
         }
         if self.touch.finger.as_ref().is_some_and(|f| f.id == id) {
-            match self.grab {
+            match self.pointer.grab {
                 Some(Grab::Edge) => return self.edge_drag_to(position),
                 Some(Grab::Bar(..)) => return self.bar_drag_to(position.1),
                 Some(Grab::Along(..)) => return self.along_drag_to(position.0),
@@ -316,8 +316,8 @@ impl View {
                 _ => {}
             }
         }
-        if self.pressed.is_some() && self.target_at(position) != self.pressed {
-            self.set_hover(self.hover, None);
+        if self.pointer.pressed.is_some() && self.target_at(position) != self.pointer.pressed {
+            self.set_hover(self.pointer.hover, None);
         }
         let Some(f) = self.touch.finger.as_mut().filter(|f| f.id == id) else { return };
         if f.selecting {
@@ -425,14 +425,14 @@ impl View {
     /// back.
     pub fn touch_cancel(&mut self) {
         if self.touch.finger.take().is_some() {
-            match self.grab {
+            match self.pointer.grab {
                 Some(Grab::Border { .. }) => self.border_done(),
                 Some(Grab::Dock { .. }) => self.dock_cancel(),
                 Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
                 _ => {}
             }
         }
-        self.set_hover(self.hover, None);
+        self.set_hover(self.pointer.hover, None);
         if let Some(pinch) = self.touch.pinch.take() {
             self.magnify_settled(pinch.pane);
         }
@@ -484,8 +484,8 @@ impl View {
     /// staying where it was dragged and a pane it dragged put back.
     fn begin_pinch(&mut self, id: PaneId, ids: [i32; 2], at: [(f64, f64); 2]) {
         let [a, b] = at;
-        match self.grab {
-            Some(Grab::Bar(..)) => self.grab = None,
+        match self.pointer.grab {
+            Some(Grab::Bar(..)) => self.pointer.grab = None,
             Some(Grab::Border { .. }) => self.border_done(),
             Some(Grab::Dock { .. }) => self.dock_cancel(),
             Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
@@ -517,7 +517,7 @@ impl View {
     /// A trackpad's double tap with two fingers: the magnified view under the pointer back to its
     /// size.
     pub fn smart_magnify(&mut self) {
-        let id = self.pane_under(self.pointer_at).unwrap_or(self.focus);
+        let id = self.pane_under(self.pointer.at).unwrap_or(self.focus);
         if self.panes[&id].magnified != 1.0 {
             self.unmagnify(id);
         }

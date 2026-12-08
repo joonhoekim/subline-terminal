@@ -56,8 +56,8 @@ impl View {
             text: tile.text,
             covered,
             overlaid: self.picker.is_some(),
-            bar_held: matches!(self.grab, Some(Grab::Bar(held, _)) if held == id),
-            along_held: matches!(self.grab, Some(Grab::Along(held, _)) if held == id),
+            bar_held: matches!(self.pointer.grab, Some(Grab::Bar(held, _)) if held == id),
+            along_held: matches!(self.pointer.grab, Some(Grab::Along(held, _)) if held == id),
         }
     }
 

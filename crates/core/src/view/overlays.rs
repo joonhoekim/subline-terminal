@@ -337,7 +337,7 @@ impl View {
             .enumerate()
             .map(|(k, (i, (item, _)))| {
                 let chosen = *i == commands.selected;
-                let bg = match (self.pressed, self.hover) {
+                let bg = match (self.pointer.pressed, self.pointer.hover) {
                     (Some(Target::Palette(h)), _) if h == *i => p.mix(0.32),
                     _ if chosen => p.mix(0.24),
                     (None, Some(Target::Palette(h))) if h == *i => p.mix(0.16),

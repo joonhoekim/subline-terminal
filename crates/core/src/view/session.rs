@@ -448,7 +448,7 @@ impl View {
         let old = &self.shared.config;
         let size = if config.size != old.size { config.size } else { self.font_size };
         let wrap = (config.wrap != old.wrap).then_some(!config.wrap);
-        if self.grab == Some(Grab::Edge) {
+        if self.pointer.grab == Some(Grab::Edge) {
             config.sidebar_width = old.sidebar_width;
         }
         let shell = config.shell != old.shell;

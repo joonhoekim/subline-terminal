@@ -11,10 +11,10 @@ impl View {
 
     fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
         self.ended_by = None;
-        if self.menu.take().is_some() {
+        if self.pointer.menu.take().is_some() {
             self.changed();
         }
-        if matches!(self.grab, Some(Grab::Dock { .. } | Grab::Reorder)) && event.keysym == Keysym::Escape {
+        if matches!(self.pointer.grab, Some(Grab::Dock { .. } | Grab::Reorder)) && event.keysym == Keysym::Escape {
             return self.end_layout_grab();
         }
         if self.pane().pending_paste.is_some() && event.keysym.is_modifier_key() {
@@ -298,7 +298,7 @@ impl View {
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let page = self.pane().screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
-                self.scroll(self.focus, if action == Action::ScrollPageUp { -page } else { page }, self.pointer_at);
+                self.scroll(self.focus, if action == Action::ScrollPageUp { -page } else { page }, self.pointer.at);
             }
             Action::ScrollTop => {
                 let place = self.place();

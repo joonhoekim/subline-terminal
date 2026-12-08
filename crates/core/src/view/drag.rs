@@ -57,6 +57,7 @@ impl View {
         self.keys_away();
         let now = Instant::now();
         let twice = self
+            .pointer
             .border_pressed
             .take()
             .is_some_and(|(then, node, after)| now.duration_since(then) < DOUBLE_PRESS && node == border.node && after == border.after);
@@ -68,28 +69,28 @@ impl View {
         let (x, y) = self.buffer_point(at);
         let line = border.line;
         let offset = if line.h > line.w { x - line.x } else { y - line.y };
-        self.border_pressed = Some((now, border.node.clone(), border.after));
-        self.grab = Some(Grab::Border { node: border.node, after: border.after, offset });
+        self.pointer.border_pressed = Some((now, border.node.clone(), border.after));
+        self.pointer.grab = Some(Grab::Border { node: border.node, after: border.after, offset });
         true
     }
 
     /// The border held follows the point; the panes are drawn at their new sizes, and their
     /// sessions told them when it is let go. A border moved was not pressed for a double press.
     pub(super) fn border_drag_to(&mut self, at: (f64, f64)) {
-        let Some(Grab::Border { node, after, offset }) = &self.grab else { return };
+        let Some(Grab::Border { node, after, offset }) = &self.pointer.grab else { return };
         let Some(panes::Node::Split { dir, .. }) = self.tree.root().at(node) else { return };
         let (x, y) = self.buffer_point(at);
         let to = if *dir == panes::Dir::Row { x } else { y } - offset;
         let (node, after, room) = (node.clone(), *after, self.room());
         if self.tree.move_border(&node, after, to, room) {
-            self.border_pressed = None;
+            self.pointer.border_pressed = None;
             self.changed();
         }
     }
 
     /// The border let go: the panes whose grids changed are resized.
     pub(super) fn border_done(&mut self) {
-        self.grab = None;
+        self.pointer.grab = None;
         self.fit();
         self.changed();
     }
@@ -120,7 +121,7 @@ impl View {
         }
         self.focus_pane(pane);
         if left && !self.header_twice(pane) {
-            self.grab = Some(Grab::Header(pane, at));
+            self.pointer.grab = Some(Grab::Header(pane, at));
         }
         true
     }
@@ -142,11 +143,11 @@ impl View {
     /// true.
     fn header_twice(&mut self, pane: PaneId) -> bool {
         let now = Instant::now();
-        let twice = self.header_pressed.take().is_some_and(|(then, p)| p == pane && now.duration_since(then) < DOUBLE_PRESS);
+        let twice = self.pointer.header_pressed.take().is_some_and(|(then, p)| p == pane && now.duration_since(then) < DOUBLE_PRESS);
         if twice {
             self.toggle_zoom();
         } else {
-            self.header_pressed = Some((now, pane));
+            self.pointer.header_pressed = Some((now, pane));
         }
         twice
     }
@@ -157,7 +158,7 @@ impl View {
             Some(Header { pane, close: false }) => {
                 self.focus_pane(pane);
                 self.keys_away();
-                self.grab = Some(Grab::Dock { pane, at, by: By::Finger });
+                self.pointer.grab = Some(Grab::Dock { pane, at, by: By::Finger });
                 self.changed();
                 true
             }
@@ -169,14 +170,14 @@ impl View {
     /// The header held or the pane dragged follows the point: once it has moved far enough, the
     /// pane is dragged and where it would dock shown.
     pub(super) fn dock_drag_to(&mut self, at: (f64, f64)) {
-        match self.grab {
+        match self.pointer.grab {
             Some(Grab::Header(pane, from)) if (at.0 - from.0).hypot(at.1 - from.1) >= DOCK_AFTER => {
                 self.keys_away();
-                self.grab = Some(Grab::Dock { pane, at, by: By::Pointer });
+                self.pointer.grab = Some(Grab::Dock { pane, at, by: By::Pointer });
                 self.changed();
             }
             Some(Grab::Dock { pane, by, .. }) => {
-                self.grab = Some(Grab::Dock { pane, at, by });
+                self.pointer.grab = Some(Grab::Dock { pane, at, by });
                 self.changed();
             }
             _ => {}
@@ -185,7 +186,7 @@ impl View {
 
     /// Where the pane dragged would dock if it were let go now.
     pub(super) fn dock_zone(&self) -> Option<panes::Zone<PaneId>> {
-        let Some(Grab::Dock { pane, at, by }) = self.grab else { return None };
+        let Some(Grab::Dock { pane, at, by }) = self.pointer.grab else { return None };
         if self.side_cell(at).is_some() {
             return None;
         }
@@ -198,7 +199,7 @@ impl View {
     /// enough, the window's line says so; elsewhere nothing changes.
     pub(super) fn dock_done(&mut self) {
         let zone = self.dock_zone();
-        let held = self.grab.take();
+        let held = self.pointer.grab.take();
         self.changed();
         let (Some(Grab::Dock { pane, .. }), Some(zone)) = (held, zone) else { return };
         self.rearrange(|tree, _, room, _| tree.dock(pane, zone.dock, room));
@@ -208,7 +209,7 @@ impl View {
     /// window losing the pointer ends it: a border stays where it was dragged, a pane or a
     /// session dragged goes back.
     pub(super) fn end_layout_grab(&mut self) {
-        match self.grab {
+        match self.pointer.grab {
             Some(Grab::Border { .. }) => self.border_done(),
             Some(Grab::Header(..) | Grab::Dock { .. }) => self.dock_cancel(),
             Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
@@ -218,7 +219,7 @@ impl View {
 
     /// The pane dragged put back where it was.
     pub(super) fn dock_cancel(&mut self) {
-        self.grab = None;
+        self.pointer.grab = None;
         self.changed();
     }
 

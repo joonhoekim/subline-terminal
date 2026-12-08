@@ -93,8 +93,8 @@ impl View {
     /// What is held by its place among the panes (a border, a header, a pane dragged) let go as
     /// it is.
     pub(super) fn drop_layout_grab(&mut self) {
-        if matches!(self.grab, Some(Grab::Border { .. } | Grab::Header(..) | Grab::Dock { .. })) {
-            self.grab = None;
+        if matches!(self.pointer.grab, Some(Grab::Border { .. } | Grab::Header(..) | Grab::Dock { .. })) {
+            self.pointer.grab = None;
             self.changed();
         }
     }
@@ -312,9 +312,7 @@ impl View {
         if self.panes.len() == 1 {
             (self.zoomed, self.resizing, self.settle) = (false, false, None);
         }
-        if matches!(self.grab, Some(Grab::Bar(p, _) | Grab::Along(p, _) | Grab::Select(p) | Grab::Mouse(p, _)) if p == id) {
-            self.grab = None;
-        }
+        self.pointer.pane_closed(id);
         self.touch.pane_closed(id);
         if self.paste_to.is_some_and(|(p, _)| p == id) {
             self.paste_to = None;

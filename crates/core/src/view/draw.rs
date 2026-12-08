@@ -41,7 +41,8 @@ impl View {
 
     fn menu_labels(&self) -> Vec<Label> {
         let p = &self.shared.palette;
-        self.menu
+        self.pointer
+            .menu
             .iter()
             .flat_map(|m| &m.items)
             .map(|(item, rect)| Label { text: item.words().into(), rect: *rect, bg: p.mix(0.16), fg: p.foreground, bold: false, alpha: 0.97 })
@@ -156,7 +157,7 @@ impl View {
             }
             screen
         };
-        let lit = |side: bool| match self.pressed.map(|t| (t, true)).or(self.hover.map(|t| (t, false))) {
+        let lit = |side: bool| match self.pointer.pressed.map(|t| (t, true)).or(self.pointer.hover.map(|t| (t, false))) {
             Some((Target::Side(h), p)) if side => Some((h, p)),
             Some((Target::Picker(h), p)) if !side => Some((h, p)),
             _ => None,
