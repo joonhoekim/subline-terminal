@@ -440,7 +440,7 @@ pub fn moments() -> Vec<Context> {
             session: Some("claude".into()),
             ..Default::default()
         },
-        Context { cwd: "/etc/systemd/system".into(), home: home.clone(), time: "09:43".into(), host: Some("user@tablet".into()), ..Default::default() },
+        Context { cwd: "/etc/systemd/system".into(), home: home.clone(), time: "09:43".into(), host: Some("me@host".into()), ..Default::default() },
     ]
 }
 

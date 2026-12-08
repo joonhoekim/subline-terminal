@@ -72,7 +72,6 @@ png = "0.18.1"
 
 [dev-dependencies]
 png = "0.18.1"
-serde_json = "1.0.154"
 subline-terminal-testkit = { path = "../testkit" }
 
 [build-dependencies]

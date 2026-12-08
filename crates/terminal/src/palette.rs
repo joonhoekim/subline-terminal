@@ -1,5 +1,5 @@
-//! Colours: the 16 named ones and the defaults (the protocol's, Catppuccin Mocha for now), the
-//! 6×6×6 cube and the greys.
+//! Colours: the 16 named ones and the defaults (the protocol's: Catppuccin Mocha, the theme a
+//! window has when the settings name none), the 6×6×6 cube and the greys.
 
 use subline_terminal_proto::{Color, Colors};
 

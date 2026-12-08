@@ -1,8 +1,7 @@
-//! subline-terminal: a window on one session that subline-terminald keeps. Closing the window
-//! leaves the session running; `subline-terminal attach NAME` shows it again, and `attach --here
-//! NAME` in the terminal it is typed in.
-
-// Much of what fingers and the window's own title bar do is for Linux's alone.
+//! subline-terminal: a terminal window whose panes each show a session that subline-terminald
+//! keeps, and the commands that list, start and drive those sessions. Closing the window leaves
+//! its sessions running; `subline-terminal attach NAME` shows one again, and `attach --here NAME`
+//! in the terminal it is typed in.
 
 mod beside;
 mod bindings;

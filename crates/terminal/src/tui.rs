@@ -352,7 +352,7 @@ fn a_path_is_cut_from_its_start_and_other_words_from_their_end() {
     assert_eq!(fit_end("~/git/subline-terminal", 12), "…ne-terminal");
     assert_eq!(width(&fit_end("~/git/subline-terminal", 12)), 12);
     assert_eq!(fit_end("short", 12), "short");
-    assert_eq!(fit_title("user@host: /home/user/git/subline", 10), "…t/subline");
+    assert_eq!(fit_title("me@host: /home/me/git/subline", 10), "…t/subline");
     assert_eq!(fit_title("vim notes.txt", 6), "vim n…");
 }
 
