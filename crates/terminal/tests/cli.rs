@@ -9,6 +9,8 @@ use std::{
 };
 
 #[cfg(unix)]
+use subline_terminal_proto::Request;
+#[cfg(unix)]
 use subline_terminal_testkit::{bash, has_bash, poll, reinstall};
 use subline_terminal_testkit::{daemon::Daemon, output, wait};
 #[cfg(windows)]
@@ -125,14 +127,20 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     daemon.run(&["send", "s", "\u{3}"]).unwrap();
     // Renamed meanwhile: not a session that ended.
     let waiting = daemon.cli(&["send", "s", "x", "--wait", "5s"]).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    std::thread::sleep(Duration::from_millis(500));
-    let mut direct = subline_terminal_proto::Stream::connect(daemon.socket()).unwrap();
-    for (from, to) in [("s", "t"), ("t", "s")] {
-        subline_terminal_proto::write(&mut direct, &subline_terminal_proto::Request::Rename { from: from.into(), to: to.into() }).unwrap();
-        std::thread::sleep(Duration::from_millis(if to == "t" { 1000 } else { 100 }));
-    }
+    poll("what the waiting send typed", || {
+        let shown = daemon.run(&["capture", "s", "-n", "1"]).unwrap();
+        if shown.trim_end().ends_with("$ x") { Ok(()) } else { Err(shown) }
+    });
+    let mut direct = daemon.client();
+    let mut rename = |from: &str, to: &str| {
+        direct.send(Request::Rename { from: from.into(), to: to.into() });
+        // Answered after the rename on the same connection: the daemon has it.
+        direct.sessions();
+    };
+    rename("s", "t");
     let out = waiting.wait_with_output().unwrap();
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("no session s"), "{out:?}");
+    rename("t", "s");
     daemon.run(&["send", "s", "\u{3}"]).unwrap();
     // The session ends: no more to wait for, though it asked for long.
     let started = std::time::Instant::now();
@@ -297,10 +305,15 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
     assert_eq!(ended(&["wait", "s", "--for", "idle,ended"]), ("idle\n".into(), Some(0)), "the shell at its prompt");
     assert_eq!(ended(&["wait", "s", "--for", "waiting", "--timeout", "1"]), (String::new(), Some(2)));
     says("done");
-    let waiting = daemon.cli(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    says("busy");
-    says("done");
+    assert_eq!(ended(&["wait", "s", "--for", "done", "--next", "--timeout", "1"]), (String::new(), Some(2)), "not the done it was at already");
+    let mut waiting = daemon.cli(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    // When the waiter first looks cannot be seen: the session works and is done again until
+    // the waiter has seen one such turn.
+    wait("the waiter to end", || {
+        says("busy");
+        says("done");
+        waiting.try_wait().unwrap()
+    });
     let out = waiting.wait_with_output().unwrap();
     assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.status.code()), ("done\n", Some(0)), "the done after it worked again");
     assert!(daemon.run(&["wait", "nothing", "--for", "done"]).unwrap_err().contains("no session nothing"));
@@ -517,8 +530,8 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     here.type_in("stty size\n");
     here.until("24 80");
     here.resize(50, 10);
-    std::thread::sleep(Duration::from_millis(200));
-    here.type_in("stty size\n");
+    // The session takes the size a moment after the terminal has it: the shell waits for it.
+    here.type_in("until [ \"$(stty size)\" = \"$((5+5)) 50\" ]; do sleep 0.05; done; stty size\n");
     here.until("10 50");
 
     // The terminal closes: the command goes and the session stays.
