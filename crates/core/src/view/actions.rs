@@ -1,0 +1,245 @@
+//! The terminal's own keys (`bindings::Action`): what each does, whether a key, the palette, a
+//! menu or the topbar asked for it.
+
+use super::*;
+
+impl View {
+    /// Does what a key of the terminal's own asks; false leaves the key to the program.
+    pub(super) fn perform(&mut self, action: bindings::Action) -> bool {
+        use bindings::Action;
+        use panes::Side;
+        if !self.takes(action) {
+            return false;
+        }
+        let alt_screen = self.pane().screen.as_ref().is_some_and(|s| s.modes.alt_screen);
+        match action {
+            Action::Copy => self.copy(),
+            Action::Paste => self.paste_clipboard(),
+            Action::SelectAll => self.select_all(),
+            Action::SelectMode => self.toggle_select(),
+            Action::Hints => self.show_hints(),
+            Action::Find => self.toggle_find(),
+            Action::ToggleWrap => self.set_unwrap(!self.pane().unwrap),
+
+            Action::FontBigger => self.set_font_size(self.font_size + FONT_STEP),
+            Action::FontSmaller => self.set_font_size(self.font_size - FONT_STEP),
+            Action::FontReset => self.set_font_size(self.shared.config.size),
+
+            // In the session's folder, once the daemon tells it.
+            Action::NewWindow => self.pane_mut().ask_cwd(CwdFor::NewWindow),
+            Action::CloseWindow => self.close(),
+            Action::Palette => self.open_palette(),
+            Action::OpenConfig => self.open_settings(),
+            Action::Help => self.open_help(),
+
+            Action::Split => self.split(Placement::Mode),
+            Action::SplitRight => self.split(Placement::Side(Side::Right)),
+            Action::SplitDown => self.split(Placement::Side(Side::Bottom)),
+            Action::FocusLeft => self.focus_toward(Side::Left),
+            Action::FocusRight => self.focus_toward(Side::Right),
+            Action::FocusUp => self.focus_toward(Side::Top),
+            Action::FocusDown => self.focus_toward(Side::Bottom),
+            Action::NextPane => self.focus_pane(self.panes.tree.next(self.panes.focus)),
+            Action::PreviousPane => self.focus_pane(self.panes.tree.previous(self.panes.focus)),
+            Action::MovePaneLeft => self.move_pane(Side::Left),
+            Action::MovePaneRight => self.move_pane(Side::Right),
+            Action::MovePaneUp => self.move_pane(Side::Top),
+            Action::MovePaneDown => self.move_pane(Side::Bottom),
+            Action::PromotePane => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
+            Action::EqualizePanes => self.rearrange(|tree, _, room, master| tree.equalize(room, master)),
+            Action::RetilePanes => self.rearrange(|tree, _, room, master| tree.retile(room, master)),
+            Action::ResizePanes => self.start_resizing(),
+            Action::ZoomPane => self.toggle_zoom(),
+            Action::ClosePane => self.close_focused(),
+            Action::PaneToWindow => self.pane_to_window(),
+
+            Action::Sessions => self.side_focus(),
+            Action::Sidebar => self.toggle_expanded(),
+            Action::NewSession => self.choose(picker::Choice::New(None)),
+            Action::NextSession => self.step_session(1),
+            Action::PreviousSession => self.step_session(-1),
+            Action::NextWaiting => self.go_to_session(self.sidebar.list.waiting_after(&self.pane().name)),
+            Action::LastSession => self.go_to_session(self.last_session()),
+            Action::GoTo(n) => self.go_to_session(self.sidebar.list.running().get(n as usize - 1).cloned()),
+            Action::MoveSessionUp => self.move_session(-1),
+            Action::MoveSessionDown => self.move_session(1),
+            Action::RenameSession => self.rename_shown(),
+            Action::EndSession if self.pane().ended.is_some() => self.dismiss(),
+            Action::EndSession => self.ask_to_end_shown(),
+
+            Action::History => self.open_history(),
+            Action::PreviousCommand => self.jump_to_command(true),
+            Action::NextCommand => self.jump_to_command(false),
+            Action::CopyOutput => self.ask_output(OutputTo::Clipboard),
+            Action::OpenOutput => self.ask_output(OutputTo::File),
+            Action::OpenScrollback => self.ask_scrollback(),
+            Action::ClearHistory => self.clear_history(),
+
+            Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
+            Action::ScrollPageUp => self.scroll_pages(-1.0),
+            Action::ScrollPageDown => self.scroll_pages(1.0),
+            Action::ScrollTop => self.scroll_to_top(),
+            Action::ScrollBottom => self.go_to_bottom(self.panes.focus),
+
+            Action::LineStart
+            | Action::LineEnd
+            | Action::WordBack
+            | Action::WordForward
+            | Action::DeleteToLineStart
+            | Action::DeleteToLineEnd
+            | Action::DeleteWordForward
+                if self.pane().find.is_some() =>
+            {
+                return false;
+            }
+            Action::LineStart => self.send_key(Keysym::Home, None, Modifiers::default()),
+            Action::LineEnd => self.send_key(Keysym::End, None, Modifiers::default()),
+            Action::WordBack => self.send_key(Keysym::b, Some("b"), Modifiers { alt: true, ..Modifiers::default() }),
+            Action::WordForward => self.send_key(Keysym::f, Some("f"), Modifiers { alt: true, ..Modifiers::default() }),
+            Action::DeleteToLineStart => self.send_key(Keysym::u, Some("\x15"), Modifiers { ctrl: true, ..Modifiers::default() }),
+            Action::DeleteToLineEnd => self.send_key(Keysym::k, Some("\x0b"), Modifiers { ctrl: true, ..Modifiers::default() }),
+            Action::DeleteWordForward => self.send_key(Keysym::d, Some("d"), Modifiers { alt: true, ..Modifiers::default() }),
+        }
+        true
+    }
+
+    /// `sym` sent to the program as if pressed with `m`, whatever is held.
+    fn send_key(&mut self, sym: Keysym, text: Option<&str>, m: Modifiers) {
+        let modes = self.pane().screen.as_ref().map(|s| s.modes).unwrap_or_default();
+        if let Some(bytes) = keys::encode_event(sym, text, &m, &modes, keys::Kind::Press) {
+            self.typed(bytes);
+        }
+    }
+}
+
+/// What is on the focused pane's screen: copied, selected, hinted, found.
+impl View {
+    fn copy(&mut self) {
+        let (pane, shared) = self.parts();
+        pane.copy_selection(shared);
+    }
+
+    /// Every line of the screen selected.
+    fn select_all(&mut self) {
+        let (pane, shared) = self.parts();
+        if let Some(s) = &pane.screen {
+            let mut all = selection::Selection::new((s.above as usize, 0), selection::Unit::Line);
+            all.head = (s.rows as usize - 1, s.cols as usize - 1);
+            pane.selection = Some(all);
+            pane.selected(shared);
+            shared.changed();
+        }
+    }
+
+    /// Hints over the links, paths and hashes on the session's own screen, when it has any.
+    fn show_hints(&mut self) {
+        let ground = self.ground(self.panes.focus);
+        let browsing = self.sidebar.browse.is_some();
+        let pane = self.pane_mut();
+        let Some(screen) = pane.screen.as_ref().filter(|_| !browsing) else { return };
+        let known = std::cell::RefCell::new(std::collections::HashMap::new());
+        let exists = |path: &std::path::Path| *known.borrow_mut().entry(path.to_owned()).or_insert_with(|| path.exists());
+        let hints = crate::hints::Hints::of(links::spots(screen, &ground, &exists));
+        pane.hints = (!hints.hints.is_empty()).then_some(hints);
+        self.changed();
+    }
+
+    /// Finding begins, or ends.
+    fn toggle_find(&mut self) {
+        let pane = self.pane_mut();
+        pane.find = match pane.find.take() {
+            Some(_) => None,
+            None => Some(find::Find::default()),
+        };
+        self.changed();
+    }
+}
+
+/// The sessions: another shown here, the one shown renamed or ended.
+impl View {
+    /// Session `name` shown in the focused pane, when there is one.
+    fn go_to_session(&mut self, name: Option<String>) {
+        if let Some(name) = name {
+            self.choose(picker::Choice::Attach(name));
+        }
+    }
+
+    /// The session the focused pane showed before, when it still runs and no other pane shows
+    /// it.
+    fn last_session(&self) -> Option<String> {
+        let pane = self.pane();
+        pane.last.clone().filter(|n| *n != pane.name && self.sidebar.list.running().contains(n) && !self.shown_beside(n))
+    }
+
+    /// The list takes the keys to type the shown session's new name.
+    fn rename_shown(&mut self) {
+        let name = self.pane().name.clone();
+        self.side_focus();
+        self.sidebar.list.rename(&name);
+        self.changed();
+    }
+
+    /// The list asks whether to end the session shown, as when its own key is pressed on it:
+    /// the second ends it.
+    fn ask_to_end_shown(&mut self) {
+        let name = self.pane().name.clone();
+        self.side_focus();
+        self.sidebar.list.ask_end(&name);
+        self.changed();
+    }
+}
+
+/// The commands typed in the focused pane's session and what they wrote.
+impl View {
+    /// To the prompt before (`back`) or after the one in sight, once the daemon tells where
+    /// they are.
+    fn jump_to_command(&mut self, back: bool) {
+        let pane = self.pane_mut();
+        pane.pending_jump = Some(back);
+        pane.send(Request::Prompts);
+    }
+
+    /// The output of the command in sight asked for, to go `to` the clipboard or a file.
+    fn ask_output(&mut self, to: OutputTo) {
+        let pane = self.pane_mut();
+        pane.output_to = to;
+        let below = pane.offset;
+        pane.send(Request::CommandOutput { below });
+    }
+
+    /// The whole history and the screen asked for, to be opened as a file.
+    fn ask_scrollback(&mut self) {
+        let pane = self.pane_mut();
+        if let Some(screen) = &pane.screen {
+            let rows = (screen.history + screen.rows as usize).min(u16::MAX as usize) as u16;
+            pane.scrollback_asked = true;
+            let name = pane.name.clone();
+            pane.send(Request::Peek { name, offset: 0, rows });
+        }
+    }
+
+    fn clear_history(&mut self) {
+        let pane = self.pane_mut();
+        pane.send(Request::ClearHistory);
+        pane.selection = None;
+        self.go_to_bottom(self.panes.focus);
+    }
+}
+
+/// The keys that scroll the focused pane.
+impl View {
+    /// `pages` pages down (up when negative), a line less than the screen each.
+    fn scroll_pages(&mut self, pages: f64) {
+        let page = self.pane().screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
+        self.scroll(self.panes.focus, pages * page, self.pointer.at);
+    }
+
+    fn scroll_to_top(&mut self) {
+        let place = self.place();
+        let (pane, shared) = self.parts();
+        let max = pane.max_scroll(shared);
+        pane.scroller.jump(max, max);
+        pane.follow_scroll(shared, &place);
+        self.changed();
+    }
+}

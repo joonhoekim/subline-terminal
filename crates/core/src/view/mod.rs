@@ -25,6 +25,7 @@ use crate::{
     tui,
 };
 
+mod actions;
 mod conn;
 mod context;
 mod drag;
