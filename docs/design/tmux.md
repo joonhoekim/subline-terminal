@@ -6,7 +6,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 방법은 둘이다. Claude Code의 프로세스에만 tmux 안이라는 표시를 주고, 그 PATH 맨 앞에 `tmux`라는 이름의 이 프로그램을 둔다. 그 `tmux`는 Claude Code가 부르는 tmux 명령을 이 터미널의 세션으로 한다: pane은 세션이고, 새 pane은 [옆에 띄우기](beside.md)다.
 
-받는 명령은 Claude Code가 teammate를 띄울 때 부르는 것이다. Claude Code 안에서 쓰는 명령이라 그 버전에 따라 바뀔 수 있다. 그래서 Claude Code가 teammate를 띄우고 이름을 붙일 때 부르는 명령을 그 순서대로 부르는 테스트를 둔다([테스트](#테스트)).
+받는 명령은 Claude Code 2.1.335가 teammate를 띄울 때 부르는 것이다. Claude Code 안에서 쓰는 명령이라 버전마다 바뀔 수 있다. 그래서 Claude Code가 teammate를 띄우고 이름을 붙일 때 부르는 명령을 그 순서대로 부르는 테스트를 둔다([테스트](#테스트)).
 
 ## subline-terminal claude
 

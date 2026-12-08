@@ -92,8 +92,8 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 
 **플랫폼**
 
-- [macOS](design/macos.md)
-- [Windows](design/windows.md)
+- [macOS](design/macos.md): AppKit의 창과 입력기, Cmd 키, 한 프로세스의 창 여럿, 데몬이 사는 자리, 서명, 스크립트 열기, 알림
+- [Windows](design/windows.md): Win32의 창과 입력기, ConPTY, 핫 리스타트가 없는 것, 셸, 터치와 터치패드, 배포, 두지 않는 것
 
 **그 밖**
 

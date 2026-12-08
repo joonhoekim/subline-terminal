@@ -70,7 +70,7 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 | `zoom-pane` | Cmd+Shift+Enter | 한 pane만 보기 |
 | `session-1` … `session-9` | Cmd+1 … Cmd+9 | 목록의 그 순서의 세션을 보인다 |
 
-각 동작이 하는 일은 그 동작의 문서에 있다: [pane](panes.md), [사이드바](sidebar.md), [터미널 칸 둘레](window.md), [입력](input.md).
+각 동작이 하는 일은 그 동작의 문서에 있다: [pane](panes.md), [사이드바](sidebar.md), [터미널 둘레](window.md), [입력](input.md).
 
 - Cmd는 macOS에 관례가 있는 것에만 함께 건다.
 - `line-start`와 `line-end`는 bash 프롬프트와 TUI 프로그램의 입력창에서 통한다.
@@ -112,7 +112,7 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 
 - 자동 탭은 끈다. macOS의 창 탭은 두지 않는다: 세션은 창 안의 [사이드바](sidebar.md)가 바꿔 보인다.
 - Dock 아이콘을 누르면 `start` 설정대로 연다.
-- 제목 막대의 모양은 [터미널 칸 둘레](window.md)에 있다.
+- 제목 막대의 모양은 [터미널 둘레](window.md)에 있다.
 
 ### 끝내기
 
