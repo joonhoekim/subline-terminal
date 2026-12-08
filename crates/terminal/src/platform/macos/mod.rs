@@ -10,7 +10,6 @@
 mod keyboard;
 mod menu_bar;
 mod notify;
-mod probe;
 mod render;
 mod view;
 
@@ -38,7 +37,7 @@ use subline_terminal_core::{
     config,
     start::Start,
     view::{Abilities, BLINK, Daemon, Effect, Kept, Primary, TICK, View},
-    window::{listen, spawn_detached},
+    window::{listen, probe, spawn_detached},
 };
 use subline_terminal_proto as proto;
 
@@ -420,15 +419,13 @@ impl Window {
         layer.setDrawableSize(objc2_core_foundation::CGSize::new(w.max(1) as f64, h.max(1) as f64));
     }
 
-    /// The frame as it would be drawn now, as a PNG.
-    fn snapshot(&mut self, path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let size = self.view.buffer_size();
-        let view = &mut self.view;
-        let pixels = self.renderer.snapshot(size, |atlas, texture| view.frame(atlas, texture)).ok_or("nothing drawn")?;
-        let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), size.0 as u32, size.1 as u32);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header()?.write_image_data(&pixels)?;
-        Ok(())
+    /// A test's question answered: the state, or the frame as it would be drawn now.
+    fn answer(&mut self, asked: probe::Asked) {
+        let renderer = &mut self.renderer;
+        let textures = renderer.pictures();
+        asked.answer(&mut self.view, textures, |view| {
+            renderer.snapshot(view.buffer_size(), |atlas, texture| view.frame(atlas, texture)).ok_or_else(|| "nothing drawn".to_owned())
+        });
     }
 
     fn draw(&mut self) {
@@ -729,7 +726,14 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(listener) = listener {
         serve(listener);
     }
-    probe::listen();
+    probe::serve(|asked| {
+        DispatchQueue::main().exec_async(move || {
+            app(move |app| match app.windows.values_mut().next() {
+                Some(w) => w.answer(asked),
+                None => asked.refuse("no window"),
+            })
+        })
+    });
     notify::listen(mtm);
     after(TICK, tick);
     after(BLINK, blink);

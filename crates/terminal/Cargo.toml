@@ -14,7 +14,6 @@ subline-terminal-proto = { version = "0.1.0", path = "../proto" }
 libc = "0.2.191"
 
 [target.'cfg(windows)'.dependencies]
-png = "0.18.1"
 windows = { version = "0.62.2", features = [
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
@@ -63,7 +62,6 @@ objc2-foundation = "0.3.2"
 objc2-metal = "0.3.2"
 objc2-quartz-core = "0.3.2"
 objc2-user-notifications = "0.3.2"
-png = "0.18.1"
 serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]

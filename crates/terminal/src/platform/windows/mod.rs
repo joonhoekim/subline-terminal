@@ -10,7 +10,6 @@
 mod clipboard;
 mod ime;
 mod keyboard;
-mod probe;
 mod render;
 mod touchpad;
 
@@ -23,7 +22,7 @@ use subline_terminal_core::{
     palette::Rgb,
     start::Start,
     view::{self, Abilities, Effect, Kept, Pointer, Primary, View},
-    window::{listen, spawn_detached},
+    window::{listen, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use windows_sys::{
@@ -266,31 +265,14 @@ impl App {
         }
     }
 
-    /// The frame as it would be drawn now, as a PNG.
-    fn snapshot(&mut self, path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let size = self.view.buffer_size();
-        let view = &mut self.view;
-        let pixels = self.renderer.snapshot(size, |atlas, texture| view.frame(atlas, texture)).ok_or("nothing drawn")?;
-        let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), size.0 as u32, size.1 as u32);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header()?.write_image_data(&pixels)?;
-        Ok(())
-    }
-
+    /// The tests' questions answered: the state, or the frame as it would be drawn now.
     fn answer_probes(&mut self) {
         while let Ok(asked) = self.probes.try_recv() {
-            let answer = match &asked.png {
-                Some(path) => match self.snapshot(path) {
-                    Ok(()) => "ok".to_owned(),
-                    Err(err) => err.to_string(),
-                },
-                None => {
-                    let mut state = self.view.probe_state();
-                    state.textures = self.renderer.pictures();
-                    serde_json::to_string(&state).unwrap_or_default()
-                }
-            };
-            let _ = asked.answer.send(answer);
+            let renderer = &mut self.renderer;
+            let textures = renderer.pictures();
+            asked.answer(&mut self.view, textures, |view| {
+                renderer.snapshot(view.buffer_size(), |atlas, texture| view.frame(atlas, texture)).ok_or_else(|| "nothing drawn".to_owned())
+            });
         }
     }
 
@@ -889,9 +871,11 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let at = hwnd as usize;
-    // Safety: posting to a window that may have gone is harmless.
-    probe::listen(asked, move || unsafe {
-        PostMessageW(at as HWND, WM_PROBE, 0, 0);
+    probe::serve(move |question| {
+        if asked.send(question).is_ok() {
+            // Safety: posting to a window that may have gone is harmless.
+            unsafe { PostMessageW(at as HWND, WM_PROBE, 0, 0) };
+        }
     });
     // Safety: the window's timers, and showing it.
     unsafe {

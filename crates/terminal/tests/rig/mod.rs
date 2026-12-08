@@ -485,8 +485,10 @@ unsafe extern "C" {
 
 impl Win {
     pub fn state(&self) -> Option<Value> {
-        let stream = UnixStream::connect(&self.probe).ok()?;
+        let mut stream = UnixStream::connect(&self.probe).ok()?;
         stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+        // The window waits a moment for a line before it answers one that wrote none.
+        let _ = stream.write_all(b"state\n");
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).ok()?;
         serde_json::from_str(&line).ok()

@@ -38,7 +38,7 @@ use subline_terminal_core::{
     mouse,
     start::Start,
     view::{self, Effect, Pointer, View},
-    window::{listen, spawn_detached},
+    window::{listen, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use wayland_client::{
@@ -56,7 +56,6 @@ mod clipboard;
 mod cursor;
 mod gestures;
 mod ime;
-mod probe;
 mod render;
 mod scale;
 
@@ -126,6 +125,13 @@ impl App {
                 self.effect(effect);
             }
         }
+    }
+
+    /// A test's question answered: the state. The frame is not drawn off screen here; a test
+    /// takes a screenshot from the compositor.
+    fn answer(&mut self, asked: probe::Asked) {
+        let textures = self.gpu.as_ref().map(|(_, renderer)| renderer.pictures()).unwrap_or_default();
+        asked.answer(&mut self.view, textures, |_| Err("the Wayland window draws no PNG".to_owned()));
     }
 
     fn effect(&mut self, effect: Effect) {
@@ -588,7 +594,15 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     };
     // The view's first connections are read from now.
     app.apply();
-    probe::listen(&app.loop_handle);
+    let (asked, probes) = channel::channel::<probe::Asked>();
+    app.loop_handle
+        .insert_source(probes, |event, (), app: &mut App| {
+            if let channel::Event::Msg(asked) = event {
+                app.answer(asked);
+            }
+        })
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    probe::serve(move |question| drop(asked.send(question)));
     app.loop_handle
         .insert_source(Timer::from_duration(view::TICK), |_, _, app: &mut App| {
             app.view.tick();

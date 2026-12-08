@@ -1297,6 +1297,7 @@ name = "subline-terminal-core"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "png",
  "serde",
  "serde_json",
  "subline-terminal-proto",

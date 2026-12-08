@@ -1,5 +1,8 @@
 //! What every platform's window does the same way around its view: the daemon's notices read
-//! on a thread of their own, and a program of the desktop's run apart from the window.
+//! on a thread of their own, a program of the desktop's run apart from the window, and the
+//! tests' questions answered (`probe`).
+
+pub mod probe;
 
 use std::{io, process::Command};
 
