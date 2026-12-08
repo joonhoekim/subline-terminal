@@ -16,7 +16,7 @@ pub(super) enum Line {
     Find,
     /// The list's refusals, questions and a name being typed.
     List,
-    /// What the window says for a while (`View::told`).
+    /// What the window says for a while (`Shared::told`).
     Told,
     /// The keys sizing and placing the panes; the window's line saying why one did nothing
     /// shows over it.

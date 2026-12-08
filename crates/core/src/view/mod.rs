@@ -177,28 +177,23 @@ impl Shared {
     }
 }
 
+/// One window's state, whatever window shows it: the panes and what lies beside and over them,
+/// what has the keys, the pointer and the fingers, and what the window was told of itself. The
+/// window hands it what happened and does what it asks in return (`Effect`).
 pub struct View {
     shared: Shared,
     conns: Conns,
-    panes: PaneSet,
-    resize: Resizing,
     opening: Opening,
-    /// The sessions this window asked the daemon to end, by id: their going from the list is
-    /// not another's doing.
-    ending: Vec<u64>,
-    /// The sessions of this window's panes that went from the list by another's doing, and
-    /// where in it each was: the nearest to there is what its pane shows next.
-    went: Vec<(String, usize)>,
-    /// Where the hints shown once are written down.
-    state_file: PathBuf,
-    /// Logical pixels: the one the font keys change.
-    font_size: f32,
-    /// The size and time of the settings file and its colour theme's, to see them change.
-    config_stamp: String,
-    /// What the window's title was set to.
-    window_title: String,
-    /// Frames drawn.
-    frames: u64,
+    panes: PaneSet,
+    sidebar: Sidebar,
+    /// The page over the window (the sessions, the settings, the help), rather than the panes.
+    page: Option<picker::Picker>,
+    /// The command palette, while it is up.
+    palette: Option<crate::command_palette::Commands>,
+    resize: Resizing,
+    pointer: PointerState,
+    touch: Touch,
+    ime: Ime,
     /// Logical size.
     size: (u32, u32),
     focused: bool,
@@ -206,26 +201,34 @@ pub struct View {
     blink_on: bool,
     /// The modifiers held as of the last key, pointer event or change of them.
     modifiers: Modifiers,
-    touch: Touch,
-    pointer: PointerState,
-    /// The text is in a family being tried from the settings' list, not the settings' own.
-    font_previewed: bool,
     /// The topbar is the window's title bar: this much of its left (logical pixels) is the
     /// window's own buttons'.
     title_lead: Option<f64>,
-    /// The command palette, while it is up.
-    palette: Option<crate::command_palette::Commands>,
-    /// The page over the window (the sessions, the settings, the help), rather than the panes.
-    page: Option<picker::Picker>,
-    sidebar: Sidebar,
-    /// This program's file, and its size and time when it started.
-    exe: (std::path::PathBuf, String),
-    /// The window was told to close (`Effect::Close`).
-    exit: bool,
+    /// What the window's title was set to.
+    window_title: String,
     shown: Shown,
-    ime: Ime,
+    /// Frames drawn.
+    frames: u64,
     /// Holds told of: the latest's number.
     holds: u64,
+    /// The window was told to close (`Effect::Close`).
+    exit: bool,
+    /// Logical pixels: the one the font keys change.
+    font_size: f32,
+    /// The text is in a family being tried from the settings' list, not the settings' own.
+    font_previewed: bool,
+    /// The size and time of the settings file and its colour theme's, to see them change.
+    config_stamp: String,
+    /// Where the hints shown once are written down.
+    state_file: PathBuf,
+    /// This program's file, and its size and time when it started.
+    exe: (std::path::PathBuf, String),
+    /// The sessions this window asked the daemon to end, by id: their going from the list is
+    /// not another's doing.
+    ending: Vec<u64>,
+    /// The sessions of this window's panes that went from the list by another's doing, and
+    /// where in it each was: the nearest to there is what its pane shows next.
+    went: Vec<(String, usize)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
     /// The folder new sessions start in, when not the program's.
