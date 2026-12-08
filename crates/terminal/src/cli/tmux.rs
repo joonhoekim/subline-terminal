@@ -551,7 +551,7 @@ pub fn main(args: &[String]) -> i32 {
             // Logged, to learn what a newer Claude Code calls.
             let line = format!("subline-terminal as tmux: {why}: tmux {}", quoted(args));
             eprintln!("{line}");
-            if let Ok(mut log) = proto::paths::terminal_log() {
+            if let Ok(mut log) = subline_terminal_core::window::terminal_log() {
                 let _ = writeln!(log, "{line}");
             }
             return 1;

@@ -654,7 +654,7 @@ fn log_to_file() {
     if unsafe { libc::isatty(2) } == 1 {
         return;
     }
-    let Ok(file) = proto::paths::terminal_log() else { return };
+    let Ok(file) = subline_terminal_core::window::terminal_log() else { return };
     use std::os::fd::AsRawFd;
     // Safety: both descriptors are open; 2 is replaced by the file.
     unsafe { libc::dup2(file.as_raw_fd(), 2) };

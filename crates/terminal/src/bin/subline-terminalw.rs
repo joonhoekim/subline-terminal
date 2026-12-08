@@ -16,7 +16,7 @@ fn main() {
     let Ok(exe) = std::env::current_exe() else { return };
     let mut terminal = std::process::Command::new(exe.with_file_name("subline-terminal.exe"));
     terminal.args(std::env::args_os().skip(1)).creation_flags(CREATE_NO_WINDOW).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
-    if let Ok(log) = subline_terminal_proto::paths::terminal_log() {
+    if let Ok(log) = subline_terminal_core::window::terminal_log() {
         terminal.stderr(log);
         if std::env::var_os("RUST_BACKTRACE").is_none() {
             terminal.env("RUST_BACKTRACE", "1");

@@ -45,6 +45,17 @@ pub fn open_with(setting: &str, words: &[String]) -> Result<(), String> {
     spawn_detached(Command::new(found).args(args)).map_err(|err| format!("{setting}: {program}: {err}"))
 }
 
+/// `terminal.log` beside the socket, to append to: where a client says what no terminal shows
+/// it saying. Moved to `terminal.log.old` once it passed a megabyte.
+pub fn terminal_log() -> io::Result<std::fs::File> {
+    let dir = proto::paths::socket_dir()?;
+    let path = dir.join("terminal.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::rename(&path, dir.join("terminal.log.old"));
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(path)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
