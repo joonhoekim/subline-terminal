@@ -196,7 +196,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 ## 구조
 
 - `main`이 제 이름(`argv[0]`)이 `tmux`인지 먼저 본다(Unix만).
-- 명령 줄 읽기와 형식(`#{…}`) 채우기는 `tmux.rs` 하나에 둔다.
+- 명령 줄 읽기와 형식(`#{…}`) 채우기는 `cli/tmux.rs` 하나에 둔다.
 - 하는 일은 있는 CLI의 함수(`beside::start`·`beside::show`, 세션 목록)와 `Request::OfSession`을 부른다.
 - 터미널 로그 파일을 여는 일은 `proto::terminal_log` 하나다(macOS 앱, Windows의 `subline-terminalw`와 같이 쓴다).
 
@@ -206,5 +206,5 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - `subline-terminal claude`가 `claude`에 주는 인자, `TMUX`, `TMUX_PANE`, PATH와 링크를 본다.
   - `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, 둘째 teammate의 `split-window`, `select-layout`, `resize-pane`, `send-keys`, `kill-pane`을 차례로 부르고, 그때마다 세션의 id·이름·`beside`와 teammate가 받은 환경을 본다.
   - 모르는 명령이 1로 끝나고 `terminal.log`에 남는지 본다.
-- 명령 줄 읽기, `-t`의 형식, pane의 순서, 형식 채우기, 키 이름은 `tmux.rs`의 단위 테스트가 본다.
+- 명령 줄 읽기, `-t`의 형식, pane의 순서, 형식 채우기, 키 이름은 `cli/tmux.rs`의 단위 테스트가 본다.
 - Windows의 tmux 호환은 두지 않는다([창 안의 분할](panes.md)).

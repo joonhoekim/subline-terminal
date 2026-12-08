@@ -392,9 +392,9 @@
 
 ### 창의 core
 
-창의 core는 셋이다: 배치(`panes.rs`), pane(`Pane`), 창(`View`).
+창의 core(`crates/core`)에서 분할을 맡는 것은 셋이다: 배치(`panes.rs`), pane(`Pane`), 창(`View`).
 
-배치 `panes.rs`(크레이트의 맨 위, 창에 의존하지 않는다): 배치 방식과 트리(`Layout<PaneId>`). `View`를 모른다. 단위 테스트가 이것만 본다. 하는 일:
+배치 `panes.rs`(`crates/core`의 맨 위): 배치 방식과 트리(`Layout<PaneId>`). `View`를 모른다. 단위 테스트가 이것만 본다. 하는 일:
 
 - 새 pane의 위치에 더하기, 방향을 정한 나누기, 닫기(master 승격 포함), 트리의 형태 지키기.
 - 드롭(어느 pane의 어느 변, 가운데, 영역의 어느 변)과 위치 바꾸기, `promote`.

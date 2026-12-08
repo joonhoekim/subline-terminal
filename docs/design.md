@@ -24,15 +24,15 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 4. **터미널의 칸이 먼저다.** 늘 보이는 것은 한 줄도 비싸다. 오래 펴 두는 패널은 세션의 크기를 바꾸고, 잠깐 보는 패널은 크기를 그대로 둔 채 덮는다. 키를 오래 가지는 자리는 터미널과 사이드바 둘뿐이다([터미널 둘레](design/window.md)).
 5. **프로그램의 키는 프로그램에 간다.** prefix 키가 없다. 터미널의 동작은 Ctrl+Shift(macOS는 관례가 있는 것에 Cmd도)에 두고, 기본 키에 Alt를 쓰지 않는다([키](design/keys.md)).
 6. **특정 프로그램에 의존하지 않는다.** 세션의 상태는 어느 프로그램이나 부를 수 있는 명령과 escape sequence로 알린다. 에이전트마다의 것은 그 hook을 범용 명령으로 옮기는 변환기뿐이다([세션의 상태](design/status.md)).
-7. **창에 의존하지 않는 core 하나.** 입력을 받아 상태를 바꾸고 창이 할 일을 내놓는 core가 하나이고, 플랫폼마다의 창은 그것을 그리고 입력을 넘긴다([플랫폼마다의 창](#플랫폼마다의-창)).
+7. **창에 의존하지 않는 core 하나.** 입력을 받아 상태를 바꾸고 창이 할 일을 내놓는 core가 하나이고(크레이트 `crates/core`), 플랫폼마다의 창은 그것을 그리고 입력을 넘긴다([플랫폼마다의 창](#플랫폼마다의-창)).
 8. **Linux가 주 플랫폼이다.** macOS와 Windows를 지원하느라 Linux의 동작을 바꾸지 않는다. 다른 플랫폼은 같은 모양을 지키되, 비싼 것은 두지 않는다([macOS](design/macos.md), [Windows](design/windows.md)).
 9. **subline에 의존하지 않는다.** [subline](https://github.com/joonhoekim/subline)이 떠 있어야 도는 코드는 두지 않는다.
 
 ## 플랫폼마다의 창
 
-- core는 창에 의존하지 않는다. 입력을 받아 상태를 바꾸고, 창이 할 일을 `Effect`로 내놓는다: 다시 그리기, 클립보드, 붙여넣기 요청, URL 열기, 알림, 제목, 입력기 커서, 창 옮기기, 새 창, 데몬에 다시 붙기, 타이머 따위다.
+- core는 따로 된 크레이트(`crates/core`)이고 창 시스템과 OS의 크레이트에 의존하지 않는다. 입력을 받아 상태를 바꾸고, 창이 할 일을 `Effect`로 내놓는다: 다시 그리기, 클립보드, 붙여넣기 요청, URL 열기, 알림, 제목, 입력기 커서, 창 옮기기, 새 창, 데몬에 다시 붙기, 타이머 따위다.
 - 시각은 밖에서 넣는다.
-- 그릴 것은 프레임을 만드는 쪽이 정점으로 내놓는다. 창은 글자 아틀라스에 올리고 그리기만 한다([그리기](design/drawing.md)).
+- 그릴 것은 core가 프레임의 정점으로 내놓는다. 창은 글자 아틀라스(`Texture` trait)에 올리고 그리기만 한다([그리기](design/drawing.md)).
 - 창 백엔드와 화면에 trait를 두지 않고, 범용 목록 위젯도 두지 않는다.
 - Linux의 창은 smithay-client-toolkit으로 Wayland를 직접 쓴다. winit으로 합치면 Wayland 이벤트의 시각, 핀치, primary selection, text-input-v3를 잃는다.
 - macOS와 Windows의 창도 winit을 쓰지 않는다. 입력기를 직접 다뤄야 하기 때문이다([macOS](design/macos.md), [Windows](design/windows.md)).

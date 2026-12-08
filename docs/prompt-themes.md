@@ -2,7 +2,7 @@
 
 [← 설계](design.md) · [셸 연동](design/shell-integration.md)
 
-`subline-terminal prompt`가 bash의 PS1을 그리는 테마의 형식. 테마 하나가 TOML 파일 하나다: 터미널이 가진 것은 `crates/terminal/themes/NAME.toml`(`prompt.rs`의 `THEMES`에 넣는다), 자기 것은 설정 파일 옆 `themes/NAME.toml`. 설정 `prompt.theme = "NAME"`(설정 페이지에서 ←→).
+`subline-terminal prompt`가 bash의 PS1을 그리는 테마의 형식. 테마 하나가 TOML 파일 하나다: 터미널이 가진 것은 `crates/core/themes/NAME.toml`(`prompt.rs`의 `THEMES`에 넣는다), 자기 것은 설정 파일 옆 `themes/NAME.toml`. 설정 `prompt.theme = "NAME"`(설정 페이지에서 ←→).
 
 ## 형식
 

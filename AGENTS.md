@@ -15,23 +15,32 @@
 | --- | --- | --- |
 | `crates/proto` | — | 데몬과 클라이언트가 주고받는 것. 메시지(`msg.rs`)와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지(`compat.rs`), 프레임(길이를 앞에 붙인 postcard), 소켓 경로와 데몬에 붙기·띄우기·핫 리스타트 요청(`daemon.rs`), 띄우는 프로그램의 환경과 명령 줄(`process.rs`), 셸 연동 스크립트(`integration.rs`), 배치의 형식(`layout.rs`), 그림 칸의 표시(`image.rs`) |
 | `crates/daemon` | `subline-terminald` | 세션을 소유한다. PTY(`pty.rs`, Windows는 `pty_windows.rs`), PTY를 읽어 `alacritty_terminal::Term`에 넣는 루프(`event_loop.rs`), 세션(`session.rs`)과 셸 띄우기(`shell.rs`), 클라이언트의 요청과 세션의 이벤트(`daemon/`, `server.rs`), 화면 자르기(`screen.rs`), 해석기가 버리는 것을 출력에서 알아보기(`notes.rs`: 알림·상태·프롬프트, `asks.rs`: 질의의 답, `pictures.rs`: 그림), 줄을 글로 읽기(`lines.rs`: 프롬프트·명령 이력·마지막 줄들), 바이트로 붙은 클라이언트(`bytes.rs`), 닫힌 창의 배치(`layouts.rs`), 핫 리스타트(`upgrade/`: 넘기는 상태의 형식과 exec, `dump.rs`: 터미널을 다시 그리는 바이트) |
-| `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 창과 CLI. 아래 표 |
+| `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
+| `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 바이너리. `main.rs`는 명령 줄을 읽어 넘기기만 한다. 창을 열지 않는 명령은 `cli/`, 플랫폼마다의 창은 `platform/`. 아래 표 |
 | `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치 |
 
-`crates/terminal`은 창에 의존하지 않는 core와 플랫폼마다의 창으로 나뉜다.
+`crates/core`: 입력을 받아 상태를 바꾸고, 창이 할 일을 `Effect`로, 그릴 것을 프레임으로 내놓는다.
 
-| 자리 | 맡는 일 |
+| 맡는 일 | 자리 |
 | --- | --- |
-| `view/` | core. 입력을 받아 상태를 바꾸고 창이 할 일을 `Effect`로 내놓는다. pane(`pane.rs`, `split.rs`, `drag.rs`, `resize.rs`), 데몬과의 연결(`link.rs`, `session.rs`), 사이드바, 키·포인터·손가락, 스크롤, 덮는 패널, probe, core 테스트(`tests.rs`) |
-| `panes.rs` | pane의 배치: 배치 방식과 트리, 사각형 셈. `view/`를 모른다 |
-| `scene.rs` | 프레임을 정점으로 내놓는다. 창은 이것을 그리기만 한다 |
-| `linux/` | Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율 |
-| `macos/` | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 |
-| `windows/` | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 |
-| 글자와 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `schemes.rs`, `tui.rs` |
-| 입력 | `keys.rs`(프로그램에 보내는 키), `bindings.rs`(터미널의 동작과 기본 키), `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
-| 화면 | `picker.rs`(세션 목록), `settings.rs`, `help.rs`, `commands.rs`(command palette), `menu.rs`, `lang.rs`(화면의 말) |
-| CLI | `main.rs`, `status.rs`(`ls --json`, `status`, `peers`, `wait`, `say`, `hook claude`), `beside.rs`, `here.rs`(`attach --here`), `tmux.rs`(tmux 호환), `prompt.rs`(내장 프롬프트), `config.rs` |
+| 창 하나의 상태(`View`): pane, 데몬과의 연결, 사이드바, 키·포인터·손가락, 스크롤, 덮는 패널, probe가 읽는 값, core 테스트 | `view/` |
+| pane의 배치: 배치 방식과 트리, 사각형 셈. `view/`를 모른다 | `panes.rs` |
+| 프레임을 정점으로 내놓기 | `scene.rs` |
+| 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`colors/`), 터미널의 화면을 칸에 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
+| 입력: 프로그램에 보내는 키, 터미널의 동작과 기본 키, 마우스 보고, 스크롤 물리와 스크롤바, 선택, hints, 링크와 여는 프로그램, 찾기 | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
+| 터미널의 화면: 세션 목록, 설정, 도움말, command palette, 메뉴, 화면의 말 | `picker.rs`, `settings.rs`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang.rs` |
+| 설정 파일과 스키마 | `config.rs` |
+| 창과 CLI가 함께 쓰는 규칙: 세션의 상태를 짐작하기, 창이 무엇으로 열리는지와 그 명령 줄, git 작업 트리, 내장 프롬프트와 그 테마(`themes/`) | `activity.rs`, `start.rs`, `worktree.rs`, `prompt.rs` |
+
+`crates/terminal`:
+
+| 맡는 일 | 자리 |
+| --- | --- |
+| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기 | `cli/` |
+| Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율 | `platform/linux/` |
+| AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
+| Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |
+| CLI 테스트와 창 테스트, 창 테스트의 하네스 | `tests/` |
 
 표는 맡는 일을 기준으로 적는다. 구조를 바꾸면 이 표도 고친다.
 
@@ -45,7 +54,9 @@
 ## 빌드와 테스트
 
 - 빌드는 `cargo build`, 테스트는 `cargo test`다. NixOS에서는 `nix develop -c cargo test`다.
-- 경고는 0으로 둔다. 플랫폼 하나에서만 쓰는 core의 항목은 그 항목에 `#[cfg_attr(…, allow(dead_code))]`를 단다. 크레이트 전체에 허용하지 않는다.
+- 경고는 0으로 둔다. `allow(dead_code)`를 달지 않는다.
+- `crates/core`의 `pub`은 바이너리가 쓰는 것만이다. `python3 tools/core-surface.py`가 `crates/terminal`이 쓰지 않는 `pub` 항목을 찾아 실패한다. core 안에서만 쓰는 것은 `pub(crate)`나 그보다 좁게 둔다.
+- core는 창 시스템과 OS의 크레이트에 의존하지 않는다. 그런 것이 필요한 일은 `Effect`로 창에 시킨다.
 - 테스트는 시간이 아니라 상태를 기다린다. 기대한 값이 될 때까지 짧게 되풀이해 묻고(10초를 넘으면 실패) 고정 시간을 자지 않는다. 환경이 없어 건너뛰는 테스트는 건너뛴다고 찍는다.
 - 쓰고 있는 데몬과 세션을 건드리지 않는다. 테스트와 도구는 전용 소켓(`SUBLINE_TERMINAL_SOCKET`)의 데몬을 쓴다.
 - 바꾼 것에 따라 돌리는 것(자세한 것은 [테스트](docs/testing.md)):
@@ -53,8 +64,9 @@
   | 바꾼 것 | 돌릴 것 |
   | --- | --- |
   | 무엇이든 | `cargo test`, `cargo fmt --check`, [clippy](docs/testing.md#clippy) |
-  | 플랫폼이 함께 쓰는 코드(`view/`, `scene.rs`, `proto`, `daemon`) | [`tools/clippy.sh`](docs/testing.md#clippy)로 세 타깃 모두 |
-  | Linux의 창(`linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돈다) |
+  | `crates/core`의 `pub` | `python3 tools/core-surface.py` |
+  | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`) | [`tools/clippy.sh`](docs/testing.md#clippy)로 세 타깃 모두 |
+  | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돈다) |
   | macOS·Windows의 창 | [probe 창](docs/testing.md#probe)에서 `png PATH`로 그림을 받아 본다 |
   | 프로토콜, 핫 리스타트의 덤프 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.md#이전-버전에서-핫-리스타트) |
   | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.md#스크린샷)로 스크린샷 |

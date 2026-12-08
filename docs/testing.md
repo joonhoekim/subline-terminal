@@ -8,10 +8,10 @@
 
 | 층 | 무엇으로 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
-| 단위 | `cargo test`, 모듈의 `#[cfg(test)]` | Linux, macOS, Windows | 창과 데몬 없이 되는 계산: 키의 바이트, 배치의 트리, 설정 읽기, 링크 찾기, tmux 명령 읽기 |
+| 단위 | `cargo test`, 모듈의 `#[cfg(test)]`. core의 것만 돌리려면 `cargo test -p subline-terminal-core` | Linux, macOS, Windows | 창과 데몬 없이 되는 계산: 키의 바이트, 배치의 트리, 설정 읽기, 링크 찾기, tmux 명령 읽기 |
 | 데몬 | `cargo test -p subline-terminald`(`crates/daemon/tests/sessions.rs`) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다 |
 | CLI | `cargo test -p subline-terminal --test cli` | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
-| core | `cargo test -p subline-terminal`의 `view/tests.rs` | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
+| core | `cargo test -p subline-terminal-core`(`crates/core`의 `view/tests.rs`) | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
 | 창 | `cargo test -p subline-terminal --test window` | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다([창 테스트](#창-테스트)) |
 | probe 창 | `$SUBLINE_TERMINAL_PROBE`를 준 창 | macOS, Windows | 창을 뒤에 띄워 상태를 읽고 그림을 받는다([probe](#probe)) |
 
@@ -24,6 +24,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | 바꾼 것 | 돌릴 것 |
 | --- | --- |
 | 무엇이든 | `cargo test`, `cargo fmt --check`, [clippy](#clippy) |
+| `crates/core`의 `pub` | `python3 tools/core-surface.py`: `crates/terminal`이 쓰지 않는 `pub` 항목이 있으면 실패한다 |
 | 플랫폼이 함께 쓰는 코드 | [`tools/clippy.sh`](#clippy)로 세 타깃 모두 |
 | Linux의 창, 창에서 보이는 동작 | [창 테스트](#창-테스트) |
 | macOS·Windows의 창 | [probe](#probe) 창의 상태와 그림 |
