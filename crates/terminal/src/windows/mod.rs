@@ -65,9 +65,22 @@ const BLINK: usize = 2;
 /// Timers from here on are the view's holds.
 const HOLDS: usize = 16;
 
+/// The system's cursor for a shape: the text's one over the window as usual.
+fn cursor(shape: view::PointerShape) -> HCURSOR {
+    let name = match shape {
+        view::PointerShape::Usual => IDC_IBEAM,
+        view::PointerShape::Columns => IDC_SIZEWE,
+        view::PointerShape::Rows => IDC_SIZENS,
+    };
+    // Safety: a system cursor, by its name.
+    unsafe { LoadCursorW(std::ptr::null_mut(), name) }
+}
+
 struct App {
     hwnd: HWND,
     view: View,
+    /// The pointer's shape over the client area.
+    pointer: view::PointerShape,
     renderer: Renderer,
     ime: ime::Ime,
     /// The output's scale, as the view has it.
@@ -216,6 +229,11 @@ impl App {
             // The swap chain follows the client area (WM_SIZE); the view draws into its part.
             Effect::Resized => {}
             Effect::Menu => {}
+            Effect::Pointer(shape) => {
+                self.pointer = shape;
+                // Safety: one of the system's cursors.
+                unsafe { SetCursor(cursor(shape)) };
+            }
             Effect::Hold { id, hold, after } => {
                 let timer = HOLDS + self.next_hold;
                 self.next_hold = (self.next_hold + 1) % 1024;
@@ -703,6 +721,12 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
             Some(0)
         }
         WM_ERASEBKGND => Some(1),
+        // Windows sets the class's cursor at every move over the client area.
+        WM_SETCURSOR if (lparam & 0xffff) as u32 == HTCLIENT => with_app(|app| {
+            // Safety: one of the system's cursors.
+            unsafe { SetCursor(cursor(app.pointer)) };
+        })
+        .map(|()| 1),
         WM_PAINT => {
             // Safety: the window is this one's.
             unsafe { ValidateRect(hwnd, std::ptr::null()) };
@@ -894,6 +918,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let (notices, received) = mpsc::channel();
     let (asked, probes) = mpsc::channel();
     let mut app = App {
+        pointer: view::PointerShape::Usual,
         hwnd,
         view,
         renderer,

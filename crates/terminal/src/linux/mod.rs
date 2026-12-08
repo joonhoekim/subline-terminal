@@ -162,6 +162,8 @@ impl App {
                 }
             }
             Effect::Menu => {}
+            // TODO: the pointer's shape (wp_cursor_shape_v1); the compositor's own is shown.
+            Effect::Pointer(_) => {}
             Effect::Resized => {
                 let (w, h) = self.view.buffer_size();
                 if let Some((gpu, _)) = &self.gpu {

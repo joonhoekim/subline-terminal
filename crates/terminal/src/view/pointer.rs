@@ -363,6 +363,28 @@ impl View {
             Pointer::Release(b) => self.release(b, position),
             Pointer::Axis { horizontal, vertical, discrete } => self.wheel(position, horizontal, vertical, discrete),
         }
+        self.shape_pointer(position, kind);
+    }
+
+    /// The pointer looks like what a press there would drag: a border between panes or the
+    /// list's edge, under it or held.
+    fn shape_pointer(&mut self, position: (f64, f64), kind: Pointer) {
+        let along = |line: panes::Rect| if line.w <= line.h { PointerShape::Columns } else { PointerShape::Rows };
+        let shape = match &self.grab {
+            Some(Grab::Edge) => PointerShape::Columns,
+            Some(Grab::Border { node, after, .. }) => {
+                let borders = self.arranged().borders;
+                borders.iter().find(|b| b.node == *node && b.after == *after).map_or(self.pointer_shape, |b| along(b.line))
+            }
+            Some(_) => PointerShape::Usual,
+            None if matches!(kind, Pointer::Leave) => PointerShape::Usual,
+            None if self.picker.is_none() && self.edge_at(position, 0) => PointerShape::Columns,
+            None => self.border_at(position, false).map_or(PointerShape::Usual, |b| along(b.line)),
+        };
+        if shape != self.pointer_shape {
+            self.pointer_shape = shape;
+            self.shared.out.push(Effect::Pointer(shape));
+        }
     }
 
     /// The pointer moved: what it holds follows it, else the program under it hears of it when

@@ -7,7 +7,7 @@
 | 무엇 | 지금 |
 | --- | --- |
 | macOS의 상단바를 제목줄에 합치기 | 시스템 제목줄 아래에 상단바가 한 줄 더 있다 |
-| pane의 경계 위에서 크기 바꾸기 포인터 | 세 플랫폼의 창에 포인터 모양을 바꾸는 코드가 없다(OSC 22도 같은 일이다) |
+| Linux의 창에서 크기 바꾸기 포인터 | core가 알리는 모양(`Effect::Pointer`)을 Linux의 창이 쓰지 않는다(wp_cursor_shape_v1). macOS와 Windows는 바꾼다. 프로그램이 정하는 포인터 모양(OSC 22)은 어디에도 없다 |
 | Windows의 `attach --here` | "not here on Windows yet"으로 끝난다 |
 | 꺼 둔 창 테스트 7개(`tests/window.rs`의 `#[ignore]`) | 창 위를 덮던 목록에 맞춘 테스트다. probe의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다(태블릿) |
 | 비밀번호 입력 감지 | 없다 |
@@ -70,6 +70,7 @@ subline-terminal 안에서 다른 프로그램(브라우저 등)을 띄우고 �
 | 설정의 키 항목에서 Enter 뒤 Cmd+N | 새 창이 뜨지 않고 키가 적힌다. 메뉴의 키 표시가 따라 바뀐다 |
 | Cmd+Q, Cmd+H, Cmd+M, 도움말 메뉴의 검색 칸 | 종료, 가리기, 최소화, 메뉴 항목을 찾아 가리킨다 |
 | Cmd+Shift+/ | 시스템의 도움말 메뉴가 아니라 터미널의 도움말이 뜬다 |
+| pane의 경계와 사이드바의 오른쪽 변에 마우스 올리기, 끌기 | 좌우·상하 크기 바꾸기 포인터가 되고, 벗어나면 화살표로 돌아온다 |
 | ⌘D·⌘⇧D(나누기), ⌘W(pane 닫기), ⌘⇧Enter(한 pane만 보기) | 그 동작을 하고 프로그램에는 가지 않는다 |
 | 창 둘을 나눈 채 Cmd+Q 뒤 다시 열기 | 두 창이 배치 그대로 열린다 |
 | 사이드바의 세션을 Shift+누름, Cmd+누름, Ctrl+누름 | 구간, 하나씩, 메뉴 |
@@ -79,6 +80,7 @@ subline-terminal 안에서 다른 프로그램(브라우저 등)을 띄우고 �
 
 | 할 일 | 기대 결과 |
 | --- | --- |
+| pane의 경계와 사이드바의 오른쪽 변에 마우스 올리기, 끌기 | 좌우·상하 크기 바꾸기 포인터가 되고, 벗어나면 글자 포인터(I)로 돌아온다 |
 | `fastfetch --logo-type kitty-direct`나 `chafa -f kitty 그림`(Git Bash) | 그림이 칸에 맞게 보이고 스크롤하면 따라 움직인다(Direct3D의 그림 그리기는 clippy로만 검사했다) |
 | PowerShell 세션을 `split`, `split-down`으로 나누고 pane마다 치기, 경계 끌기 | pane마다 PowerShell이 제 크기로 다시 그려지고, 키는 포커스된 pane에 간다 |
 

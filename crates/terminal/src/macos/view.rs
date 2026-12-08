@@ -11,7 +11,7 @@ use objc2::{
     runtime::{AnyObject, Sel},
     sel,
 };
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView};
+use objc2_app_kit::{NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView};
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObjectProtocol, NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSUInteger,
 };
@@ -51,6 +51,8 @@ pub struct Ivars {
     again: Option<u32>,
     /// Where the finger that two on a trackpad stand for is, while they move the page.
     drag: Option<(f64, f64)>,
+    /// The pointer's shape over the view.
+    pointer: core::PointerShape,
 }
 
 define_class!(
@@ -105,6 +107,18 @@ define_class!(
                 app.view.set_scale(scale);
                 app.layer_size();
             });
+        }
+
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            // The cursors that replace these two are macOS 15's; the app runs on 13.
+            #[allow(deprecated)]
+            let cursor = match self.ivars().borrow().pointer {
+                core::PointerShape::Usual => NSCursor::arrowCursor(),
+                core::PointerShape::Columns => NSCursor::resizeLeftRightCursor(),
+                core::PointerShape::Rows => NSCursor::resizeUpDownCursor(),
+            };
+            self.addCursorRect_cursor(self.bounds(), &cursor);
         }
 
         #[unsafe(method(updateTrackingAreas))]
@@ -372,6 +386,14 @@ impl TermView {
     /// Where the cursor is, for the input method's candidates.
     pub fn set_cursor(&self, rect: (i32, i32, i32, i32)) {
         self.ivars().borrow_mut().cursor = rect;
+    }
+
+    /// The pointer's shape over the view from now on.
+    pub fn set_pointer(&self, shape: core::PointerShape) {
+        self.ivars().borrow_mut().pointer = shape;
+        if let Some(window) = self.window() {
+            window.invalidateCursorRectsForView(self);
+        }
     }
 
     /// The input method drops what it composes, the view having taken it as typed.

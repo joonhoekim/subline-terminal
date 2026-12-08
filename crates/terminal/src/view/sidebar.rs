@@ -65,12 +65,17 @@ impl View {
         }
     }
 
-    /// A press on the list's right edge, or `slop` columns from it, takes it to drag.
-    pub(super) fn edge_press(&mut self, (x, y): (f64, f64), slop: usize) -> bool {
+    /// Whether the point is on the list's right edge, or `slop` columns from it.
+    pub(super) fn edge_at(&self, (x, y): (f64, f64), slop: usize) -> bool {
         let cols = self.side_cols();
         let row = (y * self.shared.scale - self.side_origin().1 as f64) / self.shared.fonts.cell_height as f64;
         let col = self.side_col(x);
-        let on = cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop;
+        cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop
+    }
+
+    /// A press on the list's right edge, or `slop` columns from it, takes it to drag.
+    pub(super) fn edge_press(&mut self, at: (f64, f64), slop: usize) -> bool {
+        let on = self.edge_at(at, slop);
         if on {
             self.grab = Some(Grab::Edge);
         } else if self.grab == Some(Grab::Edge) {

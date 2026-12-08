@@ -152,6 +152,8 @@ pub enum Effect {
     Resized,
     /// The keys or the language changed: a menu bar the platform keeps says them anew.
     Menu,
+    /// The pointer's shape over the window from now on.
+    Pointer(PointerShape),
     /// `View::hold_elapsed(id, hold)` after this long: a finger resting, the pointer on a topbar
     /// button, or the keys sizing the panes resting.
     Hold {
@@ -159,6 +161,16 @@ pub enum Effect {
         hold: u64,
         after: Duration,
     },
+}
+
+/// What the pointer looks like: the platform's usual one, or one that says a press here drags
+/// a line across (between columns) or up and down (between rows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PointerShape {
+    #[default]
+    Usual,
+    Columns,
+    Rows,
 }
 
 /// The pointer's input at a point.
@@ -331,6 +343,7 @@ pub struct View {
     /// The text is in a family being tried from the settings' list, not the settings' own.
     font_previewed: bool,
     pointer_at: (f64, f64),
+    pointer_shape: PointerShape,
     /// When and where the last click was, and how many came in a row there.
     last_click: Option<(std::time::Instant, selection::Point, u8)>,
     /// The command palette, while it is up.
@@ -436,6 +449,7 @@ impl View {
             menu_press: None,
             font_previewed: false,
             pointer_at: (0.0, 0.0),
+            pointer_shape: PointerShape::Usual,
             last_click: None,
             commands: None,
             picker: None,

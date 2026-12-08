@@ -257,6 +257,7 @@ impl App {
             Effect::ForgetGlyphs => w.renderer.forget_glyphs(),
             Effect::Resized => w.layer_size(),
             Effect::Menu => menu::build(self.mtm, w.view.keymap()),
+            Effect::Pointer(shape) => w.content.set_pointer(shape),
             Effect::Hold { id: finger, hold, after: delay } => after(delay, move |app| {
                 if let Some(w) = app.windows.get_mut(&id) {
                     w.view.hold_elapsed(finger, hold);
