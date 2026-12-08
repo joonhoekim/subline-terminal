@@ -30,6 +30,7 @@ A personal, experimental project. The settings format, the commands and the prot
 - [Install](docs/install.md): NixOS, Linux, macOS and Windows
 - [Guide](docs/guide.md): the commands, the keys, the settings
 - [Design](docs/design.md): the principles and a map of the design documents
+- [Architecture](docs/architecture.md): the crates and which depends on which, the daemon's and the window's models, where to start reading for a change
 - [Testing](docs/testing.md): what to check a change with
 - [AGENTS.md](AGENTS.md): rules for agents working in this repository
 

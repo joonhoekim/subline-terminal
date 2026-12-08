@@ -30,6 +30,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다. 세션이 
 - [설치](docs/install.md): NixOS, Linux, macOS, Windows
 - [사용 안내](docs/guide.md): 명령, 키, 설정
 - [설계](docs/design.md): 원칙과 설계 문서의 지도
+- [코드 구조](docs/architecture.md): 크레이트와 의존 방향, 데몬과 창의 모델, 바꾸려는 것마다 어디서 읽기 시작하는지
 - [테스트](docs/testing.md): 바꾼 것을 무엇으로 확인하는지
 - [AGENTS.md](AGENTS.md): 이 레포에서 일하는 에이전트를 위한 규칙
 
