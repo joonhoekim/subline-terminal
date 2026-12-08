@@ -85,6 +85,15 @@ fn group_name(id: &str) -> &'static str {
     }
 }
 
+/// What an entry is called in the screens' language: a setting's name, or what a key's action
+/// does. Empty for one without (a screen's own key).
+fn label(key: &str) -> &'static str {
+    match key.strip_prefix("keys.") {
+        Some(name) => bindings::ACTIONS.iter().find(|(_, n, ..)| *n == name).map_or("", |(action, ..)| (t().action)(*action)),
+        None => (t().setting)(key),
+    }
+}
+
 fn entries() -> Vec<Entry> {
     let mut out = Vec::new();
     for k in config::KNOBS {
@@ -418,7 +427,8 @@ impl Settings {
             .enumerate()
             .filter_map(|(i, e)| {
                 let key = fuzzy(&q, &e.key).map(|(s, _)| s + 10);
-                key.max(fuzzy(&q, &e.about).map(|(s, _)| s)).map(|s| (s, i))
+                let name = fuzzy(&q, label(&e.key)).map(|(s, _)| s + 5);
+                key.max(name).max(fuzzy(&q, &e.about).map(|(s, _)| s)).map(|s| (s, i))
             })
             .collect();
         if !q.is_empty() {
@@ -1143,9 +1153,19 @@ impl Settings {
                 c.put(r, 1..end, "▌", ACCENT, bg, 0);
             }
             c.hit(r, 1..end, H::from(Hit::Entry(k)));
+            // Its name in the screens' language, then its key in the file, dim, while it fits.
             let name = |c: &mut Canvas<H>, vcol: usize| {
                 let (fg, bold) = if chosen { (ACCENT, flags::BOLD) } else { (Color::Foreground, 0) };
-                c.put(r, 3..vcol.saturating_sub(1), &fit(&e.key, vcol.saturating_sub(5)), fg, bg, bold);
+                let end = vcol.saturating_sub(1);
+                let called = label(&e.key);
+                if called.is_empty() {
+                    c.put(r, 3..end, &fit(&e.key, end.saturating_sub(4)), fg, bg, bold);
+                    return;
+                }
+                let col = c.put(r, 3..end, &fit(called, end.saturating_sub(4)), fg, bg, bold);
+                if col + 2 + width(&e.key) < end {
+                    c.put(r, col + 2..end, &e.key, DIM, bg, 0);
+                }
             };
             // The colour being typed shows as it is typed.
             let typed = self.editing.as_deref().filter(|_| chosen).and_then(hex);
@@ -1184,7 +1204,12 @@ impl Settings {
     fn draw_chosen<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, (x, end): (usize, usize), e: &Entry) {
         let mut r = top;
         let key = self.target(e);
-        c.put(r, x..end, &fit(&key, end - x), ACCENT, Color::Background, flags::BOLD);
+        let called = label(&e.key);
+        if !called.is_empty() {
+            c.put(r, x..end, &fit(called, end - x), ACCENT, Color::Background, flags::BOLD);
+            r += 1;
+        }
+        c.put(r, x..end, &fit(&key, end - x), if called.is_empty() { ACCENT } else { DIM }, Color::Background, if called.is_empty() { flags::BOLD } else { 0 });
         r += 1;
         // A palette's line tells of the colour chosen on it.
         let about = match e.kind {
@@ -1919,6 +1944,24 @@ mod tests {
         typing(&mut s, "ja");
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
         assert!(std::fs::read_to_string(&path).unwrap().contains("language = \"ja\""));
+    }
+
+    #[test]
+    fn every_setting_has_a_name_in_each_language_and_is_found_by_it() {
+        let (mut s, _) = page("");
+        for lang in [crate::lang::Lang::En, crate::lang::Lang::Ja, crate::lang::Lang::Ko] {
+            crate::lang::set(lang);
+            for e in s.entries.iter().filter(|e| !e.key.starts_with("keys.")) {
+                assert!(!label(&e.key).is_empty(), "{} in {lang:?}", e.key);
+            }
+        }
+        assert_eq!((label("keys.copy"), label("keys.settings-off")), (t().copy, ""), "a key by what it does");
+        typing(&mut s, "줄 높이");
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("line_height"));
+        let mut c = Canvas::<Hit>::new(110, 20);
+        s.draw(&mut c, 3);
+        let rows: Vec<String> = c.cells.chunks(110).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
+        assert!(rows[3].contains("▌ 줄 높이  line_height"), "the name, then the key: {:?}", rows[3]);
     }
 
     #[test]
