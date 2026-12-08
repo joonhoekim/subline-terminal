@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use crate::bindings::Action;
+use crate::{bindings::Action, config::choice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lang {
@@ -17,13 +17,25 @@ thread_local! {
     static NOW: Cell<Lang> = const { Cell::new(Lang::Ko) };
 }
 
-/// `language` as the settings have it: a language, or auto (the environment's).
-pub(crate) fn resolve(setting: &str) -> Lang {
+choice! {
+    /// The settings' `language`: one the screens speak, or the environment's.
+    pub(crate) enum Choice {
+        /// As `LC_ALL`, `LC_MESSAGES`, `LANG` say, the first of them set.
+        #[default]
+        Auto = "auto",
+        Ko = "ko",
+        En = "en",
+        Ja = "ja",
+    }
+}
+
+/// The language the screens speak with the settings' `language` as it is.
+pub(crate) fn resolve(setting: Choice) -> Lang {
     match setting {
-        "ko" => Lang::Ko,
-        "en" => Lang::En,
-        "ja" => Lang::Ja,
-        _ => from_env(["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).as_deref()),
+        Choice::Ko => Lang::Ko,
+        Choice::En => Lang::En,
+        Choice::Ja => Lang::Ja,
+        Choice::Auto => from_env(["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).as_deref()),
     }
 }
 
@@ -247,9 +259,9 @@ pub struct Words {
 }
 
 /// A value of `language` in the settings' list: what it is, and words of the screens in it.
-pub(crate) fn card(value: &str) -> (String, Vec<String>) {
+pub(crate) fn card(value: Choice) -> (String, Vec<String>) {
     let (name, words) = match (value, resolve(value)) {
-        ("auto", lang) => (format!("{} → {}", t().auto_lang, native(lang)), words(lang)),
+        (Choice::Auto, lang) => (format!("{} → {}", t().auto_lang, native(lang)), words(lang)),
         (_, lang) => (native(lang).to_owned(), words(lang)),
     };
     let sample = format!("{} · {} · {} · {} · {}", words.tab_sessions.trim(), words.tab_settings.trim(), words.copy, words.paste, words.new_window);
@@ -1132,7 +1144,7 @@ mod tests {
         assert_eq!(from_env(Some("en_US.UTF-8")), Lang::En);
         assert_eq!(from_env(Some("C")), Lang::En);
         assert_eq!(from_env(None), Lang::En);
-        assert_eq!(resolve("ja"), Lang::Ja);
+        assert_eq!(resolve(Choice::Ja), Lang::Ja);
         set(Lang::En);
         assert_eq!(t().copy, "Copy");
         set(Lang::Ko);

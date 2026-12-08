@@ -24,7 +24,7 @@ use toml::Value;
 
 use crate::{
     bindings::{self, Combo, Keymap},
-    hints,
+    hints, lang,
     palette::{Palette, Rgb},
     panes::Mode,
     start::StartOn,
@@ -117,7 +117,6 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
     Knob { key, about, kind, default, unit }
 }
 
-pub(crate) const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
 /// `panes::Mode`'s names.
 pub(crate) const LAYOUTS: &[&str] = &["master-stack", "bsp"];
 
@@ -208,7 +207,7 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
     knob(
         "language",
-        Kind::Choice(LANGUAGES),
+        Kind::Choice(lang::Choice::NAMES),
         "\"auto\"",
         "",
         "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)",
@@ -315,7 +314,7 @@ pub struct Config {
     pub(crate) wrap: bool,
     pub prompt_theme: String,
     pub(crate) color_theme: String,
-    pub(crate) language: String,
+    pub(crate) language: lang::Choice,
     pub(crate) start: StartOn,
     pub(crate) paste_confirm: PasteConfirm,
     pub(crate) hint_style: hints::Style,
@@ -360,7 +359,7 @@ impl Default for Config {
             wrap: true,
             prompt_theme: "shell".into(),
             color_theme: crate::color_themes::DEFAULT.into(),
-            language: "auto".into(),
+            language: lang::Choice::Auto,
             start: StartOn::Recent,
             paste_confirm: PasteConfirm::Unbracketed,
             hint_style: hints::Style::Box,
@@ -458,7 +457,7 @@ impl Config {
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", path().display());
         }
-        crate::lang::set(crate::lang::resolve(&config.language));
+        lang::set(lang::resolve(config.language));
         let start = start.with_setting(config.start);
         (config, start)
     }
@@ -575,7 +574,7 @@ impl Config {
                     return Err(format!("{s:?} is not one of {}", choices.join(", ")));
                 }
                 match knob.key {
-                    "language" => self.language = s.clone(),
+                    "language" => self.language = lang::Choice::named(s).expect("one of its names"),
                     "start" => self.start = StartOn::named(s).expect("one of its names"),
                     "paste.confirm" => self.paste_confirm = PasteConfirm::named(s).expect("one of its names"),
                     "hints.style" => self.hint_style = hints::Style::named(s).expect("one of its names"),

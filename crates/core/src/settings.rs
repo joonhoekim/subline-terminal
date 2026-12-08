@@ -20,7 +20,7 @@ use crate::{
     color_themes::{self, Scheme},
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
-    lang::t,
+    lang::{self, t},
     start::StartOn,
     tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, more_marks, scrollbar, width, wrap},
 };
@@ -379,7 +379,7 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
     if let Kind::Choice(choices) = what {
         // The languages' list shows each in its own words.
         return match choices {
-            _ if choices == config::LANGUAGES => crate::lang::card(name),
+            _ if choices == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
             _ if choices == StartOn::NAMES => (if name == StartOn::New.name() { t().start_new } else { t().start_recent }.to_owned(), Vec::new()),
             _ => (String::new(), Vec::new()),
         };

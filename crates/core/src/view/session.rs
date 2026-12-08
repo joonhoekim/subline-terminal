@@ -438,7 +438,7 @@ impl View {
         }
         self.shared.fonts.line = config.line_height;
         self.shared.palette = config.palette.clone();
-        lang::set(lang::resolve(&config.language));
+        lang::set(lang::resolve(config.language));
         if shell {
             config.for_sessions();
             self.send_env();
