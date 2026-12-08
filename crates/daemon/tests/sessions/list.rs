@@ -1,0 +1,181 @@
+//! The list of sessions and what it tells of each: its title, progress, status, last lines,
+//! folder and program in front, and its place among the others.
+
+#[cfg(unix)]
+use std::process::Command;
+
+use subline_terminal_proto::{self as proto, Notice, Request};
+
+use super::helpers::*;
+
+#[cfg(unix)]
+#[test]
+fn a_spinner_turning_in_a_title_does_not_send_the_list_again() {
+    let daemon = Daemon::start("title-spinner");
+    let fifo = daemon.dir.join("never");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let mut a = attached(&daemon, "s");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    // The shell waits by itself: a sleep would be another program in front each time, and the
+    // list goes again for that.
+    let wait = "read -t 0.02 -u 3";
+    let spin = format!(
+        "exec 3<>{}; for i in 1 2 3 4 5 6 7 8 9 10; do printf '\\033]2;\\342\\227\\220 work\\007'; {wait}; printf '\\033]2;\\342\\227\\221 work\\007'; {wait}; done; printf '\\033]2;over\\007'\n",
+        fifo.display()
+    );
+    a.send(Request::Input(spin.into_bytes()));
+    let mut lists = 0;
+    watcher.until("the last title", |n| match n {
+        Notice::Sessions(list) => {
+            lists += usize::from(list[0].title == "work");
+            (list[0].title == "over").then_some(())
+        }
+        _ => None,
+    });
+    assert!(lists < 8, "{lists} lists for one title");
+}
+
+#[test]
+fn a_programs_progress_is_in_the_list_while_it_says() {
+    let daemon = Daemon::start("progress");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let mut a = attached(&daemon, "a");
+    a.send(Request::Input(printf(&daemon, "\\e]9;4;1;40\\a")));
+    let at = proto::Progress { kind: proto::ProgressKind::Normal, percent: 40 };
+    watcher.until("the progress", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.progress == Some(at))).then_some(()));
+    a.send(Request::Input(printf(&daemon, "\\e]9;4;0\\a")));
+    watcher.until("taken away", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.progress.is_none())).then_some(()));
+}
+
+#[test]
+fn what_a_program_says_it_is_doing_is_the_sessions_status() {
+    let daemon = Daemon::start("said");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let mut a = attached(&daemon, "a");
+    let mut says = |a: &mut Client, body: &str, state: Option<proto::Activity>, note: &str| {
+        a.send(Request::Input(printf(&daemon, &format!("\\e]7501;{body}\\a"))));
+        watcher.until(body, |n| match n {
+            Notice::Sessions(s) => {
+                s.iter().find(|s| s.name == "a").filter(|s| s.status.as_ref().map(|st| (st.state, st.note.as_str())) == state.map(|st| (st, note))).map(|_| ())
+            }
+            _ => None,
+        });
+    };
+    says(&mut a, "state=working:msg=YnVpbGRpbmc", Some(proto::Activity::Busy), "building");
+    says(&mut a, "state=blocked:kind=permission", Some(proto::Activity::Waiting), "permission");
+    says(&mut a, "state=clear", None, "");
+    // Finished is told until the session is used again: the typing that says the next thing is that use.
+    a.send(Request::Input(printf(&daemon, "\\e]7501;state=done\\a")));
+    let mut b = daemon.client();
+    b.send(Request::Subscribe);
+    b.until("done", |n| {
+        matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.status.as_ref().is_some_and(|st| st.state == proto::Activity::Done))).then_some(())
+    });
+    // Another that says idle (a hook as the turn ends) does not take that away.
+    let mut c = daemon.client();
+    let id = c.sessions()[0].id;
+    c.send(Request::SetStatus { id, status: Some((proto::Activity::Idle, String::new())) });
+    assert_eq!(c.sessions()[0].status.as_ref().map(|st| st.state), Some(proto::Activity::Done));
+    a.send(Request::Input(b" ".to_vec()));
+    b.until("seen", |n| {
+        matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.status.as_ref().is_some_and(|st| st.state == proto::Activity::Idle))).then_some(())
+    });
+}
+
+#[test]
+fn the_list_has_a_sessions_last_lines_and_what_its_program_says_they_are() {
+    let daemon = Daemon::start("tail");
+    let mut a = attached(&daemon, "a");
+    let mut b = daemon.client();
+    b.send(Request::Subscribe);
+    a.send(Request::Input(printf(&daemon, "one\\ntwo\\n")));
+    // Told to the subscribers though nothing else about the session changed.
+    let shown = |n: &Notice| matches!(n, Notice::Sessions(s) if s[0].tail.iter().any(|l| l == "two")).then_some(());
+    b.until("the end of its output", shown);
+    let mut c = daemon.client();
+    let id = c.sessions()[0].id;
+    c.send(Request::Say { id, lines: (1..=6).map(|n| format!("said {n}")).collect() });
+    assert_eq!(c.sessions()[0].tail, ["said 3", "said 4", "said 5", "said 6"], "the last of what its program says");
+    c.send(Request::Say { id, lines: Vec::new() });
+    assert!(c.sessions()[0].tail.iter().any(|l| l == "two"), "its screen's again");
+    c.send(Request::Say { id: id + 100, lines: vec!["x".into()] });
+    c.until("refused", |n| matches!(n, Notice::Error(_)).then_some(()));
+}
+
+#[test]
+fn a_session_moves_in_the_list_and_stays_there() {
+    let daemon = Daemon::start("move");
+    let _held: Vec<_> = ["a", "b", "c"].iter().map(|name| attached(&daemon, name)).collect();
+    let mut c = daemon.client();
+    let names = |c: &mut Client| c.sessions().iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+    let id = |c: &mut Client, name: &str| c.sessions().iter().find(|s| s.name == name).expect("the session").id;
+    let (a, b, last) = (id(&mut c, "a"), id(&mut c, "b"), id(&mut c, "c"));
+    let mut watching = daemon.client();
+    watching.send(Request::Subscribe);
+    c.send(Request::Move { id: last, before: Some(a) });
+    watching.until("the new order told", |n| matches!(n, Notice::Sessions(s) if s[0].name == "c").then_some(()));
+    assert_eq!(names(&mut c), ["c", "a", "b"]);
+    c.send(Request::Move { id: last, before: None });
+    assert_eq!(names(&mut c), ["a", "b", "c"], "to the end");
+    c.send(Request::Move { id: b, before: Some(b) });
+    c.until("before itself is refused", |n| matches!(n, Notice::Error(_)).then_some(()));
+    c.send(Request::Move { id: b, before: Some(last + 100) });
+    c.until("before one not there is refused", |n| matches!(n, Notice::Error(_)).then_some(()));
+    assert_eq!(names(&mut c), ["a", "b", "c"]);
+    c.send(Request::Move { id: b, before: Some(a) });
+    let _late = attached(&daemon, "d");
+    assert_eq!(names(&mut c), ["b", "a", "c", "d"], "a new one comes after them all");
+}
+
+#[test]
+fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
+    let daemon = Daemon::start("subscribe");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    watcher.until("the sessions at once", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
+    let mut a = attached(&daemon, "a");
+    watcher.until("a made", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 1)).then_some(()));
+    a.send(Request::Detach);
+    watcher.until("a left", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 0)).then_some(()));
+    a.send(Request::Send { name: "a".into(), bytes: line("echo out", "echo out") });
+    watcher.until("output no window saw", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.unseen)).then_some(()));
+    a.send(Request::Send { name: "a".into(), bytes: printf(&daemon, "\\a\\e]9;done\\a") });
+    let (mut bell, mut told) = (false, false);
+    watcher.until("the bell kept and told elsewhere", |n| {
+        bell |= matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.bell));
+        told |= matches!(n, Notice::Elsewhere { name, body, .. } if name == "a" && body == "done");
+        (bell && told).then_some(())
+    });
+    a.send(Request::Attach { name: "a".into(), size: SIZE });
+    watcher.until("seen and the bell gone once shown", |n| {
+        matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && !s.bell && s.attached == 1)).then_some(())
+    });
+    a.send(Request::Rename { from: "a".into(), to: "b".into() });
+    watcher.until("renamed", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "b")).then_some(()));
+    a.send(Request::Kill { name: "b".into() });
+    watcher.until("ended", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_list_tells_the_shells_folder_and_the_program_in_front() {
+    let daemon = Daemon::start("front");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let mut a = attached(&daemon, "a");
+    let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    a.send(Request::Input(format!("cd {}\n", dir.display()).into_bytes()));
+    a.send(Request::Input(b"sh -c 'echo ready; sleep 1; echo again; sleep 5'\n".to_vec()));
+    let in_front = watcher.until("sh in front", |n| match n {
+        Notice::Sessions(s) => s.iter().find(|s| s.name == "a" && s.program.is_some()).cloned(),
+        _ => None,
+    });
+    // macOS's /bin/sh execs bash.
+    assert!(matches!(in_front.program.as_deref(), Some("sh" | "bash" | "sleep")), "{in_front:?}");
+    assert_eq!(in_front.cwd.as_deref(), Some(dir.to_str().unwrap()));
+    a.send(Request::Input(vec![3]));
+    watcher.until("the shell back in front", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.program.is_none())).then_some(()));
+}

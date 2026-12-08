@@ -1,0 +1,224 @@
+//! What a client is shown of a session: the view back in its history, the rows that changed and
+//! rows as text, lines unwrapped, a look without attaching, and the history cleared.
+
+use std::time::{Duration, Instant};
+
+use subline_terminal_proto::{self as proto, Notice, Request};
+#[cfg(windows)]
+use subline_terminal_testkit::wait;
+
+use super::helpers::*;
+
+#[test]
+fn a_client_scrolls_through_history_on_its_own() {
+    let daemon = Daemon::start("scroll");
+    let mut a = daemon.client();
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(hundred()));
+    a.until_text("line-100");
+    a.send(Request::Scroll { offset: 60, above: 0 });
+    a.until("history", |n| match n {
+        Notice::Screen(s) if s.offset == 60 => Some(()),
+        _ => None,
+    });
+    let text = a.screen.as_ref().unwrap().text();
+    assert!(text.iter().any(|l| l == "line-30"), "{text:?}");
+    assert!(!a.screen.as_ref().unwrap().cursor.visible, "the cursor is below what is shown");
+}
+
+#[test]
+fn a_view_back_in_the_history_stays_while_output_comes() {
+    let daemon = Daemon::start("still");
+    let mut a = daemon.client();
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(hundred()));
+    a.until_text("line-100");
+    a.send(Request::Scroll { offset: 60, above: 1 });
+    a.until("history", |n| matches!(n, Notice::Screen(s) if s.offset == 60).then_some(()));
+    let before = a.screen.as_ref().unwrap();
+    assert_eq!((before.above, before.rows), (1, SIZE.rows + 1), "a line above the view");
+    let seen = before.text();
+    a.send(Request::Input(line("seq 1 10", "for /l %i in (1,1,10) do @echo %i")));
+    a.until("more output", |n| matches!(n, Notice::Screen(s) if s.offset > 60).then_some(()));
+    assert_eq!(a.screen.as_ref().unwrap().text(), seen, "the same lines shown");
+}
+
+#[test]
+fn rows_are_read_as_text_with_whether_their_line_goes_on() {
+    let daemon = Daemon::start("rows");
+    let mut a = attached(&daemon, "a");
+    let long = "x".repeat(SIZE.cols as usize + 5);
+    a.send(Request::Input(printf(&daemon, &format!("one\\n{long}\\ntwo\\n"))));
+    a.until_text("two");
+    // The whole screen, from its top row to its bottom one.
+    a.send(Request::TextRows { top: SIZE.rows as usize - 1, bottom: 0 });
+    let rows = a.until("the rows", |n| if let Notice::TextRows(rows) = n { Some(rows.clone()) } else { None });
+    assert_eq!(rows.len(), SIZE.rows as usize);
+    let seen: Vec<(&str, bool)> = rows.iter().map(|(text, on)| (text.trim_end(), *on)).collect();
+    let one = seen.iter().position(|row| *row == ("one", false)).expect("the row of one");
+    assert_eq!(seen[one + 1..one + 4], [(&long[..SIZE.cols as usize], true), ("xxxxx", false), ("two", false)]);
+    a.send(Request::TextRows { top: 100_000, bottom: 99_999 });
+    assert!(a.until("rows past the history", |n| if let Notice::TextRows(rows) = n { Some(rows.len()) } else { None }) <= 1);
+}
+
+#[test]
+fn after_the_first_screen_only_changed_rows_go() {
+    let daemon = Daemon::start("rows");
+    let mut a = attached(&daemon, "r");
+    a.send(Request::Input(line("echo one-line", "echo one-line")));
+    a.until_text("one-line");
+    // Read off the wire, as `until` turns rows into screens.
+    let mut b = daemon.client();
+    b.send(Request::Attach { name: "r".into(), size: SIZE });
+    b.until_text("one-line");
+    b.send(Request::Input(line("echo two", "echo two")));
+    let mut whole = 0;
+    let mut parts = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && !b.screen.as_ref().is_some_and(|s| s.text().iter().any(|l| l == "two")) {
+        match proto::read::<Notice>(&mut b.stream) {
+            Ok(Some(Notice::Screen(s))) => {
+                whole += 1;
+                b.screen = Some(s);
+            }
+            Ok(Some(Notice::Rows(r))) => {
+                parts.push(r.rows.len());
+                let mut s = b.screen.clone().unwrap();
+                assert!(s.apply(r));
+                b.screen = Some(s);
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(whole, 0, "no whole screens once one was sent");
+    assert!(!parts.is_empty() && parts.iter().all(|&n| n <= 4), "a few rows each time: {parts:?}");
+}
+
+#[test]
+fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
+    let daemon = Daemon::start("unwrap");
+    let mut a = attached(&daemon, "u");
+    a.send(Request::Unwrap(true));
+    let long = "x".repeat(200);
+    a.send(Request::Input(line(&format!("printf '%s\\n' {long}; seq 1 60"), &format!("echo {long}& for /l %i in (1,1,60) do @echo %i"))));
+    a.until_text("60");
+    // cmd leaves a line out before its prompt.
+    let offset = if cfg!(windows) { 39 } else { 38 };
+    a.send(Request::Scroll { offset, above: 0 });
+    let back = a.until("looking back", |n| match n {
+        Notice::Screen(s) if s.offset == offset => Some((s.text(), s.cols)),
+        _ => None,
+    });
+    let (back, cols) = back;
+    assert!(back.contains(&long) && cols >= 200, "the long line whole: {back:?}");
+    a.send(Request::Input(line("seq 100 130", "for /l %i in (100,1,130) do @echo %i")));
+    a.until("more output, the view still", |n| match n {
+        Notice::Screen(s) if s.offset > offset => {
+            assert_eq!(s.text(), back);
+            Some(())
+        }
+        _ => None,
+    });
+}
+
+#[test]
+fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
+    let daemon = Daemon::start("peek");
+    let mut a = attached(&daemon, "busy");
+    a.send(Request::Input(hundred()));
+    a.until_text("line-100");
+    let mut b = daemon.client();
+    let mut peek = |offset| {
+        b.send(Request::Peek { name: "busy".into(), offset, rows: 5 });
+        b.until("a peek", |n| match n {
+            Notice::Peek { screen, .. } => Some(screen.clone().expect("the session is there")),
+            _ => None,
+        })
+    };
+    let now = peek(0);
+    // cmd leaves a line out before its prompt, and starts with its banner under an empty row.
+    #[cfg(unix)]
+    let (last, back_line, first, top_row) = (["line-99", "line-100", "$"], "line-51", ["for i in", "$"], 0);
+    #[cfg(windows)]
+    let (last, back_line, first, top_row) = (["line-100", "", "$"], "line-52", ["Microsoft Windows"], 1);
+    assert_eq!(now.text()[2..], last, "the last lines, not the blank rows under them");
+    assert!(now.cursor.visible && now.cursor.row == 4);
+    let back = peek(50);
+    assert_eq!((back.offset, back.text()[4].as_str()), (50, back_line));
+    assert!(!back.cursor.visible);
+    let top = peek(10_000);
+    assert_eq!((top.offset, top.history), (top.history, top.history), "clamped to the history");
+    assert!(first.iter().any(|f| top.text()[top_row].starts_with(f)), "{:?}", top.text());
+    assert!(!daemon.client().sessions().iter().any(|s| s.attached > 1), "peeking attaches nothing");
+    b.send(Request::Peek { name: "nothing".into(), offset: 0, rows: 5 });
+    b.until("no session", |n| matches!(n, Notice::Peek { screen: None, .. }).then_some(()));
+}
+
+// Windows' console moves what a program printed past the marks it passes on: see PowerShell's below.
+#[cfg(unix)]
+#[test]
+fn clearing_the_history_keeps_the_prompt_at_the_top() {
+    let daemon = Daemon::start("clear");
+    let mut a = daemon.client();
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done; printf '\\033]133;A\\007kept\\n'\n".to_vec()));
+    a.until("history", |n| match n {
+        Notice::Screen(s) if s.history > 0 && s.text().iter().any(|l| l == "kept") => Some(()),
+        _ => None,
+    });
+    a.send(Request::ClearHistory);
+    a.until("cleared", |n| match n {
+        Notice::Screen(s) if s.history == 0 => Some(()),
+        _ => None,
+    });
+    let text = a.screen.as_ref().unwrap().text();
+    assert_eq!(text[0], "kept", "{text:?}");
+    assert_eq!(text[1], "$", "{text:?}");
+    assert!(text[2..].iter().all(|l| l.is_empty()), "{text:?}");
+    a.send(Request::Input(b"echo after\n".to_vec()));
+    a.until_text("after");
+}
+
+#[test]
+fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
+    let daemon = Daemon::start("clear-plain");
+    let mut a = daemon.client();
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::Input(hundred()));
+    a.until_text("line-100");
+    a.send(Request::ClearHistory);
+    a.until("cleared", |n| match n {
+        Notice::Screen(s) if s.history == 0 => Some(()),
+        _ => None,
+    });
+    let text = a.screen.as_ref().unwrap().text();
+    assert_eq!(text[0], "$", "{text:?}");
+    assert!(text[1..].iter().all(|l| l.is_empty()), "{text:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn on_windows_clearing_the_history_keeps_powershells_prompt_at_the_top() {
+    let daemon = Daemon::start("clear-powershell");
+    let mut a = powershell(&daemon, "ps", &daemon.dir);
+    a.send(Request::Input(b"1..100 | % { \"line-$_\" }\r".to_vec()));
+    a.until("history", |n| match n {
+        Notice::Screen(s) if s.history > 0 && s.text().iter().any(|l| l == "line-100") => Some(()),
+        _ => None,
+    });
+    wait("the prompt after", || {
+        a.send(Request::Prompts);
+        a.until("the prompts", |n| match n {
+            Notice::Prompts(p) => Some(p.first() == Some(&0)),
+            _ => None,
+        })
+        .then_some(())
+    });
+    a.send(Request::ClearHistory);
+    a.until("cleared", |n| match n {
+        Notice::Screen(s) if s.history == 0 => Some(()),
+        _ => None,
+    });
+    let text = a.screen.as_ref().unwrap().text();
+    assert!(text[0].starts_with("PS ") && text[1..].iter().all(|l| l.is_empty()), "{text:?}");
+}

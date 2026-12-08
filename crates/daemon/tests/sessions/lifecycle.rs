@@ -1,0 +1,276 @@
+//! Sessions and the daemon from their start to their end: what a session is named and runs, how
+//! it and its programs end, the daemon a client starts, and the one that ends for a newer one on
+//! Windows.
+
+use std::process::Command;
+#[cfg(unix)]
+use std::time::Duration;
+
+#[cfg(unix)]
+use subline_terminal_proto::Act;
+#[cfg(windows)]
+use subline_terminal_proto::Stream;
+use subline_terminal_proto::{self as proto, Notice, Request};
+use subline_terminal_testkit::{reinstall, remove, scratch, wait};
+
+use super::helpers::*;
+
+#[test]
+fn names_stay_unique_and_sessions_end() {
+    let daemon = Daemon::start("names");
+    let mut a = daemon.client();
+    for _ in 0..2 {
+        a.send(Request::New { name: Some("x".into()), size: SIZE, cwd: None });
+        a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    }
+    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["x", "x-1", "1"]);
+
+    a.send(Request::Input(line("exit 3", "exit 3")));
+    a.until("the exit", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
+    let ended = a.sessions().into_iter().find(|s| s.name == "1").unwrap().ended;
+    assert_eq!(ended, Some(Some(3)), "an ended session stays listed with its code");
+
+    a.send(Request::Kill { name: "x".into() });
+    a.send(Request::Rename { from: "x-1".into(), to: "main".into() });
+    let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["main", "1"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ended_program_leaves_the_mouse_to_the_window() {
+    let daemon = Daemon::start("ended-mouse");
+    let mut a = daemon.client();
+    let command = ["sh", "-c", "printf '\\033[?1002h\\033[?1006h\\033[?2004hgone'; exit 0"].map(String::from).to_vec();
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command });
+    a.until("the exit", |n| matches!(n, Notice::Exited { code: Some(0) }).then_some(()));
+    a.send(Request::Attach { name: "sh".into(), size: SIZE });
+    let modes = a.until("the screen", |n| match n {
+        Notice::Screen(s) if s.text().iter().any(|l| l.contains("gone")) => Some(s.modes),
+        _ => None,
+    });
+    assert!(!modes.mouse && !modes.bracketed_paste, "{modes:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_with_nothing_to_do_sleeps() {
+    let daemon = Daemon::start("idle");
+    let _a = attached(&daemon, "idle");
+    std::thread::sleep(Duration::from_secs(2));
+    let before = woken(daemon.child.id());
+    std::thread::sleep(Duration::from_secs(3));
+    let after = woken(daemon.child.id());
+    // A thread that ended takes its switches with it: not below none.
+    let (woke, ticks) = (after.0.saturating_sub(before.0), after.1 - before.1);
+    assert!(woke <= 10 && ticks <= 5, "woken {woke} times, {ticks} ticks of CPU in 3 s");
+}
+
+#[cfg(unix)]
+#[test]
+fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
+    let daemon = Daemon::start("kill");
+    let mut a = attached(&daemon, "x");
+    let pid_file = daemon.dir.join("pid");
+    a.send(Request::Input(format!("bash -c 'trap \"\" HUP; echo $$ > {}; exec sleep 30'\n", pid_file.display()).into_bytes()));
+    let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
+    a.send(Request::Kill { name: "x".into() });
+    let alive = |pid: i32| Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    wait("the program to end", || (!alive(pid)).then_some(()));
+}
+
+#[test]
+fn a_session_runs_a_program_of_its_own_named_after_it() {
+    let daemon = Daemon::start("run");
+    let mut a = daemon.client();
+    #[cfg(unix)]
+    let (command, sleep, named) =
+        (["sh", "-c", "printf 'ran-%s\\n' \"$0\"; exit 4", "here"].map(String::from).to_vec(), vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()], "sh");
+    #[cfg(windows)]
+    let (command, sleep, named) = (
+        ["cmd", "/c", "echo ran-here& exit 4"].map(String::from).to_vec(),
+        vec![system("cmd.exe").display().to_string(), "/c".into(), "ping -n 30 127.0.0.1 >nul".into()],
+        "cmd",
+    );
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: command.clone() });
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == named).then_some(()));
+    let (mut shown, mut exited) = (false, false);
+    a.until("the output and the exit", |n| {
+        shown |= matches!(n, Notice::Screen(s) if s.text().iter().any(|l| l == "ran-here"));
+        exited |= matches!(n, Notice::Exited { code: Some(4) });
+        (shown && exited).then_some(())
+    });
+
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: sleep });
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if *name == format!("{named}-1")).then_some(()));
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: Vec::new() });
+    a.until("the error", |n| matches!(n, Notice::Error(_)).then_some(()));
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command: vec!["/nowhere/at-all".into()] });
+    a.until("the error", |n| matches!(n, Notice::Error(e) if e.contains("at-all")).then_some(()));
+    let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, [named.to_owned(), format!("{named}-1")], "a program that did not start leaves no session");
+}
+
+#[test]
+fn a_client_starts_the_daemon_which_stays() {
+    let dir = scratch("subline-terminal-start");
+    let sock = dir.join("sock");
+    // SAFETY: this test alone reads these, before any thread of its own starts.
+    unsafe {
+        std::env::set_var("SUBLINE_TERMINAL_SOCKET", &sock);
+        std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald"));
+    }
+    let first = proto::connect_or_start().expect("started and answered");
+    drop(first);
+    proto::connect().expect("still there after its client went");
+    #[cfg(unix)]
+    a_window_finds_the_client_of_a_daemon_installed_elsewhere(&dir);
+    #[cfg(windows)]
+    a_newer_daemon_starts_where_none_runs(&dir);
+    end_daemons_on(&sock);
+    remove(&dir);
+}
+
+/// Upgraded to a build in a folder of its own (as nix installs each), the daemon is another
+/// client's: the one on PATH beside it, which an old window becomes.
+#[cfg(unix)]
+fn a_window_finds_the_client_of_a_daemon_installed_elsewhere(dir: &std::path::Path) {
+    let (old, new) = (dir.join("old/subline-terminal"), dir.join("new"));
+    std::fs::create_dir_all(&new).unwrap();
+    let path = std::ffi::OsString::from(&new);
+    let path = Some(path.as_os_str());
+    assert_eq!(proto::client_of_running_daemon(&old, path), None, "no client beside it on PATH");
+    let daemon = new.join("subline-terminald");
+    for name in ["subline-terminal", "subline-terminald"] {
+        reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &new.join(name));
+    }
+    assert_eq!(proto::client_of_running_daemon(&old, path), None, "the daemon running is this client's own");
+    let mut stream = proto::Stream::connect(proto::socket_path()).unwrap();
+    proto::write(&mut stream, &Request::Upgrade { program: daemon.clone() }).unwrap();
+    wait("the daemon to become the other", || {
+        let build = proto::hello(proto::Stream::connect(proto::socket_path()).ok()?).ok()?.1;
+        (build == proto::stamp(&daemon)).then_some(())
+    });
+    let client = new.join("subline-terminal").canonicalize().unwrap();
+    assert_eq!(proto::client_of_running_daemon(&old, path), Some(client.clone()));
+    assert_eq!(proto::client_of_running_daemon(&client, path), None, "that client is this one");
+}
+
+/// On Windows (no upgrade): a client of a newer daemon ends the one running when no session runs
+/// on it and starts its own; when one runs, it keeps the one running.
+#[cfg(windows)]
+fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
+    let build = || proto::hello(proto::Stream::connect(proto::socket_path()).unwrap()).ok().unwrap().1;
+    let newer = dir.join("newer").join("subline-terminald.exe");
+    std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &newer);
+    assert_ne!(build(), proto::stamp(&newer));
+    // SAFETY: as above.
+    unsafe { std::env::set_var("SUBLINE_TERMINALD", &newer) };
+    let mut a = proto::connect_or_start().expect("the newer one");
+    assert_eq!(build(), proto::stamp(&newer), "the older one ended for it");
+
+    proto::write(&mut a, &Request::New { name: Some("busy".into()), size: SIZE, cwd: None }).unwrap();
+    while !matches!(proto::read::<Notice>(&mut a).unwrap(), Some(Notice::Attached { .. })) {}
+    // SAFETY: as above.
+    unsafe { std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald")) };
+    let b = proto::connect_or_start().expect("the one running, of the same protocol");
+    drop(b);
+    assert_eq!(build(), proto::stamp(&newer), "kept while a session runs");
+    proto::write(&mut a, &Request::Kill { name: "busy".into() }).unwrap();
+    while !matches!(proto::read::<Notice>(&mut a).unwrap(), Some(Notice::Exited { .. })) {}
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_ends_with_input_unread_is_seen_to_end() {
+    let daemon = Daemon::start("unread");
+    let mut a = daemon.client();
+    let command = ["sh", "-c", "stty raw -echo; echo rdy; sleep 0.6; exit 3"].map(String::from).to_vec();
+    a.send(Request::Run { name: None, size: SIZE, cwd: None, command });
+    a.until_text("rdy");
+    a.send(Request::Input(vec![b'q'; 60000]));
+    a.until("the exit", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_in_the_shells_own_group_that_ignores_the_hang_up_ends_too() {
+    let daemon = Daemon::start("kill-group");
+    let mut a = daemon.client();
+    let pid_file = daemon.dir.join("pid");
+    let script = format!("(trap '' HUP; exec sleep 30) & echo $! > {}; wait", pid_file.display());
+    a.send(Request::Run { name: Some("r".into()), size: SIZE, cwd: None, command: ["sh".into(), "-c".into(), script].to_vec() });
+    let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
+    std::thread::sleep(Duration::from_millis(300));
+    a.send(Request::Kill { name: "r".into() });
+    let alive = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    wait("the program to end", || (!alive()).then_some(()));
+}
+
+#[cfg(windows)]
+#[test]
+fn on_windows_an_upgrade_ends_a_daemon_only_when_no_session_runs() {
+    let mut daemon = Daemon::start("no-upgrade");
+    let mut a = attached(&daemon, "running");
+    a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
+    a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
+    a.send(Request::Upgrade { program: "newer".into() });
+    a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.contains("running")).then_some(()));
+    a.send(Request::Input(line("", "exit")));
+    a.until("the exit", |n| matches!(n, Notice::Exited { .. }).then_some(()));
+    a.send(Request::Upgrade { program: "newer".into() });
+    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(()),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+        _ => None,
+    });
+    wait("the daemon to end", || daemon.child.try_wait().unwrap());
+    assert!(!daemon.dir.join("sock").exists(), "its socket gone");
+    // Its socket left behind (as a daemon killed leaves it), the next one starts all the same.
+    let child = Command::new(env!("CARGO_BIN_EXE_subline-terminald")).env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).spawn().unwrap();
+    daemon.child = child;
+    wait("the socket", || daemon.dir.join("sock").exists().then_some(()));
+    daemon.child.kill().unwrap();
+    daemon.child.wait().unwrap();
+    assert!(daemon.dir.join("sock").exists(), "left behind");
+    daemon.child = Command::new(env!("CARGO_BIN_EXE_subline-terminald")).env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("sock")).spawn().unwrap();
+    wait("a daemon on it", || Stream::connect(daemon.dir.join("sock")).ok());
+}
+
+/// Sessions done to by number: one renamed and another given its old name in between are not
+/// mixed up, and a name taken gets the next free one at once.
+#[cfg(unix)]
+#[test]
+fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between() {
+    let daemon = Daemon::start("of-session");
+    let mut a = attached(&daemon, "teammate");
+    let id = info_of(&a.sessions(), "teammate").id;
+    let mut cli = daemon.client();
+    // Another client renames it, and a new session takes its old name.
+    cli.send(Request::Rename { from: "teammate".into(), to: "moved".into() });
+    cli.sessions();
+    let _other = attached(&daemon, "teammate");
+    cli.send(Request::OfSession { id, act: Act::Send(b"echo sent-$((6*7))\n".to_vec()) });
+    a.until_text("sent-42");
+    cli.send(Request::OfSession { id, act: Act::Rename { to: "teammate".into() } });
+    cli.send(Request::OfSession { id, act: Act::Rename { to: "teammate".into() } });
+    let list = cli.sessions();
+    assert_eq!(info_of(&list, "teammate-1").id, id, "taken: the next free name, once");
+    assert_ne!(info_of(&list, "teammate").id, id);
+    let command = ["sh", "-c", "echo in-$(pwd); exec sh"].map(String::from).to_vec();
+    cli.send(Request::OfSession { id, act: Act::Respawn { command, cwd: Some("/".into()) } });
+    a.until("the new program in the folder given", |n| match n {
+        Notice::Screen(s) => s.text().iter().any(|l| l == "in-/").then_some(()),
+        _ => None,
+    });
+    cli.send(Request::OfSession { id, act: Act::Kill });
+    let list = cli.sessions();
+    assert!(list.iter().all(|s| s.id != id), "{list:?}");
+    assert!(list.iter().any(|s| s.name == "teammate"), "the other one stays");
+    cli.send(Request::OfSession { id, act: Act::Kill });
+    cli.until("gone", |n| matches!(n, Notice::Error(e) if e == &format!("no session numbered {id}")).then_some(()));
+}
