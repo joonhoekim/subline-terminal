@@ -3,15 +3,56 @@
 # daemon running with no sessions gives way to the new one, and one with sessions stays as it is.
 # tools/install.sh runs it on a build; package-windows.sh puts it in the zip as install.ps1.
 #
-#     powershell -ExecutionPolicy Bypass -File install.ps1
+#     powershell -ExecutionPolicy Bypass -File install.ps1 [-EndSessions]
+#
+# Before anything is replaced the daemon running is asked what it is. One that cannot hand its
+# sessions to this version (it is from before the first published protocol) stops the install,
+# which replaced nothing and ends with 3; -EndSessions installs, ending that daemon and its
+# sessions. An install after which the daemon could not give way says so and ends with 4.
+# -Again is what the person is told to run for -EndSessions, when another script ran this one.
 
-param([string]$From = $PSScriptRoot, [string]$Prefix = (Join-Path $env:LOCALAPPDATA "Programs\subline-terminal"))
+param(
+    [string]$From = $PSScriptRoot,
+    [string]$Prefix = (Join-Path $env:LOCALAPPDATA "Programs\subline-terminal"),
+    [switch]$EndSessions,
+    [string]$Again = "powershell -ExecutionPolicy Bypass -File install.ps1 -EndSessions"
+)
 
 $ErrorActionPreference = "Stop"
 $exes = "subline-terminal", "subline-terminalw", "subline-terminald"
 foreach ($exe in $exes) {
     if (-not (Test-Path (Join-Path $From "$exe.exe"))) { throw "no $exe.exe in $From" }
 }
+
+# Runs subline-terminal: how it ended, and in $said what it wrote, its errors too. What a
+# program writes to stderr would end this script while errors stop it.
+function Ask([string]$Exe, [string[]]$Words) {
+    $before = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { $script:said = (& $Exe @Words 2>&1 | ForEach-Object { "$_" }) -join "`n" }
+    finally { $ErrorActionPreference = $before }
+    return $LASTEXITCODE
+}
+
+# The daemon on the socket the commands use, asked through the subline-terminal about to be
+# installed: nothing is changed.
+$kinds = @{ 0 = "same"; 10 = "none"; 11 = "restartable"; 12 = "incompatible"; 13 = "newer" }
+$code = Ask (Join-Path $From "subline-terminal.exe") @("upgrade", "--check")
+$found = $said
+if (-not $kinds.ContainsKey($code)) {
+    [Console]::Error.WriteLine("nothing was installed: the daemon running could not be asked what it is (upgrade --check ended with $code)")
+    exit 1
+}
+$kind = $kinds[$code]
+if ($kind -eq "incompatible" -and -not $EndSessions) {
+    [Console]::Error.WriteLine("nothing was installed: the subline-terminald running cannot hand its sessions to this version")
+    [Console]::Error.WriteLine("($found; it is from before the first published protocol).")
+    [Console]::Error.WriteLine("It and the windows open on it go on as they are. Installing ends that daemon, and its sessions")
+    [Console]::Error.WriteLine("end with it:")
+    [Console]::Error.WriteLine("    $Again")
+    exit 3
+}
+
 New-Item -ItemType Directory -Force $Prefix | Out-Null
 Get-ChildItem $Prefix -Filter *.old | ForEach-Object { try { Remove-Item $_.FullName -Force } catch {} }
 foreach ($exe in $exes) {
@@ -39,7 +80,20 @@ $link.Save()
 # Explorer keeps the icon it once drew for a path: a build without one left the default.
 & "$env:SystemRoot\System32\ie4uinit.exe" -show
 
-if (Get-Process subline-terminald -ErrorAction SilentlyContinue) {
-    & (Join-Path $Prefix "subline-terminal.exe") upgrade
+# A daemon that can give way does when it has no sessions, and stays as it is with them; one
+# that cannot hand its sessions over is ended, its sessions with it, and this version's started.
+if ($kind -ne "none") {
+    $client = Join-Path $Prefix "subline-terminal.exe"
+    $words = @("upgrade")
+    if ($kind -eq "incompatible") { $words += "--end-sessions" }
+    $code = Ask $client $words
+    if ($code -ne 0) {
+        [Console]::Error.WriteLine("installed, but the running daemon did not give way to the new one: " + ($said -replace "^subline-terminal: ", ""))
+        exit 4
+    }
+    if ($said) { Write-Output $said }
+    $code = Ask $client @("upgrade", "--check")
+    if ($code -eq 0) { Write-Output "this version's daemon is running" }
+    else { Write-Output "the daemon running has sessions and stays as it is ($said): the new one starts once they have ended" }
 }
 Write-Output "installed into $Prefix"

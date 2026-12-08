@@ -1,5 +1,5 @@
-//! The daemon's socket, and a client's connection to it: started when none answers, hot restarted
-//! when an older one does.
+//! A client's connection to the daemon: started when none answers, hot restarted when another
+//! build answers, and what answers told apart by a hello alone.
 
 use std::{
     io,
@@ -35,8 +35,7 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
         }
         Err(e) => return Err(e),
     };
-    let program = which(&daemon_program(), std::env::var_os("PATH").as_deref());
-    let wanted = program.as_deref().map(stamp).unwrap_or_default();
+    let (program, wanted) = own_daemon();
     let greeted = hello(stream, env);
     #[cfg(windows)]
     let same_version = greeted.is_ok();
@@ -83,6 +82,98 @@ fn newer(theirs: u32) -> bool {
     theirs > VERSION
 }
 
+/// The daemon this client starts and hot restarts into, where it is found, and its build: empty
+/// when it is not found.
+fn own_daemon() -> (Option<PathBuf>, String) {
+    let program = which(&daemon_program(), std::env::var_os("PATH").as_deref());
+    let build = program.as_deref().map(stamp).unwrap_or_default();
+    (program, build)
+}
+
+/// What answers on the daemon's socket, as this client's hello finds it; `pid` is its process,
+/// where the system tells.
+#[derive(Debug, PartialEq)]
+pub enum Running {
+    /// No daemon answers.
+    None,
+    /// The build this client starts: there is nothing to hot restart.
+    Same { build: String, pid: Option<u32> },
+    /// Another build of a protocol from [`BASELINE`] to this client's: [`connect_or_start`] hot
+    /// restarts it, and its sessions go on.
+    Restartable { version: u32, pid: Option<u32> },
+    /// A daemon of a newer protocol than this client's, which this client does not take back.
+    Newer { version: u32, pid: Option<u32> },
+    /// A daemon from before [`BASELINE`], which cannot hand its sessions to this version: the
+    /// protocol its hello told, when it told one.
+    Incompatible { version: Option<u32>, pid: Option<u32> },
+}
+
+/// What [`connect_or_start`] would find, asked with a hello and nothing more: no daemon is
+/// started, and the one running is told nothing that changes it.
+pub fn running() -> io::Result<Running> {
+    let stream = match Stream::connect(socket_path()) {
+        Ok(stream) => stream,
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => return Ok(Running::None),
+        Err(e) => return Err(e),
+    };
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let pid = peer_pid(&stream);
+    Ok(match greet(stream) {
+        Ok((_, build)) => {
+            let (_, wanted) = own_daemon();
+            if wanted.is_empty() || build == wanted { Running::Same { build, pid } } else { Running::Restartable { version: VERSION, pid } }
+        }
+        Err(Mismatch::Version(version, _)) if newer(version) => Running::Newer { version, pid },
+        Err(Mismatch::Version(version, _)) => Running::Restartable { version, pid },
+        Err(Mismatch::Unpublished { version, pid }) => Running::Incompatible { version, pid },
+        Err(Mismatch::Other(e)) => return Err(e),
+    })
+}
+
+/// Ends the daemon running when it is from before [`BASELINE`], and its sessions with it: the
+/// process that answered this client's hello on the daemon's socket, and no other. Its pid, or
+/// `None` when what runs is no such daemon. It answers no more when this returns.
+pub fn end_unpublished() -> io::Result<Option<u32>> {
+    let Running::Incompatible { version, pid } = running()? else { return Ok(None) };
+    let Some(pid) = pid else { return Err(io::Error::other(unpublished(version, None))) };
+    end_process(pid)?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Stream::connect(socket_path()).is_ok() {
+        if Instant::now() > deadline {
+            return Err(io::Error::other(format!("the subline-terminald running (pid {pid}) was told to end and still answers")));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(Some(pid))
+}
+
+#[cfg(unix)]
+fn end_process(pid: u32) -> io::Result<()> {
+    let pid = libc::pid_t::try_from(pid).map_err(io::Error::other)?;
+    // Safety: signals one process, the one named.
+    if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+#[cfg(windows)]
+fn end_process(pid: u32) -> io::Result<()> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess},
+    };
+
+    // Safety: the handle is checked before use and closed after.
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if process.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let ended = TerminateProcess(process, 1);
+        let err = io::Error::last_os_error();
+        CloseHandle(process);
+        if ended == 0 { Err(err) } else { Ok(()) }
+    }
+}
+
 fn wait_for_daemon() -> io::Result<Stream> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -118,7 +209,7 @@ impl From<Mismatch> for io::Error {
 }
 
 /// What a person is told of a daemon from before [`BASELINE`], and how to end it: nothing this
-/// client can send it would.
+/// client can send it would. It reads the same whichever command, or an install, met the daemon.
 fn unpublished(version: Option<u32>, pid: Option<u32>) -> String {
     let running = pid.map_or_else(|| "the subline-terminald running".to_owned(), |pid| format!("the subline-terminald running (pid {pid})"));
     let speaks = match version {
@@ -126,11 +217,11 @@ fn unpublished(version: Option<u32>, pid: Option<u32>) -> String {
         None => format!("is from before the first published protocol ({BASELINE})"),
     };
     let end = match pid {
-        Some(pid) => format!("kill {pid}"),
-        None if cfg!(windows) => "end subline-terminald.exe in the Task Manager".to_owned(),
-        None => "end the subline-terminald process".to_owned(),
+        Some(_) => "`subline-terminal upgrade --end-sessions` ends it and starts this version's",
+        None if cfg!(windows) => "end subline-terminald.exe in the Task Manager for this version's to start",
+        None => "end the subline-terminald process for this version's to start",
     };
-    format!("{running} {speaks} and cannot hand its sessions to this version: end it ({end}; its sessions end with it), then run this again")
+    format!("{running} {speaks} and cannot hand its sessions to this version; its sessions end with it: {end}")
 }
 
 impl From<io::Error> for Mismatch {
@@ -189,10 +280,28 @@ pub fn peer_pid(stream: &Stream) -> Option<u32> {
     }
 }
 
-/// The process at the other end of a connection, where the system tells: not on Windows.
+/// The process at the other end of a connection, where the system tells: the daemon.
 #[cfg(windows)]
-pub fn peer_pid(_: &Stream) -> Option<u32> {
-    None
+pub fn peer_pid(stream: &Stream) -> Option<u32> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{SIO_AF_UNIX_GETPEERPID, WSAIoctl};
+
+    let (mut pid, mut len) = (0u32, 0u32);
+    // Safety: the control code writes a u32 into the one given, whose size is told.
+    let got = unsafe {
+        WSAIoctl(
+            stream.as_raw_socket() as _,
+            SIO_AF_UNIX_GETPEERPID,
+            std::ptr::null(),
+            0,
+            (&raw mut pid).cast(),
+            std::mem::size_of::<u32>() as u32,
+            &mut len,
+            std::ptr::null_mut(),
+            None,
+        )
+    };
+    (got == 0 && pid != 0).then_some(pid)
 }
 
 /// When the daemon went for a build other than this client's, the client that belongs to it:
@@ -414,16 +523,18 @@ mod tests {
         let Err((version, pid)) = why else { panic!("asked to hot restart") };
         assert_eq!(version, Some(before));
         assert_eq!(sent, [], "its messages at this client's indices are others");
-        assert_eq!(pid, cfg!(unix).then(std::process::id), "the process at the other end, here this one");
+        let own = std::process::id();
+        assert!(if cfg!(unix) { pid == Some(own) } else { pid.is_none_or(|pid| pid == own) }, "the process at the other end, here this one: {pid:?}");
         let said = io::Error::from(Mismatch::Unpublished { version, pid: Some(41) }).to_string();
         assert_eq!(
             said,
             format!(
-                "the subline-terminald running (pid 41) speaks protocol {before}, from before the first published one ({BASELINE}) and cannot hand its sessions to this version: end it (kill 41; its sessions end with it), then run this again"
+                "the subline-terminald running (pid 41) speaks protocol {before}, from before the first published one ({BASELINE}) and cannot hand its sessions to this version; its sessions end with it: `subline-terminal upgrade --end-sessions` ends it and starts this version's"
             )
         );
         let unknown = unpublished(None, None);
         assert!(unknown.starts_with(&format!("the subline-terminald running is from before the first published protocol ({BASELINE})")), "{unknown}");
+        assert!(!unknown.contains("--end-sessions"), "no process to end is known: {unknown}");
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub mod sessions;
 pub mod status;
 #[cfg(unix)]
 pub mod tmux;
+pub mod upgrade;
 
 use subline_terminal_proto::{self as proto, env::SessionEnv};
 
