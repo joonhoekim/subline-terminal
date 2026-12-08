@@ -21,7 +21,7 @@ Apple, macOS and Mac are trademarks of Apple Inc. Microsoft and Windows are trad
 
 ## Bundled colour themes
 
-The themes in `crates/terminal/colors` are built into the program. Each holds a background, a foreground, a cursor colour, a selection colour and sixteen palette colours.
+The themes in `crates/core/colors` are built into the program. Each holds a background, a foreground, a cursor colour, a selection colour and sixteen palette colours.
 
 "From" names the file a theme's values were taken from. "Palette by" is written where that file was not recorded: the values were compared with the file named and are the same, but for the colours noted. The copyright notices and the MIT license text these projects ask to be kept are in [LICENSES/colour-themes.txt](LICENSES/colour-themes.txt), which the packages carry in `THIRD-PARTY-NOTICES.txt`.
 

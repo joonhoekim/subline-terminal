@@ -1,6 +1,6 @@
 Colour themes in subline-terminal
 
-The colour themes built into subline-terminal (crates/terminal/colors) hold colour values of the
+The colour themes built into subline-terminal (crates/core/colors) hold colour values of the
 projects below. NOTICE.md in the source says which theme has which.
 
 Under the MIT License, whose text follows the list:
