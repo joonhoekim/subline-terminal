@@ -181,7 +181,9 @@ pub fn history(name: &str) -> Result<(), Box<dyn std::error::Error>> {
 /// `line` typed at the session's prompt; once its next prompt comes, its output printed and its
 /// status returned. The prompts are the shell integration's (OSC 133), so a shell without it is
 /// told apart by the line never showing as a command. Not typed into a full-screen program, nor
-/// while the last command runs: the keys would go to it.
+/// while the last command runs: the keys would go to it. A line the shell gave no status for (it
+/// ran nothing, or the shell took its integration from an older version) is an error, not a
+/// success.
 pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     if line.contains(['\n', '\r']) {
         return Err("exec takes one line".into());
@@ -234,5 +236,7 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     if !output.is_empty() {
         println!("{output}");
     }
-    Ok(command.status.unwrap_or(0))
+    command.status.ok_or_else(|| {
+        format!("{name}'s shell did not tell how the line ended: it ran nothing, or the shell has an older integration (a new session has this one)").into()
+    })
 }
