@@ -196,7 +196,8 @@ pub fn bash_session(daemon: &Daemon, bash: &str, rc: &str, name: &str, prompt: &
     c
 }
 
-/// A PowerShell session in `cwd` (the user's profile read, as it always is), at its prompt.
+/// A PowerShell session in `cwd` (the user's profile read, as it always is), at its prompt. Its
+/// window is wide: the prompt has the folder's whole path in it, and is read on one row.
 #[cfg(windows)]
 pub fn powershell(daemon: &Daemon, name: &str, cwd: &std::path::Path) -> Client {
     let mut c = daemon.client();
@@ -204,7 +205,7 @@ pub fn powershell(daemon: &Daemon, name: &str, cwd: &std::path::Path) -> Client 
         std::env::vars_os().filter(|(k, _)| k != "SHELL").map(|(k, v)| [proto::env::os_bytes(&k), b"=".to_vec(), proto::env::os_bytes(&v)].concat()).collect();
     env.push(format!("SHELL={}", system(r"WindowsPowerShell\v1.0\powershell.exe").display()).into_bytes());
     c.send(Request::Environment(env));
-    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: Some(cwd.to_owned()), command: Vec::new() });
+    c.send(Request::New { name: Some(name.into()), size: Size { cols: 240, ..SIZE }, cwd: Some(cwd.to_owned()), command: Vec::new() });
     c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     c.until("the prompt", |n| match n {
         Notice::Screen(s) => s.text().iter().any(|l| l.starts_with("PS ") && l.ends_with('>')).then_some(()),
