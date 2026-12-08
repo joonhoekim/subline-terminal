@@ -45,7 +45,7 @@ struct Entry {
     kind: Kind,
     default: String,
     unit: &'static str,
-    group: &'static str,
+    group: Group,
     /// Of the palette's lines, the first of its eight colours.
     from: usize,
 }
@@ -72,29 +72,48 @@ const NAMED: [&str; 16] = [
     "bright white",
 ];
 
-fn group(key: &str) -> &'static str {
-    match key.split('.').next() {
-        _ if key.starts_with("keys.") => "keys",
-        Some("colors") => "colors",
-        Some("window") | Some("wrap") | Some("sessions") | Some("hints") | Some("panes") => "window",
-        Some("prompt") => "prompt",
-        Some("language") => "language",
-        Some("start") => "start",
-        Some("shell") | Some("open") => "programs",
-        _ => "text",
-    }
+/// A group of the page's entries, in the page's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Group {
+    Start,
+    Programs,
+    Text,
+    Colors,
+    Window,
+    Prompt,
+    Language,
+    Keys,
 }
 
-fn group_name(id: &str) -> &'static str {
-    match id {
-        "keys" => t().group_keys,
-        "colors" => t().group_colors,
-        "window" => t().group_window,
-        "prompt" => t().group_prompt,
-        "language" => t().group_language,
-        "start" => t().group_start,
-        "programs" => t().group_programs,
-        _ => t().group_text,
+impl Group {
+    const ALL: [Self; 8] = [Self::Start, Self::Programs, Self::Text, Self::Colors, Self::Window, Self::Prompt, Self::Language, Self::Keys];
+
+    /// The group the setting at `key` is listed in, by the table it is in.
+    fn of(key: &str) -> Self {
+        match key.split('.').next() {
+            Some("keys") => Self::Keys,
+            Some("colors") => Self::Colors,
+            Some("window" | "wrap" | "sessions" | "hints" | "panes") => Self::Window,
+            Some("prompt") => Self::Prompt,
+            Some("language") => Self::Language,
+            Some("start") => Self::Start,
+            Some("shell" | "open") => Self::Programs,
+            _ => Self::Text,
+        }
+    }
+
+    /// What it is called in the screens' language.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Start => t().group_start,
+            Self::Programs => t().group_programs,
+            Self::Text => t().group_text,
+            Self::Colors => t().group_colors,
+            Self::Window => t().group_window,
+            Self::Prompt => t().group_prompt,
+            Self::Language => t().group_language,
+            Self::Keys => t().group_keys,
+        }
     }
 }
 
@@ -118,31 +137,36 @@ fn entries() -> Vec<Entry> {
                     kind: Kind::Colors,
                     default: String::new(),
                     unit: "",
-                    group: "colors",
+                    group: Group::Colors,
                     from,
                 });
             }
             continue;
         }
-        out.push(Entry { key: k.key.to_owned(), about: k.about.to_owned(), kind: k.kind, default: k.default(), unit: k.unit, group: group(k.key), from: 0 });
+        out.push(Entry {
+            key: k.key.to_owned(),
+            about: k.about.to_owned(),
+            kind: k.kind,
+            default: k.default(),
+            unit: k.unit,
+            group: Group::of(k.key),
+            from: 0,
+        });
     }
     for (name, about, keys) in bindings::listed() {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
-        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys", from: 0 });
+        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: Group::Keys, from: 0 });
     }
-    out.sort_by_key(|e| GROUPS.iter().position(|g| *g == e.group));
+    out.sort_by_key(|e| e.group);
     out
 }
-
-/// The groups, in the page's order.
-const GROUPS: [&str; 8] = ["start", "programs", "text", "colors", "window", "prompt", "language", "keys"];
 
 /// What a press on the page does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Hit {
     Entry(usize),
-    /// A group of the list at the left, into `GROUPS`.
-    Group(usize),
+    /// A group of the list at the left.
+    Group(Group),
     /// A colour of a palette's line: the entry, and which of its eight.
     Swatch(usize, usize),
     Less,
@@ -341,7 +365,7 @@ impl Settings {
     }
 
     /// The first entry of `group` chosen, out of a search.
-    fn go_to_group(&mut self, group: &str) {
+    fn go_to_group(&mut self, group: Group) {
         self.query.clear();
         self.selected = self.found().iter().position(|&i| self.entries[i].group == group).unwrap_or(0);
         (self.editing, self.recording, self.line_error) = (None, false, None);
@@ -350,8 +374,8 @@ impl Settings {
 
     /// Tab: the group after the chosen entry's (`by` less than 0: before), round.
     fn group_step(&mut self, by: i32) {
-        let now = self.chosen().map_or(0, |e| GROUPS.iter().position(|g| *g == e.group).unwrap_or(0));
-        self.go_to_group(GROUPS[(now as i32 + by).rem_euclid(GROUPS.len() as i32) as usize]);
+        let now = self.chosen().map_or(0, |e| e.group as i32);
+        self.go_to_group(Group::ALL[(now + by).rem_euclid(Group::ALL.len() as i32) as usize]);
     }
 
     /// ←→: a number by a step, a choice to the next, a switch flipped.
@@ -489,7 +513,7 @@ impl Settings {
                 None
             }
             Hit::Group(g) => {
-                self.go_to_group(GROUPS[g]);
+                self.go_to_group(g);
                 None
             }
             Hit::Less => self.nudge(-1),

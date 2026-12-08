@@ -4,9 +4,9 @@
 use subline_terminal_proto::{Color, flags};
 
 use super::{
-    Entry, GROUPS, Hit, INTEGRATION, NAMED, SWATCHES, Settings,
+    Entry, Group, Hit, INTEGRATION, NAMED, SWATCHES, Settings,
     gallery::{Gallery, card, listed, names},
-    group_name, label,
+    label,
     themes::theme_color,
 };
 use crate::{
@@ -28,6 +28,15 @@ fn hex(text: &str) -> Option<Color> {
     config::hex_bytes(text).map(|[r, g, b]| Color::Rgb(r, g, b))
 }
 
+/// A line of the entries' list.
+#[derive(Clone, Copy, PartialEq)]
+enum Line {
+    /// A group's name, before its entries.
+    Heading(Group),
+    /// An entry, into those found.
+    Entry(usize),
+}
+
 impl Settings {
     /// Draws the page under the frame's top (the tabs) from row `top`.
     pub(crate) fn draw<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize) {
@@ -35,7 +44,7 @@ impl Settings {
         let bottom = rows - 2;
         let pane = cols >= PANE_COLS;
         // The groups' column ends at `rail` (0: none), the list at `split`.
-        let rail = if cols >= RAIL_COLS { GROUPS.iter().map(|g| width(group_name(g))).max().unwrap_or(0) + 8 } else { 0 };
+        let rail = if cols >= RAIL_COLS { Group::ALL.iter().map(|g| width(g.name())).max().unwrap_or(0) + 8 } else { 0 };
         let split = if pane { rail + ((cols - rail) * 11 / 20).max(30) } else { cols - 1 };
         self.draw_line(c);
         if let Some(g) = &self.gallery {
@@ -145,26 +154,26 @@ impl Settings {
         let found = self.found();
         let selected = self.selected.min(found.len().saturating_sub(1));
         let only = self.chosen().map(|e| e.group).filter(|_| grouped && self.query.is_empty());
-        let mut lines: Vec<(Option<usize>, &str)> = Vec::new();
-        let mut last = "";
+        let mut lines: Vec<Line> = Vec::new();
+        let mut last = None;
         for (k, &i) in found.iter().enumerate() {
             let g = self.entries[i].group;
             if only.is_some_and(|only| only != g) {
                 continue;
             }
-            if g != last && self.query.is_empty() && only.is_none() {
-                lines.push((None, g));
-                last = g;
+            if last != Some(g) && self.query.is_empty() && only.is_none() {
+                lines.push(Line::Heading(g));
+                last = Some(g);
             }
-            lines.push((Some(k), ""));
+            lines.push(Line::Entry(k));
         }
         let room = bottom - top;
         let most = lines.len().saturating_sub(room);
         let mut first = self.turned.first.get().min(most);
         if self.turned.follows {
-            let at = lines.iter().position(|(k, _)| *k == Some(selected)).unwrap_or(0);
+            let at = lines.iter().position(|line| *line == Line::Entry(selected)).unwrap_or(0);
             // The first of a group comes with its heading.
-            let from = if at > 0 && lines[at - 1].0.is_none() { at - 1 } else { at };
+            let from = if at > 0 && matches!(lines[at - 1], Line::Heading(_)) { at - 1 } else { at };
             if from < first {
                 first = from;
             } else if at >= first + room {
@@ -173,12 +182,15 @@ impl Settings {
         }
         self.turned.first.set(first);
         self.turned.most.set(most);
-        self.turned.room.set(lines.iter().skip(first).take(room).filter(|(k, _)| k.is_some()).count());
-        for (n, &(k, heading)) in lines.iter().enumerate().skip(first).take(room) {
+        self.turned.room.set(lines.iter().skip(first).take(room).filter(|line| matches!(line, Line::Entry(_))).count());
+        for (n, line) in lines.iter().enumerate().skip(first).take(room) {
             let r = top + n - first;
-            let Some(k) = k else {
-                c.put(r, x + 1..end, &format!("── {} ", group_name(heading)), DIM, Color::Background, flags::BOLD);
-                continue;
+            let k = match *line {
+                Line::Entry(k) => k,
+                Line::Heading(group) => {
+                    c.put(r, x + 1..end, &format!("── {} ", group.name()), DIM, Color::Background, flags::BOLD);
+                    continue;
+                }
             };
             let e = &self.entries[found[k]];
             let chosen = k == selected;
@@ -242,10 +254,10 @@ impl Settings {
     fn draw_groups<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, end: usize) {
         let found = self.found();
         let now = self.chosen().map(|e| e.group);
-        for (n, group) in GROUPS.iter().enumerate().take(bottom - top) {
+        for (n, group) in Group::ALL.into_iter().enumerate().take(bottom - top) {
             let r = top + n;
-            let chosen = now == Some(*group);
-            let count = found.iter().filter(|&&i| self.entries[i].group == *group).count();
+            let chosen = now == Some(group);
+            let count = found.iter().filter(|&&i| self.entries[i].group == group).count();
             let bg = if chosen { SURFACE } else { Color::Background };
             c.fill(r, 1..end, bg);
             if chosen {
@@ -256,10 +268,10 @@ impl Settings {
                 (false, 0) => DIM,
                 (false, _) => Color::Foreground,
             };
-            c.put(r, 3..end, group_name(group), fg, bg, if chosen { flags::BOLD } else { 0 });
+            c.put(r, 3..end, group.name(), fg, bg, if chosen { flags::BOLD } else { 0 });
             let count = count.to_string();
             c.put(r, end.saturating_sub(width(&count) + 1)..end, &count, DIM, bg, 0);
-            c.hit(r, 1..end, H::from(Hit::Group(n)));
+            c.hit(r, 1..end, H::from(Hit::Group(group)));
         }
     }
 
@@ -680,8 +692,8 @@ mod tests {
         );
         assert!(!wide.iter().any(|r| r.contains("── ") || r.contains("line_height")), "the chosen group's entries alone: {wide:#?}");
         assert!(wide[3].contains(" 1 │"), "how many it has: {:?}", wide[3]);
-        assert_eq!(c.at(6, 4), Some(Hit::Group(3)));
-        assert_eq!(s.act(Hit::Group(3)), None);
+        assert_eq!(c.at(6, 4), Some(Hit::Group(Group::Colors)));
+        assert_eq!(s.act(Hit::Group(Group::Colors)), None);
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
         let (colors, _) = drawn(&s, 130);
         assert!(colors[6].contains(&format!("▌ {}", t().group_colors)) && colors.iter().any(|r| r.contains("colors.selection")), "{colors:#?}");
@@ -689,7 +701,7 @@ mod tests {
         for _ in 0..7 {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
-        assert_eq!(s.chosen().map(|e| e.group), Some("window"));
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Window));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("prompt.theme"));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers { shift: true, ..Default::default() });
@@ -698,7 +710,7 @@ mod tests {
         for _ in 0..4 {
             key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
         }
-        assert_eq!(s.chosen().map(|e| e.group), Some("keys"), "round");
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Keys), "round");
         // A search lists what it finds whole, and the groups count it.
         typing(&mut s, "sidebar");
         let (found, _) = drawn(&s, 130);
