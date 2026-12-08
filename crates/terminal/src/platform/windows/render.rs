@@ -1,4 +1,4 @@
-//! Drawing a frame (scene.rs) with Direct3D 11 on a flip-model swap chain: each pane through its
+//! Drawing a frame (core's `scene`) with Direct3D 11 on a flip-model swap chain: each pane through its
 //! view and clipped to its rectangle (the cells' backgrounds, its pictures each from a texture
 //! of its own, then the rest), then the labels over them, each in one draw call.
 

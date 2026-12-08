@@ -1,4 +1,4 @@
-//! Drawing a frame (scene.rs) with Metal on the view's CAMetalLayer: each pane through its view
+//! Drawing a frame (core's `scene`) with Metal on the view's CAMetalLayer: each pane through its view
 //! and clipped to its rectangle (the cells' backgrounds, its pictures each from a texture of
 //! its own, then the rest), then the labels over them, each in one draw call. A frame's vertices
 //! are in one buffer, which is used again once the GPU has done with the frame.

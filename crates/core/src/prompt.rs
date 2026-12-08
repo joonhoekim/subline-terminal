@@ -106,7 +106,7 @@ pub struct Theme {
     /// Before a segment's text, by segment.
     #[serde(default)]
     pub(crate) prefix: HashMap<String, String>,
-    /// By segment: [fg] or [fg, bg]; and `char`, `char_error`, `frame` (start, separators).
+    /// By segment: `[fg]` or `[fg, bg]`; and `char`, `char_error`, `frame` (start, separators).
     #[serde(default)]
     pub(crate) colors: HashMap<String, ColourSpec>,
 }

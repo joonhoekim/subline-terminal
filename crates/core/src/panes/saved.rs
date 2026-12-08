@@ -1,6 +1,5 @@
 //! A layout as it is handed on and kept (`proto::SavedLayout`), and as the words of a command
-//! line
-//! (`restore MODE NODE …`).
+//! line (`restore MODE NODE …`).
 
 use super::*;
 

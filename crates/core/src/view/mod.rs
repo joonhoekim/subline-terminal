@@ -1,7 +1,7 @@
 //! The window's own part, whatever shows it: the screen the daemon sends, scrolling, magnifying,
-//! selection, the menu, finding, the session picker, and what keys, the pointer and fingers do
-//! to them. The platform's window feeds it input and does what it asks (`Effect`), and draws
-//! the frames it builds (`scene.rs`).
+//! selection, the menu, finding, the session list, the pages over the window, and what keys,
+//! the pointer and fingers do to them. The platform's window feeds it input and does what it
+//! asks (`Effect`), and draws the frames it builds ([`crate::scene`]).
 
 use std::{
     collections::HashMap,

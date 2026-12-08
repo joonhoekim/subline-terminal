@@ -298,7 +298,7 @@ impl Program {
         self.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now_ms() }, group));
     }
 
-    /// The last lines it says it has to show ([`proto::Request::Say`]); none leaves them to
+    /// The last lines it says it has to show ([`proto::Act::Say`]); none leaves them to
     /// its terminal.
     pub(crate) fn say(&mut self, lines: Vec<String>) {
         self.look_in_front();

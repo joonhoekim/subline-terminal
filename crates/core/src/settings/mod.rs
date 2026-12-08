@@ -1,4 +1,4 @@
-//! The settings as a page of the list's screen (Ctrl+Shift+,): every setting and key of the
+//! The settings as a page over the window (Ctrl+Shift+,): every setting and key of the
 //! schema in groups, its value as the file has it, changed in place and written back at once
 //! (the file's comments and order kept), which open windows follow.
 //!

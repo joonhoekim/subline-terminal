@@ -1,9 +1,10 @@
-//! The pages over the window (the sessions, the settings, the help): which is shown, its keys
-//! and presses, and its screen.
+//! The pages over the window (the settings, the help): which is shown, its keys and presses,
+//! and its screen. The sessions' tab leaves the page for the sidebar's list.
 
 use super::*;
 
-/// The list's pages.
+/// The tabs on a page's frame: the settings and the help are pages, the sessions are the
+/// sidebar's list.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum Tab {
     #[default]

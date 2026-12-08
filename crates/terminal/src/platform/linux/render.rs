@@ -1,4 +1,4 @@
-//! Drawing a frame (scene.rs) with GLES on an EGL window surface: a draw call for each pane's
+//! Drawing a frame (core's `scene`) with GLES on an EGL window surface: a draw call for each pane's
 //! screen (two, and one for each picture between them, when it shows pictures), each clipped
 //! to its pane, and one for the labels over them.
 

@@ -1,12 +1,17 @@
-//! The sessions to choose from, drawn in cells as a framed list in the manner of Zellij's
-//! session manager: a search line, the sessions (two rows each, for fingers), the chosen one's
-//! details with buttons, and the keys as ribbons along the bottom. It is the first screen when
-//! there are sessions, and comes over the session shown (Ctrl+Shift+L), which stays attached
-//! until another is chosen.
+//! The sessions to choose from, and the pages that cover the window.
 //!
-//! Typing searches; the actions are Ctrl's (^N new, ^R rename, ^X twice ends) unless `[keys]`
-//! says otherwise. A tap chooses a row and a tap on the chosen one takes it up; the buttons and
-//! ribbons can be tapped.
+//! A [`Picker`] is drawn in cells in one of two places. In the sidebar it is the list of
+//! sessions (`side`): a search line, the sessions (two rows each, for fingers, or one when
+//! `simple`), and buttons for a new session, the help and the settings. While the list has the
+//! keys, typing searches and the actions are Ctrl's (^N new, ^R rename, ^X twice ends) unless
+//! `[keys]` says otherwise; a session is taken up, renamed, ended, marked to end with others
+//! (`marks`) and moved among the running ones (`reorder`). What it asks or refuses, and a name
+//! being typed, it says for the line along the window's bottom ([`Say`]).
+//!
+//! Over the window it is a framed page (`pages`): the settings ([`crate::settings`]) or the
+//! help ([`crate::help`]), with a tab that gives the keys back to the sidebar's list.
+//!
+//! What a key or a press comes to is a [`Choice`], which the view does.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
