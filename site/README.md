@@ -39,11 +39,12 @@ footer) before each build.
 
 ## Develop
 
-Node.js 20.9 or newer (the workflow uses the current LTS).
+Node.js 20.9 or newer (the workflow uses the current LTS), and the pnpm that `packageManager` in `package.json` names.
+Where Node.js comes with corepack (up to 24), `corepack enable` provides that pnpm; without it, `npx pnpm@VERSION` in
+place of `pnpm` runs it.
 
 ```sh
 cd site
-corepack enable    # once: provides the pnpm version pinned in package.json
 pnpm install
 pnpm run dev        # http://localhost:3000; edits to the Markdown show on reload
 pnpm run typecheck
