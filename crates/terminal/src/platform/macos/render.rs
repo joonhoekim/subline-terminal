@@ -4,7 +4,6 @@
 //! are in one buffer, which is used again once the GPU has done with the frame.
 
 use std::{
-    collections::HashMap,
     ptr::NonNull,
     sync::{Arc, Mutex},
 };
@@ -19,10 +18,7 @@ use objc2_metal::{
     MTLTextureDescriptor, MTLTextureUsage,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
-use subline_terminal_core::{
-    picture,
-    scene::{self, ATLAS, Atlas, FLOATS, Frame},
-};
+use subline_terminal_core::scene::{self, ATLAS, Atlas, FLOATS, Frame, PictureCache, Tex};
 
 const SHADERS: &str = r#"
 #include <metal_stdlib>
@@ -103,8 +99,7 @@ pub struct Renderer {
     pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     texture: Texture,
     atlas: Atlas,
-    /// A texture for each picture held, by pane and id, of the version it was made from.
-    pictures: HashMap<(u32, u32), (u32, Texture)>,
+    pictures: PictureCache<Texture>,
     spare: Arc<Spare>,
 }
 
@@ -154,7 +149,7 @@ impl Renderer {
         };
         let texture = device.newTextureWithDescriptor(&described).ok_or("no atlas texture")?;
         scene::Texture::clear(&mut MetalTexture(&texture));
-        Ok(Self { device, queue, pipeline, texture, atlas: Atlas::default(), pictures: HashMap::new(), spare: Arc::default() })
+        Ok(Self { device, queue, pipeline, texture, atlas: Atlas::default(), pictures: PictureCache::default(), spare: Arc::default() })
     }
 
     /// Forgets the glyphs drawn: another font is coming.
@@ -164,41 +159,29 @@ impl Renderer {
 
     /// The pictures there are textures of: id and version.
     pub fn pictures(&self) -> Vec<(u32, u32)> {
-        let mut pictures: Vec<_> = self.pictures.iter().map(|((_, id), (version, _))| (*id, *version)).collect();
-        pictures.sort_unstable();
-        pictures
+        self.pictures.held()
     }
 
-    /// A texture for each of the frame's pictures, new ones and new versions made (smaller when
-    /// no texture is so big), those of pictures gone dropped.
-    fn keep_pictures(&mut self, panes: &[scene::PaneFrame]) {
-        let pictures = || panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
-        self.pictures.retain(|key, _| pictures().any(|(k, _)| k == *key));
-        for (key, p) in pictures() {
-            if self.pictures.get(&key).is_some_and(|(version, _)| *version == p.version) {
-                continue;
-            }
-            let small = picture::fitted(&p.rgba, p.width, p.height, MAX_TEXTURE);
-            let (pixels, w, h) = small.as_ref().map_or((p.rgba.as_slice(), p.width, p.height), |(pixels, w, h)| (pixels.as_slice(), *w, *h));
+    /// A texture for each of the frame's pictures.
+    fn keep_pictures(&mut self, frame: &Frame) {
+        let device = &self.device;
+        self.pictures.sync(frame, MAX_TEXTURE, |pixels, w, h| {
             let (w, h) = (w as usize, h as usize);
-            if w == 0 || h == 0 || pixels.len() < w * h * 4 {
-                continue;
-            }
             // Safety: a plain 2D texture's descriptor.
             let described = unsafe { MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(MTLPixelFormat::RGBA8Unorm, w, h, false) };
-            let Some(texture) = self.device.newTextureWithDescriptor(&described) else { continue };
+            let texture = device.newTextureWithDescriptor(&described)?;
             // Safety: the whole texture, the bytes covering it, w × 4 to a row.
             unsafe {
                 texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(region(0, 0, w, h), 0, NonNull::new_unchecked(pixels.as_ptr() as *mut _), w * 4);
             }
-            self.pictures.insert(key, (p.version, texture));
-        }
+            Some(texture)
+        });
     }
 
     /// Draws the frame `build` makes onto the layer's next drawable, `size` pixels.
     pub fn draw(&mut self, layer: &CAMetalLayer, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) {
         let frame = build(&mut self.atlas, &mut MetalTexture(&self.texture));
-        self.keep_pictures(&frame.panes);
+        self.keep_pictures(&frame);
         let Some(drawable) = layer.nextDrawable() else { return };
         let pass = MTLRenderPassDescriptor::new();
         // Safety: colour attachment 0 always exists.
@@ -219,7 +202,7 @@ impl Renderer {
     /// The frame `build` makes, drawn off screen: RGBA rows, `size` pixels.
     pub fn snapshot(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) -> Option<Vec<u8>> {
         let frame = build(&mut self.atlas, &mut MetalTexture(&self.texture));
-        self.keep_pictures(&frame.panes);
+        self.keep_pictures(&frame);
         let (w, h) = (size.0.max(1) as usize, size.1.max(1) as usize);
         // Safety: a plain 2D texture's descriptor.
         let described = unsafe { MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(MTLPixelFormat::BGRA8Unorm, w, h, false) };
@@ -248,39 +231,32 @@ impl Renderer {
         Some(pixels)
     }
 
-    /// Each pane clipped to its rectangle, then the labels over the whole target, `size` pixels.
+    /// The frame's passes onto the target, `size` pixels.
     fn encode(&self, command: &ProtocolObject<dyn MTLCommandBuffer>, encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>, frame: &Frame, size: (i32, i32)) {
-        let floats =
-            frame.labels.len() + frame.panes.iter().map(|p| p.vertices.len() + p.pictures.iter().map(|d| d.vertices.len()).sum::<usize>()).sum::<usize>();
+        let floats: usize = frame.passes().map(|pass| pass.vertices.len()).sum();
         let Some(mut vertices) = self.vertices(floats * size_of::<f32>()) else {
             encoder.endEncoding();
             return;
         };
         encoder.setRenderPipelineState(&self.pipeline);
-        // Safety: texture 0 is the atlas the fragment shader samples.
-        unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
         let (w, h) = (size.0.max(1), size.1.max(1));
-        for pane in &frame.panes {
+        for pass in frame.passes() {
+            let texture = match pass.texture {
+                Tex::Atlas => &self.texture,
+                Tex::Picture(key) => match self.pictures.get(key) {
+                    Some(texture) => texture,
+                    None => continue,
+                },
+            };
             // Metal takes no scissor reaching past the target.
-            let (x, y) = (pane.clip.0.clamp(0, w - 1), pane.clip.1.clamp(0, h - 1));
-            let (cw, ch) = ((pane.clip.0 + pane.clip.2).min(w) - x, (pane.clip.1 + pane.clip.3).min(h) - y);
+            let (cx, cy, cw, ch) = pass.clip.unwrap_or((0, 0, w, h));
+            let (x, y) = (cx.clamp(0, w - 1), cy.clamp(0, h - 1));
+            let (cw, ch) = ((cx + cw).min(w) - x, (cy + ch).min(h) - y);
             encoder.setScissorRect(MTLScissorRect { x: x as usize, y: y as usize, width: cw.max(1) as usize, height: ch.max(1) as usize });
-            let (under, over) = pane.vertices.split_at(pane.under.min(pane.vertices.len()));
-            vertices.pass(encoder, under, size, pane.view, pane.smooth);
-            // A picture is stretched to its cells: always smoothed.
-            for p in pane.pictures.iter().filter(|p| !p.vertices.is_empty()) {
-                if let Some((_, texture)) = self.pictures.get(&(pane.id, p.id)) {
-                    // Safety: texture 0 is what the fragment shader samples.
-                    unsafe { encoder.setFragmentTexture_atIndex(Some(texture), 0) };
-                    vertices.pass(encoder, &p.vertices, size, pane.view, true);
-                }
-            }
-            // Safety: as above, the atlas again.
-            unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
-            vertices.pass(encoder, over, size, pane.view, pane.smooth);
+            // Safety: texture 0 is what the fragment shader samples.
+            unsafe { encoder.setFragmentTexture_atIndex(Some(texture), 0) };
+            vertices.pass(encoder, pass.vertices, size, pass.view, pass.smooth);
         }
-        encoder.setScissorRect(MTLScissorRect { x: 0, y: 0, width: w as usize, height: h as usize });
-        vertices.pass(encoder, &frame.labels, size, (1.0, 0.0, 0.0), false);
         encoder.endEncoding();
 
         let (spare, buffer) = (self.spare.clone(), vertices.buffer);

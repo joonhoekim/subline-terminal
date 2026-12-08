@@ -2,14 +2,11 @@
 //! screen (two, and one for each picture between them, when it shows pictures), each clipped
 //! to its pane, and one for the labels over them.
 
-use std::{collections::HashMap, ffi::c_void};
+use std::ffi::c_void;
 
 use glow::HasContext;
 use khronos_egl as egl;
-use subline_terminal_core::{
-    picture,
-    scene::{self, ATLAS, Atlas, FLOATS},
-};
+use subline_terminal_core::scene::{self, ATLAS, Atlas, FLOATS, PictureCache, Tex};
 use wayland_client::{Proxy, protocol::wl_surface::WlSurface};
 use wayland_egl::WlEglSurface;
 
@@ -154,8 +151,7 @@ pub struct Renderer {
     view: glow::UniformLocation,
     texture: glow::Texture,
     atlas: Atlas,
-    /// A texture for each picture held, by pane and id, of the version it was made from.
-    pictures: HashMap<(u32, u32), (u32, glow::Texture)>,
+    pictures: PictureCache<glow::Texture>,
     max_texture: u32,
 }
 
@@ -195,7 +191,7 @@ impl Renderer {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
             }
             let max_texture = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).max(64) as u32;
-            Ok(Self { program, buffer, screen, view, texture, atlas: Atlas::default(), pictures: HashMap::new(), max_texture })
+            Ok(Self { program, buffer, screen, view, texture, atlas: Atlas::default(), pictures: PictureCache::default(), max_texture })
         }
     }
 
@@ -206,61 +202,43 @@ impl Renderer {
 
     /// The pictures there are textures of: id and version.
     pub fn pictures(&self) -> Vec<(u32, u32)> {
-        let mut pictures: Vec<_> = self.pictures.iter().map(|((_, id), (version, _))| (*id, *version)).collect();
-        pictures.sort_unstable();
-        pictures
+        self.pictures.held()
     }
 
-    /// A texture for each of the frame's pictures, new ones and new versions put there (made
-    /// smaller when the GPU takes none so big), those of pictures gone deleted.
-    fn keep_pictures(&mut self, gl: &glow::Context, panes: &[scene::PaneFrame]) {
-        let pictures = || panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
-        // Safety: the textures belong to the current context, and each picture has width ×
-        // height pixels (the view takes no other from the daemon).
-        unsafe {
-            self.pictures.retain(|key, (_, texture)| {
-                let kept = pictures().any(|(k, _)| k == *key);
-                if !kept {
-                    gl.delete_texture(*texture);
-                }
-                kept
-            });
-            for (key, p) in pictures() {
-                let texture = match self.pictures.get(&key) {
-                    Some((version, _)) if *version == p.version => continue,
-                    Some((_, texture)) => *texture,
-                    None => match gl.create_texture() {
-                        Ok(texture) => texture,
-                        Err(_) => continue,
-                    },
-                };
-                let small = picture::fitted(&p.rgba, p.width, p.height, self.max_texture);
-                let (pixels, w, h) = small.as_ref().map_or((p.rgba.as_slice(), p.width, p.height), |(pixels, w, h)| (pixels.as_slice(), *w, *h));
-                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    glow::RGBA as i32,
-                    w as i32,
-                    h as i32,
-                    0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(pixels)),
-                );
-                // GLES 2 draws a texture whose sides are not powers of two only clamped.
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-                self.pictures.insert(key, (p.version, texture));
-            }
+    /// A texture for each of the frame's pictures, those no longer wanted deleted.
+    fn keep_pictures(&mut self, gl: &glow::Context, frame: &scene::Frame) {
+        // Safety: the textures belong to the current context, and the pixels cover the width
+        // and height given.
+        let unwanted = self.pictures.sync(frame, self.max_texture, |pixels, w, h| unsafe {
+            let texture = gl.create_texture().ok()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA as i32,
+                w as i32,
+                h as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(pixels)),
+            );
+            // GLES 2 draws a texture whose sides are not powers of two only clamped.
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            Some(texture)
+        });
+        for texture in unwanted {
+            // Safety: a texture of the current context that nothing draws from any more.
+            unsafe { gl.delete_texture(texture) };
         }
     }
 
     /// Draws the frame `build` makes, `size` buffer pixels, putting glyphs into the atlas.
     pub fn draw(&mut self, gl: &glow::Context, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> scene::Frame) {
         let frame = build(&mut self.atlas, &mut GlTexture { gl, texture: self.texture });
-        self.keep_pictures(gl, &frame.panes);
+        self.keep_pictures(gl, &frame);
         // Safety: the buffer, program and texture belong to the current context.
         unsafe {
             gl.viewport(0, 0, size.0, size.1);
@@ -272,34 +250,32 @@ impl Renderer {
             gl.use_program(Some(self.program));
             gl.uniform_2_f32(Some(&self.screen), size.0 as f32, size.1 as f32);
             gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
             let stride = (FLOATS * 4) as i32;
             for (i, (n, offset)) in [(2, 0), (2, 2), (4, 4), (1, 8)].into_iter().enumerate() {
                 gl.enable_vertex_attrib_array(i as u32);
                 gl.vertex_attrib_pointer_f32(i as u32, n, glow::FLOAT, false, stride, offset * 4);
             }
-            gl.enable(glow::SCISSOR_TEST);
-            for pane in &frame.panes {
-                // GL counts the scissor's y up from the bottom.
-                let (x, y, w, h) = pane.clip;
-                gl.scissor(x, size.1 - y - h, w, h);
-                let (under, over) = pane.vertices.split_at(pane.under.min(pane.vertices.len()));
-                self.pass(gl, under, pane.view, pane.smooth);
-                // A picture is stretched to its cells: always smoothed.
-                for p in pane.pictures.iter().filter(|p| !p.vertices.is_empty()) {
-                    if let Some((_, texture)) = self.pictures.get(&(pane.id, p.id)) {
-                        gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
-                        self.pass(gl, &p.vertices, pane.view, true);
+            for pass in frame.passes() {
+                let texture = match pass.texture {
+                    Tex::Atlas => self.texture,
+                    Tex::Picture(key) => match self.pictures.get(key) {
+                        Some(texture) => *texture,
+                        None => continue,
+                    },
+                };
+                match pass.clip {
+                    Some((x, y, w, h)) => {
+                        gl.enable(glow::SCISSOR_TEST);
+                        // GL counts the scissor's y up from the bottom.
+                        gl.scissor(x, size.1 - y - h, w, h);
                     }
+                    None => gl.disable(glow::SCISSOR_TEST),
                 }
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
-                self.pass(gl, over, pane.view, pane.smooth);
+                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+                self.pass(gl, pass.vertices, pass.view, pass.smooth);
             }
             gl.disable(glow::SCISSOR_TEST);
-            if !frame.labels.is_empty() {
-                self.pass(gl, &frame.labels, (1.0, 0.0, 0.0), false);
-            }
         }
     }
 

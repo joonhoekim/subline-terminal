@@ -110,40 +110,136 @@ impl Layout {
 }
 
 /// A frame: each pane drawn through its view and clipped to its rectangle, then the labels over
-/// them as they are.
+/// them as they are. A renderer clears to `clear`, keeps a texture for each of its pictures
+/// (`PictureCache::sync`) and draws its `passes` in order.
 pub struct Frame {
     /// Premultiplied by its alpha, as Wayland and Core Animation take it.
     pub clear: [f32; 4],
-    pub panes: Vec<PaneFrame>,
+    pub(crate) panes: Vec<PaneFrame>,
     /// The headers, borders, sidebar and labels, unclipped.
-    pub labels: Vec<f32>,
+    pub(crate) labels: Vec<f32>,
 }
 
 /// A pane in a frame.
-pub struct PaneFrame {
-    pub id: u32,
-    pub vertices: Vec<f32>,
-    pub view: (f32, f32, f32),
+pub(crate) struct PaneFrame {
+    pub(crate) id: u32,
+    pub(crate) vertices: Vec<f32>,
+    pub(crate) view: (f32, f32, f32),
     /// Top-left x, y, width and height, buffer pixels.
-    pub clip: (i32, i32, i32, i32),
+    pub(crate) clip: (i32, i32, i32, i32),
     /// Glyphs stretched by the view are smoothed; drawn at their size, sharp.
-    pub smooth: bool,
+    pub(crate) smooth: bool,
     /// Every picture the pane holds, by id: a texture each (told apart by the pane's id and
     /// theirs), those no longer here to be dropped. Their quads are drawn as `vertices` are,
     /// after its first `under` floats (the cells' backgrounds) and before the rest.
-    pub pictures: Vec<Drawn>,
-    pub under: usize,
+    pub(crate) pictures: Vec<Drawn>,
+    pub(crate) under: usize,
 }
 
 /// A picture in a frame: its pixels (RGBA, row by row, not premultiplied), told apart by id and
 /// version, and the quads that show parts of it, their atlas positions in the picture.
-pub struct Drawn {
-    pub id: u32,
-    pub version: u32,
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Arc<Vec<u8>>,
-    pub vertices: Vec<f32>,
+pub(crate) struct Drawn {
+    pub(crate) id: u32,
+    pub(crate) version: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgba: Arc<Vec<u8>>,
+    pub(crate) vertices: Vec<f32>,
+}
+
+/// A picture among a frame's: its pane's id and its own.
+pub type PictureKey = (u32, u32);
+
+/// The texture a pass's quads take their pixels from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tex {
+    /// The glyphs' atlas.
+    Atlas,
+    /// A picture's own (`PictureCache::get`); a pass whose picture has no texture is not drawn.
+    Picture(PictureKey),
+}
+
+/// One draw call of a frame: triangles of `FLOATS` floats a vertex.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pass<'a> {
+    pub vertices: &'a [f32],
+    pub texture: Tex,
+    /// The scale and shift the positions go through, to buffer pixels.
+    pub view: (f32, f32, f32),
+    /// The texture is sampled smoothed, not at its nearest pixel.
+    pub smooth: bool,
+    /// What is drawn outside it is cut: top-left x, y, width and height, buffer pixels, which
+    /// may reach past the target. None: the whole target.
+    pub clip: Option<(i32, i32, i32, i32)>,
+}
+
+impl Frame {
+    /// The frame's draw calls, in the order they are drawn: for each pane, clipped to it, the
+    /// cells' backgrounds, its pictures each from its own texture (stretched to their cells, so
+    /// always smoothed), then the rest; and last the labels over the whole target. A pass with
+    /// nothing to draw is left out.
+    pub fn passes(&self) -> impl Iterator<Item = Pass<'_>> {
+        let panes = self.panes.iter().flat_map(|pane| {
+            let clip = Some(pane.clip);
+            let (under, over) = pane.vertices.split_at(pane.under.min(pane.vertices.len()));
+            let glyphs = move |vertices| Pass { vertices, texture: Tex::Atlas, view: pane.view, smooth: pane.smooth, clip };
+            let pictures =
+                pane.pictures.iter().map(move |p| Pass { vertices: &p.vertices, texture: Tex::Picture((pane.id, p.id)), view: pane.view, smooth: true, clip });
+            std::iter::once(glyphs(under)).chain(pictures).chain([glyphs(over)])
+        });
+        let labels = Pass { vertices: &self.labels, texture: Tex::Atlas, view: (1.0, 0.0, 0.0), smooth: false, clip: None };
+        panes.chain([labels]).filter(|pass| !pass.vertices.is_empty())
+    }
+}
+
+/// A renderer's texture for each picture of the frames it draws, of the version it was made
+/// from.
+pub struct PictureCache<T> {
+    held: HashMap<PictureKey, (u32, T)>,
+}
+
+impl<T> Default for PictureCache<T> {
+    fn default() -> Self {
+        Self { held: HashMap::new() }
+    }
+}
+
+impl<T> PictureCache<T> {
+    /// A texture for each of `frame`'s pictures: `make` makes one from RGBA rows of a width and
+    /// height for a picture that is new or of a new version, made smaller first when a side is
+    /// longer than `max`. A picture `make` gives nothing for keeps the texture it had. The
+    /// textures no longer wanted are given back, for a renderer that has to free them: those of
+    /// pictures gone from the frame, and those a new version took the place of.
+    pub fn sync(&mut self, frame: &Frame, max: u32, mut make: impl FnMut(&[u8], u32, u32) -> Option<T>) -> Vec<T> {
+        let pictures = || frame.panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
+        let gone: Vec<PictureKey> = self.held.keys().filter(|key| !pictures().any(|(k, _)| k == **key)).copied().collect();
+        let mut unwanted: Vec<T> = gone.iter().filter_map(|key| self.held.remove(key)).map(|(_, texture)| texture).collect();
+        for (key, p) in pictures() {
+            if self.held.get(&key).is_some_and(|(version, _)| *version == p.version) {
+                continue;
+            }
+            let small = picture::fitted(&p.rgba, p.width, p.height, max);
+            let (pixels, w, h) = small.as_ref().map_or((p.rgba.as_slice(), p.width, p.height), |(pixels, w, h)| (pixels.as_slice(), *w, *h));
+            if w == 0 || h == 0 || pixels.len() < w as usize * h as usize * 4 {
+                continue;
+            }
+            if let Some(texture) = make(pixels, w, h) {
+                unwanted.extend(self.held.insert(key, (p.version, texture)).map(|(_, old)| old));
+            }
+        }
+        unwanted
+    }
+
+    pub fn get(&self, key: PictureKey) -> Option<&T> {
+        self.held.get(&key).map(|(_, texture)| texture)
+    }
+
+    /// The pictures there are textures of, id and version, in order: what the probe tells.
+    pub fn held(&self) -> Vec<(u32, u32)> {
+        let mut held: Vec<_> = self.held.iter().map(|((_, id), (version, _))| (*id, *version)).collect();
+        held.sort_unstable();
+        held
+    }
 }
 
 /// Where a glyph's image is in the atlas.
@@ -965,5 +1061,105 @@ mod tests {
         let uploads = texture.uploads;
         build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(Zoom { view: (3.0, -8.0, -8.0), ..zoom }), &[]));
         assert!(texture.uploads > uploads, "another zoom tried sharp again");
+    }
+
+    /// A picture of `side` pixels a side, with `quads` quads' worth of vertices.
+    fn drawn(id: u32, version: u32, side: u32, quads: usize) -> Drawn {
+        Drawn {
+            id,
+            version,
+            width: side,
+            height: side,
+            rgba: Arc::new(vec![id as u8; (side * side * 4) as usize]),
+            vertices: vec![id as f32; quads * 6 * FLOATS],
+        }
+    }
+
+    fn pane_frame(id: u32, pictures: Vec<Drawn>) -> PaneFrame {
+        let quad = 6 * FLOATS;
+        let vertices: Vec<f32> = (0..3 * quad).map(|i| (i / quad) as f32).collect();
+        PaneFrame { id, vertices, view: (2.0, id as f32, 5.0), clip: (10 * id as i32, 20, 300, 200), smooth: id == 2, pictures, under: quad }
+    }
+
+    #[test]
+    fn a_frames_passes_are_each_panes_backgrounds_pictures_and_rest_then_the_labels() {
+        let quad = 6 * FLOATS;
+        let frame = Frame {
+            clear: [0.0; 4],
+            panes: vec![pane_frame(1, vec![drawn(7, 1, 2, 1), drawn(8, 1, 2, 0), drawn(9, 1, 2, 2)]), pane_frame(2, Vec::new())],
+            labels: vec![9.0; quad],
+        };
+        let passes: Vec<Pass> = frame.passes().collect();
+        let told: Vec<_> = passes.iter().map(|p| (p.texture, p.vertices.len() / quad, p.vertices[0], p.smooth, p.clip)).collect();
+        let (first, second) = (Some((10, 20, 300, 200)), Some((20, 20, 300, 200)));
+        assert_eq!(
+            told,
+            [
+                (Tex::Atlas, 1, 0.0, false, first),
+                (Tex::Picture((1, 7)), 1, 7.0, true, first),
+                (Tex::Picture((1, 9)), 2, 9.0, true, first),
+                (Tex::Atlas, 2, 1.0, false, first),
+                (Tex::Atlas, 1, 0.0, true, second),
+                (Tex::Atlas, 2, 1.0, true, second),
+                (Tex::Atlas, 1, 9.0, false, None),
+            ],
+            "a picture with no quads has no pass, a pane stretched is smoothed, the labels are not clipped"
+        );
+        assert_eq!(passes[1].view, (2.0, 1.0, 5.0), "a picture through its pane's view");
+        assert_eq!(passes[6].view, (1.0, 0.0, 0.0), "the labels as they are");
+
+        let bare = Frame { clear: [0.0; 4], panes: vec![PaneFrame { vertices: Vec::new(), under: 0, ..pane_frame(1, Vec::new()) }], labels: Vec::new() };
+        assert_eq!(bare.passes().count(), 0, "nothing to draw, no pass");
+        let all_under = Frame { clear: [0.0; 4], panes: vec![PaneFrame { under: 99 * quad, ..pane_frame(1, Vec::new()) }], labels: Vec::new() };
+        assert_eq!(all_under.passes().map(|p| p.vertices.len() / quad).collect::<Vec<_>>(), [3], "an `under` past the end is the whole");
+    }
+
+    #[test]
+    fn the_picture_cache_makes_a_texture_for_a_new_picture_or_version_and_gives_back_those_no_longer_wanted() {
+        let frame = |pictures: Vec<(u32, Vec<Drawn>)>| Frame {
+            clear: [0.0; 4],
+            panes: pictures.into_iter().map(|(id, p)| pane_frame(id, p)).collect(),
+            labels: Vec::new(),
+        };
+        let mut cache = PictureCache::<String>::default();
+        let mut made = Vec::new();
+        let mut sync = |cache: &mut PictureCache<String>, frame: &Frame, max: u32| {
+            cache.sync(frame, max, |pixels, w, h| {
+                assert_eq!(pixels.len(), (w * h * 4) as usize);
+                made.push((pixels[0], w, h));
+                Some(format!("{}@{w}x{h}#{}", pixels[0], made.len()))
+            })
+        };
+        // The same picture id in two panes is two textures.
+        let first = frame(vec![(1, vec![drawn(7, 1, 4, 1), drawn(8, 3, 2, 0)]), (2, vec![drawn(7, 1, 4, 1)])]);
+        assert!(sync(&mut cache, &first, 64).is_empty());
+        assert_eq!(cache.held(), [(7, 1), (7, 1), (8, 3)], "one with no quads to draw is kept too");
+        assert_eq!(cache.get((1, 7)).map(String::as_str), Some("7@4x4#1"));
+        assert_eq!(cache.get((2, 7)).map(String::as_str), Some("7@4x4#3"));
+        assert!(sync(&mut cache, &first, 64).is_empty());
+        assert_eq!(cache.get((2, 7)).map(String::as_str), Some("7@4x4#3"), "nothing made again while the versions stay");
+
+        // A new version takes the old one's place, and a picture gone is given back.
+        let second = frame(vec![(1, vec![drawn(7, 2, 4, 1)]), (2, vec![drawn(7, 1, 4, 1)])]);
+        let mut unwanted = sync(&mut cache, &second, 64);
+        unwanted.sort();
+        assert_eq!(unwanted, ["7@4x4#1", "8@2x2#2"]);
+        assert_eq!(cache.held(), [(7, 1), (7, 2)]);
+        assert_eq!(cache.get((1, 7)).map(String::as_str), Some("7@4x4#4"));
+        assert_eq!(cache.get((1, 8)), None);
+
+        // One with a side longer than the renderer takes is made smaller first.
+        let big = frame(vec![(1, vec![drawn(5, 1, 8, 1)])]);
+        sync(&mut cache, &big, 4);
+        assert_eq!(cache.get((1, 5)).map(String::as_str), Some("5@4x4#5"));
+
+        // What cannot be made keeps the texture it had, and pixels short of their size make none.
+        let newer = frame(vec![(1, vec![drawn(5, 2, 8, 1)])]);
+        assert!(cache.sync(&newer, 4, |_, _, _| None).is_empty());
+        assert_eq!((cache.held(), cache.get((1, 5)).map(String::as_str)), (vec![(5, 1)], Some("5@4x4#5")));
+        let short = frame(vec![(1, vec![Drawn { rgba: Arc::new(vec![0; 8]), ..drawn(6, 1, 4, 1) }, Drawn { width: 0, ..drawn(4, 1, 4, 1) }])]);
+        let unwanted = cache.sync(&short, 64, |_, _, _| panic!("not asked to make them"));
+        assert_eq!(unwanted, ["5@4x4#5"]);
+        assert!(cache.held().is_empty());
     }
 }

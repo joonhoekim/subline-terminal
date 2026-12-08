@@ -2,12 +2,7 @@
 //! view and clipped to its rectangle (the cells' backgrounds, its pictures each from a texture
 //! of its own, then the rest), then the labels over them, each in one draw call.
 
-use std::collections::HashMap;
-
-use subline_terminal_core::{
-    picture,
-    scene::{self, ATLAS, Atlas, FLOATS, Frame},
-};
+use subline_terminal_core::scene::{self, ATLAS, Atlas, FLOATS, Frame, PictureCache, Tex};
 
 use windows::{
     Win32::{
@@ -88,7 +83,7 @@ pub struct Renderer {
     texture_view: Option<ID3D11ShaderResourceView>,
     atlas: Atlas,
     /// A texture for each picture held, by pane and id, of the version it was made from.
-    pictures: HashMap<(u32, u32), (u32, Option<ID3D11ShaderResourceView>)>,
+    pictures: PictureCache<Option<ID3D11ShaderResourceView>>,
 }
 
 /// The longest side of a texture at every feature level the device may have.
@@ -267,7 +262,7 @@ impl Renderer {
                 texture,
                 texture_view,
                 atlas: Atlas::default(),
-                pictures: HashMap::new(),
+                pictures: PictureCache::default(),
             })
         }
     }
@@ -326,25 +321,13 @@ impl Renderer {
 
     /// The pictures there are textures of: id and version.
     pub fn pictures(&self) -> Vec<(u32, u32)> {
-        let mut pictures: Vec<_> = self.pictures.iter().map(|((_, id), (version, _))| (*id, *version)).collect();
-        pictures.sort_unstable();
-        pictures
+        self.pictures.held()
     }
 
-    /// A texture for each of the frame's pictures, new ones and new versions made (smaller when
-    /// no texture is so big), those of pictures gone dropped.
-    fn keep_pictures(&mut self, panes: &[scene::PaneFrame]) {
-        let pictures = || panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
-        self.pictures.retain(|key, _| pictures().any(|(k, _)| k == *key));
-        for (key, p) in pictures() {
-            if self.pictures.get(&key).is_some_and(|(version, _)| *version == p.version) {
-                continue;
-            }
-            let small = picture::fitted(&p.rgba, p.width, p.height, MAX_TEXTURE);
-            let (pixels, w, h) = small.as_ref().map_or((p.rgba.as_slice(), p.width, p.height), |(pixels, w, h)| (pixels.as_slice(), *w, *h));
-            if w == 0 || h == 0 || pixels.len() < (w as usize) * (h as usize) * 4 {
-                continue;
-            }
+    /// A texture for each of the frame's pictures.
+    fn keep_pictures(&mut self, frame: &Frame) {
+        let device = &self.device;
+        self.pictures.sync(frame, MAX_TEXTURE, |pixels, w, h| {
             let described = D3D11_TEXTURE2D_DESC {
                 Width: w,
                 Height: h,
@@ -360,21 +343,19 @@ impl Renderer {
             let (mut texture, mut view) = (None, None);
             // Safety: the bytes cover the texture, w × 4 to a row, and are copied by the call.
             let made = unsafe {
-                self.device.CreateTexture2D(&described, Some(&data as *const _), Some(&mut texture)).and_then(|()| {
-                    texture.as_ref().map_or(Ok(()), |texture: &ID3D11Texture2D| self.device.CreateShaderResourceView(texture, None, Some(&mut view)))
-                })
+                device
+                    .CreateTexture2D(&described, Some(&data as *const _), Some(&mut texture))
+                    .and_then(|()| texture.as_ref().map_or(Ok(()), |texture: &ID3D11Texture2D| device.CreateShaderResourceView(texture, None, Some(&mut view))))
             };
-            if made.is_ok() && view.is_some() {
-                self.pictures.insert(key, (p.version, view));
-            }
-        }
+            (made.is_ok() && view.is_some()).then_some(view)
+        });
     }
 
     /// Draws the frame `build` makes, `size` buffer pixels, and shows it at the next refresh;
     /// true when the device was lost and the frame is to be drawn again on a new one.
     pub fn draw(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) -> bool {
         let frame = build(&mut self.atlas, &mut D3dTexture { context: &self.context, texture: &self.texture });
-        self.keep_pictures(&frame.panes);
+        self.keep_pictures(&frame);
         let Some(swap) = self.swap.clone() else { return self.recover() };
         // Safety: the swap chain's buffer, viewed for this frame only, and a plain present.
         let drawn = unsafe { swap.GetBuffer::<ID3D11Texture2D>(0) }
@@ -390,7 +371,7 @@ impl Renderer {
     /// The frame `build` makes, drawn off screen: RGBA rows, `size` pixels.
     pub fn snapshot(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) -> Option<Vec<u8>> {
         let frame = build(&mut self.atlas, &mut D3dTexture { context: &self.context, texture: &self.texture });
-        self.keep_pictures(&frame.panes);
+        self.keep_pictures(&frame);
         let (w, h) = (size.0.max(1) as u32, size.1.max(1) as u32);
         let described = |usage, bind: u32, cpu: u32| D3D11_TEXTURE2D_DESC {
             Width: w,
@@ -429,9 +410,8 @@ impl Renderer {
     }
 
     fn render(&mut self, target: &ID3D11Texture2D, size: (i32, i32), frame: &Frame) -> windows::core::Result<()> {
-        // The buffer holds each pane's vertices, then its pictures', and the labels last.
-        let of_pane = |p: &scene::PaneFrame| p.vertices.len() + p.pictures.iter().map(|d| d.vertices.len()).sum::<usize>();
-        let floats = frame.panes.iter().map(of_pane).sum::<usize>() + frame.labels.len();
+        // The buffer holds the passes' vertices, one after the other.
+        let floats: usize = frame.passes().map(|pass| pass.vertices.len()).sum();
         self.reserve(floats)?;
         let Some((buffer, _)) = &self.vertices else { return Ok(()) };
         // Safety: COM calls on this renderer's objects; the mapped buffers are written within
@@ -444,10 +424,9 @@ impl Renderer {
             if floats > 0 {
                 self.context.Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
                 let mut out = mapped.pData as *mut f32;
-                let panes = frame.panes.iter().flat_map(|p| std::iter::once(&p.vertices).chain(p.pictures.iter().map(|d| &d.vertices)));
-                for vertices in panes.chain([&frame.labels]) {
-                    std::ptr::copy_nonoverlapping(vertices.as_ptr(), out, vertices.len());
-                    out = out.add(vertices.len());
+                for pass in frame.passes() {
+                    std::ptr::copy_nonoverlapping(pass.vertices.as_ptr(), out, pass.vertices.len());
+                    out = out.add(pass.vertices.len());
                 }
                 self.context.Unmap(buffer, 0);
             }
@@ -466,28 +445,22 @@ impl Renderer {
             self.context.VSSetShader(&self.vs, None);
             self.context.PSSetShader(&self.ps, None);
             self.context.VSSetConstantBuffers(0, Some(&[Some(self.uniforms.clone())]));
-            self.context.PSSetShaderResources(0, Some(std::slice::from_ref(&self.texture_view)));
             let mut first = 0;
-            for pane in &frame.panes {
-                let (x, y, w, h) = pane.clip;
+            for pass in frame.passes() {
+                let from = first;
+                first += pass.vertices.len();
+                let texture = match pass.texture {
+                    Tex::Atlas => &self.texture_view,
+                    Tex::Picture(key) => match self.pictures.get(key) {
+                        Some(texture) => texture,
+                        None => continue,
+                    },
+                };
+                let (x, y, w, h) = pass.clip.unwrap_or((0, 0, size.0, size.1));
                 let clip = RECT { left: x, top: y, right: x + w, bottom: y + h };
-                let under = pane.under.min(pane.vertices.len());
-                self.pass(size, pane.view, pane.smooth, clip, first, under)?;
-                // A picture is stretched to its cells: always smoothed.
-                let mut at = first + pane.vertices.len();
-                for p in &pane.pictures {
-                    if let Some((_, texture)) = self.pictures.get(&(pane.id, p.id)) {
-                        self.context.PSSetShaderResources(0, Some(std::slice::from_ref(texture)));
-                        self.pass(size, pane.view, true, clip, at, p.vertices.len())?;
-                    }
-                    at += p.vertices.len();
-                }
-                self.context.PSSetShaderResources(0, Some(std::slice::from_ref(&self.texture_view)));
-                self.pass(size, pane.view, pane.smooth, clip, first + under, pane.vertices.len() - under)?;
-                first = at;
+                self.context.PSSetShaderResources(0, Some(std::slice::from_ref(texture)));
+                self.pass(size, pass.view, pass.smooth, clip, from, pass.vertices.len())?;
             }
-            let whole = RECT { left: 0, top: 0, right: size.0, bottom: size.1 };
-            self.pass(size, (1.0, 0.0, 0.0), false, whole, first, frame.labels.len())?;
             self.context.OMSetRenderTargets(None, None);
         }
         Ok(())
