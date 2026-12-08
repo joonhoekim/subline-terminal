@@ -11,19 +11,19 @@ const SPARE: usize = 32 << 20;
 
 /// The part of a picture a cell shows: the row and column of the picture's grid of cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Place {
-    pub id: u32,
-    pub row: usize,
-    pub col: usize,
+pub(crate) struct Place {
+    pub(crate) id: u32,
+    pub(crate) row: usize,
+    pub(crate) col: usize,
 }
 
-pub fn is_picture(cell: &Cell) -> bool {
+pub(crate) fn is_picture(cell: &Cell) -> bool {
     cell.c == IMAGE_CELL
 }
 
 /// The screen's picture cells, by their place in `cells`, in order. A cell without all its
 /// marks goes on from the picture cell at its left of the same colours, as kitty has it.
-pub fn places(screen: &Screen) -> Vec<(usize, Place)> {
+pub(crate) fn places(screen: &Screen) -> Vec<(usize, Place)> {
     let cols = screen.cols.max(1) as usize;
     let mut out = Vec::new();
     for (r, row) in screen.cells.chunks(cols).enumerate() {
@@ -56,16 +56,16 @@ pub fn places(screen: &Screen) -> Vec<(usize, Place)> {
 }
 
 /// A picture as the daemon sent it: RGBA, row by row.
-pub struct Picture {
-    pub version: u32,
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Arc<Vec<u8>>,
+pub(crate) struct Picture {
+    pub(crate) version: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgba: Arc<Vec<u8>>,
 }
 
 /// The pictures of the session shown, by id.
 #[derive(Default)]
-pub struct Pictures {
+pub(crate) struct Pictures {
     have: HashMap<u32, Picture>,
     /// The version, columns and rows of cells each is spread over: as the daemon tells, else
     /// the most its cells' marks told so far, since a picture partly scrolled off shows fewer.
@@ -84,7 +84,7 @@ pub struct Pictures {
 impl Pictures {
     /// A screen of the session: the ids to ask the daemon for. Pictures it does not name go once
     /// they are more than the spare ones kept.
-    pub fn screen(&mut self, screen: &Screen) -> Vec<u32> {
+    pub(crate) fn screen(&mut self, screen: &Screen) -> Vec<u32> {
         self.screens += 1;
         let now = self.screens;
         let places = places(screen);
@@ -127,7 +127,7 @@ impl Pictures {
 
     /// A picture came from the daemon; false when the session has none of that id, or it is
     /// the session before's.
-    pub fn arrived(&mut self, id: u32, picture: Picture) -> bool {
+    pub(crate) fn arrived(&mut self, id: u32, picture: Picture) -> bool {
         if self.stale > 0 {
             self.stale -= 1;
             return false;
@@ -143,19 +143,19 @@ impl Pictures {
     }
 
     /// Another session is coming on the same connection.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         *self = Self { stale: self.stale + self.waiting, ..Self::default() };
     }
 
     /// The picture and the columns and rows of cells it is spread over.
-    pub fn get(&self, id: u32) -> Option<(&Picture, usize, usize)> {
+    pub(crate) fn get(&self, id: u32) -> Option<(&Picture, usize, usize)> {
         let picture = self.have.get(&id)?;
         let &(_, cols, rows) = self.grids.get(&id).filter(|g| g.0 == picture.version && g.1 > 0 && g.2 > 0)?;
         Some((picture, cols, rows))
     }
 
     /// The pictures held, by id.
-    pub fn held(&self) -> Vec<(u32, &Picture)> {
+    pub(crate) fn held(&self) -> Vec<(u32, &Picture)> {
         let mut held: Vec<_> = self.have.iter().map(|(id, p)| (*id, p)).collect();
         held.sort_unstable_by_key(|h| h.0);
         held
@@ -192,22 +192,22 @@ pub fn fitted(rgba: &[u8], width: u32, height: u32, max: u32) -> Option<(Vec<u8>
 }
 
 #[cfg(test)]
-pub mod tests {
+pub(crate) mod tests {
     use subline_terminal_proto::{Cursor, CursorShape, ImageRef, Modes};
 
     use super::*;
 
     /// A picture cell of `fg` with the marks for these numbers.
-    pub fn cell(fg: Color, marks: &[usize]) -> Cell {
+    pub(crate) fn cell(fg: Color, marks: &[usize]) -> Cell {
         let extra: String = marks.iter().map(|n| image::mark(*n).unwrap()).collect();
         Cell { c: IMAGE_CELL, extra: (!extra.is_empty()).then_some(extra), fg, bg: Color::Background, flags: 0, underline: None, link: None }
     }
 
-    pub fn blank() -> Cell {
+    pub(crate) fn blank() -> Cell {
         Cell { c: ' ', extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }
     }
 
-    pub fn screen(cols: u16, cells: Vec<Cell>, images: Vec<ImageRef>) -> Screen {
+    pub(crate) fn screen(cols: u16, cells: Vec<Cell>, images: Vec<ImageRef>) -> Screen {
         let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false, blinking: false };
         let rows = (cells.len() / cols as usize) as u16;
         Screen { cols, rows, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images }
@@ -215,7 +215,7 @@ pub mod tests {
 
     /// Picture `id` over `cols` × `rows` cells from the screen's corner, each cell with its row
     /// and column marks, the screen `width` cells wide.
-    pub fn placed(id: u8, cols: usize, rows: usize, width: u16) -> Vec<Cell> {
+    pub(crate) fn placed(id: u8, cols: usize, rows: usize, width: u16) -> Vec<Cell> {
         let mut cells = Vec::new();
         for r in 0..rows {
             cells.extend((0..cols).map(|c| cell(Color::Indexed(id), &[r, c])));
@@ -224,7 +224,7 @@ pub mod tests {
         cells
     }
 
-    pub fn picture(version: u32, width: u32, height: u32) -> Picture {
+    pub(crate) fn picture(version: u32, width: u32, height: u32) -> Picture {
         Picture { version, width, height, rgba: Arc::new(vec![255; (width * height * 4) as usize]) }
     }
 

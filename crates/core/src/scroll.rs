@@ -13,10 +13,10 @@ const RESIST: f64 = 0.35;
 const REST: f64 = 12.0;
 
 #[derive(Debug)]
-pub struct Scroller {
+pub(crate) struct Scroller {
     /// Buffer pixels up from the live screen; below 0 or past the history while pulled or
     /// springing back.
-    pub px: f64,
+    pub(crate) px: f64,
     velocity: f64,
     /// The input's time of the finger's last move, seconds.
     dragging: Option<f64>,
@@ -30,13 +30,13 @@ impl Default for Scroller {
 }
 
 impl Scroller {
-    pub fn is_moving(&self) -> bool {
+    pub(crate) fn is_moving(&self) -> bool {
         self.moving.is_some()
     }
 
     /// The finger moved `dy` buffer pixels down (the page with it), at the input's time `t`
     /// in seconds.
-    pub fn drag(&mut self, dy: f64, max: f64, t: f64) {
+    pub(crate) fn drag(&mut self, dy: f64, max: f64, t: f64) {
         self.moving = None;
         let over = self.px < 0.0 || self.px > max;
         let moved = if over { dy * RESIST } else { dy };
@@ -49,7 +49,7 @@ impl Scroller {
     }
 
     /// Let go at the input's time `t`; it moves on from `now`.
-    pub fn release(&mut self, t: f64, now: Instant) {
+    pub(crate) fn release(&mut self, t: f64, now: Instant) {
         if self.dragging.take().is_some_and(|last| t - last > 0.08) {
             self.velocity = 0.0;
         }
@@ -57,18 +57,18 @@ impl Scroller {
     }
 
     /// A jump, as a wheel's notch: no sliding.
-    pub fn jump(&mut self, by: f64, max: f64) {
+    pub(crate) fn jump(&mut self, by: f64, max: f64) {
         self.px = (self.px + by).clamp(0.0, max);
         self.velocity = 0.0;
         self.moving = None;
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
 
     /// Moves on to `now`; false once at rest.
-    pub fn step(&mut self, max: f64, now: Instant) -> bool {
+    pub(crate) fn step(&mut self, max: f64, now: Instant) -> bool {
         let Some(last) = self.moving else { return false };
         let dt = now.duration_since(last).as_secs_f64().min(0.05);
         self.moving = Some(now);

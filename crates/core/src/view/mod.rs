@@ -28,7 +28,7 @@ mod link;
 mod overlays;
 mod pane;
 mod pointer;
-mod probe;
+pub mod probe;
 mod resize;
 mod scrolling;
 mod select;
@@ -376,7 +376,7 @@ pub struct View {
     exe: (std::path::PathBuf, String),
     exit: bool,
     /// Being composed in the input method, shown at the cursor.
-    pub preedit: String,
+    pub(crate) preedit: String,
     /// The cursor's rectangle as last told to the input method.
     ime_cursor: Option<(i32, i32, i32, i32)>,
     /// Holds told of: the latest's number.
@@ -554,7 +554,7 @@ impl View {
 
     /// The layout the window hands on as it closes: none for a single pane, which opens again
     /// as the settings' `start` says.
-    pub fn kept_layout(&self) -> Option<proto::Layout> {
+    pub(crate) fn kept_layout(&self) -> Option<proto::Layout> {
         (self.panes.len() > 1).then(|| self.handed_on())
     }
 
@@ -995,7 +995,7 @@ impl View {
         Size { cols, rows, cell_width: cell.0 as u16, cell_height: cell.1 as u16 }
     }
 
-    pub fn fit(&mut self) {
+    pub(crate) fn fit(&mut self) {
         let overlaid = self.picker.is_some();
         if let Some(start) = self.start.take() {
             let size = self.grid_of(self.focus);
@@ -1065,7 +1065,7 @@ impl View {
     }
 
     /// Something shown changed: a frame is wanted.
-    pub fn changed(&mut self) {
+    pub(crate) fn changed(&mut self) {
         self.shared.changed();
     }
 

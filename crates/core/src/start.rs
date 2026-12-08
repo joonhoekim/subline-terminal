@@ -28,7 +28,7 @@ pub enum Start {
 
 impl Start {
     /// What `Chosen` is with the settings' `start`.
-    pub fn as_set(self, start: &str) -> Self {
+    pub(crate) fn with_setting(self, start: &str) -> Self {
         match self {
             Self::Chosen if start == "recent" => Self::Recent,
             Self::Chosen => Self::New(None),

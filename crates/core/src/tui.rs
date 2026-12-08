@@ -6,27 +6,27 @@ use std::ops::Range;
 use subline_terminal_proto::{Cell, Color, flags};
 use unicode_width::UnicodeWidthChar;
 
-pub const ACCENT: Color = Color::Indexed(12);
-pub const DIM: Color = Color::Indexed(8);
+pub(crate) const ACCENT: Color = Color::Indexed(12);
+pub(crate) const DIM: Color = Color::Indexed(8);
 /// Behind what is chosen: not a colour of the palette (the window makes it from the background
 /// and the text, so it suits light themes too).
-pub const SURFACE: Color = Color::Rgb(1, 2, 3);
+pub(crate) const SURFACE: Color = Color::Rgb(1, 2, 3);
 /// A step and two steps further from the background than SURFACE: what the pointer is over,
 /// and what is held pressed.
-pub const RAISED: Color = Color::Rgb(1, 2, 4);
-pub const PRESSED: Color = Color::Rgb(1, 2, 5);
-pub const GREEN: Color = Color::Indexed(10);
-pub const YELLOW: Color = Color::Indexed(11);
-pub const RED: Color = Color::Indexed(9);
+pub(crate) const RAISED: Color = Color::Rgb(1, 2, 4);
+pub(crate) const PRESSED: Color = Color::Rgb(1, 2, 5);
+pub(crate) const GREEN: Color = Color::Indexed(10);
+pub(crate) const YELLOW: Color = Color::Indexed(11);
+pub(crate) const RED: Color = Color::Indexed(9);
 /// Powerline's right-pointing solid triangle, drawn by the terminal itself.
-pub const ARROW: char = '\u{e0b0}';
+pub(crate) const ARROW: char = '\u{e0b0}';
 
-pub fn width(text: &str) -> usize {
+pub(crate) fn width(text: &str) -> usize {
     text.chars().map(|c| c.width().unwrap_or(0)).sum()
 }
 
 /// `text` cut to `w` cells, with an ellipsis when it was longer.
-pub fn fit(text: &str, w: usize) -> String {
+pub(crate) fn fit(text: &str, w: usize) -> String {
     if width(text) <= w {
         return text.to_owned();
     }
@@ -43,7 +43,7 @@ pub fn fit(text: &str, w: usize) -> String {
 
 /// `text` cut to `w` cells from the start, with an ellipsis there when it was longer: a path
 /// keeps the folder it ends in.
-pub fn fit_end(text: &str, w: usize) -> String {
+pub(crate) fn fit_end(text: &str, w: usize) -> String {
     if width(text) <= w {
         return text.to_owned();
     }
@@ -58,7 +58,7 @@ pub fn fit_end(text: &str, w: usize) -> String {
 }
 
 /// `path` with the home folder at its start as `~`.
-pub fn tilde(path: &str) -> String {
+pub(crate) fn tilde(path: &str) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     match path.strip_prefix(&home) {
         Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
@@ -68,13 +68,13 @@ pub fn tilde(path: &str) -> String {
 
 /// A title cut to `w` cells: one with a path in it from the start, as the path's end tells
 /// sessions apart; the others from the end.
-pub fn fit_title(text: &str, w: usize) -> String {
+pub(crate) fn fit_title(text: &str, w: usize) -> String {
     if text.contains('/') { fit_end(text, w) } else { fit(text, w) }
 }
 
 /// `text` in lines of at most `w` cells, broken at spaces; a word longer than a line (text
 /// written without spaces) is broken where the line ends.
-pub fn wrap(text: &str, w: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, w: usize) -> Vec<String> {
     let w = w.max(2);
     let mut out = vec![String::new()];
     for word in text.split(' ') {
@@ -101,7 +101,7 @@ pub fn wrap(text: &str, w: usize) -> Vec<String> {
 
 /// How many of a list are out of sight above row `top` and below `bottom`, at the right of
 /// the list's column ending at `end`.
-pub fn more_marks<H: Copy>(c: &mut Canvas<H>, (top, bottom): (usize, usize), end: usize, above: usize, below: usize) {
+pub(crate) fn more_marks<H: Copy>(c: &mut Canvas<H>, (top, bottom): (usize, usize), end: usize, above: usize, below: usize) {
     let mut mark = |row: usize, more: String| c.put(row, end.saturating_sub(width(&more) + 1)..end, &more, DIM, Color::Background, 0);
     if above > 0 {
         mark(top - 1, format!(" ↑ +{above} "));
@@ -113,7 +113,7 @@ pub fn more_marks<H: Copy>(c: &mut Canvas<H>, (top, bottom): (usize, usize), end
 
 /// Where the `room` shown from `first` on are among `all` of a list, down column `col` from row
 /// `top` to `bottom`; nothing when all are shown.
-pub fn scrollbar<H: Copy>(c: &mut Canvas<H>, col: usize, (top, bottom): (usize, usize), (first, room, all): (usize, usize, usize)) {
+pub(crate) fn scrollbar<H: Copy>(c: &mut Canvas<H>, col: usize, (top, bottom): (usize, usize), (first, room, all): (usize, usize, usize)) {
     if room == 0 || all <= room || bottom <= top || col >= c.cols {
         return;
     }
@@ -127,14 +127,14 @@ pub fn scrollbar<H: Copy>(c: &mut Canvas<H>, col: usize, (top, bottom): (usize, 
 }
 
 /// What is typed into a search line as [`fuzzy`] takes it: trimmed, in small letters.
-pub fn query(typed: &str) -> Vec<char> {
+pub(crate) fn query(typed: &str) -> Vec<char> {
     typed.trim().chars().flat_map(char::to_lowercase).collect()
 }
 
 /// Each word of `query` (small letters) found in `text`, the words in any order and each one's
 /// letters in order, maybe apart: a score, higher for letters together and at a word's start,
 /// and which characters of `text` they are.
-pub fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
+pub(crate) fn fuzzy(query: &[char], text: &str) -> Option<(i32, Vec<usize>)> {
     let chars: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
     let (mut score, mut found) = (0, Vec::new());
     for word in query.split(|c| c.is_whitespace()).filter(|w| !w.is_empty()) {
@@ -166,24 +166,24 @@ fn word_in(word: &[char], chars: &[char]) -> Option<(i32, Vec<usize>)> {
 }
 
 /// Cells being drawn, and what pressing each does.
-pub struct Canvas<H> {
-    pub cols: usize,
-    pub rows: usize,
-    pub cells: Vec<Cell>,
-    pub hits: Vec<(usize, usize, usize, H)>,
+pub(crate) struct Canvas<H> {
+    pub(crate) cols: usize,
+    pub(crate) rows: usize,
+    pub(crate) cells: Vec<Cell>,
+    pub(crate) hits: Vec<(usize, usize, usize, H)>,
 }
 
 impl<H: Copy> Canvas<H> {
-    pub fn new(cols: usize, rows: usize) -> Self {
+    pub(crate) fn new(cols: usize, rows: usize) -> Self {
         Self { cols, rows, cells: vec![Self::blank(); cols * rows], hits: Vec::new() }
     }
 
-    pub fn blank() -> Cell {
+    pub(crate) fn blank() -> Cell {
         Cell { c: ' ', extra: None, fg: Color::Foreground, bg: Color::Background, flags: 0, underline: None, link: None }
     }
 
     /// `text` in `row` from the first of `cols` on, kept within them; the column after it.
-    pub fn put(&mut self, row: usize, cols: Range<usize>, text: &str, fg: Color, bg: Color, f: u16) -> usize {
+    pub(crate) fn put(&mut self, row: usize, cols: Range<usize>, text: &str, fg: Color, bg: Color, f: u16) -> usize {
         let (mut col, end) = (cols.start, cols.end);
         if row >= self.rows {
             return col;
@@ -204,7 +204,7 @@ impl<H: Copy> Canvas<H> {
         col
     }
 
-    pub fn fill(&mut self, row: usize, cols: Range<usize>, bg: Color) {
+    pub(crate) fn fill(&mut self, row: usize, cols: Range<usize>, bg: Color) {
         let (from, to) = (cols.start, cols.end);
         if row < self.rows {
             for c in &mut self.cells[row * self.cols + from.min(self.cols)..row * self.cols + to.min(self.cols)] {
@@ -213,19 +213,19 @@ impl<H: Copy> Canvas<H> {
         }
     }
 
-    pub fn hit(&mut self, row: usize, cols: Range<usize>, what: H) {
+    pub(crate) fn hit(&mut self, row: usize, cols: Range<usize>, what: H) {
         let (from, to) = (cols.start, cols.end);
         self.hits.push((row, from, to, what));
     }
 
     /// What a press on cell (row, col) does: the last hit put there.
-    pub fn at(&self, row: usize, col: usize) -> Option<H> {
+    pub(crate) fn at(&self, row: usize, col: usize) -> Option<H> {
         self.hits.iter().rev().find(|(r, a, z, _)| *r == row && (*a..*z).contains(&col)).map(|h| h.3)
     }
 
     /// A button as a ribbon: the key on the accent, the words after, an arrow into the
     /// background; the column after it.
-    pub fn ribbon(&mut self, row: usize, cols: Range<usize>, key: &str, words: &str, colour: Color, what: Option<H>) -> usize {
+    pub(crate) fn ribbon(&mut self, row: usize, cols: Range<usize>, key: &str, words: &str, colour: Color, what: Option<H>) -> usize {
         let (col, end) = (cols.start, cols.end);
         let start = col;
         let col = self.put(row, col..end, &format!(" {key} "), Color::Background, colour, flags::BOLD);
@@ -241,7 +241,7 @@ impl<H: Copy> Canvas<H> {
 impl<H: Copy + PartialEq> Canvas<H> {
     /// The cells where a press does `what` lifted, a step while the pointer is over them and two
     /// while they are held: a ribbon's surface when they have one, else the background.
-    pub fn lift(&mut self, what: H, pressed: bool) {
+    pub(crate) fn lift(&mut self, what: H, pressed: bool) {
         let cells: Vec<usize> = (self.hits.iter())
             .filter(|h| h.3 == what)
             .flat_map(|&(row, from, to, _)| (from..to.min(self.cols)).map(move |col| (row, col)))
@@ -269,7 +269,7 @@ impl<H: Copy + PartialEq> Canvas<H> {
 
 /// How far PageUp and PageDown go in a list that shows `room` of its items: a screen of them,
 /// the one at its edge kept in sight.
-pub fn page_of(room: usize) -> usize {
+pub(crate) fn page_of(room: usize) -> usize {
     room.saturating_sub(1).max(1)
 }
 
@@ -297,7 +297,7 @@ fn a_lifted_hit_covers_its_cells_and_a_ribbon_keeps_its_shape() {
 impl<H: Copy> Canvas<H> {
     /// The keys along a row from `col`: those a press does as ribbons (their words dropped when
     /// they do not all fit), then the others as plain words, each while it fits.
-    pub fn keys(&mut self, row: usize, cols: Range<usize>, keys: &[(&str, &str, Option<H>)]) {
+    pub(crate) fn keys(&mut self, row: usize, cols: Range<usize>, keys: &[(&str, &str, Option<H>)]) {
         let (mut col, end) = (cols.start, cols.end);
         let buttons: Vec<_> = keys.iter().filter_map(|&(k, w, what)| what.map(|what| (k, w, what))).collect();
         let full: usize = buttons.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
@@ -318,7 +318,7 @@ impl<H: Copy> Canvas<H> {
 
 impl<H: Copy> Canvas<H> {
     /// A key alone as a ribbon, when the words do not fit.
-    pub fn key_ribbon(&mut self, row: usize, cols: Range<usize>, key: &str, what: Option<H>) -> usize {
+    pub(crate) fn key_ribbon(&mut self, row: usize, cols: Range<usize>, key: &str, what: Option<H>) -> usize {
         let (col, end) = (cols.start, cols.end);
         let start = col;
         let col = self.put(row, col..end, &format!(" {key} "), Color::Background, DIM, flags::BOLD);
@@ -371,7 +371,7 @@ fn sgr_colours_and_bold_go_to_the_cells() {
 impl<H: Copy> Canvas<H> {
     /// Text with SGR escapes (colours, bold) from (row, col), kept before `end`; a newline goes
     /// on to the next row at `col`. The row after the last.
-    pub fn put_sgr(&mut self, mut row: usize, cols: Range<usize>, text: &str) -> usize {
+    pub(crate) fn put_sgr(&mut self, mut row: usize, cols: Range<usize>, text: &str) -> usize {
         let (col, end) = (cols.start, cols.end);
         let (mut fg, mut bg, mut f) = (Color::Foreground, Color::Background, 0);
         let mut at = col;

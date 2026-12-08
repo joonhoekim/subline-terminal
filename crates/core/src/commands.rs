@@ -10,7 +10,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Entry {
+pub(crate) enum Entry {
     Action(Action),
     /// The window's panes laid out in this mode.
     Layout(crate::panes::Mode),
@@ -24,29 +24,29 @@ pub enum Entry {
 /// An entry as listed: its words, what is said at the right (the key, or what kind it is), and
 /// another name it is found by (an action's in `[keys]`).
 #[derive(Debug, Clone)]
-pub struct Item {
-    pub entry: Entry,
-    pub words: String,
-    pub side: String,
+pub(crate) struct Item {
+    pub(crate) entry: Entry,
+    pub(crate) words: String,
+    pub(crate) side: String,
     also: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Done {
+pub(crate) enum Done {
     Run(Entry),
     Close,
 }
 
 #[derive(Debug)]
-pub struct Commands {
-    pub query: String,
+pub(crate) struct Commands {
+    pub(crate) query: String,
     items: Vec<Item>,
     /// Into what is found.
-    pub selected: usize,
+    pub(crate) selected: usize,
 }
 
 impl Commands {
-    pub fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>) -> Self {
+    pub(crate) fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>) -> Self {
         let actions = bindings::ACTIONS.iter().filter(|(a, ..)| !matches!(a, Action::GoTo(_) | Action::PickSession | Action::Palette)).map(|(a, name, ..)| {
             Item { entry: Entry::Action(*a), words: (t().action)(*a).to_owned(), side: keymap.short_of(*a).unwrap_or_default(), also: name }
         });
@@ -69,7 +69,7 @@ impl Commands {
 
     /// What the query finds, best first (in the list's order while it is empty), with the
     /// characters of the words it matched.
-    pub fn found(&self) -> Vec<(&Item, Vec<usize>)> {
+    pub(crate) fn found(&self) -> Vec<(&Item, Vec<usize>)> {
         let q = tui::query(&self.query);
         let mut found: Vec<(i32, usize, Vec<usize>)> = self
             .items
@@ -85,11 +85,11 @@ impl Commands {
         found.into_iter().map(|(_, i, at)| (&self.items[i], at)).collect()
     }
 
-    pub fn chosen(&self) -> Option<Entry> {
+    pub(crate) fn chosen(&self) -> Option<Entry> {
         self.found().get(self.selected).map(|(item, _)| item.entry.clone())
     }
 
-    pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
+    pub(crate) fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let n = self.found().len();
         match event.keysym {
             Keysym::Escape if !self.query.is_empty() => {
@@ -115,13 +115,13 @@ impl Commands {
     }
 
     /// Text typed in as it is: an input method's, or pasted.
-    pub fn typed(&mut self, text: &str) {
+    pub(crate) fn typed(&mut self, text: &str) {
         self.query.push_str(text);
         self.selected = 0;
     }
 
     /// A row of what is found pressed: it is done.
-    pub fn press(&mut self, row: usize) -> Option<Done> {
+    pub(crate) fn press(&mut self, row: usize) -> Option<Done> {
         self.selected = row;
         self.chosen().map(Done::Run)
     }

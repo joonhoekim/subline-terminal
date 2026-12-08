@@ -77,7 +77,7 @@ pub enum Action {
 impl Action {
     /// Moving between panes, their sizes and places, and one alone: the terminal takes these
     /// keys only in a window of more than one pane, and leaves them to the program otherwise.
-    pub fn of_panes(self) -> bool {
+    pub(crate) fn of_panes(self) -> bool {
         matches!(
             self,
             Self::FocusLeft
@@ -101,7 +101,7 @@ impl Action {
 
 /// What a key does on one of the terminal's own screens, while that screen has the keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Local {
+pub(crate) enum Local {
     ListNew,
     ListRename,
     ListEnd,
@@ -125,7 +125,7 @@ pub enum Local {
 
 /// The screen a [`Local`] key is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Place {
+pub(crate) enum Place {
     List,
     Settings,
     History,
@@ -133,7 +133,7 @@ pub enum Place {
 }
 
 impl Local {
-    pub fn place(self) -> Place {
+    pub(crate) fn place(self) -> Place {
         match self {
             Local::ListNew | Local::ListRename | Local::ListEnd | Local::ListEndOthers | Local::ListOpenWindow | Local::ListOpenBeside => Place::List,
             Local::SettingsDefault
@@ -154,7 +154,7 @@ const HISTORY_COPY: &[&str] = if cfg!(target_os = "macos") { &["Ctrl+C", "Cmd+C"
 /// Each screen's key by its name in `[keys]`, what it does, and its keys unless the file says.
 /// The keys that move about a list and edit its line (the arrows, Enter, Esc, Backspace, Tab)
 /// are not here: they are the same on every screen.
-pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
+pub(crate) const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     (Local::ListNew, "list-new", "While the sessions have the keys: starts a new session, named as what is searched", &["Ctrl+N"]),
     (Local::ListRename, "list-rename", "While the sessions have the keys: renames the session chosen", &["Ctrl+R"]),
     (Local::ListEnd, "list-end", "While the sessions have the keys: ends the session chosen, pressed twice; clears one that ended away", &["Ctrl+X", "Delete"]),
@@ -232,7 +232,7 @@ const PANE_TO_WINDOW: &str = "Shows the focused pane's session in a new window a
 
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says.
 #[cfg(not(target_os = "macos"))]
-pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
+pub(crate) const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert"]),
     (Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert"]),
     (Action::FontBigger, "font-bigger", "Makes the text bigger", &["Ctrl+=", "Ctrl++", "Ctrl+Shift+="]),
@@ -470,7 +470,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
 ];
 
 /// Every name in `[keys]`, what it does and its default keys: the actions, then the screens'.
-pub fn listed() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
+pub(crate) fn listed() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
     let actions = ACTIONS.iter().map(|&(_, name, about, keys)| (name, about, keys));
     actions.chain(LOCALS.iter().map(|&(_, name, about, keys)| (name, about, keys)))
 }
@@ -553,7 +553,7 @@ const LOGO: &str = if cfg!(target_os = "macos") { "Cmd+" } else { "Super+" };
 
 /// How a key pressed with modifiers is written in `[keys]`, as `Combo::parse` reads it; none
 /// for a modifier pressed alone.
-pub fn combo_text(sym: Keysym, m: &Modifiers) -> Option<String> {
+pub(crate) fn combo_text(sym: Keysym, m: &Modifiers) -> Option<String> {
     const SHOWN: &[(Keysym, &str)] = &[
         (Keysym::Page_Up, "PageUp"),
         (Keysym::Page_Down, "PageDown"),
@@ -622,7 +622,7 @@ impl Combo {
         SHIFTED.iter().find(|(plain, _)| *plain == key).map(|(_, shifted)| *shifted)
     }
 
-    pub fn matches(&self, sym: Keysym, m: &Modifiers) -> bool {
+    pub(crate) fn matches(&self, sym: Keysym, m: &Modifiers) -> bool {
         if (self.ctrl, self.shift, self.alt, self.logo) != (m.ctrl, m.shift, m.alt, m.logo) {
             return false;
         }
@@ -683,20 +683,20 @@ impl Default for Keymap {
 }
 
 impl Keymap {
-    pub fn set(&mut self, action: Action, combos: Vec<Combo>) {
+    pub(crate) fn set(&mut self, action: Action, combos: Vec<Combo>) {
         rebind(&mut self.actions, action, combos);
     }
 
-    pub fn set_local(&mut self, local: Local, combos: Vec<Combo>) {
+    pub(crate) fn set_local(&mut self, local: Local, combos: Vec<Combo>) {
         rebind(&mut self.locals, local, combos);
     }
 
-    pub fn action(&self, sym: Keysym, m: &Modifiers) -> Option<Action> {
+    pub(crate) fn action(&self, sym: Keysym, m: &Modifiers) -> Option<Action> {
         self.actions.iter().find(|(c, _)| c.matches(sym, m)).map(|(_, a)| *a)
     }
 
     /// What the key does on the screen `place`, of that screen's own keys.
-    pub fn local(&self, place: Place, sym: Keysym, m: &Modifiers) -> Option<Local> {
+    pub(crate) fn local(&self, place: Place, sym: Keysym, m: &Modifiers) -> Option<Local> {
         self.locals.iter().find(|(c, l)| l.place() == place && c.matches(sym, m)).map(|(_, l)| *l)
     }
 
@@ -706,11 +706,11 @@ impl Keymap {
         self.actions.iter().filter(move |(_, a)| *a == action).map(|(c, _)| c)
     }
 
-    pub fn short_of(&self, action: Action) -> Option<String> {
+    pub(crate) fn short_of(&self, action: Action) -> Option<String> {
         short(&self.actions, action)
     }
 
-    pub fn short_of_local(&self, local: Local) -> Option<String> {
+    pub(crate) fn short_of_local(&self, local: Local) -> Option<String> {
         short(&self.locals, local)
     }
 }

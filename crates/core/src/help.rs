@@ -97,7 +97,7 @@ fn rows(keymap: &Keymap, (left, right): (usize, usize)) -> Vec<Vec<(usize, usize
 
 /// Draws the page under the frame's top (the tabs), its rows from `first` on; how many rows
 /// further it could go, and how many rows it shows.
-pub fn draw<H: Copy>(c: &mut Canvas<H>, keymap: &Keymap, first: usize) -> (usize, usize) {
+pub(crate) fn draw<H: Copy>(c: &mut Canvas<H>, keymap: &Keymap, first: usize) -> (usize, usize) {
     let (cols, rows_all) = (c.cols, c.rows);
     let (top, bottom) = (3, rows_all - 2);
     let col = c.put(1, 2..cols - 1, "subline-terminal", ACCENT, Color::Background, flags::BOLD);

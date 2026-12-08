@@ -14,12 +14,12 @@ pub struct Key {
 
 /// What a key types into a line the terminal draws, a name or a value: its text, unless Ctrl is
 /// held or it is a control character. Alt types (macOS's Option makes letters).
-pub fn line_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
+pub(crate) fn line_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
     event.utf8.as_deref().filter(|t| !m.ctrl && !t.is_empty() && !t.chars().any(char::is_control))
 }
 
 /// What a key types into a search line: as [`line_text`], but with Alt it is a shortcut's.
-pub fn search_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
+pub(crate) fn search_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
     line_text(event, m).filter(|_| !m.alt)
 }
 
@@ -35,14 +35,14 @@ pub struct Modifiers {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     Press,
     Repeat,
     Release,
 }
 
 /// A key pressed, held or let go, as the program wants it; None sends nothing.
-pub fn encode_event(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes, kind: Kind) -> Option<Vec<u8>> {
+pub(crate) fn encode_event(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes, kind: Kind) -> Option<Vec<u8>> {
     if modes.kitty != 0 {
         return encode_kitty(sym, text, m, modes, kind);
     }
@@ -60,7 +60,7 @@ enum Form {
 }
 
 /// Shift on a US keyboard, undone: the protocol names a key by its unshifted character.
-pub const UNSHIFTED: &[(char, char)] = &[
+pub(crate) const UNSHIFTED: &[(char, char)] = &[
     ('!', '1'),
     ('@', '2'),
     ('#', '3'),
@@ -223,7 +223,7 @@ fn function(n: u32, m: &Modifiers) -> Option<Vec<u8>> {
     })
 }
 
-pub fn encode(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes) -> Option<Vec<u8>> {
+pub(crate) fn encode(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes) -> Option<Vec<u8>> {
     let alt = |mut bytes: Vec<u8>| {
         if m.alt {
             bytes.insert(0, 0x1b);

@@ -16,7 +16,7 @@ fn breaks(c: char) -> bool {
 }
 
 /// The address written through `col` of `text`, a row's characters, cell by cell.
-pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
+pub(crate) fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
     if col >= text.len() || breaks(text[col]) {
         return None;
     }
@@ -55,20 +55,20 @@ pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
 /// A link on the screen: an address, or a file's full path with the line and column written
 /// after it, and the cells it is written on.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Link {
-    pub target: String,
-    pub place: Option<Place>,
-    pub cells: Vec<(usize, usize)>,
+pub(crate) struct Link {
+    pub(crate) target: String,
+    pub(crate) place: Option<Place>,
+    pub(crate) cells: Vec<(usize, usize)>,
 }
 
 /// A line, and a column when one is given, both from 1.
-pub type Place = (u32, Option<u32>);
+pub(crate) type Place = (u32, Option<u32>);
 
 /// Where paths written in the text are looked for: `~/` in `home`, others in each of `bases`.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub struct Ground {
-    pub home: Option<PathBuf>,
-    pub bases: Vec<PathBuf>,
+pub(crate) struct Ground {
+    pub(crate) home: Option<PathBuf>,
+    pub(crate) bases: Vec<PathBuf>,
 }
 
 /// Rows the terminal wrapped are read as one line this far up and down.
@@ -157,7 +157,7 @@ fn found(path: &str, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<
 /// full stop, `에서는` after it in a sentence) is found by looking for the file without it:
 /// characters outside ASCII and punctuation are let go from the end one by one, ASCII letters
 /// and digits never (`main.rs` missing is not `main.r`).
-pub fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+pub(crate) fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
     if at >= text.len() || text[at].is_whitespace() {
         return None;
     }
@@ -203,7 +203,7 @@ pub fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path)
 
 /// The link at cell (row, col) of the screen: OSC 8's first, then an address written in the
 /// text, then a path that names a file on `ground`.
-pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<Link> {
+pub(crate) fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<Link> {
     let cols = screen.cols as usize;
     let cells = screen.cells.get(row * cols..(row + 1) * cols)?;
     if let Some(i) = cells.get(col)?.link {
@@ -226,13 +226,13 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
 
 /// Something on the screen a key may pick: a link, or what looks like a git hash, copied.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Spot {
+pub(crate) enum Spot {
     Link(Link),
     Hash(String, Vec<(usize, usize)>),
 }
 
 impl Spot {
-    pub fn cells(&self) -> &[(usize, usize)] {
+    pub(crate) fn cells(&self) -> &[(usize, usize)] {
         match self {
             Spot::Link(link) => &link.cells,
             Spot::Hash(_, cells) => cells,
@@ -254,7 +254,7 @@ fn hash_at(text: &[char], at: usize) -> Option<Range<usize>> {
 
 /// Every spot of the screen, from the top: links the program marked, addresses, paths that
 /// name a file on `ground`, hashes.
-pub fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Vec<Spot> {
+pub(crate) fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Vec<Spot> {
     let cols = screen.cols as usize;
     let rows = screen.cells.len().checked_div(cols).unwrap_or(0);
     let mut out = Vec::new();

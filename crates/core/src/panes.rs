@@ -3,51 +3,51 @@
 
 /// A rectangle, buffer pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Rect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
+pub(crate) struct Rect {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) w: f32,
+    pub(crate) h: f32,
 }
 
 impl Rect {
-    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+    pub(crate) const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
     }
 
-    pub fn right(&self) -> f32 {
+    pub(crate) fn right(&self) -> f32 {
         self.x + self.w
     }
 
-    pub fn bottom(&self) -> f32 {
+    pub(crate) fn bottom(&self) -> f32 {
         self.y + self.h
     }
 
     /// `by` in from every side.
-    pub fn inset(self, by: f32) -> Self {
+    pub(crate) fn inset(self, by: f32) -> Self {
         Self { x: self.x + by, y: self.y + by, w: (self.w - 2.0 * by).max(0.0), h: (self.h - 2.0 * by).max(0.0) }
     }
 
     /// Whether the two share more than an edge.
-    pub fn meets(&self, other: &Self) -> bool {
+    pub(crate) fn meets(&self, other: &Self) -> bool {
         self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
     }
 
     /// Left, top, width and height.
-    pub fn tuple(self) -> (f32, f32, f32, f32) {
+    pub(crate) fn tuple(self) -> (f32, f32, f32, f32) {
         (self.x, self.y, self.w, self.h)
     }
 }
 
-pub use subline_terminal_proto::layout::{Dir, Mode};
+pub(crate) use subline_terminal_proto::layout::{Dir, Mode};
 use subline_terminal_proto::{self as proto, layout};
 
 /// A pane is never made smaller than this, cells, its header aside.
-pub const MIN_COLS: u16 = 20;
-pub const MIN_ROWS: u16 = 5;
+pub(crate) const MIN_COLS: u16 = 20;
+pub(crate) const MIN_ROWS: u16 = 5;
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Node<T> {
+pub(crate) enum Node<T> {
     Pane(T),
     /// Two children or more, each with its share of the split's length along `dir`; the shares
     /// add up to 1, and no child is a split of the same `dir`.
@@ -59,7 +59,7 @@ pub enum Node<T> {
 
 /// A window's panes as a tree: rows of columns of rows, and so on.
 #[derive(Debug, Clone)]
-pub struct Layout<T> {
+pub(crate) struct Layout<T> {
     mode: Mode,
     root: Node<T>,
 }
@@ -67,15 +67,15 @@ pub struct Layout<T> {
 /// What the panes share, buffer pixels: the terminal area, a cell, and the margin inside each
 /// pane.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Room {
-    pub area: Rect,
-    pub cell: (f32, f32),
-    pub pad: f32,
+pub(crate) struct Room {
+    pub(crate) area: Rect,
+    pub(crate) cell: (f32, f32),
+    pub(crate) pad: f32,
 }
 
 /// A side of a pane, or the way toward it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
+pub(crate) enum Side {
     Left,
     Right,
     Top,
@@ -96,7 +96,7 @@ impl Side {
 
 /// Why a change to the layout was not made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
+pub(crate) enum Refusal {
     /// A pane would have less than `MIN_COLS` × `MIN_ROWS`.
     TooSmall,
     /// Only a tree of master stack's shape, in master stack, has a master.
@@ -107,7 +107,7 @@ pub enum Refusal {
 
 /// Where a pane dragged by its header goes when it is let go.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Dock<T> {
+pub(crate) enum Dock<T> {
     /// At a side of another pane, the two halving its place.
     Beside(T, Side),
     /// In another pane's place, and that pane in its.
@@ -119,71 +119,71 @@ pub enum Dock<T> {
 /// What letting a dragged pane go at a point would do: where it docks, and the rectangle it
 /// would have there, or why it cannot go there.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Zone<T> {
-    pub dock: Dock<T>,
-    pub place: Result<Rect, Refusal>,
+pub(crate) struct Zone<T> {
+    pub(crate) dock: Dock<T>,
+    pub(crate) place: Result<Rect, Refusal>,
 }
 
 /// A layout made again from a `proto::Layout`.
 #[derive(Debug, Clone)]
-pub struct Restored<T> {
-    pub layout: Layout<T>,
-    pub focus: T,
-    pub zoom: bool,
+pub(crate) struct Restored<T> {
+    pub(crate) layout: Layout<T>,
+    pub(crate) focus: T,
+    pub(crate) zoom: bool,
 }
 
 /// Where a pane is, buffer pixels, and the grid that fits it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Tile {
+pub(crate) struct Tile {
     /// The pane's share of the terminal area.
-    pub rect: Rect,
+    pub(crate) rect: Rect,
     /// The row along its top that names it, when the window has more than one pane.
-    pub header: Option<Rect>,
+    pub(crate) header: Option<Rect>,
     /// Below the header: what the pane's screen, bars and lines lie in.
-    pub body: Rect,
+    pub(crate) body: Rect,
     /// Inside the margin: where its cells go, from the top left.
-    pub text: Rect,
-    pub cols: u16,
-    pub rows: u16,
+    pub(crate) text: Rect,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
 }
 
 /// Where two neighbouring children of a split meet.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Border {
+pub(crate) struct Border {
     /// The split: the children's places taken from the root down.
-    pub node: Vec<usize>,
+    pub(crate) node: Vec<usize>,
     /// Between child `after` and the next one.
-    pub after: usize,
+    pub(crate) after: usize,
     /// The line drawn there, a pixel across.
-    pub line: Rect,
+    pub(crate) line: Rect,
 }
 
 /// The rectangles a layout comes to in an area.
 #[derive(Debug, Clone)]
-pub struct Arranged<T> {
+pub(crate) struct Arranged<T> {
     /// Each pane's shown, in front order: left to right and top to bottom through the tree.
-    pub tiles: Vec<(T, Tile)>,
-    pub borders: Vec<Border>,
+    pub(crate) tiles: Vec<(T, Tile)>,
+    pub(crate) borders: Vec<Border>,
     /// While one pane is shown alone, the others with the tiles they have in the tree.
-    pub hidden: Vec<(T, Tile)>,
+    pub(crate) hidden: Vec<(T, Tile)>,
 }
 
 impl<T: Copy + PartialEq> Arranged<T> {
     /// The pane's tile, shown or not.
-    pub fn tile(&self, pane: T) -> Option<&Tile> {
+    pub(crate) fn tile(&self, pane: T) -> Option<&Tile> {
         self.tiles.iter().chain(&self.hidden).find(|(p, _)| *p == pane).map(|(_, t)| t)
     }
 
     /// Whether every pane has `MIN_COLS` × `MIN_ROWS` or more.
     #[cfg(test)]
-    pub fn fits(&self) -> bool {
+    pub(crate) fn fits(&self) -> bool {
         self.tiles.iter().all(|(_, t)| t.cols >= MIN_COLS && t.rows >= MIN_ROWS)
     }
 
     /// The pane toward `side` of `from`: of those whose edge meets that one of `from` along some
     /// length, the one focused last by `recent` (the latest first), else the first in front
     /// order.
-    pub fn neighbour(&self, from: T, side: Side, recent: &[T]) -> Option<T> {
+    pub(crate) fn neighbour(&self, from: T, side: Side, recent: &[T]) -> Option<T> {
         const NEAR: f32 = 0.5;
         let r = self.tile(from)?.rect;
         let along = |a: f32, a_end: f32, b: f32, b_end: f32| a < b_end - NEAR && b < a_end - NEAR;
@@ -202,7 +202,7 @@ impl<T: Copy + PartialEq> Arranged<T> {
     }
 
     /// The border nearest a point within `reach` of its line across, and along it.
-    pub fn border_at(&self, (x, y): (f32, f32), reach: f32) -> Option<&Border> {
+    pub(crate) fn border_at(&self, (x, y): (f32, f32), reach: f32) -> Option<&Border> {
         let off = |b: &Border| {
             let l = b.line;
             let (across, along) = if l.h > l.w { (x - l.x - 0.5, (l.y..=l.bottom()).contains(&y)) } else { (y - l.y - 0.5, (l.x..=l.right()).contains(&x)) };
@@ -214,26 +214,26 @@ impl<T: Copy + PartialEq> Arranged<T> {
 
 impl<T: Copy + PartialEq> Layout<T> {
     /// One pane, alone.
-    pub fn new(mode: Mode, pane: T) -> Self {
+    pub(crate) fn new(mode: Mode, pane: T) -> Self {
         Self { mode, root: Node::Pane(pane) }
     }
 
     /// The panes as `root` has them.
     #[cfg(test)]
-    pub fn with_root(mode: Mode, root: Node<T>) -> Self {
+    pub(crate) fn with_root(mode: Mode, root: Node<T>) -> Self {
         Self { mode, root }
     }
 
-    pub fn mode(&self) -> Mode {
+    pub(crate) fn mode(&self) -> Mode {
         self.mode
     }
 
-    pub fn root(&self) -> &Node<T> {
+    pub(crate) fn root(&self) -> &Node<T> {
         &self.root
     }
 
     /// The panes in front order: left to right and top to bottom through the tree.
-    pub fn panes(&self) -> Vec<T> {
+    pub(crate) fn panes(&self) -> Vec<T> {
         let mut out = Vec::new();
         self.root.collect(&mut out);
         out
@@ -242,13 +242,13 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// The panes in the room: each pane's length along a split is its share of the split's,
     /// rounded down so that whole cells fill it inside its margins and header; the last child
     /// takes what is left. Panes have a header a row high when there is more than one.
-    pub fn arrange(&self, room: Room) -> Arranged<T> {
+    pub(crate) fn arrange(&self, room: Room) -> Arranged<T> {
         arranged(&self.root, room)
     }
 
     /// `pane` alone over the whole area, with no header; the others hidden, with the tiles they
     /// have in the tree in the room grown to the least it takes (`least_room`).
-    pub fn arrange_alone(&self, pane: T, room: Room) -> Arranged<T> {
+    pub(crate) fn arrange_alone(&self, pane: T, room: Room) -> Arranged<T> {
         let mut out = arranged(&Node::Pane(pane), room);
         out.hidden = arranged(&self.root, self.least_room(room)).tiles.into_iter().filter(|(p, _)| *p != pane).collect();
         out
@@ -256,7 +256,7 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// The least the panes take across and down, buffer pixels: `MIN_COLS` × `MIN_ROWS` in
     /// each, inside its margins and under its header.
-    pub fn least(&self, cell: (f32, f32), pad: f32) -> (f32, f32) {
+    pub(crate) fn least(&self, cell: (f32, f32), pad: f32) -> (f32, f32) {
         let header = if self.root.count() > 1 { cell.1 } else { 0.0 };
         let pane = (f32::from(MIN_COLS) * cell.0 + 2.0 * pad, f32::from(MIN_ROWS) * cell.1 + 2.0 * pad + header);
         self.root.least(pane)
@@ -264,13 +264,13 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// Whether the area holds the least the panes take (`least`): the shares are not looked at,
     /// so a pane may still be smaller than `MIN_COLS` × `MIN_ROWS` where its share is.
-    pub fn fits(&self, room: Room) -> bool {
+    pub(crate) fn fits(&self, room: Room) -> bool {
         let (w, h) = self.least(room.cell, room.pad);
         room.area.w + 0.01 >= w && room.area.h + 0.01 >= h
     }
 
     /// The room, its area grown to the least the panes take where it is smaller.
-    pub fn least_room(&self, room: Room) -> Room {
+    pub(crate) fn least_room(&self, room: Room) -> Room {
         let (w, h) = self.least(room.cell, room.pad);
         Room { area: Rect { w: room.area.w.max(w), h: room.area.h.max(h), ..room.area }, ..room }
     }
@@ -278,7 +278,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// The border between `pane` and what is toward `side` of it, at the level of the tree where
     /// the two meet: its split, the child before it, and where it is along the split (buffer
     /// pixels, the end of that child).
-    pub fn border_beside(&self, pane: T, side: Side, room: Room) -> Option<(Vec<usize>, usize, f32)> {
+    pub(crate) fn border_beside(&self, pane: T, side: Side, room: Room) -> Option<(Vec<usize>, usize, f32)> {
         let a = self.arrange(room);
         let r = a.tile(pane)?.rect;
         let (dir, _) = side.split();
@@ -304,17 +304,17 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// The master, in master stack while the tree is of its shape: a `row` of two whose first
     /// is a pane. The second is the stack. BSP has none, whatever the tree's shape.
-    pub fn master(&self) -> Option<T> {
+    pub(crate) fn master(&self) -> Option<T> {
         (self.mode == Mode::MasterStack).then(|| self.root.master()).flatten()
     }
 
     /// The pane after `pane` in front order, round to the first.
-    pub fn next(&self, pane: T) -> T {
+    pub(crate) fn next(&self, pane: T) -> T {
         self.step(pane, 1)
     }
 
     /// The pane before `pane` in front order, round to the last.
-    pub fn previous(&self, pane: T) -> T {
+    pub(crate) fn previous(&self, pane: T) -> T {
         self.step(pane, self.root.count() - 1)
     }
 
@@ -326,7 +326,7 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// `new` where the mode puts a new pane: at the end of the stack (`master` the master's
     /// share when the stack begins), or halving `focus` along its longer side.
-    pub fn add(&mut self, new: T, focus: T, room: Room, master: f32) -> Result<(), Refusal> {
+    pub(crate) fn add(&mut self, new: T, focus: T, room: Room, master: f32) -> Result<(), Refusal> {
         self.holds(focus)?;
         match self.mode {
             Mode::MasterStack => self.change(room, |root| root.push_on_stack(new, master)),
@@ -341,7 +341,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// `new` at `side` of `at`, the two halving its place.
-    pub fn split(&mut self, at: T, new: T, side: Side, room: Room) -> Result<(), Refusal> {
+    pub(crate) fn split(&mut self, at: T, new: T, side: Side, room: Room) -> Result<(), Refusal> {
         self.holds(at)?;
         self.change(room, |root| root.split(at, new, side))
     }
@@ -349,7 +349,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// Takes `pane` out, its siblings sharing its length in proportion to theirs; false when it
     /// is the only pane, or not one. The master is the exception: the stack's first pane takes
     /// its place and its share.
-    pub fn close(&mut self, pane: T) -> bool {
+    pub(crate) fn close(&mut self, pane: T) -> bool {
         if matches!(self.root, Node::Pane(_)) {
             return false;
         }
@@ -367,7 +367,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// Each in the other's place.
-    pub fn swap(&mut self, a: T, b: T) -> Result<(), Refusal> {
+    pub(crate) fn swap(&mut self, a: T, b: T) -> Result<(), Refusal> {
         self.holds(a)?;
         self.holds(b)?;
         self.root.swap(a, b);
@@ -375,7 +375,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// `pane` and the master swap places; the master swaps with the stack's first pane.
-    pub fn promote(&mut self, pane: T) -> Result<(), Refusal> {
+    pub(crate) fn promote(&mut self, pane: T) -> Result<(), Refusal> {
         self.holds(pane)?;
         let master = self.master().ok_or(Refusal::NotMasterStack)?;
         let other = if pane == master { self.root.stack_first() } else { master };
@@ -387,7 +387,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// Every split's children even; when there is a master, its share is `master`.
-    pub fn equalize(&mut self, room: Room, master: f32) -> Result<(), Refusal> {
+    pub(crate) fn equalize(&mut self, room: Room, master: f32) -> Result<(), Refusal> {
         let shaped = self.master().is_some();
         self.change(room, |root| {
             root.even_all();
@@ -399,7 +399,7 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// The children of the split at `node` (as `Border::node` says) even; the root's, when there
     /// is a master, the master's share `master`.
-    pub fn equalize_node(&mut self, node: &[usize], room: Room, master: f32) -> Result<(), Refusal> {
+    pub(crate) fn equalize_node(&mut self, node: &[usize], room: Room, master: f32) -> Result<(), Refusal> {
         let shaped = node.is_empty() && self.master().is_some();
         self.change(room, |root| {
             if let Some(Node::Split { children, .. }) = root.at_mut(node) {
@@ -415,7 +415,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// buffer pixels along the split, to the nearest cell: only those two children's shares
     /// change, and the border stops where a pane would become smaller than `MIN_COLS` ×
     /// `MIN_ROWS`. Whether it moved.
-    pub fn move_border(&mut self, node: &[usize], after: usize, at: f32, room: Room) -> bool {
+    pub(crate) fn move_border(&mut self, node: &[usize], after: usize, at: f32, room: Room) -> bool {
         let Some(Node::Split { dir, children }) = self.root.at(node) else { return false };
         let (Some((one, _)), Some((two, _))) = (children.get(after), children.get(after + 1)) else { return false };
         let (dir, pair, now) = (*dir, one + two, *one);
@@ -471,7 +471,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// there at the side of the triangle its diagonals cut that `at` is in, or in its place in
     /// the middle half of its width and height. None where nothing would change: outside the
     /// area, over `pane` itself, or where the tree would keep its shape.
-    pub fn drop_zone(&self, pane: T, at: (f32, f32), band: f32, room: Room) -> Option<Zone<T>> {
+    pub(crate) fn drop_zone(&self, pane: T, at: (f32, f32), band: f32, room: Room) -> Option<Zone<T>> {
         let area = room.area;
         let (x, y) = at;
         if self.root.count() < 2 || self.holds(pane).is_err() || x < area.x || x >= area.right() || y < area.y || y >= area.bottom() {
@@ -505,7 +505,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// `pane` taken out of the tree and put where `dock` says, or swapped with the pane named.
-    pub fn dock(&mut self, pane: T, dock: Dock<T>, room: Room) -> Result<(), Refusal> {
+    pub(crate) fn dock(&mut self, pane: T, dock: Dock<T>, room: Room) -> Result<(), Refusal> {
         self.holds(pane)?;
         if let Dock::Beside(other, _) | Dock::Swap(other) = dock
             && (other == pane || self.holds(other).is_err())
@@ -517,7 +517,7 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// The panes in their mode's shape. Master stack: the first in front order the master
     /// (`master` its share), the others stacked at its right in that order. BSP: as `equalize`.
-    pub fn retile(&mut self, room: Room, master: f32) -> Result<(), Refusal> {
+    pub(crate) fn retile(&mut self, room: Room, master: f32) -> Result<(), Refusal> {
         match self.mode {
             Mode::MasterStack => {
                 let panes = self.panes();
@@ -529,7 +529,7 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// Master stack retiles the panes into its shape, and is refused when they do not fit it;
     /// BSP keeps the tree.
-    pub fn set_mode(&mut self, mode: Mode, room: Room, master: f32) -> Result<(), Refusal> {
+    pub(crate) fn set_mode(&mut self, mode: Mode, room: Room, master: f32) -> Result<(), Refusal> {
         let before = std::mem::replace(&mut self.mode, mode);
         if mode == Mode::MasterStack
             && let Err(refusal) = self.retile(room, master)
@@ -564,7 +564,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// The layout as it is handed on, each pane by the name of its session.
-    pub fn to_proto(&self, focus: T, zoom: bool, name: impl Fn(T) -> String) -> proto::Layout {
+    pub(crate) fn to_proto(&self, focus: T, zoom: bool, name: impl Fn(T) -> String) -> proto::Layout {
         let focus = self.panes().iter().position(|p| *p == focus).unwrap_or_default();
         proto::Layout { mode: self.mode, root: self.root.to_proto(&name), focus: focus as u32, zoom }
     }
@@ -572,7 +572,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// The layout `saved` was made from; none when no pane is left. `open` gives each session's
     /// pane, in front order, or none for one not to be shown: that pane is taken out as
     /// `proto::Layout::retain` takes it out (as `close` closes it), as is a session's second pane.
-    pub fn from_proto(saved: &proto::Layout, mut open: impl FnMut(&str) -> Option<T>) -> Option<Restored<T>> {
+    pub(crate) fn from_proto(saved: &proto::Layout, mut open: impl FnMut(&str) -> Option<T>) -> Option<Restored<T>> {
         let mut saved = saved.clone();
         let mut opened: Vec<(String, T)> = Vec::new();
         let kept = saved.retain(|name| {
@@ -710,7 +710,7 @@ impl<T: Copy + PartialEq> Node<T> {
     }
 
     /// The node at `path`: the children's places taken from here down.
-    pub fn at(&self, path: &[usize]) -> Option<&Self> {
+    pub(crate) fn at(&self, path: &[usize]) -> Option<&Self> {
         match (path, self) {
             ([], _) => Some(self),
             ([first, rest @ ..], Self::Split { children, .. }) => children.get(*first)?.1.at(rest),
@@ -876,7 +876,7 @@ fn master_stack<T: Copy>(panes: &[T], master: f32) -> Node<T> {
 /// `restore MODE NODE [focus N] [zoom]`: a node is `pane NAME`, or a split's `row` or `column`,
 /// the count of its children, and each child's share in permille before it. A name is always
 /// one word, whatever is in it.
-pub fn write_args(saved: &proto::Layout) -> Vec<String> {
+pub(crate) fn write_args(saved: &proto::Layout) -> Vec<String> {
     let mut out = vec!["restore".to_owned(), saved.mode.name().to_owned()];
     write_node(&saved.root, &mut out);
     if saved.focus != 0 {
@@ -902,7 +902,7 @@ fn write_node(node: &layout::Node, out: &mut Vec<String>) {
 }
 
 /// What `write_args` wrote; none when the words are not all of one layout.
-pub fn read_args(words: &[&str]) -> Option<proto::Layout> {
+pub(crate) fn read_args(words: &[&str]) -> Option<proto::Layout> {
     let ["restore", mode, rest @ ..] = words else { return None };
     let mode = Mode::named(mode)?;
     let (root, rest) = read_node(rest)?;

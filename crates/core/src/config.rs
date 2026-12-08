@@ -29,7 +29,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy)]
-pub enum Kind {
+pub(crate) enum Kind {
     /// `step`: how far the settings screen's ←→ moves it.
     Number {
         min: f64,
@@ -52,32 +52,32 @@ pub enum Kind {
     Scheme,
 }
 
-pub struct Knob {
-    pub key: &'static str,
-    pub about: &'static str,
-    pub kind: Kind,
+pub(crate) struct Knob {
+    pub(crate) key: &'static str,
+    pub(crate) about: &'static str,
+    pub(crate) kind: Kind,
     /// As written in the file; empty when the default is chosen at run time.
-    pub default: &'static str,
-    pub unit: &'static str,
+    pub(crate) default: &'static str,
+    pub(crate) unit: &'static str,
 }
 
 const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'static str, about: &'static str) -> Knob {
     Knob { key, about, kind, default, unit }
 }
 
-pub const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
-pub const STARTS: &[&str] = &["recent", "new"];
-pub const PASTE_CONFIRMS: &[&str] = &["unbracketed", "multiline", "never"];
-pub const HINT_STYLES: &[&str] = &["box", "underline", "label"];
+pub(crate) const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
+pub(crate) const STARTS: &[&str] = &["recent", "new"];
+pub(crate) const PASTE_CONFIRMS: &[&str] = &["unbracketed", "multiline", "never"];
+pub(crate) const HINT_STYLES: &[&str] = &["box", "underline", "label"];
 /// `panes::Mode`'s names.
-pub const LAYOUTS: &[&str] = &["master-stack", "bsp"];
+pub(crate) const LAYOUTS: &[&str] = &["master-stack", "bsp"];
 /// The named colours a hint may take, as the colour theme has them.
-pub const HINT_COLORS: &[&str] = &["yellow", "red", "green", "blue", "magenta", "cyan"];
+pub(crate) const HINT_COLORS: &[&str] = &["yellow", "red", "green", "blue", "magenta", "cyan"];
 
 /// Settings there were, read and left alone: files that have them stay without warnings.
 const RETIRED: &[&str] = &["sessions.split"];
 
-pub const KNOBS: &[Knob] = &[
+pub(crate) const KNOBS: &[Knob] = &[
     knob(
         "font",
         Kind::Font,
@@ -258,7 +258,7 @@ pub const KNOBS: &[Knob] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Decorations {
+pub(crate) enum Decorations {
     #[default]
     None,
     Client,
@@ -266,51 +266,51 @@ pub enum Decorations {
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    pub font: Option<String>,
+    pub(crate) font: Option<String>,
     /// Logical pixels.
-    pub size: f32,
-    pub palette: Palette,
-    pub decorations: Decorations,
-    pub topbar: bool,
-    pub topbar_folders: usize,
+    pub(crate) size: f32,
+    pub(crate) palette: Palette,
+    pub(crate) decorations: Decorations,
+    pub(crate) topbar: bool,
+    pub(crate) topbar_folders: usize,
     pub keys: Keymap,
     /// Long lines wrapped as the terminal wrapped them, or shown whole.
-    pub wrap: bool,
+    pub(crate) wrap: bool,
     pub prompt_theme: String,
-    pub color_theme: String,
-    pub language: String,
+    pub(crate) color_theme: String,
+    pub(crate) language: String,
     /// What the terminal opens with no arguments (`STARTS`).
-    pub start: String,
+    pub(crate) start: String,
     /// When pasting many lines asks first (`PASTE_CONFIRMS`).
-    pub paste_confirm: String,
+    pub(crate) paste_confirm: String,
     /// How hints show what they pick (`HINT_STYLES`), and in which named colour (`HINT_COLORS`).
-    pub hint_style: String,
-    pub hint_color: String,
+    pub(crate) hint_style: String,
+    pub(crate) hint_color: String,
     /// Times the text's size.
-    pub line_height: f32,
+    pub(crate) line_height: f32,
     /// Logical pixels.
-    pub padding: f32,
-    pub opacity: f32,
-    pub sidebar: bool,
+    pub(crate) padding: f32,
+    pub(crate) opacity: f32,
+    pub(crate) sidebar: bool,
     /// Cells.
-    pub sidebar_width: f32,
-    pub preview_lines: usize,
-    pub simple: bool,
+    pub(crate) sidebar_width: f32,
+    pub(crate) preview_lines: usize,
+    pub(crate) simple: bool,
     /// bash's integration wraps ssh in new sessions.
-    pub ssh_integration: bool,
+    pub(crate) ssh_integration: bool,
     /// Seconds a command runs before its end is told; 0 never.
-    pub command_after: f32,
+    pub(crate) command_after: f32,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
-    pub layout: Mode,
+    pub(crate) layout: Mode,
     /// The master pane's share of the width.
-    pub master: f32,
+    pub(crate) master: f32,
     /// How far the panes without the keys fade toward the background, 0 to 1.
-    pub dim: f32,
+    pub(crate) dim: f32,
     /// A command line; empty: the daemon's own choice.
-    pub shell: String,
+    pub(crate) shell: String,
     /// Command lines; empty: the desktop's.
-    pub open_url: String,
-    pub open_file: String,
+    pub(crate) open_url: String,
+    pub(crate) open_file: String,
 }
 
 impl Default for Config {
@@ -353,7 +353,7 @@ impl Default for Config {
 /// The unit tests write settings as the window does, each test into a folder of its own that
 /// goes when the test ends: not into the user's file.
 #[cfg(test)]
-pub fn path() -> PathBuf {
+pub(crate) fn path() -> PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use subline_terminal_testkit::Scratch;
     static MADE: AtomicUsize = AtomicUsize::new(0);
@@ -376,16 +376,16 @@ pub fn path() -> PathBuf {
 }
 
 /// What the window keeps of its own beside the settings: hints it has shown once.
-pub fn state_path() -> PathBuf {
+pub(crate) fn state_path() -> PathBuf {
     path().with_file_name("state.toml")
 }
 
-pub fn hex(s: &str) -> Option<Rgb> {
+pub(crate) fn hex(s: &str) -> Option<Rgb> {
     hex_bytes(s).map(|c| c.map(|v| v as f32 / 255.0))
 }
 
 /// `#rrggbb`'s three bytes.
-pub fn hex_bytes(s: &str) -> Option<[u8; 3]> {
+pub(crate) fn hex_bytes(s: &str) -> Option<[u8; 3]> {
     let s = s.trim().strip_prefix('#')?;
     if s.len() != 6 {
         return None;
@@ -395,7 +395,7 @@ pub fn hex_bytes(s: &str) -> Option<[u8; 3]> {
 }
 
 /// Three bytes as `#rrggbb`.
-pub fn hex_text([r, g, b]: [u8; 3]) -> String {
+pub(crate) fn hex_text([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
@@ -425,7 +425,7 @@ impl Config {
             eprintln!("subline-terminal: {}: {w}", path().display());
         }
         crate::lang::set(crate::lang::resolve(&config.language));
-        let start = start.as_set(&config.start);
+        let start = start.with_setting(&config.start);
         (config, start)
     }
 

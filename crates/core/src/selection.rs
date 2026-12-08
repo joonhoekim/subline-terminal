@@ -4,20 +4,20 @@
 use subline_terminal_proto::{Screen, flags};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unit {
+pub(crate) enum Unit {
     Char,
     Word,
     Line,
 }
 
 /// A cell, as (row, col).
-pub type Point = (usize, usize);
+pub(crate) type Point = (usize, usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Selection {
-    pub anchor: Point,
-    pub head: Point,
-    pub unit: Unit,
+pub(crate) struct Selection {
+    pub(crate) anchor: Point,
+    pub(crate) head: Point,
+    pub(crate) unit: Unit,
 }
 
 fn is_word(c: char) -> bool {
@@ -25,12 +25,12 @@ fn is_word(c: char) -> bool {
 }
 
 impl Selection {
-    pub fn new(at: Point, unit: Unit) -> Self {
+    pub(crate) fn new(at: Point, unit: Unit) -> Self {
         Self { anchor: at, head: at, unit }
     }
 
     /// From and to, inclusive, in reading order and widened to the unit.
-    pub fn span(&self, screen: &Screen) -> (Point, Point) {
+    pub(crate) fn span(&self, screen: &Screen) -> (Point, Point) {
         let (mut a, mut b) = if self.anchor <= self.head { (self.anchor, self.head) } else { (self.head, self.anchor) };
         let cols = screen.cols as usize;
         let at = |(r, c): Point| screen.cells.get(r * cols + c).map_or(' ', |cell| cell.c);
@@ -56,7 +56,7 @@ impl Selection {
         (a, b)
     }
 
-    pub fn text(&self, screen: &Screen) -> String {
+    pub(crate) fn text(&self, screen: &Screen) -> String {
         let (a, b) = self.span(screen);
         let cols = screen.cols as usize;
         let mut out = String::new();

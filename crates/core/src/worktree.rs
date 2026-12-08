@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
     pub root: PathBuf,
-    pub git: PathBuf,
+    pub(crate) git: PathBuf,
     pub repo: PathBuf,
 }
 

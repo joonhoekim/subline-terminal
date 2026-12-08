@@ -8,7 +8,7 @@ use std::{collections::HashMap, path::Path};
 use serde::Deserialize;
 
 /// The themes the terminal carries, by name, with "shell" (the prompt bash already has) last.
-pub const THEMES: &[(&str, &str)] = &[
+pub(crate) const THEMES: &[(&str, &str)] = &[
     ("ribbon", include_str!("../themes/ribbon.toml")),
     ("line", include_str!("../themes/line.toml")),
     ("minimal", include_str!("../themes/minimal.toml")),
@@ -27,12 +27,12 @@ pub const THEMES: &[(&str, &str)] = &[
 ];
 
 /// Where themes of one's own are: `themes/NAME.toml` beside the settings file.
-pub fn themes_dir() -> std::path::PathBuf {
+pub(crate) fn themes_dir() -> std::path::PathBuf {
     crate::config::path().with_file_name("themes")
 }
 
 /// The themes to choose from: those carried, those of one's own, and "shell".
-pub fn names() -> Vec<String> {
+pub(crate) fn names() -> Vec<String> {
     let mut own: Vec<String> = std::fs::read_dir(themes_dir())
         .into_iter()
         .flatten()
@@ -46,7 +46,7 @@ pub fn names() -> Vec<String> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Style {
+pub(crate) enum Style {
     /// Coloured blocks, an arrow from each into the next.
     Ribbon,
     /// Coloured blocks with round ends, apart.
@@ -57,7 +57,7 @@ pub enum Style {
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
-pub enum Dir {
+pub(crate) enum Dir {
     /// The whole path, home as ~.
     Full,
     /// Each folder on the way as its first letter, the last whole.
@@ -70,7 +70,7 @@ pub enum Dir {
 /// A colour: one of the 256 (the 16 named first, so a theme follows the palette), or "#rrggbb".
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
-pub enum Colour {
+pub(crate) enum Colour {
     Indexed(u8),
     Hex(String),
 }
@@ -78,42 +78,42 @@ pub enum Colour {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
-    pub about: String,
-    pub style: Style,
+    pub(crate) about: String,
+    pub(crate) style: Style,
     #[serde(default = "one")]
-    pub lines: u8,
+    pub(crate) lines: u8,
     /// Between segments: the arrow for ribbons, a space for pills, " · " for text.
-    pub separator: Option<String>,
+    pub(crate) separator: Option<String>,
     /// Ribbons only: the shape before the first and after the last (default: none, the arrow).
-    pub begin: Option<String>,
-    pub end: Option<String>,
+    pub(crate) begin: Option<String>,
+    pub(crate) end: Option<String>,
     /// A blank line above each prompt.
     #[serde(default)]
-    pub space_before: bool,
+    pub(crate) space_before: bool,
     /// Text segments and the mark in bold (the default) or not.
     #[serde(default = "yes")]
-    pub bold: bool,
+    pub(crate) bold: bool,
     /// Before the first line, and before the mark on the line typed on.
     #[serde(default)]
-    pub start: String,
+    pub(crate) start: String,
     #[serde(default)]
-    pub input_start: String,
-    pub segments: Vec<String>,
+    pub(crate) input_start: String,
+    pub(crate) segments: Vec<String>,
     /// The mark before the cursor.
-    pub char: String,
+    pub(crate) char: String,
     #[serde(default)]
-    pub dir: Dir,
+    pub(crate) dir: Dir,
     /// Before a segment's text, by segment.
     #[serde(default)]
-    pub prefix: HashMap<String, String>,
+    pub(crate) prefix: HashMap<String, String>,
     /// By segment: [fg] or [fg, bg]; and `char`, `char_error`, `frame` (start, separators).
     #[serde(default)]
-    pub colors: HashMap<String, ColourSpec>,
+    pub(crate) colors: HashMap<String, ColourSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
-pub enum ColourSpec {
+pub(crate) enum ColourSpec {
     One(Colour),
     Pair(Vec<Colour>),
 }
@@ -142,7 +142,7 @@ pub struct Context {
 }
 
 /// The theme of that name, carried or of one's own; why not, when it cannot be read.
-pub fn load(name: &str) -> Result<Theme, String> {
+pub(crate) fn load(name: &str) -> Result<Theme, String> {
     if let Some((_, text)) = THEMES.iter().find(|(n, _)| *n == name) {
         return toml::from_str(text).map_err(|e| e.to_string());
     }
@@ -346,7 +346,7 @@ pub fn render(theme: &Theme, c: &Context) -> String {
 }
 
 /// The prompt as it shows, for looking at: bash's \[ \] markers out, its escapes undone.
-pub fn shown(ps1: &str) -> String {
+pub(crate) fn shown(ps1: &str) -> String {
     let mut out = String::new();
     let mut chars = ps1.chars();
     while let Some(c) = chars.next() {
@@ -363,7 +363,7 @@ pub fn shown(ps1: &str) -> String {
 }
 
 /// The few moments the demo and the settings' preview show a theme in.
-pub fn moments() -> Vec<Context> {
+pub(crate) fn moments() -> Vec<Context> {
     let home = std::env::var("HOME").unwrap_or_default();
     vec![
         Context {

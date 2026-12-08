@@ -6,130 +6,130 @@ use super::View;
 use crate::panes;
 
 /// Left, top, width and height.
-pub type Rect = (f32, f32, f32, f32);
+pub(crate) type Rect = (f32, f32, f32, f32);
 
 /// A pane: its session, where it is in logical pixels, its grid, and how far it looks back.
 #[derive(Serialize)]
-pub struct Pane {
-    pub name: String,
-    pub rect: Rect,
-    pub cols: u16,
-    pub rows: u16,
-    pub offset: usize,
-    pub scroll_px: f64,
+pub(crate) struct Pane {
+    pub(crate) name: String,
+    pub(crate) rect: Rect,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+    pub(crate) offset: usize,
+    pub(crate) scroll_px: f64,
 }
 
 /// How the panes share the terminal area: the layout mode, the tree (a pane is its place in
 /// `panes`), and the borders (the split's children's places from the root, the child before the
 /// border, and its line in logical pixels).
 #[derive(Serialize)]
-pub struct Layout {
-    pub mode: &'static str,
-    pub tree: Tree,
-    pub borders: Vec<(Vec<usize>, usize, Rect)>,
+pub(crate) struct Layout {
+    pub(crate) mode: &'static str,
+    pub(crate) tree: Tree,
+    pub(crate) borders: Vec<(Vec<usize>, usize, Rect)>,
 }
 
 #[derive(Serialize)]
 #[serde(untagged)]
-pub enum Tree {
+pub(crate) enum Tree {
     Pane(usize),
     Split { dir: &'static str, children: Vec<(f32, Tree)> },
 }
 
 #[derive(Serialize)]
 pub struct State {
-    pub name: String,
-    pub title: String,
+    pub(crate) name: String,
+    pub(crate) title: String,
     /// The settings' page's rows while it is up.
-    pub picker: Option<Vec<String>>,
+    pub(crate) picker: Option<Vec<String>>,
     /// The list's rows while it is shown, beside the session or over it; whether it has the
     /// keys; the session looked at from it; the session shown ended, with its code.
-    pub sidebar: Option<Vec<String>>,
-    pub side_focus: bool,
-    pub browse: Option<String>,
-    pub ended: Option<Option<i32>>,
+    pub(crate) sidebar: Option<Vec<String>>,
+    pub(crate) side_focus: bool,
+    pub(crate) browse: Option<String>,
+    pub(crate) ended: Option<Option<i32>>,
     /// The panes in front order, which of them has the keys, and how they are laid out; the
     /// fields about a session are the focused pane's. While the focused pane shows alone
     /// (`alone`), the others have the places they have in the tree.
-    pub panes: Vec<Pane>,
-    pub focus: usize,
-    pub alone: bool,
-    pub layout: Layout,
+    pub(crate) panes: Vec<Pane>,
+    pub(crate) focus: usize,
+    pub(crate) alone: bool,
+    pub(crate) layout: Layout,
     /// The list's first cell, logical pixels.
-    pub side_origin: (f32, f32),
+    pub(crate) side_origin: (f32, f32),
     /// The rows drawn, trailing blanks cut.
-    pub lines: Vec<String>,
-    pub cols: u16,
-    pub rows: u16,
-    pub offset: usize,
+    pub(crate) lines: Vec<String>,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+    pub(crate) offset: usize,
     /// The offset of the screen the daemon last sent.
-    pub shown_offset: usize,
-    pub history: usize,
-    pub scroll_px: f64,
+    pub(crate) shown_offset: usize,
+    pub(crate) history: usize,
+    pub(crate) scroll_px: f64,
     /// Long lines shown whole, how far along the view is (buffer pixels), and the screen's width
     /// in cells.
-    pub unwrap: bool,
-    pub along_px: f64,
-    pub screen_cols: u16,
-    pub scrolling: bool,
-    pub alt_screen: bool,
-    pub bracketed_paste: bool,
-    pub zoom: f32,
-    pub pan: (f32, f32),
-    pub sharp: bool,
+    pub(crate) unwrap: bool,
+    pub(crate) along_px: f64,
+    pub(crate) screen_cols: u16,
+    pub(crate) scrolling: bool,
+    pub(crate) alt_screen: bool,
+    pub(crate) bracketed_paste: bool,
+    pub(crate) zoom: f32,
+    pub(crate) pan: (f32, f32),
+    pub(crate) sharp: bool,
     /// "New output" shown, x, y, width, height in logical pixels.
-    pub badge: Option<Rect>,
+    pub(crate) badge: Option<Rect>,
     /// The title bar's close button, when the window draws a bar.
-    pub close: Option<Rect>,
+    pub(crate) close: Option<Rect>,
     /// The topbar's words, and its buttons and where each is, logical pixels.
-    pub topbar: Option<(String, Vec<(String, Rect)>)>,
-    pub selection: Option<String>,
+    pub(crate) topbar: Option<(String, Vec<(String, Rect)>)>,
+    pub(crate) selection: Option<String>,
     /// The menu's items and where each is, logical pixels.
-    pub menu: Option<Vec<(String, Rect)>>,
+    pub(crate) menu: Option<Vec<(String, Rect)>>,
     /// The scrollbar while it shows: the thumb's top and height, logical pixels, and its ticks.
-    pub scrollbar: Option<(f32, f32, usize)>,
+    pub(crate) scrollbar: Option<(f32, f32, usize)>,
     /// The bar along the bottom while it shows: the thumb's left and width, and the track's top,
     /// logical pixels.
-    pub along_bar: Option<(f32, f32, f32)>,
+    pub(crate) along_bar: Option<(f32, f32, f32)>,
     /// The find bar: what is looked for, how many were found, which is shown.
-    pub find: Option<(String, usize, usize)>,
+    pub(crate) find: Option<(String, usize, usize)>,
     /// The command palette: what is typed, the words of the rows shown (the chosen one's place in
     /// what is found) and where the first is, logical pixels.
-    pub palette: Option<(String, Vec<String>, usize, Rect)>,
+    pub(crate) palette: Option<(String, Vec<String>, usize, Rect)>,
     /// The command history shown: each row's words (the newest last), the chosen one's place
     /// in the history (0 the newest), and where each row is, logical pixels.
-    pub commands: Option<(Vec<String>, usize, Vec<Rect>)>,
+    pub(crate) commands: Option<(Vec<String>, usize, Vec<Rect>)>,
     /// The line along the pane's bottom: its words, and where it is in logical pixels.
-    pub context: Option<(String, Rect)>,
+    pub(crate) context: Option<(String, Rect)>,
     pub copied: Option<String>,
     /// What this window made the primary selection.
     pub primary: Option<String>,
-    pub font_size: f32,
+    pub(crate) font_size: f32,
     /// The family the text is in.
-    pub font: String,
-    pub background: String,
+    pub(crate) font: String,
+    pub(crate) background: String,
     /// A cell, the padding round the grid and where the first cell is, logical pixels.
-    pub cell: (f32, f32),
-    pub pad: f32,
-    pub origin: (f32, f32),
-    pub frames: u64,
+    pub(crate) cell: (f32, f32),
+    pub(crate) pad: f32,
+    pub(crate) origin: (f32, f32),
+    pub(crate) frames: u64,
     /// The program asked for a blinking cursor, and whether it shows now.
-    pub blinking: bool,
-    pub cursor_on: bool,
+    pub(crate) blinking: bool,
+    pub(crate) cursor_on: bool,
     /// Where the pointer was last seen on the window, logical pixels.
-    pub pointer: (f64, f64),
-    pub focused: bool,
+    pub(crate) pointer: (f64, f64),
+    pub(crate) focused: bool,
     /// Logical size and output scale.
-    pub size: (u32, u32),
-    pub scale: f64,
+    pub(crate) size: (u32, u32),
+    pub(crate) scale: f64,
     /// The buffer drawn, pixels.
-    pub buffer: (i32, i32),
+    pub(crate) buffer: (i32, i32),
     /// Cells of the screen that are parts of pictures, and of those the ones whose picture is
     /// here to draw.
-    pub picture_cells: usize,
-    pub pictured_cells: usize,
+    pub(crate) picture_cells: usize,
+    pub(crate) pictured_cells: usize,
     /// The pictures held: id, version, width and height in pixels.
-    pub pictures: Vec<(u32, u32, u32, u32)>,
+    pub(crate) pictures: Vec<(u32, u32, u32, u32)>,
     /// The pictures the window has as textures, id and version (where it draws them).
     pub textures: Vec<(u32, u32)>,
 }

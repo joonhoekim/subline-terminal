@@ -10,13 +10,13 @@ const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mon
 
 /// A family installed, and whether its faces are all of one width.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Installed {
-    pub name: String,
-    pub mono: bool,
+pub(crate) struct Installed {
+    pub(crate) name: String,
+    pub(crate) mono: bool,
 }
 
 /// The families installed, by name; read once, so one installed since shows after a restart.
-pub fn installed() -> &'static [Installed] {
+pub(crate) fn installed() -> &'static [Installed] {
     static ALL: OnceLock<Vec<Installed>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut db = fontdb::Database::new();
@@ -36,7 +36,7 @@ pub fn installed() -> &'static [Installed] {
 
 /// The family the system gives for `monospace`: fontconfig's answer where there is fontconfig
 /// (its aliases are more than a font database reads of them), none elsewhere.
-pub fn system_monospace() -> Option<&'static str> {
+pub(crate) fn system_monospace() -> Option<&'static str> {
     static NAME: OnceLock<Option<String>> = OnceLock::new();
     NAME.get_or_init(|| {
         if cfg!(any(target_os = "macos", windows)) {
@@ -50,48 +50,48 @@ pub fn system_monospace() -> Option<&'static str> {
 }
 
 /// The family text is drawn in when the settings name none.
-pub fn default_family() -> Option<&'static str> {
+pub(crate) fn default_family() -> Option<&'static str> {
     let have = |name: &str| installed().iter().any(|f| f.name == name);
     system_monospace().filter(|f| have(f)).or_else(|| FAMILIES.iter().copied().find(|f| have(f)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Face {
-    pub bold: bool,
-    pub italic: bool,
+pub(crate) struct Face {
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
 }
 
 /// How much wider than its cells a glyph may come before it is drawn smaller.
 const OVER: f32 = 1.2;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Placed {
-    pub key: CacheKey,
+pub(crate) struct Placed {
+    pub(crate) key: CacheKey,
     /// From the cell's top left to the glyph's origin, in pixels.
-    pub x: i32,
-    pub y: i32,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
 }
 
-pub struct Fonts {
+pub(crate) struct Fonts {
     system: FontSystem,
     cache: SwashCache,
     /// In pixels on the buffer.
-    pub size: f32,
-    pub cell_width: f32,
-    pub cell_height: f32,
+    pub(crate) size: f32,
+    pub(crate) cell_width: f32,
+    pub(crate) cell_height: f32,
     /// The size glyphs are drawn at: `size`, or larger in a zoomed view; cells keep `size`'s.
-    pub draw: f32,
+    pub(crate) draw: f32,
     /// A row's height, times the size.
-    pub line: f32,
+    pub(crate) line: f32,
     shaped: HashMap<(String, Face, u32), Vec<Placed>>,
     /// A colour emoji family, when there is one.
     emoji: Option<String>,
     /// The family text is in; empty when none of those asked for or tried is installed.
-    pub family: String,
+    pub(crate) family: String,
 }
 
 impl Fonts {
-    pub fn new(family: Option<&str>, size: f32, line: f32) -> Self {
+    pub(crate) fn new(family: Option<&str>, size: f32, line: f32) -> Self {
         let system = FontSystem::new();
         let have = |name: &str, system: &FontSystem| system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name));
         let family = family
@@ -118,7 +118,7 @@ impl Fonts {
         fonts
     }
 
-    pub fn set_size(&mut self, size: f32) {
+    pub(crate) fn set_size(&mut self, size: f32) {
         self.size = size;
         self.draw = size;
         self.cell_height = (size * self.line).round();
@@ -132,7 +132,7 @@ impl Fonts {
     }
 
     /// `text` (one cell's character and its marks) as glyphs from the cell's corner.
-    pub fn shape(&mut self, text: &str, face: Face) -> &[Placed] {
+    pub(crate) fn shape(&mut self, text: &str, face: Face) -> &[Placed] {
         let key = (text.to_owned(), face, self.draw.to_bits());
         if !self.shaped.contains_key(&key) {
             // A glyph wider than its cells (a fallback family's symbol, drawn at a wide
@@ -176,7 +176,7 @@ impl Fonts {
         (placed, wide)
     }
 
-    pub fn image(&mut self, key: CacheKey) -> Option<&SwashImage> {
+    pub(crate) fn image(&mut self, key: CacheKey) -> Option<&SwashImage> {
         self.cache.get_image(&mut self.system, key).as_ref()
     }
 }
@@ -188,7 +188,7 @@ fn is_emoji(c: char, text: &str) -> bool {
 }
 
 /// An image as RGBA rows, and whether it carries its own colours (emoji) or is a mask to tint.
-pub fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
+pub(crate) fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
     match image.content {
         SwashContent::Mask => (image.data.iter().flat_map(|&a| [255, 255, 255, a]).collect(), false),
         SwashContent::SubpixelMask => (image.data.as_chunks::<4>().0.iter().flat_map(|p| [255, 255, 255, p[0].max(p[1]).max(p[2])]).collect(), false),

@@ -39,7 +39,7 @@ pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
 
 /// What a list of sessions shows of what one does: what its program said unless that is idle,
 /// and of what is guessed only waiting, which no clock changes. With its mark, a cell wide.
-pub fn shown(s: &SessionInfo) -> Option<(Activity, &'static str)> {
+pub(crate) fn shown(s: &SessionInfo) -> Option<(Activity, &'static str)> {
     let state = match &s.status {
         _ if s.ended.is_some() => return None,
         Some(said) => said.state,
@@ -57,7 +57,7 @@ pub fn shown(s: &SessionInfo) -> Option<(Activity, &'static str)> {
 }
 
 /// How far a program says it has come, in a few cells: `40%`, `✕ 40%`, `‖ 40%`, `…`.
-pub fn progress_text(p: Progress) -> String {
+pub(crate) fn progress_text(p: Progress) -> String {
     match p.kind {
         ProgressKind::Normal => format!("{}%", p.percent),
         ProgressKind::Error if p.percent == 0 => "✕".into(),

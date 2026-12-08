@@ -4,15 +4,15 @@
 use subline_terminal_proto::{Match, Screen};
 
 #[derive(Debug, Default)]
-pub struct Find {
-    pub query: String,
-    pub matches: Vec<Match>,
-    pub current: usize,
+pub(crate) struct Find {
+    pub(crate) query: String,
+    pub(crate) matches: Vec<Match>,
+    pub(crate) current: usize,
 }
 
 impl Find {
     /// The bar's words, with what the input method is composing after the query.
-    pub fn label(&self, preedit: &str) -> String {
+    pub(crate) fn label(&self, preedit: &str) -> String {
         let count = match (self.query.is_empty(), self.matches.len()) {
             (true, _) => String::new(),
             (false, 0) => crate::lang::t().find_none.into(),
@@ -21,12 +21,12 @@ impl Find {
         (crate::lang::t().find_label)(&format!("{}{preedit}", self.query), &count)
     }
 
-    pub fn shown(&self) -> Option<Match> {
+    pub(crate) fn shown(&self) -> Option<Match> {
         self.matches.get(self.current).copied()
     }
 
     /// The matches on `screen` as (row, first col, last col, the one shown).
-    pub fn on_screen(&self, screen: &Screen) -> Vec<(usize, usize, usize, bool)> {
+    pub(crate) fn on_screen(&self, screen: &Screen) -> Vec<(usize, usize, usize, bool)> {
         let rows = screen.rows as usize;
         self.matches
             .iter()

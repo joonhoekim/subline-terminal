@@ -9,14 +9,14 @@ use crate::links::Spot;
 const LETTERS: &[char] = &['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Hint {
-    pub label: String,
-    pub spot: Spot,
+pub(crate) struct Hint {
+    pub(crate) label: String,
+    pub(crate) spot: Spot,
 }
 
 /// What typing did.
 #[derive(Debug, PartialEq)]
-pub enum Typed {
+pub(crate) enum Typed {
     /// A label so far: more letters to come.
     More,
     /// A spot was picked; to be copied whatever it is when Shift was held.
@@ -27,7 +27,7 @@ pub enum Typed {
 
 /// How the spots labelled are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Style {
+pub(crate) enum Style {
     /// A box round the label and the spot, which is underlined.
     Box,
     Underline,
@@ -35,7 +35,7 @@ pub enum Style {
 }
 
 impl Style {
-    pub fn of(setting: &str) -> Self {
+    pub(crate) fn of(setting: &str) -> Self {
         match setting {
             "underline" => Self::Underline,
             "label" => Self::Label,
@@ -45,21 +45,21 @@ impl Style {
 }
 
 /// The named colour of the settings' `hints.color`, the theme's.
-pub fn color_of(setting: &str) -> Color {
+pub(crate) fn color_of(setting: &str) -> Color {
     let i = crate::config::HINT_COLORS.iter().position(|c| *c == setting).unwrap_or(0);
     Color::Indexed([3, 1, 2, 4, 5, 6][i])
 }
 
 #[derive(Debug, Default)]
-pub struct Hints {
-    pub hints: Vec<Hint>,
+pub(crate) struct Hints {
+    pub(crate) hints: Vec<Hint>,
     typed: String,
 }
 
 impl Hints {
     /// The spots labelled: one letter each while they are few, two from then on. With more than
     /// two letters name, those lowest on the screen keep their labels: the newest output.
-    pub fn of(spots: Vec<Spot>) -> Self {
+    pub(crate) fn of(spots: Vec<Spot>) -> Self {
         let n = LETTERS.len();
         let skip = spots.len().saturating_sub(n * n);
         let spots: Vec<Spot> = spots.into_iter().skip(skip).collect();
@@ -68,7 +68,7 @@ impl Hints {
         Self { hints: spots.into_iter().enumerate().map(|(i, spot)| Hint { label: label(i), spot }).collect(), typed: String::new() }
     }
 
-    pub fn typed(&mut self, text: &str) -> Typed {
+    pub(crate) fn typed(&mut self, text: &str) -> Typed {
         let copy = text.chars().any(char::is_uppercase);
         self.typed.push_str(&text.to_lowercase());
         if let Some(hint) = self.hints.iter().find(|h| h.label == self.typed) {
@@ -81,7 +81,7 @@ impl Hints {
     /// round each label and spot (rows of the screen, first and last column); the labels that
     /// no longer go on from what was typed are left out. A spot too near a row's start for its
     /// label moves every row right as far as that takes, while the labels are there.
-    pub fn over(&self, screen: &Screen, style: Style, color: Color) -> (Screen, Vec<(usize, usize, usize)>) {
+    pub(crate) fn over(&self, screen: &Screen, style: Style, color: Color) -> (Screen, Vec<(usize, usize, usize)>) {
         let shown: Vec<&Hint> = self.hints.iter().filter(|h| h.label.starts_with(&self.typed)).collect();
         let first = |h: &Hint| h.spot.cells().first().copied();
         let shift = shown.iter().filter_map(|h| Some(h.label.chars().count().saturating_sub(first(h)?.1))).max().unwrap_or(0);

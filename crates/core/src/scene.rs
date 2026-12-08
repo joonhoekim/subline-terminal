@@ -19,81 +19,81 @@ pub const ATLAS: i32 = 2048;
 pub const FLOATS: usize = 9;
 
 /// Text on a patch of colour over the screen, buffer pixels.
-pub struct Label {
-    pub text: String,
-    pub rect: Rect,
-    pub bg: Rgb,
-    pub fg: Rgb,
-    pub bold: bool,
+pub(crate) struct Label {
+    pub(crate) text: String,
+    pub(crate) rect: Rect,
+    pub(crate) bg: Rgb,
+    pub(crate) fg: Rgb,
+    pub(crate) bold: bool,
     /// The patch's opacity.
-    pub alpha: f32,
+    pub(crate) alpha: f32,
 }
 
 /// Where the grid starts and how big a cell is, in buffer pixels.
 #[derive(Debug, Clone, Copy)]
-pub struct Layout {
+pub(crate) struct Layout {
     /// Where the first cell's corner is.
-    pub origin: (f32, f32),
+    pub(crate) origin: (f32, f32),
     /// The margin kept clear around the rows.
-    pub pad: f32,
+    pub(crate) pad: f32,
     /// The title bar's height above it all, when the window draws one.
-    pub top: f32,
-    pub cell: (f32, f32),
-    pub scale: f32,
+    pub(crate) top: f32,
+    pub(crate) cell: (f32, f32),
+    pub(crate) scale: f32,
     /// How far down the rows are drawn: part of a line scrolled, or pulled past an end.
-    pub shift: f32,
+    pub(crate) shift: f32,
 }
 
 /// What the frame shows, besides the fonts, the palette and the atlas: the panes, each drawn
 /// through its own zoom and clipped to its own rectangle, then what lies over them as it is.
-pub struct Content<'a> {
+pub(crate) struct Content<'a> {
     /// Buffer pixels.
-    pub size: (i32, i32),
-    pub panes: Vec<PaneContent<'a>>,
+    pub(crate) size: (i32, i32),
+    pub(crate) panes: Vec<PaneContent<'a>>,
     /// Over the panes and under the sidebar: the panes' headers, the borders between them, the
     /// panes without the keys dimmed, and where a pane dragged would dock.
-    pub chrome: &'a [Label],
-    pub labels: &'a [Label],
+    pub(crate) chrome: &'a [Label],
+    pub(crate) labels: &'a [Label],
     /// Cells beside the screen (the sessions), where they go, what is composed in them, and
     /// whether they lie over the panes: drawn as the labels are.
-    pub side: Option<(&'a Screen, Layout, &'a str, bool)>,
+    pub(crate) side: Option<(&'a Screen, Layout, &'a str, bool)>,
 }
 
 /// What a pane shows.
 #[derive(Clone, Copy)]
-pub struct PaneContent<'a> {
+pub(crate) struct PaneContent<'a> {
     /// Tells its pictures from another pane's, which name theirs by the same ids.
-    pub id: u32,
-    pub screen: Option<&'a Screen>,
-    pub layout: Layout,
+    pub(crate) id: u32,
+    pub(crate) screen: Option<&'a Screen>,
+    pub(crate) layout: Layout,
     /// What it is drawn inside, buffer pixels: left, top, width and height.
-    pub clip: (f32, f32, f32, f32),
-    pub zoom: Zoom,
-    pub focused: bool,
-    pub cursor_on: bool,
-    pub preedit: &'a str,
-    pub selected: Option<((usize, usize), (usize, usize))>,
-    pub found: &'a [(usize, usize, usize, bool)],
+    pub(crate) clip: (f32, f32, f32, f32),
+    pub(crate) zoom: Zoom,
+    pub(crate) focused: bool,
+    pub(crate) cursor_on: bool,
+    pub(crate) preedit: &'a str,
+    pub(crate) selected: Option<((usize, usize), (usize, usize))>,
+    pub(crate) found: &'a [(usize, usize, usize, bool)],
     /// Rows' cells to draw a box round (row, first and last column): what hints label.
-    pub boxed: &'a [(usize, usize, usize)],
-    pub box_color: subline_terminal_proto::Color,
+    pub(crate) boxed: &'a [(usize, usize, usize)],
+    pub(crate) box_color: subline_terminal_proto::Color,
     /// The pictures the pane holds, and whether they are this screen's: another session's
     /// cells looked at name pictures by the same ids.
-    pub pictures: &'a Pictures,
-    pub pictured: bool,
+    pub(crate) pictures: &'a Pictures,
+    pub(crate) pictured: bool,
 }
 
 /// How a pane is zoomed: a point `p` is drawn at `p * scale + offset` (`view` is the scale and
 /// the offset across and down).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Zoom {
-    pub view: (f32, f32, f32),
+pub(crate) struct Zoom {
+    pub(crate) view: (f32, f32, f32),
     /// Its glyphs are drawn at the zoom's size, sharp, rather than stretched from the font's.
-    pub sharp: bool,
+    pub(crate) sharp: bool,
 }
 
 impl Zoom {
-    pub const NONE: Self = Self { view: (1.0, 0.0, 0.0), sharp: false };
+    pub(crate) const NONE: Self = Self { view: (1.0, 0.0, 0.0), sharp: false };
 }
 
 impl Layout {
@@ -148,13 +148,13 @@ pub struct Drawn {
 
 /// Where a glyph's image is in the atlas.
 #[derive(Clone, Copy)]
-pub struct Slot {
-    pub uv: [f32; 4],
-    pub left: i32,
-    pub top: i32,
-    pub width: i32,
-    pub height: i32,
-    pub color: bool,
+pub(crate) struct Slot {
+    pub(crate) uv: [f32; 4],
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
+    pub(crate) color: bool,
 }
 
 /// The atlas texture, as the GPU API keeps it.
@@ -541,7 +541,7 @@ impl Builder<'_> {
 /// The frame for `content`, glyphs not yet in the atlas put there on the way. When they do not
 /// all fit, the atlas starts over and the frame is built again; when they still do not, the
 /// zoomed panes are drawn stretched from glyphs at the font's size.
-pub fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, palette: &Palette, content: &Content) -> Frame {
+pub(crate) fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, palette: &Palette, content: &Content) -> Frame {
     let zooms: Vec<(u32, f32)> = content.panes.iter().filter(|p| p.zoom.sharp).map(|p| (p.id, p.zoom.view.0 * fonts.size)).collect();
     let mut stretch = !zooms.is_empty() && atlas.stretched.as_ref() == Some(&zooms);
     let mut started_over = false;

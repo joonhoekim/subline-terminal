@@ -14,14 +14,14 @@ fn byte(c: Rgb) -> [u8; 3] {
 }
 
 #[derive(Debug, Clone)]
-pub struct Palette {
-    pub foreground: Rgb,
-    pub background: Rgb,
-    pub cursor: Rgb,
-    pub selection: Rgb,
+pub(crate) struct Palette {
+    pub(crate) foreground: Rgb,
+    pub(crate) background: Rgb,
+    pub(crate) cursor: Rgb,
+    pub(crate) selection: Rgb,
     named: [Rgb; 16],
     /// The background's opacity.
-    pub opacity: f32,
+    pub(crate) opacity: f32,
 }
 
 impl Default for Palette {
@@ -40,7 +40,7 @@ impl Default for Palette {
 
 impl Palette {
     /// As the daemon hears them, for programs that ask.
-    pub fn colors(&self) -> Colors {
+    pub(crate) fn colors(&self) -> Colors {
         Colors {
             foreground: byte(self.foreground),
             background: byte(self.background),
@@ -52,17 +52,17 @@ impl Palette {
 
     /// The background `by` of the way to the text: patches and quiet words that suit light
     /// themes as well as dark.
-    pub fn mix(&self, by: f32) -> Rgb {
+    pub(crate) fn mix(&self, by: f32) -> Rgb {
         std::array::from_fn(|i| self.background[i] + (self.foreground[i] - self.background[i]) * by)
     }
 
-    pub fn set_named(&mut self, i: usize, rgb: Rgb) {
+    pub(crate) fn set_named(&mut self, i: usize, rgb: Rgb) {
         if let Some(c) = self.named.get_mut(i) {
             *c = rgb;
         }
     }
 
-    pub fn rgb(&self, color: Color) -> Rgb {
+    pub(crate) fn rgb(&self, color: Color) -> Rgb {
         match color {
             Color::Foreground => self.foreground,
             Color::Background => self.background,
@@ -75,12 +75,12 @@ impl Palette {
     /// The colour for text of colour `text` over `behind` (a selection, a match): its own, or
     /// the background's where that reads better. Themes have it either way: a quiet selection
     /// under the text as it is, or a bright one under the background's colour.
-    pub fn over(&self, text: Rgb, behind: Rgb) -> Rgb {
+    pub(crate) fn over(&self, text: Rgb, behind: Rgb) -> Rgb {
         if contrast(text, behind) >= contrast(self.background, behind) { text } else { self.background }
     }
 
     /// A bold text's colour: the bright one of the first eight.
-    pub fn bold(&self, color: Color) -> Rgb {
+    pub(crate) fn bold(&self, color: Color) -> Rgb {
         match color {
             Color::Indexed(i) if i < 8 => self.named[i as usize + 8],
             c => self.rgb(c),
@@ -90,7 +90,7 @@ impl Palette {
 
 /// `rgb` with its hue turned `hue` degrees and its saturation and lightness (HSL's, 0 to 1)
 /// moved by that much, each kept within what it can be.
-pub fn shifted(rgb: [u8; 3], hue: f32, saturation: f32, lightness: f32) -> [u8; 3] {
+pub(crate) fn shifted(rgb: [u8; 3], hue: f32, saturation: f32, lightness: f32) -> [u8; 3] {
     let [r, g, b] = float(rgb);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let (l, d) = ((max + min) / 2.0, max - min);

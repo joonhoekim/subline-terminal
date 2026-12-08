@@ -390,7 +390,7 @@ impl View {
     }
 
     /// What was typed goes to the focused pane's session, and it back to the live screen.
-    pub fn typed(&mut self, bytes: Vec<u8>) {
+    pub(crate) fn typed(&mut self, bytes: Vec<u8>) {
         self.typed_to(self.focus, bytes);
     }
 

@@ -185,7 +185,7 @@ const PANE_COLS: usize = 72;
 
 /// What a press on the page does.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Hit {
+pub(crate) enum Hit {
     Entry(usize),
     /// A group of the list at the left, into `GROUPS`.
     Group(usize),
@@ -213,7 +213,7 @@ pub enum Hit {
 
 /// What the page asks of the window.
 #[derive(Debug, PartialEq)]
-pub enum Done {
+pub(crate) enum Done {
     /// The file was written: read it again now.
     Written,
     /// The prompt's theme was written: the open sessions' prompts are to be drawn again.
@@ -234,7 +234,7 @@ pub enum Done {
 /// What brings the integration into a bash opened without it.
 const INTEGRATION: &str = "eval \"$(subline-terminal shell-integration bash)\"";
 
-pub struct Settings {
+pub(crate) struct Settings {
     path: PathBuf,
     doc: DocumentMut,
     entries: Vec<Entry>,
@@ -251,9 +251,9 @@ pub struct Settings {
     /// The themes listed, each drawn, to choose from.
     gallery: Option<Gallery>,
     /// What the open sessions did with the theme last written.
-    pub redrawn: Option<subline_terminal_proto::Redrawn>,
+    pub(crate) redrawn: Option<subline_terminal_proto::Redrawn>,
     /// The page's own keys.
-    pub keymap: bindings::Keymap,
+    pub(crate) keymap: bindings::Keymap,
     /// The colour theme the file names, or why there is none.
     theme: Result<Theme, String>,
     turned: Turned,
@@ -412,7 +412,7 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
 
 impl Settings {
     /// The settings file as it is now (none: an empty one, made when first written).
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         Self::open(config::path())
     }
 
@@ -619,7 +619,7 @@ impl Settings {
     }
 
     /// `key` written to the settings file as `value`, or why it was not.
-    pub fn write(key: &str, value: Value) -> Result<(), String> {
+    pub(crate) fn write(key: &str, value: Value) -> Result<(), String> {
         let mut page = Self::load();
         match page.set(key, Some(value)) {
             Some(_) => Ok(()),
@@ -866,7 +866,7 @@ impl Settings {
         Some(if matches!(g.what, Kind::Font) { Done::Font(None) } else { Done::Preview(None) })
     }
 
-    pub fn previewing(&self) -> bool {
+    pub(crate) fn previewing(&self) -> bool {
         self.gallery.as_ref().is_some_and(|g| g.preview) || self.tinting()
     }
 
@@ -909,7 +909,7 @@ impl Settings {
     }
 
     /// A key is awaited, to be written as a key's combination.
-    pub fn recording(&self) -> bool {
+    pub(crate) fn recording(&self) -> bool {
         self.recording
     }
 
@@ -975,7 +975,7 @@ impl Settings {
         self.previewed()
     }
 
-    pub fn act(&mut self, what: Hit) -> Option<Done> {
+    pub(crate) fn act(&mut self, what: Hit) -> Option<Done> {
         let was = self.tinting();
         let done = self.acted(what);
         self.tinted(was, done)
@@ -1027,7 +1027,7 @@ impl Settings {
 
     /// The list (the cards, while they are up) turned `lines` down (less than 0: up) by the
     /// wheel; the chosen one stays the chosen one.
-    pub fn scroll(&mut self, lines: f64) {
+    pub(crate) fn scroll(&mut self, lines: f64) {
         let (turned, each) = match &mut self.gallery {
             Some(g) => {
                 let each = g.card_rows();
@@ -1041,7 +1041,7 @@ impl Settings {
         turned.by(whole);
     }
 
-    pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
+    pub(crate) fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let was = self.tinting();
         let done = self.keyed(event, m);
         self.tinted(was, done)
@@ -1133,7 +1133,7 @@ impl Settings {
     }
 
     /// Typed text (an input method's commit): into the value being typed, or the search.
-    pub fn typed(&mut self, text: &str) -> Option<Done> {
+    pub(crate) fn typed(&mut self, text: &str) -> Option<Done> {
         let was = self.tinting();
         let done = self.typed_in(text);
         self.tinted(was, done)
@@ -1167,7 +1167,7 @@ impl Settings {
     }
 
     /// The search line's text and where its cursor is.
-    pub fn line(&self) -> (String, usize) {
+    pub(crate) fn line(&self) -> (String, usize) {
         if let Some(naming) = self.gallery.as_ref().and_then(|g| g.naming.as_ref()) {
             return (format!("{}{}", t().new_name, naming.typed), 2 + width(t().new_name) + width(&naming.typed));
         }
@@ -1189,7 +1189,7 @@ impl Settings {
     }
 
     /// Draws the page under the frame's top (the tabs) from row `top`.
-    pub fn draw<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize) {
+    pub(crate) fn draw<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize) {
         let (cols, rows) = (c.cols, c.rows);
         let bottom = rows - 2;
         let pane = cols >= PANE_COLS;

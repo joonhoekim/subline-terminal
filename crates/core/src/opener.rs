@@ -55,7 +55,7 @@ fn percent_decoded(s: &str) -> Option<String> {
 
 /// The command line `line` with `what` in place of each `{}`, or after it when it has none;
 /// `{line}` and `{col}` are the place in a file, 1 when none was written.
-pub fn command(line: &str, what: &str, place: Option<Place>) -> Vec<String> {
+pub(crate) fn command(line: &str, what: &str, place: Option<Place>) -> Vec<String> {
     let mut words = proto::command(line);
     if words.is_empty() {
         return words;
@@ -73,7 +73,7 @@ pub fn command(line: &str, what: &str, place: Option<Place>) -> Vec<String> {
 
 /// The setting that gives `link` a program, and that program with its arguments; none when it
 /// is the desktop's.
-pub fn chosen(link: &str, place: Option<Place>, url: &str, file: &str) -> Option<(&'static str, Vec<String>)> {
+pub(crate) fn chosen(link: &str, place: Option<Place>, url: &str, file: &str) -> Option<(&'static str, Vec<String>)> {
     let (setting, words) = match target(link) {
         Target::File(path) if path.is_dir() => return None,
         Target::File(path) => ("open.file", command(file, &path.to_string_lossy(), place)),
@@ -83,7 +83,7 @@ pub fn chosen(link: &str, place: Option<Place>, url: &str, file: &str) -> Option
 }
 
 /// `words` run on their own, waited for on a thread; what kept it from starting is told.
-pub fn run(setting: &str, words: &[String]) {
+pub(crate) fn run(setting: &str, words: &[String]) {
     let Some((program, args)) = words.split_first() else { return };
     // Windows' own search finds .exe alone: `code` is code.cmd.
     let found = proto::which(std::path::Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| program.into());

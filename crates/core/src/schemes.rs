@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::palette::Palette;
 
-pub const SCHEMES: &[(&str, &str)] = &[
+pub(crate) const SCHEMES: &[(&str, &str)] = &[
     ("catppuccin-mocha", include_str!("../colors/catppuccin-mocha.toml")),
     ("catppuccin-macchiato", include_str!("../colors/catppuccin-macchiato.toml")),
     ("catppuccin-frappe", include_str!("../colors/catppuccin-frappe.toml")),
@@ -39,30 +39,30 @@ pub const SCHEMES: &[(&str, &str)] = &[
     ("material", include_str!("../colors/material.toml")),
 ];
 
-pub const DEFAULT: &str = "catppuccin-mocha";
+pub(crate) const DEFAULT: &str = "catppuccin-mocha";
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Scheme {
+pub(crate) struct Scheme {
     #[serde(default)]
-    pub about: String,
+    pub(crate) about: String,
     /// The carried theme one of one's own was made from: what its colours go back to.
     #[serde(default)]
-    pub base: Option<String>,
-    pub background: String,
-    pub foreground: String,
-    pub cursor: String,
-    pub selection: String,
-    pub palette: Vec<String>,
+    pub(crate) base: Option<String>,
+    pub(crate) background: String,
+    pub(crate) foreground: String,
+    pub(crate) cursor: String,
+    pub(crate) selection: String,
+    pub(crate) palette: Vec<String>,
 }
 
 /// Where colour themes of one's own are: `colors/NAME.toml` beside the settings file.
-pub fn dir() -> std::path::PathBuf {
+pub(crate) fn dir() -> std::path::PathBuf {
     crate::config::path().with_file_name("colors")
 }
 
 /// Those carried, then those of one's own.
-pub fn names() -> Vec<String> {
+pub(crate) fn names() -> Vec<String> {
     let mut own: Vec<String> = std::fs::read_dir(dir())
         .into_iter()
         .flatten()
@@ -76,24 +76,24 @@ pub fn names() -> Vec<String> {
 
 /// The size and time of the settings file and of the theme `name` when it is one's own: what
 /// the window watches to see either change.
-pub fn stamp(name: &str) -> String {
+pub(crate) fn stamp(name: &str) -> String {
     let stamp = subline_terminal_proto::stamp;
     format!("{} {}", stamp(&crate::config::path()), stamp(&dir().join(format!("{name}.toml"))))
 }
 
-pub fn carried(name: &str) -> bool {
+pub(crate) fn carried(name: &str) -> bool {
     SCHEMES.iter().any(|(n, _)| *n == name)
 }
 
 /// A name no theme has yet for one made from `base`: `base-custom`, then `base-custom-2` and on.
-pub fn free_name(base: &str) -> String {
+pub(crate) fn free_name(base: &str) -> String {
     let taken = names();
     let first = format!("{base}-custom");
     std::iter::once(first.clone()).chain((2..).map(|n| format!("{first}-{n}"))).find(|n| !taken.contains(n)).expect("names without end")
 }
 
 /// Whether a theme of one's own can be called `name`: a file's name, and no theme's yet.
-pub fn name_free(name: &str) -> Result<(), String> {
+pub(crate) fn name_free(name: &str) -> Result<(), String> {
     if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) || name.ends_with(".toml") {
         return Err(format!("{name:?} is not a name for a theme"));
     }
@@ -104,18 +104,18 @@ pub fn name_free(name: &str) -> Result<(), String> {
 }
 
 /// The theme `from` of one's own called `to` from now on.
-pub fn rename(from: &str, to: &str) -> Result<(), String> {
+pub(crate) fn rename(from: &str, to: &str) -> Result<(), String> {
     name_free(to)?;
     std::fs::rename(dir().join(format!("{from}.toml")), dir().join(format!("{to}.toml"))).map_err(|e| e.to_string())
 }
 
 /// The theme `name` of one's own, gone.
-pub fn remove(name: &str) -> Result<(), String> {
+pub(crate) fn remove(name: &str) -> Result<(), String> {
     std::fs::remove_file(dir().join(format!("{name}.toml"))).map_err(|e| e.to_string())
 }
 
 /// `scheme` kept as the theme `name` of one's own.
-pub fn write(name: &str, scheme: &Scheme) -> std::io::Result<()> {
+pub(crate) fn write(name: &str, scheme: &Scheme) -> std::io::Result<()> {
     let path = dir().join(format!("{name}.toml"));
     std::fs::create_dir_all(dir())?;
     let new = path.with_extension("toml.new");
@@ -123,7 +123,7 @@ pub fn write(name: &str, scheme: &Scheme) -> std::io::Result<()> {
     std::fs::rename(&new, &path)
 }
 
-pub fn load(name: &str) -> Result<Scheme, String> {
+pub(crate) fn load(name: &str) -> Result<Scheme, String> {
     let scheme: Scheme = if let Some((_, text)) = SCHEMES.iter().find(|(n, _)| *n == name) {
         toml::from_str(text).map_err(|e| e.to_string())?
     } else {
@@ -140,7 +140,7 @@ pub fn load(name: &str) -> Result<Scheme, String> {
 }
 
 impl Scheme {
-    pub fn palette_of(&self) -> Result<Palette, String> {
+    pub(crate) fn palette_of(&self) -> Result<Palette, String> {
         let hex = |s: &str| crate::config::hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"));
         if self.palette.len() != 16 {
             return Err(format!("{} named colors, 16 wanted", self.palette.len()));
@@ -154,7 +154,7 @@ impl Scheme {
     }
 
     /// The colour a setting of `[colors]` has in this theme, as the file writes it.
-    pub fn value(&self, key: &str) -> Option<String> {
+    pub(crate) fn value(&self, key: &str) -> Option<String> {
         Some(match key {
             "colors.background" => self.background.clone(),
             "colors.foreground" => self.foreground.clone(),
@@ -165,7 +165,7 @@ impl Scheme {
     }
 
     /// The colour of `[colors]`' setting `key` as `value`; false when it is not one of a theme's.
-    pub fn set(&mut self, key: &str, value: String) -> bool {
+    pub(crate) fn set(&mut self, key: &str, value: String) -> bool {
         let place = match key {
             "colors.background" => Some(&mut self.background),
             "colors.foreground" => Some(&mut self.foreground),
@@ -178,7 +178,7 @@ impl Scheme {
 
     /// As a theme of one's own made from the theme `name`: from a carried one, that is what
     /// its colours go back to; from one's own, what that one was made from.
-    pub fn made_from(mut self, name: &str) -> Self {
+    pub(crate) fn made_from(mut self, name: &str) -> Self {
         if carried(name) {
             self.about = format!("Your own, made from {name}");
             self.base = Some(name.to_owned());
@@ -187,12 +187,12 @@ impl Scheme {
     }
 
     /// Whether every colour is the one `other` has.
-    pub fn same_colors(&self, other: &Scheme) -> bool {
+    pub(crate) fn same_colors(&self, other: &Scheme) -> bool {
         matches!((self.palette_of(), other.palette_of()), (Ok(a), Ok(b)) if a.colors() == b.colors())
     }
 
     /// As a theme's file is written.
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let quoted = |s: &str| toml::Value::from(s).to_string();
         let mut out = format!("about = {}\n", quoted(&self.about));
         if let Some(base) = &self.base {
@@ -211,7 +211,7 @@ impl Scheme {
 
     /// How it looks, as text with SGR escapes, two lines: words in its colours on its
     /// background, and its 16 colours.
-    pub fn sample(&self) -> String {
+    pub(crate) fn sample(&self) -> String {
         let rgb = |s: &str| crate::config::hex_bytes(s).unwrap_or_default();
         let fg = |s: &str| {
             let [r, g, b] = rgb(s);
@@ -238,7 +238,7 @@ impl Scheme {
 
 /// What a terminal shows on an ordinary day, in the palette's own colours (SGR, a line each):
 /// the colour themes' preview draws it beside the list.
-pub fn scene() -> Vec<String> {
+pub(crate) fn scene() -> Vec<String> {
     const B: &str = "\x1b[1;34m";
     const G: &str = "\x1b[32m";
     const R: &str = "\x1b[31m";

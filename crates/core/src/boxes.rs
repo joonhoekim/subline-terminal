@@ -4,7 +4,7 @@
 
 /// A shape in buffer pixels: a rectangle with its opacity, or a triangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Shape {
+pub(crate) enum Shape {
     Rect(f32, f32, f32, f32, f32),
     Tri([(f32, f32); 3]),
 }
@@ -61,7 +61,7 @@ fn lines(c: char) -> Option<([u8; 4], u8)> {
 }
 
 /// The shapes that draw `c` in the cell at (x, y) of w × h, or None for the font to draw it.
-pub fn shapes(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>> {
+pub(crate) fn shapes(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>> {
     let mut out = Vec::new();
     let light = (h / 16.0).round().max(1.0);
     let rect = |out: &mut Vec<Shape>, x0: f32, y0: f32, x1: f32, y1: f32, a: f32| {
@@ -241,12 +241,12 @@ pub fn shapes(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>>
 
 /// The topbar's icons: private-use characters (outside the range Nerd Fonts take) that a
 /// label's whole text can be, drawn by [`icon`] rather than from a font.
-pub const SIDEBAR: char = '\u{10fff0}';
-pub const HISTORY: char = '\u{10fff1}';
-pub const FIND: char = '\u{10fff2}';
-pub const PALETTE: char = '\u{10fff3}';
-pub const CLOSE: char = '\u{10fff4}';
-pub const SPLIT: char = '\u{10fff5}';
+pub(crate) const SIDEBAR: char = '\u{10fff0}';
+pub(crate) const HISTORY: char = '\u{10fff1}';
+pub(crate) const FIND: char = '\u{10fff2}';
+pub(crate) const PALETTE: char = '\u{10fff3}';
+pub(crate) const CLOSE: char = '\u{10fff4}';
+pub(crate) const SPLIT: char = '\u{10fff5}';
 
 /// A stroke of an icon, in the icon's box from 0 to 1.
 enum Stroke {
@@ -260,7 +260,7 @@ enum Stroke {
 /// no icon. The strokes are covered pixel by pixel, each pixel a rectangle as opaque as the
 /// stroke covers it: the GPU draws triangles without smoothing, and circles of a few pixels
 /// would be jagged.
-pub fn icon(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>> {
+pub(crate) fn icon(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Shape>> {
     use Stroke::*;
     let strokes: &[Stroke] = match c {
         SIDEBAR => &[Frame((0.0, 0.1), (1.0, 0.9), 0.14), Line((0.38, 0.1), (0.38, 0.9))],

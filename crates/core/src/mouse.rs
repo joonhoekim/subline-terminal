@@ -15,22 +15,22 @@ pub enum Button {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Event {
+pub(crate) enum Event {
     Press,
     Release,
     Motion,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Mods {
-    pub shift: bool,
-    pub alt: bool,
-    pub ctrl: bool,
+pub(crate) struct Mods {
+    pub(crate) shift: bool,
+    pub(crate) alt: bool,
+    pub(crate) ctrl: bool,
 }
 
 /// The bytes for `event` of `button` at (col, row), counted from 0 (pixels when the program
 /// asked for those); None when the program did not ask for that kind of event.
-pub fn encode(button: Button, event: Event, (col, row): (usize, usize), m: Mods, modes: &Modes) -> Option<Vec<u8>> {
+pub(crate) fn encode(button: Button, event: Event, (col, row): (usize, usize), m: Mods, modes: &Modes) -> Option<Vec<u8>> {
     if !modes.mouse {
         return None;
     }

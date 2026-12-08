@@ -5,7 +5,7 @@ use crate::panes::Rect;
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Item {
+pub(crate) enum Item {
     OpenLink(crate::links::Link),
     Copy,
     Paste,
@@ -27,7 +27,7 @@ pub enum Item {
 }
 
 impl Item {
-    pub fn words(&self) -> &'static str {
+    pub(crate) fn words(&self) -> &'static str {
         match self {
             Item::OpenLink(_) => crate::lang::t().open_link,
             Item::Copy => crate::lang::t().copy,
@@ -51,15 +51,15 @@ impl Item {
 }
 
 /// The buttons and where each is, buffer pixels.
-pub struct Menu {
-    pub items: Vec<(Item, Rect)>,
+pub(crate) struct Menu {
+    pub(crate) items: Vec<(Item, Rect)>,
 }
 
 impl Menu {
     /// The buttons in rows centred over `at`, as many to a row as the window's width holds, a
     /// little above it to stay clear of the finger, or below when there is no room above; kept
     /// within the window under `top`.
-    pub fn at(items: Vec<Item>, at: (f32, f32), cell: (f32, f32), size: (f32, f32), top: f32, scale: f32) -> Self {
+    pub(crate) fn at(items: Vec<Item>, at: (f32, f32), cell: (f32, f32), size: (f32, f32), top: f32, scale: f32) -> Self {
         let (cw, ch) = cell;
         let h = (ch * 2.2).max(40.0 * scale).round();
         let gap = scale.round().max(1.0);
@@ -92,7 +92,7 @@ impl Menu {
         Self { items }
     }
 
-    pub fn hit(&self, (x, y): (f32, f32)) -> Option<&Item> {
+    pub(crate) fn hit(&self, (x, y): (f32, f32)) -> Option<&Item> {
         self.items.iter().find(|(_, r)| x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()).map(|(item, _)| item)
     }
 }

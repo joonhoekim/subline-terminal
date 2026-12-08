@@ -20,7 +20,7 @@ use crate::tui::{self, ACCENT, Canvas, DIM, GREEN, RAISED, RED, SURFACE, YELLOW,
 
 /// What a choice asks the window to do.
 #[derive(Debug, PartialEq)]
-pub enum Choice {
+pub(crate) enum Choice {
     New(Option<String>),
     /// This window shows it.
     Attach(String),
@@ -57,14 +57,14 @@ pub enum Choice {
 }
 
 #[derive(Default)]
-pub struct Picker {
-    pub sessions: Vec<SessionInfo>,
+pub(crate) struct Picker {
+    pub(crate) sessions: Vec<SessionInfo>,
     /// The session this window shows, when the list is over it: the focused pane's.
-    pub current: Option<String>,
+    pub(crate) current: Option<String>,
     /// The sessions the window's other panes show, and those of them that rang or asked for
     /// a notification while another pane had the keys.
-    pub shown: Vec<String>,
-    pub alerted: Vec<String>,
+    pub(crate) shown: Vec<String>,
+    pub(crate) alerted: Vec<String>,
     query: String,
     /// Into the sessions found.
     selected: usize,
@@ -82,7 +82,7 @@ pub struct Picker {
     line_error: Option<String>,
     /// A rename sent, to come back to as it was typed if the daemon refuses it.
     sent_rename: Option<(String, String)>,
-    pub tab: Tab,
+    pub(crate) tab: Tab,
     settings: Option<Settings>,
     /// The help page's first row shown, and how far it could go when last drawn.
     help_top: usize,
@@ -94,7 +94,7 @@ pub struct Picker {
     side_top: Option<usize>,
     /// The first item the sidebar last showed, and whether it had the keys then: a press is
     /// on what was drawn.
-    pub side_first: std::cell::Cell<usize>,
+    pub(crate) side_first: std::cell::Cell<usize>,
     /// How many items it had room for.
     side_room: std::cell::Cell<usize>,
     side_focused: std::cell::Cell<bool>,
@@ -107,22 +107,22 @@ pub struct Picker {
     /// none, the session shown.
     anchor: Option<String>,
     /// The keys the sidebar shows, as the keymap has them.
-    pub keys: SideKeys,
+    pub(crate) keys: SideKeys,
     /// How many of a session's last lines the sidebar shows under it.
-    pub preview: usize,
+    pub(crate) preview: usize,
     /// The sidebar shows a session in one row: its name and when it last wrote.
-    pub simple: bool,
+    pub(crate) simple: bool,
     /// The list's and the settings' own keys.
     keymap: Keymap,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
-    pub lit: Option<(Hit, bool)>,
+    pub(crate) lit: Option<(Hit, bool)>,
 }
 
 /// How a session in the sidebar is pressed: alone, to be shown; with Shift, marking all from
 /// the one pressed or shown before to it; with Ctrl or Cmd, marking it beside those marked,
 /// or taking its mark off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Press {
+pub(crate) enum Press {
     Plain,
     Range,
     Toggle,
@@ -138,15 +138,15 @@ struct Moving {
 
 /// The keys the sidebar shows: none when unbound.
 #[derive(Default)]
-pub struct SideKeys {
-    pub new: Option<String>,
-    pub find: Option<String>,
-    pub help: Option<String>,
-    pub settings: Option<String>,
+pub(crate) struct SideKeys {
+    pub(crate) new: Option<String>,
+    pub(crate) find: Option<String>,
+    pub(crate) help: Option<String>,
+    pub(crate) settings: Option<String>,
 }
 
 impl SideKeys {
-    pub fn of(keymap: &crate::bindings::Keymap) -> Self {
+    pub(crate) fn of(keymap: &crate::bindings::Keymap) -> Self {
         use crate::bindings::Action;
         let key = |action| keymap.short_of(action);
         Self { new: key(Action::NewSession), find: key(Action::Sessions), help: key(Action::Help), settings: key(Action::OpenConfig) }
@@ -156,7 +156,7 @@ impl SideKeys {
 /// What the list says along the pane's bottom: a refusal or a question, a name being typed and
 /// why it cannot be, or its keys.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Say {
+pub(crate) enum Say {
     Alarm(String),
     Typing { label: &'static str, text: String, why: Option<String> },
     Keys(String),
@@ -164,7 +164,7 @@ pub enum Say {
 
 /// What a press on a cell does.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Hit {
+pub(crate) enum Hit {
     Tab(Tab),
     Settings(settings::Hit),
     Item(usize),
@@ -182,7 +182,7 @@ impl From<settings::Hit> for Hit {
 
 /// The list's pages.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum Tab {
+pub(crate) enum Tab {
     #[default]
     Sessions,
     Settings,
@@ -202,12 +202,12 @@ fn ago(ms: u64) -> String {
 
 impl Picker {
     /// The list over the session `current` shows, which comes first chosen.
-    pub fn over(current: &str) -> Self {
+    pub(crate) fn over(current: &str) -> Self {
         Self { current: Some(current.to_owned()), ..Self::default() }
     }
 
     /// The keys from now on, as the settings have them.
-    pub fn set_keymap(&mut self, keymap: &Keymap) {
+    pub(crate) fn set_keymap(&mut self, keymap: &Keymap) {
         self.keys = SideKeys::of(keymap);
         self.keymap = keymap.clone();
         if let Some(page) = &mut self.settings {
@@ -215,7 +215,7 @@ impl Picker {
         }
     }
 
-    pub fn set_sessions(&mut self, sessions: Vec<SessionInfo>) {
+    pub(crate) fn set_sessions(&mut self, sessions: Vec<SessionInfo>) {
         let mut chosen = self.chosen_name();
         // The one chosen ended or went: the one that comes into its place is chosen, not
         // wherever it went among the ended.
@@ -252,7 +252,7 @@ impl Picker {
 
     /// What a refused request said: a rename comes back as it was typed, to be mended; anything
     /// else is shown until the next key.
-    pub fn error(&mut self, text: String) {
+    pub(crate) fn error(&mut self, text: String) {
         match self.sent_rename.take() {
             Some(typed) => {
                 self.renaming = Some(typed);
@@ -328,7 +328,7 @@ impl Picker {
     /// The running session `name` moved `by` places down the running ones (less than 0: up),
     /// while nothing is searched for: what to ask the daemon, the list already so. None past
     /// either end.
-    pub fn move_by(&mut self, name: &str, by: isize) -> Option<(u64, Option<u64>)> {
+    pub(crate) fn move_by(&mut self, name: &str, by: isize) -> Option<(u64, Option<u64>)> {
         if !self.query.is_empty() {
             return None;
         }
@@ -340,7 +340,7 @@ impl Picker {
 
     /// The running session `name` is dragged from its place; false while the list is searched
     /// or when it is not running.
-    pub fn move_start(&mut self, name: &str) -> bool {
+    pub(crate) fn move_start(&mut self, name: &str) -> bool {
         let at = self.running().iter().position(|n| n == name).filter(|_| self.query.is_empty());
         self.moving = at.map(|to| Moving { name: name.to_owned(), to, row: None });
         self.moving.is_some()
@@ -349,7 +349,7 @@ impl Picker {
     /// The one dragged is over the sidebar's `row` (less than 0: above it): it takes the place
     /// of the item there. Past the items shown, the list turns one item that way for each row
     /// the pointer goes on.
-    pub fn move_over(&mut self, row: isize) {
+    pub(crate) fn move_over(&mut self, row: isize) {
         let running = self.running().len() as isize;
         let (each, first, room) = (self.item_rows() as isize, self.side_first.get() as isize, self.side_room.get() as isize);
         let Some(m) = self.moving.as_mut().filter(|m| m.row != Some(row)) else { return };
@@ -365,7 +365,7 @@ impl Picker {
 
     /// The one dragged let go: what to ask the daemon, the list already so. None when it is
     /// where it was.
-    pub fn move_done(&mut self) -> Option<(u64, Option<u64>)> {
+    pub(crate) fn move_done(&mut self) -> Option<(u64, Option<u64>)> {
         let m = self.moving.take()?;
         let moved = self.placed(&m.name, m.to)?;
         self.place(moved);
@@ -373,12 +373,12 @@ impl Picker {
     }
 
     /// The one dragged goes back where it was.
-    pub fn move_cancel(&mut self) {
+    pub(crate) fn move_cancel(&mut self) {
         self.moving = None;
     }
 
     #[cfg(test)]
-    pub fn moving(&self) -> bool {
+    pub(crate) fn moving(&self) -> bool {
         self.moving.is_some()
     }
 
@@ -388,7 +388,7 @@ impl Picker {
         items.get(self.selected.min(items.len().saturating_sub(1))).and_then(|&i| self.sessions.get(i))
     }
 
-    pub fn chosen_name(&self) -> Option<String> {
+    pub(crate) fn chosen_name(&self) -> Option<String> {
         self.chosen_session().map(|s| s.name.clone())
     }
 
@@ -416,7 +416,7 @@ impl Picker {
     }
 
     /// The end of the chosen session asked: the second ask ends it.
-    pub fn end(&mut self) -> Option<Choice> {
+    pub(crate) fn end(&mut self) -> Option<Choice> {
         if !self.marked.is_empty() {
             if std::mem::take(&mut self.confirm_marked) {
                 return Some(Choice::KillAll(std::mem::take(&mut self.marked)));
@@ -458,7 +458,7 @@ impl Picker {
     }
 
     /// The end of session `name` asked once, as the list's key on it does.
-    pub fn ask_end(&mut self, name: &str) {
+    pub(crate) fn ask_end(&mut self, name: &str) {
         if let Some(i) = self.items().iter().position(|&i| self.sessions[i].name == name) {
             self.selected = i;
             (self.confirm, self.confirm_all) = (Some(name.to_owned()), false);
@@ -466,7 +466,7 @@ impl Picker {
     }
 
     /// Starts renaming a session, as the list's key on it does.
-    pub fn rename(&mut self, name: &str) {
+    pub(crate) fn rename(&mut self, name: &str) {
         if let Some(i) = self.items().iter().position(|&i| self.sessions[i].name == name) {
             self.selected = i;
         }
@@ -485,14 +485,14 @@ impl Picker {
         self.unmark();
     }
 
-    pub fn redrawn(&mut self, done: subline_terminal_proto::Redrawn) {
+    pub(crate) fn redrawn(&mut self, done: subline_terminal_proto::Redrawn) {
         if let Some(page) = &mut self.settings {
             page.redrawn = Some(done);
         }
     }
 
     /// Shows a page; the settings as the file has them now.
-    pub fn show(&mut self, tab: Tab) {
+    pub(crate) fn show(&mut self, tab: Tab) {
         if tab == Tab::Settings {
             let mut page = Settings::load();
             page.keymap = self.keymap.clone();
@@ -504,7 +504,7 @@ impl Picker {
 
     /// The page turned `lines` down (less than 0: up): the settings' list, or the help page,
     /// kept within what it has.
-    pub fn scroll(&mut self, lines: f64) {
+    pub(crate) fn scroll(&mut self, lines: f64) {
         if let Some(page) = self.settings.as_mut().filter(|_| self.tab == Tab::Settings) {
             return page.scroll(lines);
         }
@@ -577,7 +577,7 @@ impl Picker {
     }
 
     /// A press on cell (row, col) of a list of `cols` × `rows`, with Shift held or not.
-    pub fn tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, shift: bool) -> Option<Choice> {
+    pub(crate) fn tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, shift: bool) -> Option<Choice> {
         if self.error.take().is_some() {
             return None;
         }
@@ -586,16 +586,16 @@ impl Picker {
     }
 
     /// What a press on cell (row, col) of a list of `cols` × `rows` would do.
-    pub fn hit_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<Hit> {
+    pub(crate) fn hit_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<Hit> {
         self.draw(cols, rows).at(row, col)
     }
 
     /// What a press on cell (row, col) of the sidebar, `cols` × `rows`, would do.
-    pub fn side_hit_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<Hit> {
+    pub(crate) fn side_hit_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<Hit> {
         self.side(cols, rows, self.side_focused.get()).at(row, col)
     }
 
-    pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Choice> {
+    pub(crate) fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Choice> {
         if self.tab == Tab::Help {
             return self.help_key(event, m);
         }
@@ -727,7 +727,7 @@ impl Picker {
     }
 
     /// Typed text (an input method's commit): into the name being edited, or the search.
-    pub fn typed(&mut self, text: &str) -> Option<Choice> {
+    pub(crate) fn typed(&mut self, text: &str) -> Option<Choice> {
         if self.tab == Tab::Help {
             return None;
         }
@@ -747,21 +747,21 @@ impl Picker {
     }
 
     /// The window shows a colour theme it has not written yet.
-    pub fn previewing(&self) -> bool {
+    pub(crate) fn previewing(&self) -> bool {
         self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::previewing)
     }
 
     #[cfg(test)]
-    pub fn query(&self) -> &str {
+    pub(crate) fn query(&self) -> &str {
         &self.query
     }
 
     /// The settings await a key to write down: every key goes to them.
-    pub fn recording(&self) -> bool {
+    pub(crate) fn recording(&self) -> bool {
         self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::recording)
     }
 
-    pub fn screen(&self, cols: u16, rows: u16) -> Screen {
+    pub(crate) fn screen(&self, cols: u16, rows: u16) -> Screen {
         let mut canvas = self.draw(cols, rows);
         if let Some((hit, pressed)) = self.lit {
             canvas.lift(hit, pressed);
@@ -791,7 +791,7 @@ impl Picker {
 
     /// The chosen item the session this window shows, the search and what was being typed or
     /// asked put away: the sidebar as it is while the terminal has the keys.
-    pub fn choose_current(&mut self) {
+    pub(crate) fn choose_current(&mut self) {
         (self.renaming, self.confirm, self.confirm_all, self.line_error) = (None, None, false, None);
         self.unmark();
         self.anchor = None;
@@ -803,11 +803,11 @@ impl Picker {
     }
 
     /// The sessions marked in the sidebar.
-    pub fn marked(&self) -> &[String] {
+    pub(crate) fn marked(&self) -> &[String] {
         &self.marked
     }
 
-    pub fn unmark(&mut self) {
+    pub(crate) fn unmark(&mut self) {
         self.marked.clear();
         self.confirm_marked = false;
     }
@@ -844,13 +844,13 @@ impl Picker {
     }
 
     /// The sessions running, in the list's order.
-    pub fn running(&self) -> Vec<String> {
+    pub(crate) fn running(&self) -> Vec<String> {
         self.sessions.iter().filter(|s| s.ended.is_none()).map(|s| s.name.clone()).collect()
     }
 
     /// The session that most wants looking at, from the one after `name` round the list: one
     /// that waits, else one finished or failed, else one that rang, else one with output not seen.
-    pub fn waiting_after(&self, name: &str) -> Option<String> {
+    pub(crate) fn waiting_after(&self, name: &str) -> Option<String> {
         let running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
         let from = running.iter().position(|s| s.name == name).map_or(0, |i| i + 1);
         let wants = |s: &SessionInfo| match crate::activity::shown(s) {
@@ -871,7 +871,7 @@ impl Picker {
     }
 
     /// The sidebar turned `lines` down (less than 0: up) by the wheel.
-    pub fn scroll_side(&mut self, lines: f64) {
+    pub(crate) fn scroll_side(&mut self, lines: f64) {
         self.wheel += lines / self.item_rows() as f64;
         let whole = self.wheel.trunc();
         self.wheel -= whole;
@@ -880,13 +880,13 @@ impl Picker {
     }
 
     /// The sidebar scrolled to keep the chosen item in sight again.
-    pub fn side_follow(&mut self) {
+    pub(crate) fn side_follow(&mut self) {
         self.side_top = None;
     }
 
     /// A press on cell (row, col) of the sidebar, `cols` × `rows`: a session pressed is taken up
     /// at once.
-    pub fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, how: Press) -> Option<Choice> {
+    pub(crate) fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, how: Press) -> Option<Choice> {
         self.error = None;
         let what = self.side_hit_at(row, col, cols, rows)?;
         match what {
@@ -922,12 +922,12 @@ impl Picker {
     }
 
     /// The sessions whose program ended, as the list has them.
-    pub fn ended(&self) -> Vec<String> {
+    pub(crate) fn ended(&self) -> Vec<String> {
         self.sessions.iter().filter(|s| s.ended.is_some()).map(|s| s.name.clone()).collect()
     }
 
     /// The session at cell (row, col) of the sidebar, `cols` × `rows`.
-    pub fn side_session_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<&SessionInfo> {
+    pub(crate) fn side_session_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<&SessionInfo> {
         match self.side_hit_at(row, col, cols, rows)? {
             Hit::Item(k) => self.sessions.get(*self.items().get(k)?),
             _ => None,
@@ -936,7 +936,7 @@ impl Picker {
 
     /// The sessions beside the terminal, `cols` × `rows`, the chosen one marked while `focused`
     /// (the keys come to it).
-    pub fn side_screen(&self, cols: u16, rows: u16, focused: bool) -> Screen {
+    pub(crate) fn side_screen(&self, cols: u16, rows: u16, focused: bool) -> Screen {
         let mut canvas = self.side(cols, rows, focused);
         if let Some((hit, pressed)) = self.lit {
             canvas.lift(hit, pressed);
@@ -1142,7 +1142,7 @@ impl Picker {
     }
 
     /// What the list says along the pane's bottom while it has the keys.
-    pub fn say(&self) -> Say {
+    pub(crate) fn say(&self) -> Say {
         if let Some(error) = &self.error {
             return Say::Alarm(error.clone());
         }
@@ -1168,7 +1168,7 @@ impl Picker {
     }
 
     /// The list's keys as its hint says them.
-    pub fn side_keys(&self) -> String {
+    pub(crate) fn side_keys(&self) -> String {
         let key = |local| self.keymap.short_of_local(local);
         let (new, name, end) = (key(Local::ListNew), key(Local::ListRename), key(Local::ListEnd));
         crate::lang::hints(&[(Some("Esc"), t().to_terminal), (new.as_deref(), t().side_new), (name.as_deref(), t().side_name), (end.as_deref(), t().side_end)])

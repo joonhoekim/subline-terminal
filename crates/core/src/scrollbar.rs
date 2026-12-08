@@ -3,11 +3,11 @@
 
 /// The track, x, y, width, height in buffer pixels; `history` lines above the `rows` shown.
 #[derive(Debug, Clone, Copy)]
-pub struct Bar {
-    pub track: (f32, f32, f32, f32),
-    pub history: usize,
-    pub rows: usize,
-    pub min_thumb: f32,
+pub(crate) struct Bar {
+    pub(crate) track: (f32, f32, f32, f32),
+    pub(crate) history: usize,
+    pub(crate) rows: usize,
+    pub(crate) min_thumb: f32,
 }
 
 impl Bar {
@@ -16,7 +16,7 @@ impl Bar {
     }
 
     /// The thumb's top and height while the view is `up` lines (maybe part of one) up.
-    pub fn thumb(&self, up: f64) -> (f32, f32) {
+    pub(crate) fn thumb(&self, up: f64) -> (f32, f32) {
         let (_, y, _, h) = self.track;
         let height = (h as f64 * self.rows as f64 / self.total()).max(self.min_thumb as f64).min(h as f64);
         let at = if self.history == 0 { 1.0 } else { 1.0 - (up / self.history as f64).clamp(0.0, 1.0) };
@@ -24,14 +24,14 @@ impl Bar {
     }
 
     /// Where line `line` (up from the bottom) is on the track.
-    pub fn tick(&self, line: usize) -> f32 {
+    pub(crate) fn tick(&self, line: usize) -> f32 {
         let (_, y, _, h) = self.track;
         let from_top = self.total() - 1.0 - line as f64;
         y + (h as f64 * (from_top + 0.5) / self.total()) as f32
     }
 
     /// The lines up the view goes to with the thumb's top at `top`.
-    pub fn up_at(&self, top: f32) -> f64 {
+    pub(crate) fn up_at(&self, top: f32) -> f64 {
         let (_, y, _, h) = self.track;
         let (_, height) = self.thumb(0.0);
         let room = (h - height).max(1.0);
@@ -42,16 +42,16 @@ impl Bar {
 /// The bar along the bottom while long lines are shown whole: `total` pixels wide, `view` of
 /// them in sight, on `track` (x, y, width, height, buffer pixels).
 #[derive(Debug, Clone, Copy)]
-pub struct Along {
-    pub track: (f32, f32, f32, f32),
-    pub total: f64,
-    pub view: f64,
-    pub min_thumb: f32,
+pub(crate) struct Along {
+    pub(crate) track: (f32, f32, f32, f32),
+    pub(crate) total: f64,
+    pub(crate) view: f64,
+    pub(crate) min_thumb: f32,
 }
 
 impl Along {
     /// The thumb's left and width with the view `at` pixels along.
-    pub fn thumb(&self, at: f64) -> (f32, f32) {
+    pub(crate) fn thumb(&self, at: f64) -> (f32, f32) {
         let (x, _, w, _) = self.track;
         let width = (w as f64 * self.view / self.total.max(1.0)).max(self.min_thumb as f64).min(w as f64);
         let room = (self.total - self.view).max(1.0);
@@ -59,7 +59,7 @@ impl Along {
     }
 
     /// How far along the view goes with the thumb's left at `left`.
-    pub fn at(&self, left: f32) -> f64 {
+    pub(crate) fn at(&self, left: f32) -> f64 {
         let (x, _, w, _) = self.track;
         let (_, width) = self.thumb(0.0);
         let room = (w - width).max(1.0);
