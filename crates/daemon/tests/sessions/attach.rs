@@ -2,6 +2,7 @@
 //! with its size, the keys and the clipboard.
 
 use subline_terminal_proto::{Act, Notice, Request, Size};
+use subline_terminal_testkit::poll;
 
 use super::helpers::*;
 
@@ -16,7 +17,11 @@ fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     drop(a);
 
     let mut b = daemon.client();
-    let list = b.sessions();
+    // The daemon may greet the next connection before it sees that the other closed.
+    let list = poll("the window gone", || {
+        let list = b.sessions();
+        if list.iter().all(|s| s.attached == 0) { Ok(list) } else { Err(format!("{list:?}")) }
+    });
     assert_eq!(list.len(), 1);
     assert_eq!((list[0].name.as_str(), list[0].attached, list[0].ended), ("work", 0, None));
     b.send(Request::Attach { name: "work".into(), size: SIZE });

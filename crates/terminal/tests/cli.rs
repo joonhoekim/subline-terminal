@@ -689,28 +689,23 @@ fn sessions_started_from_claude_codes_programs_are_not_in_its_tmux() {
 fn what_tmux_is_given_to_load_goes_to_the_clipboard_of_the_window_showing_the_session() {
     use std::io::Write;
 
-    use subline_terminal_proto::{self as proto, Notice, Request};
+    use subline_terminal_proto::{Notice, Request, Size};
 
     let daemon = start("tmux-clipboard");
     daemon.run(&["new", "-d", "lead"]).unwrap();
     let lead = listed(&daemon, "lead")["id"].as_u64().unwrap();
     let link = daemon.dir.join("tmux");
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_subline-terminal"), &link).unwrap();
-    let (mut window, _) = proto::hello(proto::Stream::connect(daemon.socket()).unwrap()).map_err(std::io::Error::from).unwrap();
-    let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
-    proto::write(&mut window, &Request::Attach { name: "lead".into(), size }).unwrap();
+    let mut window = daemon.client();
+    window.send(Request::Attach { name: "lead".into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+    // Shown by the window before tmux is asked: the text goes to a window that shows the session.
+    window.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     let tmux = Tmux { daemon: &daemon, link, env: vec![("TMUX_PANE".into(), format!("%{lead}"))], lead };
     for (args, text) in [(&["load-buffer", "-"][..], "not for the clipboard"), (&["load-buffer", "-w", "-"][..], "copied 한글")] {
         let mut child = tmux.command(args).stdin(std::process::Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
         assert!(child.wait().unwrap().success());
     }
-    window.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    loop {
-        match proto::read::<Notice>(&mut window).unwrap() {
-            Some(Notice::Clipboard(text)) => break assert_eq!(text, "copied 한글", "the one with -w alone"),
-            Some(_) => {}
-            None => panic!("the daemon hung up"),
-        }
-    }
+    let copied = window.until("the clipboard", |n| if let Notice::Clipboard(text) = n { Some(text.clone()) } else { None });
+    assert_eq!(copied, "copied 한글", "the one with -w alone");
 }

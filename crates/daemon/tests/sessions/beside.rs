@@ -53,6 +53,8 @@ fn with_no_window_showing_the_session_asking_the_answer_is_no_at_once() {
     let mut lead = attached(&daemon, "lead");
     let id = info_of(&lead.sessions(), "lead").id;
     lead.send(Request::Detach);
+    // Answered after the detach on the same connection: the daemon has it.
+    lead.sessions();
     let mut here = daemon.client();
     here.send(Request::AttachBytes { name: "lead".into(), size: SIZE, cwd: None });
     here.until("the bytes", |n| matches!(n, Notice::Bytes(_)).then_some(()));

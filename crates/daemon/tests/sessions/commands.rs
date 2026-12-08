@@ -38,6 +38,8 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     a.send(Request::Detach);
+    // Answered after the detach on the same connection: the daemon has it.
+    a.sessions();
     let mut b = daemon.client();
     b.send(Request::Send { name: "b".into(), bytes: b"echo one; echo two\ntrue\nfalse\n".to_vec() });
     let history = wait("three commands done", || {
