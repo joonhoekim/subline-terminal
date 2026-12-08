@@ -63,7 +63,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 - 키, 포인터, 터치는 subline의 IPC로 넣는다. 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다.
 - 한 번에 하나씩 돈다. GPU 컴포지터 여럿이 함께 돌면 시간이 뜻을 잃는다.
 - 테스트의 subline은 `keyboard.input_method = "external"`로 띄운다. 기본인 내장 한글 입력은 영문 키를 조합한다.
-- 터치 재생은 이벤트를 한꺼번에 보낸다. 그래서 스크롤의 속도는 Wayland 이벤트의 시각으로 잰다.
+- 터치 재생은 이벤트를 한꺼번에 보낸다. 그래서 스크롤의 속도는 Wayland 이벤트의 시각으로 측정한다.
 - 하네스는 테스트의 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를, `window`가 없으면 `window.topbar = false`를 넣는다. 대부분의 테스트가 세션만 보이는 창의 칸 수를 센다.
 - 창이 여는 프로그램(`xdg-open`, `notify-send`)은 하네스의 PATH에 둔 가짜가 받아 적는다.
 - `RIG_SHOTS=폴더`를 주면 테스트가 이름 붙인 지점의 스크린샷을 그 폴더에 남긴다.
@@ -107,11 +107,11 @@ echo "png $dir/look.png" | nc -U $dir/probe
 
 ## 처리량
 
-`tools/bench.sh [MB]`는 큰 출력이 얼마나 빨리 지나가는지 잰다.
+`tools/bench.sh [MB]`는 큰 출력이 얼마나 빨리 지나가는지 측정한다.
 
 - release 빌드의 데몬을 전용 소켓에 띄우고, 세션에 평범한 줄과 색이 든 줄을 흘려 MB/s를 찍는다.
-- 창 없이 재고, macOS와 Windows에서는 probe 창을 붙인 채로도 잰다.
-- 키에서 화면까지의 지연은 재지 않는다([로드맵](roadmap.md)).
+- 창 없이 측정하고, macOS와 Windows에서는 probe 창을 붙인 채로도 측정한다.
+- 키에서 화면까지의 지연은 측정하지 않는다([로드맵](roadmap.md)).
 
 ## README의 그림
 
