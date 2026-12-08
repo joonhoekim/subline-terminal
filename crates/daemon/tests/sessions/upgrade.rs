@@ -14,7 +14,7 @@ use super::helpers::*;
 
 #[test]
 fn an_upgrade_keeps_the_sessions_running() {
-    let daemon = Daemon::start("upgrade");
+    let daemon = start("upgrade");
     let mut a = daemon.client();
     a.send(Request::New { name: Some("keep".into()), size: SIZE, cwd: None });
     a.send(Request::Input(b"echo before-$$\n".to_vec()));
@@ -41,7 +41,7 @@ fn an_upgrade_keeps_the_sessions_running() {
 
 #[test]
 fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
-    let daemon = Daemon::start("upgrade-midway");
+    let daemon = start("upgrade-midway");
     let fifo = daemon.dir.join("go");
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "keep");
@@ -74,7 +74,7 @@ fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
 
 #[test]
 fn a_session_made_after_an_upgrade_has_no_other_sessions_terminal() {
-    let daemon = Daemon::start("upgrade-fds");
+    let daemon = start("upgrade-fds");
     let mut a = attached(&daemon, "kept");
     upgrade(&daemon, &mut a);
     let mut b = attached(&daemon, "made");
@@ -86,7 +86,7 @@ fn a_session_made_after_an_upgrade_has_no_other_sessions_terminal() {
 
 #[test]
 fn an_upgrade_that_fails_leaves_the_sessions_as_they_were() {
-    let daemon = Daemon::start("upgrade-fails");
+    let daemon = start("upgrade-fails");
     let mut ended = attached(&daemon, "ended");
     ended.send(Request::Input(b"exit\n".to_vec()));
     ended.until("the exit", |n| matches!(n, Notice::Exited { .. }).then_some(()));
@@ -120,17 +120,17 @@ fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
 
 #[test]
 fn a_program_that_ends_as_the_readers_stop_ends_with_its_status() {
-    let daemon = Daemon::start("upgrade-end");
+    let daemon = start("upgrade-end");
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     ends_as_the_readers_stop(&daemon, program);
-    let daemon = Daemon::start("upgrade-end-fails");
+    let daemon = start("upgrade-end-fails");
     ends_as_the_readers_stop(&daemon, daemon.dir.join("nothing-here"));
 }
 
 #[test]
 fn each_client_that_asks_for_an_upgrade_that_fails_is_told() {
-    let daemon = Daemon::start("upgrade-two");
+    let daemon = start("upgrade-two");
     let mut a = mid_escape(&daemon);
     let mut b = daemon.client();
     for c in [&mut a, &mut b] {
@@ -143,7 +143,7 @@ fn each_client_that_asks_for_an_upgrade_that_fails_is_told() {
 
 #[test]
 fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
-    let daemon = Daemon::start("upgrade-flood");
+    let daemon = start("upgrade-flood");
     let mut a = attached(&daemon, "calm");
     let mut f = daemon.client();
     f.send(Request::Run {
@@ -178,17 +178,17 @@ fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
 
 #[test]
 fn what_was_typed_and_not_read_yet_goes_through_an_upgrade() {
-    let daemon = Daemon::start("upgrade-typed");
+    let daemon = start("upgrade-typed");
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     typed_is_read_after(&daemon, program);
-    let daemon = Daemon::start("upgrade-typed-fails");
+    let daemon = start("upgrade-typed-fails");
     typed_is_read_after(&daemon, daemon.dir.join("nothing-here"));
 }
 
 #[test]
 fn a_session_ended_just_before_an_upgrade_is_ended_all_the_same() {
-    let daemon = Daemon::start("upgrade-kill");
+    let daemon = start("upgrade-kill");
     let (mut a, mut z) = (attached(&daemon, "x"), attached(&daemon, "z"));
     let pid_file = daemon.dir.join("pid");
     a.send(Request::Input(format!("bash -c 'trap \"\" HUP; echo $$ > {}; exec sleep 30'\n", pid_file.display()).into_bytes()));
@@ -201,7 +201,7 @@ fn a_session_ended_just_before_an_upgrade_is_ended_all_the_same() {
 
 #[test]
 fn failed_upgrades_leave_no_fds_behind() {
-    let daemon = Daemon::start("upgrade-fd-count");
+    let daemon = start("upgrade-fd-count");
     let mut a = attached(&daemon, "a");
     let mut b = attached(&daemon, "b");
     let count = || {
@@ -224,7 +224,7 @@ fn failed_upgrades_leave_no_fds_behind() {
 /// Where the first wait for the rest runs out: a picture's command cut in two.
 #[test]
 fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
-    let daemon = Daemon::start("upgrade-picture-cut");
+    let daemon = start("upgrade-picture-cut");
     let fifo = daemon.dir.join("go");
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "keep");
@@ -254,7 +254,7 @@ fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
 
 #[test]
 fn after_an_upgrade_the_program_in_front_draws_again() {
-    let daemon = Daemon::start("upgrade-redraw");
+    let daemon = start("upgrade-redraw");
     let mut a = attached(&daemon, "keep");
     a.send(Request::Input(b"bash -c \"trap 'printf w%sd\\\\\\\\n inche' WINCH; printf 'tr%s\\\\\\\\n' apped; while :; do sleep 0.1; done\"\n".to_vec()));
     a.until_text("trapped");
@@ -266,7 +266,7 @@ fn after_an_upgrade_the_program_in_front_draws_again() {
 
 #[test]
 fn an_upgrade_draws_what_a_synchronized_update_holds() {
-    let daemon = Daemon::start("upgrade-sync");
+    let daemon = start("upgrade-sync");
     let fifo = daemon.dir.join("go");
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "keep");
@@ -283,7 +283,7 @@ fn an_upgrade_draws_what_a_synchronized_update_holds() {
 
 #[test]
 fn kept_layouts_go_over_an_upgrade() {
-    let daemon = Daemon::start("layouts-upgrade");
+    let daemon = start("layouts-upgrade");
     let mut a = daemon.client();
     made(&mut a, &["a", "b"]);
     a.send(Request::KeepLayouts(vec![layout(&["a", "b"], 1)]));
@@ -304,7 +304,7 @@ fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside(
         eprintln!("skipped: no $OLD_BUILD");
         return;
     };
-    let daemon = Daemon::start_program("layouts-older", &old.join("subline-terminald"));
+    let daemon = start_program("layouts-older", &old.join("subline-terminald"));
     let mut a = daemon.client_of_any_version();
     // Requests every protocol has, in the same places.
     a.send(Request::New { name: Some("kept".into()), size: SIZE, cwd: None });
@@ -324,7 +324,7 @@ fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside(
 
 #[test]
 fn the_order_sessions_were_moved_to_goes_through_an_upgrade() {
-    let daemon = Daemon::start("move-upgrade");
+    let daemon = start("move-upgrade");
     let _held: Vec<_> = ["a", "b", "c"].iter().map(|name| attached(&daemon, name)).collect();
     let mut c = daemon.client();
     let list = c.sessions();
@@ -337,7 +337,7 @@ fn the_order_sessions_were_moved_to_goes_through_an_upgrade() {
 
 #[test]
 fn an_upgrade_keeps_the_pictures() {
-    let daemon = Daemon::start("upgrade-pictures");
+    let daemon = start("upgrade-pictures");
     let mut a = attached(&daemon, "keep");
     a.send(Request::Input(
         format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\\\n'\n").into_bytes(),
@@ -358,7 +358,7 @@ fn an_upgrade_keeps_the_pictures() {
 
 #[test]
 fn what_a_session_is_beside_and_the_tickets_go_over_an_upgrade() {
-    let daemon = Daemon::start("beside-upgrade");
+    let daemon = start("beside-upgrade");
     let mut a = attached(&daemon, "lead");
     let lead = info_of(&a.sessions(), "lead").id;
     let cli = run_beside(&daemon, lead, "worker");
@@ -388,7 +388,7 @@ fn what_a_session_is_beside_and_the_tickets_go_over_an_upgrade() {
 fn a_daemon_handed_a_state_it_cannot_read_starts_clean_and_ends_the_programs() {
     use std::os::unix::fs::PermissionsExt;
 
-    let daemon = Daemon::start("upgrade-unreadable");
+    let daemon = start("upgrade-unreadable");
     let mut a = attached(&daemon, "lost");
     a.send(Request::Input(b"echo pid-$$-\n".to_vec()));
     let pid = a.until("the shell's pid", |n| match n {

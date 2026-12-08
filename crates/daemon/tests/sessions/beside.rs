@@ -7,7 +7,7 @@ use super::helpers::*;
 
 #[test]
 fn one_windows_pane_is_told_to_show_a_session_beside_and_its_answer_goes_to_who_asked() {
-    let daemon = Daemon::start("beside");
+    let daemon = start("beside");
     let mut used = attached(&daemon, "lead");
     let mut other = daemon.client();
     other.send(Request::Attach { name: "lead".into(), size: SIZE });
@@ -49,7 +49,7 @@ fn one_windows_pane_is_told_to_show_a_session_beside_and_its_answer_goes_to_who_
 
 #[test]
 fn with_no_window_showing_the_session_asking_the_answer_is_no_at_once() {
-    let daemon = Daemon::start("beside-none");
+    let daemon = start("beside-none");
     let mut lead = attached(&daemon, "lead");
     let id = info_of(&lead.sessions(), "lead").id;
     lead.send(Request::Detach);
@@ -68,7 +68,7 @@ fn with_no_window_showing_the_session_asking_the_answer_is_no_at_once() {
 
 #[test]
 fn a_window_gone_before_it_answers_is_an_answer_of_no_and_an_answer_not_the_told_ones_is_dropped() {
-    let daemon = Daemon::start("beside-gone");
+    let daemon = start("beside-gone");
     let mut window = attached(&daemon, "lead");
     let lead = info_of(&window.sessions(), "lead").id;
     let mut other = daemon.client();

@@ -9,7 +9,7 @@ use super::helpers::*;
 #[cfg(unix)]
 #[test]
 fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
-    let daemon = Daemon::start("ended");
+    let daemon = start("ended");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
     a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
@@ -32,7 +32,7 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
 #[cfg(unix)]
 #[test]
 fn a_sessions_commands_and_their_output_are_read_without_attaching() {
-    let daemon = Daemon::start("history-of");
+    let daemon = start("history-of");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
     a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
@@ -66,7 +66,7 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
 
 #[test]
 fn the_history_has_the_commands_typed_and_how_each_ended() {
-    let daemon = Daemon::start("history");
+    let daemon = start("history");
     let mut a = attached(&daemon, "a");
     a.send(Request::Input(printf(
         &daemon,

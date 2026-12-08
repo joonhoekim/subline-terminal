@@ -7,7 +7,7 @@ use super::helpers::*;
 
 #[test]
 fn a_picture_printed_is_cells_of_the_screen_and_its_pixels_are_fetched() {
-    let daemon = Daemon::start("pictures");
+    let daemon = start("pictures");
     let mut a = attached(&daemon, "p");
     a.send(Request::Input(printf(&daemon, &format!("\\033_Ga=T,f=32,s=2,v=1,i=5,c=3,r=2,q=2;{RED_GREEN}\\033\\\\after\\n"))));
     let screen = pictures(&mut a, "the picture's cells", |i| i == [proto::ImageRef { id: 5, version: 1, width: 2, height: 1, cols: 3, rows: 2 }]);
@@ -47,7 +47,7 @@ fn a_picture_printed_is_cells_of_the_screen_and_its_pixels_are_fetched() {
 #[cfg(unix)]
 #[test]
 fn a_program_asking_about_pictures_is_answered() {
-    let daemon = Daemon::start("pictures-asked");
+    let daemon = start("pictures-asked");
     let mut a = attached(&daemon, "q");
     a.send(Request::Input(answer("\\033_Ga=q,i=31,f=24,s=1,v=1;AAAA\\033\\\\\\\\", "\\\\\\\\")));
     a.until_text("<_Gi=31;OK^[>");

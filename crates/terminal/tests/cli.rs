@@ -1,99 +1,67 @@
 //! The command line without a window: sessions made, listed and ended from a shell.
 
+#[cfg(unix)]
+use std::process::Child;
 use std::{
     path::{Path, PathBuf},
-    process::{Child, Command},
+    process::Command,
     time::Duration,
 };
 
 #[cfg(unix)]
 use subline_terminal_testkit::{bash, poll, reinstall};
-use subline_terminal_testkit::{output, remove, scratch, wait};
+use subline_terminal_testkit::{daemon::Daemon, output, wait};
+#[cfg(windows)]
+use subline_terminal_testkit::{daemon::shell, remove, scratch};
 
-/// sh, or cmd on Windows.
-fn shell() -> PathBuf {
-    #[cfg(unix)]
-    return "/bin/sh".into();
-    #[cfg(windows)]
-    return PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
+/// The daemon built beside the terminal under test, built now when only the terminal was.
+fn daemon_program() -> PathBuf {
+    let program = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name(format!("subline-terminald{}", std::env::consts::EXE_SUFFIX));
+    if !program.is_file() {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let built = Command::new(cargo).args(["build", "-p", "subline-terminald"]).status().is_ok_and(|s| s.success());
+        assert!(built, "building subline-terminald");
+    }
+    program
 }
 
-struct Daemon {
-    child: Child,
-    dir: PathBuf,
-    program: PathBuf,
+/// A daemon in a folder of its own, which is its sessions' home: a bash there has a prompt of
+/// one line, whatever the system's bashrc makes it.
+fn start(name: &str) -> Daemon {
+    let daemon = Daemon::start(&format!("cli-{name}"), &daemon_program());
+    std::fs::write(daemon.dir.join(".bashrc"), "PS1='$ '\n").unwrap();
+    daemon
 }
 
-impl Daemon {
-    fn start(name: &str) -> Self {
-        let dir = scratch(&format!("subline-terminal-cli-{name}"));
-        // A prompt of one line, whatever the system's bashrc makes it.
-        std::fs::write(dir.join(".bashrc"), "PS1='$ '\n").unwrap();
-        let program = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name(format!("subline-terminald{}", std::env::consts::EXE_SUFFIX));
-        if !program.is_file() {
-            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let built = Command::new(cargo).args(["build", "-p", "subline-terminald"]).status().is_ok_and(|s| s.success());
-            assert!(built, "building subline-terminald");
-        }
-        let child = Command::new(&program)
-            .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
-            .env("XDG_CONFIG_HOME", &dir)
-            .env("SHELL", shell())
-            .env("HOME", &dir)
-            .spawn()
-            .unwrap();
-        wait("the socket", || dir.join("sock").exists().then_some(()));
-        Self { child, dir, program }
+/// The terminal under test run as a client of a daemon.
+trait Cli {
+    /// `subline-terminal ARGS` on this daemon.
+    fn cli(&self, args: &[&str]) -> Command;
+
+    /// `subline-terminal ARGS` run in the daemon's folder: its output, or its error when it failed.
+    fn run(&self, args: &[&str]) -> Result<String, String>;
+}
+
+impl Cli for Daemon {
+    fn cli(&self, args: &[&str]) -> Command {
+        self.command(env!("CARGO_BIN_EXE_subline-terminal"), args)
     }
 
-    /// `subline-terminal ARGS`: its output, or its error when it failed.
     fn run(&self, args: &[&str]) -> Result<String, String> {
-        let out = output(self.command(args).current_dir(&self.dir));
+        let out = output(self.cli(args).current_dir(&self.dir));
         let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
         if out.status.success() { Ok(text(out.stdout)) } else { Err(text(out.stderr)) }
-    }
-
-    /// `subline-terminal ARGS` on this daemon.
-    fn command(&self, args: &[&str]) -> Command {
-        self.command_of(Path::new(env!("CARGO_BIN_EXE_subline-terminal")), args)
-    }
-
-    /// `PROGRAM ARGS` with this daemon's settings, outside its sessions.
-    fn command_of(&self, program: &Path, args: &[&str]) -> Command {
-        let mut command = Command::new(program);
-        command
-            .args(args)
-            .env("SUBLINE_TERMINAL_SOCKET", self.dir.join("sock"))
-            .env("XDG_CONFIG_HOME", &self.dir)
-            .env("SUBLINE_TERMINALD", &self.program)
-            .env("SHELL", shell())
-            .env_remove("SUBLINE_TERMINAL_ID")
-            .env_remove("SUBLINE_TERMINAL_SESSION");
-        command
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        // A Windows daemon killed leaves its sessions' programs running: they are ended first.
-        #[cfg(windows)]
-        for line in self.run(&["ls"]).unwrap_or_default().lines() {
-            let _ = self.run(&["kill", line.split('\t').next().unwrap_or_default()]);
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        remove(&self.dir);
     }
 }
 
 #[cfg(unix)]
 #[test]
 fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
-    let daemon = Daemon::start("exec");
-    let made = output(daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    let daemon = start("exec");
+    let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success());
     let exec = |line: &str| {
-        let out = output(&mut daemon.command(&["exec", "s", "--", line]));
+        let out = output(&mut daemon.cli(&["exec", "s", "--", line]));
         assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
         (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
     };
@@ -138,21 +106,21 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
 #[cfg(unix)]
 #[test]
 fn send_waits_for_what_a_program_writes_to_settle() {
-    let daemon = Daemon::start("send-wait");
-    let made = output(daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    let daemon = start("send-wait");
+    let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success());
     daemon.run(&["send", "s", "sh -c 'echo a; sleep 0.3; echo done-$((1+1))'\n", "--wait", "1s"]).unwrap();
     assert!(daemon.run(&["capture", "s"]).unwrap().contains("\ndone-2"), "all of it, the pause in it waited out");
     // Output that does not stop: the time runs out.
     let started = std::time::Instant::now();
-    let out = output(&mut daemon.command(&["send", "s", "while :; do echo x; sleep 0.1; done\n", "--wait", "--timeout", "1"]));
+    let out = output(&mut daemon.cli(&["send", "s", "while :; do echo x; sleep 0.1; done\n", "--wait", "--timeout", "1"]));
     assert_eq!(out.status.code(), Some(2));
     assert!(started.elapsed() < Duration::from_secs(5));
     daemon.run(&["send", "s", "\u{3}"]).unwrap();
     // Renamed meanwhile: not a session that ended.
-    let waiting = daemon.command(&["send", "s", "x", "--wait", "5s"]).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let waiting = daemon.cli(&["send", "s", "x", "--wait", "5s"]).stderr(std::process::Stdio::piped()).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(500));
-    let mut direct = subline_terminal_proto::Stream::connect(daemon.dir.join("sock")).unwrap();
+    let mut direct = subline_terminal_proto::Stream::connect(daemon.socket()).unwrap();
     for (from, to) in [("s", "t"), ("t", "s")] {
         subline_terminal_proto::write(&mut direct, &subline_terminal_proto::Request::Rename { from: from.into(), to: to.into() }).unwrap();
         std::thread::sleep(Duration::from_millis(if to == "t" { 1000 } else { 100 }));
@@ -181,12 +149,12 @@ fn listed(daemon: &Daemon, name: &str) -> serde_json::Value {
 fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     use std::io::{BufRead, Write};
 
-    let daemon = Daemon::start("status");
+    let daemon = start("status");
     let repo = daemon.dir.join("repo");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(repo.join("src")).unwrap();
     for name in ["a", "b"] {
-        let made = output(daemon.command(&["new", "-d", name]).current_dir(&repo).env("SHELL", bash()).env("HOME", &daemon.dir));
+        let made = output(daemon.cli(&["new", "-d", name]).current_dir(&repo).env("SHELL", bash()).env("HOME", &daemon.dir));
         assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     }
     let (a, b) = (listed(&daemon, "a"), listed(&daemon, "b"));
@@ -195,15 +163,15 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     assert_ne!(ida, idb);
     assert_eq!(a["tree"], repo.canonicalize().unwrap().to_string_lossy().as_ref());
     assert_eq!((a["at_work"].clone(), a["status"].clone()), (false.into(), serde_json::Value::Null));
-    let echoed = output(&mut daemon.command(&["exec", "a", "--", "echo $SUBLINE_TERMINAL_ID"]));
+    let echoed = output(&mut daemon.cli(&["exec", "a", "--", "echo $SUBLINE_TERMINAL_ID"]));
     assert_eq!(String::from_utf8_lossy(&echoed.stdout).trim(), ida, "the session's number in it");
 
     let as_session = |id: &str, args: &[&str]| {
-        let out = output(daemon.command(args).current_dir(repo.join("src")).env("SUBLINE_TERMINAL_ID", id));
+        let out = output(daemon.cli(args).current_dir(repo.join("src")).env("SUBLINE_TERMINAL_ID", id));
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
     };
-    let mut watch = daemon.command(&["ls", "--watch"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut watch = daemon.cli(&["ls", "--watch"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut lines = std::io::BufReader::new(watch.stdout.take().unwrap()).lines();
     assert!(lines.next().unwrap().unwrap().contains("\"name\":\"a\""));
 
@@ -220,7 +188,7 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     assert_eq!(as_session(&ida, &["peers"]).unwrap(), "", "not itself");
     let own = as_session(&idb, &["self"]).unwrap();
     assert!(own.contains("\"name\":\"b\""), "{own}");
-    let by_name = output(daemon.command(&["self"]).env("SUBLINE_TERMINAL_SESSION", "a"));
+    let by_name = output(daemon.cli(&["self"]).env("SUBLINE_TERMINAL_SESSION", "a"));
     assert!(String::from_utf8_lossy(&by_name.stdout).contains(&format!("\"id\":{ida}")), "a session older than its number, by its name");
     assert!(daemon.run(&["self"]).unwrap_err().contains("not in a subline-terminal session"));
     assert!(as_session("999", &["status", "idle"]).unwrap_err().contains("no running session 999"));
@@ -228,7 +196,7 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
 
     // Claude Code's hooks: the other sessions at work into the prompt's context, its own status told.
     let hook_with = |id: Option<&str>, event: &str, more: &str| {
-        let mut command = daemon.command(&["hook", "claude"]);
+        let mut command = daemon.cli(&["hook", "claude"]);
         command.current_dir(&repo).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
         if let Some(id) = id {
             command.env("SUBLINE_TERMINAL_ID", id);
@@ -300,19 +268,19 @@ fn wait_err(daemon: &Daemon, args: &[&str], what: &str) -> String {
 #[cfg(unix)]
 #[test]
 fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
-    let daemon = Daemon::start("wait");
-    let made = output(daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    let daemon = start("wait");
+    let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let id = listed(&daemon, "s")["id"].as_u64().unwrap().to_string();
-    let says = |state: &str| assert!(output(daemon.command(&["status", state]).env("SUBLINE_TERMINAL_ID", &id)).status.success());
+    let says = |state: &str| assert!(output(daemon.cli(&["status", state]).env("SUBLINE_TERMINAL_ID", &id)).status.success());
     let ended = |args: &[&str]| {
-        let out = output(&mut daemon.command(args));
+        let out = output(&mut daemon.cli(args));
         (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
     };
     assert_eq!(ended(&["wait", "s", "--for", "idle,ended"]), ("idle\n".into(), Some(0)), "the shell at its prompt");
     assert_eq!(ended(&["wait", "s", "--for", "waiting", "--timeout", "1"]), (String::new(), Some(2)));
     says("done");
-    let waiting = daemon.command(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let waiting = daemon.cli(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(500));
     says("busy");
     says("done");
@@ -328,7 +296,7 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
 fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_is_as_it_was() {
     use std::os::unix::fs::PermissionsExt;
 
-    let daemon = Daemon::start("ssh");
+    let daemon = start("ssh");
     std::fs::create_dir_all(daemon.dir.join("subline-terminal")).unwrap();
     std::fs::write(daemon.dir.join("subline-terminal/config.toml"), "[shell_integration]\nssh = true\n").unwrap();
     // An ssh that says what it was given; one host's settings have a RemoteCommand.
@@ -342,11 +310,11 @@ fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_i
         std::fs::write(daemon.dir.join(rc), format!("PS1='$ '\nPATH='{}':$PATH\n", bin.display())).unwrap();
     }
     let made = output(
-        daemon.command(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir).env("SUBLINE_TERMINAL_BIN", env!("CARGO_BIN_EXE_subline-terminal")),
+        daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir).env("SUBLINE_TERMINAL_BIN", env!("CARGO_BIN_EXE_subline-terminal")),
     );
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let ssh = |line: &str| {
-        let out = output(&mut daemon.command(&["exec", "s", "--", line]));
+        let out = output(&mut daemon.cli(&["exec", "s", "--", line]));
         String::from_utf8_lossy(&out.stdout).replace('\n', "")
     };
     assert_eq!(ssh("ssh host"), "<-t><host><there>", "bash with the integration is asked for there");
@@ -362,15 +330,15 @@ fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_i
     assert!(there.starts_with("command -v bash") && there.contains("bash --rcfile <(echo ") && there.ends_with("exec \"${SHELL:-sh}\" -l"), "{there}");
     // Without the setting ssh is not wrapped.
     std::fs::remove_file(daemon.dir.join("subline-terminal/config.toml")).unwrap();
-    let made = output(daemon.command(&["new", "-d", "plain"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    let made = output(daemon.cli(&["new", "-d", "plain"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success());
-    let out = output(&mut daemon.command(&["exec", "plain", "--", "ssh host"]));
+    let out = output(&mut daemon.cli(&["exec", "plain", "--", "ssh host"]));
     assert_eq!(String::from_utf8_lossy(&out.stdout).replace('\n', ""), "<host>");
 }
 
 #[test]
 fn exec_tells_a_shell_without_the_integration_apart() {
-    let daemon = Daemon::start("exec-sh");
+    let daemon = start("exec-sh");
     daemon.run(&["new", "-d", "plain"]).unwrap();
     let err = daemon.run(&["exec", "plain", "--", "true"]).unwrap_err();
     assert!(err.contains("shows no prompts"), "{err}");
@@ -378,7 +346,7 @@ fn exec_tells_a_shell_without_the_integration_apart() {
 
 #[test]
 fn detached_sessions_are_made_without_a_window() {
-    let daemon = Daemon::start("detached");
+    let daemon = start("detached");
     assert_eq!(daemon.run(&["new", "-d", "keep"]), Ok("keep\n".into()));
     assert_eq!(daemon.run(&["new", "--detached", "keep"]), Ok("keep-1\n".into()), "names stay unique");
     #[cfg(unix)]
@@ -459,7 +427,7 @@ impl Here {
         assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut ws) }, 0);
         // Safety: both were just opened here.
         let (master, slave) = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
-        let mut command = daemon.command(args);
+        let mut command = daemon.cli(args);
         command.current_dir(&daemon.dir).stdin(slave.try_clone().unwrap()).stdout(slave.try_clone().unwrap()).stderr(slave);
         // Safety: setsid and TIOCSCTTY only, between fork and exec: the PTY becomes its
         // terminal, which tells it a new size.
@@ -517,7 +485,7 @@ impl Here {
 #[cfg(unix)]
 #[test]
 fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
-    let daemon = Daemon::start("here");
+    let daemon = start("here");
     assert!(daemon.run(&["attach", "--here", "nope"]).is_err(), "not in a terminal");
     let mut here = Here::start(&daemon, &["attach", "--here", "nope"], 80, 24);
     assert_ne!(here.wait(), Some(0), "no such session");
@@ -546,7 +514,7 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     // The daemon becomes another install of itself: the command attaches again.
     let program = daemon.dir.join("subline-terminald-new");
     reinstall(&daemon.program, &program);
-    let upgraded = output(daemon.command(&["upgrade"]).env("SUBLINE_TERMINALD", &program));
+    let upgraded = output(daemon.cli(&["upgrade"]).env("SUBLINE_TERMINALD", &program));
     assert!(upgraded.status.success());
     again.until_out("attached again", |out| out.matches("\x1b[3J").count() >= 2);
     again.type_in("echo up-$((6*7))\n");
@@ -570,7 +538,7 @@ struct Tmux<'a> {
 #[cfg(unix)]
 impl Tmux<'_> {
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = self.daemon.command_of(&self.link, args);
+        let mut command = self.daemon.command(&self.link, args);
         command.envs(self.env.iter().map(|(k, v)| (k, v))).env("SUBLINE_TERMINAL_ID", self.lead.to_string()).current_dir(&self.daemon.dir);
         command
     }
@@ -598,10 +566,10 @@ const NOTHING_GIVEN: &str = "started-42 TMUX=none PANE=none SHIM=0 CC=none EP=no
 fn claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux() {
     use std::os::unix::fs::PermissionsExt;
 
-    let daemon = Daemon::start("tmux");
+    let daemon = start("tmux");
     daemon.run(&["new", "-d", "first"]).unwrap();
     let first = listed(&daemon, "first")["id"].as_u64().unwrap();
-    let made = output(daemon.command(&["run", "--beside", "--name", "lead", "--", "/bin/sh"]).env("SUBLINE_TERMINAL_ID", first.to_string()));
+    let made = output(daemon.cli(&["run", "--beside", "--name", "lead", "--", "/bin/sh"]).env("SUBLINE_TERMINAL_ID", first.to_string()));
     assert!(made.status.success());
     let lead = listed(&daemon, "lead")["id"].as_u64().unwrap();
     assert_eq!(listed(&daemon, "lead")["beside"].as_u64(), Some(first));
@@ -612,18 +580,18 @@ fn claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux() {
     std::fs::write(&fake, "#!/bin/sh\necho \"args=$*\"\necho \"TMUX=$TMUX\"\necho \"TMUX_PANE=$TMUX_PANE\"\necho \"PATH=$PATH\"\n").unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let out = output(daemon.command(&["claude", "--resume", "x"]).env("PATH", &path).env("SUBLINE_TERMINAL_ID", lead.to_string()));
+    let out = output(daemon.cli(&["claude", "--resume", "x"]).env("PATH", &path).env("SUBLINE_TERMINAL_ID", lead.to_string()));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let said = String::from_utf8_lossy(&out.stdout).into_owned();
     let given = |key: &str| said.lines().find_map(|l| l.strip_prefix(&format!("{key}="))).unwrap_or_else(|| panic!("no {key} in {said}")).to_owned();
     assert_eq!(given("args"), "--teammate-mode tmux --resume x");
     let shim = daemon.dir.join("tmux-shim");
-    assert_eq!(given("TMUX"), format!("{},{},0", daemon.dir.join("sock").display(), daemon.child.id()));
+    assert_eq!(given("TMUX"), format!("{},{},0", daemon.socket().display(), daemon.child.id()));
     assert_eq!(given("TMUX_PANE"), format!("%{lead}"));
     assert_eq!(given("PATH"), format!("{}:{path}", shim.display()));
     let link = shim.join("tmux");
     assert_eq!(std::fs::read_link(&link).unwrap(), Path::new(env!("CARGO_BIN_EXE_subline-terminal")).canonicalize().unwrap());
-    let refused = output(daemon.command(&["claude"]).env("PATH", &path));
+    let refused = output(daemon.cli(&["claude"]).env("PATH", &path));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("runs in a subline-terminal session"), "outside a session");
 
     // What Claude Code's own process has besides.
@@ -690,20 +658,20 @@ fn claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux() {
 #[cfg(unix)]
 #[test]
 fn sessions_started_from_claude_codes_programs_are_not_in_its_tmux() {
-    let daemon = Daemon::start("tmux-env");
+    let daemon = start("tmux-env");
     let shim = daemon.dir.join("tmux-shim");
-    let ours = format!("{},1,0", daemon.dir.join("sock").display());
+    let ours = format!("{},1,0", daemon.socket().display());
     let path = format!("{}:{}", shim.display(), std::env::var("PATH").unwrap());
     let given = |command: &mut Command, tmux: &str| {
         command.env("TMUX", tmux).env("TMUX_PANE", "%9").env("PATH", &path).env("CLAUDECODE", "1").env("CLAUDE_CODE_ENTRYPOINT", "cli");
     };
-    let mut detached = daemon.command(&["run", "-d", "--name", "d", "--", "/bin/sh", "-c", TELLS]);
+    let mut detached = daemon.cli(&["run", "-d", "--name", "d", "--", "/bin/sh", "-c", TELLS]);
     given(&mut detached, &ours);
     assert!(output(&mut detached).status.success());
-    let mut beside = daemon.command(&["run", "--beside", "--name", "b", "--", "/bin/sh", "-c", TELLS]);
+    let mut beside = daemon.cli(&["run", "--beside", "--name", "b", "--", "/bin/sh", "-c", TELLS]);
     given(&mut beside, &ours);
     assert!(output(&mut beside).status.success());
-    let mut real = daemon.command(&["run", "-d", "--name", "r", "--", "/bin/sh", "-c", TELLS]);
+    let mut real = daemon.cli(&["run", "-d", "--name", "r", "--", "/bin/sh", "-c", TELLS]);
     given(&mut real, "/tmp/tmux-1/default,1,0");
     assert!(output(&mut real).status.success());
     let screen = |name: &str| daemon.run(&["capture", name]).unwrap();
@@ -723,12 +691,12 @@ fn what_tmux_is_given_to_load_goes_to_the_clipboard_of_the_window_showing_the_se
 
     use subline_terminal_proto::{self as proto, Notice, Request};
 
-    let daemon = Daemon::start("tmux-clipboard");
+    let daemon = start("tmux-clipboard");
     daemon.run(&["new", "-d", "lead"]).unwrap();
     let lead = listed(&daemon, "lead")["id"].as_u64().unwrap();
     let link = daemon.dir.join("tmux");
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_subline-terminal"), &link).unwrap();
-    let (mut window, _) = proto::hello(proto::Stream::connect(daemon.dir.join("sock")).unwrap()).map_err(std::io::Error::from).unwrap();
+    let (mut window, _) = proto::hello(proto::Stream::connect(daemon.socket()).unwrap()).map_err(std::io::Error::from).unwrap();
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
     proto::write(&mut window, &Request::Attach { name: "lead".into(), size }).unwrap();
     let tmux = Tmux { daemon: &daemon, link, env: vec![("TMUX_PANE".into(), format!("%{lead}"))], lead };

@@ -1,18 +1,36 @@
 //! What the tests share: the daemon they start, the lines they type into its shells, and what
 //! they ask of its clients.
 
+#[cfg(unix)]
+use std::process::Command;
 use std::{
-    path::PathBuf,
-    process::{Child, Command},
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 #[cfg(unix)]
 use subline_terminal_proto::Act;
-use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size, Stream};
+#[cfg(windows)]
+use subline_terminal_proto::Stream;
+use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size};
+#[cfg(windows)]
+pub use subline_terminal_testkit::daemon::system;
+pub use subline_terminal_testkit::daemon::{Client, Daemon};
 #[cfg(unix)]
-use subline_terminal_testkit::reinstall;
-use subline_terminal_testkit::{remove, scratch, wait};
+use subline_terminal_testkit::{reinstall, wait};
+
+/// The daemon under test in a folder of its own, its shell's prompt `$ ` and `FROM_DAEMON` in
+/// its environment.
+pub fn start(name: &str) -> Daemon {
+    start_program(name, env!("CARGO_BIN_EXE_subline-terminald").as_ref())
+}
+
+/// As [`start`], of another build of the daemon.
+pub fn start_program(name: &str, program: &Path) -> Daemon {
+    Daemon::start_with(name, program, |daemon| {
+        daemon.env(PROMPT.0, PROMPT.1).env("FROM_DAEMON", "leaked");
+    })
+}
 
 /// The size the tests' windows have.
 pub const SIZE: Size = Size { cols: 80, rows: 24, cell_width: 10, cell_height: 20 };
@@ -27,149 +45,6 @@ pub const PROMPT: (&str, &str) = ("PS1", "$ ");
 
 #[cfg(windows)]
 pub const PROMPT: (&str, &str) = ("PROMPT", "$$$S");
-
-#[cfg(windows)]
-pub fn system(program: &str) -> PathBuf {
-    PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join("System32").join(program)
-}
-
-pub struct Daemon {
-    pub child: Child,
-    pub dir: PathBuf,
-}
-
-impl Daemon {
-    pub fn start(name: &str) -> Self {
-        Self::start_program(name, env!("CARGO_BIN_EXE_subline-terminald").as_ref())
-    }
-
-    pub fn start_program(name: &str, program: &std::path::Path) -> Self {
-        let dir = scratch(&format!("subline-terminal-{name}"));
-        #[cfg(unix)]
-        let shell = PathBuf::from(SHELL);
-        #[cfg(windows)]
-        let shell = system("cmd.exe");
-        let child = Command::new(program)
-            .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
-            .env("SHELL", shell)
-            .env("HOME", &dir)
-            .env(PROMPT.0, PROMPT.1)
-            .env("FROM_DAEMON", "leaked")
-            .spawn()
-            .unwrap();
-        let daemon = Self { child, dir };
-        wait("the socket", || daemon.dir.join("sock").exists().then_some(()));
-        daemon
-    }
-
-    pub fn client(&self) -> Client {
-        let client = self.client_of_any_version();
-        assert!(matches!(client.notices.last(), Some(Notice::Hello { version, .. }) if *version == proto::VERSION), "{:?}", client.notices.last());
-        client
-    }
-
-    /// A client of a daemon of whatever protocol: of an older one, it says only what that one
-    /// knows too.
-    pub fn client_of_any_version(&self) -> Client {
-        // The socket file is there between bind and listen.
-        let mut stream = wait("the daemon listening", || Stream::connect(self.dir.join("sock")).ok());
-        stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-        proto::write(&mut stream, &Request::Hello { version: proto::VERSION }).unwrap();
-        let mut client = Client { stream, screen: None, notices: Vec::new() };
-        client.until("hello", |n| matches!(n, Notice::Hello { .. }).then_some(()));
-        client
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        // A Windows daemon killed leaves its sessions' programs running: they are ended first.
-        #[cfg(windows)]
-        if let Ok(mut c) = Stream::connect(self.dir.join("sock")) {
-            let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
-            let _ = proto::write(&mut c, &Request::List);
-            while let Ok(Some(n)) = proto::read::<Notice>(&mut c) {
-                if let Notice::Sessions(list) = n {
-                    for s in list {
-                        let _ = proto::write(&mut c, &Request::Kill { name: s.name });
-                    }
-                    break;
-                }
-            }
-            // Their consoles close as the readers go.
-            std::thread::sleep(Duration::from_millis(300));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        remove(&self.dir);
-    }
-}
-
-pub struct Client {
-    pub stream: Stream,
-    pub screen: Option<Screen>,
-    pub notices: Vec<Notice>,
-}
-
-impl Client {
-    pub fn send(&mut self, request: Request) {
-        proto::write(&mut self.stream, &request).unwrap();
-    }
-
-    /// Reads notices until `f` finds what it waits for in one of them.
-    pub fn until<T>(&mut self, what: &str, mut f: impl FnMut(&Notice) -> Option<T>) -> T {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            match proto::read::<Notice>(&mut self.stream) {
-                Ok(Some(n)) => {
-                    let n = match n {
-                        Notice::Rows(rows) => {
-                            let mut screen = self.screen.clone().expect("rows of a screen sent before");
-                            assert!(screen.apply(rows), "rows that fit");
-                            Notice::Screen(screen)
-                        }
-                        n => n,
-                    };
-                    if let Notice::Screen(s) = &n {
-                        self.screen = Some(s.clone());
-                    }
-                    let found = f(&n);
-                    self.notices.push(n);
-                    if let Some(v) = found {
-                        return v;
-                    }
-                }
-                Ok(None) => panic!("the daemon hung up waiting for {what}"),
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
-                Err(e) => panic!("{e} waiting for {what}"),
-            }
-            assert!(Instant::now() < deadline, "timed out waiting for {what}; last screen {:?}", self.screen.as_ref().map(Screen::text));
-        }
-    }
-
-    pub fn until_text(&mut self, text: &str) {
-        self.until(text, |n| match n {
-            Notice::Screen(s) => s.text().iter().any(|l| l.contains(text)).then_some(()),
-            _ => None,
-        });
-    }
-
-    pub fn sessions(&mut self) -> Vec<SessionInfo> {
-        self.send(Request::List);
-        self.until("the list", |n| match n {
-            Notice::Sessions(s) => Some(s.clone()),
-            _ => None,
-        })
-    }
-
-    pub fn take_layouts(&mut self) -> Vec<proto::Layout> {
-        self.send(Request::TakeLayouts);
-        self.until("the layouts", |n| match n {
-            Notice::Layouts(batch) => Some(batch.clone()),
-            _ => None,
-        })
-    }
-}
 
 /// A line typed into the shell: sh's, or cmd's on Windows.
 pub fn line(unix: &str, windows: &str) -> Vec<u8> {
@@ -373,6 +248,22 @@ pub fn layout(names: &[&str], focus: u32) -> proto::Layout {
     use proto::layout::{Dir, Mode, Node};
     let children = names.iter().map(|n| (1000 / names.len() as u16, Node::Pane(n.to_string()))).collect();
     proto::Layout { mode: Mode::MasterStack, root: Node::Split { dir: Dir::Row, children }, focus, zoom: false }
+}
+
+/// The layouts the daemon kept, taken by a client.
+pub trait TakeLayouts {
+    /// The newest batch kept and not taken yet; none when all were taken.
+    fn take_layouts(&mut self) -> Vec<proto::Layout>;
+}
+
+impl TakeLayouts for Client {
+    fn take_layouts(&mut self) -> Vec<proto::Layout> {
+        self.send(Request::TakeLayouts);
+        self.until("the layouts", |n| match n {
+            Notice::Layouts(batch) => Some(batch.clone()),
+            _ => None,
+        })
+    }
 }
 
 /// A terminal of the test's own that draws what a client attached as bytes is sent.

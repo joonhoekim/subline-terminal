@@ -16,7 +16,7 @@ use super::helpers::*;
 #[cfg(unix)]
 #[test]
 fn the_prompt_after_a_killed_program_turns_off_what_it_left_on() {
-    let daemon = Daemon::start("left-on");
+    let daemon = start("left-on");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
     a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
@@ -30,7 +30,7 @@ fn the_prompt_after_a_killed_program_turns_off_what_it_left_on() {
 
 #[test]
 fn a_session_takes_the_environment_of_the_client_that_starts_it() {
-    let daemon = Daemon::start("env");
+    let daemon = start("env");
     let mut a = daemon.client();
     #[cfg(unix)]
     let (env, unset) = (vec![format!("HOME={}", daemon.dir.display()), format!("SHELL={SHELL}"), "PS1=$ ".into(), "FROM_CLIENT=mine".into()], ("", ""));
@@ -61,7 +61,7 @@ fn a_session_takes_the_environment_of_the_client_that_starts_it() {
 
 #[test]
 fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() {
-    let daemon = Daemon::start("chosen-shell");
+    let daemon = start("chosen-shell");
     let mut a = daemon.client();
     #[cfg(unix)]
     let (env, shell, typed, unset, own) = (
@@ -102,7 +102,7 @@ fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() 
 #[cfg(target_os = "macos")]
 #[test]
 fn on_macos_bash_reads_what_a_login_bash_reads() {
-    let daemon = Daemon::start("login");
+    let daemon = start("login");
     std::fs::write(daemon.dir.join(".bash_profile"), "export FROM_PROFILE=profile\nPS1='$ '\n").unwrap();
     std::fs::write(daemon.dir.join(".bashrc"), "export FROM_BASHRC=bashrc\n").unwrap();
     let mut a = daemon.client();
@@ -118,7 +118,7 @@ fn on_macos_bash_reads_what_a_login_bash_reads() {
 #[cfg(target_os = "macos")]
 #[test]
 fn an_old_bash_has_its_prompts_marked_and_runs_nothing_half_typed() {
-    let daemon = Daemon::start("bash3");
+    let daemon = start("bash3");
     let mut a = bash_session(&daemon, "/bin/bash", "PS1='$ '\n", "old", "$");
     a.send(Request::Input(b"echo half".to_vec()));
     a.until_text("echo half");
@@ -139,7 +139,7 @@ fn an_old_bash_has_its_prompts_marked_and_runs_nothing_half_typed() {
 #[test]
 fn an_old_bashs_prompt_hook_may_end_in_a_semicolon_or_a_comment() {
     for (i, hook) in ["hook=$((hook+1));", "hook=$((hook+1)) # a comment", "hook=$((hook+1))\n"].iter().enumerate() {
-        let daemon = Daemon::start(&format!("bash3-hook-{i}"));
+        let daemon = start(&format!("bash3-hook-{i}"));
         let mut a = bash_session(&daemon, "/bin/bash", &format!("PS1='$ '\nPROMPT_COMMAND='{hook}'\n"), "b", "$");
         a.send(Request::Input(b"echo \"ran-$hook-${PS1:0:2}\"\n".to_vec()));
         a.until("the hook run, and the prompt ours", |n| match n {
@@ -159,7 +159,7 @@ fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
         eprintln!("skipped: the bash on PATH has no array of prompt hooks");
         return;
     }
-    let daemon = Daemon::start("hooks");
+    let daemon = start("hooks");
     drop(bash_session(&daemon, &path_bash().to_string_lossy(), "PS1='$ '\nPROMPT_COMMAND=(: 'PS1=\"user> \"')\n", "b", "user>"));
     let mut o = Outside::attach(&daemon, "b", SIZE, None);
     o.client.send(Request::Input(b"\n".to_vec()));
@@ -174,7 +174,7 @@ fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
 #[cfg(unix)]
 #[test]
 fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from() {
-    let daemon = Daemon::start("run-vars");
+    let daemon = start("run-vars");
     let mut a = daemon.client();
     let run: Vec<String> = proto::RUN_VARS.iter().map(|v| format!("{v}=1")).collect();
     let mut vars: Vec<&str> = run.iter().map(String::as_str).collect();
@@ -190,7 +190,7 @@ fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from()
 #[cfg(target_os = "macos")]
 #[test]
 fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
-    let daemon = Daemon::start("locale");
+    let daemon = start("locale");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &["__CFBundleIdentifier=io.example.app", "XPC_SERVICE_NAME=application.io.example", "XPC_FLAGS=0x0"])));
     a.send(Request::New { name: Some("locale".into()), size: SIZE, cwd: None });
@@ -209,7 +209,7 @@ fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
 #[cfg(windows)]
 #[test]
 fn on_windows_powershell_tells_its_folder_and_marks_its_prompts() {
-    let daemon = Daemon::start("powershell");
+    let daemon = start("powershell");
     let folder = daemon.dir.join("a b");
     std::fs::create_dir_all(&folder).unwrap();
     let mut a = powershell(&daemon, "ps", &daemon.dir);

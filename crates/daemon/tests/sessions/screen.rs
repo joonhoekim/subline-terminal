@@ -11,7 +11,7 @@ use super::helpers::*;
 
 #[test]
 fn a_client_scrolls_through_history_on_its_own() {
-    let daemon = Daemon::start("scroll");
+    let daemon = start("scroll");
     let mut a = daemon.client();
     a.send(Request::New { name: None, size: SIZE, cwd: None });
     a.send(Request::Input(hundred()));
@@ -28,7 +28,7 @@ fn a_client_scrolls_through_history_on_its_own() {
 
 #[test]
 fn a_view_back_in_the_history_stays_while_output_comes() {
-    let daemon = Daemon::start("still");
+    let daemon = start("still");
     let mut a = daemon.client();
     a.send(Request::New { name: None, size: SIZE, cwd: None });
     a.send(Request::Input(hundred()));
@@ -45,7 +45,7 @@ fn a_view_back_in_the_history_stays_while_output_comes() {
 
 #[test]
 fn rows_are_read_as_text_with_whether_their_line_goes_on() {
-    let daemon = Daemon::start("rows");
+    let daemon = start("rows");
     let mut a = attached(&daemon, "a");
     let long = "x".repeat(SIZE.cols as usize + 5);
     a.send(Request::Input(printf(&daemon, &format!("one\\n{long}\\ntwo\\n"))));
@@ -63,7 +63,7 @@ fn rows_are_read_as_text_with_whether_their_line_goes_on() {
 
 #[test]
 fn after_the_first_screen_only_changed_rows_go() {
-    let daemon = Daemon::start("rows");
+    let daemon = start("rows");
     let mut a = attached(&daemon, "r");
     a.send(Request::Input(line("echo one-line", "echo one-line")));
     a.until_text("one-line");
@@ -96,7 +96,7 @@ fn after_the_first_screen_only_changed_rows_go() {
 
 #[test]
 fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
-    let daemon = Daemon::start("unwrap");
+    let daemon = start("unwrap");
     let mut a = attached(&daemon, "u");
     a.send(Request::Unwrap(true));
     let long = "x".repeat(200);
@@ -123,7 +123,7 @@ fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
 
 #[test]
 fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
-    let daemon = Daemon::start("peek");
+    let daemon = start("peek");
     let mut a = attached(&daemon, "busy");
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
@@ -158,7 +158,7 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
 #[cfg(unix)]
 #[test]
 fn clearing_the_history_keeps_the_prompt_at_the_top() {
-    let daemon = Daemon::start("clear");
+    let daemon = start("clear");
     let mut a = daemon.client();
     a.send(Request::New { name: None, size: SIZE, cwd: None });
     a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done; printf '\\033]133;A\\007kept\\n'\n".to_vec()));
@@ -181,7 +181,7 @@ fn clearing_the_history_keeps_the_prompt_at_the_top() {
 
 #[test]
 fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
-    let daemon = Daemon::start("clear-plain");
+    let daemon = start("clear-plain");
     let mut a = daemon.client();
     a.send(Request::New { name: None, size: SIZE, cwd: None });
     a.send(Request::Input(hundred()));
@@ -199,7 +199,7 @@ fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
 #[cfg(windows)]
 #[test]
 fn on_windows_clearing_the_history_keeps_powershells_prompt_at_the_top() {
-    let daemon = Daemon::start("clear-powershell");
+    let daemon = start("clear-powershell");
     let mut a = powershell(&daemon, "ps", &daemon.dir);
     a.send(Request::Input(b"1..100 | % { \"line-$_\" }\r".to_vec()));
     a.until("history", |n| match n {

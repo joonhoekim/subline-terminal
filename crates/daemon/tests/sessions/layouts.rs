@@ -6,7 +6,7 @@ use super::helpers::*;
 
 #[test]
 fn layouts_kept_are_taken_once_by_one_window_the_newest_first() {
-    let daemon = Daemon::start("layouts");
+    let daemon = start("layouts");
     let mut a = daemon.client();
     made(&mut a, &["a", "b", "c"]);
     a.send(Request::KeepLayouts(vec![layout(&["a", "b"], 1)]));
@@ -21,7 +21,7 @@ fn layouts_kept_are_taken_once_by_one_window_the_newest_first() {
 
 #[test]
 fn kept_layouts_follow_sessions_renamed_and_removed() {
-    let daemon = Daemon::start("layouts-follow");
+    let daemon = start("layouts-follow");
     let mut a = daemon.client();
     made(&mut a, &["a", "b", "c"]);
     a.send(Request::KeepLayouts(vec![layout(&["a", "b", "c"], 2), layout(&["b", "gone"], 0)]));

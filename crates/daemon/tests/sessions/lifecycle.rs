@@ -17,7 +17,7 @@ use super::helpers::*;
 
 #[test]
 fn names_stay_unique_and_sessions_end() {
-    let daemon = Daemon::start("names");
+    let daemon = start("names");
     let mut a = daemon.client();
     for _ in 0..2 {
         a.send(Request::New { name: Some("x".into()), size: SIZE, cwd: None });
@@ -42,7 +42,7 @@ fn names_stay_unique_and_sessions_end() {
 #[cfg(unix)]
 #[test]
 fn an_ended_program_leaves_the_mouse_to_the_window() {
-    let daemon = Daemon::start("ended-mouse");
+    let daemon = start("ended-mouse");
     let mut a = daemon.client();
     let command = ["sh", "-c", "printf '\\033[?1002h\\033[?1006h\\033[?2004hgone'; exit 0"].map(String::from).to_vec();
     a.send(Request::Run { name: None, size: SIZE, cwd: None, command });
@@ -58,7 +58,7 @@ fn an_ended_program_leaves_the_mouse_to_the_window() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_daemon_with_nothing_to_do_sleeps() {
-    let daemon = Daemon::start("idle");
+    let daemon = start("idle");
     let _a = attached(&daemon, "idle");
     std::thread::sleep(Duration::from_secs(2));
     let before = woken(daemon.child.id());
@@ -72,7 +72,7 @@ fn a_daemon_with_nothing_to_do_sleeps() {
 #[cfg(unix)]
 #[test]
 fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
-    let daemon = Daemon::start("kill");
+    let daemon = start("kill");
     let mut a = attached(&daemon, "x");
     let pid_file = daemon.dir.join("pid");
     a.send(Request::Input(format!("bash -c 'trap \"\" HUP; echo $$ > {}; exec sleep 30'\n", pid_file.display()).into_bytes()));
@@ -84,7 +84,7 @@ fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
 
 #[test]
 fn a_session_runs_a_program_of_its_own_named_after_it() {
-    let daemon = Daemon::start("run");
+    let daemon = start("run");
     let mut a = daemon.client();
     #[cfg(unix)]
     let (command, sleep, named) =
@@ -187,7 +187,7 @@ fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
 #[cfg(unix)]
 #[test]
 fn a_program_that_ends_with_input_unread_is_seen_to_end() {
-    let daemon = Daemon::start("unread");
+    let daemon = start("unread");
     let mut a = daemon.client();
     let command = ["sh", "-c", "stty raw -echo; echo rdy; sleep 0.6; exit 3"].map(String::from).to_vec();
     a.send(Request::Run { name: None, size: SIZE, cwd: None, command });
@@ -199,7 +199,7 @@ fn a_program_that_ends_with_input_unread_is_seen_to_end() {
 #[cfg(unix)]
 #[test]
 fn a_program_in_the_shells_own_group_that_ignores_the_hang_up_ends_too() {
-    let daemon = Daemon::start("kill-group");
+    let daemon = start("kill-group");
     let mut a = daemon.client();
     let pid_file = daemon.dir.join("pid");
     let script = format!("(trap '' HUP; exec sleep 30) & echo $! > {}; wait", pid_file.display());
@@ -214,7 +214,7 @@ fn a_program_in_the_shells_own_group_that_ignores_the_hang_up_ends_too() {
 #[cfg(windows)]
 #[test]
 fn on_windows_an_upgrade_ends_a_daemon_only_when_no_session_runs() {
-    let mut daemon = Daemon::start("no-upgrade");
+    let mut daemon = start("no-upgrade");
     let mut a = attached(&daemon, "running");
     a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
@@ -246,7 +246,7 @@ fn on_windows_an_upgrade_ends_a_daemon_only_when_no_session_runs() {
 #[cfg(unix)]
 #[test]
 fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between() {
-    let daemon = Daemon::start("of-session");
+    let daemon = start("of-session");
     let mut a = attached(&daemon, "teammate");
     let id = info_of(&a.sessions(), "teammate").id;
     let mut cli = daemon.client();

@@ -1,5 +1,7 @@
 //! What the daemon's and the terminal's tests share: waiting for something to happen, a folder
-//! of their own, and the programs they run.
+//! of their own, the programs they run, and a daemon of their own with its clients ([`daemon`]).
+
+pub mod daemon;
 
 use std::{
     io::Read,

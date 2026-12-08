@@ -8,7 +8,7 @@ use super::helpers::*;
 
 #[test]
 fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size() {
-    let daemon = Daemon::start("respawn");
+    let daemon = start("respawn");
     let mut a = attached(&daemon, "lead");
     let small = Size { cols: 60, rows: 20, ..SIZE };
     let mut w = attached(&daemon, "pane");
@@ -46,7 +46,7 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
 /// in its output) goes with it; who owns the session stays.
 #[test]
 fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner() {
-    let daemon = Daemon::start("respawn-resets");
+    let daemon = start("respawn-resets");
     let mut w = attached(&daemon, "pane");
     let mut other = daemon.client();
     other.send(Request::Attach { name: "pane".into(), size: SIZE });
@@ -83,7 +83,7 @@ fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner()
 
 #[test]
 fn a_session_whose_program_ended_is_respawned_and_the_new_programs_end_is_told() {
-    let daemon = Daemon::start("respawn-ended");
+    let daemon = start("respawn-ended");
     let mut w = attached(&daemon, "pane");
     w.send(Request::Input(b"exit 3\n".to_vec()));
     w.until("the end", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
@@ -101,7 +101,7 @@ fn a_session_whose_program_ended_is_respawned_and_the_new_programs_end_is_told()
 
 #[test]
 fn a_respawn_whose_program_does_not_start_leaves_the_session_running() {
-    let daemon = Daemon::start("respawn-fails");
+    let daemon = start("respawn-fails");
     let mut w = attached(&daemon, "pane");
     w.send(Request::Input(b"echo the-old-one\n".to_vec()));
     w.until_text("the-old-one");
@@ -120,7 +120,7 @@ fn a_respawn_whose_program_does_not_start_leaves_the_session_running() {
 
 #[test]
 fn a_client_attached_as_bytes_goes_on_with_the_respawned_program() {
-    let daemon = Daemon::start("respawn-bytes");
+    let daemon = start("respawn-bytes");
     let mut w = attached(&daemon, "pane");
     w.send(Request::Input(b"echo the-old-one\n".to_vec()));
     w.until_text("the-old-one");
@@ -139,7 +139,7 @@ fn a_client_attached_as_bytes_goes_on_with_the_respawned_program() {
 /// The program that said what its last lines are is gone: a silent one after it said nothing.
 #[test]
 fn what_a_program_said_its_last_lines_are_goes_with_it_when_it_is_respawned() {
-    let daemon = Daemon::start("respawn-said");
+    let daemon = start("respawn-said");
     let _w = attached(&daemon, "pane");
     let mut cli = daemon.client();
     let id = info_of(&cli.sessions(), "pane").id;

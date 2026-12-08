@@ -11,7 +11,7 @@ use super::helpers::*;
 #[cfg(unix)]
 #[test]
 fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
-    let daemon = Daemon::start("bytes");
+    let daemon = start("bytes");
     let mut w = attached(&daemon, "b");
     w.send(Request::Input(b"printf '\\033]133;A\\007$ \\033]133;B\\007'; echo before\n".to_vec()));
     w.until_text("before");
@@ -53,7 +53,7 @@ fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
 #[cfg(unix)]
 #[test]
 fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_session() {
-    let daemon = Daemon::start("bytes-answers");
+    let daemon = start("bytes-answers");
     let mut w = attached(&daemon, "q");
     let mut out = Outside::attach(&daemon, "q", SIZE, None);
     out.client.send(Request::Input(answer("\\033[c", "c")));
@@ -66,7 +66,7 @@ fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_se
 #[cfg(unix)]
 #[test]
 fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures_put_before() {
-    let daemon = Daemon::start("bytes-pictures");
+    let daemon = start("bytes-pictures");
     let mut w = attached(&daemon, "b");
     w.send(Request::Input(format!("printf '\\033_Ga=T,f=32,s=2,v=1,i=5,c=3,q=2;{RED_GREEN}\\033\\\\'; echo before\n").into_bytes()));
     w.until("the picture and the text after", |n| {
@@ -92,7 +92,7 @@ fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures
 
 #[test]
 fn attaching_as_bytes_makes_the_session_when_asked_and_only_then() {
-    let daemon = Daemon::start("bytes-create");
+    let daemon = start("bytes-create");
     let mut c = daemon.client();
     c.send(Request::AttachBytes { name: "nope".into(), size: SIZE, cwd: None });
     c.until("no such session", |n| matches!(n, Notice::Error(_)).then_some(()));

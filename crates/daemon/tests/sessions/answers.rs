@@ -7,7 +7,7 @@ use super::helpers::*;
 
 #[test]
 fn programs_asking_for_the_windows_colours_get_them() {
-    let daemon = Daemon::start("colours");
+    let daemon = start("colours");
     let mut a = attached(&daemon, "c");
     let mut colors = proto::Colors { background: [0x10, 0x20, 0x30], ..proto::Colors::default() };
     colors.named[1] = [0xff, 0, 0];
@@ -24,7 +24,7 @@ fn programs_asking_for_the_windows_colours_get_them() {
 
 #[test]
 fn the_cursor_and_the_terminal_answer_when_asked() {
-    let daemon = Daemon::start("answers");
+    let daemon = start("answers");
     let mut a = attached(&daemon, "q");
     // Put there first: where a shell's echo leaves the cursor differs (dash, or bash as macOS's sh).
     a.send(Request::Input(answer("\\033[2;5H\\033[6n", "R")));
@@ -37,7 +37,7 @@ fn the_cursor_and_the_terminal_answer_when_asked() {
 
 #[test]
 fn what_the_parser_does_not_know_is_answered_too() {
-    let daemon = Daemon::start("asks");
+    let daemon = start("asks");
     let mut a = attached(&daemon, "q");
     a.send(Request::Input(answer("\\033[?996n", "n")));
     a.until_text("<[?997;1>");
@@ -55,7 +55,7 @@ fn what_the_parser_does_not_know_is_answered_too() {
 
 #[test]
 fn a_program_that_asked_hears_the_scheme_and_the_size_change() {
-    let daemon = Daemon::start("told");
+    let daemon = start("told");
     let mut a = attached(&daemon, "q");
     a.send(Request::Input(listen("\\033[?2031h", "n")));
     a.until_text("ready");

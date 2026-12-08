@@ -7,7 +7,7 @@ use super::helpers::*;
 
 #[test]
 fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
-    let daemon = Daemon::start("outlive");
+    let daemon = start("outlive");
     let mut a = daemon.client();
     a.send(Request::New { name: Some("work".into()), size: SIZE, cwd: None });
     a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "work").then_some(()));
@@ -27,7 +27,7 @@ fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
 
 #[test]
 fn a_window_that_comes_to_a_session_gets_its_title() {
-    let daemon = Daemon::start("title");
+    let daemon = start("title");
     let mut a = attached(&daemon, "titled");
     a.send(Request::Input(printf(&daemon, "\\033]2;the-title\\007")));
     a.until("the title", |n| matches!(n, Notice::Title(t) if t == "the-title").then_some(()));
@@ -38,7 +38,7 @@ fn a_window_that_comes_to_a_session_gets_its_title() {
 
 #[test]
 fn osc_52_reaches_the_window_and_notifications_too() {
-    let daemon = Daemon::start("osc");
+    let daemon = start("osc");
     let mut a = attached(&daemon, "o");
     a.send(Request::Input(printf(&daemon, "\\033]52;c;aGVsbG8=\\007")));
     a.until("the clipboard", |n| matches!(n, Notice::Clipboard(t) if t == "hello").then_some(()));
@@ -50,7 +50,7 @@ fn osc_52_reaches_the_window_and_notifications_too() {
 
 #[test]
 fn the_window_that_used_a_session_last_has_its_size() {
-    let daemon = Daemon::start("owner");
+    let daemon = start("owner");
     let mut wide = attached(&daemon, "s");
     let small = Size { cols: 40, rows: 12, ..SIZE };
     let mut narrow = daemon.client();
@@ -79,7 +79,7 @@ fn the_window_that_used_a_session_last_has_its_size() {
 #[cfg(unix)]
 #[test]
 fn the_program_hears_when_the_windows_showing_it_have_the_keys_and_losing_them_takes_nothing() {
-    let daemon = Daemon::start("focus-out");
+    let daemon = start("focus-out");
     let mut wide = attached(&daemon, "s");
     let small = Size { cols: 40, rows: 12, ..SIZE };
     let mut narrow = daemon.client();
@@ -109,7 +109,7 @@ fn the_program_hears_when_the_windows_showing_it_have_the_keys_and_losing_them_t
 
 #[test]
 fn text_for_the_clipboard_goes_to_the_window_that_owns_the_session() {
-    let daemon = Daemon::start("clipboard");
+    let daemon = start("clipboard");
     let mut owner = attached(&daemon, "lead");
     let mut other = daemon.client();
     other.send(Request::Attach { name: "lead".into(), size: SIZE });

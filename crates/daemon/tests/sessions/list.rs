@@ -11,7 +11,7 @@ use super::helpers::*;
 #[cfg(unix)]
 #[test]
 fn a_spinner_turning_in_a_title_does_not_send_the_list_again() {
-    let daemon = Daemon::start("title-spinner");
+    let daemon = start("title-spinner");
     let fifo = daemon.dir.join("never");
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "s");
@@ -38,7 +38,7 @@ fn a_spinner_turning_in_a_title_does_not_send_the_list_again() {
 
 #[test]
 fn a_programs_progress_is_in_the_list_while_it_says() {
-    let daemon = Daemon::start("progress");
+    let daemon = start("progress");
     let mut watcher = daemon.client();
     watcher.send(Request::Subscribe);
     let mut a = attached(&daemon, "a");
@@ -51,7 +51,7 @@ fn a_programs_progress_is_in_the_list_while_it_says() {
 
 #[test]
 fn what_a_program_says_it_is_doing_is_the_sessions_status() {
-    let daemon = Daemon::start("said");
+    let daemon = start("said");
     let mut watcher = daemon.client();
     watcher.send(Request::Subscribe);
     let mut a = attached(&daemon, "a");
@@ -87,7 +87,7 @@ fn what_a_program_says_it_is_doing_is_the_sessions_status() {
 
 #[test]
 fn the_list_has_a_sessions_last_lines_and_what_its_program_says_they_are() {
-    let daemon = Daemon::start("tail");
+    let daemon = start("tail");
     let mut a = attached(&daemon, "a");
     let mut b = daemon.client();
     b.send(Request::Subscribe);
@@ -107,7 +107,7 @@ fn the_list_has_a_sessions_last_lines_and_what_its_program_says_they_are() {
 
 #[test]
 fn a_session_moves_in_the_list_and_stays_there() {
-    let daemon = Daemon::start("move");
+    let daemon = start("move");
     let _held: Vec<_> = ["a", "b", "c"].iter().map(|name| attached(&daemon, name)).collect();
     let mut c = daemon.client();
     let names = |c: &mut Client| c.sessions().iter().map(|s| s.name.clone()).collect::<Vec<_>>();
@@ -132,7 +132,7 @@ fn a_session_moves_in_the_list_and_stays_there() {
 
 #[test]
 fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
-    let daemon = Daemon::start("subscribe");
+    let daemon = start("subscribe");
     let mut watcher = daemon.client();
     watcher.send(Request::Subscribe);
     watcher.until("the sessions at once", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
@@ -162,7 +162,7 @@ fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
 #[cfg(unix)]
 #[test]
 fn the_list_tells_the_shells_folder_and_the_program_in_front() {
-    let daemon = Daemon::start("front");
+    let daemon = start("front");
     let mut watcher = daemon.client();
     watcher.send(Request::Subscribe);
     let mut a = attached(&daemon, "a");

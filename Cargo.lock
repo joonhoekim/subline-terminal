@@ -1322,6 +1322,9 @@ dependencies = [
 [[package]]
 name = "subline-terminal-testkit"
 version = "0.1.0"
+dependencies = [
+ "subline-terminal-proto",
+]
 
 [[package]]
 name = "subline-terminald"
