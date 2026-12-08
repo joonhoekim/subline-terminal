@@ -250,6 +250,8 @@ pub struct Words {
     /// The history with nothing in it: why, as the shell may not mark its commands.
     pub(crate) history_empty: &'static str,
     pub(crate) running: &'static str,
+    /// The daemon went and the window is connecting to it again.
+    pub(crate) reconnecting: &'static str,
     /// A setting's name on the settings' page, by its key; empty for one without.
     pub(crate) setting: fn(&str) -> &'static str,
     /// What an action does, as the command palette lists it.
@@ -560,6 +562,7 @@ pub(crate) static KO: Words = Words {
     copy_output: "출력 복사",
     history_empty: "아직 명령이 없다 · 셸 통합(OSC 133)이 있어야 남는다",
     running: "도는 중",
+    reconnecting: "데몬에 다시 연결하는 중",
 };
 
 pub(crate) static EN: Words = Words {
@@ -843,6 +846,7 @@ pub(crate) static EN: Words = Words {
     copy_output: "copy the output",
     history_empty: "No commands yet · the shell's integration (OSC 133) records them",
     running: "running",
+    reconnecting: "Connecting to the daemon again",
 };
 
 pub(crate) static JA: Words = Words {
@@ -1123,6 +1127,7 @@ pub(crate) static JA: Words = Words {
     copy_output: "出力をコピー",
     history_empty: "まだコマンドがない · シェル統合 (OSC 133) が記録する",
     running: "実行中",
+    reconnecting: "デーモンに再接続中",
 };
 
 #[cfg(test)]

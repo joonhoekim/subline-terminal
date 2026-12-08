@@ -334,29 +334,45 @@ impl View {
     }
 
     /// Connects again (to the new daemon) and shows what was shown: the window's connection,
-    /// then each pane's, each tried until a while has gone as the daemon starts.
+    /// then each pane's. While the daemon is still starting it is tried again at every tick,
+    /// the window saying so on its line, until `RECONNECT_FOR` has gone; then the window closes.
     pub fn reconnect(&mut self) {
         self.window.close();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        self.window = match self.links.open_by(LinkKind::Window, None, deadline, &mut self.shared.out) {
-            Ok(link) => link,
-            Err(err) => return self.gone(err),
+        for pane in self.panes.values_mut() {
+            pane.link.close();
+        }
+        self.reconnecting = Some(Instant::now() + RECONNECT_FOR);
+        self.reconnect_now();
+    }
+
+    /// Every TICK, and as the daemon went: the connections opened again, when they can be.
+    pub(super) fn reconnect_now(&mut self) {
+        let Some(deadline) = self.reconnecting else { return };
+        let env = self.env_told.then(|| self.session_env());
+        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        let (window, links) = match self.links.open_all(ids.len(), env.as_ref(), &mut self.shared.out) {
+            Ok(opened) => opened,
+            Err(_) if Instant::now() < deadline => return self.tell(lang::t().reconnecting.to_owned(), Tone::Look, RECONNECT_FOR),
+            Err(err) => {
+                self.reconnecting = None;
+                return self.gone(err);
+            }
         };
+        self.reconnecting = None;
+        if self.told.as_ref().is_some_and(|t| t.words == lang::t().reconnecting) {
+            self.told = None;
+            self.changed();
+        }
+        self.window = window;
         self.window.send(&Request::Subscribe);
         // Its answer went with the daemon.
         if self.taking {
             self.window.send(&Request::TakeLayouts);
         }
-        let (overlaid, env) = (self.picker.is_some(), self.env_told.then(|| self.session_env()));
-        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
-        for id in ids {
+        let overlaid = self.picker.is_some();
+        for (id, link) in ids.into_iter().zip(links) {
             let size = self.grid_of(id);
-            let link = match self.links.open_by(LinkKind::Pane, env.clone(), deadline, &mut self.shared.out) {
-                Ok(link) => link,
-                Err(err) => return self.gone(err),
-            };
             let Some(pane) = self.panes.get_mut(&id) else { continue };
-            pane.link.close();
             pane.connected(link, size, &self.shared, overlaid);
             if id == self.focus && !pane.name.is_empty() {
                 pane.send(Request::Focus(self.focused));

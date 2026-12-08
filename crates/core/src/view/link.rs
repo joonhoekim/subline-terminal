@@ -5,7 +5,6 @@
 use std::{
     io,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
 };
 
 use subline_terminal_proto::{self as proto, Request};
@@ -82,14 +81,21 @@ impl Links {
         Ok(Link { id, stream: Some(stream) })
     }
 
-    /// `open`, tried again until `deadline` while the daemon is starting.
-    pub(super) fn open_by(&mut self, kind: LinkKind, env: Option<Vec<Vec<u8>>>, deadline: Instant, out: &mut Vec<Effect>) -> io::Result<Link> {
-        loop {
-            match self.open(kind, env.clone(), out) {
-                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-                opened => return opened,
-            }
+    /// The window's connection and `panes` more, each telling the daemon `env` first when
+    /// given: all of them, or none (and nothing for the window to read) when one could not be
+    /// opened.
+    pub(super) fn open_all(&mut self, panes: usize, env: Option<&Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<(Link, Vec<Link>)> {
+        let before = out.len();
+        let mut all = || -> io::Result<(Link, Vec<Link>)> {
+            let window = self.open(LinkKind::Window, None, out)?;
+            let panes = (0..panes).map(|_| self.open(LinkKind::Pane, env.cloned(), out)).collect::<io::Result<_>>()?;
+            Ok((window, panes))
+        };
+        let opened = all();
+        if opened.is_err() {
+            out.truncate(before);
         }
+        opened
     }
 
     pub(super) fn successor(&self, own: &Path) -> Option<PathBuf> {

@@ -3,7 +3,11 @@
 //! to them. The platform's window feeds it input and does what it asks (`Effect`), and draws
 //! the frames it builds (`scene.rs`).
 
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
@@ -58,6 +62,8 @@ const BAR: f32 = 30.0;
 const TAP_SLOP: f64 = 12.0;
 /// How long a finger rests before it selects.
 const HOLD: Duration = Duration::from_millis(450);
+/// How long the window goes on trying to connect again to a daemon that went.
+const RECONNECT_FOR: Duration = Duration::from_secs(10);
 /// The finger a trackpad's two-finger scrolling stands for (`View::pan_begin`).
 const DRAG: i32 = -3;
 /// The hold a topbar button's tooltip waits on, as a finger's would.
@@ -432,6 +438,8 @@ pub struct View {
     exe: (std::path::PathBuf, String),
     /// The window was told to close (`Effect::Close`).
     exit: bool,
+    /// The daemon went and no connection is open: until when they are tried again.
+    reconnecting: Option<Instant>,
     shown: Shown,
     /// Being composed in the input method, shown at the cursor.
     pub(crate) preedit: String,
@@ -532,6 +540,7 @@ impl View {
             taking: false,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
+            reconnecting: None,
             shown: Shown::default(),
             preedit: String::new(),
             ime_cursor: None,
@@ -670,6 +679,7 @@ impl View {
     /// Every TICK: the settings file read again when it changed, the session looked at from the
     /// list asked for again, and what the panes keep up.
     pub fn tick(&mut self) {
+        self.reconnect_now();
         self.reload();
         self.ask_browse();
         self.told_lapsed();
