@@ -27,7 +27,7 @@ unused = 0
 rows = []
 for p in sorted(core.rglob("*.rs")):
     rel = p.relative_to(core)
-    module = "view" if rel.parts[0] == "view" else rel.stem
+    module = rel.parts[0] if len(rel.parts) > 1 else rel.stem
     for n, line in enumerate(p.read_text().split("\n"), 1):
         names = []
         if m := ITEM.match(line):
