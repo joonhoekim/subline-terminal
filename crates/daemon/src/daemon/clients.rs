@@ -2,15 +2,16 @@
 
 use std::sync::mpsc;
 
-use alacritty_terminal::{event_loop::Msg, grid::Dimensions, term::TermMode};
+use alacritty_terminal::{grid::Dimensions, term::TermMode};
 use subline_terminal_proto::{Notice, Size};
 
 use super::Daemon;
 use crate::{
     dump,
     ids::{ClientId, SessionId},
+    program::{alt_screen, scrolled},
     screen,
-    session::{alt_screen, now_ms, scrolled},
+    session::now_ms,
     sync::locked,
     text,
 };
@@ -116,9 +117,9 @@ impl Daemon {
             return;
         };
         s.seen_ms = now_ms();
-        let mut term = s.term.lock();
-        let pictures = locked(&s.pictures);
-        let scrolled = scrolled(&mut term, &mut s.scrolled);
+        let mut term = s.program.term.lock();
+        let pictures = locked(&s.program.pictures);
+        let scrolled = scrolled(&mut term, &mut s.program.scrolled);
         let view = &c.view;
         let moved = view.moved(scrolled);
         let (mut screen, anchor) = if view.unwrapped && !alt_screen(&term) {
@@ -137,7 +138,7 @@ impl Daemon {
             (screen::snapshot(&term, offset, view.above, &pictures), None)
         };
         screen.scrolled = if moved > 0 { screen.offset.saturating_sub(view.offset) } else { 0 };
-        screen.modes.sgr_pixels = s.kept.pixels;
+        screen.modes.sgr_pixels = s.program.kept.pixels;
         drop((pictures, term));
         let c = self.clients.get_mut(&client).expect("looked up above");
         c.view.shown(screen.offset, anchor, scrolled);
@@ -149,7 +150,7 @@ impl Daemon {
         let unwrapped = self.clients.get(&client).is_some_and(|c| c.view.unwrapped);
         let session = self.clients.get(&client).and_then(|c| c.session).and_then(|id| self.session(id));
         match session {
-            Some(s) if unwrapped && !alt_screen(&s.term.lock()) => text::Lines::Joined,
+            Some(s) if unwrapped && !alt_screen(&s.program.term.lock()) => text::Lines::Joined,
             _ => text::Lines::Rows,
         }
     }
@@ -161,7 +162,7 @@ impl Daemon {
         if let Some(s) = self.session_mut(id) {
             s.used_ms = now_ms();
             s.owner = Some(client);
-            seen = s.seen_what_it_said();
+            seen = s.program.seen_what_it_said();
         }
         if seen {
             self.list_changed();
@@ -176,7 +177,7 @@ impl Daemon {
     pub(super) fn leave(&mut self, client: ClientId) {
         let Some(id) = self.clients.get(&client).and_then(|c| c.session) else { return };
         if let Some(s) = self.session_mut(id) {
-            locked(&s.tap).leave(client);
+            locked(&s.program.tap).leave(client);
         }
         let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
         let mut size = None;
@@ -200,9 +201,9 @@ impl Daemon {
         let focused = self.clients.iter().any(|(k, c)| Some(*k) != leaving && c.session == Some(id) && c.focused);
         let Some(s) = self.session_mut(id).filter(|s| s.focused != focused) else { return };
         s.focused = focused;
-        if s.ended.is_none() && s.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
+        if s.program.running() && s.program.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
             let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
-            s.send(Msg::Input(report.to_vec().into()));
+            s.program.write(report.to_vec());
         }
     }
 
@@ -231,13 +232,13 @@ impl Daemon {
         let _ = c.out.send(Notice::Attached { name: s.name.clone() });
         // A window's title is the session's from now: the one it showed before had another.
         match feed {
-            Feed::Screens => drop(c.out.send(Notice::Title(s.title.clone()))),
+            Feed::Screens => drop(c.out.send(Notice::Title(s.program.title.clone()))),
             Feed::Bytes => {
-                let term = s.term.lock();
-                locked(&s.tap).join(client, c.out.clone(), &s.dump(&term, dump::For::Client));
+                let term = s.program.term.lock();
+                locked(&s.program.tap).join(client, c.out.clone(), &s.program.dump(&term, dump::For::Client));
             }
         }
-        if let Some(code) = s.ended {
+        if let Some(code) = s.program.ended() {
             let _ = c.out.send(Notice::Exited { code });
         }
         self.refocus(id, None);

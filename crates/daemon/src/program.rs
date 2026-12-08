@@ -1,0 +1,430 @@
+//! A session's program: the process on its PTY, the terminal its output is read into, and
+//! what it set or said that is its alone. A session that is given another program gets
+//! another of these.
+
+use std::{
+    borrow::Cow,
+    io,
+    sync::{Arc, Mutex, mpsc},
+    thread::{self, JoinHandle},
+};
+
+use alacritty_terminal::{
+    Term,
+    event::{Event, EventListener, WindowSize},
+    event_loop::Msg,
+    grid::{Dimensions, Scroll},
+    sync::FairMutex,
+    term::{Config, test::TermSize},
+    vte::ansi::{Processor, StdSyncHandler},
+};
+use subline_terminal_proto::{self as proto, Size, Status};
+
+use crate::{
+    answers, dump,
+    event_loop::{EventLoop, EventLoopSender, State as LoopState},
+    ids::Source,
+    pictures::Pictures,
+    pty, scan,
+    session::now_ms,
+    sync::locked,
+    tap::Tap,
+};
+
+const HISTORY: usize = 10_000;
+
+/// What a program tells the daemon: its terminal's events, and what was found in its output.
+pub(crate) enum Ev {
+    Term(Event),
+    Found(scan::Found),
+    /// What a graphics command is answered with.
+    Answer(String),
+}
+
+/// What the thread that reads the programs' events is sent.
+pub(crate) enum Message {
+    Event(Source, Ev),
+    /// An upgrade was asked for: nothing of a program's, it only wakes the thread.
+    #[cfg(unix)]
+    Upgrade,
+}
+
+pub(crate) type Events = mpsc::Sender<Message>;
+
+#[derive(Clone)]
+pub(crate) struct Proxy {
+    pub(crate) source: Source,
+    pub(crate) events: Events,
+}
+
+impl EventListener for Proxy {
+    fn send_event(&self, event: Event) {
+        let _ = self.events.send(Message::Event(self.source, Ev::Term(event)));
+    }
+}
+
+pub(crate) type Reader = EventLoop<pty::Pty, Proxy>;
+
+/// A program and what is its alone.
+///
+/// Three locks are shared with the thread that reads its PTY: the terminal's, the tap's and
+/// the pictures'. The order they are taken in is the daemon's own lock first (the reader never
+/// takes that one: it tells the daemon through [`Events`]), then the terminal's, then the
+/// tap's or the pictures', and never those two together. The reader holds the terminal while
+/// it hands what it parsed to the tap and does a graphics command to the pictures, so a tap
+/// or pictures held while waiting for the terminal would stop both for good. Locks of two
+/// programs are not held together.
+pub(crate) struct Program {
+    /// The number its terminal and reader tell their events with.
+    pub(crate) source: Source,
+    pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
+    /// The clients that take its output as bytes.
+    pub(crate) tap: Arc<Mutex<Tap>>,
+    pub(crate) pictures: Arc<Mutex<Pictures>>,
+    /// The modes the parser does not know, as it set them.
+    pub(crate) kept: answers::Kept,
+    /// The title it set, without a spinner ([`crate::session::listed_title`]).
+    pub(crate) title: String,
+    /// Lines scrolled into the history so far (see [`scrolled`]).
+    pub(crate) scrolled: u64,
+    pub(crate) front: Front,
+    /// What it said it is doing, and the process group in front when it said it.
+    pub(crate) status: Option<(Status, i32)>,
+    /// How far it says it has come (OSC 9;4).
+    pub(crate) progress: Option<proto::Progress>,
+    /// The last lines it said it has to show, and the process group in front when it said them.
+    pub(crate) said: Option<(Vec<String>, i32)>,
+    pub(crate) life: Life,
+}
+
+/// Who is in front on the program's PTY, as last looked.
+#[derive(Default)]
+pub(crate) struct Front {
+    /// The process group; 0 before the first look.
+    pub(crate) group: i32,
+    /// Its leader's name, unless that is the program itself (a shell at its prompt).
+    pub(crate) name: Option<String>,
+}
+
+/// Whether the program runs, and what the daemon holds of it while it does.
+pub(crate) enum Life {
+    /// It runs, and a thread reads its PTY, which the thread owns: `input` is the way to it.
+    Running { pid: i32, fd: pty::Fd, input: EventLoopSender, reader: JoinHandle<(Reader, LoopState)> },
+    /// It runs, and nothing reads its PTY: its reader stopped for an upgrade, and holds the PTY
+    /// open until a new daemon or a new reader has it. `unsent` is what the reader was given
+    /// and did not write.
+    #[cfg(unix)]
+    Stopped { pid: i32, fd: pty::Fd, input: EventLoopSender, reader: Box<(Reader, LoopState)>, unsent: Vec<u8> },
+    /// It ended with this code, or (none) no code is known: it was killed by a signal, could
+    /// not be read, or ended while no daemon was told.
+    Ended(Option<i32>),
+}
+
+impl Program {
+    /// A program that is not read: an empty terminal of `size`, and how it ended.
+    pub(crate) fn ended_with(source: Source, size: Size, events: &Events, code: Option<i32>) -> Self {
+        let proxy = Proxy { source, events: events.clone() };
+        let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
+        let term = Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy);
+        Self {
+            source,
+            term: Arc::new(FairMutex::new(term)),
+            tap: Arc::default(),
+            pictures: Arc::new(Mutex::new(Pictures::of_cells((size.cell_width, size.cell_height)))),
+            kept: answers::Kept::default(),
+            title: String::new(),
+            scrolled: 0,
+            front: Front::default(),
+            status: None,
+            progress: None,
+            said: None,
+            life: Life::Ended(code),
+        }
+    }
+
+    /// The program on `pty`, read into an empty terminal of `size`.
+    pub(crate) fn start(source: Source, size: Size, pty: pty::Pty, events: &Events) -> io::Result<Self> {
+        let mut program = Self::ended_with(source, size, events, None);
+        program.read(pty, events)?;
+        Ok(program)
+    }
+
+    /// Starts a thread that reads `pty` into the terminal: the program runs from now on.
+    pub(crate) fn read(&mut self, mut pty: pty::Pty, events: &Events) -> io::Result<()> {
+        let source = self.source;
+        let (pid, fd) = (pty.pid(), pty.fd());
+        let found = events.clone();
+        pty.found_to(move |f| drop(found.send(Message::Event(source, Ev::Found(f)))));
+        let (tap, pictures, answers) = (self.tap.clone(), self.pictures.clone(), events.clone());
+        let parsed = Box::new(move |bytes: &[u8], held| locked(&tap).parsed(bytes, held));
+        let graphics = Box::new(move |term: &mut Term<Proxy>, body: &[u8]| {
+            if let Some(answer) = locked(&pictures).command(term, body) {
+                let _ = answers.send(Message::Event(source, Ev::Answer(answer)));
+            }
+        });
+        let proxy = Proxy { source, events: events.clone() };
+        let reader = EventLoop::new(self.term.clone(), proxy, pty, parsed, graphics)?;
+        let input = reader.channel();
+        self.life = Life::Running { pid, fd, input, reader: reader.spawn() };
+        Ok(())
+    }
+
+    pub(crate) fn running(&self) -> bool {
+        !matches!(self.life, Life::Ended(_))
+    }
+
+    /// How it ended, as the list tells it: none while it runs.
+    pub(crate) fn ended(&self) -> Option<Option<i32>> {
+        match self.life {
+            Life::Ended(code) => Some(code),
+            _ => None,
+        }
+    }
+
+    /// Its pid and its PTY's master, while it runs.
+    pub(crate) fn process(&self) -> Option<(i32, pty::Fd)> {
+        match self.life {
+            Life::Running { pid, fd, .. } => Some((pid, fd)),
+            #[cfg(unix)]
+            Life::Stopped { pid, fd, .. } => Some((pid, fd)),
+            Life::Ended(_) => None,
+        }
+    }
+
+    /// To its reader; nowhere once it has ended.
+    pub(crate) fn send(&self, msg: Msg) {
+        match &self.life {
+            Life::Running { input, .. } => drop(input.send(msg)),
+            #[cfg(unix)]
+            Life::Stopped { input, .. } => drop(input.send(msg)),
+            Life::Ended(_) => {}
+        }
+    }
+
+    /// Bytes for the program to read, as if typed.
+    pub(crate) fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        self.send(Msg::Input(bytes.into()));
+    }
+
+    /// It ended with `code`: what it said it was doing goes, and the mouse is left to the
+    /// window, whose clicks and drags select on what stays.
+    pub(crate) fn exited(&mut self, code: Option<i32>) {
+        self.life = Life::Ended(code);
+        feed(&mut self.term.lock(), b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1004l\x1b[?2004l");
+        (self.status, self.progress) = (None, None);
+    }
+
+    /// Ends it for good, its PTY hung up; the thread that waits the program out, when one does.
+    pub(crate) fn end(self) -> Option<JoinHandle<()>> {
+        self.send(Msg::Shutdown);
+        match self.life {
+            Life::Running { pid, fd, reader, .. } => {
+                let ending = pty::hang_up(pid, fd);
+                // Let go of off this thread, as closing a PTY may wait.
+                thread::spawn(move || drop(reader.join()));
+                ending
+            }
+            #[cfg(unix)]
+            Life::Stopped { pid, fd, reader, .. } => {
+                let ending = pty::hang_up(pid, fd);
+                thread::spawn(move || drop(reader));
+                ending
+            }
+            Life::Ended(_) => None,
+        }
+    }
+
+    /// The terminal takes `size`, the clients drawing its bytes start again (output drawn at
+    /// the old size would muddle them), and the program is told.
+    pub(crate) fn resize(&self, size: Size) {
+        locked(&self.pictures).cell = (size.cell_width, size.cell_height);
+        let mut term = self.term.lock();
+        term.resize(TermSize::new(size.cols as usize, size.rows as usize));
+        let mut tap = locked(&self.tap);
+        if tap.any() {
+            tap.again(&self.dump(&term, dump::For::Client));
+        }
+        drop((tap, term));
+        self.send(Msg::Resize(window_size(size)));
+    }
+
+    /// The clients that took `old`'s output as bytes take this one's from now on, starting
+    /// again from its screen as it is: what `old` still writes goes to none of them.
+    pub(crate) fn take_clients_of(&self, old: &Program) {
+        let clients = locked(&old.tap).give_up();
+        let term = self.term.lock();
+        locked(&self.tap).take_over(clients, &self.dump(&term, dump::For::Client));
+    }
+
+    /// The terminal written out ([`dump::dump`]), with the modes kept beside it. `term` is its
+    /// terminal, locked.
+    pub(crate) fn dump(&self, term: &Term<Proxy>, reader: dump::For) -> Vec<u8> {
+        let mut bytes = dump::dump(term, &self.title, reader);
+        bytes.extend(self.kept.sets().bytes());
+        bytes
+    }
+
+    /// Looks at who is in front again: whether another program is.
+    pub(crate) fn look_in_front(&mut self) -> bool {
+        match self.process() {
+            Some((pid, fd)) => self.in_front_now(pty::front_group(fd), pid),
+            None => false,
+        }
+    }
+
+    /// Process group `group` is in front now: whether another program is than was. What the
+    /// one that was said goes with it.
+    fn in_front_now(&mut self, group: i32, pid: i32) -> bool {
+        if group == self.front.group {
+            return false;
+        }
+        self.front.group = group;
+        let gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
+        let name = pty::front_of(group, pid);
+        std::mem::replace(&mut self.front.name, name.clone()) != name || gone
+    }
+
+    /// What it says it is doing (OSC 7501 or the `status` command); `None` clears it. Saying
+    /// idle leaves done and error: those go once the session is used.
+    pub(crate) fn tell(&mut self, status: Option<(proto::Activity, String)>) {
+        self.look_in_front();
+        let finished = self.status.as_ref().is_some_and(|(s, _)| matches!(s.state, proto::Activity::Done | proto::Activity::Error));
+        if finished && matches!(status, Some((proto::Activity::Idle, _))) {
+            return;
+        }
+        let group = self.front.group;
+        self.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now_ms() }, group));
+    }
+
+    /// The last lines it says it has to show ([`proto::Request::Say`]); none leaves them to
+    /// its terminal.
+    pub(crate) fn say(&mut self, lines: Vec<String>) {
+        self.look_in_front();
+        let lines: Vec<String> = lines.into_iter().rev().take(proto::TAIL_LINES).rev().collect();
+        self.said = (!lines.is_empty()).then_some((lines, self.front.group));
+    }
+
+    /// The session was used: what it said it finished or failed at has been seen.
+    pub(crate) fn seen_what_it_said(&mut self) -> bool {
+        match &mut self.status {
+            Some((status, _)) if matches!(status.state, proto::Activity::Done | proto::Activity::Error) => {
+                status.state = proto::Activity::Idle;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Program {
+    /// Its reader, told to shut down before, is waited for and kept, stopped, with the PTY it
+    /// owns. False when the reader was lost: nothing holds the PTY, and the program has ended
+    /// as far as the daemon can tell.
+    pub(crate) fn stop(&mut self) -> bool {
+        match std::mem::replace(&mut self.life, Life::Ended(None)) {
+            Life::Running { pid, fd, input, reader } => match reader.join() {
+                Ok(reader) => {
+                    self.life = Life::Stopped { pid, fd, input, reader: Box::new(reader), unsent: Vec::new() };
+                    true
+                }
+                Err(_) => false,
+            },
+            other => {
+                self.life = other;
+                true
+            }
+        }
+    }
+
+    /// What its stopped reader was given since and did not write, all of it so far; a size it
+    /// was given is set.
+    pub(crate) fn unsent(&mut self) -> &[u8] {
+        match &mut self.life {
+            Life::Stopped { reader, unsent, .. } => {
+                let (reader, state) = &mut **reader;
+                unsent.extend(reader.unsent(state));
+                unsent
+            }
+            _ => &[],
+        }
+    }
+
+    /// Its PTY read again after a stop, through an fd of its own, and given what the stopped
+    /// reader did not write. When that cannot be, it stays stopped, its PTY open.
+    pub(crate) fn revive(&mut self, events: &Events) -> io::Result<()> {
+        use std::os::fd::{FromRawFd, OwnedFd};
+
+        let Life::Stopped { pid, fd, .. } = self.life else { return Ok(()) };
+        // Safety: dup of an fd the stopped reader holds open.
+        let dup = unsafe { libc::dup(fd) };
+        if dup < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Safety: the fd was just made by dup.
+        let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(dup) }, pid)?;
+        self.unsent();
+        let stopped = std::mem::replace(&mut self.life, Life::Ended(None));
+        if let Err(err) = self.read(pty, events) {
+            self.life = stopped;
+            return Err(err);
+        }
+        if let Life::Stopped { unsent, .. } = stopped
+            && !unsent.is_empty()
+        {
+            self.write(unsent);
+        }
+        Ok(())
+    }
+}
+
+/// Lines the terminal has scrolled up into its history, all told, even once the history is
+/// full and the oldest go: the grid's display offset, held at 1 (the grid's own view is not
+/// used), is moved on by every line scrolled, and put back after each count.
+pub(crate) fn scrolled(term: &mut Term<Proxy>, total: &mut u64) -> u64 {
+    let d = term.grid().display_offset();
+    *total += d.saturating_sub(1) as u64;
+    if d != 1 && term.grid().history_size() > 0 {
+        term.scroll_display(Scroll::Bottom);
+        term.scroll_display(Scroll::Delta(1));
+    }
+    *total
+}
+
+/// A full-screen program draws: no history, nothing joined.
+pub(crate) fn alt_screen(term: &Term<Proxy>) -> bool {
+    term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN)
+}
+
+/// Bytes the terminal takes as if the program wrote them.
+pub(crate) fn feed(term: &mut Term<Proxy>, bytes: &[u8]) {
+    Processor::<StdSyncHandler>::new().advance(term, bytes);
+}
+
+pub(crate) fn window_size(size: Size) -> WindowSize {
+    WindowSize { num_lines: size.rows, num_cols: size.cols, cell_width: size.cell_width, cell_height: size.cell_height }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use subline_terminal_proto::{Activity, Size, Status};
+
+    use super::Program;
+    use crate::ids::Source;
+
+    #[test]
+    fn what_a_program_gone_from_the_front_finished_does_not_hold_off_the_nexts_idle() {
+        let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
+        let mut p = Program::ended_with(Source(1), size, &mpsc::channel().0, None);
+        let done = |group| Some((Status { state: Activity::Done, note: "old".into(), since_ms: 0 }, group));
+        p.in_front_now(7, 1);
+        p.status = done(7);
+        p.tell(Some((Activity::Idle, "new".into())));
+        assert_eq!(p.status.as_ref().map(|(st, _)| st.state), Some(Activity::Done), "its own idle leaves its done");
+        assert!(p.in_front_now(9, 1), "what the one that left said went");
+        p.tell(Some((Activity::Idle, "new".into())));
+        assert_eq!(p.status.map(|(st, _)| (st.state, st.note)), Some((Activity::Idle, "new".into())));
+    }
+}

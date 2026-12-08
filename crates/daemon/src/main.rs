@@ -10,6 +10,7 @@ mod ids;
 mod layouts;
 mod output;
 mod pictures;
+mod program;
 #[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
 mod scan;

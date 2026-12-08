@@ -2,15 +2,16 @@
 
 use std::collections::HashSet;
 
-use alacritty_terminal::{event::Event, event_loop::Msg};
+use alacritty_terminal::event::Event;
 use subline_terminal_proto::{self as proto, Notice};
 
 use super::Daemon;
 use crate::{
     answers,
     ids::{SessionId, Source},
+    program::{Ev, window_size},
     scan,
-    session::{self, Ev, feed, now_ms, window_size},
+    session::{self, now_ms},
     text,
 };
 
@@ -18,7 +19,7 @@ impl Daemon {
     /// An event of the terminal or reader `source` ([`Session::source`]): none of a session's
     /// now (its program replaced, or it is gone) is dropped.
     pub(crate) fn event(&mut self, source: Source, event: Ev, dirty: &mut HashSet<SessionId>) {
-        let Some(id) = self.sessions.iter().find(|s| s.source == source).map(|s| s.id) else { return };
+        let Some(id) = self.sessions.iter().find(|s| s.program.source == source).map(|s| s.id) else { return };
         let attached = self.attached(id);
         let answers = self.answers(id);
         let Some(s) = self.session_mut(id) else { return };
@@ -26,7 +27,7 @@ impl Daemon {
             Ev::Term(event) => event,
             Ev::Answer(answer) => {
                 if answers {
-                    s.send(Msg::Input(answer.into_bytes().into()));
+                    s.program.write(answer.into_bytes());
                 }
                 return;
             }
@@ -43,15 +44,15 @@ impl Daemon {
                 return self.tell_owner(id, Notice::Notify { title, body });
             }
             Ev::Found(scan::Found::Mode(mode, on)) => {
-                s.kept.set(mode, on);
+                s.program.kept.set(mode, on);
                 if mode == 2048 && on && answers {
-                    s.send(Msg::Input(answers::resized(s.size).into_bytes().into()));
+                    s.program.write(answers::resized(s.size).into_bytes());
                 }
                 dirty.insert(id);
                 return;
             }
             Ev::Found(scan::Found::Reset) => {
-                s.kept = answers::Kept::default();
+                s.program.kept = answers::Kept::default();
                 dirty.insert(id);
                 return;
             }
@@ -63,18 +64,18 @@ impl Daemon {
                         scan::Ask::Status => answers::status(),
                         scan::Ask::CellSize => answers::cell_size(s.size),
                         scan::Ask::Caps(names) => answers::caps(&names),
-                        scan::Ask::Setting(setting) => answers::setting(&setting, &s.term.lock()),
+                        scan::Ask::Setting(setting) => answers::setting(&setting, &s.program.term.lock()),
                     };
-                    s.send(Msg::Input(text.into_bytes().into()));
+                    s.program.write(text.into_bytes());
                 }
                 return;
             }
             Ev::Found(scan::Found::Progress(progress)) => {
                 // The program that says it may have just come in front: looked at before, not
                 // after, when what it said would go with the one that left.
-                let front = s.look_in_front();
-                if s.progress != progress || front {
-                    s.progress = progress;
+                let front = s.program.look_in_front();
+                if s.program.progress != progress || front {
+                    s.program.progress = progress;
                     self.list_changed();
                 }
                 return;
@@ -84,7 +85,7 @@ impl Daemon {
                 if ms < 1000 {
                     return;
                 }
-                let command = text::history(&s.term.lock(), text::Lines::Rows).into_iter().next().map(|c| c.text).unwrap_or_default();
+                let command = text::history(&s.program.term.lock(), text::Lines::Rows).into_iter().next().map(|c| c.text).unwrap_or_default();
                 let notice = Notice::CommandEnded { name: s.name.clone(), command, status, ms };
                 if attached == 0 {
                     for c in self.clients.values().filter(|c| c.subscribed) {
@@ -95,9 +96,9 @@ impl Daemon {
                 return self.tell_owner(id, notice);
             }
             Ev::Found(scan::Found::Told(told)) => {
-                s.tell(told.state.map(|state| (state, told.note)));
+                s.program.tell(told.state.map(|state| (state, told.note)));
                 if let Some(percent) = told.progress {
-                    s.progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent });
+                    s.program.progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent });
                 }
                 self.list_changed();
                 return;
@@ -115,7 +116,7 @@ impl Daemon {
                 let was_unseen = s.active_ms > s.seen_ms;
                 s.active_ms = now_ms();
                 dirty.insert(id);
-                let front = s.look_in_front();
+                let front = s.program.look_in_front();
                 // Output newly unseen, another program in front, or a while since the list
                 // went: the list again.
                 if (!was_unseen && attached == 0) || front || now_ms() > self.pushed_ms + 5000 {
@@ -126,15 +127,15 @@ impl Daemon {
             // animate at its start (Claude Code's turns every second), which would change it each turn.
             Event::Title(title) => {
                 let listed = session::listed_title(&title).to_owned();
-                let changed = s.title != listed;
-                s.title = listed;
+                let changed = s.program.title != listed;
+                s.program.title = listed;
                 self.tell_attached(id, Notice::Title(title));
                 if changed {
                     self.list_changed();
                 }
             }
             Event::ResetTitle => {
-                s.title.clear();
+                s.program.title.clear();
                 self.tell_attached(id, Notice::Title(String::new()));
                 self.list_changed();
             }
@@ -148,9 +149,9 @@ impl Daemon {
                 self.list_changed();
             }
             Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_) if !answers => {}
-            Event::PtyWrite(text) => s.send(Msg::Input(s.kept.report(text).into_bytes().into())),
+            Event::PtyWrite(text) => s.program.write(s.program.kept.report(text).into_bytes()),
             Event::ColorRequest(index, format) => {
-                let set = s.term.lock().colors()[index];
+                let set = s.program.term.lock().colors()[index];
                 let c = &s.colors;
                 let rgb = match set {
                     Some(rgb) => [rgb.r, rgb.g, rgb.b],
@@ -160,20 +161,16 @@ impl Daemon {
                     None => c.foreground,
                 };
                 let text = format(alacritty_terminal::vte::ansi::Rgb { r: rgb[0], g: rgb[1], b: rgb[2] });
-                s.send(Msg::Input(text.into_bytes().into()));
+                s.program.write(text.into_bytes());
             }
             Event::ClipboardStore(_, text) => self.tell_owner(id, Notice::Clipboard(text)),
             Event::TextAreaSizeRequest(format) => {
                 let text = format(window_size(s.size));
-                s.send(Msg::Input(text.into_bytes().into()));
+                s.program.write(text.into_bytes());
             }
             Event::ChildExit(status) => {
                 let code = status.code();
-                s.ended = Some(code);
-                // Left to the window: clicks and drags select on what stays, not go to the program.
-                feed(&mut s.term.lock(), b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1004l\x1b[?2004l");
-                s.status = None;
-                s.progress = None;
+                s.program.exited(code);
                 dirty.insert(id);
                 self.tell_attached(id, Notice::Exited { code });
                 self.list_changed();

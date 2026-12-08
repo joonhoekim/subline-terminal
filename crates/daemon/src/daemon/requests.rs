@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
 
 use super::{Daemon, Feed};
@@ -56,13 +55,13 @@ impl Daemon {
                     self.own(client, id);
                 }
                 if let Some(s) = current.and_then(|id| self.session_mut(id))
-                    && s.ended.is_none()
+                    && s.program.running()
                 {
-                    s.send(Msg::Input(bytes.into()));
+                    s.program.write(bytes);
                 }
             }
             Request::Send { name, bytes } => match self.by_name(&name).and_then(|id| self.session_mut(id)) {
-                Some(s) if s.ended.is_none() => s.send(Msg::Input(bytes.into())),
+                Some(s) if s.program.running() => s.program.write(bytes),
                 _ => self.reply(client, Notice::Error(format!("no running session {name}"))),
             },
             // Another window owns the session: its size stays until this one is used.
@@ -113,27 +112,27 @@ impl Daemon {
             }
             Request::Find { query } => {
                 let lines = self.counts(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| text::find(&s.term.lock(), &query, lines));
+                let found = current.and_then(|id| self.session(id)).map(|s| text::find(&s.program.term.lock(), &query, lines));
                 self.reply(client, Notice::Found(found.unwrap_or_default()));
             }
             Request::History => {
                 let lines = self.counts(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| text::history(&s.term.lock(), lines));
+                let found = current.and_then(|id| self.session(id)).map(|s| text::history(&s.program.term.lock(), lines));
                 self.reply(client, Notice::History(found.unwrap_or_default()));
             }
             Request::Prompts => {
                 let lines = self.counts(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| text::prompts(&s.term.lock(), lines));
+                let found = current.and_then(|id| self.session(id)).map(|s| text::prompts(&s.program.term.lock(), lines));
                 self.reply(client, Notice::Prompts(found.unwrap_or_default()));
             }
             Request::TextRows { top, bottom } => {
-                let rows = current.and_then(|id| self.session(id)).map(|s| text::rows(&s.term.lock(), top, bottom));
+                let rows = current.and_then(|id| self.session(id)).map(|s| text::rows(&s.program.term.lock(), top, bottom));
                 self.reply(client, Notice::TextRows(rows.unwrap_or_default()));
             }
             Request::CommandOutput { below } => {
                 let lines = self.counts(client);
                 let text = current.and_then(|id| self.session(id)).map(|s| {
-                    let term = s.term.lock();
+                    let term = s.program.term.lock();
                     text::command_output(&term, text::row_below(&term, below, lines))
                 });
                 self.reply(client, Notice::CommandOutput(text.unwrap_or_default()));
@@ -161,20 +160,20 @@ impl Daemon {
             }
             Request::HistoryOf { name } => match self.named(&name) {
                 Some(s) => {
-                    let found = text::history(&s.term.lock(), text::Lines::Rows);
+                    let found = text::history(&s.program.term.lock(), text::Lines::Rows);
                     self.reply(client, Notice::History(found));
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
             Request::CommandOutputOf { name, below } => match self.named(&name) {
                 Some(s) => {
-                    let text = text::output_of(&s.term.lock(), below);
+                    let text = text::output_of(&s.program.term.lock(), below);
                     self.reply(client, Notice::CommandOutput(text));
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
             Request::Image { id } => {
-                let pictures = current.and_then(|s| self.session(s)).map(|s| locked(&s.pictures));
+                let pictures = current.and_then(|s| self.session(s)).map(|s| locked(&s.program.pictures));
                 let notice = match pictures.as_ref().and_then(|p| p.get(id)) {
                     Some(p) => Notice::Image { id, version: p.version, width: p.width, height: p.height, rgba: p.rgba.clone() },
                     None => Notice::Image { id, version: 0, width: 0, height: 0, rgba: Vec::new() },
@@ -183,15 +182,15 @@ impl Daemon {
                 self.reply(client, notice);
             }
             Request::SetStatus { id, status } => match self.session_mut(SessionId(id)) {
-                Some(s) if s.ended.is_none() => {
-                    s.tell(status);
+                Some(s) if s.program.running() => {
+                    s.program.tell(status);
                     self.list_changed();
                 }
                 _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
             },
             Request::Say { id, lines } => match self.session_mut(SessionId(id)) {
-                Some(s) if s.ended.is_none() => {
-                    s.say(lines);
+                Some(s) if s.program.running() => {
+                    s.program.say(lines);
                     self.list_changed();
                 }
                 _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
@@ -204,12 +203,12 @@ impl Daemon {
                 }
             }
             Request::Peek { name, offset, rows } => {
-                let screen = self.named(&name).map(|s| screen::peek(&s.term.lock(), offset, rows.max(1) as usize, &locked(&s.pictures)));
+                let screen = self.named(&name).map(|s| screen::peek(&s.program.term.lock(), offset, rows.max(1) as usize, &locked(&s.program.pictures)));
                 self.reply(client, Notice::Peek { name, screen });
             }
             Request::Cwd => {
                 let s = current.and_then(|id| self.session(id));
-                let cwd = s.and_then(|s| s.cwd.clone().or_else(|| pty::cwd_of(s.pid)));
+                let cwd = s.and_then(|s| s.folder());
                 self.reply(client, Notice::Cwd(cwd));
             }
             Request::Environment(vars) => {
@@ -219,11 +218,11 @@ impl Daemon {
             }
             Request::RedrawPrompts => {
                 let mut done = proto::Redrawn::default();
-                for s in self.sessions.iter_mut().filter(|s| s.ended.is_none()) {
-                    let front = pty::in_front(s.fd, s.pid);
-                    match text::newest_prompt(&s.term.lock()) {
+                for s in self.sessions.iter_mut().filter(|s| s.program.running()) {
+                    let front = s.program.process().is_some_and(|(pid, fd)| pty::in_front(fd, pid));
+                    match text::newest_prompt(&s.program.term.lock()) {
                         Some(true) if front => {
-                            s.send(Msg::Input(proto::REDRAW.into()));
+                            s.program.write(proto::REDRAW);
                             done.now.push(s.name.clone());
                         }
                         Some(_) => done.next.push(s.name.clone()),
@@ -237,8 +236,8 @@ impl Daemon {
                 if let Some(s) = current.and_then(|id| self.session_mut(id)) {
                     let was = s.colors.dark();
                     s.colors = colors;
-                    if was != colors.dark() && s.kept.scheme && answers {
-                        s.send(Msg::Input(answers::scheme(colors.dark()).into_bytes().into()));
+                    if was != colors.dark() && s.program.kept.scheme && answers {
+                        s.program.write(answers::scheme(colors.dark()).into_bytes());
                     }
                 }
             }
@@ -266,7 +265,7 @@ impl Daemon {
                 Some((id, s)) => match act {
                     Act::Respawn { command, cwd } => self.respawn_for(client, id, &command, cwd),
                     Act::Send(bytes) => match self.session_mut(id) {
-                        Some(s) if s.ended.is_none() => s.send(Msg::Input(bytes.into())),
+                        Some(s) if s.program.running() => s.program.write(bytes),
                         _ => self.reply(client, Notice::Error(format!("session {id} has ended"))),
                     },
                     Act::Kill => {
@@ -293,7 +292,7 @@ impl Daemon {
             Request::Upgrade { program } => {
                 if self.upgrade_to.is_some() {
                     self.reply(client, Notice::Error("an upgrade is under way".into()));
-                } else if self.events.send(crate::session::Message::Upgrade).is_ok() {
+                } else if self.events.send(crate::program::Message::Upgrade).is_ok() {
                     self.upgrade_to = Some((program, client));
                 } else {
                     self.reply(client, Notice::Error("the daemon cannot upgrade: its events are not read".into()));
@@ -303,7 +302,7 @@ impl Daemon {
             // which the client starts once the connection closes.
             #[cfg(windows)]
             Request::Upgrade { .. } => {
-                let running: Vec<&str> = self.sessions.iter().filter(|s| s.ended.is_none()).map(|s| s.name.as_str()).collect();
+                let running: Vec<&str> = self.sessions.iter().filter(|s| s.program.running()).map(|s| s.name.as_str()).collect();
                 if running.is_empty() {
                     let _ = std::fs::remove_file(proto::socket_path());
                     std::process::exit(0);

@@ -50,6 +50,9 @@ impl Strip {
     }
 }
 
+/// The clients of a tap, on their way to another.
+pub struct Clients(Vec<(ClientId, mpsc::Sender<Notice>)>);
+
 #[derive(Default)]
 pub struct Tap {
     clients: Vec<(ClientId, mpsc::Sender<Notice>)>,
@@ -90,12 +93,17 @@ impl Tap {
         self.clients.retain(|(_, c)| c.send(Notice::Bytes(bytes.clone())).is_ok());
     }
 
-    /// A tap for another program's terminal, which this one's clients move to and start again
-    /// on from `dump`: what the program before still parses goes to none of them.
-    pub fn hand_over(&mut self, dump: &[u8]) -> Tap {
-        let mut tap = Tap { clients: std::mem::take(&mut self.clients), ..Tap::default() };
-        tap.again(dump);
-        tap
+    /// Its clients, for another program's tap: what this one's program still writes goes to
+    /// none of them.
+    pub fn give_up(&mut self) -> Clients {
+        Clients(std::mem::take(&mut self.clients))
+    }
+
+    /// The clients another program's tap gave up take this stream from `dump` on (made with the
+    /// terminal locked since the last bytes parsed).
+    pub fn take_over(&mut self, clients: Clients, dump: &[u8]) {
+        self.clients.extend(clients.0);
+        self.again(dump);
     }
 
     fn start(dump: &[u8], unapplied: &[u8]) -> Vec<u8> {

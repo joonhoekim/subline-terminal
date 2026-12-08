@@ -21,7 +21,8 @@ use self::clients::{Client, Feed};
 use crate::{
     ids::{ClientId, SessionId},
     layouts::KeptLayouts,
-    session::{Events, Session, now_ms},
+    program::Events,
+    session::{Session, now_ms},
 };
 
 pub(crate) struct Daemon {
@@ -76,7 +77,7 @@ impl Daemon {
             self.show(client);
         }
         for s in self.sessions.iter_mut().filter(|s| changed.contains(&s.id)) {
-            self.stale |= s.look_at_tail() && s.said.is_none();
+            self.stale |= s.look_at_tail() && s.program.said.is_none();
         }
     }
 

@@ -11,7 +11,7 @@ use std::{
 
 use subline_terminal_proto::{self as proto, Listener, Notice, Request, Stream};
 
-use crate::{daemon::Daemon, ids::ClientId, session::Message, sync::locked};
+use crate::{daemon::Daemon, ids::ClientId, program::Message, sync::locked};
 
 /// Output that comes close together is shown once.
 const SETTLE: Duration = Duration::from_millis(4);
