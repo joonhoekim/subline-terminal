@@ -5,103 +5,84 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
-use super::Request;
-use super::{Layout, Rows, Screen, SessionInfo};
+use super::{Act, Request};
+use super::{Exit, Layout, Rows, Screen, SessionId, SessionInfo, Ticket};
 
+/// What the daemon tells a client. The first two are the same in every version
+/// ([`crate::compat`]); the rest are, in this order, about the daemon and its sessions, and
+/// about the session the connection shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Notice {
-    /// Stays the first notice in every version, unchanged (see [`crate::compat`]): the
-    /// protocol, and the daemon's program as it was on disk when it started (see [`crate::program::stamp`]).
-    Hello {
-        version: u32,
-        build: String,
-    },
-    Sessions(Vec<SessionInfo>),
-    Attached {
-        name: String,
-    },
-    Screen(Screen),
-    Title(String),
-    Bell,
-    /// The attached session's program ended.
-    Exited {
-        code: Option<i32>,
-    },
-    /// Stays the eighth notice in every version, unchanged: a daemon of another version
-    /// says with it why it did not upgrade (see [`crate::compat`]).
+    /// The answer to [`Request::Hello`]: the daemon's protocol, and its program as it was on
+    /// disk when it started ([`crate::program::stamp`]).
+    Hello { version: u32, build: String },
+    /// What was asked for was not done, and why.
     Error(String),
+
+    /// The sessions, in the list's order: the answer to [`Request::List`], and to subscribers
+    /// whenever they change.
+    Sessions(Vec<SessionInfo>),
+    /// What [`Request::RedrawPrompts`] did.
+    Redrawn(Redrawn),
+    /// What [`Request::TakeLayouts`] took: a batch, empty when none was kept.
+    Layouts(Vec<Layout>),
+    /// The answer to [`Act::ShowBeside`] of session `id`: shown, or why not (no window shows
+    /// the session it is beside, no room there, the window gone before it answered).
+    Shown { id: SessionId, result: Result<(), String> },
+    /// What [`Act::Peek`] saw of session `name`: the screen's `offset` is where it looked,
+    /// clamped, and its `history` how far up it can look; None when there is no such session.
+    Peek { name: String, screen: Option<Screen> },
+    /// A notification of a session no window shows (to subscribers).
+    Elsewhere { name: String, title: String, body: String },
+    /// A command the shell ran in session `name` ended after `ms` milliseconds (a second or
+    /// more): to the window that owns the session, or to subscribers when none shows it.
+    CommandEnded { name: String, command: String, status: Option<i32>, ms: u64 },
+
+    /// The connection shows session `name` from now on, or the session it shows has that name
+    /// now.
+    Attached { name: String },
+    /// The screen, whole.
+    Screen(Screen),
+    /// The screen last sent with only the rows that changed sent again.
+    Rows(Rows),
+    /// The session shown with [`Request::AttachBytes`], to write as it is to the terminal.
+    Bytes(Vec<u8>),
+    /// The title the program gave the terminal.
+    Title(String),
+    /// The program rang the bell.
+    Bell,
+    /// The session's program ended.
+    Exited(Exit),
     /// The program put text on the clipboard (OSC 52).
     Clipboard(String),
     /// The program asked for a desktop notification (OSC 9, 777, 99).
-    Notify {
-        title: String,
-        body: String,
-    },
-    /// What `Find` found, the newest first.
+    Notify { title: String, body: String },
+    /// To the pane that shows the session an [`Act::ShowBeside`] is beside: session `name` to
+    /// be shown in a pane beside it, taking the keys when `focus`; answered with
+    /// [`Request::Shown`] and `ticket`.
+    ShowBeside { name: String, focus: bool, ticket: Ticket },
+    /// What [`Request::Find`] found, the newest first.
     Found(Vec<Match>),
-    /// The prompts' lines, the newest first.
+    /// The prompts' lines, the newest first: the answer to [`Request::Prompts`].
     Prompts(Vec<usize>),
-    CommandOutput(String),
-    Cwd(Option<PathBuf>),
-    /// The screen last sent with only the rows that changed sent again.
-    Rows(Rows),
-    Redrawn(Redrawn),
-    /// What [`Request::Peek`] saw: the screen's `offset` is where it looked, clamped, and its
-    /// `history` how far up it can look; None when there is no such session.
-    Peek {
-        name: String,
-        screen: Option<Screen>,
-    },
-    /// A notification of a session no window shows (to subscribers).
-    Elsewhere {
-        name: String,
-        title: String,
-        body: String,
-    },
-    /// What [`Request::History`] asked for, the newest first.
+    /// The commands typed at the prompts, the newest first: the answer to
+    /// [`Request::History`] and [`Act::History`].
     History(Vec<Command>),
-    /// The session attached with [`Request::AttachBytes`], to write as it is to the terminal.
-    Bytes(Vec<u8>),
-    /// What [`Request::Image`] asked for: `width` × `height` pixels of RGBA, row by row; no
-    /// pixels (and a size of 0) when the session has no such picture.
-    Image {
-        id: u32,
-        version: u32,
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
-    },
-    /// A command the shell ran in session `name` ended after `ms` milliseconds (a second or
-    /// more): to the window that owns the session, or to subscribers when none shows it.
-    CommandEnded {
-        name: String,
-        command: String,
-        status: Option<i32>,
-        ms: u64,
-    },
+    /// A command's output: the answer to [`Request::CommandOutput`] and
+    /// [`Act::CommandOutput`].
+    CommandOutput(String),
     /// What [`Request::TextRows`] asked for, from the top: each row's text, and whether its
     /// line goes on in the next row.
     TextRows(Vec<(String, bool)>),
-    /// What [`Request::TakeLayouts`] took: a batch, empty when none was kept.
-    Layouts(Vec<Layout>),
-    /// To the pane that shows the session a [`Request::ShowBeside`] is beside: session `name`
-    /// to be shown in a pane beside it, taking the keys when `focus`; answered with
-    /// [`Request::Shown`] and `ticket`.
-    ShowBeside {
-        name: String,
-        focus: bool,
-        ticket: u64,
-    },
-    /// The answer to [`Request::ShowBeside`] of session `id`: shown, or why not (no window
-    /// shows the session it is beside, no room there, the window gone before it answered).
-    Shown {
-        id: u64,
-        result: Result<(), String>,
-    },
+    /// What [`Request::Image`] asked for: `width` × `height` pixels of RGBA, row by row; no
+    /// pixels (and a size of 0) when the session has no such picture.
+    Image { id: u32, version: u32, width: u32, height: u32, rgba: Vec<u8> },
+    /// The session's folder: the answer to [`Request::Cwd`].
+    Cwd(Option<PathBuf>),
 }
 
-/// A command typed at a prompt: the prompt's line up from the bottom (as `Prompts` counts it),
-/// what was typed, and once the next prompt came, how it ended and how long it ran
+/// A command typed at a prompt: the prompt's line up from the bottom (as [`Notice::Prompts`]
+/// counts it), what was typed, and once the next prompt came, how it ended and how long it ran
 /// (milliseconds) when the shell told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Command {

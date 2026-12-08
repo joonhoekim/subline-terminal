@@ -87,7 +87,7 @@ fn a_split_starts_a_new_session_in_the_focused_ones_folder_on_a_connection_of_it
     assert_eq!(rig.view.panes.tree.panes(), [first, new]);
     let size = rig.view.grid_of(new);
     let asked = rig.requests_on(2);
-    assert_eq!(asked.first(), Some(&Request::New { name: None, size, cwd: Some(std::env::temp_dir()) }), "{asked:?}");
+    assert_eq!(asked.first(), Some(&Request::New { name: None, size, cwd: Some(std::env::temp_dir()), command: Vec::new() }), "{asked:?}");
     assert!(rig.requests_on(1).contains(&Request::Resize(rig.view.grid_of(first))), "the first pane made room");
     // The first split says which keys are the panes' now, once.
     let told = rig.view.shared.told.as_ref().map(|t| t.words.clone()).expect("the hint");
@@ -220,8 +220,8 @@ fn choosing_a_session_another_pane_shows_only_moves_the_keys_there() {
     let other = rig.beside("t", &["$ "]);
     rig.window(Notice::Sessions(vec![
         proto::SessionInfo { attached: 1, ..info("s") },
-        proto::SessionInfo { attached: 1, id: 1, ..info("t") },
-        proto::SessionInfo { id: 2, ..info("u") },
+        proto::SessionInfo { attached: 1, id: SessionId(1), ..info("t") },
+        proto::SessionInfo { id: SessionId(2), ..info("u") },
     ]));
     rig.requests();
     assert_eq!(rig.view.sidebar.list.shown, ["t"]);
@@ -238,7 +238,7 @@ fn choosing_a_session_another_pane_shows_only_moves_the_keys_there() {
 fn a_session_opened_beside_gets_a_pane_of_its_own() {
     let mut rig = panes_rig(false);
     let first = rig.view.panes.focus;
-    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { id: 1, ..info("t") }]));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { id: SessionId(1), ..info("t") }]));
     rig.requests();
     rig.view.choose(picker::Choice::Beside("t".into()));
     let new = rig.view.panes.focus;
@@ -250,6 +250,7 @@ fn a_session_opened_beside_gets_a_pane_of_its_own() {
 
 /// Session `name` asked for beside pane `from`'s session, on that pane's connection.
 fn asked_beside(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64) {
+    let ticket = Ticket(ticket);
     let conn = rig.view.panes.all[&from].conn.id();
     rig.view.notice(conn, Notice::ShowBeside { name: name.into(), focus, ticket });
 }
@@ -273,7 +274,7 @@ fn a_session_asked_for_beside_a_pane_goes_at_the_stacks_end_and_the_keys_stay() 
     let opened = rig.daemon.borrow().len() - 1;
     assert_eq!(rig.requests_on(opened).first(), Some(&Request::Attach { name: "w".into(), size: rig.view.grid_of(new) }));
     assert!(!rig.requests_on(opened).iter().any(|r| matches!(r, Request::Focus(_))), "nor told it has them");
-    assert_eq!(rig.requests_on(1), [Request::Shown { ticket: 7, result: Ok(()) }], "answered on the pane told");
+    assert_eq!(rig.requests_on(1), [Request::Shown { ticket: Ticket(7), result: Ok(()) }], "answered on the pane told");
     assert!(rig.requests_on(two).iter().all(|r| matches!(r, Request::Resize(_))), "{two}: only made room");
 
     // Shown already in a pane the zoomed one hides: every pane shown again, the keys left.
@@ -284,16 +285,16 @@ fn a_session_asked_for_beside_a_pane_goes_at_the_stacks_end_and_the_keys_stay() 
     asked_beside(&mut rig, first, "t", false, 8);
     assert_eq!((rig.view.panes.focus, rig.view.panes.all.len(), rig.view.panes.zoomed), (first, 3, false));
     assert_eq!(shown(&rig), [first, second, new]);
-    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: 8, result: Ok(()) }));
+    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: Ticket(8), result: Ok(()) }));
     asked_beside(&mut rig, first, "t", true, 9);
     assert_eq!((rig.view.panes.focus, rig.view.panes.all.len()), (second, 3), "shown already: the keys go there");
-    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: 9, result: Ok(()) }));
+    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: Ticket(9), result: Ok(()) }));
 
     rig.view.set_size((120, 400));
     rig.requests();
     asked_beside(&mut rig, first, "x", false, 10);
     let refused = rig.requests_on(1);
-    let [Request::Shown { ticket: 10, result: Err(why) }] = refused.as_slice() else { panic!("{refused:?}") };
+    let [Request::Shown { ticket: Ticket(10), result: Err(why) }] = refused.as_slice() else { panic!("{refused:?}") };
     assert_eq!(rig.view.panes.all.len(), 3);
     assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(why.as_str()), "said on the window's line too");
 }
@@ -315,7 +316,7 @@ fn a_session_ended_elsewhere_closes_its_pane() {
     let mut rig = panes_rig(false);
     let first = rig.view.panes.focus;
     let other = rig.beside("t", &["$ "]);
-    let all = vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { attached: 1, id: 1, ..info("t") }];
+    let all = vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { attached: 1, id: SessionId(1), ..info("t") }];
     rig.window(Notice::Sessions(all.clone()));
     rig.window(Notice::Sessions(all[..1].to_vec()));
     assert!(!rig.view.panes.all.contains_key(&other));
@@ -331,10 +332,10 @@ fn a_session_ended_elsewhere_closes_its_pane() {
 fn a_session_ended_here_in_a_split_window_closes_its_pane_once_cleared() {
     let mut rig = panes_rig(false);
     let other = rig.beside("t", &["$ "]);
-    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { attached: 1, id: 1, ..info("t") }]));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { attached: 1, id: SessionId(1), ..info("t") }]));
     rig.view.focus_pane(other);
     rig.view.dismiss();
-    assert!(rig.requests().contains(&Request::Kill { name: "t".into() }));
+    assert!(rig.requests().contains(&Request::named("t", Act::Kill)));
     assert!(!rig.view.panes.all.contains_key(&other));
 }
 

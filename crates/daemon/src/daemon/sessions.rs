@@ -3,7 +3,7 @@
 use std::io;
 
 use alacritty_terminal::grid::Dimensions;
-use subline_terminal_proto::{Notice, Size};
+use subline_terminal_proto::{Exit, Notice, Size};
 
 use super::Daemon;
 use crate::{
@@ -111,7 +111,7 @@ impl Daemon {
         let running = s.program.running();
         self.end(s.program);
         if running {
-            self.tell_attached(id, Notice::Exited { code: None });
+            self.tell_attached(id, Notice::Exited(Exit { code: None }));
         }
         for c in self.clients.values_mut().filter(|c| c.session == Some(id)) {
             c.session = None;
@@ -141,7 +141,7 @@ impl Daemon {
         self.tell_attached(id, Notice::Title(String::new()));
         self.show_from_the_bottom(id);
         if ended {
-            self.tell_attached(id, Notice::Exited { code: None });
+            self.tell_attached(id, Notice::Exited(Exit { code: None }));
         }
         self.list_changed();
         Ok(())

@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+use subline_terminal_proto::Act;
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Stream};
 
 use crate::{WITHIN, remove, scratch, scratch_path, wait};
@@ -117,7 +119,7 @@ impl Drop for Daemon {
             while let Ok(Some(n)) = proto::read::<Notice>(&mut c) {
                 if let Notice::Sessions(list) = n {
                     for s in list {
-                        let _ = proto::write(&mut c, &Request::Kill { name: s.name });
+                        let _ = proto::write(&mut c, &Request::named(s.name, Act::Kill));
                     }
                     break;
                 }

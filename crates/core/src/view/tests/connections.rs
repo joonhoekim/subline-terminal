@@ -70,7 +70,10 @@ fn notices_are_of_the_connection_they_came_on() {
     rig.key(&key('L'));
     rig.hold(Modifiers::default());
     press_key(&mut rig, Keysym::Down);
-    assert!(rig.requests_on(0).iter().any(|r| matches!(r, Request::Peek { name, .. } if name == "other")), "looked at on the window's");
+    assert!(
+        rig.requests_on(0).iter().any(|r| matches!(r, Request::Session(proto::Target::Name(name), Act::Peek { .. }) if name == "other")),
+        "looked at on the window's"
+    );
     rig.notice(Notice::Peek { name: "other".into(), screen: Some(screen(&["looked at"], Modes::default())) });
     assert!(rig.view.sidebar.browse.as_ref().is_some_and(|(_, s)| s.is_none()), "not an answer on the pane's");
     rig.window(Notice::Peek { name: "other".into(), screen: Some(screen(&["looked at"], Modes::default())) });

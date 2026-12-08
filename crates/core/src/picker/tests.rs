@@ -1,6 +1,10 @@
+use subline_terminal_proto::{Exit, SessionId};
+
 use super::*;
 
-fn session(name: &str, attached: u32, ended: Option<Option<i32>>) -> SessionInfo {
+const ENDED: Option<Exit> = Some(Exit { code: None });
+
+fn session(name: &str, attached: u32, ended: Option<Exit>) -> SessionInfo {
     SessionInfo {
         name: name.into(),
         title: format!("{name}'s title"),
@@ -12,7 +16,7 @@ fn session(name: &str, attached: u32, ended: Option<Option<i32>>) -> SessionInfo
         bell: false,
         cwd: None,
         program: None,
-        id: 0,
+        id: SessionId(0),
         status: None,
         notified_ms: 0,
         progress: None,
@@ -34,7 +38,7 @@ fn typing(p: &mut Picker, text: &str) {
 
 fn picker() -> Picker {
     let mut p = Picker::over("main");
-    p.set_sessions(vec![session("old", 0, Some(Some(0))), session("main", 1, None), session("build", 0, None)]);
+    p.set_sessions(vec![session("old", 0, Some(Exit { code: Some(0) })), session("main", 1, None), session("build", 0, None)]);
     p
 }
 
@@ -246,7 +250,7 @@ fn simple_shows_each_session_in_a_row_and_its_button_switches_it() {
 #[test]
 fn the_one_chosen_ending_or_going_leaves_the_next_chosen() {
     let names = ["a", "b", "c", "d"];
-    let all = |ended: &str| names.iter().map(|n| session(n, 0, (*n == ended).then_some(None))).collect::<Vec<_>>();
+    let all = |ended: &str| names.iter().map(|n| session(n, 0, (*n == ended).then_some(Exit { code: None }))).collect::<Vec<_>>();
     let mut p = Picker::default();
     p.set_sessions(all(""));
     key(&mut p, Keysym::Down, None, false, false);
@@ -263,24 +267,24 @@ fn the_one_chosen_ending_or_going_leaves_the_next_chosen() {
 /// `main`, `build` and `more` running and `old` ended, their ids 1 to 4.
 fn numbered() -> Picker {
     let mut p = Picker::default();
-    let list = [("main", None), ("build", None), ("old", Some(None)), ("more", None)];
-    p.set_sessions(list.iter().zip(1..).map(|((name, ended), id)| SessionInfo { id, ..session(name, 0, *ended) }).collect());
+    let list = [("main", None), ("build", None), ("old", ENDED), ("more", None)];
+    p.set_sessions(list.iter().zip(1..).map(|((name, ended), id)| SessionInfo { id: SessionId(id), ..session(name, 0, *ended) }).collect());
     p
 }
 
 #[test]
 fn a_session_moves_a_place_among_the_running_ones_by_a_key() {
     let mut p = numbered();
-    assert_eq!(p.move_by("build", -1), Some((2, Some(1))), "before main");
+    assert_eq!(p.move_by("build", -1), Some((SessionId(2), Some(SessionId(1)))), "before main");
     assert_eq!(p.running(), ["build", "main", "more"], "the list is so before the daemon tells it");
     assert_eq!(p.move_by("build", -1), None, "the first stays");
-    assert_eq!(p.move_by("main", 1), Some((1, None)), "over the ended one, to the end");
+    assert_eq!(p.move_by("main", 1), Some((SessionId(1), None)), "over the ended one, to the end");
     assert_eq!(p.running(), ["build", "more", "main"]);
     assert_eq!(p.move_by("main", 1), None, "the last stays");
     assert_eq!(p.move_by("old", -1), None, "one ended does not move");
     key(&mut p, Keysym::Up, None, false, false);
     assert_eq!(p.chosen_name().as_deref(), Some("more"), "main was chosen, and stayed so as it moved");
-    assert_eq!(p.move_by("more", 1), Some((4, None)));
+    assert_eq!(p.move_by("more", 1), Some((SessionId(4), None)));
     assert_eq!(p.chosen_name().as_deref(), Some("more"), "the one chosen goes with it");
     typing(&mut p, "m");
     assert_eq!(p.move_by("more", -1), None, "not among what a search found");
@@ -308,15 +312,15 @@ fn a_session_dragged_is_shown_where_it_would_go_and_let_go_stays() {
     assert_eq!(p.running(), ["main", "build", "more"], "called off");
     assert!(p.move_start("more"));
     p.move_over(top as isize);
-    assert_eq!(p.move_done(), Some((4, Some(1))));
+    assert_eq!(p.move_done(), Some((SessionId(4), Some(SessionId(1)))));
     assert_eq!(p.running(), ["more", "main", "build"]);
     p.simple = false;
     assert!(p.move_start("more"));
     let each = p.item_rows() as isize;
     p.move_over(top as isize + each + each - 1);
-    assert_eq!(p.move_done(), Some((4, Some(2))), "a session's rows are its place, the line under it too");
+    assert_eq!(p.move_done(), Some((SessionId(4), Some(SessionId(2)))), "a session's rows are its place, the line under it too");
     assert!(p.move_start("build"));
-    p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
+    p.set_sessions(vec![SessionInfo { id: SessionId(1), ..session("main", 0, None) }]);
     assert!(!p.moving(), "the one dragged went");
 }
 
@@ -359,7 +363,7 @@ fn shift_marks_a_range_and_ctrl_one_more_to_end_together() {
     key(&mut p, Keysym::Down, None, false, false);
     assert!(p.marked().is_empty(), "an arrow alone takes them off");
     press(&mut p, 1, Press::Toggle);
-    p.set_sessions(vec![SessionInfo { id: 1, ..session("main", 0, None) }]);
+    p.set_sessions(vec![SessionInfo { id: SessionId(1), ..session("main", 0, None) }]);
     assert_eq!(p.marked(), ["main"], "one that went is not marked");
 }
 
@@ -380,7 +384,7 @@ fn what_is_marked_or_asked_does_not_outlast_a_search_or_another_mark() {
     p.side_tap(top + 2, 3, 30, 20, Press::Toggle);
     assert!(matches!(p.say(), Say::Keys(_)), "a mark calls it off: {:?}", p.say());
     assert_eq!(key(&mut p, Keysym::x, Some("\u{18}"), true, false), None, "and those marked are asked afresh");
-    p.set_sessions(vec![SessionInfo { id: 3, ..session("old", 0, Some(None)) }]);
+    p.set_sessions(vec![SessionInfo { id: SessionId(3), ..session("old", 0, ENDED) }]);
     assert!(matches!(p.say(), Say::Keys(_)), "none marked left, nothing asked: {:?}", p.say());
 }
 
@@ -514,7 +518,7 @@ fn the_session_that_waits_comes_before_one_finished_one_that_rang_and_one_unseen
     assert_eq!(p.waiting_after("main").as_deref(), Some("c"));
     assert_eq!(p.waiting_after("c").as_deref(), Some("d"), "the next of them round the list");
     assert_eq!(p.waiting_after("d").as_deref(), Some("c"));
-    p.set_sessions(all(vec![said("a", Activity::Busy), SessionInfo { ended: Some(Some(0)), bell: true, ..session("b", 0, None) }]));
+    p.set_sessions(all(vec![said("a", Activity::Busy), SessionInfo { ended: Some(Exit { code: Some(0) }), bell: true, ..session("b", 0, None) }]));
     assert_eq!(p.waiting_after("main"), None, "not one at work nor one that ended");
 }
 
@@ -547,7 +551,7 @@ fn a_long_list_follows_the_chosen_one_and_the_wheel_turns_it() {
 #[test]
 fn fuzzy_finds_letters_apart_best_first_and_running_before_ended() {
     let mut p = Picker::default();
-    p.set_sessions(vec![session("x-old", 0, Some(None)), session("claude-work", 0, None), session("cargo-build", 0, None), session("misc", 0, None)]);
+    p.set_sessions(vec![session("x-old", 0, ENDED), session("claude-work", 0, None), session("cargo-build", 0, None), session("misc", 0, None)]);
     let names = |p: &Picker| p.items().iter().map(|&i| p.sessions[i].name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&p), ["claude-work", "cargo-build", "misc", "x-old"], "running first, as made");
     assert_eq!(p.running(), ["claude-work", "cargo-build", "misc"]);
@@ -574,7 +578,7 @@ fn a_session_renamed_stays_chosen_by_its_new_name() {
     typing(&mut p, "d");
     let choice = key(&mut p, Keysym::Return, None, false, false);
     assert_eq!(choice, Some(Choice::Rename { from: "build".into(), to: "buildd".into() }));
-    p.set_sessions(vec![session("old", 0, Some(Some(0))), session("main", 1, None), session("buildd", 0, None)]);
+    p.set_sessions(vec![session("old", 0, Some(Exit { code: Some(0) })), session("main", 1, None), session("buildd", 0, None)]);
     assert_eq!(p.chosen_name().as_deref(), Some("buildd"), "not the first one");
 }
 

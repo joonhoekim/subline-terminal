@@ -1,7 +1,7 @@
 //! A session shown beside another: one pane of one window is told to, and its answer goes to
 //! who asked.
 
-use subline_terminal_proto::{Notice, Request, Size};
+use subline_terminal_proto::{Act, Notice, Request, SessionId, Size, Ticket};
 
 use super::helpers::*;
 
@@ -39,7 +39,7 @@ fn one_windows_pane_is_told_to_show_a_session_beside_and_its_answer_goes_to_who_
         c.sessions();
         assert!(!c.notices.iter().any(|n| matches!(n, Notice::ShowBeside { .. })), "one window told");
     }
-    cli.send(Request::Peek { name: "worker".into(), offset: 0, rows: 1 });
+    cli.send(Request::named("worker", Act::Peek { offset: 0, rows: 1 }));
     let cols = cli.until("the look", |n| match n {
         Notice::Peek { screen: Some(s), .. } => Some(s.cols),
         _ => None,
@@ -62,9 +62,9 @@ fn with_no_window_showing_the_session_asking_the_answer_is_no_at_once() {
     let (_, result) = shown(&mut cli);
     assert_eq!(result, Err("no window shows lead".into()));
     assert_eq!(info_of(&cli.sessions(), "worker").beside, Some(id), "beside it all the same");
-    cli.send(Request::ShowBeside { of: 999, name: "worker".into(), focus: true });
+    cli.send(Request::named("worker", Act::ShowBeside { of: SessionId(999), focus: true }));
     assert!(shown(&mut cli).1.is_err(), "asked from no session");
-    cli.send(Request::ShowBeside { of: id, name: "nope".into(), focus: true });
+    cli.send(Request::named("nope", Act::ShowBeside { of: id, focus: true }));
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
 }
 
@@ -87,14 +87,14 @@ fn a_window_gone_before_it_answers_is_an_answer_of_no_and_an_answer_not_the_told
     let mut cli = run_beside(&daemon, lead, "worker");
     let (_, _, ticket) = told_to_show(&mut window);
     other.send(Request::Shown { ticket, result: Err("not mine to answer".into()) });
-    other.send(Request::Shown { ticket: ticket + 7, result: Ok(()) });
+    other.send(Request::Shown { ticket: Ticket(ticket.0 + 7), result: Ok(()) });
     other.sessions();
     cli.sessions();
     assert!(!cli.notices.iter().any(|n| matches!(n, Notice::Shown { .. })), "answers of a pane not told");
     window.send(Request::Shown { ticket, result: Ok(()) });
     assert_eq!(shown(&mut cli).1, Ok(()), "the told one's");
 
-    cli.send(Request::ShowBeside { of: lead, name: "worker".into(), focus: false });
+    cli.send(Request::named("worker", Act::ShowBeside { of: lead, focus: false }));
     let (_, _, again) = told_to_show(&mut window);
     assert!(again > ticket);
     drop(window);

@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
-use subline_terminal_proto::{self as proto, Size};
+use subline_terminal_proto::{self as proto, Exit, Size};
 use subline_terminal_proto::{Notice, Request};
 
 use super::helpers::*;
@@ -46,7 +46,7 @@ fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
     while ended.is_none() {
         ended = out.take(Duration::from_millis(50));
     }
-    assert_eq!(ended, Some(Some(3)));
+    assert_eq!(ended, Some(Exit { code: Some(3) }));
     assert!(out.text().iter().any(|l| l == "bye"), "the last output before the end: {:?}", out.text());
 }
 

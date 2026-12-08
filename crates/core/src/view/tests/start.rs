@@ -26,7 +26,7 @@ fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows()
     assert_eq!(rig.requests_on(0), [Request::Subscribe], "the list comes as the window subscribes");
     assert_eq!(attach_asked(&rig.requests()), None, "not before it comes");
     let at = |name: &str, used_ms, attached, ended| proto::SessionInfo { used_ms, attached, ended, ..info(name) };
-    rig.window(Notice::Sessions(vec![at("shown", 9, 1, None), at("old", 3, 0, None), at("used", 5, 0, None), at("gone", 8, 0, Some(None))]));
+    rig.window(Notice::Sessions(vec![at("shown", 9, 1, None), at("old", 3, 0, None), at("used", 5, 0, None), at("gone", 8, 0, Some(Exit { code: None }))]));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("used"));
     rig.window(Notice::Sessions(vec![at("x", 1, 0, None)]));
     assert_eq!(attach_asked(&rig.requests()), None, "only when the window opens");
@@ -42,7 +42,7 @@ fn recent(there: Vec<proto::SessionInfo>, batch: Vec<proto::Layout>) -> Rig {
     let mut rig = Rig::new(Start::Recent);
     rig.view.set_size((800, 400));
     assert_eq!(rig.requests_on(0), [Request::Subscribe, Request::TakeLayouts], "the sessions, then the layouts kept");
-    rig.window(Notice::Sessions(there.into_iter().enumerate().map(|(i, s)| proto::SessionInfo { id: i as u64, ..s }).collect()));
+    rig.window(Notice::Sessions(there.into_iter().enumerate().map(|(i, s)| proto::SessionInfo { id: SessionId(i as u64), ..s }).collect()));
     assert_eq!(attach_asked(&rig.requests()), None, "not before the layouts come");
     rig.window(Notice::Layouts(batch));
     rig
@@ -123,7 +123,7 @@ fn row_of(names: &[&str]) -> proto::Layout {
 
 /// Sessions by these names as the daemon lists them, each with an id of its own.
 fn listed(names: &[&str]) -> Vec<proto::SessionInfo> {
-    names.iter().zip(0..).map(|(name, id)| proto::SessionInfo { id, ..info(name) }).collect()
+    names.iter().zip(0..).map(|(name, id)| proto::SessionInfo { id: SessionId(id), ..info(name) }).collect()
 }
 
 /// A window that has not been given a size or a scale yet.
@@ -133,7 +133,7 @@ fn not_sized(start: Start) -> Rig {
 
 /// Whether any of `requests` asks for a session to show or for the layouts kept.
 fn asks_for_a_session(requests: &[Request]) -> bool {
-    requests.iter().any(|r| matches!(r, Request::New { .. } | Request::Attach { .. } | Request::Run { .. } | Request::TakeLayouts))
+    requests.iter().any(|r| matches!(r, Request::New { .. } | Request::Attach { .. } | Request::TakeLayouts))
 }
 
 fn windows_opened(rig: &mut Rig) -> usize {
@@ -160,9 +160,9 @@ fn a_session_named_is_asked_for_at_the_first_size_whatever_the_daemon_has() {
         assert_eq!(rig.requests_on(0), [Request::Subscribe], "{said}");
         let first = rig.requests_on(1);
         let asked = match first.first() {
-            Some(Request::New { name, .. }) => format!("New({name:?})"),
+            Some(Request::New { name, command, .. }) if command.is_empty() => format!("New({name:?})"),
+            Some(Request::New { name, command, .. }) => format!("Run {{ name: {name:?}, command: {command:?} }}"),
             Some(Request::Attach { name, .. }) => format!("Attach({name:?})"),
-            Some(Request::Run { name, command, .. }) => format!("Run {{ name: {name:?}, command: {command:?} }}"),
             other => panic!("{said}: {other:?}"),
         };
         assert_eq!(asked, said, "on the pane's connection, first");

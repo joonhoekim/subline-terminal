@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Notice, Request};
+use subline_terminal_proto::{self as proto, Act, Notice, Request, SessionId};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -35,10 +35,7 @@ pub fn attach(name: &str, focus: bool) -> Result<()> {
 /// once: attached, it would own the session and the window's pane would not. Its name.
 pub fn start(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathBuf>, command: Option<Vec<String>>) -> Result<String> {
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
-    let request = match command {
-        Some(command) => Request::Run { name, size, cwd, command },
-        None => Request::New { name, size, cwd },
-    };
+    let request = Request::New { name, size, cwd, command: command.unwrap_or_default() };
     proto::write(daemon, &request)?;
     let name = loop {
         match proto::read::<Notice>(daemon)? {
@@ -55,7 +52,7 @@ pub fn start(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathB
 /// Asks for session `name` beside session `of` (the one this runs in) and waits for the
 /// window's answer: shown, or why not. Not shown, it stays in the list all the same: that is no
 /// failure.
-pub fn show(daemon: &mut proto::Stream, of: Option<u64>, name: &str, focus: bool) -> Result<std::result::Result<(), String>> {
+pub fn show(daemon: &mut proto::Stream, of: Option<SessionId>, name: &str, focus: bool) -> Result<std::result::Result<(), String>> {
     let Some(of) = of else {
         // Of a session there is, as the daemon would say.
         let list = super::status::sessions(daemon)?;
@@ -64,7 +61,7 @@ pub fn show(daemon: &mut proto::Stream, of: Option<u64>, name: &str, focus: bool
         }
         return Ok(Err(format!("not run in a subline-terminal session (no ${})", proto::env::ID_VAR)));
     };
-    proto::write(daemon, &Request::ShowBeside { of, name: name.to_owned(), focus })?;
+    proto::write(daemon, &Request::named(name, Act::ShowBeside { of, focus }))?;
     let until = Instant::now() + WAIT;
     let late = || Ok(Err("no window answered in time".to_owned()));
     loop {

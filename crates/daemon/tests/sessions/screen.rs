@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use subline_terminal_proto::{self as proto, Notice, Request};
+use subline_terminal_proto::{self as proto, Act, Notice, Request};
 #[cfg(windows)]
 use subline_terminal_testkit::wait;
 
@@ -13,7 +13,7 @@ use super::helpers::*;
 fn a_client_scrolls_through_history_on_its_own() {
     let daemon = start("scroll");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::Scroll { offset: 60, above: 0 });
@@ -30,7 +30,7 @@ fn a_client_scrolls_through_history_on_its_own() {
 fn a_view_back_in_the_history_stays_while_output_comes() {
     let daemon = start("still");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::Scroll { offset: 60, above: 1 });
@@ -129,7 +129,7 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
     a.until_text("line-100");
     let mut b = daemon.client();
     let mut peek = |offset| {
-        b.send(Request::Peek { name: "busy".into(), offset, rows: 5 });
+        b.send(Request::named("busy", Act::Peek { offset, rows: 5 }));
         b.until("a peek", |n| match n {
             Notice::Peek { screen, .. } => Some(screen.clone().expect("the session is there")),
             _ => None,
@@ -150,7 +150,7 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
     assert_eq!((top.offset, top.history), (top.history, top.history), "clamped to the history");
     assert!(first.iter().any(|f| top.text()[top_row].starts_with(f)), "{:?}", top.text());
     assert!(!daemon.client().sessions().iter().any(|s| s.attached > 1), "peeking attaches nothing");
-    b.send(Request::Peek { name: "nothing".into(), offset: 0, rows: 5 });
+    b.send(Request::named("nothing", Act::Peek { offset: 0, rows: 5 }));
     b.until("no session", |n| matches!(n, Notice::Peek { screen: None, .. }).then_some(()));
 }
 
@@ -160,7 +160,7 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
 fn clearing_the_history_keeps_the_prompt_at_the_top() {
     let daemon = start("clear");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
     a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done; printf '\\033]133;A\\007kept\\n'\n".to_vec()));
     a.until("history", |n| match n {
         Notice::Screen(s) if s.history > 0 && s.text().iter().any(|l| l == "kept") => Some(()),
@@ -183,7 +183,7 @@ fn clearing_the_history_keeps_the_prompt_at_the_top() {
 fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
     let daemon = start("clear-plain");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None });
+    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::ClearHistory);

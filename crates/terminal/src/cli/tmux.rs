@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use subline_terminal_proto::{self as proto, Act, Request, SessionInfo};
+use subline_terminal_proto::{self as proto, Act, Request, SessionId, SessionInfo};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -40,12 +40,12 @@ const TERMINAL: [(&str, &str); 8] = [
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Target {
-    Pane(u64),
+    Pane(SessionId),
     /// A window, or the tmux session of that name: its first pane.
-    Window(u64),
+    Window(SessionId),
     /// A window's pane by its place (`N:0.2`, as `split-window -P` prints it).
     Index {
-        window: u64,
+        window: SessionId,
         index: usize,
     },
 }
@@ -172,7 +172,7 @@ impl<'a> Options<'a> {
 /// `%N`, `@N` or the session `N`, then `:0` (the one window) and `.P` (a pane's place) if wanted.
 fn target(text: &str) -> std::result::Result<Target, String> {
     let missing = || format!("can't find pane: {text}");
-    let number = |n: &str| n.parse::<u64>().map_err(|_| missing());
+    let number = |n: &str| n.parse::<SessionId>().map_err(|_| missing());
     if let Some(n) = text.strip_prefix('%') {
         return Ok(Target::Pane(number(n)?));
     }
@@ -291,7 +291,7 @@ fn parse(words: &[String]) -> std::result::Result<Command, String> {
 /// A pane as formats see it: its session, its window (its first pane's id) and its place there.
 struct Pane<'a> {
     session: &'a SessionInfo,
-    window: u64,
+    window: SessionId,
     index: usize,
 }
 
@@ -341,19 +341,19 @@ fn fill(format: &str, var: impl Fn(&str) -> String) -> String {
 /// (`$TMUX_PANE`, the session `subline-terminal claude` ran in).
 struct Panes<'a> {
     list: &'a [SessionInfo],
-    leader: Option<u64>,
+    leader: Option<SessionId>,
 }
 
 impl<'a> Panes<'a> {
     /// The window session `s` is a pane of: the leader's own is the leader's, even when the
     /// leader was itself shown beside another; any other's is the one it is beside.
-    fn window_of(&self, s: &SessionInfo) -> u64 {
+    fn window_of(&self, s: &SessionInfo) -> SessionId {
         if Some(s.id) == self.leader { s.id } else { s.beside.unwrap_or(s.id) }
     }
 
     /// The panes of window `window` in order: its first pane, then the sessions shown beside it
     /// as they were made. Empty when there is no such session.
-    fn of(&self, window: u64) -> Vec<Pane<'a>> {
+    fn of(&self, window: SessionId) -> Vec<Pane<'a>> {
         let mut sessions: Vec<&SessionInfo> = self.list.iter().filter(|s| s.beside == Some(window)).collect();
         sessions.sort_by_key(|s| s.id);
         let Some(first) = self.list.iter().find(|s| s.id == window) else { return Vec::new() };
@@ -383,7 +383,7 @@ impl<'a> Panes<'a> {
 }
 
 /// The session `$TMUX_PANE` names.
-fn leader() -> Option<u64> {
+fn leader() -> Option<SessionId> {
     std::env::var("TMUX_PANE").ok()?.strip_prefix('%')?.parse().ok()
 }
 
@@ -457,8 +457,8 @@ fn connect() -> Result<(proto::Stream, Vec<SessionInfo>)> {
 }
 
 /// `act` done to session `id`, and the daemon's refusal if it refused.
-fn act(daemon: &mut proto::Stream, id: u64, act: Act) -> Result<()> {
-    proto::write(daemon, &Request::OfSession { id, act })?;
+fn act(daemon: &mut proto::Stream, id: SessionId, act: Act) -> Result<()> {
+    proto::write(daemon, &Request::numbered(id, act))?;
     super::status::sessions(daemon).map(drop)
 }
 
@@ -524,7 +524,7 @@ fn run(command: Command) -> Result<()> {
             let (mut daemon, list) = connect()?;
             let id = Panes { list: &list, leader }.pane(target)?.session.id;
             if let Some(to) = title.filter(|t| !t.trim().is_empty()) {
-                act(&mut daemon, id, Act::Rename { to })?;
+                act(&mut daemon, id, Act::Rename { to, numbered: true })?;
             }
         }
         Command::LoadBuffer { file, clipboard } => {
@@ -585,7 +585,7 @@ pub fn claude(args: &[&str]) -> Result<()> {
 
     let id = proto::env::own_session().ok_or_else(|| format!("subline-terminal claude runs in a subline-terminal session (no ${})", proto::env::ID_VAR))?;
     let daemon = proto::client::connect_or_start(&proto::env::SessionEnv::default())?;
-    let pid = peer_pid(&daemon).unwrap_or(0);
+    let pid = proto::client::peer_pid(&daemon).unwrap_or(0);
     drop(daemon);
     let shim = shim()?;
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -619,33 +619,6 @@ fn shim() -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// The process at the other end of a connection: the daemon, for `TMUX` to name as tmux names
-/// its server.
-fn peer_pid(stream: &proto::Stream) -> Option<u32> {
-    use std::os::fd::AsRawFd;
-    #[cfg(target_os = "macos")]
-    {
-        let mut pid: libc::pid_t = 0;
-        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
-        // Safety: the option writes a pid_t into the one given, `len` its size.
-        let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &mut len) };
-        (got == 0).then_some(pid as u32)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
-        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-        // Safety: the option writes a ucred into the one given, `len` its size.
-        let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
-        (got == 0).then_some(cred.pid as u32)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = stream.as_raw_fd();
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -672,17 +645,23 @@ mod tests {
     fn claude_codes_command_lines_are_read() {
         let startup = "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}";
         let line = ["display-message", "-p", "-t", "%3", startup].map(String::from);
-        assert_eq!(parse(&line), Ok(Command::Display { target: Some(Target::Pane(3)), format: startup.into() }));
+        assert_eq!(parse(&line), Ok(Command::Display { target: Some(Target::Pane(SessionId(3))), format: startup.into() }));
         assert_eq!(
             parsed("-S /x/sock display-message -p '#{client_control_mode}'"),
             Command::Display { target: None, format: "#{client_control_mode}".into() }
         );
         assert_eq!(parsed("-V"), Command::Version);
         assert_eq!(parsed("-S /x/sock display-message -p '#{pane_id}'"), Command::Display { target: None, format: "#{pane_id}".into() });
-        assert_eq!(parsed("-S X display-message -t %3 -p '#{window_id}'"), Command::Display { target: Some(Target::Pane(3)), format: "#{window_id}".into() });
-        assert_eq!(parsed("-S X list-panes -t @3 -F '#{pane_id}'"), Command::ListPanes { target: Some(Target::Window(3)), format: "#{pane_id}".into() });
-        assert_eq!(parsed("-S X split-window -d -t %3 -h -l 70% -P -F '#{pane_id}' -- cat"), split(Some(Target::Pane(3)), &["cat"]));
-        assert_eq!(parsed("-S X split-window -d -t %5 -v -P -F '#{pane_id}' -- cat"), split(Some(Target::Pane(5)), &["cat"]));
+        assert_eq!(
+            parsed("-S X display-message -t %3 -p '#{window_id}'"),
+            Command::Display { target: Some(Target::Pane(SessionId(3))), format: "#{window_id}".into() }
+        );
+        assert_eq!(
+            parsed("-S X list-panes -t @3 -F '#{pane_id}'"),
+            Command::ListPanes { target: Some(Target::Window(SessionId(3))), format: "#{pane_id}".into() }
+        );
+        assert_eq!(parsed("-S X split-window -d -t %3 -h -l 70% -P -F '#{pane_id}' -- cat"), split(Some(Target::Pane(SessionId(3))), &["cat"]));
+        assert_eq!(parsed("-S X split-window -d -t %5 -v -P -F '#{pane_id}' -- cat"), split(Some(Target::Pane(SessionId(5))), &["cat"]));
         for set in [
             "-S X set-option -p -t %5 window-style bg=default,fg=blue",
             "-S X set-option -p -t %5 pane-border-style fg=blue",
@@ -695,14 +674,17 @@ mod tests {
         ] {
             assert_eq!(parsed(set), Command::Nothing, "{set}");
         }
-        assert_eq!(parsed("-S X select-pane -t %5 -T researcher"), Command::Title { target: Some(Target::Pane(5)), title: Some("researcher".into()) });
+        assert_eq!(
+            parsed("-S X select-pane -t %5 -T researcher"),
+            Command::Title { target: Some(Target::Pane(SessionId(5))), title: Some("researcher".into()) }
+        );
         assert_eq!(parsed("-S X show-options -Av -t %5 default-shell"), Command::DefaultShell { value_only: true });
         let teammate = "cd /w && env CLAUDECODE=1 claude --agent-id a@t";
         let line = ["-S", "X", "respawn-pane", "-k", "-t", "%5", "--", "/bin/zsh", "-c", teammate].map(String::from);
-        assert_eq!(parse(&line), Ok(respawn(Target::Pane(5), &["/bin/zsh", "-c", teammate])));
+        assert_eq!(parse(&line), Ok(respawn(Target::Pane(SessionId(5)), &["/bin/zsh", "-c", teammate])));
         let line = ["-S", "X", "respawn-pane", "-k", "-t", "%5", "--", teammate].map(String::from);
-        assert_eq!(parse(&line), Ok(respawn(Target::Pane(5), &[teammate])));
-        assert_eq!(parsed("-S X kill-pane -t %5"), Command::KillPane { target: Some(Target::Pane(5)) });
+        assert_eq!(parse(&line), Ok(respawn(Target::Pane(SessionId(5)), &[teammate])));
+        assert_eq!(parsed("-S X kill-pane -t %5"), Command::KillPane { target: Some(Target::Pane(SessionId(5))) });
         assert_eq!(parsed("load-buffer -w -"), Command::LoadBuffer { file: "-".into(), clipboard: true });
         assert_eq!(parsed("-L claude-swarm-9 load-buffer -"), Command::LoadBuffer { file: "-".into(), clipboard: false });
     }
@@ -710,7 +692,7 @@ mod tests {
     #[test]
     fn other_command_lines_are_read_as_tmux_reads_them() {
         let made = Command::Split {
-            target: Some(Target::Window(3)),
+            target: Some(Target::Window(SessionId(3))),
             focus: false,
             cwd: Some("/w".into()),
             env: vec!["A=1".into(), "B=x=y".into()],
@@ -719,18 +701,22 @@ mod tests {
         };
         assert_eq!(parsed("-SX splitw -bdfIZP -c/w -eA=1 -e B=x=y -t3: vim a"), made, "flags together, values attached, short names");
         assert_eq!(parsed("split-window -h"), Command::Split { target: None, focus: true, cwd: None, env: vec![], print: None, command: vec![] });
-        let again = Command::Respawn { target: Some(Target::Pane(4)), cwd: Some("/w".into()), env: vec!["A=1".into()], command: vec![] };
+        let again = Command::Respawn { target: Some(Target::Pane(SessionId(4))), cwd: Some("/w".into()), env: vec!["A=1".into()], command: vec![] };
         assert_eq!(parsed("respawnp -k -c /w -e A=1 -t %4"), again);
-        let keys = |literal, keys: &[&str]| Command::SendKeys { target: Some(Target::Pane(4)), literal, keys: keys.iter().map(|k| k.to_string()).collect() };
+        let keys = |literal, keys: &[&str]| Command::SendKeys {
+            target: Some(Target::Pane(SessionId(4))),
+            literal,
+            keys: keys.iter().map(|k| k.to_string()).collect(),
+        };
         assert_eq!(parsed("send-keys -t %4 'echo hi' Enter"), keys(false, &["echo hi", "Enter"]));
         assert_eq!(parsed("send -l -t %4 Enter"), keys(true, &["Enter"]));
-        assert_eq!(parsed("select-pane -t %4"), Command::Title { target: Some(Target::Pane(4)), title: None }, "focus is not moved");
+        assert_eq!(parsed("select-pane -t %4"), Command::Title { target: Some(Target::Pane(SessionId(4))), title: None }, "focus is not moved");
         assert_eq!(parsed("display-message hello"), Command::Nothing, "a message for the status line");
         assert_eq!(
             parsed("display -p -F '#{pane_id}' -t 3:0.1"),
-            Command::Display { target: Some(Target::Index { window: 3, index: 1 }), format: "#{pane_id}".into() }
+            Command::Display { target: Some(Target::Index { window: SessionId(3), index: 1 }), format: "#{pane_id}".into() }
         );
-        assert_eq!(parsed("lsp -as -t 3"), Command::ListPanes { target: Some(Target::Window(3)), format: LIST_FORMAT.into() });
+        assert_eq!(parsed("lsp -as -t 3"), Command::ListPanes { target: Some(Target::Window(SessionId(3))), format: LIST_FORMAT.into() });
         assert_eq!(parsed("show-options -gw default-shell"), Command::DefaultShell { value_only: false });
         assert_eq!(parsed("set -g mouse on"), Command::Nothing);
         for (line, why) in [
@@ -751,18 +737,19 @@ mod tests {
 
     #[test]
     fn targets_are_panes_windows_and_places_as_split_window_prints_them() {
-        assert_eq!(target("%7"), Ok(Target::Pane(7)));
-        assert_eq!(target("@3"), Ok(Target::Window(3)));
+        assert_eq!(target("%7"), Ok(Target::Pane(SessionId(7))));
+        assert_eq!(target("@3"), Ok(Target::Window(SessionId(3))));
         for window in ["3", "3:", "3:0"] {
-            assert_eq!(target(window), Ok(Target::Window(3)), "{window}");
+            assert_eq!(target(window), Ok(Target::Window(SessionId(3))), "{window}");
         }
         for place in ["3:0.2", "3:.2", "@3.2", "3.2"] {
-            assert_eq!(target(place), Ok(Target::Index { window: 3, index: 2 }), "{place}");
+            assert_eq!(target(place), Ok(Target::Index { window: SessionId(3), index: 2 }), "{place}");
         }
         assert!(target("%x").is_err() && target("3:0.x").is_err());
     }
 
     fn session(id: u64, name: &str, beside: Option<u64>) -> SessionInfo {
+        let (id, beside) = (SessionId(id), beside.map(SessionId));
         SessionInfo {
             name: name.into(),
             title: String::new(),
@@ -798,31 +785,31 @@ mod tests {
     #[test]
     fn a_windows_panes_are_its_first_then_the_sessions_beside_it_as_they_were_made() {
         let list = list();
-        let panes = Panes { list: &list, leader: Some(3) };
-        let ids = |window| panes.of(window).iter().map(|p| (p.session.id, p.index)).collect::<Vec<_>>();
+        let panes = Panes { list: &list, leader: Some(SessionId(3)) };
+        let ids = |window| panes.of(SessionId(window)).iter().map(|p| (p.session.id.0, p.index)).collect::<Vec<_>>();
         assert_eq!(ids(3), [(3, 0), (5, 1), (9, 2)]);
         assert_eq!(ids(7), [(7, 0), (8, 1)]);
         assert_eq!(ids(4), []);
-        let pane = |t| panes.pane(t).map(|p| (p.session.id, p.window, p.index));
+        let pane = |t| panes.pane(t).map(|p| (p.session.id.0, p.window.0, p.index));
         assert_eq!(pane(None), Ok((3, 3, 0)), "the leader's window is its own, not the one it is beside");
-        assert_eq!(pane(Some(Target::Pane(9))), Ok((9, 3, 2)));
-        assert_eq!(pane(Some(Target::Window(3))), Ok((3, 3, 0)), "a window's first pane");
-        assert_eq!(pane(Some(Target::Index { window: 3, index: 2 })), Ok((9, 3, 2)));
-        assert_eq!(pane(Some(Target::Pane(4))), Err("can't find pane: %4".into()));
-        assert_eq!(pane(Some(Target::Window(4))), Err("can't find pane: 4:0.0".into()));
-        assert_eq!(pane(Some(Target::Index { window: 3, index: 3 })), Err("can't find pane: 3:0.3".into()));
+        assert_eq!(pane(Some(Target::Pane(SessionId(9)))), Ok((9, 3, 2)));
+        assert_eq!(pane(Some(Target::Window(SessionId(3)))), Ok((3, 3, 0)), "a window's first pane");
+        assert_eq!(pane(Some(Target::Index { window: SessionId(3), index: 2 })), Ok((9, 3, 2)));
+        assert_eq!(pane(Some(Target::Pane(SessionId(4)))), Err("can't find pane: %4".into()));
+        assert_eq!(pane(Some(Target::Window(SessionId(4)))), Err("can't find pane: 4:0.0".into()));
+        assert_eq!(pane(Some(Target::Index { window: SessionId(3), index: 3 })), Err("can't find pane: 3:0.3".into()));
         let elsewhere = Panes { list: &list, leader: None };
-        assert_eq!(elsewhere.pane(Some(Target::Pane(3))).map(|p| p.window), Ok(1), "seen from no leader, beside 1");
+        assert_eq!(elsewhere.pane(Some(Target::Pane(SessionId(3)))).map(|p| p.window.0), Ok(1), "seen from no leader, beside 1");
         assert_eq!(elsewhere.pane(None).err(), Some("no pane: $TMUX_PANE is not set".into()));
     }
 
     #[test]
     fn formats_are_filled_from_the_pane_and_what_tmux_would_say_of_the_terminal() {
         let list = list();
-        let pane = Panes { list: &list, leader: Some(3) }.pane(Some(Target::Pane(9))).unwrap();
+        let pane = Panes { list: &list, leader: Some(SessionId(3)) }.pane(Some(Target::Pane(SessionId(9)))).unwrap();
         let filled = |format: &str| fill(format, |v| pane.var(v));
         assert_eq!(filled("#{pane_id} #{window_id} #{session_name}:#{window_index}.#{pane_index}"), "%9 @3 3:0.2");
-        assert_eq!(target(&filled(SPLIT_FORMAT)), Ok(Target::Index { window: 3, index: 2 }), "what -P prints names the pane back");
+        assert_eq!(target(&filled(SPLIT_FORMAT)), Ok(Target::Index { window: SessionId(3), index: 2 }), "what -P prints names the pane back");
         assert_eq!(filled("#{pane_title}|#{pane_dead}|#{pane_current_command}|#{pane_current_path}"), "b|0|cat|/w");
         let startup = "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}";
         assert_eq!(filled(startup), "subline-terminal\toff\ton\t0\t0\toff\tbottom\t0");

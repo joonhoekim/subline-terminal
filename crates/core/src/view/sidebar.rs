@@ -51,7 +51,7 @@ impl View {
     pub(super) fn reorder_done(&mut self) {
         self.pointer.grab = None;
         if let Some((id, before)) = self.sidebar.list.move_done() {
-            self.conns.window.send(&Request::Move { id, before });
+            self.conns.window.send(&Request::numbered(id, Act::Move { before }));
         }
         self.changed();
     }
@@ -72,7 +72,7 @@ impl View {
     pub(super) fn move_session(&mut self, by: isize) {
         let name = self.sidebar.list.chosen_name().filter(|_| self.sidebar.focused).unwrap_or_else(|| self.pane().name.clone());
         if let Some((id, before)) = self.sidebar.list.move_by(&name, by) {
-            self.conns.window.send(&Request::Move { id, before });
+            self.conns.window.send(&Request::numbered(id, Act::Move { before }));
             self.sidebar.list.side_follow();
             self.changed();
         }
@@ -197,7 +197,7 @@ impl View {
     pub(super) fn ask_browse(&mut self) {
         if let Some((name, _)) = &self.sidebar.browse {
             let (name, rows) = (name.clone(), self.grid_of(self.panes.focus).rows);
-            self.conns.window.send(&Request::Peek { name, offset: 0, rows });
+            self.conns.window.send(&Request::named(name, Act::Peek { offset: 0, rows }));
         }
     }
 

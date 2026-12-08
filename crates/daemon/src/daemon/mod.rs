@@ -141,7 +141,7 @@ impl Daemon {
     /// To the clients showing session `id`; of those drawing it as bytes, only what the bytes
     /// do not tell.
     fn tell_attached(&self, id: SessionId, notice: Notice) {
-        let told = !matches!(notice, Notice::Attached { .. } | Notice::Exited { .. });
+        let told = !matches!(notice, Notice::Attached { .. } | Notice::Exited(_));
         for c in self.clients.values().filter(|c| c.session == Some(id) && !(c.feed == Feed::Bytes && told)) {
             let _ = c.out.send(notice.clone());
         }

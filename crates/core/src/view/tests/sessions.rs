@@ -19,14 +19,14 @@ fn the_title_follows_the_session_and_a_screen_asks_for_a_frame() {
 #[test]
 fn a_session_that_ends_stays_under_a_bar_until_it_is_cleared_away() {
     let mut rig = beside_sidebar(&["other"]);
-    rig.notice(Notice::Exited { code: Some(1) });
-    assert!(!rig.view.exited() && rig.view.pane().ended == Some(Some(1)));
+    rig.notice(Notice::Exited(Exit { code: Some(1) }));
+    assert!(!rig.view.exited() && rig.view.pane().ended == Some(Exit { code: Some(1) }));
     assert!(rig.view.labels(&rig.view.arrangement()).iter().any(|l| l.text.contains("코드 1") || l.text.contains("code 1")));
     rig.key(&key('a'));
     assert!(rig.inputs().is_empty(), "no keys to an ended session");
     rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
     let requests = rig.requests();
-    assert!(requests.contains(&Request::Kill { name: "s".into() }));
+    assert!(requests.contains(&Request::named("s", Act::Kill)));
     assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
 }
 
@@ -39,7 +39,7 @@ fn a_session_cleared_away_gives_its_place_to_the_next_on_the_list_not_the_one_us
         rig.attached(&["$ "], Modes::default());
         rig.window(Notice::Sessions(list));
         rig.requests();
-        rig.notice(Notice::Exited { code: Some(0) });
+        rig.notice(Notice::Exited(Exit { code: Some(0) }));
         rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
         assert_eq!(attach_asked(&rig.requests()).as_deref(), Some(next));
     }
@@ -47,12 +47,12 @@ fn a_session_cleared_away_gives_its_place_to_the_next_on_the_list_not_the_one_us
 
 #[test]
 fn a_session_another_took_off_the_list_gives_its_place_to_the_one_that_was_next() {
-    let used = |name: &str, id: u64, used_ms: u64| proto::SessionInfo { id, used_ms, ..info(name) };
+    let used = |name: &str, id: u64, used_ms: u64| proto::SessionInfo { id: SessionId(id), used_ms, ..info(name) };
     let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.window(Notice::Sessions(vec![used("a", 1, 90), proto::SessionInfo { attached: 1, id: 2, ..info("s") }, used("c", 3, 20), used("d", 4, 80)]));
+    rig.window(Notice::Sessions(vec![used("a", 1, 90), proto::SessionInfo { attached: 1, id: SessionId(2), ..info("s") }, used("c", 3, 20), used("d", 4, 80)]));
     rig.requests();
-    rig.notice(Notice::Exited { code: Some(0) });
+    rig.notice(Notice::Exited(Exit { code: Some(0) }));
     rig.window(Notice::Sessions(vec![used("c", 3, 20), used("d", 4, 80)]));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"), "though the one before it went too, and d was used last");
 }
@@ -117,7 +117,7 @@ fn a_session_that_ended_is_not_the_one_to_go_back_to() {
     press_key(&mut rig, Keysym::Tab);
     rig.requests();
     rig.notice(Notice::Attached { name: "b".into() });
-    rig.notice(Notice::Exited { code: Some(0) });
+    rig.notice(Notice::Exited(Exit { code: Some(0) }));
     press_key(&mut rig, Keysym::Tab);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"));
     rig.notice(Notice::Attached { name: "c".into() });
@@ -133,21 +133,21 @@ fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_th
     assert!(rig.view.sidebar.focused, "the list asks");
     let c = rig.view.context().unwrap();
     assert!(c.tone == super::Tone::Alarm && c.words == lang::t().sure, "{:?}", c.words);
-    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Kill { .. })), "not at once");
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Session(_, Act::Kill))), "not at once");
     // The modifiers let go and pressed again on the way to the second press.
     rig.hold(Modifiers::default());
     press_key(&mut rig, Keysym::Control_L);
     press_key(&mut rig, Keysym::Shift_L);
     rig.hold(ctrl_shift());
     rig.key(&key('Q'));
-    assert!(rig.requests().contains(&Request::Kill { name: "s".into() }));
+    assert!(rig.requests().contains(&Request::named("s", Act::Kill)));
     assert!(!rig.view.exited() && !rig.view.sidebar.focused, "the window stays, the keys back at the session");
     // Ended, the same key clears it away for the one used last.
-    rig.notice(Notice::Exited { code: None });
+    rig.notice(Notice::Exited(Exit { code: None }));
     rig.requests();
     rig.key(&key('Q'));
     let requests = rig.requests();
-    assert!(requests.contains(&Request::Kill { name: "s".into() }));
+    assert!(requests.contains(&Request::named("s", Act::Kill)));
     assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
 }
 
@@ -161,7 +161,7 @@ fn another_key_calls_the_end_asked_off() {
     assert!(!rig.view.sidebar.focused);
     rig.hold(ctrl_shift());
     rig.key(&key('Q'));
-    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Kill { .. })), "asked anew");
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Session(_, Act::Kill))), "asked anew");
 }
 
 #[test]

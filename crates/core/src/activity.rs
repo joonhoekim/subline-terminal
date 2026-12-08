@@ -71,7 +71,7 @@ pub(crate) fn progress_text(p: Progress) -> String {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use subline_terminal_proto::Status;
+    use subline_terminal_proto::{Exit, SessionId, Status};
 
     use super::*;
 
@@ -87,7 +87,7 @@ mod tests {
             bell: false,
             cwd: Some(cwd.to_string_lossy().into_owned()),
             program: program.map(str::to_owned),
-            id,
+            id: SessionId(id),
             status: status.map(|state| Status { state, note: String::new(), since_ms: 0 }),
             notified_ms: 0,
             progress: None,
@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(shown(&SessionInfo { active_ms: 5000, ..quiet.clone() }), None, "writing or quiet is not told apart without a clock");
         assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, ..quiet.clone() }).map(|(a, _)| a), Some(Activity::Waiting), "it rang last");
         assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, program: None, ..quiet.clone() }), None, "the shell rang");
-        assert_eq!(shown(&SessionInfo { ended: Some(Some(0)), ..session(1, &dir, Some("claude"), Some(Activity::Busy)) }), None);
+        assert_eq!(shown(&SessionInfo { ended: Some(Exit { code: Some(0) }), ..session(1, &dir, Some("claude"), Some(Activity::Busy)) }), None);
     }
 
     #[test]

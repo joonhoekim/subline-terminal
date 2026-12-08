@@ -206,7 +206,7 @@ impl View {
                 let name = self.sidebar.browse.as_ref().map_or("", |(name, _)| name.as_str());
                 Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }
             }
-            Line::Ended => Context { words: (t.ended_bar)(pane.ended.flatten()), right: t.dismiss.into(), tone: Tone::Ended, caret: None },
+            Line::Ended => Context { words: (t.ended_bar)(pane.ended.and_then(|exit| exit.code)), right: t.dismiss.into(), tone: Tone::Ended, caret: None },
         }
     }
 

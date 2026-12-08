@@ -109,7 +109,7 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     assert_eq!(copied(&mut rig), None, "not the clipboard");
     press_key(&mut rig, Keysym::Escape);
     rig.view.perform(bindings::Action::OpenScrollback);
-    assert!(rig.requests().iter().any(|r| matches!(r, Request::Peek { offset: 0, .. })));
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::Session(_, Act::Peek { offset: 0, .. }))));
     rig.notice(Notice::Peek { name: name.clone(), screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });
     let all: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| std::fs::read_to_string(f.path()).unwrap()).collect();
     assert!(all.contains(&"$ cargo test\nok\n".to_owned()), "{all:?}");

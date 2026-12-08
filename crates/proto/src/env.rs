@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use crate::SessionId;
+
 /// The settings' `shell` in the environment a client sends, for the daemon to start sessions
 /// with; never in a session's own.
 pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
@@ -31,7 +33,7 @@ pub const RUN_VARS: [&str; 12] = [
 pub const ID_VAR: &str = "SUBLINE_TERMINAL_ID";
 
 /// The session this process runs in, by its environment.
-pub fn own_session() -> Option<u64> {
+pub fn own_session() -> Option<SessionId> {
     std::env::var(ID_VAR).ok()?.parse().ok()
 }
 

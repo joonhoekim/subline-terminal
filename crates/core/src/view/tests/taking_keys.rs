@@ -120,7 +120,7 @@ fn the_list_with_the_keys_takes_them_while_it_shows() {
     rig.requests();
     press_key(&mut rig, Keysym::Down);
     let asked = rig.requests();
-    assert!(asked.iter().any(|r| matches!(r, Request::Peek { name, .. } if name == "other")), "{asked:?}");
+    assert!(asked.iter().any(|r| matches!(r, Request::Session(proto::Target::Name(name), Act::Peek { .. }) if name == "other")), "{asked:?}");
     rig.key(&key('x'));
     assert!(rig.inputs().is_empty(), "typed into its search");
 }
@@ -143,7 +143,7 @@ fn sizing_the_panes_takes_the_keys_and_another_key_ends_it_unheard() {
 #[test]
 fn an_ended_session_takes_no_key_but_enter_and_the_terminals_own() {
     let mut rig = beside_sidebar(&["other"]);
-    rig.notice(Notice::Exited { code: Some(0) });
+    rig.notice(Notice::Exited(Exit { code: Some(0) }));
     rig.requests();
     rig.key(&key('x'));
     assert!(rig.requests().is_empty(), "nothing typed, nothing asked");
@@ -217,7 +217,7 @@ fn of_the_windows_and_the_panes_the_page_then_the_palette_then_the_history_take_
 #[test]
 fn finding_in_an_ended_session_takes_no_key_though_its_line_shows() {
     let mut rig = shown();
-    rig.notice(Notice::Exited { code: Some(0) });
+    rig.notice(Notice::Exited(Exit { code: Some(0) }));
     rig.view.perform(bindings::Action::Find);
     assert!(rig.view.context().is_some_and(|c| c.words.contains('▏')), "the line is the one finding types on");
     rig.key(&key('x'));
@@ -252,7 +252,7 @@ fn what_takes_the_keys_alone_is_what_the_focused_panes_line_is_up_for() {
         (|rig| rig.view.open_settings(), KeysTo::Page, None),
         (|rig| rig.view.open_palette(), KeysTo::Palette, Some(Line::Palette)),
         (|rig| rig.view.open_history(), KeysTo::History, Some(Line::History)),
-        (|rig| rig.notice(Notice::Exited { code: Some(0) }), KeysTo::Ended, Some(Line::Ended)),
+        (|rig| rig.notice(Notice::Exited(Exit { code: Some(0) })), KeysTo::Ended, Some(Line::Ended)),
         (
             |rig| {
                 rig.view.perform(bindings::Action::Find);
@@ -283,7 +283,7 @@ fn of_two_up_the_line_shown_is_the_lines_own_first_and_not_always_what_takes_the
     assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::Hints, Some(Line::Select)));
 
     let mut rig = shown();
-    rig.notice(Notice::Exited { code: Some(0) });
+    rig.notice(Notice::Exited(Exit { code: Some(0) }));
     rig.view.perform(bindings::Action::Find);
     assert_eq!((rig.view.keys_to(), rig.view.line()), (KeysTo::Ended, Some(Line::Find)));
 

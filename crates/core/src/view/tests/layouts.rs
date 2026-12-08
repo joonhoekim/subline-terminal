@@ -16,7 +16,7 @@ fn three_panes_handed_on_come_back_as_they_were() {
     let mut back = Rig::new(start);
     back.view.set_size((800, 400));
     assert_eq!(attach_asked(&back.requests()), None, "not before the list comes");
-    back.window(Notice::Sessions(["a", "b", "--c"].iter().enumerate().map(|(i, n)| proto::SessionInfo { id: i as u64, ..info(n) }).collect()));
+    back.window(Notice::Sessions(["a", "b", "--c"].iter().enumerate().map(|(i, n)| proto::SessionInfo { id: SessionId(i as u64), ..info(n) }).collect()));
     let names: Vec<String> = back.view.panes.tree.panes().iter().map(|p| back.view.panes.all[p].name.clone()).collect();
     assert_eq!(names, ["a", "b", "--c"]);
     assert_eq!(back.view.panes.tree.panes().iter().position(|p| *p == back.view.panes.focus), Some(focus));
@@ -27,12 +27,12 @@ fn three_panes_handed_on_come_back_as_they_were() {
     // Of those gone, the panes left out; none left: the session used last, as `pick`.
     let mut gone = Rig::new(start_of(&words));
     gone.view.set_size((800, 400));
-    gone.window(Notice::Sessions(vec![proto::SessionInfo { id: 1, ..info("b") }, proto::SessionInfo { id: 5, ..info("x") }]));
+    gone.window(Notice::Sessions(vec![proto::SessionInfo { id: SessionId(1), ..info("b") }, proto::SessionInfo { id: SessionId(5), ..info("x") }]));
     assert_eq!(gone.view.panes.all.len(), 1);
     assert_eq!(attach_asked(&gone.requests()).as_deref(), Some("b"));
     let mut none = Rig::new(start_of(&words));
     none.view.set_size((800, 400));
-    none.window(Notice::Sessions(vec![proto::SessionInfo { id: 5, ..info("x") }]));
+    none.window(Notice::Sessions(vec![proto::SessionInfo { id: SessionId(5), ..info("x") }]));
     assert_eq!(attach_asked(&none.requests()).as_deref(), Some("x"));
 }
 

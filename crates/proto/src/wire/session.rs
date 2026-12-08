@@ -1,9 +1,43 @@
-//! A session as the list tells it.
+//! A session as the list tells it, and the numbers the daemon and its clients tell things by.
+
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
-use super::Request;
+use super::{Act, Notice, Request};
+
+/// A session's number, which it keeps under any name, through a respawn and a hot restart
+/// (`$SUBLINE_TERMINAL_ID` in its programs' environment).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SessionId(pub u64);
+
+impl fmt::Display for SessionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::str::FromStr for SessionId {
+    type Err = std::num::ParseIntError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        s.parse().map(Self)
+    }
+}
+
+/// The number a window is asked with to show a session beside another
+/// ([`Notice::ShowBeside`]), and answers with ([`Request::Shown`]): each greater than the one
+/// before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Ticket(pub u64);
+
+/// How a session's program ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Exit {
+    /// Its exit code; none when it gave none (it was killed, or what held it was lost).
+    pub code: Option<i32>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionInfo {
@@ -11,8 +45,8 @@ pub struct SessionInfo {
     pub title: String,
     /// Windows showing it now.
     pub attached: u32,
-    /// Its program ended, with this code if it exited rather than was killed.
-    pub ended: Option<Option<i32>>,
+    /// How its program ended, once it has.
+    pub ended: Option<Exit>,
     /// Milliseconds since the Unix epoch of the last output.
     pub active_ms: u64,
     /// Milliseconds since the Unix epoch it was last attached, typed into or given the keys.
@@ -24,20 +58,19 @@ pub struct SessionInfo {
     /// The folder its shell is in, and the program in front of the shell while one runs.
     pub cwd: Option<String>,
     pub program: Option<String>,
-    /// The daemon's number for it, which a rename leaves (`$SUBLINE_TERMINAL_ID` in it).
-    pub id: u64,
-    /// What its program last said it is doing ([`Request::SetStatus`]).
+    pub id: SessionId,
+    /// What its program last said it is doing ([`Act::SetStatus`]).
     pub status: Option<Status>,
     /// Milliseconds since the Unix epoch it last rang or asked for a notification, shown or not
     /// (0: not since the daemon started).
     pub notified_ms: u64,
     /// How far its program says it has come (OSC 9;4), while it says.
     pub progress: Option<Progress>,
-    /// The session (its id) whose program asked for it to be shown beside it
-    /// ([`Request::ShowBeside`]), while that one is in the list.
-    pub beside: Option<u64>,
+    /// The session whose program asked for it to be shown beside it ([`Act::ShowBeside`]),
+    /// while that one is in the list.
+    pub beside: Option<SessionId>,
     /// The last lines of what it shows, up to [`TAIL_LINES`] with anything on them: as its
-    /// program said them ([`Request::Say`]), else the end of the newest command's output, else
+    /// program said them ([`Act::Say`]), else the end of the newest command's output, else
     /// of its screen.
     pub tail: Vec<String>,
 }

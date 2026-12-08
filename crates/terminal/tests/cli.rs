@@ -9,7 +9,7 @@ use std::{
 };
 
 #[cfg(unix)]
-use subline_terminal_proto::Request;
+use subline_terminal_proto::{Act, Request};
 #[cfg(unix)]
 use subline_terminal_testkit::{bash, has_bash, poll, reinstall};
 use subline_terminal_testkit::{daemon::Daemon, output, wait};
@@ -133,7 +133,7 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     });
     let mut direct = daemon.client();
     let mut rename = |from: &str, to: &str| {
-        direct.send(Request::Rename { from: from.into(), to: to.into() });
+        direct.send(Request::named(from, Act::Rename { to: to.into(), numbered: false }));
         // Answered after the rename on the same connection: the daemon has it.
         direct.sessions();
     };
@@ -208,7 +208,7 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     let by_name = output(daemon.cli(&["self"]).env("SUBLINE_TERMINAL_SESSION", "a"));
     assert!(String::from_utf8_lossy(&by_name.stdout).contains(&format!("\"id\":{ida}")), "a session older than its number, by its name");
     assert!(daemon.run(&["self"]).unwrap_err().contains("not in a subline-terminal session"));
-    assert!(as_session("999", &["status", "idle"]).unwrap_err().contains("no running session 999"));
+    assert!(as_session("999", &["status", "idle"]).unwrap_err().contains("no session numbered 999"));
     assert!(as_session(&ida, &["status", "sleepy"]).unwrap_err().contains("not a state"));
 
     // Claude Code's hooks: the other sessions at work into the prompt's context, its own status told.
@@ -741,4 +741,42 @@ fn what_tmux_is_given_to_load_goes_to_the_clipboard_of_the_window_showing_the_se
     }
     let copied = window.until("the clipboard", |n| if let Notice::Clipboard(text) = n { Some(text.clone()) } else { None });
     assert_eq!(copied, "copied 한글", "the one with -w alone");
+}
+
+/// A daemon from before the first published protocol has no message a client could ask it to
+/// hot restart with: the commands say so and how to end it, and send it nothing but a hello.
+#[test]
+fn a_daemon_from_before_the_first_published_protocol_is_named_with_how_to_end_it() {
+    use subline_terminal_proto::{self as proto, Notice, Request, compat::BASELINE};
+
+    let dir = subline_terminal_testkit::Scratch::new("cli-unpublished");
+    let socket = dir.join("sock");
+    let listener = proto::Listener::bind(&socket).unwrap();
+    let (asked, was_asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
+                let hello = matches!(request, Request::Hello { .. });
+                asked.send(request).unwrap();
+                if hello {
+                    proto::write(&mut stream, &Notice::Hello { version: BASELINE - 1, build: "old".into() }).unwrap();
+                }
+            }
+        }
+    });
+    for args in [&["ls"][..], &["ls", "--json"], &["new", "-d", "s"], &["kill", "s"], &["upgrade"]] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
+        command.args(args).env("SUBLINE_TERMINAL_SOCKET", &socket).env("SUBLINE_TERMINALD", daemon_program());
+        let out = output(&mut command);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {said}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        let before = BASELINE - 1;
+        assert!(said.contains(&format!("speaks protocol {before}, from before the first published one ({BASELINE})")), "{args:?}: {said}");
+        assert!(said.contains("its sessions end with it), then run this again"), "{args:?}: {said}");
+        #[cfg(unix)]
+        assert!(said.contains(&format!("(kill {}; ", std::process::id())), "{args:?}: {said}");
+    }
+    let asked: Vec<Request> = was_asked.try_iter().collect();
+    assert!(!asked.is_empty() && asked.iter().all(|r| matches!(r, Request::Hello { .. })), "{asked:?}");
 }

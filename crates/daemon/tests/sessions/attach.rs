@@ -1,7 +1,7 @@
 //! Windows on a session: one comes to what another left, and the one that used it last owns it,
 //! with its size, the keys and the clipboard.
 
-use subline_terminal_proto::{Act, Notice, Request, Size};
+use subline_terminal_proto::{Act, Notice, Request, SessionId, Size};
 use subline_terminal_testkit::poll;
 
 use super::helpers::*;
@@ -10,7 +10,7 @@ use super::helpers::*;
 fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     let daemon = start("outlive");
     let mut a = daemon.client();
-    a.send(Request::New { name: Some("work".into()), size: SIZE, cwd: None });
+    a.send(Request::New { name: Some("work".into()), size: SIZE, cwd: None, command: Vec::new() });
     a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "work").then_some(()));
     a.send(Request::Input(line("echo hello-$((6*7))", "echo hello-4^2")));
     a.until_text("hello-42");
@@ -86,7 +86,7 @@ fn the_window_that_used_a_session_last_has_its_size() {
 fn a_window_sees_the_size_another_gave_its_session_though_the_program_draws_nothing() {
     let daemon = start("resized");
     let mut owner = daemon.client();
-    owner.send(Request::Run { name: Some("s".into()), size: SIZE, cwd: None, command: vec!["sleep".into(), "30".into()] });
+    owner.send(Request::New { name: Some("s".into()), size: SIZE, cwd: None, command: vec!["sleep".into(), "30".into()] });
     owner.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     let mut other = daemon.client();
     other.send(Request::Attach { name: "s".into(), size: SIZE });
@@ -137,10 +137,10 @@ fn text_for_the_clipboard_goes_to_the_window_that_owns_the_session() {
     owner.send(Request::Input(line("echo typed", "echo typed")));
     let id = info_of(&owner.sessions(), "lead").id;
     let mut cli = daemon.client();
-    cli.send(Request::OfSession { id, act: Act::Clipboard("copied 한글".into()) });
+    cli.send(Request::numbered(id, Act::Clipboard("copied 한글".into())));
     owner.until("the clipboard", |n| matches!(n, Notice::Clipboard(t) if t == "copied 한글").then_some(()));
     other.sessions();
     assert!(!other.notices.iter().any(|n| matches!(n, Notice::Clipboard(_))), "the owner's alone");
-    cli.send(Request::OfSession { id: 999, act: Act::Clipboard(String::new()) });
+    cli.send(Request::numbered(SessionId(999), Act::Clipboard(String::new())));
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session numbered 999").then_some(()));
 }

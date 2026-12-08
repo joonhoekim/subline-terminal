@@ -4,7 +4,7 @@
 
 use std::{collections::VecDeque, time::Instant};
 
-use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
+use subline_terminal_proto::{self as proto, Exit, Notice, Request, Screen, Size};
 
 use super::{Shared, conn::Conn, select, split::Placement};
 use crate::{find, links, picture, rect::Rect, scroll, selection};
@@ -110,8 +110,8 @@ pub(super) struct Pane {
     pub(super) find: Option<find::Find>,
     /// The commands typed in the session, over its right side, while they are shown.
     pub(super) command_history: Option<CommandHistory>,
-    /// The session shown ended, with this code: its last screen stays under a bar.
-    pub(super) ended: Option<Option<i32>>,
+    /// How the session shown ended, once it has: its last screen stays under a bar.
+    pub(super) ended: Option<Exit>,
     /// The session went from the list by another's doing before it told the pane it ended:
     /// once it does, the pane goes on as when it is cleared away.
     pub(super) gone: bool,

@@ -1,15 +1,16 @@
-//! A client's requests, each handed to what does it: about the session the client shows
-//! (`attached`), about a session it names (`named`), about the daemon and all of them (`list`).
+//! A client's requests, each handed to what does it: about the daemon and all its sessions
+//! (`list`), about the session the client shows (`attached`), about a session whether it shows
+//! it or not (`session`).
 
 mod attached;
 mod list;
-mod named;
+mod session;
 
 use subline_terminal_proto::{Notice, Request};
 
 use super::{Daemon, Feed};
 use crate::{
-    ids::{ClientId, SessionId, Ticket},
+    ids::{ClientId, SessionId},
     session::Session,
 };
 
@@ -17,64 +18,43 @@ impl Daemon {
     pub(crate) fn handle(&mut self, client: ClientId, request: Request) {
         match request {
             Request::Hello { .. } => self.hello(client),
+            Request::HotRestart { program } => self.upgrade_to(client, program),
+
+            Request::Environment(vars) => self.environment(client, &vars),
             Request::List => self.reply(client, Notice::Sessions(self.list())),
             Request::Subscribe => self.subscribe(client),
-            Request::Environment(vars) => self.environment(client, &vars),
             Request::RedrawPrompts => self.redraw_prompts(client),
             Request::KeepLayouts(batch) => self.keep_layouts(batch),
             Request::TakeLayouts => self.take_layouts(client),
-            Request::Upgrade { program } => self.upgrade_to(client, program),
+            Request::Shown { ticket, result } => self.shown(client, ticket, result),
 
-            Request::New { name, size, cwd } => {
-                let name = self.free_name(name.as_deref());
-                self.start(client, name, size, cwd, None, Feed::Screens);
-            }
-            Request::Run { name, size, cwd, command } => self.run(client, name, size, cwd, command),
+            Request::New { name, size, cwd, command } => self.new_session(client, name, size, cwd, command),
             Request::Attach { name, size } => match self.by_name(&name) {
                 Some(id) => self.attach(client, id, size, Feed::Screens),
                 None => self.no_session(client, &name),
             },
             Request::AttachBytes { name, size, cwd } => self.attach_bytes(client, name, size, cwd),
-            Request::Send { name, bytes } => self.send(client, &name, bytes),
-            Request::Kill { name } => match self.by_name(&name) {
-                Some(id) => {
-                    self.kill(id);
-                    self.list_changed();
-                }
-                None => self.no_session(client, &name),
-            },
-            Request::Rename { from, to } => self.rename_named(client, &from, &to),
-            Request::HistoryOf { name } => self.history_of(client, &name),
-            Request::CommandOutputOf { name, below } => self.command_output_of(client, &name, below),
-            Request::Peek { name, offset, rows } => self.peek(client, name, offset, rows.max(1) as usize),
-            // Asked by the session's number (`OfSession`) since: no client asks by its name.
-            Request::Respawn { .. } => self.reply(client, Notice::Error("a session is respawned by its number".into())),
-            Request::SetStatus { id, status } => self.set_status(client, SessionId(id), status),
-            Request::Say { id, lines } => self.say(client, SessionId(id), lines),
-            Request::Move { id, before } => self.move_in_list(client, SessionId(id), before.map(SessionId)),
-            Request::OfSession { id, act } => self.of_session(client, SessionId(id), act),
-            Request::ShowBeside { of, name, focus } => self.show_beside(client, SessionId(of), &name, focus),
-            Request::Shown { ticket, result } => self.shown(client, Ticket(ticket), result),
-
+            Request::Detach => self.detach(client),
             Request::Input(bytes) => self.input(client, bytes),
             Request::Resize(size) => self.resized(client, size),
             Request::Scroll { offset, above } => self.scroll(client, offset, above as usize),
             Request::Unwrap(on) => self.unwrap(client, on),
-            Request::Detach => self.detach(client),
             Request::Focus(focused) => self.focus(client, focused),
+            Request::Colors(colors) => self.colors(client, colors),
             Request::Find { query } => self.find(client, &query),
-            Request::History => self.history(client),
             Request::Prompts => self.prompts(client),
-            Request::TextRows { top, bottom } => self.text_rows(client, top, bottom),
+            Request::History => self.history(client),
             Request::CommandOutput { below } => self.command_output(client, below),
+            Request::TextRows { top, bottom } => self.text_rows(client, top, bottom),
             Request::Image { id } => self.image(client, id),
             Request::Cwd => self.cwd(client),
-            Request::Colors(colors) => self.colors(client, colors),
             Request::ClearHistory => {
                 if let Some(id) = self.current(client) {
                     self.clear_history(id);
                 }
             }
+
+            Request::Session(target, act) => self.act(client, target, act),
         }
     }
 
@@ -84,8 +64,8 @@ impl Daemon {
         }
     }
 
-    fn no_session(&self, client: ClientId, name: &str) {
-        self.reply(client, Notice::Error(format!("no session {name}")));
+    fn no_session(&self, client: ClientId, which: impl std::fmt::Display) {
+        self.reply(client, Notice::Error(format!("no session {which}")));
     }
 
     /// The session the client shows.

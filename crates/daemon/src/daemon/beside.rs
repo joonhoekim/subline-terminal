@@ -49,14 +49,12 @@ struct Asked {
 }
 
 impl Daemon {
-    /// Session `name` to be shown beside session `of`, as `by` asks: it is beside `of` from now
+    /// Session `id` to be shown beside session `of`, as `by` asks: it is beside `of` from now
     /// on, and the window chosen is told; with none, `by` is told why at once.
-    pub(super) fn show_beside(&mut self, by: ClientId, of: SessionId, name: &str, focus: bool) {
-        let Some(id) = self.by_name(name) else {
-            return self.reply(by, Notice::Error(format!("no session {name}")));
-        };
+    pub(super) fn show_beside(&mut self, by: ClientId, of: SessionId, id: SessionId, focus: bool) {
+        let Some(name) = self.session(id).map(|s| s.name.clone()) else { return };
         let Some(caller) = self.session(of).map(|s| s.name.clone()) else {
-            return self.reply(by, Notice::Shown { id: id.0, result: Err(format!("no session {of} to show {name} beside")) });
+            return self.reply(by, Notice::Shown { id, result: Err(format!("no session {of} to show {name} beside")) });
         };
         if id != of
             && let Some(s) = self.session_mut(id).filter(|s| s.beside != Some(of))
@@ -65,10 +63,10 @@ impl Daemon {
             self.list_changed();
         }
         let Some(window) = self.beside_window(of) else {
-            return self.reply(by, Notice::Shown { id: id.0, result: Err(format!("no window shows {caller}")) });
+            return self.reply(by, Notice::Shown { id, result: Err(format!("no window shows {caller}")) });
         };
         let ticket = self.waiting.ask(Asked { by, window, id });
-        self.reply(window, Notice::ShowBeside { name: name.to_owned(), focus, ticket: ticket.0 });
+        self.reply(window, Notice::ShowBeside { name, focus, ticket });
     }
 
     /// The one window's pane to show a session beside session `of`: the one that owns `of`
@@ -86,7 +84,7 @@ impl Daemon {
         let Entry::Occupied(asked) = self.waiting.asked.entry(ticket) else { return };
         if asked.get().window == window {
             let asked = asked.remove();
-            self.reply(asked.by, Notice::Shown { id: asked.id.0, result });
+            self.reply(asked.by, Notice::Shown { id: asked.id, result });
         }
     }
 
@@ -97,7 +95,7 @@ impl Daemon {
         for ticket in gone {
             let asked = self.waiting.asked.remove(&ticket).expect("listed above");
             if asked.window == client {
-                self.reply(asked.by, Notice::Shown { id: asked.id.0, result: Err("the window closed before it answered".into()) });
+                self.reply(asked.by, Notice::Shown { id: asked.id, result: Err("the window closed before it answered".into()) });
             }
         }
     }

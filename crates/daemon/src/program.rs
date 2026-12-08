@@ -174,9 +174,9 @@ impl Program {
     }
 
     /// How it ended, as the list tells it: none while it runs.
-    pub(crate) fn ended(&self) -> Option<Option<i32>> {
+    pub(crate) fn ended(&self) -> Option<proto::Exit> {
         match self.life {
-            Life::Ended(code) => Some(code),
+            Life::Ended(code) => Some(proto::Exit { code }),
             _ => None,
         }
     }

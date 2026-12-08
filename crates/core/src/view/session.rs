@@ -103,9 +103,9 @@ impl View {
             }
             // The session shown ended: its last screen stays under a bar until another is
             // chosen or it is cleared away.
-            Notice::Exited { code } => {
+            Notice::Exited(exit) => {
                 let pane = self.panes.all.get_mut(&id).expect("held above");
-                pane.ended = Some(code);
+                pane.ended = Some(exit);
                 if pane.gone {
                     return self.cleared(id);
                 }
@@ -198,7 +198,7 @@ impl View {
         match choice {
             picker::Choice::New(name) => {
                 self.page = None;
-                self.show_session(None, Request::New { name, size, cwd });
+                self.show_session(None, Request::New { name, size, cwd, command: Vec::new() });
             }
             // The list over the session shown, its own chosen: back to it as it was.
             picker::Choice::Attach(name) if current.as_ref() == Some(&name) => self.page = None,
@@ -229,7 +229,7 @@ impl View {
                     self.kill(name);
                 }
             }
-            picker::Choice::Rename { from, to } => self.conns.window.send(&Request::Rename { from, to }),
+            picker::Choice::Rename { from, to } => self.conns.window.send(&Request::named(from, Act::Rename { to, numbered: false })),
             picker::Choice::Reload => self.reload(),
             picker::Choice::Prompt => {
                 self.reload();

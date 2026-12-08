@@ -12,7 +12,8 @@ pub fn write<T: Serialize>(out: &mut impl Write, message: &T) -> io::Result<()> 
     out.write_all(&frame)
 }
 
-/// The next message, or `None` when the other side has gone.
+/// The next message, or `None` when the other side has gone; `InvalidData` when what came is
+/// not a `T`.
 pub fn read<T: DeserializeOwned>(input: &mut impl Read) -> io::Result<Option<T>> {
     let mut len = [0u8; 4];
     match input.read_exact(&mut len) {
@@ -22,9 +23,9 @@ pub fn read<T: DeserializeOwned>(input: &mut impl Read) -> io::Result<Option<T>>
     }
     let len = u32::from_le_bytes(len) as usize;
     if len > 64 << 20 {
-        return Err(io::Error::other("message too long"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "message too long"));
     }
     let mut body = vec![0; len];
     input.read_exact(&mut body)?;
-    postcard::from_bytes(&body).map(Some).map_err(io::Error::other)
+    postcard::from_bytes(&body).map(Some).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }

@@ -78,11 +78,11 @@ impl Session {
             bell: self.bell,
             cwd: self.folder().map(|p| p.to_string_lossy().into_owned()),
             program: program.front.name.clone().filter(|_| program.running()),
-            id: self.id.0,
+            id: self.id,
             status: program.status.as_ref().map(|(s, _)| s.clone()),
             notified_ms: self.notified_ms,
             progress: program.progress.filter(|_| program.running()),
-            beside: self.beside.map(|of| of.0),
+            beside: self.beside,
             tail: program.said.as_ref().map_or_else(|| self.tail.clone(), |(lines, _)| lines.clone()),
         }
     }

@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Notice, Request, Screen};
+use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request, Screen};
 use subline_terminal_testkit::{reinstall, wait};
 
 use super::helpers::*;
@@ -17,7 +17,7 @@ use super::helpers::*;
 fn an_upgrade_keeps_the_sessions_running() {
     let daemon = start("upgrade");
     let mut a = daemon.client();
-    a.send(Request::New { name: Some("keep".into()), size: SIZE, cwd: None });
+    a.send(Request::New { name: Some("keep".into()), size: SIZE, cwd: None, command: Vec::new() });
     a.send(Request::Input(b"echo before-$$\n".to_vec()));
     // The output's line, not the command's.
     let pid_line = a.until("the echo", |n| match n {
@@ -25,7 +25,7 @@ fn an_upgrade_keeps_the_sessions_running() {
         _ => None,
     });
     // Asked to become the program it is, it stays; another install of it, it becomes.
-    a.send(Request::Upgrade { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
+    a.send(Request::HotRestart { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
     upgrade(&daemon, &mut a);
 
@@ -37,7 +37,7 @@ fn an_upgrade_keeps_the_sessions_running() {
     b.send(Request::Input(b"echo after-$$\n".to_vec()));
     b.until_text(&pid_line.replace("before", "after"));
     b.send(Request::Input(b"exit 4\n".to_vec()));
-    b.until("the exit", |n| matches!(n, Notice::Exited { code: Some(4) }).then_some(()));
+    b.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(4) })).then_some(()));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
     a.until_text("marked");
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::Upgrade { program });
+    a.send(Request::HotRestart { program });
     std::fs::write(&fifo, "x\n").unwrap();
     assert_eq!(upgrade_over(&mut a), None);
     let mut b = daemon.client();
@@ -85,7 +85,7 @@ fn an_upgrade_that_fails_leaves_the_sessions_as_they_were() {
     ended.until("the exit", |n| matches!(n, Notice::Exited { .. }).then_some(()));
     let mut a = attached(&daemon, "a");
     let mut b = attached(&daemon, "b");
-    a.send(Request::Upgrade { program: daemon.dir.join("nothing-here") });
+    a.send(Request::HotRestart { program: daemon.dir.join("nothing-here") });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("could not become")).then_some(()));
     for (c, word) in [(&mut a, "one"), (&mut b, "two")] {
         c.send(Request::Input(format!("printf 'still-%s\\n' {word}\n").into_bytes()));
@@ -100,17 +100,17 @@ fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut b = daemon.client();
     let command = ["sh".into(), "-c".into(), format!("read x < {}; exit 3", fifo.display())].to_vec();
-    b.send(Request::Run { name: Some("b".into()), size: SIZE, cwd: None, command });
+    b.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None, command });
     b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     let mut go = reader_of(&fifo);
-    a.send(Request::Upgrade { program: to });
+    a.send(Request::HotRestart { program: to });
     // Nothing tells that the daemon has begun to wait for the escape: it does not answer
     // while it waits. It has by now, and waits longer than this.
     std::thread::sleep(Duration::from_millis(60));
     go.write_all(b"x\n").unwrap();
     upgrade_over(&mut a);
     let mut c = daemon.client();
-    wait("its status", || c.sessions().iter().any(|s| s.name == "b" && s.ended == Some(Some(3))).then_some(()));
+    wait("its status", || c.sessions().iter().any(|s| s.name == "b" && s.ended == Some(Exit { code: Some(3) })).then_some(()));
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn each_client_that_asks_for_an_upgrade_that_fails_is_told() {
     let mut a = mid_escape(&daemon);
     let mut b = daemon.client();
     for c in [&mut a, &mut b] {
-        c.send(Request::Upgrade { program: daemon.dir.join("nothing-here") });
+        c.send(Request::HotRestart { program: daemon.dir.join("nothing-here") });
     }
     for c in [&mut a, &mut b] {
         c.until("the refusal", |n| matches!(n, Notice::Error(_)).then_some(()));
@@ -141,7 +141,7 @@ fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
     let daemon = start("upgrade-flood");
     let mut a = attached(&daemon, "calm");
     let mut f = daemon.client();
-    f.send(Request::Run {
+    f.send(Request::New {
         name: Some("flood".into()),
         size: SIZE,
         cwd: None,
@@ -156,7 +156,7 @@ fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
     upgrade(&daemon, &mut a);
     assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
     let mut c = daemon.client();
-    c.send(Request::Kill { name: "flood".into() });
+    c.send(Request::named("flood", Act::Kill));
     assert_eq!(c.sessions().len(), 1);
 }
 
@@ -170,7 +170,7 @@ fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
     // How much of it the reader has written to the PTY, which takes only a part, cannot be
     // asked: it is given this long to write what fits.
     std::thread::sleep(Duration::from_millis(200));
-    a.send(Request::Upgrade { program: to });
+    a.send(Request::HotRestart { program: to });
     wait("all that was typed", || std::fs::metadata(&out).is_ok_and(|m| m.len() == 60000).then_some(()));
     assert!(std::fs::read(&out).unwrap().iter().all(|b| *b == b'q'));
 }
@@ -195,7 +195,7 @@ fn a_session_ended_just_before_an_upgrade_is_ended_all_the_same() {
     let pid_file = daemon.dir.join("pid");
     a.send(Request::Input(format!("bash -c 'trap \"\" HUP; echo $$ > {}; exec sleep 30'\n", pid_file.display()).into_bytes()));
     let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
-    z.send(Request::Kill { name: "x".into() });
+    z.send(Request::named("x", Act::Kill));
     upgrade(&daemon, &mut z);
     let alive = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
     wait("the program to end", || (!alive()).then_some(()));
@@ -215,7 +215,7 @@ fn failed_upgrades_leave_no_fds_behind() {
         return;
     };
     for _ in 0..3 {
-        a.send(Request::Upgrade { program: daemon.dir.join("nothing-here") });
+        a.send(Request::HotRestart { program: daemon.dir.join("nothing-here") });
         a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("could not become")).then_some(()));
     }
     b.send(Request::Input(b"echo go-$((1+1))\n".to_vec()));
@@ -238,7 +238,7 @@ fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
     a.until_text("marked");
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::Upgrade { program });
+    a.send(Request::HotRestart { program });
     std::fs::write(&fifo, "x\n").unwrap();
     assert_eq!(upgrade_over(&mut a), None);
     let mut b = daemon.client();
@@ -301,7 +301,7 @@ fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside(
     let daemon = start_program("layouts-older", &old.join("subline-terminald"));
     let mut a = daemon.client_of_any_version();
     // Requests every protocol has, in the same places.
-    a.send(Request::New { name: Some("kept".into()), size: SIZE, cwd: None });
+    a.send(Request::New { name: Some("kept".into()), size: SIZE, cwd: None, command: Vec::new() });
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     a.send(Request::Input(b"echo from-the-old-$((6*7))\n".to_vec()));
     a.until_text("from-the-old-42");
@@ -322,7 +322,7 @@ fn the_order_sessions_were_moved_to_goes_through_an_upgrade() {
     let _held: Vec<_> = ["a", "b", "c"].iter().map(|name| attached(&daemon, name)).collect();
     let mut c = daemon.client();
     let list = c.sessions();
-    c.send(Request::Move { id: list[2].id, before: Some(list[0].id) });
+    c.send(Request::numbered(list[2].id, Act::Move { before: Some(list[0].id) }));
     assert_eq!(c.sessions()[0].name, "c");
     upgrade(&daemon, &mut c);
     let names: Vec<String> = daemon.client().sessions().into_iter().map(|s| s.name).collect();
@@ -364,14 +364,14 @@ fn what_a_session_is_beside_and_the_tickets_go_over_an_upgrade() {
     b.send(Request::Attach { name: "lead".into(), size: SIZE });
     b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     let mut cli = daemon.client();
-    cli.send(Request::ShowBeside { of: lead, name: "worker".into(), focus: false });
+    cli.send(Request::named("worker", Act::ShowBeside { of: lead, focus: false }));
     let (_, _, after) = told_to_show(&mut b);
-    assert!(after > before, "{after} after {before}");
+    assert!(after > before, "{after:?} after {before:?}");
     // The window come back answers what it was told before: no answer to this one.
     b.send(Request::Shown { ticket: before, result: Err("old".into()) });
     b.send(Request::Shown { ticket: after, result: Ok(()) });
     assert_eq!(shown(&mut cli).1, Ok(()));
-    b.send(Request::Kill { name: "lead".into() });
+    b.send(Request::named("lead", Act::Kill));
     assert_eq!(info_of(&b.sessions(), "worker").beside, None, "the session it was beside gone");
 }
 
@@ -397,7 +397,7 @@ fn a_daemon_handed_a_state_it_cannot_read_starts_clean_and_ends_the_programs() {
     let real = env!("CARGO_BIN_EXE_subline-terminald");
     std::fs::write(&script, format!("#!/bin/sh\nexec '{real}' --resume 9 \"$3\" 9<'{}'\n", empty.display())).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    a.send(Request::Upgrade { program: script });
+    a.send(Request::HotRestart { program: script });
     wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
         Ok(None) => Some(()),
         Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),

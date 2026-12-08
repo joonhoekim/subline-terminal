@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size, env::SessionEnv};
+use subline_terminal_proto::{self as proto, Act, Notice, Request, Screen, SessionId, Size, Ticket, env::SessionEnv};
 
 use crate::{
     bindings, color_themes, config, context_menu, find,
@@ -225,7 +225,7 @@ pub struct View {
     exe: (std::path::PathBuf, String),
     /// The sessions this window asked the daemon to end, by id: their going from the list is
     /// not another's doing.
-    ending: Vec<u64>,
+    ending: Vec<SessionId>,
     /// The sessions of this window's panes that went from the list by another's doing, and
     /// where in it each was: the nearest to there is what its pane shows next.
     went: Vec<(String, usize)>,

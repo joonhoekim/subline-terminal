@@ -1,5 +1,7 @@
 //! A session moved among the running ones: by a key, or dragged in the sidebar.
 
+use subline_terminal_proto::SessionId;
+
 use super::*;
 
 /// A session dragged in the sidebar: its name, the place among the running ones it would take,
@@ -13,7 +15,7 @@ pub(super) struct Moving {
 impl Picker {
     /// What moves the running session `name` to be the `to`th of them: its id and the id of the
     /// one it then comes before, none when it is the last. None when it is there already.
-    fn placed(&self, name: &str, to: usize) -> Option<(u64, Option<u64>)> {
+    fn placed(&self, name: &str, to: usize) -> Option<(SessionId, Option<SessionId>)> {
         let mut running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
         let at = running.iter().position(|s| s.name == name)?;
         let to = to.min(running.len() - 1);
@@ -27,7 +29,7 @@ impl Picker {
 
     /// The list in the order the daemon is asked for, until it tells it; the one chosen stays
     /// chosen.
-    fn place(&mut self, (id, before): (u64, Option<u64>)) {
+    fn place(&mut self, (id, before): (SessionId, Option<SessionId>)) {
         let chosen = self.chosen_name();
         let Some(from) = self.sessions.iter().position(|s| s.id == id) else { return };
         let session = self.sessions.remove(from);
@@ -41,7 +43,7 @@ impl Picker {
     /// The running session `name` moved `by` places down the running ones (less than 0: up),
     /// while nothing is searched for: what to ask the daemon, the list already so. None past
     /// either end.
-    pub(crate) fn move_by(&mut self, name: &str, by: isize) -> Option<(u64, Option<u64>)> {
+    pub(crate) fn move_by(&mut self, name: &str, by: isize) -> Option<(SessionId, Option<SessionId>)> {
         if !self.query.is_empty() {
             return None;
         }
@@ -78,7 +80,7 @@ impl Picker {
 
     /// The one dragged let go: what to ask the daemon, the list already so. None when it is
     /// where it was.
-    pub(crate) fn move_done(&mut self) -> Option<(u64, Option<u64>)> {
+    pub(crate) fn move_done(&mut self) -> Option<(SessionId, Option<SessionId>)> {
         let m = self.moving.take()?;
         let moved = self.placed(&m.name, m.to)?;
         self.place(moved);

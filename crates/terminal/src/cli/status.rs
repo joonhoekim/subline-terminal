@@ -12,7 +12,7 @@ use subline_terminal_core::{
     activity::{activity, at_work},
     worktree::{Tree, real, tree},
 };
-use subline_terminal_proto::{self as proto, Activity, Notice, ProgressKind, Request, SessionInfo};
+use subline_terminal_proto::{self as proto, Act, Activity, Exit, Notice, ProgressKind, Request, SessionId, SessionInfo};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -52,7 +52,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "title": s.title,
         "state": state,
         "windows": s.attached,
-        "exit_code": s.ended.flatten(),
+        "exit_code": s.ended.and_then(|exit| exit.code),
         "cwd": s.cwd,
         "program": s.program,
         "tree": tree.as_ref().map(|t| t.root.to_string_lossy().into_owned()),
@@ -94,7 +94,11 @@ pub(super) fn all() -> Result<Vec<SessionInfo>> {
 }
 
 pub fn list_json() -> Result<()> {
-    let list: Vec<Value> = all()?.iter().map(to_json).collect();
+    let listed = match super::connect_to_running()? {
+        Some(mut daemon) => sessions(&mut daemon)?,
+        None => Vec::new(),
+    };
+    let list: Vec<Value> = listed.iter().map(to_json).collect();
     println!("{}", Value::Array(list));
     Ok(())
 }
@@ -221,7 +225,7 @@ pub fn wait(words: &[&str]) -> Result<i32> {
             Ok(Some(list)) => match list.into_iter().find(|s| s.name == name) {
                 Some(s) => known = Some(s),
                 None if known.is_none() => return Err(format!("no session {name}").into()),
-                None => known = known.map(|s| SessionInfo { ended: Some(None), ..s }),
+                None => known = known.map(|s| SessionInfo { ended: Some(Exit { code: None }), ..s }),
             },
             Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("no daemon".into()),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -241,14 +245,14 @@ pub fn wait(words: &[&str]) -> Result<i32> {
 
 /// The session this process runs in: by its number, else (a session made before there were
 /// numbers in it) by the name it was made with.
-pub(super) fn own_in(list: &[SessionInfo]) -> Option<u64> {
+pub(super) fn own_in(list: &[SessionInfo]) -> Option<SessionId> {
     proto::env::own_session().or_else(|| {
         let name = std::env::var("SUBLINE_TERMINAL_SESSION").ok()?;
         list.iter().find(|s| s.name == name).map(|s| s.id)
     })
 }
 
-fn own_id(list: &[SessionInfo]) -> Result<u64> {
+fn own_id(list: &[SessionInfo]) -> Result<SessionId> {
     own_in(list).ok_or_else(|| format!("not in a subline-terminal session (no ${})", proto::env::ID_VAR).into())
 }
 
@@ -260,9 +264,9 @@ pub fn own() -> Result<()> {
     Ok(())
 }
 
-fn set_status(id: u64, status: Option<(Activity, String)>) -> Result<()> {
+fn set_status(id: SessionId, status: Option<(Activity, String)>) -> Result<()> {
     let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::SetStatus { id, status })?;
+    proto::write(&mut daemon, &Request::numbered(id, Act::SetStatus(status)))?;
     sessions(&mut daemon).map(drop)
 }
 
@@ -328,9 +332,9 @@ pub fn last_lines(text: &str) -> Vec<String> {
 }
 
 /// The last lines session `id` has to show are `text`'s; with none, its screen's again.
-pub(super) fn set_said(id: u64, text: &str) -> Result<()> {
+pub(super) fn set_said(id: SessionId, text: &str) -> Result<()> {
     let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::Say { id, lines: last_lines(text) })?;
+    proto::write(&mut daemon, &Request::numbered(id, Act::Say(last_lines(text))))?;
     sessions(&mut daemon).map(drop)
 }
 
@@ -343,12 +347,12 @@ pub fn say(words: &[&str]) -> Result<()> {
 type Peers<'a> = (Vec<&'a SessionInfo>, Vec<(&'a SessionInfo, Tree)>);
 
 /// The other sessions at work in `here`'s working tree, and in the repository's other trees.
-pub fn peers<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path) -> Peers<'a> {
+pub fn peers<'a>(list: &'a [SessionInfo], me: Option<SessionId>, here: &Path) -> Peers<'a> {
     chosen(list, me, here, None)
 }
 
 /// With `only_active` (now), those not resting.
-fn chosen<'a>(list: &'a [SessionInfo], me: Option<u64>, here: &Path, only_active: Option<u64>) -> Peers<'a> {
+fn chosen<'a>(list: &'a [SessionInfo], me: Option<SessionId>, here: &Path, only_active: Option<u64>) -> Peers<'a> {
     let Some(mine) = tree(here) else { return Default::default() };
     let active = |s: &SessionInfo| only_active.is_none_or(|now| activity(s, now).is_some_and(|(a, _)| a != Activity::Idle));
     let (mut same, mut other) = (Vec::new(), Vec::new());
@@ -392,7 +396,7 @@ fn line(s: &SessionInfo, now: u64) -> String {
 
 /// What `peers` prints: nothing when there are none.
 #[cfg(test)]
-pub fn peers_text(list: &[SessionInfo], me: Option<u64>, here: &Path, now: u64) -> String {
+pub fn peers_text(list: &[SessionInfo], me: Option<SessionId>, here: &Path, now: u64) -> String {
     text_of(peers(list, me, here), here, now)
 }
 
@@ -534,7 +538,7 @@ mod tests {
             bell: false,
             cwd: Some(cwd.to_string_lossy().into_owned()),
             program: program.map(str::to_owned),
-            id,
+            id: SessionId(id),
             status: status.map(|state| Status { state, note: String::new(), since_ms: 0 }),
             notified_ms: 0,
             progress: None,
@@ -554,15 +558,15 @@ mod tests {
             session(4, &dir.join("main"), Some("vim"), None),
             session(5, &dir.join("wt"), Some("claude"), None),
             session(6, &dir, Some("claude"), None),
-            SessionInfo { ended: Some(Some(0)), ..session(7, &dir.join("main"), None, None) },
+            SessionInfo { ended: Some(Exit { code: Some(0) }), ..session(7, &dir.join("main"), None, None) },
         ];
-        let (same, other) = peers(&list, Some(1), &dir.join("main/src"));
-        assert_eq!(same.iter().map(|s| s.id).collect::<Vec<_>>(), [2, 3], "one that told, one known by name; not vim, not me, not an ended one");
-        assert_eq!(other.iter().map(|(s, _)| s.id).collect::<Vec<_>>(), [5]);
-        let text = peers_text(&list, Some(1), &dir.join("main"), 90_000);
+        let (same, other) = peers(&list, Some(SessionId(1)), &dir.join("main/src"));
+        assert_eq!(same.iter().map(|s| s.id.0).collect::<Vec<_>>(), [2, 3], "one that told, one known by name; not vim, not me, not an ended one");
+        assert_eq!(other.iter().map(|(s, _)| s.id.0).collect::<Vec<_>>(), [5]);
+        let text = peers_text(&list, Some(SessionId(1)), &dir.join("main"), 90_000);
         assert!(text.contains("s2 [id 2] node, idle for 1m"), "{text}");
         assert!(text.contains(&format!("s5 [id 5] claude, idle by its output, last 1m ago in {}", dir.join("wt").display())), "{text}");
-        assert_eq!(peers_text(&list, Some(1), &dir, 0), "", "outside a tree, none");
+        assert_eq!(peers_text(&list, Some(SessionId(1)), &dir, 0), "", "outside a tree, none");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

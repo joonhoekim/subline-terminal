@@ -165,7 +165,7 @@ impl View {
         let overlaid = self.page.is_some();
         let pane = self.panes.all.get_mut(&id).expect("inserted above");
         let request = match shows {
-            Shows::New(cwd) => Request::New { name: None, size, cwd },
+            Shows::New(cwd) => Request::New { name: None, size, cwd, command: Vec::new() },
             Shows::Attach(name) => {
                 pane.name.clone_from(&name);
                 Request::Attach { name, size }
@@ -199,7 +199,7 @@ impl View {
     /// the mode puts one from `from`, taking the keys only when `focus`; shown already, the keys
     /// go there when `focus`. Either way a pane zoomed shows the others again. Answered on
     /// `from`'s connection with `ticket`, with why not.
-    pub(super) fn show_beside(&mut self, from: PaneId, name: String, focus: bool, ticket: u64) {
+    pub(super) fn show_beside(&mut self, from: PaneId, name: String, focus: bool, ticket: Ticket) {
         let result = match self.pane_showing(&name) {
             Some(id) => {
                 if focus {
@@ -407,7 +407,7 @@ impl View {
     /// The list came anew: the panes whose sessions went from it by another's doing are as
     /// cleared away; a lone one whose session has not told it ended yet waits for it to.
     pub(super) fn sessions_went(&mut self, sessions: &[proto::SessionInfo]) {
-        let gone: Vec<u64> = self.sidebar.list.sessions.iter().map(|s| s.id).filter(|id| !sessions.iter().any(|s| s.id == *id)).collect();
+        let gone: Vec<SessionId> = self.sidebar.list.sessions.iter().map(|s| s.id).filter(|id| !sessions.iter().any(|s| s.id == *id)).collect();
         let away: Vec<PaneId> =
             self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
         self.ending.retain(|id| !gone.contains(id));
@@ -439,7 +439,7 @@ impl View {
         if let Some(s) = self.sidebar.list.sessions.iter().find(|s| s.name == name) {
             self.ending.push(s.id);
         }
-        self.conns.window.send(&Request::Kill { name });
+        self.conns.window.send(&Request::named(name, Act::Kill));
     }
 
     /// What `subline-terminal` is given to show session `name` in a window of its own.

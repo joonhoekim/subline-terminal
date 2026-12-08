@@ -1,6 +1,8 @@
 //! The commands typed at a shell's marked prompts: their history, their output, and the end of
 //! one that ran long.
 
+#[cfg(unix)]
+use subline_terminal_proto::Act;
 use subline_terminal_proto::{Notice, Request};
 use subline_terminal_testkit::wait;
 
@@ -15,7 +17,7 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
     let daemon = start("ended");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
-    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
+    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None, command: Vec::new() });
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     a.send(Request::Input(b"true\nsleep 1.5; false\n".to_vec()));
     let (command, status, ms) = a.until("the end of the long one", |n| match n {
@@ -28,7 +30,7 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
     a.send(Request::Detach);
     let mut b = daemon.client();
     b.send(Request::Subscribe);
-    b.send(Request::Send { name: "b".into(), bytes: b"sleep 1.4\n".to_vec() });
+    b.send(Request::named("b", Act::Send(b"sleep 1.4\n".to_vec())));
     b.until("told elsewhere", |n| matches!(n, Notice::CommandEnded { command, .. } if command == "sleep 1.4").then_some(()));
 }
 
@@ -41,15 +43,15 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     let daemon = start("history-of");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
-    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None });
+    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None, command: Vec::new() });
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     a.send(Request::Detach);
     // Answered after the detach on the same connection: the daemon has it.
     a.sessions();
     let mut b = daemon.client();
-    b.send(Request::Send { name: "b".into(), bytes: b"echo one; echo two\ntrue\nfalse\n".to_vec() });
+    b.send(Request::named("b", Act::Send(b"echo one; echo two\ntrue\nfalse\n".to_vec())));
     let history = wait("three commands done", || {
-        b.send(Request::HistoryOf { name: "b".into() });
+        b.send(Request::named("b", Act::History));
         let h = b.until("the history", |n| match n {
             Notice::History(h) => Some(h.clone()),
             _ => None,
@@ -59,7 +61,7 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     let ended: Vec<_> = history.iter().map(|c| (c.text.as_str(), c.status)).collect();
     assert_eq!(ended, [("false", Some(1)), ("true", Some(0)), ("echo one; echo two", Some(0))], "the newest first");
     let mut output = |below| {
-        b.send(Request::CommandOutputOf { name: "b".into(), below });
+        b.send(Request::named("b", Act::CommandOutput { below }));
         b.until("the output", |n| match n {
             Notice::CommandOutput(t) => Some(t.clone()),
             _ => None,
@@ -68,7 +70,7 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     assert_eq!(output(history[2].line), "one\ntwo");
     assert_eq!(output(history[1].line), "", "true's own");
     assert!(!daemon.client().sessions().iter().any(|s| s.attached > 0), "reading attaches nothing");
-    b.send(Request::HistoryOf { name: "nothing".into() });
+    b.send(Request::named("nothing", Act::History));
     b.until("no session", |n| matches!(n, Notice::Error(e) if e.contains("nothing")).then_some(()));
 }
 

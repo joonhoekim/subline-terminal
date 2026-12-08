@@ -155,7 +155,7 @@ impl Daemon {
         let Some(s) = self.session_mut(id) else { return };
         s.program.exited(code);
         dirty.insert(id);
-        self.tell_attached(id, Notice::Exited { code });
+        self.tell_attached(id, Notice::Exited(proto::Exit { code }));
         self.list_changed();
     }
 

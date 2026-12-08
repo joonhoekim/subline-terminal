@@ -151,7 +151,7 @@ mod unix {
                         finish(0, None);
                     }
                 }
-                Ok(Some(Notice::Exited { code })) => finish(code.unwrap_or(0), None),
+                Ok(Some(Notice::Exited(exit))) => finish(exit.code.unwrap_or(0), None),
                 Ok(Some(Notice::Attached { name: renamed })) => name = renamed,
                 Ok(Some(Notice::Error(e))) => finish(1, Some(e)),
                 Ok(Some(_)) => {}

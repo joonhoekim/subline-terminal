@@ -1,17 +1,8 @@
 //! The numbers the daemon tells things apart by, each a type of its own so that one is not
-//! taken for another. The protocol and the state an upgrade hands over carry them as `u64`.
+//! taken for another. Those a client is told are the protocol's; the state an upgrade hands
+//! over carries them as `u64`.
 
-use std::fmt;
-
-/// A session's number, which it keeps under any name, through a respawn and an upgrade.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct SessionId(pub(crate) u64);
-
-impl fmt::Display for SessionId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
+pub(crate) use subline_terminal_proto::{SessionId, Ticket};
 
 /// A connection's number, in the order they were accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -29,7 +20,3 @@ impl Source {
         Self(session.0)
     }
 }
-
-/// The number a window is asked with to show a session beside another, and answers with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Ticket(pub(crate) u64);

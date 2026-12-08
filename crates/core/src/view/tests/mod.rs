@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen, env::SessionEnv};
+use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Exit, Modes, Notice, Request, Screen, env::SessionEnv};
 
 use super::{context::Line, *};
 use crate::tui::Canvas;
@@ -226,7 +226,7 @@ fn info(name: &str) -> proto::SessionInfo {
         bell: false,
         cwd: None,
         program: None,
-        id: 0,
+        id: SessionId(0),
         status: None,
         notified_ms: 0,
         progress: None,
@@ -256,7 +256,10 @@ fn press_key(rig: &mut Rig, sym: Keysym) {
 }
 
 fn moves(requests: &[Request]) -> Vec<(u64, Option<u64>)> {
-    requests.iter().filter_map(|r| if let Request::Move { id, before } = r { Some((*id, *before)) } else { None }).collect()
+    requests
+        .iter()
+        .filter_map(|r| if let Request::Session(proto::Target::Id(id), Act::Move { before }) = r { Some((id.0, before.map(|b| b.0))) } else { None })
+        .collect()
 }
 
 /// The middle of a rectangle of buffer pixels, as a surface point.

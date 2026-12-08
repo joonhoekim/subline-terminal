@@ -53,10 +53,10 @@ impl View {
                 self.conns.window.send(&Request::TakeLayouts);
                 (None, Opening::AwaitingLayouts)
             }
-            (Start::New(name), _) => (Some(Request::New { name, size, cwd }), Opening::Open),
-            (Start::Chosen, StartOn::New) => (Some(Request::New { name: None, size, cwd }), Opening::Open),
+            (Start::New(name), _) => (Some(Request::New { name, size, cwd, command: Vec::new() }), Opening::Open),
+            (Start::Chosen, StartOn::New) => (Some(Request::New { name: None, size, cwd, command: Vec::new() }), Opening::Open),
             (Start::Attach(name), _) => (Some(Request::Attach { name, size }), Opening::Open),
-            (Start::Run { name, command }, _) => (Some(Request::Run { name, size, cwd, command }), Opening::Open),
+            (Start::Run { name, command }, _) => (Some(Request::New { name, size, cwd, command }), Opening::Open),
             (Start::Restore(saved), _) => (None, Opening::AwaitingSessions(Then::Restore(saved))),
         };
         self.opening = next;

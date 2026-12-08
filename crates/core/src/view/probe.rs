@@ -1,6 +1,7 @@
 //! What the window tests read of a window (`$SUBLINE_TERMINAL_PROBE`), as JSON.
 
 use serde::Serialize;
+use subline_terminal_proto::Exit;
 
 use super::View;
 use crate::{panes, rect::Rect};
@@ -43,11 +44,11 @@ pub(crate) struct State {
     /// The settings' page's rows while it is up.
     pub(crate) picker: Option<Vec<String>>,
     /// The list's rows while it is shown, beside the session or over it; whether it has the
-    /// keys; the session looked at from it; the session shown ended, with its code.
+    /// keys; the session looked at from it; how the session shown ended, once it has.
     pub(crate) sidebar: Option<Vec<String>>,
     pub(crate) side_focus: bool,
     pub(crate) browse: Option<String>,
-    pub(crate) ended: Option<Option<i32>>,
+    pub(crate) ended: Option<Exit>,
     /// The panes in front order, which of them has the keys, and how they are laid out; the
     /// fields about a session are the focused pane's. While the focused pane shows alone
     /// (`alone`), the others have the places they have in the tree.

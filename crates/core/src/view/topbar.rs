@@ -95,7 +95,7 @@ impl View {
             (Some(program), Some(far)) => Some(format!("{program} {far}")),
             (program, far) => program.or(far),
         };
-        let ended = pane.ended.or(info.and_then(|i| i.ended)).map(lang::t().ended_bar);
+        let ended = pane.ended.or(info.and_then(|i| i.ended)).map(|exit| (lang::t().ended_bar)(exit.code));
         let alone = self.alone().then(|| {
             let order = self.panes.tree.panes();
             (lang::t().alone_mark)(order.iter().position(|p| *p == self.panes.focus).unwrap_or_default() + 1, order.len())

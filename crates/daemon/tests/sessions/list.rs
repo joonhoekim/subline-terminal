@@ -4,7 +4,7 @@
 #[cfg(unix)]
 use std::process::Command;
 
-use subline_terminal_proto::{self as proto, Notice, Request};
+use subline_terminal_proto::{self as proto, Act, Notice, Request, SessionId};
 
 use super::helpers::*;
 
@@ -77,7 +77,7 @@ fn what_a_program_says_it_is_doing_is_the_sessions_status() {
     // Another that says idle (a hook as the turn ends) does not take that away.
     let mut c = daemon.client();
     let id = c.sessions()[0].id;
-    c.send(Request::SetStatus { id, status: Some((proto::Activity::Idle, String::new())) });
+    c.send(Request::numbered(id, Act::SetStatus(Some((proto::Activity::Idle, String::new())))));
     assert_eq!(c.sessions()[0].status.as_ref().map(|st| st.state), Some(proto::Activity::Done));
     a.send(Request::Input(b" ".to_vec()));
     b.until("seen", |n| {
@@ -97,11 +97,11 @@ fn the_list_has_a_sessions_last_lines_and_what_its_program_says_they_are() {
     b.until("the end of its output", shown);
     let mut c = daemon.client();
     let id = c.sessions()[0].id;
-    c.send(Request::Say { id, lines: (1..=6).map(|n| format!("said {n}")).collect() });
+    c.send(Request::numbered(id, Act::Say((1..=6).map(|n| format!("said {n}")).collect())));
     assert_eq!(c.sessions()[0].tail, ["said 3", "said 4", "said 5", "said 6"], "the last of what its program says");
-    c.send(Request::Say { id, lines: Vec::new() });
+    c.send(Request::numbered(id, Act::Say(Vec::new())));
     assert!(c.sessions()[0].tail.iter().any(|l| l == "two"), "its screen's again");
-    c.send(Request::Say { id: id + 100, lines: vec!["x".into()] });
+    c.send(Request::numbered(SessionId(id.0 + 100), Act::Say(vec!["x".into()])));
     c.until("refused", |n| matches!(n, Notice::Error(_)).then_some(()));
 }
 
@@ -115,17 +115,17 @@ fn a_session_moves_in_the_list_and_stays_there() {
     let (a, b, last) = (id(&mut c, "a"), id(&mut c, "b"), id(&mut c, "c"));
     let mut watching = daemon.client();
     watching.send(Request::Subscribe);
-    c.send(Request::Move { id: last, before: Some(a) });
+    c.send(Request::numbered(last, Act::Move { before: Some(a) }));
     watching.until("the new order told", |n| matches!(n, Notice::Sessions(s) if s[0].name == "c").then_some(()));
     assert_eq!(names(&mut c), ["c", "a", "b"]);
-    c.send(Request::Move { id: last, before: None });
+    c.send(Request::numbered(last, Act::Move { before: None }));
     assert_eq!(names(&mut c), ["a", "b", "c"], "to the end");
-    c.send(Request::Move { id: b, before: Some(b) });
+    c.send(Request::numbered(b, Act::Move { before: Some(b) }));
     c.until("before itself is refused", |n| matches!(n, Notice::Error(_)).then_some(()));
-    c.send(Request::Move { id: b, before: Some(last + 100) });
+    c.send(Request::numbered(b, Act::Move { before: Some(SessionId(last.0 + 100)) }));
     c.until("before one not there is refused", |n| matches!(n, Notice::Error(_)).then_some(()));
     assert_eq!(names(&mut c), ["a", "b", "c"]);
-    c.send(Request::Move { id: b, before: Some(a) });
+    c.send(Request::numbered(b, Act::Move { before: Some(a) }));
     let _late = attached(&daemon, "d");
     assert_eq!(names(&mut c), ["b", "a", "c", "d"], "a new one comes after them all");
 }
@@ -140,9 +140,9 @@ fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
     watcher.until("a made", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 1)).then_some(()));
     a.send(Request::Detach);
     watcher.until("a left", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 0)).then_some(()));
-    a.send(Request::Send { name: "a".into(), bytes: line("echo out", "echo out") });
+    a.send(Request::named("a", Act::Send(line("echo out", "echo out"))));
     watcher.until("output no window saw", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.unseen)).then_some(()));
-    a.send(Request::Send { name: "a".into(), bytes: printf(&daemon, "\\a\\e]9;done\\a") });
+    a.send(Request::named("a", Act::Send(printf(&daemon, "\\a\\e]9;done\\a"))));
     let (mut bell, mut told) = (false, false);
     watcher.until("the bell kept and told elsewhere", |n| {
         bell |= matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.bell));
@@ -153,9 +153,9 @@ fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
     watcher.until("seen and the bell gone once shown", |n| {
         matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && !s.bell && s.attached == 1)).then_some(())
     });
-    a.send(Request::Rename { from: "a".into(), to: "b".into() });
+    a.send(Request::named("a", Act::Rename { to: "b".into(), numbered: false }));
     watcher.until("renamed", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "b")).then_some(()));
-    a.send(Request::Kill { name: "b".into() });
+    a.send(Request::named("b", Act::Kill));
     watcher.until("ended", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
 }
 

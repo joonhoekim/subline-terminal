@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
+use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request, SessionId, Size};
 
 use super::helpers::*;
 
@@ -17,7 +17,7 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
     w.until_text("the-old-one");
     let lead = info_of(&a.sessions(), "lead").id;
     let mut cli = daemon.client();
-    cli.send(Request::ShowBeside { of: lead, name: "pane".into(), focus: false });
+    cli.send(Request::named("pane", Act::ShowBeside { of: lead, focus: false }));
     let (_, _, ticket) = told_to_show(&mut a);
     a.send(Request::Shown { ticket, result: Ok(()) });
     assert_eq!(shown(&mut cli).1, Ok(()));
@@ -38,7 +38,7 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
     let after = info_of(&w.sessions(), "pane");
     assert_eq!((after.id, after.ended, after.beside), (before.id, None, Some(lead)));
     assert!(!w.notices.iter().any(|n| matches!(n, Notice::Exited { .. })), "the old program's end untold");
-    cli.send(Request::OfSession { id: before.id + 100, act: Act::Respawn { command: vec![], cwd: None } });
+    cli.send(Request::numbered(SessionId(before.id.0 + 100), Act::Respawn { command: vec![], cwd: None }));
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e.starts_with("no session numbered")).then_some(()));
 }
 
@@ -59,7 +59,7 @@ fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner()
     w.until("history", |n| matches!(n, Notice::Screen(s) if s.offset == 60).then_some(()));
     let mut cli = daemon.client();
     let id = info_of(&cli.sessions(), "pane").id;
-    cli.send(Request::SetStatus { id, status: Some((proto::Activity::Busy, "building".into())) });
+    cli.send(Request::numbered(id, Act::SetStatus(Some((proto::Activity::Busy, "building".into())))));
     let before = info_of(&cli.sessions(), "pane");
     assert_eq!((before.title.as_str(), before.status.as_ref().map(|s| s.state)), ("the-old-title", Some(proto::Activity::Busy)));
 
@@ -75,7 +75,7 @@ fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner()
     let after = info_of(&cli.sessions(), "pane");
     assert_eq!((after.id, after.title.as_str(), after.status, after.ended), (id, "", None, None));
 
-    cli.send(Request::OfSession { id, act: Act::Clipboard("copied".into()) });
+    cli.send(Request::numbered(id, Act::Clipboard("copied".into())));
     w.until("the clipboard", |n| matches!(n, Notice::Clipboard(t) if t == "copied").then_some(()));
     other.sessions();
     assert!(!other.notices.iter().any(|n| matches!(n, Notice::Clipboard(_))), "the owner's alone");
@@ -86,17 +86,17 @@ fn a_session_whose_program_ended_is_respawned_and_the_new_programs_end_is_told()
     let daemon = start("respawn-ended");
     let mut w = attached(&daemon, "pane");
     w.send(Request::Input(b"exit 3\n".to_vec()));
-    w.until("the end", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
+    w.until("the end", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
     let mut cli = daemon.client();
-    assert_eq!(info_of(&cli.sessions(), "pane").ended, Some(Some(3)));
+    assert_eq!(info_of(&cli.sessions(), "pane").ended, Some(Exit { code: Some(3) }));
     respawn(&mut cli, "pane", &[]);
     w.until("the shell again", |n| matches!(n, Notice::Screen(s) if s.text().iter().any(|l| l.starts_with('$'))).then_some(()));
     assert_eq!(info_of(&cli.sessions(), "pane").ended, None);
     w.send(Request::Input(b"echo again-$((6*7))\n".to_vec()));
     w.until_text("again-42");
     w.send(Request::Input(b"exit 4\n".to_vec()));
-    w.until("the new program's end", |n| matches!(n, Notice::Exited { code: Some(4) }).then_some(()));
-    assert_eq!(info_of(&cli.sessions(), "pane").ended, Some(Some(4)));
+    w.until("the new program's end", |n| matches!(n, Notice::Exited(Exit { code: Some(4) })).then_some(()));
+    assert_eq!(info_of(&cli.sessions(), "pane").ended, Some(Exit { code: Some(4) }));
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn what_a_program_said_its_last_lines_are_goes_with_it_when_it_is_respawned() {
     let _w = attached(&daemon, "pane");
     let mut cli = daemon.client();
     let id = info_of(&cli.sessions(), "pane").id;
-    cli.send(Request::Say { id, lines: vec!["said by the old one".into()] });
+    cli.send(Request::numbered(id, Act::Say(vec!["said by the old one".into()])));
     assert_eq!(info_of(&cli.sessions(), "pane").tail, ["said by the old one"]);
     respawn(&mut cli, "pane", &["sleep", "60"]);
     assert_ne!(info_of(&cli.sessions(), "pane").tail, ["said by the old one"]);

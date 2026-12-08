@@ -1,6 +1,6 @@
 //! The layouts of closed windows, kept by the daemon for the windows that open next.
 
-use subline_terminal_proto::{self as proto, Request};
+use subline_terminal_proto::{self as proto, Act, Request};
 
 use super::helpers::*;
 
@@ -26,8 +26,8 @@ fn kept_layouts_follow_sessions_renamed_and_removed() {
     made(&mut a, &["a", "b", "c"]);
     a.send(Request::KeepLayouts(vec![layout(&["a", "b", "c"], 2), layout(&["b", "gone"], 0)]));
     a.send(Request::KeepLayouts(vec![layout(&["c", "b"], 0)]));
-    a.send(Request::Rename { from: "a".into(), to: "renamed".into() });
-    a.send(Request::Kill { name: "c".into() });
+    a.send(Request::named("a", Act::Rename { to: "renamed".into(), numbered: false }));
+    a.send(Request::named("c", Act::Kill));
     let batch = a.take_layouts();
     assert_eq!(batch.iter().map(proto::Layout::names).collect::<Vec<_>>(), [["b"]], "c's pane gone");
     let batch = a.take_layouts();
@@ -38,7 +38,7 @@ fn kept_layouts_follow_sessions_renamed_and_removed() {
     );
     assert_eq!(batch[0].focus, 1, "the focused pane gone: the nearest");
     a.send(Request::KeepLayouts(vec![layout(&["renamed", "b"], 0)]));
-    a.send(Request::Kill { name: "renamed".into() });
-    a.send(Request::Kill { name: "b".into() });
+    a.send(Request::named("renamed", Act::Kill));
+    a.send(Request::named("b", Act::Kill));
     assert!(a.take_layouts().is_empty(), "a batch left without panes goes");
 }

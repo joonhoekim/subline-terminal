@@ -3,12 +3,12 @@
 
 use std::time::{Duration, Instant};
 
-use subline_terminal_proto::{self as proto, Notice, Request};
+use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request};
 
 use super::status::duration;
 
 pub fn list() -> Result<(), Box<dyn std::error::Error>> {
-    let Ok(mut daemon) = super::connect() else {
+    let Some(mut daemon) = super::connect_to_running()? else {
         return Ok(());
     };
     proto::write(&mut daemon, &Request::List)?;
@@ -16,8 +16,8 @@ pub fn list() -> Result<(), Box<dyn std::error::Error>> {
         if let Notice::Sessions(sessions) = notice {
             for s in sessions {
                 let state = match (s.ended, s.attached) {
-                    (Some(Some(code)), _) => format!("ended ({code})"),
-                    (Some(None), _) => "ended".to_owned(),
+                    (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
+                    (Some(Exit { code: None }), _) => "ended".to_owned(),
                     (None, 0) => "detached".to_owned(),
                     (None, n) => format!("attached ({n})"),
                 };
@@ -34,10 +34,7 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<()
     let mut daemon = proto::client::connect_or_start(&super::session_env())?;
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
     let cwd = std::env::current_dir().ok();
-    let request = match command {
-        Some(command) => Request::Run { name, size, cwd, command },
-        None => Request::New { name, size, cwd },
-    };
+    let request = Request::New { name, size, cwd, command: command.unwrap_or_default() };
     proto::write(&mut daemon, &request)?;
     while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
         match notice {
@@ -54,7 +51,7 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<()
 
 pub fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::Kill { name: name.to_owned() })?;
+    proto::write(&mut daemon, &Request::named(name, Act::Kill))?;
     proto::write(&mut daemon, &Request::List)?;
     while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
         match notice {
@@ -95,7 +92,7 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::e
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
     let before = written(&mut daemon)?;
-    proto::write(&mut daemon, &Request::Send { name: name.to_owned(), bytes: text.as_bytes().to_vec() })?;
+    proto::write(&mut daemon, &Request::named(name, Act::Send(text.as_bytes().to_vec())))?;
     let after = written(&mut daemon)?;
     let (Some(quiet), Some(mut seen)) = (quiet, before) else { return Ok(0) };
     // Output came when the time of the last one changed; it settled when it has not for `quiet`.
@@ -131,7 +128,7 @@ fn ask<T>(daemon: &mut proto::Stream, request: &Request, mut pick: impl FnMut(No
 }
 
 fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Screen, Box<dyn std::error::Error>> {
-    let request = Request::Peek { name: name.to_owned(), offset: 0, rows };
+    let request = Request::named(name, Act::Peek { offset: 0, rows });
     ask(daemon, &request, |n| match n {
         Notice::Peek { screen, .. } => Some(screen),
         _ => None,
@@ -159,7 +156,7 @@ pub fn capture(name: &str, lines: Option<usize>) -> Result<(), Box<dyn std::erro
 }
 
 fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command>, Box<dyn std::error::Error>> {
-    ask(daemon, &Request::HistoryOf { name: name.to_owned() }, |n| match n {
+    ask(daemon, &Request::named(name, Act::History), |n| match n {
         Notice::History(h) => Some(h),
         _ => None,
     })
@@ -209,7 +206,7 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     // The number, not the count: once the history is full, old prompts go as new ones come.
     let last = before.first().map(|c| c.n);
     let enter = if cfg!(windows) { "\r" } else { "\n" };
-    let request = Request::Send { name: name.to_owned(), bytes: format!("{line}{enter}").into_bytes() };
+    let request = Request::named(name, Act::Send(format!("{line}{enter}").into_bytes()));
     proto::write(&mut daemon, &request)?;
     let (typed, mut seen) = (Instant::now(), false);
     let command = loop {
@@ -230,7 +227,7 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let output = ask(&mut daemon, &Request::CommandOutputOf { name: name.to_owned(), below: command.line }, |n| match n {
+    let output = ask(&mut daemon, &Request::named(name, Act::CommandOutput { below: command.line }), |n| match n {
         Notice::CommandOutput(text) => Some(text),
         _ => None,
     })?;

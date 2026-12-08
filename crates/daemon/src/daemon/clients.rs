@@ -239,7 +239,7 @@ impl Daemon {
             }
         }
         if let Some(code) = s.program.ended() {
-            let _ = c.out.send(Notice::Exited { code });
+            let _ = c.out.send(Notice::Exited(code));
         }
         self.refocus(id, None);
         self.show(client);

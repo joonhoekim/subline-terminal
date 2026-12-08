@@ -10,7 +10,7 @@ use std::{
 };
 
 use alacritty_terminal::{event::Event, event_loop::Msg};
-use subline_terminal_proto::Notice;
+use subline_terminal_proto::{Exit, Notice};
 
 use super::{Daemon, beside};
 use crate::{
@@ -55,7 +55,7 @@ impl Daemon {
         }
         let lost: Vec<SessionId> = self.sessions.iter_mut().filter_map(|s| (!s.program.stop()).then_some(s.id)).collect();
         for id in lost {
-            self.tell_attached(id, Notice::Exited { code: None });
+            self.tell_attached(id, Notice::Exited(Exit { code: None }));
         }
     }
 
@@ -84,7 +84,7 @@ impl Daemon {
         let sessions = self.sessions.iter_mut().map(|s| {
             let life = match s.program.process() {
                 Some((pid, fd)) => upgrade::SavedLife::Running { pid, fd, unsent: s.program.unsent().to_vec() },
-                None => upgrade::SavedLife::Ended(s.program.ended().flatten()),
+                None => upgrade::SavedLife::Ended(s.program.ended().and_then(|exit| exit.code)),
             };
             let program = &s.program;
             upgrade::SavedSession {

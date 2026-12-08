@@ -214,7 +214,7 @@ impl View {
             let rows = (screen.history + screen.rows as usize).min(u16::MAX as usize) as u16;
             pane.scrollback_asked = true;
             let name = pane.name.clone();
-            pane.send(Request::Peek { name, offset: 0, rows });
+            pane.send(Request::named(name, Act::Peek { offset: 0, rows }));
         }
     }
 

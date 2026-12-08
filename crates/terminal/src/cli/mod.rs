@@ -18,6 +18,16 @@ fn connect() -> std::io::Result<proto::Stream> {
     proto::client::connect(&SessionEnv::default())
 }
 
+/// As [`connect`], for a command that lists what there is: `None` when no daemon runs. One
+/// that answers and cannot be talked to is an error, not an empty list.
+fn connect_to_running() -> std::io::Result<Option<proto::Stream>> {
+    match connect() {
+        Ok(daemon) => Ok(Some(daemon)),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// What the sessions a command starts take from the settings.
 fn session_env() -> SessionEnv {
     subline_terminal_core::config::Config::load().0.session_env()

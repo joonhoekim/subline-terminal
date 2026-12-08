@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     Notice, Request, Stream, VERSION,
+    compat::BASELINE,
     env::SessionEnv,
     paths::socket_path,
     program::{stamp, which},
@@ -46,7 +47,7 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
         ))),
         Ok((mut stream, _)) | Err(Mismatch::Version(_, mut stream)) => {
             let Some(program) = program else { return Err(io::Error::other("no subline-terminald to upgrade to")) };
-            write(&mut stream, &Request::Upgrade { program })?;
+            write(&mut stream, &Request::HotRestart { program })?;
             // The daemon closes every connection as it execs (on Windows, as it ends).
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
             loop {
@@ -93,9 +94,16 @@ fn wait_for_daemon() -> io::Result<Stream> {
     }
 }
 
+/// Why a daemon that answers is not one this client talks to.
 pub enum Mismatch {
-    /// A daemon of another protocol that can still be asked to upgrade (3 and later).
+    /// A daemon of another protocol, from [`BASELINE`] on: it can be asked to hot restart.
     Version(u32, Stream),
+    /// A daemon from before [`BASELINE`], which has no message in common with this client: the
+    /// protocol its hello told, when it told one, and its process where the system tells.
+    Unpublished {
+        version: Option<u32>,
+        pid: Option<u32>,
+    },
     Other(io::Error),
 }
 
@@ -103,9 +111,26 @@ impl From<Mismatch> for io::Error {
     fn from(m: Mismatch) -> Self {
         match m {
             Mismatch::Version(v, _) => io::Error::other(format!("the daemon speaks version {v}, this is {VERSION}")),
+            Mismatch::Unpublished { version, pid } => io::Error::other(unpublished(version, pid)),
             Mismatch::Other(e) => e,
         }
     }
+}
+
+/// What a person is told of a daemon from before [`BASELINE`], and how to end it: nothing this
+/// client can send it would.
+fn unpublished(version: Option<u32>, pid: Option<u32>) -> String {
+    let running = pid.map_or_else(|| "the subline-terminald running".to_owned(), |pid| format!("the subline-terminald running (pid {pid})"));
+    let speaks = match version {
+        Some(v) => format!("speaks protocol {v}, from before the first published one ({BASELINE})"),
+        None => format!("is from before the first published protocol ({BASELINE})"),
+    };
+    let end = match pid {
+        Some(pid) => format!("kill {pid}"),
+        None if cfg!(windows) => "end subline-terminald.exe in the Task Manager".to_owned(),
+        None => "end the subline-terminald process".to_owned(),
+    };
+    format!("{running} {speaks} and cannot hand its sessions to this version: end it ({end}; its sessions end with it), then run this again")
 }
 
 impl From<io::Error> for Mismatch {
@@ -127,14 +152,47 @@ fn greet(mut stream: Stream) -> Result<(Stream, String), Mismatch> {
     write(&mut stream, &Request::Hello { version: VERSION })?;
     match read::<Notice>(&mut stream) {
         Ok(Some(Notice::Hello { version, build })) if version == VERSION => Ok((stream, build)),
-        Ok(Some(Notice::Hello { version, .. })) if version >= 3 => Err(Mismatch::Version(version, stream)),
-        Ok(other) => Err(Mismatch::Other(io::Error::other(format!(
-            "the daemon is too old to upgrade itself ({other:?}): end its sessions (subline-terminal kill) or the daemon"
-        )))),
-        Err(_) => Err(Mismatch::Other(io::Error::other(
-            "the daemon is too old to upgrade itself: end its sessions with the old subline-terminal, or stop subline-terminald",
-        ))),
+        Ok(Some(Notice::Hello { version, .. })) if version >= BASELINE => Err(Mismatch::Version(version, stream)),
+        Ok(Some(Notice::Hello { version, .. })) => Err(Mismatch::Unpublished { version: Some(version), pid: peer_pid(&stream) }),
+        Ok(None) => Err(Mismatch::Other(io::Error::other("the daemon closed the connection before it said hello"))),
+        // Not a hello, or nothing these messages read: every daemon from the baseline on says one.
+        Ok(Some(_)) => Err(Mismatch::Unpublished { version: None, pid: peer_pid(&stream) }),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(Mismatch::Unpublished { version: None, pid: peer_pid(&stream) }),
+        Err(e) => Err(Mismatch::Other(e)),
     }
+}
+
+/// The process at the other end of a connection, where the system tells: the daemon.
+#[cfg(unix)]
+pub fn peer_pid(stream: &Stream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    #[cfg(target_os = "macos")]
+    {
+        let mut pid: libc::pid_t = 0;
+        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        // Safety: the option writes a pid_t into the one given, `len` its size.
+        let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &mut len) };
+        (got == 0).then_some(pid as u32)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // Safety: the option writes a ucred into the one given, `len` its size.
+        let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
+        (got == 0).then_some(cred.pid as u32)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = stream.as_raw_fd();
+        None
+    }
+}
+
+/// The process at the other end of a connection, where the system tells: not on Windows.
+#[cfg(windows)]
+pub fn peer_pid(_: &Stream) -> Option<u32> {
+    None
 }
 
 /// When the daemon went for a build other than this client's, the client that belongs to it:
@@ -309,7 +367,7 @@ mod tests {
 
     /// The client's end of a connection to a daemon that answers a hello with `answer` and
     /// tells what else it was sent once the client has gone.
-    fn daemon_answering(answer: Notice) -> (Stream, std::thread::JoinHandle<Vec<Request>>) {
+    fn daemon_answering<T: serde::Serialize + Send + 'static>(answer: T) -> (Stream, std::thread::JoinHandle<Vec<Request>>) {
         let (ours, mut theirs) = Stream::pair().unwrap();
         let daemon = std::thread::spawn(move || {
             assert!(matches!(read::<Request>(&mut theirs), Ok(Some(Request::Hello { version: VERSION }))));
@@ -317,6 +375,66 @@ mod tests {
             std::iter::from_fn(|| read::<Request>(&mut theirs).ok().flatten()).collect()
         });
         (ours, daemon)
+    }
+
+    /// A daemon's protocol when it can be asked to hot restart, else the protocol and the
+    /// process known of it.
+    type Refused = Result<u32, (Option<u32>, Option<u32>)>;
+
+    /// What a client is told of a daemon that answers a hello with `answer`, and what else it
+    /// sent that daemon: the daemon's protocol when it can be asked to hot restart, else what
+    /// is known of it.
+    fn refused<T: serde::Serialize + Send + 'static>(answer: T) -> (Refused, Vec<Request>) {
+        let (stream, daemon) = daemon_answering(answer);
+        let why = match hello(stream, &SessionEnv::default()) {
+            Err(Mismatch::Version(theirs, _)) => Ok(theirs),
+            Err(Mismatch::Unpublished { version, pid }) => Err((version, pid)),
+            Err(Mismatch::Other(err)) => panic!("{err}"),
+            Ok(_) => panic!("a daemon to talk to"),
+        };
+        (why, daemon.join().unwrap())
+    }
+
+    #[test]
+    fn a_daemon_of_another_published_protocol_can_be_asked_to_hot_restart() {
+        for theirs in [BASELINE, VERSION + 1] {
+            if theirs == VERSION {
+                continue;
+            }
+            let (why, sent) = refused(Notice::Hello { version: theirs, build: "b".into() });
+            assert_eq!(why, Ok(theirs));
+            assert_eq!(sent, [], "nothing but the hello before the two speak one protocol");
+        }
+    }
+
+    #[test]
+    fn a_daemon_from_before_the_first_published_protocol_is_told_of_and_not_asked_anything() {
+        let before = BASELINE - 1;
+        let (why, sent) = refused(Notice::Hello { version: before, build: "b".into() });
+        let Err((version, pid)) = why else { panic!("asked to hot restart") };
+        assert_eq!(version, Some(before));
+        assert_eq!(sent, [], "its messages at this client's indices are others");
+        assert_eq!(pid, cfg!(unix).then(std::process::id), "the process at the other end, here this one");
+        let said = io::Error::from(Mismatch::Unpublished { version, pid: Some(41) }).to_string();
+        assert_eq!(
+            said,
+            format!(
+                "the subline-terminald running (pid 41) speaks protocol {before}, from before the first published one ({BASELINE}) and cannot hand its sessions to this version: end it (kill 41; its sessions end with it), then run this again"
+            )
+        );
+        let unknown = unpublished(None, None);
+        assert!(unknown.starts_with(&format!("the subline-terminald running is from before the first published protocol ({BASELINE})")), "{unknown}");
+    }
+
+    #[test]
+    fn an_answer_that_is_no_hello_is_a_daemon_from_before_the_first_published_protocol() {
+        // Not a variant of this protocol's, then one that is but no hello.
+        let (why, sent) = refused(u32::MAX);
+        assert!(matches!(why, Err((None, _))));
+        assert_eq!(sent, []);
+        let (why, sent) = refused(Notice::Bell);
+        assert!(matches!(why, Err((None, _))));
+        assert_eq!(sent, []);
     }
 
     #[test]

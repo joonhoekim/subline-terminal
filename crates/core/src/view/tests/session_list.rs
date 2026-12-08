@@ -37,7 +37,7 @@ fn the_list_with_the_keys_finds_looks_at_what_it_chooses_and_takes_it_up() {
     assert!(rig.view.sidebar.focused);
     press_key(&mut rig, Keysym::Down);
     let requests = rig.requests();
-    assert!(requests.iter().any(|r| matches!(r, Request::Peek { name, .. } if name == "build")), "looked at: {requests:?}");
+    assert!(requests.iter().any(|r| matches!(r, Request::Session(proto::Target::Name(name), Act::Peek { .. }) if name == "build")), "looked at: {requests:?}");
     assert_eq!(attach_asked(&requests), None, "not attached");
     rig.window(Notice::Peek { name: "build".into(), screen: Some(screen(&["building"], Modes::default())) });
     rig.key(&key('x'));
@@ -60,7 +60,11 @@ fn the_list_with_the_keys_finds_looks_at_what_it_chooses_and_takes_it_up() {
 fn three_beside() -> (Rig, impl Fn(&Rig, &str) -> (f64, f64)) {
     let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    let list = [("s", 1), ("b", 0), ("c", 0)].iter().zip(1..).map(|((name, attached), id)| proto::SessionInfo { id, attached: *attached, ..info(name) });
+    let list = [("s", 1), ("b", 0), ("c", 0)].iter().zip(1..).map(|((name, attached), id)| proto::SessionInfo {
+        id: SessionId(id),
+        attached: *attached,
+        ..info(name)
+    });
     rig.window(Notice::Sessions(list.collect()));
     rig.requests();
     rig.view.effects();
@@ -187,7 +191,8 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     let items: Vec<context_menu::Item> = rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
     assert_eq!(items, [context_menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
     rig.view.menu_do(items.into_iter().next());
-    let killed: Vec<String> = rig.requests().into_iter().filter_map(|r| if let Request::Kill { name } = r { Some(name) } else { None }).collect();
+    let killed: Vec<String> =
+        rig.requests().into_iter().filter_map(|r| if let Request::Session(proto::Target::Name(name), Act::Kill) = r { Some(name) } else { None }).collect();
     assert_eq!(killed, ["b", "c"]);
     assert!(rig.view.sidebar.list.marked().is_empty());
 }
@@ -275,7 +280,7 @@ fn beside_the_list_long_lines_and_the_zoomed_page_keep_to_the_pane() {
 #[test]
 fn the_lists_line_lies_over_an_ended_pane_and_the_pane_shows_its_own_again_after() {
     let mut rig = beside_sidebar(&["other"]);
-    rig.notice(Notice::Exited { code: Some(1) });
+    rig.notice(Notice::Exited(Exit { code: Some(1) }));
     let words = |rig: &Rig| rig.view.context().map(|c| c.words);
     assert_eq!(words(&rig), Some((lang::t().ended_bar)(Some(1))));
     rig.hold(ctrl_shift());
@@ -387,7 +392,7 @@ fn menu_words(rig: &Rig) -> Vec<&'static str> {
 fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    let gone = proto::SessionInfo { ended: Some(Some(0)), ..info("gone") };
+    let gone = proto::SessionInfo { ended: Some(Exit { code: Some(0) }), ..info("gone") };
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("build"), gone]));
     rig.requests();
     rig.view.sidebar.list.simple = true;
@@ -398,7 +403,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside]);
     let end = rig.view.pointer.menu.as_ref().unwrap().items[1].1;
     rig.pointer(((end.x + 1.0) as f64 / 2.0, (end.y + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
-    assert!(rig.requests().contains(&Request::Kill { name: "build".into() }));
+    assert!(rig.requests().contains(&Request::named("build", Act::Kill)));
     assert!(rig.view.pointer.menu.is_none());
     // On an ended one: rename or take it off the list.
     let at = on_side(&mut rig, "gone");

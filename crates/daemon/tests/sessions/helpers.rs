@@ -8,11 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(unix)]
-use subline_terminal_proto::Act;
 #[cfg(windows)]
 use subline_terminal_proto::Stream;
-use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Size};
+use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request, Screen, SessionId, SessionInfo, Size, Ticket};
 #[cfg(windows)]
 pub use subline_terminal_testkit::daemon::system;
 pub use subline_terminal_testkit::daemon::{Client, Daemon};
@@ -86,7 +84,7 @@ pub fn cols() -> Vec<u8> {
 /// A shell attached as `name`, at its prompt.
 pub fn attached(daemon: &Daemon, name: &str) -> Client {
     let mut c = daemon.client();
-    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None });
+    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None, command: Vec::new() });
     c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     c.until_text("$");
     c
@@ -95,7 +93,7 @@ pub fn attached(daemon: &Daemon, name: &str) -> Client {
 /// Sessions `names` made by `c`, the last attached.
 pub fn made(c: &mut Client, names: &[&str]) {
     for name in names {
-        c.send(Request::New { name: Some(name.to_string()), size: SIZE, cwd: None });
+        c.send(Request::New { name: Some(name.to_string()), size: SIZE, cwd: None, command: Vec::new() });
         c.until("attached", |n| matches!(n, Notice::Attached { name: made } if made == name).then_some(()));
     }
 }
@@ -148,7 +146,7 @@ pub fn end_daemons_on(sock: &std::path::Path) {
 #[cfg(windows)]
 pub fn end_daemons_on(sock: &std::path::Path) {
     if let Ok(mut daemon) = Stream::connect(sock) {
-        let _ = proto::write(&mut daemon, &Request::Upgrade { program: "elsewhere".into() });
+        let _ = proto::write(&mut daemon, &Request::HotRestart { program: "elsewhere".into() });
         let _ = proto::read::<Notice>(&mut daemon);
     }
 }
@@ -173,7 +171,7 @@ pub fn bash_session(daemon: &Daemon, bash: &str, rc: &str, name: &str, prompt: &
     let env = [format!("HOME={}", daemon.dir.display()), format!("SHELL={bash}"), format!("PATH={path}")];
     let mut c = daemon.client();
     c.send(Request::Environment(env.into_iter().map(String::into_bytes).collect()));
-    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None });
+    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None, command: Vec::new() });
     c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     c.until_text(prompt);
     c
@@ -187,7 +185,7 @@ pub fn powershell(daemon: &Daemon, name: &str, cwd: &std::path::Path) -> Client 
         std::env::vars_os().filter(|(k, _)| k != "SHELL").map(|(k, v)| [proto::env::os_bytes(&k), b"=".to_vec(), proto::env::os_bytes(&v)].concat()).collect();
     env.push(format!("SHELL={}", system(r"WindowsPowerShell\v1.0\powershell.exe").display()).into_bytes());
     c.send(Request::Environment(env));
-    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: Some(cwd.to_owned()) });
+    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: Some(cwd.to_owned()), command: Vec::new() });
     c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     c.until("the prompt", |n| match n {
         Notice::Screen(s) => s.text().iter().any(|l| l.starts_with("PS ") && l.ends_with('>')).then_some(()),
@@ -230,7 +228,7 @@ fn asking(name: &str, ask: &str, then: &str, end: &str, secs: u32) -> Vec<u8> {
 pub fn upgrade(daemon: &Daemon, a: &mut Client) {
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::Upgrade { program });
+    a.send(Request::HotRestart { program });
     assert_eq!(upgrade_over(a), None);
 }
 
@@ -334,7 +332,7 @@ impl Outside {
     }
 
     /// Draws what comes in `time`; whether the session ended, and how.
-    pub fn take(&mut self, time: Duration) -> Option<Option<i32>> {
+    pub fn take(&mut self, time: Duration) -> Option<Exit> {
         let until = Instant::now() + time;
         while Instant::now() < until {
             match proto::read::<Notice>(&mut self.client.stream) {
@@ -342,7 +340,7 @@ impl Outside {
                     self.parser.advance(&mut self.term, &b);
                     self.bytes.extend(b);
                 }
-                Ok(Some(Notice::Exited { code })) => return Some(code),
+                Ok(Some(Notice::Exited(exit))) => return Some(exit),
                 Ok(Some(_)) => {}
                 Ok(None) => panic!("the daemon hung up"),
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
@@ -377,12 +375,12 @@ pub fn picture(c: &mut Client, id: u32) -> (u32, u32, u32, Vec<u8>) {
 
 /// What `run --beside --name NAME -- sh` in session `of` asks: the session made and left at once,
 /// then shown beside `of`.
-pub fn run_beside(daemon: &Daemon, of: u64, name: &str) -> Client {
+pub fn run_beside(daemon: &Daemon, of: SessionId, name: &str) -> Client {
     let mut cli = daemon.client();
-    cli.send(Request::Run { name: Some(name.into()), size: SIZE, cwd: None, command: vec![shell_program()] });
+    cli.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None, command: vec![shell_program()] });
     cli.until("made", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     cli.send(Request::Detach);
-    cli.send(Request::ShowBeside { of, name: name.into(), focus: false });
+    cli.send(Request::named(name, Act::ShowBeside { of, focus: false }));
     cli
 }
 
@@ -395,7 +393,7 @@ pub fn shell_program() -> String {
 }
 
 /// What `c` is told to show beside a session of its window: the name, whether to focus it, the ticket.
-pub fn told_to_show(c: &mut Client) -> (String, bool, u64) {
+pub fn told_to_show(c: &mut Client) -> (String, bool, Ticket) {
     c.until("told to show a session beside", |n| match n {
         Notice::ShowBeside { name, focus, ticket } => Some((name.clone(), *focus, *ticket)),
         _ => None,
@@ -403,7 +401,7 @@ pub fn told_to_show(c: &mut Client) -> (String, bool, u64) {
 }
 
 /// The answer `c` gets to having asked for a session to be shown beside: the session's number and how it went.
-pub fn shown(c: &mut Client) -> (u64, Result<(), String>) {
+pub fn shown(c: &mut Client) -> (SessionId, Result<(), String>) {
     c.until("the answer", |n| match n {
         Notice::Shown { id, result } => Some((*id, result.clone())),
         _ => None,
@@ -414,5 +412,5 @@ pub fn shown(c: &mut Client) -> (u64, Result<(), String>) {
 #[cfg(unix)]
 pub fn respawn(c: &mut Client, name: &str, command: &[&str]) {
     let id = info_of(&c.sessions(), name).id;
-    c.send(Request::OfSession { id, act: Act::Respawn { command: command.iter().map(|w| w.to_string()).collect(), cwd: None } });
+    c.send(Request::numbered(id, Act::Respawn { command: command.iter().map(|w| w.to_string()).collect(), cwd: None }));
 }
