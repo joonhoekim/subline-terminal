@@ -430,7 +430,9 @@ impl<T> PeekableReceiver<T> {
 }
 
 /// Whether a write to the PTY failed because the program's side is closed: the program ended
-/// or closed its terminal, which its exit tells of, so it is not an error to report.
+/// or closed its terminal, which its exit tells of, so it is not an error to report. Linux's
+/// master does not fail then: it takes what is written, for a program that opens that side
+/// again.
 #[cfg(unix)]
 fn hung_up(err: &io::Error) -> bool {
     err.raw_os_error() == Some(libc::EIO)
@@ -448,18 +450,52 @@ mod tests {
 
     use super::hung_up;
 
-    #[test]
-    fn a_write_to_a_pty_whose_program_closed_its_side_is_a_hang_up_and_another_failure_is_not() {
+    /// A PTY: its master, and the program's side.
+    fn pty() -> (File, File) {
         let (mut master, mut program) = (0, 0);
         // Safety: openpty fills the two fds given, which the files below own from then on.
         let opened = unsafe { libc::openpty(&mut master, &mut program, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
         assert_eq!(opened, 0);
         // Safety: the fds are open and owned by nothing else.
-        let (mut master, program) = unsafe { (File::from_raw_fd(master), File::from_raw_fd(program)) };
-        master.write_all(b"typed").expect("the program's side is open");
-        drop(program);
-        let err = master.write_all(b"typed").expect_err("nobody to write to");
-        assert!(hung_up(&err), "{err}");
+        unsafe { (File::from_raw_fd(master), File::from_raw_fd(program)) }
+    }
+
+    #[test]
+    fn the_failure_of_a_write_to_a_pty_whose_program_closed_its_side_is_a_hang_up_and_another_is_not() {
+        assert!(hung_up(&std::io::Error::from_raw_os_error(libc::EIO)));
         assert!(!hung_up(&std::io::Error::from_raw_os_error(libc::EBADF)));
+        let (mut master, program) = pty();
+        master.write_all(b"typed\n").expect("the program's side is open");
+        drop(program);
+        let written = master.write_all(b"typed\n");
+        if cfg!(target_os = "linux") {
+            written.expect("Linux takes it");
+        } else {
+            let err = written.expect_err("nobody to write to");
+            assert!(hung_up(&err), "{err}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_what_is_written_once_the_program_closed_its_side_is_read_by_the_one_that_opens_it_next() {
+        use std::{
+            io::Read,
+            os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+        };
+
+        let (mut master, program) = pty();
+        let mut name = [0; 64];
+        // Safety: the name is written into a buffer as long as the length given.
+        assert_eq!(unsafe { libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()) }, 0);
+        // Safety: ptsname_r ended the name it wrote with a NUL.
+        let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_str().unwrap().to_owned();
+        drop(program);
+        master.write_all(b"typed\n").expect("Linux takes it");
+        // Not waited for, and not this process's terminal.
+        let mut next = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path).unwrap();
+        let mut read = [0; 16];
+        let n = next.read(&mut read).expect("the line is there");
+        assert_eq!(&read[..n], b"typed\n");
     }
 }
