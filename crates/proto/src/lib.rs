@@ -1,6 +1,7 @@
 //! What the daemon and its clients say to each other: messages, each a little-endian u32
 //! length and then postcard, over a Unix socket that outlives the login session.
 
+pub mod compat;
 mod daemon;
 mod frame;
 pub mod image;

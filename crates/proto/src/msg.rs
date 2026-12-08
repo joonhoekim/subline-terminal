@@ -15,7 +15,7 @@ pub struct Size {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
-    /// Stays the first request in every version, unchanged.
+    /// Stays the first request in every version, unchanged (see [`crate::compat`]).
     Hello {
         version: u32,
     },
@@ -55,7 +55,8 @@ pub enum Request {
         to: String,
     },
     /// Become `program` (a newer daemon), keeping every session; the connections close and the
-    /// clients come back.
+    /// clients come back. Stays the twelfth request in every version, unchanged: a client asks
+    /// a daemon of another version for it (see [`crate::compat`]).
     Upgrade {
         program: PathBuf,
     },
@@ -219,8 +220,8 @@ pub enum Act {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Notice {
-    /// Stays the first notice in every version, unchanged: the protocol, and the daemon's
-    /// program as it was on disk when it started (see [`stamp`]).
+    /// Stays the first notice in every version, unchanged (see [`crate::compat`]): the
+    /// protocol, and the daemon's program as it was on disk when it started (see [`stamp`]).
     Hello {
         version: u32,
         build: String,
@@ -236,6 +237,8 @@ pub enum Notice {
     Exited {
         code: Option<i32>,
     },
+    /// Stays the eighth notice in every version, unchanged: a daemon of another version
+    /// says with it why it did not upgrade (see [`crate::compat`]).
     Error(String),
     /// The program put text on the clipboard (OSC 52).
     Clipboard(String),
