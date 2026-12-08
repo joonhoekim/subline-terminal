@@ -53,9 +53,9 @@ fn a_path_written_in_the_sessions_folder_is_underlined_under_the_pointer_and_ope
     let (setting, words) = ran.expect("the window is asked to run it");
     assert_eq!(setting, "open.file");
     assert_eq!(words, ["subline-terminal-no-such-editor".to_owned(), format!("{}:12", dir.join("src/main.rs").display())]);
-    assert!(rig.view.told.is_none());
+    assert!(rig.view.shared.told.is_none());
     rig.view.failed("open.file: nowhere: not found".into());
-    let told = rig.view.told.as_ref().expect("said on the window's line");
+    let told = rig.view.shared.told.as_ref().expect("said on the window's line");
     assert_eq!((told.words.as_str(), told.tone), ("open.file: nowhere: not found", Tone::Alarm));
     rig.notice(Notice::Screen(screen(&["other"], Modes::default())));
     assert_eq!(rig.view.pane().link_under, None, "the screen changed under it");

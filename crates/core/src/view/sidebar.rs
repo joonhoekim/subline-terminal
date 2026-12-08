@@ -108,7 +108,8 @@ impl View {
     pub(super) fn edge_done(&mut self) {
         self.pointer.grab = None;
         self.fit();
-        write_setting("sessions.sidebar_width", self.shared.config.sidebar_width as i64);
+        let width = self.shared.config.sidebar_width as i64;
+        self.shared.write_setting("sessions.sidebar_width", width);
         self.changed();
     }
 

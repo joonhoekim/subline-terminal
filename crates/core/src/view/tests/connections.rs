@@ -76,7 +76,7 @@ fn daemon_gone(more: usize) -> Rig {
 fn a_daemon_still_starting_is_tried_again_at_each_tick_and_the_window_says_so() {
     let mut rig = daemon_gone(0);
     assert!(!rig.view.exited() && rig.view.conns.reconnecting.is_some(), "it waits, the window's thread free");
-    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().reconnecting));
+    assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().reconnecting));
     assert_eq!(listened(&mut rig), 0);
     rig.view.tick();
     assert!(rig.view.conns.reconnecting.is_some() && !rig.view.exited(), "still none");
@@ -91,7 +91,7 @@ fn a_daemon_still_starting_is_tried_again_at_each_tick_and_the_window_says_so() 
 
     rig.takes.set(None);
     rig.view.tick();
-    assert!(rig.view.conns.reconnecting.is_none() && rig.view.told.is_none(), "connected, and the line is cleared");
+    assert!(rig.view.conns.reconnecting.is_none() && rig.view.shared.told.is_none(), "connected, and the line is cleared");
     assert_eq!(listened(&mut rig), 2, "the window's and the pane's");
     let count = rig.daemon.borrow().len();
     assert_eq!(rig.requests_on(count - 2), [Request::Subscribe]);

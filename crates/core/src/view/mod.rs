@@ -47,6 +47,7 @@ mod sidebar;
 mod split;
 #[cfg(test)]
 mod tests;
+mod told;
 mod topbar;
 mod touch;
 
@@ -63,7 +64,8 @@ use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
 use sidebar::Sidebar;
 use split::PaneSet;
-use split::{Placement, Told};
+use split::Placement;
+use told::{TOLD_FOR, Told};
 use topbar::TopButton;
 use touch::Touch;
 
@@ -116,6 +118,9 @@ struct Shared {
     /// What this window last put on the clipboard and made the primary selection.
     copied: Option<String>,
     selected: Option<String>,
+    /// What the window's line says for a while: why something was not done, what a change to
+    /// the panes did, a hint.
+    told: Option<Told>,
 }
 
 impl Shared {
@@ -178,8 +183,6 @@ pub struct View {
     panes: PaneSet,
     resize: Resizing,
     opening: Opening,
-    /// What the window's line says for a while: a refusal, or what a change to the panes did.
-    told: Option<Told>,
     /// The sessions this window asked the daemon to end, by id: their going from the list is
     /// not another's doing.
     ending: Vec<u64>,
@@ -252,6 +255,7 @@ impl View {
             primary: abilities.primary,
             copied: None,
             selected: None,
+            told: None,
             config,
         };
         let mut conns = Conns::new(connector, &mut shared.out)?;
@@ -266,7 +270,6 @@ impl View {
             panes: PaneSet::new(focus, pane, mode),
             resize: Resizing::default(),
             opening: Opening::Unsent(start),
-            told: None,
             ending: Vec::new(),
             went: Vec::new(),
             state_file: config::state_path(),
@@ -423,13 +426,6 @@ impl View {
     /// goes by them.
     pub fn modifiers_changed(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
-    }
-}
-
-/// A setting written into the file, as the settings screen writes it; the window reads it back.
-fn write_setting(key: &str, value: impl Into<toml_edit::Value>) {
-    if let Err(why) = crate::settings::Settings::write(key, value.into()) {
-        eprintln!("subline-terminal: {key} is not written to {}: {why}", config::path().display());
     }
 }
 

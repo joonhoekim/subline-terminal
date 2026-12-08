@@ -4,10 +4,10 @@ use super::*;
 
 /// Where output opened as a file is written: the user's cache, else the system's temporary
 /// folder (`$SUBLINE_TERMINAL_OUTPUT` for tests).
-fn output_dir() -> Option<std::path::PathBuf> {
+fn output_dir() -> std::path::PathBuf {
     let var = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from).filter(|p| p.is_absolute());
     if let Some(dir) = var("SUBLINE_TERMINAL_OUTPUT") {
-        return Some(dir);
+        return dir;
     }
     let cache = if cfg!(windows) {
         var("LOCALAPPDATA")
@@ -16,16 +16,16 @@ fn output_dir() -> Option<std::path::PathBuf> {
     } else {
         var("XDG_CACHE_HOME").or_else(|| std::env::home_dir().map(|home| home.join(".cache")))
     };
-    Some(cache.unwrap_or_else(std::env::temp_dir).join("subline-terminal").join("output"))
+    cache.unwrap_or_else(std::env::temp_dir).join("subline-terminal").join("output")
 }
 
 impl Shared {
     /// `text` written to a file of its own, named after session `name`, and opened in what
     /// opens files; files written so more than a day ago go.
     pub(super) fn open_text(&mut self, name: &str, text: &str) {
-        let Some(dir) = output_dir() else { return };
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
+        let dir = output_dir();
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            return self.failed(format!("{}: {err}", dir.display()));
         }
         let day = std::time::Duration::from_secs(24 * 60 * 60);
         for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -38,7 +38,7 @@ impl Shared {
         let path = dir.join(format!("{name}-{at}.txt"));
         match std::fs::write(&path, text) {
             Ok(()) => self.open(&path.to_string_lossy()),
-            Err(err) => eprintln!("subline-terminal: {}: {err}", path.display()),
+            Err(err) => self.failed(format!("{}: {err}", path.display())),
         }
     }
 }
@@ -308,7 +308,7 @@ impl View {
                         }
                     }
                     Entry::Theme(name) => {
-                        write_setting("colors.theme", name.as_str());
+                        self.shared.write_setting("colors.theme", name.as_str());
                     }
                 }
             }

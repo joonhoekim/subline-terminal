@@ -90,23 +90,23 @@ fn a_split_starts_a_new_session_in_the_focused_ones_folder_on_a_connection_of_it
     assert_eq!(asked.first(), Some(&Request::New { name: None, size, cwd: Some(std::env::temp_dir()) }), "{asked:?}");
     assert!(rig.requests_on(1).contains(&Request::Resize(rig.view.grid_of(first))), "the first pane made room");
     // The first split says which keys are the panes' now, once.
-    let told = rig.view.told.as_ref().map(|t| t.words.clone()).expect("the hint");
+    let told = rig.view.shared.told.as_ref().map(|t| t.words.clone()).expect("the hint");
     let left = rig.view.shared.config.keys.short_of(bindings::Action::FocusLeft).unwrap();
     assert!(told.contains(&left[..left.len() - "←".len()]), "{told:?}");
     for action in [bindings::Action::PromotePane, bindings::Action::NextPane, bindings::Action::ResizePanes, bindings::Action::ZoomPane] {
         let key = rig.view.shared.config.keys.short_of(action).unwrap();
         assert!(told.contains(key.chars().last().unwrap()), "{action:?} in {told:?}");
     }
-    rig.view.told = None;
+    rig.view.shared.told = None;
     rig.notice(Notice::Attached { name: "t".into() });
     split_by_key(&mut rig, "u");
     assert_eq!(rig.view.panes.all.len(), 3);
-    assert!(rig.view.told.is_none(), "not again");
+    assert!(rig.view.shared.told.is_none(), "not again");
     let mut again = Rig::new(Start::New(None));
     again.view.state_file = rig.view.state_file.clone();
     again.attached(&["$ "], Modes::default());
     split_by_key(&mut again, "t");
-    assert!(again.view.told.is_none(), "nor in another window: the state file has it");
+    assert!(again.view.shared.told.is_none(), "nor in another window: the state file has it");
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn a_split_without_room_says_so_and_opens_nothing() {
     rig.key(&key('D'));
     assert_eq!(rig.requests(), [], "no folder asked");
     assert_eq!(rig.view.panes.all.len(), 1);
-    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().no_room));
+    assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().no_room));
     assert_eq!(rig.view.window_line(), Some(Line::Told));
 }
 
@@ -194,7 +194,7 @@ fn closing_a_pane_leaves_its_session_and_says_how_to_end_it() {
     assert!(!rig.view.exited());
     assert_eq!((rig.view.panes.focus, rig.view.panes.tree.panes()), (first, vec![first]));
     assert!(rig.requests_on(1).contains(&Request::Resize(rig.view.grid_of(first))), "the room back");
-    let told = rig.view.told.as_ref().map(|t| t.words.clone()).unwrap();
+    let told = rig.view.shared.told.as_ref().map(|t| t.words.clone()).unwrap();
     assert!(told.contains(&rig.view.shared.config.keys.short_of(bindings::Action::EndSession).unwrap()), "{told:?}");
     rig.key(&key('W'));
     assert!(rig.view.exited(), "the last pane closes the window");
@@ -295,7 +295,7 @@ fn a_session_asked_for_beside_a_pane_goes_at_the_stacks_end_and_the_keys_stay() 
     let refused = rig.requests_on(1);
     let [Request::Shown { ticket: 10, result: Err(why) }] = refused.as_slice() else { panic!("{refused:?}") };
     assert_eq!(rig.view.panes.all.len(), 3);
-    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(why.as_str()), "said on the window's line too");
+    assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(why.as_str()), "said on the window's line too");
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn a_new_panes_session_refused_closes_that_pane_alone_and_says_why() {
     rig.notice(Notice::Error("no session gone".into()));
     assert!(!rig.view.exited());
     assert_eq!((rig.view.panes.focus, rig.view.panes.all.len()), (first, 1));
-    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some("no session gone"));
+    assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some("no session gone"));
 }
 
 #[test]

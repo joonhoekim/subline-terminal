@@ -235,7 +235,7 @@ fn what_the_daemon_refuses_a_window_that_shows_its_session_is_said_on_the_window
     rig.attached(&["$ "], Modes::default());
     rig.notice(Notice::Error("no session gone".into()));
     assert!(!rig.view.exited(), "the session it shows stays");
-    let told = rig.view.told.as_ref().expect("said where the window shows it");
+    let told = rig.view.shared.told.as_ref().expect("said where the window shows it");
     assert_eq!((told.words.as_str(), told.tone), ("no session gone", Tone::Alarm));
 
     let mut never = Rig::new(Start::Attach("gone".into()));

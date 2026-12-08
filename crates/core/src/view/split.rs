@@ -2,8 +2,6 @@
 //! the keys between panes, the layout handed on across a hot restart, and what the window's
 //! line says of it.
 
-use std::time::Instant;
-
 use super::*;
 
 /// The sessions shown, how they share the terminal area, and the one that has the keys.
@@ -50,39 +48,10 @@ pub(super) enum Shows {
     Attach(String),
 }
 
-/// What the window's line says for a while, and how.
-pub(super) struct Told {
-    pub(super) words: String,
-    pub(super) tone: Tone,
-    until: Instant,
-}
-
-/// How long the window's line says why something was not done, or what closing a pane did.
-pub(super) const TOLD_FOR: Duration = Duration::from_secs(4);
 /// How long the first split's hint stays.
 const HINT_FOR: Duration = Duration::from_secs(10);
 
 impl View {
-    /// `words` on the window's line for `long`.
-    pub(super) fn tell(&mut self, words: String, tone: Tone, long: Duration) {
-        self.told = Some(Told { words, tone, until: Instant::now() + long });
-        self.changed();
-    }
-
-    /// Something asked for could not be done: why is said on the window's line, and in the log.
-    pub fn failed(&mut self, why: String) {
-        eprintln!("subline-terminal: {why}");
-        self.tell(why, Tone::Alarm, TOLD_FOR);
-    }
-
-    /// Every TICK: what the window's line said goes once its time is up.
-    pub(super) fn told_lapsed(&mut self) {
-        if self.told.as_ref().is_some_and(|t| t.until <= Instant::now()) {
-            self.told = None;
-            self.changed();
-        }
-    }
-
     /// Why the panes were left as they were, on the window's line; `small` when a pane would
     /// have been too small. The words said, if any.
     fn refuse(&mut self, refusal: panes::Refusal, small: &'static str) -> Option<&'static str> {
@@ -516,7 +485,9 @@ impl View {
             return;
         }
         self.tell((lang::t().split_hint)(&said_together(&said)), Tone::Look, HINT_FOR);
-        write_hint_seen(&self.state_file);
+        if let Err(err) = write_hint_seen(&self.state_file) {
+            self.failed(format!("cannot write {}: {err}", self.state_file.display()));
+        }
     }
 }
 
@@ -556,13 +527,11 @@ fn hint_seen(path: &std::path::Path) -> bool {
     text.parse::<toml::Table>().ok().and_then(|t| t.get("split_hint").and_then(toml::Value::as_bool)).unwrap_or(false)
 }
 
-fn write_hint_seen(path: &std::path::Path) {
+fn write_hint_seen(path: &std::path::Path) -> std::io::Result<()> {
     let mut doc: toml_edit::DocumentMut = std::fs::read_to_string(path).unwrap_or_default().parse().unwrap_or_default();
     doc["split_hint"] = toml_edit::value(true);
-    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, doc.to_string()));
-    if let Err(err) = written {
-        eprintln!("subline-terminal: cannot write {}: {err}", path.display());
-    }
+    path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+    std::fs::write(path, doc.to_string())
 }
 
 #[cfg(test)]

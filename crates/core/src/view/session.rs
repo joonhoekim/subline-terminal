@@ -355,8 +355,8 @@ impl View {
             }
         };
         self.conns.reconnecting = None;
-        if self.told.as_ref().is_some_and(|t| t.words == lang::t().reconnecting) {
-            self.told = None;
+        if self.shared.told.as_ref().is_some_and(|t| t.words == lang::t().reconnecting) {
+            self.shared.told = None;
             self.changed();
         }
         self.ask_again();
@@ -430,6 +430,10 @@ impl View {
         let (mut config, warnings) = config::Config::load();
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", config::path().display());
+        }
+        if let Some(first) = warnings.first() {
+            let file = config::path().file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            self.tell(format!("{file}: {first}"), Tone::Alarm, TOLD_FOR);
         }
         let old = &self.shared.config;
         if config.font != old.font || std::mem::take(&mut self.font_previewed) {

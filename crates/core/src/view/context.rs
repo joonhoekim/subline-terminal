@@ -99,7 +99,7 @@ impl View {
         let say = self.list_has_keys().then(|| self.sidebar.list.say());
         match say {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
-            _ if self.told.is_some() => Some(Line::Told),
+            _ if self.shared.told.is_some() => Some(Line::Told),
             _ if self.sidebar.browse.is_some() => Some(Line::Browse),
             Some(picker::Say::Keys(_)) => Some(Line::ListKeys),
             None => None,
@@ -198,7 +198,7 @@ impl View {
                 }
                 picker::Say::Keys(keys) => plain(keys, String::new()),
             },
-            Line::Told => match &self.told {
+            Line::Told => match &self.shared.told {
                 Some(told) => Context { words: told.words.clone(), right: String::new(), tone: told.tone, caret: None },
                 None => plain(String::new(), String::new()),
             },

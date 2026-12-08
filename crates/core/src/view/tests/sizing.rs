@@ -79,9 +79,9 @@ fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_al
     use bindings::Action;
     for action in [Action::Split, Action::ZoomPane, Action::ResizePanes, Action::EqualizePanes, Action::RetilePanes, Action::MovePaneLeft, Action::PromotePane]
     {
-        rig.view.told = None;
+        rig.view.shared.told = None;
         rig.view.perform(action);
-        assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().narrow), "{action:?}");
+        assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().narrow), "{action:?}");
     }
     assert!(!rig.view.panes.zoomed && !rig.view.resize.on);
     assert_eq!(rig.view.panes.tree.panes(), [first, second]);

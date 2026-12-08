@@ -58,7 +58,7 @@ impl View {
     pub(super) fn refused_narrow(&mut self) -> bool {
         let narrow = self.narrow();
         if narrow {
-            self.tell(lang::t().narrow.to_owned(), Tone::Alarm, split::TOLD_FOR);
+            self.tell(lang::t().narrow.to_owned(), Tone::Alarm, TOLD_FOR);
         }
         narrow
     }

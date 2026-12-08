@@ -114,6 +114,14 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     let all: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| std::fs::read_to_string(f.path()).unwrap()).collect();
     assert!(all.contains(&"$ cargo test\nok\n".to_owned()), "{all:?}");
     std::fs::remove_dir_all(&dir).unwrap();
+
+    // Not written: said on the window's line.
+    std::fs::write(&dir, "").unwrap();
+    rig.view.perform(bindings::Action::OpenScrollback);
+    rig.notice(Notice::Peek { name, screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });
+    let said = rig.view.shared.told.as_ref().map(|t| (t.words.clone(), t.tone)).expect("said");
+    assert!(said.0.contains(&dir.display().to_string()) && said.1 == Tone::Alarm, "{said:?}");
+    std::fs::remove_file(&dir).unwrap();
 }
 
 #[test]
