@@ -113,7 +113,7 @@ fn shape(node: &Node<u32>) -> String {
     match node {
         Node::Pane(p) => p.to_string(),
         Node::Split { dir, children } => {
-            let shares = permille(children.iter().map(|(s, _)| *s));
+            let shares = permille(children);
             let parts: Vec<String> = shares.iter().zip(children).map(|(p, (_, c))| format!("{p}:{}", shape(c))).collect();
             format!("{}({})", dir.name(), parts.join(" "))
         }
@@ -317,40 +317,39 @@ fn named(p: u32) -> String {
 fn handed_on_and_back_the_layout_is_the_same() {
     let mut l = stacked(4);
     l.split(1, 5, Side::Bottom, ROOM).unwrap();
-    let saved = l.to_proto(3, true, named);
+    let saved = l.to_saved(3, true, named);
     assert_eq!((saved.mode, saved.focus, saved.zoom), (Mode::MasterStack, 3, true));
-    let back = Layout::from_proto(&saved, |name| name[1..].parse().ok()).unwrap();
+    let back = Layout::from_saved(&saved, |name| name[1..].parse().ok()).unwrap();
     assert_eq!(shape(back.layout.root()), shape(l.root()));
     assert_eq!((back.focus, back.zoom), (3, true));
 }
 
 #[test]
 fn permille_that_do_not_add_up_are_taken_in_proportion() {
-    use layout::Node as Saved;
-    let saved = |children: Vec<(u16, Saved)>| proto::Layout { mode: Mode::Bsp, root: Saved::Split { dir: Dir::Row, children }, focus: 0, zoom: false };
-    let back = Layout::<u32>::from_proto(&saved(vec![(500, Saved::Pane("1".into())), (250, Saved::Pane("2".into()))]), |n| n.parse().ok()).unwrap();
+    use layout::SavedNode as Saved;
+    let saved = |children: Vec<(u16, Saved)>| proto::SavedLayout { mode: Mode::Bsp, root: Saved::Split { dir: Dir::Row, children }, focus: 0, zoom: false };
+    let back = Layout::<u32>::from_saved(&saved(vec![(500, Saved::Pane("1".into())), (250, Saved::Pane("2".into()))]), |n| n.parse().ok()).unwrap();
     let Node::Split { children, .. } = back.layout.root() else { panic!("a split") };
     assert!((children[0].0 - 2.0 / 3.0).abs() < 1e-6 && (children[1].0 - 1.0 / 3.0).abs() < 1e-6, "{children:?}");
-    let back = Layout::<u32>::from_proto(&saved(vec![(0, Saved::Pane("1".into())), (0, Saved::Pane("2".into()))]), |n| n.parse().ok()).unwrap();
+    let back = Layout::<u32>::from_saved(&saved(vec![(0, Saved::Pane("1".into())), (0, Saved::Pane("2".into()))]), |n| n.parse().ok()).unwrap();
     assert_eq!(shape(back.layout.root()), "row(500:1 500:2)", "nothing: even");
     let thirds = Layout::with_root(Mode::Bsp, split(Dir::Row, (1..=3).map(|p| (1.0 / 3.0, pane(p))).collect()));
-    let layout::Node::Split { children, .. } = thirds.to_proto(1, false, named).root else { panic!("a split") };
+    let layout::SavedNode::Split { children, .. } = thirds.to_saved(1, false, named).root else { panic!("a split") };
     assert_eq!(children.iter().map(|(p, _)| *p).collect::<Vec<_>>(), [333, 334, 333]);
-    assert_eq!(permille([0.1, 0.2, 0.3, 0.4].into_iter()).iter().sum::<u16>(), 1000);
 }
 
 #[test]
 fn panes_of_sessions_not_opened_are_closed_and_the_nearest_takes_the_focus() {
-    let saved = stacked(4).to_proto(1, true, named);
+    let saved = stacked(4).to_saved(1, true, named);
     let without = |gone: &'static [&'static str]| move |name: &str| (!gone.contains(&name)).then(|| name[1..].parse::<u32>().unwrap());
-    let back = Layout::from_proto(&saved, without(&["s1"])).unwrap();
+    let back = Layout::from_saved(&saved, without(&["s1"])).unwrap();
     assert_eq!(shape(back.layout.root()), "row(667:2 333:column(501:3 499:4))", "the master gone: the stack's first promoted");
     assert_eq!((back.focus, back.zoom), (2, false), "the nearest in front order, not zoomed");
-    let back = Layout::from_proto(&stacked(4).to_proto(3, true, named), without(&["s3"])).unwrap();
+    let back = Layout::from_saved(&stacked(4).to_saved(3, true, named), without(&["s3"])).unwrap();
     assert_eq!((back.focus, back.zoom), (2, false), "of two as near, the one before");
-    let back = Layout::from_proto(&saved, without(&["s3"])).unwrap();
+    let back = Layout::from_saved(&saved, without(&["s3"])).unwrap();
     assert_eq!((back.focus, back.zoom), (1, true), "the focused one kept");
-    assert!(Layout::from_proto(&saved, without(&["s1", "s2", "s3", "s4"])).is_none());
+    assert!(Layout::from_saved(&saved, without(&["s1", "s2", "s3", "s4"])).is_none());
 }
 
 #[test]
@@ -360,11 +359,11 @@ fn a_layout_is_written_as_arguments_and_read_back_whatever_its_names() {
     for p in 1..names.len() as u32 {
         l.root.split(l.panes()[p as usize - 1], p, if p % 2 == 0 { Side::Right } else { Side::Bottom });
     }
-    let saved = l.to_proto(4, true, |p| names[p as usize].to_owned());
+    let saved = l.to_saved(4, true, |p| names[p as usize].to_owned());
     let args = write_args(&saved);
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     assert_eq!(read_args(&words).as_ref(), Some(&saved));
-    let unzoomed = proto::Layout { focus: 0, zoom: false, ..saved };
+    let unzoomed = proto::SavedLayout { focus: 0, zoom: false, ..saved };
     let plain = write_args(&unzoomed);
     assert_eq!(plain, args[..args.len() - 3], "focus 0 and no zoom left unwritten");
     assert_eq!(read_args(&plain.iter().map(String::as_str).collect::<Vec<_>>()), Some(unzoomed));
@@ -373,7 +372,7 @@ fn a_layout_is_written_as_arguments_and_read_back_whatever_its_names() {
     let read = read_args(&example.split(' ').collect::<Vec<_>>()).unwrap();
     assert_eq!((read.mode, read.focus, read.zoom), (Mode::MasterStack, 2, true));
     assert_eq!(write_args(&read).join(" "), example);
-    let back = Layout::from_proto(&read, |n| Some(n.as_bytes()[0] as u32)).unwrap();
+    let back = Layout::from_saved(&read, |n| Some(n.as_bytes()[0] as u32)).unwrap();
     assert_eq!(back.layout.panes(), [b'A' as u32, b'B' as u32, b'C' as u32]);
     for wrong in [
         "restore",
@@ -577,7 +576,7 @@ fn the_border_nearest_a_point_within_reach_is_found() {
 fn restoring_shows_a_session_once_and_gives_a_share_of_none_some_room() {
     let saved = read_args(&["restore", "bsp", "row", "3", "0", "pane", "a", "500", "pane", "b", "500", "pane", "a", "focus", "2", "zoom"]).unwrap();
     let mut next = 0;
-    let restored = Layout::from_proto(&saved, |_| {
+    let restored = Layout::from_saved(&saved, |_| {
         next += 1;
         Some(next)
     })

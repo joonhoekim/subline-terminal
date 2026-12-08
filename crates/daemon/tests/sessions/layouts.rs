@@ -29,10 +29,10 @@ fn kept_layouts_follow_sessions_renamed_and_removed() {
     a.send(Request::named("a", Act::Rename { to: "renamed".into(), numbered: false }));
     a.send(Request::named("c", Act::Kill));
     let batch = a.take_layouts();
-    assert_eq!(batch.iter().map(proto::Layout::names).collect::<Vec<_>>(), [["b"]], "c's pane gone");
+    assert_eq!(batch.iter().map(proto::SavedLayout::names).collect::<Vec<_>>(), [["b"]], "c's pane gone");
     let batch = a.take_layouts();
     assert_eq!(
-        batch.iter().map(proto::Layout::names).collect::<Vec<_>>(),
+        batch.iter().map(proto::SavedLayout::names).collect::<Vec<_>>(),
         [vec!["renamed", "b"], vec!["b"]],
         "renamed; of a session never there, kept without"
     );

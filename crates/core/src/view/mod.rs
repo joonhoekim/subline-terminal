@@ -356,13 +356,13 @@ impl View {
 
     /// The layout the window hands on as it closes: none for a single pane, which opens again
     /// as the settings' `start` says.
-    pub(crate) fn kept_layout(&self) -> Option<proto::Layout> {
+    pub(crate) fn kept_layout(&self) -> Option<proto::SavedLayout> {
         (self.panes.all.len() > 1).then(|| self.handed_on())
     }
 
     /// The panes as they are handed on, each by its session's name.
-    fn handed_on(&self) -> proto::Layout {
-        self.panes.tree.to_proto(self.panes.focus, self.panes.zoomed, |p| self.panes.all[&p].name.clone())
+    fn handed_on(&self) -> proto::SavedLayout {
+        self.panes.tree.to_saved(self.panes.focus, self.panes.zoomed, |p| self.panes.all[&p].name.clone())
     }
 
     /// The windows close together (the app quits): every window's layout, of a single pane too,
@@ -381,7 +381,7 @@ impl View {
     }
 
     /// Windows' layouts, closed together, for the daemon to keep until a window takes them back.
-    fn keep_layouts(&mut self, batch: Vec<proto::Layout>) {
+    fn keep_layouts(&mut self, batch: Vec<proto::SavedLayout>) {
         if !batch.is_empty() {
             self.conns.window.send(&Request::KeepLayouts(batch));
         }

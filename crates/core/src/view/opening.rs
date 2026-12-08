@@ -22,7 +22,7 @@ pub(super) enum Then {
     /// Shows the session used last that no window shows, else a new one.
     PickRecent,
     /// Shows the panes of a layout whose sessions are still there (`Start::Restore`).
-    Restore(proto::Layout),
+    Restore(proto::SavedLayout),
 }
 
 impl Opening {
@@ -93,7 +93,7 @@ impl View {
     /// sessions gone, shown in another window or in a layout before it. The first with panes
     /// left is this window's, and each after it opens a window of its own. With none left the
     /// next batch is taken, and with none kept the session used last is shown.
-    pub(super) fn took(&mut self, batch: Vec<proto::Layout>) {
+    pub(super) fn took(&mut self, batch: Vec<proto::SavedLayout>) {
         if !matches!(self.opening, Opening::AwaitingLayouts) {
             return;
         }
@@ -126,11 +126,11 @@ impl View {
     /// The panes `saved` had, of the sessions still there: the first in the window's first
     /// pane, the others each with a connection of its own. With none left, the session to show
     /// is chosen as `pick` chooses it.
-    fn restore(&mut self, saved: proto::Layout) {
+    fn restore(&mut self, saved: proto::SavedLayout) {
         let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
         let (first, mut next) = (self.panes.focus, self.panes.next);
         let mut kept: Vec<(PaneId, String)> = Vec::new();
-        let restored = panes::Layout::from_proto(&saved, |name| {
+        let restored = panes::Layout::from_saved(&saved, |name| {
             there.iter().any(|n| n == name).then(|| {
                 let id = if kept.is_empty() {
                     first

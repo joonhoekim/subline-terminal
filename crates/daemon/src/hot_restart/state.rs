@@ -14,7 +14,7 @@
 //!   [`Fields::since`]: bytes that end before it are a build's from before the field, and it
 //!   reads as its default.
 //! - A field is never removed, reordered, or changed in what it is written as. The types of
-//!   the protocol written here (`Size`, `Status`, `Layout`) and those below that are written
+//!   the protocol written here (`Size`, `Status`, `SavedLayout`) and those below that are written
 //!   whole (`SavedLife`, `SavedPictures`) are fields in that sense: none of them changes shape.
 //! - Bytes after the last field a build knows are not read: a newer build's fields.
 //! - Bytes that end inside a field are an error, and nothing of the state is taken. Bytes cut
@@ -33,7 +33,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use subline_terminal_proto::{Layout, Size, Status};
+use subline_terminal_proto::{SavedLayout, Size, Status};
 
 use crate::pictures::{Picture, Pictures};
 
@@ -46,7 +46,7 @@ pub(crate) struct Saved {
     /// that one given before is never taken for one given after.
     pub tickets: u64,
     /// The layouts of windows that closed, batches the newest first.
-    pub layouts: Vec<Vec<Layout>>,
+    pub layouts: Vec<Vec<SavedLayout>>,
     /// The sessions, in the list's order.
     pub sessions: Vec<SavedSession>,
 }
@@ -266,7 +266,7 @@ impl Fields<'_> {
 mod tests {
     use subline_terminal_proto::{
         Activity,
-        layout::{Mode, Node},
+        layout::{Mode, SavedNode},
     };
 
     use super::*;
@@ -323,7 +323,7 @@ mod tests {
                 life: SavedLife::Ended(Some(2)),
             },
         };
-        let layouts = vec![vec![Layout { mode: Mode::Bsp, root: Node::Pane("kept".into()), focus: 0, zoom: true }]];
+        let layouts = vec![vec![SavedLayout { mode: Mode::Bsp, root: SavedNode::Pane("kept".into()), focus: 0, zoom: true }]];
         Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over] }
     }
 
@@ -384,7 +384,7 @@ mod tests {
         /// The state's fields, then one added after them.
         fn added<T: DeserializeOwned + Default>(bytes: &[u8]) -> io::Result<T> {
             let mut fields = Fields(bytes);
-            let _: (u64, u64, Vec<Vec<Layout>>, Vec<Vec<u8>>) = (fields.required("")?, fields.required("")?, fields.required("")?, fields.required("")?);
+            let _: (u64, u64, Vec<Vec<SavedLayout>>, Vec<Vec<u8>>) = (fields.required("")?, fields.required("")?, fields.required("")?, fields.required("")?);
             fields.since("added")
         }
         let later = postcard::to_extend(&"added", WRITTEN.to_vec()).unwrap();

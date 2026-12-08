@@ -340,7 +340,7 @@ fn closed(rig: &Rig, i: usize) -> bool {
     eof
 }
 
-fn kept(requests: &[Request]) -> Vec<proto::Layout> {
+fn kept(requests: &[Request]) -> Vec<proto::SavedLayout> {
     requests.iter().find_map(|r| if let Request::KeepLayouts(batch) = r { Some(batch.clone()) } else { None }).unwrap_or_default()
 }
 

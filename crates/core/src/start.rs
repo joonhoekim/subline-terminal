@@ -33,7 +33,7 @@ pub enum Start {
         command: Vec<String>,
     },
     /// Panes as a window had them before a hot restart (`panes::write_args`).
-    Restore(proto::Layout),
+    Restore(proto::SavedLayout),
 }
 
 impl Start {
@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn restore_opens_a_window_on_the_layout_written() {
-        let saved = proto::Layout { mode: panes::Mode::Bsp, root: proto::layout::Node::Pane("--x".into()), focus: 0, zoom: false };
+        let saved = proto::SavedLayout { mode: panes::Mode::Bsp, root: proto::layout::SavedNode::Pane("--x".into()), focus: 0, zoom: false };
         let args = panes::write_args(&saved);
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         assert_eq!(words, ["restore", "bsp", "pane", "--x"]);

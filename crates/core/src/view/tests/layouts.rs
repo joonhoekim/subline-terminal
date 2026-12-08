@@ -73,7 +73,7 @@ fn windows_closing_together_keep_every_layout_in_their_order_of_one_pane_too() {
     }
     View::close_together([&mut one.view, &mut closing.view, &mut split.view]);
     let batch = kept(&one.requests_on(0));
-    assert_eq!(batch.iter().map(proto::Layout::names).collect::<Vec<_>>(), [vec!["c"], vec!["a", "b"]], "not the one already closed");
+    assert_eq!(batch.iter().map(proto::SavedLayout::names).collect::<Vec<_>>(), [vec!["c"], vec!["a", "b"]], "not the one already closed");
     assert!(kept(&split.requests()).is_empty() && kept(&closing.requests()).is_empty(), "one batch, on the first window's connection");
     let closes = |rig: &mut Rig| rig.view.effects().iter().filter(|e| matches!(e, Effect::Close)).count();
     assert_eq!((closes(&mut one), closes(&mut closing), closes(&mut split)), (1, 0, 1), "each told to close once");

@@ -445,7 +445,7 @@ impl View {
     /// What `subline-terminal` is given to show session `name` in a window of its own.
     pub(super) fn open_args(&self, name: &str) -> Vec<String> {
         if name.starts_with("--") {
-            let alone = proto::Layout { mode: self.shared.config.layout, root: proto::layout::Node::Pane(name.to_owned()), focus: 0, zoom: false };
+            let alone = proto::SavedLayout { mode: self.shared.config.layout, root: proto::layout::SavedNode::Pane(name.to_owned()), focus: 0, zoom: false };
             return panes::write_args(&alone);
         }
         vec!["attach".to_owned(), name.to_owned()]

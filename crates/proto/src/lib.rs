@@ -23,7 +23,7 @@ pub mod shell_integration;
 mod wire;
 
 pub use wire::{
-    Act, Activity, Cell, Color, Colors, Command, Cursor, CursorShape, Exit, IMAGE_CELL, ImageRef, Layout, Listener, Match, Modes, Notice, Progress,
-    ProgressKind, RESET, Redrawn, Request, Rgb, Rows, Screen, SessionId, SessionInfo, Size, Status, Stream, TAIL_LINES, Target, Ticket, VERSION, compat, flags,
+    Act, Activity, Cell, Color, Colors, Command, Cursor, CursorShape, Exit, IMAGE_CELL, ImageRef, Listener, Match, Modes, Notice, Progress, ProgressKind,
+    RESET, Redrawn, Request, Rgb, Rows, SavedLayout, Screen, SessionId, SessionInfo, Size, Status, Stream, TAIL_LINES, Target, Ticket, VERSION, compat, flags,
     image, kitty, layout, read, write,
 };

@@ -264,20 +264,20 @@ pub fn mid_escape(daemon: &Daemon) -> Client {
 }
 
 /// A window's layout with the sessions `names` in a row, the pane numbered `focus` focused.
-pub fn layout(names: &[&str], focus: u32) -> proto::Layout {
-    use proto::layout::{Dir, Mode, Node};
-    let children = names.iter().map(|n| (1000 / names.len() as u16, Node::Pane(n.to_string()))).collect();
-    proto::Layout { mode: Mode::MasterStack, root: Node::Split { dir: Dir::Row, children }, focus, zoom: false }
+pub fn layout(names: &[&str], focus: u32) -> proto::SavedLayout {
+    use proto::layout::{Dir, Mode, SavedNode};
+    let children = names.iter().map(|n| (1000 / names.len() as u16, SavedNode::Pane(n.to_string()))).collect();
+    proto::SavedLayout { mode: Mode::MasterStack, root: SavedNode::Split { dir: Dir::Row, children }, focus, zoom: false }
 }
 
 /// The layouts the daemon kept, taken by a client.
 pub trait TakeLayouts {
     /// The newest batch kept and not taken yet; none when all were taken.
-    fn take_layouts(&mut self) -> Vec<proto::Layout>;
+    fn take_layouts(&mut self) -> Vec<proto::SavedLayout>;
 }
 
 impl TakeLayouts for Client {
-    fn take_layouts(&mut self) -> Vec<proto::Layout> {
+    fn take_layouts(&mut self) -> Vec<proto::SavedLayout> {
         self.send(Request::TakeLayouts);
         self.until("the layouts", |n| match n {
             Notice::Layouts(batch) => Some(batch.clone()),

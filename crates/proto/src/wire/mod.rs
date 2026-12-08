@@ -21,7 +21,7 @@ pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 
 pub use colors::{Colors, Rgb};
 pub use frame::{read, write};
-pub use layout::Layout;
+pub use layout::SavedLayout;
 pub use notice::{Command, Match, Notice, RESET, Redrawn};
 pub use request::{Act, Request, Target};
 pub use screen::{Cell, Color, Cursor, CursorShape, IMAGE_CELL, ImageRef, Modes, Rows, Screen, Size, flags, kitty};

@@ -4,29 +4,29 @@
 
 use std::collections::VecDeque;
 
-use subline_terminal_proto::Layout;
+use subline_terminal_proto::SavedLayout;
 
 /// The batches kept at most: an older one goes as another comes.
 const BATCHES: usize = 8;
 
 #[derive(Debug, Default)]
-pub struct KeptLayouts(VecDeque<Vec<Layout>>);
+pub struct KeptLayouts(VecDeque<Vec<SavedLayout>>);
 
 impl KeptLayouts {
     /// Batches as an older self left them, the newest first.
     #[cfg(unix)]
-    pub fn from_saved(batches: Vec<Vec<Layout>>) -> Self {
+    pub fn from_saved(batches: Vec<Vec<SavedLayout>>) -> Self {
         Self(batches.into_iter().filter(|b| !b.is_empty()).take(BATCHES).collect())
     }
 
     #[cfg(any(unix, test))]
-    pub fn saved(&self) -> Vec<Vec<Layout>> {
+    pub fn saved(&self) -> Vec<Vec<SavedLayout>> {
         self.0.iter().cloned().collect()
     }
 
     /// `batch` kept as the newest, with only the panes of sessions `there` has; a layout left
     /// without panes goes, and a batch left without layouts is not kept.
-    pub fn keep(&mut self, mut batch: Vec<Layout>, there: impl Fn(&str) -> bool) {
+    pub fn keep(&mut self, mut batch: Vec<SavedLayout>, there: impl Fn(&str) -> bool) {
         batch.retain_mut(|layout| layout.retain(&there));
         if batch.is_empty() {
             return;
@@ -36,7 +36,7 @@ impl KeptLayouts {
     }
 
     /// The newest batch, no longer kept; empty when none is.
-    pub fn take(&mut self) -> Vec<Layout> {
+    pub fn take(&mut self) -> Vec<SavedLayout> {
         self.0.pop_front().unwrap_or_default()
     }
 
@@ -56,20 +56,20 @@ impl KeptLayouts {
 
 #[cfg(test)]
 mod tests {
-    use subline_terminal_proto::layout::{Dir, Mode, Node};
+    use subline_terminal_proto::layout::{Dir, Mode, SavedNode};
 
     use super::*;
 
-    fn layout(names: &[&str]) -> Layout {
+    fn layout(names: &[&str]) -> SavedLayout {
         let root = match names {
-            [one] => Node::Pane(one.to_string()),
-            _ => Node::Split { dir: Dir::Row, children: names.iter().map(|n| (1000 / names.len() as u16, Node::Pane(n.to_string()))).collect() },
+            [one] => SavedNode::Pane(one.to_string()),
+            _ => SavedNode::Split { dir: Dir::Row, children: names.iter().map(|n| (1000 / names.len() as u16, SavedNode::Pane(n.to_string()))).collect() },
         };
-        Layout { mode: Mode::Bsp, root, focus: 0, zoom: false }
+        SavedLayout { mode: Mode::Bsp, root, focus: 0, zoom: false }
     }
 
-    fn names(batch: &[Layout]) -> Vec<Vec<&str>> {
-        batch.iter().map(Layout::names).collect()
+    fn names(batch: &[SavedLayout]) -> Vec<Vec<&str>> {
+        batch.iter().map(SavedLayout::names).collect()
     }
 
     #[test]

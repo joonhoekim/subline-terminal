@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
 use super::{Act, Request};
-use super::{Exit, Layout, Rows, Screen, SessionId, SessionInfo, Ticket};
+use super::{Exit, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket};
 
 /// What the daemon tells a client. The first two are the same in every version
 /// ([`crate::compat`]); the rest are, in this order, about the daemon and its sessions, and
@@ -25,7 +25,7 @@ pub enum Notice {
     /// What [`Request::RedrawPrompts`] did.
     Redrawn(Redrawn),
     /// What [`Request::TakeLayouts`] took: a batch, empty when none was kept.
-    Layouts(Vec<Layout>),
+    Layouts(Vec<SavedLayout>),
     /// The answer to [`Act::ShowBeside`] of session `id`: shown, or why not (no window shows
     /// the session it is beside, no room there, the window gone before it answered).
     Shown { id: SessionId, result: Result<(), String> },

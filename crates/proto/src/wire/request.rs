@@ -4,7 +4,7 @@ use std::{fmt, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Activity, Colors, Layout, SessionId, Size, Ticket};
+use super::{Activity, Colors, SavedLayout, SessionId, Size, Ticket};
 #[cfg(doc)]
 use super::{ImageRef, Notice, SessionInfo};
 
@@ -34,7 +34,7 @@ pub enum Request {
     /// The layouts of windows that closed together, a batch for a window opened later to take
     /// back. The daemon keeps the newest few batches, the panes of sessions renamed renamed and
     /// those of sessions gone taken out.
-    KeepLayouts(Vec<Layout>),
+    KeepLayouts(Vec<SavedLayout>),
     /// The newest batch [`Request::KeepLayouts`] kept, no longer kept: answered with
     /// [`Notice::Layouts`], so no two windows take the same batch.
     TakeLayouts,

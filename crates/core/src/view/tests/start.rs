@@ -38,7 +38,7 @@ fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows()
 }
 
 /// A window opened as `start = recent`, told the sessions `there`, then the batch `batch`.
-fn recent(there: Vec<proto::SessionInfo>, batch: Vec<proto::Layout>) -> Rig {
+fn recent(there: Vec<proto::SessionInfo>, batch: Vec<proto::SavedLayout>) -> Rig {
     let mut rig = Rig::new(Start::Recent);
     rig.view.set_size((800, 400));
     assert_eq!(rig.requests_on(0), [Request::Subscribe, Request::TakeLayouts], "the sessions, then the layouts kept");
@@ -77,16 +77,16 @@ fn a_window_opened_as_recent_takes_back_the_layout_kept_last() {
 
 #[test]
 fn of_a_batch_taken_back_each_other_layout_opens_a_window_and_sessions_shown_elsewhere_are_left_out() {
-    use proto::layout::{Dir, Node};
-    let pane = |name: &str| Node::Pane(name.to_owned());
+    use proto::layout::{Dir, SavedNode};
+    let pane = |name: &str| SavedNode::Pane(name.to_owned());
     let layout = |names: &[&str]| {
         let stack = match &names[1..] {
             [one] => pane(one),
-            rest => Node::Split { dir: Dir::Column, children: rest.iter().map(|n| (500, pane(n))).collect() },
+            rest => SavedNode::Split { dir: Dir::Column, children: rest.iter().map(|n| (500, pane(n))).collect() },
         };
-        proto::Layout {
+        proto::SavedLayout {
             mode: panes::Mode::MasterStack,
-            root: Node::Split { dir: Dir::Row, children: vec![(600, pane(names[0])), (400, stack)] },
+            root: SavedNode::Split { dir: Dir::Row, children: vec![(600, pane(names[0])), (400, stack)] },
             focus: 0,
             zoom: false,
         }
@@ -114,11 +114,11 @@ fn a_window_of_one_pane_is_opened_again_by_its_sessions_name() {
 }
 
 /// A layout of sessions side by side, the first with the keys.
-fn row_of(names: &[&str]) -> proto::Layout {
-    use proto::layout::{Dir, Node};
+fn row_of(names: &[&str]) -> proto::SavedLayout {
+    use proto::layout::{Dir, SavedNode};
     let share = 1000 / names.len() as u16;
-    let children = names.iter().map(|n| (share, Node::Pane((*n).to_owned()))).collect();
-    proto::Layout { mode: panes::Mode::MasterStack, root: Node::Split { dir: Dir::Row, children }, focus: 0, zoom: false }
+    let children = names.iter().map(|n| (share, SavedNode::Pane((*n).to_owned()))).collect();
+    proto::SavedLayout { mode: panes::Mode::MasterStack, root: SavedNode::Split { dir: Dir::Row, children }, focus: 0, zoom: false }
 }
 
 /// Sessions by these names as the daemon lists them, each with an id of its own.

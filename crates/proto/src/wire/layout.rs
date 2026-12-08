@@ -48,19 +48,21 @@ impl Dir {
     }
 }
 
+/// A window's tree of panes as it is handed on, each pane by its session's name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Node {
+pub enum SavedNode {
     /// A pane, by the name of the session it shows.
     Pane(String),
     /// Each child with its share of the split's length, permille; shares that do not add up to
     /// 1000 are taken in proportion.
-    Split { dir: Dir, children: Vec<(u16, Node)> },
+    Split { dir: Dir, children: Vec<(u16, SavedNode)> },
 }
 
+/// A window's panes as it hands them on: the tree, how it was tiled, and the pane in front.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Layout {
+pub struct SavedLayout {
     pub mode: Mode,
-    pub root: Node,
+    pub root: SavedNode,
     /// The focused pane, its place in front order (left to right and top to bottom through
     /// the tree) from 0.
     pub focus: u32,
@@ -68,7 +70,7 @@ pub struct Layout {
     pub zoom: bool,
 }
 
-impl Layout {
+impl SavedLayout {
     /// Each pane's session, in front order.
     pub fn names(&self) -> Vec<&str> {
         let mut out = Vec::new();
@@ -87,7 +89,7 @@ impl Layout {
     /// focus taken out goes to the nearest pane kept in front order (the earlier of two as near),
     /// and zoom ends. False when no pane is kept, the layout left as it was.
     pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) -> bool {
-        self.root.normalise();
+        normalise(&mut self.root);
         let kept: Vec<bool> = self.names().into_iter().map(&mut keep).collect();
         let wanted = self.focus as usize;
         let Some(focus) = (0..kept.len()).filter(|&i| kept[i]).min_by_key(|&i| (i.abs_diff(wanted), i)) else { return false };
@@ -102,20 +104,20 @@ impl Layout {
     /// Takes out the pane at `at` in front order, the tree left in normal form; not the only one.
     fn close(&mut self, at: usize) {
         let master = self.mode == Mode::MasterStack
-            && matches!(&self.root, Node::Split { dir: Dir::Row, children } if children.len() == 2 && matches!(children[0].1, Node::Pane(_)));
+            && matches!(&self.root, SavedNode::Split { dir: Dir::Row, children } if children.len() == 2 && matches!(children[0].1, SavedNode::Pane(_)));
         if master && at == 0 {
             let heir = self.names()[1].to_owned();
             self.root.take(1);
-            self.root.normalise();
+            normalise(&mut self.root);
             self.root.set(0, heir);
         } else {
             self.root.take(at);
-            self.root.normalise();
+            normalise(&mut self.root);
         }
     }
 }
 
-impl Node {
+impl SavedNode {
     fn names<'a>(&'a self, out: &mut Vec<&'a str>) {
         match self {
             Self::Pane(name) => out.push(name),
@@ -146,7 +148,7 @@ impl Node {
             let count = children[i].1.count();
             if at >= count {
                 at -= count;
-            } else if let Node::Pane(_) = children[i].1 {
+            } else if let SavedNode::Pane(_) = children[i].1 {
                 children.remove(i);
                 return;
             } else {
@@ -170,50 +172,86 @@ impl Node {
             }
         }
     }
+}
 
-    /// As a window keeps its tree: no split without children or with one (that child takes its
-    /// place), and none inside another of its `dir` (the parent takes its children, their shares
-    /// times its own, and its shares are made to add up to 1000 again). A share of 0 is taken as
-    /// 1; shares are otherwise left as they are, taken in proportion.
-    fn normalise(&mut self) {
-        let Self::Split { dir, children } = self else { return };
-        let dir = *dir;
-        let mut merged = false;
-        let mut out: Vec<(f64, Node)> = Vec::with_capacity(children.len());
-        for (share, mut child) in std::mem::take(children) {
-            child.normalise();
-            let share = f64::from(share.max(1));
-            match child {
-                Self::Split { children: grand, .. } if grand.is_empty() => {}
-                Self::Split { dir: inner, children: grand } if inner == dir => {
-                    merged = true;
-                    let within: f64 = grand.iter().map(|(s, _)| f64::from((*s).max(1))).sum();
-                    out.extend(grand.into_iter().map(|(s, c)| (share * f64::from(s.max(1)) / within, c)));
-                }
-                child => out.push((share, child)),
-            }
+impl Tree for SavedNode {
+    type Share = u16;
+
+    fn split_mut(&mut self) -> Option<(Dir, &mut Vec<(u16, Self)>)> {
+        match self {
+            Self::Pane(_) => None,
+            Self::Split { dir, children } => Some((*dir, children)),
         }
-        if out.len() == 1 {
-            *self = out.pop().expect("one child").1;
-        } else if merged {
-            *children = permille(&out).into_iter().zip(out).map(|(p, (_, c))| (p, c)).collect();
-        } else {
-            *children = out.into_iter().map(|(s, c)| (s as u16, c)).collect();
-        }
+    }
+
+    /// A share of 0 is taken as 1.
+    fn weight(share: u16) -> f64 {
+        f64::from(share.max(1))
+    }
+
+    /// As they are while each is a whole number, which keeps their proportion exactly; else
+    /// permille adding up to 1000.
+    fn shares(weights: &[f64]) -> Vec<u16> {
+        if weights.iter().all(|w| w.fract() == 0.0 && *w <= f64::from(u16::MAX)) { weights.iter().map(|w| *w as u16).collect() } else { permille(weights) }
     }
 }
 
-/// Shares as permille adding up to 1000: each the difference of the running totals
-/// rounded.
-fn permille(shares: &[(f64, Node)]) -> Vec<u16> {
+/// A split's children, each with its share of the split's length.
+pub type Children<N> = Vec<(<N as Tree>::Share, N)>;
+
+/// A tree of panes whose splits [`normalise`] puts in normal form: the one handed on here, and
+/// the one a window lays its panes out by.
+pub trait Tree: Sized {
+    /// A child's part of its split's length.
+    type Share: Copy;
+
+    /// The split's direction and its children with their shares, when this is a split.
+    fn split_mut(&mut self) -> Option<(Dir, &mut Children<Self>)>;
+
+    /// How much of a split `share` is against its siblings', 0 or more.
+    fn weight(share: Self::Share) -> f64;
+
+    /// The shares a split's children have for `weights`, in proportion to them.
+    fn shares(weights: &[f64]) -> Vec<Self::Share>;
+}
+
+/// `node` in normal form: no split without children or with one (that child takes its place),
+/// none inside another of its `dir` (the parent takes its children, their shares times its
+/// own), and every split's shares as [`Tree::shares`] gives them, in the proportion they were.
+pub fn normalise<N: Tree>(node: &mut N) {
+    let Some((dir, children)) = node.split_mut() else { return };
+    let mut out: Vec<(f64, N)> = Vec::with_capacity(children.len());
+    for (share, mut child) in std::mem::take(children) {
+        normalise(&mut child);
+        let share = N::weight(share);
+        match child.split_mut() {
+            Some((_, grand)) if grand.is_empty() => {}
+            Some((inner, grand)) if inner == dir => {
+                let within: f64 = grand.iter().map(|(s, _)| N::weight(*s)).sum();
+                out.extend(std::mem::take(grand).into_iter().map(|(s, c)| (share * N::weight(s) / within, c)));
+            }
+            _ => out.push((share, child)),
+        }
+    }
+    if out.len() == 1 {
+        *node = out.pop().expect("one child").1;
+    } else {
+        let (weights, nodes): (Vec<f64>, Vec<N>) = out.into_iter().unzip();
+        *children = N::shares(&weights).into_iter().zip(nodes).collect();
+    }
+}
+
+/// `weights` as permille adding up to 1000, in proportion: each the difference of the running
+/// totals rounded.
+pub fn permille(weights: &[f64]) -> Vec<u16> {
     let (mut sum, mut before) = (0.0, 0_u16);
-    let total: f64 = shares.iter().map(|(s, _)| s).sum();
-    shares
+    let total: f64 = weights.iter().sum();
+    weights
         .iter()
         .enumerate()
-        .map(|(i, (share, _))| {
-            sum += share / total;
-            let upto = if i + 1 == shares.len() { 1000 } else { ((sum * 1000.0).round() as u16).clamp(before, 1000) };
+        .map(|(i, weight)| {
+            sum += weight / total;
+            let upto = if i + 1 == weights.len() { 1000 } else { ((sum * 1000.0).round() as u16).clamp(before, 1000) };
             let part = upto - before;
             before = upto;
             part
@@ -225,14 +263,14 @@ fn permille(shares: &[(f64, Node)]) -> Vec<u16> {
 mod tests {
     use super::*;
 
-    fn pane(name: &str) -> Node {
-        Node::Pane(name.to_owned())
+    fn pane(name: &str) -> SavedNode {
+        SavedNode::Pane(name.to_owned())
     }
 
-    fn shape(node: &Node) -> String {
+    fn shape(node: &SavedNode) -> String {
         match node {
-            Node::Pane(name) => name.clone(),
-            Node::Split { dir, children } => {
+            SavedNode::Pane(name) => name.clone(),
+            SavedNode::Split { dir, children } => {
                 let inner: Vec<String> = children.iter().map(|(s, c)| format!("{s}:{}", shape(c))).collect();
                 format!("{}({})", dir.name(), inner.join(" "))
             }
@@ -240,9 +278,9 @@ mod tests {
     }
 
     /// `a` the master beside a stack of `rest`.
-    fn stacked(rest: &[&str], focus: u32) -> Layout {
-        let stack = Node::Split { dir: Dir::Column, children: rest.iter().map(|n| (1000 / rest.len() as u16, pane(n))).collect() };
-        Layout { mode: Mode::MasterStack, root: Node::Split { dir: Dir::Row, children: vec![(667, pane("a")), (333, stack)] }, focus, zoom: true }
+    fn stacked(rest: &[&str], focus: u32) -> SavedLayout {
+        let stack = SavedNode::Split { dir: Dir::Column, children: rest.iter().map(|n| (1000 / rest.len() as u16, pane(n))).collect() };
+        SavedLayout { mode: Mode::MasterStack, root: SavedNode::Split { dir: Dir::Row, children: vec![(667, pane("a")), (333, stack)] }, focus, zoom: true }
     }
 
     #[test]
@@ -261,7 +299,7 @@ mod tests {
 
     #[test]
     fn out_of_master_stack_a_first_pane_is_taken_out_as_any_other() {
-        let mut l = Layout { mode: Mode::Bsp, ..stacked(&["b", "c"], 0) };
+        let mut l = SavedLayout { mode: Mode::Bsp, ..stacked(&["b", "c"], 0) };
         assert!(l.retain(|n| n != "a"));
         assert_eq!(shape(&l.root), "column(500:b 500:c)");
     }
@@ -279,13 +317,24 @@ mod tests {
 
     #[test]
     fn a_split_left_with_one_child_gives_its_place_and_a_parents_dir_its_children() {
-        let inner = Node::Split {
+        let inner = SavedNode::Split {
             dir: Dir::Column,
-            children: vec![(500, pane("b")), (500, Node::Split { dir: Dir::Row, children: vec![(250, pane("c")), (750, pane("d"))] })],
+            children: vec![(500, pane("b")), (500, SavedNode::Split { dir: Dir::Row, children: vec![(250, pane("c")), (750, pane("d"))] })],
         };
-        let mut l = Layout { mode: Mode::Bsp, root: Node::Split { dir: Dir::Row, children: vec![(600, pane("a")), (400, inner)] }, focus: 0, zoom: false };
+        let mut l =
+            SavedLayout { mode: Mode::Bsp, root: SavedNode::Split { dir: Dir::Row, children: vec![(600, pane("a")), (400, inner)] }, focus: 0, zoom: false };
         assert!(l.retain(|n| n != "b"));
         assert_eq!(shape(&l.root), "row(600:a 100:c 300:d)");
+    }
+
+    #[test]
+    fn shares_merged_into_a_parent_that_are_not_whole_are_permille_of_the_whole_split() {
+        let inner = SavedNode::Split { dir: Dir::Row, children: vec![(1, pane("b")), (1, pane("c")), (1, pane("d"))] };
+        let mut root = SavedNode::Split { dir: Dir::Row, children: vec![(500, pane("a")), (500, inner)] };
+        normalise(&mut root);
+        assert_eq!(shape(&root), "row(500:a 167:b 166:c 167:d)");
+        assert_eq!(permille(&[1.0, 1.0, 1.0]), [333, 334, 333]);
+        assert_eq!(permille(&[0.1, 0.2, 0.3, 0.4]).iter().sum::<u16>(), 1000);
     }
 
     #[test]

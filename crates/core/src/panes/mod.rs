@@ -393,40 +393,37 @@ impl<T: Copy + PartialEq> Node<T> {
 
     /// Splits of one child become that child, a split of its parent's `dir` gives the parent
     /// its children (their shares times its own), and every split's shares add up to 1, kept in
-    /// proportion.
+    /// proportion: the normal form a tree handed on has too.
     fn normalise(&mut self) {
-        let Self::Split { dir, children } = self else { return };
-        let dir = *dir;
-        let mut out = Vec::with_capacity(children.len());
-        for (share, mut child) in std::mem::take(children) {
-            child.normalise();
-            match child {
-                Self::Split { dir: inner, children: grand } if inner == dir => out.extend(grand.into_iter().map(|(s, c)| (share * s, c))),
-                child => out.push((share, child)),
-            }
+        layout::normalise(self);
+    }
+}
+
+impl<T> layout::Tree for Node<T> {
+    type Share = f32;
+
+    fn split_mut(&mut self) -> Option<(Dir, &mut Vec<(f32, Self)>)> {
+        match self {
+            Self::Pane(_) => None,
+            Self::Split { dir, children } => Some((*dir, children)),
         }
-        scale(&mut out);
-        if out.len() == 1 {
-            *self = out.pop().expect("one child").1;
-        } else {
-            *children = out;
-        }
+    }
+
+    fn weight(share: f32) -> f64 {
+        f64::from(share.max(0.0))
+    }
+
+    /// Adding up to 1; even when the weights add up to nothing.
+    fn shares(weights: &[f64]) -> Vec<f32> {
+        let total: f64 = weights.iter().sum();
+        let even = 1.0 / weights.len() as f32;
+        weights.iter().map(|w| if total > 0.0 && total.is_finite() { (w / total) as f32 } else { even }).collect()
     }
 }
 
 fn even<T>(children: &mut [(f32, Node<T>)]) {
     let share = 1.0 / children.len() as f32;
     children.iter_mut().for_each(|(s, _)| *s = share);
-}
-
-/// The shares in proportion, adding up to 1; even when they add up to nothing.
-fn scale<T>(children: &mut [(f32, Node<T>)]) {
-    let total: f32 = children.iter().map(|(s, _)| s.max(0.0)).sum();
-    if total > 0.0 && total.is_finite() {
-        children.iter_mut().for_each(|(s, _)| *s = s.max(0.0) / total);
-    } else {
-        even(children);
-    }
 }
 
 /// The first of `panes` the master, the others stacked at its right.

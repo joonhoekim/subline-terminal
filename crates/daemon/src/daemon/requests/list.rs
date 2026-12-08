@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use subline_terminal_proto::{self as proto, Layout, Notice};
+use subline_terminal_proto::{self as proto, Notice, SavedLayout};
 
 use super::super::Daemon;
 use crate::{ids::ClientId, pty, text};
@@ -47,7 +47,7 @@ impl Daemon {
         self.reply(client, Notice::Redrawn(done));
     }
 
-    pub(super) fn keep_layouts(&mut self, batch: Vec<Layout>) {
+    pub(super) fn keep_layouts(&mut self, batch: Vec<SavedLayout>) {
         let there: Vec<&str> = self.sessions.iter().map(|s| s.name.as_str()).collect();
         self.layouts.keep(batch, |name| there.contains(&name));
     }
