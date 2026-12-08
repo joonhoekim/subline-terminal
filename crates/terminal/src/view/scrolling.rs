@@ -310,7 +310,7 @@ impl View {
                 self.changed();
             }
             Some(TopButton::Close) => self.close(),
-            None if self.shared.config.decorations == config::Decorations::Client => self.shared.out.push(Effect::MoveWindow),
+            None if self.title_lead.is_some() || self.shared.config.decorations == config::Decorations::Client => self.shared.out.push(Effect::MoveWindow),
             None => {}
         }
         true

@@ -76,6 +76,12 @@ define_class!(
             true
         }
 
+        // Under the see-through title bar a press is the view's, which moves the window itself.
+        #[unsafe(method(mouseDownCanMoveWindow))]
+        fn mouse_down_can_move_window(&self) -> bool {
+            false
+        }
+
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true

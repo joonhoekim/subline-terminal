@@ -1358,6 +1358,37 @@ fn redraws(rig: &mut Rig) -> usize {
 }
 
 #[test]
+fn a_topbar_that_is_the_windows_title_bar_leaves_its_left_to_the_windows_buttons_and_moves_the_window() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let moved = |rig: &mut Rig| rig.view.effects().iter().any(|e| matches!(e, Effect::MoveWindow));
+    let bar = rig.view.topbar().unwrap();
+    let empty = (bar.words[0].rect.2 as f64 / rig.view.shared.scale * 0.7, 4.0);
+    let (button, name) = (bar.buttons[0].1.rect, bar.words[1].rect);
+    left_press(&mut rig, empty);
+    left_release(&mut rig, empty);
+    assert!(!moved(&mut rig), "the window has a title bar of its own");
+
+    rig.view.set_title_lead(Some(78.0));
+    let lead = 78.0 * rig.view.shared.scale as f32;
+    let bar = rig.view.topbar().unwrap();
+    assert_eq!(bar.buttons[0].1.rect.0, button.0 + lead, "the list's button after the window's");
+    assert_eq!(bar.words[1].rect.0, name.0 + lead, "and the name after it");
+    let first_right = bar.buttons[1..].iter().map(|(_, l)| l.rect.0).fold(f32::MAX, f32::min);
+    assert!(bar.words[2].rect.0 + bar.words[2].rect.2 <= first_right, "the words end before the buttons on the right");
+    left_press(&mut rig, empty);
+    assert!(moved(&mut rig));
+    left_release(&mut rig, empty);
+    let on_button = middle(&rig, bar.buttons[0].1.rect);
+    left_press(&mut rig, on_button);
+    assert!(!moved(&mut rig), "a button is a button");
+    left_release(&mut rig, on_button);
+
+    rig.view.set_title_lead(None);
+    assert_eq!(rig.view.topbar().unwrap().buttons[0].1.rect.0, button.0);
+}
+
+#[test]
 fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_does() {
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());

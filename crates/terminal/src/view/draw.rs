@@ -258,7 +258,8 @@ impl View {
             let bg = if self.pressed.or(self.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
             (which, Label { text: which.icon().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
         };
-        let mut buttons = vec![button(0.0, TopButton::Sidebar)];
+        let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
+        let mut buttons = vec![button(lead, TopButton::Sidebar)];
         let mut right = vec![TopButton::Split, TopButton::History, TopButton::Find, TopButton::More];
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
@@ -266,7 +267,8 @@ impl View {
         for (i, which) in right.iter().rev().enumerate() {
             buttons.push(button(w - h * (i + 1) as f32, *which));
         }
-        let room = (w - h * (1 + right.len()) as f32 - cw).max(0.0);
+        let left = lead + h;
+        let room = (w - left - h * right.len() as f32 - cw).max(0.0);
         let info = self.shown_info();
         let pane = self.pane();
         let name = if pane.name.is_empty() { self.window_title.clone() } else { pane.name.clone() };
@@ -305,12 +307,12 @@ impl View {
         let rest_w = width(&rest).min((room - name_w).max(0.0));
         let mut words = vec![
             Label { text: String::new(), rect: (0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
-            Label { text: name, rect: (h, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
-            Label { text: rest, rect: (h + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
+            Label { text: name, rect: (left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
+            Label { text: rest, rect: (left + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
         ];
-        if !marks.is_empty() && h + name_w + rest_w + width(&marks) + cw <= h + room {
+        if !marks.is_empty() && name_w + rest_w + width(&marks) + cw <= room {
             let mw = width(&marks) + 2.0 * cw;
-            words.push(Label { text: marks, rect: (h + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
+            words.push(Label { text: marks, rect: (left + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
         }
         // How far the program says it has come, along the bar's lower edge.
         if let Some(far) = progress {

@@ -347,6 +347,9 @@ pub struct View {
     font_previewed: bool,
     pointer_at: (f64, f64),
     pointer_shape: PointerShape,
+    /// The topbar is the window's title bar: this much of its left (logical pixels) is the
+    /// window's own buttons'.
+    title_lead: Option<f64>,
     /// When and where the last click was, and how many came in a row there.
     last_click: Option<(std::time::Instant, selection::Point, u8)>,
     /// The command palette, while it is up.
@@ -453,6 +456,7 @@ impl View {
             font_previewed: false,
             pointer_at: (0.0, 0.0),
             pointer_shape: PointerShape::Usual,
+            title_lead: None,
             last_click: None,
             commands: None,
             picker: None,

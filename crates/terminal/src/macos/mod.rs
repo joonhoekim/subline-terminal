@@ -30,7 +30,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSWindow,
-    NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
+    NSWindowButton, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
 use serde::{Deserialize, Serialize};
@@ -173,6 +173,7 @@ impl App {
         let mut redraw = false;
         loop {
             let Some(w) = self.windows.get_mut(&id) else { return };
+            w.titlebar();
             let effects = w.view.effects();
             if effects.is_empty() {
                 break;
@@ -250,7 +251,7 @@ impl App {
             Effect::DiscardComposing => w.content.discard_composing(),
             Effect::MoveWindow => {
                 if let Some(event) = NSApplication::sharedApplication(self.mtm).currentEvent() {
-                    w.ns.performWindowDragWithEvent(&event);
+                    if event.clickCount() == 2 { w.title_pressed_twice() } else { w.ns.performWindowDragWithEvent(&event) }
                 }
             }
             Effect::Listen(link, reader) => listen(link, reader, id),
@@ -376,8 +377,9 @@ impl App {
             }
             None => ns.center(),
         }
-        let size = content.frame().size;
         let mut w = Window { view, ns: ns.clone(), content, renderer, copied: None, animating: false, _delegate: delegate };
+        w.titlebar();
+        let size = w.content.frame().size;
         w.layer_size();
         w.view.set_size((size.width as u32, size.height as u32));
         self.windows.insert(id, w);
@@ -393,6 +395,35 @@ impl App {
 }
 
 impl Window {
+    /// The topbar, while it is shown, is the window's title bar: the system's is see-through
+    /// over it, and the window's buttons have the bar's left. A full screen window has none.
+    fn titlebar(&mut self) {
+        let mask = self.ns.styleMask();
+        let merged = self.view.has_topbar();
+        if mask.contains(NSWindowStyleMask::FullSizeContentView) != merged {
+            self.ns.setStyleMask(if merged { mask | NSWindowStyleMask::FullSizeContentView } else { mask - NSWindowStyleMask::FullSizeContentView });
+            self.ns.setTitlebarAppearsTransparent(merged);
+            self.ns.setTitleVisibility(if merged { NSWindowTitleVisibility::Hidden } else { NSWindowTitleVisibility::Visible });
+        }
+        let buttons = || {
+            let first = self.ns.standardWindowButton(NSWindowButton::CloseButton)?.frame();
+            let last = self.ns.standardWindowButton(NSWindowButton::ZoomButton)?.frame();
+            Some(last.origin.x + last.size.width + first.origin.x)
+        };
+        let lead = (merged && !mask.contains(NSWindowStyleMask::FullScreen)).then(|| buttons().unwrap_or(0.0));
+        self.view.set_title_lead(lead);
+    }
+
+    /// What the system does for a title bar pressed twice, as its settings say.
+    fn title_pressed_twice(&self) {
+        let action = NSUserDefaults::standardUserDefaults().stringForKey(&NSString::from_str("AppleActionOnDoubleClick")).map(|s| s.to_string());
+        match action.as_deref() {
+            Some("None") => {}
+            Some("Minimize") => self.ns.performMiniaturize(None),
+            _ => self.ns.performZoom(None),
+        }
+    }
+
     /// The layer's pixels follow the view's size and the window's scale.
     fn layer_size(&mut self) {
         let Some(layer) = self.content.metal_layer() else { return };
@@ -533,6 +564,16 @@ define_class!(
         #[unsafe(method(windowDidResignKey:))]
         fn did_resign_key(&self, _: &NSNotification) {
             window(*self.ivars(), |w| w.view.focus(false));
+        }
+
+        #[unsafe(method(windowDidEnterFullScreen:))]
+        fn did_enter_full_screen(&self, _: &NSNotification) {
+            window(*self.ivars(), |_| {});
+        }
+
+        #[unsafe(method(windowDidExitFullScreen:))]
+        fn did_exit_full_screen(&self, _: &NSNotification) {
+            window(*self.ivars(), |_| {});
         }
 
         #[unsafe(method(windowWillClose:))]

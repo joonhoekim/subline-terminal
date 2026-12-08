@@ -162,6 +162,22 @@ impl View {
         self.set_font_size(self.font_size);
     }
 
+    /// Whether the topbar is shown, which a window that makes it its title bar asks.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn has_topbar(&self) -> bool {
+        self.bar_height() > 0.0
+    }
+
+    /// The topbar stands for the window's title bar, with `lead` logical pixels at its left kept
+    /// for the window's own buttons; none when the window has a title bar of its own.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn set_title_lead(&mut self, lead: Option<f64>) {
+        if lead != self.title_lead {
+            self.title_lead = lead;
+            self.changed();
+        }
+    }
+
     /// The window's new logical size: the grid follows.
     pub fn set_size(&mut self, size: (u32, u32)) {
         self.size = size;
