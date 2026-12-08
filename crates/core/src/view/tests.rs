@@ -3325,3 +3325,17 @@ fn two_fingers_that_did_not_begin_or_began_while_two_zoom_move_nothing() {
     assert_eq!(rig.view.pane().scroller.px, panned, "and a zoom that begins ends them");
     assert!(rig.view.pinch.is_some(), "the lift of the two is not the zoom's end");
 }
+
+#[test]
+fn what_the_daemon_refuses_a_window_that_shows_its_session_is_said_on_the_windows_line() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.notice(Notice::Error("no session gone".into()));
+    assert!(!rig.view.exited(), "the session it shows stays");
+    let told = rig.view.told.as_ref().expect("said where the window shows it");
+    assert_eq!((told.words.as_str(), told.tone), ("no session gone", Tone::Alarm));
+
+    let mut never = Rig::new(Start::Attach("gone".into()));
+    never.notice(Notice::Error("no session gone".into()));
+    assert!(never.view.exited(), "a window that never showed a session closes");
+}

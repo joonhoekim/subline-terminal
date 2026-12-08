@@ -131,8 +131,8 @@ impl View {
         }
     }
 
-    /// A request refused: told on the list while choosing (a name taken), else said; a window
-    /// whose pane `of` never showed its session closes.
+    /// A request refused: told on the list while choosing (a name taken), else on the window's
+    /// line; a window whose pane `of` never showed its session closes.
     fn refused(&mut self, err: String, of: PaneId) {
         if self.picker.is_none() && self.side_focus {
             self.list.error(err);
@@ -141,7 +141,7 @@ impl View {
             picker.error(err);
             self.changed();
         } else {
-            eprintln!("subline-terminal: {err}");
+            self.failed(err);
             if self.panes.get(&of).is_some_and(|p| p.screen.is_none()) {
                 self.exit();
             }

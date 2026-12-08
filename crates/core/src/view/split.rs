@@ -520,7 +520,7 @@ impl View {
             match self.links.open(LinkKind::Pane, env.clone(), &mut self.shared.out) {
                 Ok(link) => drop(self.panes.insert(*id, Pane::new(link, !self.shared.config.wrap))),
                 Err(err) => {
-                    eprintln!("subline-terminal: {err}");
+                    self.failed(err.to_string());
                     self.tree_mut().close(*id);
                 }
             }
