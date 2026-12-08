@@ -2357,10 +2357,11 @@ fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner()
 
     let told = w.notices.len();
     respawn(&mut cli, "pane", &["sh", "-c", "echo the-new-one; exec sh"]);
-    w.until("the new program at the bottom", |n| match n {
-        Notice::Screen(s) if s.text().iter().any(|l| l == "the-new-one") => Some(assert_eq!(s.offset, 0)),
+    let offset = w.until("the new program", |n| match n {
+        Notice::Screen(s) if s.text().iter().any(|l| l == "the-new-one") => Some(s.offset),
         _ => None,
     });
+    assert_eq!(offset, 0, "at the bottom");
     let since: Vec<&Notice> = w.notices[told..].iter().filter(|n| matches!(n, Notice::Attached { .. } | Notice::Title(_))).collect();
     assert!(matches!(since[..], [Notice::Attached { name }, Notice::Title(title)] if name == "pane" && title.is_empty()), "{since:?}");
     let after = info_of(&cli.sessions(), "pane");
