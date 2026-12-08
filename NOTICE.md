@@ -16,7 +16,7 @@ Apple, macOS and Mac are trademarks of Apple Inc. Microsoft and Windows are trad
 ## Derived material
 
 - `crates/daemon/src/event_loop.rs` is adapted from `src/event_loop.rs` of alacritty_terminal 0.26 (Apache-2.0, Copyright 2020 The Alacritty Project). The file's header says what was changed. The license is in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
-- `MARKS` in `crates/proto/src/image.rs` is the list of row and column diacritics of the kitty graphics protocol, the same code points in the same order as `gen/rowcolumn-diacritics.txt` of [kitty](https://github.com/kovidgoyal/kitty) (GPL-3.0). That file is made from `UnicodeData.txt` of Unicode 6.0.0.
+- `MARKS` in `crates/proto/src/wire/image.rs` is the list of row and column diacritics of the kitty graphics protocol, the same code points in the same order as `gen/rowcolumn-diacritics.txt` of [kitty](https://github.com/kovidgoyal/kitty) (GPL-3.0). That file is made from `UnicodeData.txt` of Unicode 6.0.0.
 - The colour themes below hold colour values of other projects.
 
 ## Bundled colour themes
