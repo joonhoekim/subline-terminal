@@ -376,6 +376,7 @@ impl Picker {
         self.moving = None;
     }
 
+    #[cfg(test)]
     pub fn moving(&self) -> bool {
         self.moving.is_some()
     }
