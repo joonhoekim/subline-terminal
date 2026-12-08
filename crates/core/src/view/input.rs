@@ -3,7 +3,9 @@
 use super::*;
 
 impl View {
-    pub fn key(&mut self, event: &Key) {
+    /// A key pressed, with the modifiers held as it was.
+    pub fn key(&mut self, event: &Key, modifiers: Modifiers) {
+        self.modifiers = modifiers;
         self.key_kind(event, keys::Kind::Press);
     }
 
@@ -369,7 +371,8 @@ impl View {
 
     /// A key held down, repeating: the terminal's own keys and the overlays' repeat as pressed,
     /// and only the program hears it as a repeat.
-    pub fn key_repeat(&mut self, event: &Key) {
+    pub fn key_repeat(&mut self, event: &Key, modifiers: Modifiers) {
+        self.modifiers = modifiers;
         let kind = if self.action(event.keysym).is_some() { keys::Kind::Press } else { keys::Kind::Repeat };
         self.key_kind(event, kind);
     }

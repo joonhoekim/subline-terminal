@@ -328,6 +328,7 @@ pub struct View {
     focused: bool,
     /// A blinking cursor's phase: shown or not.
     blink_on: bool,
+    /// The modifiers held as of the last key, pointer event or change of them.
     modifiers: Modifiers,
     finger: Option<Finger>,
     pinch: Option<Pinch>,
@@ -603,13 +604,16 @@ impl View {
         }
     }
 
-    pub fn set_modifiers(&mut self, modifiers: Modifiers) {
+    /// The modifiers held changed with no key or pointer event to say so: what fingers do next
+    /// goes by them.
+    pub fn modifiers_changed(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
     }
 
-    /// A key let go: the program hears of it when it asked (the kitty protocol), unless the keys
-    /// size the panes or it ended that.
-    pub fn key_release(&mut self, event: &Key) {
+    /// A key let go, with the modifiers held as it was: the program hears of it when it asked
+    /// (the kitty protocol), unless the keys size the panes or it ended that.
+    pub fn key_release(&mut self, event: &Key, modifiers: Modifiers) {
+        self.modifiers = modifiers;
         if self.ended_by.take_if(|k| *k == event.keysym).is_some() {
             return;
         }

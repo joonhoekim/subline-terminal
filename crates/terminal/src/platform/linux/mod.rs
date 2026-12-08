@@ -80,6 +80,8 @@ struct App {
     seat: Option<wl_seat::WlSeat>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
+    /// The modifiers held, as the seat last told them: they go with each key and pointer event.
+    modifiers: Modifiers,
     /// Where the pointer last was on the window: a pinch has no point of its own.
     pointer_at: (f64, f64),
     cursor: cursor::Cursor,
@@ -290,7 +292,7 @@ impl SeatHandler for App {
         self.seat.get_or_insert_with(|| seat.clone());
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             let repeat = Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| {
-                app.view.key_repeat(&key(&event));
+                app.view.key_repeat(&key(&event), app.modifiers);
                 app.apply();
             });
             self.keyboard = self.seats.get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), repeat).ok();
@@ -351,17 +353,17 @@ impl KeyboardHandler for App {
 
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, event: KeyEvent) {
         self.serial = serial;
-        self.view.key(&key(&event));
+        self.view.key(&key(&event), self.modifiers);
         self.apply();
     }
 
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
-        self.view.key(&key(&event));
+        self.view.key(&key(&event), self.modifiers);
         self.apply();
     }
 
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
-        self.view.key_release(&key(&event));
+        self.view.key_release(&key(&event), self.modifiers);
         self.apply();
     }
 
@@ -376,7 +378,8 @@ impl KeyboardHandler for App {
         _: u32,
     ) {
         let SeatModifiers { ctrl, alt, shift, caps_lock, logo, num_lock } = modifiers;
-        self.view.set_modifiers(Modifiers { ctrl, alt, shift, caps_lock, logo, num_lock });
+        self.modifiers = Modifiers { ctrl, alt, shift, caps_lock, logo, num_lock };
+        self.view.modifiers_changed(self.modifiers);
     }
 }
 
@@ -413,7 +416,7 @@ impl PointerHandler for App {
                     Pointer::Leave
                 }
             };
-            self.view.pointer(event.position, kind);
+            self.view.pointer(event.position, kind, self.modifiers);
             self.apply();
         }
     }
@@ -431,7 +434,7 @@ impl App {
         }
         let Some(mut drag) = self.drag else { return };
         if moving && drag.wheel {
-            self.view.pointer(at, Pointer::Axis { horizontal: by.0, vertical: by.1, discrete: 0 });
+            self.view.pointer(at, Pointer::Axis { horizontal: by.0, vertical: by.1, discrete: 0 }, self.modifiers);
         } else if moving {
             // Down the history is a positive turn: the finger going up.
             drag.finger = (drag.finger.0 - by.0, drag.finger.1 - by.1);
@@ -559,6 +562,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         seat: None,
         keyboard: None,
         pointer: None,
+        modifiers: Modifiers::default(),
         pointer_at: (0.0, 0.0),
         cursor,
         gestures,

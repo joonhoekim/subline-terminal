@@ -331,10 +331,12 @@ impl App {
         self.view.set_size(logical);
     }
 
+    /// A key pressed with `m` held; a key the terminal has no name for only tells the modifiers.
     fn press(&mut self, key: Option<Key>, repeat: bool, m: Modifiers) {
-        self.view.set_modifiers(m);
-        if let Some(key) = key {
-            if repeat { self.view.key_repeat(&key) } else { self.view.key(&key) }
+        match key {
+            Some(key) if repeat => self.view.key_repeat(&key, m),
+            Some(key) => self.view.key(&key, m),
+            None => self.view.modifiers_changed(m),
         }
     }
 
@@ -381,8 +383,7 @@ impl App {
                 _ => {}
             }
         }
-        self.view.set_modifiers(modifiers());
-        self.view.pointer(at, kind);
+        self.view.pointer(at, kind, modifiers());
     }
 
     /// A wheel's turn: whole notches as Wayland's discrete steps, a finer wheel's or a touchpad's
@@ -401,8 +402,7 @@ impl App {
         } else {
             Pointer::Axis { horizontal: lines, vertical: 0.0, discrete: 0 }
         };
-        self.view.set_modifiers(modifiers());
-        self.view.pointer(at, kind);
+        self.view.pointer(at, kind, modifiers());
     }
 
     /// A touch screen's or a pen's contact; false for other pointers, which Windows has as the
@@ -463,8 +463,7 @@ impl App {
                     } else if by != (0.0, 0.0) {
                         // Down the history is a positive turn: the fingers going up.
                         let at = pan.start;
-                        self.view.set_modifiers(modifiers());
-                        self.view.pointer(at, Pointer::Axis { horizontal: -by.0, vertical: -by.1, discrete: 0 });
+                        self.view.pointer(at, Pointer::Axis { horizontal: -by.0, vertical: -by.1, discrete: 0 }, modifiers());
                     }
                 }
                 touchpad::Gesture::Lift => {
@@ -623,11 +622,9 @@ fn key_message(msg: &MSG) -> bool {
             return false;
         }
         let key = raw(vk);
-        with_app(|app| {
-            app.view.set_modifiers(m);
-            if let Some(key) = key {
-                app.view.key_release(&key);
-            }
+        with_app(|app| match key {
+            Some(key) => app.view.key_release(&key, m),
+            None => app.view.modifiers_changed(m),
         });
         return true;
     }
@@ -725,7 +722,7 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         }
         WM_MOUSELEAVE => with_app(|app| {
             app.tracking = false;
-            app.view.pointer(app.view_pointer(), Pointer::Leave);
+            app.view.pointer(app.view_pointer(), Pointer::Leave, modifiers());
         })
         .map(|()| 0),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => with_app(|app| app.wheel(message, wparam, lparam)).map(|()| 0),

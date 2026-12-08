@@ -349,8 +349,10 @@ impl View {
         self.changed();
     }
 
-    /// The pointer at a surface point: pressed, moved, let go or turned.
-    pub fn pointer(&mut self, position: (f64, f64), kind: Pointer) {
+    /// The pointer at a surface point: pressed, moved, let go or turned, with the modifiers held
+    /// as it was.
+    pub fn pointer(&mut self, position: (f64, f64), kind: Pointer, modifiers: Modifiers) {
+        self.modifiers = modifiers;
         self.pointer_at = position;
         self.follow_pointer(position, kind);
         if matches!(kind, Pointer::Axis { .. }) && self.menu.take().is_some() {

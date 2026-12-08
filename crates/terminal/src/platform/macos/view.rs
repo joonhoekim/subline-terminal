@@ -170,14 +170,15 @@ define_class!(
 
         #[unsafe(method(keyUp:))]
         fn key_up(&self, event: &NSEvent) {
-            let key = Self::raw_key(event, &modifiers(event.modifierFlags()));
-            self.on_window(move |app| app.view.key_release(&key));
+            let m = modifiers(event.modifierFlags());
+            let key = Self::raw_key(event, &m);
+            self.on_window(move |app| app.view.key_release(&key, m));
         }
 
         #[unsafe(method(flagsChanged:))]
         fn flags_changed(&self, event: &NSEvent) {
             let m = modifiers(event.modifierFlags());
-            self.on_window(move |app| app.view.set_modifiers(m));
+            self.on_window(move |app| app.view.modifiers_changed(m));
         }
 
         /// Cmd's keys that are not the menu's but the terminal's go to it.
@@ -459,10 +460,7 @@ impl TermView {
     fn pointer(&self, event: &NSEvent, kind: Pointer) {
         let at = self.at(event);
         let m = modifiers(event.modifierFlags());
-        self.on_window(move |app| {
-            app.view.set_modifiers(m);
-            app.view.pointer(at, kind);
-        });
+        self.on_window(move |app| app.view.pointer(at, kind, m));
     }
 
     /// A key as itself, not through the input method: its key code's key, or what it is on the
@@ -513,11 +511,10 @@ impl TermView {
         let key = Self::raw_key(event, &m);
         let repeat = event.isARepeat();
         self.on_window(move |app| {
-            app.view.set_modifiers(m);
             if !marked.is_empty() {
                 app.view.input_method(String::new(), Some(marked));
             }
-            if repeat { app.view.key_repeat(&key) } else { app.view.key(&key) }
+            if repeat { app.view.key_repeat(&key, m) } else { app.view.key(&key, m) }
         });
     }
 
@@ -570,15 +567,14 @@ impl TermView {
         let key = Self::raw_key(event, &m);
         let one_key = !marked_before && taken.marked.as_ref().is_none_or(String::is_empty) && taken.inserted.chars().count() == 1;
         self.on_window(move |app| {
-            app.view.set_modifiers(m);
             if one_key && taken.commands == 0 {
                 // A key that types its character, as the terminal's keys and the kitty protocol want.
                 let c = taken.inserted.chars().next().unwrap_or_default();
                 let key = Key { keysym: Keysym::from_char(c), utf8: Some(taken.inserted) };
                 if repeat {
-                    app.view.key_repeat(&key)
+                    app.view.key_repeat(&key, m)
                 } else {
-                    app.view.key(&key)
+                    app.view.key(&key, m)
                 }
                 return;
             }
@@ -588,7 +584,7 @@ impl TermView {
             }
             // The keys the input method passed on as commands, or did not take at all.
             if taken.commands > 0 || (!handled && !marked_before) {
-                if repeat { app.view.key_repeat(&key) } else { app.view.key(&key) }
+                if repeat { app.view.key_repeat(&key, m) } else { app.view.key(&key, m) }
             }
         });
         false
