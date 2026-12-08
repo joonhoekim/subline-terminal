@@ -45,22 +45,31 @@ fn text<T>(term: &Term<T>, (start, n): (Line, usize)) -> (Vec<char>, Vec<u16>) {
     (chars, cols)
 }
 
-/// The lines counted from the top: each row, or each run of wrapped rows joined.
-fn units<T>(term: &Term<T>, joined: bool) -> Vec<(Line, usize)> {
-    if joined {
+/// What counts as a line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Lines {
+    /// Each row of the terminal.
+    Rows,
+    /// Each run of rows the terminal wrapped, joined back.
+    Joined,
+}
+
+/// The lines counted from the top.
+fn units<T>(term: &Term<T>, by: Lines) -> Vec<(Line, usize)> {
+    if by == Lines::Joined {
         return crate::screen::logical(term);
     }
     (0..lines(term)).rev().map(|up| (line(term, up), 1)).collect()
 }
 
-pub fn find<T>(term: &Term<T>, query: &str, joined: bool) -> Vec<Match> {
+pub fn find<T>(term: &Term<T>, query: &str, by: Lines) -> Vec<Match> {
     let fold = !query.chars().any(char::is_uppercase);
     let query: Vec<char> = query.chars().map(|c| if fold { c.to_lowercase().next().unwrap_or(c) } else { c }).collect();
     let mut found = Vec::new();
     if query.is_empty() {
         return found;
     }
-    let units = units(term, joined);
+    let units = units(term, by);
     for (i, &unit) in units.iter().enumerate().rev() {
         let up = units.len() - 1 - i;
         let (chars, cols) = text(term, unit);
@@ -82,9 +91,9 @@ pub fn find<T>(term: &Term<T>, query: &str, joined: bool) -> Vec<Match> {
     found
 }
 
-pub fn prompts<T>(term: &Term<T>, joined: bool) -> Vec<usize> {
+pub fn prompts<T>(term: &Term<T>, by: Lines) -> Vec<usize> {
     let cols = term.grid().columns();
-    let units = units(term, joined);
+    let units = units(term, by);
     let marked = |(start, n): (Line, usize)| {
         (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some_and(|m| !m.typed))))
     };
@@ -194,9 +203,9 @@ fn command_row<T>(term: &Term<T>, prompts: &[usize], i: usize) -> usize {
 
 /// The commands typed at the prompts, newest first: each prompt's line (as `prompts` counts it,
 /// joined or not), what was typed, and how it ended as the next prompt's mark tells.
-pub fn history<T>(term: &Term<T>, joined: bool) -> Vec<subline_terminal_proto::Command> {
-    let rows = prompts(term, false);
-    let lines = prompts(term, joined);
+pub fn history<T>(term: &Term<T>, by: Lines) -> Vec<subline_terminal_proto::Command> {
+    let rows = prompts(term, Lines::Rows);
+    let lines = prompts(term, by);
     let marked: Vec<(Option<Mark>, String)> = (0..rows.len())
         .map(|i| match prompt_row(term, rows[i]) {
             (Some(m), t) if t.is_empty() => (Some(m), typed_text(term, command_row(term, &rows, i)).unwrap_or_default()),
@@ -221,8 +230,8 @@ pub fn history<T>(term: &Term<T>, joined: bool) -> Vec<subline_terminal_proto::C
 }
 
 /// Line `below` up from the bottom as rows: itself, or the lowest row of that joined line.
-pub fn row_below<T>(term: &Term<T>, below: usize, joined: bool) -> usize {
-    if !joined {
+pub fn row_below<T>(term: &Term<T>, below: usize, by: Lines) -> usize {
+    if by == Lines::Rows {
         return below;
     }
     let units = crate::screen::logical(term);
@@ -247,14 +256,14 @@ pub fn rows<T>(term: &Term<T>, top: usize, bottom: usize) -> Vec<(String, bool)>
 
 /// The output of the newest command whose prompt is at or above `below` and that wrote any.
 pub fn command_output<T>(term: &Term<T>, below: usize) -> String {
-    let prompts = prompts(term, false);
+    let prompts = prompts(term, Lines::Rows);
     (0..prompts.len()).filter(|&i| prompts[i] >= below).map(|i| output_after(term, &prompts, i)).find(|t| !t.trim().is_empty()).unwrap_or_default()
 }
 
 /// The output of the command whose prompt is row `prompt` up from the bottom: empty when it wrote
 /// none or there is no prompt there.
 pub fn output_of<T>(term: &Term<T>, prompt: usize) -> String {
-    let prompts = prompts(term, false);
+    let prompts = prompts(term, Lines::Rows);
     prompts.iter().position(|&p| p == prompt).map(|i| output_after(term, &prompts, i)).unwrap_or_default()
 }
 
@@ -324,16 +333,16 @@ mod tests {
     #[test]
     fn found_in_the_history_too_and_by_case_when_asked() {
         let t = term(b"needle 1\r\nNeedle 2\r\na\r\nb\r\nc\r\nd\r\n\xed\x95\x9cneedle");
-        let all: Vec<_> = find(&t, "needle", false).iter().map(|m| (m.line, m.col, m.len)).collect();
+        let all: Vec<_> = find(&t, "needle", Lines::Rows).iter().map(|m| (m.line, m.col, m.len)).collect();
         assert_eq!(all, [(0, 2, 6), (5, 0, 6), (6, 0, 6)], "after a wide character, the column it is drawn in");
-        assert_eq!(find(&t, "Needle", false).len(), 1);
+        assert_eq!(find(&t, "Needle", Lines::Rows).len(), 1);
     }
 
     #[test]
     fn prompts_and_the_output_between_them() {
         let input = format!("{P}ls\r\none\r\ntwo\r\n{P}true\r\n{P}echo 0123456789abc\r\n0123456789abc\r\n{P}");
         let t = term(input.as_bytes());
-        let p = prompts(&t, false);
+        let p = prompts(&t, Lines::Rows);
         assert_eq!(p.len(), 4);
         assert_eq!(p[0], 0);
         assert_eq!(command_output(&t, 0), "0123456789abc", "the newest that wrote anything");
@@ -343,7 +352,7 @@ mod tests {
         assert_eq!(output_of(&t, p[3]), "one\ntwo");
         assert_eq!(output_of(&t, p[1] + 1), "", "no prompt there");
         let t = term(format!("{P}ls\r\n\u{1100}\u{1161}.txt\r\n{P}").as_bytes());
-        assert_eq!(output_of(&t, prompts(&t, false)[1]), "\u{1100}\u{1161}.txt", "a decomposed syllable whole");
+        assert_eq!(output_of(&t, prompts(&t, Lines::Rows)[1]), "\u{1100}\u{1161}.txt", "a decomposed syllable whole");
     }
 
     #[test]
@@ -351,9 +360,9 @@ mod tests {
         let two = "\x1b]133;A;redo\x07\r\nrepo\r\n> \x1b]133;B\x07";
         let input = format!("{two}echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07{two}true\r\n\x1b]133;C\x07\x1b]133;D;0\x07{two}");
         let t = term(input.as_bytes());
-        let p = prompts(&t, false);
+        let p = prompts(&t, Lines::Rows);
         assert_eq!(p.len(), 3, "the typed rows are not prompts");
-        let h = history(&t, false);
+        let h = history(&t, Lines::Rows);
         let typed: Vec<_> = h.iter().map(|c| (c.text.as_str(), c.done)).collect();
         assert_eq!(typed, [("true", true), ("echo hi", true)]);
         assert_eq!(output_of(&t, h[1].line), "hi", "not the line the command was typed on");
@@ -362,16 +371,16 @@ mod tests {
         // readline draws the last line again after a \r: an idle prompt, and a line from the history.
         let redrawn = format!("{two}echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07{two}\r> \x1b]133;B\x07");
         let t = term(redrawn.as_bytes());
-        let h = history(&t, false);
+        let h = history(&t, Lines::Rows);
         assert_eq!(h.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["echo hi"], "nothing typed at the newest");
         assert_eq!(command_output(&t, 0), "hi");
         let recalled = format!("{two}ls /t\r> echo ok\x1b[K\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;0\x07{two}");
         let t = term(recalled.as_bytes());
-        assert_eq!(history(&t, false)[0].text, "echo ok");
+        assert_eq!(history(&t, Lines::Rows)[0].text, "echo ok");
         // A last line wider than the terminal (10 columns) wraps; the command is after it.
         let wide = "\x1b]133;A\x07\r\nrepo\r\n~/abcdefghij> \x1b]133;B\x07";
         let t = term(format!("{wide}ls\r\n\x1b]133;C\x07\x1b]133;D;0\x07{wide}").as_bytes());
-        assert_eq!(history(&t, false)[0].text, "ls");
+        assert_eq!(history(&t, Lines::Rows)[0].text, "ls");
     }
 
     #[test]
@@ -389,10 +398,10 @@ mod tests {
     #[test]
     fn joined_lines_are_found_across_their_wrap_and_counted_as_one() {
         let t = term(b"x\r\n0123456needle\r\ny");
-        assert!(find(&t, "needle", false).is_empty(), "split by the wrap");
-        let joined: Vec<_> = find(&t, "needle", true).iter().map(|m| (m.line, m.col, m.len)).collect();
+        assert!(find(&t, "needle", Lines::Rows).is_empty(), "split by the wrap");
+        let joined: Vec<_> = find(&t, "needle", Lines::Joined).iter().map(|m| (m.line, m.col, m.len)).collect();
         assert_eq!(joined, [(1, 7, 6)]);
-        assert_eq!(row_below(&t, 1, true), 1, "the joined line's lowest row");
-        assert_eq!(row_below(&t, 2, true), 3);
+        assert_eq!(row_below(&t, 1, Lines::Joined), 1, "the joined line's lowest row");
+        assert_eq!(row_below(&t, 2, Lines::Joined), 3);
     }
 }

@@ -96,8 +96,18 @@ fn same_style(a: &Cell, b: &Cell) -> bool {
     a.fg == b.fg && a.bg == b.bg && (a.flags & STYLE) == (b.flags & STYLE) && a.underline_color() == b.underline_color()
 }
 
-/// Without `pictures`, a picture's cells are written as blanks.
-pub fn dump<T>(term: &Term<T>, title: &str, pictures: bool) -> Vec<u8> {
+/// Whose terminal a dump is fed to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum For {
+    /// A daemon's own, which keeps the session's pictures: all of it.
+    Daemon,
+    /// A client's, which draws the bytes and did not see the pictures sent: their cells are
+    /// blanks, and what only this terminal's parser sets differently is left out.
+    Client,
+}
+
+pub fn dump<T>(term: &Term<T>, title: &str, reader: For) -> Vec<u8> {
+    let pictures = reader == For::Daemon;
     let grid = term.grid();
     let (cols, rows) = (grid.columns(), grid.screen_lines());
     let history = grid.history_size() as i32;
@@ -269,7 +279,7 @@ mod tests {
         }
         input.extend(b"0123456789abcdefghij-wrapped\x1b[1;5H\x1b[?2004h");
         let a = term(20, 8, &input);
-        let b = term(20, 8, &dump(&a, "t", true));
+        let b = term(20, 8, &dump(&a, "t", For::Daemon));
         assert_eq!(lines(&a), lines(&b));
         assert_eq!(a.grid().cursor.point, b.grid().cursor.point);
         assert!(b.mode().contains(TermMode::BRACKETED_PASTE));
@@ -285,7 +295,7 @@ mod tests {
     #[test]
     fn a_terminal_drawn_on_is_put_back() {
         let set = b"\x1b[?7l\x1b[4h\x1b[20h\x1b[?6h\x1b[?1005h\x1b[?1007l\x1b[?1042l\x1b(0\x1b)0\x1b]4;3;rgb:01/02/03\x07\x1b]11;rgb:10/20/30\x07";
-        let drawn = dump(&term(20, 6, set), "", false);
+        let drawn = dump(&term(20, 6, set), "", For::Client);
         let before = term(20, 6, b"\r\n\r\nab");
         let mut outer = term(20, 6, b"\r\n\r\nab");
         let mut p: Processor<StdSyncHandler> = Processor::new();
@@ -305,7 +315,7 @@ mod tests {
             6,
             b"ab\x1b[3;4H\x1b[1;31m\x1b)0\x1b7\x1b[0m\x1b)B\x1b(0\x1b[5;2H\x1b[4m\x1b[?7l\x1b[4h\x1b[20h\x1b[?1005h\x1b[?1007l\x1b[?1042l\x1b]4;3;rgb:01/02/03\x07\x1b]11;rgb:10/20/30\x07\x1b[?6h\x1b[2;3H",
         );
-        let b = term(20, 6, &dump(&a, "", true));
+        let b = term(20, 6, &dump(&a, "", For::Daemon));
         assert_eq!(b.mode(), a.mode());
         let (ga, gb) = (a.grid(), b.grid());
         assert_eq!((gb.cursor.point, gb.cursor.charsets), (ga.cursor.point, ga.cursor.charsets));
@@ -325,7 +335,7 @@ mod tests {
             t
         };
         let a = kitty(20, 4, b"\x1b[>9u\x1b[4;58;2;255;0;0mred\x1b[0m");
-        let b = kitty(20, 4, &dump(&a, "", true));
+        let b = kitty(20, 4, &dump(&a, "", For::Daemon));
         assert!(b.mode().contains(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC));
         assert_eq!(b.grid()[Line(0)][Column(0)].underline_color(), a.grid()[Line(0)][Column(0)].underline_color());
         assert!(a.grid()[Line(0)][Column(0)].underline_color().is_some());
@@ -334,7 +344,7 @@ mod tests {
     #[test]
     fn links_and_prompts_go_across() {
         let a = term(30, 4, b"\x1b]8;id=prompt;subline-terminal:prompt\x1b\\$ \x1b]8;;\x1b\\ls \x1b]8;;https://x.org/\x1b\\x\x1b]8;;\x1b\\");
-        let b = term(30, 4, &dump(&a, "", true));
+        let b = term(30, 4, &dump(&a, "", For::Daemon));
         let uri = |t: &Term<VoidListener>, c: usize| t.grid()[Line(0)][Column(c)].hyperlink().map(|h| h.uri().to_owned());
         for c in [0, 1, 2, 5] {
             assert_eq!(uri(&b, c), uri(&a, c), "column {c}");
@@ -346,13 +356,13 @@ mod tests {
     #[test]
     fn pictures_go_across_and_are_blanks_for_a_terminal_that_draws_the_bytes() {
         let a = term(20, 4, "a\x1b[38;2;1;2;3m\u{10EEEE}\u{305}\u{30D}\u{310}\u{10EEEE}\x1b[38;5;9m\u{10EEEE}\u{30D}\u{305}\x1b[mb".as_bytes());
-        let b = term(20, 4, &dump(&a, "", true));
+        let b = term(20, 4, &dump(&a, "", For::Daemon));
         for c in 0..5 {
             let (x, y) = (&a.grid()[Line(0)][Column(c)], &b.grid()[Line(0)][Column(c)]);
             assert_eq!((x.c, x.fg, x.zerowidth()), (y.c, y.fg, y.zerowidth()), "column {c}");
         }
         assert_eq!(a.grid()[Line(0)][Column(1)].zerowidth().map(<[char]>::len), Some(3));
-        let plain = String::from_utf8(dump(&a, "", false)).unwrap();
+        let plain = String::from_utf8(dump(&a, "", For::Client)).unwrap();
         assert!(!plain.contains(IMAGE_CELL) && !plain.contains('\u{305}'));
         assert_eq!(lines(&term(20, 4, plain.as_bytes()))[0], "a   b");
     }

@@ -230,10 +230,9 @@ impl Session {
         }
     }
 
-    /// The terminal written out ([`dump::dump`]), with the modes kept beside it; `drawn` in a
-    /// terminal of a client's own, which did not see the pictures sent, without their cells.
-    pub(crate) fn dump(&self, term: &Term<Proxy>, drawn: bool) -> Vec<u8> {
-        let mut bytes = dump::dump(term, &self.title, !drawn);
+    /// The terminal written out ([`dump::dump`]), with the modes kept beside it.
+    pub(crate) fn dump(&self, term: &Term<Proxy>, reader: dump::For) -> Vec<u8> {
+        let mut bytes = dump::dump(term, &self.title, reader);
         bytes.extend(self.kept.sets().bytes());
         bytes
     }
@@ -250,7 +249,7 @@ impl Session {
         // Output drawn at the old size would muddle a terminal drawing the bytes: all again.
         let mut tap = locked(&self.tap);
         if tap.any() {
-            tap.again(&self.dump(&term, true));
+            tap.again(&self.dump(&term, dump::For::Client));
         }
         drop((tap, term));
         self.send(Msg::Resize(window_size(size)));

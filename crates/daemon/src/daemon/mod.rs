@@ -27,7 +27,7 @@ use subline_terminal_proto::{self as proto, Notice, SessionInfo, Size};
 #[cfg(unix)]
 use crate::upgrade;
 use crate::{
-    answers,
+    answers, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     ids::{ClientId, SessionId, Source, Ticket},
     layouts::KeptLayouts,
@@ -42,18 +42,67 @@ const HISTORY: usize = 10_000;
 /// A joined line is shown this many cells wide at most.
 const WIDEST: usize = 2000;
 
+/// How a client is shown its session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Feed {
+    /// The screen it looks at, in cells.
+    Screens,
+    /// The output as bytes, which it draws in a terminal of its own.
+    Bytes,
+}
+
+/// Where a client looks in its session's lines.
+#[derive(Default)]
+struct Viewport {
+    /// How many lines up from the bottom it looks; 0 is the live screen.
+    offset: usize,
+    /// How many lines above that it is sent too.
+    above: usize,
+    /// The session's lines scrolled away when it was last shown, to keep a view back in the
+    /// history still; none when it just asked for a place.
+    seen_scrolled: Option<u64>,
+    /// Wrapped lines are shown joined back, and counted as one.
+    unwrapped: bool,
+    /// With the lines joined, the row (up from the bottom) the lowest line shown starts on, to
+    /// keep a view back in the history still.
+    anchor: Option<usize>,
+}
+
+impl Viewport {
+    /// The place the client asked for.
+    fn scroll_to(&mut self, offset: usize, above: usize) {
+        (self.offset, self.above) = (offset, above);
+        (self.seen_scrolled, self.anchor) = (None, None);
+    }
+
+    /// The live screen: what it shows is another program's or session's now, or was cleared.
+    fn to_bottom(&mut self) {
+        (self.offset, self.seen_scrolled, self.anchor) = (0, None, None);
+    }
+
+    /// Lines joined back or as they wrapped, from the live screen: the place it had counted
+    /// the other way.
+    fn unwrap(&mut self, on: bool) {
+        self.unwrapped = on;
+        self.to_bottom();
+    }
+
+    /// How many lines the session scrolled away since it was last shown, `scrolled` being all
+    /// it has so far.
+    fn moved(&self, scrolled: u64) -> usize {
+        self.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize)
+    }
+
+    /// It was shown `offset` up, the session having scrolled `scrolled` lines away so far.
+    fn shown(&mut self, offset: usize, anchor: Option<usize>, scrolled: u64) {
+        (self.offset, self.anchor, self.seen_scrolled) = (offset, anchor, Some(scrolled));
+    }
+}
+
 struct Client {
     out: mpsc::Sender<Notice>,
     session: Option<SessionId>,
-    offset: usize,
-    above: usize,
-    /// The session's lines scrolled away when this client was last shown it, to keep a view
-    /// back in the history still; none when it just asked for a place.
-    seen_scrolled: Option<u64>,
-    /// Shown with wrapped lines joined back; then the row (up from the bottom) the lowest line
-    /// shown starts on, to keep a view back in the history still.
-    unwrapped: bool,
-    anchor: Option<usize>,
+    view: Viewport,
     /// The environment the client told, for the sessions it starts.
     env: Option<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
     /// The size it last asked for.
@@ -62,8 +111,7 @@ struct Client {
     subscribed: bool,
     /// Its window has the keys.
     focused: bool,
-    /// It draws its session as bytes in a terminal of its own.
-    bytes: bool,
+    feed: Feed,
     /// Milliseconds since the Unix epoch it last typed into its session or was given the keys.
     used_ms: u64,
 }
@@ -115,21 +163,8 @@ impl Daemon {
 
     /// A client connected, whose notices go to `out`.
     pub(crate) fn connect(&mut self, client: ClientId, out: mpsc::Sender<Notice>) {
-        let c = Client {
-            out,
-            session: None,
-            offset: 0,
-            above: 0,
-            seen_scrolled: None,
-            unwrapped: false,
-            anchor: None,
-            env: None,
-            size: None,
-            subscribed: false,
-            focused: false,
-            bytes: false,
-            used_ms: 0,
-        };
+        let c =
+            Client { out, session: None, view: Viewport::default(), env: None, size: None, subscribed: false, focused: false, feed: Feed::Screens, used_ms: 0 };
         self.clients.insert(client, c);
     }
 
@@ -324,7 +359,7 @@ impl Daemon {
                     active_ms: s.active_ms,
                     pid: if s.ended.is_none() { s.pid } else { -1 },
                     fd: if s.ended.is_none() { s.fd } else { -1 },
-                    dump: s.dump(&s.term.lock(), false),
+                    dump: s.dump(&s.term.lock(), dump::For::Daemon),
                     used_ms: s.used_ms,
                     seen_ms: s.seen_ms,
                     bell: s.bell,
@@ -415,7 +450,7 @@ impl Daemon {
 
     /// Sends the client the screen it looks at.
     fn show(&mut self, client: ClientId) {
-        let Some(c) = self.clients.get(&client).filter(|c| !c.bytes) else {
+        let Some(c) = self.clients.get(&client).filter(|c| c.feed == Feed::Screens) else {
             return;
         };
         let Some(s) = c.session.and_then(|id| self.sessions.iter_mut().find(|s| s.id == id)) else {
@@ -425,44 +460,46 @@ impl Daemon {
         let mut term = s.term.lock();
         let pictures = locked(&s.pictures);
         let scrolled = scrolled(&mut term, &mut s.scrolled);
-        let moved = c.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize);
-        let (mut screen, anchor) = if c.unwrapped && !alt_screen(&term) {
+        let view = &c.view;
+        let moved = view.moved(scrolled);
+        let (mut screen, anchor) = if view.unwrapped && !alt_screen(&term) {
             let lines = screen::logical(&term);
             let rows = term.grid().screen_lines();
             let up = |l: alacritty_terminal::index::Line| (rows as i32 - 1 - l.0) as usize;
-            let offset = match c.anchor.filter(|_| c.offset > 0) {
+            let offset = match view.anchor.filter(|_| view.offset > 0) {
                 Some(a) => lines.iter().filter(|(start, _)| up(*start) < a + moved).count(),
-                None => c.offset,
+                None => view.offset,
             };
-            let screen = screen::unwrapped(&term, &lines, offset, c.above, WIDEST, &pictures);
+            let screen = screen::unwrapped(&term, &lines, offset, view.above, WIDEST, &pictures);
             let anchor = (screen.offset > 0).then(|| up(lines[lines.len() - 1 - screen.offset].0));
             (screen, anchor)
         } else {
-            let offset = if c.offset > 0 { c.offset + moved } else { 0 };
-            (screen::snapshot(&term, offset, c.above, &pictures), None)
+            let offset = if view.offset > 0 { view.offset + moved } else { 0 };
+            (screen::snapshot(&term, offset, view.above, &pictures), None)
         };
-        screen.scrolled = if moved > 0 { screen.offset.saturating_sub(c.offset) } else { 0 };
+        screen.scrolled = if moved > 0 { screen.offset.saturating_sub(view.offset) } else { 0 };
         screen.modes.sgr_pixels = s.kept.pixels;
         drop((pictures, term));
         let c = self.clients.get_mut(&client).expect("looked up above");
-        c.anchor = anchor;
-        c.offset = screen.offset;
-        c.seen_scrolled = Some(scrolled);
+        c.view.shown(screen.offset, anchor, scrolled);
         let _ = c.out.send(Notice::Screen(screen));
     }
 
-    /// Whether the client counts in joined lines (it unwrapped them, outside a full-screen
-    /// program).
-    fn joined(&self, client: ClientId) -> bool {
-        let Some(c) = self.clients.get(&client).filter(|c| c.unwrapped) else { return false };
-        c.session.and_then(|id| self.session(id)).is_some_and(|s| !alt_screen(&s.term.lock()))
+    /// How the client counts lines: joined when it unwrapped them, outside a full-screen program.
+    fn counts(&self, client: ClientId) -> text::Lines {
+        let unwrapped = self.clients.get(&client).is_some_and(|c| c.view.unwrapped);
+        let session = self.clients.get(&client).and_then(|c| c.session).and_then(|id| self.session(id));
+        match session {
+            Some(s) if unwrapped && !alt_screen(&s.term.lock()) => text::Lines::Joined,
+            _ => text::Lines::Rows,
+        }
     }
 
     /// To the clients showing session `id`; of those drawing it as bytes, only what the bytes
     /// do not tell.
     fn tell_attached(&self, id: SessionId, notice: Notice) {
         let told = !matches!(notice, Notice::Attached { .. } | Notice::Exited { .. });
-        for c in self.clients.values().filter(|c| c.session == Some(id) && !(c.bytes && told)) {
+        for c in self.clients.values().filter(|c| c.session == Some(id) && !(c.feed == Feed::Bytes && told)) {
             let _ = c.out.send(notice.clone());
         }
     }
@@ -472,7 +509,7 @@ impl Daemon {
     fn tell_owner(&self, id: SessionId, notice: Notice) {
         let owner = self.session(id).and_then(|s| s.owner);
         match owner.and_then(|o| self.clients.get(&o)).filter(|c| c.session == Some(id)) {
-            Some(c) if c.bytes => {}
+            Some(c) if c.feed == Feed::Bytes => {}
             Some(c) => drop(c.out.send(notice)),
             None => self.tell_attached(id, notice),
         }
@@ -482,7 +519,7 @@ impl Daemon {
     /// client drawing it as bytes owns it, whose terminal answers them itself.
     fn answers(&self, id: SessionId) -> bool {
         let owner = self.session(id).and_then(|s| s.owner);
-        !owner.and_then(|o| self.clients.get(&o)).is_some_and(|c| c.bytes && c.session == Some(id))
+        !owner.and_then(|o| self.clients.get(&o)).is_some_and(|c| c.feed == Feed::Bytes && c.session == Some(id))
     }
 
     /// Session `id` takes `size`, and its program is told in band if it asked to be (2048).
@@ -580,27 +617,28 @@ impl Daemon {
         }
     }
 
-    /// The client shows session `id` from now on; drawing it as `bytes`, all of it as it is
-    /// now and then its output.
-    fn attach(&mut self, client: ClientId, id: SessionId, size: Size, bytes: bool) {
+    /// The client shows session `id` from now on; fed its bytes, all of it as it is now and
+    /// then its output.
+    fn attach(&mut self, client: ClientId, id: SessionId, size: Size, feed: Feed) {
         if self.session(id).is_none() {
             return;
         }
         self.leave(client);
         let Some(c) = self.clients.get_mut(&client) else { return };
-        (c.size, c.bytes, c.session, c.offset) = (Some(size), bytes, None, 0);
+        (c.size, c.feed, c.session) = (Some(size), feed, None);
+        c.view.to_bottom();
         self.own(client, id);
         let (Some(s), Some(c)) = (self.sessions.iter_mut().find(|s| s.id == id), self.clients.get_mut(&client)) else { return };
         s.bell = false;
         c.session = Some(id);
         let _ = c.out.send(Notice::Attached { name: s.name.clone() });
         // A window's title is the session's from now: the one it showed before had another.
-        if !bytes {
-            let _ = c.out.send(Notice::Title(s.title.clone()));
-        }
-        if bytes {
-            let term = s.term.lock();
-            locked(&s.tap).join(client, c.out.clone(), &s.dump(&term, true));
+        match feed {
+            Feed::Screens => drop(c.out.send(Notice::Title(s.title.clone()))),
+            Feed::Bytes => {
+                let term = s.term.lock();
+                locked(&s.tap).join(client, c.out.clone(), &s.dump(&term, dump::For::Client));
+            }
         }
         if let Some(code) = s.ended {
             let _ = c.out.send(Notice::Exited { code });
@@ -619,7 +657,7 @@ impl Daemon {
         if !alt_screen(&term) {
             let cursor = term.grid().cursor.point.line.0;
             let rows = term.grid().screen_lines() as i32;
-            let prompt = front.then(|| text::prompts(&term, false).first().map(|&up| rows - 1 - up as i32)).flatten();
+            let prompt = front.then(|| text::prompts(&term, text::Lines::Rows).first().map(|&up| rows - 1 - up as i32)).flatten();
             let top = prompt.filter(|row| (0..=cursor).contains(row)).unwrap_or(cursor);
             if top > 0 {
                 feed(&mut term, format!("\x1b[{top}S\x1b[{top}A").as_bytes());
@@ -631,7 +669,7 @@ impl Daemon {
         let clients: Vec<ClientId> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
         for client in clients {
             if let Some(c) = self.clients.get_mut(&client) {
-                (c.offset, c.anchor, c.seen_scrolled) = (0, None, None);
+                c.view.to_bottom();
             }
             self.show(client);
         }
@@ -693,7 +731,7 @@ impl Daemon {
         (s.status, s.progress, s.kept) = (None, None, answers::Kept::default());
         s.title.clear();
         s.pictures = Arc::new(Mutex::new(Pictures::of_cells((size.cell_width, size.cell_height))));
-        let tap = locked(&s.tap).hand_over(&s.dump(&s.term.lock(), true));
+        let tap = locked(&s.tap).hand_over(&s.dump(&s.term.lock(), dump::For::Client));
         s.tap = Arc::new(Mutex::new(tap));
         let (term, tap, pictures) = (s.term.clone(), s.tap.clone(), s.pictures.clone());
         let started = self.read(source, &term, &tap, &pictures, pty);
@@ -707,7 +745,7 @@ impl Daemon {
         self.tell_attached(id, Notice::Title(String::new()));
         for client in shown {
             if let Some(c) = self.clients.get_mut(&client) {
-                (c.offset, c.anchor, c.seen_scrolled) = (0, None, None);
+                c.view.to_bottom();
             }
             self.show(client);
         }
@@ -787,7 +825,7 @@ impl Daemon {
                 if ms < 1000 {
                     return;
                 }
-                let command = text::history(&s.term.lock(), false).into_iter().next().map(|c| c.text).unwrap_or_default();
+                let command = text::history(&s.term.lock(), text::Lines::Rows).into_iter().next().map(|c| c.text).unwrap_or_default();
                 let notice = Notice::CommandEnded { name: s.name.clone(), command, status, ms };
                 if attached == 0 {
                     for c in self.clients.values().filter(|c| c.subscribed) {

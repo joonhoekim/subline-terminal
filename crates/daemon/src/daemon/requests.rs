@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
 
-use super::Daemon;
+use super::{Daemon, Feed};
 use crate::{
     answers,
     ids::{ClientId, SessionId, Ticket},
@@ -23,7 +23,7 @@ impl Daemon {
             Request::List => self.reply(client, Notice::Sessions(self.list())),
             Request::New { name, size, cwd } => {
                 let name = self.free_name(name.as_deref());
-                self.start(client, name, size, cwd, None, false);
+                self.start(client, name, size, cwd, None, Feed::Screens);
             }
             Request::Run { name, size, cwd, command } => {
                 let program = command
@@ -33,18 +33,18 @@ impl Daemon {
                 let name = self.free_name(name.as_deref().or(program.as_deref()));
                 match command.is_empty() {
                     true => self.reply(client, Notice::Error("nothing to run".into())),
-                    false => self.start(client, name, size, cwd, Some(&command), false),
+                    false => self.start(client, name, size, cwd, Some(&command), Feed::Screens),
                 }
             }
             Request::Attach { name, size } => match self.by_name(&name) {
-                Some(id) => self.attach(client, id, size, false),
+                Some(id) => self.attach(client, id, size, Feed::Screens),
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
             Request::AttachBytes { name, size, cwd } => match (self.by_name(&name), cwd) {
-                (Some(id), _) => self.attach(client, id, size, true),
+                (Some(id), _) => self.attach(client, id, size, Feed::Bytes),
                 (None, Some(cwd)) => {
                     let name = self.free_name(Some(&name));
-                    self.start(client, name, size, Some(cwd), None, true);
+                    self.start(client, name, size, Some(cwd), None, Feed::Bytes);
                 }
                 (None, None) => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
@@ -77,16 +77,13 @@ impl Daemon {
             }
             Request::Scroll { offset, above } => {
                 if let Some(c) = self.clients.get_mut(&client) {
-                    c.offset = offset;
-                    c.above = above as usize;
-                    c.seen_scrolled = None;
-                    c.anchor = None;
+                    c.view.scroll_to(offset, above as usize);
                 }
                 self.show(client);
             }
             Request::Unwrap(on) => {
                 if let Some(c) = self.clients.get_mut(&client) {
-                    (c.unwrapped, c.offset, c.anchor, c.seen_scrolled) = (on, 0, None, None);
+                    c.view.unwrap(on);
                 }
                 self.show(client);
             }
@@ -115,18 +112,18 @@ impl Daemon {
                 }
             }
             Request::Find { query } => {
-                let joined = self.joined(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| text::find(&s.term.lock(), &query, joined));
+                let lines = self.counts(client);
+                let found = current.and_then(|id| self.session(id)).map(|s| text::find(&s.term.lock(), &query, lines));
                 self.reply(client, Notice::Found(found.unwrap_or_default()));
             }
             Request::History => {
-                let joined = self.joined(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| text::history(&s.term.lock(), joined));
+                let lines = self.counts(client);
+                let found = current.and_then(|id| self.session(id)).map(|s| text::history(&s.term.lock(), lines));
                 self.reply(client, Notice::History(found.unwrap_or_default()));
             }
             Request::Prompts => {
-                let joined = self.joined(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| text::prompts(&s.term.lock(), joined));
+                let lines = self.counts(client);
+                let found = current.and_then(|id| self.session(id)).map(|s| text::prompts(&s.term.lock(), lines));
                 self.reply(client, Notice::Prompts(found.unwrap_or_default()));
             }
             Request::TextRows { top, bottom } => {
@@ -134,10 +131,10 @@ impl Daemon {
                 self.reply(client, Notice::TextRows(rows.unwrap_or_default()));
             }
             Request::CommandOutput { below } => {
-                let joined = self.joined(client);
+                let lines = self.counts(client);
                 let text = current.and_then(|id| self.session(id)).map(|s| {
                     let term = s.term.lock();
-                    text::command_output(&term, text::row_below(&term, below, joined))
+                    text::command_output(&term, text::row_below(&term, below, lines))
                 });
                 self.reply(client, Notice::CommandOutput(text.unwrap_or_default()));
             }
@@ -164,7 +161,7 @@ impl Daemon {
             }
             Request::HistoryOf { name } => match self.named(&name) {
                 Some(s) => {
-                    let found = text::history(&s.term.lock(), false);
+                    let found = text::history(&s.term.lock(), text::Lines::Rows);
                     self.reply(client, Notice::History(found));
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
@@ -344,10 +341,10 @@ impl Daemon {
 
     /// A new session of `program` (else the shell) in the client's environment, which it then
     /// shows.
-    fn start(&mut self, client: ClientId, name: String, size: Size, cwd: Option<PathBuf>, program: Option<&[String]>, bytes: bool) {
+    fn start(&mut self, client: ClientId, name: String, size: Size, cwd: Option<PathBuf>, program: Option<&[String]>, feed: Feed) {
         let env = self.clients.get(&client).and_then(|c| c.env.clone());
         match self.spawn(name, size, cwd, env.as_deref(), program) {
-            Ok(id) => self.attach(client, id, size, bytes),
+            Ok(id) => self.attach(client, id, size, feed),
             Err(err) => {
                 let what = program.map_or("a shell", |p| p[0].as_str());
                 self.reply(client, Notice::Error(format!("could not start {what}: {err}")));

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use subline_terminal_proto::Notice;
 
-use super::Daemon;
+use super::{Daemon, Feed};
 use crate::ids::{ClientId, SessionId, Ticket};
 
 /// The windows told and not answered yet, by ticket. Tickets go on from the last an older self
@@ -75,7 +75,7 @@ impl Daemon {
     /// when it is a window's, else of the windows' panes showing it the one typed into or given
     /// the keys last. A client drawing `of` in a terminal of its own has no panes.
     fn beside_window(&self, of: SessionId) -> Option<ClientId> {
-        let showing = |k: &ClientId| self.clients.get(k).is_some_and(|c| c.session == Some(of) && !c.bytes);
+        let showing = |k: &ClientId| self.clients.get(k).is_some_and(|c| c.session == Some(of) && c.feed != Feed::Bytes);
         let owner = self.session(of).and_then(|s| s.owner).filter(showing);
         owner.or_else(|| self.clients.iter().filter(|(k, _)| showing(k)).max_by_key(|(k, c)| (c.used_ms, **k)).map(|(k, _)| *k))
     }
