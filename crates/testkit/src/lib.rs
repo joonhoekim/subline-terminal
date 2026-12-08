@@ -35,7 +35,20 @@ pub fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 
 /// Where [`scratch`] makes the folder `name`: one place for a name in a test binary's run.
 pub fn scratch_path(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("{name}-{}", std::process::id()))
+    temp_dir().join(format!("{name}-{}", std::process::id()))
+}
+
+/// The temporary folder. On Windows by its long name: `%TEMP%` may have a short one in it
+/// (`C:\Users\RUNNER~1\…`), and a shell that tells its folder tells the long one.
+fn temp_dir() -> PathBuf {
+    let dir = std::env::temp_dir();
+    #[cfg(windows)]
+    if let Some(long) =
+        dir.canonicalize().ok().as_deref().and_then(Path::to_str).and_then(|d| d.strip_prefix(r"\\?\")).filter(|d| d.as_bytes().get(1) == Some(&b':'))
+    {
+        return long.into();
+    }
+    dir
 }
 
 /// An empty folder of the test's own under the temporary one.
