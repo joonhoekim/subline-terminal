@@ -1,3 +1,4 @@
+// The English documents, and the documents that are in English only.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import DocPage from "@/components/DocPage";
@@ -6,7 +7,9 @@ import { findDocBySlug, getDocs } from "@/lib/docs";
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return getDocs().map((d) => ({ slug: d.slug }));
+  return getDocs()
+    .filter((d) => d.lang === "en")
+    .map((d) => ({ slug: d.slug }));
 }
 
 type Props = { params: Promise<{ slug: string[] }> };

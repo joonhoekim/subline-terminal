@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { STRINGS, type Lang } from "@/lib/lang";
 
 type Theme = "system" | "light" | "dark";
 const NEXT: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
-const LABEL: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
 
 function apply(t: Theme) {
   const root = document.documentElement;
@@ -18,7 +18,8 @@ function apply(t: Theme) {
   }
 }
 
-export default function ThemeToggle() {
+export default function ThemeToggle({ lang }: { lang: Lang }) {
+  const words = STRINGS[lang];
   const [theme, setTheme] = useState<Theme>("system");
   useEffect(() => {
     const t = document.documentElement.dataset.theme;
@@ -33,8 +34,8 @@ export default function ThemeToggle() {
         setTheme(n);
         apply(n);
       }}
-      aria-label={`Color theme: ${LABEL[theme]}. Switch to ${LABEL[NEXT[theme]]}.`}
-      title={`Theme: ${LABEL[theme]}`}
+      aria-label={words.themeLabel(words.theme[theme], words.theme[NEXT[theme]])}
+      title={words.themeTitle(words.theme[theme])}
     >
       <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {theme === "light" && (
@@ -51,7 +52,7 @@ export default function ThemeToggle() {
           </>
         )}
       </svg>
-      <span className="theme-toggle-label">{LABEL[theme]}</span>
+      <span className="theme-toggle-label">{words.theme[theme]}</span>
     </button>
   );
 }

@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { REPO_URL, withBase } from "@/lib/config";
-import { requireRoute } from "@/lib/docs";
+import { docFor } from "@/lib/docs";
+import { STRINGS, type Lang } from "@/lib/lang";
 
-export default function SiteFooter() {
+export default function SiteFooter({ lang }: { lang: Lang }) {
+  const words = STRINGS[lang];
   return (
     <footer className="site-footer">
       <p>
-        GPL-3.0-or-later · <Link href={requireRoute("NOTICE.md")}>License and notices</Link> ·{" "}
-        <a href={withBase("/third-party-licenses.txt")}>Third-party licenses</a> · <a href={REPO_URL}>GitHub</a>
+        GPL-3.0-or-later · <Link href={docFor("NOTICE.md", lang).route}>{words.notices}</Link> ·{" "}
+        <a href={withBase("/third-party-licenses.txt")}>{words.thirdParty}</a> · <a href={REPO_URL}>GitHub</a>
       </p>
     </footer>
   );

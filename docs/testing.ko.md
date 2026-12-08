@@ -135,9 +135,9 @@ PAGES_BASE_PATH=/subline-terminal pnpm run build
 PAGES_BASE_PATH=/subline-terminal pnpm run check
 ```
 
-- `check`는 모든 문서에 페이지가 있는지, 링크와 앵커와 그림이 가리키는 곳이 있는지 본다.
-- 사이트는 설계 문서의 묶음과 순서를 [설계](design.ko.md#설계-문서)의 지도에서 읽는다. 새 설계 문서는 그 지도에 넣는다.
-- 첫 페이지(`site/app/page.tsx`)의 글은 README와 [설계](design.ko.md)의 원칙을 따른다. 그 둘을 바꾸면 함께 고친다.
+- `check`는 모든 문서에 페이지가 있는지, 링크와 앵커와 그림이 가리키는 곳이 있는지, 문서마다 한국어와 영어가 둘 다 있고 제목의 수가 같은지 본다.
+- 사이트는 설계 문서의 묶음과 순서를 언어마다 그 언어의 [설계](design.ko.md#설계-문서)의 지도에서 읽는다. 새 설계 문서는 두 지도에 넣는다.
+- 첫 페이지(`site/app/(en)/page.tsx`)의 글은 README와 [설계](design.ko.md)의 원칙을 따른다. 그 둘을 바꾸면 함께 고친다.
 - `.github/workflows/pages.yml`이 풀 리퀘스트와 `main`에서 같은 것을 돌리고, `main`의 것을 GitHub Pages에 올린다.
 
 ## clippy

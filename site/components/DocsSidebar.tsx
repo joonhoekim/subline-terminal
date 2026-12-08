@@ -1,31 +1,32 @@
 import Link from "next/link";
 import CurrentIntoView from "./CurrentIntoView";
-import { getDocs, getGroups } from "@/lib/docs";
+import { getNav } from "@/lib/docs";
+import { LANG_NAME, STRINGS, type Lang } from "@/lib/lang";
 
-function NavList({ current }: { current: string }) {
-  const docs = getDocs();
+function NavList({ lang, current }: { lang: Lang; current: string }) {
   return (
     <>
-      {getGroups().map((g) => (
+      {getNav(lang).map((g) => (
         <div className="nav-group" key={g.id}>
-          <h2 className="nav-group-title" lang="ko">
-            {g.label}
-          </h2>
+          <h2 className="nav-group-title">{g.label}</h2>
           <ul>
-            {docs
-              .filter((d) => d.group === g.id)
-              .map((d) => (
-                <li key={d.route}>
-                  <Link
-                    href={d.route}
-                    aria-current={d.route === current ? "page" : undefined}
-                    title={d.navTitle === d.title ? undefined : d.title}
-                    lang={d.lang}
-                  >
-                    {d.navTitle}
-                  </Link>
-                </li>
-              ))}
+            {g.items.map(({ doc, label, labelLang }) => (
+              <li key={doc.route}>
+                <Link
+                  href={doc.route}
+                  aria-current={doc.route === current ? "page" : undefined}
+                  title={label === doc.title ? undefined : doc.title}
+                  hrefLang={doc.lang === lang ? undefined : doc.lang}
+                >
+                  <span lang={labelLang === lang ? undefined : labelLang}>{label}</span>
+                  {doc.lang !== lang && (
+                    <span className="nav-lang" lang={doc.lang}>
+                      {LANG_NAME[doc.lang]}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
       ))}
@@ -33,17 +34,19 @@ function NavList({ current }: { current: string }) {
   );
 }
 
-export default function DocsSidebar({ current }: { current: string }) {
+/** The list of documents in the navigation of `lang`. A document that is in the other language only is marked with it. */
+export default function DocsSidebar({ lang, current }: { lang: Lang; current: string }) {
+  const words = STRINGS[lang];
   return (
     <aside className="docs-sidebar">
       {/* wide screens: always open; narrow screens: a disclosure */}
-      <nav aria-label="Documents" className="docs-nav docs-nav-wide">
-        <NavList current={current} />
+      <nav aria-label={words.documents} className="docs-nav docs-nav-wide">
+        <NavList lang={lang} current={current} />
       </nav>
       <details className="docs-nav-narrow">
-        <summary>All documents</summary>
-        <nav aria-label="Documents (menu)" className="docs-nav">
-          <NavList current={current} />
+        <summary>{words.allDocuments}</summary>
+        <nav aria-label={words.documentsMenu} className="docs-nav">
+          <NavList lang={lang} current={current} />
         </nav>
       </details>
       <CurrentIntoView />

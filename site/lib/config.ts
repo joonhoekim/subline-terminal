@@ -18,10 +18,6 @@ export const REPO_BRANCH = process.env.REPO_BRANCH ?? "main";
 
 export const SITE_NAME = "subline-terminal";
 export const SITE_TAGLINE = "a terminal whose sessions outlive its windows";
-export const SITE_DESCRIPTION =
-  "subline-terminal is a terminal emulator for Linux (Wayland), macOS and Windows, written in Rust. A daemon owns " +
-  "the sessions and a window only shows them, so a shell keeps running when its window is closed or the desktop " +
-  "session restarts.";
 
 /** Prefix a site-absolute path ("/guide/") with the base path, for raw HTML and <img>. */
 export function withBase(p: string): string {

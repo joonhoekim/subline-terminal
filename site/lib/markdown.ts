@@ -17,7 +17,8 @@ import type { Root as MdRoot } from "mdast";
 import type { Root as HRoot, Element } from "hast";
 import GithubSlugger from "github-slugger";
 import { REPO_ROOT, githubUrl, withBase } from "./config";
-import { findDocByFile, readDocSource, requireRoute } from "./docs";
+import { docFor, findDocByFile, otherSideOf, readDocSource, type DocEntry } from "./docs";
+import { STRINGS, type Lang } from "./lang";
 
 export interface TocItem {
   depth: 2 | 3;
@@ -31,9 +32,12 @@ export interface Rendered {
   titleId?: string;
   html: string;
   toc: TocItem[];
+  /** the ids of all the headings, the title's included, in the document's order */
+  headingIds: string[];
 }
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const KO_FILE = /\.ko\.md$/i;
 
 function statKind(repoPath: string): "file" | "dir" | null {
   try {
@@ -59,7 +63,11 @@ function toRepoPath(target: string, fromFile: string): string | null {
   return norm;
 }
 
-/** Rewrite a link: other rendered docs -> site routes, other repository files -> GitHub. */
+/**
+ * Rewrite a link: other rendered docs -> site routes (a `.ko.md` file's is under /ko/), other
+ * repository files -> GitHub. A document that is not in the language the link names yet is
+ * linked in the language it is in, without the fragment, which names a heading of the missing file.
+ */
 export function rewriteLink(url: string, fromFile: string): string {
   if (!url || url.startsWith("#") || url.startsWith("//") || SCHEME.test(url)) return url;
   const m = /^([^?#]*)([?#].*)?$/.exec(url)!;
@@ -71,9 +79,12 @@ export function rewriteLink(url: string, fromFile: string): string {
 
   const direct = findDocByFile(repoPath);
   if (direct) return withBase(direct.route) + hash;
+  const other = otherSideOf(repoPath);
+  if (other) return withBase(other.route);
   const kind = statKind(repoPath);
   if (kind === "dir" || (kind === null && pathPart.endsWith("/"))) {
-    const readme = findDocByFile(repoPath ? `${repoPath}/README.md` : "README.md");
+    const name = (readme: string) => (repoPath ? `${repoPath}/${readme}` : readme);
+    const readme = (KO_FILE.test(fromFile) ? findDocByFile(name("README.ko.md")) : undefined) ?? findDocByFile(name("README.md"));
     if (readme) return withBase(readme.route) + hash;
     return githubUrl(repoPath, true) + hash;
   }
@@ -129,8 +140,12 @@ interface Title {
  * rehype: the leading H1 taken out (the page shows it as its title, with the id it was given),
  * images and links inside raw HTML, permalink anchors, scrollable tables, the table of contents.
  */
-function rehypeSite(opts: { file: string; toc: TocItem[]; meta: Title }) {
+function rehypeSite(opts: { file: string; lang: Lang; toc: TocItem[]; headingIds: string[]; meta: Title }) {
+  const words = STRINGS[opts.lang];
   return (tree: HRoot) => {
+    visit(tree, "element", (node: Element) => {
+      if (/^h[1-6]$/.test(node.tagName) && typeof node.properties.id === "string") opts.headingIds.push(node.properties.id);
+    });
     const first = tree.children.findIndex((n) => n.type === "element" && /^h[1-6]$/.test(n.tagName));
     const h = tree.children[first];
     if (h && h.type === "element" && h.tagName === "h1") {
@@ -159,7 +174,7 @@ function rehypeSite(opts: { file: string; toc: TocItem[]; meta: Title }) {
         node.children.push({
           type: "element",
           tagName: "a",
-          properties: { className: ["anchor"], href: `#${p.id}`, ariaLabel: `Permalink to “${text}”` },
+          properties: { className: ["anchor"], href: `#${p.id}`, ariaLabel: words.permalink(text) },
           children: [{ type: "text", value: "#" }],
         });
       }
@@ -172,7 +187,7 @@ function rehypeSite(opts: { file: string; toc: TocItem[]; meta: Title }) {
         parent.children[index] = {
           type: "element",
           tagName: "div",
-          properties: { className: ["table-wrap", size], tabIndex: 0, role: "region", ariaLabel: "Table (scrolls sideways)" },
+          properties: { className: ["table-wrap", size], tabIndex: 0, role: "region", ariaLabel: words.table },
           children: [node],
         };
         return SKIP;
@@ -181,9 +196,20 @@ function rehypeSite(opts: { file: string; toc: TocItem[]; meta: Title }) {
   };
 }
 
-export async function renderMarkdown(source: string, file: string, fallbackTitle: string, lang: "en" | "ko"): Promise<Rendered> {
+const rendered = new Map<string, Promise<Rendered>>();
+
+/** A document as HTML. One render for each file of a build; in development every call reads the file again. */
+export function renderDoc(entry: DocEntry): Promise<Rendered> {
+  if (process.env.NODE_ENV !== "production") return renderMarkdown(readDocSource(entry), entry.file, entry.title, entry.lang);
+  let r = rendered.get(entry.file);
+  if (!r) rendered.set(entry.file, (r = renderMarkdown(readDocSource(entry), entry.file, entry.title, entry.lang)));
+  return r;
+}
+
+async function renderMarkdown(source: string, file: string, fallbackTitle: string, lang: Lang): Promise<Rendered> {
   const meta: Title = { title: "" };
   const toc: TocItem[] = [];
+  const headingIds: string[] = [];
   const processed = await unified()
     .use(remarkParse)
     // one tilde is a range in these documents ("Ctrl+1~9"), not a strikethrough
@@ -192,7 +218,7 @@ export async function renderMarkdown(source: string, file: string, fallbackTitle
     .use(remarkRehype, {
       allowDangerousHtml: true,
       // GFM footnotes: the notes are listed under a visible "Notes" heading at the end of the page
-      footnoteLabel: lang === "ko" ? "주" : "Notes",
+      footnoteLabel: STRINGS[lang].footnotes,
       footnoteLabelTagName: "h2",
       footnoteLabelProperties: {},
     })
@@ -204,27 +230,29 @@ export async function renderMarkdown(source: string, file: string, fallbackTitle
       defaultLanguage: "text",
       fallbackLanguage: "text",
     })
-    .use(rehypeSite, { file, toc, meta })
+    .use(rehypeSite, { file, lang, toc, headingIds, meta })
     .use(rehypeStringify, { allowDangerousHtml: true })
     .process(source);
-  return { title: meta.title || fallbackTitle, titleId: meta.titleId, html: String(processed), toc };
+  return { title: meta.title || fallbackTitle, titleId: meta.titleId, html: String(processed), toc, headingIds };
 }
 
 /**
- * The route of a rendered doc with the fragment of its first heading that matches `heading`,
- * computed the way the page's ids are (GitHub slugs). Without a
- * matching heading the route alone: a renamed section costs the fragment, not the build.
+ * The route of a pair's document for a reader of `lang`, with a fragment. `heading` is an id,
+ * or a pattern for the text of a heading, whose id is computed the way the page's ids are
+ * (GitHub slugs). Without a matching heading, and while the document is in the other language
+ * only, the route alone: a renamed section costs the fragment, not the build.
  */
-export function headingLink(file: string, heading: RegExp): string {
-  const route = requireRoute(file);
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(readDocSource(findDocByFile(file)!)) as MdRoot;
+export function docLink(key: string, lang: Lang, heading?: string | RegExp): string {
+  const doc = docFor(key, lang);
+  if (heading === undefined || doc.lang !== lang) return doc.route;
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(readDocSource(doc)) as MdRoot;
   const slugger = new GithubSlugger();
   let hit = "";
   visit(tree, "heading", (h) => {
     const text = mdastToString(h).trim();
     const id = slugger.slug(text);
-    if (!hit && heading.test(text)) hit = id;
+    if (!hit && (typeof heading === "string" ? id === heading : heading.test(text))) hit = id;
   });
-  if (!hit) console.warn(`site: ${file} has no heading matching ${heading}; linking to the page without a fragment`);
-  return hit ? `${route}#${hit}` : route;
+  if (!hit) console.warn(`site: ${doc.file} has no heading matching ${heading}; linking to the page without a fragment`);
+  return hit ? `${doc.route}#${hit}` : doc.route;
 }
