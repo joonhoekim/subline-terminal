@@ -1,0 +1,247 @@
+//! The clients: what each looks at, and which of them a session belongs to.
+
+use std::sync::mpsc;
+
+use alacritty_terminal::{event_loop::Msg, grid::Dimensions, term::TermMode};
+use subline_terminal_proto::{Notice, Size};
+
+use super::Daemon;
+use crate::{
+    dump,
+    ids::{ClientId, SessionId},
+    screen,
+    session::{alt_screen, now_ms, scrolled},
+    sync::locked,
+    text,
+};
+
+/// A joined line is shown this many cells wide at most.
+const WIDEST: usize = 2000;
+
+/// How a client is shown its session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Feed {
+    /// The screen it looks at, in cells.
+    Screens,
+    /// The output as bytes, which it draws in a terminal of its own.
+    Bytes,
+}
+
+/// Where a client looks in its session's lines.
+#[derive(Default)]
+pub(super) struct Viewport {
+    /// How many lines up from the bottom it looks; 0 is the live screen.
+    offset: usize,
+    /// How many lines above that it is sent too.
+    above: usize,
+    /// The session's lines scrolled away when it was last shown, to keep a view back in the
+    /// history still; none when it just asked for a place.
+    seen_scrolled: Option<u64>,
+    /// Wrapped lines are shown joined back, and counted as one.
+    unwrapped: bool,
+    /// With the lines joined, the row (up from the bottom) the lowest line shown starts on, to
+    /// keep a view back in the history still.
+    anchor: Option<usize>,
+}
+
+impl Viewport {
+    /// The place the client asked for.
+    pub(super) fn scroll_to(&mut self, offset: usize, above: usize) {
+        (self.offset, self.above) = (offset, above);
+        (self.seen_scrolled, self.anchor) = (None, None);
+    }
+
+    /// The live screen: what it shows is another program's or session's now, or was cleared.
+    pub(super) fn to_bottom(&mut self) {
+        (self.offset, self.seen_scrolled, self.anchor) = (0, None, None);
+    }
+
+    /// Lines joined back or as they wrapped, from the live screen: the place it had counted
+    /// the other way.
+    pub(super) fn unwrap(&mut self, on: bool) {
+        self.unwrapped = on;
+        self.to_bottom();
+    }
+
+    /// How many lines the session scrolled away since it was last shown, `scrolled` being all
+    /// it has so far.
+    fn moved(&self, scrolled: u64) -> usize {
+        self.seen_scrolled.map_or(0, |seen| scrolled.saturating_sub(seen) as usize)
+    }
+
+    /// It was shown `offset` up, the session having scrolled `scrolled` lines away so far.
+    fn shown(&mut self, offset: usize, anchor: Option<usize>, scrolled: u64) {
+        (self.offset, self.anchor, self.seen_scrolled) = (offset, anchor, Some(scrolled));
+    }
+}
+
+pub(super) struct Client {
+    pub(super) out: mpsc::Sender<Notice>,
+    pub(super) session: Option<SessionId>,
+    pub(super) view: Viewport,
+    /// The environment the client told, for the sessions it starts.
+    pub(super) env: Option<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
+    /// The size it last asked for.
+    pub(super) size: Option<Size>,
+    /// It is sent the sessions whenever they change.
+    pub(super) subscribed: bool,
+    /// Its window has the keys.
+    pub(super) focused: bool,
+    pub(super) feed: Feed,
+    /// Milliseconds since the Unix epoch it last typed into its session or was given the keys.
+    pub(super) used_ms: u64,
+}
+
+impl Daemon {
+    /// A client connected, whose notices go to `out`.
+    pub(crate) fn connect(&mut self, client: ClientId, out: mpsc::Sender<Notice>) {
+        let c =
+            Client { out, session: None, view: Viewport::default(), env: None, size: None, subscribed: false, focused: false, feed: Feed::Screens, used_ms: 0 };
+        self.clients.insert(client, c);
+    }
+
+    pub(crate) fn disconnect(&mut self, client: ClientId) {
+        self.unanswered(client);
+        self.leave(client);
+        self.clients.remove(&client);
+        self.list_changed();
+    }
+
+    /// Sends the client the screen it looks at.
+    pub(super) fn show(&mut self, client: ClientId) {
+        let Some(c) = self.clients.get(&client).filter(|c| c.feed == Feed::Screens) else {
+            return;
+        };
+        let Some(s) = c.session.and_then(|id| self.sessions.iter_mut().find(|s| s.id == id)) else {
+            return;
+        };
+        s.seen_ms = now_ms();
+        let mut term = s.term.lock();
+        let pictures = locked(&s.pictures);
+        let scrolled = scrolled(&mut term, &mut s.scrolled);
+        let view = &c.view;
+        let moved = view.moved(scrolled);
+        let (mut screen, anchor) = if view.unwrapped && !alt_screen(&term) {
+            let lines = screen::logical(&term);
+            let rows = term.grid().screen_lines();
+            let up = |l: alacritty_terminal::index::Line| (rows as i32 - 1 - l.0) as usize;
+            let offset = match view.anchor.filter(|_| view.offset > 0) {
+                Some(a) => lines.iter().filter(|(start, _)| up(*start) < a + moved).count(),
+                None => view.offset,
+            };
+            let screen = screen::unwrapped(&term, &lines, offset, view.above, WIDEST, &pictures);
+            let anchor = (screen.offset > 0).then(|| up(lines[lines.len() - 1 - screen.offset].0));
+            (screen, anchor)
+        } else {
+            let offset = if view.offset > 0 { view.offset + moved } else { 0 };
+            (screen::snapshot(&term, offset, view.above, &pictures), None)
+        };
+        screen.scrolled = if moved > 0 { screen.offset.saturating_sub(view.offset) } else { 0 };
+        screen.modes.sgr_pixels = s.kept.pixels;
+        drop((pictures, term));
+        let c = self.clients.get_mut(&client).expect("looked up above");
+        c.view.shown(screen.offset, anchor, scrolled);
+        let _ = c.out.send(Notice::Screen(screen));
+    }
+
+    /// How the client counts lines: joined when it unwrapped them, outside a full-screen program.
+    pub(super) fn counts(&self, client: ClientId) -> text::Lines {
+        let unwrapped = self.clients.get(&client).is_some_and(|c| c.view.unwrapped);
+        let session = self.clients.get(&client).and_then(|c| c.session).and_then(|id| self.session(id));
+        match session {
+            Some(s) if unwrapped && !alt_screen(&s.term.lock()) => text::Lines::Joined,
+            _ => text::Lines::Rows,
+        }
+    }
+
+    /// `client` used session `id`: it owns it, and the session takes its size.
+    pub(super) fn own(&mut self, client: ClientId, id: SessionId) {
+        let size = self.clients.get(&client).and_then(|c| c.size);
+        let mut seen = false;
+        if let Some(s) = self.session_mut(id) {
+            s.used_ms = now_ms();
+            s.owner = Some(client);
+            seen = s.seen_what_it_said();
+        }
+        if seen {
+            self.list_changed();
+        }
+        if let Some(size) = size {
+            self.resize(id, size);
+        }
+        self.show_others(client, id);
+    }
+
+    /// `client` no longer shows its session: another window showing it owns it, at its size.
+    pub(super) fn leave(&mut self, client: ClientId) {
+        let Some(id) = self.clients.get(&client).and_then(|c| c.session) else { return };
+        if let Some(s) = self.session_mut(id) {
+            locked(&s.tap).leave(client);
+        }
+        let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
+        let mut size = None;
+        if let Some(s) = self.session_mut(id) {
+            s.used_ms = now_ms();
+            if s.owner == Some(client) {
+                s.owner = other.map(|(k, _)| k);
+                size = other.and_then(|(_, size)| size);
+            }
+        }
+        if let Some(size) = size {
+            self.resize(id, size);
+        }
+        self.refocus(id, Some(client));
+        self.show_others(client, id);
+    }
+
+    /// Session `id` has the keys while a client showing it (but `leaving`) has them: its
+    /// program hears when that changes, if it asked to (mode 1004).
+    pub(super) fn refocus(&mut self, id: SessionId, leaving: Option<ClientId>) {
+        let focused = self.clients.iter().any(|(k, c)| Some(*k) != leaving && c.session == Some(id) && c.focused);
+        let Some(s) = self.session_mut(id).filter(|s| s.focused != focused) else { return };
+        s.focused = focused;
+        if s.ended.is_none() && s.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
+            let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
+            s.send(Msg::Input(report.to_vec().into()));
+        }
+    }
+
+    /// The other windows showing session `id` see its new size even when nothing redraws.
+    pub(super) fn show_others(&mut self, client: ClientId, id: SessionId) {
+        let others: Vec<ClientId> = self.clients.iter().filter(|(k, c)| **k != client && c.session == Some(id)).map(|(k, _)| *k).collect();
+        for k in others {
+            self.show(k);
+        }
+    }
+
+    /// The client shows session `id` from now on; fed its bytes, all of it as it is now and
+    /// then its output.
+    pub(super) fn attach(&mut self, client: ClientId, id: SessionId, size: Size, feed: Feed) {
+        if self.session(id).is_none() {
+            return;
+        }
+        self.leave(client);
+        let Some(c) = self.clients.get_mut(&client) else { return };
+        (c.size, c.feed, c.session) = (Some(size), feed, None);
+        c.view.to_bottom();
+        self.own(client, id);
+        let (Some(s), Some(c)) = (self.sessions.iter_mut().find(|s| s.id == id), self.clients.get_mut(&client)) else { return };
+        s.bell = false;
+        c.session = Some(id);
+        let _ = c.out.send(Notice::Attached { name: s.name.clone() });
+        // A window's title is the session's from now: the one it showed before had another.
+        match feed {
+            Feed::Screens => drop(c.out.send(Notice::Title(s.title.clone()))),
+            Feed::Bytes => {
+                let term = s.term.lock();
+                locked(&s.tap).join(client, c.out.clone(), &s.dump(&term, dump::For::Client));
+            }
+        }
+        if let Some(code) = s.ended {
+            let _ = c.out.send(Notice::Exited { code });
+        }
+        self.refocus(id, None);
+        self.show(client);
+        self.list_changed();
+    }
+}
