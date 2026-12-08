@@ -228,14 +228,14 @@ impl View {
                 let tile = a.tile(d.id);
                 let here = d.id == self.focus;
                 let (grid, clip) = if here && picked.is_some() { (window, whole) } else { (grid, tile.text.tuple()) };
-                let (z, body) = (pane.zoom, tile.body);
+                let (z, body) = (pane.magnified, tile.body);
                 let sharp = pane.sharp && z != 1.0 && !(here && self.pinch.is_some());
                 scene::PaneContent {
                     id: d.id.0,
                     screen: d.lined.as_ref().or(d.screen),
                     grid,
                     clip,
-                    zoom: scene::Zoom { view: (z, pane.pan.0 + body.x * (1.0 - z), pane.pan.1 + body.y * (1.0 - z)), sharp },
+                    magnify: scene::Magnify { view: (z, pane.pan.0 + body.x * (1.0 - z), pane.pan.1 + body.y * (1.0 - z)), sharp },
                     focused: here && focused,
                     cursor_on: !here || self.blink_on || picked.is_some(),
                     preedit: if here { preedit } else { "" },

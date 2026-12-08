@@ -79,7 +79,7 @@ pub(crate) struct Fonts {
     pub(crate) size: f32,
     pub(crate) cell_width: f32,
     pub(crate) cell_height: f32,
-    /// The size glyphs are drawn at: `size`, or larger in a zoomed view; cells keep `size`'s.
+    /// The size glyphs are drawn at: `size`, or larger in a magnified view; cells keep `size`'s.
     pub(crate) draw: f32,
     /// A row's height, times the size.
     pub(crate) line: f32,

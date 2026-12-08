@@ -106,7 +106,7 @@ impl Builder<'_> {
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
                 let (x, y) = (grid.origin.0 + col * cw, grid.origin.1 + (row - screen.above as f32) * ch + grid.shift);
                 // Long lines shown whole run far past the pane.
-                if c.zoom.view.0 == 1.0 && (x + 2.0 * cw < c.clip.0 || x > c.clip.0 + c.clip.2) {
+                if c.magnify.view.0 == 1.0 && (x + 2.0 * cw < c.clip.0 || x > c.clip.0 + c.clip.2) {
                     continue;
                 }
                 let bold = cell.flags & flags::BOLD != 0;
@@ -264,9 +264,9 @@ impl Builder<'_> {
         }
     }
 
-    /// Drawn over the screen as it is, not zoomed with it.
+    /// Drawn over the screen as it is, not magnified with it.
     pub(super) fn labels(&mut self, fonts: &mut Fonts, labels: &[Label]) {
-        let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
+        let magnified = std::mem::replace(&mut fonts.draw, fonts.size);
         for label in labels {
             let (x, y, w, h) = label.rect.tuple();
             self.quad(label.rect.tuple(), [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
@@ -295,18 +295,18 @@ impl Builder<'_> {
                 col += unicode_width::UnicodeWidthChar::width(c).unwrap_or(1) as f32;
             }
         }
-        fonts.draw = zoomed;
+        fonts.draw = magnified;
     }
 }
 
 impl Builder<'_> {
-    /// Pane `c`, its zoomed glyphs `stretch`ed from the font's size rather than drawn at the
-    /// zoom's.
+    /// Pane `c`, its magnified glyphs `stretch`ed from the font's size rather than drawn at the
+    /// magnified size.
     pub(super) fn pane(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, stretch: bool) -> PaneFrame {
-        let sharp = c.zoom.sharp && !stretch;
-        let (grid, view) = if sharp { (c.grid.zoomed(c.zoom.view), (1.0, 0.0, 0.0)) } else { (c.grid, c.zoom.view) };
-        fonts.draw = if sharp { fonts.size * c.zoom.view.0 } else { fonts.size };
-        let c = PaneContent { grid, zoom: Zoom { view, sharp: false }, ..*c };
+        let sharp = c.magnify.sharp && !stretch;
+        let (grid, view) = if sharp { (c.grid.magnified(c.magnify.view), (1.0, 0.0, 0.0)) } else { (c.grid, c.magnify.view) };
+        fonts.draw = if sharp { fonts.size * c.magnify.view.0 } else { fonts.size };
+        let c = PaneContent { grid, magnify: Magnify { view, sharp: false }, ..*c };
         self.screen(fonts, palette, &c, None);
         let held = c.pictures.held().into_iter();
         let pictures = held

@@ -265,7 +265,7 @@ fn beside_the_list_long_lines_and_the_zoomed_page_keep_to_the_pane() {
     rig.notice(Notice::Screen(long));
     let cw = rig.view.shared.fonts.cell_width as f64;
     assert_eq!(rig.view.max_hscroll(), 300.0 * cw - width, "the last cells can be reached");
-    rig.view.pane_mut().zoom = 2.0;
+    rig.view.pane_mut().magnified = 2.0;
     assert_eq!(rig.view.pan_range()[0], bw as f64 - body, "the zoomed page moves over the pane only");
     rig.view.pane_mut().pan = (-10_000.0, 0.0);
     rig.view.clamp_pan();

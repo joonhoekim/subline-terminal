@@ -1,4 +1,4 @@
-//! The window's own part, whatever shows it: the screen the daemon sends, scrolling, zoom,
+//! The window's own part, whatever shows it: the screen the daemon sends, scrolling, magnifying,
 //! selection, the menu, finding, the session picker, and what keys, the pointer and fingers do
 //! to them. The platform's window feeds it input and does what it asks (`Effect`), and draws
 //! the frames it builds (`scene.rs`).
@@ -57,7 +57,7 @@ use split::{Placement, Told};
 use topbar::TopButton;
 
 const FONT_STEP: f32 = 1.0;
-const MAX_ZOOM: f32 = 4.0;
+const MAX_MAGNIFIED: f32 = 4.0;
 /// How long the scrollbar stays after the view stops.
 const BAR_LINGER: Duration = Duration::from_millis(1200);
 /// A blinking cursor's half period.
@@ -93,12 +93,12 @@ struct Finger {
     moved: bool,
     selecting: bool,
     hold: Option<u64>,
-    /// Zoomed, the finger last went past the page's top or bottom into the history.
+    /// Magnified, the finger last went past the page's top or bottom into the history.
     into_history: bool,
     /// Moving along sideways (long lines shown whole) rather than up and down, as it first
     /// went.
     sideways: Option<bool>,
-    /// Zoomed, the finger last went past the page's side along the long lines.
+    /// Magnified, the finger last went past the page's side along the long lines.
     into_along: bool,
 }
 
@@ -108,13 +108,13 @@ impl Finger {
     }
 }
 
-/// Two fingers zooming a pane's view: the pane, where they are, and the zoom, pan, middle and
-/// distance when they began.
+/// Two fingers magnifying a pane's view: the pane, where they are, and how far it was magnified,
+/// its pan, and their middle and distance when they began.
 struct Pinch {
     pane: PaneId,
     ids: [i32; 2],
     at: [(f64, f64); 2],
-    zoom: f32,
+    magnified: f32,
     pan: (f32, f32),
     middle: (f64, f64),
     distance: f64,

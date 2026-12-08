@@ -16,7 +16,7 @@ pub(super) struct PaneId(pub(super) u32);
 /// Where a pane is in the window and what lies over it, as the window tells it; buffer pixels.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Place {
-    /// Below the pane's header: what its screen, bars and lines lie in, and the zoomed page is
+    /// Below the pane's header: what its screen, bars and lines lie in, and the magnified page is
     /// kept over.
     pub(super) body: Rect,
     /// Inside the margin: where its cells go, and the width its lines are shown in.
@@ -89,13 +89,13 @@ pub(super) struct Pane {
     /// When the bar along the bottom goes away, and where the view was along when last drawn.
     pub(super) along_until: Option<Instant>,
     pub(super) along_seen: f64,
-    /// The view's zoom (1 is none) and where the zoomed page sits, in buffer pixels; the PTY's
+    /// How far the view is magnified (1 is not at all) and where the magnified page sits, in buffer pixels; the PTY's
     /// size stays as it is.
-    pub(super) zoom: f32,
+    pub(super) magnified: f32,
     pub(super) pan: (f32, f32),
-    /// Glyphs are drawn at the zoom once a pinch has settled, sharp.
+    /// Glyphs are drawn at the magnified size once a pinch has settled, sharp.
     pub(super) sharp: bool,
-    /// The zoomed page moved about by a finger, across and down, as paper: `px` is minus the pan.
+    /// The magnified page moved about by a finger, across and down, as paper: `px` is minus the pan.
     pub(super) panner: [scroll::Scroller; 2],
     /// The wheel's leftover on a full-screen program.
     pub(super) wheel: f64,
@@ -155,7 +155,7 @@ impl Pane {
             follow_cursor: false,
             along_until: None,
             along_seen: 0.0,
-            zoom: 1.0,
+            magnified: 1.0,
             pan: (0.0, 0.0),
             sharp: false,
             panner: Default::default(),
@@ -397,26 +397,26 @@ impl Pane {
         (screen.cols as f64 * shared.fonts.cell_width as f64 - place.text.w as f64).max(0.0)
     }
 
-    /// Keeps the zoomed page over the whole pane.
+    /// Keeps the magnified page over the whole pane.
     pub(super) fn clamp_pan(&mut self, place: &Place) {
-        let (w, h, z) = (place.body.w, place.body.h, self.zoom);
+        let (w, h, z) = (place.body.w, place.body.h, self.magnified);
         self.pan = ((self.pan.0).clamp(w * (1.0 - z), 0.0), (self.pan.1).clamp(h * (1.0 - z), 0.0));
     }
 
-    /// How far the zoomed page can move, across and down, buffer pixels.
+    /// How far the magnified page can move, across and down, buffer pixels.
     pub(super) fn pan_range(&self, place: &Place) -> [f64; 2] {
-        let z = self.zoom as f64 - 1.0;
+        let z = self.magnified as f64 - 1.0;
         [place.body.w as f64 * z, place.body.h as f64 * z]
     }
 
-    /// After a pinch: back to none when nearly none, else the font at the zoom for sharp glyphs.
-    pub(super) fn zoom_settled(&mut self, shared: &mut Shared) {
-        if self.zoom < 1.05 {
-            self.zoom = 1.0;
+    /// After a pinch: back to not magnified when nearly so, else the font at the magnified size for sharp glyphs.
+    pub(super) fn magnify_settled(&mut self, shared: &mut Shared) {
+        if self.magnified < 1.05 {
+            self.magnified = 1.0;
             self.pan = (0.0, 0.0);
         }
         self.panner.iter_mut().for_each(scroll::Scroller::reset);
-        self.sharp = self.zoom != 1.0;
+        self.sharp = self.magnified != 1.0;
         shared.changed();
     }
 

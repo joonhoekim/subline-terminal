@@ -186,7 +186,7 @@ impl View {
             scrolling: pane.moving() || self.finger.is_some(),
             alt_screen: screen.is_some_and(|s| s.modes.alt_screen),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
-            zoom: pane.zoom,
+            zoom: pane.magnified,
             pan: pane.pan,
             sharp: pane.sharp,
             badge: self.badge(&a, self.focus).map(|b| logical(b.rect, scale)),

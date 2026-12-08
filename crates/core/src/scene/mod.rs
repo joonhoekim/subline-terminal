@@ -54,7 +54,7 @@ pub(crate) struct CellGrid {
 }
 
 /// What the frame shows, besides the fonts, the palette and the atlas: the panes, each drawn
-/// through its own zoom and clipped to its own rectangle, then what lies over them as it is.
+/// magnified as it is and clipped to its own rectangle, then what lies over them as it is.
 pub(crate) struct Content<'a> {
     /// Buffer pixels.
     pub(crate) size: (i32, i32),
@@ -77,7 +77,7 @@ pub(crate) struct PaneContent<'a> {
     pub(crate) grid: CellGrid,
     /// What it is drawn inside, buffer pixels: left, top, width and height.
     pub(crate) clip: (f32, f32, f32, f32),
-    pub(crate) zoom: Zoom,
+    pub(crate) magnify: Magnify,
     pub(crate) focused: bool,
     pub(crate) cursor_on: bool,
     pub(crate) preedit: &'a str,
@@ -92,22 +92,22 @@ pub(crate) struct PaneContent<'a> {
     pub(crate) pictured: bool,
 }
 
-/// How a pane is zoomed: a point `p` is drawn at `p * scale + offset` (`view` is the scale and
+/// How a pane is magnified: a point `p` is drawn at `p * scale + offset` (`view` is the scale and
 /// the offset across and down).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Zoom {
+pub(crate) struct Magnify {
     pub(crate) view: (f32, f32, f32),
-    /// Its glyphs are drawn at the zoom's size, sharp, rather than stretched from the font's.
+    /// Its glyphs are drawn at the magnified size, sharp, rather than stretched from the font's.
     pub(crate) sharp: bool,
 }
 
-impl Zoom {
+impl Magnify {
     pub(crate) const NONE: Self = Self { view: (1.0, 0.0, 0.0), sharp: false };
 }
 
 impl CellGrid {
-    /// The cells themselves drawn bigger, where the zoom puts them.
-    fn zoomed(self, (z, dx, dy): (f32, f32, f32)) -> Self {
+    /// The cells themselves drawn bigger, where magnifying puts them.
+    fn magnified(self, (z, dx, dy): (f32, f32, f32)) -> Self {
         Self {
             origin: (self.origin.0 * z + dx, self.origin.1 * z + dy),
             cell: (self.cell.0 * z, self.cell.1 * z),
@@ -120,10 +120,10 @@ impl CellGrid {
 
 /// The frame for `content`, glyphs not yet in the atlas put there on the way. When they do not
 /// all fit, the atlas starts over and the frame is built again; when they still do not, the
-/// zoomed panes are drawn stretched from glyphs at the font's size.
+/// magnified panes are drawn stretched from glyphs at the font's size.
 pub(crate) fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, palette: &Palette, content: &Content) -> Frame {
-    let zooms: Vec<(u32, f32)> = content.panes.iter().filter(|p| p.zoom.sharp).map(|p| (p.id, p.zoom.view.0 * fonts.size)).collect();
-    let mut stretch = !zooms.is_empty() && atlas.stretched.as_ref() == Some(&zooms);
+    let magnified: Vec<(u32, f32)> = content.panes.iter().filter(|p| p.magnify.sharp).map(|p| (p.id, p.magnify.view.0 * fonts.size)).collect();
+    let mut stretch = !magnified.is_empty() && atlas.stretched.as_ref() == Some(&magnified);
     let mut started_over = false;
     loop {
         atlas.overflowed = false;
@@ -133,9 +133,9 @@ pub(crate) fn build(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fo
         }
         if !started_over {
             started_over = true;
-        } else if !zooms.is_empty() && !stretch {
+        } else if !magnified.is_empty() && !stretch {
             stretch = true;
-            atlas.stretched = Some(zooms.clone());
+            atlas.stretched = Some(magnified.clone());
         } else {
             return frame;
         }
@@ -159,7 +159,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
             screen: Some(side),
             grid,
             clip: (0.0, 0.0, content.size.0 as f32, content.size.1 as f32),
-            zoom: Zoom::NONE,
+            magnify: Magnify::NONE,
             focused: true,
             cursor_on: true,
             preedit,

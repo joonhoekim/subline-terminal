@@ -7,7 +7,7 @@ fn each_pane_is_drawn_in_its_own_rectangle_through_its_own_zoom() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["left"], Modes::default());
     let other = rig.beside("t", &["right"]);
-    rig.view.panes.get_mut(&other).unwrap().zoom = 2.0;
+    rig.view.panes.get_mut(&other).unwrap().magnified = 2.0;
     let a = rig.view.arrangement();
     let (one, two) = (*a.tile(rig.view.focus), *a.tile(other));
     let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);

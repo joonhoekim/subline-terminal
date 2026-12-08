@@ -226,8 +226,8 @@ impl View {
         let (l, body) = (self.pane_cell_grid_in(&a, id), a.tile(id).body);
         let s = self.shared.scale;
         let (x, y) = (
-            (x * s - body.x as f64 - pane.pan.0 as f64) / pane.zoom as f64 + body.x as f64,
-            (y * s - body.y as f64 - pane.pan.1 as f64) / pane.zoom as f64 + body.y as f64,
+            (x * s - body.x as f64 - pane.pan.0 as f64) / pane.magnified as f64 + body.x as f64,
+            (y * s - body.y as f64 - pane.pan.1 as f64) / pane.magnified as f64 + body.y as f64,
         );
         let col = ((x - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
         let row = (y - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;

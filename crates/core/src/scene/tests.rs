@@ -28,7 +28,7 @@ fn shown<'a>(screen: Option<&'a Screen>, grid: CellGrid, pictures: &'a Pictures)
         screen,
         grid,
         clip,
-        zoom: Zoom::NONE,
+        magnify: Magnify::NONE,
         focused: true,
         cursor_on: true,
         preedit: "",
@@ -228,22 +228,22 @@ fn each_pane_is_clipped_to_its_rectangle_and_zoomed_by_its_own_view() {
     let left = CellGrid { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell, scale: 1.0, shift: 0.0 };
     let right = CellGrid { origin: (204.0, 4.0), ..left };
     let shown = screen("a");
-    let zoom = Zoom { view: (2.0, -204.0, -4.0), sharp: false };
+    let magnify = Magnify { view: (2.0, -204.0, -4.0), sharp: false };
     let panes = |sharp| {
         vec![
             PaneContent { clip: (4.0, 4.0, 191.5, 192.0), ..self::shown(Some(&shown), left, &none) },
-            PaneContent { id: 7, clip: (204.0, 4.0, 192.0, 192.0), zoom: Zoom { sharp, ..zoom }, ..self::shown(Some(&shown), right, &none) },
+            PaneContent { id: 7, clip: (204.0, 4.0, 192.0, 192.0), magnify: Magnify { sharp, ..magnify }, ..self::shown(Some(&shown), right, &none) },
         ]
     };
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(false), &[]));
     let [one, two] = &frame.panes[..] else { panic!("two panes") };
     assert_eq!((one.id, one.clip, one.view, one.smooth), (0, (4, 4, 192, 192), (1.0, 0.0, 0.0), false), "the clip rounded outward");
-    assert_eq!((two.id, two.clip, two.view, two.smooth), (7, (204, 4, 192, 192), zoom.view, true), "stretched by its view");
+    assert_eq!((two.id, two.clip, two.view, two.smooth), (7, (204, 4, 192, 192), magnify.view, true), "stretched by its view");
     assert_eq!(quads(&two.vertices)[0].0, (204.0, 4.0, cell.0, cell.1), "its cells where its grid puts them");
     assert_eq!(texture.uploads, 1, "one glyph at the font's size");
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(true), &[]));
     let [one, two] = &frame.panes[..] else { panic!("two panes") };
-    assert_eq!((one.view, two.view, two.smooth), ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), false), "drawn at the zoom");
+    assert_eq!((one.view, two.view, two.smooth), ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), false), "drawn at the magnify");
     let ((x, y, w, h), _) = quads(&two.vertices)[0];
     assert_eq!((x, y, w, h), (204.0 * 2.0 - 204.0, 4.0 * 2.0 - 4.0, cell.0 * 2.0, cell.1 * 2.0), "its cells twice as big where the view puts them");
     assert_eq!(quads(&one.vertices)[0].0, (4.0, 4.0, cell.0, cell.1), "the other pane as it was");
@@ -306,27 +306,27 @@ fn when_the_zoomed_glyphs_do_not_fit_at_all_their_pane_is_stretched_from_the_fon
     let mut fonts = Fonts::new(None, 26.0, 1.2);
     let palette = Palette::default();
     let big = [glyph(&mut fonts, "a", 104.0), glyph(&mut fonts, "b", 104.0)];
-    // Room for either zoomed glyph, not both; the font's fit.
+    // Room for either magnified glyph, not both; the font's fit.
     let side = big.iter().map(|(w, h)| *w.max(h)).max().unwrap() + 2;
     let (mut atlas, mut texture) = (Atlas::sized(side), Counted::default());
     let none = Pictures::default();
     let grid = CellGrid { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
     let mut shown = screen("ab");
     shown.cursor.visible = false;
-    let zoom = Zoom { view: (4.0, -12.0, -12.0), sharp: true };
-    let panes = |zoom| vec![self::shown(Some(&shown), grid, &none), PaneContent { id: 1, zoom, ..self::shown(Some(&shown), grid, &none) }];
-    let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(zoom), &[]));
+    let magnify = Magnify { view: (4.0, -12.0, -12.0), sharp: true };
+    let panes = |magnify| vec![self::shown(Some(&shown), grid, &none), PaneContent { id: 1, magnify, ..self::shown(Some(&shown), grid, &none) }];
+    let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(magnify), &[]));
     assert_eq!(texture.clears, 2, "started over, then over again for the font's size alone");
     let [one, two] = &frame.panes[..] else { panic!("two panes") };
-    assert_eq!((two.view, two.smooth), (zoom.view, true), "stretched");
+    assert_eq!((two.view, two.smooth), (magnify.view, true), "stretched");
     let glyphs = |vertices: &[f32]| vertices.chunks(6 * FLOATS).filter(|q| q[8] != 0.0).count();
     assert_eq!((glyphs(&one.vertices), glyphs(&two.vertices)), (2, 2), "every glyph drawn");
     assert_eq!(fonts.draw, fonts.size);
-    build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(zoom), &[]));
-    assert_eq!(texture.clears, 2, "stretched at once while the zoom stays");
+    build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(magnify), &[]));
+    assert_eq!(texture.clears, 2, "stretched at once while the magnify stays");
     let uploads = texture.uploads;
-    build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(Zoom { view: (3.0, -8.0, -8.0), ..zoom }), &[]));
-    assert!(texture.uploads > uploads, "another zoom tried sharp again");
+    build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(Magnify { view: (3.0, -8.0, -8.0), ..magnify }), &[]));
+    assert!(texture.uploads > uploads, "another magnify tried sharp again");
 }
 
 /// A picture of `side` pixels a side, with `quads` quads' worth of vertices.

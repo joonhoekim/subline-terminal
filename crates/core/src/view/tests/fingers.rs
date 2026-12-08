@@ -40,7 +40,7 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     rig.view.magnify_begin((200.0, 100.0));
     rig.view.magnify(1.0);
     rig.view.magnify_end();
-    assert!(rig.view.pane().zoom > 1.5, "{}", rig.view.pane().zoom);
+    assert!(rig.view.pane().magnified > 1.5, "{}", rig.view.pane().magnified);
     let pan = rig.view.pane().pan;
     rig.view.pan_begin((200.0, 100.0));
     rig.view.pan_by((-50.0, 0.0), 10);
@@ -59,7 +59,7 @@ fn a_trackpad_pinch_only_zooms_about_where_it_began() {
     rig.view.magnify_begin((x as f64, y as f64));
     rig.view.magnify(1.0);
     rig.view.magnify(0.25);
-    let (zoom, pan) = (rig.view.pane().zoom, rig.view.pane().pan);
+    let (zoom, pan) = (rig.view.pane().magnified, rig.view.pane().pan);
     assert!(zoom > 2.0, "{zoom}");
     assert!(pan.0 < 0.0 && (pan.0 * y - pan.1 * x).abs() < 0.01, "about the point it began at: {zoom} {pan:?}");
 }

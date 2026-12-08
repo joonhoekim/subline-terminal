@@ -1,17 +1,17 @@
-//! Fingers: taps, holds, throws, pinches and the magnifier, and the zoomed page. A finger and a
+//! Fingers: taps, holds, throws, pinches and the magnifier, and the magnified page. A finger and a
 //! pinch keep to the pane they began on.
 
 use super::*;
 
 impl View {
-    /// Keeps the focused pane's zoomed page over the whole pane.
+    /// Keeps the focused pane's magnified page over the whole pane.
     #[cfg(test)]
     pub(super) fn clamp_pan(&mut self) {
         let place = self.place();
         self.pane_mut().clamp_pan(&place);
     }
 
-    /// How far the focused pane's zoomed page can move, across and down, buffer pixels.
+    /// How far the focused pane's magnified page can move, across and down, buffer pixels.
     #[cfg(test)]
     pub(super) fn pan_range(&self) -> [f64; 2] {
         self.pane().pan_range(&self.place())
@@ -29,30 +29,30 @@ impl View {
         let (s, left, top) = (self.shared.scale, body.x as f64, body.y as f64);
         let middle = ((p.at[0].0 + p.at[1].0) / 2.0 * s - left, (p.at[0].1 + p.at[1].1) / 2.0 * s - top);
         let distance = ((p.at[0].0 - p.at[1].0).hypot(p.at[0].1 - p.at[1].1)).max(1.0);
-        let z = (p.zoom as f64 * distance / p.distance).clamp(1.0, MAX_ZOOM as f64);
+        let z = (p.magnified as f64 * distance / p.distance).clamp(1.0, MAX_MAGNIFIED as f64);
         // The point of the page under the fingers' middle when they began stays under it.
-        let page = ((p.middle.0 * s - left - p.pan.0 as f64) / p.zoom as f64, (p.middle.1 * s - top - p.pan.1 as f64) / p.zoom as f64);
+        let page = ((p.middle.0 * s - left - p.pan.0 as f64) / p.magnified as f64, (p.middle.1 * s - top - p.pan.1 as f64) / p.magnified as f64);
         let Some(pane) = self.panes.get_mut(&p.pane) else { return };
-        pane.zoom = z as f32;
+        pane.magnified = z as f32;
         pane.pan = ((middle.0 - page.0 * z) as f32, (middle.1 - page.1 * z) as f32);
         pane.clamp_pan(&place);
         self.changed();
     }
 
-    /// After a pinch of pane `id`: back to none when nearly none, else the font at the zoom for
+    /// After a pinch of pane `id`: back to not magnified when nearly so, else the font at the magnified size for
     /// sharp glyphs.
-    fn zoom_settled(&mut self, id: PaneId) {
+    fn magnify_settled(&mut self, id: PaneId) {
         if let Some(pane) = self.panes.get_mut(&id) {
-            pane.zoom_settled(&mut self.shared);
+            pane.magnify_settled(&mut self.shared);
         }
     }
 
-    /// Pane `id`'s zoom back to none.
-    fn unzoom(&mut self, id: PaneId) {
+    /// Pane `id`'s view back to not magnified.
+    fn unmagnify(&mut self, id: PaneId) {
         if let Some(pane) = self.panes.get_mut(&id) {
-            pane.zoom = 1.0;
+            pane.magnified = 1.0;
         }
-        self.zoom_settled(id);
+        self.magnify_settled(id);
     }
 
     /// A finger down at a surface point.
@@ -151,7 +151,7 @@ impl View {
     pub fn touch_up(&mut self, id: i32, time: u32) {
         self.set_hover(self.hover, None);
         if let Some(pinch) = self.pinch.take_if(|p| p.ids.contains(&id)) {
-            return self.zoom_settled(pinch.pane);
+            return self.magnify_settled(pinch.pane);
         }
         if let Some(press) = self.menu_press.take() {
             return self.menu_do(press);
@@ -181,7 +181,7 @@ impl View {
             return;
         }
         let on = self.finger_pane(&finger);
-        let (t, zoomed) = (time as f64 / 1000.0, self.panes[&on].zoom != 1.0);
+        let (t, magnified) = (time as f64 / 1000.0, self.panes[&on].magnified != 1.0);
         if finger.selecting {
             // Let go: the menu, with the link when it was held on one and not moved.
             let link = self.link_at(self.focus, finger.start).filter(|_| !finger.moved);
@@ -189,7 +189,7 @@ impl View {
             self.show_menu(if finger.moved { finger.last } else { finger.start }, link);
         } else if finger.moved && (self.picker.is_some() || self.side_cell(finger.start).is_some()) {
             self.changed();
-        } else if finger.moved && zoomed {
+        } else if finger.moved && magnified {
             let now = std::time::Instant::now();
             let pane = self.panes.get_mut(&on).expect("held above");
             pane.panner.iter_mut().for_each(|p| p.release(t, now));
@@ -216,8 +216,8 @@ impl View {
                 self.changed();
             }
             let now = std::time::Instant::now();
-            if zoomed && self.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
-                self.unzoom(on);
+            if magnified && self.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
+                self.unmagnify(on);
                 self.last_tap = None;
                 return;
             }
@@ -301,7 +301,7 @@ impl View {
         let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
-        if self.panes[&on].zoom != 1.0 {
+        if self.panes[&on].magnified != 1.0 {
             return self.pan_drag(on, (dx, dy), time);
         }
         let sideways = *f.sideways.get_or_insert_with(|| hmax > 0.0 && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
@@ -324,7 +324,7 @@ impl View {
         shared.changed();
     }
 
-    /// Zoomed in, a finger moves pane `id`'s page about, as it scrolls: past the sides it gives,
+    /// Magnified, a finger moves pane `id`'s page about, as it scrolls: past the sides it gives,
     /// and let go it slides on. Past the top or bottom the history goes on scrolling, when there
     /// is one; past a side, along the long lines.
     fn pan_drag(&mut self, id: PaneId, (dx, dy): (f64, f64), time: u32) {
@@ -380,13 +380,13 @@ impl View {
         }
         self.set_hover(self.hover, None);
         if let Some(pinch) = self.pinch.take() {
-            self.zoom_settled(pinch.pane);
+            self.magnify_settled(pinch.pane);
         }
     }
 
     /// Two fingers on a trackpad began to move the page from a surface point: as one finger on
     /// the screen would, sliding on by the terminal's own physics when they lift; over the
-    /// sessions or a page they turn them. While two fingers zoom they move nothing, now and
+    /// sessions or a page they turn them. While two fingers magnify they move nothing, now and
     /// until they begin again: a gesture does one thing.
     pub fn pan_begin(&mut self, at: (f64, f64)) {
         if self.pinch.is_none() {
@@ -426,7 +426,7 @@ impl View {
         self.begin_pinch(pane, [-1, -2], [(at.0 - half, at.1), (at.0 + half, at.1)]);
     }
 
-    /// Two fingers at `at` begin to zoom pane `id`: what one finger did stops, a border it held
+    /// Two fingers at `at` begin to magnify pane `id`: what one finger did stops, a border it held
     /// staying where it was dragged and a pane it dragged put back.
     fn begin_pinch(&mut self, id: PaneId, ids: [i32; 2], at: [(f64, f64); 2]) {
         let [a, b] = at;
@@ -441,9 +441,9 @@ impl View {
         let Some(pane) = self.panes.get_mut(&id) else { return };
         pane.sharp = false;
         pane.panner.iter_mut().for_each(scroll::Scroller::reset);
-        let (zoom, pan) = (pane.zoom, pane.pan);
+        let (magnified, pan) = (pane.magnified, pane.pan);
         let (middle, distance) = (((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), (a.0 - b.0).hypot(a.1 - b.1).max(1.0));
-        self.pinch = Some(Pinch { pane: id, ids, at, zoom, pan, middle, distance });
+        self.pinch = Some(Pinch { pane: id, ids, at, magnified, pan, middle, distance });
     }
 
     /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), about where it began.
@@ -456,16 +456,16 @@ impl View {
 
     pub fn magnify_end(&mut self) {
         if let Some(pinch) = self.pinch.take() {
-            self.zoom_settled(pinch.pane);
+            self.magnify_settled(pinch.pane);
         }
     }
 
-    /// A trackpad's double tap with two fingers: the zoomed view under the pointer back to its
+    /// A trackpad's double tap with two fingers: the magnified view under the pointer back to its
     /// size.
     pub fn smart_magnify(&mut self) {
         let id = self.pane_under(self.pointer_at).unwrap_or(self.focus);
-        if self.panes[&id].zoom != 1.0 {
-            self.unzoom(id);
+        if self.panes[&id].magnified != 1.0 {
+            self.unmagnify(id);
         }
     }
 

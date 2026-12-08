@@ -36,7 +36,7 @@ pub struct Atlas {
     /// A glyph did not fit since the frame began.
     pub(super) overflowed: bool,
     /// The sharp sizes (pane and glyph size) whose glyphs did not fit even in an empty atlas:
-    /// their panes are stretched until a zoom or the font's size changes.
+    /// their panes are stretched until how far one is magnified or the font's size changes.
     pub(super) stretched: Option<Vec<(u32, f32)>>,
 }
 
