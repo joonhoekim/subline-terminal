@@ -2258,7 +2258,7 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
     let before = info_of(&cli.sessions(), "pane");
 
     let command = ["sh", "-c", "echo new-in-$SUBLINE_TERMINAL_ID-$SUBLINE_TERMINAL_SESSION-$(stty size); exec sh"];
-    cli.send(Request::Respawn { name: "pane".into(), command: command.iter().map(|w| w.to_string()).collect() });
+    respawn(&mut cli, "pane", &command);
     let expected = format!("new-in-{}-pane-20 60", before.id);
     w.until("the new program", |n| match n {
         Notice::Screen(s) => {
@@ -2272,8 +2272,8 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
     let after = info_of(&w.sessions(), "pane");
     assert_eq!((after.id, after.ended, after.beside), (before.id, None, Some(lead)));
     assert!(!w.notices.iter().any(|n| matches!(n, Notice::Exited { .. })), "the old program's end untold");
-    cli.send(Request::Respawn { name: "nope".into(), command: vec![] });
-    cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
+    cli.send(Request::OfSession { id: before.id + 100, act: Act::Respawn { command: vec![], cwd: None } });
+    cli.until("no such session", |n| matches!(n, Notice::Error(e) if e.starts_with("no session numbered")).then_some(()));
 }
 
 #[test]
@@ -2330,7 +2330,8 @@ fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between(
 
 #[cfg(unix)]
 fn respawn(c: &mut Client, name: &str, command: &[&str]) {
-    c.send(Request::Respawn { name: name.into(), command: command.iter().map(|w| w.to_string()).collect() });
+    let id = info_of(&c.sessions(), name).id;
+    c.send(Request::OfSession { id, act: Act::Respawn { command: command.iter().map(|w| w.to_string()).collect(), cwd: None } });
 }
 
 /// What the program set (its title, what it said it does, how far a window was scrolled back

@@ -47,10 +47,8 @@ impl Daemon {
             Request::HistoryOf { name } => self.history_of(client, &name),
             Request::CommandOutputOf { name, below } => self.command_output_of(client, &name, below),
             Request::Peek { name, offset, rows } => self.peek(client, name, offset, rows.max(1) as usize),
-            Request::Respawn { name, command } => match self.by_name(&name) {
-                Some(id) => self.respawn_for(client, id, &command, None),
-                None => self.no_session(client, &name),
-            },
+            // Asked by the session's number (`OfSession`) since: no client asks by its name.
+            Request::Respawn { .. } => self.reply(client, Notice::Error("a session is respawned by its number".into())),
             Request::SetStatus { id, status } => self.set_status(client, SessionId(id), status),
             Request::Say { id, lines } => self.say(client, SessionId(id), lines),
             Request::Move { id, before } => self.move_in_list(client, SessionId(id), before.map(SessionId)),
