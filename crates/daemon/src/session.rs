@@ -16,12 +16,13 @@ use alacritty_terminal::{
 use subline_terminal_proto::{self as proto, SessionInfo, Size, Status};
 
 use crate::{
-    asks, bytes, dump,
+    asks, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     notes,
     pictures::Pictures,
     pty,
     sync::locked,
+    tap,
 };
 
 /// What a session tells the daemon: its terminal's events, and the notifications its program
@@ -91,7 +92,7 @@ pub(crate) struct Session {
     pub(crate) front_group: i32,
     pub(crate) front: Option<String>,
     /// The clients that take its output as bytes.
-    pub(crate) tap: Arc<Mutex<bytes::Tap>>,
+    pub(crate) tap: Arc<Mutex<tap::Tap>>,
     /// What its program said it is doing, and the process group in front when it said it.
     pub(crate) status: Option<(Status, i32)>,
     /// When it last rang or asked for a notification.

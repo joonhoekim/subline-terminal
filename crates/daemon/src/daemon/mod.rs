@@ -27,7 +27,7 @@ use subline_terminal_proto::{self as proto, Notice, SessionInfo, Size};
 #[cfg(unix)]
 use crate::upgrade;
 use crate::{
-    asks, bytes,
+    asks,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     layouts::KeptLayouts,
     lines, notes,
@@ -35,6 +35,7 @@ use crate::{
     pty, screen,
     session::{self, Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
     sync::locked,
+    tap,
 };
 
 const HISTORY: usize = 10_000;
@@ -219,7 +220,7 @@ impl Daemon {
         &self,
         source: u64,
         term: &Arc<FairMutex<Term<Proxy>>>,
-        tap: &Arc<Mutex<bytes::Tap>>,
+        tap: &Arc<Mutex<tap::Tap>>,
         pictures: &Arc<Mutex<Pictures>>,
         mut pty: pty::Pty,
     ) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {

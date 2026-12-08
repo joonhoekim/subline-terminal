@@ -3,7 +3,6 @@
 //! to it gets the screen it looks at and sends what is typed.
 
 mod asks;
-mod bytes;
 mod daemon;
 mod dump;
 mod event_loop;
@@ -18,6 +17,7 @@ mod server;
 mod session;
 mod shell;
 mod sync;
+mod tap;
 #[cfg(unix)]
 mod upgrade;
 
