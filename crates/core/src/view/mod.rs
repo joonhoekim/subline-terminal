@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
+use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size, env::SessionEnv};
 
 use crate::{
     bindings, color_themes, config, context_menu, find,
@@ -235,9 +235,6 @@ pub struct View {
     cwd: Option<std::path::PathBuf>,
     /// The environment new sessions start with, when not the program's.
     env: Option<Vec<Vec<u8>>>,
-    /// The panes' sessions were told an environment (the window's, or the shell's from the
-    /// settings): a pane's new connection is told it too. Until then they start in the daemon's.
-    env_told: bool,
 }
 
 impl View {
@@ -261,8 +258,9 @@ impl View {
             told: None,
             config,
         };
-        let mut conns = Conns::new(connector, &mut shared.out)?;
-        let conn = conns.open_pane(None, &mut shared.out)?;
+        let env = shared.config.session_env();
+        let mut conns = Conns::new(connector, &env, &mut shared.out)?;
+        let conn = conns.open_pane(&env, &mut shared.out)?;
         let focus = PaneId(0);
         let pane = Pane::new(conn, !shared.config.wrap);
         let mode = shared.config.layout;
@@ -298,7 +296,6 @@ impl View {
             paste_to: None,
             cwd: None,
             env: None,
-            env_told: false,
         })
     }
 
@@ -468,9 +465,9 @@ impl View {
     }
 
     /// The environment sessions started from this window take: its own when it was given one,
-    /// else the program's; the shell as the settings say.
-    fn session_env(&self) -> Vec<Vec<u8>> {
-        self.env.clone().map_or_else(proto::env::environment, proto::env::with_shell)
+    /// else the program's; the shell as this window's settings say.
+    fn session_env(&self) -> SessionEnv {
+        SessionEnv { given: self.env.clone(), ..self.shared.config.session_env() }
     }
 
     /// Each pane's session told the size its pane has now, unless a page covers the panes; at

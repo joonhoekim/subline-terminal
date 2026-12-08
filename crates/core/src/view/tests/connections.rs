@@ -14,6 +14,22 @@ fn a_key_typed_as_the_daemon_goes_does_not_close_the_window() {
 }
 
 #[test]
+fn each_windows_connections_are_opened_with_its_own_settings_shell() {
+    let config = |shell: &str| config::Config { shell: shell.into(), ssh_integration: shell == "fish", ..alone() };
+    let mut zsh = Rig::with(Start::New(None), config("zsh"));
+    let fish = Rig::with(Start::New(None), config("fish"));
+    let opened = |rig: &Rig, shell: &str, ssh: bool, times: usize| {
+        let envs = rig.envs.borrow();
+        envs.len() == times && envs.iter().all(|e| (e.shell.as_str(), e.ssh, &e.given) == (shell, ssh, &None))
+    };
+    assert!(opened(&zsh, "zsh", false, 2), "the window's connection and its pane's: {:?}", zsh.envs);
+    assert!(opened(&fish, "fish", true, 2), "another window in the same process: {:?}", fish.envs);
+    zsh.attached(&["$ "], Modes::default());
+    zsh.view.conn_ended(zsh.view.pane().conn.id());
+    assert!(opened(&zsh, "zsh", false, 4), "opened again with its own, not the last window's: {:?}", zsh.envs);
+}
+
+#[test]
 fn a_connection_that_ends_takes_the_window_to_the_daemon_again_and_the_pane_back_to_its_session() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
@@ -28,8 +44,8 @@ fn a_connection_that_ends_takes_the_window_to_the_daemon_again_and_the_pane_back
     assert!(!listened.contains(&window) && !listened.contains(&pane), "under new ids");
     assert_eq!(rig.requests_on(2), [Request::Subscribe], "the window's own first");
     let again = rig.requests_on(3);
-    assert!(matches!(again.first(), Some(Request::Environment(env)) if env.contains(&b"HOME=/h".to_vec())), "the environment the window was told: {again:?}");
-    assert!(matches!(again.get(1), Some(Request::Attach { name, .. }) if name == "s"), "the pane's session again: {again:?}");
+    assert_eq!(rig.envs.borrow()[3].given, Some(vec![b"HOME=/h".to_vec()]), "opened with the environment the window was told");
+    assert!(matches!(again.first(), Some(Request::Attach { name, .. }) if name == "s"), "the pane's session again: {again:?}");
     assert!(again.contains(&Request::Focus(true)), "{again:?}");
 
     // The other connection's end, and what the old ones said late, are of connections gone.

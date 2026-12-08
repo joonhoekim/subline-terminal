@@ -87,7 +87,7 @@ pub fn sessions(daemon: &mut proto::Stream) -> Result<Vec<SessionInfo>> {
 
 /// No daemon is no sessions.
 pub(super) fn all() -> Result<Vec<SessionInfo>> {
-    match proto::client::connect() {
+    match super::connect() {
         Ok(mut daemon) => sessions(&mut daemon),
         Err(_) => Ok(Vec::new()),
     }
@@ -105,7 +105,7 @@ pub fn watch() -> Result<()> {
     let mut last = String::new();
     let mut out = std::io::stdout();
     loop {
-        let mut daemon = (0..50).find_map(|_| proto::client::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).ok_or("no daemon")?;
+        let mut daemon = (0..50).find_map(|_| super::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).ok_or("no daemon")?;
         proto::write(&mut daemon, &Request::Subscribe)?;
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut daemon) {
             if let Notice::Sessions(list) = notice {
@@ -201,7 +201,7 @@ pub fn wait(words: &[&str]) -> Result<i32> {
     let until = timeout.map(|t| std::time::Instant::now() + t);
     let (lists, heard) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        while let Some(mut daemon) = (0..50).find_map(|_| proto::client::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
+        while let Some(mut daemon) = (0..50).find_map(|_| super::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
             if proto::write(&mut daemon, &Request::Subscribe).is_err() {
                 continue;
             }
@@ -261,7 +261,7 @@ pub fn own() -> Result<()> {
 }
 
 fn set_status(id: u64, status: Option<(Activity, String)>) -> Result<()> {
-    let mut daemon = proto::client::connect()?;
+    let mut daemon = super::connect()?;
     proto::write(&mut daemon, &Request::SetStatus { id, status })?;
     sessions(&mut daemon).map(drop)
 }
@@ -329,7 +329,7 @@ pub fn last_lines(text: &str) -> Vec<String> {
 
 /// The last lines session `id` has to show are `text`'s; with none, its screen's again.
 pub(super) fn set_said(id: u64, text: &str) -> Result<()> {
-    let mut daemon = proto::client::connect()?;
+    let mut daemon = super::connect()?;
     proto::write(&mut daemon, &Request::Say { id, lines: last_lines(text) })?;
     sessions(&mut daemon).map(drop)
 }

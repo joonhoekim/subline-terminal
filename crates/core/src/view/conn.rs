@@ -8,7 +8,7 @@ use std::{
     time::Instant,
 };
 
-use subline_terminal_proto::{self as proto, Request};
+use subline_terminal_proto::{self as proto, Request, env::SessionEnv};
 
 use super::Effect;
 
@@ -33,7 +33,8 @@ pub enum ConnKind {
 
 /// What opens the window's connections (`View::new`'s).
 pub trait Connector {
-    fn connect(&mut self, kind: ConnKind) -> io::Result<proto::Stream>;
+    /// A connection whose sessions are started in `env`.
+    fn connect(&mut self, kind: ConnKind, env: &SessionEnv) -> io::Result<proto::Stream>;
 
     /// When the daemon went for another build's: that build's client, to take the window's
     /// place, when it is not `own`.
@@ -45,10 +46,10 @@ pub trait Connector {
 pub struct Daemon;
 
 impl Connector for Daemon {
-    fn connect(&mut self, kind: ConnKind) -> io::Result<proto::Stream> {
+    fn connect(&mut self, kind: ConnKind, env: &SessionEnv) -> io::Result<proto::Stream> {
         match kind {
-            ConnKind::Window => proto::client::connect_or_start(),
-            ConnKind::Pane => proto::client::connect(),
+            ConnKind::Window => proto::client::connect_or_start(env),
+            ConnKind::Pane => proto::client::connect(env),
         }
     }
 
@@ -73,11 +74,8 @@ struct Opener {
 }
 
 impl Opener {
-    fn open(&mut self, kind: ConnKind, env: Option<Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Conn> {
-        let mut stream = self.connector.connect(kind)?;
-        if let Some(env) = env {
-            proto::write(&mut stream, &Request::Environment(env))?;
-        }
+    fn open(&mut self, kind: ConnKind, env: &SessionEnv, out: &mut Vec<Effect>) -> io::Result<Conn> {
+        let stream = self.connector.connect(kind, env)?;
         let reader = stream.try_clone()?;
         self.made += 1;
         let id = ConnId(self.made);
@@ -87,27 +85,26 @@ impl Opener {
 }
 
 impl Conns {
-    /// The window's connection opened by `connector`: the window is asked to read it.
-    pub(super) fn new(connector: Box<dyn Connector>, out: &mut Vec<Effect>) -> io::Result<Self> {
+    /// The window's connection opened by `connector`, its sessions started in `env`: the
+    /// window is asked to read it.
+    pub(super) fn new(connector: Box<dyn Connector>, env: &SessionEnv, out: &mut Vec<Effect>) -> io::Result<Self> {
         let mut opener = Opener { connector, made: 0 };
-        let window = opener.open(ConnKind::Window, None, out)?;
+        let window = opener.open(ConnKind::Window, env, out)?;
         Ok(Self { opener, window, reconnecting: None })
     }
 
-    /// A pane's connection, telling the daemon `env` first when given: the window is asked to
-    /// read it.
-    pub(super) fn open_pane(&mut self, env: Option<Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Conn> {
+    /// A pane's connection, its sessions started in `env`: the window is asked to read it.
+    pub(super) fn open_pane(&mut self, env: &SessionEnv, out: &mut Vec<Effect>) -> io::Result<Conn> {
         self.opener.open(ConnKind::Pane, env, out)
     }
 
-    /// The window's connection opened again and `panes` more, each telling the daemon `env`
-    /// first when given: all of them, or none (and nothing for the window to read) when one
-    /// could not be opened.
-    pub(super) fn reopen(&mut self, panes: usize, env: Option<&Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Vec<Conn>> {
+    /// The window's connection opened again and `panes` more, their sessions started in `env`:
+    /// all of them, or none (and nothing for the window to read) when one could not be opened.
+    pub(super) fn reopen(&mut self, panes: usize, env: &SessionEnv, out: &mut Vec<Effect>) -> io::Result<Vec<Conn>> {
         let before = out.len();
         let mut all = || -> io::Result<(Conn, Vec<Conn>)> {
-            let window = self.opener.open(ConnKind::Window, None, out)?;
-            let panes = (0..panes).map(|_| self.opener.open(ConnKind::Pane, env.cloned(), out)).collect::<io::Result<_>>()?;
+            let window = self.opener.open(ConnKind::Window, env, out)?;
+            let panes = (0..panes).map(|_| self.opener.open(ConnKind::Pane, env, out)).collect::<io::Result<_>>()?;
             Ok((window, panes))
         };
         match all() {

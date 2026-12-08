@@ -16,26 +16,24 @@ const WAIT: Duration = Duration::from_secs(5);
 
 /// A new session of `command`, by `name` if given, shown beside this one; its name is printed.
 pub fn run(name: Option<String>, command: Vec<String>, focus: bool) -> Result<()> {
-    subline_terminal_core::config::Config::load().0.for_sessions();
-    let mut daemon = proto::client::connect_or_start()?;
     // Its environment is this program's, as a program it starts would have.
-    let name = start(&mut daemon, proto::env::environment(), name, std::env::current_dir().ok(), Some(command))?;
+    let mut daemon = proto::client::connect_or_start(&super::session_env())?;
+    let name = start(&mut daemon, name, std::env::current_dir().ok(), Some(command))?;
     let shown = show(&mut daemon, proto::env::own_session(), &name, focus)?;
     report(&name, shown)
 }
 
 /// Session `name` shown beside this one; its name is printed.
 pub fn attach(name: &str, focus: bool) -> Result<()> {
-    let mut daemon = proto::client::connect()?;
+    let mut daemon = super::connect()?;
     let shown = show(&mut daemon, proto::env::own_session(), name, focus)?;
     report(name, shown)
 }
 
-/// A new session of `command` (a program and its arguments; none: the shell) in `env` and
-/// `cwd`, by `name` if given, which the connection leaves at once: attached, it would own the
-/// session and the window's pane would not. Its name.
-pub fn start(daemon: &mut proto::Stream, env: Vec<Vec<u8>>, name: Option<String>, cwd: Option<PathBuf>, command: Option<Vec<String>>) -> Result<String> {
-    proto::write(daemon, &Request::Environment(env))?;
+/// A new session of `command` (a program and its arguments; none: the shell) in `cwd` and the
+/// environment the connection was told, by `name` if given, which the connection leaves at
+/// once: attached, it would own the session and the window's pane would not. Its name.
+pub fn start(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathBuf>, command: Option<Vec<String>>) -> Result<String> {
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
     let request = match command {
         Some(command) => Request::Run { name, size, cwd, command },

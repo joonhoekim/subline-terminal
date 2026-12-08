@@ -39,23 +39,43 @@ pub fn own_session() -> Option<u64> {
 /// ssh (`shell_integration.ssh`): bash's integration then wraps `ssh`.
 pub const SSH_VAR: &str = "SUBLINE_TERMINAL_SSH";
 
-static SHELL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-static SSH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether the sessions this process's connections start take the integration over ssh.
-pub fn set_ssh(on: bool) {
-    SSH.store(on, std::sync::atomic::Ordering::Relaxed);
+/// What a connection tells the daemon of the sessions it starts ([`crate::Request::Environment`]):
+/// the settings' part, and whose variables they go with. A client makes one from its settings
+/// for each connection it opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionEnv {
+    /// The settings' `shell`, a command line; empty leaves the choice to the daemon.
+    pub shell: String,
+    /// The settings' `shell_integration.ssh`: the sessions' shells take the integration along
+    /// over ssh.
+    pub ssh: bool,
+    /// The variables (`KEY=value` each, as [`process_vars`] gives them) when they are not this
+    /// process's own: those of the process a window was opened for.
+    pub given: Option<Vec<Vec<u8>>>,
 }
 
-/// The shell this process's connections ask for (empty: the daemon's own choice).
-pub fn set_shell(command: &str) {
-    *SHELL.lock().unwrap_or_else(|e| e.into_inner()) = command.trim().to_owned();
+impl SessionEnv {
+    /// The variables as `Request::Environment` carries them: those given, else this process's,
+    /// with [`SHELL_VAR`] and [`SSH_VAR`] as the settings say in place of any among them.
+    pub fn vars(&self) -> Vec<Vec<u8>> {
+        let mut vars = self.given.clone().unwrap_or_else(process_vars);
+        let (shell, ssh) = (format!("{SHELL_VAR}="), format!("{SSH_VAR}="));
+        vars.retain(|v| !v.starts_with(shell.as_bytes()) && !v.starts_with(ssh.as_bytes()));
+        let command = self.shell.trim();
+        if !command.is_empty() {
+            vars.push(format!("{shell}{command}").into_bytes());
+        }
+        if self.ssh {
+            vars.push(format!("{ssh}1").into_bytes());
+        }
+        vars
+    }
 }
 
-/// This process's environment as `Request::Environment` carries it, with the shell asked for
-/// and without what `subline-terminal claude` gives Claude Code's process alone ([`without_shim`]).
-pub fn environment() -> Vec<Vec<u8>> {
-    with_shell(without_shim(std::env::vars_os()).into_iter().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect())
+/// This process's environment, `KEY=value` each, without what `subline-terminal claude` gives
+/// Claude Code's process alone ([`without_shim`]).
+pub fn process_vars() -> Vec<Vec<u8>> {
+    without_shim(std::env::vars_os()).into_iter().map(|(k, v)| [os_bytes(&k), b"=".to_vec(), os_bytes(&v)].concat()).collect()
 }
 
 /// The folder of the link `subline-terminal claude` puts first on Claude Code's PATH as `tmux`.
@@ -84,7 +104,7 @@ pub fn without_shim(vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi
     vars
 }
 
-/// The variables a `Request::Environment` carries, as `environment` made them.
+/// The variables a `Request::Environment` carries, as [`SessionEnv::vars`] made them.
 pub fn parse_environment(vars: &[Vec<u8>]) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     vars.iter()
         .filter_map(|v| {
@@ -92,23 +112,6 @@ pub fn parse_environment(vars: &[Vec<u8>]) -> Vec<(std::ffi::OsString, std::ffi:
             Some((os_string(&v[..at]), os_string(&v[at + 1..])))
         })
         .collect()
-}
-
-/// `env` with the shell this process asks for in place of any it had, and whether its
-/// sessions take the integration over ssh.
-pub fn with_shell(mut env: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
-    let key = format!("{SHELL_VAR}=");
-    env.retain(|v| !v.starts_with(key.as_bytes()));
-    let shell = SHELL.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if !shell.is_empty() {
-        env.push(format!("{key}{shell}").into_bytes());
-    }
-    let ssh = format!("{SSH_VAR}=");
-    env.retain(|v| !v.starts_with(ssh.as_bytes()));
-    if SSH.load(std::sync::atomic::Ordering::Relaxed) {
-        env.push(format!("{ssh}1").into_bytes());
-    }
-    env
 }
 
 /// The bytes of an OS string as `Request::Environment` carries them: as they are on Unix, UTF-8
@@ -145,12 +148,19 @@ mod tests {
     }
 
     #[test]
-    fn the_shell_asked_for_goes_with_the_environment_in_place_of_one_there() {
-        let env = vec![b"A=1".to_vec(), format!("{SHELL_VAR}=old").into_bytes()];
-        set_shell(" zsh -l ");
-        assert_eq!(with_shell(env.clone()), [b"A=1".to_vec(), format!("{SHELL_VAR}=zsh -l").into_bytes()]);
-        set_shell("");
-        assert_eq!(with_shell(env), [b"A=1".to_vec()]);
+    fn the_settings_shell_and_ssh_go_with_the_variables_in_place_of_those_there() {
+        let given = Some(vec![b"A=1".to_vec(), format!("{SHELL_VAR}=old").into_bytes(), format!("{SSH_VAR}=1").into_bytes()]);
+        let env = SessionEnv { shell: " zsh -l ".into(), ssh: false, given: given.clone() };
+        assert_eq!(env.vars(), [b"A=1".to_vec(), format!("{SHELL_VAR}=zsh -l").into_bytes()]);
+        let env = SessionEnv { shell: String::new(), ssh: true, given };
+        assert_eq!(env.vars(), [b"A=1".to_vec(), format!("{SSH_VAR}=1").into_bytes()]);
+    }
+
+    #[test]
+    fn without_variables_given_the_process_own_go() {
+        let vars = SessionEnv { shell: "fish".into(), ..SessionEnv::default() }.vars();
+        assert_eq!(vars.last().unwrap(), &format!("{SHELL_VAR}=fish").into_bytes());
+        assert_eq!(vars[..vars.len() - 1], process_vars().into_iter().filter(|v| !v.starts_with(SHELL_VAR.as_bytes())).collect::<Vec<_>>());
     }
 
     #[test]

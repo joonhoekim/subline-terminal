@@ -22,6 +22,7 @@
 
 use std::path::PathBuf;
 
+use subline_terminal_proto::env::SessionEnv;
 use toml::Value;
 
 use crate::{
@@ -497,11 +498,10 @@ fn combos(value: &Value) -> Result<Vec<Combo>, String> {
 }
 
 impl Config {
-    /// What the sessions this process starts take from the settings: the shell, and whether
-    /// its integration goes along over ssh.
-    pub fn for_sessions(&self) {
-        subline_terminal_proto::env::set_shell(&self.shell);
-        subline_terminal_proto::env::set_ssh(self.ssh_integration);
+    /// What the sessions started with these settings take from them: the shell, and whether
+    /// its integration goes along over ssh. Their variables are the process's own.
+    pub fn session_env(&self) -> SessionEnv {
+        SessionEnv { shell: self.shell.clone(), ssh: self.ssh_integration, given: None }
     }
 
     /// The settings a window starts with: the file's warnings go to stderr, and the words are

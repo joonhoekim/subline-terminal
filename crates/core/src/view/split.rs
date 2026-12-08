@@ -149,8 +149,8 @@ impl View {
             Ok(tree) => tree,
             Err(refusal) => return Err(self.refuse(refusal, small).unwrap_or(lang::t().beside_gone).to_owned()),
         };
-        let env = self.env_told.then(|| self.session_env());
-        let conn = match self.conns.open_pane(env, &mut self.shared.out) {
+        let env = self.session_env();
+        let conn = match self.conns.open_pane(&env, &mut self.shared.out) {
             Ok(conn) => conn,
             Err(err) => {
                 let words = (lang::t().pane_failed)(&err.to_string());

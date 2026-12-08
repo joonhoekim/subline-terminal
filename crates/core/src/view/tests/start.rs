@@ -128,9 +128,7 @@ fn listed(names: &[&str]) -> Vec<proto::SessionInfo> {
 
 /// A window that has not been given a size or a scale yet.
 fn not_sized(start: Start) -> Rig {
-    let (daemon, takes) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)));
-    let view = View::new(start, alone(), Box::new(Pairs { daemon: daemon.clone(), takes: takes.clone() }), Abilities::default(), (800, 400)).unwrap();
-    Rig { view, daemon, takes, held: Modifiers::default() }
+    Rig::not_scaled(start, alone(), Abilities::default())
 }
 
 /// Whether any of `requests` asks for a session to show or for the layouts kept.

@@ -438,21 +438,20 @@ fn program(command: Vec<String>, path: Option<&OsStr>) -> Option<Vec<String>> {
 }
 
 /// The environment for a session this starts: this program's as any client's
-/// ([`proto::env::environment`] leaves out what `subline-terminal claude` gave it), with `extra`
-/// (`NAME=VALUE`s) in place of the variables of their names.
+/// ([`proto::env::process_vars`] leaves out what `subline-terminal claude` gave it), with `extra`
+/// (`NAME=VALUE`s) in place of the variables of their names, and the settings' shell.
 fn session_env(extra: &[String]) -> Vec<Vec<u8>> {
-    subline_terminal_core::config::Config::load().0.for_sessions();
-    let mut env = proto::env::environment();
+    let mut vars = proto::env::process_vars();
     for var in extra {
         let key = &var[..=var.find('=').expect("checked as read")];
-        env.retain(|v| !v.starts_with(key.as_bytes()));
-        env.push(var.as_bytes().to_vec());
+        vars.retain(|v| !v.starts_with(key.as_bytes()));
+        vars.push(var.as_bytes().to_vec());
     }
-    env
+    proto::env::SessionEnv { given: Some(vars), ..super::session_env() }.vars()
 }
 
 fn connect() -> Result<(proto::Stream, Vec<SessionInfo>)> {
-    let mut daemon = proto::client::connect()?;
+    let mut daemon = super::connect()?;
     let list = super::status::sessions(&mut daemon)?;
     Ok((daemon, list))
 }
@@ -488,7 +487,8 @@ fn run(command: Command) -> Result<()> {
             let window = Panes { list: &list, leader }.pane(target)?.window;
             let cwd = cwd.or_else(|| std::env::current_dir().ok());
             let command = program(command, std::env::var_os("PATH").as_deref());
-            let name = super::beside::start(&mut daemon, session_env(&env), None, cwd, command)?;
+            proto::write(&mut daemon, &Request::Environment(session_env(&env)))?;
+            let name = super::beside::start(&mut daemon, None, cwd, command)?;
             let list = super::status::sessions(&mut daemon)?;
             let session = list.iter().find(|s| s.name == name).ok_or_else(|| format!("{name} was gone at once"))?;
             let made = Pane { session, window, index: Panes { list: &list, leader }.of(window).len() };
@@ -584,7 +584,7 @@ pub fn claude(args: &[&str]) -> Result<()> {
     use std::os::unix::process::CommandExt;
 
     let id = proto::env::own_session().ok_or_else(|| format!("subline-terminal claude runs in a subline-terminal session (no ${})", proto::env::ID_VAR))?;
-    let daemon = proto::client::connect_or_start()?;
+    let daemon = proto::client::connect_or_start(&proto::env::SessionEnv::default())?;
     let pid = peer_pid(&daemon).unwrap_or(0);
     drop(daemon);
     let shim = shim()?;

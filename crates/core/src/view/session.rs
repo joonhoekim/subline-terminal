@@ -310,7 +310,7 @@ impl View {
     }
 
     /// The environment new sessions start with, which the window tells the daemon: this one's
-    /// own when it was given one (`proto::env::with_shell` of it), else the program's.
+    /// own when it was given one (`KEY=value` each), else the program's.
     pub fn set_env(&mut self, env: Vec<Vec<u8>>) {
         self.env = Some(env);
         self.send_env();
@@ -318,8 +318,7 @@ impl View {
 
     /// The environment to every pane's connection, for the sessions it starts.
     fn send_env(&mut self) {
-        let env = self.session_env();
-        self.env_told = true;
+        let env = self.session_env().vars();
         for pane in self.panes.all.values_mut() {
             pane.send(Request::Environment(env.clone()));
         }
@@ -344,9 +343,9 @@ impl View {
     /// Every TICK, and as the daemon went: the connections opened again, when they can be.
     pub(super) fn reconnect_now(&mut self) {
         let Some(deadline) = self.conns.reconnecting else { return };
-        let env = self.env_told.then(|| self.session_env());
+        let env = self.session_env();
         let ids: Vec<PaneId> = self.panes.all.keys().copied().collect();
-        let conns = match self.conns.reopen(ids.len(), env.as_ref(), &mut self.shared.out) {
+        let conns = match self.conns.reopen(ids.len(), &env, &mut self.shared.out) {
             Ok(opened) => opened,
             Err(_) if Instant::now() < deadline => return self.tell(lang::t().reconnecting.to_owned(), Tone::Look, RECONNECT_FOR),
             Err(err) => {
@@ -446,7 +445,7 @@ impl View {
         if self.pointer.grab == Some(Grab::Edge) {
             config.sidebar_width = old.sidebar_width;
         }
-        let shell = config.shell != old.shell;
+        let env = config.session_env() != old.session_env();
         let simple = config.simple != old.simple;
         if config.keys != old.keys || config.language != old.language {
             self.shared.out.push(Effect::Menu);
@@ -454,10 +453,6 @@ impl View {
         self.shared.fonts.line = config.line_height;
         self.shared.palette = config.palette.clone();
         lang::set(lang::resolve(config.language));
-        if shell {
-            config.for_sessions();
-            self.send_env();
-        }
         self.sidebar.list.set_keymap(&config.keys);
         self.sidebar.list.preview = config.preview_lines;
         if simple {
@@ -467,6 +462,9 @@ impl View {
             page.set_keymap(&config.keys);
         }
         self.shared.config = config;
+        if env {
+            self.send_env();
+        }
         self.send_colors();
         if let Some(unwrap) = wrap {
             for pane in self.panes.all.values_mut() {

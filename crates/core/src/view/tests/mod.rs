@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen};
+use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen, env::SessionEnv};
 
 use super::{context::Line, *};
 use crate::tui::Canvas;
@@ -41,22 +41,26 @@ struct Rig {
     daemon: Rc<RefCell<Vec<proto::Stream>>>,
     /// How many connections the daemon takes in all, when it is to refuse the ones past them.
     takes: Rc<Cell<Option<usize>>>,
+    /// The environment each connection was opened with, in the order they were opened.
+    envs: Rc<RefCell<Vec<SessionEnv>>>,
 }
 
 /// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
 struct Pairs {
     daemon: Rc<RefCell<Vec<proto::Stream>>>,
     takes: Rc<Cell<Option<usize>>>,
+    envs: Rc<RefCell<Vec<SessionEnv>>>,
 }
 
 impl Connector for Pairs {
-    fn connect(&mut self, _: ConnKind) -> std::io::Result<proto::Stream> {
+    fn connect(&mut self, _: ConnKind, env: &SessionEnv) -> std::io::Result<proto::Stream> {
         if self.takes.get().is_some_and(|most| self.daemon.borrow().len() >= most) {
             return Err(std::io::ErrorKind::ConnectionRefused.into());
         }
         let (ours, theirs) = proto::Stream::pair()?;
         theirs.set_read_timeout(Some(Duration::from_millis(200)))?;
         self.daemon.borrow_mut().push(theirs);
+        self.envs.borrow_mut().push(env.clone());
         Ok(ours)
     }
 
@@ -81,10 +85,17 @@ impl Rig {
     }
 
     fn able(start: Start, config: config::Config, abilities: Abilities) -> Self {
-        let (daemon, takes) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)));
-        let mut view = View::new(start, config, Box::new(Pairs { daemon: daemon.clone(), takes: takes.clone() }), abilities, (800, 400)).unwrap();
-        view.set_scale(2.0);
-        Self { view, daemon, takes, held: Modifiers::default() }
+        let mut rig = Self::not_scaled(start, config, abilities);
+        rig.view.set_scale(2.0);
+        rig
+    }
+
+    /// A window that has not been given a size or a scale yet.
+    fn not_scaled(start: Start, config: config::Config, abilities: Abilities) -> Self {
+        let (daemon, takes, envs) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)), Rc::new(RefCell::new(Vec::new())));
+        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone() };
+        let view = View::new(start, config, Box::new(connector), abilities, (800, 400)).unwrap();
+        Self { view, daemon, takes, envs, held: Modifiers::default() }
     }
 
     /// The modifiers held from now on.
@@ -268,7 +279,7 @@ impl Rig {
         let view = &mut self.view;
         let id = PaneId(view.panes.next);
         view.panes.next += 1;
-        let conn = view.conns.open_pane(None, &mut view.shared.out).unwrap();
+        let conn = view.conns.open_pane(&SessionEnv::default(), &mut view.shared.out).unwrap();
         let heard = conn.id();
         view.panes.all.insert(id, Pane::new(conn, false));
         let first = panes::Node::Pane(view.panes.focus);

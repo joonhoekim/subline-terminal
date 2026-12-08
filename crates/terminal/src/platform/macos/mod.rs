@@ -315,7 +315,6 @@ impl App {
         let mtm = self.mtm;
         let config = config::Config::for_window();
         menu_bar::build(mtm, &config.keys);
-        config.for_sessions();
 
         let id = self.next;
         self.next += 1;

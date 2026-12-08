@@ -145,9 +145,9 @@ impl View {
         let Some(restored) = restored else { return self.go_recent(None) };
         self.panes.next = next;
         *self.tree_mut() = restored.layout;
-        let env = self.env_told.then(|| self.session_env());
+        let env = self.session_env();
         for (id, _) in &kept[1..] {
-            match self.conns.open_pane(env.clone(), &mut self.shared.out) {
+            match self.conns.open_pane(&env, &mut self.shared.out) {
                 Ok(conn) => drop(self.panes.all.insert(*id, Pane::new(conn, !self.shared.config.wrap))),
                 Err(err) => {
                     self.failed(err.to_string());

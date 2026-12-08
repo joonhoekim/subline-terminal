@@ -8,8 +8,7 @@ mod platform;
 
 use cli::{beside, here, hook, sessions, status};
 use subline_terminal_core::{
-    config::{self, Config},
-    prompt,
+    config, prompt,
     start::{RunWords, Start, run_words},
 };
 use subline_terminal_proto as proto;
@@ -30,7 +29,6 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     if let Some(start) = Start::from_words(&words) {
-        Config::load().0.for_sessions();
         if let Err(err) = platform::run(start) {
             eprintln!("subline-terminal: {err}");
             std::process::exit(1);
@@ -76,7 +74,7 @@ fn main() {
         ["capture", name, "-n", n] => n.parse().map_err(|_| format!("not a number of lines: {n}").into()).and_then(|n| sessions::capture(name, Some(n))),
         ["history", name] => sessions::history(name),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")).map(|code| std::process::exit(code)),
-        ["upgrade"] => proto::client::connect_or_start().map(drop).map_err(Into::into),
+        ["upgrade"] => proto::client::connect_or_start(&proto::env::SessionEnv::default()).map(drop).map_err(Into::into),
         ["prompt", "--demo", names @ ..] => {
             print!("{}", prompt::demo(names));
             Ok(())

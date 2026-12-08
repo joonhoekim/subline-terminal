@@ -9,21 +9,23 @@ use std::{
 
 use crate::{
     Notice, Request, Stream, VERSION,
-    env::environment,
+    env::SessionEnv,
     paths::socket_path,
     program::{stamp, which},
     read, write,
 };
 
-/// A connection to the daemon, which says hello in the same version.
-pub fn connect() -> io::Result<Stream> {
-    hello(Stream::connect(socket_path())?).map(|(stream, _)| stream).map_err(Into::into)
+/// A connection to the daemon, which says hello in the same version and is told `env` for the
+/// sessions the connection starts.
+pub fn connect(env: &SessionEnv) -> io::Result<Stream> {
+    hello(Stream::connect(socket_path())?, env).map(|(stream, _)| stream).map_err(Into::into)
 }
 
 /// A connection to the daemon, started when none answers (`$SUBLINE_TERMINALD`, else
 /// `subline-terminald` beside this program, else on PATH) and upgraded when its program on disk
-/// is not the one running: it becomes the new one and keeps its sessions.
-pub fn connect_or_start() -> io::Result<Stream> {
+/// is not the one running: it becomes the new one and keeps its sessions. It is told `env` as
+/// [`connect`] tells it.
+pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
     let stream = match Stream::connect(socket_path()) {
         Ok(stream) => stream,
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
@@ -34,7 +36,7 @@ pub fn connect_or_start() -> io::Result<Stream> {
     };
     let program = which(&daemon_program(), std::env::var_os("PATH").as_deref());
     let wanted = program.as_deref().map(stamp).unwrap_or_default();
-    let greeted = hello(stream);
+    let greeted = hello(stream, env);
     #[cfg(windows)]
     let same_version = greeted.is_ok();
     match greeted {
@@ -68,7 +70,7 @@ pub fn connect_or_start() -> io::Result<Stream> {
             }
             #[cfg(windows)]
             start_daemon()?;
-            hello(wait_for_daemon()?).map(|(stream, _)| stream).map_err(Into::into)
+            hello(wait_for_daemon()?, env).map(|(stream, _)| stream).map_err(Into::into)
         }
         Err(e) => Err(e.into()),
     }
@@ -112,14 +114,19 @@ impl From<io::Error> for Mismatch {
     }
 }
 
+/// Says hello and, to a daemon that speaks this version, the environment of the sessions the
+/// connection starts; the daemon's build.
+pub fn hello(stream: Stream, env: &SessionEnv) -> Result<(Stream, String), Mismatch> {
+    let (mut stream, build) = greet(stream)?;
+    write(&mut stream, &Request::Environment(env.vars()))?;
+    Ok((stream, build))
+}
+
 /// Says hello; the daemon's build when it speaks this version.
-pub fn hello(mut stream: Stream) -> Result<(Stream, String), Mismatch> {
+fn greet(mut stream: Stream) -> Result<(Stream, String), Mismatch> {
     write(&mut stream, &Request::Hello { version: VERSION })?;
     match read::<Notice>(&mut stream) {
-        Ok(Some(Notice::Hello { version, build })) if version == VERSION => {
-            write(&mut stream, &Request::Environment(environment()))?;
-            Ok((stream, build))
-        }
+        Ok(Some(Notice::Hello { version, build })) if version == VERSION => Ok((stream, build)),
         Ok(Some(Notice::Hello { version, .. })) if version >= 3 => Err(Mismatch::Version(version, stream)),
         Ok(other) => Err(Mismatch::Other(io::Error::other(format!(
             "the daemon is too old to upgrade itself ({other:?}): end its sessions (subline-terminal kill) or the daemon"
@@ -139,7 +146,7 @@ pub fn client_of_running_daemon(own: &std::path::Path, path: Option<&std::ffi::O
     // costs the window no wait before it starts another.
     let stream = Stream::connect(socket_path()).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    let running = match hello(stream) {
+    let running = match greet(stream) {
         Ok((_, build)) => Some(build),
         Err(Mismatch::Version(theirs, _)) if newer(theirs) => None,
         Err(_) => return None,
@@ -298,5 +305,36 @@ mod tests {
         assert!(newer(VERSION + 1));
         assert!(!newer(VERSION));
         assert!(!newer(VERSION - 1));
+    }
+
+    /// The client's end of a connection to a daemon that answers a hello with `answer` and
+    /// tells what else it was sent once the client has gone.
+    fn daemon_answering(answer: Notice) -> (Stream, std::thread::JoinHandle<Vec<Request>>) {
+        let (ours, mut theirs) = Stream::pair().unwrap();
+        let daemon = std::thread::spawn(move || {
+            assert!(matches!(read::<Request>(&mut theirs), Ok(Some(Request::Hello { version: VERSION }))));
+            write(&mut theirs, &answer).unwrap();
+            std::iter::from_fn(|| read::<Request>(&mut theirs).ok().flatten()).collect()
+        });
+        (ours, daemon)
+    }
+
+    #[test]
+    fn two_connections_of_one_process_each_tell_the_daemon_their_own_settings() {
+        let told = |env: &SessionEnv| {
+            let (stream, daemon) = daemon_answering(Notice::Hello { version: VERSION, build: "b".into() });
+            let (stream, build) = hello(stream, env).ok().expect("the same version");
+            assert_eq!(build, "b");
+            drop(stream);
+            daemon.join().unwrap()
+        };
+        let given = Some(vec![b"A=1".to_vec()]);
+        let zsh = SessionEnv { shell: "zsh".into(), ssh: false, given: given.clone() };
+        let fish = SessionEnv { shell: "fish -l".into(), ssh: true, given };
+        let var = |name: &str, value: &str| format!("{name}={value}").into_bytes();
+        let (first, second, again) = (told(&zsh), told(&fish), told(&zsh));
+        assert_eq!(first, [Request::Environment(vec![b"A=1".to_vec(), var(crate::env::SHELL_VAR, "zsh")])]);
+        assert_eq!(second, [Request::Environment(vec![b"A=1".to_vec(), var(crate::env::SHELL_VAR, "fish -l"), var(crate::env::SSH_VAR, "1")])]);
+        assert_eq!(again, first, "the one opened last does not decide for the others");
     }
 }

@@ -10,7 +10,7 @@ use std::time::Duration;
 use subline_terminal_proto::Act;
 #[cfg(windows)]
 use subline_terminal_proto::Stream;
-use subline_terminal_proto::{self as proto, Notice, Request};
+use subline_terminal_proto::{self as proto, Notice, Request, env::SessionEnv};
 use subline_terminal_testkit::{reinstall, remove, scratch, wait};
 
 use super::helpers::*;
@@ -128,9 +128,9 @@ fn a_client_starts_the_daemon_which_stays() {
         std::env::set_var("SUBLINE_TERMINAL_SOCKET", &sock);
         std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald"));
     }
-    let first = proto::client::connect_or_start().expect("started and answered");
+    let first = proto::client::connect_or_start(&SessionEnv::default()).expect("started and answered");
     drop(first);
-    proto::client::connect().expect("still there after its client went");
+    proto::client::connect(&SessionEnv::default()).expect("still there after its client went");
     #[cfg(unix)]
     a_window_finds_the_client_of_a_daemon_installed_elsewhere(&dir);
     #[cfg(windows)]
@@ -156,7 +156,7 @@ fn a_window_finds_the_client_of_a_daemon_installed_elsewhere(dir: &std::path::Pa
     let mut stream = proto::Stream::connect(proto::paths::socket_path()).unwrap();
     proto::write(&mut stream, &Request::Upgrade { program: daemon.clone() }).unwrap();
     wait("the daemon to become the other", || {
-        let build = proto::client::hello(proto::Stream::connect(proto::paths::socket_path()).ok()?).ok()?.1;
+        let build = proto::client::hello(proto::Stream::connect(proto::paths::socket_path()).ok()?, &SessionEnv::default()).ok()?.1;
         (build == proto::program::stamp(&daemon)).then_some(())
     });
     let client = new.join("subline-terminal").canonicalize().unwrap();
@@ -168,21 +168,21 @@ fn a_window_finds_the_client_of_a_daemon_installed_elsewhere(dir: &std::path::Pa
 /// on it and starts its own; when one runs, it keeps the one running.
 #[cfg(windows)]
 fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
-    let build = || proto::client::hello(proto::Stream::connect(proto::paths::socket_path()).unwrap()).ok().unwrap().1;
+    let build = || proto::client::hello(proto::Stream::connect(proto::paths::socket_path()).unwrap(), &SessionEnv::default()).ok().unwrap().1;
     let newer = dir.join("newer").join("subline-terminald.exe");
     std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &newer);
     assert_ne!(build(), proto::program::stamp(&newer));
     // SAFETY: as above.
     unsafe { std::env::set_var("SUBLINE_TERMINALD", &newer) };
-    let mut a = proto::client::connect_or_start().expect("the newer one");
+    let mut a = proto::client::connect_or_start(&SessionEnv::default()).expect("the newer one");
     assert_eq!(build(), proto::program::stamp(&newer), "the older one ended for it");
 
     proto::write(&mut a, &Request::New { name: Some("busy".into()), size: SIZE, cwd: None }).unwrap();
     while !matches!(proto::read::<Notice>(&mut a).unwrap(), Some(Notice::Attached { .. })) {}
     // SAFETY: as above.
     unsafe { std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald")) };
-    let b = proto::client::connect_or_start().expect("the one running, of the same protocol");
+    let b = proto::client::connect_or_start(&SessionEnv::default()).expect("the one running, of the same protocol");
     drop(b);
     assert_eq!(build(), proto::program::stamp(&newer), "kept while a session runs");
     proto::write(&mut a, &Request::Kill { name: "busy".into() }).unwrap();
