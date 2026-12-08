@@ -54,15 +54,18 @@ pub struct Ivars {
 }
 
 define_class!(
-    // SAFETY: NSView has no subclassing requirements; the view does not implement Drop.
+    // Safety: NSView has no subclassing requirements; the view does not implement Drop.
     #[unsafe(super(NSView, NSResponder))]
     #[thread_kind = MainThreadOnly]
     #[name = "SublineTerminalView"]
     #[ivars = RefCell<Ivars>]
     pub struct TermView;
 
+    // Safety: NSObject, the superclass, implements the protocol.
     unsafe impl NSObjectProtocol for TermView {}
 
+    // Safety: each method overrides NSView's or NSResponder's with the selector, the arguments and the
+    // return type AppKit declares; `keyAgain:` is the view's own and is sent the event it takes.
     impl TermView {
         #[unsafe(method(acceptsFirstResponder))]
         fn accepts_first_responder(&self) -> bool {
@@ -277,6 +280,7 @@ define_class!(
         }
     }
 
+    // Safety: each method has the selector, the arguments and the return type the protocol declares.
     unsafe impl NSTextInputClient for TermView {
         #[unsafe(method(insertText:replacementRange:))]
         fn insert_text(&self, string: &AnyObject, _replacement: NSRange) {

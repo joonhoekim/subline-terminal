@@ -119,7 +119,7 @@ fn a_session_runs_a_program_of_its_own_named_after_it() {
 fn a_client_starts_the_daemon_which_stays() {
     let dir = scratch("subline-terminal-start");
     let sock = dir.join("sock");
-    // SAFETY: this test alone reads these, before any thread of its own starts.
+    // Safety: this test alone reads these, before any thread of its own starts.
     unsafe {
         std::env::set_var("SUBLINE_TERMINAL_SOCKET", &sock);
         std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald"));
@@ -169,14 +169,14 @@ fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
     std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &newer);
     assert_ne!(build(), proto::program::stamp(&newer));
-    // SAFETY: as above.
+    // Safety: as above.
     unsafe { std::env::set_var("SUBLINE_TERMINALD", &newer) };
     let mut a = proto::client::connect_or_start(&SessionEnv::default()).expect("the newer one");
     assert_eq!(build(), proto::program::stamp(&newer), "the older one ended for it");
 
     proto::write(&mut a, &Request::New { name: Some("busy".into()), size: SIZE, cwd: None, command: Vec::new() }).unwrap();
     while !matches!(proto::read::<Notice>(&mut a).unwrap(), Some(Notice::Attached { .. })) {}
-    // SAFETY: as above.
+    // Safety: as above.
     unsafe { std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald")) };
     let b = proto::client::connect_or_start(&SessionEnv::default()).expect("the one running, of the same protocol");
     drop(b);

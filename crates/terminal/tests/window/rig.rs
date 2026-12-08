@@ -464,6 +464,7 @@ impl Rig {
 impl Drop for Rig {
     fn drop(&mut self) {
         for pid in self.inside() {
+            // Safety: kill takes a pid and a signal; the pids are those inside this rig's own compositor.
             unsafe { libc_kill(pid, 9) };
         }
         let _ = self.subline.kill();

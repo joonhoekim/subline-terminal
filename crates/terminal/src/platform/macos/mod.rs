@@ -460,14 +460,16 @@ fn blink(app_: &mut App) {
 }
 
 define_class!(
-    // SAFETY: NSObject has no subclassing requirements; Delegate does not implement Drop.
+    // Safety: NSObject has no subclassing requirements; Delegate does not implement Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "SublineTerminalAppDelegate"]
     struct AppDelegate;
 
+    // Safety: NSObject, the superclass, implements the protocol.
     unsafe impl NSObjectProtocol for AppDelegate {}
 
+    // Safety: each method has the selector, the arguments and the return type the protocol declares.
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _: &NSApplication) -> bool {
@@ -492,6 +494,7 @@ define_class!(
         }
     }
 
+    // Safety: the menu items' action is sent with the item, as the method takes it, and returns nothing.
     impl AppDelegate {
         // An item of the terminal's in the menu bar: the window in front does it.
         #[unsafe(method(menuAction:))]
@@ -515,15 +518,17 @@ impl AppDelegate {
 }
 
 define_class!(
-    // SAFETY: NSObject has no subclassing requirements; WindowDelegate does not implement Drop.
+    // Safety: NSObject has no subclassing requirements; WindowDelegate does not implement Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "SublineTerminalWindowDelegate"]
     #[ivars = u64]
     struct WindowDelegate;
 
+    // Safety: NSObject, the superclass, implements the protocol.
     unsafe impl NSObjectProtocol for WindowDelegate {}
 
+    // Safety: each method has the selector, the arguments and the return type the protocol declares.
     unsafe impl NSWindowDelegate for WindowDelegate {
         #[unsafe(method(windowDidBecomeKey:))]
         fn did_become_key(&self, _: &NSNotification) {

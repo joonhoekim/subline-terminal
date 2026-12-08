@@ -138,7 +138,8 @@ pub enum Act {
     /// Bytes for its program without showing it, as tmux's send-keys; refused when the program
     /// has ended.
     Send(Vec<u8>),
-    /// Ends its program, or forgets a session whose program has ended.
+    /// Ends its program, when it runs, and forgets the session. The windows showing one that
+    /// ran are told it exited, with no code.
     Kill,
     /// Named `to`. When another session has that name it is refused, or with `numbered` named
     /// `to-1`, `to-2` and so on (a name it already has of those stays).

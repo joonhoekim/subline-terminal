@@ -82,14 +82,16 @@ pub fn post(title: &str, body: &str, window: u64) {
 }
 
 define_class!(
-    // SAFETY: NSObject has no subclassing requirements; Delegate does not implement Drop.
+    // Safety: NSObject has no subclassing requirements; Delegate does not implement Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "SublineTerminalNotificationDelegate"]
     struct Delegate;
 
+    // Safety: NSObject, the superclass, implements the protocol.
     unsafe impl NSObjectProtocol for Delegate {}
 
+    // Safety: each method has the selector, the arguments and the return type the protocol declares.
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
         /// Shown while the app is in front too: the window that posted is not the one looked at.
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]

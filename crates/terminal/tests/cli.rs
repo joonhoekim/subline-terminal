@@ -535,6 +535,7 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     here.until("10 50");
 
     // The terminal closes: the command goes and the session stays.
+    // Safety: kill takes a pid and a signal; the pid is the child's, which this test still holds.
     unsafe { libc::kill(here.child.id() as i32, libc::SIGHUP) };
     here.wait();
     poll("the session left", || {
