@@ -25,6 +25,7 @@
 - Linux에서 글자를 그리는 테스트(core의 글꼴과 프레임 테스트)는 설치된 글꼴을 쓴다. 고정폭 글꼴 하나와, 그 글꼴에 없는 글자를 대신 그리는 것을 보는 테스트를 위해 한글·한자·가나가 든 글꼴 하나가 있어야 한다(Debian과 Ubuntu에서는 `fonts-dejavu-core`, `fonts-noto-cjk`).
 - 테스트가 띄우는 세션은 `/bin/sh`(Windows는 cmd)를 돈다. dash여도 된다.
 - bash가 있어야 하는 테스트(셸 연동, 내장 프롬프트 따위)는 PATH의 첫 `bash`를 쓴다. 없으면 한 번 `tests that run bash SKIPPED: …`를 stderr에 찍고 그 테스트들은 아무것도 하지 않고 통과한다.
+- 명령의 시작과 걸린 시간을 보는 테스트는 그 bash가 5 이상이어야 돈다([셸 연동](design/shell-integration.md#어떤-셸에-있는지)). 그보다 옛것이면(macOS의 `/bin/bash` 3.2) 한 번 `tests of a command's start and time SKIPPED: …`를 찍고 통과한다.
 
 NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readline이 있는 bash와 libGL을 준다. stdenv의 bash는 readline이 없어 셸 연동이 프롬프트를 알리지 못한다. flake의 패키지 빌드는 테스트를 돌리지 않는다.
 
