@@ -6,7 +6,7 @@ use super::*;
 impl View {
     /// "New output" at pane `id`'s bottom right while it looks back, buffer pixels.
     pub(super) fn badge(&self, a: &Arrangement, id: PaneId) -> Option<Label> {
-        if !self.panes[&id].unseen || self.page.is_some() {
+        if !self.panes.all[&id].unseen || self.page.is_some() {
             return None;
         }
         let text = lang::t().new_output.to_owned();
@@ -60,9 +60,9 @@ impl View {
         let headers = a.tiles.tiles.iter().filter_map(|(id, tile)| tile.header.map(|rect| self.header(*id, rect, tile.text.x)));
         let borders = a.tiles.borders.iter().map(|b| patch(b.line, p.mix(0.25), 1.0));
         let dim = self.shared.config.dim;
-        let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.focus && dim > 0.0).map(|(_, tile)| patch(tile.body, p.background, dim));
+        let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.panes.focus && dim > 0.0).map(|(_, tile)| patch(tile.body, p.background, dim));
         // The session chosen on the list is another pane's: that pane is framed, not looked at.
-        let chosen = self.sidebar.list.chosen_name().filter(|_| self.sidebar.focused).and_then(|n| self.pane_showing(&n)).filter(|id| *id != self.focus);
+        let chosen = self.sidebar.list.chosen_name().filter(|_| self.sidebar.focused).and_then(|n| self.pane_showing(&n)).filter(|id| *id != self.panes.focus);
         let framed = chosen.and_then(|id| a.tiles.tile(id)).map(|t| {
             let (r, w) = (t.rect, (2.0 * self.shared.scale as f32).round());
             [(r.x, r.y, r.w, w), (r.x, r.bottom() - w, r.w, w), (r.x, r.y, w, r.h), (r.right() - w, r.y, w, r.h)]
@@ -76,10 +76,10 @@ impl View {
     /// note or title, a badge when it wants looking at, and the button that closes it; strong
     /// while the pane has the keys.
     fn header(&self, id: PaneId, rect: Rect, x: f32) -> Vec<Label> {
-        let pane = &self.panes[&id];
+        let pane = &self.panes.all[&id];
         let p = &self.shared.palette;
         let cw = self.shared.fonts.cell_width;
-        let (bg, fg, dim) = if id == self.focus { (p.mix(0.16), p.foreground, p.mix(0.6)) } else { (p.mix(0.06), p.mix(0.6), p.mix(0.4)) };
+        let (bg, fg, dim) = if id == self.panes.focus { (p.mix(0.16), p.foreground, p.mix(0.6)) } else { (p.mix(0.06), p.mix(0.6), p.mix(0.4)) };
         let close = drag::close_button(rect);
         let mut out = vec![Label { text: String::new(), rect, bg, fg, bold: false, alpha: 1.0 }];
         let mut right = close.x;
@@ -117,7 +117,7 @@ impl View {
 
     /// The frame to draw now, glyphs put into the atlas on the way.
     pub fn frame(&mut self, atlas: &mut scene::Atlas, texture: &mut dyn scene::Texture) -> scene::Frame {
-        for pane in self.panes.values_mut().filter(|p| p.hscroll.px != p.along_seen) {
+        for pane in self.panes.all.values_mut().filter(|p| p.hscroll.px != p.along_seen) {
             pane.along_seen = pane.hscroll.px;
             pane.along_until = Some(std::time::Instant::now() + BAR_LINGER);
         }
@@ -182,8 +182,8 @@ impl View {
             .tiles
             .iter()
             .map(|(id, _)| {
-                let pane = &self.panes[id];
-                let here = *id == self.focus;
+                let pane = &self.panes.all[id];
+                let here = *id == self.panes.focus;
                 // The settings and the session looked at from the list are shown in the focused
                 // pane's place, the settings alone.
                 let live = picked.is_none() && !(here && self.sidebar.browse.is_some());
@@ -225,9 +225,9 @@ impl View {
             .iter()
             .zip(grids)
             .map(|(d, grid)| {
-                let pane = &self.panes[&d.id];
+                let pane = &self.panes.all[&d.id];
                 let tile = a.tile(d.id);
-                let here = d.id == self.focus;
+                let here = d.id == self.panes.focus;
                 let (grid, clip) = if here && picked.is_some() { (window, whole) } else { (grid, tile.text) };
                 let (z, body) = (pane.magnified, tile.body);
                 let sharp = pane.sharp && z != 1.0 && !(here && self.touch.pinch.is_some());

@@ -8,7 +8,7 @@ fn three_panes_handed_on_come_back_as_they_were() {
     rig.notice(Notice::Attached { name: "a".into() });
     split_by_key(&mut rig, "b");
     split_by_key(&mut rig, "--c");
-    let focus = rig.view.tree.panes().iter().position(|p| *p == rig.view.focus).unwrap();
+    let focus = rig.view.panes.tree.panes().iter().position(|p| *p == rig.view.panes.focus).unwrap();
     let args = rig.view.reopen_args();
     assert_eq!(args[0], "restore");
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -17,10 +17,10 @@ fn three_panes_handed_on_come_back_as_they_were() {
     back.view.set_size((800, 400));
     assert_eq!(attach_asked(&back.requests()), None, "not before the list comes");
     back.window(Notice::Sessions(["a", "b", "--c"].iter().enumerate().map(|(i, n)| proto::SessionInfo { id: i as u64, ..info(n) }).collect()));
-    let names: Vec<String> = back.view.tree.panes().iter().map(|p| back.view.panes[p].name.clone()).collect();
+    let names: Vec<String> = back.view.panes.tree.panes().iter().map(|p| back.view.panes.all[p].name.clone()).collect();
     assert_eq!(names, ["a", "b", "--c"]);
-    assert_eq!(back.view.tree.panes().iter().position(|p| *p == back.view.focus), Some(focus));
-    assert_eq!(back.view.tree.mode(), panes::Mode::MasterStack);
+    assert_eq!(back.view.panes.tree.panes().iter().position(|p| *p == back.view.panes.focus), Some(focus));
+    assert_eq!(back.view.panes.tree.mode(), panes::Mode::MasterStack);
     let attached: Vec<String> = (1..4).filter_map(|i| attach_asked(&back.requests_on(i))).collect();
     assert_eq!(attached, ["a", "b", "--c"], "each on its own connection");
     assert_eq!(back.view.reopen_args(), args);
@@ -28,7 +28,7 @@ fn three_panes_handed_on_come_back_as_they_were() {
     let mut gone = Rig::new(start_of(&words));
     gone.view.set_size((800, 400));
     gone.window(Notice::Sessions(vec![proto::SessionInfo { id: 1, ..info("b") }, proto::SessionInfo { id: 5, ..info("x") }]));
-    assert_eq!(gone.view.panes.len(), 1);
+    assert_eq!(gone.view.panes.all.len(), 1);
     assert_eq!(attach_asked(&gone.requests()).as_deref(), Some("b"));
     let mut none = Rig::new(start_of(&words));
     none.view.set_size((800, 400));

@@ -189,10 +189,10 @@ impl View {
             context_menu::Item::SplitRight,
             context_menu::Item::SplitDown,
         ]);
-        if self.panes.len() > 1 {
-            items.extend(self.tree.master().map(|_| context_menu::Item::Promote));
+        if self.panes.all.len() > 1 {
+            items.extend(self.panes.tree.master().map(|_| context_menu::Item::Promote));
             if !self.narrow() {
-                items.push(if self.zoomed { context_menu::Item::Unzoom } else { context_menu::Item::Zoom });
+                items.push(if self.panes.zoomed { context_menu::Item::Unzoom } else { context_menu::Item::Zoom });
             }
             items.push(context_menu::Item::ClosePane);
         }
@@ -279,15 +279,15 @@ impl View {
     }
 
     pub(super) fn select_from(&mut self, at: (f64, f64), unit: selection::Unit) {
-        self.pane_mut().selection = self.cell_at(self.focus, at).map(|cell| selection::Selection::new(cell, unit));
+        self.pane_mut().selection = self.cell_at(self.panes.focus, at).map(|cell| selection::Selection::new(cell, unit));
         self.changed();
     }
 
     /// The selection followed to a surface point, in the pane it is being made in.
     pub(super) fn select_to(&mut self, at: (f64, f64)) {
-        let id = if let Some(Grab::Select(id)) = self.pointer.grab { id } else { self.focus };
+        let id = if let Some(Grab::Select(id)) = self.pointer.grab { id } else { self.panes.focus };
         let Some(cell) = self.cell_at(id, at) else { return };
-        if let Some(sel) = self.panes.get_mut(&id).and_then(|p| p.selection.as_mut())
+        if let Some(sel) = self.panes.all.get_mut(&id).and_then(|p| p.selection.as_mut())
             && sel.head != cell
         {
             sel.head = cell;
@@ -297,7 +297,7 @@ impl View {
 
     /// A click on the screen: a selection by characters, words or lines as the clicks come.
     fn click(&mut self, at: (f64, f64)) {
-        let Some(cell) = self.cell_at(self.focus, at) else { return };
+        let Some(cell) = self.cell_at(self.panes.focus, at) else { return };
         let now = std::time::Instant::now();
         let count = match self.pointer.last_click {
             Some((t, was, n)) if was == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
@@ -306,7 +306,7 @@ impl View {
         self.pointer.last_click = Some((now, cell, count));
         let unit = [selection::Unit::Char, selection::Unit::Word, selection::Unit::Line][count as usize - 1];
         self.select_from(at, unit);
-        self.pointer.grab = Some(Grab::Select(self.focus));
+        self.pointer.grab = Some(Grab::Select(self.panes.focus));
     }
 
     /// A selection made: it is the primary selection, for a middle click to paste.
@@ -318,7 +318,7 @@ impl View {
     /// Tells the program in pane `id` of the mouse when it asked and Shift is not held; false
     /// otherwise.
     pub(super) fn report(&mut self, id: PaneId, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
-        let screen = self.panes.get(&id).and_then(|p| p.screen.as_ref());
+        let screen = self.panes.all.get(&id).and_then(|p| p.screen.as_ref());
         let Some(modes) = screen.map(|s| s.modes).filter(|m| m.mouse && self.page.is_none() && !self.modifiers.shift) else {
             return false;
         };
@@ -326,7 +326,7 @@ impl View {
         let m = mouse::Mods { shift: false, alt: self.modifiers.alt, ctrl: self.modifiers.ctrl };
         match mouse::encode(button, event, cell, m, &modes) {
             Some(bytes) => {
-                if let Some(pane) = self.panes.get_mut(&id) {
+                if let Some(pane) = self.panes.all.get_mut(&id) {
                     pane.send(Request::Input(bytes));
                 }
                 true
@@ -337,7 +337,7 @@ impl View {
 
     /// The link of pane `id` at a surface point.
     pub(super) fn link_at(&self, id: PaneId, at: (f64, f64)) -> Option<links::Link> {
-        let screen = self.panes[&id].screen.as_ref()?;
+        let screen = self.panes.all[&id].screen.as_ref()?;
         links::at(screen, self.cell_at(id, at)?, &self.ground(id), &|path| path.exists())
     }
 
@@ -368,21 +368,21 @@ impl View {
     /// pointer comes to another cell, not while it selects or a program has the mouse.
     fn follow_link(&mut self, at: (f64, f64)) {
         let id = self.screen_under(at);
-        let others: Vec<PaneId> = self.panes.iter().filter(|(p, pane)| Some(**p) != id && pane.link_cell.is_some()).map(|(p, _)| *p).collect();
+        let others: Vec<PaneId> = self.panes.all.iter().filter(|(p, pane)| Some(**p) != id && pane.link_cell.is_some()).map(|(p, _)| *p).collect();
         for other in others {
             self.set_link_under(other, None, None);
         }
         let Some(id) = id else { return };
-        let pane = &self.panes[&id];
+        let pane = &self.panes.all[&id];
         let asked = pane.screen.as_ref().is_some_and(|s| s.modes.mouse) && !self.modifiers.ctrl;
         let selecting = matches!(self.pointer.grab, Some(Grab::Select(_)));
-        let browsed = id == self.focus && self.sidebar.browse.is_some();
+        let browsed = id == self.panes.focus && self.sidebar.browse.is_some();
         let cell = self.cell_at(id, at).filter(|_| self.page.is_none() && !browsed && !selecting && !asked);
         if cell == pane.link_cell {
             return;
         }
         let on = |link: &links::Link| cell.is_some_and(|c| link.cells.contains(&c));
-        let link = match self.panes.get_mut(&id).and_then(|p| p.link_under.take()) {
+        let link = match self.panes.all.get_mut(&id).and_then(|p| p.link_under.take()) {
             Some(link) if on(&link) => Some(link),
             _ => cell.and_then(|_| self.link_at(id, at)),
         };
@@ -390,7 +390,7 @@ impl View {
     }
 
     pub(super) fn set_link_under(&mut self, id: PaneId, link: Option<links::Link>, cell: Option<(usize, usize)>) {
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         pane.link_cell = cell;
         if link != pane.link_under {
             pane.link_under = link;
@@ -447,7 +447,7 @@ impl View {
         match kind {
             Pointer::Press(Some(b)) => self.press(b, position),
             Pointer::Leave => {
-                let lit: Vec<PaneId> = self.panes.keys().copied().collect();
+                let lit: Vec<PaneId> = self.panes.all.keys().copied().collect();
                 for id in lit {
                     self.set_link_under(id, None, None);
                 }
@@ -497,8 +497,8 @@ impl View {
         };
         if let Some(id) = id {
             let cell = self.mouse_at(id, position);
-            if cell != self.panes[&id].mouse_cell && self.report(id, held, mouse::Event::Motion, position) {
-                if let Some(pane) = self.panes.get_mut(&id) {
+            if cell != self.panes.all[&id].mouse_cell && self.report(id, held, mouse::Event::Motion, position) {
+                if let Some(pane) = self.panes.all.get_mut(&id) {
                     pane.mouse_cell = cell;
                 }
             } else if matches!(self.pointer.grab, Some(Grab::Select(_))) {
@@ -526,7 +526,7 @@ impl View {
             }
             Some(Grab::Select(id)) if b == Some(mouse::Button::Left) => {
                 self.pointer.grab = None;
-                let Some(pane) = self.panes.get_mut(&id) else { return };
+                let Some(pane) = self.panes.all.get_mut(&id) else { return };
                 if pane.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
                     pane.selection = None;
                     self.changed();
@@ -553,12 +553,12 @@ impl View {
             self.sidebar.list.scroll_side(lines);
             return self.changed();
         }
-        let id = self.pane_under(position).unwrap_or(self.focus);
+        let id = self.pane_under(position).unwrap_or(self.panes.focus);
         let max = self.max_hscroll_of(id);
         if max > 0.0 && (horizontal != 0.0 || self.modifiers.shift) {
             // Sideways, or Shift and the wheel, along the long lines.
             let by = if horizontal != 0.0 { horizontal } else { vertical } * self.shared.scale;
-            if let Some(pane) = self.panes.get_mut(&id) {
+            if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.hscroll.jump(by, max);
             }
             return self.changed();
@@ -638,7 +638,7 @@ impl View {
             return;
         }
         // A press on another pane only gives it the keys: the program there hears nothing of it.
-        if let Some(id) = self.pane_at(position).filter(|id| *id != self.focus && self.page.is_none()) {
+        if let Some(id) = self.pane_at(position).filter(|id| *id != self.panes.focus && self.page.is_none()) {
             self.focus_pane(id);
             return;
         }
@@ -653,24 +653,24 @@ impl View {
         if left
             && self.modifiers.ctrl
             && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
-            && let Some(link) = self.link_at(self.focus, position)
+            && let Some(link) = self.link_at(self.panes.focus, position)
         {
             return self.open_link(&link);
         }
-        if self.report(self.focus, b, mouse::Event::Press, position) {
-            self.pointer.grab = Some(Grab::Mouse(self.focus, b));
+        if self.report(self.panes.focus, b, mouse::Event::Press, position) {
+            self.pointer.grab = Some(Grab::Mouse(self.panes.focus, b));
             return;
         }
         match b {
             mouse::Button::Left if self.modifiers.ctrl => {
-                if let Some(link) = self.link_at(self.focus, position) {
+                if let Some(link) = self.link_at(self.panes.focus, position) {
                     self.open_link(&link);
                 }
             }
             mouse::Button::Left => self.click(position),
             mouse::Button::Middle => self.paste_primary(),
             mouse::Button::Right => {
-                let link = self.link_at(self.focus, position);
+                let link = self.link_at(self.panes.focus, position);
                 self.show_menu(position, link);
             }
             _ => {}

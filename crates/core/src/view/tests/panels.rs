@@ -122,9 +122,9 @@ fn an_empty_history_says_why_once_the_daemon_has_answered() {
     rig.attached(&["$ "], Modes::default());
     rig.view.open_history();
     assert!(rig.requests().contains(&Request::History));
-    assert_eq!(rig.view.history_body(&rig.view.arrangement(), rig.view.focus).unwrap().text, "", "not yet heard");
+    assert_eq!(rig.view.history_body(&rig.view.arrangement(), rig.view.panes.focus).unwrap().text, "", "not yet heard");
     rig.notice(Notice::History(vec![]));
-    let said = rig.view.history_body(&rig.view.arrangement(), rig.view.focus).unwrap().text;
+    let said = rig.view.history_body(&rig.view.arrangement(), rig.view.panes.focus).unwrap().text;
     assert!(!said.is_empty() && lang::t().history_empty.starts_with(&said), "{said:?}");
 }
 

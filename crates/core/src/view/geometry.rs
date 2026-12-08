@@ -40,7 +40,7 @@ impl View {
 
     /// Where the focused pane is, and what lies over it.
     pub(super) fn place(&self) -> Place {
-        self.place_of(self.focus)
+        self.place_of(self.panes.focus)
     }
 
     /// Where pane `id` is, and what lies over it.
@@ -81,7 +81,7 @@ impl View {
     /// is zoomed or the window too narrow for every pane.
     pub(super) fn arranged(&self) -> panes::Arranged<PaneId> {
         let room = self.room();
-        if self.alone() { self.tree.arrange_alone(self.focus, room) } else { self.tree.arrange(room) }
+        if self.alone() { self.panes.tree.arrange_alone(self.panes.focus, room) } else { self.panes.tree.arrange(room) }
     }
 
     /// Where each pane is and the context lines over them.
@@ -113,7 +113,7 @@ impl View {
     }
 
     pub(super) fn cell_grid_in(&self, a: &Arrangement) -> CellGrid {
-        if self.page.is_some() { self.window_cell_grid() } else { self.pane_cell_grid_in(a, self.focus) }
+        if self.page.is_some() { self.window_cell_grid() } else { self.pane_cell_grid_in(a, self.panes.focus) }
     }
 
     /// Cells from the window's top left, inside the margin and below the topbar.
@@ -125,10 +125,10 @@ impl View {
 
     /// Where pane `id`'s screen goes: its cells, scrolled and moved along.
     pub(super) fn pane_cell_grid_in(&self, a: &Arrangement, id: PaneId) -> CellGrid {
-        let pane = &self.panes[&id];
+        let pane = &self.panes.all[&id];
         let place = self.place_in(a, id);
         let window = self.window_cell_grid();
-        let browsed = id == self.focus && self.sidebar.browse.is_some();
+        let browsed = id == self.panes.focus && self.sidebar.browse.is_some();
         let shift = match (&pane.screen, &self.page) {
             (Some(screen), None) if !browsed => (pane.scroller.px - screen.offset as f64 * window.cell.1 as f64) as f32,
             _ => 0.0,
@@ -148,7 +148,7 @@ impl View {
     /// for one pane, the panes' least for more.
     pub(super) fn side_room(&self) -> usize {
         let (cell, pad) = ((self.shared.fonts.cell_width, self.shared.fonts.cell_height), self.pad());
-        let least = if self.panes.len() > 1 { self.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
+        let least = if self.panes.all.len() > 1 { self.panes.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
         let (w, _) = self.buffer_size();
         ((w as f32 - least) / cell.0 + 1e-3).floor().max(0.0) as usize
     }
@@ -209,18 +209,18 @@ impl View {
     /// How far the focused pane can be moved along.
     #[cfg(test)]
     pub(super) fn max_hscroll(&self) -> f64 {
-        self.max_hscroll_of(self.focus)
+        self.max_hscroll_of(self.panes.focus)
     }
 
     /// How far pane `id` can be moved along.
     pub(super) fn max_hscroll_of(&self, id: PaneId) -> f64 {
-        self.panes[&id].max_hscroll(&self.shared, &self.place_of(id))
+        self.panes.all[&id].max_hscroll(&self.shared, &self.place_of(id))
     }
 
     /// The row and column of pane `id` under a surface point, with how far into the cell it is,
     /// kept on its screen.
     fn grid_at(&self, id: PaneId, (x, y): (f64, f64)) -> Option<(f64, f64)> {
-        let pane = &self.panes[&id];
+        let pane = &self.panes.all[&id];
         let screen = pane.screen.as_ref()?;
         let a = self.arrangement();
         let (l, body) = (self.pane_cell_grid_in(&a, id), a.tile(id).body);
@@ -241,14 +241,14 @@ impl View {
     /// The cell of pane `id` under a surface point as a program counts it: on the screen shown,
     /// from 0.
     fn screen_cell(&self, id: PaneId, at: (f64, f64)) -> Option<(usize, usize)> {
-        let above = self.panes[&id].screen.as_ref()?.above as usize;
+        let above = self.panes.all[&id].screen.as_ref()?.above as usize;
         self.cell_at(id, at).map(|(row, col)| (col, row - above))
     }
 
     /// Where the mouse is as the program in pane `id` hears it: the cell, or the pixel of the
     /// cells as their size was told when it asked for pixels (1016).
     pub(super) fn mouse_at(&self, id: PaneId, at: (f64, f64)) -> Option<(usize, usize)> {
-        let screen = self.panes[&id].screen.as_ref()?;
+        let screen = self.panes.all[&id].screen.as_ref()?;
         if !screen.modes.sgr_pixels {
             return self.screen_cell(id, at);
         }

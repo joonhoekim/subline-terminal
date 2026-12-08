@@ -66,14 +66,14 @@ pub(super) enum Tone {
 impl View {
     /// What pane `id`'s own line is up for.
     fn pane_line(&self, id: PaneId) -> Option<Line> {
-        let pane = &self.panes[&id];
+        let pane = &self.panes.all[&id];
         if self.page.is_some() {
             None
         } else if pane.pending_paste.is_some() {
             Some(Line::Paste)
         } else if pane.select.is_some() {
             Some(Line::Select)
-        } else if self.resizing && id == self.focus && !self.alone() {
+        } else if self.resizing && id == self.panes.focus && !self.alone() {
             Some(Line::Resize)
         } else if pane.hints.is_some() {
             Some(Line::Hints)
@@ -136,7 +136,7 @@ impl View {
     /// The line along the focused pane's bottom, its own or the window's, and where it is.
     fn focused_line(&self) -> Option<(Line, Rect)> {
         let a = self.arrangement();
-        a.lines.over(self.focus, a.tile(self.focus))
+        a.lines.over(self.panes.focus, a.tile(self.panes.focus))
     }
 
     /// What the line along the focused pane's bottom says, its own or the window's: what has
@@ -144,14 +144,14 @@ impl View {
     /// else the session looked at from the list, the list's keys, or the session shown ended.
     #[cfg(test)]
     pub(super) fn context(&self) -> Option<Context> {
-        self.focused_line().map(|(line, _)| self.context_of(line, self.focus))
+        self.focused_line().map(|(line, _)| self.context_of(line, self.panes.focus))
     }
 
     /// What `line` says, pane `id`'s when it is a pane's.
     fn context_of(&self, line: Line, id: PaneId) -> Context {
         let t = lang::t();
         let preedit = self.preedit.as_str();
-        let pane = &self.panes[&id];
+        let pane = &self.panes.all[&id];
         let plain = |words: String, right: String| Context { words, right, tone: Tone::Plain, caret: None };
         match line {
             Line::Paste => {
@@ -206,14 +206,14 @@ impl View {
     /// The line along the focused pane's bottom, its own or the window's.
     pub(super) fn context_line(&self) -> Option<Vec<Label>> {
         let (line, rect) = self.focused_line()?;
-        Some(self.line_labels(&self.context_of(line, self.focus), rect))
+        Some(self.line_labels(&self.context_of(line, self.panes.focus), rect))
     }
 
     /// Every line shown: the panes' and the window's.
     pub(super) fn context_lines(&self, a: &Arrangement) -> Vec<ShownLine> {
         let Lines { window, panes } = &a.lines;
         let panes = panes.iter().map(|&(id, line, rect)| (Some(id), self.context_of(line, id), rect));
-        let window = window.map(|(line, rect)| (None, self.context_of(line, self.focus), rect));
+        let window = window.map(|(line, rect)| (None, self.context_of(line, self.panes.focus), rect));
         panes
             .chain(window)
             .map(|(pane, context, rect)| {
@@ -270,7 +270,7 @@ impl View {
     /// Where the input method composes when a context line takes what is typed, surface pixels.
     pub(super) fn context_caret(&self, a: &Arrangement) -> Option<(i32, i32, i32, i32)> {
         let lines = self.context_lines(a);
-        let typed = |l: &&ShownLine| l.context.caret.is_some() && l.pane.is_none_or(|id| id == self.focus);
+        let typed = |l: &&ShownLine| l.context.caret.is_some() && l.pane.is_none_or(|id| id == self.panes.focus);
         let ShownLine { context: Context { caret: Some(caret), .. }, labels: line, .. } = lines.iter().find(typed)? else { return None };
         let (cw, s) = (self.shared.fonts.cell_width, self.shared.scale as f32);
         let x = line[0].rect.x + cw * (1.0 + unicode_width::UnicodeWidthStr::width(caret.as_str()) as f32);

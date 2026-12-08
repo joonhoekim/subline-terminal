@@ -22,7 +22,7 @@ impl View {
         }
         if let Some(text) = self.pane_mut().pending_paste.take() {
             if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
-                self.paste_now(self.focus, text);
+                self.paste_now(self.panes.focus, text);
             }
             return self.changed();
         }
@@ -113,7 +113,7 @@ impl View {
             Action::FocusRight | Action::FocusUp | Action::FocusDown => in_list,
             _ => false,
         };
-        !action.of_panes() || self.panes.len() > 1 || beside
+        !action.of_panes() || self.panes.all.len() > 1 || beside
     }
 
     /// A key on the overlay: the terminal's keys that make sense over it, the overlay's own
@@ -200,8 +200,8 @@ impl View {
             Action::FocusDown => self.focus_toward(panes::Side::Bottom),
             Action::MoveSessionUp => self.move_session(-1),
             Action::MoveSessionDown => self.move_session(1),
-            Action::NextPane => self.focus_pane(self.tree.next(self.focus)),
-            Action::PreviousPane => self.focus_pane(self.tree.previous(self.focus)),
+            Action::NextPane => self.focus_pane(self.panes.tree.next(self.panes.focus)),
+            Action::PreviousPane => self.focus_pane(self.panes.tree.previous(self.panes.focus)),
             Action::PromotePane => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
             Action::MovePaneLeft => self.move_pane(panes::Side::Left),
             Action::MovePaneRight => self.move_pane(panes::Side::Right),
@@ -240,7 +240,7 @@ impl View {
             }
             Action::SelectMode => self.toggle_select(),
             Action::Hints => {
-                let ground = self.ground(self.focus);
+                let ground = self.ground(self.panes.focus);
                 let browsing = self.sidebar.browse.is_some();
                 let pane = self.pane_mut();
                 let Some(screen) = pane.screen.as_ref().filter(|_| !browsing) else { return true };
@@ -298,7 +298,7 @@ impl View {
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let page = self.pane().screen.as_ref().map_or(1.0, |s| (s.rows - s.above).max(2) as f64 - 1.0);
-                self.scroll(self.focus, if action == Action::ScrollPageUp { -page } else { page }, self.pointer.at);
+                self.scroll(self.panes.focus, if action == Action::ScrollPageUp { -page } else { page }, self.pointer.at);
             }
             Action::ScrollTop => {
                 let place = self.place();
@@ -308,7 +308,7 @@ impl View {
                 pane.follow_scroll(shared, &place);
                 self.changed();
             }
-            Action::ScrollBottom => self.go_to_bottom(self.focus),
+            Action::ScrollBottom => self.go_to_bottom(self.panes.focus),
             Action::LineStart
             | Action::LineEnd
             | Action::WordBack
@@ -331,7 +331,7 @@ impl View {
                 let pane = self.pane_mut();
                 pane.send(Request::ClearHistory);
                 pane.selection = None;
-                self.go_to_bottom(self.focus);
+                self.go_to_bottom(self.panes.focus);
             }
             Action::SelectAll => {
                 let (pane, shared) = self.parts();
@@ -391,14 +391,14 @@ impl View {
 
     /// What was typed goes to the focused pane's session, and it back to the live screen.
     pub(crate) fn typed(&mut self, bytes: Vec<u8>) {
-        self.typed_to(self.focus, bytes);
+        self.typed_to(self.panes.focus, bytes);
     }
 
     /// What was typed goes to what has the keys: an overlay, else pane `id`'s session. The
     /// command history takes the keys and no text.
     fn typed_to(&mut self, id: PaneId, bytes: Vec<u8>) {
         self.blink_on = true;
-        if let Some(pane) = self.panes.get_mut(&id) {
+        if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.selection = None;
             pane.follow_cursor = pane.unwrap;
         }
@@ -420,11 +420,11 @@ impl View {
             self.follow_browse();
             return self.changed();
         }
-        if !self.panes.contains_key(&id) {
+        if !self.panes.all.contains_key(&id) {
             return;
         }
         let place = self.place_of(id);
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         if pane.command_history.is_some() {
             return;
         }
@@ -438,7 +438,7 @@ impl View {
     }
 
     pub(super) fn paste_clipboard(&mut self) {
-        self.paste_to = Some((self.focus, PasteSource::Clipboard));
+        self.paste_to = Some((self.panes.focus, PasteSource::Clipboard));
         self.shared.out.push(Effect::Paste(PasteSource::Clipboard));
     }
 
@@ -449,11 +449,11 @@ impl View {
         };
         match kept {
             None => {
-                self.paste_to = Some((self.focus, PasteSource::Primary));
+                self.paste_to = Some((self.panes.focus, PasteSource::Primary));
                 self.shared.out.push(Effect::Paste(PasteSource::Primary));
             }
             Some(Some(text)) => {
-                self.paste_to = Some((self.focus, PasteSource::Primary));
+                self.paste_to = Some((self.panes.focus, PasteSource::Primary));
                 self.paste(text);
             }
             Some(None) => {}
@@ -461,7 +461,7 @@ impl View {
     }
 
     fn pastes_to_session(&self, id: PaneId) -> bool {
-        let taken = self.panes.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
+        let taken = self.panes.all.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
         self.page.is_none() && !taken && self.palette.is_none() && !(self.sidebar.focused && self.side_shown() > 0)
     }
 
@@ -471,10 +471,10 @@ impl View {
     /// lines going to the session waits to be asked about as the settings say
     /// (`paste.confirm`); a middle click's does not. It goes to the pane it was asked for in.
     pub fn paste(&mut self, text: String) {
-        let (id, from) = self.paste_to.take().unwrap_or((self.focus, PasteSource::Clipboard));
+        let (id, from) = self.paste_to.take().unwrap_or((self.panes.focus, PasteSource::Clipboard));
         let text: String = text.replace("\r\n", "\r").replace('\n', "\r").chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\r')).collect();
         let to_session = self.pastes_to_session(id);
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let bracketed = to_session && pane.bracketed();
         let asks = match self.shared.config.paste_confirm {
             config::PasteConfirm::Never => false,
@@ -489,7 +489,7 @@ impl View {
     }
 
     pub(super) fn paste_now(&mut self, id: PaneId, text: String) {
-        let bracketed = self.pastes_to_session(id) && self.panes.get(&id).is_some_and(Pane::bracketed);
+        let bracketed = self.pastes_to_session(id) && self.panes.all.get(&id).is_some_and(Pane::bracketed);
         let bytes = if bracketed { format!("\x1b[200~{text}\x1b[201~") } else { text };
         self.typed_to(id, bytes.into_bytes());
     }

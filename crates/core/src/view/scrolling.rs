@@ -189,7 +189,7 @@ impl View {
             by >= ty - 18.0 * s as f32 && by <= ty + th && bx >= tx && bx <= tx + tw
         };
         let found = self.shown().into_iter().find_map(|id| {
-            let pane = &self.panes[&id];
+            let pane = &self.panes.all[&id];
             pane.along_bar(&self.shared, &self.place_of(id)).filter(on).map(|bar| (id, bar.thumb(pane.hscroll.px)))
         });
         let Some((id, (left, width))) = found else { return false };
@@ -201,7 +201,7 @@ impl View {
     pub(super) fn along_drag_to(&mut self, x: f64) {
         let Some(Grab::Along(id, grab)) = self.pointer.grab else { return };
         let place = self.place_of(id);
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let Some(bar) = pane.along_bar(&self.shared, &place) else { return };
         let to = bar.at((x * self.shared.scale) as f32 - grab);
         pane.hscroll.jump(to - pane.hscroll.px, pane.max_hscroll(&self.shared, &place));
@@ -211,7 +211,7 @@ impl View {
     /// Pane `id`'s scrollbar and its bar along the bottom, while they show.
     pub(super) fn scrollbar_labels(&self, a: &Arrangement, id: PaneId) -> Vec<Label> {
         let place = self.place_in(a, id);
-        let pane = &self.panes[&id];
+        let pane = &self.panes.all[&id];
         let along = pane.along_bar(&self.shared, &place).map(|bar| {
             let (left, width) = bar.thumb(pane.hscroll.px);
             let (y, h) = (bar.track.y, bar.track.h);
@@ -256,7 +256,7 @@ impl View {
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
         let found = self.shown().into_iter().find_map(|id| {
-            let (pane, place) = (&self.panes[&id], self.place_of(id));
+            let (pane, place) = (&self.panes.all[&id], self.place_of(id));
             let bar = pane.scrollbar(&self.shared, &place)?;
             let (tx, ty, th) = (bar.track.x, bar.track.y, bar.track.h);
             let on = bx >= tx - 18.0 * s as f32 && bx <= place.body.right() && by >= ty && by <= ty + th;
@@ -272,7 +272,7 @@ impl View {
     pub(super) fn bar_drag_to(&mut self, y: f64) {
         let Some(Grab::Bar(id, grab)) = self.pointer.grab else { return };
         let place = self.place_of(id);
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let Some(bar) = pane.scrollbar(&self.shared, &place) else { return };
         let up = bar.up_at((y * self.shared.scale) as f32 - grab);
         pane.scroller.jump(up * self.shared.fonts.cell_height as f64 - pane.scroller.px, pane.max_scroll(&self.shared));
@@ -319,7 +319,7 @@ impl View {
     /// Pane `id` back to its live screen.
     pub(super) fn go_to_bottom(&mut self, id: PaneId) {
         let place = self.place_of(id);
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         pane.go_to_bottom(&mut self.shared, &place);
     }
 
@@ -331,10 +331,10 @@ impl View {
     /// Lines of wheel or finger in pane `id`: through the history, or as arrow keys to a
     /// full-screen program.
     pub(super) fn scroll(&mut self, id: PaneId, lines: f64, at: (f64, f64)) {
-        let Some(modes) = self.panes.get(&id).and_then(|p| p.screen.as_ref()).map(|s| s.modes) else { return };
+        let Some(modes) = self.panes.all.get(&id).and_then(|p| p.screen.as_ref()).map(|s| s.modes) else { return };
         let shift = self.modifiers.shift;
         let place = self.place_of(id);
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         if modes.mouse && !shift {
             pane.wheel += lines;
             let whole = pane.wheel.trunc();

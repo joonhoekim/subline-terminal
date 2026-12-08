@@ -8,7 +8,7 @@ fn a_pane_dragged_by_its_header_onto_anothers_middle_swaps_and_only_the_two_are_
     let (master, bottom) = (tile_of(&rig, first), tile_of(&rig, third));
     let from = on_header(&rig, first, 0.3);
     left_press(&mut rig, from);
-    assert_eq!(rig.view.focus, first, "the press gives it the keys");
+    assert_eq!(rig.view.panes.focus, first, "the press gives it the keys");
     rig.pointer((from.0 + 2.0, from.1), Pointer::Motion);
     assert!(rig.view.dock_zone().is_none(), "not dragged before it moves 4 pixels");
     let over = middle(&rig, bottom.body);
@@ -22,9 +22,9 @@ fn a_pane_dragged_by_its_header_onto_anothers_middle_swaps_and_only_the_two_are_
     assert!(zone(&last) && last.rect == bottom.rect, "where it would go, over the panes");
     assert!(rig.requests().is_empty(), "nothing told while it is dragged");
     left_release(&mut rig, over);
-    assert_eq!(rig.view.tree.panes(), [third, second, first]);
+    assert_eq!(rig.view.panes.tree.panes(), [third, second, first]);
     assert_eq!((tile_of(&rig, first).rect, tile_of(&rig, third).rect), (bottom.rect, master.rect));
-    assert_eq!(rig.view.focus, first, "the keys stay");
+    assert_eq!(rig.view.panes.focus, first, "the keys stay");
     assert!(resized(&mut rig, conns[0]) && resized(&mut rig, conns[2]));
     assert!(!resized(&mut rig, conns[1]), "the pane whose size stayed is not told");
     assert!(!rig.view.chrome(&rig.view.arrangement()).iter().any(|l| zone(&l)), "the place no longer shown");
@@ -48,8 +48,8 @@ fn a_stack_pane_dropped_on_the_areas_left_edge_takes_a_third_of_it() {
     assert_eq!(rig.view.dock_zone().map(|z| z.dock), Some(panes::Dock::Edge(panes::Side::Left)), "the band comes before the master under it");
     assert!(rig.view.dock_zone().is_some_and(|z| z.place.is_ok()), "room for it there");
     left_release(&mut rig, edge);
-    assert_eq!(rig.view.tree.panes(), [third, first, second]);
-    let Some(panes::Node::Split { dir: panes::Dir::Row, children }) = Some(rig.view.tree.root()) else { panic!("{:?}", rig.view.tree.root()) };
+    assert_eq!(rig.view.panes.tree.panes(), [third, first, second]);
+    let Some(panes::Node::Split { dir: panes::Dir::Row, children }) = Some(rig.view.panes.tree.root()) else { panic!("{:?}", rig.view.panes.tree.root()) };
     assert_eq!(children.len(), 3);
     assert!((children[0].0 - 1.0 / 3.0).abs() < 1e-4, "{children:?}");
     let after = grids(&rig);
@@ -61,7 +61,7 @@ fn a_stack_pane_dropped_on_the_areas_left_edge_takes_a_third_of_it() {
 #[test]
 fn escape_or_a_place_outside_the_panes_puts_the_dragged_pane_back() {
     let (mut rig, [first, _, third], _) = three_panes();
-    let before = rig.view.tree.panes();
+    let before = rig.view.panes.tree.panes();
     let from = on_header(&rig, third, 0.3);
     left_press(&mut rig, from);
     let over = middle(&rig, tile_of(&rig, first).body);
@@ -70,7 +70,7 @@ fn escape_or_a_place_outside_the_panes_puts_the_dragged_pane_back() {
     press_key(&mut rig, Keysym::Escape);
     assert!(rig.view.dock_zone().is_none());
     left_release(&mut rig, over);
-    assert_eq!(rig.view.tree.panes(), before);
+    assert_eq!(rig.view.panes.tree.panes(), before);
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "Esc is not typed");
     let from = on_header(&rig, third, 0.3);
     left_press(&mut rig, from);
@@ -78,7 +78,7 @@ fn escape_or_a_place_outside_the_panes_puts_the_dragged_pane_back() {
     rig.pointer((over.0, -20.0), Pointer::Motion);
     assert!(rig.view.dock_zone().is_none(), "above the window");
     left_release(&mut rig, (over.0, -20.0));
-    assert_eq!(rig.view.tree.panes(), before);
+    assert_eq!(rig.view.panes.tree.panes(), before);
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn a_press_on_a_header_only_gives_the_keys_and_its_button_closes_the_pane() {
     let (mut rig, [first, second, third], conns) = three_panes();
     let mouse = || Notice::Screen(screen(&["$ "], Modes { mouse: true, sgr_mouse: true, ..Modes::default() }));
     for id in [first, third] {
-        let conn = rig.view.panes[&id].conn.id();
+        let conn = rig.view.panes.all[&id].conn.id();
         rig.view.notice(conn, mouse());
     }
     rig.requests();
@@ -95,30 +95,30 @@ fn a_press_on_a_header_only_gives_the_keys_and_its_button_closes_the_pane() {
     left_release(&mut rig, on);
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "the focused pane's program hears nothing of a press on its header");
     rig.pointer(on_header(&rig, first, 0.3), Pointer::Press(Some(mouse::Button::Right)));
-    assert_eq!(rig.view.focus, first);
+    assert_eq!(rig.view.panes.focus, first);
     assert!(rig.view.pointer.menu.is_none(), "no menu over a header");
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
     let close = drag::close_button(tile_of(&rig, second).header.unwrap());
     let at = middle(&rig, close);
     left_press(&mut rig, at);
-    assert_eq!(rig.view.tree.panes(), [first, third], "the pane closed, not just focused");
+    assert_eq!(rig.view.panes.tree.panes(), [first, third], "the pane closed, not just focused");
     assert_eq!(rig.requests_on(conns[1]), [Request::Detach]);
-    assert_eq!(rig.view.focus, first);
+    assert_eq!(rig.view.panes.focus, first);
 }
 
 #[test]
 fn a_border_dragged_resizes_its_two_panes_when_let_go_and_pressed_twice_evens_them() {
     let mut rig = panes_rig(false);
-    let first = rig.view.focus;
+    let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
-    let second = rig.view.focus;
+    let second = rig.view.panes.focus;
     rig.requests();
     let s = rig.view.shared.scale;
     let line = rig.view.arranged().borders[0].line;
     let (cols, others) = (tile_of(&rig, first).cols, tile_of(&rig, second).cols);
     let at = ((line.x as f64) / s + 3.0, 200.0);
     left_press(&mut rig, at);
-    assert_eq!(rig.view.focus, second, "a border gives no pane the keys");
+    assert_eq!(rig.view.panes.focus, second, "a border gives no pane the keys");
     rig.pointer((at.0 - 100.0, at.1), Pointer::Motion);
     let narrower = tile_of(&rig, first).cols;
     assert!(narrower < cols && tile_of(&rig, second).cols > others, "drawn at the new sizes: {narrower} of {cols}");
@@ -133,7 +133,7 @@ fn a_border_dragged_resizes_its_two_panes_when_let_go_and_pressed_twice_evens_th
         left_press(&mut rig, at);
         left_release(&mut rig, at);
     }
-    let panes::Node::Split { children, .. } = rig.view.tree.root() else { panic!("a split") };
+    let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
     assert!((children[0].0 - rig.view.shared.config.master).abs() < 1e-4, "the master's share again: {children:?}");
     assert_eq!(tile_of(&rig, first).cols, cols);
 }
@@ -141,7 +141,7 @@ fn a_border_dragged_resizes_its_two_panes_when_let_go_and_pressed_twice_evens_th
 #[test]
 fn the_pointer_over_a_border_or_the_lists_edge_shows_which_way_it_drags() {
     let mut rig = panes_rig(false);
-    let first = rig.view.focus;
+    let first = rig.view.panes.focus;
     split_by_key(&mut rig, "t");
     split_by_key(&mut rig, "u");
     rig.view.effects();
@@ -194,11 +194,11 @@ fn a_finger_takes_a_border_from_further_than_the_pointer() {
     let line = rig.view.arranged().borders[0].line;
     let near = ((line.x as f64) / s - 9.0, 200.0);
     assert!(rig.view.border_at(near, By::Finger).is_some() && rig.view.border_at(near, By::Pointer).is_none());
-    let before = tile_of(&rig, rig.view.focus).cols;
+    let before = tile_of(&rig, rig.view.panes.focus).cols;
     rig.view.touch_down(0, near);
     rig.view.touch_motion(0, 10, (near.0 + 60.0, near.1));
     rig.view.touch_up(0, 20);
-    assert!(tile_of(&rig, rig.view.focus).cols < before, "the right pane narrower");
+    assert!(tile_of(&rig, rig.view.panes.focus).cols < before, "the right pane narrower");
 }
 
 #[test]
@@ -210,40 +210,40 @@ fn a_finger_held_on_a_header_drags_the_pane_to_dock() {
     rig.view.touch_motion(0, 10, (on.0 + 3.0, on.1));
     assert!(rig.view.dock_zone().is_none(), "not before the hold");
     rig.view.hold_elapsed(id, hold);
-    assert_eq!(rig.view.focus, second);
+    assert_eq!(rig.view.panes.focus, second);
     let area = rig.view.area();
     let bottom = (on.0, (area.bottom() as f64) / rig.view.shared.scale - 10.0);
     rig.view.touch_motion(0, 20, bottom);
     assert_eq!(rig.view.dock_zone().map(|z| z.dock), Some(panes::Dock::Edge(panes::Side::Bottom)), "24 pixels from the edge for a finger");
     rig.view.touch_up(0, 30);
-    assert_eq!(rig.view.tree.panes(), [first, third, second]);
-    assert!(rig.view.panes.values().all(|p| p.selection.is_none()), "nothing selected by the hold");
+    assert_eq!(rig.view.panes.tree.panes(), [first, third, second]);
+    assert!(rig.view.panes.all.values().all(|p| p.selection.is_none()), "nothing selected by the hold");
     assert!(rig.view.pointer.menu.is_none());
 }
 
 #[test]
 fn the_wheel_and_a_finger_scroll_the_pane_under_them_and_the_keys_stay() {
     let mut rig = panes_rig(false);
-    let first = rig.view.focus;
+    let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
-    let second = rig.view.focus;
+    let second = rig.view.panes.focus;
     rig.view.focus_pane(first);
     let full = Notice::Screen(screen(&["$ "], Modes { alt_screen: true, ..Modes::default() }));
-    rig.view.notice(rig.view.panes[&second].conn.id(), full);
+    rig.view.notice(rig.view.panes.all[&second].conn.id(), full);
     rig.requests();
     let over = middle(&rig, tile_of(&rig, second).body);
     rig.pointer(over, Pointer::Motion);
     rig.pointer(over, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: 1 });
     let arrows = |r: Vec<Request>| r.into_iter().filter(|r| matches!(r, Request::Input(_))).count();
     assert_eq!((arrows(rig.requests_on(1)), arrows(rig.requests_on(two))), (0, 3), "three lines down, as arrows, to the pane under the pointer");
-    assert_eq!(rig.view.focus, first);
+    assert_eq!(rig.view.panes.focus, first);
     rig.view.touch_down(0, over);
     rig.view.touch_motion(0, 10, (over.0, over.1 - 40.0));
     rig.view.touch_motion(0, 20, (over.0, over.1 - 80.0));
     rig.view.touch_up(0, 30);
     assert_eq!(arrows(rig.requests_on(1)), 0);
     assert!(arrows(rig.requests_on(two)) > 0, "the finger's pane scrolled");
-    assert_eq!(rig.view.focus, first, "scrolling does not move the keys");
+    assert_eq!(rig.view.panes.focus, first, "scrolling does not move the keys");
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn a_finger_on_the_close_button_of_a_pane_below_a_border_closes_it() {
     let close = middle(&rig, drag::close_button(header));
     rig.view.touch_down(0, close);
     rig.view.touch_up(0, 10);
-    assert_eq!(rig.view.tree.panes(), [first, second], "closed, its border not taken");
+    assert_eq!(rig.view.panes.tree.panes(), [first, second], "closed, its border not taken");
     assert_eq!(rig.requests_on(conns[2]), [Request::Detach]);
     let on = on_header(&rig, first, 0.3);
     rig.view.effects();
@@ -271,7 +271,7 @@ fn a_finger_on_the_close_button_of_a_pane_below_a_border_closes_it() {
 #[test]
 fn another_press_while_a_pane_is_dragged_puts_it_back() {
     let (mut rig, [first, second, third], _) = three_panes();
-    let before = rig.view.tree.panes();
+    let before = rig.view.panes.tree.panes();
     let from = on_header(&rig, third, 0.3);
     left_press(&mut rig, from);
     let over = middle(&rig, tile_of(&rig, first).body);
@@ -279,17 +279,17 @@ fn another_press_while_a_pane_is_dragged_puts_it_back() {
     assert!(rig.view.dock_zone().is_some());
     let elsewhere = middle(&rig, tile_of(&rig, second).body);
     rig.pointer(elsewhere, Pointer::Press(Some(mouse::Button::Right)));
-    assert_eq!(rig.view.focus, second);
+    assert_eq!(rig.view.panes.focus, second);
     assert!(rig.view.dock_zone().is_none(), "the drag ended");
     rig.pointer(elsewhere, Pointer::Release(Some(mouse::Button::Right)));
     left_release(&mut rig, over);
-    assert_eq!(rig.view.tree.panes(), before, "nothing docked");
+    assert_eq!(rig.view.panes.tree.panes(), before, "nothing docked");
 }
 
 #[test]
 fn the_window_losing_focus_ends_a_drag_and_a_change_to_the_tree_lets_go_of_a_border() {
     let (mut rig, [first, _, third], conns) = three_panes();
-    let before = rig.view.tree.panes();
+    let before = rig.view.panes.tree.panes();
     let from = on_header(&rig, third, 0.3);
     left_press(&mut rig, from);
     let over = middle(&rig, tile_of(&rig, first).body);
@@ -297,7 +297,7 @@ fn the_window_losing_focus_ends_a_drag_and_a_change_to_the_tree_lets_go_of_a_bor
     rig.view.focus(false);
     assert!(rig.view.pointer.grab.is_none());
     left_release(&mut rig, over);
-    assert_eq!(rig.view.tree.panes(), before, "nothing docked");
+    assert_eq!(rig.view.panes.tree.panes(), before, "nothing docked");
 
     let s = rig.view.shared.scale;
     let line = rig.view.arranged().borders[0].line;
@@ -322,7 +322,7 @@ fn the_window_losing_focus_ends_a_drag_and_a_change_to_the_tree_lets_go_of_a_bor
 fn a_trackpads_two_fingers_scroll_a_pane_from_its_header() {
     let (mut rig, [first, second, _], conns) = three_panes();
     let full = Notice::Screen(screen(&["$ "], Modes { alt_screen: true, ..Modes::default() }));
-    rig.view.notice(rig.view.panes[&second].conn.id(), full);
+    rig.view.notice(rig.view.panes.all[&second].conn.id(), full);
     rig.requests();
     let on = on_header(&rig, second, 0.3);
     rig.view.pan_begin(on);
@@ -330,5 +330,5 @@ fn a_trackpads_two_fingers_scroll_a_pane_from_its_header() {
     rig.view.pan_by((0.0, -40.0), 20);
     rig.view.pan_end(30);
     assert!(rig.requests_on(conns[1]).iter().any(|r| matches!(r, Request::Input(_))), "scrolled as the wheel does");
-    assert_ne!(rig.view.focus, first);
+    assert_ne!(rig.view.panes.focus, first);
 }

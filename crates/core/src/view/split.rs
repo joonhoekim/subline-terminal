@@ -6,6 +6,36 @@ use std::time::Instant;
 
 use super::*;
 
+/// The sessions shown, how they share the terminal area, and the one that has the keys.
+pub(super) struct PaneSet {
+    pub(super) all: HashMap<PaneId, Pane>,
+    pub(super) tree: panes::Layout<PaneId>,
+    pub(super) focus: PaneId,
+    /// The panes by when they last had the keys, the latest first.
+    pub(super) recent: Vec<PaneId>,
+    /// The focused pane alone over the terminal area (`zoom-pane`): kept from a layout restored,
+    /// and handed on with it.
+    pub(super) zoomed: bool,
+    /// The number the next pane takes.
+    pub(super) next: u32,
+}
+
+impl PaneSet {
+    /// One pane, `id`, with the keys.
+    pub(super) fn new(id: PaneId, pane: Pane, mode: panes::Mode) -> Self {
+        Self { all: HashMap::from([(id, pane)]), tree: panes::Layout::new(mode, id), focus: id, recent: vec![id], zoomed: false, next: id.0 + 1 }
+    }
+
+    /// The pane that has the keys.
+    pub(super) fn focused(&self) -> &Pane {
+        &self.all[&self.focus]
+    }
+
+    pub(super) fn focused_mut(&mut self) -> &mut Pane {
+        self.all.get_mut(&self.focus).expect("the focused pane is the window's")
+    }
+}
+
 /// Where a new pane goes: where the layout's mode puts one, or at a side of the pane it is
 /// opened from.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,12 +97,12 @@ impl View {
 
     /// The pane showing session `name`.
     pub(super) fn pane_showing(&self, name: &str) -> Option<PaneId> {
-        self.panes.iter().find(|(_, p)| p.name == name).map(|(id, _)| *id)
+        self.panes.all.iter().find(|(_, p)| p.name == name).map(|(id, _)| *id)
     }
 
     /// Another pane than the focused one shows session `name`.
     pub(super) fn shown_beside(&self, name: &str) -> bool {
-        self.pane_showing(name).is_some_and(|id| id != self.focus)
+        self.pane_showing(name).is_some_and(|id| id != self.panes.focus)
     }
 
     /// The pane under a surface point.
@@ -87,7 +117,7 @@ impl View {
     /// may be another's after.
     pub(super) fn tree_mut(&mut self) -> &mut panes::Layout<PaneId> {
         self.drop_layout_grab();
-        &mut self.tree
+        &mut self.panes.tree
     }
 
     /// What is held by its place among the panes (a border, a header, a pane dragged) let go as
@@ -101,7 +131,7 @@ impl View {
 
     /// The tree with pane `new` opened from `from` as `placement` says, or why it cannot be.
     fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
-        let mut tree = self.tree.clone();
+        let mut tree = self.panes.tree.clone();
         let (room, master) = (self.room(), self.shared.config.master);
         match placement {
             Placement::Mode => tree.add(new, from, room, master)?,
@@ -116,13 +146,13 @@ impl View {
         if self.refused_narrow() {
             return;
         }
-        if let Err(refusal) = self.layout_with(self.focus, PaneId(self.next_pane), placement) {
+        if let Err(refusal) = self.layout_with(self.panes.focus, PaneId(self.panes.next), placement) {
             self.refuse(refusal, lang::t().no_room);
             return;
         }
         if self.pane().name.is_empty() {
             let cwd = self.cwd();
-            let _ = self.open_pane(self.focus, placement, Opening::New(cwd), true);
+            let _ = self.open_pane(self.panes.focus, placement, Opening::New(cwd), true);
             return;
         }
         self.pane_mut().ask_cwd(CwdFor::Split(placement));
@@ -131,7 +161,7 @@ impl View {
     /// The folder pane `id` asked for came: for a new window there, or a new pane.
     pub(super) fn cwd_came(&mut self, id: PaneId, cwd: Option<PathBuf>) {
         let cwd = cwd.filter(|d| d.is_dir());
-        match self.panes.get_mut(&id).and_then(|p| p.cwd_for.pop_front()).unwrap_or(CwdFor::NewWindow) {
+        match self.panes.all.get_mut(&id).and_then(|p| p.cwd_for.pop_front()).unwrap_or(CwdFor::NewWindow) {
             CwdFor::NewWindow => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd }),
             CwdFor::Split(placement) => {
                 let cwd = cwd.or_else(|| self.cwd());
@@ -144,7 +174,7 @@ impl View {
     /// keys when `focus`, and else a pane zoomed shows the others again. Not opened when there
     /// is no room or no connection: why, said on the window's line.
     pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, opening: Opening, focus: bool) -> Result<PaneId, String> {
-        let id = PaneId(self.next_pane);
+        let id = PaneId(self.panes.next);
         let small = if matches!(opening, Opening::Attach(_)) { lang::t().no_room_kept } else { lang::t().no_room };
         let tree = match self.layout_with(from, id, placement) {
             Ok(tree) => tree,
@@ -159,12 +189,12 @@ impl View {
                 return Err(words);
             }
         };
-        self.next_pane += 1;
+        self.panes.next += 1;
         *self.tree_mut() = tree;
-        self.panes.insert(id, Pane::new(conn, !self.shared.config.wrap));
+        self.panes.all.insert(id, Pane::new(conn, !self.shared.config.wrap));
         let size = self.grid_of(id);
         let overlaid = self.page.is_some();
-        let pane = self.panes.get_mut(&id).expect("inserted above");
+        let pane = self.panes.all.get_mut(&id).expect("inserted above");
         let request = match opening {
             Opening::New(cwd) => Request::New { name: None, size, cwd },
             Opening::Attach(name) => {
@@ -178,7 +208,7 @@ impl View {
         if focus {
             self.focus_pane(id);
         } else {
-            self.zoomed = false;
+            self.panes.zoomed = false;
             self.sync_list();
         }
         self.fit();
@@ -192,7 +222,7 @@ impl View {
         match self.pane_showing(&name) {
             Some(id) => self.focus_pane(id),
             None if self.refused_narrow() => {}
-            None => drop(self.open_pane(self.focus, Placement::Mode, Opening::Attach(name), true)),
+            None => drop(self.open_pane(self.panes.focus, Placement::Mode, Opening::Attach(name), true)),
         }
     }
 
@@ -206,8 +236,8 @@ impl View {
                 if focus {
                     self.focus_pane(id);
                 }
-                if self.zoomed {
-                    self.zoomed = false;
+                if self.panes.zoomed {
+                    self.panes.zoomed = false;
                     self.sync_list();
                     self.fit();
                     self.changed();
@@ -217,7 +247,7 @@ impl View {
             None if self.refused_narrow() => Err(lang::t().narrow.to_owned()),
             None => self.open_pane(from, Placement::Mode, Opening::Attach(name), focus).map(drop),
         };
-        if let Some(pane) = self.panes.get_mut(&from) {
+        if let Some(pane) = self.panes.all.get_mut(&from) {
             pane.send(Request::Shown { ticket, result });
         }
     }
@@ -227,7 +257,7 @@ impl View {
     /// sizing the panes) is called off. A pane zoomed shows the others again; while the window
     /// is narrow, `id` shows in its place. The daemon hears which pane has them.
     pub(super) fn focus_pane(&mut self, id: PaneId) {
-        if id == self.focus || !self.panes.contains_key(&id) {
+        if id == self.panes.focus || !self.panes.all.contains_key(&id) {
             return;
         }
         self.commit_preedit();
@@ -253,16 +283,16 @@ impl View {
         let refit = self.alone() || (self.resizing && self.settle.is_some());
         (self.resizing, self.settle) = (false, None);
         let focused = self.focused;
-        if let Some(left) = self.panes.get_mut(&self.focus) {
+        if let Some(left) = self.panes.all.get_mut(&self.panes.focus) {
             (left.pending_paste, left.hints, left.select) = (None, None, None);
             if focused {
                 left.tell_focus(false);
             }
         }
-        self.focus = id;
-        self.zoomed = false;
-        self.recent.retain(|p| *p != id);
-        self.recent.insert(0, id);
+        self.panes.focus = id;
+        self.panes.zoomed = false;
+        self.panes.recent.retain(|p| *p != id);
+        self.panes.recent.insert(0, id);
         let pane = self.pane_mut();
         pane.alerted = false;
         if focused {
@@ -277,7 +307,7 @@ impl View {
 
     /// The keys to the pane toward `side`, of those there the one that had them last.
     pub(super) fn focus_toward(&mut self, side: panes::Side) {
-        match self.tree_arranged().neighbour(self.focus, side, &self.recent) {
+        match self.tree_arranged().neighbour(self.panes.focus, side, &self.panes.recent) {
             Some(to) => self.focus_pane(to),
             // Left of the leftmost pane are the sessions, when they are shown.
             None if matches!(side, panes::Side::Left) && self.side_cols() > 0 => self.side_focus(),
@@ -290,27 +320,27 @@ impl View {
     /// pane shown alone shows the others again. Only the panes left are resized, once.
     /// `said` goes on the window's line. The last pane closes the window.
     pub(super) fn close_pane(&mut self, id: PaneId, said: Option<(String, Tone)>) {
-        if !self.panes.contains_key(&id) {
+        if !self.panes.all.contains_key(&id) {
             return;
         }
-        if self.panes.len() == 1 {
+        if self.panes.all.len() == 1 {
             return self.close();
         }
-        if id == self.focus {
+        if id == self.panes.focus {
             self.commit_preedit();
         }
-        let order = self.tree.panes();
-        let mut pane = self.panes.remove(&id).expect("held above");
+        let order = self.panes.tree.panes();
+        let mut pane = self.panes.all.remove(&id).expect("held above");
         pane.send(Request::Detach);
         pane.conn.close();
         self.tree_mut().close(id);
-        self.recent.retain(|p| *p != id);
-        if id == self.focus {
-            let to = self.recent.iter().chain(&order).copied().find(|p| self.panes.contains_key(p)).expect("another pane");
+        self.panes.recent.retain(|p| *p != id);
+        if id == self.panes.focus {
+            let to = self.panes.recent.iter().chain(&order).copied().find(|p| self.panes.all.contains_key(p)).expect("another pane");
             self.move_focus(to);
         }
-        if self.panes.len() == 1 {
-            (self.zoomed, self.resizing, self.settle) = (false, false, None);
+        if self.panes.all.len() == 1 {
+            (self.panes.zoomed, self.resizing, self.settle) = (false, false, None);
         }
         self.pointer.pane_closed(id);
         self.touch.pane_closed(id);
@@ -327,7 +357,7 @@ impl View {
 
     /// `close-pane`: the focused pane closed, and how to end its session said.
     pub(super) fn close_focused(&mut self) {
-        self.close_said(self.focus);
+        self.close_said(self.panes.focus);
     }
 
     /// Pane `id` closed, and how to end its session said.
@@ -345,7 +375,7 @@ impl View {
         }
         let args = self.open_args(&name);
         self.shared.out.push(Effect::NewWindow { args, cwd: None });
-        self.close_pane(self.focus, None);
+        self.close_pane(self.panes.focus, None);
     }
 
     /// The layout changed by `change` (given the focused pane, the room and the master's share),
@@ -354,10 +384,10 @@ impl View {
         if self.refused_narrow() {
             return;
         }
-        let (focus, room, master) = (self.focus, self.room(), self.shared.config.master);
+        let (focus, room, master) = (self.panes.focus, self.room(), self.shared.config.master);
         match change(self.tree_mut(), focus, room, master) {
             Ok(()) => {
-                self.zoomed = false;
+                self.panes.zoomed = false;
                 self.resized();
                 self.changed();
             }
@@ -370,7 +400,7 @@ impl View {
     /// The list marks the sessions the panes show, the focused pane's strongest, and those that
     /// want looking at.
     pub(super) fn sync_list(&mut self) {
-        let others: Vec<&Pane> = self.tree.panes().iter().filter(|p| **p != self.focus).filter_map(|p| self.panes.get(p)).collect();
+        let others: Vec<&Pane> = self.panes.tree.panes().iter().filter(|p| **p != self.panes.focus).filter_map(|p| self.panes.all.get(p)).collect();
         self.sidebar.list.shown = others.iter().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
         self.sidebar.list.alerted = others.iter().filter(|p| p.alerted).map(|p| p.name.clone()).collect();
         let name = self.pane().name.clone();
@@ -386,8 +416,8 @@ impl View {
     /// looked at, else a badge on the pane when another has the keys.
     pub(super) fn notify(&mut self, id: PaneId, title: String, body: String) {
         if self.focused {
-            if id != self.focus
-                && let Some(pane) = self.panes.get_mut(&id)
+            if id != self.panes.focus
+                && let Some(pane) = self.panes.all.get_mut(&id)
             {
                 pane.alerted = true;
                 self.sync_list();
@@ -395,14 +425,14 @@ impl View {
             }
             return;
         }
-        let title = if title.is_empty() { self.panes.get(&id).map(|p| p.name.clone()).unwrap_or_default() } else { title };
+        let title = if title.is_empty() { self.panes.all.get(&id).map(|p| p.name.clone()).unwrap_or_default() } else { title };
         self.shared.out.push(Effect::Notify { title, body });
     }
 
     /// Pane `id`'s session cleared away: with others, the pane closes; alone, it shows the
     /// session used last.
     pub(super) fn cleared(&mut self, id: PaneId) {
-        if self.panes.len() > 1 {
+        if self.panes.all.len() > 1 {
             return self.close_pane(id, None);
         }
         let name = self.pane().name.clone();
@@ -419,7 +449,7 @@ impl View {
     pub(super) fn sessions_went(&mut self, sessions: &[proto::SessionInfo]) {
         let gone: Vec<u64> = self.sidebar.list.sessions.iter().map(|s| s.id).filter(|id| !sessions.iter().any(|s| s.id == *id)).collect();
         let away: Vec<PaneId> =
-            self.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
+            self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
         self.ending.retain(|id| !gone.contains(id));
         // Its place in the list as it comes: after those before it that stay.
         let was = |name: &str| {
@@ -427,15 +457,15 @@ impl View {
             let stay = self.sidebar.list.sessions[..at].iter().filter(|s| !gone.contains(&s.id)).count();
             Some((name.to_owned(), stay))
         };
-        let went: Vec<(String, usize)> = away.iter().filter_map(|p| was(&self.panes.get(p)?.name)).collect();
+        let went: Vec<(String, usize)> = away.iter().filter_map(|p| was(&self.panes.all.get(p)?.name)).collect();
         let mut kept = std::mem::take(&mut self.went);
         kept.retain(|(name, _)| self.shows(name) && !went.iter().any(|(again, _)| again == name));
         kept.extend(went);
         self.went = kept;
         self.sidebar.list.set_sessions(sessions.to_vec());
         for id in away {
-            let alone = self.panes.len() == 1;
-            let Some(pane) = self.panes.get_mut(&id) else { continue };
+            let alone = self.panes.all.len() == 1;
+            let Some(pane) = self.panes.all.get_mut(&id) else { continue };
             if alone && pane.ended.is_none() {
                 pane.gone = true;
             } else {
@@ -491,7 +521,7 @@ impl View {
     /// is chosen as `pick` chooses it.
     pub(super) fn restore(&mut self, saved: proto::Layout) {
         let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
-        let (first, mut next) = (self.focus, self.next_pane);
+        let (first, mut next) = (self.panes.focus, self.panes.next);
         let mut kept: Vec<(PaneId, String)> = Vec::new();
         let restored = panes::Layout::from_proto(&saved, |name| {
             there.iter().any(|n| n == name).then(|| {
@@ -506,29 +536,29 @@ impl View {
             })
         });
         let Some(restored) = restored else { return self.go_recent(None) };
-        self.next_pane = next;
+        self.panes.next = next;
         *self.tree_mut() = restored.layout;
         let env = self.env_told.then(|| self.session_env());
         for (id, _) in &kept[1..] {
             match self.conns.open(ConnKind::Pane, env.clone(), &mut self.shared.out) {
-                Ok(conn) => drop(self.panes.insert(*id, Pane::new(conn, !self.shared.config.wrap))),
+                Ok(conn) => drop(self.panes.all.insert(*id, Pane::new(conn, !self.shared.config.wrap))),
                 Err(err) => {
                     self.failed(err.to_string());
                     self.tree_mut().close(*id);
                 }
             }
         }
-        self.focus = if self.panes.contains_key(&restored.focus) { restored.focus } else { first };
-        self.zoomed = restored.zoom && self.focus == restored.focus;
-        self.recent = vec![self.focus];
+        self.panes.focus = if self.panes.all.contains_key(&restored.focus) { restored.focus } else { first };
+        self.panes.zoomed = restored.zoom && self.panes.focus == restored.focus;
+        self.panes.recent = vec![self.panes.focus];
         let overlaid = self.page.is_some();
         for (id, name) in kept {
-            if !self.panes.contains_key(&id) {
+            if !self.panes.all.contains_key(&id) {
                 continue;
             }
             let size = self.grid_of(id);
-            let (window_focused, focused) = (self.focused, id == self.focus);
-            let pane = self.panes.get_mut(&id).expect("held above");
+            let (window_focused, focused) = (self.focused, id == self.panes.focus);
+            let pane = self.panes.all.get_mut(&id).expect("held above");
             pane.name.clone_from(&name);
             pane.send(Request::Attach { name, size });
             pane.attached_prefs(&self.shared, overlaid);
@@ -555,17 +585,17 @@ impl View {
     /// What `subline-terminal` is given to show this window again: its panes, the session of one
     /// as `attach` does when the layout's mode is the settings' own, or the picker.
     pub fn reopen_args(&self) -> Vec<String> {
-        let order = self.tree.panes();
+        let order = self.panes.tree.panes();
         match order.as_slice() {
-            [one] if self.panes[one].name.is_empty() => vec!["pick".to_owned()],
-            [one] if self.tree.mode() == self.shared.config.layout => self.open_args(&self.panes[one].name),
+            [one] if self.panes.all[one].name.is_empty() => vec!["pick".to_owned()],
+            [one] if self.panes.tree.mode() == self.shared.config.layout => self.open_args(&self.panes.all[one].name),
             _ => panes::write_args(&self.handed_on()),
         }
     }
 
     /// The first time a window is split: which keys are the panes' now, once.
     fn first_split_hint(&mut self) {
-        if self.panes.len() != 2 || hint_seen(&self.state_file) {
+        if self.panes.all.len() != 2 || hint_seen(&self.state_file) {
             return;
         }
         use bindings::Action;

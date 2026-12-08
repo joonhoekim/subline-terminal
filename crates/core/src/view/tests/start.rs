@@ -49,7 +49,7 @@ fn recent(there: Vec<proto::SessionInfo>, batch: Vec<proto::Layout>) -> Rig {
 }
 
 fn names_of(rig: &Rig) -> Vec<String> {
-    rig.view.tree.panes().iter().map(|p| rig.view.panes[p].name.clone()).collect()
+    rig.view.panes.tree.panes().iter().map(|p| rig.view.panes.all[p].name.clone()).collect()
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn a_window_opened_as_recent_takes_back_the_layout_kept_last() {
     split_by_key(&mut rig, "b");
     split_by_key(&mut rig, "c");
     rig.view.rearrange(|tree, _, room, master| tree.set_mode(panes::Mode::Bsp, room, master));
-    let focus = rig.view.tree.panes().iter().position(|p| *p == rig.view.focus);
+    let focus = rig.view.panes.tree.panes().iter().position(|p| *p == rig.view.panes.focus);
     let args = rig.view.reopen_args();
     rig.requests();
     rig.view.close();
@@ -67,8 +67,8 @@ fn a_window_opened_as_recent_takes_back_the_layout_kept_last() {
 
     let mut back = recent(["a", "b", "c"].map(info).to_vec(), batch);
     assert_eq!(names_of(&back), ["a", "b", "c"]);
-    assert_eq!(back.view.tree.mode(), panes::Mode::Bsp);
-    assert_eq!(back.view.tree.panes().iter().position(|p| *p == back.view.focus), focus);
+    assert_eq!(back.view.panes.tree.mode(), panes::Mode::Bsp);
+    assert_eq!(back.view.panes.tree.panes().iter().position(|p| *p == back.view.panes.focus), focus);
     assert_eq!(back.view.reopen_args(), args, "the same tree and shares");
     let attached: Vec<String> = (1..4).filter_map(|i| attach_asked(&back.requests_on(i))).collect();
     assert_eq!(attached, ["a", "b", "c"], "each on its own connection");

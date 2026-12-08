@@ -137,14 +137,14 @@ pub(crate) struct State {
 impl View {
     /// The view's state for the window tests; the window fills in the textures it holds.
     pub(crate) fn probe_state(&self) -> State {
-        let grid = self.grid_of(self.focus);
+        let grid = self.grid_of(self.panes.focus);
         let full = self.full_grid();
         let pane = self.pane();
         let a = self.arrangement();
-        let place = self.place_in(&a, self.focus);
+        let place = self.place_in(&a, self.panes.focus);
         let scale = self.shared.scale;
         let arranged = &a.tiles;
-        let order = self.tree.panes();
+        let order = self.panes.tree.panes();
         let screen = pane.screen.as_ref();
         let places = screen.map(crate::picture::places).unwrap_or_default();
         State {
@@ -160,16 +160,16 @@ impl View {
                 .iter()
                 .filter_map(|id| arranged.tile(*id).map(|tile| (id, tile)))
                 .map(|(id, tile)| {
-                    let pane = &self.panes[id];
+                    let pane = &self.panes.all[id];
                     let (name, rect) = (pane.name.clone(), logical(tile.rect, scale));
                     Pane { name, rect, cols: tile.cols, rows: tile.rows, offset: pane.offset, scroll_px: pane.scroller.px }
                 })
                 .collect(),
-            focus: order.iter().position(|id| *id == self.focus).unwrap_or_default(),
+            focus: order.iter().position(|id| *id == self.panes.focus).unwrap_or_default(),
             alone: self.alone(),
             layout: Layout {
-                mode: self.tree.mode().name(),
-                tree: tree(self.tree.root(), &order),
+                mode: self.panes.tree.mode().name(),
+                tree: tree(self.panes.tree.root(), &order),
                 borders: arranged.borders.iter().map(|b| (b.node.clone(), b.after, logical(b.line, scale))).collect(),
             },
             side_origin: (self.side_origin().0 / scale as f32, self.side_origin().1 / scale as f32),
@@ -189,7 +189,7 @@ impl View {
             zoom: pane.magnified,
             pan: pane.pan,
             sharp: pane.sharp,
-            badge: self.badge(&a, self.focus).map(|b| logical(b.rect, scale)),
+            badge: self.badge(&a, self.panes.focus).map(|b| logical(b.rect, scale)),
             close: self.topbar().and_then(|t| t.buttons.into_iter().find(|(b, _)| *b == super::TopButton::Close)).map(|(_, l)| logical(l.rect, scale)),
             topbar: self.topbar().map(|t| {
                 let words = t.words.iter().skip(1).map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
@@ -212,7 +212,7 @@ impl View {
                 (c.query.clone(), rows.iter().map(|(_, l)| l[1].text.clone()).collect(), c.selected, at)
             }),
             commands: pane.command_history.as_ref().map(|h| {
-                let rows = self.history_rows(&a, self.focus).unwrap_or_default();
+                let rows = self.history_rows(&a, self.panes.focus).unwrap_or_default();
                 let mut rows: Vec<_> = rows
                     .iter()
                     .map(|r| (format!("{} {} {}", r.labels[0].text, r.labels[1].text.trim_end(), r.labels[2].text), logical(r.labels[0].rect, scale)))

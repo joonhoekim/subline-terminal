@@ -55,6 +55,7 @@ use geometry::Arrangement;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use sidebar::Sidebar;
+use split::PaneSet;
 use split::{Placement, Told};
 use topbar::TopButton;
 use touch::Touch;
@@ -169,15 +170,7 @@ pub struct View {
     conns: Conns,
     /// The window's own connection: the list, and what is done to sessions not shown.
     window: Conn,
-    /// The sessions shown, how they share the terminal area, and the one that has the keys.
-    panes: HashMap<PaneId, Pane>,
-    tree: panes::Layout<PaneId>,
-    focus: PaneId,
-    /// The panes by when they last had the keys, the latest first.
-    recent: Vec<PaneId>,
-    /// The focused pane alone over the terminal area (`zoom-pane`): kept from a layout restored,
-    /// and handed on with it.
-    zoomed: bool,
+    panes: PaneSet,
     /// The keys size and place the panes (`resize-panes`), on the focused pane's line.
     resizing: bool,
     /// The hold after which the panes' sessions are told the sizes the keys gave them.
@@ -185,8 +178,6 @@ pub struct View {
     /// The key that ended `resize-panes`: the program, which did not hear it pressed, does not
     /// hear it let go.
     ended_by: Option<Keysym>,
-    /// The number the next pane takes.
-    next_pane: u32,
     start: Option<Start>,
     /// The panes to show again once the sessions are known (`Start::Restore`).
     restoring: Option<proto::Layout>,
@@ -286,15 +277,10 @@ impl View {
             shared,
             conns,
             window,
-            panes: HashMap::from([(focus, pane)]),
-            tree: panes::Layout::new(mode, focus),
-            focus,
-            recent: vec![focus],
-            zoomed: false,
+            panes: PaneSet::new(focus, pane, mode),
             resizing: false,
             settle: None,
             ended_by: None,
-            next_pane: focus.0 + 1,
             start: Some(start),
             restoring: None,
             told: None,
@@ -380,7 +366,7 @@ impl View {
 
     /// The window closes with the others, whose layouts are kept together (`keep_layouts`).
     fn leave(&mut self) {
-        for pane in self.panes.values_mut() {
+        for pane in self.panes.all.values_mut() {
             pane.send(Request::Detach);
         }
         self.exit();
@@ -389,12 +375,12 @@ impl View {
     /// The layout the window hands on as it closes: none for a single pane, which opens again
     /// as the settings' `start` says.
     pub(crate) fn kept_layout(&self) -> Option<proto::Layout> {
-        (self.panes.len() > 1).then(|| self.handed_on())
+        (self.panes.all.len() > 1).then(|| self.handed_on())
     }
 
     /// The panes as they are handed on, each by its session's name.
     fn handed_on(&self) -> proto::Layout {
-        self.tree.to_proto(self.focus, self.zoomed, |p| self.panes[&p].name.clone())
+        self.panes.tree.to_proto(self.panes.focus, self.panes.zoomed, |p| self.panes.all[&p].name.clone())
     }
 
     /// The windows close together (the app quits): every window's layout, of a single pane too,
@@ -422,9 +408,9 @@ impl View {
     /// Moves what moves by itself (the scrollers sliding on, the page settling) on to `now`;
     /// true when a frame is wanted.
     pub fn animate(&mut self, now: std::time::Instant) -> bool {
-        for id in self.tree.panes() {
+        for id in self.panes.tree.panes() {
             let place = self.place_of(id);
-            if let Some(pane) = self.panes.get_mut(&id) {
+            if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.animate(&mut self.shared, &place, now);
             }
         }
@@ -438,9 +424,9 @@ impl View {
         self.reload();
         self.ask_browse();
         self.told_lapsed();
-        for id in self.tree.panes() {
+        for id in self.panes.tree.panes() {
             let place = self.place_of(id);
-            if let Some(pane) = self.panes.get_mut(&id) {
+            if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.tick(&mut self.shared, &place);
             }
         }
@@ -516,26 +502,26 @@ fn took(ms: u64) -> String {
 impl View {
     /// The pane that has the keys.
     fn pane(&self) -> &Pane {
-        &self.panes[&self.focus]
+        self.panes.focused()
     }
 
     fn pane_mut(&mut self) -> &mut Pane {
-        self.panes.get_mut(&self.focus).expect("the focused pane is the window's")
+        self.panes.focused_mut()
     }
 
     /// The pane that has the keys, and what it is handed of the window's.
     fn parts(&mut self) -> (&mut Pane, &mut Shared) {
-        (self.panes.get_mut(&self.focus).expect("the focused pane is the window's"), &mut self.shared)
+        (self.panes.focused_mut(), &mut self.shared)
     }
 
     /// The pane a connection is of.
     fn pane_of(&self, conn: ConnId) -> Option<PaneId> {
-        self.panes.iter().find(|(_, p)| p.conn.is(conn)).map(|(id, _)| *id)
+        self.panes.all.iter().find(|(_, p)| p.conn.is(conn)).map(|(id, _)| *id)
     }
 
     /// Whether this window shows session `name`.
     fn shows(&self, name: &str) -> bool {
-        self.panes.values().any(|p| p.name == name)
+        self.panes.all.values().any(|p| p.name == name)
     }
 
     /// The environment sessions started from this window take: its own when it was given one,
@@ -547,7 +533,7 @@ impl View {
     pub(crate) fn fit(&mut self) {
         let overlaid = self.page.is_some();
         if let Some(start) = self.start.take() {
-            let size = self.grid_of(self.focus);
+            let size = self.grid_of(self.panes.focus);
             self.window.send(&Request::Subscribe);
             let cwd = self.cwd();
             let request = match start {
@@ -582,7 +568,7 @@ impl View {
         } else if !overlaid {
             for (id, tile) in self.arranged().tiles {
                 let size = self.grid_in(&tile);
-                let Some(pane) = self.panes.get_mut(&id).filter(|p| p.sent != Some(size)) else { continue };
+                let Some(pane) = self.panes.all.get_mut(&id).filter(|p| p.sent != Some(size)) else { continue };
                 pane.send(Request::Resize(size));
                 pane.sent = Some(size);
             }
@@ -591,12 +577,12 @@ impl View {
 
     /// The session shown as the list has it.
     fn shown_info(&self) -> Option<&proto::SessionInfo> {
-        self.info_of(self.focus)
+        self.info_of(self.panes.focus)
     }
 
     /// Pane `id`'s session as the list has it.
     fn info_of(&self, id: PaneId) -> Option<&proto::SessionInfo> {
-        let name = &self.panes[&id].name;
+        let name = &self.panes.all[&id].name;
         self.sidebar.list.sessions.iter().find(|s| s.name == *name)
     }
 

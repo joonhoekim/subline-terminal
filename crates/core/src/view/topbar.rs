@@ -97,8 +97,8 @@ impl View {
         };
         let ended = pane.ended.or(info.and_then(|i| i.ended)).map(lang::t().ended_bar);
         let alone = self.alone().then(|| {
-            let order = self.tree.panes();
-            (lang::t().alone_mark)(order.iter().position(|p| *p == self.focus).unwrap_or_default() + 1, order.len())
+            let order = self.panes.tree.panes();
+            (lang::t().alone_mark)(order.iter().position(|p| *p == self.panes.focus).unwrap_or_default() + 1, order.len())
         });
         let marks = if self.side_cols() == 0 {
             let others = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name));

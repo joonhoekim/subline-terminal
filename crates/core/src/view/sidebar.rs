@@ -195,7 +195,7 @@ impl View {
     /// The session looked at, asked for again.
     pub(super) fn ask_browse(&mut self) {
         if let Some((name, _)) = &self.sidebar.browse {
-            let (name, rows) = (name.clone(), self.grid_of(self.focus).rows);
+            let (name, rows) = (name.clone(), self.grid_of(self.panes.focus).rows);
             self.window.send(&Request::Peek { name, offset: 0, rows });
         }
     }
@@ -314,12 +314,12 @@ impl View {
 
     /// The focused pane's session, ended, cleared away: the pane closes, or alone shows another.
     pub(super) fn dismiss(&mut self) {
-        self.dismiss_pane(self.focus);
+        self.dismiss_pane(self.panes.focus);
     }
 
     /// Pane `id`'s ended session cleared away.
     pub(super) fn dismiss_pane(&mut self, id: PaneId) {
-        let Some(name) = self.panes.get(&id).map(|p| p.name.clone()) else { return };
+        let Some(name) = self.panes.all.get(&id).map(|p| p.name.clone()) else { return };
         self.kill(name);
         self.cleared(id);
     }

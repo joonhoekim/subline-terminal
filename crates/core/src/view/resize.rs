@@ -15,24 +15,24 @@ impl View {
     /// Whether the terminal area is narrower or shorter than the least the panes take: only the
     /// focused one shows.
     pub(super) fn narrow(&self) -> bool {
-        self.panes.len() > 1 && !self.tree.fits(self.room())
+        self.panes.all.len() > 1 && !self.panes.tree.fits(self.room())
     }
 
     /// Whether the focused pane shows alone over the terminal area: zoomed, or the window too
     /// narrow for the others.
     pub(super) fn alone(&self) -> bool {
-        self.panes.len() > 1 && (self.zoomed || self.narrow())
+        self.panes.all.len() > 1 && (self.panes.zoomed || self.narrow())
     }
 
     /// The panes as the tree has them, in room enough for each: where they lie to one another,
     /// also while one shows alone.
     pub(super) fn tree_arranged(&self) -> panes::Arranged<PaneId> {
-        self.tree.arrange(self.tree.least_room(self.room()))
+        self.panes.tree.arrange(self.panes.tree.least_room(self.room()))
     }
 
     /// The panes shown, in front order.
     pub(super) fn shown(&self) -> Vec<PaneId> {
-        if self.alone() { vec![self.focus] } else { self.tree.panes() }
+        if self.alone() { vec![self.panes.focus] } else { self.panes.tree.panes() }
     }
 
     /// Whether the window is too narrow to change the panes: then the window's line says so.
@@ -47,17 +47,17 @@ impl View {
     /// `zoom-pane`: the focused pane alone, or every pane again; not while the window is narrow.
     pub(super) fn toggle_zoom(&mut self) {
         if !self.refused_narrow() {
-            self.set_zoom(!self.zoomed);
+            self.set_zoom(!self.panes.zoomed);
         }
     }
 
     /// The focused pane alone or not: only the panes whose grids change are resized, so those
     /// hidden keep theirs.
     pub(super) fn set_zoom(&mut self, on: bool) {
-        if self.zoomed == on {
+        if self.panes.zoomed == on {
             return;
         }
-        self.zoomed = on;
+        self.panes.zoomed = on;
         self.drop_layout_grab();
         if on {
             // The fit below tells the sizes the keys gave, with the zoom's.
@@ -103,7 +103,7 @@ impl View {
         if event.keysym.is_modifier_key() {
             return;
         }
-        if self.panes.len() < 2 || self.refused_narrow() {
+        if self.panes.all.len() < 2 || self.refused_narrow() {
             return self.stop_resizing();
         }
         let m = self.modifiers;
@@ -136,7 +136,7 @@ impl View {
             Side::Left | Side::Right => (Side::Right, Side::Left, room.cell.0, STEP.0),
             Side::Top | Side::Bottom => (Side::Bottom, Side::Top, room.cell.1, STEP.1),
         };
-        let border = self.tree.border_beside(self.focus, far, room).or_else(|| self.tree.border_beside(self.focus, near, room));
+        let border = self.panes.tree.border_beside(self.panes.focus, far, room).or_else(|| self.panes.tree.border_beside(self.panes.focus, near, room));
         let Some((node, after, at)) = border else { return };
         let toward = if matches!(side, Side::Left | Side::Top) { -1.0 } else { 1.0 };
         if self.tree_mut().move_border(&node, after, at + toward * times * step * unit, room) {
@@ -151,7 +151,7 @@ impl View {
         if self.refused_narrow() {
             return;
         }
-        if let Some(other) = self.tree_arranged().neighbour(self.focus, side, &self.recent) {
+        if let Some(other) = self.tree_arranged().neighbour(self.panes.focus, side, &self.panes.recent) {
             self.rearrange(|tree, focus, _, _| tree.swap(focus, other));
         }
     }

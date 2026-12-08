@@ -31,7 +31,7 @@ pub(super) fn close_button(header: Rect) -> Rect {
 impl View {
     /// Whether the panes are there to be pressed on: more than one, nothing over them.
     fn panes_pressable(&self) -> bool {
-        self.panes.len() > 1 && self.page.is_none()
+        self.panes.all.len() > 1 && self.page.is_none()
     }
 
     /// The point in buffer pixels.
@@ -78,11 +78,11 @@ impl View {
     /// sessions told them when it is let go. A border moved was not pressed for a double press.
     pub(super) fn border_drag_to(&mut self, at: (f64, f64)) {
         let Some(Grab::Border { node, after, offset }) = &self.pointer.grab else { return };
-        let Some(panes::Node::Split { dir, .. }) = self.tree.root().at(node) else { return };
+        let Some(panes::Node::Split { dir, .. }) = self.panes.tree.root().at(node) else { return };
         let (x, y) = self.buffer_point(at);
         let to = if *dir == panes::Dir::Row { x } else { y } - offset;
         let (node, after, room) = (node.clone(), *after, self.room());
-        if self.tree.move_border(&node, after, to, room) {
+        if self.panes.tree.move_border(&node, after, to, room) {
             self.pointer.border_pressed = None;
             self.changed();
         }
@@ -191,7 +191,7 @@ impl View {
             return None;
         }
         let band = by.of(EDGE_BAND, EDGE_BAND_FINGER) * self.shared.scale;
-        self.tree.drop_zone(pane, self.buffer_point(at), band as f32, self.room())
+        self.panes.tree.drop_zone(pane, self.buffer_point(at), band as f32, self.room())
     }
 
     /// The pane dragged let go: docked where it is over, its session, connection and the keys

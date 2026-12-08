@@ -73,7 +73,7 @@ impl View {
 
     /// The pane a finger keeps to: the one it went down on, else the focused one.
     fn finger_pane(&self, finger: &Finger) -> PaneId {
-        finger.pane.filter(|p| self.panes.contains_key(p)).unwrap_or(self.focus)
+        finger.pane.filter(|p| self.panes.all.contains_key(p)).unwrap_or(self.panes.focus)
     }
 
     fn pinch_moved(&mut self) {
@@ -86,7 +86,7 @@ impl View {
         let z = (p.magnified as f64 * distance / p.distance).clamp(1.0, MAX_MAGNIFIED as f64);
         // The point of the page under the fingers' middle when they began stays under it.
         let page = ((p.middle.0 * s - left - p.pan.0 as f64) / p.magnified as f64, (p.middle.1 * s - top - p.pan.1 as f64) / p.magnified as f64);
-        let Some(pane) = self.panes.get_mut(&p.pane) else { return };
+        let Some(pane) = self.panes.all.get_mut(&p.pane) else { return };
         pane.magnified = z as f32;
         pane.pan = ((middle.0 - page.0 * z) as f32, (middle.1 - page.1 * z) as f32);
         pane.clamp_pan(&place);
@@ -96,14 +96,14 @@ impl View {
     /// After a pinch of pane `id`: back to not magnified when nearly so, else the font at the magnified size for
     /// sharp glyphs.
     fn magnify_settled(&mut self, id: PaneId) {
-        if let Some(pane) = self.panes.get_mut(&id) {
+        if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.magnify_settled(&mut self.shared);
         }
     }
 
     /// Pane `id`'s view back to not magnified.
     fn unmagnify(&mut self, id: PaneId) {
-        if let Some(pane) = self.panes.get_mut(&id) {
+        if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.magnified = 1.0;
         }
         self.magnify_settled(id);
@@ -115,7 +115,7 @@ impl View {
         if let Some(f) = &self.touch.finger {
             if self.touch.pinch.is_none() && self.page.is_none() && !on_side {
                 let middle = ((f.last.0 + position.0) / 2.0, (f.last.1 + position.1) / 2.0);
-                let pane = f.pane.or_else(|| self.pane_under(middle)).unwrap_or(self.focus);
+                let pane = f.pane.or_else(|| self.pane_under(middle)).unwrap_or(self.panes.focus);
                 self.begin_pinch(pane, [f.id, id], [f.last, position]);
                 if matches!(self.pointer.grab, Some(Grab::Select(_))) {
                     self.pointer.grab = None;
@@ -235,17 +235,17 @@ impl View {
             return;
         }
         let on = self.finger_pane(&finger);
-        let (t, magnified) = (time as f64 / 1000.0, self.panes[&on].magnified != 1.0);
+        let (t, magnified) = (time as f64 / 1000.0, self.panes.all[&on].magnified != 1.0);
         if finger.selecting {
             // Let go: the menu, with the link when it was held on one and not moved.
-            let link = self.link_at(self.focus, finger.start).filter(|_| !finger.moved);
+            let link = self.link_at(self.panes.focus, finger.start).filter(|_| !finger.moved);
             self.selected();
             self.show_menu(if finger.moved { finger.last } else { finger.start }, link);
         } else if finger.moved && (self.page.is_some() || self.side_cell(finger.start).is_some()) {
             self.changed();
         } else if finger.moved && magnified {
             let now = std::time::Instant::now();
-            let pane = self.panes.get_mut(&on).expect("held above");
+            let pane = self.panes.all.get_mut(&on).expect("held above");
             pane.panner.iter_mut().for_each(|p| p.release(t, now));
             if finger.into_history {
                 // The slide goes on in the history, the page held at its edge.
@@ -260,10 +260,10 @@ impl View {
             pane.hscroll.release(t, now);
             self.changed();
         } else if finger.moved && finger.sideways == Some(true) {
-            self.panes.get_mut(&on).expect("held above").hscroll.release(t, std::time::Instant::now());
+            self.panes.all.get_mut(&on).expect("held above").hscroll.release(t, std::time::Instant::now());
             self.changed();
         } else if finger.moved {
-            self.panes.get_mut(&on).expect("held above").scroller.release(t, std::time::Instant::now());
+            self.panes.all.get_mut(&on).expect("held above").scroller.release(t, std::time::Instant::now());
             self.changed();
         } else {
             if self.pane_mut().selection.take().is_some() {
@@ -282,14 +282,14 @@ impl View {
                 return self.tap(finger.start);
             }
             // A tap on another pane only gives it the keys.
-            if let Some(id) = self.pane_at(finger.start).filter(|id| *id != self.focus && free) {
+            if let Some(id) = self.pane_at(finger.start).filter(|id| *id != self.panes.focus && free) {
                 return self.focus_pane(id);
             }
             if free
                 && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
-                && self.report(self.focus, mouse::Button::Left, mouse::Event::Press, finger.start)
+                && self.report(self.panes.focus, mouse::Button::Left, mouse::Event::Press, finger.start)
             {
-                self.report(self.focus, mouse::Button::Left, mouse::Event::Release, finger.start);
+                self.report(self.panes.focus, mouse::Button::Left, mouse::Event::Release, finger.start);
                 return;
             }
             self.tap(finger.start);
@@ -355,24 +355,24 @@ impl View {
         let Some(f) = self.touch.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
-        if self.panes[&on].magnified != 1.0 {
+        if self.panes.all[&on].magnified != 1.0 {
             return self.pan_drag(on, (dx, dy), time);
         }
         let sideways = *f.sideways.get_or_insert_with(|| hmax > 0.0 && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
         let (s, t) = (self.shared.scale, time as f64 / 1000.0);
         if sideways {
             // Along the long lines, as the finger first went: following it, sliding on.
-            self.panes.get_mut(&on).expect("held above").hscroll.drag(-dx * s, hmax, t);
+            self.panes.all.get_mut(&on).expect("held above").hscroll.drag(-dx * s, hmax, t);
             self.changed();
             return;
         }
-        if self.panes[&on].screen.as_ref().is_some_and(|s| s.modes.alt_screen || s.modes.mouse) {
+        if self.panes.all[&on].screen.as_ref().is_some_and(|s| s.modes.alt_screen || s.modes.mouse) {
             self.scroll(on, -dy / (self.shared.fonts.cell_height as f64 / s), position);
             return;
         }
         // Pulling the page down shows what was above, as on paper.
         let place = self.place_of(on);
-        let (pane, shared) = (self.panes.get_mut(&on).expect("held above"), &mut self.shared);
+        let (pane, shared) = (self.panes.all.get_mut(&on).expect("held above"), &mut self.shared);
         pane.scroller.drag(dy * s, pane.max_scroll(shared), t);
         pane.follow_scroll(shared, &place);
         shared.changed();
@@ -384,7 +384,7 @@ impl View {
     fn pan_drag(&mut self, id: PaneId, (dx, dy): (f64, f64), time: u32) {
         let place = self.place_of(id);
         let (s, t, hmax) = (self.shared.scale, time as f64 / 1000.0, self.max_hscroll_of(id));
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let (range, shared) = (pane.pan_range(&place), &mut self.shared);
         let pan = [pane.pan.0 as f64, pane.pan.1 as f64];
         let history = pane.screen.as_ref().is_some_and(|s| !s.modes.alt_screen && !s.modes.mouse);
@@ -476,7 +476,7 @@ impl View {
             return;
         }
         let half = MAGNIFY_SPAN / 2.0;
-        let pane = self.pane_under(at).unwrap_or(self.focus);
+        let pane = self.pane_under(at).unwrap_or(self.panes.focus);
         self.begin_pinch(pane, [-1, -2], [(at.0 - half, at.1), (at.0 + half, at.1)]);
     }
 
@@ -492,7 +492,7 @@ impl View {
             _ => {}
         }
         self.touch.finger = None;
-        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
         pane.sharp = false;
         pane.panner.iter_mut().for_each(scroll::Scroller::reset);
         let (magnified, pan) = (pane.magnified, pane.pan);
@@ -517,15 +517,15 @@ impl View {
     /// A trackpad's double tap with two fingers: the magnified view under the pointer back to its
     /// size.
     pub fn smart_magnify(&mut self) {
-        let id = self.pane_under(self.pointer.at).unwrap_or(self.focus);
-        if self.panes[&id].magnified != 1.0 {
+        let id = self.pane_under(self.pointer.at).unwrap_or(self.panes.focus);
+        if self.panes.all[&id].magnified != 1.0 {
             self.unmagnify(id);
         }
     }
 
     /// Whether something moves by itself, wanting frames (`animate`) until it stops.
     pub fn moving(&self) -> bool {
-        self.panes.values().any(Pane::moving)
+        self.panes.all.values().any(Pane::moving)
     }
 }
 

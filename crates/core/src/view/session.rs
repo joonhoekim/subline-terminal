@@ -55,7 +55,7 @@ impl View {
                 self.changed();
             }
             Notice::Layouts(batch) => self.took(batch),
-            Notice::Error(err) => self.refused(err, self.focus),
+            Notice::Error(err) => self.refused(err, self.panes.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::Redrawn(done) => {
                 if let Some(picker) = &mut self.page {
@@ -81,26 +81,26 @@ impl View {
 
     /// What pane `id`'s connection is told of the session it shows.
     fn pane_notice(&mut self, id: PaneId, notice: Notice) {
-        if !self.panes.contains_key(&id) {
+        if !self.panes.all.contains_key(&id) {
             return;
         }
         match notice {
             Notice::Attached { name } => {
-                if id == self.focus {
+                if id == self.panes.focus {
                     if let Some(current) = self.page.as_mut().and_then(|p| p.current.as_mut()) {
                         current.clone_from(&name);
                     }
                     self.sidebar.list.side_follow();
                     self.sidebar.browse = None;
                 }
-                if let Some(pane) = self.panes.get_mut(&id) {
+                if let Some(pane) = self.panes.all.get_mut(&id) {
                     (pane.ended, pane.gone, pane.name) = (None, false, name);
                 }
                 self.sync_list();
                 self.set_title();
             }
             Notice::Title(title) => {
-                if let Some(pane) = self.panes.get_mut(&id) {
+                if let Some(pane) = self.panes.all.get_mut(&id) {
                     pane.title = title;
                 }
                 self.set_title();
@@ -108,7 +108,7 @@ impl View {
             // The session shown ended: its last screen stays under a bar until another is
             // chosen or it is cleared away.
             Notice::Exited { code } => {
-                let pane = self.panes.get_mut(&id).expect("held above");
+                let pane = self.panes.all.get_mut(&id).expect("held above");
                 pane.ended = Some(code);
                 if pane.gone {
                     return self.cleared(id);
@@ -116,7 +116,7 @@ impl View {
                 self.changed();
             }
             // A pane whose session never came (gone, or a name taken) closes, and says why.
-            Notice::Error(err) if self.panes.len() > 1 && self.panes[&id].screen.is_none() => self.close_pane(id, Some((err, Tone::Alarm))),
+            Notice::Error(err) if self.panes.all.len() > 1 && self.panes.all[&id].screen.is_none() => self.close_pane(id, Some((err, Tone::Alarm))),
             Notice::Error(err) => self.refused(err, id),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::Cwd(cwd) => self.cwd_came(id, cwd),
@@ -125,7 +125,7 @@ impl View {
             Notice::ShowBeside { name, focus, ticket } => self.show_beside(id, name, focus, ticket),
             notice => {
                 let place = self.place_of(id);
-                let (pane, shared) = (self.panes.get_mut(&id).expect("held above"), &mut self.shared);
+                let (pane, shared) = (self.panes.all.get_mut(&id).expect("held above"), &mut self.shared);
                 pane.notice(shared, &place, notice);
             }
         }
@@ -142,7 +142,7 @@ impl View {
             self.changed();
         } else {
             self.failed(err);
-            if self.panes.get(&of).is_some_and(|p| p.screen.is_none()) {
+            if self.panes.all.get(&of).is_some_and(|p| p.screen.is_none()) {
                 self.exit();
             }
         }
@@ -196,7 +196,7 @@ impl View {
     }
 
     pub(super) fn choose(&mut self, choice: picker::Choice) {
-        let size = self.grid_of(self.focus);
+        let size = self.grid_of(self.panes.focus);
         let cwd = self.cwd();
         let current = self.page.as_ref().and_then(|p| p.current.clone());
         match choice {
@@ -291,7 +291,7 @@ impl View {
         }
         // The others' ends, still to come, are of connections no longer held.
         self.window.close();
-        for pane in self.panes.values_mut() {
+        for pane in self.panes.all.values_mut() {
             pane.conn.close();
         }
         if proto::stamp(&self.exe.0) != self.exe.1 {
@@ -324,7 +324,7 @@ impl View {
     fn send_env(&mut self) {
         let env = self.session_env();
         self.env_told = true;
-        for pane in self.panes.values_mut() {
+        for pane in self.panes.all.values_mut() {
             pane.send(Request::Environment(env.clone()));
         }
     }
@@ -338,7 +338,7 @@ impl View {
     /// the window saying so on its line, until `RECONNECT_FOR` has gone; then the window closes.
     pub fn reconnect(&mut self) {
         self.window.close();
-        for pane in self.panes.values_mut() {
+        for pane in self.panes.all.values_mut() {
             pane.conn.close();
         }
         self.reconnecting = Some(Instant::now() + RECONNECT_FOR);
@@ -349,7 +349,7 @@ impl View {
     pub(super) fn reconnect_now(&mut self) {
         let Some(deadline) = self.reconnecting else { return };
         let env = self.env_told.then(|| self.session_env());
-        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        let ids: Vec<PaneId> = self.panes.all.keys().copied().collect();
         let (window, conns) = match self.conns.open_all(ids.len(), env.as_ref(), &mut self.shared.out) {
             Ok(opened) => opened,
             Err(_) if Instant::now() < deadline => return self.tell(lang::t().reconnecting.to_owned(), Tone::Look, RECONNECT_FOR),
@@ -372,9 +372,9 @@ impl View {
         let overlaid = self.page.is_some();
         for (id, conn) in ids.into_iter().zip(conns) {
             let size = self.grid_of(id);
-            let Some(pane) = self.panes.get_mut(&id) else { continue };
+            let Some(pane) = self.panes.all.get_mut(&id) else { continue };
             pane.connected(conn, size, &self.shared, overlaid);
-            if id == self.focus && !pane.name.is_empty() {
+            if id == self.panes.focus && !pane.name.is_empty() {
                 pane.send(Request::Focus(self.focused));
             }
         }
@@ -389,7 +389,7 @@ impl View {
     /// The window's colours to every pane's session.
     fn send_colors(&mut self) {
         let overlaid = self.page.is_some();
-        for pane in self.panes.values_mut() {
+        for pane in self.panes.all.values_mut() {
             pane.send_colors(&self.shared, overlaid);
         }
     }
@@ -474,7 +474,7 @@ impl View {
         self.shared.config = config;
         self.send_colors();
         if let Some(unwrap) = wrap {
-            for pane in self.panes.values_mut() {
+            for pane in self.panes.all.values_mut() {
                 pane.set_unwrap(&mut self.shared, unwrap);
             }
         }

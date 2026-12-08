@@ -264,13 +264,13 @@ impl Rig {
     /// A second pane at the right of the first, showing session `name`; the first keeps the keys.
     fn beside(&mut self, name: &str, rows: &[&str]) -> PaneId {
         let view = &mut self.view;
-        let id = PaneId(view.next_pane);
-        view.next_pane += 1;
+        let id = PaneId(view.panes.next);
+        view.panes.next += 1;
         let conn = view.conns.open(ConnKind::Pane, None, &mut view.shared.out).unwrap();
         let heard = conn.id();
-        view.panes.insert(id, Pane::new(conn, false));
-        let first = panes::Node::Pane(view.focus);
-        view.tree = panes::Layout::with_root(
+        view.panes.all.insert(id, Pane::new(conn, false));
+        let first = panes::Node::Pane(view.panes.focus);
+        view.panes.tree = panes::Layout::with_root(
             panes::Mode::MasterStack,
             panes::Node::Split { dir: panes::Dir::Row, children: vec![(0.5, first), (0.5, panes::Node::Pane(id))] },
         );
@@ -332,11 +332,11 @@ fn kept(requests: &[Request]) -> Vec<proto::Layout> {
 /// order, and the places of their connections.
 fn three_panes() -> (Rig, [PaneId; 3], [usize; 3]) {
     let mut rig = panes_rig(false);
-    let first = rig.view.focus;
+    let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
-    let second = rig.view.focus;
+    let second = rig.view.panes.focus;
     let three = split_by_key(&mut rig, "u");
-    let third = rig.view.focus;
+    let third = rig.view.panes.focus;
     rig.requests();
     rig.view.effects();
     (rig, [first, second, third], [1, two, three])

@@ -9,7 +9,7 @@ fn a_pane_zoomed_is_the_only_one_resized_and_unzoomed_the_sizes_come_back() {
     rig.requests();
     let before = [first, second, third].map(|id| rig.view.grid_of(id));
     with(&mut rig, ctrl_shift(), Keysym::Return);
-    assert!(rig.view.zoomed && rig.view.alone());
+    assert!(rig.view.panes.zoomed && rig.view.alone());
     assert_eq!(shown(&rig), [second]);
     let whole = tile_of(&rig, second);
     assert_eq!((whole.rect, whole.header), (rig.view.area(), None), "the whole area, no header");
@@ -32,12 +32,12 @@ fn a_pane_zoomed_is_the_only_one_resized_and_unzoomed_the_sizes_come_back() {
         left_press(&mut rig, on);
         left_release(&mut rig, on);
     }
-    assert!(rig.view.zoomed, "a header pressed twice");
+    assert!(rig.view.panes.zoomed, "a header pressed twice");
     assert_eq!(shown(&rig), [third]);
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
     with(&mut rig, ctrl_shift(), Keysym::bracketright);
-    assert_eq!(rig.view.focus, first, "the next pane");
-    assert!(!rig.view.zoomed, "the keys moving show every pane again");
+    assert_eq!(rig.view.panes.focus, first, "the next pane");
+    assert!(!rig.view.panes.zoomed, "the keys moving show every pane again");
     assert_eq!(shown(&rig), [first, second, third]);
     assert_eq!(sizes(&mut rig, conns[2]), [before[2]]);
 }
@@ -45,13 +45,13 @@ fn a_pane_zoomed_is_the_only_one_resized_and_unzoomed_the_sizes_come_back() {
 #[test]
 fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_alone() {
     let mut rig = panes_in(Rig::sided(Start::New(None)), false);
-    let first = rig.view.focus;
+    let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
-    let second = rig.view.focus;
+    let second = rig.view.panes.focus;
     rig.requests();
     let fonts = &rig.view.shared.fonts;
     let (cw, s) = (fonts.cell_width, rig.view.shared.scale);
-    let (least, _) = rig.view.tree.least((cw, fonts.cell_height), rig.view.pad());
+    let (least, _) = rig.view.panes.tree.least((cw, fonts.cell_height), rig.view.pad());
     let side = rig.view.shared.config.sidebar_width * cw;
     let logical = |px: f32| (px as f64 / s).round() as u32;
     assert!(rig.view.side_cols() > 0);
@@ -83,8 +83,8 @@ fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_al
         rig.view.perform(action);
         assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().narrow), "{action:?}");
     }
-    assert!(!rig.view.zoomed && !rig.view.resizing);
-    assert_eq!(rig.view.tree.panes(), [first, second]);
+    assert!(!rig.view.panes.zoomed && !rig.view.resizing);
+    assert_eq!(rig.view.panes.tree.panes(), [first, second]);
     assert!(rig.requests().is_empty(), "nothing asked, nothing resized");
 
     rig.view.set_size((800, 400));
@@ -98,13 +98,13 @@ fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_al
 fn move_pane_left_swaps_with_the_neighbour_and_does_nothing_without_one() {
     let (mut rig, [first, second, third], conns) = three_panes();
     rig.view.perform(bindings::Action::MovePaneLeft);
-    assert_eq!(rig.view.tree.panes(), [third, second, first], "the stack's lower with the master");
-    assert_eq!(rig.view.focus, third, "the keys go with it");
+    assert_eq!(rig.view.panes.tree.panes(), [third, second, first], "the stack's lower with the master");
+    assert_eq!(rig.view.panes.focus, third, "the keys go with it");
     assert!(resized(&mut rig, conns[0]) && resized(&mut rig, conns[2]));
     assert!(!resized(&mut rig, conns[1]), "the pane left where it was is not told");
     for action in [bindings::Action::MovePaneLeft, bindings::Action::MovePaneUp, bindings::Action::MovePaneDown] {
         rig.view.perform(action);
-        assert_eq!(rig.view.tree.panes(), [third, second, first], "none toward {action:?} of the master");
+        assert_eq!(rig.view.panes.tree.panes(), [third, second, first], "none toward {action:?} of the master");
     }
     assert!(rig.requests().is_empty());
 }
@@ -147,12 +147,12 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     with(&mut rig, Modifiers { shift: true, ..Modifiers::default() }, Keysym::Left);
     assert_eq!(cols(&rig)[0], c[0] + 4 - 16, "with Shift four times as far");
     with(&mut rig, Modifiers { ctrl: true, ..Modifiers::default() }, Keysym::Left);
-    assert_eq!(rig.view.tree.panes(), [second, first, third], "Ctrl and an arrow move the pane");
-    assert_eq!(rig.view.focus, second);
+    assert_eq!(rig.view.panes.tree.panes(), [second, first, third], "Ctrl and an arrow move the pane");
+    assert_eq!(rig.view.panes.focus, second);
     rig.key(&key('m'));
-    assert_eq!(rig.view.tree.panes(), [first, second, third], "m: the master with the stack's first");
+    assert_eq!(rig.view.panes.tree.panes(), [first, second, third], "m: the master with the stack's first");
     rig.key(&key('='));
-    let panes::Node::Split { children, .. } = rig.view.tree.root() else { panic!("a split") };
+    let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
     assert!((children[0].0 - rig.view.shared.config.master).abs() < 1e-4, "=: even again");
     assert!(rig.view.resizing);
     assert!(rig.requests().iter().all(|r| !matches!(r, Request::Resize(_))), "still waiting");
@@ -194,10 +194,10 @@ fn text_from_the_input_method_ends_resizing_or_selecting_and_is_dropped() {
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "nothing reaches the shell");
 
     start_resizing(&mut rig);
-    let panes = rig.view.tree.panes();
+    let panes = rig.view.panes.tree.panes();
     rig.view.input_method(String::new(), Some("ㅡ".into()));
     assert!(!rig.view.resizing && discards(&mut rig));
-    assert_eq!(rig.view.tree.panes(), panes, "not taken for m");
+    assert_eq!(rig.view.panes.tree.panes(), panes, "not taken for m");
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
 
     rig.view.input_method("가".into(), None);
@@ -221,8 +221,8 @@ fn closing_a_zoomed_pane_resizes_only_those_left_once() {
     rig.view.perform(bindings::Action::ZoomPane);
     rig.requests();
     rig.view.close_focused();
-    assert!(!rig.view.zoomed && !rig.view.alone(), "zoom ends");
-    assert_eq!(rig.view.tree.panes(), [second, third]);
+    assert!(!rig.view.panes.zoomed && !rig.view.alone(), "zoom ends");
+    assert_eq!(rig.view.panes.tree.panes(), [second, third]);
     assert_eq!(rig.requests_on(conns[0]), [Request::Detach], "the pane closing is not resized");
     assert_eq!(sizes(&mut rig, conns[1]), [rig.view.grid_of(second)]);
     assert_eq!(sizes(&mut rig, conns[2]), [rig.view.grid_of(third)]);
@@ -289,7 +289,7 @@ fn a_key_let_go_while_resizing_or_the_one_that_ended_it_is_not_sent() {
 fn a_window_too_short_for_the_stack_shows_the_focused_pane_alone() {
     let (mut rig, [_, _, third], _) = three_panes();
     let fonts = &rig.view.shared.fonts;
-    let (w, h) = rig.view.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad());
+    let (w, h) = rig.view.panes.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad());
     let s = rig.view.shared.scale;
     assert!(w < 1600.0, "wide enough");
     rig.view.set_size((800, (h as f64 / s).round() as u32 + 2));
