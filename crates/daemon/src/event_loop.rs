@@ -298,9 +298,11 @@ where
                             if event.writable
                                 && let Err(err) = self.pty_write(&mut state)
                             {
-                                // The program's side is closed: nobody is left to write to, and
-                                // its end is still to come.
-                                eprintln!("subline-terminald: writing the PTY: {err}");
+                                // Nobody is left to write to. When the program's side hung up,
+                                // its end is still to come and tells of it.
+                                if !hung_up(&err) {
+                                    eprintln!("subline-terminald: writing the PTY: {err}");
+                                }
                                 state.writing = None;
                                 state.write_list.clear();
                             }
@@ -424,5 +426,40 @@ impl<T> PeekableReceiver<T> {
                 res => res.ok(),
             }
         }
+    }
+}
+
+/// Whether a write to the PTY failed because the program's side is closed: the program ended
+/// or closed its terminal, which its exit tells of, so it is not an error to report.
+#[cfg(unix)]
+fn hung_up(err: &io::Error) -> bool {
+    err.raw_os_error() == Some(libc::EIO)
+}
+
+/// A ConPTY's pipe closed with its program: the same.
+#[cfg(windows)]
+fn hung_up(err: &io::Error) -> bool {
+    err.kind() == ErrorKind::BrokenPipe
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::{fs::File, io::Write, os::fd::FromRawFd};
+
+    use super::hung_up;
+
+    #[test]
+    fn a_write_to_a_pty_whose_program_closed_its_side_is_a_hang_up_and_another_failure_is_not() {
+        let (mut master, mut program) = (0, 0);
+        // Safety: openpty fills the two fds given, which the files below own from then on.
+        let opened = unsafe { libc::openpty(&mut master, &mut program, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        assert_eq!(opened, 0);
+        // Safety: the fds are open and owned by nothing else.
+        let (mut master, program) = unsafe { (File::from_raw_fd(master), File::from_raw_fd(program)) };
+        master.write_all(b"typed").expect("the program's side is open");
+        drop(program);
+        let err = master.write_all(b"typed").expect_err("nobody to write to");
+        assert!(hung_up(&err), "{err}");
+        assert!(!hung_up(&std::io::Error::from_raw_os_error(libc::EBADF)));
     }
 }

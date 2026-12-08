@@ -4,7 +4,7 @@
 /external/
 # one machine's notes and procedures (local/dev.md)
 /local/
-# an editor assistant's worktrees and settings
+# a tool's worktrees and settings on one machine
 .claude/
 # nix build's link to its output
 /result
