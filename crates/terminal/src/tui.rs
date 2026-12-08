@@ -267,6 +267,12 @@ impl<H: Copy + PartialEq> Canvas<H> {
     }
 }
 
+/// How far PageUp and PageDown go in a list that shows `room` of its items: a screen of them,
+/// the one at its edge kept in sight.
+pub fn page_of(room: usize) -> usize {
+    room.saturating_sub(1).max(1)
+}
+
 #[cfg(test)]
 #[test]
 fn a_lifted_hit_covers_its_cells_and_a_ribbon_keeps_its_shape() {

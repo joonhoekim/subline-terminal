@@ -327,7 +327,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | 찾기 | `find-older` | Enter | 앞의(더 오래된) 찾은 곳으로 |
 | 찾기 | `find-newer` | Shift+Enter | 뒤의 찾은 곳으로 |
 
-↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다.
+↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다. PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다.
 - 창이 좁으면(목록 + 40칸 미만, 나눈 창은 목록 + pane들이 가장 작을 때의 너비 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
 
 ### 그 밖의 키

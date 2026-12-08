@@ -267,12 +267,14 @@ pub struct Settings {
 struct Turned {
     first: Cell<usize>,
     most: Cell<usize>,
+    /// How many of its items were shown.
+    room: Cell<usize>,
     follows: bool,
 }
 
 impl Default for Turned {
     fn default() -> Self {
-        Self { first: Cell::new(0), most: Cell::new(0), follows: true }
+        Self { first: Cell::new(0), most: Cell::new(0), room: Cell::new(0), follows: true }
     }
 }
 
@@ -923,8 +925,8 @@ impl Settings {
         match event.keysym {
             Keysym::Up | Keysym::Left => g.selected = g.selected.min(last).saturating_sub(1),
             Keysym::Down | Keysym::Right => g.selected = (g.selected + 1).min(last),
-            Keysym::Page_Up => g.selected = g.selected.min(last).saturating_sub(5),
-            Keysym::Page_Down => g.selected = (g.selected + 5).min(last),
+            Keysym::Page_Up => g.selected = g.selected.min(last).saturating_sub(crate::tui::page_of(g.turned.room.get())),
+            Keysym::Page_Down => g.selected = (g.selected + crate::tui::page_of(g.turned.room.get())).min(last),
             Keysym::Return | Keysym::KP_Enter => return self.pick(),
             Keysym::Escape if !g.query.is_empty() => {
                 g.query.clear();
@@ -1078,8 +1080,8 @@ impl Settings {
             Keysym::Tab | Keysym::ISO_Left_Tab if !m.ctrl && !m.alt => self.group_step(if m.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }),
             Keysym::Up => self.selected = self.selected.saturating_sub(1),
             Keysym::Down => self.selected = (self.selected + 1).min(last),
-            Keysym::Page_Up => self.selected = self.selected.saturating_sub(10),
-            Keysym::Page_Down => self.selected = (self.selected + 10).min(last),
+            Keysym::Page_Up => self.selected = self.selected.saturating_sub(crate::tui::page_of(self.turned.room.get())),
+            Keysym::Page_Down => self.selected = (self.selected + crate::tui::page_of(self.turned.room.get())).min(last),
             Keysym::Left => return self.nudge(-1),
             Keysym::Right => return self.nudge(1),
             Keysym::Return | Keysym::KP_Enter => return self.edit(),
@@ -1303,6 +1305,7 @@ impl Settings {
         }
         self.turned.first.set(first);
         self.turned.most.set(most);
+        self.turned.room.set(lines.iter().skip(first).take(room).filter(|(k, _)| k.is_some()).count());
         for (n, &(k, heading)) in lines.iter().enumerate().skip(first).take(room) {
             let r = top + n - first;
             let Some(k) = k else {
@@ -1643,6 +1646,7 @@ impl Settings {
             }
             r += height(k);
         }
+        g.turned.room.set(last - first);
         more_marks(c, (top, bottom), right, first, found.len().saturating_sub(last));
         scrollbar(c, right - 1, (top, bottom), (first, last - first, found.len()));
         if found.is_empty() {
@@ -2030,6 +2034,39 @@ mod tests {
         assert_eq!(schemes::load("by-hand").unwrap().cursor, "#123456");
         assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"by-hand\""));
         std::fs::remove_file(schemes::dir().join("by-hand.toml")).unwrap();
+    }
+
+    #[test]
+    fn page_keys_go_a_screen_of_the_settings_and_of_the_themes() {
+        let (mut s, _) = page("");
+        let draw = |s: &Settings, rows: usize| {
+            let mut c = Canvas::<Hit>::new(100, rows);
+            s.draw(&mut c, 3);
+        };
+        for rows in [20, 40] {
+            s.selected = 0;
+            draw(&s, rows);
+            let room = s.turned.room.get();
+            assert!(room > 2 && room < rows, "{room}");
+            key(&mut s, Keysym::Page_Down, None, Modifiers::default());
+            assert_eq!(s.selected, room - 1, "{rows} rows");
+            key(&mut s, Keysym::Page_Up, None, Modifiers::default());
+            assert_eq!(s.selected, 0);
+        }
+        assert!({
+            draw(&s, 20);
+            let small = s.turned.room.get();
+            draw(&s, 40);
+            s.turned.room.get() > small
+        });
+
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        draw(&s, 20);
+        let (from, room) = (s.gallery.as_ref().unwrap().selected, s.gallery.as_ref().unwrap().turned.room.get());
+        assert!(room > 1, "{room}");
+        key(&mut s, Keysym::Page_Down, None, Modifiers::default());
+        assert_eq!(s.gallery.as_ref().unwrap().selected, from + room - 1);
     }
 
     #[test]

@@ -9,11 +9,9 @@
 | 프로그램이 정하는 포인터 모양(OSC 22) | 창은 core가 알리는 모양(`Effect::Pointer`)만 바꾼다. 프로그램이 보낸 모양은 받지 않는다 |
 | Windows의 `attach --here` | "not here on Windows yet"으로 끝난다 |
 | 꺼 둔 창 테스트 7개(`tests/window.rs`의 `#[ignore]`) | 창 위를 덮던 목록에 맞춘 테스트다. probe의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다(태블릿) |
-| 비밀번호 입력 감지 | 없다 |
 | ssh 너머의 `attach --here` | 되는지 확인해 사용 안내에 적는다 |
 | 국기(🇰🇷)와 ZWJ 이모지(👨‍👩‍👧) | 칸마다 갈라져 그려진다 |
 | 키에서 화면까지의 지연 재기 | 없다. `tools/bench.sh`는 큰 출력의 처리량만 잰다(2026-12-08 맥, release: 창 없이 66~69 MB/s, 창을 붙이고 64 MB/s) |
-| 목록마다 다른 PageUp·PageDown | 세션 목록과 테마 목록은 5칸, 설정 목록은 10칸 |
 
 리팩터링에서 남긴 것:
 

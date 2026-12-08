@@ -87,6 +87,7 @@ pub struct Picker {
     /// The help page's first row shown, and how far it could go when last drawn.
     help_top: usize,
     help_most: std::cell::Cell<usize>,
+    help_room: std::cell::Cell<usize>,
     /// What the wheel turned short of a whole item.
     wheel: f64,
     /// The sidebar's first item shown, as the wheel left it; none: as the chosen one needs.
@@ -523,7 +524,7 @@ impl Picker {
             self.show(Tab::Sessions);
             return None;
         }
-        let page = 10.0;
+        let page = crate::tui::page_of(self.help_room.get()) as f64;
         match event.keysym {
             Keysym::Escape => return Some(Choice::Close),
             Keysym::Up => self.scroll(-1.0),
@@ -682,8 +683,8 @@ impl Picker {
                 self.selected = match sym {
                     Keysym::Up => self.selected.saturating_sub(1),
                     Keysym::Down => (self.selected + 1).min(last),
-                    Keysym::Page_Up => self.selected.saturating_sub(5),
-                    Keysym::Page_Down => (self.selected + 5).min(last),
+                    Keysym::Page_Up => self.selected.saturating_sub(crate::tui::page_of(self.side_room.get())),
+                    Keysym::Page_Down => (self.selected + crate::tui::page_of(self.side_room.get())).min(last),
                     Keysym::Home => 0,
                     _ => last,
                 };
@@ -1200,7 +1201,9 @@ impl Picker {
             page.draw(&mut c, 3);
         }
         if self.tab == Tab::Help {
-            self.help_most.set(crate::help::draw(&mut c, &self.keymap, self.help_top));
+            let (most, room) = crate::help::draw(&mut c, &self.keymap, self.help_top);
+            self.help_most.set(most);
+            self.help_room.set(room);
         }
         c
     }
@@ -1284,6 +1287,27 @@ mod tests {
 
     fn side(p: &Picker) -> Vec<String> {
         p.side_screen(30, 20, true).text()
+    }
+
+    #[test]
+    fn page_keys_go_a_screen_of_the_list() {
+        let mut p = Picker::over("s00");
+        p.set_sessions((0..40).map(|i| session(&format!("s{i:02}"), 0, None)).collect());
+        let shown = |p: &Picker, rows: u16| {
+            p.side_screen(30, rows, true);
+            p.side_room.get()
+        };
+        for rows in [20, 40] {
+            p.selected = 0;
+            let room = shown(&p, rows);
+            assert!(room > 2, "{room}");
+            key(&mut p, Keysym::Page_Down, None, false, false);
+            assert_eq!(p.selected, room - 1, "the last one seen is the first of the next screen ({rows} rows)");
+            key(&mut p, Keysym::Page_Down, None, false, false);
+            shown(&p, rows);
+            key(&mut p, Keysym::Page_Up, None, false, false);
+            assert_eq!(p.selected, room - 1, "and back");
+        }
     }
 
     /// The (row, col) of the first cell of `text` on the list.

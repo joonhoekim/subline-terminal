@@ -96,8 +96,8 @@ fn rows(keymap: &Keymap, (left, right): (usize, usize)) -> Vec<Vec<(usize, usize
 }
 
 /// Draws the page under the frame's top (the tabs), its rows from `first` on; how many rows
-/// further it could go.
-pub fn draw<H: Copy>(c: &mut Canvas<H>, keymap: &Keymap, first: usize) -> usize {
+/// further it could go, and how many rows it shows.
+pub fn draw<H: Copy>(c: &mut Canvas<H>, keymap: &Keymap, first: usize) -> (usize, usize) {
     let (cols, rows_all) = (c.cols, c.rows);
     let (top, bottom) = (3, rows_all - 2);
     let col = c.put(1, 2..cols - 1, "subline-terminal", ACCENT, Color::Background, flags::BOLD);
@@ -131,7 +131,7 @@ pub fn draw<H: Copy>(c: &mut Canvas<H>, keymap: &Keymap, first: usize) -> usize 
     }
     more_marks(c, (top, bottom), cols - 1, first, page.len().saturating_sub(first + room));
     c.keys(rows_all - 1, 0..cols, &[("Esc", t().back, None), ("↑↓", t().scroll, None)]);
-    most
+    (most, room)
 }
 
 #[cfg(test)]
@@ -141,7 +141,7 @@ mod tests {
 
     fn text(keymap: &Keymap, cols: usize, rows: usize, first: usize) -> (Vec<String>, usize) {
         let mut c = Canvas::<()>::new(cols, rows);
-        let most = draw(&mut c, keymap, first);
+        let (most, _) = draw(&mut c, keymap, first);
         let line = |row: &[subline_terminal_proto::Cell]| row.iter().filter(|cell| cell.flags & flags::WIDE_SPACER == 0).map(|cell| cell.c).collect::<String>();
         (c.cells.chunks(cols).map(|row| line(row).trim_end().to_owned()).collect(), most)
     }
