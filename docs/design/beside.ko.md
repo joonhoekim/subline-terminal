@@ -1,16 +1,16 @@
 # 프로그램이 옆에 띄우기
 
-[← 설계](../design.md)
+[← 설계](../design.ko.md)
 
-세션 안의 프로그램은 제가 도는 세션을 보이는 창에, 다른 세션을 [pane](panes.md)으로 띄울 수 있다. 에이전트가 워커를 제 옆에 띄워 놓고 일을 시키는 데 쓴다. 띄우는 쪽에서 치던 입력이 끊기지 않도록 포커스는 기본으로 옮기지 않는다.
+세션 안의 프로그램은 제가 도는 세션을 보이는 창에, 다른 세션을 [pane](panes.ko.md)으로 띄울 수 있다. 에이전트가 워커를 제 옆에 띄워 놓고 일을 시키는 데 쓴다. 띄우는 쪽에서 치던 입력이 끊기지 않도록 포커스는 기본으로 옮기지 않는다.
 
-같은 세션에서 프로그램만 바꾸는 요청(`Respawn`)도 여기에 적는다. [tmux 호환](tmux.md)의 `respawn-pane`이 이것을 쓴다.
+같은 세션에서 프로그램만 바꾸는 요청(`Respawn`)도 여기에 적는다. [tmux 호환](tmux.ko.md)의 `respawn-pane`이 이것을 쓴다.
 
 ## 명령
 
 - `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`는 새 세션을 연다. 그리고 부른 프로그램이 도는 세션(`SUBLINE_TERMINAL_ID`, 아래에서 "부른 세션")을 보이는 창에 그 세션을 pane으로 보인다.
 - `attach --beside [--focus] NAME`은 있는 세션을 그렇게 보인다. 데몬이 없으면 띄우지 않고 오류로 끝난다.
-- `run --beside`의 세션은 명령을 친 폴더에서 뜨고, 이름은 `run`과 같이 정한다([세션과 데몬](sessions.md)).
+- `run --beside`의 세션은 명령을 친 폴더에서 뜨고, 이름은 `run`과 같이 정한다([세션과 데몬](sessions.ko.md)).
 - 둘 다 창이 pane을 열었는지 답을 받은 뒤(5초까지 기다린다) 세션 이름을 찍고 끝난다.
 - 답이 없거나 그 사이 데몬이 핫 리스타트하면 그 이유를 stderr에 쓰고, 이름을 찍고 0으로 끝난다.
 - `--beside`는 `-d`와 함께 쓰지 않고, `--focus`는 `--beside`와만 쓴다.
@@ -19,7 +19,7 @@
 
 - 부른 세션의 PTY 크기를 정하는 창의 pane(데몬의 `owner`)이다.
 - 그 pane이 없으면(owner가 `attach --here`이거나 없다) 부른 세션을 보이는 창의 pane 가운데 가장 최근에 입력했거나 포커스를 받은 것이다.
-- 데몬이 그 pane의 연결에 알리면, 창은 새 pane의 위치에 pane을 더한다. BSP면 그 pane을 나눈다. 새 pane의 위치는 [창 안의 분할](panes.md)에 있다.
+- 데몬이 그 pane의 연결에 알리면, 창은 새 pane의 위치에 pane을 더한다. BSP면 그 pane을 나눈다. 새 pane의 위치는 [창 안의 분할](panes.ko.md)에 있다.
 
 ## 포커스
 
@@ -42,14 +42,14 @@
 - 데몬은 옆에 띄운 세션마다 부른 세션을 기억한다(`SessionInfo.beside`, `ls --json`에도 나온다).
 - 띄우지 못했어도 둔다: 그 세션은 여전히 부른 쪽의 것이고, 사이드바에서 열 수 있다. 세션 밖에서 불렀거나 부른 세션이 목록에 없을 때는 기억할 것이 없다.
 - 세션을 제 옆에 띄우라는 요청(옆에 보일 세션이 부른 세션 자신)은 기억하지 않는다.
-- [tmux 호환](tmux.md)의 `list-panes`가 이것을 쓴다.
+- [tmux 호환](tmux.ko.md)의 `list-panes`가 이것을 쓴다.
 - 부른 세션이 목록에서 지워지면 지운다.
 
 ## 워커를 띄우고 기다리기
 
 - 워커를 띄우고 기다리는 흐름은 있는 명령으로 한다: `run --beside --name w1 -- claude`, `send`, `wait w1 --for idle,waiting,done --next`.
 - 결과는 워커가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
-- 예시는 [사용 안내](../guide.md)에 있다. `wait`와 상태는 [세션의 상태](status.md)에 있다.
+- 예시는 [사용 안내](../guide.ko.md)에 있다. `wait`와 상태는 [세션의 상태](status.ko.md)에 있다.
 
 ## 구조
 
@@ -57,7 +57,7 @@
 
 - CLI의 연결은 세션에 붙지 않는다.
 - `run --beside`는 `Request::New`(`command`에 프로그램을 준다)로 세션을 만든 뒤 바로 `Detach`한다. 붙은 채면 그 연결이 owner가 되고 크기를 80 × 24로 바꾸기 때문이다.
-- `run --beside`의 연결은 열 때 제 환경과 설정의 셸을 알린다([세션과 데몬](sessions.md)). 부른 프로그램이 띄우는 것이므로 그 프로그램의 환경과 폴더에서 돈다.
+- `run --beside`의 연결은 열 때 제 환경과 설정의 셸을 알린다([세션과 데몬](sessions.ko.md)). 부른 프로그램이 띄우는 것이므로 그 프로그램의 환경과 폴더에서 돈다.
 - `attach --beside`는 `Attach`를 쓰지 않는다.
 - 그다음 옆에 보일 세션을 이름으로 가리켜 `Request::Session(Target::Name(name), Act::ShowBeside { of, focus })`를 보낸다(`of`는 부른 세션의 id).
 - `SUBLINE_TERMINAL_ID`가 없으면(세션 밖) CLI가 `Act::ShowBeside`를 보내지 않고 그 이유로 띄우지 못한 것이 된다. 그때 세션이 있는지는 목록(`Request::List`)으로 본다.
@@ -87,7 +87,7 @@
 
 ## 프로그램 바꾸기
 
-요청은 `Request::Session(Target, Act::Respawn { command, cwd })`다. [tmux 호환](tmux.md)은 세션을 번호(`Target::Id`)로 가리킨다: 그 사이 이름이 바뀌어도 같은 세션이다. 데몬은 같은 세션(id, 이름, `beside`, 화면 크기)에서 `command`를 띄우고, 그 세션의 옛 프로그램을 끝낸다(끝남은 알리지 않는다). 화면은 지운다.
+요청은 `Request::Session(Target, Act::Respawn { command, cwd })`다. [tmux 호환](tmux.ko.md)은 세션을 번호(`Target::Id`)로 가리킨다: 그 사이 이름이 바뀌어도 같은 세션이다. 데몬은 같은 세션(id, 이름, `beside`, 화면 크기)에서 `command`를 띄우고, 그 세션의 옛 프로그램을 끝낸다(끝남은 알리지 않는다). 화면은 지운다.
 
 - `command`가 비면 셸이다.
 - 폴더는 `cwd`, 없으면 세션의 폴더이고, 환경은 요청한 연결이 알린 것(없으면 데몬의 것)이다.

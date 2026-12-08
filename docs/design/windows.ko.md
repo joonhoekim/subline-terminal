@@ -1,14 +1,14 @@
 # Windows
 
-[← 설계](../design.md)
+[← 설계](../design.ko.md)
 
 Windows를 지원하느라 복잡도가 지나치게 늘지 않게 한다: 다른 플랫폼과 같은 모양을 지키되, 비싼 것은 두지 않는다. Linux와 macOS의 동작은 바꾸지 않는다. Windows 10 1809 이상에서 돈다(ConPTY와 AF_UNIX 소켓이 그때부터 있다).
 
-Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가운데 하나다. 이 문서는 Windows에서만 다른 것과 그 이유를 적는다. 설치하는 순서는 [설치](../install.md)에 있다.
+Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가운데 하나다. 이 문서는 Windows에서만 다른 것과 그 이유를 적는다. 설치하는 순서는 [설치](../install.ko.md)에 있다.
 
 ## 창과 입력
 
-- Win32를 `windows-sys`로 직접 쓴다. winit은 쓰지 않는다. [macOS](macos.md)와 같은 이유다: 입력기를 직접 제어해야 한다.
+- Win32를 `windows-sys`로 직접 쓴다. winit은 쓰지 않는다. [macOS](macos.ko.md)와 같은 이유다: 입력기를 직접 제어해야 한다.
 - 입력기는 IMM32(`WM_IME_COMPOSITION`)로 다룬다. TSF는 두지 않는다.
 - 조합하는 글은 터미널이 커서 자리에 그린다. 입력기의 조합 창은 보이지 않게 하고, 후보 창은 커서 아래에 둔다.
 
@@ -41,7 +41,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 - 소켓은 `%LOCALAPPDATA%\subline-terminal\sock`이다. `SUBLINE_TERMINAL_SOCKET`이 있으면 그 경로다.
 - 폴더의 권한은 사용자 프로필의 것을 따른다.
 
-통로의 나머지는 [프로토콜](protocol.md)에 있다.
+통로의 나머지는 [프로토콜](protocol.ko.md)에 있다.
 
 ## PTY
 
@@ -63,7 +63,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 - 도는 세션이 하나도 없으면(끝난 세션은 세지 않는다) 옛 데몬이 끝나고 클라이언트가 새 데몬을 띄운다.
 - 세션이 돌면, 프로토콜이 같을 때는 옛 데몬을 그대로 쓴다. 프로토콜이 다를 때는 돌고 있는 세션의 이름을 대며 그 세션을 끝내라고 말한다.
 
-다른 플랫폼의 핫 리스타트는 [세션](sessions.md)에 있다.
+다른 플랫폼의 핫 리스타트는 [세션](sessions.ko.md)에 있다.
 
 ## 데몬이 사는 자리
 
@@ -81,16 +81,16 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
   4. `powershell.exe`.
 - PowerShell 연동은 OSC 7(폴더)과 OSC 133(프롬프트)만 준다.
 - PowerShell 연동은 프로필 뒤에 `-EncodedCommand`로 준다. 실행 정책이 막지 않는다.
-- bash에 주는 rc는 [macOS](macos.md)처럼 로그인 bash가 읽는 것을 먼저 읽는다. Git Bash의 창이 로그인 셸을 띄우기 때문이다.
+- bash에 주는 rc는 [macOS](macos.ko.md)처럼 로그인 bash가 읽는 것을 먼저 읽는다. Git Bash의 창이 로그인 셸을 띄우기 때문이다.
 - 내장 프롬프트는 bash에서만 있다.
 - 세션의 환경은 세션을 연 클라이언트의 것이다. `conpty.dll`을 찾는 PATH도 그렇다.
 - 클라이언트의 `PWD`는 넘기지 않는다.
 
-셸 연동의 나머지는 [셸 연동](shell-integration.md)에 있다.
+셸 연동의 나머지는 [셸 연동](shell-integration.ko.md)에 있다.
 
 ## 터치와 트랙패드
 
-플랫폼 공통의 규칙은 [입력](input.md)에 있다.
+플랫폼 공통의 규칙은 [입력](input.ko.md)에 있다.
 
 ### 터치 화면과 펜
 
@@ -111,7 +111,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 
 ## 키
 
-- Linux와 같다(Ctrl+Shift 바탕). 키를 고르는 규칙은 [키](keys.md)에 있다.
+- Linux와 같다(Ctrl+Shift 바탕). 키를 고르는 규칙은 [키](keys.ko.md)에 있다.
 - Win 키 조합과 Alt+F4는 Windows에 돌아간다.
 - 오른쪽 Alt는 Meta도 Ctrl+Alt(AltGr)도 아니고 Windows가 만드는 글자를 친다(macOS의 오른쪽 Option처럼).
 - Ctrl이나 왼쪽 Alt와 함께 누른 키는 Shift만 둔 자판의 글자로 읽는다. 그것이 ASCII가 아니면(한글, 키릴) US 자판의 글자로 읽는다.
@@ -120,7 +120,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 
 ## 배포
 
-- 다른 PC로는 zip(`install.ps1`이 들어 있다)과 Inno Setup의 setup.exe로 옮긴다(`tools/package-windows.sh`). x64용이고, 서명은 하지 않는다. 순서는 [설치](../install.md)에 있다.
+- 다른 PC로는 zip(`install.ps1`이 들어 있다)과 Inno Setup의 setup.exe로 옮긴다(`tools/package-windows.sh`). x64용이고, 서명은 하지 않는다. 순서는 [설치](../install.ko.md)에 있다.
 - SmartScreen은 처음 한 번 묻는다.
 - `install.ps1`은 설치한 프로그램에서 인터넷에서 받았다는 표시를 지운다.
 - C 런타임은 실행 파일에 넣는다.
@@ -128,7 +128,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
   - setup.exe는 Restart Manager를 쓰지 않는다. 쓰면 데몬과 세션이 끝난다.
   - 도는 프로그램은 `.old`로 이름을 바꿔 비킨다.
   - 프로그램을 바꾼 뒤 `subline-terminal upgrade`를 부른다. 세션이 없는 데몬은 새 데몬으로 바뀌고, 세션이 도는 데몬은 그대로 남는다([핫 리스타트](#핫-리스타트)).
-- 설치는 프로그램을 바꾸기 전에 돌고 있는 데몬이 무엇인지 묻는다([설치](../install.md#돌고-있는-데몬)). setup.exe는 `install.ps1`과 다음이 다르다.
+- 설치는 프로그램을 바꾸기 전에 돌고 있는 데몬이 무엇인지 묻는다([설치](../install.ko.md#돌고-있는-데몬)). setup.exe는 `install.ps1`과 다음이 다르다.
   - 세션을 넘기지 못하는 데몬이 돌면 그 데몬과 세션을 끝낼지 묻는다. 끝내지 않겠다고 하면(메시지 상자를 띄우지 않는 설치도 그렇다) 아무것도 설치하지 않고 끝난다.
   - 설치한 뒤 데몬이 새 데몬으로 바뀌지 못하면 메시지 상자와 설치 로그로 알린다. 종료 코드로는 알리지 않는다.
   - 데몬이 무엇인지 묻지 못하면 그것을 설치 로그에 쓰고 설치한다.
@@ -136,7 +136,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 
 ## 링크 열기
 
-`open.url`과 `open.file`이 비어 있을 때의 규칙이다([입력](input.md)). 링크로 프로그램을 실행하지 않는다.
+`open.url`과 `open.file`이 비어 있을 때의 규칙이다([입력](input.ko.md)). 링크로 프로그램을 실행하지 않는다.
 
 - `http`·`https`·`mailto` 주소만 Windows가 연다(브라우저, 메일 프로그램). 다른 주소는 열지 않는다.
 - 파일은 메모장으로 연다. 실행 파일이어도 실행하지 않는다.
@@ -145,7 +145,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 
 ## 그 밖의 것
 
-- 기본 글꼴의 후보에 Cascadia Mono와 Consolas가 이 순서로 있다. 후보 목록에서 앞선 글꼴을 설치했으면 그것이 먼저다([그리기](drawing.md)).
+- 기본 글꼴의 후보에 Cascadia Mono와 Consolas가 이 순서로 있다. 후보 목록에서 앞선 글꼴을 설치했으면 그것이 먼저다([그리기](drawing.ko.md)).
 - 클립보드에 넣는 글의 줄 끝은 CR LF다. 읽을 때는 LF로 바꾼다.
 - probe를 준 창은 `WS_EX_NOACTIVATE`로 뒤에 뜬다. 키보드를 가져가지 않는다.
 - 시스템 제목줄은 그대로 두고, 상단바는 그 아래에 그린다.
@@ -158,12 +158,12 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 - 핫 리스타트([핫 리스타트](#핫-리스타트)).
 - 트랙패드의 두 손가락 두 번 탭(`smart_magnify`).
 - 알림 배너. 창이 앞에 있지 않을 때 작업 표시줄의 단추를 깜박여 대신한다.
-- primary selection. 가운데 클릭은 그 창에서 마지막으로 고른 글을 붙인다([입력](input.md)).
+- primary selection. 가운데 클릭은 그 창에서 마지막으로 고른 글을 붙인다([입력](input.ko.md)).
 - 창의 투명.
-- `attach --here`([passthrough attach](attach-here.md)).
-- tmux 호환과 `subline-terminal claude`([tmux 호환](tmux.md)).
-- 상단바의 프로그램 이름([프로그램](programs.md)).
+- `attach --here`([passthrough attach](attach-here.ko.md)).
+- tmux 호환과 `subline-terminal claude`([tmux 호환](tmux.ko.md)).
+- 상단바의 프로그램 이름([프로그램](programs.ko.md)).
 
 ## 테스트
 
-- 단위, 데몬, core 테스트가 Windows에서 돈다. 창은 `$SUBLINE_TERMINAL_PROBE`로 그림을 받고 손으로 확인한다([테스트](../testing.md)).
+- 단위, 데몬, core 테스트가 Windows에서 돈다. 창은 `$SUBLINE_TERMINAL_PROBE`로 그림을 받고 손으로 확인한다([테스트](../testing.ko.md)).

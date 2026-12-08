@@ -1,6 +1,6 @@
 # 프롬프트 테마
 
-[← 설계](design.md) · [셸 연동](design/shell-integration.md)
+[← 설계](design.ko.md) · [셸 연동](design/shell-integration.ko.md)
 
 `subline-terminal prompt`가 bash의 PS1을 그리는 테마의 형식. 테마 하나가 TOML 파일 하나다: 터미널이 가진 것은 `crates/core/themes/NAME.toml`(`crates/core/src/prompt.rs`의 `THEMES`에 넣는다), 자기 것은 설정 파일 옆 `themes/NAME.toml`. 설정 `prompt.theme = "NAME"`(설정 페이지에서 ←→로 바꾸고, Enter로 테마들을 그려 놓은 목록에서 고른다).
 
@@ -38,4 +38,4 @@
 THEMES=폴더 SIZE=1200x900 tools/shot.sh out.png "$(printf 'clear; "$SUBLINE_TERMINAL_BIN" prompt --demo\r')"
 ```
 
-세션의 `SUBLINE_TERMINAL_BIN`은 데몬 옆의 `subline-terminal`, 곧 작업 트리의 빌드다. `tools/shot.sh`의 쓰는 법은 [테스트](testing.md#스크린샷)에 있다.
+세션의 `SUBLINE_TERMINAL_BIN`은 데몬 옆의 `subline-terminal`, 곧 작업 트리의 빌드다. `tools/shot.sh`의 쓰는 법은 [테스트](testing.ko.md#스크린샷)에 있다.

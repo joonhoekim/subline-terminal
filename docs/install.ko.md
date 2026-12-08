@@ -1,6 +1,6 @@
 # 설치
 
-[← 설계](design.md) · [사용 안내](guide.md)
+[← 설계](design.ko.md) · [사용 안내](guide.ko.md)
 
 소스에서 빌드해 설치한다. 설치와 업데이트는 어느 플랫폼에서나 `tools/install.sh`이고, NixOS만 flake로 설치한다.
 
@@ -12,7 +12,7 @@ tools/install.sh
 
 - Rust는 `Cargo.toml`의 `rust-version` 이상이 필요하다(edition 2024).
 - Linux는 Wayland 전용이다(X11 창은 없다). macOS는 13 이상, Windows는 10 1809 이상이다.
-- 업데이트는 `git pull` 뒤 `tools/install.sh`를 다시 돌리는 것이다. Linux와 macOS에서는 돌고 있는 데몬이 세션을 유지한 채 새 버전이 된다(핫 리스타트, [세션](design/sessions.md)). Windows는 [아래](#windows)와 같다.
+- 업데이트는 `git pull` 뒤 `tools/install.sh`를 다시 돌리는 것이다. Linux와 macOS에서는 돌고 있는 데몬이 세션을 유지한 채 새 버전이 된다(핫 리스타트, [세션](design/sessions.ko.md)). Windows는 [아래](#windows)와 같다.
 - 설치는 무엇이든 바꾸기 전에 돌고 있는 데몬이 무엇인지 묻고, 세션을 넘기지 못하는 데몬이면 아무것도 바꾸지 않고 끝난다([돌고 있는 데몬](#돌고-있는-데몬)).
 - 데몬은 터미널이 처음 필요할 때 스스로 뜬다. 따로 띄우거나 서비스로 등록하지 않는다.
 
@@ -27,13 +27,13 @@ tools/install.sh
 
 `tools/install.sh`와 패키지에 든 설치 스크립트(`install-app.sh`, `install.ps1`)는 돌고 있는 데몬을 똑같이 다룬다.
 
-- 무엇이든 바꾸기 전에, 설치할 `subline-terminal`로 돌고 있는 데몬이 무엇인지 묻는다(`subline-terminal upgrade --check`, [사용 안내](guide.md#창과-세션)). 묻는 것은 명령이 쓰는 소켓의 데몬이고, 물어도 그 데몬은 바뀌지 않는다.
+- 무엇이든 바꾸기 전에, 설치할 `subline-terminal`로 돌고 있는 데몬이 무엇인지 묻는다(`subline-terminal upgrade --check`, [사용 안내](guide.ko.md#창과-세션)). 묻는 것은 명령이 쓰는 소켓의 데몬이고, 물어도 그 데몬은 바뀌지 않는다.
 - 프로그램을 바꾼 뒤에 설치한 `subline-terminal`로 그 데몬을 새 버전으로 바꾼다.
 
 | 돌고 있는 데몬 | 설치가 하는 일 | 종료 코드 |
 | --- | --- | --- |
 | 없다 | 설치한다. 데몬을 띄우지 않는다 | 0 |
-| 세션을 넘길 수 있다 | 설치하고 데몬을 핫 리스타트한다. 세션과 창은 이어진다([세션](design/sessions.md)). Windows는 [아래](#windows)와 같다 | 0 |
+| 세션을 넘길 수 있다 | 설치하고 데몬을 핫 리스타트한다. 세션과 창은 이어진다([세션](design/sessions.ko.md)). Windows는 [아래](#windows)와 같다 | 0 |
 | 세션을 넘기지 못한다(처음 공개한 프로토콜보다 앞선 빌드) | 아무것도 바꾸지 않고, `nothing was installed`로 시작하는 글로 그 데몬과 `--end-sessions`를 준 명령을 알린다. 그 데몬과 거기에 붙은 창은 그대로 돈다 | 3 |
 | 세션을 넘기지 못하는데 `--end-sessions`(`install.ps1`은 `-EndSessions`)를 주었다 | 설치하고, 그 데몬을 끝낸 뒤 새 버전의 데몬을 띄운다. 그 데몬의 세션은 함께 끝난다 | 0 |
 | 무엇인지 묻지 못했다 | 아무것도 바꾸지 않는다 | 1 |
@@ -52,7 +52,7 @@ nix build                # result (Linux)
 
 - `cargo build --release`는 workspace 전체를 빌드한다. `target/release`에 `subline-terminal`(창과 명령)과 `subline-terminald`(데몬)가 생기고, 둘 다 있어야 한다. 함께 생기는 `subline-terminalw`는 Windows의 시작 메뉴가 여는 프로그램이다(다른 플랫폼에서는 그렇다고 알리고 끝난다).
 - `subline-terminal`은 띄울 데몬을 `SUBLINE_TERMINALD`가 가리키는 프로그램, 제 파일과 같은 폴더의 `subline-terminald`, `PATH`의 `subline-terminald` 순으로 찾는다. 그래서 두 프로그램을 같은 폴더에 두면 된다.
-- 빌드한 `subline-terminal`을 그대로 띄우면 설치한 것과 같은 소켓을 쓴다. 그 소켓에 다른 빌드의 데몬이 돌고 있으면 그 데몬을 제 옆의 데몬으로 핫 리스타트한다(프로토콜이 더 새 데몬이면 바꾸지 않고 그렇다고 알린다. Windows는 [아래](#windows)와 같다). 설치한 데몬을 그대로 두려면 `SUBLINE_TERMINAL_SOCKET`으로 다른 소켓을 준다([사용 안내](guide.md#파일과-환경-변수)).
+- 빌드한 `subline-terminal`을 그대로 띄우면 설치한 것과 같은 소켓을 쓴다. 그 소켓에 다른 빌드의 데몬이 돌고 있으면 그 데몬을 제 옆의 데몬으로 핫 리스타트한다(프로토콜이 더 새 데몬이면 바꾸지 않고 그렇다고 알린다. Windows는 [아래](#windows)와 같다). 설치한 데몬을 그대로 두려면 `SUBLINE_TERMINAL_SOCKET`으로 다른 소켓을 준다([사용 안내](guide.ko.md#파일과-환경-변수)).
 - `nix build`는 flake의 패키지를 빌드한다([NixOS](#nixos)). `result/bin`에 두 프로그램이, `result/share`에 데스크톱 항목과 아이콘이 생긴다. 테스트는 돌리지 않는다.
 - `nix develop`은 그 패키지의 빌드 입력에 readline이 있는 bash와 libGL의 경로(`LD_LIBRARY_PATH`)를 더한 셸을 준다. 그 안에서 `cargo build`, `cargo test`를 돌린다.
 - release 프로필은 thin LTO다. Windows(MSVC)에서는 C 런타임을 프로그램 안에 링크한다(`.cargo/config.toml`).
@@ -100,8 +100,8 @@ nix profile add github:joonhoekim/subline-terminal   # 옛 Nix는 nix profile in
 
 **업데이트와 핫 리스타트**
 
-- `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 제 옆의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다. 열려 있던 창이 새 버전으로 넘어가는 규칙은 [세션](design/sessions.md)에 있다.
-- 버전을 가리는 값은 프로그램 파일의 크기와 수정 시각이다. Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 버전으로 알아채지 못한다([미결 질문](open-questions.md)).
+- `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 제 옆의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다. 열려 있던 창이 새 버전으로 넘어가는 규칙은 [세션](design/sessions.ko.md)에 있다.
+- 버전을 가리는 값은 프로그램 파일의 크기와 수정 시각이다. Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 버전으로 알아채지 못한다([미결 질문](open-questions.ko.md)).
 
 flake는 Linux만 제공한다. macOS는 [아래](#macos)와 같이 설치한다.
 
@@ -138,7 +138,7 @@ tools/install.sh
 
 알아 둘 것:
 
-- 로그아웃 뒤에도 세션이 살려면 logind의 `KillUserProcesses`가 `no`여야 한다(대부분 배포판의 기본). `yes`인 기계에서는 데몬이 따로 하는 일이 없다([세션](design/sessions.md), [미결 질문](open-questions.md)). 재부팅하면 세션은 끝난다.
+- 로그아웃 뒤에도 세션이 살려면 logind의 `KillUserProcesses`가 `no`여야 한다(대부분 배포판의 기본). `yes`인 기계에서는 데몬이 따로 하는 일이 없다([세션](design/sessions.ko.md), [미결 질문](open-questions.ko.md)). 재부팅하면 세션은 끝난다.
 - 한글 입력은 Wayland의 text-input-v3로 받는다. 컴포지터(또는 그 위의 입력기)가 이를 지원해야 한다.
 
 ## macOS
@@ -169,7 +169,7 @@ SUBLINE_TERMINAL_SIGN="내 인증서 이름" tools/install.sh
 - ad hoc 서명은 빌드마다 달라서, 앱에 준 권한이 다시 빌드할 때마다 끊긴다. 데몬은 어느 쪽이든 서명 식별자를 `subline-terminald`로 두므로 로컬 네트워크 권한은 이어진다(새 빌드의 첫 접속 한 번은 막히고 곧 풀린다).
 - 인증서 만들기: 키체인 접근 → 인증서 지원 → 인증서 생성에서 신원 유형 "자체 서명 루트", 인증서 유형 "코드 서명". 이름은 `security find-identity -v -p codesigning`으로 확인한다.
 - 설치한 앱이 어느 쪽으로 서명되었는지는 `codesign -d -r- ~/Applications/subline-terminal.app`으로 본다. `certificate leaf`가 나오면 신원이고 `cdhash`면 ad hoc이다.
-- Apple의 공증은 받지 않는다. 왜 그런지는 [macOS](design/macos.md)에 있다.
+- Apple의 공증은 받지 않는다. 왜 그런지는 [macOS](design/macos.ko.md)에 있다.
 
 ### nix-darwin
 
@@ -204,17 +204,17 @@ tools/install.sh
 
 - release로 빌드하고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 그 자리에 이미 있는 프로그램은 `.old`로 이름을 바꿔 두고(돌고 있는 프로그램은 덮어쓸 수 없다), 다음 설치가 지운다.
 - 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다. `%USERPROFILE%` 같은 항목은 그대로 둔다), 시작 메뉴에 `subline-terminal`을 만든다.
-- 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 묻는다. Windows에는 핫 리스타트가 없어서([Windows](design/windows.md#핫-리스타트)), 세션을 넘길 수 있는 데몬도 도는 세션이 없을 때만 새 버전으로 바뀐다. 세션이 돌면 프로토콜이 같을 때는 옛 데몬을 그대로 쓰고 새 데몬은 그 세션들이 끝난 뒤에 뜬다. 프로토콜이 다를 때는 `installed, but`으로 시작하는 행에 끝낼 세션을 알리고 4로 끝난다.
+- 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 묻는다. Windows에는 핫 리스타트가 없어서([Windows](design/windows.ko.md#핫-리스타트)), 세션을 넘길 수 있는 데몬도 도는 세션이 없을 때만 새 버전으로 바뀐다. 세션이 돌면 프로토콜이 같을 때는 옛 데몬을 그대로 쓰고 새 데몬은 그 세션들이 끝난 뒤에 뜬다. 프로토콜이 다를 때는 `installed, but`으로 시작하는 행에 끝낼 세션을 알리고 4로 끝난다.
 
 ### 다른 PC로 옮기기
 
 Git Bash에서 `tools/package-windows.sh`가 만든다. [Inno Setup 6](https://jrsoftware.org)과 `cargo-about`(`cargo install cargo-about --features cli`)이 있어야 한다. `ISCC.exe`는 `ISCC`가 가리키는 것, `PATH`의 것, Inno Setup이 설치되는 기본 자리의 것 순으로 찾는다.
 
-- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 설치하고(x64), 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻고, 프로그램을 끝낸 뒤 사용자 `PATH`의 항목도 지운다. 설정은 남는다. 세션을 넘기지 못하는 데몬이 돌면 설치하고 그 데몬을 끝낼지 묻고, 끝내지 않으면 설치하지 않는다([Windows](design/windows.md#배포)).
+- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 설치하고(x64), 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻고, 프로그램을 끝낸 뒤 사용자 `PATH`의 항목도 지운다. 설정은 남는다. 세션을 넘기지 못하는 데몬이 돌면 설치하고 그 데몬을 끝낼지 묻고, 끝내지 않으면 설치하지 않는다([Windows](design/windows.ko.md#배포)).
 - `target/subline-terminal-windows-VERSION.zip`: 세 프로그램, `install.ps1`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 풀어서 `powershell -ExecutionPolicy Bypass -File install.ps1`(`tools/install.sh`와 같은 일), 또는 그 폴더의 `subline-terminalw.exe`를 바로 연다.
 - 둘 다 서명하지 않았다. 브라우저로 받은 것은 처음 열 때 SmartScreen이 묻는다("추가 정보" → "실행"). Visual C++ 재배포 패키지는 필요 없다.
 
 ## 설치한 뒤
 
-- 설정 파일과 데몬 소켓의 자리, 환경 변수는 [사용 안내](guide.md#파일과-환경-변수)에 있다.
-- 설치가 제대로 되었는지 보는 법은 [테스트](testing.md#설치한-뒤-확인)에 있다.
+- 설정 파일과 데몬 소켓의 자리, 환경 변수는 [사용 안내](guide.ko.md#파일과-환경-변수)에 있다.
+- 설치가 제대로 되었는지 보는 법은 [테스트](testing.ko.md#설치한-뒤-확인)에 있다.

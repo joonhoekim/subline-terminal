@@ -1,6 +1,6 @@
 # 사용 안내
 
-subline-terminal을 쓰는 법. 설치는 [설치](install.md), 왜 이렇게 동작하는지는 [설계](design.md), 아직 하지 않은 일은 [로드맵](roadmap.md)에 있다.
+subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게 동작하는지는 [설계](design.ko.md), 아직 하지 않은 일은 [로드맵](roadmap.ko.md)에 있다.
 
 ## 무엇인가
 
@@ -11,7 +11,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.md), 왜 이렇게 �
 
 ## 설치
 
-플랫폼마다의 설치와 업데이트는 [설치](install.md)에 있다. 어디서나 레포에서 `tools/install.sh`를 돌리고, NixOS는 flake로 설치한다.
+플랫폼마다의 설치와 업데이트는 [설치](install.ko.md)에 있다. 어디서나 레포에서 `tools/install.sh`를 돌리고, NixOS는 flake로 설치한다.
 
 ### macOS에서 알아 둘 것
 

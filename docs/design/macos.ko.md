@@ -1,10 +1,10 @@
 # macOS
 
-[← 설계](../design.md)
+[← 설계](../design.ko.md)
 
 Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macOS의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가운데 하나다: 입력을 core에 넘기고, core가 돌려준 할 일을 하고, core가 만든 프레임을 그린다. 이 문서는 macOS에서만 다른 것과 그 이유를 적는다.
 
-설치하는 순서는 [설치](../install.md)에, 쓰는 법은 [사용 안내](../guide.md)에 있다.
+설치하는 순서는 [설치](../install.ko.md)에, 쓰는 법은 [사용 안내](../guide.ko.md)에 있다.
 
 ## 창과 입력
 
@@ -28,7 +28,7 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 - 한글 대체는 cosmic-text의 macOS 목록(Apple SD Gothic Neo)이 한다.
 - 고른 글꼴 말고는 기울인 face를 글꼴 DB에서 뺀다. cosmic-text가 대체 글꼴을 고를 때 스타일을 보지 않기 때문이다. 다른 플랫폼도 같다.
 
-글꼴의 나머지 규칙은 [그리기](drawing.md)에 있다.
+글꼴의 나머지 규칙은 [그리기](drawing.ko.md)에 있다.
 
 ## 입력기와 키
 
@@ -40,7 +40,7 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 
 ## Cmd 키
 
-터미널의 키는 Linux와 같다(Ctrl+Shift 바탕, 목록 화면의 Ctrl+Tab·Ctrl+N 따위도). 키를 고르는 규칙은 [키](keys.md)에 있다. macOS에서는 Linux의 키에 더해 아래의 Cmd 키가 기본으로 걸린다.
+터미널의 키는 Linux와 같다(Ctrl+Shift 바탕, 목록 화면의 Ctrl+Tab·Ctrl+N 따위도). 키를 고르는 규칙은 [키](keys.ko.md)에 있다. macOS에서는 Linux의 키에 더해 아래의 Cmd 키가 기본으로 걸린다.
 
 | `[keys]`의 이름 | Cmd 키 | 하는 일 |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 | `session-1` … `session-9` | Cmd+1 … Cmd+9 | 목록의 돌고 있는 세션 가운데 그 순서의 세션을 보인다 |
 | `history-copy` | Cmd+C | 명령 기록에서 고른 명령의 출력을 복사한다 |
 
-각 동작이 하는 일은 그 동작의 문서에 있다: [pane](panes.md), [사이드바](sidebar.md), [터미널 둘레](window.md), [입력](input.md).
+각 동작이 하는 일은 그 동작의 문서에 있다: [pane](panes.ko.md), [사이드바](sidebar.ko.md), [터미널 둘레](window.ko.md), [입력](input.ko.md).
 
 - Cmd는 macOS에 관례가 있는 것에만 함께 건다.
 - `line-start`와 `line-end`는 bash 프롬프트와 TUI 프로그램의 입력창에서 통한다.
@@ -81,12 +81,12 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 - 터미널의 키가 아닌 Cmd 조합은 프로그램에 가지 않고 macOS에 돌아간다(Cmd+\` 같은 시스템의 키).
 - 왼쪽 Option은 Meta(Alt)다. 오른쪽 Option은 macOS가 만드는 글자를 친다.
 - 메뉴의 키(Cmd+Q, Cmd+H, Cmd+Option+H, Cmd+M)가 먼저다.
-- 한 단어 앞·뒤와 다음 단어 지우기(`word-back`, `word-forward`, `delete-word-forward`: 프로그램에 Alt+B, Alt+F, Alt+D를 보낸다)에는 기본 키가 없다. 기본 키에 Alt를 쓰지 않기 때문이다([키](keys.md)).
+- 한 단어 앞·뒤와 다음 단어 지우기(`word-back`, `word-forward`, `delete-word-forward`: 프로그램에 Alt+B, Alt+F, Alt+D를 보낸다)에는 기본 키가 없다. 기본 키에 Alt를 쓰지 않기 때문이다([키](keys.ko.md)).
 - `[keys]`에는 `Cmd+`나 `Command+`로도 쓴다. `Super+`와 같다.
 
 ## 트랙패드
 
-플랫폼 공통의 규칙은 [입력](input.md)에 있다. macOS에서 다른 것:
+플랫폼 공통의 규칙은 [입력](input.ko.md)에 있다. macOS에서 다른 것:
 
 - 두 손가락의 움직임은 화면을 미는 손가락 하나처럼 페이지를 움직인다(`pan_begin`·`pan_by`·`pan_end`). 휠의 눈금은 휠로 간다.
 - 두 손가락으로 민 뒤에 macOS가 보내는 관성은 버린다. 손을 놓은 뒤에는 터미널의 스크롤 물리가 미끄러뜨린다.
@@ -100,9 +100,9 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 - 넘기는 통로는 데몬의 소켓 옆의 `app.sock`이다. 동시에 뜬 프로세스 가운데 하나만 앱이 되도록 그 옆의 잠금 파일을 잡고 확인한다.
 - 새 창은 마지막 창의 오른쪽 아래에 뜬다. 첫 창은 화면 가운데에 뜬다.
 - Dock이나 Finder에서 뜬 앱의 cwd는 `/`다. cwd가 `/`인 창의 세션은 홈 폴더에서 시작한다.
-- 세션의 환경은 창마다 따로 데몬에 알린다. 창을 열 때 읽은 설정의 셸과, 창이 넘겨받은 환경이 있으면 그것이다. 한 앱의 창들이 서로의 것을 쓰지 않는다([pane](panes.md)).
-- 가운데 클릭이 붙이는 글은 앱의 창들이 함께 기억한다([입력](input.md)).
-- Linux와 Windows는 창마다 프로세스다([미결 질문](../open-questions.md)).
+- 세션의 환경은 창마다 따로 데몬에 알린다. 창을 열 때 읽은 설정의 셸과, 창이 넘겨받은 환경이 있으면 그것이다. 한 앱의 창들이 서로의 것을 쓰지 않는다([pane](panes.ko.md)).
+- 가운데 클릭이 붙이는 글은 앱의 창들이 함께 기억한다([입력](input.ko.md)).
+- Linux와 Windows는 창마다 프로세스다([미결 질문](../open-questions.ko.md)).
 
 ## 앱의 모양
 
@@ -118,14 +118,14 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 
 ### 탭과 Dock
 
-- 자동 탭은 끈다. macOS의 창 탭은 두지 않는다: 세션은 창 안의 [사이드바](sidebar.md)가 바꿔 보인다.
+- 자동 탭은 끈다. macOS의 창 탭은 두지 않는다: 세션은 창 안의 [사이드바](sidebar.ko.md)가 바꿔 보인다.
 - Dock이나 Finder에서 앱을 열면 `start` 설정대로 연다.
-- 제목줄의 모양은 [터미널 둘레](window.md)에 있다.
+- 제목줄의 모양은 [터미널 둘레](window.ko.md)에 있다.
 
 ### 끝내기
 
 - Cmd+Q와 마지막 창 닫기는 앱을 끝낸다. 세션은 산다.
-- 앱을 끝낼 때와 다시 열 때의 창과 pane은 [pane](panes.md)에 있다.
+- 앱을 끝낼 때와 다시 열 때의 창과 pane은 [pane](panes.ko.md)에 있다.
 
 ## 셸
 
@@ -135,15 +135,15 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
   - `LC_ALL`, `LC_CTYPE`, `LANG`이 모두 비어 있으면 `LANG`에 사용자 로캘의 UTF-8 이름을 넣는다(`ko_KR.UTF-8`). C 라이브러리에 그 로캘이 없으면 `en_US.UTF-8`이다.
   - `__CFBundleIdentifier`, `XPC_SERVICE_NAME`, `XPC_FLAGS`는 지운다.
 - `SHELL`이 없으면 `getpwuid`의 셸을 쓴다. 그것도 없으면 `/bin/sh`다.
-- zsh·fish 연동은 두지 않는다. 연동이 있는 셸은 [셸 연동](shell-integration.md)에 있다.
+- zsh·fish 연동은 두지 않는다. 연동이 있는 셸은 [셸 연동](shell-integration.ko.md)에 있다.
 
 ## 핫 리스타트
 
-핫 리스타트의 규칙은 [세션](sessions.md)에 있다. macOS에서 다른 것:
+핫 리스타트의 규칙은 [세션](sessions.ko.md)에 있다. macOS에서 다른 것:
 
 - 상태는 memfd 대신 소켓 폴더에 만들고 곧바로 지운 파일로 넘긴다.
 - 설치는 새 앱을 옆에 쓰고 rename한다. Apple Silicon에서 실행 중인 서명된 바이너리를 덮어쓰면 다음 exec이 죽는다.
-- 열려 있는 앱은 exec하지 않는다. 새로 설치된 프로그램을 새 프로세스로 띄우고 끝나며, 다른 창들은 `SUBLINE_TERMINAL_REOPEN`으로 넘긴다([pane](panes.md)). 띄우지 못하면 앱은 그대로 남아 데몬에 다시 붙는다.
+- 열려 있는 앱은 exec하지 않는다. 새로 설치된 프로그램을 새 프로세스로 띄우고 끝나며, 다른 창들은 `SUBLINE_TERMINAL_REOPEN`으로 넘긴다([pane](panes.ko.md)). 띄우지 못하면 앱은 그대로 남아 데몬에 다시 붙는다.
 
 ## 데몬이 사는 자리
 
@@ -157,11 +157,11 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 - 권한 창에는 `subline-termina`(데몬)로 뜬다. 같은 인증서로 서명한 빌드는 허용이 이어진다.
 - 이미 떠 있던 데몬의 세션에서 막힌 권한은 데몬을 새로 띄워야 풀린다. 핫 리스타트는 같은 프로세스다.
 
-플랫폼 공통의 규칙은 [세션](sessions.md)에 있다.
+플랫폼 공통의 규칙은 [세션](sessions.ko.md)에 있다.
 
 ## 서명과 배포
 
-- 빌드한 앱을 다른 맥으로 옮겨 쓰는 것과 각 맥에서 직접 빌드하는 것 둘 다 된다. 순서는 [설치](../install.md)에 있다.
+- 빌드한 앱을 다른 맥으로 옮겨 쓰는 것과 각 맥에서 직접 빌드하는 것 둘 다 된다. 순서는 [설치](../install.ko.md)에 있다.
 - 옮길 것은 `tools/package-macos.sh`가 만드는 zip이다. Apple silicon과 Intel을 한 프로그램에 담고, macOS 13 이상에서 돈다.
 - 받은 맥에서 `bash install-app.sh`가 격리 표시를 지우고 설치한다.
 - 직접 빌드해 설치하는 것은 `tools/install.sh`다.
@@ -189,7 +189,7 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 - 번들 없이(`cargo run`) 돌 때는 `osascript`로 알린다.
 - 앱이 임시 폴더(`/private/tmp`)에 있으면 macOS가 알림을 받지 않는다. 서명과 상관없다.
 
-알림을 띄우는 규칙은 [프로그램](programs.md)에 있다.
+알림을 띄우는 규칙은 [프로그램](programs.ko.md)에 있다.
 
 ## 로그
 
@@ -198,4 +198,4 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 ## 테스트
 
 - 단위 테스트와 데몬 테스트는 macOS에서도 돈다. 창 테스트는 core 테스트(이벤트를 넣고 상태와 할 일을 본다)로 대신한다.
-- macOS의 창은 `$SUBLINE_TERMINAL_PROBE`를 준 창으로 본다. 그 창은 뒤에 떠서 키보드를 가져가지 않고, probe 소켓으로 상태와 그림(`png PATH`)을 준다([테스트](../testing.md)).
+- macOS의 창은 `$SUBLINE_TERMINAL_PROBE`를 준 창으로 본다. 그 창은 뒤에 떠서 키보드를 가져가지 않고, probe 소켓으로 상태와 그림(`png PATH`)을 준다([테스트](../testing.ko.md)).

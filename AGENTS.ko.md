@@ -2,12 +2,12 @@
 
 ## 먼저 읽을 것
 
-- [설계](docs/design.md): 원칙과 주제별 설계 문서의 지도. 설계 문서에 적힌 것이 지금의 동작이다.
-- [코드 구조](docs/architecture.md): 크레이트와 의존 방향, 데몬과 창의 모델, 바꾸려는 것마다 어디서 읽기 시작하는지.
-- [테스트](docs/testing.md): 무엇을 바꾸면 무엇을 돌리는지, 도구의 사용법.
-- [미결 질문](docs/open-questions.md): 아직 정하지 않은 것. 여기 있는 것은 임의로 정하지 않는다. 가장 단순한 동작으로 두고 `TODO(미결)`을 달거나 개발자에게 묻는다.
-- [로드맵](docs/roadmap.md): 아직 하지 않은 일과 아이디어.
-- [사용 안내](docs/guide.md), [설치](docs/install.md): 사용자가 읽는 문서. 동작을 바꾸면 함께 고친다.
+- [설계](docs/design.ko.md): 원칙과 주제별 설계 문서의 지도. 설계 문서에 적힌 것이 지금의 동작이다.
+- [코드 구조](docs/architecture.ko.md): 크레이트와 의존 방향, 데몬과 창의 모델, 바꾸려는 것마다 어디서 읽기 시작하는지.
+- [테스트](docs/testing.ko.md): 무엇을 바꾸면 무엇을 돌리는지, 도구의 사용법.
+- [미결 질문](docs/open-questions.ko.md): 아직 정하지 않은 것. 여기 있는 것은 임의로 정하지 않는다. 가장 단순한 동작으로 두고 `TODO(미결)`을 달거나 개발자에게 묻는다.
+- [로드맵](docs/roadmap.ko.md): 아직 하지 않은 일과 아이디어.
+- [사용 안내](docs/guide.ko.md), [설치](docs/install.ko.md): 사용자가 읽는 문서. 동작을 바꾸면 함께 고친다.
 - `local/`(git이 무시한다): 있으면 그 기계의 사정(접속, 기기마다의 절차, 커밋 작성자와 푸시, 개발자를 부르는 법, 기기에서 확인할 것)이 `local/dev.md`에 있다.
 
 ## 구조
@@ -64,36 +64,36 @@
 
 - `proto::VERSION`을 올린다. 프로토콜을 바꾸는 단계마다 올려, enum이 다른 두 빌드가 같은 버전으로 붙지 않게 한다.
 - 새 variant는 enum의 끝에 붙인다.
-- 버전이 다른 클라이언트와 데몬은 네 메시지만 함께 쓴다: `Request::Hello`, `Request::HotRestart`, `Notice::Hello`, `Notice::Error`. 새 클라이언트가 이전 버전의 데몬을 핫 리스타트시키는 데 쓰므로, 이 넷은 제 enum의 맨 앞에 있고 처음 공개한 프로토콜(`compat::BASELINE`)부터 모든 버전에서 자리와 필드가 같다. `crates/proto`의 테스트가 그 바이트를 고정한다([데몬과 터미널 사이](docs/design/protocol.md)).
-- [이전 버전에서 핫 리스타트하는 테스트](docs/testing.md#이전-버전에서-핫-리스타트)를 돌린다.
+- 버전이 다른 클라이언트와 데몬은 네 메시지만 함께 쓴다: `Request::Hello`, `Request::HotRestart`, `Notice::Hello`, `Notice::Error`. 새 클라이언트가 이전 버전의 데몬을 핫 리스타트시키는 데 쓰므로, 이 넷은 제 enum의 맨 앞에 있고 처음 공개한 프로토콜(`compat::BASELINE`)부터 모든 버전에서 자리와 필드가 같다. `crates/proto`의 테스트가 그 바이트를 고정한다([데몬과 터미널 사이](docs/design/protocol.ko.md)).
+- [이전 버전에서 핫 리스타트하는 테스트](docs/testing.ko.md#이전-버전에서-핫-리스타트)를 돌린다.
 
-핫 리스타트로 넘기는 상태(`crates/daemon`의 `hot_restart/`)를 바꿀 때는 [형식의 규칙](docs/design/sessions.md#넘기는-상태의-형식)을 따르고 같은 테스트를 돌린다.
+핫 리스타트로 넘기는 상태(`crates/daemon`의 `hot_restart/`)를 바꿀 때는 [형식의 규칙](docs/design/sessions.ko.md#넘기는-상태의-형식)을 따르고 같은 테스트를 돌린다.
 
 ## 빌드와 테스트
 
 - 빌드는 `cargo build`, 테스트는 `cargo test`다. NixOS에서는 `nix develop -c cargo test`다. Rust의 버전은 `Cargo.toml`의 `rust-version`이다.
-- `main`으로 가는 푸시와 풀 리퀘스트는 CI(`.github/workflows/ci.yml`)가 Linux, macOS, Windows에서 서식, clippy, 테스트를 돌린다([테스트](docs/testing.md#ci)).
+- `main`으로 가는 푸시와 풀 리퀘스트는 CI(`.github/workflows/ci.yml`)가 Linux, macOS, Windows에서 서식, clippy, 테스트를 돌린다([테스트](docs/testing.ko.md#ci)).
 - 경고는 0으로 둔다. 쓰지 않는 코드는 `allow(dead_code)`로 남기지 않고 지운다. 예외는 둘이다: 창 테스트의 하네스(`crates/terminal/tests/window/rig.rs`의 `#![allow(dead_code)]`: 테스트마다 쓰는 것이 달라서다)와, 테스트만 부르는 항목 하나에 단 `#[cfg_attr(not(test), allow(dead_code))]`다. 크레이트나 모듈 전체에는 달지 않는다.
 - `crates/core`의 `pub`은 바이너리가 쓰는 것만이다. `python3 tools/core-surface.py`가 `crates/terminal`이 쓰지 않는 `pub` 항목을 찾아 실패한다. core 안에서만 쓰는 것은 `pub(crate)`나 그보다 좁게 둔다.
 - core는 창 시스템과 OS의 크레이트에 의존하지 않는다. 그런 것이 필요한 일은 `Effect`로 창에 시킨다.
 - 테스트는 시간이 아니라 상태를 기다린다. 기대한 값이 될 때까지 짧게 되풀이해 묻고(10초를 넘으면 실패) 고정 시간을 자지 않는다. 환경이 없어 건너뛰는 테스트는 건너뛴다고 찍는다.
 - 쓰고 있는 데몬과 세션을 건드리지 않는다. 테스트와 도구는 전용 소켓(`SUBLINE_TERMINAL_SOCKET`)의 데몬을 쓴다.
-- 바꾼 것에 따라 돌리는 것(자세한 것은 [테스트](docs/testing.md)):
+- 바꾼 것에 따라 돌리는 것(자세한 것은 [테스트](docs/testing.ko.md)):
 
   | 바꾼 것 | 돌릴 것 |
   | --- | --- |
-  | 무엇이든 | `cargo test`, `cargo fmt --check`, [clippy](docs/testing.md#clippy) |
+  | 무엇이든 | `cargo test`, `cargo fmt --check`, [clippy](docs/testing.ko.md#clippy) |
   | `crates/core`의 `pub` | `python3 tools/core-surface.py` |
-  | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`, `crates/terminal`의 `cli/`) | [`tools/clippy.sh`](docs/testing.md#clippy)로 세 타깃 모두 |
-  | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돌고 없으면 건너뛴다고 찍는다) |
-  | macOS·Windows의 창 | [probe 창](docs/testing.md#probe)에서 `png PATH`로 그림을 받아 본다 |
-  | 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.md#이전-버전에서-핫-리스타트) |
-  | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.md#스크린샷)로 스크린샷 |
-  | 큰 출력이 지나는 경로(PTY 읽기, 해석, 화면 보내기) | [`tools/bench.sh`](docs/testing.md#처리량) |
-  | macOS에서 AppKit이 먼저 받는 키 | [`tools/macos-keys.sh`](docs/testing.md#macos의-키) |
-  | 설치 스크립트, 패키지 | `tools/install-test.sh`와 [설치한 뒤 확인](docs/testing.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
-  | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.md#readme의-그림)로 다시 찍는다(macOS) |
-  | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](docs/testing.md#웹사이트)의 build와 check |
+  | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`, `crates/terminal`의 `cli/`) | [`tools/clippy.sh`](docs/testing.ko.md#clippy)로 세 타깃 모두 |
+  | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.ko.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돌고 없으면 건너뛴다고 찍는다) |
+  | macOS·Windows의 창 | [probe 창](docs/testing.ko.md#probe)에서 `png PATH`로 그림을 받아 본다 |
+  | 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.ko.md#이전-버전에서-핫-리스타트) |
+  | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.ko.md#스크린샷)로 스크린샷 |
+  | 큰 출력이 지나는 경로(PTY 읽기, 해석, 화면 보내기) | [`tools/bench.sh`](docs/testing.ko.md#처리량) |
+  | macOS에서 AppKit이 먼저 받는 키 | [`tools/macos-keys.sh`](docs/testing.ko.md#macos의-키) |
+  | 설치 스크립트, 패키지 | `tools/install-test.sh`와 [설치한 뒤 확인](docs/testing.ko.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
+  | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.ko.md#readme의-그림)로 다시 찍는다(macOS) |
+  | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](docs/testing.ko.md#웹사이트)의 build와 check |
 
 - subline에 의존하지 않는다. subline이 떠 있어야 도는 코드는 두지 않는다(창 테스트만 headless subline을 쓰고, 없으면 건너뛴다).
 - 경로(`/usr/...`)나 배포판 전용 명령을 하드코딩하지 않는다.
@@ -107,7 +107,7 @@
 - doc 주석은 그 항목과 함께 옮기고 함께 지운다.
 - `unsafe`에는 왜 괜찮은지를 `// Safety:` 한 줄로 단다.
 - 설계와 다르게 구현해야 하면 코드에서 우회하지 말고 설계 문서를 고치는 것부터 제안한다.
-- 기능마다 테스트를 함께 넣는다. 단위, 데몬, core, 창 가운데 맞는 [층](docs/testing.md#층)에 넣는다.
+- 기능마다 테스트를 함께 넣는다. 단위, 데몬, core, 창 가운데 맞는 [층](docs/testing.ko.md#층)에 넣는다.
 - 직접 써 봐야 아는 것(손에 닿는 느낌, 보이는 모습)은 작업을 끝낼 때 짧게 알린다. 자동으로 확인할 수 있는 것은 묻지 않는다.
 
 ## 글 쓰는 규칙
@@ -123,10 +123,10 @@
 - 문서에는 지금의 동작과 그 이유만 쓴다. 누가 언제 정했는지, 전에는 어땠는지, 무엇을 측정해 봤는지, 끝낸 일의 기록은 커밋 메시지에 쓴다. 날짜와 단계 번호를 적지 않고, 누군가의 말을 옮겨 적지 않는다.
 - 한 문단에 한 규칙. 긴 문단 대신 소제목, 목록, 표를 쓴다.
 - 한 가지는 한 문서에만 쓰고, 다른 곳에서는 링크한다.
-- 정하지 않은 것은 [미결 질문](docs/open-questions.md)에 "지금"의 동작, "아는 것"과 함께 두고, 본문에서는 그 문서로 링크한다. 그 밖의 표기(확정, 잠정)는 쓰지 않는다: 적힌 것이 지금의 동작이고 숫자는 설정이다.
-- 앞으로 할 일과 아이디어는 [로드맵](docs/roadmap.md)에만 둔다.
-- 설계는 주제마다 `docs/design/`의 문서 하나다. 새 문서는 [설계](docs/design.md)의 지도에 넣는다.
+- 정하지 않은 것은 [미결 질문](docs/open-questions.ko.md)에 "지금"의 동작, "아는 것"과 함께 두고, 본문에서는 그 문서로 링크한다. 그 밖의 표기(확정, 잠정)는 쓰지 않는다: 적힌 것이 지금의 동작이고 숫자는 설정이다.
+- 앞으로 할 일과 아이디어는 [로드맵](docs/roadmap.ko.md)에만 둔다.
+- 설계는 주제마다 `docs/design/`의 문서 하나다. 새 문서는 [설계](docs/design.ko.md)의 지도에 넣는다.
 - 설정 키는 그 결정에 걸린 것만 적는다. 모든 키의 설명, 종류, 기본값의 출처는 `subline-terminal config schema`다.
-- 쓰는 법은 [사용 안내](docs/guide.md)에, 설치는 [설치](docs/install.md)에, 검증 방법과 도구는 [테스트](docs/testing.md)에 둔다. 설계 문서는 무엇을 하고 왜 그런지를 적는다.
+- 쓰는 법은 [사용 안내](docs/guide.ko.md)에, 설치는 [설치](docs/install.ko.md)에, 검증 방법과 도구는 [테스트](docs/testing.ko.md)에 둔다. 설계 문서는 무엇을 하고 왜 그런지를 적는다.
 - 개발자 한 사람의 기계, 계정, 절차는 레포에 적지 않는다. `local/dev.md`에 둔다.
 - 링크와 앵커는 고친 뒤에 실제로 가리키는 곳이 있는지 확인한다.

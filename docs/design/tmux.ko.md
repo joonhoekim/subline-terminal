@@ -1,10 +1,10 @@
 # tmux 호환
 
-[← 설계](../design.md)
+[← 설계](../design.ko.md)
 
-Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄운다(`teammateMode`가 `tmux`이거나, `auto`이고 `TMUX`가 있을 때). `subline-terminal claude [ARGS...]`는 Claude Code가 tmux 대신 이 터미널의 [pane](panes.md)을 쓰게 한다. macOS와 Linux만이다.
+Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄운다(`teammateMode`가 `tmux`이거나, `auto`이고 `TMUX`가 있을 때). `subline-terminal claude [ARGS...]`는 Claude Code가 tmux 대신 이 터미널의 [pane](panes.ko.md)을 쓰게 한다. macOS와 Linux만이다.
 
-방법은 둘이다. Claude Code의 프로세스에만 tmux 안이라는 표시를 주고, 그 PATH 맨 앞에 `tmux`라는 이름의 이 프로그램을 둔다. 그 `tmux`는 Claude Code가 부르는 tmux 명령을 이 터미널의 세션으로 한다: pane은 세션이고, 새 pane은 [옆에 띄우기](beside.md)다.
+방법은 둘이다. Claude Code의 프로세스에만 tmux 안이라는 표시를 주고, 그 PATH 맨 앞에 `tmux`라는 이름의 이 프로그램을 둔다. 그 `tmux`는 Claude Code가 부르는 tmux 명령을 이 터미널의 세션으로 한다: pane은 세션이고, 새 pane은 [옆에 띄우기](beside.ko.md)다.
 
 받는 명령은 Claude Code 2.1.335가 teammate를 띄울 때 부르는 것이다. Claude Code 안에서 쓰는 명령이라 버전마다 바뀔 수 있다. 그래서 Claude Code가 teammate를 띄우고 이름을 붙일 때 부르는 명령을 그 순서대로 부르는 테스트를 둔다([테스트](#테스트)).
 
@@ -33,7 +33,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - shim은 `load-buffer -w`를 받아 데몬을 거쳐 그 세션을 보이는 창의 클립보드에 쓴다(`Act::Clipboard`, 아래 [세션은 id로](#세션은-id로)).
   - 데몬은 OSC 52처럼 그 세션의 owner 창에 `Notice::Clipboard`를 보낸다. owner가 없거나 owner가 그 세션을 보이고 있지 않으면 그 세션을 보이는 모든 창에 보낸다.
   - owner가 `attach --here`로 보는 클라이언트면 아무것도 보내지 않는다: 그대로 보낸 OSC 52가 바깥 터미널에 간다.
-- 그림은 tmux passthrough가 있다고 답할 때만 그린다. shim은 passthrough가 없다고 답한다(`allow-passthrough`가 `off`). 그래서 `subline-terminal claude`의 리더는 그림을 그리지 않는다. passthrough를 받아 그림을 그리게 할지는 [미결 질문](../open-questions.md)이다.
+- 그림은 tmux passthrough가 있다고 답할 때만 그린다. shim은 passthrough가 없다고 답한다(`allow-passthrough`가 `off`). 그래서 `subline-terminal claude`의 리더는 그림을 그리지 않는다. passthrough를 받아 그림을 그리게 할지는 [미결 질문](../open-questions.ko.md)이다.
 
 ## tmux라는 이름의 프로그램
 
@@ -124,7 +124,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 ### respawn-pane
 
-`respawn-pane [-k] [-t T] [-c DIR] [-e NAME=VALUE]... [-- COMMAND...]`: 그 세션의 프로그램을 끝내고, 같은 세션(id, 이름, `beside`)에서 `COMMAND`를 띄운다([프로그램 바꾸기](beside.md)).
+`respawn-pane [-k] [-t T] [-c DIR] [-e NAME=VALUE]... [-- COMMAND...]`: 그 세션의 프로그램을 끝내고, 같은 세션(id, 이름, `beside`)에서 `COMMAND`를 띄운다([프로그램 바꾸기](beside.ko.md)).
 
 - Claude Code는 먼저 `cat`으로 pane을 만들고, teammate 명령을 이것으로 보낸다(`/bin/sh -c '…'`이거나 낱말 하나).
 - `COMMAND`는 `split-window`와 같이 읽는다. 없으면 셸이다.
@@ -220,4 +220,4 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 - Claude Code의 환경(`TMUX`, `TMUX_PANE`, shim의 PATH, `CLAUDECODE`)에서 부른 `run -d`와 `run --beside`의 세션이 그것을 받지 않고, 진짜 tmux의 `TMUX`는 받는지 보는 CLI 테스트가 있다.
 - `load-buffer -w -`의 글이 세션을 보이는 창에 `Notice::Clipboard`로 가고 `-w`가 없는 것은 가지 않는지 보는 CLI 테스트가 있다.
 - 명령 줄 읽기, `-t`의 형식, pane의 순서, 형식 채우기, 키 이름, `COMMAND` 읽기는 `crates/terminal/src/cli/tmux.rs`의 단위 테스트가 본다.
-- Windows의 tmux 호환은 두지 않는다([창 안의 분할](panes.md)).
+- Windows의 tmux 호환은 두지 않는다([창 안의 분할](panes.ko.md)).

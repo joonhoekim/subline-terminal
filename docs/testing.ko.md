@@ -1,6 +1,6 @@
 # 테스트
 
-[← 설계](design.md)
+[← 설계](design.ko.md)
 
 무엇을 바꾸면 무엇으로 확인하는지, 그 도구를 어떻게 쓰는지를 적는다. 테스트와 도구는 모두 제 소켓의 데몬을 쓴다. 쓰고 있는 데몬과 세션에는 닿지 않는다.
 
@@ -25,8 +25,8 @@
 - Linux에서 글자를 그리는 테스트(core의 글꼴과 프레임 테스트)는 설치된 글꼴을 쓴다. 고정폭 글꼴 하나와, 그 글꼴에 없는 글자를 대신 그리는 것을 보는 테스트를 위해 한글·한자·가나가 든 글꼴 하나가 있어야 한다(Debian과 Ubuntu에서는 `fonts-dejavu-core`, `fonts-noto-cjk`).
 - 테스트가 띄우는 세션은 `/bin/sh`(Windows는 cmd)를 돈다. dash여도 된다.
 - bash가 있어야 하는 테스트(셸 연동, 내장 프롬프트 따위)는 PATH의 첫 `bash`를 쓴다. 없으면 한 번 `tests that run bash SKIPPED: …`를 stderr에 찍고 그 테스트들은 아무것도 하지 않고 통과한다.
-- 명령의 시작과 걸린 시간을 보는 테스트는 그 bash가 5 이상이어야 돈다([셸 연동](design/shell-integration.md#어떤-셸에-있는지)). 그보다 옛것이면(macOS의 `/bin/bash` 3.2) 한 번 `tests of a command's start and time SKIPPED: …`를 찍고 통과한다.
-- Windows에서 그림을 보는 데몬 테스트는 콘솔이 그래픽 명령을 터미널에 넘겨야 돈다. 시스템의 conhost는 넘기지 않는다([Windows](design/windows.md#pty)). 그러면 `the test of pictures SKIPPED: …`를 stderr에 찍고 통과한다.
+- 명령의 시작과 걸린 시간을 보는 테스트는 그 bash가 5 이상이어야 돈다([셸 연동](design/shell-integration.ko.md#어떤-셸에-있는지)). 그보다 옛것이면(macOS의 `/bin/bash` 3.2) 한 번 `tests of a command's start and time SKIPPED: …`를 찍고 통과한다.
+- Windows에서 그림을 보는 데몬 테스트는 콘솔이 그래픽 명령을 터미널에 넘겨야 돈다. 시스템의 conhost는 넘기지 않는다([Windows](design/windows.ko.md#pty)). 그러면 `the test of pictures SKIPPED: …`를 stderr에 찍고 통과한다.
 
 NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readline이 있는 bash와 libGL을 준다. stdenv의 bash는 readline이 없어 셸 연동이 프롬프트를 알리지 못한다. flake의 패키지 빌드는 테스트를 돌리지 않는다.
 
@@ -113,7 +113,7 @@ echo "png $dir/look.png" | nc -U $dir/probe
 
 - release 빌드의 데몬을 전용 소켓에 띄우고, 세션에 평범한 줄과 색이 든 줄을 흘려 MB/s를 찍는다.
 - 창 없이 측정하고, macOS와 Windows에서는 probe 창을 붙인 채로도 측정한다.
-- 키에서 화면까지의 지연은 측정하지 않는다([로드맵](roadmap.md)).
+- 키에서 화면까지의 지연은 측정하지 않는다([로드맵](roadmap.ko.md)).
 
 ## README의 그림
 
@@ -136,8 +136,8 @@ PAGES_BASE_PATH=/subline-terminal pnpm run check
 ```
 
 - `check`는 모든 문서에 페이지가 있는지, 링크와 앵커와 그림이 가리키는 곳이 있는지 본다.
-- 사이트는 설계 문서의 묶음과 순서를 [설계](design.md#설계-문서)의 지도에서 읽는다. 새 설계 문서는 그 지도에 넣는다.
-- 첫 페이지(`site/app/page.tsx`)의 글은 README와 [설계](design.md)의 원칙을 따른다. 그 둘을 바꾸면 함께 고친다.
+- 사이트는 설계 문서의 묶음과 순서를 [설계](design.ko.md#설계-문서)의 지도에서 읽는다. 새 설계 문서는 그 지도에 넣는다.
+- 첫 페이지(`site/app/page.tsx`)의 글은 README와 [설계](design.ko.md)의 원칙을 따른다. 그 둘을 바꾸면 함께 고친다.
 - `.github/workflows/pages.yml`이 풀 리퀘스트와 `main`에서 같은 것을 돌리고, `main`의 것을 GitHub Pages에 올린다.
 
 ## clippy
@@ -177,7 +177,7 @@ PAGES_BASE_PATH=/subline-terminal pnpm run check
 
 ## 이전 버전에서 핫 리스타트
 
-프로토콜이나 핫 리스타트로 넘기는 상태([형식](design/sessions.md#넘기는-상태의-형식))를 바꾸면, 바꾸기 전 빌드의 데몬이 세션을 지금 빌드에 넘기는지 본다. 공개한 버전보다 앞선 빌드는 대상이 아니다.
+프로토콜이나 핫 리스타트로 넘기는 상태([형식](design/sessions.ko.md#넘기는-상태의-형식))를 바꾸면, 바꾸기 전 빌드의 데몬이 세션을 지금 빌드에 넘기는지 본다. 공개한 버전보다 앞선 빌드는 대상이 아니다.
 
 ```sh
 git worktree add ../old <바꾸기 전의 커밋이나 공개한 버전의 태그>
@@ -191,18 +191,18 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 
 ## 설치한 뒤 확인
 
-`tools/install-test.sh`는 `tools/install.sh`가 돌고 있는 데몬을 다루는 것([설치](install.md#돌고-있는-데몬))을 Linux와 macOS에서 돌려 본다.
+`tools/install-test.sh`는 `tools/install.sh`가 돌고 있는 데몬을 다루는 것([설치](install.ko.md#돌고-있는-데몬))을 Linux와 macOS에서 돌려 본다.
 
 - 홈, 설치하는 폴더, 데몬의 소켓이 모두 임시 폴더의 것이다. 사용자의 설치와 쓰고 있는 데몬은 그대로다.
 - 데몬이 없을 때, 핫 리스타트하는 데몬(세션 하나와 함께), 세션을 넘기지 못하는 데몬(`--end-sessions` 없이, 그리고 주고), 핫 리스타트하지 못하는 데몬(프로토콜이 더 새 것)을 차례로 본다.
 - 세션을 넘기지 못하는 데몬과 프로토콜이 더 새 데몬은 `crates/testkit`의 stub 데몬이다(`stub-daemon SOCKET [PROTOCOL]`). hello마다 그 프로토콜로 답하고 다른 일은 하지 않는다.
 - debug 빌드를 그대로 설치한다. `tools/install.sh`는 `SUBLINE_TERMINAL_BUILT`가 가리키는 폴더의 프로그램을 빌드하지 않고 설치한다.
 
-`tools/install.sh`는 release로 빌드해 설치하고, 돌고 있는 데몬을 세션을 유지한 채 핫 리스타트한다([설치](install.md)). 설치하기 전과 뒤:
+`tools/install.sh`는 release로 빌드해 설치하고, 돌고 있는 데몬을 세션을 유지한 채 핫 리스타트한다([설치](install.ko.md)). 설치하기 전과 뒤:
 
 | 볼 것 | 방법 |
 | --- | --- |
-| 설치하기 전에, 돌고 있는 데몬을 설치가 어떻게 다룰지 | `target/release/subline-terminal upgrade --check`([사용 안내](guide.md#창과-세션)) |
+| 설치하기 전에, 돌고 있는 데몬을 설치가 어떻게 다룰지 | `target/release/subline-terminal upgrade --check`([사용 안내](guide.ko.md#창과-세션)) |
 | 데몬이 설치한 빌드인지 | `subline-terminal upgrade --check`가 `same`으로 시작하는 행을 찍는다 |
 | 세션이 그대로인지 | `subline-terminal ls` |
 | 데몬이 아는 값(`tail`, `status`, `beside` 따위) | `subline-terminal ls --json` |
