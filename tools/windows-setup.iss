@@ -4,6 +4,11 @@
 ;
 ; It does what tools/windows-install.ps1 does, and is removed from Settings > Apps. AppName names
 ; the folder, the Start menu entry and the uninstall entry, so a test builds a product of its own.
+;
+; Before anything is replaced the daemon running is asked what it is. One that cannot hand its
+; sessions to this version stops the install, which replaced nothing, unless the user has it
+; ended: a setup that shows no message boxes does not end it. A setup after which the daemon
+; could not give way says so in a message box and in its log; it ends as any other.
 
 #ifndef AppName
   #define AppName "subline-terminal"
@@ -65,6 +70,12 @@ en.DesktopShortcut=Create a desktop shortcut
 ko.DesktopShortcut=바탕 화면에 바로 가기 만들기
 en.Running={#AppName} is running. Removing it closes its windows and ends every session in them.%n%nGo on?
 ko.Running={#AppName}이 돌고 있습니다. 지우면 창이 닫히고 그 안의 세션이 모두 끝납니다.%n%n계속할까요?
+en.Incompatible=The subline-terminald running cannot hand its sessions to this version: it is from before the first published protocol. Installing ends that daemon, and its sessions end with it.%n%nInstall, and end them?
+ko.Incompatible=돌고 있는 subline-terminald는 이 버전에 세션을 넘기지 못합니다. 처음 공개한 프로토콜보다 앞선 빌드입니다. 설치하면 그 데몬이 끝나고 세션도 함께 끝납니다.%n%n설치하고 세션을 끝낼까요?
+en.NothingInstalled=Nothing was installed: the subline-terminald running cannot hand its sessions to this version. It and the windows open on it go on as they are. Installing ends that daemon, and its sessions end with it.
+ko.NothingInstalled=아무것도 설치하지 않았습니다. 돌고 있는 subline-terminald는 이 버전에 세션을 넘기지 못합니다. 그 데몬과 거기에 열린 창은 그대로 돕니다. 설치하면 그 데몬이 끝나고 세션도 함께 끝납니다.
+en.NotGivenWay=Installed, but the running daemon did not give way to the new one. "subline-terminal upgrade" in a terminal says why.
+ko.NotGivenWay=설치했지만 돌고 있는 데몬이 새 데몬으로 바뀌지 않았습니다. 터미널에서 "subline-terminal upgrade"를 실행하면 이유를 알려 줍니다.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; Flags: unchecked
@@ -221,17 +232,68 @@ begin
     Log('PATH was not written');
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+// How `subline-terminal upgrade --check` ends, by the daemon running.
+const
+  NoDaemon = 10;
+  Incompatible = 12;
+
 var
+  // What the daemon running was found to be before anything was replaced, when it could be
+  // asked.
+  DaemonAsked: Boolean;
+  DaemonKind: Integer;
+
+// The daemon running is asked what it is, through the subline-terminal about to be installed:
+// nothing is changed. One that cannot hand its sessions over stops the install, which has
+// replaced nothing, unless the user has it ended.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  DaemonAsked := False;
+  DaemonKind := 0;
+  try
+    ExtractTemporaryFile('subline-terminal.exe');
+    DaemonAsked := Exec(ExpandConstant('{tmp}\subline-terminal.exe'), 'upgrade --check', '', SW_HIDE, ewWaitUntilTerminated, DaemonKind);
+  except
+    Log('The daemon running was not asked what it is: ' + GetExceptionMessage);
+  end;
+  if DaemonAsked then
+    Log('upgrade --check ended with ' + IntToStr(DaemonKind))
+  else
+    Log('The daemon running was not asked what it is');
+  if DaemonAsked and (DaemonKind = Incompatible)
+    and (SuppressibleMsgBox(CustomMessage('Incompatible'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES) then
+    Result := CustomMessage('NothingInstalled');
+end;
+
+// A daemon that can give way does when it has no sessions, and stays as it is with them; one
+// that cannot hand its sessions over is ended, its sessions with it, and this version's started.
+// A daemon that could not be asked is taken for one that can give way, when one runs from Dir.
+procedure DaemonAfterInstall(Dir: String);
+var
+  Words: String;
   Code: Integer;
+begin
+  if DaemonAsked and (DaemonKind = NoDaemon) then
+    exit;
+  if not DaemonAsked and (GetArrayLength(Running(Dir, True)) = 0) then
+    exit;
+  Words := 'upgrade';
+  if DaemonAsked and (DaemonKind = Incompatible) then
+    Words := 'upgrade --end-sessions';
+  if Exec(AddBackslash(Dir) + 'subline-terminal.exe', Words, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    exit;
+  Log('The running daemon did not give way: ' + Words + ' ended with ' + IntToStr(Code));
+  SuppressibleMsgBox(CustomMessage('NotGivenWay'), mbError, MB_OK, IDOK);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
     PrepareFolder(ExpandConstant('{app}'));
   if CurStep = ssPostInstall then begin
     SetOnPath(ExpandConstant('{app}'), True);
-    // A daemon with no sessions gives way to the new one; one with sessions stays.
-    if GetArrayLength(Running(ExpandConstant('{app}'), True)) > 0 then
-      Exec(ExpandConstant('{app}\subline-terminal.exe'), 'upgrade', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    DaemonAfterInstall(ExpandConstant('{app}'));
   end;
 end;
 
