@@ -76,52 +76,52 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.md), 왜 이렇게 �
 | (없음, macOS Cmd+D·Cmd+Shift+D) | `split-right`, `split-down` | 오른쪽·아래에 나누기 |
 | Ctrl+Shift+←→↑↓ | `focus-left` 등 | 그쪽의 pane으로. 여럿이면 마지막에 포커스를 가졌던 것. 맨 왼쪽 pane에서 ←는 사이드바의 세션 목록으로, 목록에서 ↑↓는 세션 고르기, →는 pane으로 |
 | Ctrl+Shift+] · [ (macOS Cmd+] · [도) | `next-pane`, `previous-pane` | 다음·이전 pane |
-| Ctrl+Shift+M | `promote-pane` | 포커스의 pane을 master 자리로 (master stack에서) |
+| Ctrl+Shift+M | `promote-pane` | 포커스된 pane을 master 자리로 (master stack에서) |
 | Ctrl+Shift+S | `resize-panes` | 키로 크기와 위치 바꾸기(아래) |
-| Ctrl+Shift+Enter (macOS Cmd+Shift+Enter도) | `zoom-pane` | 포커스의 pane만 터미널 영역 전체에 보이기, 다시 누르면 되돌리기 |
+| Ctrl+Shift+Enter (macOS Cmd+Shift+Enter도) | `zoom-pane` | 포커스된 pane만 터미널 영역 전체에 보이기, 다시 누르면 되돌리기 |
 | (없음) | `move-pane-left` 등 | 그쪽의 pane과 자리 바꾸기 |
 | Ctrl+Shift+W (macOS Cmd+W도) | `close-pane` | pane 닫기. 세션은 목록에 남는다. 마지막 pane이면 창이 닫힌다 |
 | (없음) | `equalize-panes`, `retile-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, pane의 세션을 새 창으로, 창 닫기 |
 
-- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 사이드바가 보이는 동안은 pane이 하나여도 ←를 터미널이 가지고(목록으로 간다), 목록이 키를 가진 동안은 ↑↓→도 가진다. 그 밖에는 프로그램에 간다. I·J·K·L 같은 키로도 옮기려면 `[keys]`의 `focus-up`·`focus-left`·`focus-down`·`focus-right`에 준다. 처음 나눌 때 창 아래 줄이 그 키들을 한 번 알려 준다.
+- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 사이드바가 보이는 동안은 pane이 하나여도 ←를 터미널이 가지고(목록으로 간다), 목록이 키를 가진 동안은 ↑↓→도 가진다. 그 밖에는 프로그램에 간다. I·J·K·L 같은 키로도 옮기려면 `[keys]`의 `focus-up`·`focus-left`·`focus-down`·`focus-right`에 준다. 처음 나눌 때 창의 문맥 줄이 그 키들을 한 번 알려 준다.
 - 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
 - 휠과 손가락의 스크롤, 핀치는 그 아래의 pane이 받는다(포커스는 그대로).
 - pane 사이의 경계를 끌면 크기가 바뀌고, 두 번 누르면 고르게 된다.
-- `resize-panes`(Ctrl+Shift+S) 동안은 pane 아래 줄에 키가 보인다. ←→는 포커스의 pane의 오른쪽 경계(없으면 왼쪽)를 4칸씩, ↑↓는 아래 경계(없으면 위)를 2행씩 옮긴다. Shift와 함께면 네 배다. Ctrl+방향키는 그쪽의 pane과 자리를 바꾸고, `m`은 master와 바꾸고, `=`는 고르게 한다. Esc·Enter로 끝내고, 다른 키(한글 입력 포함)도 끝내며 프로그램에는 가지 않는다. 다른 pane·사이드바·palette로 키가 가거나 창이 포커스를 잃어도 끝난다. macOS는 Ctrl+방향키를 Spaces·Mission Control이 쓰므로, 시스템 설정에서 풀지 않았다면 command palette의 `move-pane-*`를 쓴다. 세션의 크기는 마지막 키에서 0.1초 뒤에 바뀐다.
-- 한 pane만 보기(Ctrl+Shift+Enter, pane 머리를 두 번 누르기, 메뉴의 [한 pane만 보기]): 포커스의 pane이 머리 없이 터미널 영역 전체를 차지하고, 상단바에 `pane 2/3만`처럼 보인다. 가려진 pane의 세션은 크기가 그대로다. 포커스를 옮기거나 나누거나 배치를 바꾸면 먼저 풀린다. 핫 리스타트 뒤에도 그대로다.
-- pane 머리를 누르면 포커스만 옮긴다. 오른쪽 끝의 ✕는 그 pane을 닫는다. 머리를 끌면(손가락은 길게 누른 뒤) pane을 옮긴다: 다른 pane의 변에 놓으면 그 pane과 반씩 나누고, 가운데에 놓으면 둘이 자리를 바꾸고, 창 가장자리에 놓으면 그 변 전체에서 1/3을 받는다. Esc로 그만둔다.
-- 나눌 자리가 모자라면(pane마다 20칸 × 5행) 열지 않고 창 아래 줄에 말한다.
-- 창이 좁아지면 먼저 사이드바가 접히고(pane들이 가장 작을 때의 너비가 남지 않으면), 그래도 pane들이 들어가지 않으면 포커스의 pane만 보인다(한 pane만 보기와 같은 모습). 그동안 포커스 키는 보이는 pane을 바꾸고, 나누기·[옆에 열기]·옮기기·크기 바꾸기·한 pane만 보기·배치 바꾸기는 창 아래 줄에 이유를 말하고 하지 않는다. 넓어지면 되돌아간다.
+- `resize-panes`(Ctrl+Shift+S) 동안은 pane의 문맥 줄에 키가 보인다. ←→는 포커스된 pane의 오른쪽 경계(없으면 왼쪽)를 4칸씩, ↑↓는 아래 경계(없으면 위)를 2행씩 옮긴다. Shift와 함께면 네 배다. Ctrl+방향키는 그쪽의 pane과 자리를 바꾸고, `m`은 master와 바꾸고, `=`는 고르게 한다. Esc·Enter로 끝내고, 다른 키(한글 입력 포함)도 끝내며 프로그램에는 가지 않는다. 다른 pane·사이드바·palette로 키가 가거나 창이 포커스를 잃어도 끝난다. macOS는 Ctrl+방향키를 Spaces·Mission Control이 쓰므로, 시스템 설정에서 풀지 않았다면 command palette의 `move-pane-*`를 쓴다. 세션의 크기는 마지막 키에서 0.1초 뒤에 바뀐다.
+- 한 pane만 보기(Ctrl+Shift+Enter, pane 헤더를 두 번 누르기, 메뉴의 [한 pane만 보기]): 포커스된 pane이 헤더 없이 터미널 영역 전체를 차지하고, 상단바에 `pane 2/3만`처럼 보인다. 가려진 pane의 세션은 크기가 그대로다. 포커스를 옮기거나 나누거나 배치를 바꾸면 먼저 풀린다. 핫 리스타트 뒤에도 그대로다.
+- pane 헤더를 누르면 포커스만 옮긴다. 오른쪽 끝의 ✕는 그 pane을 닫는다. 헤더를 끌면(손가락은 길게 누른 뒤) pane을 옮긴다: 다른 pane의 변에 놓으면 그 pane과 반씩 나누고, 가운데에 놓으면 둘이 자리를 바꾸고, 창 가장자리에 놓으면 그 변 전체에서 1/3을 받는다. Esc로 그만둔다.
+- 나눌 자리가 모자라면(pane마다 20칸 × 5행) 열지 않고 창의 문맥 줄에 말한다.
+- 창이 좁아지면 먼저 사이드바가 접히고(pane들이 가장 작을 때의 너비가 남지 않으면), 그래도 pane들이 들어가지 않으면 포커스된 pane만 보인다(한 pane만 보기와 같은 모습). 그동안 포커스 키는 보이는 pane을 바꾸고, 나누기·[옆에 열기]·옮기기·크기 바꾸기·한 pane만 보기·배치 바꾸기는 창의 문맥 줄에 이유를 말하고 하지 않는다. 넓어지면 되돌아간다.
 - 사이드바는 창의 pane들이 보이는 세션에 표시를 한다. 그런 세션을 고르면 그 pane으로 포커스가 간다. Ctrl+Tab과 최근 세션 고르기는 그 세션들을 건너뛴다. 사이드바의 세션 메뉴와 command palette의 [옆에 열기], 목록의 Ctrl+Enter(`list-open-beside`)는 그 세션을 새 pane에 연다.
-- 포커스가 없는 pane에서 벨이나 알림이 오면 그 pane의 머리에 `!`를 단다. 창에 포커스가 없을 때는 알림을 띄운다.
-- 다른 곳에서 목록에서 지운 세션의 pane은 닫힌다(pane이 하나면 최근 세션으로 간다).
+- 포커스되지 않은 pane에서 벨이나 알림이 오면 그 pane의 헤더에 `!`를 단다. 창에 포커스가 없을 때는 알림을 띄운다.
+- 다른 곳에서 목록에서 지운 세션의 pane은 닫힌다(pane이 하나면 목록에서 그 세션에 가장 가까운 세션을 보인다).
 - 창이 핫 리스타트하면 pane과 배치를 그대로 연다. 그사이 없어진 세션의 pane은 빠진다.
 - pane이 둘 이상인 창을 닫으면 그 배치(배치 방식, 모양, 비율, 세션, 포커스, 한 pane만 보기)를 데몬이 맡는다. `start = "recent"`로 여는 창(`subline-terminal`)은 가장 최근에 닫은 배치를 되살린다. 열 때마다 닫은 창이 최근 것부터 하나씩 돌아오고, 다 돌아오면 최근 세션을 연다. 그사이 이름을 바꾼 세션은 바뀐 이름으로, 지운 세션과 다른 창이 보이는 세션은 그 pane을 닫은 것처럼 빠진다. macOS에서 Cmd+Q로 앱을 끝내면 모든 창(pane이 하나인 창도)의 배치를 한꺼번에 맡기고, 다음에 앱을 열면 그 창들이 연 순서대로 다시 열린다. 데몬이 끝나거나 재부팅하면 맡긴 배치는 사라진다(최근 8번까지).
 - 배치는 command palette의 [배치: master stack], [배치: BSP]로 바꾼다. 설정은 `[panes]`에:
 
 ```toml
 [panes]
-layout = "master-stack"   # 또는 "bsp": 포커스의 pane을 긴 쪽으로 반 나눈다
+layout = "master-stack"   # 또는 "bsp": 포커스된 pane을 긴 쪽으로 반 나눈다
 master = 0.667            # master stack에서 master의 너비
-dim = 0.3                 # 포커스가 없는 pane을 흐리게, 0이면 그대로
+dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 그대로
 ```
 
 ### 프로그램이 옆에 띄우기
 
-세션 안의 프로그램은 제 옆의 pane에 다른 세션을 띄울 수 있다. 도우미를 띄워 일을 나눠 맡기는 프로그램을 위한 것이다.
+세션 안의 프로그램은 제 옆의 pane에 다른 세션을 띄울 수 있다. 워커를 띄워 일을 나눠 맡기는 프로그램을 위한 것이다.
 
 - `run --beside [--name NAME] -- PROGRAM`은 새 세션에서 PROGRAM을 띄우고, 이 명령을 부른 세션을 보이는 창에 그 세션을 pane으로 연다(배치가 새 pane을 두는 자리에). `attach --beside NAME`은 있는 세션을 그렇게 연다.
 - 키는 부른 쪽 pane에 그대로 있다. 사용자가 직접 칠 때처럼 새 pane으로 옮기려면 `--focus`. 한 pane만 보던 창은 모든 pane을 다시 보인다.
 - 창이 pane을 열었다고 답하면(5초까지 기다린다) 세션 이름을 찍는다. 띄우지 못하면(부른 세션을 보이는 창이 없다, 자리가 모자라다, 답이 없다) 이유를 stderr에 쓰고 이름을 찍고 0으로 끝난다. 세션은 목록에 남아 사이드바에서 열 수 있다.
 - 옆에 띄운 세션은 부른 세션을 기억한다(`ls --json`의 `beside`, 부른 세션의 id). 부른 세션을 목록에서 지우면 없어진다.
 
-도우미를 띄우고 일을 맡겨 끝나기를 기다리는 흐름은 있는 명령으로 한다. 결과는 도우미가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
+워커를 띄우고 일을 맡겨 끝나기를 기다리는 흐름은 있는 명령으로 한다. 결과는 워커가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
 
 ```sh
-name=$(subline-terminal run --beside --name helper-1 -- my-helper)
-subline-terminal send "$name" $'Summarize src/ into /tmp/helper-1.md, then stop.\r'
+name=$(subline-terminal run --beside --name worker-1 -- my-worker)
+subline-terminal send "$name" $'Summarize src/ into /tmp/worker-1.md, then stop.\r'
 subline-terminal wait "$name" --for idle,waiting,done --next --timeout 20m
-cat /tmp/helper-1.md
+cat /tmp/worker-1.md
 ```
 
 ### Claude Code의 agent teams (`subline-terminal claude`)
@@ -149,8 +149,8 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | Ctrl+1~9 (macOS Cmd+1~9도) | n번째 돌고 있는 세션 |
 | Ctrl+Shift+PageUp · PageDown | 세션을 목록에서 한 칸 위·아래로(`move-session-up`, `move-session-down`): 목록이 키를 가진 동안은 고른 세션, 아니면 보고 있는 세션 |
 | Ctrl+Shift+J (macOS Cmd+J도) | 사용자를 기다리는 다음 세션: waiting, 없으면 done·error, 없으면 벨이 울린 것, 없으면 안 본 출력이 있는 것 |
-| Ctrl+Shift+, (macOS Cmd+,) | 설정 탭 |
-| Ctrl+Shift+/ (macOS Cmd+Shift+/도) | 도움말 탭(`help`): 이 터미널이 무엇인지와 자주 쓰는 키를 지금 걸린 대로 보인다. ↑↓·휠로 스크롤, Esc로 닫는다 |
+| Ctrl+Shift+, (macOS Cmd+,) | 설정 페이지 |
+| Ctrl+Shift+/ (macOS Cmd+Shift+/도) | 도움말 페이지(`help`): 이 터미널이 무엇인지와 자주 쓰는 키를 지금 걸린 대로 보인다. ↑↓·휠로 스크롤, Esc로 닫는다 |
 
 - 사이드바 맨 위에 [+ 새 세션]과 [찾기], 맨 아래에 [? 도움말]과 [⚙ 설정] 단추가 있다. 접기는 상단바 왼쪽 끝의 단추다.
 - 찾는 말이 있으면 [+ 새 세션]이 그 이름으로 만든다. 찾은 세션이 없으면 Enter도 그렇게 한다.
@@ -189,7 +189,8 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | 찾기 | `find-newer` | Shift+Enter | 뒤의 찾은 곳으로 |
 
 ↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다. PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다.
-- 창이 좁으면(목록 + 40칸 미만, 나눈 창은 목록 + pane들이 가장 작을 때의 너비 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
+
+창이 좁으면(목록 + 40칸 미만, 나눈 창은 목록 + pane들이 가장 작을 때의 너비 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
 
 ### 그 밖의 키
 
@@ -199,7 +200,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 창이 다른 세션을 보이고 있을 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 
-붙여넣기: 여러 행의 글을 bracketed paste를 켜지 않은 프로그램에 붙이면(행마다 실행될 수 있다) 아래 줄에 몇 행인지와 첫 행을 보이고 묻는다. Enter는 붙이고 다른 키는 그만둔다. `paste.confirm`으로 바꾼다: `unbracketed`(기본), `multiline`(늘 묻는다), `never`. 탭과 줄바꿈 말고의 제어 문자는 붙이지 않는다. 가운데 클릭은 묻지 않는다.
+붙여넣기: 여러 행의 글을 bracketed paste를 켜지 않은 프로그램에 붙이면(행마다 실행될 수 있다) 문맥 줄에 몇 행인지와 첫 행을 보이고 묻는다. Enter는 붙이고 다른 키는 그만둔다. `paste.confirm`으로 바꾼다: `unbracketed`(기본), `multiline`(늘 묻는다), `never`. 탭과 줄바꿈 말고의 제어 문자는 붙이지 않는다. 가운데 클릭은 묻지 않는다.
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(열 × 행은 그대로).
 
@@ -365,7 +366,7 @@ ssh 너머로 연동 가져가기: `shell_integration.ssh = true`면 세션에�
 ssh = true
 ```
 
-내장 프롬프트(`prompt.theme`): 기본 `shell`은 bash가 만든 프롬프트 그대로다(starship 등). 테마 이름을 주면 터미널이 프롬프트를 그린다. 실어 둔 테마는 설정 탭의 `prompt.theme`에서 Enter로 그림과 함께 보며 고르고, `subline-terminal prompt --demo [NAME…]`로도 본다. 내 테마는 설정 파일 옆 `themes/NAME.toml`이다: 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색. 리본과 알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 테마를 바꾸면 열린 세션에도 적용한다: 셸이 앞에 있는 세션은 곧 다시 그리고(치던 글은 그대로), 프로그램이 돌고 있으면 다음 프롬프트부터다. 연동 없이 연 세션은 설정 탭이 그 셸에서 칠 줄을 보인다. 여러 줄 명령을 치는 중(PS2)이면 그 줄이 하나 넘어간다.
+내장 프롬프트(`prompt.theme`): 기본 `shell`은 bash가 만든 프롬프트 그대로다(starship 등). 테마 이름을 주면 터미널이 프롬프트를 그린다. 실어 둔 테마는 설정 페이지의 `prompt.theme`에서 Enter로 그림과 함께 보며 고르고, `subline-terminal prompt --demo [NAME…]`로도 본다. 내 테마는 설정 파일 옆 `themes/NAME.toml`이다: 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색. 리본과 알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 테마를 바꾸면 열린 세션에도 적용한다: 셸이 앞에 있는 세션은 곧 다시 그리고(치던 글은 그대로), 프로그램이 돌고 있으면 다음 프롬프트부터다. 연동 없이 연 세션은 설정 페이지이 그 셸에서 칠 줄을 보인다. 여러 줄 명령을 치는 중(PS2)이면 그 줄이 하나 넘어간다.
 
 bash 5 미만(macOS의 `/bin/bash` 3.2)에서는 프롬프트의 표시와 폴더만 된다. 명령의 표시와 걸린 시간, 프롬프트 다시 그리기가 없어 `exec`·`history`·끝난 명령 알림이 돌지 않는다. `PROMPT_COMMAND`가 배열이면(bash 5.1부터) 연동의 hook을 그 처음과 끝에 넣는다. 연동은 `TERM_PROGRAM=subline-terminal`일 때만 붙는다.
 
@@ -373,10 +374,10 @@ bash 5 미만(macOS의 `/bin/bash` 3.2)에서는 프롬프트의 표시와 폴�
 
 ### 설정
 
-파일은 `$XDG_CONFIG_HOME/subline-terminal/config.toml`(기본 `~/.config/subline-terminal/config.toml`, macOS도 같다)이다. 없으면 모두 기본값이다. 창의 설정 탭(Ctrl+Shift+,)에서 고치면 이 파일에 쓰고, 파일을 손으로 고치면 열린 창이 곧 따른다.
+파일은 `$XDG_CONFIG_HOME/subline-terminal/config.toml`(기본 `~/.config/subline-terminal/config.toml`, macOS도 같다)이다. 없으면 모두 기본값이다. 창의 설정 페이지(Ctrl+Shift+,)에서 고치면 이 파일에 쓰고, 파일을 손으로 고치면 열린 창이 곧 따른다.
 
 ```toml
-font = "JetBrains Mono"   # 없으면 시스템의 고정폭. 설정 탭에서 Enter로 목록을 보고 고른다
+font = "JetBrains Mono"   # 없으면 시스템의 고정폭. 설정 페이지에서 Enter로 목록을 보고 고른다
 size = 14
 start = "recent"          # 또는 "new"
 language = "ko"           # auto, ko, en, ja
@@ -420,12 +421,12 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
   macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
 - 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, monokai, material. 설정 파일 옆 `colors/NAME.toml`로 더한다.
-- 색 고치기: 설정 탭에서 색(`colors.foreground`…`colors.palette.15`)을 고치면 `[colors]`에 쓰지 않고 내 테마에 쓴다. 실어 둔 테마를 쓰고 있었으면 그 테마를 통째로 옮긴 `colors/NAME-custom.toml`을 만들어 `colors.theme`을 그것으로 바꾸고, 이미 내 테마면 그 파일을 고친다. Delete는 그 색을 바탕이 된 테마(파일의 `base`)의 색으로 되돌린다. 다른 테마로 바꾸면 고친 색이 따라오지 않는다. 손으로 `[colors]`에 적은 색(`background = "#000000"`, `palette = […]`)은 테마 위에 덮이고, 설정 탭에서 색을 고칠 때 내 테마로 옮겨진다. 내 테마 파일을 손으로 고쳐도 열린 창이 곧 따른다.
+- 색 고치기: 설정 페이지에서 색(`colors.foreground`…`colors.palette.15`)을 고치면 `[colors]`에 쓰지 않고 내 테마에 쓴다. 실어 둔 테마를 쓰고 있었으면 그 테마를 통째로 옮긴 `colors/NAME-custom.toml`을 만들어 `colors.theme`을 그것으로 바꾸고, 이미 내 테마면 그 파일을 고친다. Delete는 그 색을 바탕이 된 테마(파일의 `base`)의 색으로 되돌린다. 다른 테마로 바꾸면 고친 색이 따라오지 않는다. 손으로 `[colors]`에 적은 색(`background = "#000000"`, `palette = […]`)은 테마 위에 덮이고, 설정 페이지에서 색을 고칠 때 내 테마로 옮겨진다. 내 테마 파일을 손으로 고쳐도 열린 창이 곧 따른다.
 - 색을 치는 동안 색으로 읽히는 대로 창에 바로 보인다(Esc면 원래 색, 쓰지 않는다). 치는 중에 ↑↓는 밝기, ←→는 색상, PageUp·PageDown은 채도를 바꾼다. 16색은 여덟 색씩 두 줄이고, 고른 줄에서 ←→(또는 누르기)로 색을 고른다.
 - 색 테마 목록(colors.theme에서 Enter)에서 Ctrl+D는 고른 테마를 친 이름의 내 테마로 복사하고, Ctrl+R은 내 테마의 이름을 바꾸고, Ctrl+X·Delete(두 번)는 내 테마를 지운다. 쓰고 있는 테마의 이름을 바꾸면 설정 파일도 따르고, 지우면 바탕이 된 테마로 돌아간다. 실어 둔 테마는 복사만 된다.
-- 설정 탭이 넓으면(104칸~) 왼쪽에 분류(시작·프로그램·글자·색·창·프롬프트·언어·키)가 늘어서고 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 분류로 가고, 찾기는 전체에서 찾는다. 줄마다 설정의 이름이 화면의 언어로 나오고 파일의 키가 흐리게 뒤따른다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.
-- 설정 탭의 목록과 테마·글꼴 목록은 휠(트랙패드 두 손가락, 손가락 끌기)로 넘기고, 오른쪽 변의 스크롤바가 어디쯤인지 보인다. 고른 줄은 그대로 있고, 키를 누르면 고른 줄이 다시 보인다.
-- 설정 탭에서 바꾸면 곧 파일에 쓴다. 파일의 주석과 순서는 그대로 둔다. 거절된 값은 친 그대로 남고 이유가 옆에 보인다. ←→는 숫자와 고르기를 바꾸고, Enter는 값을 치거나 누를 키를 받는다. 고를 것이 셋을 넘는 설정은 Enter로 목록을 열어 고른다.
+- 설정 페이지이 넓으면(104칸~) 왼쪽에 분류(시작·프로그램·글자·색·창·프롬프트·언어·키)가 늘어서고 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 분류로 가고, 찾기는 전체에서 찾는다. 줄마다 설정의 이름이 화면의 언어로 나오고 파일의 키가 흐리게 뒤따른다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.
+- 설정 페이지의 목록과 테마·글꼴 목록은 휠(트랙패드 두 손가락, 손가락 끌기)로 넘기고, 오른쪽 변의 스크롤바가 어디쯤인지 보인다. 고른 줄은 그대로 있고, 키를 누르면 고른 줄이 다시 보인다.
+- 설정 페이지에서 바꾸면 곧 파일에 쓴다. 파일의 주석과 순서는 그대로 둔다. 거절된 값은 친 그대로 남고 이유가 옆에 보인다. ←→는 숫자와 고르기를 바꾸고, Enter는 값을 치거나 누를 키를 받는다. 고를 것이 셋을 넘는 설정은 Enter로 목록을 열어 고른다.
 - 색 테마 목록에서 미리보기(Ctrl+P, 찾는 말이 비었으면 P)를 켜면 고르는 대로 창 전체가 그 테마의 색이 된다. 파일에는 쓰지 않는다. Enter는 그 테마를 쓰고, Esc나 목록을 나가면 원래 색으로 돌아간다. 창이 넓으면(100칸~) 목록 옆에 예시 패널(프롬프트, ls, git diff, 컴파일 오류, git log)이 붙는다.
 - 색 테마가 원본과 다른 곳: 선택 색이 "글자색 뒤집기"인 테마(ayu, monokai, material, github)는 그 테마의 다른 색에서 골랐다. one-light는 터미널 팔레트가 없어 Atom의 값을 one-dark의 자리에 맞췄다. material은 Darker다. solarized-dark의 bright black은 base01로 올렸다(원래 것은 배경과 같다).
 - 글꼴 목록(`font`에서 Enter): 맨 위는 "시스템 기본"이고 고르면 설정에서 `font`를 뺀다. 고정폭만 보이고 Ctrl+A(찾는 말이 없으면 A)로 모든 글꼴과 오간다. 목록에서 움직이는 대로 창의 글꼴이 바뀌고, Esc면 원래 글꼴로 돌아가고 Enter면 설정에 쓴다. 목록은 창이 처음 쓸 때 한 번 읽으므로, 그 뒤에 설치한 글꼴은 창을 다시 띄워야 보인다.
