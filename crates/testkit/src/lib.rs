@@ -4,7 +4,7 @@
 pub mod daemon;
 
 use std::{
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     time::{Duration, Instant, SystemTime},
@@ -95,6 +95,22 @@ pub fn reinstall(from: &Path, to: &Path) {
 /// The first bash on `PATH`, else `/bin/bash`.
 pub fn bash() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("bash")).find(|b| b.is_file()).unwrap_or_else(|| "/bin/bash".into())
+}
+
+/// Whether there is a bash to run ([`bash`]): a test that starts one, or types `bash` into a
+/// session's shell, returns at once without. Says so once in a run, on stderr itself: the test
+/// harness keeps what a passing test prints, and a test that returns early passes.
+pub fn has_bash() -> bool {
+    let found = bash().is_file();
+    if !found {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            let said = "\ntests that run bash SKIPPED: there is no bash on PATH or at /bin/bash. \
+                        The tests below that need one are reported ok without having run.\n\n";
+            let _ = std::io::stderr().write_all(said.as_bytes());
+        });
+    }
+    found
 }
 
 /// The command run to its end, killed and failed when that takes longer than [`WITHIN`] (a

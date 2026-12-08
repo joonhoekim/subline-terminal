@@ -16,6 +16,9 @@ use super::helpers::*;
 #[cfg(unix)]
 #[test]
 fn the_prompt_after_a_killed_program_turns_off_what_it_left_on() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("left-on");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
@@ -154,13 +157,16 @@ fn an_old_bashs_prompt_hook_may_end_in_a_semicolon_or_a_comment() {
 #[cfg(unix)]
 #[test]
 fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
-    let version = Command::new(path_bash()).args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"]).output().unwrap();
+    if !has_bash() {
+        return;
+    }
+    let version = Command::new(bash()).args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"]).output().unwrap();
     if String::from_utf8_lossy(&version.stdout).trim().parse::<u32>().unwrap_or(0) < 501 {
         eprintln!("skipped: the bash on PATH has no array of prompt hooks");
         return;
     }
     let daemon = start("hooks");
-    drop(bash_session(&daemon, &path_bash().to_string_lossy(), "PS1='$ '\nPROMPT_COMMAND=(: 'PS1=\"user> \"')\n", "b", "user>"));
+    drop(bash_session(&daemon, &bash().to_string_lossy(), "PS1='$ '\nPROMPT_COMMAND=(: 'PS1=\"user> \"')\n", "b", "user>"));
     let mut o = Outside::attach(&daemon, "b", SIZE, None);
     o.client.send(Request::Input(b"\n".to_vec()));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -174,6 +180,9 @@ fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
 #[cfg(unix)]
 #[test]
 fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("run-vars");
     let mut a = daemon.client();
     let run: Vec<String> = proto::RUN_VARS.iter().map(|v| format!("{v}=1")).collect();

@@ -9,6 +9,9 @@ use super::helpers::*;
 #[cfg(unix)]
 #[test]
 fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("ended");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
@@ -32,6 +35,9 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
 #[cfg(unix)]
 #[test]
 fn a_sessions_commands_and_their_output_are_read_without_attaching() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("history-of");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));

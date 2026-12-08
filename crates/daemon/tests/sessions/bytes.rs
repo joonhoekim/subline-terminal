@@ -53,6 +53,9 @@ fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
 #[cfg(unix)]
 #[test]
 fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_session() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("bytes-answers");
     let mut w = attached(&daemon, "q");
     let mut out = Outside::attach(&daemon, "q", SIZE, None);
@@ -66,6 +69,9 @@ fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_se
 #[cfg(unix)]
 #[test]
 fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures_put_before() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("bytes-pictures");
     let mut w = attached(&daemon, "b");
     w.send(Request::Input(format!("printf '\\033_Ga=T,f=32,s=2,v=1,i=5,c=3,q=2;{RED_GREEN}\\033\\\\'; echo before\n").into_bytes()));

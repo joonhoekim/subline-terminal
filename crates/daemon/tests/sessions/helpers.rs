@@ -17,6 +17,8 @@ use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo
 pub use subline_terminal_testkit::daemon::system;
 pub use subline_terminal_testkit::daemon::{Client, Daemon};
 #[cfg(unix)]
+pub use subline_terminal_testkit::{bash, has_bash};
+#[cfg(unix)]
 use subline_terminal_testkit::{reinstall, wait};
 
 /// The daemon under test in a folder of its own, its shell's prompt `$ ` and `FROM_DAEMON` in
@@ -151,17 +153,11 @@ pub fn end_daemons_on(sock: &std::path::Path) {
     }
 }
 
-/// The bash `PATH` finds.
-#[cfg(unix)]
-pub fn path_bash() -> PathBuf {
-    std::env::split_paths(&std::env::var("PATH").unwrap_or_default()).map(|d| d.join("bash")).find(|p| p.is_file()).expect("a bash")
-}
-
 /// A client environment for a bash session in the daemon's folder: what `PATH` finds bash with.
 #[cfg(unix)]
 pub fn bash_env(daemon: &Daemon, more: &[&str]) -> Vec<Vec<u8>> {
     let path = std::env::var("PATH").unwrap_or_default();
-    let bash = path_bash();
+    let bash = bash();
     let mut env = vec![format!("HOME={}", daemon.dir.display()), format!("SHELL={}", bash.display()), format!("PATH={path}")];
     env.extend(more.iter().map(|v| v.to_string()));
     env.into_iter().map(String::into_bytes).collect()

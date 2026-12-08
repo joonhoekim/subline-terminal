@@ -9,7 +9,7 @@ use std::{
 };
 
 #[cfg(unix)]
-use subline_terminal_testkit::{bash, poll, reinstall};
+use subline_terminal_testkit::{bash, has_bash, poll, reinstall};
 use subline_terminal_testkit::{daemon::Daemon, output, wait};
 #[cfg(windows)]
 use subline_terminal_testkit::{daemon::shell, remove, scratch};
@@ -57,6 +57,9 @@ impl Cli for Daemon {
 #[cfg(unix)]
 #[test]
 fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("exec");
     let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success());
@@ -106,6 +109,9 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
 #[cfg(unix)]
 #[test]
 fn send_waits_for_what_a_program_writes_to_settle() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("send-wait");
     let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success());
@@ -147,6 +153,9 @@ fn listed(daemon: &Daemon, name: &str) -> serde_json::Value {
 #[cfg(unix)]
 #[test]
 fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
+    if !has_bash() {
+        return;
+    }
     use std::io::{BufRead, Write};
 
     let daemon = start("status");
@@ -268,6 +277,9 @@ fn wait_err(daemon: &Daemon, args: &[&str], what: &str) -> String {
 #[cfg(unix)]
 #[test]
 fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("wait");
     let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
@@ -294,6 +306,9 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
 #[cfg(unix)]
 #[test]
 fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_is_as_it_was() {
+    if !has_bash() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
 
     let daemon = start("ssh");

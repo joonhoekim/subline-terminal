@@ -7,6 +7,9 @@ use super::helpers::*;
 
 #[test]
 fn programs_asking_for_the_windows_colours_get_them() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("colours");
     let mut a = attached(&daemon, "c");
     let mut colors = proto::Colors { background: [0x10, 0x20, 0x30], ..proto::Colors::default() };
@@ -24,6 +27,9 @@ fn programs_asking_for_the_windows_colours_get_them() {
 
 #[test]
 fn the_cursor_and_the_terminal_answer_when_asked() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("answers");
     let mut a = attached(&daemon, "q");
     // Put there first: where a shell's echo leaves the cursor differs (dash, or bash as macOS's sh).
@@ -37,6 +43,9 @@ fn the_cursor_and_the_terminal_answer_when_asked() {
 
 #[test]
 fn what_the_parser_does_not_know_is_answered_too() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("asks");
     let mut a = attached(&daemon, "q");
     a.send(Request::Input(answer("\\033[?996n", "n")));
@@ -55,6 +64,9 @@ fn what_the_parser_does_not_know_is_answered_too() {
 
 #[test]
 fn a_program_that_asked_hears_the_scheme_and_the_size_change() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("told");
     let mut a = attached(&daemon, "q");
     a.send(Request::Input(listen("\\033[?2031h", "n")));

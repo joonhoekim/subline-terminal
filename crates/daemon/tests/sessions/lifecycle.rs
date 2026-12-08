@@ -72,6 +72,9 @@ fn a_daemon_with_nothing_to_do_sleeps() {
 #[cfg(unix)]
 #[test]
 fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("kill");
     let mut a = attached(&daemon, "x");
     let pid_file = daemon.dir.join("pid");

@@ -47,6 +47,9 @@ fn a_picture_printed_is_cells_of_the_screen_and_its_pixels_are_fetched() {
 #[cfg(unix)]
 #[test]
 fn a_program_asking_about_pictures_is_answered() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("pictures-asked");
     let mut a = attached(&daemon, "q");
     a.send(Request::Input(answer("\\033_Ga=q,i=31,f=24,s=1,v=1;AAAA\\033\\\\\\\\", "\\\\\\\\")));

@@ -188,6 +188,9 @@ fn what_was_typed_and_not_read_yet_goes_through_an_upgrade() {
 
 #[test]
 fn a_session_ended_just_before_an_upgrade_is_ended_all_the_same() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("upgrade-kill");
     let (mut a, mut z) = (attached(&daemon, "x"), attached(&daemon, "z"));
     let pid_file = daemon.dir.join("pid");
@@ -254,6 +257,9 @@ fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
 
 #[test]
 fn after_an_upgrade_the_program_in_front_draws_again() {
+    if !has_bash() {
+        return;
+    }
     let daemon = start("upgrade-redraw");
     let mut a = attached(&daemon, "keep");
     a.send(Request::Input(b"bash -c \"trap 'printf w%sd\\\\\\\\n inche' WINCH; printf 'tr%s\\\\\\\\n' apped; while :; do sleep 0.1; done\"\n".to_vec()));
