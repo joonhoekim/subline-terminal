@@ -57,18 +57,37 @@ pub fn printf(daemon: &Daemon, format: &str) -> Vec<u8> {
     if !cfg!(windows) {
         return format!("printf '{format}'\n").into_bytes();
     }
-    let bytes = format
-        .replace("\\033", "\x1b")
-        .replace("\\e", "\x1b")
-        .replace("\\007", "\x07")
-        .replace("\\a", "\x07")
-        .replace("\\r", "\r")
-        .replace("\\n", "\n")
-        .replace("\\\\", "\\");
+    let bytes = unescaped(format);
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let file = daemon.dir.join(format!("printed-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::write(&file, bytes).unwrap();
     format!("type \"{}\"\r", file.display()).into_bytes()
+}
+
+/// `format` with the escapes of printf the tests use read from its start, each once: the `a`
+/// after `\\` is a letter.
+fn unescaped(format: &str) -> String {
+    const ESCAPES: [(&str, &str); 7] = [("\\\\", "\\"), ("\\033", "\x1b"), ("\\e", "\x1b"), ("\\007", "\x07"), ("\\a", "\x07"), ("\\r", "\r"), ("\\n", "\n")];
+    let (mut out, mut rest) = (String::new(), format);
+    while let Some(c) = rest.chars().next() {
+        match ESCAPES.iter().find(|(escape, _)| rest.starts_with(escape)) {
+            Some((escape, is)) => {
+                out.push_str(is);
+                rest = &rest[escape.len()..];
+            }
+            None => {
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_escapes_printed_on_windows_are_read_as_printf_reads_them() {
+    assert_eq!(unescaped("\\033]0;t\\007\\e[m\\a\\r\\n"), "\x1b]0;t\x07\x1b[m\x07\r\n");
+    assert_eq!(unescaped("\\033\\\\after\\n"), "\x1b\\after\n", "a backslash, then a word");
 }
 
 /// A line that has the shell print `line-1` to `line-100`, a line each.

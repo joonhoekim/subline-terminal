@@ -662,10 +662,12 @@ mod tests {
     fn a_folder_told_from_another_machine_is_not_the_sessions() {
         let told = |url: &str| scan(&[format!("\x1b]7;{url}\x07").as_bytes()]).1.len();
         let name = host_name();
-        assert_eq!(told("file://localhost/tmp"), 1);
-        assert_eq!(told(&format!("file://{}/tmp", name.to_uppercase())), 1, "this machine by its name");
-        assert_eq!(told(&format!("file://{}/tmp", name.split('.').next().unwrap())), 1, "by its short name");
-        assert_eq!(told("file://some-other-machine.example/tmp"), 0, "a shell at the far end of ssh");
+        // A folder this machine has: on Windows one of a drive.
+        let tmp = if cfg!(windows) { "/C:/tmp" } else { "/tmp" };
+        assert_eq!(told(&format!("file://localhost{tmp}")), 1);
+        assert_eq!(told(&format!("file://{}{tmp}", name.to_uppercase())), 1, "this machine by its name");
+        assert_eq!(told(&format!("file://{}{tmp}", name.split('.').next().unwrap())), 1, "by its short name");
+        assert_eq!(told(&format!("file://some-other-machine.example{tmp}")), 0, "a shell at the far end of ssh");
     }
 
     #[test]
