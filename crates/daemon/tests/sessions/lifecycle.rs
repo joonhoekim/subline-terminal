@@ -3,7 +3,7 @@
 //! Windows.
 
 use std::process::Command;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -60,6 +60,8 @@ fn an_ended_program_leaves_the_mouse_to_the_window() {
 fn a_daemon_with_nothing_to_do_sleeps() {
     let daemon = start("idle");
     let _a = attached(&daemon, "idle");
+    // What is counted is what it does in a time with nothing to do: the time is slept, once
+    // for the shell's start to be over and once to count in.
     std::thread::sleep(Duration::from_secs(2));
     let before = woken(daemon.child.id());
     std::thread::sleep(Duration::from_secs(3));
@@ -205,10 +207,10 @@ fn a_program_in_the_shells_own_group_that_ignores_the_hang_up_ends_too() {
     let daemon = start("kill-group");
     let mut a = daemon.client();
     let pid_file = daemon.dir.join("pid");
-    let script = format!("(trap '' HUP; exec sleep 30) & echo $! > {}; wait", pid_file.display());
+    // The program tells its pid once it ignores the hang-up, and is sleep from then on.
+    let script = format!("(trap '' HUP; exec sh -c 'echo $$ > {}; exec sleep 30') & wait", pid_file.display());
     a.send(Request::Run { name: Some("r".into()), size: SIZE, cwd: None, command: ["sh".into(), "-c".into(), script].to_vec() });
     let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
-    std::thread::sleep(Duration::from_millis(300));
     a.send(Request::Kill { name: "r".into() });
     let alive = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
     wait("the program to end", || (!alive()).then_some(()));

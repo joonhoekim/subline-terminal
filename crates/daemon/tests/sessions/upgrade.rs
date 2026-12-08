@@ -2,6 +2,7 @@
 //! is theirs. A Windows daemon cannot: it ends for a newer one when no session runs (`lifecycle`).
 
 use std::{
+    io::Write,
     path::PathBuf,
     process::Command,
     time::{Duration, Instant},
@@ -45,30 +46,22 @@ fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
     let fifo = daemon.dir.join("go");
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "keep");
-    // Half a title and half of "é"; the rest once the upgrade is asked for.
+    // Half a title and half of "é", in one write with the mark before them (as `mid_escape`
+    // has it); the rest once the upgrade is asked for.
     a.send(Request::Input(
-        format!(
-            "printf 'mark%s\\n' ed; printf '\\033]2;ti\\303'; read x < {0}; sleep 0.05; printf '\\251tle\\007'; printf '%s%s\\n' -af ter\n",
-            fifo.display()
-        )
-        .into_bytes(),
+        format!("printf 'mark%s\\033]2;ti\\303' ed; read x < {0}; sleep 0.05; printf '\\251tle\\007'; printf '%s%s\\n' -af ter\n", fifo.display()).into_bytes(),
     ));
     a.until_text("marked");
-    std::thread::sleep(Duration::from_millis(200));
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::Upgrade { program });
     std::fs::write(&fifo, "x\n").unwrap();
-    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
-        Ok(None) => Some(()),
-        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
-        _ => None,
-    });
+    assert_eq!(upgrade_over(&mut a), None);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     b.until_text("-after");
     let screen = b.screen.as_ref().unwrap().text();
-    assert!(screen.iter().any(|l| l.trim_end() == "-after"), "no rest of the escape as text: {screen:?}");
+    assert!(screen.iter().any(|l| l.trim_end() == "marked-after"), "no rest of the escape as text: {screen:?}");
     assert_eq!(b.sessions()[0].title, "ti\u{e9}tle");
 }
 
@@ -109,11 +102,13 @@ fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
     let command = ["sh".into(), "-c".into(), format!("read x < {}; exit 3", fifo.display())].to_vec();
     b.send(Request::Run { name: Some("b".into()), size: SIZE, cwd: None, command });
     b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
-    std::thread::sleep(Duration::from_millis(300));
+    let mut go = reader_of(&fifo);
     a.send(Request::Upgrade { program: to });
+    // Nothing tells that the daemon has begun to wait for the escape: it does not answer
+    // while it waits. It has by now, and waits longer than this.
     std::thread::sleep(Duration::from_millis(60));
-    std::fs::write(&fifo, "x\n").unwrap();
-    std::thread::sleep(Duration::from_millis(500));
+    go.write_all(b"x\n").unwrap();
+    upgrade_over(&mut a);
     let mut c = daemon.client();
     wait("its status", || c.sessions().iter().any(|s| s.name == "b" && s.ended == Some(Some(3))).then_some(()));
 }
@@ -154,6 +149,8 @@ fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
     });
     f.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     f.send(Request::Detach);
+    // How many events wait to be read cannot be asked: the flood is given this long to outrun
+    // the daemon.
     std::thread::sleep(Duration::from_millis(1500));
     let started = Instant::now();
     upgrade(&daemon, &mut a);
@@ -170,6 +167,8 @@ fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
     a.send(Request::Input(format!("stty raw -echo; echo rdy-$((1+1)); sleep 1.5; exec cat > {}\n", out.display()).into_bytes()));
     a.until_text("rdy-2");
     a.send(Request::Input(vec![b'q'; 60000]));
+    // How much of it the reader has written to the PTY, which takes only a part, cannot be
+    // asked: it is given this long to write what fits.
     std::thread::sleep(Duration::from_millis(200));
     a.send(Request::Upgrade { program: to });
     wait("all that was typed", || std::fs::metadata(&out).is_ok_and(|m| m.len() == 60000).then_some(()));
@@ -233,23 +232,15 @@ fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
     let mut a = attached(&daemon, "keep");
     let (head, tail) = RED_GREEN.split_at(4);
     a.send(Request::Input(
-        format!(
-            "printf 'mark%s\\n' ed; printf '\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{head}'; read x < {}; sleep 0.05; printf '{tail}\\033\\\\\\n'\n",
-            fifo.display()
-        )
-        .into_bytes(),
+        format!("printf 'mark%s\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{head}' ed; read x < {}; sleep 0.05; printf '{tail}\\033\\\\\\n'\n", fifo.display())
+            .into_bytes(),
     ));
     a.until_text("marked");
-    std::thread::sleep(Duration::from_millis(200));
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::Upgrade { program });
     std::fs::write(&fifo, "x\n").unwrap();
-    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
-        Ok(None) => Some(()),
-        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
-        _ => None,
-    });
+    assert_eq!(upgrade_over(&mut a), None);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     pictures(&mut b, "the picture", |i| !i.is_empty());
@@ -273,14 +264,11 @@ fn after_an_upgrade_the_program_in_front_draws_again() {
 #[test]
 fn an_upgrade_draws_what_a_synchronized_update_holds() {
     let daemon = start("upgrade-sync");
-    let fifo = daemon.dir.join("go");
-    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "keep");
-    a.send(Request::Input(format!("read x < {0}; printf '\\033[?2026hin-%s' sync; sleep 5\n", fifo.display()).into_bytes()));
-    std::thread::sleep(Duration::from_millis(200));
-    std::fs::write(&fifo, "x\n").unwrap();
-    // Before the update's own time runs out.
-    std::thread::sleep(Duration::from_millis(30));
+    // The mark and the update's start are one write (as `mid_escape` has it): the upgrade is
+    // asked for as soon as the mark shows, before the update's own time runs out.
+    a.send(Request::Input(b"printf 'mark%s\\033[?2026hin-%s' ed sync; sleep 5\n".to_vec()));
+    a.until_text("marked");
     upgrade(&daemon, &mut a);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });

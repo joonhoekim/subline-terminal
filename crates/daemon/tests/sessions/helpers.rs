@@ -231,20 +231,37 @@ pub fn upgrade(daemon: &Daemon, a: &mut Client) {
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::Upgrade { program });
-    wait("the connection to close", || match proto::read::<Notice>(&mut a.stream) {
-        Ok(None) => Some(()),
-        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(()),
+    assert_eq!(upgrade_over(a), None);
+}
+
+/// Waits for the upgrade `a` asked for to be over: the daemon became the other program and
+/// the connection closed (none), or it stayed and said why.
+#[cfg(unix)]
+pub fn upgrade_over(a: &mut Client) -> Option<String> {
+    wait("the upgrade to be over", || match proto::read::<Notice>(&mut a.stream) {
+        Ok(None) => Some(None),
+        Ok(Some(Notice::Error(refusal))) => Some(Some(refusal)),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(None),
         _ => None,
-    });
+    })
+}
+
+/// The end to write of the FIFO `fifo`, once a program has it open to read or waits to: the
+/// program has come to its read.
+#[cfg(unix)]
+pub fn reader_of(fifo: &Path) -> std::fs::File {
+    use std::os::unix::fs::OpenOptionsExt;
+    wait("a program reading the fifo", || std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(fifo).ok())
 }
 
 /// A session in the middle of an escape: its reader waits for the rest when told to stop.
+/// The mark and the half escape are one write of the shell's, which the reader takes whole: a
+/// screen with the mark was made after the escape began.
 #[cfg(unix)]
 pub fn mid_escape(daemon: &Daemon) -> Client {
     let mut c = attached(daemon, "mid");
     c.send(Request::Input(b"printf 'mar%s\\033]2;half' ked; sleep 60\n".to_vec()));
     c.until_text("marked");
-    std::thread::sleep(Duration::from_millis(200));
     c
 }
 
