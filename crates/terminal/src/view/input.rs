@@ -394,7 +394,8 @@ impl View {
         self.typed_to(self.focus, bytes);
     }
 
-    /// What was typed goes to what has the keys: an overlay, else pane `id`'s session.
+    /// What was typed goes to what has the keys: an overlay, else pane `id`'s session. The
+    /// command history takes the keys and no text.
     fn typed_to(&mut self, id: PaneId, bytes: Vec<u8>) {
         self.blink_on = true;
         if let Some(pane) = self.panes.get_mut(&id) {
@@ -424,6 +425,9 @@ impl View {
         }
         let place = self.place_of(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
+        if pane.history.is_some() {
+            return;
+        }
         if let Some(find) = &mut pane.find {
             find.query.push_str(&String::from_utf8_lossy(&bytes));
             let query = find.query.clone();
@@ -444,8 +448,8 @@ impl View {
     }
 
     fn pastes_to_session(&self, id: PaneId) -> bool {
-        let finding = self.panes.get(&id).is_some_and(|p| p.find.is_some());
-        self.picker.is_none() && !finding && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0)
+        let taken = self.panes.get(&id).is_some_and(|p| p.find.is_some() || p.history.is_some());
+        self.picker.is_none() && !taken && self.commands.is_none() && !(self.side_focus && self.side_shown() > 0)
     }
 
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it

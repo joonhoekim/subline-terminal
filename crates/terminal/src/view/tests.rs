@@ -1155,6 +1155,13 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     rig.notice(Notice::CommandOutput("ok\n".into()));
     assert_eq!(copied(&mut rig).as_deref(), Some("ok\n"), "the output alone again after");
 
+    // What an input method commits or a paste brings while the history has the keys is not the
+    // session's.
+    rig.view.typed("한".as_bytes().to_vec());
+    rig.view.paste_clipboard();
+    rig.view.paste("ls\rpwd".into());
+    assert!(rig.inputs().is_empty() && rig.view.pane().history.is_some() && rig.view.pane().pending_paste.is_none());
+
     // Typed at the prompt, not run: only while the shell is in front.
     let name = rig.view.pane().name.clone();
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("vim".into()), ..info(&name) }]));
