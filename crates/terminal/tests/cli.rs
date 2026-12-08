@@ -123,9 +123,13 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     assert!(made.status.success());
     daemon.run(&["send", "s", "sh -c 'echo a; sleep 0.3; echo done-$((1+1))'\n", "--wait", "1s"]).unwrap();
     assert!(daemon.run(&["capture", "s"]).unwrap().contains("\ndone-2"), "all of it, the pause in it waited out");
-    // Output that does not stop: the time runs out.
+    // Output that does not stop: the time runs out. It is one job that ends itself when it is
+    // interrupted: a loop typed at the interactive bash now and then runs on after one
+    // interrupt, as bash ends a loop only when the command it waited for died of the interrupt,
+    // and a sleep just started may not.
     let started = std::time::Instant::now();
-    let out = output(&mut daemon.cli(&["send", "s", "while :; do echo x; sleep 0.1; done\n", "--wait", "--timeout", "1"]));
+    let endless = "sh -c 'trap exit INT; while :; do echo x; sleep 0.1; done'\n";
+    let out = output(&mut daemon.cli(&["send", "s", endless, "--wait", "--timeout", "1"]));
     assert_eq!(out.status.code(), Some(2));
     assert!(started.elapsed() < Duration::from_secs(5));
     daemon.run(&["send", "s", "\u{3}"]).unwrap();
