@@ -6,7 +6,7 @@ use std::sync::mpsc;
 
 use subline_terminal_proto::Notice;
 
-/// The start of the hyperlink [`crate::notes`] puts on a prompt.
+/// The start of the hyperlink [`crate::scan`] puts on a prompt.
 const MARK: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt";
 
 /// Takes the prompts' marks out of a stream, bytes cut anywhere.

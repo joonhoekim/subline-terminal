@@ -18,9 +18,8 @@ use subline_terminal_proto::{self as proto, SessionInfo, Size, Status};
 use crate::{
     answers, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
-    notes,
     pictures::Pictures,
-    pty,
+    pty, scan,
     sync::locked,
     tap,
 };
@@ -29,7 +28,7 @@ use crate::{
 /// asked for.
 pub(crate) enum Ev {
     Term(Event),
-    Found(notes::Found),
+    Found(scan::Found),
     /// What a graphics command is answered with.
     Answer(String),
     /// No session's: wakes the thread that reads these, for an upgrade asked for.

@@ -7,10 +7,11 @@ mod daemon;
 mod dump;
 mod event_loop;
 mod layouts;
-mod notes;
+mod output;
 mod pictures;
 #[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
+mod scan;
 mod screen;
 mod server;
 mod session;

@@ -30,9 +30,8 @@ use crate::{
     answers,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     layouts::KeptLayouts,
-    notes,
     pictures::Pictures,
-    pty, screen,
+    pty, scan, screen,
     session::{self, Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
     sync::locked,
     tap, text,
@@ -296,7 +295,7 @@ impl Daemon {
                 event,
                 Ev::Term(Event::ChildExit(_) | Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_))
                     | Ev::Answer(_)
-                    | Ev::Found(notes::Found::Ask(_))
+                    | Ev::Found(scan::Found::Ask(_))
             );
             if owed || Instant::now() < by {
                 self.event(id, event, dirty);
@@ -733,7 +732,7 @@ impl Daemon {
                 }
                 return;
             }
-            Ev::Found(notes::Found::Notify(title, body)) => {
+            Ev::Found(scan::Found::Notify(title, body)) => {
                 s.notified_ms = now_ms();
                 let name = s.name.clone();
                 self.list_changed();
@@ -745,7 +744,7 @@ impl Daemon {
                 }
                 return self.tell_owner(id, Notice::Notify { title, body });
             }
-            Ev::Found(notes::Found::Mode(mode, on)) => {
+            Ev::Found(scan::Found::Mode(mode, on)) => {
                 s.kept.set(mode, on);
                 if mode == 2048 && on && answers {
                     s.send(Msg::Input(answers::resized(s.size).into_bytes().into()));
@@ -753,26 +752,26 @@ impl Daemon {
                 dirty.insert(id);
                 return;
             }
-            Ev::Found(notes::Found::Reset) => {
+            Ev::Found(scan::Found::Reset) => {
                 s.kept = answers::Kept::default();
                 dirty.insert(id);
                 return;
             }
-            Ev::Found(notes::Found::Ask(ask)) => {
+            Ev::Found(scan::Found::Ask(ask)) => {
                 if answers {
                     let text = match ask {
-                        notes::Ask::Scheme => answers::scheme(s.colors.dark()),
-                        notes::Ask::Version => answers::version(),
-                        notes::Ask::Status => answers::status(),
-                        notes::Ask::CellSize => answers::cell_size(s.size),
-                        notes::Ask::Caps(names) => answers::caps(&names),
-                        notes::Ask::Setting(setting) => answers::setting(&setting, &s.term.lock()),
+                        scan::Ask::Scheme => answers::scheme(s.colors.dark()),
+                        scan::Ask::Version => answers::version(),
+                        scan::Ask::Status => answers::status(),
+                        scan::Ask::CellSize => answers::cell_size(s.size),
+                        scan::Ask::Caps(names) => answers::caps(&names),
+                        scan::Ask::Setting(setting) => answers::setting(&setting, &s.term.lock()),
                     };
                     s.send(Msg::Input(text.into_bytes().into()));
                 }
                 return;
             }
-            Ev::Found(notes::Found::Progress(progress)) => {
+            Ev::Found(scan::Found::Progress(progress)) => {
                 // The program that says it may have just come in front: looked at before, not
                 // after, when what it said would go with the one that left.
                 let front = s.look_in_front();
@@ -782,7 +781,7 @@ impl Daemon {
                 }
                 return;
             }
-            Ev::Found(notes::Found::Ended(status, ms)) => {
+            Ev::Found(scan::Found::Ended(status, ms)) => {
                 // Shorter than any window would tell of.
                 if ms < 1000 {
                     return;
@@ -797,7 +796,7 @@ impl Daemon {
                 }
                 return self.tell_owner(id, notice);
             }
-            Ev::Found(notes::Found::Told(told)) => {
+            Ev::Found(scan::Found::Told(told)) => {
                 s.tell(told.state.map(|state| (state, told.note)));
                 if let Some(percent) = told.progress {
                     s.progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent });
@@ -805,7 +804,7 @@ impl Daemon {
                 self.list_changed();
                 return;
             }
-            Ev::Found(notes::Found::Cwd(path)) => {
+            Ev::Found(scan::Found::Cwd(path)) => {
                 if s.cwd.as_ref() != Some(&path) {
                     s.cwd = Some(path);
                     self.list_changed();

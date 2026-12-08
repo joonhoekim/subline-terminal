@@ -23,7 +23,7 @@ use alacritty_terminal::{
 use polling::{Event, PollMode, Poller};
 use signal_hook::{SigId, consts::SIGCHLD, low_level::pipe};
 
-use crate::notes::Output;
+use crate::output::Output;
 
 // The event loop tells the PTY's two sources apart by these keys.
 pub const READ_WRITE: usize = 0;
@@ -185,7 +185,7 @@ impl Pty {
     }
 
     /// Where what the output tells beside the terminal (notifications, the folder) goes.
-    pub fn found_to(&mut self, f: impl FnMut(crate::notes::Found) + Send + 'static) {
+    pub fn found_to(&mut self, f: impl FnMut(crate::scan::Found) + Send + 'static) {
         self.output.found_to(f);
     }
 

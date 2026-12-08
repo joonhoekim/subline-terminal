@@ -59,7 +59,7 @@ fn cell(c: &TermCell, links: &mut Vec<String>) -> Cell {
             out |= to;
         }
     }
-    let link = c.hyperlink().filter(|h| crate::notes::mark(h.uri()).is_none()).map(|h| match links.iter().position(|l| l == h.uri()) {
+    let link = c.hyperlink().filter(|h| crate::scan::mark(h.uri()).is_none()).map(|h| match links.iter().position(|l| l == h.uri()) {
         Some(i) => i as u16,
         None => {
             links.push(h.uri().to_owned());

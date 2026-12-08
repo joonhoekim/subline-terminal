@@ -1,5 +1,5 @@
 //! The answers to what programs ask that the terminal's parser does not know, and the modes
-//! kept for it ([`crate::notes::MODES`]).
+//! kept for it ([`crate::scan::MODES`]).
 
 use alacritty_terminal::{Term, vte::ansi::CursorShape};
 use subline_terminal_proto::Size;

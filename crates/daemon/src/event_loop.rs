@@ -29,7 +29,7 @@ use alacritty_terminal::{
 };
 use polling::{Event as PollingEvent, Events, PollMode, Poller};
 
-use crate::{notes::Quiet, pictures, pty};
+use crate::{output::Quiet, pictures, pty};
 
 const READ_BUFFER_SIZE: usize = 0x10_0000;
 /// Told to stop in the middle of an escape or a character, it reads on this long for the rest:

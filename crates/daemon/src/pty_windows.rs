@@ -15,7 +15,7 @@ use alacritty_terminal::{
 };
 use polling::{Event, PollMode, Poller};
 
-use crate::notes::Output;
+use crate::output::Output;
 
 // The keys alacritty_terminal's ConPTY registers its two sources with.
 pub const READ_WRITE: usize = 2;
@@ -98,7 +98,7 @@ impl Pty {
     }
 
     /// Where what the output tells beside the terminal (notifications, the folder) goes.
-    pub fn found_to(&mut self, f: impl FnMut(crate::notes::Found) + Send + 'static) {
+    pub fn found_to(&mut self, f: impl FnMut(crate::scan::Found) + Send + 'static) {
         self.output.found_to(f);
     }
 

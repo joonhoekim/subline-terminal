@@ -9,7 +9,7 @@ use alacritty_terminal::{
 };
 use subline_terminal_proto::Match;
 
-use crate::notes::{Mark, mark};
+use crate::scan::{Mark, mark};
 
 /// At most this many matches are told.
 const MOST: usize = 10_000;
@@ -311,7 +311,7 @@ mod tests {
     };
 
     fn term(input: &[u8]) -> Term<VoidListener> {
-        let mut scan = crate::notes::Scan::default();
+        let mut scan = crate::scan::Scan::default();
         let mut out = Vec::new();
         scan.feed(input, &mut out, &mut |_| {});
         let mut t = Term::new(Config { scrolling_history: 100, ..Config::default() }, &TermSize::new(10, 4), VoidListener);
