@@ -218,7 +218,7 @@ impl View {
             let p = &self.shared.palette;
             Label {
                 text: String::new(),
-                rect: (left, y, width, h),
+                rect: Rect::new(left, y, width, h),
                 bg: p.foreground,
                 fg: p.foreground,
                 bold: false,
@@ -237,7 +237,7 @@ impl View {
         let s = self.shared.scale as f32;
         let patch = |rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
         let mut out = Vec::new();
-        let tick = |y: f32| (x - 3.0 * s, (y - s).round(), w + 3.0 * s, (2.0 * s).max(1.0));
+        let tick = |y: f32| Rect::new(x - 3.0 * s, (y - s).round(), w + 3.0 * s, (2.0 * s).max(1.0));
         out.extend(pane.prompt_lines.iter().map(|&l| patch(tick(bar.tick(l)), p.foreground, 0.5)));
         if let Some(find) = &pane.find {
             for (i, m) in find.matches.iter().enumerate() {
@@ -246,7 +246,7 @@ impl View {
             }
         }
         let (top, height) = bar.thumb(pane.lines_up(&self.shared));
-        out.push(patch((x, top, w, height), p.foreground, if place.bar_held { 0.8 } else { 0.45 }));
+        out.push(patch(Rect::new(x, top, w, height), p.foreground, if place.bar_held { 0.8 } else { 0.45 }));
         out
     }
 

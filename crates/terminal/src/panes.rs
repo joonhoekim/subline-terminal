@@ -11,6 +11,10 @@ pub struct Rect {
 }
 
 impl Rect {
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+
     pub fn right(&self) -> f32 {
         self.x + self.w
     }

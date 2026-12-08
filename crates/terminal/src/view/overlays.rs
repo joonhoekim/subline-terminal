@@ -131,7 +131,7 @@ impl View {
 
     /// Where pane `id`'s history lies over its right side, buffer pixels: over the terminal
     /// area's, across, when the pane is narrower than the history's least width.
-    fn history_rect(&self, a: &Arrangement, id: PaneId) -> Option<(f32, f32, f32, f32)> {
+    fn history_rect(&self, a: &Arrangement, id: PaneId) -> Option<Rect> {
         self.panes[&id].history.as_ref()?;
         let tile = a.tile(id);
         let (pad, cw) = (self.pad(), self.shared.fonts.cell_width);
@@ -145,7 +145,7 @@ impl View {
             (area.right(), area.w - 2.0 * pad)
         };
         let w = (48.0 * cw).min(room * 0.6).max(room.min(least));
-        Some((right - pad - w, top, w, (bottom - top).max(0.0)))
+        Some(Rect::new(right - pad - w, top, w, (bottom - top).max(0.0)))
     }
 
     /// Pane `id`'s history's rows, the newest lowest, those that fit around the chosen one.
@@ -154,7 +154,7 @@ impl View {
         let rect = self.history_rect(a, id)?;
         let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let row_h = (ch * 1.5).round();
-        let fit = ((rect.3 / row_h).floor() as usize).max(1);
+        let fit = ((rect.h / row_h).floor() as usize).max(1);
         let first = h.selected.saturating_sub(fit - 1);
         let p = &self.shared.palette;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
@@ -168,7 +168,7 @@ impl View {
             .map(|(k, (i, c))| {
                 let chosen = i == h.selected;
                 let bg = if chosen { p.mix(0.24) } else { p.mix(0.1) };
-                let y = rect.1 + rect.3 - row_h * (k + 1) as f32;
+                let y = rect.y + rect.h - row_h * (k + 1) as f32;
                 let (mark, colour) = match (c.done, c.status) {
                     (false, _) => ("…".to_owned(), p.rgb(proto::Color::Indexed(3))),
                     (true, Some(0)) => ("✓".to_owned(), p.rgb(proto::Color::Indexed(2))),
@@ -184,26 +184,40 @@ impl View {
                 let copy_w = width(&copy) + 2.0 * cw;
                 let time_w = if time.is_empty() { 0.0 } else { width(&time) + cw };
                 let mark_w = 5.0 * cw;
-                let text_w = (rect.2 - mark_w - time_w - copy_w).max(0.0);
+                let text_w = (rect.w - mark_w - time_w - copy_w).max(0.0);
                 let room = (text_w / cw).floor().max(1.0) as usize - 1;
                 let text = crate::tui::fit(&c.text, room);
                 let text = format!("{text}{}", " ".repeat(room.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
                 HistoryRow {
                     index: i,
                     labels: [
-                        Label { text: mark, rect: (rect.0, y, mark_w, row_h), bg, fg: colour, bold: true, alpha: 0.97 },
+                        Label { text: mark, rect: Rect::new(rect.x, y, mark_w, row_h), bg, fg: colour, bold: true, alpha: 0.97 },
                         // Labels centre their words: each is as wide as its words, the row's
                         // background drawn under the words'.
                         Label {
                             text: text.clone(),
-                            rect: (rect.0 + mark_w, y, rect.2 - mark_w - copy_w, row_h),
+                            rect: Rect::new(rect.x + mark_w, y, rect.w - mark_w - copy_w, row_h),
                             bg,
                             fg: p.foreground,
                             bold: chosen,
                             alpha: 0.97,
                         },
-                        Label { text: time, rect: (rect.0 + rect.2 - copy_w - time_w, y, time_w, row_h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
-                        Label { text: copy, rect: (rect.0 + rect.2 - copy_w, y, copy_w, row_h), bg: p.mix(0.18), fg: p.foreground, bold: false, alpha: 0.97 },
+                        Label {
+                            text: time,
+                            rect: Rect::new(rect.x + rect.w - copy_w - time_w, y, time_w, row_h),
+                            bg,
+                            fg: p.mix(0.55),
+                            bold: false,
+                            alpha: 0.0,
+                        },
+                        Label {
+                            text: copy,
+                            rect: Rect::new(rect.x + rect.w - copy_w, y, copy_w, row_h),
+                            bg: p.mix(0.18),
+                            fg: p.foreground,
+                            bold: false,
+                            alpha: 0.97,
+                        },
                     ],
                 }
             })
@@ -216,7 +230,7 @@ impl View {
         let rect = self.history_rect(a, id)?;
         let empty = self.panes[&id].history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
         let mut text = if empty { lang::t().history_empty } else { "" };
-        if unicode_width::UnicodeWidthStr::width(text) as f32 * self.shared.fonts.cell_width > rect.2 {
+        if unicode_width::UnicodeWidthStr::width(text) as f32 * self.shared.fonts.cell_width > rect.w {
             text = text.split(" · ").next().unwrap_or_default();
         }
         let p = &self.shared.palette;
@@ -230,7 +244,8 @@ impl View {
         let a = self.arrangement();
         let rows = self.history_rows(&a, self.focus).unwrap_or_default();
         if let Some(row) = rows.iter().find(|r| {
-            self.inside(at, (r.labels[0].rect.0, r.labels[0].rect.1, r.labels[3].rect.0 + r.labels[3].rect.2 - r.labels[0].rect.0, r.labels[0].rect.3))
+            let (first, last) = (r.labels[0].rect, r.labels[3].rect);
+            self.inside(at, Rect { w: last.right() - first.x, ..first })
         }) {
             if self.inside(at, row.labels[3].rect) {
                 return self.history_copy(Some(row.index));
@@ -306,12 +321,12 @@ impl View {
     pub(super) fn palette_rows(&self) -> Option<Vec<(usize, [Label; 3])>> {
         let commands = self.commands.as_ref()?;
         self.window_line()?;
-        let line = self.window_line_rect().tuple();
+        let line = self.window_line_rect();
         let found = commands.found();
         let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let h = (ch * 1.5).round();
         let top = self.area().y + self.pad();
-        let fit = (((line.1 - top) / h).floor().max(1.0) as usize).min(10);
+        let fit = (((line.y - top) / h).floor().max(1.0) as usize).min(10);
         let first = commands.selected.saturating_sub(fit - 1);
         let p = &self.shared.palette;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
@@ -328,15 +343,22 @@ impl View {
                     (None, Some(Target::Palette(h))) if h == *i => p.mix(0.16),
                     _ => p.mix(0.1),
                 };
-                let rect = (line.0, line.1 - h * (k + 1) as f32, line.2, h);
-                let side_w = (width(&item.side) + 2.0 * cw).min(rect.2 / 2.0);
-                let words_w = (width(&item.words) + 2.0 * cw).min(rect.2 - side_w);
+                let rect = Rect::new(line.x, line.y - h * (k + 1) as f32, line.w, h);
+                let side_w = (width(&item.side) + 2.0 * cw).min(rect.w / 2.0);
+                let words_w = (width(&item.words) + 2.0 * cw).min(rect.w - side_w);
                 (
                     *i,
                     [
                         Label { text: String::new(), rect, bg, fg: p.foreground, bold: false, alpha: 0.97 },
-                        Label { text: item.words.clone(), rect: (rect.0, rect.1, words_w, h), bg, fg: p.foreground, bold: chosen, alpha: 0.0 },
-                        Label { text: item.side.clone(), rect: (rect.0 + rect.2 - side_w, rect.1, side_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
+                        Label { text: item.words.clone(), rect: Rect::new(rect.x, rect.y, words_w, h), bg, fg: p.foreground, bold: chosen, alpha: 0.0 },
+                        Label {
+                            text: item.side.clone(),
+                            rect: Rect::new(rect.x + rect.w - side_w, rect.y, side_w, h),
+                            bg,
+                            fg: p.mix(0.55),
+                            bold: false,
+                            alpha: 0.0,
+                        },
                     ],
                 )
             })
@@ -351,7 +373,7 @@ impl View {
             let done = self.commands.as_mut().and_then(|c| c.press(i));
             return self.palette_done(done);
         }
-        if self.inside(at, self.window_line_rect().tuple()) {
+        if self.inside(at, self.window_line_rect()) {
             return;
         }
         self.commands = None;

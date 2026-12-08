@@ -15,7 +15,7 @@ impl View {
         let body = tile.body;
         let margin = 2.0 * self.pad();
         let above = a.lines.over(id, tile).map_or(0.0, |(_, r)| body.bottom() - r.y);
-        let rect = (body.right() - w - margin, body.bottom() - h - margin - above, w, h);
+        let rect = Rect::new(body.right() - w - margin, body.bottom() - h - margin - above, w, h);
         Some(Label { text, rect, bg: self.shared.palette.cursor, fg: self.shared.palette.background, bold: true, alpha: 1.0 })
     }
 
@@ -195,20 +195,20 @@ impl View {
             Tone::Alarm | Tone::Ended => (p.rgb(proto::Color::Indexed(1)), p.background),
         };
         let cw = self.shared.fonts.cell_width;
-        let (rect, h) = (rect.tuple(), rect.h);
+        let h = rect.h;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let right_w = if right.is_empty() { 0.0 } else { width(right) + 2.0 * cw };
-        let text_w = (width(words) + 2.0 * cw).min(rect.2 - right_w).max(0.0);
+        let text_w = (width(words) + 2.0 * cw).min(rect.w - right_w).max(0.0);
         let mut out = vec![
             Label { text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },
-            Label { text: words.clone(), rect: (rect.0, rect.1, text_w, h), bg, fg, bold: true, alpha: 0.0 },
+            Label { text: words.clone(), rect: Rect::new(rect.x, rect.y, text_w, h), bg, fg, bold: true, alpha: 0.0 },
         ];
-        if right_w > 0.0 && right_w + text_w <= rect.2 {
+        if right_w > 0.0 && right_w + text_w <= rect.w {
             let right = right.clone();
             out.push(match tone {
                 Tone::Ended => Label {
                     text: right,
-                    rect: (rect.0 + rect.2 - right_w - cw, rect.1 + 0.1 * h, right_w, 0.8 * h),
+                    rect: Rect::new(rect.x + rect.w - right_w - cw, rect.y + 0.1 * h, right_w, 0.8 * h),
                     bg: p.background,
                     fg: p.foreground,
                     bold: true,
@@ -216,13 +216,13 @@ impl View {
                 },
                 _ if right.starts_with('⚠') => Label {
                     text: right,
-                    rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h),
+                    rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h),
                     bg,
                     fg: p.rgb(proto::Color::Indexed(1)),
                     bold: true,
                     alpha: 0.0,
                 },
-                _ => Label { text: right, rect: (rect.0 + rect.2 - right_w, rect.1, right_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
+                _ => Label { text: right, rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
             });
         }
         out
@@ -234,8 +234,8 @@ impl View {
         let typed = |l: &&ShownLine| l.context.caret.is_some() && l.pane.is_none_or(|id| id == self.focus);
         let ShownLine { context: Context { caret: Some(caret), .. }, labels: line, .. } = lines.iter().find(typed)? else { return None };
         let (cw, s) = (self.shared.fonts.cell_width, self.shared.scale as f32);
-        let x = line[0].rect.0 + cw * (1.0 + unicode_width::UnicodeWidthStr::width(caret.as_str()) as f32);
-        let y = line[0].rect.1 + (line[0].rect.3 - self.shared.fonts.cell_height) / 2.0;
+        let x = line[0].rect.x + cw * (1.0 + unicode_width::UnicodeWidthStr::width(caret.as_str()) as f32);
+        let y = line[0].rect.y + (line[0].rect.h - self.shared.fonts.cell_height) / 2.0;
         Some(((x / s) as i32, (y / s) as i32, (cw / s) as i32, (self.shared.fonts.cell_height / s) as i32))
     }
 
@@ -256,7 +256,7 @@ impl View {
         let lit = |which| p.mix(if self.pressed == Some(Target::Top(which)) { 0.26 } else { 0.16 });
         let button = |at: f32, which: TopButton| {
             let bg = if self.pressed.or(self.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
-            (which, Label { text: which.icon().into(), rect: (at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
+            (which, Label { text: which.icon().into(), rect: Rect::new(at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
         };
         let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
@@ -306,13 +306,13 @@ impl View {
         let name_w = (width(&name) + 2.0 * cw).min(room);
         let rest_w = width(&rest).min((room - name_w).max(0.0));
         let mut words = vec![
-            Label { text: String::new(), rect: (0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
-            Label { text: name, rect: (left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
-            Label { text: rest, rect: (left + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
+            Label { text: String::new(), rect: Rect::new(0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
+            Label { text: name, rect: Rect::new(left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
+            Label { text: rest, rect: Rect::new(left + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
         ];
         if !marks.is_empty() && name_w + rest_w + width(&marks) + cw <= room {
             let mw = width(&marks) + 2.0 * cw;
-            words.push(Label { text: marks, rect: (left + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
+            words.push(Label { text: marks, rect: Rect::new(left + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
         }
         // How far the program says it has come, along the bar's lower edge.
         if let Some(far) = progress {
@@ -326,7 +326,7 @@ impl View {
                 _ => (far.percent as f32 / 100.0, 1.0),
             };
             let t = (2.0 * self.shared.scale as f32).round().max(1.0);
-            words.push(Label { text: String::new(), rect: (0.0, h - t, (w * part).round(), t), bg: colour, fg: colour, bold: false, alpha });
+            words.push(Label { text: String::new(), rect: Rect::new(0.0, h - t, (w * part).round(), t), bg: colour, fg: colour, bold: false, alpha });
         }
         Some(Topbar { words, buttons })
     }
@@ -357,8 +357,8 @@ impl View {
         let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let (bw, _) = self.buffer_size();
         let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) + 2) as f32 * cw).min(bw as f32);
-        let x = (button.rect.0 + (button.rect.2 - w) / 2.0).clamp(0.0, bw as f32 - w);
-        let rect = (x, button.rect.1 + button.rect.3 + (ch * 0.25).round(), w, (ch * 1.5).round());
+        let x = (button.rect.x + (button.rect.w - w) / 2.0).clamp(0.0, bw as f32 - w);
+        let rect = Rect::new(x, button.rect.bottom() + (ch * 0.25).round(), w, (ch * 1.5).round());
         let p = &self.shared.palette;
         let bg = p.background.map(|c| c + (1.0 - c) * 0.16);
         Some(Label { text, rect, bg, fg: p.foreground, bold: false, alpha: 0.97 })
@@ -380,7 +380,7 @@ impl View {
             return Vec::new();
         }
         let p = &self.shared.palette;
-        let patch = |rect: Rect, bg, alpha| Label { text: String::new(), rect: rect.tuple(), bg, fg: bg, bold: false, alpha };
+        let patch = |rect: Rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
         let headers = a.tiles.tiles.iter().filter_map(|(id, tile)| tile.header.map(|rect| self.header(*id, rect, tile.text.x)));
         let borders = a.tiles.borders.iter().map(|b| patch(b.line, p.mix(0.25), 1.0));
         let dim = self.shared.config.dim;
@@ -404,12 +404,12 @@ impl View {
         let p = &self.shared.palette;
         let cw = self.shared.fonts.cell_width;
         let (bg, fg, dim) = if id == self.focus { (p.mix(0.16), p.foreground, p.mix(0.6)) } else { (p.mix(0.06), p.mix(0.6), p.mix(0.4)) };
-        let close = drag::close_button(rect).tuple();
-        let mut out = vec![Label { text: String::new(), rect: rect.tuple(), bg, fg, bold: false, alpha: 1.0 }];
-        let mut right = close.0;
+        let close = drag::close_button(rect);
+        let mut out = vec![Label { text: String::new(), rect, bg, fg, bold: false, alpha: 1.0 }];
+        let mut right = close.x;
         if pane.alerted {
             right -= 2.0 * cw;
-            out.push(Label { text: "!".into(), rect: (right, rect.y, 2.0 * cw, rect.h), bg, fg: p.rgb(tui::YELLOW), bold: true, alpha: 0.0 });
+            out.push(Label { text: "!".into(), rect: Rect::new(right, rect.y, 2.0 * cw, rect.h), bg, fg: p.rgb(tui::YELLOW), bold: true, alpha: 0.0 });
         }
         let info = self.info_of(id);
         let doing = info.and_then(crate::status::shown);
@@ -432,7 +432,7 @@ impl View {
             }
             let text = tui::fit(text, room);
             let w = tui::width(&text) as f32 * cw;
-            out.push(Label { text, rect: (x, rect.y, w, rect.h), bg, fg, bold, alpha: 0.0 });
+            out.push(Label { text, rect: Rect::new(x, rect.y, w, rect.h), bg, fg, bold, alpha: 0.0 });
             x += w + cw;
         }
         out.push(Label { text: crate::boxes::CLOSE.into(), rect: close, bg, fg: dim, bold: true, alpha: 0.0 });

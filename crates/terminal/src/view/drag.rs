@@ -226,6 +226,6 @@ impl View {
     pub(super) fn dock_label(&self) -> Option<Label> {
         let rect = self.dock_zone()?.place.ok()?;
         let p = &self.shared.palette;
-        Some(Label { text: String::new(), rect: rect.tuple(), bg: p.cursor, fg: p.cursor, bold: false, alpha: 0.3 })
+        Some(Label { text: String::new(), rect, bg: p.cursor, fg: p.cursor, bold: false, alpha: 0.3 })
     }
 }

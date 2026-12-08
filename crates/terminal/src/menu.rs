@@ -1,6 +1,7 @@
 //! The small menu a held finger (or the right button) brings up: rows of buttons over where it
 //! was pressed, with what can be done there (on the terminal, or on a session in the sidebar).
 
+use crate::panes::Rect;
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,7 +52,7 @@ impl Item {
 
 /// The buttons and where each is, buffer pixels.
 pub struct Menu {
-    pub items: Vec<(Item, (f32, f32, f32, f32))>,
+    pub items: Vec<(Item, Rect)>,
 }
 
 impl Menu {
@@ -84,7 +85,7 @@ impl Menu {
             let mut left = (at.0 - total / 2.0).min(size.0 - total - margin).max(margin);
             let y = y + (h + gap) * i as f32;
             for (item, w) in row {
-                items.push((item, (left, y, w, h)));
+                items.push((item, Rect::new(left, y, w, h)));
                 left += w + gap;
             }
         }
@@ -92,7 +93,7 @@ impl Menu {
     }
 
     pub fn hit(&self, (x, y): (f32, f32)) -> Option<&Item> {
-        self.items.iter().find(|(_, (rx, ry, rw, rh))| x >= *rx && x <= rx + rw && y >= *ry && y <= ry + rh).map(|(item, _)| item)
+        self.items.iter().find(|(_, r)| x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()).map(|(item, _)| item)
     }
 }
 
@@ -104,15 +105,15 @@ mod tests {
     fn over_the_press_within_the_window_and_below_at_the_top() {
         let items = || vec![Item::Copy, Item::Paste, Item::NewWindow];
         let m = Menu::at(items(), (400.0, 300.0), (10.0, 20.0), (800.0, 600.0), 0.0, 1.0);
-        let (x, y, ..) = m.items[0].1;
-        let (lx, _, lw, lh) = m.items[2].1;
+        let (x, y, ..) = m.items[0].1.tuple();
+        let (lx, _, lw, lh) = m.items[2].1.tuple();
         assert!(y + lh < 300.0, "above the finger");
         assert!(((x + lx + lw) / 2.0 - 400.0).abs() < 1.0, "centred");
         assert_eq!(m.hit((x + 1.0, y + 1.0)), Some(&Item::Copy));
         assert_eq!(m.hit((x + 1.0, y - 1.0)), None);
         let m = Menu::at(items(), (790.0, 10.0), (10.0, 20.0), (800.0, 600.0), 0.0, 1.0);
-        let (_, y, ..) = m.items[0].1;
-        let (lx, _, lw, _) = m.items[2].1;
+        let (_, y, ..) = m.items[0].1.tuple();
+        let (lx, _, lw, _) = m.items[2].1.tuple();
         assert!(y > 10.0 && lx + lw <= 800.0, "below, kept in");
     }
 
@@ -120,10 +121,10 @@ mod tests {
     fn buttons_the_width_does_not_hold_go_on_in_another_row() {
         let items = vec![Item::Paste, Item::NewWindow, Item::Split, Item::SplitRight, Item::SplitDown, Item::ClosePane];
         let m = Menu::at(items, (200.0, 500.0), (10.0, 20.0), (400.0, 600.0), 0.0, 1.0);
-        let rows: Vec<f32> = m.items.iter().map(|(_, r)| r.1).collect();
+        let rows: Vec<f32> = m.items.iter().map(|(_, r)| r.y).collect();
         assert!(rows.windows(2).all(|w| w[0] <= w[1]) && rows[0] < rows[rows.len() - 1], "{rows:?}");
-        assert!(m.items.iter().all(|(_, (x, _, w, _))| *x >= 8.0 && x + w <= 392.0), "within the window");
+        assert!(m.items.iter().all(|(_, r)| r.x >= 8.0 && r.right() <= 392.0), "within the window");
         let last = m.items.last().unwrap().1;
-        assert!(last.1 + last.3 < 500.0, "all above the press");
+        assert!(last.bottom() < 500.0, "all above the press");
     }
 }

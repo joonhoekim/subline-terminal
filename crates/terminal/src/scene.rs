@@ -11,6 +11,7 @@ use subline_terminal_proto::{CursorShape, Screen, flags};
 use crate::{
     font::{self, Face, Fonts},
     palette::{Palette, Rgb},
+    panes::Rect,
     picture::{self, Pictures},
 };
 
@@ -20,7 +21,7 @@ pub const FLOATS: usize = 9;
 /// Text on a patch of colour over the screen, buffer pixels.
 pub struct Label {
     pub text: String,
-    pub rect: (f32, f32, f32, f32),
+    pub rect: Rect,
     pub bg: Rgb,
     pub fg: Rgb,
     pub bold: bool,
@@ -462,11 +463,11 @@ impl Builder<'_> {
     fn labels(&mut self, fonts: &mut Fonts, labels: &[Label]) {
         let zoomed = std::mem::replace(&mut fonts.draw, fonts.size);
         for label in labels {
-            let (x, y, w, h) = label.rect;
-            self.quad(label.rect, [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
+            let (x, y, w, h) = label.rect.tuple();
+            self.quad(label.rect.tuple(), [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
             let mut chars = label.text.chars();
             if let (Some(c), None) = (chars.next(), chars.next())
-                && let Some(shapes) = crate::boxes::icon(c, label.rect)
+                && let Some(shapes) = crate::boxes::icon(c, label.rect.tuple())
             {
                 let fg = label.fg;
                 for s in shapes {
@@ -663,7 +664,8 @@ mod tests {
         let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
         let none = Pictures::default();
         let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
-        let labels = [Label { text: "×".into(), rect: (0.0, 0.0, 30.0, 30.0), bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 }];
+        let labels =
+            [Label { text: "×".into(), rect: Rect::new(0.0, 0.0, 30.0, 30.0), bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 }];
         let shown = screen("abba");
         let content = |labels| window(vec![self::shown(Some(&shown), layout, &none)], labels);
         let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&labels));
@@ -720,7 +722,7 @@ mod tests {
         let none = Pictures::default();
         let layout = Layout { origin: (0.0, 30.0), pad: 0.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
         let fg = [0.25, 0.5, 0.75];
-        let rect = (60.0, 0.0, 30.0, 30.0);
+        let rect = Rect::new(60.0, 0.0, 30.0, 30.0);
         let labels: Vec<Label> = [crate::boxes::SIDEBAR, crate::boxes::HISTORY, crate::boxes::FIND, crate::boxes::PALETTE, crate::boxes::CLOSE]
             .into_iter()
             .map(|c| Label { text: c.into(), rect, bg: palette.background, fg, bold: true, alpha: 1.0 })
@@ -732,7 +734,7 @@ mod tests {
         assert!(vertices.len() > labels.len() * 6 * 2, "the patches and the strokes");
         for v in vertices.iter().skip(6) {
             assert_eq!(v[8], 0.0, "flat");
-            assert!(v[0] >= rect.0 && v[0] <= rect.0 + rect.2 && v[1] >= rect.1 && v[1] <= rect.1 + rect.3);
+            assert!(v[0] >= rect.x && v[0] <= rect.right() && v[1] >= rect.y && v[1] <= rect.bottom());
         }
         assert!(vertices.iter().filter(|v| v[4..7] == fg).count() >= 5 * 6);
     }

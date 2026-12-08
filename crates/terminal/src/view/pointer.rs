@@ -270,7 +270,7 @@ impl View {
     fn screen_under(&self, at: (f64, f64)) -> Option<PaneId> {
         let id = self.pane_under(at)?;
         let body = self.arrangement().tile(id).body;
-        self.inside(at, body.tuple()).then_some(id)
+        self.inside(at, body).then_some(id)
     }
 
     /// The link under the pointer is underlined, in the pane it is over: looked for when the

@@ -1045,7 +1045,7 @@ fn the_list_with_the_keys_says_them_along_the_bottom_where_a_new_name_is_typed()
     assert_eq!(words(&rig), Some(format!("{}s2한▏", lang::t().new_name)));
     let caret = rig.view.context_caret(&rig.view.arrangement()).expect("typed on the line");
     let line = rig.view.context_line().unwrap()[0].rect;
-    assert!(caret.1 as f32 >= line.1 / 2.0 && caret.0 as f32 > line.0 / 2.0, "{caret:?} on {line:?}");
+    assert!(caret.1 as f32 >= line.y / 2.0 && caret.0 as f32 > line.x / 2.0, "{caret:?} on {line:?}");
     rig.frame();
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::ImeCursor(r) if *r == caret)), "the input method composes there");
     rig.view.input_method(String::new(), None);
@@ -1348,9 +1348,9 @@ fn an_empty_history_says_why_once_the_daemon_has_answered() {
 }
 
 /// The middle of a rectangle of buffer pixels, as a surface point.
-fn middle(rig: &Rig, (x, y, w, h): (f32, f32, f32, f32)) -> (f64, f64) {
+fn middle(rig: &Rig, r: panes::Rect) -> (f64, f64) {
     let s = rig.view.shared.scale;
-    ((x + w / 2.0) as f64 / s, (y + h / 2.0) as f64 / s)
+    ((r.x + r.w / 2.0) as f64 / s, (r.y + r.h / 2.0) as f64 / s)
 }
 
 fn redraws(rig: &mut Rig) -> usize {
@@ -1363,7 +1363,7 @@ fn a_topbar_that_is_the_windows_title_bar_leaves_its_left_to_the_windows_buttons
     rig.attached(&["$ "], Modes::default());
     let moved = |rig: &mut Rig| rig.view.effects().iter().any(|e| matches!(e, Effect::MoveWindow));
     let bar = rig.view.topbar().unwrap();
-    let empty = (bar.words[0].rect.2 as f64 / rig.view.shared.scale * 0.7, 4.0);
+    let empty = (bar.words[0].rect.w as f64 / rig.view.shared.scale * 0.7, 4.0);
     let (button, name) = (bar.buttons[0].1.rect, bar.words[1].rect);
     left_press(&mut rig, empty);
     left_release(&mut rig, empty);
@@ -1372,10 +1372,10 @@ fn a_topbar_that_is_the_windows_title_bar_leaves_its_left_to_the_windows_buttons
     rig.view.set_title_lead(Some(78.0));
     let lead = 78.0 * rig.view.shared.scale as f32;
     let bar = rig.view.topbar().unwrap();
-    assert_eq!(bar.buttons[0].1.rect.0, button.0 + lead, "the list's button after the window's");
-    assert_eq!(bar.words[1].rect.0, name.0 + lead, "and the name after it");
-    let first_right = bar.buttons[1..].iter().map(|(_, l)| l.rect.0).fold(f32::MAX, f32::min);
-    assert!(bar.words[2].rect.0 + bar.words[2].rect.2 <= first_right, "the words end before the buttons on the right");
+    assert_eq!(bar.buttons[0].1.rect.x, button.x + lead, "the list's button after the window's");
+    assert_eq!(bar.words[1].rect.x, name.x + lead, "and the name after it");
+    let first_right = bar.buttons[1..].iter().map(|(_, l)| l.rect.x).fold(f32::MAX, f32::min);
+    assert!(bar.words[2].rect.x + bar.words[2].rect.w <= first_right, "the words end before the buttons on the right");
     left_press(&mut rig, empty);
     assert!(moved(&mut rig));
     left_release(&mut rig, empty);
@@ -1385,7 +1385,7 @@ fn a_topbar_that_is_the_windows_title_bar_leaves_its_left_to_the_windows_buttons
     left_release(&mut rig, on_button);
 
     rig.view.set_title_lead(None);
-    assert_eq!(rig.view.topbar().unwrap().buttons[0].1.rect.0, button.0);
+    assert_eq!(rig.view.topbar().unwrap().buttons[0].1.rect.x, button.x);
 }
 
 #[test]
@@ -1412,7 +1412,7 @@ fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_doe
     let tip = rig.view.tip_label().expect("after the rest");
     let key = rig.view.shared.config.keys.short_of(bindings::Action::Find).unwrap();
     assert_eq!(tip.text, format!("{}  {key}", (lang::t().action)(bindings::Action::Find)));
-    assert!(tip.rect.1 >= find.1 + find.3, "under the button");
+    assert!(tip.rect.y >= find.bottom(), "under the button");
     assert_eq!(redraws(&mut rig), 1);
 
     // At the window's edge it stays inside.
@@ -1422,7 +1422,7 @@ fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_doe
     assert!(rig.view.tip_label().is_none(), "an older rest is not this one's");
     rig.view.hold_elapsed(id, hold);
     let tip = rig.view.tip_label().unwrap();
-    assert!(tip.rect.0 + tip.rect.2 <= rig.view.buffer_size().0 as f32, "{:?}", tip.rect);
+    assert!(tip.rect.x + tip.rect.w <= rig.view.buffer_size().0 as f32, "{:?}", tip.rect);
     rig.view.effects();
 
     rig.view.pointer((0.0, 0.0), Pointer::Leave);
@@ -1575,7 +1575,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
     assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside]);
     let end = rig.view.menu.as_ref().unwrap().items[1].1;
-    rig.view.pointer(((end.0 + 1.0) as f64 / 2.0, (end.1 + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
+    rig.view.pointer(((end.x + 1.0) as f64 / 2.0, (end.y + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
     assert!(rig.requests().contains(&Request::Kill { name: "build".into() }));
     assert!(rig.view.menu.is_none());
     // On an ended one: rename or take it off the list.
@@ -1605,7 +1605,7 @@ fn a_programs_progress_shows_in_the_list_and_along_the_topbar() {
     let told = |rig: &mut Rig, progress| {
         rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("cargo".into()), progress, ..info("s") }]));
         let bar = rig.view.topbar().unwrap();
-        (bar.words[2].text.clone(), bar.words.iter().find(|l| l.text.is_empty() && l.rect.3 < 8.0).map(|l| l.rect.2))
+        (bar.words[2].text.clone(), bar.words.iter().find(|l| l.text.is_empty() && l.rect.h < 8.0).map(|l| l.rect.w))
     };
     let (w, _) = rig.view.buffer_size();
     assert_eq!(told(&mut rig, None), (" · cargo".into(), None));
@@ -1834,23 +1834,27 @@ fn with_two_panes_each_has_a_header_and_the_one_without_the_keys_is_dimmed() {
     let chrome = rig.view.chrome(&a);
     let texts: Vec<&str> = chrome.iter().map(|l| l.text.as_str()).filter(|t| !t.is_empty()).collect();
     assert_eq!(texts, ["s", crate::boxes::CLOSE.encode_utf8(&mut [0; 4]), "!", "?", "build", "asks", crate::boxes::CLOSE.encode_utf8(&mut [0; 4])]);
-    let header = |tile: &panes::Tile| chrome.iter().find(|l| l.rect == tile.header.unwrap().tuple()).expect("its header's ground");
+    let header = |tile: &panes::Tile| chrome.iter().find(|l| l.rect == tile.header.unwrap()).expect("its header's ground");
     let p = &rig.view.shared.palette;
     assert_eq!((header(&one).bg, header(&two).bg), (p.mix(0.16), p.mix(0.06)), "strong where the keys are");
     let name = chrome.iter().find(|l| l.text == "build").unwrap();
-    assert_eq!((name.rect.0, name.rect.1), (two.text.x + 2.0 * rig.view.shared.fonts.cell_width, two.rect.y), "after its mark, from where its cells begin");
+    assert_eq!((name.rect.x, name.rect.y), (two.text.x + 2.0 * rig.view.shared.fonts.cell_width, two.rect.y), "after its mark, from where its cells begin");
     let close = chrome.iter().rfind(|l| l.text.starts_with(crate::boxes::CLOSE)).unwrap();
-    assert_eq!(close.rect, (two.rect.right() - two.header.unwrap().h, two.rect.y, two.header.unwrap().h, two.header.unwrap().h), "at its right end");
-    let border = a.tiles.borders[0].line.tuple();
+    assert_eq!(
+        close.rect,
+        panes::Rect::new(two.rect.right() - two.header.unwrap().h, two.rect.y, two.header.unwrap().h, two.header.unwrap().h),
+        "at its right end"
+    );
+    let border = a.tiles.borders[0].line;
     assert!(chrome.iter().any(|l| l.rect == border && l.alpha == 1.0), "the border between them");
     let dim = rig.view.shared.config.dim;
     let dimmed: Vec<_> = chrome.iter().filter(|l| l.bg == p.background && l.alpha == dim).map(|l| l.rect).collect();
-    assert_eq!(dimmed, [two.body.tuple()], "only the pane without the keys, below its header");
+    assert_eq!(dimmed, [two.body], "only the pane without the keys, below its header");
     let at = |f: &dyn Fn(&Label) -> bool| chrome.iter().position(f).unwrap();
     assert!(at(&|l| l.rect == border) > at(&|l| l.alpha == dim), "the border is not dimmed with the pane it lies on");
     rig.view.shared.config.dim = 0.0;
     let chrome = rig.view.chrome(&a);
-    assert!(!chrome.iter().any(|l| l.rect == two.body.tuple()), "panes.dim = 0: none dimmed");
+    assert!(!chrome.iter().any(|l| l.rect == two.body), "panes.dim = 0: none dimmed");
 }
 
 #[test]
@@ -2020,7 +2024,7 @@ fn a_press_on_another_pane_gives_it_the_keys_and_its_program_hears_nothing() {
     rig.view.notice(link, mouse());
     rig.requests();
     let tile = *rig.view.arrangement().tile(other);
-    let at = middle(&rig, tile.body.tuple());
+    let at = middle(&rig, tile.body);
     rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
     assert_eq!(rig.view.focus, other);
     rig.view.pointer((at.0 + 30.0, at.1), Pointer::Motion);
@@ -2405,7 +2409,7 @@ fn a_pane_dragged_by_its_header_onto_anothers_middle_swaps_and_only_the_two_are_
     assert_eq!(rig.view.focus, first, "the press gives it the keys");
     rig.view.pointer((from.0 + 2.0, from.1), Pointer::Motion);
     assert!(rig.view.dock_zone().is_none(), "not dragged before it moves 4 pixels");
-    let over = middle(&rig, bottom.body.tuple());
+    let over = middle(&rig, bottom.body);
     rig.view.pointer(over, Pointer::Motion);
     let zone = rig.view.dock_zone().expect("a place to dock");
     assert_eq!(zone, panes::Zone { dock: panes::Dock::Swap(third), place: Ok(bottom.rect) });
@@ -2413,7 +2417,7 @@ fn a_pane_dragged_by_its_header_onto_anothers_middle_swaps_and_only_the_two_are_
     let cursor = rig.view.shared.palette.cursor;
     let zone = |l: &&Label| l.bg == cursor && l.alpha < 1.0;
     let last = shown.last().unwrap();
-    assert!(zone(&last) && last.rect == bottom.rect.tuple(), "where it would go, over the panes");
+    assert!(zone(&last) && last.rect == bottom.rect, "where it would go, over the panes");
     assert!(rig.requests().is_empty(), "nothing told while it is dragged");
     left_release(&mut rig, over);
     assert_eq!(rig.view.tree.panes(), [third, second, first]);
@@ -2458,7 +2462,7 @@ fn escape_or_a_place_outside_the_panes_puts_the_dragged_pane_back() {
     let before = rig.view.tree.panes();
     let from = on_header(&rig, third, 0.3);
     left_press(&mut rig, from);
-    let over = middle(&rig, tile_of(&rig, first).body.tuple());
+    let over = middle(&rig, tile_of(&rig, first).body);
     rig.view.pointer(over, Pointer::Motion);
     assert!(rig.view.dock_zone().is_some());
     press_key(&mut rig, Keysym::Escape);
@@ -2493,7 +2497,7 @@ fn a_press_on_a_header_only_gives_the_keys_and_its_button_closes_the_pane() {
     assert!(rig.view.menu.is_none(), "no menu over a header");
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
     let close = drag::close_button(tile_of(&rig, second).header.unwrap());
-    let at = middle(&rig, close.tuple());
+    let at = middle(&rig, close);
     left_press(&mut rig, at);
     assert_eq!(rig.view.tree.panes(), [first, third], "the pane closed, not just focused");
     assert_eq!(rig.requests_on(conns[1]), [Request::Detach]);
@@ -2625,7 +2629,7 @@ fn the_wheel_and_a_finger_scroll_the_pane_under_them_and_the_keys_stay() {
     let full = Notice::Screen(screen(&["$ "], Modes { alt_screen: true, ..Modes::default() }));
     rig.view.notice(rig.view.panes[&second].link.id(), full);
     rig.requests();
-    let over = middle(&rig, tile_of(&rig, second).body.tuple());
+    let over = middle(&rig, tile_of(&rig, second).body);
     rig.view.pointer(over, Pointer::Motion);
     rig.view.pointer(over, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: 1 });
     let arrows = |r: Vec<Request>| r.into_iter().filter(|r| matches!(r, Request::Input(_))).count();
@@ -2646,7 +2650,7 @@ fn a_finger_on_the_close_button_of_a_pane_below_a_border_closes_it() {
     let header = tile_of(&rig, third).header.unwrap();
     let border = rig.view.arranged().borders.iter().find(|b| b.node == [1]).unwrap().line;
     assert!((header.y - border.y).abs() < 2.0, "the border above lies on its header");
-    let close = middle(&rig, drag::close_button(header).tuple());
+    let close = middle(&rig, drag::close_button(header));
     rig.view.touch_down(0, close);
     rig.view.touch_up(0, 10);
     assert_eq!(rig.view.tree.panes(), [first, second], "closed, its border not taken");
@@ -2668,10 +2672,10 @@ fn another_press_while_a_pane_is_dragged_puts_it_back() {
     let before = rig.view.tree.panes();
     let from = on_header(&rig, third, 0.3);
     left_press(&mut rig, from);
-    let over = middle(&rig, tile_of(&rig, first).body.tuple());
+    let over = middle(&rig, tile_of(&rig, first).body);
     rig.view.pointer(over, Pointer::Motion);
     assert!(rig.view.dock_zone().is_some());
-    let elsewhere = middle(&rig, tile_of(&rig, second).body.tuple());
+    let elsewhere = middle(&rig, tile_of(&rig, second).body);
     rig.view.pointer(elsewhere, Pointer::Press(Some(mouse::Button::Right)));
     assert_eq!(rig.view.focus, second);
     assert!(rig.view.dock_zone().is_none(), "the drag ended");
@@ -2686,7 +2690,7 @@ fn the_window_losing_focus_ends_a_drag_and_a_change_to_the_tree_lets_go_of_a_bor
     let before = rig.view.tree.panes();
     let from = on_header(&rig, third, 0.3);
     left_press(&mut rig, from);
-    let over = middle(&rig, tile_of(&rig, first).body.tuple());
+    let over = middle(&rig, tile_of(&rig, first).body);
     rig.view.pointer(over, Pointer::Motion);
     rig.view.focus(false);
     assert!(rig.view.grab.is_none());

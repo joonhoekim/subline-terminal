@@ -162,7 +162,7 @@ impl View {
                 .filter_map(|id| arranged.tile(*id).map(|tile| (id, tile)))
                 .map(|(id, tile)| {
                     let pane = &self.panes[id];
-                    let (name, rect) = (pane.name.clone(), logical(tile.rect.tuple(), scale));
+                    let (name, rect) = (pane.name.clone(), logical(tile.rect, scale));
                     Pane { name, rect, cols: tile.cols, rows: tile.rows, offset: pane.offset, scroll_px: pane.scroller.px }
                 })
                 .collect(),
@@ -171,7 +171,7 @@ impl View {
             layout: Layout {
                 mode: self.tree.mode().name(),
                 tree: tree(self.tree.root(), &order),
-                borders: arranged.borders.iter().map(|b| (b.node.clone(), b.after, logical(b.line.tuple(), scale))).collect(),
+                borders: arranged.borders.iter().map(|b| (b.node.clone(), b.after, logical(b.line, scale))).collect(),
             },
             side_origin: (self.side_origin().0 / scale as f32, self.side_origin().1 / scale as f32),
             lines: screen.map(|s| s.text()).unwrap_or_default(),
@@ -258,7 +258,7 @@ fn tree<T: PartialEq>(node: &panes::Node<T>, order: &[T]) -> Tree {
     }
 }
 
-fn logical((x, y, w, h): Rect, scale: f64) -> Rect {
+fn logical(r: panes::Rect, scale: f64) -> Rect {
     let s = scale as f32;
-    (x / s, y / s, w / s, h / s)
+    (r.x / s, r.y / s, r.w / s, r.h / s)
 }
