@@ -24,7 +24,8 @@ use crate::{
     tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, more_marks, scrollbar, width, wrap},
 };
 
-/// One line of the page: a setting (`colors.palette` as its 16 colours), or an action's keys.
+/// One line of the page: a setting (`colors.palette` as two, eight colours each), or an
+/// action's keys.
 struct Entry {
     key: String,
     about: String,
@@ -32,7 +33,12 @@ struct Entry {
     default: String,
     unit: &'static str,
     group: &'static str,
+    /// Of the palette's lines, the first of its eight colours.
+    from: usize,
 }
+
+/// The colours on one of the palette's lines.
+const SWATCHES: usize = 8;
 
 const NAMED: [&str; 16] = [
     "black",
@@ -83,24 +89,32 @@ fn entries() -> Vec<Entry> {
     let mut out = Vec::new();
     for k in config::KNOBS {
         if matches!(k.kind, Kind::Colors) {
-            let defaults = subline_terminal_proto::Colors::default().named;
-            for (i, name) in NAMED.iter().enumerate() {
+            for from in (0..NAMED.len()).step_by(SWATCHES) {
                 out.push(Entry {
-                    key: format!("colors.palette.{i}"),
-                    about: format!("Named color {i}, {name}"),
-                    kind: Kind::Color,
-                    default: format!("{:?}", config::hex_text(defaults[i])),
+                    key: format!("colors.palette.{from}-{}", from + SWATCHES - 1),
+                    about: format!("The named colors {}", NAMED[from..from + SWATCHES].join(", ")),
+                    kind: Kind::Colors,
+                    default: String::new(),
                     unit: "",
                     group: "colors",
+                    from,
                 });
             }
             continue;
         }
-        out.push(Entry { key: k.key.to_owned(), about: k.about.to_owned(), kind: k.kind, default: k.default.to_owned(), unit: k.unit, group: group(k.key) });
+        out.push(Entry {
+            key: k.key.to_owned(),
+            about: k.about.to_owned(),
+            kind: k.kind,
+            default: k.default.to_owned(),
+            unit: k.unit,
+            group: group(k.key),
+            from: 0,
+        });
     }
     for (name, about, keys) in bindings::listed() {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
-        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys" });
+        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys", from: 0 });
     }
     let order = ["start", "programs", "text", "colors", "window", "prompt", "language", "keys"];
     out.sort_by_key(|e| order.iter().position(|g| *g == e.group));
@@ -158,6 +172,8 @@ const PANE_COLS: usize = 72;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hit {
     Entry(usize),
+    /// A colour of a palette's line: the entry, and which of its eight.
+    Swatch(usize, usize),
     Less,
     More,
     Edit,
@@ -201,6 +217,8 @@ pub struct Settings {
     query: String,
     /// Into the entries found.
     selected: usize,
+    /// Which colour of a palette's line is the chosen one.
+    swatch: usize,
     /// A value being typed, or a key waited for.
     editing: Option<String>,
     recording: bool,
@@ -377,6 +395,7 @@ impl Settings {
             entries: entries(),
             query: String::new(),
             selected: 0,
+            swatch: 0,
             editing: None,
             recording: false,
             line_error: None,
@@ -410,6 +429,14 @@ impl Settings {
         found.get(self.selected.min(found.len().saturating_sub(1))).map(|&i| &self.entries[i])
     }
 
+    /// The setting `e` stands for: a palette's line is the colour chosen on it.
+    fn target(&self, e: &Entry) -> String {
+        match e.kind {
+            Kind::Colors => format!("colors.palette.{}", e.from + self.swatch),
+            _ => e.key.clone(),
+        }
+    }
+
     /// The file's item at a dotted key (a palette colour within its list).
     fn item(&self, key: &str) -> Option<Item> {
         if let Some(i) = key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()) {
@@ -426,10 +453,7 @@ impl Settings {
     /// while it is the one the theme was made with.
     fn shown(&self, e: &Entry) -> (String, bool) {
         if theme_color(&e.key) {
-            let Ok(theme) = &self.theme else { return (t().automatic.into(), false) };
-            let value = theme.scheme.value(&e.key).unwrap_or_default();
-            let own = theme.default(&e.key).is_none_or(|d| !d.eq_ignore_ascii_case(&value));
-            return (value, own);
+            return self.color(&self.target(e));
         }
         let text = |v: &Value| match v {
             Value::String(s) => s.value().clone(),
@@ -449,6 +473,15 @@ impl Settings {
                 (v.as_ref().map_or_else(|| t().automatic.to_owned(), text), false)
             }
         }
+    }
+
+    /// The theme's colour at `key` as it is written, and whether it is not the one the theme
+    /// was made with.
+    fn color(&self, key: &str) -> (String, bool) {
+        let Ok(theme) = &self.theme else { return (t().automatic.into(), false) };
+        let value = theme.scheme.value(key).unwrap_or_default();
+        let own = theme.default(key).is_none_or(|d| !d.eq_ignore_ascii_case(&value));
+        (value, own)
     }
 
     /// The file with `key` set to `value` (none: taken out), checked and written; refused, the
@@ -544,6 +577,11 @@ impl Settings {
         let (key, kind) = (e.key.clone(), e.kind);
         let (now, _) = self.shown(e);
         let value: Value = match kind {
+            Kind::Colors => {
+                self.swatch = (self.swatch as i32 + by).rem_euclid(SWATCHES as i32) as usize;
+                self.line_error = None;
+                return None;
+            }
             Kind::Number { min, max, step } => {
                 let v = now.parse::<f64>().unwrap_or(min) + by as f64 * step;
                 let v = (v.clamp(min, max) * 100.0).round() / 100.0;
@@ -612,7 +650,7 @@ impl Settings {
     }
 
     fn default(&mut self) -> Option<Done> {
-        let key = self.chosen()?.key.clone();
+        let key = self.target(self.chosen()?);
         self.set(&key, None)
     }
 
@@ -735,11 +773,12 @@ impl Settings {
             return self.previewed();
         }
         match what {
-            Hit::Entry(i) => {
-                if i == self.selected {
+            Hit::Entry(i) | Hit::Swatch(i, _) => {
+                let swatch = if let Hit::Swatch(_, n) = what { n } else { self.swatch };
+                if (i, swatch) == (self.selected, self.swatch) {
                     return self.edit();
                 }
-                self.selected = i;
+                (self.selected, self.swatch) = (i, swatch);
                 self.editing = None;
                 self.recording = false;
                 self.line_error = None;
@@ -785,7 +824,7 @@ impl Settings {
                 _ => {
                     let combo = combo_text(sym, m)?;
                     self.recording = false;
-                    let key = self.chosen()?.key.clone();
+                    let key = self.target(self.chosen()?);
                     return self.set(&key, Some(Value::from(combo.as_str())));
                 }
             }
@@ -796,7 +835,7 @@ impl Settings {
                 Keysym::Return | Keysym::KP_Enter => {
                     let text = text.clone();
                     let e = self.chosen()?;
-                    let (key, value) = (e.key.clone(), self.typed_value(e, &text));
+                    let (key, value) = (self.target(e), self.typed_value(e, &text));
                     let done = self.set(&key, Some(value));
                     if done.is_some() {
                         self.editing = None;
@@ -947,6 +986,7 @@ impl Settings {
             Some(Kind::Bool) => vec![("Enter", t().switch, Hit::Edit)],
             Some(Kind::Keys) => vec![("Enter", t().record, Hit::Edit)],
             Some(Kind::Color) => vec![("Enter", t().mend, Hit::Edit)],
+            Some(Kind::Colors) => vec![("←", t().previous, Hit::Less), ("→", t().next, Hit::More), ("Enter", t().mend, Hit::Edit)],
             Some(_) => vec![("Enter", t().type_in, Hit::Edit)],
             None => Vec::new(),
         };
@@ -1036,23 +1076,39 @@ impl Settings {
             if chosen {
                 c.put(r, 1..end, "▌", ACCENT, bg, 0);
             }
+            c.hit(r, 1..end, H::from(Hit::Entry(k)));
+            let name = |c: &mut Canvas<H>, vcol: usize| {
+                let (fg, bold) = if chosen { (ACCENT, flags::BOLD) } else { (Color::Foreground, 0) };
+                c.put(r, 3..vcol.saturating_sub(1), &fit(&e.key, vcol.saturating_sub(5)), fg, bg, bold);
+            };
+            // The colour being typed shows as it is typed.
+            let typed = self.editing.as_deref().filter(|_| chosen).and_then(hex);
+            if matches!(e.kind, Kind::Colors) {
+                // Eight colours side by side, a cell between them while there is room; the
+                // chosen line marks the one the keys change.
+                let each = if end >= 48 { 3 } else { 2 };
+                let vcol = end.saturating_sub(each * SWATCHES + 2);
+                name(c, vcol);
+                for i in 0..SWATCHES {
+                    let (at, picked) = (vcol + i * each, chosen && i == self.swatch);
+                    let rgb = typed.filter(|_| picked).or_else(|| hex(&self.color(&format!("colors.palette.{}", e.from + i)).0));
+                    c.put(r, at + each - 2..end, "██", rgb.unwrap_or(DIM), bg, 0);
+                    if picked {
+                        c.put(r, at..end, "▸", Color::Foreground, bg, flags::BOLD);
+                    }
+                    c.hit(r, at..at + each, H::from(Hit::Swatch(k, i)));
+                }
+                continue;
+            }
             let (value, set) = self.shown(e);
             let value = if e.unit.is_empty() { value } else { format!("{value} {}", e.unit) };
             let value = fit(&value, (end / 2).saturating_sub(2));
             let vcol = end.saturating_sub(width(&value) + 2);
-            c.put(
-                r,
-                3..vcol.saturating_sub(1),
-                &fit(&e.key, vcol.saturating_sub(5)),
-                if chosen { ACCENT } else { Color::Foreground },
-                bg,
-                if chosen { flags::BOLD } else { 0 },
-            );
-            if let (Kind::Color, Some(rgb)) = (e.kind, hex(&self.shown(e).0)) {
+            name(c, vcol);
+            if let (Kind::Color, Some(rgb)) = (e.kind, typed.or_else(|| hex(&value))) {
                 c.put(r, vcol.saturating_sub(3)..end, "██", rgb, bg, 0);
             }
             c.put(r, vcol..end - 1, &value, if set { Color::Foreground } else { DIM }, bg, 0);
-            c.hit(r, 1..end, H::from(Hit::Entry(k)));
         }
         more_marks(c, (top, bottom), end, first, lines.len().saturating_sub(first + room));
         scrollbar(c, end - 1, (top, bottom), (first, room, lines.len()));
@@ -1061,9 +1117,21 @@ impl Settings {
     /// The chosen entry in `x..end`: what it does, its default and range, and buttons.
     fn draw_chosen<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, (x, end): (usize, usize), e: &Entry) {
         let mut r = top;
-        c.put(r, x..end, &fit(&e.key, end - x), ACCENT, Color::Background, flags::BOLD);
+        let key = self.target(e);
+        c.put(r, x..end, &fit(&key, end - x), ACCENT, Color::Background, flags::BOLD);
         r += 1;
-        for line in wrap(&e.about, end - x) {
+        // A palette's line tells of the colour chosen on it.
+        let about = match e.kind {
+            Kind::Colors => {
+                let (value, _) = self.color(&key);
+                let col = c.put(r, x..end, "██", hex(&value).unwrap_or(DIM), Color::Background, 0);
+                c.put(r, col + 1..end, &format!("{} {value}", NAMED[e.from + self.swatch]), Color::Foreground, Color::Background, flags::BOLD);
+                r += 2;
+                &e.about
+            }
+            _ => &e.about,
+        };
+        for line in wrap(about, end - x) {
             if r + 8 >= bottom {
                 break;
             }
@@ -1076,9 +1144,9 @@ impl Settings {
             Kind::Choice(choices) => choices.join(" · "),
             Kind::Theme | Kind::Scheme | Kind::Font => names(e.kind).join(" · "),
             Kind::Bool => t().on_off.into(),
-            Kind::Color => "#rrggbb".into(),
+            Kind::Color | Kind::Colors => "#rrggbb".into(),
             Kind::Keys => t().keys_range.into(),
-            Kind::Text | Kind::Colors => t().text_range.into(),
+            Kind::Text => t().text_range.into(),
         };
         if matches!(e.kind, Kind::Theme) {
             r = self.draw_theme(c, r, (x, end), bottom, e);
@@ -1086,11 +1154,11 @@ impl Settings {
         if matches!(e.kind, Kind::Scheme) {
             r = self.draw_scheme(c, r, (x, end), e);
         }
-        if matches!(e.kind, Kind::Color) {
+        if matches!(e.kind, Kind::Color | Kind::Colors) {
             r = self.draw_color(c, r, (x, end));
         }
         let default = match (e.kind, &self.theme) {
-            (Kind::Color, Ok(theme)) => theme.default(&e.key).unwrap_or_default(),
+            (Kind::Color | Kind::Colors, Ok(theme)) => theme.default(&key).unwrap_or_default(),
             _ => e.default.clone(),
         };
         c.put(r, x..end, &(t().default_is)(if default.is_empty() { t().automatic } else { &default }), DIM, Color::Background, 0);
@@ -1472,9 +1540,13 @@ mod tests {
         fresh("dracula");
         let dracula = schemes::load("dracula").unwrap();
         let (mut s, path) = page("[colors]\ntheme = \"dracula\"\nselection = \"#111111\"\n");
-        choose(&mut s, "colors.palette.5");
+        // The palette's first line, and the sixth colour on it.
+        choose(&mut s, "colors.palette.0-7");
+        for _ in 0..5 {
+            assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), None);
+        }
         assert_eq!(s.shown(s.chosen().unwrap()), (dracula.palette[5].clone(), false), "the theme's, dim");
-        assert_eq!(recolor(&mut s, "colors.palette.5", "#ff0000"), Some(Done::Written));
+        assert_eq!(recolor(&mut s, "colors.palette.0-7", "#ff0000"), Some(Done::Written));
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("theme = \"dracula-custom\"") && !text.contains("selection") && !text.contains("palette"), "{text}");
         let own = schemes::load("dracula-custom").unwrap();
@@ -1507,6 +1579,35 @@ mod tests {
             "where it goes, and the theme drawn"
         );
         fresh("dracula");
+    }
+
+    #[test]
+    fn the_palette_is_two_lines_of_eight_and_the_arrows_or_a_press_choose_one() {
+        let (mut s, _) = page("[colors]\ntheme = \"nord\"\n");
+        let nord = schemes::load("nord").unwrap();
+        choose(&mut s, "colors.palette.8-15");
+        let mut c = Canvas::<Hit>::new(110, 20);
+        s.draw(&mut c, 3);
+        let rgb = |text: &str| hex(text).unwrap();
+        let row = (0..20).find(|r| c.at(*r, 35) == Some(Hit::Swatch(0, 0))).expect("the line's swatches");
+        let line = &c.cells[row * 110..][..60];
+        for i in 0..8 {
+            assert!(line.iter().any(|cell| cell.c == '█' && cell.fg == rgb(&nord.palette[8 + i])), "bright colour {i}");
+        }
+        assert_eq!(line.iter().filter(|cell| cell.c == '▸').count(), 1, "the one chosen marked");
+        key(&mut s, Keysym::Left, None, Modifiers::default());
+        assert_eq!((s.swatch, s.target(s.chosen().unwrap())), (7, "colors.palette.15".to_owned()), "round to the last");
+        assert_eq!(s.act(Hit::Swatch(0, 2)), None);
+        assert_eq!(s.shown(s.chosen().unwrap()).0, nord.palette[10]);
+        s.act(Hit::Swatch(0, 2));
+        assert_eq!(s.editing.as_deref(), Some(nord.palette[10].as_str()), "pressed again, typed anew");
+        typing(&mut s, "x");
+        key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        key(&mut s, Keysym::Escape, None, Modifiers::default());
+        let mut c = Canvas::<Hit>::new(110, 20);
+        s.draw(&mut c, 3);
+        let text: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(text.contains("colors.palette.10") && text.contains("bright green"), "told beside: {text}");
     }
 
     #[test]
@@ -1718,6 +1819,6 @@ mod tests {
             assert!(s.entries.iter().any(|e| e.key == k.key), "{}", k.key);
         }
         assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("keys.")).count(), bindings::listed().count());
-        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("colors.palette.")).count(), 16);
+        assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("colors.palette.")).count(), 2, "eight colours a line");
     }
 }
