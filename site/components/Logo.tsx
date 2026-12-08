@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-// The site's mark: a window with the list of sessions at its left (three sessions, each with its
-// status) and a prompt at its right. Read at build time from app/icon.svg, which is also the favicon.
+// The site's mark: the app's icon. scripts/copy-doc-assets.mjs copies it from tools/ to app/icon.svg,
+// which is also the favicon, before each build; it is read from there at build time.
 const MARK = fs
   .readFileSync(path.join(process.cwd(), "app/icon.svg"), "utf8")
   .replace(/<svg [^>]*>/, (tag) =>

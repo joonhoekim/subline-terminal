@@ -35,7 +35,8 @@ Relative links between rendered files become site routes (anchors kept, GitHub-s
 included); links to any other repository file go to its GitHub page. Images that Markdown references by relative path
 are copied to `public/_repo/` by `scripts/copy-doc-assets.mjs` before each build. `scripts/third-party-licenses.mjs`
 writes `public/third-party-licenses.txt` (the license files of the site's production dependencies, linked from the
-footer) before each build.
+footer) before each build. The mark in the header and the favicon are the app's icon
+(`tools/io.github.joonhoekim.SublineTerminal.svg`), which `scripts/copy-doc-assets.mjs` copies to `app/icon.svg`.
 
 ## Develop
 

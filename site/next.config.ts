@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `next dev` would otherwise write instruction files for coding tools into the project.
   agentRules: false,
+  // Nor upgrade reminders into an AGENTS.md here.
+  experimental: { agentUpgrade: false },
 };
 
 export default nextConfig;

@@ -1,6 +1,7 @@
 // Copy images that the repository's Markdown references by relative path into
 // public/_repo/<repo path>, so the static site can serve them (lib/markdown.ts
-// rewrites those references to /_repo/...). Runs before `next dev` / `next build`.
+// rewrites those references to /_repo/...), and the app's icon to app/icon.svg. Runs before
+// `next dev` / `next build`.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,3 +50,9 @@ for (const md of markdownFiles(repo)) {
   }
 }
 console.log(`copy-doc-assets: ${n} image(s) -> public/_repo`);
+
+// The site's mark and favicon are the app's icon: one drawing, kept in tools/.
+fs.copyFileSync(
+  path.join(repo, "tools", "io.github.joonhoekim.SublineTerminal.svg"),
+  path.join(site, "app", "icon.svg"),
+);
