@@ -14,7 +14,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 
 ## 그리기
 
-- Direct3D 11로 그린다. 시스템에 있어서 함께 내놓을 DLL이 없다. 그릴 GPU가 없으면(가상 머신, 원격 세션) WARP로 그린다.
+- Direct3D 11로 그린다. 시스템에 있어서 함께 배포할 DLL이 없다. 그릴 GPU가 없으면(가상 머신, 원격 세션) WARP로 그린다.
 - core가 만든 프레임의 정점을 그대로 그린다.
 - D3D11과 DXGI는 COM이라 `windows` 크레이트로 부른다. `windows-sys`에는 COM 인터페이스가 없다.
 - 셰이더는 시작할 때 `d3dcompiler_47.dll`(Windows에 있다)로 컴파일한다.

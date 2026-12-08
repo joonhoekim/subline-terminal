@@ -72,7 +72,7 @@
 
 - 설정 `shell_integration.ssh`(기본 끔)가 켜져 있으면 새 세션의 환경에 `SUBLINE_TERMINAL_SSH=1`이 들어가고, bash 연동이 `ssh` 함수를 정의한다.
 - 터미널에서 친 `ssh [옵션] HOST`(원격 명령 없음)일 때만 `ssh -t … 'COMMAND'`로 바꿔 부른다.
-- COMMAND는 `subline-terminal shell-integration ssh`가 낸다.
+- COMMAND는 `subline-terminal shell-integration ssh`가 출력한다.
   - 원격에 bash와 base64가 있으면 `TERM_PROGRAM=subline-terminal`을 주고 연동 스크립트를 rcfile로 준 대화형 bash를 띄운다.
   - 없으면 로그인 셸(`$SHELL`, 없으면 `sh`)을 그대로 띄운다.
 - 스크립트는 base64로 명령 줄에 실려 가고 원격에는 아무것도 쓰지 않는다.
@@ -83,7 +83,7 @@
   - 표준 입출력이 터미널이 아닐 때.
   - `ssh -G`가 `RemoteCommand`를 보일 때.
   - 인자에서 호스트를 찾지 못했을 때.
-  - `subline-terminal shell-integration ssh`가 아무것도 내지 않았을 때.
+  - `subline-terminal shell-integration ssh`가 아무것도 출력하지 않았을 때.
 - 원격에서 되는 것: 이전·다음 프롬프트, 출력 복사, 명령 기록, `exec`, 끝난 명령 알림.
 - 내장 프롬프트 테마는 원격에 `subline-terminal`이 없으면 돌지 않는다(원격의 프롬프트 그대로).
 - 다른 호스트가 알린 폴더(OSC 7)는 세션의 폴더로 삼지 않는다: 데몬이 호스트 이름을 이 기계의 것과 견준다. 호스트가 비었거나 `localhost`이거나, 첫 점 앞까지의 이름이 이 기계의 것과 같으면 이 기계의 것이다.

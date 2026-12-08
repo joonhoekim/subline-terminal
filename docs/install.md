@@ -60,7 +60,7 @@ nix build                # result (Linux)
 
 ## NixOS
 
-flake가 `packages.<system>.default`(= `subline-terminal`), `overlays.default`, `devShells.<system>.default`, `checks.<system>.subline-terminal`(그 패키지의 빌드)을 낸다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있다. EGL은 실행할 때 열기 때문에 `subline-terminal`의 rpath에 libGL을 넣어 두었다.
+flake가 `packages.<system>.default`(= `subline-terminal`), `overlays.default`, `devShells.<system>.default`, `checks.<system>.subline-terminal`(그 패키지의 빌드)을 제공한다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있다. EGL은 실행할 때 열기 때문에 `subline-terminal`의 rpath에 libGL을 넣어 두었다.
 
 시스템 flake에 입력으로 넣고 overlay로 쓴다.
 
@@ -103,7 +103,7 @@ nix profile add github:joonhoekim/subline-terminal   # 옛 Nix는 nix profile in
 - `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 제 옆의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다. 열려 있던 창이 새 버전으로 넘어가는 규칙은 [세션](design/sessions.md)에 있다.
 - 버전을 가리는 값은 프로그램 파일의 크기와 수정 시각이다. Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 버전으로 알아채지 못한다([미결 질문](open-questions.md)).
 
-flake는 Linux만 낸다. macOS는 [아래](#macos)와 같이 설치한다.
+flake는 Linux만 제공한다. macOS는 [아래](#macos)와 같이 설치한다.
 
 ## Linux
 
@@ -173,7 +173,7 @@ SUBLINE_TERMINAL_SIGN="내 인증서 이름" tools/install.sh
 
 ### nix-darwin
 
-flake는 일부러 Linux만 낸다. 앱을 각 맥에서 `tools/install.sh`로 빌드하고 서명해야 권한이 이어지기 때문이다. 그래서 nix-darwin에서는 앱을 Nix로 설치하지 않는다.
+flake는 일부러 Linux만 제공한다. 앱을 각 맥에서 `tools/install.sh`로 빌드하고 서명해야 권한이 이어지기 때문이다. 그래서 nix-darwin에서는 앱을 Nix로 설치하지 않는다.
 
 - Nix는 도구를 대는 데만 쓴다. 예: `environment.systemPackages`에 `pkgs.rustup`을 넣고 rustup으로 툴체인을 받는다.
 - 설치는 위와 같다. 새 버전으로 바꿀 때도 nix-darwin 설정은 그대로 두고 `tools/install.sh`만 다시 돌린다.

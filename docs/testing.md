@@ -203,7 +203,7 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 | 세션이 그대로인지 | `subline-terminal ls` |
 | 데몬이 아는 값(`tail`, `status`, `beside` 따위) | `subline-terminal ls --json` |
 | macOS에서 열려 있던 앱이 새 버전으로 넘어갔는지 | 터미널 로그(데몬 소켓 옆의 `terminal.log`)의 `takes over` |
-| macOS의 서명이 신원으로 되었는지 | `codesign -d -r- ~/Applications/subline-terminal.app`이 `certificate leaf`를 낸다(`cdhash`면 ad hoc이다) |
+| macOS의 서명이 신원으로 되었는지 | `codesign -d -r- ~/Applications/subline-terminal.app`이 `certificate leaf`를 출력한다(`cdhash`면 ad hoc이다) |
 
 - 프로토콜을 올린 커밋도 같은 방법으로 설치한다. 핫 리스타트가 이전 버전의 데몬을 넘겨받는다. 처음 공개한 프로토콜보다 앞선 빌드의 데몬은 넘겨받지 못해서, 설치는 아무것도 바꾸지 않고 3으로 끝난다. `tools/install.sh --end-sessions`가 그 데몬과 세션을 끝내고 설치한다.
 - 작업 트리의 빌드는 테스트와 probe 창에만 쓰인다. 쓰고 있는 창에서 바뀐 것을 보려면 설치한다.

@@ -425,7 +425,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
 - `subline-terminal config schema`: 키마다 설명, 종류, 기본값.
 - `subline-terminal config check [FILE]`: 경고를 `파일 경로: 경고`로 한 행씩 찍는다. 경고가 있으면 실패로 끝난다. 틀린 값과 모르는 키는 경고일 뿐이고 그 키는 기본값을 지킨다.
-- 경고는 무엇이 틀렸는지를 값과 함께 말한다: 종류가 다르면 `size: "big" is not 6~72`, 범위를 벗어나면 `size: 200 is outside 6~72`, 없는 키면 `sessions.split: no such setting`, 없는 동작이면 `keys.pick-session: no such action`. `start = "pick"`처럼 이 문서와 `config schema`에 없는 이름과 값은 읽지 않고 같은 경고를 낸다(`start: "pick" is not one of recent, new`).
+- 경고는 무엇이 틀렸는지를 값과 함께 말한다: 종류가 다르면 `size: "big" is not 6~72`, 범위를 벗어나면 `size: 200 is outside 6~72`, 없는 키면 `sessions.split: no such setting`, 없는 동작이면 `keys.pick-session: no such action`. `start = "pick"`처럼 이 문서와 `config schema`에 없는 이름과 값은 읽지 않고 같은 경고를 출력한다(`start: "pick" is not one of recent, new`).
 - `colors.palette`는 색 하나라도 읽지 못하면 그 목록 전체를 쓰지 않는다(16색이 테마의 것 그대로다).
 - 경고는 모두 stderr(로그)에 쓰고, 열린 창이 파일을 다시 읽을 때는 첫 경고가 창의 문맥 줄에도 보인다.
 - 설정 파일이 TOML 문법에 맞지 않으면 설정 페이지는 그 파일에 쓰지 않는다. 페이지에 "파일의 N행이 TOML 문법에 맞지 않아 설정을 저장하지 않는다"가 보이고, 사이드바의 너비처럼 창이 스스로 쓰는 설정도 쓰지 못했다고 창의 문맥 줄에 말한다. 파일을 고치면 다시 쓴다.

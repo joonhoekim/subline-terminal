@@ -41,7 +41,7 @@ Rust 1.98 이상이 필요하다. Linux는 Wayland 전용이고, macOS는 13 이
     sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libegl1 libgles2
     cargo build --release
 
-macOS에서는 Xcode Command Line Tools가 필요하다(`xcode-select --install`). Windows에서는 Rust의 MSVC 툴체인과 Visual Studio Build Tools의 C++ 도구, Git for Windows가 필요하다. NixOS에서는 레포의 `flake.nix`가 패키지를 내고, `nix develop`의 셸에서 빌드한다.
+macOS에서는 Xcode Command Line Tools가 필요하다(`xcode-select --install`). Windows에서는 Rust의 MSVC 툴체인과 Visual Studio Build Tools의 C++ 도구, Git for Windows가 필요하다. NixOS에서는 레포의 `flake.nix`가 패키지를 제공하고, `nix develop`의 셸에서 빌드한다.
 
 `tools/install.sh`는 NixOS를 뺀 모든 플랫폼에서 빌드해 설치하고, Linux와 macOS에서는 돌고 있는 데몬이 세션을 유지한 채 새 버전이 된다. 나머지는 [설치](docs/install.md)에 있다.
 
