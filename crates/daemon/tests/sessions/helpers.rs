@@ -90,6 +90,18 @@ fn the_escapes_printed_on_windows_are_read_as_printf_reads_them() {
     assert_eq!(unescaped("\\033\\\\after\\n"), "\x1b\\after\n", "a backslash, then a word");
 }
 
+/// A line that has the session's title be `title` and stay so: the escape printed, or on Windows
+/// cmd's own `title`. There the console tells the title it has when it sends the screen, and cmd
+/// puts its own back as a command ends: a title a program printed is gone before it is told.
+pub fn title(title: &str) -> Vec<u8> {
+    line(&format!("printf '\\033]2;{title}\\007'"), &format!("title {title}"))
+}
+
+/// Whether the title told is the one [`title`] set: cmd run as an administrator says so before it.
+pub fn titled(told: &str, title: &str) -> bool {
+    if cfg!(windows) { told.ends_with(title) } else { told == title }
+}
+
 /// A line that has the shell print `line-1` to `line-100`, a line each.
 pub fn hundred() -> Vec<u8> {
     line("for i in $(seq 1 100); do echo line-$i; done", "for /l %i in (1,1,100) do @echo line-%i")

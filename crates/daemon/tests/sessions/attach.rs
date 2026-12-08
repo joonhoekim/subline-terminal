@@ -34,11 +34,11 @@ fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
 fn a_window_that_comes_to_a_session_gets_its_title() {
     let daemon = start("title");
     let mut a = attached(&daemon, "titled");
-    a.send(Request::Input(printf(&daemon, "\\033]2;the-title\\007")));
-    a.until("the title", |n| matches!(n, Notice::Title(t) if t == "the-title").then_some(()));
+    a.send(Request::Input(title("the-title")));
+    a.until("the title", |n| matches!(n, Notice::Title(t) if titled(t, "the-title")).then_some(()));
     let mut b = attached(&daemon, "other");
     b.send(Request::Attach { name: "titled".into(), size: SIZE });
-    b.until("its title", |n| matches!(n, Notice::Title(t) if t == "the-title").then_some(()));
+    b.until("its title", |n| matches!(n, Notice::Title(t) if titled(t, "the-title")).then_some(()));
 }
 
 #[test]
