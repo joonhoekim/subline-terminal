@@ -8,6 +8,13 @@ edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
 
+# The window's own part is a crate of its own, and so are the protocol and the terminal the
+# daemon keeps: thin LTO inlines across them. Measured with tools/bench.sh, output goes through
+# 3 to 5 % faster than without, for the same time to build; fat LTO with one codegen unit was
+# no faster and took nearly twice as long to build.
+[profile.release]
+lto = "thin"
+
 # Since macOS 27.2, dyld refuses some proc-macro dylibs Cargo strips the debuginfo from: their
 # string table is left 4-aligned.
 [profile.release.build-override]
