@@ -47,6 +47,8 @@ The rest of the channel is in [Protocol](protocol.md).
 
 - ConPTY is used. `tty::windows` of `alacritty_terminal` is wrapped.
 - `alacritty_terminal` uses `conpty.dll` and `OpenConsole.exe` when they are beside the executable or on PATH. The system's conhost may filter OSC out (that of 26100 passes them).
+- The conhost of 26100 does not pass APC and DCS. With that conhost the pictures a program prints ([Pictures](pictures.md)) do not show, and the XTGETTCAP and DECRQSS queries do not reach the daemon.
+- conhost tells the title when it sends the screen, as the console title of that moment. cmd puts the title back to its own when a command ends. So a title that a program which ends soon sets with OSC 0 or 2 under cmd does not come.
 - When a session is ended, the shell process is ended at once (`TerminateProcess`) and the ConPTY is closed.
 - After the program has ended, conhost sends out the last output. So before telling that it has ended, the output is taken until it goes quiet (for up to 0.5 seconds).
 - Queries (DA, DSR, OSC 11) are answered by conhost itself.

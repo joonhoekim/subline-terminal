@@ -101,6 +101,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - The program started is the one `SUBLINE_TERMINALD` names, without it the `subline-terminald` beside `subline-terminal`, and without that the one on PATH.
 - When a daemon already answers on the socket, the newly started daemon ends at once.
 - When it is started it is detached into a new session (setsid) with its standard input and output at `/dev/null`, so it stays when the window or terminal that started it ends.
+- When the daemon starts it closes the fds its starter had open, keeping only standard input, output and error. Left open, every program of a session would inherit them, and whoever reads the starter's pipe would wait until the daemon ends. A daemon started by a hot restart does not close them: what is open is the PTYs and the socket handed over.
 - It is not put in the systemd user service (`user@<uid>.service`): with linger off, that goes down with the last login session.
 - A process left in the login session's cgroup lives when logind has `KillUserProcesses=no` (the default of most distributions). That the daemon lives after logging out depends on this setting.
 - On a machine with `KillUserProcesses=yes` the daemon does nothing about it. How to keep it alive there is in [Open questions](../open-questions.md).

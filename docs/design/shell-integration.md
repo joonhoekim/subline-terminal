@@ -29,9 +29,11 @@ The daemon does not remember a command's result separately. It puts the place of
 - So it stays with the cells through the scrollback, the reflow of lines and a hot restart.
 - It does not show as a link in the window.
 - The mark is opened at the first character after `133;A` (this keeps a prompt that starts with a newline from leaving its mark in no cell).
-- The mark is closed when the next `133` comes or that line ends. Of a prompt of several lines, only the first line that has text is marked.
+- The mark is closed when the next `133` comes or when that line ends with a newline (LF). Of a prompt of several lines, only the first line that has characters is marked.
+- It is not closed at a CR. readline writes a CR where a prompt wider than the terminal goes on to the next row.
+- A prompt wider than the terminal, over several rows, is still one prompt. Only the row where the mark starts counts as a prompt.
 - When the prompt is of several lines, the text typed after `133;B` is marked separately (`typed`). This mark is closed at a newline (LF).
-- The typed text is read not from the marked cells but from the column where B came (`at=`): readline sometimes prints the prompt's last line again while the mark is open.
+- The typed text is read not from the marked cells but from the column where B came (`at=`) in the first marked row: readline sometimes prints the prompt's last line again while the mark is open.
 - The mark has the prompt's number (`n=`). It is used to recognise the command that `exec` typed ([Between the daemon and the terminal](protocol.md)).
 - A prompt at which nothing was typed has no output.
 

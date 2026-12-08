@@ -26,6 +26,7 @@ The environment the tests expect:
 - The sessions the tests start run `/bin/sh` (cmd on Windows). It may be dash.
 - The tests that need bash (shell integration, the built-in prompt and the like) use the first `bash` on PATH. When there is none they print `tests that run bash SKIPPED: …` to stderr once, and those tests pass without doing anything.
 - The tests of a command's start and of the time it took run only when that bash is 5 or later ([Shell integration](design/shell-integration.md#which-shells-have-it)). With an older one (macOS's `/bin/bash` 3.2) they print `tests of a command's start and time SKIPPED: …` once and pass.
+- On Windows the daemon test that looks at pictures runs only when the console passes graphics commands to the terminal. The system's conhost does not ([Windows](design/windows.md#pty)). Then it prints `the test of pictures SKIPPED: …` to stderr and passes.
 
 On NixOS they are run with `nix develop -c cargo test`. The development environment gives a bash with readline, and libGL. The stdenv's bash has no readline, so the shell integration cannot tell the prompt. The flake's package build does not run the tests.
 
@@ -162,6 +163,8 @@ On every push to `main` and every pull request to `main`, `.github/workflows/ci.
 - Tests: `cargo test --locked --workspace --no-fail-fast`. The test binaries after one that failed run too, so everything that failed shows in one run.
 - For the tests on Linux the two fonts above are installed. The shells are the runner's `/bin/sh` and bash as they are.
 - The window tests are skipped, because CI has no subline.
+- macOS's bash is `/bin/bash` 3.2, so the tests of a command's start and of the time it took are skipped.
+- The console on Windows is the system's conhost, so the daemon test that looks at pictures is skipped.
 
 ## Keys on macOS
 

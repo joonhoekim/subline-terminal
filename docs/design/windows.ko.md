@@ -47,7 +47,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 
 - ConPTY를 쓴다. `alacritty_terminal`의 `tty::windows`를 감싼다.
 - `alacritty_terminal`은 실행 파일 옆이나 PATH에 `conpty.dll`과 `OpenConsole.exe`가 있으면 그것을 쓴다. 시스템의 conhost는 OSC를 거를 수 있다(26100의 것은 넘긴다).
-- 26100의 conhost는 APC와 DCS를 넘기지 않는다. 그 conhost에서는 프로그램이 출력한 그림([그림](pictures.md))이 보이지 않고, XTGETTCAP과 DECRQSS 물음이 데몬에 오지 않는다.
+- 26100의 conhost는 APC와 DCS를 넘기지 않는다. 그 conhost에서는 프로그램이 출력한 그림([그림](pictures.ko.md))이 보이지 않고, XTGETTCAP과 DECRQSS 물음이 데몬에 오지 않는다.
 - 제목은 conhost가 화면을 보낼 때 그때의 콘솔 제목으로 알린다. cmd는 명령이 끝나면 제목을 제 것으로 되돌린다. 그래서 cmd에서 곧 끝나는 프로그램이 OSC 0·2로 정한 제목은 오지 않는다.
 - 세션을 끝낼 때는 셸 프로세스를 곧바로 끝내고(`TerminateProcess`) ConPTY를 닫는다.
 - 프로그램이 끝난 뒤에 conhost가 마지막 출력을 내보낸다. 그래서 끝났다고 알리기 전에 출력이 잠잠해질 때까지(0.5초까지) 받는다.
