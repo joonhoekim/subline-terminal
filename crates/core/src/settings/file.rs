@@ -10,7 +10,6 @@ use super::{
 };
 use crate::{config, lang::t};
 
-/// `key` set in `doc` (none: taken out), tables made as needed.
 /// The settings file at `path` (none: an empty one), or why it cannot be read as settings.
 pub(super) fn read(path: &std::path::Path) -> Result<DocumentMut, String> {
     let text = match std::fs::read_to_string(path) {
@@ -24,6 +23,8 @@ pub(super) fn read(path: &std::path::Path) -> Result<DocumentMut, String> {
     })
 }
 
+/// `key` set in `doc` (none: taken out), tables made as needed. A value there already is
+/// changed in place, with the comments round it.
 pub(super) fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
     let parts: Vec<&str> = key.split('.').collect();
     let (last, tables) = parts.split_last().expect("a key");
@@ -160,6 +161,33 @@ mod tests {
         assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), Some(Done::Written), "mended, it is written again");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# mine\nsize = 15\n") && text.contains("opacity = 0.9") && text.contains("Ctrl+Shift+Y"), "{text}");
+    }
+
+    #[test]
+    fn every_setting_put_into_a_file_is_read_from_it_and_taken_out_is_the_default() {
+        let defaults = config::Config::default();
+        for knob in config::KNOBS {
+            for value in config::other_values(knob) {
+                let written: Value = value.to_string().parse().expect("a value");
+                let mut doc: DocumentMut = "# mine\n[keys]\ncopy = \"Ctrl+Shift+Y\" # as before\n".parse().unwrap();
+                put(&mut doc, knob.key, Some(written.clone()));
+                let (c, warnings) = config::Config::parse(&doc.to_string());
+                assert!(warnings.is_empty(), "{} = {value}: {warnings:?}", knob.key);
+                assert_eq!(knob.value(&c), Some(value.clone()), "{}", knob.key);
+                put(&mut doc, knob.key, None);
+                let text = doc.to_string();
+                assert_eq!(knob.value(&config::Config::parse(&text).0), knob.value(&defaults), "{} taken out", knob.key);
+                assert!(text.starts_with("# mine\n") && text.contains("copy = \"Ctrl+Shift+Y\" # as before"), "{text}");
+                // The page writes it as it is, but a colour, which goes into the theme.
+                if !theme_color(knob.key) {
+                    let (mut s, path) = page("");
+                    assert!(s.set(knob.key, Some(written)).is_some(), "{} = {value}: {:?}", knob.key, s.line_error);
+                    let (c, warnings) = config::Config::parse(&std::fs::read_to_string(&path).unwrap());
+                    assert!(warnings.is_empty(), "{} = {value}: {warnings:?}", knob.key);
+                    assert_eq!(knob.value(&c), Some(value), "{}", knob.key);
+                }
+            }
+        }
     }
 
     #[test]

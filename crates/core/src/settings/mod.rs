@@ -4,8 +4,7 @@
 //!
 //! ←→ steps a number or a choice and flips a switch, Enter types a value or records a key,
 //! Delete puts the default back, ^X turns a key off (keys of the page's own, in `[keys]` too);
-//! typing searches. A value refused stays as
-//! typed with why beside it.
+//! typing searches. A value refused stays as typed with why beside it.
 //!
 //! A colour is the colour theme's: changed, it is written into a theme of one's own
 //! (`colors/NAME.toml`, made from the carried one in use), not into `[colors]`.

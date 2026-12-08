@@ -640,6 +640,26 @@ pub fn schema() -> String {
     out
 }
 
+/// Values a setting takes that are not its default, as the file writes them.
+#[cfg(test)]
+pub(crate) fn other_values(knob: &Knob) -> Vec<Value> {
+    let named = |names: &[(&str, &str)]| names.iter().map(|(name, _)| Value::from(*name)).collect();
+    let all: Vec<Value> = match knob.kind {
+        Kind::Number { min, max, step, .. } => vec![number(min), number(max), number((min + step).min(max))],
+        Kind::Bool { .. } => vec![Value::from(true), Value::from(false)],
+        Kind::Text { .. } => vec![Value::from("some program --with {}")],
+        Kind::Font { .. } => vec![Value::from("Some Family")],
+        Kind::Choice { names, .. } => names.iter().map(|name| Value::from(*name)).collect(),
+        Kind::Color { .. } => vec![Value::from("#123456")],
+        Kind::Colors => vec![Value::Array((0..16).map(|i| Value::from(format!("#0000{i:02x}"))).collect())],
+        Kind::Theme { .. } => named(crate::prompt::THEMES),
+        Kind::Scheme { .. } => named(crate::color_themes::SCHEMES),
+        Kind::Keys => Vec::new(),
+    };
+    let default = knob.value(&Config::default());
+    all.into_iter().filter(|value| Some(value) != default.as_ref()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -753,30 +773,11 @@ mod tests {
         }
     }
 
-    /// Values a setting takes that are not its default, as the file writes them.
-    fn others(knob: &Knob) -> Vec<Value> {
-        let named = |names: &[(&str, &str)]| names.iter().map(|(name, _)| Value::from(*name)).collect();
-        let all: Vec<Value> = match knob.kind {
-            Kind::Number { min, max, step, .. } => vec![number(min), number(max), number((min + step).min(max))],
-            Kind::Bool { .. } => vec![Value::from(true), Value::from(false)],
-            Kind::Text { .. } => vec![Value::from("some program --with {}")],
-            Kind::Font { .. } => vec![Value::from("Some Family")],
-            Kind::Choice { names, .. } => names.iter().map(|name| Value::from(*name)).collect(),
-            Kind::Color { .. } => vec![Value::from("#123456")],
-            Kind::Colors => vec![Value::Array((0..16).map(|i| Value::from(format!("#0000{i:02x}"))).collect())],
-            Kind::Theme { .. } => named(crate::prompt::THEMES),
-            Kind::Scheme { .. } => named(crate::color_themes::SCHEMES),
-            Kind::Keys => Vec::new(),
-        };
-        let default = knob.value(&Config::default());
-        all.into_iter().filter(|value| Some(value) != default.as_ref()).collect()
-    }
-
     #[test]
     fn every_setting_is_read_back_as_the_file_has_it_and_changes_no_other() {
         let defaults = Config::default();
         for knob in KNOBS {
-            let others = others(knob);
+            let others = other_values(knob);
             assert!(!others.is_empty(), "{}: a value that is not the default", knob.key);
             for value in others {
                 let (c, warnings) = Config::parse(&written(knob.key, &value));
