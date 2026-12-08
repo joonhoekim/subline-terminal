@@ -127,7 +127,7 @@ impl Daemon {
         let clients: Vec<ClientId> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
         for client in clients {
             if let Some(c) = self.clients.get_mut(&client) {
-                c.view.to_bottom();
+                c.view.follow();
             }
             self.show(client);
         }
@@ -203,7 +203,7 @@ impl Daemon {
         self.tell_attached(id, Notice::Title(String::new()));
         for client in shown {
             if let Some(c) = self.clients.get_mut(&client) {
-                c.view.to_bottom();
+                c.view.follow();
             }
             self.show(client);
         }

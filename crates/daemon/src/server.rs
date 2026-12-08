@@ -31,8 +31,10 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
         match events.recv_timeout(wait) {
             Ok(message) => {
                 let mut d = locked(&daemon);
-                if let Message::Event(source, event) = message {
-                    d.event(source, event, &mut dirty);
+                match message {
+                    Message::Event(source, event) => d.event(source, event, &mut dirty),
+                    #[cfg(unix)]
+                    Message::Upgrade => {}
                 }
                 #[cfg(unix)]
                 if let Some(ending) = d.upgrade_waits_for() {

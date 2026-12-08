@@ -52,7 +52,7 @@ impl Viewport {
     }
 
     /// The live screen: what it shows is another program's or session's now, or was cleared.
-    pub(super) fn to_bottom(&mut self) {
+    pub(super) fn follow(&mut self) {
         (self.offset, self.seen_scrolled, self.anchor) = (0, None, None);
     }
 
@@ -60,7 +60,7 @@ impl Viewport {
     /// the other way.
     pub(super) fn unwrap(&mut self, on: bool) {
         self.unwrapped = on;
-        self.to_bottom();
+        self.follow();
     }
 
     /// How many lines the session scrolled away since it was last shown, `scrolled` being all
@@ -223,7 +223,7 @@ impl Daemon {
         self.leave(client);
         let Some(c) = self.clients.get_mut(&client) else { return };
         (c.size, c.feed, c.session) = (Some(size), feed, None);
-        c.view.to_bottom();
+        c.view.follow();
         self.own(client, id);
         let (Some(s), Some(c)) = (self.sessions.iter_mut().find(|s| s.id == id), self.clients.get_mut(&client)) else { return };
         s.bell = false;
