@@ -49,7 +49,7 @@ fn rows_are_read_as_text_with_whether_their_line_goes_on() {
     let mut a = attached(&daemon, "a");
     let long = "x".repeat(SIZE.cols as usize + 5);
     a.send(Request::Input(printf(&daemon, &format!("one\\n{long}\\ntwo\\n"))));
-    a.until_text("two");
+    a.until_line("two");
     // The whole screen, from its top row to its bottom one.
     a.send(Request::TextRows { top: SIZE.rows as usize - 1, bottom: 0 });
     let rows = a.until("the rows", |n| if let Notice::TextRows(rows) = n { Some(rows.clone()) } else { None });
@@ -101,7 +101,7 @@ fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
     a.send(Request::Unwrap(true));
     let long = "x".repeat(200);
     a.send(Request::Input(line(&format!("printf '%s\\n' {long}; seq 1 60"), &format!("echo {long}& for /l %i in (1,1,60) do @echo %i"))));
-    a.until_text("60");
+    a.until_line("60");
     // cmd leaves a line out before its prompt.
     let offset = if cfg!(windows) { 39 } else { 38 };
     a.send(Request::Scroll { offset, above: 0 });

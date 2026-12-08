@@ -196,6 +196,15 @@ impl Client {
         });
     }
 
+    /// Reads notices until a screen has a line that is `text`: what a program printed on a line
+    /// of its own, and not the line typed that has it print so.
+    pub fn until_line(&mut self, text: &str) {
+        self.until(text, |n| match n {
+            Notice::Screen(s) => s.text().iter().any(|l| l == text).then_some(()),
+            _ => None,
+        });
+    }
+
     /// The sessions as the daemon lists them now: after all this client asked before.
     pub fn sessions(&mut self) -> Vec<SessionInfo> {
         self.send(Request::List);
