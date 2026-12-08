@@ -387,7 +387,7 @@ impl View {
             Some(_) => PointerShape::Usual,
             None if matches!(kind, Pointer::Leave) => PointerShape::Usual,
             None if self.picker.is_none() && self.edge_at(position, 0) => PointerShape::Columns,
-            None => self.border_at(position, false).map_or(PointerShape::Usual, |b| along(b.line)),
+            None => self.border_at(position, By::Pointer).map_or(PointerShape::Usual, |b| along(b.line)),
         };
         if shape != self.pointer_shape {
             self.pointer_shape = shape;
@@ -527,7 +527,7 @@ impl View {
                     self.side_tap(row, col);
                     // Not when showing it moved the list under the pointer.
                     let held = name.filter(|name| self.side_running_at(position).as_ref() == Some(name));
-                    self.grab = held.map(|name| Grab::Session { name, from: position, finger: false });
+                    self.grab = held.map(|name| Grab::Session { name, from: position, by: By::Pointer });
                 }
                 mouse::Button::Right => drop(self.side_menu(position)),
                 _ => {}
@@ -539,7 +539,7 @@ impl View {
             self.side_unfocus();
             return;
         }
-        if (left && self.border_press(position, false)) || self.header_press(position, left) {
+        if (left && self.border_press(position, By::Pointer)) || self.header_press(position, left) {
             return;
         }
         if self.picker.is_none() && left && self.context_press(position) {

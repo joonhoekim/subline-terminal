@@ -16,8 +16,8 @@ impl View {
     /// The session held in the sidebar follows the point: once it has moved far enough it is
     /// dragged, shown at the place it would take, and a menu over it goes.
     pub(super) fn reorder_drag_to(&mut self, at: (f64, f64)) {
-        if let Some(Grab::Session { name, from, finger }) = &self.grab {
-            let after = if *finger { TAP_SLOP } else { REORDER_AFTER };
+        if let Some(Grab::Session { name, from, by }) = &self.grab {
+            let after = by.of(REORDER_AFTER, TAP_SLOP);
             if (at.0 - from.0).hypot(at.1 - from.1) < after {
                 return;
             }

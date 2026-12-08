@@ -120,6 +120,24 @@ struct Pinch {
     distance: f64,
 }
 
+/// What presses and drags: the pointer, or a finger, which takes things from further and moves
+/// further before it drags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    Pointer,
+    Finger,
+}
+
+impl By {
+    /// `pointer` or `finger`, whichever this is.
+    fn of<T>(self, pointer: T, finger: T) -> T {
+        match self {
+            Self::Pointer => pointer,
+            Self::Finger => finger,
+        }
+    }
+}
+
 /// Something held down and dragged: what the pointer or a finger moves until let go.
 #[derive(Debug, Clone, PartialEq)]
 enum Grab {
@@ -139,9 +157,9 @@ enum Grab {
     /// A pane's header pressed where, not yet moved far enough to drag the pane.
     Header(PaneId, (f64, f64)),
     /// A pane dragged by its header, over a surface point, to dock where it is let go.
-    Dock { pane: PaneId, at: (f64, f64), finger: bool },
+    Dock { pane: PaneId, at: (f64, f64), by: By },
     /// A running session pressed in the sidebar where, not yet moved far enough to drag it.
-    Session { name: String, from: (f64, f64), finger: bool },
+    Session { name: String, from: (f64, f64), by: By },
     /// A session dragged in the sidebar, to the place among the others where it is let go.
     Reorder,
 }

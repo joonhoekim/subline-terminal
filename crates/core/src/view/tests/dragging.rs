@@ -193,7 +193,7 @@ fn a_finger_takes_a_border_from_further_than_the_pointer() {
     let s = rig.view.shared.scale;
     let line = rig.view.arranged().borders[0].line;
     let near = ((line.x as f64) / s - 9.0, 200.0);
-    assert!(rig.view.border_at(near, true).is_some() && rig.view.border_at(near, false).is_none());
+    assert!(rig.view.border_at(near, By::Finger).is_some() && rig.view.border_at(near, By::Pointer).is_none());
     let before = tile_of(&rig, rig.view.focus).cols;
     rig.view.touch_down(0, near);
     rig.view.touch_motion(0, 10, (near.0 + 60.0, near.1));

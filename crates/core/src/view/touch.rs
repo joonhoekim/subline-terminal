@@ -90,7 +90,7 @@ impl View {
         let pane = self.pane_under(position);
         if (self.picker.is_none() && self.edge_press(position, 1))
             || (self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)))
-            || (!self.side_focus && self.border_press(position, true))
+            || (!self.side_focus && self.border_press(position, By::Finger))
         {
             self.finger = Some(Finger::new(id, pane, position, true, None));
             return;
@@ -126,7 +126,7 @@ impl View {
             match (name, &mut self.finger) {
                 (Some(name), Some(f)) => {
                     f.hold = None;
-                    self.grab = Some(Grab::Session { name, from: at, finger: true });
+                    self.grab = Some(Grab::Session { name, from: at, by: By::Finger });
                 }
                 _ => self.finger = None,
             }

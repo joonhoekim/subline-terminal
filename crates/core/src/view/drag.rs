@@ -41,19 +41,19 @@ impl View {
     }
 
     /// The border a press at a surface point takes, a finger's from further.
-    pub(super) fn border_at(&self, at: (f64, f64), finger: bool) -> Option<panes::Border> {
+    pub(super) fn border_at(&self, at: (f64, f64), by: By) -> Option<panes::Border> {
         // A header is pressed as one, though a border's reach lies over its end.
         if !self.panes_pressable() || self.side_cell(at).is_some() || self.header_at(at).is_some() {
             return None;
         }
-        let reach = if finger { BORDER_REACH_FINGER } else { BORDER_REACH } * self.shared.scale;
+        let reach = by.of(BORDER_REACH, BORDER_REACH_FINGER) * self.shared.scale;
         self.arranged().border_at(self.buffer_point(at), reach as f32).cloned()
     }
 
     /// A press on a border: it is held to drag, or, pressed twice, its split's children made
     /// even. False when there is none there.
-    pub(super) fn border_press(&mut self, at: (f64, f64), finger: bool) -> bool {
-        let Some(border) = self.border_at(at, finger) else { return false };
+    pub(super) fn border_press(&mut self, at: (f64, f64), by: By) -> bool {
+        let Some(border) = self.border_at(at, by) else { return false };
         self.keys_away();
         let now = Instant::now();
         let twice = self
@@ -157,7 +157,7 @@ impl View {
             Some(Header { pane, close: false }) => {
                 self.focus_pane(pane);
                 self.keys_away();
-                self.grab = Some(Grab::Dock { pane, at, finger: true });
+                self.grab = Some(Grab::Dock { pane, at, by: By::Finger });
                 self.changed();
                 true
             }
@@ -172,11 +172,11 @@ impl View {
         match self.grab {
             Some(Grab::Header(pane, from)) if (at.0 - from.0).hypot(at.1 - from.1) >= DOCK_AFTER => {
                 self.keys_away();
-                self.grab = Some(Grab::Dock { pane, at, finger: false });
+                self.grab = Some(Grab::Dock { pane, at, by: By::Pointer });
                 self.changed();
             }
-            Some(Grab::Dock { pane, finger, .. }) => {
-                self.grab = Some(Grab::Dock { pane, at, finger });
+            Some(Grab::Dock { pane, by, .. }) => {
+                self.grab = Some(Grab::Dock { pane, at, by });
                 self.changed();
             }
             _ => {}
@@ -185,11 +185,11 @@ impl View {
 
     /// Where the pane dragged would dock if it were let go now.
     pub(super) fn dock_zone(&self) -> Option<panes::Zone<PaneId>> {
-        let Some(Grab::Dock { pane, at, finger }) = self.grab else { return None };
+        let Some(Grab::Dock { pane, at, by }) = self.grab else { return None };
         if self.side_cell(at).is_some() {
             return None;
         }
-        let band = if finger { EDGE_BAND_FINGER } else { EDGE_BAND } * self.shared.scale;
+        let band = by.of(EDGE_BAND, EDGE_BAND_FINGER) * self.shared.scale;
         self.tree.drop_zone(pane, self.buffer_point(at), band as f32, self.room())
     }
 
