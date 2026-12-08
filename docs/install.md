@@ -10,9 +10,10 @@ cd subline-terminal
 tools/install.sh
 ```
 
-- Rust는 1.95 이상이 필요하다(`Cargo.toml`의 `rust-version`, edition 2024).
+- Rust는 `Cargo.toml`의 `rust-version` 이상이 필요하다(edition 2024).
 - Linux는 Wayland 전용이다(X11 창은 없다). macOS는 13 이상, Windows는 10 1809 이상이다.
 - 업데이트는 `git pull` 뒤 `tools/install.sh`를 다시 돌리는 것이다. Linux와 macOS에서는 돌고 있는 데몬이 세션을 유지한 채 새 버전이 된다(핫 리스타트, [세션](design/sessions.md)). Windows는 [아래](#windows)와 같다.
+- 처음 공개한 프로토콜보다 앞선 빌드의 데몬은 핫 리스타트하지 못한다. `tools/install.sh`는 프로그램을 설치하고, `subline-terminal`은 그 데몬에 붙지 않고 데몬의 pid(Windows에서는 작업 관리자에서 끝낼 프로그램 이름)와 끝내는 방법을 알린다. 그 데몬을 끝내면 세션도 끝나고, 그 뒤에 띄우는 `subline-terminal`이 새 데몬을 띄운다.
 - 데몬은 터미널이 처음 필요할 때 스스로 뜬다. 따로 띄우거나 서비스로 등록하지 않는다.
 
 | | 설치하는 것 | 자리 |
@@ -22,9 +23,26 @@ tools/install.sh
 | [macOS](#macos) | `tools/install.sh` | `~/Applications/subline-terminal.app`, 명령은 `~/.local/bin`에 링크 |
 | [Windows](#windows) | `tools/install.sh`(Git Bash) | `%LOCALAPPDATA%\Programs\subline-terminal` |
 
+## 빌드만 하기
+
+설치하지 않고 빌드만 할 때:
+
+```sh
+cargo build --release    # target/release
+nix build                # result (Linux)
+```
+
+- `cargo build --release`는 workspace 전체를 빌드한다. `target/release`에 `subline-terminal`(창과 명령)과 `subline-terminald`(데몬)가 생기고, 둘 다 있어야 한다. 함께 생기는 `subline-terminalw`는 Windows의 시작 메뉴가 여는 프로그램이다(다른 플랫폼에서는 그렇다고 알리고 끝난다).
+- `subline-terminal`은 띄울 데몬을 `SUBLINE_TERMINALD`가 가리키는 프로그램, 제 파일과 같은 폴더의 `subline-terminald`, `PATH`의 `subline-terminald` 순으로 찾는다. 그래서 두 프로그램을 같은 폴더에 두면 된다.
+- 빌드한 `subline-terminal`을 그대로 띄우면 설치한 것과 같은 소켓을 쓴다. 그 소켓에 다른 빌드의 데몬이 돌고 있으면 그 데몬을 제 옆의 데몬으로 핫 리스타트한다(프로토콜이 더 새 데몬이면 바꾸지 않고 그렇다고 알린다. Windows는 [아래](#windows)와 같다). 설치한 데몬을 그대로 두려면 `SUBLINE_TERMINAL_SOCKET`으로 다른 소켓을 준다([사용 안내](guide.md#파일과-환경-변수)).
+- `nix build`는 flake의 패키지를 빌드한다([NixOS](#nixos)). `result/bin`에 두 프로그램이, `result/share`에 데스크톱 항목과 아이콘이 생긴다. 테스트는 돌리지 않는다.
+- `nix develop`은 그 패키지의 빌드 입력에 readline이 있는 bash와 libGL의 경로(`LD_LIBRARY_PATH`)를 더한 셸을 준다. 그 안에서 `cargo build`, `cargo test`를 돌린다.
+- release 프로필은 thin LTO다. Windows(MSVC)에서는 C 런타임을 프로그램 안에 링크한다(`.cargo/config.toml`).
+- Linux에서 빌드에 필요한 패키지는 [아래](#linux)에 있다. macOS의 앱 번들과 서명은 `tools/install.sh`가 만든다.
+
 ## NixOS
 
-flake가 `packages.<system>.default`(= `subline-terminal`)와 `overlays.default`를 낸다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있고, EGL(libGL)은 rpath로 링크해 두었다.
+flake가 `packages.<system>.default`(= `subline-terminal`), `overlays.default`, `devShells.<system>.default`, `checks.<system>.subline-terminal`(그 패키지의 빌드)을 낸다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있다. EGL은 실행할 때 열기 때문에 `subline-terminal`의 rpath에 libGL을 넣어 두었다.
 
 시스템 flake에 입력으로 넣고 overlay로 쓴다.
 
@@ -51,7 +69,7 @@ flake가 `packages.<system>.default`(= `subline-terminal`)와 `overlays.default`
 }
 ```
 
-- `inputs.nixpkgs.follows`는 그 nixpkgs의 rustc가 1.95 이상일 때만 쓴다. 아니면 그 줄을 빼서 flake 자신의 nixos-unstable로 빌드하게 둔다.
+- `inputs.nixpkgs.follows`는 그 nixpkgs의 rustc가 [위의 Rust 버전](#설치) 이상일 때만 쓴다. 아니면 그 줄을 빼서 flake 자신의 nixos-unstable로 빌드하게 둔다.
 - overlay 없이 `subline-terminal.packages.${pkgs.stdenv.hostPlatform.system}.default`를 직접 넣어도 된다. home-manager라면 `home.packages`에 넣는다.
 - 기본 브랜치가 아닌 버전은 URL에 `/브랜치`를 붙인다(`github:joonhoekim/subline-terminal/브랜치`).
 
@@ -64,7 +82,7 @@ nix profile add github:joonhoekim/subline-terminal   # 옛 Nix는 nix profile in
 
 **업데이트와 핫 리스타트**
 
-- `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 디스크의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다.
+- `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 제 옆의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다. 열려 있던 창이 새 버전으로 넘어가는 규칙은 [세션](design/sessions.md)에 있다.
 - 버전을 가리는 값은 프로그램 파일의 크기와 수정 시각이다. Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 버전으로 알아채지 못한다([미결 질문](open-questions.md)).
 
 flake는 Linux만 낸다. macOS는 [아래](#macos)와 같이 설치한다.
@@ -86,7 +104,7 @@ Nix 없이 설치할 때(Debian 등) 필요한 것:
 - 링크 열기: `xdg-open`(`xdg-utils`).
 - 글꼴: 기본 글꼴은 시스템의 고정폭이다(fontconfig의 `monospace`, `fc-match`가 있을 때). 그것이 없으면 JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono 중 먼저 있는 것이다(`fonts-dejavu-core` 등). 한글을 보려면 한글 글꼴이 있어야 한다(`fonts-noto-cjk` 등).
 
-배포판의 rustc가 1.95보다 낮으면 rustup으로 설치한다.
+배포판의 rustc가 [위의 Rust 버전](#설치)보다 낮으면 rustup으로 설치한다.
 
 ```sh
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -96,13 +114,13 @@ tools/install.sh
 
 `tools/install.sh`는 release로 빌드하고 다음을 설치한다.
 
-- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`(`PREFIX`로 바꾼다). `~/.local/bin`이 `PATH`에 있어야 한다.
-- `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop`과 아이콘(기본 `~/.local/share`).
-- 데몬이 돌고 있으면 `subline-terminal upgrade`로 새 버전으로 바꾼다. 세션과 창은 이어진다.
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`(`PREFIX`가 `~/.local`을 대신한다). `~/.local/bin`이 `PATH`에 있어야 한다.
+- `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop`과 아이콘(`$XDG_DATA_HOME/icons/hicolor/scalable/apps`). `XDG_DATA_HOME`이 없으면 `~/.local/share`다.
+- 데몬의 소켓이 있으면 `subline-terminal upgrade`로 데몬을 새 버전으로 바꾼다. 세션과 창은 이어진다.
 
 알아 둘 것:
 
-- 로그아웃 뒤에도 세션이 살려면 logind의 `KillUserProcesses`가 `no`여야 한다(대부분 배포판의 기본). `yes`인 기계에서는 linger를 켠다([세션](design/sessions.md), [미결 질문](open-questions.md)). 재부팅하면 세션은 끝난다.
+- 로그아웃 뒤에도 세션이 살려면 logind의 `KillUserProcesses`가 `no`여야 한다(대부분 배포판의 기본). `yes`인 기계에서는 데몬이 따로 하는 일이 없다([세션](design/sessions.md), [미결 질문](open-questions.md)). 재부팅하면 세션은 끝난다.
 - 한글 입력은 Wayland의 text-input-v3로 받는다. 컴포지터(또는 그 위의 입력기)가 이를 지원해야 한다.
 
 ## macOS
@@ -117,7 +135,7 @@ tools/install.sh
 `tools/install.sh`가 하는 일:
 
 - release로 빌드하고 `subline-terminal.app`을 만들어 `~/Applications`에 넣는다(`APPS`로 바꾼다). 새 앱을 옆에 놓고 이름을 바꿔 넣으므로, 돌고 있는 앱을 덮어쓰지 않는다.
-- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 링크한다(`PREFIX`로 바꾼다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 링크한다(`PREFIX`가 `~/.local`을 대신한다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
 - 데몬이 돌고 있으면 새 버전으로 바꾼다. 세션과 창은 이어진다.
 - `codesign`, `lipo`, `sips`, `iconutil`, `qlmanage`과 링커는 macOS와 Xcode Command Line Tools의 것을 쓴다.
 
@@ -150,9 +168,9 @@ cargo install cargo-about --features cli    # 패키지에 넣는 라이선스 �
 tools/package-macos.sh                      # target/subline-terminal-macos-VERSION.zip
 ```
 
-- zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 앱 안에도 같은 두 파일이 있다.
+- zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 앱 안에도 `LICENSE.txt`와 `THIRD-PARTY-NOTICES.txt`가 있다.
 - `THIRD-PARTY-NOTICES.txt`는 `tools/notices.sh`가 `cargo-about`으로 만든다. `tools/install.sh`로 그 맥에 설치할 때는 `cargo-about`이 없어도 된다.
-- 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 설치한다.
+- 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 설치한 뒤, 돌고 있는 데몬을 새 버전으로 바꾼다.
 - 앱을 손으로 옮겨 열었다면 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기".
 
 ## Windows
@@ -166,16 +184,16 @@ tools/install.sh
 
 `tools/install.sh`가 하는 일(`tools/windows-install.ps1`을 부른다):
 
-- release로 빌드하고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 돌고 있는 프로그램은 `.old`로 이름을 바꿔 비키고, 다음 설치가 지운다.
+- release로 빌드하고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 그 자리에 이미 있는 프로그램은 `.old`로 이름을 바꿔 두고(돌고 있는 프로그램은 덮어쓸 수 없다), 다음 설치가 지운다.
 - 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다. `%USERPROFILE%` 같은 항목은 그대로 둔다), 시작 메뉴에 `subline-terminal`을 만든다.
-- 데몬이 돌고 있고 세션이 없으면 새 버전으로 바꾼다. 세션이 돌면 옛 데몬을 그대로 쓴다(프로토콜이 바뀐 버전이면 세션을 끝내라고 말한다). Windows에는 핫 리스타트가 없다([Windows](design/windows.md)).
+- 데몬이 돌고 있고 도는 세션이 없으면 새 버전으로 바꾼다. 세션이 돌면 옛 데몬을 그대로 쓴다(프로토콜이 바뀐 버전이면 세션을 끝내라고 말한다). Windows에는 핫 리스타트가 없다([Windows](design/windows.md)).
 
 ### 다른 PC로 옮기기
 
-Git Bash에서 `tools/package-windows.sh`가 만든다. [Inno Setup 6](https://jrsoftware.org)과 `cargo-about`(`cargo install cargo-about --features cli`)이 있어야 한다. `ISCC`로 `ISCC.exe`를 가리킬 수 있다.
+Git Bash에서 `tools/package-windows.sh`가 만든다. [Inno Setup 6](https://jrsoftware.org)과 `cargo-about`(`cargo install cargo-about --features cli`)이 있어야 한다. `ISCC.exe`는 `ISCC`가 가리키는 것, `PATH`의 것, Inno Setup이 설치되는 기본 자리의 것 순으로 찾는다.
 
-- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 설치하고, 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻는다. 설정은 남는다.
-- `target/subline-terminal-windows-VERSION.zip`: 풀어서 `powershell -ExecutionPolicy Bypass -File install.ps1`(`tools/install.sh`와 같은 일), 또는 그 폴더의 `subline-terminalw.exe`를 바로 연다.
+- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 설치하고(x64), 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻고, 프로그램을 끝낸 뒤 사용자 `PATH`의 항목도 지운다. 설정은 남는다.
+- `target/subline-terminal-windows-VERSION.zip`: 세 프로그램, `install.ps1`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 풀어서 `powershell -ExecutionPolicy Bypass -File install.ps1`(`tools/install.sh`와 같은 일), 또는 그 폴더의 `subline-terminalw.exe`를 바로 연다.
 - 둘 다 서명하지 않았다. 브라우저로 받은 것은 처음 열 때 SmartScreen이 묻는다("추가 정보" → "실행"). Visual C++ 재배포 패키지는 필요 없다.
 
 ## 설치한 뒤
