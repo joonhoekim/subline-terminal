@@ -91,8 +91,8 @@ impl Builder<'_> {
     /// `reach`: the left edge, top and bottom the screen's lines go on to from its first column,
     /// first row and last row.
     pub(super) fn screen(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, reach: Option<(f32, f32, f32)>) {
-        let layout = c.layout;
-        let (cw, ch) = layout.cell;
+        let grid = c.grid;
+        let (cw, ch) = grid.cell;
         if let Some(screen) = c.screen {
             let cols = screen.cols as usize;
             let places: HashMap<usize, picture::Place> = if c.pictured { picture::places(screen).into_iter().collect() } else { HashMap::new() };
@@ -104,7 +104,7 @@ impl Builder<'_> {
                     self.under = self.vertices.len();
                 }
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
-                let (x, y) = (layout.origin.0 + col * cw, layout.origin.1 + (row - screen.above as f32) * ch + layout.shift);
+                let (x, y) = (grid.origin.0 + col * cw, grid.origin.1 + (row - screen.above as f32) * ch + grid.shift);
                 // Long lines shown whole run far past the pane.
                 if c.zoom.view.0 == 1.0 && (x + 2.0 * cw < c.clip.0 || x > c.clip.0 + c.clip.2) {
                     continue;
@@ -157,7 +157,7 @@ impl Builder<'_> {
                     continue;
                 }
                 if cursor_here && !block {
-                    let t = layout.scale.max(1.0) * 2.0;
+                    let t = grid.scale.max(1.0) * 2.0;
                     match screen.cursor.shape {
                         CursorShape::Beam => self.rect((x, y, t, ch), palette.cursor),
                         CursorShape::Underline => self.rect((x, y + ch - t, cw, t), palette.cursor),
@@ -211,15 +211,15 @@ impl Builder<'_> {
                 };
                 let face = Face { bold, italic: cell.flags & flags::ITALIC != 0 };
                 self.glyphs(fonts, &text, face, (x, y), fg);
-                let line = layout.scale.max(1.0).round();
+                let line = grid.scale.max(1.0).round();
                 let under = cell.underline.map_or(fg, |c| palette.rgb(c));
                 let (low, w) = (y + ch - 2.0 * line, cw * width);
                 // Pieces `on` long every `every`, counted from the screen's left so cells join;
                 // each `rise(i)` lines up from the underline's place.
                 let mut pieces = |on: f32, every: f32, rise: &dyn Fn(i32) -> f32| {
-                    let mut i = ((x - layout.origin.0) / every).ceil() as i32;
-                    while layout.origin.0 + i as f32 * every < x + w {
-                        let at = layout.origin.0 + i as f32 * every;
+                    let mut i = ((x - grid.origin.0) / every).ceil() as i32;
+                    while grid.origin.0 + i as f32 * every < x + w {
+                        let at = grid.origin.0 + i as f32 * every;
                         self.rect((at, low - rise(i) * line, on.min(x + w - at), line), under);
                         i += 1;
                     }
@@ -240,10 +240,10 @@ impl Builder<'_> {
                     self.rect((x, y + (ch / 2.0).round(), cw * width, line), fg);
                 }
             }
-            let line = layout.scale.max(1.0).round();
+            let line = grid.scale.max(1.0).round();
             let edge = palette.rgb(c.box_color);
             for &(row, from, to) in c.boxed {
-                let (x, y) = (layout.origin.0 + from as f32 * cw, layout.origin.1 + (row as f32 - screen.above as f32) * ch + layout.shift);
+                let (x, y) = (grid.origin.0 + from as f32 * cw, grid.origin.1 + (row as f32 - screen.above as f32) * ch + grid.shift);
                 let w = (to + 1 - from) as f32 * cw;
                 for r in [(x, y, w, line), (x, y + ch - line, w, line), (x, y, line, ch), (x + w - line, y, line, ch)] {
                     self.rect(r, edge);
@@ -251,9 +251,9 @@ impl Builder<'_> {
             }
         }
         if let Some(screen) = c.screen.filter(|_| !c.preedit.is_empty()) {
-            let mut x = layout.origin.0 + screen.cursor.col as f32 * cw;
-            let y = layout.origin.1 + (screen.cursor.row as f32 - screen.above as f32) * ch + layout.shift;
-            let line = layout.scale.max(1.0).round();
+            let mut x = grid.origin.0 + screen.cursor.col as f32 * cw;
+            let y = grid.origin.1 + (screen.cursor.row as f32 - screen.above as f32) * ch + grid.shift;
+            let line = grid.scale.max(1.0).round();
             for ch_ in c.preedit.chars() {
                 let width = unicode_width::UnicodeWidthChar::width(ch_).unwrap_or(1).max(1) as f32;
                 self.rect((x, y, cw * width, ch), palette.background);
@@ -304,9 +304,9 @@ impl Builder<'_> {
     /// zoom's.
     pub(super) fn pane(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, stretch: bool) -> PaneFrame {
         let sharp = c.zoom.sharp && !stretch;
-        let (layout, view) = if sharp { (c.layout.zoomed(c.zoom.view), (1.0, 0.0, 0.0)) } else { (c.layout, c.zoom.view) };
+        let (grid, view) = if sharp { (c.grid.zoomed(c.zoom.view), (1.0, 0.0, 0.0)) } else { (c.grid, c.zoom.view) };
         fonts.draw = if sharp { fonts.size * c.zoom.view.0 } else { fonts.size };
-        let c = PaneContent { layout, zoom: Zoom { view, sharp: false }, ..*c };
+        let c = PaneContent { grid, zoom: Zoom { view, sharp: false }, ..*c };
         self.screen(fonts, palette, &c, None);
         let held = c.pictures.held().into_iter();
         let pictures = held

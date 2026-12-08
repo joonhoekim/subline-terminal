@@ -20,13 +20,13 @@ impl Texture for Counted {
     }
 }
 
-/// Pane 0 showing `screen` from `layout`, clipped to its margin in a window 400 × 200.
-fn shown<'a>(screen: Option<&'a Screen>, layout: Layout, pictures: &'a Pictures) -> PaneContent<'a> {
-    let clip = (layout.pad, layout.pad + layout.top, 400.0 - 2.0 * layout.pad, 200.0 - 2.0 * layout.pad - layout.top);
+/// Pane 0 showing `screen` from `grid`, clipped to its margin in a window 400 × 200.
+fn shown<'a>(screen: Option<&'a Screen>, grid: CellGrid, pictures: &'a Pictures) -> PaneContent<'a> {
+    let clip = (grid.pad, grid.pad + grid.top, 400.0 - 2.0 * grid.pad, 200.0 - 2.0 * grid.pad - grid.top);
     PaneContent {
         id: 0,
         screen,
-        layout,
+        grid,
         clip,
         zoom: Zoom::NONE,
         focused: true,
@@ -70,10 +70,10 @@ fn a_frame_has_its_quads_and_each_glyph_goes_into_the_atlas_once() {
     let palette = Palette::default();
     let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
     let none = Pictures::default();
-    let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
+    let grid = CellGrid { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
     let labels = [Label { text: "×".into(), rect: Rect::new(0.0, 0.0, 30.0, 30.0), bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 }];
     let shown = screen("abba");
-    let content = |labels| window(vec![self::shown(Some(&shown), layout, &none)], labels);
+    let content = |labels| window(vec![self::shown(Some(&shown), grid, &none)], labels);
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&labels));
     let [pane] = &frame.panes[..] else { panic!("one pane") };
     // Four cells of background, four glyphs, the cursor's block.
@@ -94,7 +94,7 @@ fn the_sidebars_lines_go_on_to_the_windows_edges() {
     let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
     let none = Pictures::default();
     let cell = (fonts.cell_width, fonts.cell_height);
-    let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell, scale: 2.0, shift: 0.0 };
+    let grid = CellGrid { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell, scale: 2.0, shift: 0.0 };
     let mut canvas: Canvas<()> = Canvas::new(2, 2);
     canvas.put(0, 0..2, "─┤", Color::Foreground, Color::Background, 0);
     canvas.put(1, 1..2, "│", Color::Foreground, Color::Background, 0);
@@ -112,7 +112,7 @@ fn the_sidebars_lines_go_on_to_the_windows_edges() {
         scrolled: 0,
         images: vec![],
     };
-    let content = Content { side: Some((&side, layout, "", false)), ..window(vec![shown(None, layout, &none)], &[]) };
+    let content = Content { side: Some((&side, grid, "", false)), ..window(vec![shown(None, grid, &none)], &[]) };
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
     let quads: Vec<(f32, f32, f32, f32)> = frame.labels.chunks(6 * FLOATS).map(|q| (q[0], q[1], q[4 * FLOATS], q[4 * FLOATS + 1])).collect();
     assert!(quads.iter().any(|q| q.0 == 0.0), "from the left edge: {quads:?}");
@@ -126,14 +126,14 @@ fn an_icon_label_is_drawn_in_its_colour_without_the_atlas() {
     let palette = Palette::default();
     let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
     let none = Pictures::default();
-    let layout = Layout { origin: (0.0, 30.0), pad: 0.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
+    let grid = CellGrid { origin: (0.0, 30.0), pad: 0.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
     let fg = [0.25, 0.5, 0.75];
     let rect = Rect::new(60.0, 0.0, 30.0, 30.0);
     let labels: Vec<Label> = [crate::boxes::SIDEBAR, crate::boxes::HISTORY, crate::boxes::FIND, crate::boxes::PALETTE, crate::boxes::CLOSE]
         .into_iter()
         .map(|c| Label { text: c.into(), rect, bg: palette.background, fg, bold: true, alpha: 1.0 })
         .collect();
-    let content = window(vec![shown(None, layout, &none)], &labels);
+    let content = window(vec![shown(None, grid, &none)], &labels);
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
     assert_eq!(texture.uploads, 0);
     let vertices: Vec<&[f32]> = frame.labels.chunks(FLOATS).collect();
@@ -149,7 +149,7 @@ fn an_icon_label_is_drawn_in_its_colour_without_the_atlas() {
 fn faint_text_goes_halfway_to_its_background_on_a_light_theme_too() {
     let mut fonts = Fonts::new(None, 26.0, 1.2);
     let none = Pictures::default();
-    let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
+    let grid = CellGrid { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
     let mut shown = screen("a");
     shown.cells[0].bg = Color::Background;
     shown.cells[0].flags = flags::DIM;
@@ -157,7 +157,7 @@ fn faint_text_goes_halfway_to_its_background_on_a_light_theme_too() {
     for (fg, bg) in [([0.8, 0.8, 0.9], [0.1, 0.1, 0.2]), ([0.2, 0.2, 0.3], [0.9, 0.9, 1.0])] {
         let mut palette = Palette::default();
         (palette.foreground, palette.background) = (fg, bg);
-        let content = window(vec![PaneContent { cursor_on: false, ..self::shown(Some(&shown), layout, &none) }], &[]);
+        let content = window(vec![PaneContent { cursor_on: false, ..self::shown(Some(&shown), grid, &none) }], &[]);
         let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &palette, &content);
         let halfway: Vec<f32> = (0..3).map(|i| (fg[i] + bg[i]) / 2.0).collect();
         let drawn = frame.panes[0].vertices.chunks(FLOATS).next().expect("the glyph");
@@ -183,7 +183,7 @@ fn a_pictures_cells_are_quads_of_its_texture_and_never_text() {
     let palette = Palette::default();
     let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
     let (cw, ch) = (fonts.cell_width, fonts.cell_height);
-    let layout = Layout { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (cw, ch), scale: 2.0, shift: 0.0 };
+    let grid = CellGrid { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (cw, ch), scale: 2.0, shift: 0.0 };
     let mut cells = placed(1, 4, 2, 6);
     // The second row told by its first cell alone.
     for cell in &mut cells[7..10] {
@@ -195,7 +195,7 @@ fn a_pictures_cells_are_quads_of_its_texture_and_never_text() {
     waiting.screen(&shown);
     pictures.screen(&shown);
     assert!(pictures.arrived(1, picture(1, 40, 20)));
-    let content = |pictures, pictured, selected| window(vec![PaneContent { selected, pictured, ..self::shown(Some(&shown), layout, pictures) }], &[]);
+    let content = |pictures, pictured, selected| window(vec![PaneContent { selected, pictured, ..self::shown(Some(&shown), grid, pictures) }], &[]);
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&waiting, true, None));
     let pane = &frame.panes[0];
     assert!(pane.vertices.is_empty() && pane.pictures.is_empty(), "not here yet: its cells are blank");
@@ -225,8 +225,8 @@ fn each_pane_is_clipped_to_its_rectangle_and_zoomed_by_its_own_view() {
     let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
     let none = Pictures::default();
     let cell = (fonts.cell_width, fonts.cell_height);
-    let left = Layout { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell, scale: 1.0, shift: 0.0 };
-    let right = Layout { origin: (204.0, 4.0), ..left };
+    let left = CellGrid { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell, scale: 1.0, shift: 0.0 };
+    let right = CellGrid { origin: (204.0, 4.0), ..left };
     let shown = screen("a");
     let zoom = Zoom { view: (2.0, -204.0, -4.0), sharp: false };
     let panes = |sharp| {
@@ -239,7 +239,7 @@ fn each_pane_is_clipped_to_its_rectangle_and_zoomed_by_its_own_view() {
     let [one, two] = &frame.panes[..] else { panic!("two panes") };
     assert_eq!((one.id, one.clip, one.view, one.smooth), (0, (4, 4, 192, 192), (1.0, 0.0, 0.0), false), "the clip rounded outward");
     assert_eq!((two.id, two.clip, two.view, two.smooth), (7, (204, 4, 192, 192), zoom.view, true), "stretched by its view");
-    assert_eq!(quads(&two.vertices)[0].0, (204.0, 4.0, cell.0, cell.1), "its cells where its layout puts them");
+    assert_eq!(quads(&two.vertices)[0].0, (204.0, 4.0, cell.0, cell.1), "its cells where its grid puts them");
     assert_eq!(texture.uploads, 1, "one glyph at the font's size");
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(true), &[]));
     let [one, two] = &frame.panes[..] else { panic!("two panes") };
@@ -286,10 +286,10 @@ fn a_full_atlas_starts_over_after_the_frame_and_the_frame_is_built_again() {
     let palette = Palette::default();
     let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
     let none = Pictures::default();
-    let layout = Layout { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
+    let grid = CellGrid { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
     let mut shown = screen("ab");
     shown.cursor.visible = false;
-    let content = window(vec![self::shown(Some(&shown), layout, &none)], &[]);
+    let content = window(vec![self::shown(Some(&shown), grid, &none)], &[]);
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
     let all = frame.panes[0].vertices.clone();
     // Earlier frames' glyphs fill it.
@@ -310,11 +310,11 @@ fn when_the_zoomed_glyphs_do_not_fit_at_all_their_pane_is_stretched_from_the_fon
     let side = big.iter().map(|(w, h)| *w.max(h)).max().unwrap() + 2;
     let (mut atlas, mut texture) = (Atlas::sized(side), Counted::default());
     let none = Pictures::default();
-    let layout = Layout { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
+    let grid = CellGrid { origin: (4.0, 4.0), pad: 4.0, top: 0.0, cell: (fonts.cell_width, fonts.cell_height), scale: 1.0, shift: 0.0 };
     let mut shown = screen("ab");
     shown.cursor.visible = false;
     let zoom = Zoom { view: (4.0, -12.0, -12.0), sharp: true };
-    let panes = |zoom| vec![self::shown(Some(&shown), layout, &none), PaneContent { id: 1, zoom, ..self::shown(Some(&shown), layout, &none) }];
+    let panes = |zoom| vec![self::shown(Some(&shown), grid, &none), PaneContent { id: 1, zoom, ..self::shown(Some(&shown), grid, &none) }];
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(zoom), &[]));
     assert_eq!(texture.clears, 2, "started over, then over again for the font's size alone");
     let [one, two] = &frame.panes[..] else { panic!("two panes") };

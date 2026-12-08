@@ -125,7 +125,7 @@ impl View {
         let chrome = self.chrome(&a);
         let grid = self.full_grid();
         let size = self.buffer_size();
-        let layout = self.layout_in(&a);
+        let cells = self.cell_grid_in(&a);
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
@@ -135,8 +135,8 @@ impl View {
             self.tell_ime(rect);
         } else if let Some(c) = self.pane().screen.as_ref().map(|s| s.cursor).filter(|c| c.visible && self.pane().offset == 0 && !side_keys) {
             let above = self.pane().screen.as_ref().map_or(0.0, |s| s.above as f32);
-            let y = layout.origin.1 + (c.row as f32 - above) * layout.cell.1 + layout.shift;
-            self.tell_ime(self.logical_cell((layout.origin.0 + c.col as f32 * layout.cell.0, y), layout.cell));
+            let y = cells.origin.1 + (c.row as f32 - above) * cells.cell.1 + cells.shift;
+            self.tell_ime(self.logical_cell((cells.origin.0 + c.col as f32 * cells.cell.0, y), cells.cell));
         }
         let mix = |by: f32| {
             let [r, g, bl] = self.shared.palette.mix(by).map(|v| (v * 255.0).round() as u8);
@@ -170,7 +170,7 @@ impl View {
         let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.list.side_screen(side_cols as u16, grid.rows, self.side_focus)));
         // The sidebar has the keys: the input method composes on its search line.
         if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys && caret.is_none()) {
-            let ((ox, oy), cell) = (self.side_origin(), self.window_layout().cell);
+            let ((ox, oy), cell) = (self.side_origin(), self.window_cell_grid().cell);
             self.tell_ime(self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell));
         }
         let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
@@ -216,24 +216,24 @@ impl View {
             .collect();
         let focused = self.focused && !(self.side_focus && side.is_some()) && self.browse.is_none();
         let preedit = if side_keys || caret.is_some() { "" } else { self.preedit.as_str() };
-        let window = self.window_layout();
+        let window = self.window_cell_grid();
         let (w, h) = (size.0 as f32, size.1 as f32);
         let whole = (window.pad, window.pad + window.top, (w - 2.0 * window.pad).max(0.0), (h - 2.0 * window.pad - window.top).max(0.0));
-        let layouts: Vec<Layout> = dressed.iter().map(|d| self.pane_layout_in(&a, d.id)).collect();
+        let grids: Vec<CellGrid> = dressed.iter().map(|d| self.pane_cell_grid_in(&a, d.id)).collect();
         let panes = dressed
             .iter()
-            .zip(layouts)
-            .map(|(d, layout)| {
+            .zip(grids)
+            .map(|(d, grid)| {
                 let pane = &self.panes[&d.id];
                 let tile = a.tile(d.id);
                 let here = d.id == self.focus;
-                let (layout, clip) = if here && picked.is_some() { (window, whole) } else { (layout, tile.text.tuple()) };
+                let (grid, clip) = if here && picked.is_some() { (window, whole) } else { (grid, tile.text.tuple()) };
                 let (z, body) = (pane.zoom, tile.body);
                 let sharp = pane.sharp && z != 1.0 && !(here && self.pinch.is_some());
                 scene::PaneContent {
                     id: d.id.0,
                     screen: d.lined.as_ref().or(d.screen),
-                    layout,
+                    grid,
                     clip,
                     zoom: scene::Zoom { view: (z, pane.pan.0 + body.x * (1.0 - z), pane.pan.1 + body.y * (1.0 - z)), sharp },
                     focused: here && focused,
@@ -248,14 +248,14 @@ impl View {
                 }
             })
             .collect();
-        let side_layout = self.window_layout();
+        let side_grid = self.window_cell_grid();
         let over = self.side_cols() == 0;
         let content = scene::Content {
             size,
             panes,
             chrome: &chrome,
             labels: &labels,
-            side: side.as_ref().map(|s| (s, side_layout, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),
+            side: side.as_ref().map(|s| (s, side_grid, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),
         };
         let frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
         self.frames += 1;

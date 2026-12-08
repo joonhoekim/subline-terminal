@@ -40,7 +40,7 @@ pub(crate) struct Label {
 
 /// Where the grid starts and how big a cell is, in buffer pixels.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Layout {
+pub(crate) struct CellGrid {
     /// Where the first cell's corner is.
     pub(crate) origin: (f32, f32),
     /// The margin kept clear around the rows.
@@ -65,7 +65,7 @@ pub(crate) struct Content<'a> {
     pub(crate) labels: &'a [Label],
     /// Cells beside the screen (the sessions), where they go, what is composed in them, and
     /// whether they lie over the panes: drawn as the labels are.
-    pub(crate) side: Option<(&'a Screen, Layout, &'a str, bool)>,
+    pub(crate) side: Option<(&'a Screen, CellGrid, &'a str, bool)>,
 }
 
 /// What a pane shows.
@@ -74,7 +74,7 @@ pub(crate) struct PaneContent<'a> {
     /// Tells its pictures from another pane's, which name theirs by the same ids.
     pub(crate) id: u32,
     pub(crate) screen: Option<&'a Screen>,
-    pub(crate) layout: Layout,
+    pub(crate) grid: CellGrid,
     /// What it is drawn inside, buffer pixels: left, top, width and height.
     pub(crate) clip: (f32, f32, f32, f32),
     pub(crate) zoom: Zoom,
@@ -105,7 +105,7 @@ impl Zoom {
     pub(crate) const NONE: Self = Self { view: (1.0, 0.0, 0.0), sharp: false };
 }
 
-impl Layout {
+impl CellGrid {
     /// The cells themselves drawn bigger, where the zoom puts them.
     fn zoomed(self, (z, dx, dy): (f32, f32, f32)) -> Self {
         Self {
@@ -148,16 +148,16 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
     let panes = content.panes.iter().map(|pane| builder.pane(fonts, palette, pane, stretch)).collect();
     fonts.draw = fonts.size;
     builder.labels(fonts, content.chrome);
-    if let Some((side, layout, preedit, over)) = content.side {
-        let w = side.cols as f32 * layout.cell.0;
+    if let Some((side, grid, preedit, over)) = content.side {
+        let w = side.cols as f32 * grid.cell.0;
         if over {
-            builder.rect((0.0, layout.top, layout.origin.0 + w, content.size.1 as f32 - layout.top), palette.background);
+            builder.rect((0.0, grid.top, grid.origin.0 + w, content.size.1 as f32 - grid.top), palette.background);
         }
         let none = Pictures::default();
         let plain = PaneContent {
             id: 0,
             screen: Some(side),
-            layout,
+            grid,
             clip: (0.0, 0.0, content.size.0 as f32, content.size.1 as f32),
             zoom: Zoom::NONE,
             focused: true,
@@ -171,7 +171,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
             pictured: false,
         };
         // Its lines go on to the window's edges, through the margin.
-        builder.screen(fonts, palette, &plain, Some((0.0, layout.top, content.size.1 as f32)));
+        builder.screen(fonts, palette, &plain, Some((0.0, grid.top, content.size.1 as f32)));
     }
     builder.labels(fonts, content.labels);
     let (bg, a) = (palette.background, palette.opacity);

@@ -108,33 +108,33 @@ impl View {
 
     /// Where the screen drawn goes: the settings' over the whole window, else the focused
     /// pane's.
-    pub(super) fn layout(&self) -> Layout {
-        self.layout_in(&self.arrangement())
+    pub(super) fn cell_grid(&self) -> CellGrid {
+        self.cell_grid_in(&self.arrangement())
     }
 
-    pub(super) fn layout_in(&self, a: &Arrangement) -> Layout {
-        if self.picker.is_some() { self.window_layout() } else { self.pane_layout_in(a, self.focus) }
+    pub(super) fn cell_grid_in(&self, a: &Arrangement) -> CellGrid {
+        if self.picker.is_some() { self.window_cell_grid() } else { self.pane_cell_grid_in(a, self.focus) }
     }
 
     /// Cells from the window's top left, inside the margin and below the topbar.
-    pub(super) fn window_layout(&self) -> Layout {
+    pub(super) fn window_cell_grid(&self) -> CellGrid {
         let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
         let (pad, top) = (self.pad(), self.bar_height());
-        Layout { origin: (pad, pad + top), pad, top, cell, scale: self.shared.scale as f32, shift: 0.0 }
+        CellGrid { origin: (pad, pad + top), pad, top, cell, scale: self.shared.scale as f32, shift: 0.0 }
     }
 
     /// Where pane `id`'s screen goes: its cells, scrolled and moved along.
-    pub(super) fn pane_layout_in(&self, a: &Arrangement, id: PaneId) -> Layout {
+    pub(super) fn pane_cell_grid_in(&self, a: &Arrangement, id: PaneId) -> CellGrid {
         let pane = &self.panes[&id];
         let place = self.place_in(a, id);
-        let window = self.window_layout();
+        let window = self.window_cell_grid();
         let browsed = id == self.focus && self.browse.is_some();
         let shift = match (&pane.screen, &self.picker) {
             (Some(screen), None) if !browsed => (pane.scroller.px - screen.offset as f64 * window.cell.1 as f64) as f32,
             _ => 0.0,
         };
         let along = pane.hscroll.px.clamp(0.0, pane.max_hscroll(&self.shared, &place)) as f32;
-        Layout { origin: (place.text.x - along, place.text.y), shift, ..window }
+        CellGrid { origin: (place.text.x - along, place.text.y), shift, ..window }
     }
 
     /// Cells the sidebar takes at the left: none when it is collapsed, or the window has no
@@ -168,7 +168,7 @@ impl View {
 
     /// The sidebar's place: where its first cell is, buffer pixels.
     pub(super) fn side_origin(&self) -> (f32, f32) {
-        self.window_layout().origin
+        self.window_cell_grid().origin
     }
 
     /// The sidebar's cell at a surface point, when it is shown there and the list is not over it.
@@ -178,7 +178,7 @@ impl View {
             return None;
         }
         let (ox, oy) = self.side_origin();
-        let l = self.window_layout();
+        let l = self.window_cell_grid();
         let col = (x * self.shared.scale - ox as f64) / l.cell.0 as f64;
         let row = (y * self.shared.scale - oy as f64) / l.cell.1 as f64;
         (col >= 0.0 && row >= 0.0 && (col as usize) < cols).then_some((row as usize, col as usize))
@@ -223,7 +223,7 @@ impl View {
         let pane = &self.panes[&id];
         let screen = pane.screen.as_ref()?;
         let a = self.arrangement();
-        let (l, body) = (self.pane_layout_in(&a, id), a.tile(id).body);
+        let (l, body) = (self.pane_cell_grid_in(&a, id), a.tile(id).body);
         let s = self.shared.scale;
         let (x, y) = (
             (x * s - body.x as f64 - pane.pan.0 as f64) / pane.zoom as f64 + body.x as f64,

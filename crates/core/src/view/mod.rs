@@ -19,7 +19,7 @@ use crate::{
     palette::{Palette, Rgb},
     panes::{self, Rect},
     picker,
-    scene::{self, Label, Layout},
+    scene::{self, CellGrid, Label},
     scroll, scrollbar, selection,
     start::Start,
     tui,

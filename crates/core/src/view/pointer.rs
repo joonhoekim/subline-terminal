@@ -42,7 +42,7 @@ impl View {
             return self.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows).map(Target::Side);
         }
         let picker = self.picker.as_ref()?;
-        let l = self.layout();
+        let l = self.cell_grid();
         let row = (at.1 * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64;
         let col = ((at.0 * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).max(0.0);
         let grid = self.full_grid();
@@ -333,7 +333,7 @@ impl View {
                 return;
             }
         }
-        let l = self.layout();
+        let l = self.cell_grid();
         let row = ((y * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64).floor();
         let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
         let (grid, shift) = (self.full_grid(), self.modifiers.shift);

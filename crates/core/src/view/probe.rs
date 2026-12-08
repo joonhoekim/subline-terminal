@@ -231,7 +231,7 @@ impl View {
             cell: (self.shared.fonts.cell_width / scale as f32, self.shared.fonts.cell_height / scale as f32),
             pad: self.shared.config.padding,
             origin: {
-                let l = self.layout_in(&a);
+                let l = self.cell_grid_in(&a);
                 (l.origin.0 / scale as f32, l.origin.1 / scale as f32)
             },
             frames: self.frames,

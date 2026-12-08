@@ -29,7 +29,7 @@ impl View {
         if self.grab != Some(Grab::Reorder) {
             return;
         }
-        let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_layout().cell.1 as f64;
+        let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64;
         self.list.move_over(row.floor() as isize);
         self.changed();
     }

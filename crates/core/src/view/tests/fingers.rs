@@ -7,7 +7,7 @@ fn a_held_finger_selects_the_word_and_letting_go_offers_it() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello world"], Modes::default());
     let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
-    let layout = rig.view.layout();
+    let layout = rig.view.cell_grid();
     let at = (layout.origin.0 as f64 / 2.0 + 7.5 * cw, layout.origin.1 as f64 / 2.0 + 0.5 * ch);
     rig.view.touch_down(1, at);
     let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
@@ -71,7 +71,7 @@ fn pan_rig() -> (Rig, (f64, f64)) {
     screen.history = 100;
     rig.notice(Notice::Attached { name: "a".into() });
     rig.notice(Notice::Screen(screen));
-    let origin = rig.view.layout().origin;
+    let origin = rig.view.cell_grid().origin;
     (rig, (origin.0 as f64 / 2.0 + 100.0, origin.1 as f64 / 2.0 + 60.0))
 }
 

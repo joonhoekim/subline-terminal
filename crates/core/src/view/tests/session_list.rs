@@ -240,7 +240,7 @@ fn a_first_press_on_the_session_while_the_list_has_the_keys_only_takes_them_back
     rig.hold(ctrl_shift());
     rig.key(&key('L'));
     rig.hold(Modifiers::default());
-    let l = rig.view.layout();
+    let l = rig.view.cell_grid();
     let at = (l.origin.0 as f64 / 2.0 + 10.0, l.origin.1 as f64 / 2.0 + 5.0);
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
     assert!(!rig.view.side_focus && rig.inputs().is_empty(), "taken back, not reported");

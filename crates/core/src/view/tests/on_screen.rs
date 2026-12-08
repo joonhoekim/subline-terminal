@@ -34,7 +34,7 @@ fn a_path_written_in_the_sessions_folder_is_underlined_under_the_pointer_and_ope
     rig.attached(&["`src/main.rs:12`에", "src/gone.rs"], Modes::default());
     let name = rig.view.pane().name.clone();
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
-    let l = rig.view.layout();
+    let l = rig.view.cell_grid();
     let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
     rig.pointer(point(0.5, 5.5), Pointer::Motion);
     let link = rig.view.pane().link_under.clone().expect("the path under the pointer");
@@ -66,7 +66,7 @@ fn a_path_written_in_the_sessions_folder_is_underlined_under_the_pointer_and_ope
 fn ctrl_click_opens_a_link_where_the_program_takes_the_mouse_and_the_rest_goes_to_it() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["see https://x.org", "nothing here"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
-    let l = rig.view.layout();
+    let l = rig.view.cell_grid();
     let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
     rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
     rig.pointer(point(0.5, 6.5), Pointer::Motion);
@@ -171,7 +171,7 @@ fn a_program_that_asked_for_pixels_hears_the_mouse_in_them() {
     let mut rig = Rig::new(Start::New(None));
     let cells = Modes { mouse: true, sgr_mouse: true, ..Modes::default() };
     rig.attached(&["full screen", ""], cells);
-    let l = rig.view.layout();
+    let l = rig.view.cell_grid();
     // Half a cell into the cell at column 3 of row 1, in surface points (the scale is 2).
     let at = ((l.origin.0 + 3.5 * l.cell.0) as f64 / 2.0, (l.origin.1 + 1.5 * l.cell.1) as f64 / 2.0);
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
@@ -218,7 +218,7 @@ fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes(
     let [drawn] = &frame.panes[0].pictures[..] else { panic!("one picture") };
     assert_eq!((drawn.id, drawn.version, drawn.width, drawn.height), (1, 1, 8, 2));
     assert_eq!(drawn.vertices.len(), 8 * 6 * scene::FLOATS);
-    let (layout, v) = (rig.view.layout(), &drawn.vertices);
+    let (layout, v) = (rig.view.cell_grid(), &drawn.vertices);
     let last = &v[7 * 6 * scene::FLOATS..];
     assert_eq!(
         last[..4],

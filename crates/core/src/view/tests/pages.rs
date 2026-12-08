@@ -53,7 +53,7 @@ fn the_pointer_over_the_sessions_tab_of_the_full_list_lifts_it() {
     let screen = rig.view.picker.as_ref().unwrap().screen(grid.cols, grid.rows);
     let top = &screen.text()[0];
     let col = top.find(lang::t().tab_sessions.trim()).map(|b| tui::width(&top[..b])).unwrap();
-    let l = rig.view.layout();
+    let l = rig.view.cell_grid();
     let at = ((l.origin.0 + (col as f32 + 1.5) * l.cell.0) as f64 / 2.0, (l.origin.1 + 0.5 * l.cell.1) as f64 / 2.0);
     rig.pointer(at, Pointer::Motion);
     assert_eq!(rig.view.hover, Some(Target::Picker(picker::Hit::Tab(picker::Tab::Sessions))));

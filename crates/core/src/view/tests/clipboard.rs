@@ -47,7 +47,7 @@ fn where_the_system_has_no_primary_selection_the_view_keeps_it_and_pastes_it() {
     let mut rig = Rig::able(Start::New(None), config::Config::default(), able());
     rig.attached(&["hello world"], Modes::default());
     let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
-    let origin = rig.view.layout().origin;
+    let origin = rig.view.cell_grid().origin;
     let at = |col: f64| (origin.0 as f64 / 2.0 + (col + 0.5) * cw, origin.1 as f64 / 2.0 + 0.5 * ch);
     let middle = |rig: &mut Rig| {
         rig.pointer(at(8.0), Pointer::Press(Some(mouse::Button::Middle)));
@@ -77,7 +77,7 @@ fn where_the_system_has_a_primary_selection_the_window_sets_and_reads_it() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello world"], Modes::default());
     let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
-    let origin = rig.view.layout().origin;
+    let origin = rig.view.cell_grid().origin;
     let at = |col: f64| (origin.0 as f64 / 2.0 + (col + 0.5) * cw, origin.1 as f64 / 2.0 + 0.5 * ch);
     rig.pointer(at(0.0), Pointer::Press(Some(mouse::Button::Left)));
     rig.pointer(at(4.0), Pointer::Motion);
