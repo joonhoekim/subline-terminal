@@ -100,10 +100,12 @@ fn unwrapped_lines_are_joined_and_a_view_back_stays_still() {
     let mut a = attached(&daemon, "u");
     a.send(Request::Unwrap(true));
     let long = "x".repeat(200);
-    a.send(Request::Input(line(&format!("printf '%s\\n' {long}; seq 1 60"), &format!("echo {long}& for /l %i in (1,1,60) do @echo %i"))));
+    a.send(Request::Input(line(&format!("seq 1 20; printf '%s\\n' {long}; seq 1 60"), &format!("echo {long}& for /l %i in (1,1,60) do @echo %i"))));
     a.until_line("60");
-    // cmd leaves a line out before its prompt.
-    let offset = if cfg!(windows) { 39 } else { 38 };
+    // With the lines before it the long line is in the middle of the view, wherever a line the
+    // shell writes of its own comes (macOS's sh, now and then, of a child it started). cmd has
+    // it at the top, a line left out before its prompt.
+    let offset = if cfg!(windows) { 39 } else { 49 };
     a.send(Request::Scroll { offset, above: 0 });
     let back = a.until("looking back", |n| match n {
         Notice::Screen(s) if s.offset == offset => Some((s.text(), s.cols)),
