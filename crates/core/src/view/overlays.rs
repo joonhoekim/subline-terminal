@@ -380,3 +380,10 @@ impl View {
         self.changed();
     }
 }
+
+/// A row of the history: which command, its labels (the row, its words, its time and the copy
+/// button).
+pub(super) struct HistoryRow {
+    index: usize,
+    pub(super) labels: [Label; 4],
+}

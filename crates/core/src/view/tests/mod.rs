@@ -9,7 +9,7 @@ use std::{
 
 use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen};
 
-use super::*;
+use super::{context::Line, *};
 use crate::tui::Canvas;
 
 mod clipboard;

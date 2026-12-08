@@ -25,8 +25,11 @@ use crate::{
     tui,
 };
 
+mod context;
 mod drag;
 mod draw;
+mod effect;
+mod geometry;
 mod input;
 mod link;
 mod overlays;
@@ -41,12 +44,17 @@ mod sidebar;
 mod split;
 #[cfg(test)]
 mod tests;
+mod topbar;
 mod touch;
 
+use context::{Lines, ShownLine, Tone};
+pub use effect::{Abilities, Effect, Kept, Pointer, PointerShape, Primary, Selection};
+use geometry::Arrangement;
 pub use link::{Connector, Daemon, LinkId, LinkKind};
 use link::{Link, Links};
 use pane::{CwdFor, History, OutputTo, Pane, PaneId, Place};
 use split::{Placement, Told};
+use topbar::TopButton;
 
 const FONT_STEP: f32 = 1.0;
 const MAX_ZOOM: f32 = 4.0;
@@ -110,133 +118,6 @@ struct Pinch {
     pan: (f32, f32),
     middle: (f64, f64),
     distance: f64,
-}
-
-/// Where pasted text comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Selection {
-    Clipboard,
-    /// What was last selected anywhere (X11's and Wayland's primary selection).
-    Primary,
-}
-
-/// What the window's system does for the view, which the view does itself where it does not.
-#[derive(Default)]
-pub struct Abilities {
-    pub primary: Primary,
-}
-
-/// Where what was last selected is kept for a middle click to paste.
-#[derive(Default)]
-pub enum Primary {
-    /// The system has a primary selection: the window sets it (`Effect::Primary`) and reads it
-    /// (`Effect::Paste`).
-    #[default]
-    System,
-    /// The system has none: the view keeps the text and pastes it, and the window hears of
-    /// neither.
-    Kept(Kept),
-}
-
-/// The text last selected, which the windows given the same one share.
-#[derive(Clone, Default)]
-pub struct Kept(std::rc::Rc<std::cell::RefCell<Option<String>>>);
-
-/// What the view asks of the window it is in.
-#[derive(Debug)]
-pub enum Effect {
-    /// Something shown changed: a frame when the next one may be drawn.
-    Redraw,
-    Title(String),
-    Clipboard(String),
-    Primary(String),
-    /// Read it, then hand the text to `View::paste`.
-    Paste(Selection),
-    /// A link or a file, in what the desktop opens it with.
-    Open(String),
-    /// A link or a file, in the program setting `setting` names for it: `words` are the program
-    /// and its arguments, run by `window::open_with`; what kept it from starting goes to
-    /// `View::failed`.
-    Run {
-        setting: &'static str,
-        words: Vec<String>,
-    },
-    Notify {
-        title: String,
-        body: String,
-    },
-    /// Where the cursor is (logical x, y, width, height), for the input method's candidates.
-    ImeCursor((i32, i32, i32, i32)),
-    /// The input method drops what it composes: the view took it as typed, into the pane that
-    /// had the keys.
-    DiscardComposing,
-    /// The title bar was pressed: the window moves with the pointer.
-    MoveWindow,
-    /// The view is done: the window closes.
-    Close,
-    /// The colours a frame the system draws around the window takes: at first, and when they
-    /// change.
-    Colors {
-        background: Rgb,
-        foreground: Rgb,
-    },
-    /// Whether the view draws a topbar, which a window may make its title bar
-    /// (`View::set_title_lead`): at first, and when it changes.
-    Topbar(bool),
-    /// Another window: `subline-terminal ARGS`, in `cwd`.
-    NewWindow {
-        args: Vec<String>,
-        cwd: Option<PathBuf>,
-    },
-    /// This program was installed anew: its new file takes the window's place with these
-    /// arguments. When that fails, `View::reconnect`.
-    Become(PathBuf, Vec<String>),
-    /// The daemon's notices to come from this connection: read (`window::listen`) and handed to
-    /// `View::heard` with its id, its end too.
-    Listen(LinkId, proto::Stream),
-    /// Another font: the glyphs drawn are no longer right.
-    ForgetGlyphs,
-    /// The buffer's size changed: the size or the scale.
-    Resized,
-    /// The keys or the language changed: a menu bar the platform keeps says them anew.
-    Menu,
-    /// The pointer's shape over the window from now on.
-    Pointer(PointerShape),
-    /// `View::hold_elapsed(id, hold)` after this long: a finger resting, the pointer on a topbar
-    /// button, or the keys sizing the panes resting.
-    Hold {
-        id: i32,
-        hold: u64,
-        after: Duration,
-    },
-}
-
-/// What the pointer looks like: the platform's usual one, or one that says a press here drags
-/// a line across (between columns) or up and down (between rows).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PointerShape {
-    #[default]
-    Usual,
-    Columns,
-    Rows,
-}
-
-/// The pointer's input at a point.
-#[derive(Debug, Clone, Copy)]
-pub enum Pointer {
-    /// A button the terminal knows of, or another (`None`).
-    Press(Option<mouse::Button>),
-    Motion,
-    Release(Option<mouse::Button>),
-    /// It came onto the window.
-    Over,
-    Leave,
-    /// Turned: logical pixels across and down, and whole notches of a wheel.
-    Axis {
-        horizontal: f64,
-        vertical: f64,
-        discrete: i32,
-    },
 }
 
 /// Something held down and dragged: what the pointer or a finger moves until let go.
@@ -585,27 +466,6 @@ impl View {
         self.shared.dirty
     }
 
-    /// The window's buffer, pixels at the scale.
-    pub fn buffer_size(&self) -> (i32, i32) {
-        self.buffer_size_at(self.size)
-    }
-
-    /// The buffer for a window of `size` logical pixels, at the scale.
-    pub fn buffer_size_at(&self, size: (u32, u32)) -> (i32, i32) {
-        let scale = self.shared.scale;
-        ((size.0 as f64 * scale).round() as i32, (size.1 as f64 * scale).round() as i32)
-    }
-
-    pub fn logical_size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    /// A line's height, logical pixels: what a wheel that turns finer than its notches is
-    /// counted in.
-    pub fn line_height(&self) -> f64 {
-        self.shared.fonts.cell_height as f64 / self.shared.scale
-    }
-
     /// This program's file as it was when it started.
     pub fn program(&self) -> &std::path::Path {
         &self.exe.0
@@ -741,19 +601,6 @@ impl View {
     }
 }
 
-/// A row of the history: which command, its labels (the row, its words, its time and the copy
-/// button).
-struct HistoryRow {
-    index: usize,
-    labels: [Label; 4],
-}
-
-/// The topbar: its background and words, then its buttons.
-struct Topbar {
-    words: Vec<Label>,
-    buttons: Vec<(TopButton, Label)>,
-}
-
 /// What a press lands on, drawn lifted while the pointer is over it or a press holds it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Target {
@@ -763,126 +610,6 @@ enum Target {
     Picker(picker::Hit),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum TopButton {
-    Sidebar,
-    Split,
-    History,
-    Find,
-    More,
-    Close,
-}
-
-impl TopButton {
-    fn icon(self) -> char {
-        match self {
-            Self::Sidebar => crate::boxes::SIDEBAR,
-            Self::Split => crate::boxes::SPLIT,
-            Self::History => crate::boxes::HISTORY,
-            Self::Find => crate::boxes::FIND,
-            Self::More => crate::boxes::PALETTE,
-            Self::Close => crate::boxes::CLOSE,
-        }
-    }
-
-    /// What the probe calls it.
-    fn name(self) -> &'static str {
-        match self {
-            Self::Sidebar => "sidebar",
-            Self::Split => "split",
-            Self::History => "history",
-            Self::Find => "find",
-            Self::More => "palette",
-            Self::Close => "close",
-        }
-    }
-
-    fn action(self) -> bindings::Action {
-        match self {
-            Self::Sidebar => bindings::Action::Sidebar,
-            Self::Split => bindings::Action::Split,
-            Self::History => bindings::Action::History,
-            Self::Find => bindings::Action::Find,
-            Self::More => bindings::Action::Palette,
-            Self::Close => bindings::Action::CloseWindow,
-        }
-    }
-}
-
-/// What a context line is up for: a pane's (what has its keys for a moment, or its session
-/// ended) along its bottom, or the window's along the terminal area's. Where the window's lies
-/// over a pane's, the one first here shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Line {
-    Paste,
-    Select,
-    Hints,
-    Palette,
-    History,
-    Find,
-    /// The list's refusals, questions and a name being typed.
-    List,
-    /// What the window says for a while (`View::told`).
-    Told,
-    /// The keys sizing and placing the panes; the window's line saying why one did nothing
-    /// shows over it.
-    Resize,
-    Browse,
-    ListKeys,
-    Ended,
-}
-
-/// The context lines shown: the window's, and the panes' that it does not lie over.
-struct Lines {
-    window: Option<(Line, Rect)>,
-    panes: Vec<(PaneId, Line, Rect)>,
-}
-
-impl Lines {
-    /// The line along the bottom of pane `id`: its own, or the window's over it.
-    fn over(&self, id: PaneId, tile: &panes::Tile) -> Option<(Line, Rect)> {
-        let own = self.panes.iter().find(|(p, ..)| *p == id).map(|&(_, line, rect)| (line, rect));
-        own.or(self.window.filter(|(_, rect)| rect.meets(&tile.body)))
-    }
-}
-
-/// Where each pane is and the context lines over them, worked out once for what needs them
-/// together.
-struct Arrangement {
-    tiles: panes::Arranged<PaneId>,
-    lines: Lines,
-}
-
-impl Arrangement {
-    fn tile(&self, id: PaneId) -> &panes::Tile {
-        self.tiles.tile(id).expect("every pane is in the layout")
-    }
-}
-
-/// A context line shown: the pane it is of (none, the window's), what it says, and its labels.
-struct ShownLine {
-    pane: Option<PaneId>,
-    context: Context,
-    labels: Vec<Label>,
-}
-
-/// What the context line says, and the words before where typing goes when it takes it.
-struct Context {
-    words: String,
-    right: String,
-    tone: Tone,
-    caret: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Tone {
-    Plain,
-    Look,
-    Alarm,
-    Ended,
-}
-
-/// How long a command ran, short: 840ms, 1.2s, 3m 5s, 2h 4m.
 /// A setting written into the file, as the settings screen writes it; the window reads it back.
 fn write_setting(key: &str, value: impl Into<toml_edit::Value>) {
     if let Err(why) = crate::settings::Settings::write(key, value.into()) {
@@ -890,6 +617,7 @@ fn write_setting(key: &str, value: impl Into<toml_edit::Value>) {
     }
 }
 
+/// How long a command ran, short: 840ms, 1.2s, 3m 5s, 2h 4m.
 fn took(ms: u64) -> String {
     match ms {
         0..1000 => format!("{ms}ms"),
@@ -924,165 +652,10 @@ impl View {
         self.panes.values().any(|p| p.name == name)
     }
 
-    /// Where the focused pane is, and what lies over it.
-    fn place(&self) -> Place {
-        self.place_of(self.focus)
-    }
-
-    /// Where pane `id` is, and what lies over it.
-    fn place_of(&self, id: PaneId) -> Place {
-        self.place_in(&self.arrangement(), id)
-    }
-
-    fn place_in(&self, a: &Arrangement, id: PaneId) -> Place {
-        let tile = a.tile(id);
-        let covered = a.lines.over(id, tile).map_or(0, |(_, r)| (r.h / self.shared.fonts.cell_height).ceil() as usize);
-        Place {
-            body: tile.body,
-            text: tile.text,
-            covered,
-            overlaid: self.picker.is_some(),
-            bar_held: matches!(self.grab, Some(Grab::Bar(held, _)) if held == id),
-            along_held: matches!(self.grab, Some(Grab::Along(held, _)) if held == id),
-        }
-    }
-
-    /// The window less the topbar and the sidebar beside it, buffer pixels: what the panes share.
-    fn area(&self) -> Rect {
-        let (w, h) = self.buffer_size();
-        let top = self.bar_height();
-        // The sidebar's cells begin a margin in from the window's edge: the area begins a margin
-        // before they end, so that a pane's margin puts its cells right after them.
-        let left = self.side_cols() as f32 * self.shared.fonts.cell_width;
-        Rect { x: left, y: top, w: (w as f32 - left).max(0.0), h: (h as f32 - top).max(0.0) }
-    }
-
-    /// What the panes share.
-    fn room(&self) -> panes::Room {
-        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        panes::Room { area: self.area(), cell, pad: self.pad() }
-    }
-
-    /// Where each pane shown is, and the borders between them: the focused one alone while it
-    /// is zoomed or the window too narrow for every pane.
-    fn arranged(&self) -> panes::Arranged<PaneId> {
-        let room = self.room();
-        if self.alone() { self.tree.arrange_alone(self.focus, room) } else { self.tree.arrange(room) }
-    }
-
-    /// Where each pane is and the context lines over them.
-    fn arrangement(&self) -> Arrangement {
-        let tiles = self.arranged();
-        let lines = self.lines_in(&tiles);
-        Arrangement { tiles, lines }
-    }
-
-    /// The grid that fits pane `id`, as its session is told it.
-    fn grid_of(&self, id: PaneId) -> Size {
-        self.grid_in(self.arranged().tile(id).expect("every pane is in the layout"))
-    }
-
-    fn grid_in(&self, tile: &panes::Tile) -> Size {
-        let fonts = &self.shared.fonts;
-        Size { cols: tile.cols, rows: tile.rows, cell_width: fonts.cell_width as u16, cell_height: fonts.cell_height as u16 }
-    }
-
     /// The environment sessions started from this window take: its own when it was given one,
     /// else the program's; the shell as the settings say.
     fn session_env(&self) -> Vec<Vec<u8>> {
         self.env.clone().map_or_else(proto::environment, proto::with_shell)
-    }
-
-    /// The margin round the text, physical pixels.
-    fn pad(&self) -> f32 {
-        self.shared.pad()
-    }
-
-    /// Where the screen drawn goes: the settings' over the whole window, else the focused
-    /// pane's.
-    fn layout(&self) -> Layout {
-        self.layout_in(&self.arrangement())
-    }
-
-    fn layout_in(&self, a: &Arrangement) -> Layout {
-        if self.picker.is_some() { self.window_layout() } else { self.pane_layout_in(a, self.focus) }
-    }
-
-    /// Cells from the window's top left, inside the margin and below the topbar.
-    fn window_layout(&self) -> Layout {
-        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        let (pad, top) = (self.pad(), self.bar_height());
-        Layout { origin: (pad, pad + top), pad, top, cell, scale: self.shared.scale as f32, shift: 0.0 }
-    }
-
-    /// Where pane `id`'s screen goes: its cells, scrolled and moved along.
-    fn pane_layout_in(&self, a: &Arrangement, id: PaneId) -> Layout {
-        let pane = &self.panes[&id];
-        let place = self.place_in(a, id);
-        let window = self.window_layout();
-        let browsed = id == self.focus && self.browse.is_some();
-        let shift = match (&pane.screen, &self.picker) {
-            (Some(screen), None) if !browsed => (pane.scroller.px - screen.offset as f64 * window.cell.1 as f64) as f32,
-            _ => 0.0,
-        };
-        let along = pane.hscroll.px.clamp(0.0, pane.max_hscroll(&self.shared, &place)) as f32;
-        Layout { origin: (place.text.x - along, place.text.y), shift, ..window }
-    }
-
-    /// Cells the sidebar takes at the left: none when it is collapsed, or the window has no
-    /// room for it and the least the terminal takes beside it.
-    fn side_cols(&self) -> usize {
-        let w = self.shared.config.sidebar_width as usize;
-        if self.expanded && w <= self.side_room() { w } else { 0 }
-    }
-
-    /// The most cells the sidebar can take and leave the terminal the least it takes: 40 cells
-    /// for one pane, the panes' least for more.
-    fn side_room(&self) -> usize {
-        let (cell, pad) = ((self.shared.fonts.cell_width, self.shared.fonts.cell_height), self.pad());
-        let least = if self.panes.len() > 1 { self.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
-        let (w, _) = self.buffer_size();
-        ((w as f32 - least) / cell.0 + 1e-3).floor().max(0.0) as usize
-    }
-
-    /// Cells the list is drawn in at the left: beside the session, or over it as a drawer.
-    fn side_shown(&self) -> usize {
-        match self.side_cols() {
-            0 if self.drawer => (self.shared.config.sidebar_width as usize).min(self.full_grid().cols as usize),
-            cols => cols,
-        }
-    }
-
-    /// The list's column across from a surface point, a fraction of one too.
-    fn side_col(&self, x: f64) -> f64 {
-        (x * self.shared.scale - self.pad() as f64) / self.shared.fonts.cell_width as f64
-    }
-
-    /// The sidebar's place: where its first cell is, buffer pixels.
-    fn side_origin(&self) -> (f32, f32) {
-        self.window_layout().origin
-    }
-
-    /// The sidebar's cell at a surface point, when it is shown there and the list is not over it.
-    fn side_cell(&self, (x, y): (f64, f64)) -> Option<(usize, usize)> {
-        let cols = self.side_shown();
-        if cols == 0 || self.picker.is_some() {
-            return None;
-        }
-        let (ox, oy) = self.side_origin();
-        let l = self.window_layout();
-        let col = (x * self.shared.scale - ox as f64) / l.cell.0 as f64;
-        let row = (y * self.shared.scale - oy as f64) / l.cell.1 as f64;
-        (col >= 0.0 && row >= 0.0 && (col as usize) < cols).then_some((row as usize, col as usize))
-    }
-
-    /// The grid that fits the window.
-    fn full_grid(&self) -> Size {
-        let (w, h) = self.buffer_size();
-        let (pad, top, cell) = (self.pad(), self.bar_height(), (self.shared.fonts.cell_width, self.shared.fonts.cell_height));
-        let cols = ((w as f32 - 2.0 * pad) / cell.0).floor().max(2.0) as u16;
-        let rows = ((h as f32 - 2.0 * pad - top) / cell.1).floor().max(1.0) as u16;
-        Size { cols, rows, cell_width: cell.0 as u16, cell_height: cell.1 as u16 }
     }
 
     pub(crate) fn fit(&mut self) {
@@ -1130,12 +703,6 @@ impl View {
         }
     }
 
-    /// The topbar's height, buffer pixels: none when it is off and the window manager draws
-    /// the title bar.
-    fn bar_height(&self) -> f32 {
-        self.shared.bar_height()
-    }
-
     /// The session shown as the list has it.
     fn shown_info(&self) -> Option<&proto::SessionInfo> {
         self.info_of(self.focus)
@@ -1147,66 +714,8 @@ impl View {
         self.list.sessions.iter().find(|s| s.name == *name)
     }
 
-    /// Whether a surface point falls in a rectangle of buffer pixels.
-    fn inside(&self, (x, y): (f64, f64), r: panes::Rect) -> bool {
-        let s = self.shared.scale;
-        let (x, y) = ((x * s) as f32, (y * s) as f32);
-        x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
-    }
-
     /// Something shown changed: a frame is wanted.
     pub(crate) fn changed(&mut self) {
         self.shared.changed();
-    }
-
-    /// How far the focused pane can be moved along.
-    #[cfg(test)]
-    fn max_hscroll(&self) -> f64 {
-        self.max_hscroll_of(self.focus)
-    }
-
-    /// How far pane `id` can be moved along.
-    fn max_hscroll_of(&self, id: PaneId) -> f64 {
-        self.panes[&id].max_hscroll(&self.shared, &self.place_of(id))
-    }
-
-    /// The row and column of pane `id` under a surface point, with how far into the cell it is,
-    /// kept on its screen.
-    fn grid_at(&self, id: PaneId, (x, y): (f64, f64)) -> Option<(f64, f64)> {
-        let pane = &self.panes[&id];
-        let screen = pane.screen.as_ref()?;
-        let a = self.arrangement();
-        let (l, body) = (self.pane_layout_in(&a, id), a.tile(id).body);
-        let s = self.shared.scale;
-        let (x, y) = (
-            (x * s - body.x as f64 - pane.pan.0 as f64) / pane.zoom as f64 + body.x as f64,
-            (y * s - body.y as f64 - pane.pan.1 as f64) / pane.zoom as f64 + body.y as f64,
-        );
-        let col = ((x - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
-        let row = (y - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;
-        Some((row.clamp(screen.above as f64, screen.rows as f64 - 0.001), col))
-    }
-
-    fn cell_at(&self, id: PaneId, at: (f64, f64)) -> Option<selection::Point> {
-        self.grid_at(id, at).map(|(row, col)| (row as usize, col as usize))
-    }
-
-    /// The cell of pane `id` under a surface point as a program counts it: on the screen shown,
-    /// from 0.
-    fn screen_cell(&self, id: PaneId, at: (f64, f64)) -> Option<(usize, usize)> {
-        let above = self.panes[&id].screen.as_ref()?.above as usize;
-        self.cell_at(id, at).map(|(row, col)| (col, row - above))
-    }
-
-    /// Where the mouse is as the program in pane `id` hears it: the cell, or the pixel of the
-    /// cells as their size was told when it asked for pixels (1016).
-    fn mouse_at(&self, id: PaneId, at: (f64, f64)) -> Option<(usize, usize)> {
-        let screen = self.panes[&id].screen.as_ref()?;
-        if !screen.modes.sgr_pixels {
-            return self.screen_cell(id, at);
-        }
-        let (row, col) = self.grid_at(id, at)?;
-        let cell = self.grid_of(id);
-        Some(((col * cell.cell_width as f64) as usize, ((row - screen.above as f64) * cell.cell_height as f64) as usize))
     }
 }

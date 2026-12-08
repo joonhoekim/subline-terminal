@@ -1,0 +1,232 @@
+//! The topbar: the session's name, folder and program, the other sessions' marks, its buttons
+//! and their tooltips.
+
+use super::*;
+
+/// The topbar: its background and words, then its buttons.
+pub(super) struct Topbar {
+    pub(super) words: Vec<Label>,
+    pub(super) buttons: Vec<(TopButton, Label)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum TopButton {
+    Sidebar,
+    Split,
+    History,
+    Find,
+    More,
+    Close,
+}
+
+impl TopButton {
+    fn icon(self) -> char {
+        match self {
+            Self::Sidebar => crate::boxes::SIDEBAR,
+            Self::Split => crate::boxes::SPLIT,
+            Self::History => crate::boxes::HISTORY,
+            Self::Find => crate::boxes::FIND,
+            Self::More => crate::boxes::PALETTE,
+            Self::Close => crate::boxes::CLOSE,
+        }
+    }
+
+    /// What the probe calls it.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Sidebar => "sidebar",
+            Self::Split => "split",
+            Self::History => "history",
+            Self::Find => "find",
+            Self::More => "palette",
+            Self::Close => "close",
+        }
+    }
+
+    fn action(self) -> bindings::Action {
+        match self {
+            Self::Sidebar => bindings::Action::Sidebar,
+            Self::Split => bindings::Action::Split,
+            Self::History => bindings::Action::History,
+            Self::Find => bindings::Action::Find,
+            Self::More => bindings::Action::Palette,
+            Self::Close => bindings::Action::CloseWindow,
+        }
+    }
+}
+
+impl View {
+    /// The topbar: the session's name, folder, the program in front and how it stands, the
+    /// other sessions' marks while the list is folded away, and the buttons; buffer pixels.
+    pub(super) fn topbar(&self) -> Option<Topbar> {
+        let h = self.bar_height();
+        if h == 0.0 {
+            return None;
+        }
+        let (w, _) = self.buffer_size();
+        let w = w as f32;
+        let p = &self.shared.palette;
+        let bg = p.mix(0.08);
+        let dim = p.mix(0.55);
+        let cw = self.shared.fonts.cell_width;
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let lit = |which| p.mix(if self.pressed == Some(Target::Top(which)) { 0.26 } else { 0.16 });
+        let button = |at: f32, which: TopButton| {
+            let bg = if self.pressed.or(self.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
+            (which, Label { text: which.icon().into(), rect: Rect::new(at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
+        };
+        let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
+        let mut buttons = vec![button(lead, TopButton::Sidebar)];
+        let mut right = vec![TopButton::Split, TopButton::History, TopButton::Find, TopButton::More];
+        if self.shared.config.decorations == config::Decorations::Client {
+            right.push(TopButton::Close);
+        }
+        for (i, which) in right.iter().rev().enumerate() {
+            buttons.push(button(w - h * (i + 1) as f32, *which));
+        }
+        let left = lead + h;
+        let room = (w - left - h * right.len() as f32 - cw).max(0.0);
+        let info = self.shown_info();
+        let pane = self.pane();
+        let name = if pane.name.is_empty() { self.window_title.clone() } else { pane.name.clone() };
+        let cwd = info.and_then(|i| i.cwd.as_deref()).map(|c| last_folders(&tui::tilde(c), self.shared.config.topbar_folders));
+        let progress = info.and_then(|i| i.progress);
+        let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::activity::progress_text)) {
+            (Some(program), Some(far)) => Some(format!("{program} {far}")),
+            (program, far) => program.or(far),
+        };
+        let ended = pane.ended.or(info.and_then(|i| i.ended)).map(lang::t().ended_bar);
+        let alone = self.alone().then(|| {
+            let order = self.tree.panes();
+            (lang::t().alone_mark)(order.iter().position(|p| *p == self.focus).unwrap_or_default() + 1, order.len())
+        });
+        let marks = if self.side_cols() == 0 {
+            let others = self.list.sessions.iter().filter(|s| !self.shows(&s.name));
+            let (mut asking, mut bells, mut unseen) = (0, 0, 0);
+            for s in others {
+                match (crate::activity::shown(s), s.bell, s.unseen) {
+                    (Some((proto::Activity::Waiting | proto::Activity::Done | proto::Activity::Error, _)), ..) => asking += 1,
+                    (_, true, _) => bells += 1,
+                    (_, false, true) => unseen += 1,
+                    _ => {}
+                }
+            }
+            [alone, (asking > 0).then(|| format!("? {asking}")), (bells > 0).then(|| format!("! {bells}")), (unseen > 0).then(|| format!("• {unseen}"))]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("  ")
+        } else {
+            alone.unwrap_or_default()
+        };
+        let rest = fit_parts([cwd, program, ended], &name, &marks, room, cw);
+        let name_w = (width(&name) + 2.0 * cw).min(room);
+        let rest_w = width(&rest).min((room - name_w).max(0.0));
+        let mut words = vec![
+            Label { text: String::new(), rect: Rect::new(0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
+            Label { text: name, rect: Rect::new(left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
+            Label { text: rest, rect: Rect::new(left + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
+        ];
+        if !marks.is_empty() && name_w + rest_w + width(&marks) + cw <= room {
+            let mw = width(&marks) + 2.0 * cw;
+            words.push(Label { text: marks, rect: Rect::new(left + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
+        }
+        // How far the program says it has come, along the bar's lower edge.
+        if let Some(far) = progress {
+            let colour = p.rgb(proto::Color::Indexed(match far.kind {
+                proto::ProgressKind::Error => 1,
+                proto::ProgressKind::Paused => 3,
+                _ => 4,
+            }));
+            let (part, alpha) = match far.kind {
+                proto::ProgressKind::Indeterminate => (1.0, 0.45),
+                _ => (far.percent as f32 / 100.0, 1.0),
+            };
+            let t = (2.0 * self.shared.scale as f32).round().max(1.0);
+            words.push(Label { text: String::new(), rect: Rect::new(0.0, h - t, (w * part).round(), t), bg: colour, fg: colour, bold: false, alpha });
+        }
+        Some(Topbar { words, buttons })
+    }
+
+    /// The tooltip under the topbar button the pointer rested on: what it does, and its key.
+    pub(super) fn tip_label(&self) -> Option<Label> {
+        let Some(Target::Top(which)) = self.hover.filter(|_| self.tip.is_some_and(|(_, shown)| shown)) else { return None };
+        let bar = self.topbar()?;
+        let (_, button) = bar.buttons.iter().find(|(b, _)| *b == which)?;
+        let name = (lang::t().action)(which.action());
+        let text = match self.shared.config.keys.short_of(which.action()) {
+            Some(key) => format!("{name}  {key}"),
+            None => name.to_owned(),
+        };
+        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
+        let (bw, _) = self.buffer_size();
+        let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) + 2) as f32 * cw).min(bw as f32);
+        let x = (button.rect.x + (button.rect.w - w) / 2.0).clamp(0.0, bw as f32 - w);
+        let rect = Rect::new(x, button.rect.bottom() + (ch * 0.25).round(), w, (ch * 1.5).round());
+        let p = &self.shared.palette;
+        let bg = p.background.map(|c| c + (1.0 - c) * 0.16);
+        Some(Label { text, rect, bg, fg: p.foreground, bold: false, alpha: 0.97 })
+    }
+}
+
+/// The topbar's words after the name (` · folder · program · ended`) in `room` pixels beside
+/// the name and the marks, `cw` a cell: what does not fit goes, the folder's start first (down
+/// to 12 cells), then the folder, then the program.
+fn fit_parts(mut parts: [Option<String>; 3], name: &str, marks: &str, room: f32, cw: f32) -> String {
+    let cells = |s: &str| unicode_width::UnicodeWidthStr::width(s);
+    let width = |s: &str| cells(s) as f32 * cw;
+    loop {
+        let rest: String = parts.iter().flatten().map(|p| format!(" · {p}")).collect();
+        let marks_w = if marks.is_empty() { 0.0 } else { width(marks) + 2.0 * cw };
+        let over = width(name) + width(&rest) + 2.0 * cw + marks_w - room;
+        if over <= 0.0 {
+            return rest;
+        }
+        if let Some(cwd) = parts[0].as_mut().filter(|c| cells(c) > 12) {
+            *cwd = tui::fit_end(cwd, cells(cwd).saturating_sub((over / cw).ceil() as usize).max(12));
+            continue;
+        }
+        match parts[..2].iter_mut().find(|p| p.is_some()) {
+            Some(p) => *p = None,
+            None => return rest,
+        }
+    }
+}
+
+/// `path` as its last `n` folders after an ellipsis, when that is shorter; whole at 0.
+fn last_folders(path: &str, n: usize) -> String {
+    let folders: Vec<&str> = path.split('/').filter(|f| !f.is_empty()).collect();
+    if n == 0 || folders.len() <= n {
+        return path.to_owned();
+    }
+    let last = format!("…/{}", folders[folders.len() - n..].join("/"));
+    if tui::width(&last) < tui::width(path) { last } else { path.to_owned() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fit_parts, last_folders};
+
+    #[test]
+    fn the_topbars_folder_is_its_last_folders_when_the_settings_ask() {
+        assert_eq!(last_folders("/private/tmp/work/deep/here", 0), "/private/tmp/work/deep/here", "whole unless asked");
+        assert_eq!(last_folders("/private/tmp/work/deep/here", 2), "…/deep/here");
+        assert_eq!(last_folders("~/git/subline-terminal", 1), "…/subline-terminal");
+        assert_eq!(last_folders("~/git", 2), "~/git", "no more folders than asked for");
+        assert_eq!(last_folders("~/a", 1), "~/a", "no shorter cut");
+        assert_eq!(last_folders("/", 1), "/");
+    }
+
+    #[test]
+    fn the_topbar_cuts_the_folder_then_drops_it_then_the_program() {
+        let parts = || [Some("~/a/long/way/down/to/here".to_owned()), Some("vim".to_owned()), None];
+        let fit = |room: usize| fit_parts(parts(), "s", "", room as f32, 1.0);
+        assert_eq!(fit(80), " · ~/a/long/way/down/to/here · vim", "all of it fits");
+        let cut = fit(30);
+        assert!(cut.ends_with(" · vim") && cut.chars().count() + 3 <= 30, "the folder cut from its start: {cut:?}");
+        assert_eq!(fit(15), " · vim", "the folder gone, cut to 12 cells it still did not fit");
+        assert_eq!(fit(4), "", "then the program");
+        let ended = fit_parts([None, None, Some("ended".into())], "s", "", 4.0, 1.0);
+        assert_eq!(ended, " · ended", "what ended stays");
+    }
+}
