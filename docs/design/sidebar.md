@@ -44,7 +44,7 @@
 | 이름 | 기본 키 | 하는 일 |
 | --- | --- | --- |
 | `next-session`·`previous-session` | Ctrl+Tab·Ctrl+Shift+Tab | 목록의 다음·이전 세션을 이 창에 보인다. 이 창의 다른 pane이 보이는 세션은 건너뛴다 |
-| `session-1`~`session-9` | Ctrl+1~9(macOS는 Cmd+1~9도) | 돌고 있는 세션 가운데 목록의 n번째를 보인다 |
+| `session-1`\~`session-9` | Ctrl+1\~9(macOS는 Cmd+1\~9도) | 돌고 있는 세션 가운데 목록의 n번째를 보인다 |
 | `new-session` | Ctrl+Shift+T, Ctrl+Shift+\` | 이 창에 새 세션을 만든다 |
 | `next-waiting` | Ctrl+Shift+J(macOS는 Cmd+J도) | 기다리는 세션을 보인다 |
 | `last-session` | 없음(command palette와 `[keys]`로) | 지금 세션 전에 보인 세션을 보인다 |

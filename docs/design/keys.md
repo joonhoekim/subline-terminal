@@ -16,7 +16,7 @@
 
 ## 기본 키와 그 이유
 
-- `session-1`~`session-9`는 Ctrl+1~9다. Alt+숫자는 셸과 TUI가 쓴다. macOS는 Cmd+1~9도 건다.
+- `session-1`\~`session-9`는 Ctrl+1\~9다. Alt+숫자는 셸과 TUI가 쓴다. macOS는 Cmd+1\~9도 건다.
 - `next-session`·`previous-session`은 Ctrl+Tab·Ctrl+Shift+Tab이다. Ctrl+PageDown·PageUp은 걸지 않는다: neovim 따위가 탭을 바꾸는 키다. 설정 페이지에서 세션 목록으로 나가는 `settings-sessions`에는 Ctrl+PageUp·PageDown이 Ctrl+Tab과 함께 걸려 있다.
 - `clear-history`는 Ctrl+Shift+K다. macOS의 Cmd+K와 같은 글자이고, macOS는 Cmd+K도 건다.
 - `history-copy`는 Ctrl+C이고, macOS는 Cmd+C도 건다.

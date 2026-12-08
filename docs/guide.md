@@ -18,7 +18,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.md), 왜 이렇게 �
 - 한 프로세스가 창 여럿을 띄운다. 셸에서 친 `subline-terminal new`·`attach`·`run`은 떠 있는 앱에 창을 열게 한다. 창마다 그 창이 읽은 설정(`shell`, `shell_integration.ssh`)으로 세션을 띄운다.
 - Cmd+Q나 마지막 창 닫기는 앱을 끝내고, 세션은 산다. 로그아웃과 재부팅에서 세션이 끝난다.
 - Finder에서 셸 스크립트(`.command`, `.sh` 등)를 subline-terminal로 열면 그 스크립트의 폴더에서 돌리는 창이 뜬다(파일 정보의 "다음으로 열기"에서 고른다). 끝난 뒤에도 창은 남는다.
-- Mission Control의 Ctrl+숫자가 켜져 있으면 Ctrl+1~9는 창까지 오지 않는다(Cmd+1~9를 쓴다).
+- Mission Control의 Ctrl+숫자가 켜져 있으면 Ctrl+1\~9는 창까지 오지 않는다(Cmd+1\~9를 쓴다).
 - Finder·Dock에서 띄운 앱의 stderr(panic의 backtrace 포함)는 `~/.local/state/subline-terminal/terminal.log`에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
 - macOS의 기본 셸 zsh에는 셸 연동이 없어서(아래 "셸 연동") 연동이 필요한 기능이 돌지 않는다. 그 기능을 쓰려면 `shell = "bash"`로 쓴다.
 
@@ -159,7 +159,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | Ctrl+Shift+N (macOS Cmd+N도) | 새 창, 새 세션 (지금 세션의 폴더에서) |
 | Ctrl+Shift+R | 지금 세션 이름 바꾸기 |
 | Ctrl+Shift+Q | 지금 세션 끝내기: 한 번 묻고, 한 번 더 누르면 끝낸다. 창은 남는다. 끝난 세션에서는 치운다 |
-| Ctrl+1~9 (macOS Cmd+1~9도) | n번째 돌고 있는 세션 |
+| Ctrl+1\~9 (macOS Cmd+1\~9도) | n번째 돌고 있는 세션 |
 | Ctrl+Shift+PageUp · PageDown | 세션을 목록에서 한 칸 위·아래로(`move-session-up`, `move-session-down`): 목록이 키를 가진 동안은 고른 세션, 아니면 보고 있는 세션 |
 | Ctrl+Shift+J (macOS Cmd+J도) | 사용자를 기다리는 다음 세션: waiting, 없으면 done·error, 없으면 벨이 울린 것, 없으면 안 본 출력이 있는 것 |
 | Ctrl+Shift+, (macOS Cmd+,도) | 설정 페이지 |
