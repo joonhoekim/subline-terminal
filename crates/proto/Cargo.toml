@@ -9,6 +9,7 @@ publish.workspace = true
 description = "What subline-terminal's daemon and its clients say to each other: the messages, their framing, and how the daemon is reached and started"
 
 [dependencies]
+base64 = "0.22.1"
 postcard = { version = "1.1.3", features = ["use-std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 

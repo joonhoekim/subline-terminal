@@ -1312,6 +1312,7 @@ dependencies = [
 name = "subline-terminal-proto"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "libc",
  "postcard",
  "serde",

@@ -1,5 +1,7 @@
 //! The shells' integration the daemon gives the sessions it starts, and what it types to them.
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+
 /// bash's integration, which the daemon gives every bash it starts after the user's ~/.bashrc
 /// (and `subline-terminal shell-integration bash` prints): prompt marks (OSC 133) and the folder
 /// (OSC 7) for jumping between commands and opening new windows there; the prompt itself from
@@ -20,22 +22,10 @@ fi
 /// base64 are there, else the login shell as ssh would have started it. The integration goes
 /// in the command line, as base64 so that no shell's quoting bends it; nothing is written there.
 pub fn ssh_command() -> String {
-    let rc = base64(format!("{BASH_FAR_START}{BASH}").as_bytes());
+    let rc = STANDARD.encode(format!("{BASH_FAR_START}{BASH}"));
     format!(
         "command -v bash >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1 && exec env TERM_PROGRAM=subline-terminal bash -c 'exec bash --rcfile <(echo {rc} | base64 -d) -i'; exec \"${{SHELL:-sh}}\" -l"
     )
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
-        for i in 0..4 {
-            out.push(if i <= chunk.len() { TABLE[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
-        }
-    }
-    out
 }
 
 /// PowerShell's integration, which the daemon gives every PowerShell it starts after the user's
@@ -49,9 +39,13 @@ pub const REDRAW: &[u8] = b"\x1b[57400~";
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn base64_pads_what_does_not_fill_three_bytes() {
-        let text = |s: &str| super::base64(s.as_bytes());
-        assert_eq!([text(""), text("f"), text("fo"), text("foo"), text("foob")], ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
+    fn the_far_ends_bash_reads_what_a_login_bash_does_and_then_the_integration() {
+        let command = ssh_command();
+        let rc = command.split("<(echo ").nth(1).and_then(|rest| rest.split(' ').next()).expect("the file bash is given");
+        assert!(rc.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)), "nothing a shell would read as its own");
+        assert_eq!(String::from_utf8(STANDARD.decode(rc).unwrap()).unwrap(), format!("{BASH_FAR_START}{BASH}"));
     }
 }
