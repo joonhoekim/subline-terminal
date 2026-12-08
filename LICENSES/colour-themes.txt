@@ -29,7 +29,7 @@ Under the MIT License, whose text follows the list:
     Copyright (c) Konstantin Pschera <me@kons.ch> (kons.ch)
   GitHub (primer/github-vscode-theme)
     Copyright (c) 2020 Primer
-  iTerm2-Color-Schemes (mbadolato/iTerm2-Color-Schemes), the files of Ayu, Monokai and Material
+  iTerm2-Color-Schemes (mbadolato/iTerm2-Color-Schemes), the files of Ayu and Material
     Copyright (c) 2011 to Present Mark Badolato
     This license covers the iTerm-Color-Schemes repository collection of themes.
     The copyright/license for each individual theme belongs to the author of that theme.
@@ -61,6 +61,5 @@ LICENSES/Apache-2.0.txt in the source):
   alacritty-theme (alacritty/alacritty-theme), a part of Everforest light and of GitHub light
     Copyright 2019-2023 indrajit
     Copyright 2023- The Alacritty Project
-
-Monokai is by Wimer Hazenberg and Material by Mattia Astorino (Material Theme). Neither palette
-was found with a license of its own.
+  Material Theme (material-theme/vsc-material-theme)
+    Copyright 2017 Mattia Astorino

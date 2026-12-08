@@ -409,11 +409,11 @@ mod tests {
         assert!(text.contains("theme = \"gruvbox-dark\"") && !text.contains("cursor"), "{text}");
         assert!(!color_themes::names().iter().any(|n| n.starts_with("gruvbox-dark-custom")), "no theme made");
 
-        let monokai = color_themes::load("monokai").unwrap();
-        color_themes::write("by-hand", &monokai).unwrap();
+        let nord = color_themes::load("nord").unwrap();
+        color_themes::write("by-hand", &nord).unwrap();
         let (mut s, path) = page("[colors]\ntheme = \"by-hand\"\n");
         choose(&mut s, "colors.cursor");
-        assert_eq!(s.shown(s.chosen().unwrap()), (monokai.cursor.clone(), true));
+        assert_eq!(s.shown(s.chosen().unwrap()), (nord.cursor.clone(), true));
         assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), None);
         assert_eq!(s.line_error.as_deref(), Some(t().no_base));
         assert_eq!(recolor(&mut s, "colors.cursor", "#123456"), Some(Done::Written));

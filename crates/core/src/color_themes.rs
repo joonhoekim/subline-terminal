@@ -35,7 +35,6 @@ pub(crate) const COLOR_THEMES: &[(&str, &str)] = &[
     ("ayu-light", include_str!("../colors/ayu-light.toml")),
     ("github-dark", include_str!("../colors/github-dark.toml")),
     ("github-light", include_str!("../colors/github-light.toml")),
-    ("monokai", include_str!("../colors/monokai.toml")),
     ("material", include_str!("../colors/material.toml")),
 ];
 
