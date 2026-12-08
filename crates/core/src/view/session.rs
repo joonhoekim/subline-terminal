@@ -29,7 +29,7 @@ impl View {
 
     /// A notice the daemon sent on connection `conn`: dropped when the window no longer holds it.
     pub(super) fn notice(&mut self, conn: ConnId, notice: Notice) {
-        if self.window.is(conn) {
+        if self.conns.window.is(conn) {
             self.window_notice(notice);
         } else if let Some(id) = self.pane_of(conn) {
             self.pane_notice(id, notice);
@@ -233,11 +233,11 @@ impl View {
                     self.kill(name);
                 }
             }
-            picker::Choice::Rename { from, to } => self.window.send(&Request::Rename { from, to }),
+            picker::Choice::Rename { from, to } => self.conns.window.send(&Request::Rename { from, to }),
             picker::Choice::Reload => self.reload(),
             picker::Choice::Prompt => {
                 self.reload();
-                self.window.send(&Request::RedrawPrompts);
+                self.conns.window.send(&Request::RedrawPrompts);
             }
             picker::Choice::Copy(text) => self.shared.set_clipboard(text),
             picker::Choice::Preview(name) => self.preview(name.and_then(|n| color_themes::load(&n).ok())),
@@ -286,11 +286,11 @@ impl View {
     /// takes the window's place, or the client on PATH whose daemon now runs; else the window
     /// connects again. A connection the window no longer holds ended as it was closed.
     pub(super) fn conn_ended(&mut self, conn: ConnId) {
-        if !self.window.is(conn) && self.pane_of(conn).is_none() {
+        if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {
             return;
         }
         // The others' ends, still to come, are of connections no longer held.
-        self.window.close();
+        self.conns.window.close();
         for pane in self.panes.all.values_mut() {
             pane.conn.close();
         }
@@ -337,37 +337,36 @@ impl View {
     /// then each pane's. While the daemon is still starting it is tried again at every tick,
     /// the window saying so on its line, until `RECONNECT_FOR` has gone; then the window closes.
     pub fn reconnect(&mut self) {
-        self.window.close();
+        self.conns.window.close();
         for pane in self.panes.all.values_mut() {
             pane.conn.close();
         }
-        self.reconnecting = Some(Instant::now() + RECONNECT_FOR);
+        self.conns.reconnecting = Some(Instant::now() + RECONNECT_FOR);
         self.reconnect_now();
     }
 
     /// Every TICK, and as the daemon went: the connections opened again, when they can be.
     pub(super) fn reconnect_now(&mut self) {
-        let Some(deadline) = self.reconnecting else { return };
+        let Some(deadline) = self.conns.reconnecting else { return };
         let env = self.env_told.then(|| self.session_env());
         let ids: Vec<PaneId> = self.panes.all.keys().copied().collect();
-        let (window, conns) = match self.conns.open_all(ids.len(), env.as_ref(), &mut self.shared.out) {
+        let conns = match self.conns.reopen(ids.len(), env.as_ref(), &mut self.shared.out) {
             Ok(opened) => opened,
             Err(_) if Instant::now() < deadline => return self.tell(lang::t().reconnecting.to_owned(), Tone::Look, RECONNECT_FOR),
             Err(err) => {
-                self.reconnecting = None;
+                self.conns.reconnecting = None;
                 return self.gone(err);
             }
         };
-        self.reconnecting = None;
+        self.conns.reconnecting = None;
         if self.told.as_ref().is_some_and(|t| t.words == lang::t().reconnecting) {
             self.told = None;
             self.changed();
         }
-        self.window = window;
-        self.window.send(&Request::Subscribe);
+        self.conns.window.send(&Request::Subscribe);
         // Its answer went with the daemon.
         if self.taking {
-            self.window.send(&Request::TakeLayouts);
+            self.conns.window.send(&Request::TakeLayouts);
         }
         let overlaid = self.page.is_some();
         for (id, conn) in ids.into_iter().zip(conns) {

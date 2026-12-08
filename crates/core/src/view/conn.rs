@@ -5,6 +5,7 @@
 use std::{
     io,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use subline_terminal_proto::{self as proto, Request};
@@ -56,20 +57,23 @@ impl Connector for Daemon {
     }
 }
 
-/// The connector, and how many connections it has opened.
+/// What opens the connections and how many it has opened, the window's own, and until when
+/// they are tried again after the daemon went.
 pub(super) struct Conns {
+    opener: Opener,
+    /// The window's own connection: the list, and what is done to sessions not shown.
+    pub(super) window: Conn,
+    /// The daemon went and no connection is open: until when they are tried again.
+    pub(super) reconnecting: Option<Instant>,
+}
+
+struct Opener {
     connector: Box<dyn Connector>,
     made: u64,
 }
 
-impl Conns {
-    pub(super) fn new(connector: Box<dyn Connector>) -> Self {
-        Self { connector, made: 0 }
-    }
-
-    /// A connection of `kind`, telling the daemon `env` first when given: the window is asked to
-    /// read it.
-    pub(super) fn open(&mut self, kind: ConnKind, env: Option<Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Conn> {
+impl Opener {
+    fn open(&mut self, kind: ConnKind, env: Option<Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Conn> {
         let mut stream = self.connector.connect(kind)?;
         if let Some(env) = env {
             proto::write(&mut stream, &Request::Environment(env))?;
@@ -80,26 +84,46 @@ impl Conns {
         out.push(Effect::Listen(id, reader));
         Ok(Conn { id, stream: Some(stream) })
     }
+}
 
-    /// The window's connection and `panes` more, each telling the daemon `env` first when
-    /// given: all of them, or none (and nothing for the window to read) when one could not be
-    /// opened.
-    pub(super) fn open_all(&mut self, panes: usize, env: Option<&Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<(Conn, Vec<Conn>)> {
+impl Conns {
+    /// The window's connection opened by `connector`: the window is asked to read it.
+    pub(super) fn new(connector: Box<dyn Connector>, out: &mut Vec<Effect>) -> io::Result<Self> {
+        let mut opener = Opener { connector, made: 0 };
+        let window = opener.open(ConnKind::Window, None, out)?;
+        Ok(Self { opener, window, reconnecting: None })
+    }
+
+    /// A pane's connection, telling the daemon `env` first when given: the window is asked to
+    /// read it.
+    pub(super) fn open_pane(&mut self, env: Option<Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Conn> {
+        self.opener.open(ConnKind::Pane, env, out)
+    }
+
+    /// The window's connection opened again and `panes` more, each telling the daemon `env`
+    /// first when given: all of them, or none (and nothing for the window to read) when one
+    /// could not be opened.
+    pub(super) fn reopen(&mut self, panes: usize, env: Option<&Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Vec<Conn>> {
         let before = out.len();
         let mut all = || -> io::Result<(Conn, Vec<Conn>)> {
-            let window = self.open(ConnKind::Window, None, out)?;
-            let panes = (0..panes).map(|_| self.open(ConnKind::Pane, env.cloned(), out)).collect::<io::Result<_>>()?;
+            let window = self.opener.open(ConnKind::Window, None, out)?;
+            let panes = (0..panes).map(|_| self.opener.open(ConnKind::Pane, env.cloned(), out)).collect::<io::Result<_>>()?;
             Ok((window, panes))
         };
-        let opened = all();
-        if opened.is_err() {
-            out.truncate(before);
+        match all() {
+            Ok((window, panes)) => {
+                self.window = window;
+                Ok(panes)
+            }
+            Err(err) => {
+                out.truncate(before);
+                Err(err)
+            }
         }
-        opened
     }
 
     pub(super) fn successor(&self, own: &Path) -> Option<PathBuf> {
-        self.connector.successor(own)
+        self.opener.connector.successor(own)
     }
 }
 

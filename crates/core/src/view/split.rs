@@ -181,7 +181,7 @@ impl View {
             Err(refusal) => return Err(self.refuse(refusal, small).unwrap_or(lang::t().beside_gone).to_owned()),
         };
         let env = self.env_told.then(|| self.session_env());
-        let conn = match self.conns.open(ConnKind::Pane, env, &mut self.shared.out) {
+        let conn = match self.conns.open_pane(env, &mut self.shared.out) {
             Ok(conn) => conn,
             Err(err) => {
                 let words = (lang::t().pane_failed)(&err.to_string());
@@ -479,7 +479,7 @@ impl View {
         if let Some(s) = self.sidebar.list.sessions.iter().find(|s| s.name == name) {
             self.ending.push(s.id);
         }
-        self.window.send(&Request::Kill { name });
+        self.conns.window.send(&Request::Kill { name });
     }
 
     /// A batch of layouts taken back from the daemon (`Start::Recent`): each without the panes of
@@ -504,7 +504,7 @@ impl View {
             }
         }
         if left.is_empty() {
-            self.window.send(&Request::TakeLayouts);
+            self.conns.window.send(&Request::TakeLayouts);
             return;
         }
         self.taking = false;
@@ -540,7 +540,7 @@ impl View {
         *self.tree_mut() = restored.layout;
         let env = self.env_told.then(|| self.session_env());
         for (id, _) in &kept[1..] {
-            match self.conns.open(ConnKind::Pane, env.clone(), &mut self.shared.out) {
+            match self.conns.open_pane(env.clone(), &mut self.shared.out) {
                 Ok(conn) => drop(self.panes.all.insert(*id, Pane::new(conn, !self.shared.config.wrap))),
                 Err(err) => {
                     self.failed(err.to_string());

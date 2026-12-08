@@ -6,7 +6,7 @@ use super::*;
 fn the_first_size_starts_the_session_and_later_ones_resize_it() {
     let mut rig = Rig::new(Start::New(Some("a".into())));
     let listened: Vec<ConnId> = rig.view.effects().into_iter().filter_map(|e| if let Effect::Listen(id, _) = e { Some(id) } else { None }).collect();
-    assert_eq!(listened, [rig.view.window.id(), rig.view.pane().conn.id()], "the window reads both connections");
+    assert_eq!(listened, [rig.view.conns.window.id(), rig.view.pane().conn.id()], "the window reads both connections");
     rig.view.set_size((800, 400));
     assert_eq!(rig.requests_on(0), [Request::Subscribe], "the window's own connection subscribes to the list");
     let first = rig.requests_on(1);

@@ -139,7 +139,7 @@ impl Rig {
 
     /// A notice on the window's own connection.
     fn window(&mut self, notice: Notice) {
-        let conn = self.view.window.id();
+        let conn = self.view.conns.window.id();
         self.view.notice(conn, notice);
     }
 
@@ -266,7 +266,7 @@ impl Rig {
         let view = &mut self.view;
         let id = PaneId(view.panes.next);
         view.panes.next += 1;
-        let conn = view.conns.open(ConnKind::Pane, None, &mut view.shared.out).unwrap();
+        let conn = view.conns.open_pane(None, &mut view.shared.out).unwrap();
         let heard = conn.id();
         view.panes.all.insert(id, Pane::new(conn, false));
         let first = panes::Node::Pane(view.panes.focus);

@@ -47,7 +47,7 @@ mod tests;
 mod topbar;
 mod touch;
 
-use conn::{Conn, Conns};
+use conn::Conns;
 pub use conn::{ConnId, ConnKind, Connector, Daemon};
 use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
@@ -168,8 +168,6 @@ impl Shared {
 pub struct View {
     shared: Shared,
     conns: Conns,
-    /// The window's own connection: the list, and what is done to sessions not shown.
-    window: Conn,
     panes: PaneSet,
     /// The keys size and place the panes (`resize-panes`), on the focused pane's line.
     resizing: bool,
@@ -226,8 +224,6 @@ pub struct View {
     exe: (std::path::PathBuf, String),
     /// The window was told to close (`Effect::Close`).
     exit: bool,
-    /// The daemon went and no connection is open: until when they are tried again.
-    reconnecting: Option<Instant>,
     shown: Shown,
     /// Being composed in the input method, shown at the cursor.
     pub(crate) preedit: String,
@@ -266,9 +262,8 @@ impl View {
             selected: None,
             config,
         };
-        let mut conns = Conns::new(connector);
-        let window = conns.open(ConnKind::Window, None, &mut shared.out)?;
-        let conn = conns.open(ConnKind::Pane, None, &mut shared.out)?;
+        let mut conns = Conns::new(connector, &mut shared.out)?;
+        let conn = conns.open_pane(None, &mut shared.out)?;
         let focus = PaneId(0);
         let pane = Pane::new(conn, !shared.config.wrap);
         let mode = shared.config.layout;
@@ -276,7 +271,6 @@ impl View {
             config_stamp: color_themes::stamp(&shared.config.color_theme),
             shared,
             conns,
-            window,
             panes: PaneSet::new(focus, pane, mode),
             resizing: false,
             settle: None,
@@ -305,7 +299,6 @@ impl View {
             taking: false,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
-            reconnecting: None,
             shown: Shown::default(),
             preedit: String::new(),
             ime_cursor: None,
@@ -401,7 +394,7 @@ impl View {
     /// Windows' layouts, closed together, for the daemon to keep until a window takes them back.
     fn keep_layouts(&mut self, batch: Vec<proto::Layout>) {
         if !batch.is_empty() {
-            self.window.send(&Request::KeepLayouts(batch));
+            self.conns.window.send(&Request::KeepLayouts(batch));
         }
     }
 
@@ -534,7 +527,7 @@ impl View {
         let overlaid = self.page.is_some();
         if let Some(start) = self.start.take() {
             let size = self.grid_of(self.panes.focus);
-            self.window.send(&Request::Subscribe);
+            self.conns.window.send(&Request::Subscribe);
             let cwd = self.cwd();
             let request = match start {
                 Start::Chosen => unreachable!("chosen when the window opens"),
@@ -547,7 +540,7 @@ impl View {
                 // Answered after the sessions, which the layouts are shown with.
                 Start::Recent => {
                     self.taking = true;
-                    self.window.send(&Request::TakeLayouts);
+                    self.conns.window.send(&Request::TakeLayouts);
                     None
                 }
                 Start::New(name) => Some(Request::New { name, size, cwd }),

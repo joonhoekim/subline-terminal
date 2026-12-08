@@ -20,11 +20,11 @@ fn a_connection_that_ends_takes_the_window_to_the_daemon_again_and_the_pane_back
     rig.view.focus(true);
     rig.view.set_env(vec![b"HOME=/h".to_vec()]);
     rig.requests();
-    let (window, pane) = (rig.view.window.id(), rig.view.pane().conn.id());
+    let (window, pane) = (rig.view.conns.window.id(), rig.view.pane().conn.id());
     rig.view.conn_ended(pane);
     assert!(!rig.view.exited());
     let listened: Vec<ConnId> = rig.view.effects().into_iter().filter_map(|e| if let Effect::Listen(id, _) = e { Some(id) } else { None }).collect();
-    assert_eq!(listened, [rig.view.window.id(), rig.view.pane().conn.id()], "both connections anew");
+    assert_eq!(listened, [rig.view.conns.window.id(), rig.view.pane().conn.id()], "both connections anew");
     assert!(!listened.contains(&window) && !listened.contains(&pane), "under new ids");
     assert_eq!(rig.requests_on(2), [Request::Subscribe], "the window's own first");
     let again = rig.requests_on(3);
@@ -68,30 +68,30 @@ fn daemon_gone(more: usize) -> Rig {
     rig.requests();
     rig.view.effects();
     rig.takes.set(Some(rig.daemon.borrow().len() + more));
-    rig.view.conn_ended(rig.view.window.id());
+    rig.view.conn_ended(rig.view.conns.window.id());
     rig
 }
 
 #[test]
 fn a_daemon_still_starting_is_tried_again_at_each_tick_and_the_window_says_so() {
     let mut rig = daemon_gone(0);
-    assert!(!rig.view.exited() && rig.view.reconnecting.is_some(), "it waits, the window's thread free");
+    assert!(!rig.view.exited() && rig.view.conns.reconnecting.is_some(), "it waits, the window's thread free");
     assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().reconnecting));
     assert_eq!(listened(&mut rig), 0);
     rig.view.tick();
-    assert!(rig.view.reconnecting.is_some() && !rig.view.exited(), "still none");
+    assert!(rig.view.conns.reconnecting.is_some() && !rig.view.exited(), "still none");
 
     // The window's connection alone is not enough: nothing is kept of a try that failed.
     let held = rig.daemon.borrow().len();
     rig.takes.set(Some(held + 1));
     rig.view.tick();
-    assert!(rig.view.reconnecting.is_some());
+    assert!(rig.view.conns.reconnecting.is_some());
     assert_eq!(listened(&mut rig), 0, "nothing for the window to read");
-    assert!(!rig.view.window.is(rig.view.window.id()), "the window's connection stays closed");
+    assert!(!rig.view.conns.window.is(rig.view.conns.window.id()), "the window's connection stays closed");
 
     rig.takes.set(None);
     rig.view.tick();
-    assert!(rig.view.reconnecting.is_none() && rig.view.told.is_none(), "connected, and the line is cleared");
+    assert!(rig.view.conns.reconnecting.is_none() && rig.view.told.is_none(), "connected, and the line is cleared");
     assert_eq!(listened(&mut rig), 2, "the window's and the pane's");
     let count = rig.daemon.borrow().len();
     assert_eq!(rig.requests_on(count - 2), [Request::Subscribe]);
@@ -105,9 +105,9 @@ fn a_daemon_that_does_not_come_back_in_time_closes_the_window() {
     let mut rig = daemon_gone(0);
     rig.view.tick();
     assert!(!rig.view.exited());
-    rig.view.reconnecting = Some(Instant::now());
+    rig.view.conns.reconnecting = Some(Instant::now());
     rig.view.tick();
-    assert!(rig.view.exited() && rig.view.reconnecting.is_none(), "given up at the limit");
+    assert!(rig.view.exited() && rig.view.conns.reconnecting.is_none(), "given up at the limit");
     assert_eq!(rig.view.effects().iter().filter(|e| matches!(e, Effect::Close)).count(), 1);
     rig.view.tick();
     assert!(rig.view.effects().iter().all(|e| !matches!(e, Effect::Close | Effect::Listen(..))), "and left alone");
