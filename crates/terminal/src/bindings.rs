@@ -158,7 +158,7 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     (
         Local::SettingsPreview,
         "settings-preview",
-        "In the settings' colour themes: the window following the choice, or not (P does the same while nothing is searched)",
+        "In the settings' color themes: the window following the choice, or not (P does the same while nothing is searched)",
         &["Ctrl+P"],
     ),
     (
@@ -247,7 +247,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
     (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
     (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
-    (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it", &["Ctrl+Shift+P"]),
+    (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a color theme by typing, and does it", &["Ctrl+Shift+P"]),
     (
         Action::History,
         "history",
@@ -370,7 +370,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (
         Action::Palette,
         "palette",
-        "Finds what the terminal does, a session, a setting or a colour theme by typing, and does it",
+        "Finds what the terminal does, a session, a setting or a color theme by typing, and does it",
         &["Ctrl+Shift+P", "Cmd+Shift+P"],
     ),
     (

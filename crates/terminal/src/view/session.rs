@@ -390,9 +390,12 @@ impl View {
         self.changed();
     }
 
-    /// The settings file changed: what it says now, at once.
+    /// The settings file changed, or the colour theme of one's own it names: what they say now,
+    /// at once.
     pub(super) fn reload(&mut self) {
-        let stamp = proto::stamp(&config::path());
+        // Taken before the files are read, with the theme they named last: a theme newly named
+        // is read once more at the next look.
+        let stamp = schemes::stamp(&self.shared.config.color_theme);
         if stamp == self.config_stamp {
             return;
         }

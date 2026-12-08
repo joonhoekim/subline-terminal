@@ -534,6 +534,8 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
   macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
 - 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, monokai, material. 설정 파일 옆 `colors/NAME.toml`로 더한다.
+- 색 고치기: 설정 탭에서 색(`colors.foreground`…`colors.palette.15`)을 고치면 `[colors]`에 쓰지 않고 내 테마에 쓴다. 실어 둔 테마를 쓰고 있었으면 그 테마를 통째로 옮긴 `colors/NAME-custom.toml`을 만들어 `colors.theme`을 그것으로 바꾸고, 이미 내 테마면 그 파일을 고친다. Delete는 그 색을 바탕이 된 테마(파일의 `base`)의 색으로 되돌린다. 다른 테마로 바꾸면 고친 색이 따라오지 않는다. 손으로 `[colors]`에 적은 색(`background = "#000000"`, `palette = […]`)은 지금처럼 테마 위에 덮이고, 설정 탭에서 색을 고칠 때 내 테마로 옮겨진다. 내 테마 파일을 손으로 고쳐도 열린 창이 곧 따른다.
+- 설정 탭의 목록과 테마·글꼴 목록은 휠(트랙패드 두 손가락, 손가락 끌기)로 넘기고, 오른쪽 변의 스크롤바가 어디쯤인지 보인다. 고른 줄은 그대로 있고, 키를 누르면 고른 줄이 다시 보인다.
 
 ### 파일과 환경 변수
 

@@ -498,8 +498,12 @@ impl Picker {
         self.help_top = 0;
     }
 
-    /// The help page turned `lines` down (less than 0: up), kept within what it has.
+    /// The page turned `lines` down (less than 0: up): the settings' list, or the help page,
+    /// kept within what it has.
     pub fn scroll(&mut self, lines: f64) {
+        if let Some(page) = self.settings.as_mut().filter(|_| self.tab == Tab::Settings) {
+            return page.scroll(lines);
+        }
         if self.tab != Tab::Help {
             return;
         }
@@ -1128,14 +1132,7 @@ impl Picker {
         }
         // More sessions than there is room for: where the ones shown are among them all, down
         // the list's edge.
-        if items.len() > room {
-            let track = bottom - top;
-            let thumb = (track * room / items.len()).max(1);
-            let at = top + (track - thumb) * first / (items.len() - room);
-            for row in at..at + thumb {
-                c.put(row, end..cols, "▐", Color::Foreground, Color::Background, 0);
-            }
-        }
+        tui::scrollbar(&mut c, end, (top, bottom), (first, room, items.len()));
         c
     }
 
@@ -1655,6 +1652,12 @@ mod tests {
         let end = p.screen(80, 12).text();
         p.scroll(-1.0);
         assert_ne!(p.screen(80, 12).text(), end, "held at the end, a row back from it");
+        p.show(Tab::Settings);
+        let settings = p.screen(80, 12).text();
+        p.scroll(3.0);
+        assert_ne!(p.screen(80, 12).text(), settings, "the settings' list turns too");
+        p.show(Tab::Help);
+        key(&mut p, Keysym::End, None, false, false);
         key(&mut p, Keysym::Home, None, false, false);
         assert_eq!(p.screen(80, 12).text()[3], first);
         assert_eq!(key(&mut p, Keysym::Escape, None, false, false), Some(Choice::Close));

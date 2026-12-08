@@ -6,8 +6,11 @@
 //! Delete puts the default back, ^X turns a key off (keys of the page's own, in `[keys]` too);
 //! typing searches. A value refused stays as
 //! typed with why beside it.
+//!
+//! A colour is the colour theme's: changed, it is written into a theme of one's own
+//! (`colors/NAME.toml`, made from the carried one in use), not into `[colors]`.
 
-use std::path::PathBuf;
+use std::{cell::Cell, path::PathBuf};
 
 use subline_terminal_proto::{Color, flags};
 use toml_edit::{DocumentMut, Item, Value};
@@ -17,7 +20,8 @@ use crate::{
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
-    tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, more_marks, width, wrap},
+    schemes::{self, Scheme},
+    tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, more_marks, scrollbar, width, wrap},
 };
 
 /// One line of the page: a setting (`colors.palette` as its 16 colours), or an action's keys.
@@ -83,7 +87,7 @@ fn entries() -> Vec<Entry> {
             for (i, name) in NAMED.iter().enumerate() {
                 out.push(Entry {
                     key: format!("colors.palette.{i}"),
-                    about: format!("Named colour {i}, {name}"),
+                    about: format!("Named color {i}, {name}"),
                     kind: Kind::Color,
                     default: format!("{:?}", config::hex_text(defaults[i])),
                     unit: "",
@@ -101,6 +105,50 @@ fn entries() -> Vec<Entry> {
     let order = ["start", "programs", "text", "colors", "window", "prompt", "language", "keys"];
     out.sort_by_key(|e| order.iter().position(|g| *g == e.group));
     out
+}
+
+/// A colour of the colour theme's, by its key in `[colors]`.
+fn theme_color(key: &str) -> bool {
+    key.starts_with("colors.") && key != "colors.theme"
+}
+
+/// What a settings file has in `[colors]` over the theme: the page moves them into the theme.
+const OVER: [&str; 5] = ["colors.foreground", "colors.background", "colors.cursor", "colors.selection", "colors.palette"];
+
+/// The colour theme in use, as the page shows and changes its colours.
+struct Theme {
+    name: String,
+    /// With the colours the file has in `[colors]` over it.
+    scheme: Scheme,
+    /// The carried theme it is or was made from: what a colour goes back to.
+    base: Option<Scheme>,
+}
+
+impl Theme {
+    fn of(doc: &DocumentMut) -> Result<Self, String> {
+        let colors = doc.get("colors");
+        let name = colors.and_then(|c| c.get("theme")).and_then(Item::as_str).unwrap_or(schemes::DEFAULT).to_owned();
+        let mut scheme = schemes::load(&name)?;
+        let base = if schemes::carried(&name) { Some(scheme.clone()) } else { scheme.base.as_deref().and_then(|b| schemes::load(b).ok()) };
+        let mut over = |key: String, value: Option<&str>| {
+            if let Some(v) = value.filter(|v| config::hex(v).is_some()) {
+                scheme.set(&key, v.trim().to_owned());
+            }
+        };
+        for key in OVER {
+            let item = colors.and_then(|c| c.get(key.trim_start_matches("colors.")));
+            match item.and_then(Item::as_array) {
+                Some(list) => list.iter().enumerate().for_each(|(i, v)| over(format!("{key}.{i}"), v.as_str())),
+                None => over(key.to_owned(), item.and_then(Item::as_str)),
+            }
+        }
+        Ok(Self { name, scheme, base })
+    }
+
+    /// What the colour at `key` goes back to.
+    fn default(&self, key: &str) -> Option<String> {
+        self.base.as_ref()?.value(key)
+    }
 }
 
 /// The page is this many cells wide or more: the chosen entry is told about beside the list.
@@ -164,6 +212,33 @@ pub struct Settings {
     pub redrawn: Option<subline_terminal_proto::Redrawn>,
     /// The page's own keys.
     pub keymap: bindings::Keymap,
+    /// The colour theme the file names, or why there is none.
+    theme: Result<Theme, String>,
+    turned: Turned,
+    /// What the wheel turned short of a whole line.
+    wheel: f64,
+}
+
+/// How far a list is turned: its first line (or card) shown and the furthest that can be, as
+/// last drawn, and whether it keeps the chosen one in sight (the wheel turns it away, a key
+/// brings it back).
+struct Turned {
+    first: Cell<usize>,
+    most: Cell<usize>,
+    follows: bool,
+}
+
+impl Default for Turned {
+    fn default() -> Self {
+        Self { first: Cell::new(0), most: Cell::new(0), follows: true }
+    }
+}
+
+impl Turned {
+    fn by(&mut self, lines: f64) {
+        self.follows = false;
+        self.first.set((self.first.get() as f64 + lines).clamp(0.0, self.most.get() as f64) as usize);
+    }
 }
 
 struct Gallery {
@@ -176,6 +251,7 @@ struct Gallery {
     preview: bool,
     /// The fonts' list has every family, not those of one width alone.
     all: bool,
+    turned: Turned,
 }
 
 impl Gallery {
@@ -200,6 +276,15 @@ impl Gallery {
     fn chosen(&self) -> Option<String> {
         let found = self.found();
         found.get(self.selected.min(found.len().saturating_sub(1))).cloned()
+    }
+
+    /// About how many rows a card takes: what a turn of the wheel is measured in.
+    fn card_rows(&self) -> f64 {
+        match self.what {
+            Kind::Font => 2.0,
+            Kind::Choice(_) => 3.0,
+            _ => 4.0,
+        }
     }
 }
 
@@ -276,8 +361,18 @@ impl Settings {
     pub fn load() -> Self {
         let path = config::path();
         let doc = std::fs::read_to_string(&path).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
+        Self::of(path, doc)
+    }
+
+    #[cfg(test)]
+    fn at(path: PathBuf, text: &str) -> Self {
+        Self::of(path, text.parse().unwrap())
+    }
+
+    fn of(path: PathBuf, doc: DocumentMut) -> Self {
         Self {
             path,
+            theme: Theme::of(&doc),
             doc,
             entries: entries(),
             query: String::new(),
@@ -288,23 +383,8 @@ impl Settings {
             gallery: None,
             redrawn: None,
             keymap: bindings::Keymap::default(),
-        }
-    }
-
-    #[cfg(test)]
-    fn at(path: PathBuf, text: &str) -> Self {
-        Self {
-            path,
-            doc: text.parse().unwrap(),
-            entries: entries(),
-            query: String::new(),
-            selected: 0,
-            editing: None,
-            recording: false,
-            line_error: None,
-            gallery: None,
-            redrawn: None,
-            keymap: bindings::Keymap::default(),
+            turned: Turned::default(),
+            wheel: 0.0,
         }
     }
 
@@ -342,8 +422,15 @@ impl Settings {
         Some(item.clone())
     }
 
-    /// The value as shown: the file's, else the default (dim).
+    /// The value as shown: the file's, else the default (dim); a colour is the theme's, dim
+    /// while it is the one the theme was made with.
     fn shown(&self, e: &Entry) -> (String, bool) {
+        if theme_color(&e.key) {
+            let Ok(theme) = &self.theme else { return (t().automatic.into(), false) };
+            let value = theme.scheme.value(&e.key).unwrap_or_default();
+            let own = theme.default(&e.key).is_none_or(|d| !d.eq_ignore_ascii_case(&value));
+            return (value, own);
+        }
         let text = |v: &Value| match v {
             Value::String(s) => s.value().clone(),
             Value::Array(a) => {
@@ -357,12 +444,6 @@ impl Settings {
         };
         match self.item(&e.key).as_ref().and_then(Item::as_value) {
             Some(v) => (text(v), true),
-            // A colour left out is the colour theme's.
-            None if e.key.starts_with("colors.") && e.key != "colors.theme" => {
-                let theme = self.item("colors.theme").and_then(|i| i.as_str().map(str::to_owned)).unwrap_or_else(|| crate::schemes::DEFAULT.into());
-                let v = crate::schemes::load(&theme).ok().and_then(|s| s.value(&e.key));
-                (v.unwrap_or_else(|| t().automatic.into()), false)
-            }
             None => {
                 let v: Option<Value> = e.default.parse().ok();
                 (v.as_ref().map_or_else(|| t().automatic.to_owned(), text), false)
@@ -371,14 +452,27 @@ impl Settings {
     }
 
     /// The file with `key` set to `value` (none: taken out), checked and written; refused, the
-    /// file stays as it was and why is said.
+    /// file stays as it was and why is said. A colour goes into the colour theme.
     fn set(&mut self, key: &str, value: Option<Value>) -> Option<Done> {
+        if theme_color(key) {
+            return self.set_color(key, value.as_ref().and_then(Value::as_str));
+        }
         let mut doc = self.doc.clone();
         put(&mut doc, key, value);
+        self.store(doc, key)?;
+        if key == "prompt.theme" {
+            self.redrawn = None;
+            return Some(Done::Prompt);
+        }
+        Some(Done::Written)
+    }
+
+    /// `doc` as the file from now on, written when what it has at `key` is taken; else why not
+    /// is said.
+    fn store(&mut self, doc: DocumentMut, key: &str) -> Option<()> {
         let text = doc.to_string();
         let (_, warnings) = config::Config::parse(&text);
-        let top = key.strip_prefix("colors.palette.").map_or(key, |_| "colors.palette");
-        if let Some(w) = warnings.iter().find(|w| w.starts_with(&format!("{top}:"))) {
+        if let Some(w) = warnings.iter().find(|w| w.starts_with(&format!("{key}:"))) {
             self.line_error = Some(w.split_once(": ").map_or(w.as_str(), |(_, why)| why).to_owned());
             return None;
         }
@@ -390,12 +484,52 @@ impl Settings {
             self.line_error = Some(err.to_string());
             return None;
         }
+        self.theme = Theme::of(&doc);
         self.doc = doc;
         self.line_error = None;
-        if key == "prompt.theme" {
-            self.redrawn = None;
-            return Some(Done::Prompt);
+        Some(())
+    }
+
+    /// The colour theme with the colour at `key` as `value` (none: as the theme it was made
+    /// from has it). A carried theme stays as it is: a theme of one's own is made from it and
+    /// taken up, unless every colour is the carried one's again. The colours the file has in
+    /// `[colors]` go into the theme with it.
+    fn set_color(&mut self, key: &str, value: Option<&str>) -> Option<Done> {
+        let theme = match &self.theme {
+            Ok(theme) => theme,
+            Err(why) => {
+                self.line_error = Some(why.clone());
+                return None;
+            }
+        };
+        let Some(value) = value.map(|v| v.trim().to_owned()).or_else(|| theme.default(key)) else {
+            self.line_error = Some(t().no_base.into());
+            return None;
+        };
+        if config::hex(&value).is_none() {
+            self.line_error = Some(format!("{value:?} is not #rrggbb"));
+            return None;
         }
+        let mut scheme = theme.scheme.clone();
+        scheme.set(key, value);
+        let mut doc = self.doc.clone();
+        for over in OVER {
+            put(&mut doc, over, None);
+        }
+        let carried = schemes::carried(&theme.name);
+        if !(carried && theme.base.as_ref().is_some_and(|base| scheme.same_colors(base))) {
+            let name = if carried { schemes::free_name(&theme.name) } else { theme.name.clone() };
+            if carried {
+                scheme.about = format!("Your own, made from {}", theme.name);
+                scheme.base = Some(theme.name.clone());
+                put(&mut doc, "colors.theme", Some(Value::from(name.as_str())));
+            }
+            if let Err(err) = schemes::write(&name, &scheme) {
+                self.line_error = Some(err.to_string());
+                return None;
+            }
+        }
+        self.store(doc, "colors.theme")?;
         Some(Done::Written)
     }
 
@@ -449,7 +583,7 @@ impl Settings {
                 let font = matches!(e.kind, Kind::Font);
                 let all = font && !names(e.kind).contains(&now) && font_names(true).contains(&now);
                 let selected = if all { font_names(true) } else { names(e.kind) }.iter().position(|n| *n == now).unwrap_or(0);
-                self.gallery = Some(Gallery { what: e.kind, query: String::new(), selected, preview: font, all });
+                self.gallery = Some(Gallery { what: e.kind, query: String::new(), selected, preview: font, all, turned: Turned::default() });
                 None
             }
             Kind::Bool | Kind::Choice(_) => self.nudge(1),
@@ -551,6 +685,7 @@ impl Settings {
 
     fn gallery_key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let g = self.gallery.as_mut()?;
+        g.turned.follows = true;
         let last = g.found().len().saturating_sub(1);
         let text = keys::search_text(event, m).unwrap_or("");
         let local = self.keymap.local(Place::Settings, event.keysym, m);
@@ -622,11 +757,28 @@ impl Settings {
         }
     }
 
+    /// The list (the cards, while they are up) turned `lines` down (less than 0: up) by the
+    /// wheel; the chosen one stays the chosen one.
+    pub fn scroll(&mut self, lines: f64) {
+        let (turned, each) = match &mut self.gallery {
+            Some(g) => {
+                let each = g.card_rows();
+                (&mut g.turned, each)
+            }
+            None => (&mut self.turned, 1.0),
+        };
+        self.wheel += lines / each;
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        turned.by(whole);
+    }
+
     pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let sym = event.keysym;
         if self.gallery.is_some() {
             return self.gallery_key(event, m);
         }
+        self.turned.follows = true;
         if self.recording {
             match sym {
                 Keysym::Escape => self.recording = false,
@@ -704,7 +856,9 @@ impl Settings {
 
     /// Typed text (an input method's commit): into the value being typed, or the search.
     pub fn typed(&mut self, text: &str) -> Option<Done> {
+        self.turned.follows = true;
         if let Some(g) = &mut self.gallery {
+            g.turned.follows = true;
             if Self::toggles_preview(g, text) {
                 return self.toggle_preview();
             }
@@ -820,8 +974,20 @@ impl Settings {
             lines.push((Some(k), ""));
         }
         let room = bottom - top;
-        let at = lines.iter().position(|(k, _)| *k == Some(selected)).unwrap_or(0);
-        let first = at.saturating_sub(room.saturating_sub(2));
+        let most = lines.len().saturating_sub(room);
+        let mut first = self.turned.first.get().min(most);
+        if self.turned.follows {
+            let at = lines.iter().position(|(k, _)| *k == Some(selected)).unwrap_or(0);
+            // The first of a group comes with its heading.
+            let from = if at > 0 && lines[at - 1].0.is_none() { at - 1 } else { at };
+            if from < first {
+                first = from;
+            } else if at >= first + room {
+                first = at + 1 - room;
+            }
+        }
+        self.turned.first.set(first);
+        self.turned.most.set(most);
         for (n, &(k, heading)) in lines.iter().enumerate().skip(first).take(room) {
             let r = top + n - first;
             let Some(k) = k else {
@@ -854,6 +1020,7 @@ impl Settings {
             c.hit(r, 1..end, H::from(Hit::Entry(k)));
         }
         more_marks(c, (top, bottom), end, first, lines.len().saturating_sub(first + room));
+        scrollbar(c, end - 1, (top, bottom), (first, room, lines.len()));
     }
 
     /// The chosen entry in `x..end`: what it does, its default and range, and buttons.
@@ -884,7 +1051,14 @@ impl Settings {
         if matches!(e.kind, Kind::Scheme) {
             r = self.draw_scheme(c, r, (x, end), e);
         }
-        c.put(r, x..end, &(t().default_is)(if e.default.is_empty() { t().automatic } else { &e.default }), DIM, Color::Background, 0);
+        if matches!(e.kind, Kind::Color) {
+            r = self.draw_color(c, r, (x, end));
+        }
+        let default = match (e.kind, &self.theme) {
+            (Kind::Color, Ok(theme)) => theme.default(&e.key).unwrap_or_default(),
+            _ => e.default.clone(),
+        };
+        c.put(r, x..end, &(t().default_is)(if default.is_empty() { t().automatic } else { &default }), DIM, Color::Background, 0);
         r += 1;
         c.put(r, x..end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
         r += 2;
@@ -985,15 +1159,41 @@ impl Settings {
             r += 1;
         }
         r += 1;
-        let over = self.entries.iter().filter(|o| o.key.starts_with("colors.") && o.key != "colors.theme" && self.item(&o.key).is_some()).count();
+        let over = self.entries.iter().filter(|o| theme_color(&o.key) && self.item(&o.key).is_some()).count();
         if over > 0 {
-            for line in wrap(&(t().over)(over, self.keymap.short_of_local(Local::SettingsDefault).as_deref()), end - x) {
+            for line in wrap(&(t().over)(over), end - x) {
                 c.put(r, x..end, &line, DIM, Color::Background, 0);
                 r += 1;
             }
             r += 1;
         }
         r
+    }
+
+    /// Where a colour changed goes (a theme of one's own, made now or there already) and the
+    /// theme drawn with its colours as they are, from row `r`; the row after.
+    fn draw_color<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize)) -> usize {
+        let theme = match &self.theme {
+            Ok(theme) => theme,
+            Err(why) => {
+                for line in wrap(why, end - x) {
+                    c.put(r, x..end, &line, RED, Color::Background, 0);
+                    r += 1;
+                }
+                return r + 1;
+            }
+        };
+        let goes = if schemes::carried(&theme.name) {
+            (t().makes_theme)(&theme.name, &schemes::free_name(&theme.name))
+        } else {
+            (t().own_theme)(&theme.name, &format!("colors/{}.toml", theme.name))
+        };
+        for line in wrap(&goes, end - x) {
+            c.put(r, x..end, &line, YELLOW, Color::Background, 0);
+            r += 1;
+        }
+        r = c.put_sgr(r + 1, x..end, &theme.scheme.sample());
+        r + 1
     }
 }
 
@@ -1031,10 +1231,21 @@ impl Settings {
         let font = matches!(g.what, Kind::Font);
         let height = |k: usize| if font { 2 } else { 2 + cards[k].1.len().max(1) };
         let room = bottom - top;
-        let mut first = selected;
-        while first > 0 && (first - 1..=selected).map(height).sum::<usize>() <= room {
-            first -= 1;
+        // A card's last row is the line between it and the next: the last one shown needs none.
+        let fits = |cards: std::ops::RangeInclusive<usize>| cards.map(height).sum::<usize>() <= room + 1;
+        let mut most = found.len().saturating_sub(1);
+        while most > 0 && fits(most - 1..=found.len() - 1) {
+            most -= 1;
         }
+        let mut first = g.turned.first.get().min(most);
+        if g.turned.follows {
+            first = first.min(selected);
+            while first < selected && !fits(first..=selected) {
+                first += 1;
+            }
+        }
+        g.turned.first.set(first);
+        g.turned.most.set(most);
         let mut r = top;
         let mut last = first;
         for (k, (name, (about, lines))) in found.iter().zip(&cards).enumerate().skip(first) {
@@ -1071,6 +1282,7 @@ impl Settings {
             r += height(k);
         }
         more_marks(c, (top, bottom), right, first, found.len().saturating_sub(last));
+        scrollbar(c, right - 1, (top, bottom), (first, last - first, found.len()));
         if found.is_empty() {
             c.put(top, 3..right, if matches!(g.what, Kind::Font) { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
         }
@@ -1085,25 +1297,15 @@ impl Settings {
     }
 }
 
-/// `key` set in `doc` (none: taken out), tables made as needed; a palette colour within its list.
+/// `key` set in `doc` (none: taken out), tables made as needed.
 fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
-    if let Some(i) = key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()) {
-        let defaults = subline_terminal_proto::Colors::default().named;
-        let colors = doc.entry("colors").or_insert(toml_edit::table()).as_table_like_mut().expect("a table");
-        let palette = colors.entry("palette").or_insert(Item::Value(Value::Array(Default::default())));
-        if let Some(list) = palette.as_array_mut() {
-            while list.len() <= i {
-                list.push(config::hex_text(defaults[list.len()]));
-            }
-            let v = value.unwrap_or_else(|| Value::from(config::hex_text(defaults[i])));
-            list.replace(i, v);
-        }
-        return;
-    }
     let parts: Vec<&str> = key.split('.').collect();
     let (last, tables) = parts.split_last().expect("a key");
     let mut table = doc.as_table_mut() as &mut dyn toml_edit::TableLike;
     for t in tables {
+        if value.is_none() && !table.contains_key(t) {
+            return;
+        }
         let entry = table.entry(t).or_insert(toml_edit::table());
         if let Some(inner) = entry.as_table_mut() {
             inner.set_implicit(false);
@@ -1194,12 +1396,8 @@ mod tests {
         typing(&mut s, "red");
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
         assert!(s.line_error.is_some() && s.line().0 == "값 › red", "refused, kept");
-        for _ in 0..3 {
-            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
-        }
-        typing(&mut s, "#102030");
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
-        assert!(std::fs::read_to_string(&path).unwrap().contains("background = \"#102030\""));
+        key(&mut s, Keysym::Escape, None, Modifiers::default());
+        assert!(!path.exists(), "nothing written");
 
         choose(&mut s, "keys.find");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
@@ -1217,16 +1415,132 @@ mod tests {
         assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Ctrl+X turns nothing off now");
         key(&mut s, Keysym::o, Some("o"), Modifiers { alt: true, ..Default::default() });
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
+    }
 
-        choose(&mut s, "colors.palette.1");
-        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+    /// The colour at `wanted` typed anew.
+    fn recolor(s: &mut Settings, wanted: &str, value: &str) -> Option<Done> {
+        choose(s, wanted);
+        key(s, Keysym::Return, Some("\r"), Modifiers::default());
         for _ in 0..7 {
-            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+            key(s, Keysym::BackSpace, None, Modifiers::default());
         }
-        typing(&mut s, "#ff0000");
-        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        typing(s, value);
+        key(s, Keysym::Return, Some("\r"), Modifiers::default())
+    }
+
+    /// No themes of one's own made from `base` by a test before.
+    fn fresh(base: &str) {
+        for name in schemes::names().iter().filter(|n| n.starts_with(&format!("{base}-custom"))) {
+            let _ = std::fs::remove_file(schemes::dir().join(format!("{name}.toml")));
+        }
+    }
+
+    #[test]
+    fn a_colour_changed_makes_a_theme_of_ones_own_and_the_next_goes_into_it() {
+        fresh("dracula");
+        let dracula = schemes::load("dracula").unwrap();
+        let (mut s, path) = page("[colors]\ntheme = \"dracula\"\nselection = \"#111111\"\n");
+        choose(&mut s, "colors.palette.5");
+        assert_eq!(s.shown(s.chosen().unwrap()), (dracula.palette[5].clone(), false), "the theme's, dim");
+        assert_eq!(recolor(&mut s, "colors.palette.5", "#ff0000"), Some(Done::Written));
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("palette = [\"#45475a\", \"#ff0000\"]"), "{text}");
+        assert!(text.contains("theme = \"dracula-custom\"") && !text.contains("selection") && !text.contains("palette"), "{text}");
+        let own = schemes::load("dracula-custom").unwrap();
+        assert_eq!(
+            (own.base.as_deref(), own.palette[5].as_str(), own.selection.as_str()),
+            (Some("dracula"), "#ff0000", "#111111"),
+            "the one in [colors] with it"
+        );
+        assert_eq!(
+            (&own.palette[..5], &own.palette[6..], &own.cursor),
+            (&dracula.palette[..5], &dracula.palette[6..], &dracula.cursor),
+            "the others the theme's"
+        );
+        assert_eq!(s.shown(s.chosen().unwrap()), ("#ff0000".to_owned(), true));
+
+        // The next goes into the same theme, and Delete gives the carried theme's back.
+        assert_eq!(recolor(&mut s, "colors.cursor", "#00ff00"), Some(Done::Written));
+        assert_eq!(schemes::load("dracula-custom").unwrap().cursor, "#00ff00");
+        assert!(!schemes::names().contains(&"dracula-custom-2".to_owned()) && std::fs::read_to_string(&path).unwrap() == text);
+        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
+        assert_eq!(schemes::load("dracula-custom").unwrap().cursor, dracula.cursor);
+        assert_eq!(s.shown(s.chosen().unwrap()), (dracula.cursor.clone(), false));
+        assert_eq!(recolor(&mut s, "colors.cursor", "red"), None);
+        assert!(s.line_error.is_some() && schemes::load("dracula-custom").unwrap().cursor == dracula.cursor, "refused");
+        let mut c = Canvas::<Hit>::new(110, 40);
+        s.draw(&mut c, 3);
+        let drawn: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(
+            drawn.contains("colors/dracula-custom.toml") && c.cells.iter().any(|c| c.c == '█' && c.fg == Color::Rgb(0xff, 0, 0)),
+            "where it goes, and the theme drawn"
+        );
+        fresh("dracula");
+    }
+
+    #[test]
+    fn a_colour_given_back_leaves_the_carried_theme_and_a_theme_made_by_hand_has_none_to_give() {
+        fresh("gruvbox-dark");
+        let (mut s, path) = page("[colors]\ntheme = \"gruvbox-dark\"\ncursor = \"#ff0000\"\n");
+        choose(&mut s, "colors.cursor");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("#ff0000".to_owned(), true));
+        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("theme = \"gruvbox-dark\"") && !text.contains("cursor"), "{text}");
+        assert!(!schemes::names().iter().any(|n| n.starts_with("gruvbox-dark-custom")), "no theme made");
+
+        let monokai = schemes::load("monokai").unwrap();
+        schemes::write("by-hand", &monokai).unwrap();
+        let (mut s, path) = page("[colors]\ntheme = \"by-hand\"\n");
+        choose(&mut s, "colors.cursor");
+        assert_eq!(s.shown(s.chosen().unwrap()), (monokai.cursor.clone(), true));
+        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), None);
+        assert_eq!(s.line_error.as_deref(), Some(t().no_base));
+        assert_eq!(recolor(&mut s, "colors.cursor", "#123456"), Some(Done::Written));
+        assert_eq!(schemes::load("by-hand").unwrap().cursor, "#123456");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"by-hand\""));
+        std::fs::remove_file(schemes::dir().join("by-hand.toml")).unwrap();
+    }
+
+    #[test]
+    fn the_wheel_turns_the_list_and_the_cards_and_a_key_brings_the_chosen_one_back() {
+        let (mut s, _) = page("");
+        let drawn = |s: &Settings| {
+            let mut c = Canvas::<Hit>::new(100, 20);
+            s.draw(&mut c, 3);
+            c.cells.chunks(c.cols).map(|r| r.iter().map(|c| c.c).collect::<String>()).collect::<Vec<_>>()
+        };
+        let thumb = |rows: &[String]| rows.iter().position(|r| r.contains('▐'));
+        let top = drawn(&s);
+        assert!(top[4].contains('▌') && thumb(&top) == Some(3), "{top:#?}");
+        s.scroll(6.0);
+        let turned = drawn(&s);
+        assert!(!turned.iter().any(|r| r.contains('▌')) && turned[2].contains("↑ +6"), "the chosen one out of sight: {turned:#?}");
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("start"), "and still the chosen one");
+        s.scroll(5000.0);
+        let end = drawn(&s);
+        assert!(thumb(&end) > thumb(&turned) && !end[18].contains('↓'), "{end:#?}");
+        s.scroll(-1.0);
+        assert_ne!(drawn(&s), end, "held at the end, a line back from it");
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        assert!(drawn(&s).iter().any(|r| r.contains('▌') && r.contains("shell")), "a key shows what it chose");
+        // Up again from further down, the list moves no more than it must.
+        for _ in 0..40 {
+            key(&mut s, Keysym::Down, None, Modifiers::default());
+        }
+        let below = drawn(&s);
+        key(&mut s, Keysym::Up, None, Modifiers::default());
+        assert_eq!(drawn(&s)[3][..30], below[3][..30], "the chosen one a line up, the list where it was");
+
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let cards = drawn(&s);
+        assert!(cards[3].contains("catppuccin-mocha") && thumb(&cards) == Some(3), "{cards:#?}");
+        s.scroll(8.0);
+        let turned = drawn(&s);
+        assert!(turned[3].contains("catppuccin-frappe") && thumb(&turned) > Some(3), "two cards on: {turned:#?}");
+        assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("catppuccin-mocha"));
+        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), None);
+        assert!(drawn(&s).iter().any(|r| r.contains('▌') && r.contains("catppuccin-macchiato")));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The terminal's colour themes (`colors.theme`): background, text, cursor, selection and the 16
-//! named colours as data (`colors/*.toml`, and `colors/NAME.toml` beside the settings file); the
-//! settings' own colours go over the theme's.
+//! named colours as data (`colors/*.toml`, and `colors/NAME.toml` beside the settings file). A
+//! colour changed on the settings' page makes a theme of one's own from the carried one, and
+//! the colours a settings file has in `[colors]` go over the theme's.
 
 use serde::Deserialize;
 
@@ -45,6 +46,9 @@ pub const DEFAULT: &str = "catppuccin-mocha";
 pub struct Scheme {
     #[serde(default)]
     pub about: String,
+    /// The carried theme one of one's own was made from: what its colours go back to.
+    #[serde(default)]
+    pub base: Option<String>,
     pub background: String,
     pub foreground: String,
     pub cursor: String,
@@ -70,16 +74,43 @@ pub fn names() -> Vec<String> {
     SCHEMES.iter().map(|(n, _)| n.to_string()).chain(own).collect()
 }
 
+/// The size and time of the settings file and of the theme `name` when it is one's own: what
+/// the window watches to see either change.
+pub fn stamp(name: &str) -> String {
+    let stamp = subline_terminal_proto::stamp;
+    format!("{} {}", stamp(&crate::config::path()), stamp(&dir().join(format!("{name}.toml"))))
+}
+
+pub fn carried(name: &str) -> bool {
+    SCHEMES.iter().any(|(n, _)| *n == name)
+}
+
+/// A name no theme has yet for one made from `base`: `base-custom`, then `base-custom-2` and on.
+pub fn free_name(base: &str) -> String {
+    let taken = names();
+    let first = format!("{base}-custom");
+    std::iter::once(first.clone()).chain((2..).map(|n| format!("{first}-{n}"))).find(|n| !taken.contains(n)).expect("names without end")
+}
+
+/// `scheme` kept as the theme `name` of one's own.
+pub fn write(name: &str, scheme: &Scheme) -> std::io::Result<()> {
+    let path = dir().join(format!("{name}.toml"));
+    std::fs::create_dir_all(dir())?;
+    let new = path.with_extension("toml.new");
+    std::fs::write(&new, scheme.text())?;
+    std::fs::rename(&new, &path)
+}
+
 pub fn load(name: &str) -> Result<Scheme, String> {
     let scheme: Scheme = if let Some((_, text)) = SCHEMES.iter().find(|(n, _)| *n == name) {
         toml::from_str(text).map_err(|e| e.to_string())?
     } else {
         if name.contains('/') || name.is_empty() {
-            return Err(format!("no colour theme {name:?}"));
+            return Err(format!("no color theme {name:?}"));
         }
         let path = dir().join(format!("{name}.toml"));
         let text = std::fs::read_to_string(&path).map_err(|_| {
-            format!("no colour theme {name:?} (carried: {}; or {})", SCHEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display())
+            format!("no color theme {name:?} (carried: {}; or {})", SCHEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display())
         })?;
         toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
     };
@@ -90,7 +121,7 @@ impl Scheme {
     pub fn palette_of(&self) -> Result<Palette, String> {
         let hex = |s: &str| crate::config::hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"));
         if self.palette.len() != 16 {
-            return Err(format!("{} named colours, 16 wanted", self.palette.len()));
+            return Err(format!("{} named colors, 16 wanted", self.palette.len()));
         }
         let mut p = Palette::default();
         (p.foreground, p.background, p.cursor, p.selection) = (hex(&self.foreground)?, hex(&self.background)?, hex(&self.cursor)?, hex(&self.selection)?);
@@ -109,6 +140,41 @@ impl Scheme {
             "colors.selection" => self.selection.clone(),
             _ => self.palette.get(key.strip_prefix("colors.palette.")?.parse::<usize>().ok()?)?.clone(),
         })
+    }
+
+    /// The colour of `[colors]`' setting `key` as `value`; false when it is not one of a theme's.
+    pub fn set(&mut self, key: &str, value: String) -> bool {
+        let place = match key {
+            "colors.background" => Some(&mut self.background),
+            "colors.foreground" => Some(&mut self.foreground),
+            "colors.cursor" => Some(&mut self.cursor),
+            "colors.selection" => Some(&mut self.selection),
+            _ => key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.palette.get_mut(i)),
+        };
+        place.map(|p| *p = value).is_some()
+    }
+
+    /// Whether every colour is the one `other` has.
+    pub fn same_colors(&self, other: &Scheme) -> bool {
+        matches!((self.palette_of(), other.palette_of()), (Ok(a), Ok(b)) if a.colors() == b.colors())
+    }
+
+    /// As a theme's file is written.
+    pub fn text(&self) -> String {
+        let quoted = |s: &str| toml::Value::from(s).to_string();
+        let mut out = format!("about = {}\n", quoted(&self.about));
+        if let Some(base) = &self.base {
+            out.push_str(&format!("base = {}\n", quoted(base)));
+        }
+        for (key, value) in [("background", &self.background), ("foreground", &self.foreground), ("cursor", &self.cursor), ("selection", &self.selection)] {
+            out.push_str(&format!("{key} = {}\n", quoted(value)));
+        }
+        out.push_str("palette = [\n");
+        for c in &self.palette {
+            out.push_str(&format!("    {},\n", quoted(c)));
+        }
+        out.push_str("]\n");
+        out
     }
 
     /// How it looks, as text with SGR escapes, two lines: words in its colours on its
@@ -166,7 +232,7 @@ pub fn scene() -> Vec<String> {
         format!("   {C}|{O}     {R}\x1b[1m^ not found{O}"),
         prompt("git log --oneline -3"),
         format!("{Y}a1b2c3d{O} ({C}\x1b[1mHEAD{O} -> {G}\x1b[1mmain{O}) Draw the scene"),
-        format!("{Y}9f8e7d6{O} Colour themes"),
+        format!("{Y}9f8e7d6{O} Color themes"),
         format!("{Y}5a4b3c2{O} {D}# a comment, dim{O}"),
         prompt(""),
     ]
@@ -187,6 +253,24 @@ mod tests {
         let default = Palette::default();
         assert_eq!((mocha.background, mocha.foreground), (default.background, default.foreground), "the default is the protocol's");
         assert!(load("nope").is_err() && load("../x").is_err());
+    }
+
+    #[test]
+    fn a_theme_of_ones_own_is_written_as_the_carried_are_and_read_back() {
+        let mut nord = load("nord").unwrap();
+        assert!(nord.set("colors.cursor", "#ff0000".into()) && nord.set("colors.palette.15", "#010203".into()));
+        assert!(!nord.set("colors.theme", "x".into()) && !nord.set("colors.palette.16", "#000000".into()));
+        assert!(!nord.same_colors(&load("nord").unwrap()));
+        nord.base = Some("nord".into());
+        let name = free_name("nord");
+        assert_eq!(name, "nord-custom");
+        write(&name, &nord).unwrap();
+        let back = load(&name).unwrap();
+        assert!(back.same_colors(&nord) && back.base.as_deref() == Some("nord") && back.about == nord.about);
+        assert_eq!((back.value("colors.cursor").unwrap(), back.value("colors.palette.15").unwrap()), ("#ff0000".to_owned(), "#010203".to_owned()));
+        assert!(names().contains(&name) && !carried(&name) && carried("nord"));
+        assert_eq!(free_name("nord"), "nord-custom-2", "the next one made does not take its place");
+        std::fs::remove_file(dir().join(format!("{name}.toml"))).unwrap();
     }
 
     #[test]

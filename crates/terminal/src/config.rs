@@ -99,13 +99,13 @@ pub const KNOBS: &[Knob] = &[
         Kind::Scheme,
         "\"catppuccin-mocha\"",
         "",
-        "The colours as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn); the colours below go over it",
+        "The colors as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn). A color changed on the page makes a theme of your own from it; colors written in [colors] go over it",
     ),
     knob("colors.foreground", Kind::Color, "\"#cdd6f4\"", "", "Text"),
     knob("colors.background", Kind::Color, "\"#1e1e2e\"", "", "Behind the text"),
     knob("colors.cursor", Kind::Color, "\"#f5e0dc\"", "", "The cursor"),
     knob("colors.selection", Kind::Color, "\"#b4befe\"", "", "Behind selected text"),
-    knob("colors.palette", Kind::Colors, "", "", "The 16 named colours, black to bright white; those left out keep theirs"),
+    knob("colors.palette", Kind::Colors, "", "", "The 16 named colors, black to bright white; those left out keep theirs"),
     knob(
         "window.decorations",
         Kind::Choice(&["none", "client"]),
@@ -188,7 +188,7 @@ pub const KNOBS: &[Knob] = &[
         Kind::Choice(HINT_COLORS),
         "\"yellow\"",
         "",
-        "The colour of hints' labels and boxes: one of the colour theme's named colours, so it follows the theme",
+        "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
         "paste.confirm",
@@ -544,7 +544,7 @@ impl Config {
             }
             (Kind::Colors, Value::Array(list)) => {
                 if list.len() > 16 {
-                    return Err(format!("{} colours, 16 at most", list.len()));
+                    return Err(format!("{} colors, 16 at most", list.len()));
                 }
                 for (i, v) in list.iter().enumerate() {
                     let rgb = v.as_str().and_then(hex).ok_or_else(|| format!("{v} is not #rrggbb"))?;
@@ -568,7 +568,7 @@ fn kind_text(kind: Kind) -> String {
         Kind::Keys => "a key combination or a list of them".into(),
         Kind::Bool => "true, false".into(),
         Kind::Theme => "a theme's name: those carried, one in themes/NAME.toml beside this file, or shell".into(),
-        Kind::Scheme => "a colour theme's name: those carried, or one in colors/NAME.toml beside this file".into(),
+        Kind::Scheme => "a color theme's name: those carried, or one in colors/NAME.toml beside this file".into(),
     }
 }
 
@@ -606,7 +606,7 @@ mod tests {
         assert_eq!(c.palette.foreground, hex("#d8dee9").unwrap(), "nord's text");
         assert_eq!(c.palette.opacity, 0.5);
         let (_, warnings) = Config::parse("[colors]\ntheme = \"nope\"\n");
-        assert!(warnings[0].starts_with("colors.theme: no colour theme"), "{warnings:?}");
+        assert!(warnings[0].starts_with("colors.theme: no color theme"), "{warnings:?}");
     }
 
     #[test]

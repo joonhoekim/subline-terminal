@@ -303,7 +303,7 @@ pub struct View {
     state_file: PathBuf,
     /// Logical pixels: the one the font keys change.
     font_size: f32,
-    /// The settings file's size and time, to see it change.
+    /// The size and time of the settings file and its colour theme's, to see them change.
     config_stamp: String,
     /// What the window's title was set to.
     window_title: String,
@@ -400,7 +400,7 @@ impl View {
         let pane = Pane::new(link, !shared.config.wrap);
         let mode = shared.config.layout;
         Ok(Self {
-            config_stamp: proto::stamp(&config::path()),
+            config_stamp: schemes::stamp(&shared.config.color_theme),
             shared,
             links,
             window,

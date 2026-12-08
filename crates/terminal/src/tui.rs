@@ -111,6 +111,21 @@ pub fn more_marks<H: Copy>(c: &mut Canvas<H>, (top, bottom): (usize, usize), end
     }
 }
 
+/// Where the `room` shown from `first` on are among `all` of a list, down column `col` from row
+/// `top` to `bottom`; nothing when all are shown.
+pub fn scrollbar<H: Copy>(c: &mut Canvas<H>, col: usize, (top, bottom): (usize, usize), (first, room, all): (usize, usize, usize)) {
+    if room == 0 || all <= room || bottom <= top || col >= c.cols {
+        return;
+    }
+    let track = bottom - top;
+    let thumb = (track * room / all).max(1);
+    let at = top + (track - thumb) * first.min(all - room) / (all - room);
+    for row in (at..at + thumb).filter(|row| *row < c.rows) {
+        let cell = &mut c.cells[row * c.cols + col];
+        (cell.c, cell.fg, cell.flags) = ('▐', Color::Foreground, 0);
+    }
+}
+
 /// What is typed into a search line as [`fuzzy`] takes it: trimmed, in small letters.
 pub fn query(typed: &str) -> Vec<char> {
     typed.trim().chars().flat_map(char::to_lowercase).collect()
