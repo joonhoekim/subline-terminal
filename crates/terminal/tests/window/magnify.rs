@@ -1,11 +1,11 @@
-//! Zooming by a pinch of fingers or of the touchpad, and moving about the zoomed page.
+//! Magnifying by a pinch of fingers or of the touchpad, and moving about the magnified page.
 
 use std::time::Duration;
 
 use super::helpers::*;
 use super::rig::{Rig, Win};
 #[test]
-fn pinching_zooms_and_a_double_tap_comes_back() {
+fn pinching_magnifies_and_a_double_tap_comes_back() {
     let Some((mut rig, win)) = shell("pinch") else { return };
     rig.type_text("ls -la /\n");
     let s = win.until("the listing", Win::at_prompt);
@@ -13,8 +13,8 @@ fn pinching_zooms_and_a_double_tap_comes_back() {
     let a: Vec<(f64, f64)> = (0..=15).map(|i| (x - 50.0 - 10.0 * i as f64, y)).collect();
     let b: Vec<(f64, f64)> = (0..=15).map(|i| (x + 50.0 + 10.0 * i as f64, y)).collect();
     rig.touch(&[&a, &b], 16, false);
-    let zooming = win.until("zoomed while pinching", |s| f(&s["zoom"]) > 2.0);
-    assert_eq!(zooming["sharp"], false);
+    let pinching = win.until("magnified while pinching", |s| f(&s["zoom"]) > 2.0);
+    assert_eq!(pinching["sharp"], false);
     let shot = rig.dir.join("pinch.png");
     rig.screenshot(&shot);
     assert!(colours(&shot) > 2, "the pinched frame is drawn");
@@ -26,7 +26,7 @@ fn pinching_zooms_and_a_double_tap_comes_back() {
 }
 
 #[test]
-fn a_touchpad_pinch_only_zooms_and_two_fingers_move_the_zoomed_page() {
+fn a_touchpad_pinch_only_magnifies_and_two_fingers_move_the_magnified_page() {
     let Some((rig, win)) = shell("pad-pinch") else { return };
     rig.type_text("ls -la /\n");
     let s = win.until("the listing", Win::at_prompt);
@@ -36,7 +36,7 @@ fn a_touchpad_pinch_only_zooms_and_two_fingers_move_the_zoomed_page() {
     pinch(serde_json::json!({ "pinch-begin": { "fingers": 2 } }));
     pinch(update(0.0, 0.0, 1.5));
     pinch(update(0.0, 0.0, 2.5));
-    let zoomed = win.until("zoomed while pinching", |s| f(&s["zoom"]) > 2.0);
+    let zoomed = win.until("magnified while pinching", |s| f(&s["zoom"]) > 2.0);
     assert_eq!(zoomed["sharp"], false);
     pinch(update(-40.0, -30.0, 2.5));
     pinch(serde_json::json!({ "pinch-end": { "cancelled": false } }));
@@ -54,7 +54,7 @@ fn a_touchpad_pinch_only_zooms_and_two_fingers_move_the_zoomed_page() {
 }
 
 /// Zoomed about twice by a pinch at the window's middle; the state once sharp.
-fn zoomed(rig: &mut Rig, win: &Win) -> serde_json::Value {
+fn magnified(rig: &mut Rig, win: &Win) -> serde_json::Value {
     let s = win.state().unwrap();
     let (x, y) = middle(&s);
     let a: Vec<(f64, f64)> = (0..=10).map(|i| (x - 50.0 - 5.0 * i as f64, y)).collect();
@@ -64,11 +64,11 @@ fn zoomed(rig: &mut Rig, win: &Win) -> serde_json::Value {
 }
 
 #[test]
-fn a_zoomed_page_thrown_slides_on_and_springs_back_from_its_edge() {
+fn a_magnified_page_thrown_slides_on_and_springs_back_from_its_edge() {
     let Some((mut rig, win)) = shell("glide") else { return };
     rig.type_text("ls -la /\n");
     win.until("the listing", Win::at_prompt);
-    let s = zoomed(&mut rig, &win);
+    let s = magnified(&mut rig, &win);
     let (x, y) = middle(&s);
     let scale = f(&s["scale"]);
     let start = f(&s["pan"][0]);
@@ -91,12 +91,12 @@ fn a_zoomed_page_thrown_slides_on_and_springs_back_from_its_edge() {
 }
 
 #[test]
-fn a_zoomed_page_moved_past_its_top_scrolls_the_history() {
+fn a_magnified_page_moved_past_its_top_scrolls_the_history() {
     let Some((mut rig, win)) = shell("zhist") else { return };
     rig.type_text("seq 1 300\n");
     win.until("the numbers", |s| Win::has_line(s, "300") && Win::at_prompt(s));
     rig.locate(&win);
-    let s = zoomed(&mut rig, &win);
+    let s = magnified(&mut rig, &win);
     let zoom = f(&s["zoom"]);
     let (x, y) = middle(&s);
     // Down a long way, slowly, in the part in sight (the window may be lifted above the
@@ -111,7 +111,7 @@ fn a_zoomed_page_moved_past_its_top_scrolls_the_history() {
     let bottom = f(&s["size"][1]) - 20.0;
     let up = win.until("back in the history", |s| s["offset"].as_u64() > Some(5) && !s["scrolling"].as_bool().unwrap());
     assert_eq!(f(&up["pan"][1]), 0.0, "the page at its top");
-    assert_eq!(f(&up["zoom"]), zoom, "still zoomed");
+    assert_eq!(f(&up["zoom"]), zoom, "still magnified");
     // Up again: the page to its bottom, then the history down to the live screen.
     for _ in 0..10 {
         if win.state().unwrap()["offset"] == 0 {

@@ -78,7 +78,7 @@ pub(crate) enum Kind {
         set: fn(&mut Config, String),
     },
     /// A colour theme's name; the palette becomes the theme's.
-    Scheme {
+    ColorTheme {
         get: fn(&Config) -> &str,
         set: fn(&mut Config, String),
     },
@@ -104,7 +104,7 @@ impl Knob {
         match self.kind {
             Kind::Number { get, .. } => Some(number(get(config))),
             Kind::Bool { get, .. } => Some(Value::from(get(config))),
-            Kind::Text { get, .. } | Kind::Theme { get, .. } | Kind::Scheme { get, .. } => text(get(config)),
+            Kind::Text { get, .. } | Kind::Theme { get, .. } | Kind::ColorTheme { get, .. } => text(get(config)),
             Kind::Font { get, .. } => get(config).and_then(text),
             Kind::Choice { get, .. } => Some(Value::from(get(config))),
             Kind::Color { get, .. } => Some(Value::from(rgb_text(get(config)))),
@@ -204,7 +204,7 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
     knob(
         "colors.theme",
-        Kind::Scheme { get: |c| &c.color_theme, set: |c, name| c.color_theme = name },
+        Kind::ColorTheme { get: |c| &c.color_theme, set: |c, name| c.color_theme = name },
         "",
         "The colors as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn). A color changed on the page makes a theme of your own from it; colors written in [colors] go over it",
     ),
@@ -598,7 +598,7 @@ impl Config {
                 }
                 set(self, s.clone());
             }
-            (Kind::Scheme { set, .. }, Value::String(s)) => {
+            (Kind::ColorTheme { set, .. }, Value::String(s)) => {
                 let opacity = self.palette.opacity;
                 self.palette = crate::color_themes::load(s)?.palette_of()?;
                 self.palette.opacity = opacity;
@@ -621,7 +621,7 @@ fn kind_text(kind: Kind) -> String {
         Kind::Keys => "a key combination or a list of them".into(),
         Kind::Bool { .. } => "true, false".into(),
         Kind::Theme { .. } => "a theme's name: those carried, one in themes/NAME.toml beside this file, or shell".into(),
-        Kind::Scheme { .. } => "a color theme's name: those carried, or one in colors/NAME.toml beside this file".into(),
+        Kind::ColorTheme { .. } => "a color theme's name: those carried, or one in colors/NAME.toml beside this file".into(),
     }
 }
 
@@ -651,7 +651,7 @@ pub(crate) fn other_values(knob: &Knob) -> Vec<Value> {
         Kind::Color { .. } => vec![Value::from("#123456")],
         Kind::Colors => vec![Value::Array((0..16).map(|i| Value::from(format!("#0000{i:02x}"))).collect())],
         Kind::Theme { .. } => named(crate::prompt::THEMES),
-        Kind::Scheme { .. } => named(crate::color_themes::SCHEMES),
+        Kind::ColorTheme { .. } => named(crate::color_themes::COLOR_THEMES),
         Kind::Keys => Vec::new(),
     };
     let default = knob.value(&Config::default());
@@ -782,7 +782,7 @@ mod tests {
                 assert!(warnings.is_empty(), "{} = {value}: {warnings:?}", knob.key);
                 assert_eq!(knob.value(&c), Some(value.clone()), "{}", knob.key);
                 // A colour theme is its colours too.
-                let theme = matches!(knob.kind, Kind::Scheme { .. });
+                let theme = matches!(knob.kind, Kind::ColorTheme { .. });
                 for other in KNOBS.iter().filter(|other| other.key != knob.key && !(theme && other.key.starts_with("colors."))) {
                     assert_eq!(other.value(&c), other.value(&defaults), "{} with {} = {value}", other.key, knob.key);
                 }
@@ -805,7 +805,7 @@ mod tests {
                     (Value::Array(vec![Value::from("#000000"), Value::from(3)]), "3 is not #rrggbb".into()),
                 ],
                 Kind::Theme { .. } => vec![(Value::from("no-such"), "no theme \"no-such\" (carried: ".into())],
-                Kind::Scheme { .. } => vec![(Value::from("no-such"), "no color theme \"no-such\" (carried: ".into())],
+                Kind::ColorTheme { .. } => vec![(Value::from("no-such"), "no color theme \"no-such\" (carried: ".into())],
                 Kind::Bool { .. } | Kind::Text { .. } | Kind::Font { .. } | Kind::Keys => Vec::new(),
             };
             let other = match knob.kind {

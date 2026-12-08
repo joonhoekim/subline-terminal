@@ -44,8 +44,8 @@ impl View {
                 if !self.sidebar.focused {
                     self.sidebar.list.choose_current();
                 }
-                if let Some(picker) = &mut self.page {
-                    picker.set_sessions(sessions);
+                if let Some(page) = &mut self.page {
+                    page.set_sessions(sessions);
                 }
                 self.sessions_known();
                 self.changed();
@@ -54,8 +54,8 @@ impl View {
             Notice::Error(err) => self.refused(err, self.panes.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::Redrawn(done) => {
-                if let Some(picker) = &mut self.page {
-                    picker.redrawn(done);
+                if let Some(page) = &mut self.page {
+                    page.redrawn(done);
                     self.changed();
                 }
             }
@@ -133,8 +133,8 @@ impl View {
         if self.page.is_none() && self.sidebar.focused {
             self.sidebar.list.error(err);
             self.changed();
-        } else if let Some(picker) = &mut self.page {
-            picker.error(err);
+        } else if let Some(page) = &mut self.page {
+            page.error(err);
             self.changed();
         } else {
             self.failed(err);
@@ -237,7 +237,7 @@ impl View {
             }
             picker::Choice::Copy(text) => self.shared.set_clipboard(text),
             picker::Choice::Preview(name) => self.preview(name.and_then(|n| color_themes::load(&n).ok())),
-            picker::Choice::Colors(scheme) => self.preview(scheme),
+            picker::Choice::Colors(color_theme) => self.preview(color_theme),
             picker::Choice::Font(Some(name)) => {
                 self.font_previewed = true;
                 self.set_family(Some(name.as_str()).filter(|n| !n.is_empty()));
@@ -295,7 +295,7 @@ impl View {
             self.shared.out.push(Effect::Become(self.exe.0.clone(), args));
             return;
         }
-        if let Some(client) = self.conns.successor(&self.exe.0) {
+        if let Some(client) = self.conns.client_of_running_daemon(&self.exe.0) {
             let args = self.reopen_args();
             self.shared.out.push(Effect::Become(client, args));
             return;
@@ -384,9 +384,9 @@ impl View {
         }
     }
 
-    /// The window in `scheme`'s colours for now, or (none) in its own again.
-    fn preview(&mut self, scheme: Option<color_themes::Scheme>) {
-        let previewed = scheme.and_then(|s| s.palette_of().ok());
+    /// The window in `color_theme`'s colours for now, or (none) in its own again.
+    fn preview(&mut self, color_theme: Option<color_themes::ColorTheme>) {
+        let previewed = color_theme.and_then(|s| s.palette_of().ok());
         self.shared.palette = previewed.unwrap_or_else(|| self.shared.config.palette.clone());
         self.shared.palette.opacity = self.shared.config.palette.opacity;
     }

@@ -60,7 +60,7 @@ pub(crate) enum Choice {
     /// The window in this colour theme for now, or in its own again.
     Preview(Option<String>),
     /// The window in these colours for now (a colour being changed), or in its own again.
-    Colors(Option<crate::color_themes::Scheme>),
+    Colors(Option<crate::color_themes::ColorTheme>),
     /// The text in this family for now (empty: the system's), or (none) in the settings' again.
     Font(Option<String>),
     /// The settings over the window.

@@ -45,7 +45,7 @@ fn main() {
     #[cfg(unix)]
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(unix)]
-    let resumed = match args.as_slice() {
+    let taken_over = match args.as_slice() {
         [flag, state, listener] if flag == "--resume" => match (state.parse::<RawFd>(), listener.parse::<RawFd>()) {
             (Ok(state), Ok(listener)) => {
                 let saved = hot_restart::read_state(state).inspect_err(|err| hot_restart::abandon(err, listener)).ok();
@@ -57,9 +57,9 @@ fn main() {
         _ => None,
     };
     #[cfg(windows)]
-    let resumed = None::<(Option<std::convert::Infallible>, Listener)>;
-    let (saved, listener) = match resumed {
-        Some(resumed) => resumed,
+    let taken_over = None::<(Option<std::convert::Infallible>, Listener)>;
+    let (saved, listener) = match taken_over {
+        Some(taken_over) => taken_over,
         None => match listen() {
             Ok(Some(l)) => (None, l),
             Ok(None) => return,
@@ -80,7 +80,7 @@ fn main() {
     let daemon = Arc::new(Mutex::new(daemon));
     #[cfg(unix)]
     if let Some(saved) = saved {
-        locked(&daemon).resume(saved);
+        locked(&daemon).take_over(saved);
     }
     #[cfg(windows)]
     let _ = saved;

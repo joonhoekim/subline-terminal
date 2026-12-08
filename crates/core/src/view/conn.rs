@@ -38,7 +38,7 @@ pub trait Connector {
 
     /// When the daemon went for another build's: that build's client, to take the window's
     /// place, when it is not `own`.
-    fn successor(&self, own: &Path) -> Option<PathBuf>;
+    fn client_of_running_daemon(&self, own: &Path) -> Option<PathBuf>;
 }
 
 /// The daemon of a window on the desktop: the window's connection starts it when none answers
@@ -53,7 +53,7 @@ impl Connector for Daemon {
         }
     }
 
-    fn successor(&self, own: &Path) -> Option<PathBuf> {
+    fn client_of_running_daemon(&self, own: &Path) -> Option<PathBuf> {
         proto::client::client_of_running_daemon(own, std::env::var_os("PATH").as_deref())
     }
 }
@@ -119,8 +119,8 @@ impl Conns {
         }
     }
 
-    pub(super) fn successor(&self, own: &Path) -> Option<PathBuf> {
-        self.opener.connector.successor(own)
+    pub(super) fn client_of_running_daemon(&self, own: &Path) -> Option<PathBuf> {
+        self.opener.connector.client_of_running_daemon(own)
     }
 }
 

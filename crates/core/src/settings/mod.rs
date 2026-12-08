@@ -29,7 +29,7 @@ use self::{
 };
 use crate::{
     bindings::{self, Local, Place, combo_text},
-    color_themes::Scheme,
+    color_themes::ColorTheme,
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
@@ -202,7 +202,7 @@ pub(crate) enum Done {
     Preview(Option<String>),
     /// The window in these colours for now (a colour being changed, as it is typed), or (none)
     /// in its own again.
-    Colors(Option<Scheme>),
+    Colors(Option<ColorTheme>),
     /// The window's text in this family for now (empty: the one it has when the settings name
     /// none), or (none) in its own again.
     Font(Option<String>),
@@ -398,7 +398,7 @@ impl Settings {
                 let i = choices.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 Value::from(choices[(i + by).rem_euclid(choices.len() as i32) as usize])
             }
-            Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => {
+            Kind::Theme { .. } | Kind::ColorTheme { .. } | Kind::Font { .. } => {
                 let list = Listed::of(kind)?;
                 let names = list.names();
                 let i = names.iter().position(|c| *c == now).unwrap_or(0) as i32;
@@ -670,7 +670,7 @@ impl Settings {
         }
         if let Some(g) = &self.gallery {
             let label = match g.what {
-                Listed::Colors => t().scheme_search,
+                Listed::Colors => t().color_theme_search,
                 Listed::Prompts => t().theme_search,
                 Listed::Fonts => t().font_search,
                 Listed::Choice(_) => t().search,

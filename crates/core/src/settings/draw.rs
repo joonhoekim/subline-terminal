@@ -308,7 +308,7 @@ impl Settings {
         let range = match e.kind {
             Kind::Number { min, max, .. } => format!("{min}~{max} {}", e.unit),
             Kind::Choice { names: choices, .. } => choices.join(" · "),
-            Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => Listed::of(e.kind).map(|list| list.names().join(" · ")).unwrap_or_default(),
+            Kind::Theme { .. } | Kind::ColorTheme { .. } | Kind::Font { .. } => Listed::of(e.kind).map(|list| list.names().join(" · ")).unwrap_or_default(),
             Kind::Bool { .. } => t().on_off.into(),
             Kind::Color { .. } | Kind::Colors => "#rrggbb".into(),
             Kind::Keys => t().keys_range.into(),
@@ -317,8 +317,8 @@ impl Settings {
         if matches!(e.kind, Kind::Theme { .. }) {
             r = self.draw_theme(c, r, (x, end), bottom, e);
         }
-        if matches!(e.kind, Kind::Scheme { .. }) {
-            r = self.draw_scheme(c, r, (x, end), e);
+        if matches!(e.kind, Kind::ColorTheme { .. }) {
+            r = self.draw_color_theme(c, r, (x, end), e);
         }
         if matches!(e.kind, Kind::Color { .. } | Kind::Colors) {
             r = self.draw_color(c, r, (x, end));
@@ -391,7 +391,7 @@ impl Settings {
 
     /// The colour theme chosen, drawn, and how many colours go over it, from row `r`; the row
     /// after.
-    fn draw_scheme<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize), e: &Entry) -> usize {
+    fn draw_color_theme<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize), e: &Entry) -> usize {
         let now = self.shown(e).0;
         let (about, lines) = Listed::Colors.card(&now);
         for line in wrap(&format!("{now}: {about}"), end - x) {
@@ -437,7 +437,7 @@ impl Settings {
             c.put(r, x..end, &line, YELLOW, Color::Background, 0);
             r += 1;
         }
-        r = c.put_sgr(r + 1, x..end, &theme.scheme.sample());
+        r = c.put_sgr(r + 1, x..end, &theme.color_theme.sample());
         r + 1
     }
 

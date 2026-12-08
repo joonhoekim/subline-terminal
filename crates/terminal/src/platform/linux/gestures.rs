@@ -1,4 +1,4 @@
-//! A touchpad's pinch (zwp_pointer_gestures_v1): it zooms about where it began; moving is two
+//! A touchpad's pinch (zwp_pointer_gestures_v1): it magnifies the view about where it began; moving is two
 //! fingers scrolling. Three fingers or more are the compositor's.
 
 use smithay_client_toolkit::dispatch2::Dispatch2;

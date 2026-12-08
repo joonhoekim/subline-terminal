@@ -20,7 +20,7 @@ choice! {
 pub enum Start {
     /// As the settings' `start` says.
     Chosen,
-    /// The session picker when there are sessions, else a new one.
+    /// The session used last that no window shows, else a new one.
     Pick,
     /// The newest layouts kept as windows closed, taken back from the daemon: one in this
     /// window, each other in a window of its own. With none kept, as `Pick`.

@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::palette::Palette;
 
-pub(crate) const SCHEMES: &[(&str, &str)] = &[
+pub(crate) const COLOR_THEMES: &[(&str, &str)] = &[
     ("catppuccin-mocha", include_str!("../colors/catppuccin-mocha.toml")),
     ("catppuccin-macchiato", include_str!("../colors/catppuccin-macchiato.toml")),
     ("catppuccin-frappe", include_str!("../colors/catppuccin-frappe.toml")),
@@ -43,7 +43,7 @@ pub(crate) const DEFAULT: &str = "catppuccin-mocha";
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Scheme {
+pub(crate) struct ColorTheme {
     #[serde(default)]
     pub(crate) about: String,
     /// The carried theme one of one's own was made from: what its colours go back to.
@@ -68,10 +68,10 @@ pub(crate) fn names() -> Vec<String> {
         .flatten()
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.strip_suffix(".toml").map(str::to_owned))
-        .filter(|n| !SCHEMES.iter().any(|(s, _)| s == n))
+        .filter(|n| !COLOR_THEMES.iter().any(|(s, _)| s == n))
         .collect();
     own.sort();
-    SCHEMES.iter().map(|(n, _)| n.to_string()).chain(own).collect()
+    COLOR_THEMES.iter().map(|(n, _)| n.to_string()).chain(own).collect()
 }
 
 /// The size and time of the settings file and of the theme `name` when it is one's own: what
@@ -82,7 +82,7 @@ pub(crate) fn stamp(name: &str) -> String {
 }
 
 pub(crate) fn carried(name: &str) -> bool {
-    SCHEMES.iter().any(|(n, _)| *n == name)
+    COLOR_THEMES.iter().any(|(n, _)| *n == name)
 }
 
 /// A name no theme has yet for one made from `base`: `base-custom`, then `base-custom-2` and on.
@@ -114,17 +114,17 @@ pub(crate) fn remove(name: &str) -> Result<(), String> {
     std::fs::remove_file(dir().join(format!("{name}.toml"))).map_err(|e| e.to_string())
 }
 
-/// `scheme` kept as the theme `name` of one's own.
-pub(crate) fn write(name: &str, scheme: &Scheme) -> std::io::Result<()> {
+/// `color_theme` kept as the theme `name` of one's own.
+pub(crate) fn write(name: &str, color_theme: &ColorTheme) -> std::io::Result<()> {
     let path = dir().join(format!("{name}.toml"));
     std::fs::create_dir_all(dir())?;
     let new = path.with_extension("toml.new");
-    std::fs::write(&new, scheme.text())?;
+    std::fs::write(&new, color_theme.text())?;
     std::fs::rename(&new, &path)
 }
 
-pub(crate) fn load(name: &str) -> Result<Scheme, String> {
-    let scheme: Scheme = if let Some((_, text)) = SCHEMES.iter().find(|(n, _)| *n == name) {
+pub(crate) fn load(name: &str) -> Result<ColorTheme, String> {
+    let color_theme: ColorTheme = if let Some((_, text)) = COLOR_THEMES.iter().find(|(n, _)| *n == name) {
         toml::from_str(text).map_err(|e| e.to_string())?
     } else {
         if name.contains('/') || name.is_empty() {
@@ -132,14 +132,14 @@ pub(crate) fn load(name: &str) -> Result<Scheme, String> {
         }
         let path = dir().join(format!("{name}.toml"));
         let text = std::fs::read_to_string(&path).map_err(|_| {
-            format!("no color theme {name:?} (carried: {}; or {})", SCHEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display())
+            format!("no color theme {name:?} (carried: {}; or {})", COLOR_THEMES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "), path.display())
         })?;
         toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
     };
-    scheme.palette_of().map(|_| scheme)
+    color_theme.palette_of().map(|_| color_theme)
 }
 
-impl Scheme {
+impl ColorTheme {
     pub(crate) fn palette_of(&self) -> Result<Palette, String> {
         let hex = |s: &str| crate::config::hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"));
         if self.palette.len() != 16 {
@@ -187,7 +187,7 @@ impl Scheme {
     }
 
     /// Whether every colour is the one `other` has.
-    pub(crate) fn same_colors(&self, other: &Scheme) -> bool {
+    pub(crate) fn same_colors(&self, other: &ColorTheme) -> bool {
         matches!((self.palette_of(), other.palette_of()), (Ok(a), Ok(b)) if a.colors() == b.colors())
     }
 
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn every_carried_theme_reads_and_has_its_sixteen() {
-        for (name, _) in SCHEMES {
+        for (name, _) in COLOR_THEMES {
             let s = load(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(!s.about.is_empty(), "{name}");
             assert_eq!(s.sample().lines().count(), 2);
@@ -312,7 +312,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_str().unwrap().strip_suffix(".toml").unwrap().to_owned())
             .collect();
         files.sort();
-        let mut carried: Vec<String> = SCHEMES.iter().map(|(n, _)| n.to_string()).collect();
+        let mut carried: Vec<String> = COLOR_THEMES.iter().map(|(n, _)| n.to_string()).collect();
         carried.sort();
         assert_eq!(files, carried);
     }

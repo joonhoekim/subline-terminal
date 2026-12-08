@@ -38,7 +38,7 @@ fn the_window_follows_the_settings_file_as_it_changes() {
 
 #[test]
 fn a_colour_theme_from_its_list_colours_the_window_at_once() {
-    let Some((rig, win)) = shell("scheme") else { return };
+    let Some((rig, win)) = shell("color-theme") else { return };
     rig.type_text("printf '\\e[31mred\\e[0m \\e[34mblue\\e[0m\\n'\n");
     win.until("the colours", |s| Win::has_line(s, "red blue"));
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
@@ -50,21 +50,21 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
     rig.type_text("p");
     rig.chord(&[key::DOWN]);
     win.until("previewed", |s| s["background"] == "24273a");
-    rig.shot("scheme-preview");
+    rig.shot("color-theme-preview");
     rig.chord(&[key::ESC]);
     win.until("its own again", |s| s["background"] == "1e1e2e");
     assert!(!std::fs::read_to_string(rig.dir.join("cfg/subline-terminal/config.toml")).unwrap().contains("latte"));
     rig.chord(&[key::ENTER]);
     win.until("the colour themes again", |s| picker_rows(s).iter().any(|r| r.contains("색 테마 찾기")));
     rig.type_text("latte");
-    rig.shot("scheme-gallery");
+    rig.shot("color-theme-gallery");
     rig.chord(&[key::ENTER]);
     win.until("light at once", |s| s["background"] == "eff1f5");
-    rig.shot("scheme-light-settings");
+    rig.shot("color-theme-light-settings");
     rig.chord(&[key::ESC]);
     rig.chord(&[key::ESC]);
     win.until("back", |s| s["picker"].is_null());
-    rig.shot("scheme-light");
+    rig.shot("color-theme-light");
 }
 
 #[test]

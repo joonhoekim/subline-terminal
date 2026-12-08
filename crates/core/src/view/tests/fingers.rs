@@ -34,7 +34,7 @@ fn a_hold_after_the_finger_moved_or_went_selects_nothing() {
 }
 
 #[test]
-fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
+fn a_trackpad_magnifies_and_its_two_fingers_move_the_magnified_page_about() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello world"; 2], Modes::default());
     rig.view.magnify_begin((200.0, 100.0));

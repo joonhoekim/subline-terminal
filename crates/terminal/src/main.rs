@@ -18,7 +18,7 @@ usage: subline-terminal [COMMAND]
 
 Windows
   (no command)                                a window on what the settings open
-  pick                                        a window on the session list
+  pick                                        a window on the session used last that none shows
   new [NAME]                                  a window on a new session
   attach NAME                                 a window on a session there is
   run [--name NAME] [--] PROGRAM [ARGS...]    a window on a session that runs PROGRAM

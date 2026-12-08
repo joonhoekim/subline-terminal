@@ -196,8 +196,8 @@ impl View {
             Some(action @ (Action::OpenConfig | Action::Help)) => self.turn_page(action),
             // The sessions: the settings go and the list beside the session has the keys.
             Some(Action::Sessions) => {
-                if let Some(picker) = &mut self.page {
-                    picker.show(picker::Tab::Sessions);
+                if let Some(page) = &mut self.page {
+                    page.show(picker::Tab::Sessions);
                 }
             }
             Some(
@@ -225,8 +225,8 @@ impl View {
     /// The page `action` asks for (the settings or the help) in the place of the one that is up.
     fn turn_page(&mut self, action: bindings::Action) {
         let tab = if action == bindings::Action::Help { picker::Tab::Help } else { picker::Tab::Settings };
-        if let Some(picker) = self.page.as_mut().filter(|p| p.tab != tab) {
-            picker.show(tab);
+        if let Some(page) = self.page.as_mut().filter(|p| p.tab != tab) {
+            page.show(tab);
         }
     }
 
@@ -291,8 +291,8 @@ impl View {
             pane.selection = None;
             pane.follow_cursor = pane.unwrap;
         }
-        if let Some(picker) = &mut self.page {
-            if let Some(choice) = picker.typed(&String::from_utf8_lossy(&bytes)) {
+        if let Some(page) = &mut self.page {
+            if let Some(choice) = page.typed(&String::from_utf8_lossy(&bytes)) {
                 self.choose(choice);
             }
             self.preview_kept();

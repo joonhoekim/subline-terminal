@@ -64,7 +64,7 @@ impl Connector for Pairs {
         Ok(ours)
     }
 
-    fn successor(&self, _: &std::path::Path) -> Option<std::path::PathBuf> {
+    fn client_of_running_daemon(&self, _: &std::path::Path) -> Option<std::path::PathBuf> {
         None
     }
 }

@@ -127,12 +127,12 @@ impl View {
         if let Some((row, col)) = self.side_cell(at) {
             return self.sidebar.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows).map(Target::Side);
         }
-        let picker = self.page.as_ref()?;
+        let page = self.page.as_ref()?;
         let l = self.cell_grid();
         let row = (at.1 * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64;
         let col = ((at.0 * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).max(0.0);
         let grid = self.full_grid();
-        (row >= 0.0).then(|| picker.hit_at(row as usize, col as usize, grid.cols, grid.rows)).flatten().map(Target::Picker)
+        (row >= 0.0).then(|| page.hit_at(row as usize, col as usize, grid.cols, grid.rows)).flatten().map(Target::Picker)
     }
 
     /// What the pointer is over and what a press holds: drawn again when they change, the
@@ -402,7 +402,7 @@ impl View {
         self.shared.open_at(&link.target, link.place);
     }
 
-    /// A click or a tap at a surface point: on the picker, a choice.
+    /// A click or a tap at a surface point: on the page, a choice.
     pub(super) fn tap(&mut self, (x, y): (f64, f64)) {
         if let Some(id) = self.badge_at((x, y)) {
             self.focus_pane(id);
@@ -423,11 +423,11 @@ impl View {
         let row = ((y * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64).floor();
         let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
         let (grid, shift) = (self.full_grid(), self.modifiers.shift);
-        let Some(picker) = &mut self.page else { return };
+        let Some(page) = &mut self.page else { return };
         if row < 0.0 {
             return;
         }
-        if let Some(choice) = picker.tap(row as usize, col, grid.cols, grid.rows, shift) {
+        if let Some(choice) = page.tap(row as usize, col, grid.cols, grid.rows, shift) {
             self.choose(choice);
         }
         self.page_left();

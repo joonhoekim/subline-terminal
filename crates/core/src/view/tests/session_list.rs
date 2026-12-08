@@ -254,7 +254,7 @@ fn a_first_press_on_the_session_while_the_list_has_the_keys_only_takes_them_back
 }
 
 #[test]
-fn beside_the_list_long_lines_and_the_zoomed_page_keep_to_the_pane() {
+fn beside_the_list_long_lines_and_the_magnified_page_keep_to_the_pane() {
     let mut rig = beside_sidebar(&[]);
     let place = rig.view.place();
     let (left, width, body) = (place.text.x as f64, place.text.w as f64, place.body.x as f64);
@@ -271,7 +271,7 @@ fn beside_the_list_long_lines_and_the_zoomed_page_keep_to_the_pane() {
     let cw = rig.view.shared.fonts.cell_width as f64;
     assert_eq!(rig.view.max_hscroll(), 300.0 * cw - width, "the last cells can be reached");
     rig.view.pane_mut().magnified = 2.0;
-    assert_eq!(rig.view.pan_range()[0], bw as f64 - body, "the zoomed page moves over the pane only");
+    assert_eq!(rig.view.pan_range()[0], bw as f64 - body, "the magnified page moves over the pane only");
     rig.view.pane_mut().pan = (-10_000.0, 0.0);
     rig.view.clamp_pan();
     assert_eq!(rig.view.pane().pan.0 as f64, -(bw as f64 - body));

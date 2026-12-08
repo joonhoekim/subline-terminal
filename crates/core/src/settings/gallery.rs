@@ -32,7 +32,7 @@ impl Listed {
         match kind {
             Kind::Font { .. } => Some(Self::Fonts),
             Kind::Theme { .. } => Some(Self::Prompts),
-            Kind::Scheme { .. } => Some(Self::Colors),
+            Kind::ColorTheme { .. } => Some(Self::Colors),
             Kind::Choice { names, .. } if names.len() > 3 => Some(Self::Choice(names)),
             _ => None,
         }

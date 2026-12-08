@@ -10,7 +10,7 @@ use super::{
     gallery::{Listed, Naming},
 };
 use crate::{
-    color_themes::{self, Scheme},
+    color_themes::{self, ColorTheme},
     config::{self, Kind},
     keys::Keysym,
     lang::t,
@@ -28,20 +28,20 @@ const OVER: [&str; 5] = ["colors.foreground", "colors.background", "colors.curso
 pub(super) struct Theme {
     pub(super) name: String,
     /// With the colours the file has in `[colors]` over it.
-    pub(super) scheme: Scheme,
+    pub(super) color_theme: ColorTheme,
     /// The carried theme it is or was made from: what a colour goes back to.
-    pub(super) base: Option<Scheme>,
+    pub(super) base: Option<ColorTheme>,
 }
 
 impl Theme {
     pub(super) fn of(doc: &DocumentMut) -> Result<Self, String> {
         let colors = doc.get("colors");
         let name = colors.and_then(|c| c.get("theme")).and_then(Item::as_str).unwrap_or(color_themes::DEFAULT).to_owned();
-        let mut scheme = color_themes::load(&name)?;
-        let base = if color_themes::carried(&name) { Some(scheme.clone()) } else { scheme.base.as_deref().and_then(|b| color_themes::load(b).ok()) };
+        let mut color_theme = color_themes::load(&name)?;
+        let base = if color_themes::carried(&name) { Some(color_theme.clone()) } else { color_theme.base.as_deref().and_then(|b| color_themes::load(b).ok()) };
         let mut over = |key: String, value: Option<&str>| {
             if let Some(v) = value.filter(|v| config::hex(v).is_some()) {
-                scheme.set(&key, v.trim().to_owned());
+                color_theme.set(&key, v.trim().to_owned());
             }
         };
         for key in OVER {
@@ -51,7 +51,7 @@ impl Theme {
                 None => over(key.to_owned(), item.and_then(Item::as_str)),
             }
         }
-        Ok(Self { name, scheme, base })
+        Ok(Self { name, color_theme, base })
     }
 
     /// What the colour at `key` goes back to.
@@ -65,7 +65,7 @@ impl Settings {
     /// was made with.
     pub(super) fn color(&self, key: &str) -> (String, bool) {
         let Ok(theme) = &self.theme else { return (t().automatic.into(), false) };
-        let value = theme.scheme.value(key).unwrap_or_default();
+        let value = theme.color_theme.value(key).unwrap_or_default();
         let own = theme.default(key).is_none_or(|d| !d.eq_ignore_ascii_case(&value));
         (value, own)
     }
@@ -90,19 +90,19 @@ impl Settings {
             self.line_error = Some(format!("{value:?} is not #rrggbb"));
             return None;
         }
-        let mut scheme = theme.scheme.clone();
-        scheme.set(key, value);
+        let mut color_theme = theme.color_theme.clone();
+        color_theme.set(key, value);
         let mut doc = self.doc.clone();
         for over in OVER {
             put(&mut doc, over, None);
         }
         let carried = color_themes::carried(&theme.name);
-        if !(carried && theme.base.as_ref().is_some_and(|base| scheme.same_colors(base))) {
+        if !(carried && theme.base.as_ref().is_some_and(|base| color_theme.same_colors(base))) {
             let name = if carried { color_themes::free_name(&theme.name) } else { theme.name.clone() };
             if carried {
                 put(&mut doc, "colors.theme", Some(Value::from(name.as_str())));
             }
-            if let Err(err) = color_themes::write(&name, &scheme.made_from(&theme.name)) {
+            if let Err(err) = color_themes::write(&name, &color_theme.made_from(&theme.name)) {
                 self.line_error = Some(err.to_string());
                 return None;
             }
@@ -211,9 +211,9 @@ impl Settings {
             return Some(Done::Colors(None));
         }
         let value = self.editing.as_deref().filter(|v| config::hex(v).is_some())?;
-        let mut scheme = self.theme.as_ref().ok()?.scheme.clone();
-        scheme.set(&self.target(self.chosen()?), value.trim().to_owned());
-        Some(Done::Colors(Some(scheme)))
+        let mut color_theme = self.theme.as_ref().ok()?.color_theme.clone();
+        color_theme.set(&self.target(self.chosen()?), value.trim().to_owned());
+        Some(Done::Colors(Some(color_theme)))
     }
 
     /// The colour being typed turned by the keys: ↑↓ its lightness, ←→ its hue, the page keys
@@ -293,7 +293,7 @@ mod tests {
         fresh("one-dark");
         let (mut s, path) = page("[colors]\ntheme = \"one-dark\"\n");
         let cursor = |done: Option<Done>| match done {
-            Some(Done::Colors(Some(scheme))) => scheme.cursor,
+            Some(Done::Colors(Some(color_theme))) => color_theme.cursor,
             other => panic!("{other:?}"),
         };
         choose(&mut s, "colors.cursor");

@@ -120,7 +120,7 @@ impl Daemon {
     }
 
     /// The sessions an older self left.
-    pub(crate) fn resume(&mut self, saved: hot_restart::Saved) {
+    pub(crate) fn take_over(&mut self, saved: hot_restart::Saved) {
         self.next = saved.next;
         self.layouts = KeptLayouts::from_saved(saved.layouts);
         self.waiting = beside::Waiting::after(Ticket(saved.tickets));
