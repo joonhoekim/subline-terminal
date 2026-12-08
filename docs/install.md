@@ -13,7 +13,7 @@ tools/install.sh
 - Rust는 `Cargo.toml`의 `rust-version` 이상이 필요하다(edition 2024).
 - Linux는 Wayland 전용이다(X11 창은 없다). macOS는 13 이상, Windows는 10 1809 이상이다.
 - 업데이트는 `git pull` 뒤 `tools/install.sh`를 다시 돌리는 것이다. Linux와 macOS에서는 돌고 있는 데몬이 세션을 유지한 채 새 버전이 된다(핫 리스타트, [세션](design/sessions.md)). Windows는 [아래](#windows)와 같다.
-- 처음 공개한 프로토콜보다 앞선 빌드의 데몬은 핫 리스타트하지 못한다. `tools/install.sh`는 프로그램을 설치하고, `subline-terminal`은 그 데몬에 붙지 않고 데몬의 pid(Windows에서는 작업 관리자에서 끝낼 프로그램 이름)와 끝내는 방법을 알린다. 그 데몬을 끝내면 세션도 끝나고, 그 뒤에 띄우는 `subline-terminal`이 새 데몬을 띄운다.
+- 설치는 무엇이든 바꾸기 전에 돌고 있는 데몬이 무엇인지 묻고, 세션을 넘기지 못하는 데몬이면 아무것도 바꾸지 않고 끝난다([돌고 있는 데몬](#돌고-있는-데몬)).
 - 데몬은 터미널이 처음 필요할 때 스스로 뜬다. 따로 띄우거나 서비스로 등록하지 않는다.
 
 | | 설치하는 것 | 자리 |
@@ -22,6 +22,24 @@ tools/install.sh
 | [Linux](#linux) | `tools/install.sh` | `~/.local/bin`, 데스크톱 항목과 아이콘은 `~/.local/share` |
 | [macOS](#macos) | `tools/install.sh` | `~/Applications/subline-terminal.app`, 명령은 `~/.local/bin`에 링크 |
 | [Windows](#windows) | `tools/install.sh`(Git Bash) | `%LOCALAPPDATA%\Programs\subline-terminal` |
+
+## 돌고 있는 데몬
+
+`tools/install.sh`와 패키지에 든 설치 스크립트(`install-app.sh`, `install.ps1`)는 돌고 있는 데몬을 똑같이 다룬다.
+
+- 무엇이든 바꾸기 전에, 설치할 `subline-terminal`로 돌고 있는 데몬이 무엇인지 묻는다(`subline-terminal upgrade --check`, [사용 안내](guide.md#창과-세션)). 묻는 것은 명령이 쓰는 소켓의 데몬이고, 물어도 그 데몬은 바뀌지 않는다.
+- 프로그램을 바꾼 뒤에 설치한 `subline-terminal`로 그 데몬을 새 버전으로 바꾼다.
+
+| 돌고 있는 데몬 | 설치가 하는 일 | 종료 코드 |
+| --- | --- | --- |
+| 없다 | 설치한다. 데몬을 띄우지 않는다 | 0 |
+| 세션을 넘길 수 있다 | 설치하고 데몬을 핫 리스타트한다. 세션과 창은 이어진다([세션](design/sessions.md)). Windows는 [아래](#windows)와 같다 | 0 |
+| 세션을 넘기지 못한다(처음 공개한 프로토콜보다 앞선 빌드) | 아무것도 바꾸지 않고, `nothing was installed`로 시작하는 글로 그 데몬과 `--end-sessions`를 준 명령을 알린다. 그 데몬과 거기에 붙은 창은 그대로 돈다 | 3 |
+| 세션을 넘기지 못하는데 `--end-sessions`(`install.ps1`은 `-EndSessions`)를 주었다 | 설치하고, 그 데몬을 끝낸 뒤 새 버전의 데몬을 띄운다. 그 데몬의 세션은 함께 끝난다 | 0 |
+| 무엇인지 묻지 못했다 | 아무것도 바꾸지 않는다 | 1 |
+
+- 설치는 했지만 돌고 있는 데몬이 새 버전이 되지 못하면 `installed, but`으로 시작하는 행에 이유를 쓰고 4로 끝난다. 프로토콜이 더 새 데몬이 돌고 있을 때가 그렇다. 프로그램은 설치되어 있고, 데몬은 돌던 그대로다.
+- `tools/install.sh`는 `--end-sessions`가 아닌 인자를 받으면 쓰는 법을 찍고 2로 끝난다.
 
 ## 빌드만 하기
 
@@ -116,7 +134,7 @@ tools/install.sh
 
 - `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`(`PREFIX`가 `~/.local`을 대신한다). `~/.local/bin`이 `PATH`에 있어야 한다.
 - `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop`과 아이콘(`$XDG_DATA_HOME/icons/hicolor/scalable/apps`). `XDG_DATA_HOME`이 없으면 `~/.local/share`다.
-- 데몬의 소켓이 있으면 `subline-terminal upgrade`로 데몬을 새 버전으로 바꾼다. 세션과 창은 이어진다.
+- 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 새 버전이 된다.
 
 알아 둘 것:
 
@@ -136,7 +154,7 @@ tools/install.sh
 
 - release로 빌드하고 `subline-terminal.app`을 만들어 `~/Applications`에 넣는다(`APPS`로 바꾼다). 새 앱을 옆에 놓고 이름을 바꿔 넣으므로, 돌고 있는 앱을 덮어쓰지 않는다.
 - `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 링크한다(`PREFIX`가 `~/.local`을 대신한다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
-- 데몬이 돌고 있으면 새 버전으로 바꾼다. 세션과 창은 이어진다.
+- 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 새 버전이 된다. 세션을 넘기지 못하는 데몬이면 앱도 링크도 바꾸지 않는다.
 - `codesign`, `lipo`, `sips`, `iconutil`, `qlmanage`과 링커는 macOS와 Xcode Command Line Tools의 것을 쓴다.
 
 ### 서명
@@ -168,9 +186,9 @@ cargo install cargo-about --features cli    # 패키지에 넣는 라이선스 �
 tools/package-macos.sh                      # target/subline-terminal-macos-VERSION.zip
 ```
 
-- zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 앱 안에도 `LICENSE.txt`와 `THIRD-PARTY-NOTICES.txt`가 있다.
+- zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`와 그것이 읽는 `install-daemon.sh`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 앱 안에도 `LICENSE.txt`와 `THIRD-PARTY-NOTICES.txt`가 있다.
 - `THIRD-PARTY-NOTICES.txt`는 `tools/notices.sh`가 `cargo-about`으로 만든다. `tools/install.sh`로 그 맥에 설치할 때는 `cargo-about`이 없어도 된다.
-- 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 설치한 뒤, 돌고 있는 데몬을 새 버전으로 바꾼다.
+- 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 설치한다. 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 다루고, `--end-sessions`는 `bash install-app.sh --end-sessions`로 준다.
 - 앱을 손으로 옮겨 열었다면 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기".
 
 ## Windows
@@ -186,13 +204,13 @@ tools/install.sh
 
 - release로 빌드하고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 그 자리에 이미 있는 프로그램은 `.old`로 이름을 바꿔 두고(돌고 있는 프로그램은 덮어쓸 수 없다), 다음 설치가 지운다.
 - 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다. `%USERPROFILE%` 같은 항목은 그대로 둔다), 시작 메뉴에 `subline-terminal`을 만든다.
-- 데몬이 돌고 있고 도는 세션이 없으면 새 버전으로 바꾼다. 세션이 돌면 옛 데몬을 그대로 쓴다(프로토콜이 바뀐 버전이면 세션을 끝내라고 말한다). Windows에는 핫 리스타트가 없다([Windows](design/windows.md)).
+- 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 묻는다. Windows에는 핫 리스타트가 없어서([Windows](design/windows.md#핫-리스타트)), 세션을 넘길 수 있는 데몬도 도는 세션이 없을 때만 새 버전으로 바뀐다. 세션이 돌면 프로토콜이 같을 때는 옛 데몬을 그대로 쓰고 새 데몬은 그 세션들이 끝난 뒤에 뜬다. 프로토콜이 다를 때는 `installed, but`으로 시작하는 행에 끝낼 세션을 알리고 4로 끝난다.
 
 ### 다른 PC로 옮기기
 
 Git Bash에서 `tools/package-windows.sh`가 만든다. [Inno Setup 6](https://jrsoftware.org)과 `cargo-about`(`cargo install cargo-about --features cli`)이 있어야 한다. `ISCC.exe`는 `ISCC`가 가리키는 것, `PATH`의 것, Inno Setup이 설치되는 기본 자리의 것 순으로 찾는다.
 
-- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 설치하고(x64), 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻고, 프로그램을 끝낸 뒤 사용자 `PATH`의 항목도 지운다. 설정은 남는다.
+- `target/subline-terminal-windows-VERSION-setup.exe`: 관리자 없이 위와 같은 자리에 설치하고(x64), 설정 › 앱에서 지운다. 지울 때 돌고 있으면 창과 세션이 닫힌다고 묻고, 프로그램을 끝낸 뒤 사용자 `PATH`의 항목도 지운다. 설정은 남는다. 세션을 넘기지 못하는 데몬이 돌면 설치하고 그 데몬을 끝낼지 묻고, 끝내지 않으면 설치하지 않는다([Windows](design/windows.md#배포)).
 - `target/subline-terminal-windows-VERSION.zip`: 세 프로그램, `install.ps1`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 풀어서 `powershell -ExecutionPolicy Bypass -File install.ps1`(`tools/install.sh`와 같은 일), 또는 그 폴더의 `subline-terminalw.exe`를 바로 연다.
 - 둘 다 서명하지 않았다. 브라우저로 받은 것은 처음 열 때 SmartScreen이 묻는다("추가 정보" → "실행"). Visual C++ 재배포 패키지는 필요 없다.
 

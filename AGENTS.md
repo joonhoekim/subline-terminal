@@ -18,7 +18,7 @@
 | `crates/daemon` | `subline-terminald` | 세션을 소유한다. 아래 표 |
 | `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
 | `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 바이너리. `main.rs`는 명령 줄을 읽어 넘기기만 한다. 창을 열지 않는 명령은 `cli/`, 플랫폼마다의 창은 `platform/`. 아래 표 |
-| `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트(`daemon::{Daemon, Client}`) |
+| `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트(`daemon::{Daemon, Client}`), 다른 프로토콜의 데몬인 척하는 stub 데몬(`stub_daemon`, example `stub-daemon`) |
 
 `crates/daemon`:
 
@@ -89,7 +89,7 @@
   | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.md#스크린샷)로 스크린샷 |
   | 큰 출력이 지나는 경로(PTY 읽기, 해석, 화면 보내기) | [`tools/bench.sh`](docs/testing.md#처리량) |
   | macOS에서 AppKit이 먼저 받는 키 | [`tools/macos-keys.sh`](docs/testing.md#macos의-키) |
-  | 설치 스크립트, 패키지 | [설치한 뒤 확인](docs/testing.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
+  | 설치 스크립트, 패키지 | `tools/install-test.sh`와 [설치한 뒤 확인](docs/testing.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
   | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.md#readme의-그림)로 다시 찍는다(macOS) |
 
 - subline에 의존하지 않는다. subline이 떠 있어야 도는 코드는 두지 않는다(창 테스트만 headless subline을 쓰고, 없으면 건너뛴다).

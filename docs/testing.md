@@ -41,7 +41,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | 그리기 | [스크린샷](#스크린샷) |
 | 큰 출력이 지나는 경로 | [처리량](#처리량) |
 | macOS에서 AppKit이 먼저 받는 키 | [macOS의 키](#macos의-키) |
-| 설치 스크립트 | [설치한 뒤 확인](#설치한-뒤-확인) |
+| 설치 스크립트 | `tools/install-test.sh`, [설치한 뒤 확인](#설치한-뒤-확인) |
 | Windows의 setup | `tools/windows-setup-test.ps1` |
 | README의 그림에 보이는 것 | [README의 그림](#readme의-그림) |
 
@@ -51,13 +51,13 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 - 픽셀은 비교하지 않는다. 스크린샷은 비어 있지 않은지만 본다.
 - 테스트의 프로세스를 끝낼 때는 그 프로세스의 환경(`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`)으로 찾는다. 이름으로 찾아 끝내면(`pkill -f`) 부른 셸이나 쓰고 있는 데몬까지 끝낼 수 있다.
 - 환경이 없어 건너뛰는 테스트는 왜 건너뛰는지를 stderr에 찍는다(`skipped: no $OLD_BUILD` 따위). 건너뛴 테스트는 통과로 센다.
-- 테스트가 함께 쓰는 것(기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트)은 `crates/testkit`에 한 번만 둔다.
+- 테스트가 함께 쓰는 것(기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트, 다른 프로토콜의 데몬인 척하는 stub 데몬)은 `crates/testkit`에 한 번만 둔다.
 
 ## 창 테스트
 
 테스트는 `crates/terminal/tests/window/`에 주제마다 파일 하나로 있고, 하네스는 그 폴더의 `rig.rs`다.
 
-- 창 테스트는 [subline](https://github.com/joonhoekim/subline)이 있어야 돈다. 하네스는 subline을 `$SUBLINE`, `~/git/subline/target/release/subline`, PATH의 `subline` 순으로 찾는다. 없으면 한 번 `window tests SKIPPED: …`로 시작하는 문단을 stderr에 찍고(왜 건너뛰는지와 `$SUBLINE`을 주면 돈다는 것), 테스트마다 아무것도 하지 않고 통과한다.
+- 창 테스트는 [subline](https://github.com/joonhoekim/subline)이 있어야 돈다. 하네스는 subline을 `$SUBLINE`, PATH의 `subline` 순으로 찾는다. 없으면 한 번 `window tests SKIPPED: …`로 시작하는 문단을 stderr에 찍고(왜 건너뛰는지와 `$SUBLINE`을 주면 돈다는 것), 테스트마다 아무것도 하지 않고 통과한다.
 - 테스트마다 격리한 headless subline(`--gpu`)을 띄우고, 거기에 데몬과 창을 띄운다. 홈, 설정, 런타임 폴더, 데몬 소켓이 모두 테스트의 것이다.
 - 키, 포인터, 터치는 subline의 IPC로 넣는다. 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다.
 - 한 번에 하나씩 돈다. GPU 컴포지터 여럿이 함께 돌면 시간이 뜻을 잃는다.
@@ -92,15 +92,15 @@ echo "png $dir/look.png" | nc -U $dir/probe
 
 `tools/shot.sh OUT.png [글...|궤적.jsonl...]`은 Linux에서 창의 스크린샷을 찍는다.
 
-- 격리한 headless subline(`--gpu`)에 작업 트리의 debug 빌드로 데몬과 창을 띄운다. subline은 `$SUBLINE`, `~/git/subline/target/release/subline`, PATH 순으로 찾는다.
+- 격리한 headless subline(`--gpu`)에 작업 트리의 debug 빌드로 데몬과 창을 띄운다. subline은 `$SUBLINE`, PATH 순으로 찾고, 없으면 그렇다고 알리고 끝난다.
 - 인자가 글이면 세션에 보낸다(`subline-terminal send`). 파일이면 subline의 터치 궤적으로 재생한다. 예: `tools/pinch-out.jsonl`.
 - `SIZE=1200x800`은 창의 크기, `CONFIG`는 처음에 쓸 설정 파일, `THEMES`는 프롬프트 테마(`NAME.toml`) 폴더다.
 - 세션 안의 `subline-terminal`은 PATH의 것이다. 작업 트리의 것을 쓰려면 글에 `target/debug/subline-terminal`의 경로를 적는다.
-- NixOS에서는 `tools/dev-shot.sh`를 쓴다. flake의 개발 환경에서 빌드하고 libGL을 찾아 준 뒤 `shot.sh`를 부른다.
+- NixOS에서는 `tools/dev-shot.sh`를 쓴다. flake의 기본 devShell(`nix develop`)에서 빌드하고 libGL을 찾아 준 뒤 `shot.sh`를 부른다.
 
 ## 작업 트리를 띄워 보기
 
-- `tools/dev.sh [인자...]`(NixOS): flake의 개발 환경에서 debug로 빌드하고, 전용 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는 창을 연다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다.
+- `tools/dev.sh [인자...]`(NixOS): flake의 기본 devShell(`nix develop`)에서 debug로 빌드하고, 전용 소켓 `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`의 데몬에 붙는 창을 연다. 쓰고 있는 세션은 설치된 데몬에 그대로 있다.
 - 다른 곳에서는 `SUBLINE_TERMINAL_SOCKET`을 따로 주고 `target/debug/subline-terminal`을 띄운다.
 - `tools/try.sh`: 터미널 안에서 돌려 손으로 해 보는 상황들이다(긴 출력, 빠른 출력, 색과 속성, 넓은 글자와 이모지, 긴 줄, 커서 옮기기, 전체 화면 프로그램 따위). `tools/try.sh N`은 하나를, `tools/try.sh all`은 빠른 것들을 차례로 돌린다. 다른 터미널에서 돌려 비교할 수 있다.
 
@@ -170,16 +170,25 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 
 ## 설치한 뒤 확인
 
-`tools/install.sh`는 release로 빌드해 설치하고, 돌고 있는 데몬을 세션을 유지한 채 핫 리스타트한다([설치](install.md)). 설치한 뒤:
+`tools/install-test.sh`는 `tools/install.sh`가 돌고 있는 데몬을 다루는 것([설치](install.md#돌고-있는-데몬))을 Linux와 macOS에서 돌려 본다.
+
+- 홈, 설치하는 폴더, 데몬의 소켓이 모두 임시 폴더의 것이다. 사용자의 설치와 쓰고 있는 데몬은 그대로다.
+- 데몬이 없을 때, 핫 리스타트하는 데몬(세션 하나와 함께), 세션을 넘기지 못하는 데몬(`--end-sessions` 없이, 그리고 주고), 핫 리스타트하지 못하는 데몬(프로토콜이 더 새 것)을 차례로 본다.
+- 세션을 넘기지 못하는 데몬과 프로토콜이 더 새 데몬은 `crates/testkit`의 stub 데몬이다(`stub-daemon SOCKET [PROTOCOL]`). hello마다 그 프로토콜로 답하고 다른 일은 하지 않는다.
+- debug 빌드를 그대로 설치한다. `tools/install.sh`는 `SUBLINE_TERMINAL_BUILT`가 가리키는 폴더의 프로그램을 빌드하지 않고 설치한다.
+
+`tools/install.sh`는 release로 빌드해 설치하고, 돌고 있는 데몬을 세션을 유지한 채 핫 리스타트한다([설치](install.md)). 설치하기 전과 뒤:
 
 | 볼 것 | 방법 |
 | --- | --- |
+| 설치하기 전에, 돌고 있는 데몬을 설치가 어떻게 다룰지 | `target/release/subline-terminal upgrade --check`([사용 안내](guide.md#창과-세션)) |
+| 데몬이 설치한 빌드인지 | `subline-terminal upgrade --check`가 `same`으로 시작하는 행을 찍는다 |
 | 세션이 그대로인지 | `subline-terminal ls` |
 | 데몬이 아는 값(`tail`, `status`, `beside` 따위) | `subline-terminal ls --json` |
 | macOS에서 열려 있던 앱이 새 버전으로 넘어갔는지 | 터미널 로그(데몬 소켓 옆의 `terminal.log`)의 `takes over` |
 | macOS의 서명이 신원으로 되었는지 | `codesign -d -r- ~/Applications/subline-terminal.app`이 `certificate leaf`를 낸다(`cdhash`면 ad hoc이다) |
 
-- 프로토콜을 올린 커밋도 같은 방법으로 설치한다. 핫 리스타트가 이전 버전의 데몬을 넘겨받는다.
+- 프로토콜을 올린 커밋도 같은 방법으로 설치한다. 핫 리스타트가 이전 버전의 데몬을 넘겨받는다. 처음 공개한 프로토콜보다 앞선 빌드의 데몬은 넘겨받지 못해서, 설치는 아무것도 바꾸지 않고 3으로 끝난다. `tools/install.sh --end-sessions`가 그 데몬과 세션을 끝내고 설치한다.
 - 작업 트리의 빌드는 테스트와 probe 창에만 쓰인다. 쓰고 있는 창에서 바뀐 것을 보려면 설치한다.
 - Finder·Dock·시작 메뉴에서 뜬 창의 stderr(panic의 backtrace 포함)는 터미널 로그(데몬 소켓 옆의 `terminal.log`)에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
 - Windows의 setup.exe는 `tools/windows-setup-test.ps1`이 설치, 세션이 도는 데몬 위의 업데이트, 지우기를 제 이름의 제품으로 따로 돌려 본다. 사용자의 설치와 PATH는 그대로다.

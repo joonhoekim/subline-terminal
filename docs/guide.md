@@ -59,12 +59,24 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.md), 왜 이렇게 �
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal upgrade` |
+| 돌고 있는 데몬이 무엇인지 보기 (아무것도 바꾸지 않는다) | `subline-terminal upgrade --check` |
+| 세션을 넘기지 못하는 데몬을 끝내고 새 버전의 데몬 띄우기 | `subline-terminal upgrade --end-sessions` |
+| 쓰는 법, 버전(프로토콜과 띄울 데몬의 빌드도) | `subline-terminal --help`, `subline-terminal --version` |
 
 - 이름을 주지 않으면 비어 있는 첫 숫자(`1`, `2`, …)가 이름이다. `run`의 세션은 프로그램 파일 이름이 이름이다. 준 이름을 다른 세션이 쓰고 있으면 뒤에 `-1`, `-2`가 붙는다.
 - pane이나 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도. pane이 하나면 창이 닫힌다) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
 - 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 끝난 세션은 치울 때까지 목록에 남는다. 끝난 세션을 보이는 pane에서는 Enter나 문맥 줄의 단추가 그 세션을 치운다.
 - 같은 세션을 두 창이 볼 수 있다. 세션 크기는 마지막으로 입력했거나 포커스를 받은 창을 따른다. 그 창이 크기를 바꾸면 같은 세션을 보이는 다른 창도 곧 새 크기의 화면을 받는다.
-- 돌고 있는 데몬이 이전 버전이면, 창을 열거나 세션을 만드는 명령과 `upgrade`가 그 데몬을 핫 리스타트시켜 세션을 유지한 채 새 버전으로 바꾼다. 처음 공개한 프로토콜보다 앞의 데몬은 세션을 넘기지 못한다: 명령은 그 데몬의 pid와 끝내는 법(`kill PID`, pid를 알 수 없는 Windows에서는 작업 관리자)을 말하고 오류로 끝난다. 그 데몬을 끝내면 세션도 끝나고, 그 뒤에 다시 실행한다.
+- 돌고 있는 데몬이 이전 버전이면, 창을 열거나 세션을 만드는 명령과 `upgrade`가 그 데몬을 핫 리스타트시켜 세션을 유지한 채 새 버전으로 바꾼다. 처음 공개한 프로토콜보다 앞의 데몬은 세션을 넘기지 못한다: 명령은 그 데몬의 pid와 끝내는 법(`subline-terminal upgrade --end-sessions`)을 말하고 오류로 끝난다. `upgrade --end-sessions`는 그 데몬을 끝내고 새 버전의 데몬을 띄운다. 그 데몬의 세션은 함께 끝난다. 시스템이 pid를 알려 주지 않으면 명령은 데몬 프로세스를 직접 끝내라고 말한다(Windows에서는 작업 관리자).
+- `upgrade --check`는 돌고 있는 데몬에 대해 한 행을 찍는다. 첫 낱말이 그 종류이고, 그 뒤에 아는 만큼 `protocol=`, `pid=`, `build=`가 온다. 종료 코드도 종류를 말한다.
+
+  | 첫 낱말 | 종료 코드 | 돌고 있는 것 |
+  | --- | --- | --- |
+  | `same` | 0 | 이 `subline-terminal`이 띄울 빌드의 데몬. `upgrade`가 바꿀 것이 없다 |
+  | `none` | 10 | 데몬이 없다 |
+  | `restartable` | 11 | `upgrade`가 핫 리스타트하는 데몬 |
+  | `incompatible` | 12 | 세션을 넘기지 못하는 데몬. `upgrade`는 오류로 끝나고 `upgrade --end-sessions`가 끝낸다 |
+  | `newer` | 13 | 프로토콜이 더 새 데몬. `upgrade`는 오류로 끝나고 데몬은 그대로다 |
 - 세션 안에는 `SUBLINE_TERMINAL_SESSION`(만들 때의 세션 이름)과 `SUBLINE_TERMINAL_ID`(세션 번호, 이름을 바꿔도 그대로)가 있다.
 
 ### pane
