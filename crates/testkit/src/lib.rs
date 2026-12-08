@@ -115,6 +115,34 @@ pub fn has_bash() -> bool {
     found
 }
 
+/// Whether [`bash`] tells when a command starts, which its time and the prompt drawn again come
+/// with: the shell integration has them from bash 5. A test of those returns at once on an older
+/// one (macOS's 3.2), which is said once in a run as [`has_bash`] says it.
+pub fn bash_marks_commands() -> bool {
+    if !has_bash() {
+        return false;
+    }
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let version = VERSION.get_or_init(|| {
+        let out = output(Command::new(bash()).args(["-c", "echo $BASH_VERSION"]));
+        let version = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if !marks_commands(&version) {
+            let said = format!(
+                "\ntests of a command's start and time SKIPPED: {} is bash {version}, and the shell integration has them from bash 5. \
+                 The tests below that need them are reported ok without having run.\n\n",
+                bash().display()
+            );
+            let _ = std::io::stderr().write_all(said.as_bytes());
+        }
+        version
+    });
+    marks_commands(version)
+}
+
+fn marks_commands(version: &str) -> bool {
+    version.split('.').next().and_then(|major| major.parse::<u32>().ok()).is_some_and(|major| major >= 5)
+}
+
 /// The command run to its end, killed and failed when that takes longer than [`WITHIN`] (a
 /// command waiting on a daemon that never answers would hang the test).
 pub fn output(command: &mut Command) -> Output {

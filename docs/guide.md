@@ -390,7 +390,7 @@ ssh = true
 
 내장 프롬프트(`prompt.theme`): 기본 `shell`은 bash가 만든 프롬프트 그대로다(starship 등). 테마 이름을 주면 터미널이 프롬프트를 그린다. 실어 둔 테마는 설정 페이지의 `prompt.theme`에서 Enter로 그림과 함께 보며 고르고, `subline-terminal prompt --demo [NAME…]`로도 본다. 내 테마는 설정 파일 옆 `themes/NAME.toml`이다: 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색. 리본과 알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 테마를 바꾸면 열린 세션에도 적용한다: 셸이 앞에 있는 세션은 곧 다시 그리고(치던 글은 그대로), 프로그램이 돌고 있으면 다음 프롬프트부터다. 연동 없이 연 세션은 설정 페이지가 그 셸에서 칠 줄을 보인다. 여러 줄 명령을 치는 중(PS2)이면 그 줄이 하나 넘어간다.
 
-bash 5 미만(macOS의 `/bin/bash` 3.2)에서는 프롬프트의 표시와 폴더만 된다. 명령의 표시와 걸린 시간, 프롬프트 다시 그리기가 없어 `exec`·`history`·끝난 명령 알림이 돌지 않는다. 연동의 hook은 사용자의 `PROMPT_COMMAND` 앞과 뒤에 넣는다(bash 5.1부터는 배열로). 연동은 `TERM_PROGRAM=subline-terminal`일 때만 붙는다.
+bash 5 미만(macOS의 `/bin/bash` 3.2)에서는 프롬프트의 표시, 폴더, 명령의 종료 코드만 된다. `exec`와 `history`는 되고 `history`에 걸린 시간이 없다. 명령의 시작 표시가 없어 끝난 명령 알림이 돌지 않고, 테마를 바꾸면 프롬프트는 다음 프롬프트부터 바뀐다. 연동의 hook은 사용자의 `PROMPT_COMMAND` 앞과 뒤에 넣는다(bash 5.1부터는 배열로). 연동은 `TERM_PROGRAM=subline-terminal`일 때만 붙는다.
 
 연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. PowerShell은 `subline-terminal shell-integration powershell | Out-String | Invoke-Expression`.
 

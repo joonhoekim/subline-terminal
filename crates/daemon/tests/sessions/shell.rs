@@ -140,6 +140,25 @@ fn an_old_bash_has_its_prompts_marked_and_runs_nothing_half_typed() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn an_old_bash_tells_how_each_command_ended_and_nothing_for_a_line_that_ran_none() {
+    let daemon = start("bash3-ended");
+    drop(bash_session(&daemon, "/bin/bash", "PS1='$ '\n", "old", "$"));
+    let mut o = Outside::attach(&daemon, "old", SIZE, None);
+    o.client.send(Request::Input(b"false\n\ntrue\n\n(exit 7)\necho last\n".to_vec()));
+    let ended = |bytes: &[u8]| -> Vec<String> {
+        let text = String::from_utf8_lossy(bytes);
+        text.split("\x1b]133;D;").skip(1).map(|rest| rest.split('\x07').next().unwrap_or_default().to_owned()).collect()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while ended(&o.bytes).len() < 4 {
+        assert!(Instant::now() < deadline, "the four commands' ends: {:?}", String::from_utf8_lossy(&o.bytes));
+        o.take(Duration::from_millis(50));
+    }
+    assert_eq!(ended(&o.bytes), ["1", "0", "7", "0"], "one for each command, none for the empty lines");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn an_old_bashs_prompt_hook_may_end_in_a_semicolon_or_a_comment() {
     for (i, hook) in ["hook=$((hook+1));", "hook=$((hook+1)) # a comment", "hook=$((hook+1))\n"].iter().enumerate() {
         let daemon = start(&format!("bash3-hook-{i}"));

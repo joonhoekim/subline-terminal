@@ -11,7 +11,7 @@ use super::helpers::*;
 #[cfg(unix)]
 #[test]
 fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
-    if !has_bash() {
+    if !bash_marks_commands() {
         return;
     }
     let daemon = start("ended");

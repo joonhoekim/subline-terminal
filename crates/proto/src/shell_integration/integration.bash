@@ -1,7 +1,7 @@
-if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 3 ]; then
-    # Where a command starts and ends, its time and the key to draw the prompt again need bash 5
-    # (PS0, EPOCHREALTIME, READLINE_LINE, ${var@P}): an older one (macOS's 3.2) has the marks
-    # of its prompts and its folder.
+if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 4 ]; then
+    # Where a command starts, its time and the key to draw the prompt again need bash 5 (PS0,
+    # EPOCHREALTIME, READLINE_LINE, ${var@P}): an older one (macOS's 3.2) has the marks of its
+    # prompts, its folder and how each command ended.
     __st_full=
     (( BASH_VERSINFO[0] >= 5 )) && __st_full=1
     # Over an older integration: its hooks stay, the functions are redefined.
@@ -18,7 +18,7 @@ if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 3 ]; then
     fi
     # A command starts: its mark, before what it writes.
     [ -z "$__st_full" ] || [[ ${PS0:-} == *'133;C'* ]] || PS0='\e]133;C\a'"${PS0:-}"
-    __st_on=3
+    __st_on=4
     __st_bin=${SUBLINE_TERMINAL_BIN:-subline-terminal}
     __st_status() {
         __st_s=$?
@@ -28,6 +28,10 @@ if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 3 ]; then
             __st_t0=
             printf '\e]133;D;%s\a' "$__st_s"
         fi
+        # Without PS0 the prompt says whether a command ran: __st_n is the number (\#) of the
+        # command the prompt before this one was for.
+        __st_end=
+        [ -z "$__st_full" ] && [ -n "${__st_n:-}" ] && __st_end=$'\e]133;D;'$__st_s$'\a'
         printf '\e]7;file://%s%s\a' "${HOSTNAME:-}" "${PWD// /%20}"
         return $__st_s
     }
@@ -47,6 +51,9 @@ if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 3 ]; then
         # keys, a hidden cursor) goes, before the prompt; not bracketed paste, which readline has
         # just turned on.
         PS1='\[\e[?1000l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?1016l\e[?1004l\e[?2048l\e[?2031l\e[<99u\e[?25h\]'
+        # How the command ended, when the command's number moved on since the last prompt: an
+        # empty line or an interrupted one ran nothing.
+        [ -n "$__st_full" ] || PS1+='\[${__st_end:$(( (\# == __st_n) * ${#__st_end} ))}${__st_end:$(( (__st_n = \#) * 0 )):0}\]'
         PS1+='\[\e]133;A'"${__st_full:+;redo}"'\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
         __st_set=$PS1
     }

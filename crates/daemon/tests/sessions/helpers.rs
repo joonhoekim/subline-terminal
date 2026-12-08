@@ -15,7 +15,7 @@ use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request, Screen, 
 pub use subline_terminal_testkit::daemon::system;
 pub use subline_terminal_testkit::daemon::{Client, Daemon};
 #[cfg(unix)]
-pub use subline_terminal_testkit::{bash, has_bash};
+pub use subline_terminal_testkit::{bash, bash_marks_commands, has_bash};
 #[cfg(unix)]
 use subline_terminal_testkit::{reinstall, wait};
 
