@@ -7,7 +7,7 @@ impl View {
     pub(super) fn set_title(&mut self) {
         let pane = self.pane();
         let title = match () {
-            _ if self.picker.is_some() => lang::t().picker_title.to_owned(),
+            _ if self.page.is_some() => lang::t().picker_title.to_owned(),
             _ if pane.title.is_empty() => pane.name.clone(),
             _ => format!("{} — {}", pane.name, pane.title),
         };
@@ -44,7 +44,7 @@ impl View {
                 if !self.sidebar.focused {
                     self.sidebar.list.choose_current();
                 }
-                if let Some(picker) = &mut self.picker {
+                if let Some(picker) = &mut self.page {
                     picker.set_sessions(sessions);
                 }
                 if let Some(saved) = self.restoring.take() {
@@ -58,7 +58,7 @@ impl View {
             Notice::Error(err) => self.refused(err, self.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::Redrawn(done) => {
-                if let Some(picker) = &mut self.picker {
+                if let Some(picker) = &mut self.page {
                     picker.redrawn(done);
                     self.changed();
                 }
@@ -87,7 +87,7 @@ impl View {
         match notice {
             Notice::Attached { name } => {
                 if id == self.focus {
-                    if let Some(current) = self.picker.as_mut().and_then(|p| p.current.as_mut()) {
+                    if let Some(current) = self.page.as_mut().and_then(|p| p.current.as_mut()) {
                         current.clone_from(&name);
                     }
                     self.sidebar.list.side_follow();
@@ -134,10 +134,10 @@ impl View {
     /// A request refused: told on the list while choosing (a name taken), else on the window's
     /// line; a window whose pane `of` never showed its session closes.
     fn refused(&mut self, err: String, of: PaneId) {
-        if self.picker.is_none() && self.sidebar.focused {
+        if self.page.is_none() && self.sidebar.focused {
             self.sidebar.list.error(err);
             self.changed();
-        } else if let Some(picker) = &mut self.picker {
+        } else if let Some(picker) = &mut self.page {
             picker.error(err);
             self.changed();
         } else {
@@ -198,21 +198,21 @@ impl View {
     pub(super) fn choose(&mut self, choice: picker::Choice) {
         let size = self.grid_of(self.focus);
         let cwd = self.cwd();
-        let current = self.picker.as_ref().and_then(|p| p.current.clone());
+        let current = self.page.as_ref().and_then(|p| p.current.clone());
         match choice {
             picker::Choice::New(name) => {
-                self.picker = None;
+                self.page = None;
                 self.show_session(None, Request::New { name, size, cwd });
             }
             // The list over the session shown, its own chosen: back to it as it was.
-            picker::Choice::Attach(name) if current.as_ref() == Some(&name) => self.picker = None,
+            picker::Choice::Attach(name) if current.as_ref() == Some(&name) => self.page = None,
             // Another pane shows it: the keys go there.
             picker::Choice::Attach(name) if self.shown_beside(&name) => {
-                self.picker = None;
+                self.page = None;
                 self.open_beside(name);
             }
             picker::Choice::Attach(name) => {
-                self.picker = None;
+                self.page = None;
                 let to = name.clone();
                 self.show_session(Some(&to), Request::Attach { name, size });
             }
@@ -220,11 +220,11 @@ impl View {
                 let args = self.open_args(&name);
                 self.shared.out.push(Effect::NewWindow { args, cwd: None });
                 if current.is_some() {
-                    self.picker = None;
+                    self.page = None;
                 }
             }
             picker::Choice::Beside(name) => {
-                self.picker = None;
+                self.page = None;
                 self.open_beside(name);
             }
             picker::Choice::Kill(name) => self.kill(name),
@@ -251,7 +251,7 @@ impl View {
             picker::Choice::Settings => self.open_settings(),
             picker::Choice::Help => self.open_help(),
             picker::Choice::Find => self.side_focus(),
-            picker::Choice::Close if current.is_some() => self.picker = None,
+            picker::Choice::Close if current.is_some() => self.page = None,
             picker::Choice::Close => self.exit(),
         }
         self.set_title();
@@ -369,7 +369,7 @@ impl View {
         if self.taking {
             self.window.send(&Request::TakeLayouts);
         }
-        let overlaid = self.picker.is_some();
+        let overlaid = self.page.is_some();
         for (id, conn) in ids.into_iter().zip(conns) {
             let size = self.grid_of(id);
             let Some(pane) = self.panes.get_mut(&id) else { continue };
@@ -388,7 +388,7 @@ impl View {
 
     /// The window's colours to every pane's session.
     fn send_colors(&mut self) {
-        let overlaid = self.picker.is_some();
+        let overlaid = self.page.is_some();
         for pane in self.panes.values_mut() {
             pane.send_colors(&self.shared, overlaid);
         }
@@ -404,7 +404,7 @@ impl View {
     /// The window's own colours again once no colour theme is being previewed (the list left
     /// another way than its Esc: another page, or the overlay closed).
     pub(super) fn preview_kept(&mut self) {
-        if !self.picker.as_ref().is_some_and(picker::Picker::previewing) {
+        if !self.page.as_ref().is_some_and(picker::Picker::previewing) {
             self.shared.palette = self.shared.config.palette.clone();
             self.font_kept();
         }
@@ -468,7 +468,7 @@ impl View {
         if simple {
             self.sidebar.list.simple = config.simple;
         }
-        if let Some(page) = &mut self.picker {
+        if let Some(page) = &mut self.page {
             page.set_keymap(&config.keys);
         }
         self.shared.config = config;

@@ -150,8 +150,8 @@ impl View {
         State {
             name: pane.name.clone(),
             title: self.window_title.clone(),
-            picker: self.picker.as_ref().map(|p| p.screen(full.cols, full.rows).text()),
-            sidebar: (self.side_shown() > 0 && self.picker.is_none())
+            picker: self.page.as_ref().map(|p| p.screen(full.cols, full.rows).text()),
+            sidebar: (self.side_shown() > 0 && self.page.is_none())
                 .then(|| self.sidebar.list.side_screen(self.side_shown() as u16, full.rows, self.sidebar.focused).text()),
             side_focus: self.sidebar.focused,
             browse: self.sidebar.browse.as_ref().map(|(n, _)| n.clone()),

@@ -163,7 +163,7 @@ impl View {
         *self.tree_mut() = tree;
         self.panes.insert(id, Pane::new(conn, !self.shared.config.wrap));
         let size = self.grid_of(id);
-        let overlaid = self.picker.is_some();
+        let overlaid = self.page.is_some();
         let pane = self.panes.get_mut(&id).expect("inserted above");
         let request = match opening {
             Opening::New(cwd) => Request::New { name: None, size, cwd },
@@ -407,10 +407,10 @@ impl View {
         }
         let name = self.pane().name.clone();
         // Another's doing: the list or settings over the window stay up.
-        let over = self.picker.take();
+        let over = self.page.take();
         self.go_recent(Some(&name));
-        if self.picker.is_none() {
-            self.picker = over;
+        if self.page.is_none() {
+            self.page = over;
         }
     }
 
@@ -521,7 +521,7 @@ impl View {
         self.focus = if self.panes.contains_key(&restored.focus) { restored.focus } else { first };
         self.zoomed = restored.zoom && self.focus == restored.focus;
         self.recent = vec![self.focus];
-        let overlaid = self.picker.is_some();
+        let overlaid = self.page.is_some();
         for (id, name) in kept {
             if !self.panes.contains_key(&id) {
                 continue;

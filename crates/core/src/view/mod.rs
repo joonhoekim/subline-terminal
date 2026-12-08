@@ -224,8 +224,8 @@ pub struct View {
     title_lead: Option<f64>,
     /// The command palette, while it is up.
     palette: Option<crate::command_palette::Commands>,
-    /// Choosing a session, rather than showing one.
-    picker: Option<picker::Picker>,
+    /// The page over the window (the sessions, the settings, the help), rather than the panes.
+    page: Option<picker::Picker>,
     sidebar: Sidebar,
     /// The window waits for the sessions to choose the one it starts on.
     starting: bool,
@@ -313,7 +313,7 @@ impl View {
             font_previewed: false,
             title_lead: None,
             palette: None,
-            picker: None,
+            page: None,
             sidebar: Sidebar { list, expanded, drawer: false, focused: false, browse: None },
             starting: false,
             taking: false,
@@ -467,7 +467,7 @@ impl View {
         if self.ended_by.take_if(|k| *k == event.keysym).is_some() {
             return;
         }
-        if self.picker.is_none() && !self.resizing {
+        if self.page.is_none() && !self.resizing {
             self.key_as(event, keys::Kind::Release);
         }
     }
@@ -545,7 +545,7 @@ impl View {
     }
 
     pub(crate) fn fit(&mut self) {
-        let overlaid = self.picker.is_some();
+        let overlaid = self.page.is_some();
         if let Some(start) = self.start.take() {
             let size = self.grid_of(self.focus);
             self.window.send(&Request::Subscribe);

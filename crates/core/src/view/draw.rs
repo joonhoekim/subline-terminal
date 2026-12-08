@@ -6,7 +6,7 @@ use super::*;
 impl View {
     /// "New output" at pane `id`'s bottom right while it looks back, buffer pixels.
     pub(super) fn badge(&self, a: &Arrangement, id: PaneId) -> Option<Label> {
-        if !self.panes[&id].unseen || self.picker.is_some() {
+        if !self.panes[&id].unseen || self.page.is_some() {
             return None;
         }
         let text = lang::t().new_output.to_owned();
@@ -52,7 +52,7 @@ impl View {
     /// Over the panes when there are more than one: each one's header, the borders between
     /// them, those without the keys dimmed, and where a pane dragged would dock.
     pub(super) fn chrome(&self, a: &Arrangement) -> Vec<Label> {
-        if a.tiles.tiles.len() < 2 || self.picker.is_some() {
+        if a.tiles.tiles.len() < 2 || self.page.is_some() {
             return Vec::new();
         }
         let p = &self.shared.palette;
@@ -130,7 +130,7 @@ impl View {
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
-        let side_keys = self.sidebar.focused && self.side_shown() > 0 && self.picker.is_none();
+        let side_keys = self.sidebar.focused && self.side_shown() > 0 && self.page.is_none();
         let caret = self.context_caret(&a);
         if let Some(rect) = caret {
             self.tell_ime(rect);
@@ -163,10 +163,10 @@ impl View {
             _ => None,
         };
         self.sidebar.list.lit = lit(true);
-        if let Some(picker) = &mut self.picker {
+        if let Some(picker) = &mut self.page {
             picker.lit = lit(false);
         }
-        let picked = self.picker.as_ref().map(|p| surface(p.screen(grid.cols, grid.rows)));
+        let picked = self.page.as_ref().map(|p| surface(p.screen(grid.cols, grid.rows)));
         let side_cols = self.side_shown();
         let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.sidebar.list.side_screen(side_cols as u16, grid.rows, self.sidebar.focused)));
         // The sidebar has the keys: the input method composes on its search line.

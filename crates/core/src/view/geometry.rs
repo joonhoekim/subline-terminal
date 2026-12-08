@@ -55,7 +55,7 @@ impl View {
             body: tile.body,
             text: tile.text,
             covered,
-            overlaid: self.picker.is_some(),
+            overlaid: self.page.is_some(),
             bar_held: matches!(self.pointer.grab, Some(Grab::Bar(held, _)) if held == id),
             along_held: matches!(self.pointer.grab, Some(Grab::Along(held, _)) if held == id),
         }
@@ -113,7 +113,7 @@ impl View {
     }
 
     pub(super) fn cell_grid_in(&self, a: &Arrangement) -> CellGrid {
-        if self.picker.is_some() { self.window_cell_grid() } else { self.pane_cell_grid_in(a, self.focus) }
+        if self.page.is_some() { self.window_cell_grid() } else { self.pane_cell_grid_in(a, self.focus) }
     }
 
     /// Cells from the window's top left, inside the margin and below the topbar.
@@ -129,7 +129,7 @@ impl View {
         let place = self.place_in(a, id);
         let window = self.window_cell_grid();
         let browsed = id == self.focus && self.sidebar.browse.is_some();
-        let shift = match (&pane.screen, &self.picker) {
+        let shift = match (&pane.screen, &self.page) {
             (Some(screen), None) if !browsed => (pane.scroller.px - screen.offset as f64 * window.cell.1 as f64) as f32,
             _ => 0.0,
         };
@@ -174,7 +174,7 @@ impl View {
     /// The sidebar's cell at a surface point, when it is shown there and the list is not over it.
     pub(super) fn side_cell(&self, (x, y): (f64, f64)) -> Option<(usize, usize)> {
         let cols = self.side_shown();
-        if cols == 0 || self.picker.is_some() {
+        if cols == 0 || self.page.is_some() {
             return None;
         }
         let (ox, oy) = self.side_origin();

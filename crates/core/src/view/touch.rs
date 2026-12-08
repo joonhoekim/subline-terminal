@@ -113,7 +113,7 @@ impl View {
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
         let on_side = self.side_cell(position).is_some() || self.touch.finger.as_ref().is_some_and(|f| self.side_cell(f.start).is_some());
         if let Some(f) = &self.touch.finger {
-            if self.touch.pinch.is_none() && self.picker.is_none() && !on_side {
+            if self.touch.pinch.is_none() && self.page.is_none() && !on_side {
                 let middle = ((f.last.0 + position.0) / 2.0, (f.last.1 + position.1) / 2.0);
                 let pane = f.pane.or_else(|| self.pane_under(middle)).unwrap_or(self.focus);
                 self.begin_pinch(pane, [f.id, id], [f.last, position]);
@@ -142,14 +142,14 @@ impl View {
             return self.history_press(position);
         }
         let pane = self.pane_under(position);
-        if (self.picker.is_none() && self.edge_press(position, 1))
+        if (self.page.is_none() && self.edge_press(position, 1))
             || (self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)))
             || (!self.sidebar.focused && self.border_press(position, By::Finger))
         {
             self.touch.finger = Some(Finger::new(id, pane, position, true, None));
             return;
         }
-        let hold = (self.picker.is_none() && (self.side_cell(position).is_none() || self.side_session(position))).then(|| {
+        let hold = (self.page.is_none() && (self.side_cell(position).is_none() || self.side_session(position))).then(|| {
             self.holds += 1;
             self.shared.out.push(Effect::Hold { id, hold: self.holds, after: HOLD });
             self.holds
@@ -241,7 +241,7 @@ impl View {
             let link = self.link_at(self.focus, finger.start).filter(|_| !finger.moved);
             self.selected();
             self.show_menu(if finger.moved { finger.last } else { finger.start }, link);
-        } else if finger.moved && (self.picker.is_some() || self.side_cell(finger.start).is_some()) {
+        } else if finger.moved && (self.page.is_some() || self.side_cell(finger.start).is_some()) {
             self.changed();
         } else if finger.moved && magnified {
             let now = std::time::Instant::now();
@@ -276,7 +276,7 @@ impl View {
                 return;
             }
             self.touch.last_tap = Some(now);
-            let free = self.picker.is_none() && !self.sidebar.focused && self.side_cell(finger.start).is_none();
+            let free = self.page.is_none() && !self.sidebar.focused && self.side_cell(finger.start).is_none();
             // The window's own over the panes: the badge and the context lines.
             if free && (self.badge_at(finger.start).is_some() || self.on_context_line(finger.start)) {
                 return self.tap(finger.start);
@@ -334,12 +334,12 @@ impl View {
         }
         let Some(f) = self.touch.finger.as_ref() else { return };
         // The sessions and a page over the window turn with the finger, a row for a row.
-        if self.picker.is_some() || self.side_cell(f.start).is_some() {
+        if self.page.is_some() || self.side_cell(f.start).is_some() {
             let row = self.shared.fonts.cell_height as f64 / self.shared.scale;
             let Some(f) = self.touch.finger.as_mut().filter(|f| f.moved) else { return };
             let lines = (f.last.1 - position.1) / row;
             f.last = position;
-            match &mut self.picker {
+            match &mut self.page {
                 Some(page) => page.scroll(lines),
                 None => self.sidebar.list.scroll_side(lines),
             }
@@ -472,7 +472,7 @@ impl View {
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it,
     /// on the pane under it.
     pub fn magnify_begin(&mut self, at: (f64, f64)) {
-        if self.picker.is_some() || self.side_cell(at).is_some() {
+        if self.page.is_some() || self.side_cell(at).is_some() {
             return;
         }
         let half = MAGNIFY_SPAN / 2.0;

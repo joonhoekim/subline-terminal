@@ -72,7 +72,7 @@ impl View {
         if self.pane().select.is_none() {
             self.commit_preedit();
         }
-        let live = self.sidebar.browse.is_none() && self.picker.is_none();
+        let live = self.sidebar.browse.is_none() && self.page.is_none();
         let (pane, shared) = self.parts();
         pane.toggle_select(shared, live);
     }

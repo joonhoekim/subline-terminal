@@ -31,7 +31,7 @@ pub(super) fn close_button(header: Rect) -> Rect {
 impl View {
     /// Whether the panes are there to be pressed on: more than one, nothing over them.
     fn panes_pressable(&self) -> bool {
-        self.panes.len() > 1 && self.picker.is_none()
+        self.panes.len() > 1 && self.page.is_none()
     }
 
     /// The point in buffer pixels.

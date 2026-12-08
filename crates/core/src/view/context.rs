@@ -67,7 +67,7 @@ impl View {
     /// What pane `id`'s own line is up for.
     fn pane_line(&self, id: PaneId) -> Option<Line> {
         let pane = &self.panes[&id];
-        if self.picker.is_some() {
+        if self.page.is_some() {
             None
         } else if pane.pending_paste.is_some() {
             Some(Line::Paste)
@@ -89,7 +89,7 @@ impl View {
     /// What the window's line is up for: the palette, the list while it has the keys, or what
     /// the window says for a while.
     pub(super) fn window_line(&self) -> Option<Line> {
-        if self.picker.is_some() {
+        if self.page.is_some() {
             return None;
         }
         if self.palette.is_some() {

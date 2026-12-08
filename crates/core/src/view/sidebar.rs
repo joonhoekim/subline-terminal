@@ -264,8 +264,8 @@ impl View {
     /// The settings' page left for the sessions' (its tab, ^Tab): the list beside the session
     /// has the keys.
     pub(super) fn page_left(&mut self) {
-        if self.picker.as_ref().is_some_and(|p| p.tab == picker::Tab::Sessions) {
-            self.picker = None;
+        if self.page.as_ref().is_some_and(|p| p.tab == picker::Tab::Sessions) {
+            self.page = None;
             self.set_title();
             self.side_focus();
         }
@@ -288,7 +288,7 @@ impl View {
         let mut page = picker::Picker::over(&self.pane().name);
         page.set_keymap(&self.shared.config.keys);
         page.show(tab);
-        self.picker = Some(page);
+        self.page = Some(page);
         self.set_title();
         self.changed();
     }

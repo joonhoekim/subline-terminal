@@ -127,7 +127,7 @@ impl View {
         if let Some((row, col)) = self.side_cell(at) {
             return self.sidebar.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows).map(Target::Side);
         }
-        let picker = self.picker.as_ref()?;
+        let picker = self.page.as_ref()?;
         let l = self.cell_grid();
         let row = (at.1 * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64;
         let col = ((at.0 * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).max(0.0);
@@ -319,7 +319,7 @@ impl View {
     /// otherwise.
     pub(super) fn report(&mut self, id: PaneId, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
         let screen = self.panes.get(&id).and_then(|p| p.screen.as_ref());
-        let Some(modes) = screen.map(|s| s.modes).filter(|m| m.mouse && self.picker.is_none() && !self.modifiers.shift) else {
+        let Some(modes) = screen.map(|s| s.modes).filter(|m| m.mouse && self.page.is_none() && !self.modifiers.shift) else {
             return false;
         };
         let Some(cell) = self.mouse_at(id, at) else { return false };
@@ -377,7 +377,7 @@ impl View {
         let asked = pane.screen.as_ref().is_some_and(|s| s.modes.mouse) && !self.modifiers.ctrl;
         let selecting = matches!(self.pointer.grab, Some(Grab::Select(_)));
         let browsed = id == self.focus && self.sidebar.browse.is_some();
-        let cell = self.cell_at(id, at).filter(|_| self.picker.is_none() && !browsed && !selecting && !asked);
+        let cell = self.cell_at(id, at).filter(|_| self.page.is_none() && !browsed && !selecting && !asked);
         if cell == pane.link_cell {
             return;
         }
@@ -411,7 +411,7 @@ impl View {
         if let Some((row, col)) = self.side_cell((x, y)) {
             return self.side_tap(row, col);
         }
-        if self.picker.is_none() {
+        if self.page.is_none() {
             if self.sidebar.focused {
                 return self.side_unfocus();
             }
@@ -423,7 +423,7 @@ impl View {
         let row = ((y * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64).floor();
         let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
         let (grid, shift) = (self.full_grid(), self.modifiers.shift);
-        let Some(picker) = &mut self.picker else { return };
+        let Some(picker) = &mut self.page else { return };
         if row < 0.0 {
             return;
         }
@@ -472,7 +472,7 @@ impl View {
             }
             Some(_) => PointerShape::Usual,
             None if matches!(kind, Pointer::Leave) => PointerShape::Usual,
-            None if self.picker.is_none() && self.edge_at(position, 0) => PointerShape::Columns,
+            None if self.page.is_none() && self.edge_at(position, 0) => PointerShape::Columns,
             None => self.border_at(position, By::Pointer).map_or(PointerShape::Usual, |b| along(b.line)),
         };
         if shape != self.pointer.shape {
@@ -541,9 +541,9 @@ impl View {
     /// The wheel turned: the list under the pointer, else the pane under it, which keeps the
     /// keys where they were.
     fn wheel(&mut self, position: (f64, f64), horizontal: f64, vertical: f64, discrete: i32) {
-        if self.picker.is_some() {
+        if self.page.is_some() {
             let lines = self.wheel_lines(vertical, discrete);
-            if let Some(page) = &mut self.picker {
+            if let Some(page) = &mut self.page {
                 page.scroll(lines);
             }
             return self.changed();
@@ -600,7 +600,7 @@ impl View {
         if left && self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)) {
             return;
         }
-        if self.picker.is_none() && left && self.edge_press(position, 0) {
+        if self.page.is_none() && left && self.edge_press(position, 0) {
             return;
         }
         if let Some((row, col)) = self.side_cell(position) {
@@ -621,28 +621,28 @@ impl View {
             return;
         }
         // The first press while the list has the keys only gives them back.
-        if self.sidebar.focused && self.picker.is_none() {
+        if self.sidebar.focused && self.page.is_none() {
             self.side_unfocus();
             return;
         }
         if (left && self.border_press(position, By::Pointer)) || self.header_press(position, left) {
             return;
         }
-        if self.picker.is_none() && left && self.context_press(position) {
+        if self.page.is_none() && left && self.context_press(position) {
             return;
         }
-        if self.picker.is_none() && self.badge_at(position).is_some() {
+        if self.page.is_none() && self.badge_at(position).is_some() {
             if left {
                 self.tap(position);
             }
             return;
         }
         // A press on another pane only gives it the keys: the program there hears nothing of it.
-        if let Some(id) = self.pane_at(position).filter(|id| *id != self.focus && self.picker.is_none()) {
+        if let Some(id) = self.pane_at(position).filter(|id| *id != self.focus && self.page.is_none()) {
             self.focus_pane(id);
             return;
         }
-        if self.picker.is_some() {
+        if self.page.is_some() {
             if left {
                 self.tap(position);
             }

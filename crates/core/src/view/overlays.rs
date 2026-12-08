@@ -303,7 +303,7 @@ impl View {
                     Entry::Beside(name) => self.open_beside(name),
                     Entry::Setting(key) => {
                         self.open_settings();
-                        if let Some(page) = &mut self.picker {
+                        if let Some(page) = &mut self.page {
                             page.typed(key);
                         }
                     }

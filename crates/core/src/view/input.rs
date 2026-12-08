@@ -49,7 +49,7 @@ impl View {
                 _ => self.select_key(event),
             };
         }
-        if self.picker.is_some() {
+        if self.page.is_some() {
             return self.picker_key(event, action);
         }
         if self.palette.is_some() {
@@ -90,7 +90,7 @@ impl View {
     /// The terminal's own key `sym` is with the modifiers held, unless the settings await a key
     /// to write down.
     fn action(&self, sym: Keysym) -> Option<bindings::Action> {
-        if self.picker.as_ref().is_some_and(picker::Picker::recording) {
+        if self.page.as_ref().is_some_and(picker::Picker::recording) {
             return None;
         }
         self.shared.config.keys.action(sym, &self.modifiers)
@@ -99,7 +99,7 @@ impl View {
     /// Whether `sym` with `m` held is one of the terminal's own keys here, or the settings await
     /// it: the window keeps the others for the system.
     pub fn takes_key(&self, sym: Keysym, m: &Modifiers) -> bool {
-        self.picker.as_ref().is_some_and(picker::Picker::recording) || self.shared.config.keys.action(sym, m).is_some_and(|a| self.takes(a))
+        self.page.as_ref().is_some_and(picker::Picker::recording) || self.shared.config.keys.action(sym, m).is_some_and(|a| self.takes(a))
     }
 
     /// Whether the terminal does `action` here: the keys between panes only in a split window,
@@ -125,7 +125,7 @@ impl View {
             Some(action @ (Action::OpenConfig | Action::Help)) => self.turn_page(action),
             // The sessions: the settings go and the list beside the session has the keys.
             Some(Action::Sessions) => {
-                if let Some(picker) = &mut self.picker {
+                if let Some(picker) = &mut self.page {
                     picker.show(picker::Tab::Sessions);
                 }
             }
@@ -141,7 +141,7 @@ impl View {
                 self.perform(action);
             }
             _ => {
-                if let Some(choice) = self.picker.as_mut().and_then(|p| p.key(event, &m)) {
+                if let Some(choice) = self.page.as_mut().and_then(|p| p.key(event, &m)) {
                     self.choose(choice);
                 }
             }
@@ -154,7 +154,7 @@ impl View {
     /// The page `action` asks for (the settings or the help) in the place of the one that is up.
     fn turn_page(&mut self, action: bindings::Action) {
         let tab = if action == bindings::Action::Help { picker::Tab::Help } else { picker::Tab::Settings };
-        if let Some(picker) = self.picker.as_mut().filter(|p| p.tab != tab) {
+        if let Some(picker) = self.page.as_mut().filter(|p| p.tab != tab) {
             picker.show(tab);
         }
     }
@@ -162,7 +162,7 @@ impl View {
     /// What the terminal does asked for without its key, from a menu.
     pub fn act(&mut self, action: bindings::Action) {
         use bindings::Action;
-        if self.picker.is_some() && matches!(action, Action::OpenConfig | Action::Help) {
+        if self.page.is_some() && matches!(action, Action::OpenConfig | Action::Help) {
             self.turn_page(action);
         } else {
             self.perform(action);
@@ -402,7 +402,7 @@ impl View {
             pane.selection = None;
             pane.follow_cursor = pane.unwrap;
         }
-        if let Some(picker) = &mut self.picker {
+        if let Some(picker) = &mut self.page {
             if let Some(choice) = picker.typed(&String::from_utf8_lossy(&bytes)) {
                 self.choose(choice);
             }
@@ -462,7 +462,7 @@ impl View {
 
     fn pastes_to_session(&self, id: PaneId) -> bool {
         let taken = self.panes.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
-        self.picker.is_none() && !taken && self.palette.is_none() && !(self.sidebar.focused && self.side_shown() > 0)
+        self.page.is_none() && !taken && self.palette.is_none() && !(self.sidebar.focused && self.side_shown() > 0)
     }
 
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
