@@ -1,0 +1,66 @@
+Colour themes in subline-terminal
+
+The colour themes built into subline-terminal (crates/terminal/colors) hold colour values of the
+projects below. NOTICE.md in the source says which theme has which.
+
+Under the MIT License, whose text follows the list:
+
+  Catppuccin (catppuccin/wezterm)
+    Copyright (c) 2021 Catppuccin
+  Dracula (dracula/kitty)
+    Copyright (c) 2018 Dracula Theme
+  Nord (nordtheme/alacritty)
+    Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)
+  Solarized (altercation/solarized)
+    Copyright (c) 2011 Ethan Schoonover
+  One Dark, One Light (atom/one-dark-syntax, atom/one-light-syntax)
+    Copyright (c) 2016 GitHub Inc.
+  Rosé Pine (rose-pine/kitty)
+    Copyright (c) Rosé Pine
+  Everforest (sainnhe/everforest)
+    Copyright (c) 2019 sainnhe
+  Kanagawa (rebelot/kanagawa.nvim)
+    Copyright (c) 2021 Tommaso Laurenzi
+  Nightfox (EdenEast/nightfox.nvim)
+    Copyright (c) 2021 James Simpson
+  Night Owl (sdras/night-owl-vscode-theme)
+    Copyright (c) 2018 Sarah Drasner
+  Ayu (ayu-theme/ayu-colors)
+    Copyright (c) Konstantin Pschera <me@kons.ch> (kons.ch)
+  GitHub (primer/github-vscode-theme)
+    Copyright (c) 2020 Primer
+  iTerm2-Color-Schemes (mbadolato/iTerm2-Color-Schemes), the files of Ayu, Monokai and Material
+    Copyright (c) 2011 to Present Mark Badolato
+    This license covers the iTerm-Color-Schemes repository collection of themes.
+    The copyright/license for each individual theme belongs to the author of that theme.
+  Gruvbox (morhetz/gruvbox), whose README names the license as MIT/X11
+    Author: morhetz
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0, and
+LICENSES/Apache-2.0.txt in the source):
+
+  Tokyo Night (folke/tokyonight.nvim)
+  alacritty-theme (alacritty/alacritty-theme), a part of Everforest light and of GitHub light
+    Copyright 2019-2023 indrajit
+    Copyright 2023- The Alacritty Project
+
+Monokai is by Wimer Hazenberg and Material by Mattia Astorino (Material Theme). Neither palette
+was found with a license of its own.
