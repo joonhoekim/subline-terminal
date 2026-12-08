@@ -112,15 +112,7 @@ fn entries() -> Vec<Entry> {
             }
             continue;
         }
-        out.push(Entry {
-            key: k.key.to_owned(),
-            about: k.about.to_owned(),
-            kind: k.kind,
-            default: k.default.to_owned(),
-            unit: k.unit,
-            group: group(k.key),
-            from: 0,
-        });
+        out.push(Entry { key: k.key.to_owned(), about: k.about.to_owned(), kind: k.kind, default: k.default(), unit: k.unit, group: group(k.key), from: 0 });
     }
     for (name, about, keys) in bindings::listed() {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
@@ -312,7 +304,7 @@ struct Naming {
 impl Gallery {
     fn found(&self) -> Vec<String> {
         let q = tui::query(&self.query);
-        let names = if matches!(self.what, Kind::Font) { font_names(self.all) } else { names(self.what) };
+        let names = if matches!(self.what, Kind::Font { .. }) { font_names(self.all) } else { names(self.what) };
         let mut found: Vec<(i32, usize, String)> = names
             .into_iter()
             .enumerate()
@@ -336,8 +328,8 @@ impl Gallery {
     /// About how many rows a card takes: what a turn of the wheel is measured in.
     fn card_rows(&self) -> f64 {
         match self.what {
-            Kind::Font => 2.0,
-            Kind::Choice(_) => 3.0,
+            Kind::Font { .. } => 2.0,
+            Kind::Choice { .. } => 3.0,
             _ => 4.0,
         }
     }
@@ -347,8 +339,8 @@ impl Gallery {
 /// than three.
 fn listed(kind: Kind) -> bool {
     match kind {
-        Kind::Theme | Kind::Scheme | Kind::Font => true,
-        Kind::Choice(choices) => choices.len() > 3,
+        Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => true,
+        Kind::Choice { names: choices, .. } => choices.len() > 3,
         _ => false,
     }
 }
@@ -362,21 +354,21 @@ fn font_names(all: bool) -> Vec<String> {
 
 /// What a name of a list is written as: none for the fonts' first, which leaves it unset.
 fn value_of(what: Kind, name: &str) -> Option<Value> {
-    (!(matches!(what, Kind::Font) && name == t().font_default)).then(|| Value::from(name))
+    (!(matches!(what, Kind::Font { .. }) && name == t().font_default)).then(|| Value::from(name))
 }
 
 fn names(what: Kind) -> Vec<String> {
     match what {
-        Kind::Font => font_names(false),
-        Kind::Scheme => crate::color_themes::names(),
-        Kind::Choice(choices) => choices.iter().map(|c| c.to_string()).collect(),
+        Kind::Font { .. } => font_names(false),
+        Kind::Scheme { .. } => crate::color_themes::names(),
+        Kind::Choice { names: choices, .. } => choices.iter().map(|c| c.to_string()).collect(),
         _ => crate::prompt::names(),
     }
 }
 
 /// A card in the list: what it is, then how it looks, a line each.
 fn card(what: Kind, name: &str) -> (String, Vec<String>) {
-    if let Kind::Choice(choices) = what {
+    if let Kind::Choice { names: choices, .. } = what {
         // The languages' list shows each in its own words.
         return match choices {
             _ if choices == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
@@ -384,7 +376,7 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
             _ => (String::new(), Vec::new()),
         };
     }
-    if matches!(what, Kind::Font) {
+    if matches!(what, Kind::Font { .. }) {
         let about = match crate::font::installed().iter().find(|f| f.name == name) {
             _ if name == t().font_default => crate::font::default_family().unwrap_or_default().to_owned(),
             Some(f) if !f.mono => t().font_not_mono.to_owned(),
@@ -392,7 +384,7 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
         };
         return (about, Vec::new());
     }
-    if matches!(what, Kind::Scheme) {
+    if matches!(what, Kind::Scheme { .. }) {
         return match crate::color_themes::load(name) {
             Ok(s) => (s.about.clone(), s.sample().split('\n').map(str::to_owned).collect()),
             Err(why) => (why, Vec::new()),
@@ -653,22 +645,23 @@ impl Settings {
                 self.line_error = None;
                 return None;
             }
-            Kind::Number { min, max, step } => {
-                let v = now.parse::<f64>().unwrap_or(min) + by as f64 * step;
+            Kind::Number { min, max, step, .. } => {
+                let (min, max, step) = (f64::from(min), f64::from(max), f64::from(step));
+                let v = now.parse::<f64>().unwrap_or(min) + f64::from(by) * step;
                 let v = (v.clamp(min, max) * 100.0).round() / 100.0;
                 if v.fract() == 0.0 { Value::from(v as i64) } else { Value::from(v) }
             }
-            Kind::Choice(choices) => {
+            Kind::Choice { names: choices, .. } => {
                 let i = choices.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 Value::from(choices[(i + by).rem_euclid(choices.len() as i32) as usize])
             }
-            Kind::Theme | Kind::Scheme | Kind::Font => {
+            Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => {
                 let names = names(kind);
                 let i = names.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 let name = &names[(i + by).rem_euclid(names.len() as i32) as usize];
                 return self.set(&key, value_of(kind, name));
             }
-            Kind::Bool => Value::from(now != "true"),
+            Kind::Bool { .. } => Value::from(now != "true"),
             _ => return None,
         };
         self.set(&key, Some(value))
@@ -677,7 +670,7 @@ impl Settings {
     /// The name in its list of what `e` is now: the fonts' first when no font is set.
     fn now(&self, e: &Entry) -> String {
         match self.shown(e) {
-            (_, false) if matches!(e.kind, Kind::Font) => t().font_default.into(),
+            (_, false) if matches!(e.kind, Kind::Font { .. }) => t().font_default.into(),
             (now, _) => now,
         }
     }
@@ -689,14 +682,14 @@ impl Settings {
             kind if listed(kind) => {
                 let now = self.now(e);
                 // A family not of one width is in the list of them all.
-                let font = matches!(e.kind, Kind::Font);
+                let font = matches!(e.kind, Kind::Font { .. });
                 let all = font && !names(e.kind).contains(&now) && font_names(true).contains(&now);
                 let selected = if all { font_names(true) } else { names(e.kind) }.iter().position(|n| *n == now).unwrap_or(0);
                 self.gallery =
                     Some(Gallery { what: e.kind, query: String::new(), selected, preview: font, all, turned: Turned::default(), naming: None, removing: None });
                 None
             }
-            Kind::Bool | Kind::Choice(_) => self.nudge(1),
+            Kind::Bool { .. } | Kind::Choice { .. } => self.nudge(1),
             Kind::Keys => {
                 self.recording = true;
                 None
@@ -747,7 +740,7 @@ impl Settings {
     /// A name asked for the colour theme chosen: its copy's (one no theme has yet offered), or
     /// its own, which a carried theme does not change.
     fn name_theme(&mut self, copy: bool) -> Option<Done> {
-        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme))?;
+        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme { .. }))?;
         let of = g.chosen()?;
         g.removing = None;
         if !copy && color_themes::carried(&of) {
@@ -791,7 +784,7 @@ impl Settings {
     /// The colour theme chosen removed, asked twice; a carried one stays. The one in use gives
     /// way to the theme it was made from.
     fn remove_theme(&mut self) -> Option<Done> {
-        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme))?;
+        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme { .. }))?;
         let name = g.chosen()?;
         if color_themes::carried(&name) {
             self.line_error = Some(t().carried_theme.into());
@@ -831,7 +824,7 @@ impl Settings {
 
     /// P with nothing searched in the colour themes: the preview on or off.
     fn toggles_preview(g: &Gallery, text: &str) -> bool {
-        matches!(g.what, Kind::Scheme) && g.query.is_empty() && matches!(text, "p" | "P" | "ㅔ")
+        matches!(g.what, Kind::Scheme { .. }) && g.query.is_empty() && matches!(text, "p" | "P" | "ㅔ")
     }
 
     fn toggle_preview(&mut self) -> Option<Done> {
@@ -843,7 +836,7 @@ impl Settings {
     /// The preview following the theme chosen, when it is on.
     fn previewed(&self) -> Option<Done> {
         let g = self.gallery.as_ref().filter(|g| g.preview)?;
-        if matches!(g.what, Kind::Font) {
+        if matches!(g.what, Kind::Font { .. }) {
             return Some(Done::Font(g.chosen().map(|name| if name == t().font_default { String::new() } else { name })));
         }
         Some(Done::Preview(g.chosen()))
@@ -851,7 +844,7 @@ impl Settings {
 
     /// A with nothing searched in the fonts: every family, or those of one width.
     fn toggles_all(g: &Gallery, text: &str) -> bool {
-        matches!(g.what, Kind::Font) && g.query.is_empty() && matches!(text, "a" | "A" | "ㅁ")
+        matches!(g.what, Kind::Font { .. }) && g.query.is_empty() && matches!(text, "a" | "A" | "ㅁ")
     }
 
     /// The fonts' list with every family or without, the one chosen kept where it still is.
@@ -866,7 +859,7 @@ impl Settings {
     /// The list put away: the window in its own colours again if it was showing another's.
     fn close_gallery(&mut self) -> Option<Done> {
         let g = self.gallery.take().filter(|g| g.preview)?;
-        Some(if matches!(g.what, Kind::Font) { Done::Font(None) } else { Done::Preview(None) })
+        Some(if matches!(g.what, Kind::Font { .. }) { Done::Font(None) } else { Done::Preview(None) })
     }
 
     pub(crate) fn previewing(&self) -> bool {
@@ -875,7 +868,7 @@ impl Settings {
 
     /// A colour is being typed: the window shows it as it goes.
     fn tinting(&self) -> bool {
-        self.editing.is_some() && self.chosen().is_some_and(|e| matches!(e.kind, Kind::Color | Kind::Colors))
+        self.editing.is_some() && self.chosen().is_some_and(|e| matches!(e.kind, Kind::Color { .. } | Kind::Colors))
     }
 
     /// What the window is asked when `done` asks nothing else: the colours with the one being
@@ -938,7 +931,7 @@ impl Settings {
         let last = g.found().len().saturating_sub(1);
         let text = keys::search_text(event, m).unwrap_or("");
         let local = self.keymap.local(Place::Settings, event.keysym, m);
-        if matches!(g.what, Kind::Scheme) {
+        if matches!(g.what, Kind::Scheme { .. }) {
             match local {
                 Some(Local::SettingsThemeCopy) => return self.name_theme(true),
                 Some(Local::SettingsThemeRename) => return self.name_theme(false),
@@ -946,10 +939,10 @@ impl Settings {
                 _ => g.removing = None,
             }
         }
-        if (local == Some(Local::SettingsPreview) && matches!(g.what, Kind::Scheme)) || Self::toggles_preview(g, text) {
+        if (local == Some(Local::SettingsPreview) && matches!(g.what, Kind::Scheme { .. })) || Self::toggles_preview(g, text) {
             return self.toggle_preview();
         }
-        if (local == Some(Local::SettingsAllFonts) && matches!(g.what, Kind::Font)) || Self::toggles_all(g, text) {
+        if (local == Some(Local::SettingsAllFonts) && matches!(g.what, Kind::Font { .. })) || Self::toggles_all(g, text) {
             return self.toggle_all();
         }
         match event.keysym {
@@ -1176,9 +1169,9 @@ impl Settings {
         }
         if let Some(g) = &self.gallery {
             let label = match g.what {
-                Kind::Scheme => t().scheme_search,
-                Kind::Theme => t().theme_search,
-                Kind::Font => t().font_search,
+                Kind::Scheme { .. } => t().scheme_search,
+                Kind::Theme { .. } => t().theme_search,
+                Kind::Font { .. } => t().font_search,
                 _ => t().search,
             };
             return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
@@ -1247,10 +1240,10 @@ impl Settings {
         let mut keys: Vec<(&str, &'static str, Hit)> = match self.chosen().map(|e| e.kind) {
             Some(kind) if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
             Some(Kind::Number { .. }) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
-            Some(Kind::Choice(_)) => vec![("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
-            Some(Kind::Bool) => vec![("Enter", t().switch, Hit::Edit)],
+            Some(Kind::Choice { .. }) => vec![("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
+            Some(Kind::Bool { .. }) => vec![("Enter", t().switch, Hit::Edit)],
             Some(Kind::Keys) => vec![("Enter", t().record, Hit::Edit)],
-            Some(Kind::Color) => vec![("Enter", t().mend, Hit::Edit)],
+            Some(Kind::Color { .. }) => vec![("Enter", t().mend, Hit::Edit)],
             Some(Kind::Colors) => vec![("←", t().previous, Hit::Less), ("→", t().next, Hit::More), ("Enter", t().mend, Hit::Edit)],
             Some(_) => vec![("Enter", t().type_in, Hit::Edit)],
             None => Vec::new(),
@@ -1388,8 +1381,8 @@ impl Settings {
             let value = fit(&value, ((end - x) / 2).saturating_sub(2));
             let vcol = end.saturating_sub(width(&value) + 2);
             // A colour's swatch stands before its value.
-            name(c, if matches!(e.kind, Kind::Color) { vcol.saturating_sub(3) } else { vcol });
-            if let (Kind::Color, Some(rgb)) = (e.kind, typed.or_else(|| hex(&value))) {
+            name(c, if matches!(e.kind, Kind::Color { .. }) { vcol.saturating_sub(3) } else { vcol });
+            if let (Kind::Color { .. }, Some(rgb)) = (e.kind, typed.or_else(|| hex(&value))) {
                 c.put(r, vcol.saturating_sub(3)..end, "██", rgb, bg, 0);
             }
             c.put(r, vcol..end - 1, &value, if set { Color::Foreground } else { DIM }, bg, 0);
@@ -1457,24 +1450,24 @@ impl Settings {
         r += 1;
         let range = match e.kind {
             Kind::Number { min, max, .. } => format!("{min}~{max} {}", e.unit),
-            Kind::Choice(choices) => choices.join(" · "),
-            Kind::Theme | Kind::Scheme | Kind::Font => names(e.kind).join(" · "),
-            Kind::Bool => t().on_off.into(),
-            Kind::Color | Kind::Colors => "#rrggbb".into(),
+            Kind::Choice { names: choices, .. } => choices.join(" · "),
+            Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => names(e.kind).join(" · "),
+            Kind::Bool { .. } => t().on_off.into(),
+            Kind::Color { .. } | Kind::Colors => "#rrggbb".into(),
             Kind::Keys => t().keys_range.into(),
-            Kind::Text => t().text_range.into(),
+            Kind::Text { .. } => t().text_range.into(),
         };
-        if matches!(e.kind, Kind::Theme) {
+        if matches!(e.kind, Kind::Theme { .. }) {
             r = self.draw_theme(c, r, (x, end), bottom, e);
         }
-        if matches!(e.kind, Kind::Scheme) {
+        if matches!(e.kind, Kind::Scheme { .. }) {
             r = self.draw_scheme(c, r, (x, end), e);
         }
-        if matches!(e.kind, Kind::Color | Kind::Colors) {
+        if matches!(e.kind, Kind::Color { .. } | Kind::Colors) {
             r = self.draw_color(c, r, (x, end));
         }
         let default = match (e.kind, &self.theme) {
-            (Kind::Color | Kind::Colors, Ok(theme)) => theme.default(&key).unwrap_or_default(),
+            (Kind::Color { .. } | Kind::Colors, Ok(theme)) => theme.default(&key).unwrap_or_default(),
             _ => e.default.clone(),
         };
         c.put(r, x..end, &(t().default_is)(if default.is_empty() { t().automatic } else { &default }), DIM, Color::Background, 0);
@@ -1543,7 +1536,7 @@ impl Settings {
     /// after.
     fn draw_scheme<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize), e: &Entry) -> usize {
         let now = self.shown(e).0;
-        let (about, lines) = card(Kind::Scheme, &now);
+        let (about, lines) = card(e.kind, &now);
         for line in wrap(&format!("{now}: {about}"), end - x) {
             c.put(r, x..end, &line, YELLOW, Color::Background, 0);
             r += 1;
@@ -1601,7 +1594,7 @@ impl Settings {
         c.put(2, 0..cols, &format!("├{}┤", "─".repeat(cols - 2)), DIM, Color::Background, 0);
         // Beside the colour themes, when there is room: a scene drawn in the palette's own colours,
         // which the preview (P) shows in the theme chosen.
-        let scene = matches!(g.what, Kind::Scheme) && cols >= 100;
+        let scene = matches!(g.what, Kind::Scheme { .. }) && cols >= 100;
         let right = if scene { cols - 50 } else { cols - 1 };
         if scene {
             c.put(2, right..cols, "┬", DIM, Color::Background, 0);
@@ -1623,7 +1616,7 @@ impl Settings {
         let now = self.chosen().map(|e| self.now(e)).unwrap_or_default();
         let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| card(g.what, n)).collect();
         // Fonts are many and a line each; a theme has its sample under it and a line between.
-        let font = matches!(g.what, Kind::Font);
+        let font = matches!(g.what, Kind::Font { .. });
         let height = |k: usize| if font { 2 } else { 2 + cards[k].1.len().max(1) };
         let room = bottom - top;
         // A card's last row is the line between it and the next: the last one shown needs none.
@@ -1680,13 +1673,13 @@ impl Settings {
         more_marks(c, (top, bottom), right, first, found.len().saturating_sub(last));
         scrollbar(c, right - 1, (top, bottom), (first, last - first, found.len()));
         if found.is_empty() {
-            c.put(top, 3..right, if matches!(g.what, Kind::Font) { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
+            c.put(top, 3..right, if matches!(g.what, Kind::Font { .. }) { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
         }
         let mut keys = vec![("Enter", t().this_one, Some(H::from(Hit::Edit))), ("Esc", t().stop, Some(H::from(Hit::Back))), ("↑↓", t().choose, None)];
         let (copy, rename, remove) = (self.short(Local::SettingsThemeCopy), self.short(Local::SettingsThemeRename), self.short(Local::SettingsOff));
         if g.naming.is_some() {
             keys = vec![("Enter", t().this_one, None), ("Esc", t().stop, None)];
-        } else if matches!(g.what, Kind::Scheme) {
+        } else if matches!(g.what, Kind::Scheme { .. }) {
             keys.insert(1, ("P", t().preview, Some(H::from(Hit::Preview))));
             // A carried theme is copied; one's own is renamed and removed too.
             let own = g.chosen().is_some_and(|n| !color_themes::carried(&n));
@@ -1699,7 +1692,7 @@ impl Settings {
                 keys.insert(2 + n.min(keys.len() - 2), (key, words, Some(H::from(what))));
             }
         }
-        if matches!(g.what, Kind::Font) {
+        if matches!(g.what, Kind::Font { .. }) {
             keys.insert(1, ("A", if g.all { t().fonts_mono } else { t().fonts_all }, Some(H::from(Hit::AllFonts))));
         }
         c.keys(rows - 1, 0..cols, &keys);

@@ -1,7 +1,9 @@
-//! `$XDG_CONFIG_HOME/subline-terminal/config.toml`. Every key has its description, kind and
-//! default in one table (`subline-terminal config schema`); a key missing keeps its default,
-//! and one unknown, of the wrong kind or out of range is a warning (`config check`) and keeps it
-//! too: nothing in the file stops the terminal.
+//! `$XDG_CONFIG_HOME/subline-terminal/config.toml`. Every key is a row of one table (`KNOBS`):
+//! its description, its kind, and how it is read from a `Config` and put into one. The file's
+//! reading, `subline-terminal config schema` and the settings' page all go by the table, and a
+//! setting's default is what `Config::default()` has. A key missing keeps its default, and one
+//! unknown, of the wrong kind or out of range is a warning (`config check`) and keeps it too:
+//! nothing in the file stops the terminal.
 //!
 //! ```toml
 //! font = "JetBrains Mono"
@@ -30,37 +32,96 @@ use crate::{
     start::StartOn,
 };
 
+/// What a setting is, and with it where a `Config` has it: `get` reads it and `set` puts in
+/// a value that has been checked against the kind.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Kind {
-    /// `step`: how far the settings screen's ←→ moves it.
+    /// From `min` to `max`. `step`: how far the settings screen's ←→ moves it.
     Number {
-        min: f64,
-        max: f64,
-        step: f64,
+        min: f32,
+        max: f32,
+        step: f32,
+        get: fn(&Config) -> f32,
+        set: fn(&mut Config, f32),
     },
-    Text,
-    /// A font family's name, of those installed (`font::installed`).
-    Font,
-    Choice(&'static [&'static str]),
-    Color,
-    /// Up to 16 colours.
+    Bool {
+        get: fn(&Config) -> bool,
+        set: fn(&mut Config, bool),
+    },
+    /// Text without the spaces round it; empty leaves it to what is found at run time.
+    Text {
+        get: fn(&Config) -> &str,
+        set: fn(&mut Config, String),
+    },
+    /// A font family's name, of those installed (`font::installed`); none leaves it to the
+    /// system.
+    Font {
+        get: fn(&Config) -> Option<&str>,
+        set: fn(&mut Config, Option<String>),
+    },
+    /// One of `names`: `set` takes one of them and refuses any other text.
+    Choice {
+        names: &'static [&'static str],
+        get: fn(&Config) -> &'static str,
+        set: fn(&mut Config, &str) -> Option<()>,
+    },
+    Color {
+        get: fn(&Config) -> Rgb,
+        set: fn(&mut Config, Rgb),
+    },
+    /// The palette's 16 named colours, or the first of them.
     Colors,
-    /// One key combination or a list of them; none turns the action off.
-    Keys,
-    Bool,
     /// A prompt theme's name (`prompt::names`).
-    Theme,
-    /// A colour theme's name.
-    Scheme,
+    Theme {
+        get: fn(&Config) -> &str,
+        set: fn(&mut Config, String),
+    },
+    /// A colour theme's name; the palette becomes the theme's.
+    Scheme {
+        get: fn(&Config) -> &str,
+        set: fn(&mut Config, String),
+    },
+    /// One key combination or a list of them; none turns the action off. The kind of what
+    /// `[keys]` has, which `bindings` lists: no row of the table.
+    Keys,
 }
 
+/// A setting: a row of `KNOBS`.
 pub(crate) struct Knob {
+    /// As the file has it, the table's name before a dot.
     pub(crate) key: &'static str,
     pub(crate) about: &'static str,
     pub(crate) kind: Kind,
-    /// As written in the file; empty when the default is chosen at run time.
-    pub(crate) default: &'static str,
     pub(crate) unit: &'static str,
+}
+
+impl Knob {
+    /// The setting as `config` has it, as the file writes it; none when it is left to what is
+    /// found at run time (no font named, an empty command line).
+    pub(crate) fn value(&self, config: &Config) -> Option<Value> {
+        let text = |s: &str| (!s.is_empty()).then(|| Value::from(s));
+        match self.kind {
+            Kind::Number { get, .. } => Some(number(get(config))),
+            Kind::Bool { get, .. } => Some(Value::from(get(config))),
+            Kind::Text { get, .. } | Kind::Theme { get, .. } | Kind::Scheme { get, .. } => text(get(config)),
+            Kind::Font { get, .. } => get(config).and_then(text),
+            Kind::Choice { get, .. } => Some(Value::from(get(config))),
+            Kind::Color { get, .. } => Some(Value::from(rgb_text(get(config)))),
+            Kind::Colors => Some(Value::Array(config.palette.colors().named.into_iter().map(|c| Value::from(hex_text(c))).collect())),
+            Kind::Keys => None,
+        }
+    }
+
+    /// The default as the file writes it; empty when it is found at run time.
+    pub(crate) fn default(&self) -> String {
+        self.value(&Config::default()).map(|v| v.to_string()).unwrap_or_default()
+    }
+}
+
+/// A number as the file writes it: a whole one without a point, else the shortest decimal that
+/// reads back as it.
+fn number(v: f32) -> Value {
+    if v.fract() == 0.0 { Value::Integer(v as i64) } else { Value::Float(v.to_string().parse().unwrap_or(v as f64)) }
 }
 
 /// An enum of a setting's named values, as `panes::Mode` is: `ALL` in the order written,
@@ -113,188 +174,179 @@ choice! {
     }
 }
 
-const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'static str, about: &'static str) -> Knob {
-    Knob { key, about, kind, default, unit }
+const fn knob(key: &'static str, kind: Kind, unit: &'static str, about: &'static str) -> Knob {
+    Knob { key, about, kind, unit }
 }
 
-/// `panes::Mode`'s names.
-pub(crate) const LAYOUTS: &[&str] = &["master-stack", "bsp"];
+/// The names of `panes::Mode::ALL`.
+const LAYOUTS: &[&str] = &["master-stack", "bsp"];
 
 pub(crate) const KNOBS: &[Knob] = &[
     knob(
         "font",
-        Kind::Font,
-        "",
+        Kind::Font { get: |c| c.font.as_deref(), set: |c, family| c.font = family },
         "",
         "The family text is drawn in (Enter on the page lists those installed, the window following the choice); others fill in what it lacks. Empty: the system's monospace (fontconfig's), else the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono",
     ),
-    knob("size", Kind::Number { min: 6.0, max: 72.0, step: 1.0 }, "14", "px", "The text's size, logical pixels"),
+    knob("size", Kind::Number { min: 6.0, max: 72.0, step: 1.0, get: |c| c.size, set: |c, v| c.size = v }, "px", "The text's size, logical pixels"),
     knob(
         "wrap",
-        Kind::Bool,
-        "true",
+        Kind::Bool { get: |c| c.wrap, set: |c, on| c.wrap = on },
         "",
         "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Ctrl+Shift+G switches a window)",
     ),
-    knob("line_height", Kind::Number { min: 1.0, max: 2.5, step: 0.05 }, "1.3", "×", "A row's height, times the text's size"),
+    knob(
+        "line_height",
+        Kind::Number { min: 1.0, max: 2.5, step: 0.05, get: |c| c.line_height, set: |c, v| c.line_height = v },
+        "×",
+        "A row's height, times the text's size",
+    ),
     knob(
         "colors.theme",
-        Kind::Scheme,
-        "\"catppuccin-mocha\"",
+        Kind::Scheme { get: |c| &c.color_theme, set: |c, name| c.color_theme = name },
         "",
         "The colors as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn). A color changed on the page makes a theme of your own from it; colors written in [colors] go over it",
     ),
-    knob("colors.foreground", Kind::Color, "\"#cdd6f4\"", "", "Text"),
-    knob("colors.background", Kind::Color, "\"#1e1e2e\"", "", "Behind the text"),
-    knob("colors.cursor", Kind::Color, "\"#f5e0dc\"", "", "The cursor"),
-    knob("colors.selection", Kind::Color, "\"#b4befe\"", "", "Behind selected text"),
-    knob("colors.palette", Kind::Colors, "", "", "The 16 named colors, black to bright white; those left out keep theirs"),
+    knob("colors.foreground", Kind::Color { get: |c| c.palette.foreground, set: |c, rgb| c.palette.foreground = rgb }, "", "Text"),
+    knob("colors.background", Kind::Color { get: |c| c.palette.background, set: |c, rgb| c.palette.background = rgb }, "", "Behind the text"),
+    knob("colors.cursor", Kind::Color { get: |c| c.palette.cursor, set: |c, rgb| c.palette.cursor = rgb }, "", "The cursor"),
+    knob("colors.selection", Kind::Color { get: |c| c.palette.selection, set: |c, rgb| c.palette.selection = rgb }, "", "Behind selected text"),
+    knob("colors.palette", Kind::Colors, "", "The 16 named colors, black to bright white; those left out keep theirs"),
     knob(
         "window.decorations",
-        Kind::Choice(Decorations::NAMES),
-        "\"none\"",
+        Kind::Choice { names: Decorations::NAMES, get: |c| c.decorations.name(), set: |c, name| Decorations::named(name).map(|v| c.decorations = v) },
         "",
         "none: no title bar (the window manager closes and moves windows). client: the terminal draws a title bar with a close button, for desktops that give windows none",
     ),
     knob(
         "window.topbar",
-        Kind::Bool,
-        "true",
+        Kind::Bool { get: |c| c.topbar, set: |c, on| c.topbar = on },
         "",
         "The bar along the top: the session's name, folder and program, with buttons for the sidebar, finding and the settings; with decorations = client it is the title bar too",
     ),
     knob(
         "window.topbar_folders",
-        Kind::Number { min: 0.0, max: 9.0, step: 1.0 },
-        "0",
+        Kind::Number { min: 0.0, max: 9.0, step: 1.0, get: |c| c.topbar_folders as f32, set: |c, v| c.topbar_folders = v as usize },
         "folders",
         "How much of the session's folder the bar along the top shows: its last so many folders, or at 0 the whole path",
     ),
     knob(
         "prompt.theme",
-        Kind::Theme,
-        "\"shell\"",
+        Kind::Theme { get: |c| &c.prompt_theme, set: |c, name| c.prompt_theme = name },
         "",
         "The shell's prompt (bash): shell keeps the one bash's own setup makes (starship and the like), else a theme the terminal draws (Enter on the page lists them, drawn)",
     ),
     knob(
         "start",
-        Kind::Choice(StartOn::NAMES),
-        "\"recent\"",
+        Kind::Choice { names: StartOn::NAMES, get: |c| c.start.name(), set: |c, name| StartOn::named(name).map(|v| c.start = v) },
         "",
         "What subline-terminal opens with no arguments, beside the sessions: recent, the session used last that no other window shows (a new one when there is none); new, a new session (new, attach and run say it outright)",
     ),
     knob(
         "shell",
-        Kind::Text,
-        "",
+        Kind::Text { get: |c| &c.shell, set: |c, text| c.shell = text },
         "",
         "The program a new session runs, with its arguments (zsh -l, pwsh -NoLogo, wsl.exe ~); \"…\" or '…' keep spaces in one, a program's whole path needs none. bash and PowerShell given alone get the terminal's integration. Empty: $SHELL, else the login shell, else /bin/sh; on Windows SHELL when it is a Windows path, else pwsh, else powershell",
     ),
     knob(
         "open.url",
-        Kind::Text,
-        "",
+        Kind::Text { get: |c| &c.open_url, set: |c, text| c.open_url = text },
         "",
         "What opens a link (https:, mailto: and the like): a program and its arguments, the link in place of {} or after them. Empty: the desktop's (xdg-open; on macOS the default app; on Windows web and mail links only, in theirs)",
     ),
     knob(
         "open.file",
-        Kind::Text,
-        "",
+        Kind::Text { get: |c| &c.open_file, set: |c, text| c.open_file = text },
         "",
         "What opens a file (a full path, a file: link, a path written in the session's text, the settings file too): a program and its arguments, the path in place of {} or after them, {line} and {col} the place written after a path (code --goto {}:{line}:{col}). A folder keeps the desktop's. Empty: xdg-open; on macOS the text editor (open -t); on Windows Notepad",
     ),
     knob(
         "language",
-        Kind::Choice(lang::Choice::NAMES),
-        "\"auto\"",
+        Kind::Choice { names: lang::Choice::NAMES, get: |c| c.language.name(), set: |c, name| lang::Choice::named(name).map(|v| c.language = v) },
         "",
         "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)",
     ),
     knob(
         "sessions.sidebar",
-        Kind::Bool,
-        "true",
+        Kind::Bool { get: |c| c.sidebar, set: |c, on| c.sidebar = on },
         "",
         "A new window opens with the sessions beside the terminal; false, with the session alone (Ctrl+Shift+B collapses and brings them back in each window)",
     ),
     knob(
         "hints.style",
-        Kind::Choice(hints::Style::NAMES),
-        "\"box\"",
+        Kind::Choice { names: hints::Style::NAMES, get: |c| c.hint_style.name(), set: |c, name| hints::Style::named(name).map(|v| c.hint_style = v) },
         "",
         "How what hints label is shown (Ctrl+Shift+E): box, a box round the label and what it picks, which is underlined; underline, underlined alone; label, the label alone",
     ),
     knob(
         "hints.color",
-        Kind::Choice(hints::Tint::NAMES),
-        "\"yellow\"",
+        Kind::Choice { names: hints::Tint::NAMES, get: |c| c.hint_color.name(), set: |c, name| hints::Tint::named(name).map(|v| c.hint_color = v) },
         "",
         "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
         "paste.confirm",
-        Kind::Choice(PasteConfirm::NAMES),
-        "\"unbracketed\"",
+        Kind::Choice { names: PasteConfirm::NAMES, get: |c| c.paste_confirm.name(), set: |c, name| PasteConfirm::named(name).map(|v| c.paste_confirm = v) },
         "",
         "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
     ),
     knob(
         "notify.command_after",
-        Kind::Number { min: 0.0, max: 3600.0, step: 5.0 },
-        "30",
+        Kind::Number { min: 0.0, max: 3600.0, step: 5.0, get: |c| c.command_after, set: |c, v| c.command_after = v },
         "s",
         "Tells when a command of the shell ends that ran this long, while the window is not focused or shows another session (the shell marks commands with OSC 133); 0 never",
     ),
     knob(
         "shell_integration.ssh",
-        Kind::Bool,
-        "false",
+        Kind::Bool { get: |c| c.ssh_integration, set: |c, on| c.ssh_integration = on },
         "",
         "bash's integration goes along over ssh: a plain ssh HOST typed in a session starts bash there with it (prompts to jump between, the output of a command, the history), writing nothing there. ssh with a command, a forward or a RemoteCommand is as it was. For new sessions",
     ),
     knob(
         "panes.layout",
-        Kind::Choice(LAYOUTS),
-        "\"master-stack\"",
+        Kind::Choice { names: LAYOUTS, get: |c| c.layout.name(), set: |c, name| Mode::named(name).map(|v| c.layout = v) },
         "",
         "Where a new window puts a new pane, and the shape retiling gives the panes: master-stack, a big pane at the left and the others stacked at its right; bsp, the focused pane halved along its longer side",
     ),
     knob(
         "panes.master",
-        Kind::Number { min: 0.2, max: 0.8, step: 0.05 },
-        "0.667",
+        Kind::Number { min: 0.2, max: 0.8, step: 0.05, get: |c| c.master, set: |c, v| c.master = v },
         "",
         "How much of the width the master pane takes, in master-stack, when the stack begins and when the panes are made even",
     ),
     knob(
         "panes.dim",
-        Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
-        "0.3",
+        Kind::Number { min: 0.0, max: 1.0, step: 0.05, get: |c| c.dim, set: |c, v| c.dim = v },
         "",
         "How far the panes without the keys fade toward the background; 0 not at all",
     ),
     knob(
         "sessions.preview_lines",
-        Kind::Number { min: 0.0, max: 4.0, step: 1.0 },
-        "2",
+        Kind::Number { min: 0.0, max: 4.0, step: 1.0, get: |c| c.preview_lines as f32, set: |c, v| c.preview_lines = v as usize },
         "lines",
         "How many of a session's last lines the sessions beside the terminal show under it: the end of its newest command's output, or what its program says (an agent's answer); 0 shows none",
     ),
     knob(
         "sessions.simple",
-        Kind::Bool,
-        "false",
+        Kind::Bool { get: |c| c.simple, set: |c, on| c.simple = on },
         "",
         "A new window's sessions beside the terminal take one row each, the name and when it last wrote: for many sessions in a small window (Simple at the sidebar's top switches each window)",
     ),
-    knob("sessions.sidebar_width", Kind::Number { min: 16.0, max: 60.0, step: 1.0 }, "28", "cells", "The sessions beside the terminal, how wide"),
-    knob("window.padding", Kind::Number { min: 0.0, max: 64.0, step: 1.0 }, "8", "px", "The margin round the text, logical pixels"),
+    knob(
+        "sessions.sidebar_width",
+        Kind::Number { min: 16.0, max: 60.0, step: 1.0, get: |c| c.sidebar_width, set: |c, v| c.sidebar_width = v },
+        "cells",
+        "The sessions beside the terminal, how wide",
+    ),
+    knob(
+        "window.padding",
+        Kind::Number { min: 0.0, max: 64.0, step: 1.0, get: |c| c.padding, set: |c, v| c.padding = v },
+        "px",
+        "The margin round the text, logical pixels",
+    ),
     knob(
         "window.opacity",
-        Kind::Number { min: 0.1, max: 1.0, step: 0.05 },
-        "1",
+        Kind::Number { min: 0.1, max: 1.0, step: 0.05, get: |c| c.palette.opacity, set: |c, v| c.palette.opacity = v },
         "",
         "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)",
     ),
@@ -323,7 +375,6 @@ pub struct Config {
     pub(crate) line_height: f32,
     /// Logical pixels.
     pub(crate) padding: f32,
-    pub(crate) opacity: f32,
     pub(crate) sidebar: bool,
     /// Cells.
     pub(crate) sidebar_width: f32,
@@ -366,7 +417,6 @@ impl Default for Config {
             hint_color: hints::Tint::Yellow,
             line_height: 1.3,
             padding: 8.0,
-            opacity: 1.0,
             sidebar: true,
             sidebar_width: 28.0,
             preview_lines: 2,
@@ -430,6 +480,11 @@ pub(crate) fn hex_bytes(s: &str) -> Option<[u8; 3]> {
 /// Three bytes as `#rrggbb`.
 pub(crate) fn hex_text([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// A colour as the `#rrggbb` that `hex` reads back as it.
+fn rgb_text(rgb: Rgb) -> String {
+    hex_text(rgb.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8))
 }
 
 fn combos(value: &Value) -> Result<Vec<Combo>, String> {
@@ -514,96 +569,44 @@ impl Config {
         (config, warnings)
     }
 
+    /// `value`, as the file has it at `knob`'s key, put in when it is of the knob's kind; else
+    /// why it is not, and nothing is changed.
     fn set(&mut self, knob: &Knob, value: &Value) -> Result<(), String> {
-        let p = &mut self.palette;
         match (knob.kind, value) {
-            (Kind::Number { min, max, .. }, Value::Integer(_) | Value::Float(_)) => {
+            (Kind::Number { min, max, set, .. }, Value::Integer(_) | Value::Float(_)) => {
                 let v = value.as_float().or_else(|| value.as_integer().map(|i| i as f64)).unwrap_or_default();
-                if !(min..=max).contains(&v) {
+                if !(min..=max).contains(&(v as f32)) {
                     return Err(format!("{v} is outside {min}~{max}"));
                 }
-                match knob.key {
-                    "size" => self.size = v as f32,
-                    "line_height" => self.line_height = v as f32,
-                    "window.padding" => self.padding = v as f32,
-                    "window.topbar_folders" => self.topbar_folders = v as usize,
-                    "sessions.sidebar_width" => self.sidebar_width = v as f32,
-                    "sessions.preview_lines" => self.preview_lines = v as usize,
-                    "notify.command_after" => self.command_after = v as f32,
-                    "panes.master" => self.master = v as f32,
-                    "panes.dim" => self.dim = v as f32,
-                    "window.opacity" => {
-                        self.opacity = v as f32;
-                        self.palette.opacity = v as f32;
-                    }
-                    _ => unreachable!("a number knob is set here"),
-                }
+                set(self, v as f32);
             }
-            (Kind::Bool, Value::Boolean(b)) => match knob.key {
-                "sessions.sidebar" => self.sidebar = *b,
-                "sessions.simple" => self.simple = *b,
-                "window.topbar" => self.topbar = *b,
-                "shell_integration.ssh" => self.ssh_integration = *b,
-                "wrap" => self.wrap = *b,
-                _ => unreachable!("a true-or-false knob is set here"),
-            },
-            (Kind::Theme, Value::String(s)) => {
-                if s != "shell" {
-                    crate::prompt::load(s)?;
-                }
-                self.prompt_theme = s.clone();
-            }
-            (Kind::Scheme, Value::String(s)) => {
-                let opacity = self.palette.opacity;
-                self.palette = crate::color_themes::load(s)?.palette_of()?;
-                self.palette.opacity = opacity;
-                self.color_theme = s.clone();
-            }
-            (Kind::Font, Value::String(s)) => self.font = Some(s.trim().to_owned()).filter(|s| !s.is_empty()),
-            (Kind::Text, Value::String(s)) => {
-                let s = s.trim().to_owned();
-                match knob.key {
-                    "shell" => self.shell = s,
-                    "open.url" => self.open_url = s,
-                    "open.file" => self.open_file = s,
-                    _ => unreachable!("a text knob is set here"),
-                }
-            }
-            (Kind::Choice(choices), Value::String(s)) => {
-                if !choices.contains(&s.as_str()) {
-                    return Err(format!("{s:?} is not one of {}", choices.join(", ")));
-                }
-                match knob.key {
-                    "language" => self.language = lang::Choice::named(s).expect("one of its names"),
-                    "start" => self.start = StartOn::named(s).expect("one of its names"),
-                    "paste.confirm" => self.paste_confirm = PasteConfirm::named(s).expect("one of its names"),
-                    "hints.style" => self.hint_style = hints::Style::named(s).expect("one of its names"),
-                    "hints.color" => self.hint_color = hints::Tint::named(s).expect("one of its names"),
-                    "panes.layout" => self.layout = Mode::named(s).expect("one of LAYOUTS"),
-                    "window.decorations" => self.decorations = Decorations::named(s).expect("one of its names"),
-                    _ => unreachable!("a choice knob is set here"),
-                }
-            }
-            (Kind::Color, Value::String(s)) => {
-                let rgb = hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"))?;
-                match knob.key {
-                    "colors.foreground" => p.foreground = rgb,
-                    "colors.background" => p.background = rgb,
-                    "colors.cursor" => p.cursor = rgb,
-                    "colors.selection" => p.selection = rgb,
-                    _ => unreachable!("a colour knob is set here"),
-                }
-            }
+            (Kind::Bool { set, .. }, Value::Boolean(on)) => set(self, *on),
+            (Kind::Text { set, .. }, Value::String(s)) => set(self, s.trim().to_owned()),
+            (Kind::Font { set, .. }, Value::String(s)) => set(self, Some(s.trim().to_owned()).filter(|s| !s.is_empty())),
+            (Kind::Choice { names, set, .. }, Value::String(s)) => set(self, s).ok_or_else(|| format!("{s:?} is not one of {}", names.join(", ")))?,
+            (Kind::Color { set, .. }, Value::String(s)) => set(self, hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"))?),
             (Kind::Colors, Value::Array(list)) => {
                 if list.len() > 16 {
                     return Err(format!("{} colors, 16 at most", list.len()));
                 }
-                for (i, v) in list.iter().enumerate() {
-                    let rgb = v.as_str().and_then(hex).ok_or_else(|| format!("{v} is not #rrggbb"))?;
-                    p.set_named(i, rgb);
+                let colors: Vec<Rgb> = list.iter().map(|v| v.as_str().and_then(hex).ok_or_else(|| format!("{v} is not #rrggbb"))).collect::<Result<_, _>>()?;
+                for (i, rgb) in colors.into_iter().enumerate() {
+                    self.palette.set_named(i, rgb);
                 }
             }
-            (kind, value) => return Err(format!("{} is not {}", value.type_str(), kind_text(kind))),
+            (Kind::Theme { set, .. }, Value::String(s)) => {
+                if s != "shell" {
+                    crate::prompt::load(s)?;
+                }
+                set(self, s.clone());
+            }
+            (Kind::Scheme { set, .. }, Value::String(s)) => {
+                let opacity = self.palette.opacity;
+                self.palette = crate::color_themes::load(s)?.palette_of()?;
+                self.palette.opacity = opacity;
+                set(self, s.clone());
+            }
+            (kind, value) => return Err(format!("{value} is not {}", kind_text(kind))),
         }
         Ok(())
     }
@@ -612,15 +615,15 @@ impl Config {
 fn kind_text(kind: Kind) -> String {
     match kind {
         Kind::Number { min, max, .. } => format!("{min}~{max}"),
-        Kind::Text => "text".into(),
-        Kind::Font => "a font family's name".into(),
-        Kind::Choice(choices) => choices.join(", "),
-        Kind::Color => "#rrggbb".into(),
+        Kind::Text { .. } => "text".into(),
+        Kind::Font { .. } => "a font family's name".into(),
+        Kind::Choice { names, .. } => names.join(", "),
+        Kind::Color { .. } => "#rrggbb".into(),
         Kind::Colors => "a list of #rrggbb".into(),
         Kind::Keys => "a key combination or a list of them".into(),
-        Kind::Bool => "true, false".into(),
-        Kind::Theme => "a theme's name: those carried, one in themes/NAME.toml beside this file, or shell".into(),
-        Kind::Scheme => "a color theme's name: those carried, or one in colors/NAME.toml beside this file".into(),
+        Kind::Bool { .. } => "true, false".into(),
+        Kind::Theme { .. } => "a theme's name: those carried, one in themes/NAME.toml beside this file, or shell".into(),
+        Kind::Scheme { .. } => "a color theme's name: those carried, or one in colors/NAME.toml beside this file".into(),
     }
 }
 
@@ -628,7 +631,7 @@ fn kind_text(kind: Kind) -> String {
 pub fn schema() -> String {
     let mut out = String::from("| key | what it does | unit | values | default |\n| --- | --- | --- | --- | --- |\n");
     for k in KNOBS {
-        out.push_str(&format!("| `{}` | {} | {} | {} | {} |\n", k.key, k.about, k.unit, kind_text(k.kind), k.default));
+        out.push_str(&format!("| `{}` | {} | {} | {} | {} |\n", k.key, k.about, k.unit, kind_text(k.kind), k.default()));
     }
     for (name, about, keys) in bindings::listed() {
         let keys: Vec<String> = keys.iter().map(|k| format!("\"{k}\"")).collect();
@@ -644,7 +647,7 @@ mod tests {
 
     #[test]
     fn every_setting_written_as_its_default_is_the_default() {
-        let text: String = KNOBS.iter().filter(|k| !k.default.is_empty()).map(|k| format!("{} = {}\n", k.key, k.default)).collect();
+        let text: String = KNOBS.iter().filter(|k| !k.default().is_empty()).map(|k| format!("{} = {}\n", k.key, k.default())).collect();
         let (c, warnings) = Config::parse(&text);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(format!("{c:?}"), format!("{:?}", Config::default()));
@@ -667,7 +670,7 @@ mod tests {
             "font = \"Noto Sans Mono\"\nsize = 16\nline_height = 1.5\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\npadding = 0\nopacity = 0.8\n",
         );
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!((c.line_height, c.padding, c.opacity), (1.5, 0.0, 0.8));
+        assert_eq!((c.line_height, c.padding, c.palette.opacity), (1.5, 0.0, 0.8));
         assert_eq!((c.font.as_deref(), c.size, c.decorations), (Some("Noto Sans Mono"), 16.0, Decorations::Client));
         assert_eq!(c.palette.background, [0.0, 0.0, 0.0]);
         assert_eq!(c.palette.rgb(subline_terminal_proto::Color::Indexed(0)), [1.0, 0.0, 0.0]);
@@ -730,18 +733,120 @@ mod tests {
         for key in ["panes.layout:", "panes.master:", "panes.dim:"] {
             assert!(text.contains(key), "{key} in {text}");
         }
-        assert!(LAYOUTS.iter().all(|name| Mode::named(name).is_some_and(|m| m.name() == *name)));
     }
 
     #[test]
-    fn the_schema_has_every_setting_and_action() {
+    fn the_schema_lists_the_settings_of_the_table_and_the_actions_each_once() {
         let s = schema();
-        for k in KNOBS {
-            assert!(s.contains(&format!("`{}`", k.key)));
+        let listed: Vec<&str> = s.lines().skip(2).map(|row| row.split('`').nth(1).expect("a key")).collect();
+        let keys: Vec<String> = KNOBS.iter().map(|k| k.key.to_owned()).chain(bindings::listed().map(|(name, ..)| format!("keys.{name}"))).collect();
+        assert_eq!(listed, keys);
+        assert!(keys.iter().enumerate().all(|(i, key)| !keys[..i].contains(key)), "a key twice");
+        assert_eq!(s.lines().filter(|row| row.matches(" | ").count() != 4).count(), 0, "five columns a row");
+    }
+
+    /// `key = value` as a file has it, in its table.
+    fn written(key: &str, value: &Value) -> String {
+        match key.split_once('.') {
+            Some((table, name)) => format!("[{table}]\n{name} = {value}\n"),
+            None => format!("{key} = {value}\n"),
         }
-        for (name, ..) in bindings::listed() {
-            assert!(s.contains(&format!("`keys.{name}`")));
+    }
+
+    /// Values a setting takes that are not its default, as the file writes them.
+    fn others(knob: &Knob) -> Vec<Value> {
+        let named = |names: &[(&str, &str)]| names.iter().map(|(name, _)| Value::from(*name)).collect();
+        let all: Vec<Value> = match knob.kind {
+            Kind::Number { min, max, step, .. } => vec![number(min), number(max), number((min + step).min(max))],
+            Kind::Bool { .. } => vec![Value::from(true), Value::from(false)],
+            Kind::Text { .. } => vec![Value::from("some program --with {}")],
+            Kind::Font { .. } => vec![Value::from("Some Family")],
+            Kind::Choice { names, .. } => names.iter().map(|name| Value::from(*name)).collect(),
+            Kind::Color { .. } => vec![Value::from("#123456")],
+            Kind::Colors => vec![Value::Array((0..16).map(|i| Value::from(format!("#0000{i:02x}"))).collect())],
+            Kind::Theme { .. } => named(crate::prompt::THEMES),
+            Kind::Scheme { .. } => named(crate::color_themes::SCHEMES),
+            Kind::Keys => Vec::new(),
+        };
+        let default = knob.value(&Config::default());
+        all.into_iter().filter(|value| Some(value) != default.as_ref()).collect()
+    }
+
+    #[test]
+    fn every_setting_is_read_back_as_the_file_has_it_and_changes_no_other() {
+        let defaults = Config::default();
+        for knob in KNOBS {
+            let others = others(knob);
+            assert!(!others.is_empty(), "{}: a value that is not the default", knob.key);
+            for value in others {
+                let (c, warnings) = Config::parse(&written(knob.key, &value));
+                assert!(warnings.is_empty(), "{} = {value}: {warnings:?}", knob.key);
+                assert_eq!(knob.value(&c), Some(value.clone()), "{}", knob.key);
+                // A colour theme is its colours too.
+                let theme = matches!(knob.kind, Kind::Scheme { .. });
+                for other in KNOBS.iter().filter(|other| other.key != knob.key && !(theme && other.key.starts_with("colors."))) {
+                    assert_eq!(other.value(&c), other.value(&defaults), "{} with {} = {value}", other.key, knob.key);
+                }
+            }
         }
+    }
+
+    #[test]
+    fn a_value_that_is_not_taken_is_warned_of_with_what_is_and_the_default_stays() {
+        let defaults = format!("{:?}", Config::default());
+        for knob in KNOBS {
+            let outside = |v: f32, min: f32, max: f32| (number(v), format!("{} is outside {min}~{max}", number(v)));
+            let mut bad: Vec<(Value, String)> = match knob.kind {
+                Kind::Number { min, max, .. } => vec![outside(max + 1.0, min, max), outside(min - 1.0, min, max)],
+                Kind::Choice { names, .. } => vec![(Value::from("nope"), format!("\"nope\" is not one of {}", names.join(", ")))],
+                Kind::Color { .. } => vec![(Value::from("red"), "\"red\" is not #rrggbb".into())],
+                Kind::Colors => vec![
+                    (Value::Array(vec![Value::from("#000000"); 17]), "17 colors, 16 at most".into()),
+                    (Value::Array(vec![Value::from("#000000"), Value::from("red")]), "\"red\" is not #rrggbb".into()),
+                    (Value::Array(vec![Value::from("#000000"), Value::from(3)]), "3 is not #rrggbb".into()),
+                ],
+                Kind::Theme { .. } => vec![(Value::from("no-such"), "no theme \"no-such\" (carried: ".into())],
+                Kind::Scheme { .. } => vec![(Value::from("no-such"), "no color theme \"no-such\" (carried: ".into())],
+                Kind::Bool { .. } | Kind::Text { .. } | Kind::Font { .. } | Kind::Keys => Vec::new(),
+            };
+            let other = match knob.kind {
+                Kind::Number { .. } | Kind::Bool { .. } | Kind::Colors => Value::from("much"),
+                _ => Value::from(3),
+            };
+            bad.push((other.clone(), format!("{other} is not {}", kind_text(knob.kind))));
+            for (value, why) in bad {
+                let (c, warnings) = Config::parse(&written(knob.key, &value));
+                assert_eq!(warnings.len(), 1, "{} = {value}: {warnings:?}", knob.key);
+                assert!(warnings[0].starts_with(&format!("{}: {why}", knob.key)), "{} = {value}: {warnings:?}", knob.key);
+                assert_eq!(format!("{c:?}"), defaults, "{} = {value}", knob.key);
+            }
+        }
+    }
+
+    #[test]
+    fn every_choice_has_names_of_its_own_that_are_read_back() {
+        for knob in KNOBS {
+            let Kind::Choice { names, get, set } = knob.kind else { continue };
+            assert!(names.len() > 1 && names.contains(&get(&Config::default())), "{}", knob.key);
+            for (i, name) in names.iter().enumerate() {
+                assert!(!names[..i].contains(name), "{}: {name} twice", knob.key);
+                let mut c = Config::default();
+                assert_eq!((set(&mut c, name), get(&c)), (Some(()), *name), "{}", knob.key);
+                assert_eq!((set(&mut c, "no such name"), get(&c)), (None, *name), "{}: refused, as it was", knob.key);
+            }
+        }
+        fn agree<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], names: &[&str], name: fn(T) -> &'static str, named: fn(&str) -> Option<T>) {
+            assert_eq!(all.iter().map(|value| name(*value)).collect::<Vec<_>>(), names);
+            assert_eq!(names.iter().map(|name| named(name)).collect::<Vec<_>>(), all.iter().map(|value| Some(*value)).collect::<Vec<_>>());
+            assert_eq!(named("no such name"), None);
+        }
+        agree(Decorations::ALL, Decorations::NAMES, Decorations::name, Decorations::named);
+        agree(PasteConfirm::ALL, PasteConfirm::NAMES, PasteConfirm::name, PasteConfirm::named);
+        agree(StartOn::ALL, StartOn::NAMES, StartOn::name, StartOn::named);
+        agree(hints::Style::ALL, hints::Style::NAMES, hints::Style::name, hints::Style::named);
+        agree(hints::Tint::ALL, hints::Tint::NAMES, hints::Tint::name, hints::Tint::named);
+        agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
+        agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
     }
 
     #[test]
