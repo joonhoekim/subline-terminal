@@ -158,7 +158,7 @@ PAGES_BASE_PATH=/subline-terminal pnpm run check
 
 - Rust는 clippy와 테스트 모두 `Cargo.toml`의 `rust-version`이다. 더 새 Rust에서 생긴 lint로 실패하지 않는다.
 - clippy: `cargo clippy --locked --all-targets -- -D warnings`. Linux에서는 `cargo fmt --check`도 본다.
-- 테스트: `cargo test --locked --workspace`.
+- 테스트: `cargo test --locked --workspace --no-fail-fast`. 실패한 테스트 바이너리 뒤의 것도 모두 돌아서, 한 번에 실패한 것이 다 보인다.
 - Linux의 테스트에는 위의 글꼴 둘을 설치한다. 셸은 러너의 `/bin/sh`와 bash 그대로다.
 - 창 테스트는 CI에 subline이 없어 건너뛴다.
 
