@@ -419,7 +419,7 @@ impl Config {
     /// The settings a window starts with, and `start` as they have it for a window opened with
     /// no word of what to show: the file's warnings go to stderr, and the words are in the
     /// settings' language from here on.
-    pub fn for_window(start: crate::Start) -> (Self, crate::Start) {
+    pub fn for_window(start: crate::start::Start) -> (Self, crate::start::Start) {
         let (config, warnings) = Self::load();
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", path().display());

@@ -8,8 +8,7 @@ use std::cell::Cell;
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, runtime::Sel, sel};
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
-
-use crate::{
+use subline_terminal_core::{
     bindings::{ACTIONS, Action, Combo, Keymap},
     keys::Keysym,
     lang::t,

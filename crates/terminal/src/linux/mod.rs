@@ -32,6 +32,13 @@ use smithay_client_toolkit::{
         },
     },
 };
+use subline_terminal_core::{
+    config,
+    keys::{Key, Modifiers},
+    mouse,
+    start::Start,
+    view::{self, Effect, Pointer, View},
+};
 use subline_terminal_proto::{self as proto, Notice};
 use wayland_client::{
     Connection, QueueHandle,
@@ -42,12 +49,6 @@ use wayland_protocols::wp::{
     pointer_gestures::zv1::client::zwp_pointer_gestures_v1::ZwpPointerGesturesV1, text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
 };
 
-use crate::{
-    Start, config,
-    keys::{Key, Modifiers},
-    mouse,
-    view::{self, Effect, Pointer, View},
-};
 use render::{Gpu, Renderer};
 
 mod clipboard;

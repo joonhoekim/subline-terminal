@@ -19,8 +19,7 @@ use objc2_metal::{
     MTLTextureDescriptor, MTLTextureUsage,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
-
-use crate::{
+use subline_terminal_core::{
     picture,
     scene::{self, ATLAS, Atlas, FLOATS, Frame},
 };

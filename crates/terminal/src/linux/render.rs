@@ -6,13 +6,12 @@ use std::{collections::HashMap, ffi::c_void};
 
 use glow::HasContext;
 use khronos_egl as egl;
-use wayland_client::{Proxy, protocol::wl_surface::WlSurface};
-use wayland_egl::WlEglSurface;
-
-use crate::{
+use subline_terminal_core::{
     picture,
     scene::{self, ATLAS, Atlas, FLOATS},
 };
+use wayland_client::{Proxy, protocol::wl_surface::WlSurface};
+use wayland_egl::WlEglSurface;
 
 const VERTEX: &str = r#"#version 100
 attribute vec2 pos;

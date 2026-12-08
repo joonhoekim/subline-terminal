@@ -4,78 +4,25 @@
 //! in the terminal it is typed in.
 
 mod beside;
-mod bindings;
-mod boxes;
-mod commands;
-mod config;
-mod find;
-mod font;
-mod help;
+mod cli;
 mod here;
-mod hints;
-mod keys;
-mod lang;
-mod links;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-mod menu;
-mod mouse;
-mod opener;
-mod palette;
-mod panes;
-mod picker;
-mod picture;
-mod prompt;
-mod scene;
-mod schemes;
-mod scroll;
-mod scrollbar;
-mod selection;
-mod settings;
 mod status;
 #[cfg(unix)]
 mod tmux;
-mod tui;
-mod view;
 #[cfg(windows)]
 mod windows;
 
 use std::time::{Duration, Instant};
 
+use subline_terminal_core::{
+    config,
+    start::{RunWords, Start, run_words},
+};
 use subline_terminal_proto::{self as proto, Notice, Request};
-
-#[derive(Debug, PartialEq)]
-pub enum Start {
-    /// As the settings' `start` says.
-    Chosen,
-    /// The session picker when there are sessions, else a new one.
-    Pick,
-    /// The newest layouts kept as windows closed, taken back from the daemon: one in this
-    /// window, each other in a window of its own. With none kept, as `Pick`.
-    Recent,
-    New(Option<String>),
-    Attach(String),
-    /// A new session running this program and its arguments, by this name if one is given.
-    Run {
-        name: Option<String>,
-        command: Vec<String>,
-    },
-    /// Panes as a window had them before a hot restart (`panes::write_args`).
-    Restore(proto::Layout),
-}
-
-impl Start {
-    /// What `Chosen` is with the settings' `start`.
-    pub fn as_set(self, start: &str) -> Self {
-        match self {
-            Self::Chosen if start == "recent" => Self::Recent,
-            Self::Chosen => Self::New(None),
-            start => start,
-        }
-    }
-}
 
 #[cfg(windows)]
 use self::windows::run;
@@ -326,17 +273,6 @@ fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
 
 const USAGE: &str = "usage: subline-terminal [pick | new [-d] [NAME] | attach NAME | attach --here [--create] NAME | attach --beside [--focus] NAME | run [-d | --beside [--focus]] [--name NAME] [--] PROGRAM [ARGS...] | ls [--json | --watch] | self | status busy|idle|waiting|done|error [NOTE | --edited FILE] | status clear | say [TEXT...] | peers [--changed | --json] | wait NAME --for STATE[,STATE...] [--next] [--timeout 20m] | claude [ARGS...] | hook claude | kill NAME | send NAME TEXT [--wait [500ms]] [--timeout 1m] | capture NAME [-n LINES] | history NAME | exec NAME -- COMMAND... | upgrade | config schema | config check [FILE] | shell-integration bash|powershell]";
 
-/// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
-/// "shell", the prompt bash has.
-fn prompt_for(args: &[&str]) -> String {
-    let arg = |name: &str| args.iter().position(|a| *a == name).and_then(|i| args.get(i + 1)).copied();
-    let (config, _) = config::Config::load();
-    let Some(theme) = prompt::theme(&config.prompt_theme) else { return String::new() };
-    let status = arg("--status").and_then(|s| s.parse().ok()).unwrap_or(0);
-    let duration = arg("--duration").and_then(|s| s.parse().ok());
-    prompt::render(&theme, &prompt::Context::here(status, duration))
-}
-
 /// The settings file's warnings; none is success.
 fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let path = file.unwrap_or_else(config::path);
@@ -353,61 +289,6 @@ fn usage() -> ! {
     std::process::exit(2);
 }
 
-fn is_detached(word: &str) -> bool {
-    matches!(word, "-d" | "--detached")
-}
-
-/// What the words after `run` ask.
-#[derive(Debug, PartialEq)]
-struct RunWords {
-    detached: bool,
-    /// Shown beside the session it runs in, taking the keys when `focus`.
-    beside: bool,
-    focus: bool,
-    name: Option<String>,
-    /// The program and its arguments.
-    command: Vec<String>,
-}
-
-/// The words after `run` (`[-d | --beside [--focus]] [--name NAME] [--] PROGRAM [ARGS...]`, the
-/// options in any order).
-fn run_words(mut words: &[&str]) -> Option<RunWords> {
-    let (mut detached, mut beside, mut focus, mut name) = (false, false, false, None);
-    loop {
-        match words {
-            [word, rest @ ..] if is_detached(word) && !detached => (detached, words) = (true, rest),
-            ["--beside", rest @ ..] if !beside => (beside, words) = (true, rest),
-            ["--focus", rest @ ..] if !focus => (focus, words) = (true, rest),
-            ["--name", given, rest @ ..] if name.is_none() => (name, words) = (Some(given.to_string()), rest),
-            ["--", rest @ ..] => {
-                words = rest;
-                break;
-            }
-            _ => break,
-        }
-    }
-    let command: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-    let fits = !command.is_empty() && !(detached && beside) && (beside || !focus);
-    fits.then_some(RunWords { detached, beside, focus, name, command })
-}
-
-/// What a window is opened on, for the commands that open one.
-pub fn window(words: &[&str]) -> Option<Start> {
-    Some(match words {
-        [] => Start::Chosen,
-        ["pick"] => Start::Pick,
-        ["new"] => Start::New(None),
-        ["new", name] if !is_detached(name) => Start::New(Some(name.to_string())),
-        ["attach", name] if !name.starts_with("--") => Start::Attach(name.to_string()),
-        ["run", rest @ ..] => match run_words(rest)? {
-            RunWords { detached: false, beside: false, name, command, .. } => Start::Run { name, command },
-            _ => return None,
-        },
-        ["restore", ..] => Start::Restore(panes::read_args(words)?),
-        _ => return None,
-    })
-}
-
 fn main() {
     #[cfg(unix)]
     if tmux::called_as_tmux(std::env::args_os().next().as_deref()) {
@@ -416,7 +297,7 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    if let Some(start) = window(&words) {
+    if let Some(start) = Start::from_words(&words) {
         config::Config::load().0.for_sessions();
         if let Err(err) = run(start) {
             eprintln!("subline-terminal: {err}");
@@ -427,7 +308,7 @@ fn main() {
     let result = match words.as_slice() {
         ["new", "-d" | "--detached"] => detached(None, None),
         ["new", "-d" | "--detached", name] => detached(Some(name.to_string()), None),
-        // Without -d or --beside, `window` took it.
+        // Without -d or --beside, it is a window's.
         ["run", rest @ ..] => match run_words(rest) {
             Some(RunWords { beside: true, focus, name, command, .. }) => beside::run(name, command, focus),
             Some(RunWords { detached: true, name, command, .. }) => detached(name, Some(command)),
@@ -465,11 +346,11 @@ fn main() {
         ["exec", name, "--", line @ ..] if !line.is_empty() => exec(name, &line.join(" ")).map(|code| std::process::exit(code)),
         ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
         ["prompt", "--demo", names @ ..] => {
-            print!("{}", prompt::demo(names));
+            print!("{}", subline_terminal_core::prompt::demo(names));
             Ok(())
         }
         ["prompt", rest @ ..] => {
-            print!("{}", prompt_for(rest));
+            print!("{}", cli::prompt::ps1(rest));
             Ok(())
         }
         ["shell-integration", "bash"] => {
@@ -494,54 +375,5 @@ fn main() {
     if let Err(err) = result {
         eprintln!("subline-terminal: {err}");
         std::process::exit(1);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run(name: Option<&str>, command: &[&str]) -> Start {
-        Start::Run { name: name.map(str::to_owned), command: command.iter().map(|w| w.to_string()).collect() }
-    }
-
-    #[test]
-    fn run_takes_a_name_and_the_detached_mark_in_any_order_before_the_program() {
-        assert_eq!(window(&["run", "make", "-d"]), Some(run(None, &["make", "-d"])));
-        assert_eq!(window(&["run", "--name", "build", "make"]), Some(run(Some("build"), &["make"])));
-        assert_eq!(window(&["run", "--name", "x", "--", "--name", "y"]), Some(run(Some("x"), &["--name", "y"])));
-        assert_eq!(window(&["run", "--name", "build"]), None, "no program");
-        assert_eq!(window(&["run", "--name", "build", "-d", "make"]), None, "detached: not a window's");
-        let detached = |words: &[&str]| run_words(words).map(|w| (w.detached, w.name, w.command.join(" ")));
-        assert_eq!(detached(&["-d", "--name", "w1", "claude", "--resume"]), Some((true, Some("w1".into()), "claude --resume".into())));
-        assert_eq!(detached(&["--name", "w1", "--detached", "--", "-d"]), Some((true, Some("w1".into()), "-d".into())));
-        assert_eq!(detached(&["-d", "-d", "x"]), Some((true, None, "-d x".into())), "the second -d is the program");
-    }
-
-    #[test]
-    fn run_beside_takes_focus_and_a_name_and_is_not_a_windows() {
-        let words = |w: &[&str]| run_words(w);
-        let beside = |focus, name: Option<&str>, command: &[&str]| RunWords {
-            detached: false,
-            beside: true,
-            focus,
-            name: name.map(str::to_owned),
-            command: command.iter().map(|w| w.to_string()).collect(),
-        };
-        assert_eq!(words(&["--beside", "--name", "w1", "--", "worker", "--focus"]), Some(beside(false, Some("w1"), &["worker", "--focus"])));
-        assert_eq!(words(&["--focus", "--beside", "worker"]), Some(beside(true, None, &["worker"])));
-        assert_eq!(words(&["--focus", "worker"]), None, "--focus only beside");
-        assert_eq!(words(&["--beside", "-d", "worker"]), None, "beside or detached");
-        assert_eq!(window(&["run", "--beside", "worker"]), None, "not a window's");
-    }
-
-    #[test]
-    fn restore_opens_a_window_on_the_layout_written() {
-        let saved = proto::Layout { mode: panes::Mode::Bsp, root: proto::layout::Node::Pane("--x".into()), focus: 0, zoom: false };
-        let args = panes::write_args(&saved);
-        let words: Vec<&str> = args.iter().map(String::as_str).collect();
-        assert_eq!(words, ["restore", "bsp", "pane", "--x"]);
-        assert_eq!(window(&words), Some(Start::Restore(saved)));
-        assert_eq!(window(&["restore", "bsp", "pane"]), None, "no name");
     }
 }

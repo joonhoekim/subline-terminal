@@ -274,7 +274,7 @@ impl View {
         let name = if pane.name.is_empty() { self.window_title.clone() } else { pane.name.clone() };
         let cwd = info.and_then(|i| i.cwd.as_deref()).map(|c| last_folders(&tui::tilde(c), self.shared.config.topbar_folders));
         let progress = info.and_then(|i| i.progress);
-        let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::status::progress_text)) {
+        let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::activity::progress_text)) {
             (Some(program), Some(far)) => Some(format!("{program} {far}")),
             (program, far) => program.or(far),
         };
@@ -287,7 +287,7 @@ impl View {
             let others = self.list.sessions.iter().filter(|s| !self.shows(&s.name));
             let (mut asking, mut bells, mut unseen) = (0, 0, 0);
             for s in others {
-                match (crate::status::shown(s), s.bell, s.unseen) {
+                match (crate::activity::shown(s), s.bell, s.unseen) {
                     (Some((proto::Activity::Waiting | proto::Activity::Done | proto::Activity::Error, _)), ..) => asking += 1,
                     (_, true, _) => bells += 1,
                     (_, false, true) => unseen += 1,
@@ -412,7 +412,7 @@ impl View {
             out.push(Label { text: "!".into(), rect: Rect::new(right, rect.y, 2.0 * cw, rect.h), bg, fg: p.rgb(tui::YELLOW), bold: true, alpha: 0.0 });
         }
         let info = self.info_of(id);
-        let doing = info.and_then(crate::status::shown);
+        let doing = info.and_then(crate::activity::shown);
         let note = info.and_then(|i| i.status.as_ref()).map(|said| said.note.as_str()).filter(|n| doing.is_some() && !n.is_empty());
         let mark = doing.map(|(state, mark)| {
             let colour = match state {

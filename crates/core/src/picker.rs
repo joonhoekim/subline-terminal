@@ -853,7 +853,7 @@ impl Picker {
     pub fn waiting_after(&self, name: &str) -> Option<String> {
         let running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
         let from = running.iter().position(|s| s.name == name).map_or(0, |i| i + 1);
-        let wants = |s: &SessionInfo| match crate::status::shown(s) {
+        let wants = |s: &SessionInfo| match crate::activity::shown(s) {
             Some((Activity::Waiting, _)) => Some(0),
             Some((Activity::Done | Activity::Error, _)) => Some(1),
             _ if s.bell => Some(2),
@@ -1106,7 +1106,7 @@ impl Picker {
                 continue;
             }
             let mut col = 3;
-            let doing = crate::status::shown(s);
+            let doing = crate::activity::shown(s);
             if let Some((state, mark)) = doing {
                 let colour = match state {
                     Activity::Waiting => YELLOW,
@@ -1122,7 +1122,7 @@ impl Picker {
                     subline_terminal_proto::ProgressKind::Paused => YELLOW,
                     _ => ACCENT,
                 };
-                col = c.put(r + 1, col..end, &crate::status::progress_text(p), colour, bg, flags::BOLD) + 1;
+                col = c.put(r + 1, col..end, &crate::activity::progress_text(p), colour, bg, flags::BOLD) + 1;
             }
             let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
             // Under a title in the name's place, or with no title, the folder.

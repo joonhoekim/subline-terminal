@@ -16,6 +16,14 @@ mod touchpad;
 
 use std::{cell::RefCell, collections::HashMap, os::windows::process::CommandExt, sync::mpsc};
 
+use subline_terminal_core::{
+    config,
+    keys::{Key, Modifiers},
+    mouse, opener,
+    palette::Rgb,
+    start::Start,
+    view::{self, Effect, Pointer, View},
+};
 use subline_terminal_proto::{self as proto, Notice};
 use windows_sys::{
     Win32::{
@@ -41,13 +49,6 @@ use windows_sys::{
     w,
 };
 
-use crate::{
-    Start, config,
-    keys::{Key, Modifiers},
-    mouse, opener,
-    palette::Rgb,
-    view::{self, Effect, Pointer, View},
-};
 use keyboard::Route;
 use render::Renderer;
 

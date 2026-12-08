@@ -8,7 +8,7 @@ use std::{collections::HashMap, path::PathBuf, time::Duration};
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
 use crate::{
-    Start, bindings, config, find,
+    bindings, config, find,
     font::Fonts,
     keys::{self, Key, Keysym, Modifiers},
     lang, links, menu, mouse, opener,
@@ -16,7 +16,9 @@ use crate::{
     panes::{self, Rect},
     picker,
     scene::{self, Label, Layout},
-    schemes, scroll, scrollbar, selection, tui,
+    schemes, scroll, scrollbar, selection,
+    start::Start,
+    tui,
 };
 
 mod drag;

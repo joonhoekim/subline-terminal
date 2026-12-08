@@ -1264,7 +1264,6 @@ name = "subline-terminal"
 version = "0.1.0"
 dependencies = [
  "block2",
- "cosmic-text",
  "dispatch2",
  "embed-resource",
  "glow",
@@ -1281,10 +1280,9 @@ dependencies = [
  "serde",
  "serde_json",
  "smithay-client-toolkit",
+ "subline-terminal-core",
  "subline-terminal-proto",
  "subline-terminal-testkit",
- "toml",
- "toml_edit",
  "unicode-width",
  "wayland-client",
  "wayland-egl",
@@ -1292,6 +1290,20 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "subline-terminal-core"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "serde",
+ "serde_json",
+ "subline-terminal-proto",
+ "subline-terminal-testkit",
+ "toml",
+ "toml_edit",
+ "unicode-width",
  "xkeysym",
 ]
 

@@ -2,11 +2,11 @@
 //! stays as the compositor shows it.
 
 use smithay_client_toolkit::seat::pointer::cursor_shape::CursorShapeManager;
+use subline_terminal_core::view::PointerShape;
 use wayland_client::{QueueHandle, globals::GlobalList, protocol::wl_pointer::WlPointer};
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
 
 use super::App;
-use crate::view::PointerShape;
 
 pub struct Cursor {
     manager: Option<CursorShapeManager>,

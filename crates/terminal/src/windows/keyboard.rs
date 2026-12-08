@@ -4,9 +4,8 @@
 //! or Cyrillic), as xkb gives it. The right Alt is no modifier of the terminal's: on a layout
 //! with AltGr Windows reports it as Ctrl+Alt, and the text it makes is typed.
 
+use subline_terminal_core::keys::{Key, Keysym, Modifiers};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-
-use crate::keys::{Key, Keysym, Modifiers};
 
 /// The keys that type no text, by their virtual key; `extended` tells the keypad's Enter.
 pub fn special(vk: u16, extended: bool) -> Option<Keysym> {

@@ -8,55 +8,13 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use subline_terminal_proto::{self as proto, Activity, Notice, Progress, ProgressKind, Request, SessionInfo};
+use subline_terminal_core::{
+    activity::{activity, at_work},
+    worktree::{Tree, real, tree},
+};
+use subline_terminal_proto::{self as proto, Activity, Notice, ProgressKind, Request, SessionInfo};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-/// Programs taken as at work when they say nothing themselves (agents) \[잠정\]; not `node`,
-/// which most things are.
-const AT_WORK: &[&str] = &["claude", "codex", "gemini", "aider", "opencode"];
-
-/// A git working tree: its top folder, its own git folder, and the repository's, which a
-/// linked worktree shares with the main one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tree {
-    pub root: PathBuf,
-    pub git: PathBuf,
-    pub repo: PathBuf,
-}
-
-impl Tree {
-    /// The branch checked out, else the commit, short.
-    pub fn branch(&self) -> Option<String> {
-        let head = std::fs::read_to_string(self.git.join("HEAD")).ok()?;
-        let head = head.trim();
-        Some(match head.strip_prefix("ref: ") {
-            Some(r) => r.strip_prefix("refs/heads/").unwrap_or(r).to_owned(),
-            None => head.chars().take(7).collect(),
-        })
-    }
-}
-
-/// The working tree `dir` is in, by the `.git` found going up.
-pub fn tree(dir: &Path) -> Option<Tree> {
-    for at in dir.ancestors() {
-        let git = at.join(".git");
-        if git.is_dir() {
-            return Some(Tree { root: real(at), git: real(&git), repo: real(&git) });
-        }
-        if git.is_file() {
-            let text = std::fs::read_to_string(&git).ok()?;
-            let gitdir = at.join(text.strip_prefix("gitdir:")?.trim());
-            let common = std::fs::read_to_string(gitdir.join("commondir")).map_or_else(|_| gitdir.clone(), |c| gitdir.join(c.trim()));
-            return Some(Tree { root: real(at), git: real(&gitdir), repo: real(&common) });
-        }
-    }
-    None
-}
-
-fn real(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned())
-}
 
 /// `real` for a file that may be gone (deleted since it was written): its folder's.
 fn real_file(p: &Path) -> PathBuf {
@@ -71,72 +29,12 @@ fn tree_of(s: &SessionInfo) -> Option<Tree> {
     s.cwd.as_deref().and_then(|c| tree(Path::new(c)))
 }
 
-/// It said what it does, or runs a program known to work on its own.
-pub fn at_work(s: &SessionInfo) -> bool {
-    s.ended.is_none() && (s.status.is_some() || s.program.as_deref().is_some_and(|p| AT_WORK.contains(&p)))
-}
-
-/// Output this recent is a program at work \[잠정\].
-const BUSY_MS: u64 = 3000;
-/// A bell or notification at most this long before the last output is still the last thing it
-/// did: a program draws its question, then rings.
-const RANG_MS: u64 = 1500;
-
-/// What it does, as it said, else as its terminal shows: a program writing is busy, one that
-/// rang or asked for a notification since it last wrote waits, any other idle (as is the shell
-/// at its prompt). Whether it said; none once ended.
-pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
-    if s.ended.is_some() {
-        return None;
-    }
-    if let Some(st) = &s.status {
-        return Some((st.state, true));
-    }
-    let guess = match s.program {
-        None => Activity::Idle,
-        Some(_) if s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
-        Some(_) if now.saturating_sub(s.active_ms) < BUSY_MS => Activity::Busy,
-        Some(_) => Activity::Idle,
-    };
-    Some((guess, false))
-}
-
-/// What a list of sessions shows of what one does: what its program said unless that is idle,
-/// and of what is guessed only waiting, which no clock changes. With its mark, a cell wide.
-pub fn shown(s: &SessionInfo) -> Option<(Activity, &'static str)> {
-    let state = match &s.status {
-        _ if s.ended.is_some() => return None,
-        Some(said) => said.state,
-        None if s.program.is_some() && s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
-        None => return None,
-    };
-    let mark = match state {
-        Activity::Idle => return None,
-        Activity::Busy => "▸",
-        Activity::Waiting => "?",
-        Activity::Done => "✓",
-        Activity::Error => "✕",
-    };
-    Some((state, mark))
-}
-
 fn progress_word(kind: ProgressKind) -> &'static str {
     match kind {
         ProgressKind::Normal => "normal",
         ProgressKind::Error => "error",
         ProgressKind::Indeterminate => "indeterminate",
         ProgressKind::Paused => "paused",
-    }
-}
-
-/// How far a program says it has come, in a few cells: `40%`, `✕ 40%`, `‖ 40%`, `…`.
-pub fn progress_text(p: Progress) -> String {
-    match p.kind {
-        ProgressKind::Normal => format!("{}%", p.percent),
-        ProgressKind::Error if p.percent == 0 => "✕".into(),
-        ProgressKind::Error => format!("✕ {}%", p.percent),
-        ProgressKind::Indeterminate => "…".into(),
-        ProgressKind::Paused => format!("‖ {}%", p.percent),
     }
 }
 
@@ -693,19 +591,6 @@ mod tests {
     }
 
     #[test]
-    fn a_list_shows_what_was_said_and_of_guesses_only_waiting() {
-        let dir = PathBuf::from("/r");
-        let said = |state| shown(&session(1, &dir, Some("claude"), Some(state))).map(|(_, mark)| mark);
-        assert_eq!([said(Activity::Busy), said(Activity::Waiting), said(Activity::Done), said(Activity::Error)], [Some("▸"), Some("?"), Some("✓"), Some("✕")]);
-        assert_eq!(said(Activity::Idle), None);
-        let quiet = session(1, &dir, Some("codex"), None);
-        assert_eq!(shown(&SessionInfo { active_ms: 5000, ..quiet.clone() }), None, "writing or quiet is not told apart without a clock");
-        assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, ..quiet.clone() }).map(|(a, _)| a), Some(Activity::Waiting), "it rang last");
-        assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, program: None, ..quiet.clone() }), None, "the shell rang");
-        assert_eq!(shown(&SessionInfo { ended: Some(Some(0)), ..session(1, &dir, Some("claude"), Some(Activity::Busy)) }), None);
-    }
-
-    #[test]
     fn a_wait_ends_at_a_state_asked_for_and_with_next_only_after_leaving_the_first() {
         let asked = |words: &[&str]| wait_asked(words).map(|w| (w.name, w.waiter.states, w.waiter.next, w.timeout)).map_err(|e| e.to_string());
         assert_eq!(
@@ -744,20 +629,6 @@ mod tests {
             beside: None,
             tail: Vec::new(),
         }
-    }
-
-    #[test]
-    fn a_linked_worktree_is_its_own_tree_of_the_same_repository() {
-        let dir = scratch("tree");
-        repo(&dir);
-        let main = tree(&dir.join("main/src")).unwrap();
-        let wt = tree(&dir.join("wt/src")).unwrap();
-        assert_eq!(main.root, dir.join("main"));
-        assert_eq!(wt.root, dir.join("wt"));
-        assert_eq!(main.repo, dir.join("main/.git"));
-        assert_eq!(wt.repo, main.repo);
-        assert_eq!(tree(&dir), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -835,21 +706,6 @@ mod tests {
     }
 
     #[test]
-    fn what_a_program_does_is_guessed_from_its_terminal_when_it_says_nothing() {
-        let dir = scratch("guess");
-        let at = |program: Option<&str>, active_ms, notified_ms| SessionInfo { active_ms, notified_ms, ..session(1, &dir, program, None) };
-        let now = 100_000;
-        assert_eq!(activity(&at(None, now, 0), now), Some((Activity::Idle, false)), "the shell at its prompt");
-        assert_eq!(activity(&at(Some("codex"), now - 1000, 0), now), Some((Activity::Busy, false)), "writing");
-        assert_eq!(activity(&at(Some("codex"), now - 10_000, 0), now), Some((Activity::Idle, false)), "quiet");
-        assert_eq!(activity(&at(Some("codex"), now - 10_000, now - 10_500), now), Some((Activity::Waiting, false)), "rang after its question");
-        assert_eq!(activity(&at(Some("codex"), now - 1000, now - 10_000), now), Some((Activity::Busy, false)), "wrote since it rang");
-        let told = session(1, &dir, Some("codex"), Some(Activity::Idle));
-        assert_eq!(activity(&SessionInfo { active_ms: now, ..told }, now), Some((Activity::Idle, true)), "what it said wins");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn a_status_keeps_its_note_sets_it_or_adds_a_file_from_its_tree() {
         let dir = scratch("said");
         repo(&dir);
@@ -879,17 +735,6 @@ mod tests {
         let note = ["b.rs", "c.rs", "a.rs", "d.rs"].iter().fold(note, |n, f| note_with(&n, f));
         assert_eq!(note, "edited d.rs, a.rs, c.rs");
         assert_eq!(note_with("migrating the db", "a.rs"), "edited a.rs", "a note of its own goes");
-    }
-
-    #[test]
-    fn a_linked_worktree_tells_its_branch() {
-        let dir = scratch("branch");
-        repo(&dir);
-        std::fs::write(dir.join("main/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
-        std::fs::write(dir.join("main/.git/worktrees/wt/HEAD"), "0123456789abcdef\n").unwrap();
-        assert_eq!(tree(&dir.join("main")).unwrap().branch().as_deref(), Some("main"));
-        assert_eq!(tree(&dir.join("wt")).unwrap().branch().as_deref(), Some("0123456"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

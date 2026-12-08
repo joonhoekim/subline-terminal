@@ -16,7 +16,7 @@ const WAIT: Duration = Duration::from_secs(5);
 
 /// A new session of `command`, by `name` if given, shown beside this one; its name is printed.
 pub fn run(name: Option<String>, command: Vec<String>, focus: bool) -> Result<()> {
-    crate::config::Config::load().0.for_sessions();
+    subline_terminal_core::config::Config::load().0.for_sessions();
     let mut daemon = proto::connect_or_start()?;
     // Its environment is this program's, as a program it starts would have.
     let name = start(&mut daemon, proto::environment(), name, std::env::current_dir().ok(), Some(command))?;

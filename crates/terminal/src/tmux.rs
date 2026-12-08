@@ -439,7 +439,7 @@ fn program(command: Vec<String>, path: Option<&OsStr>) -> Option<Vec<String>> {
 /// ([`proto::environment`] leaves out what `subline-terminal claude` gave it), with `extra`
 /// (`NAME=VALUE`s) in place of the variables of their names.
 fn session_env(extra: &[String]) -> Vec<Vec<u8>> {
-    crate::config::Config::load().0.for_sessions();
+    subline_terminal_core::config::Config::load().0.for_sessions();
     let mut env = proto::environment();
     for var in extra {
         let key = &var[..=var.find('=').expect("checked as read")];

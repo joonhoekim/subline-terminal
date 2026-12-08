@@ -1,6 +1,6 @@
 //! The window's view: a CAMetalLayer to draw on, and the input method's client. Keys go
 //! through the input method (Hangul is composed there) unless Ctrl or the left Option is held;
-//! what it commits and what it composes go to the view (`crate::view`), as do the keys it does
+//! what it commits and what it composes go to the view (`subline_terminal_core::view`), as do the keys it does
 //! not take.
 
 use std::cell::RefCell;
@@ -17,13 +17,13 @@ use objc2_foundation::{
 };
 use objc2_metal::MTLPixelFormat;
 use objc2_quartz_core::CAMetalLayer;
-
-use super::keyboard;
-use crate::{
+use subline_terminal_core::{
     keys::{Key, Keysym, Modifiers},
     mouse,
     view::{self as core, Pointer},
 };
+
+use super::keyboard;
 
 /// What the input method did while it had a key.
 #[derive(Default)]

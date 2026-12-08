@@ -4,6 +4,11 @@
 
 use std::collections::HashMap;
 
+use subline_terminal_core::{
+    picture,
+    scene::{self, ATLAS, Atlas, FLOATS, Frame},
+};
+
 use windows::{
     Win32::{
         Foundation::{HMODULE, HWND, RECT},
@@ -14,11 +19,6 @@ use windows::{
         },
     },
     core::{Interface, PCSTR, s},
-};
-
-use crate::{
-    picture,
-    scene::{self, ATLAS, Atlas, FLOATS, Frame},
 };
 
 const SHADERS: &str = r#"

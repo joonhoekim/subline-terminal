@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 
-use crate::keys::Keysym;
+use subline_terminal_core::keys::Keysym;
 
 /// The keys that type no text, by their virtual key code (Carbon's kVK_*).
 pub fn special(code: u16) -> Option<Keysym> {
@@ -138,7 +138,7 @@ pub fn korean() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::keys::Keysym;
+    use subline_terminal_core::keys::Keysym;
 
     #[test]
     fn control_characters_as_xkb_types_them() {

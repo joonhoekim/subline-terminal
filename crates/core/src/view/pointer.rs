@@ -256,7 +256,7 @@ impl View {
         let info = self.info_of(id);
         let away = info.and_then(|s| s.program.as_deref()).is_some_and(|p| matches!(p, "ssh" | "mosh" | "mosh-client"));
         let folder = info.and_then(|s| s.cwd.as_deref()).filter(|_| !away).map(std::path::PathBuf::from);
-        let top = folder.as_deref().and_then(crate::status::tree).map(|tree| tree.root).filter(|root| Some(root) != folder.as_ref());
+        let top = folder.as_deref().and_then(crate::worktree::tree).map(|tree| tree.root).filter(|root| Some(root) != folder.as_ref());
         links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect() }
     }
 

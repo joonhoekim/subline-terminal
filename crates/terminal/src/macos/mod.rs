@@ -1,6 +1,6 @@
 //! The windows on macOS: AppKit through objc2 for each window and its input (the view is the
 //! input method's client itself), Metal for drawing. One process keeps every window, each with
-//! its view (`crate::view`) and its connection to the daemon; it hands each window's input to
+//! its view (`subline_terminal_core::view`) and its connection to the daemon; it hands each window's input to
 //! its view and does what that view asks. Everything runs on the main thread; the daemon's
 //! notices and the timers come to it through the main dispatch queue.
 //!
@@ -34,12 +34,13 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
 use serde::{Deserialize, Serialize};
-use subline_terminal_proto::{self as proto, Notice};
-
-use crate::{
-    Start, config,
+use subline_terminal_core::{
+    config,
+    start::Start,
     view::{self as core, Effect, View},
 };
+use subline_terminal_proto::{self as proto, Notice};
+
 use render::Renderer;
 use view::TermView;
 
@@ -111,7 +112,7 @@ pub fn window(id: u64, f: impl FnOnce(&mut Window) + Send + 'static) {
 
 /// Whether window `id` takes `key` with `m` as its own; true while the app is busy, and the key
 /// waits its turn.
-pub fn takes_key(id: u64, key: crate::keys::Keysym, m: &crate::keys::Modifiers) -> bool {
+pub fn takes_key(id: u64, key: subline_terminal_core::keys::Keysym, m: &subline_terminal_core::keys::Modifiers) -> bool {
     APP.with(|cell| match cell.try_borrow() {
         Ok(slot) => slot.as_ref().and_then(|app| app.windows.get(&id)).is_some_and(|w| w.view.takes_key(key, m)),
         Err(_) => true,
@@ -217,7 +218,7 @@ impl App {
             }
             Effect::NewWindow { args, cwd } => {
                 let words: Vec<&str> = args.iter().map(String::as_str).collect();
-                if let Some(start) = crate::window(&words)
+                if let Some(start) = Start::from_words(&words)
                     && let Err(err) = self.open(start, cwd, None)
                 {
                     eprintln!("subline-terminal: {err}");
@@ -598,23 +599,6 @@ fn reopened(text: &str) -> Vec<Vec<String>> {
     serde_json::from_str(text).unwrap_or_else(|_| text.lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').map(str::to_owned).collect()).collect())
 }
 
-/// The words that open `start`'s window.
-fn words(start: &Start) -> Vec<String> {
-    match start {
-        // Each the app's settings choose.
-        Start::Chosen | Start::Recent => vec![],
-        Start::Pick => vec!["pick".into()],
-        Start::New(None) => vec!["new".into()],
-        Start::New(Some(name)) => vec!["new".into(), name.clone()],
-        Start::Attach(name) => vec!["attach".into(), name.clone()],
-        Start::Run { name, command } => {
-            let name = name.iter().flat_map(|name| ["--name".to_owned(), name.clone()]);
-            ["run".to_owned()].into_iter().chain(name).chain(["--".to_owned()]).chain(command.iter().cloned()).collect()
-        }
-        Start::Restore(layout) => crate::panes::write_args(layout),
-    }
-}
-
 /// What runs an opened script, and where: the script itself when it can be run, else the shell its
 /// name says, in the script's folder.
 fn script(path: &Path, executable: bool) -> (Vec<String>, Option<PathBuf>) {
@@ -641,7 +625,7 @@ fn hand_over(path: &Path, start: &Start) -> bool {
     let Ok(mut stream) = UnixStream::connect(path) else { return false };
     use std::os::unix::ffi::OsStrExt;
     let env = std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=", v.as_bytes()].concat()).collect();
-    let open = Open { words: words(start), cwd: std::env::current_dir().ok(), env };
+    let open = Open { words: start.words(), cwd: std::env::current_dir().ok(), env };
     proto::write(&mut stream, &open).is_ok()
 }
 
@@ -681,7 +665,7 @@ fn serve(listener: UnixListener) {
             DispatchQueue::main().exec_async(move || {
                 app(move |app| {
                     let words: Vec<&str> = open.words.iter().map(String::as_str).collect();
-                    let Some(start) = crate::window(&words) else { return };
+                    let Some(start) = Start::from_words(&words) else { return };
                     if let Err(err) = app.open(start, open.cwd, Some(open.env)) {
                         eprintln!("subline-terminal: {err}");
                     }
@@ -745,7 +729,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     ns_app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let delegate = AppDelegate::new(mtm);
     ns_app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    menu::build(mtm, &crate::bindings::Keymap::default());
+    menu::build(mtm, &subline_terminal_core::bindings::Keymap::default());
     NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
 
     // A bare start is what the Finder and the Dock launch with, files to open or not: its window
@@ -761,7 +745,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         let first = now.map_or(Ok(()), |start| app.open(start, None, None));
         for words in &reopen {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            if let Some(start) = crate::window(&words)
+            if let Some(start) = Start::from_words(&words)
                 && let Err(err) = app.open(start, None, None)
             {
                 eprintln!("subline-terminal: {err}");
