@@ -20,7 +20,7 @@
 
 - `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE]`은 이 명령이 도는 세션의 상태를 알린다.
 - 메모를 주지 않으면 있던 메모가 남는다.
-- `--edited FILE`은 메모를 고친 파일의 목록으로 둔다(`edited 파일, 파일, 파일`, 최근 셋이고 새 것이 앞). 있던 메모가 이 꼴이 아니면 버린다. 파일이 명령을 부른 폴더의 git 작업 트리 안에 있으면 그 안의 경로로 적는다.
+- `--edited FILE`은 메모를 고친 파일의 목록으로 둔다(`edited 파일, 파일, 파일`, 최근 셋이고 새 것이 앞). 있던 메모가 이 꼴이 아니면 버린다. 파일이 명령을 부른 폴더의 git 작업 트리 안에 있으면 그 안의 경로로 적는다. 경로는 그 플랫폼이 쓰는 대로 적는다(Windows에서는 `src\db.rs`).
 - `status clear`는 알린 상태를 지운다.
 - 세션은 환경의 `SUBLINE_TERMINAL_ID`(세션의 번호)로 안다. 없으면 `SUBLINE_TERMINAL_SESSION`의 이름으로 찾는다.
 - 세션 밖에서 부르거나 그 세션의 프로그램이 끝났으면 오류를 찍고 1로 끝난다.

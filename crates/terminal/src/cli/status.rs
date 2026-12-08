@@ -577,9 +577,14 @@ mod tests {
         let main = dir.join("main");
         assert_eq!(said(Activity::Busy, Note::Keep, "x"), (Activity::Busy, "x".into()));
         assert_eq!(said(Activity::Idle, Note::Set("y".into()), "x").1, "y");
-        assert_eq!(said(Activity::Busy, Note::Edited("src/a.rs".into(), main.join("src")), "").1, "edited src/src/a.rs", "relative to where it was said");
+        // A path in the note is as the platform writes it.
+        let in_tree = Path::new("src").join("src").join("a.rs");
+        let edited = said(Activity::Busy, Note::Edited("src/a.rs".into(), main.join("src")), "").1;
+        assert_eq!(edited, format!("edited {}", in_tree.display()), "relative to where it was said");
         assert_eq!(said(Activity::Busy, Note::Edited(main.join("b.rs").to_string_lossy().into(), main.clone()), "edited a.rs").1, "edited b.rs, a.rs");
-        assert_eq!(said(Activity::Busy, Note::Edited("/elsewhere/c.rs".into(), main.clone()), "").1, "edited /elsewhere/c.rs");
+        let elsewhere = dir.join("elsewhere").join("c.rs");
+        let edited = said(Activity::Busy, Note::Edited(elsewhere.to_string_lossy().into(), main.clone()), "").1;
+        assert_eq!(edited, format!("edited {}", elsewhere.display()), "outside the tree, as it was given");
         #[cfg(unix)]
         {
             // As macOS's /var is /private/var: the tree is found by its real path, the file named by the link's.
