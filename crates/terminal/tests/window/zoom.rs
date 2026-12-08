@@ -1,0 +1,125 @@
+//! Zooming by a pinch of fingers or of the touchpad, and moving about the zoomed page.
+
+use std::time::Duration;
+
+use super::helpers::*;
+use super::rig::{Rig, Win};
+#[test]
+fn pinching_zooms_and_a_double_tap_comes_back() {
+    let Some((mut rig, win)) = shell("pinch") else { return };
+    rig.type_text("ls -la /\n");
+    let s = win.until("the listing", Win::at_prompt);
+    let (x, y) = middle(&s);
+    let a: Vec<(f64, f64)> = (0..=15).map(|i| (x - 50.0 - 10.0 * i as f64, y)).collect();
+    let b: Vec<(f64, f64)> = (0..=15).map(|i| (x + 50.0 + 10.0 * i as f64, y)).collect();
+    rig.touch(&[&a, &b], 16, false);
+    let zooming = win.until("zoomed while pinching", |s| f(&s["zoom"]) > 2.0);
+    assert_eq!(zooming["sharp"], false);
+    let shot = rig.dir.join("pinch.png");
+    rig.screenshot(&shot);
+    assert!(colours(&shot) > 2, "the pinched frame is drawn");
+    rig.touch_more(&[&[*a.last().unwrap()], &[*b.last().unwrap()]], 16, true);
+    win.until("sharp once settled", |s| s["sharp"] == true && f(&s["zoom"]) > 2.0);
+    rig.tap((x, y));
+    rig.tap((x, y));
+    win.until("back to none", |s| f(&s["zoom"]) == 1.0 && s["pan"][0] == 0.0 && s["pan"][1] == 0.0);
+}
+
+#[test]
+fn a_touchpad_pinch_only_zooms_and_two_fingers_move_the_zoomed_page() {
+    let Some((rig, win)) = shell("pad-pinch") else { return };
+    rig.type_text("ls -la /\n");
+    let s = win.until("the listing", Win::at_prompt);
+    rig.point(middle(&s));
+    let pinch = |gesture: serde_json::Value| rig.ipc(serde_json::json!({ "touchpad": { "gesture": gesture } }));
+    let update = |dx: f64, dy: f64, scale: f64| serde_json::json!({ "pinch-update": { "dx": dx, "dy": dy, "scale": scale, "rotation": 0.0 } });
+    pinch(serde_json::json!({ "pinch-begin": { "fingers": 2 } }));
+    pinch(update(0.0, 0.0, 1.5));
+    pinch(update(0.0, 0.0, 2.5));
+    let zoomed = win.until("zoomed while pinching", |s| f(&s["zoom"]) > 2.0);
+    assert_eq!(zoomed["sharp"], false);
+    pinch(update(-40.0, -30.0, 2.5));
+    pinch(serde_json::json!({ "pinch-end": { "cancelled": false } }));
+    let settled = win.until("sharp once settled", |s| s["sharp"] == true && f(&s["zoom"]) > 2.0);
+    assert_eq!(settled["zoom"], zoomed["zoom"]);
+    let still = |i: usize| (f(&settled["pan"][i]) - f(&zoomed["pan"][i])).abs() < 1.0;
+    assert!(still(0) && still(1), "the fingers moving in a pinch do not move the page: {zoomed} to {settled}");
+    // Two fingers scrolling, down and right: the page goes up and left with them.
+    for _ in 0..5 {
+        rig.ipc(serde_json::json!({ "pad-scroll": { "dx": 8.0, "dy": 6.0 } }));
+    }
+    rig.ipc(serde_json::json!({ "pad-scroll": { "dx": 0.0, "dy": 0.0 } }));
+    let (x, y) = (f(&settled["pan"][0]), f(&settled["pan"][1]));
+    win.until("moved across and down", |s| f(&s["pan"][0]) < x - 20.0 && f(&s["pan"][1]) < y - 20.0 && f(&s["zoom"]) > 2.0);
+}
+
+/// Zoomed about twice by a pinch at the window's middle; the state once sharp.
+fn zoomed(rig: &mut Rig, win: &Win) -> serde_json::Value {
+    let s = win.state().unwrap();
+    let (x, y) = middle(&s);
+    let a: Vec<(f64, f64)> = (0..=10).map(|i| (x - 50.0 - 5.0 * i as f64, y)).collect();
+    let b: Vec<(f64, f64)> = (0..=10).map(|i| (x + 50.0 + 5.0 * i as f64, y)).collect();
+    rig.touch(&[&a, &b], 16, true);
+    win.until("sharp once settled", |s| s["sharp"] == true && f(&s["zoom"]) > 1.5)
+}
+
+#[test]
+fn a_zoomed_page_thrown_slides_on_and_springs_back_from_its_edge() {
+    let Some((mut rig, win)) = shell("glide") else { return };
+    rig.type_text("ls -la /\n");
+    win.until("the listing", Win::at_prompt);
+    let s = zoomed(&mut rig, &win);
+    let (x, y) = middle(&s);
+    let scale = f(&s["scale"]);
+    let start = f(&s["pan"][0]);
+    // Thrown right by 100 px in 100 ms (subline holds the first 60 ms back): the page goes
+    // further than the finger did.
+    let throw: Vec<(f64, f64)> = (0..=10).map(|i| (x + 10.0 * i as f64, y)).collect();
+    rig.touch(&[&throw], 10, true);
+    win.until("the page moving", |s| f(&s["pan"][0]) != start);
+    let rest = win.until("the slide to stop", |s| !s["scrolling"].as_bool().unwrap());
+    let moved = f(&rest["pan"][0]) - start;
+    assert!(moved > 100.0 * scale * 1.5 || f(&rest["pan"][0]) == 0.0, "slid on: {moved}");
+
+    // Pulled past the left edge: it gives, then springs back to it.
+    let pull: Vec<(f64, f64)> = (0..=20).map(|i| (x - 400.0 + 50.0 * i as f64, y)).collect();
+    rig.touch(&[&pull], 50, false);
+    let held = win.until("past the edge", |s| f(&s["pan"][0]) > 0.0);
+    assert!(f(&held["pan"][0]) < 1000.0 * scale * 0.5, "resisted: {}", held["pan"][0]);
+    rig.touch_more(&[&[(x + 600.0, y)]], 16, true);
+    win.until("back at the edge", |s| f(&s["pan"][0]) == 0.0 && !s["scrolling"].as_bool().unwrap());
+}
+
+#[test]
+fn a_zoomed_page_moved_past_its_top_scrolls_the_history() {
+    let Some((mut rig, win)) = shell("zhist") else { return };
+    rig.type_text("seq 1 300\n");
+    win.until("the numbers", |s| Win::has_line(s, "300") && Win::at_prompt(s));
+    rig.locate(&win);
+    let s = zoomed(&mut rig, &win);
+    let zoom = f(&s["zoom"]);
+    let (x, y) = middle(&s);
+    // Down a long way, slowly, in the part in sight (the window may be lifted above the
+    // keyboard): to the page's top, then on into the history.
+    let top = 300.0f64.max(40.0 - rig.origin.1);
+    for _ in 0..3 {
+        let pull: Vec<(f64, f64)> = (0..=20).map(|i| (x, top + 20.0 * i as f64)).collect();
+        rig.touch(&[&pull], 40, true);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let _ = y;
+    let bottom = f(&s["size"][1]) - 20.0;
+    let up = win.until("back in the history", |s| s["offset"].as_u64() > Some(5) && !s["scrolling"].as_bool().unwrap());
+    assert_eq!(f(&up["pan"][1]), 0.0, "the page at its top");
+    assert_eq!(f(&up["zoom"]), zoom, "still zoomed");
+    // Up again: the page to its bottom, then the history down to the live screen.
+    for _ in 0..10 {
+        if win.state().unwrap()["offset"] == 0 {
+            break;
+        }
+        let push: Vec<(f64, f64)> = (0..=20).map(|i| (x, bottom - 20.0 * i as f64)).collect();
+        rig.touch(&[&push], 40, true);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    win.until("the live screen", |s| s["offset"] == 0 && f(&s["scroll_px"]) == 0.0 && !s["scrolling"].as_bool().unwrap());
+}

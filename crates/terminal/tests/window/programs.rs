@@ -1,0 +1,143 @@
+//! What the programs in a session ask of the window and hear from it: keys, the mouse, focus,
+//! notifications, colours, the cursor, pictures, and a flood of output stopped.
+
+use std::time::{Duration, Instant};
+
+use super::helpers::*;
+use super::rig::{self, Rig, Win, key};
+#[test]
+fn ctrl_c_stops_a_flood_soon() {
+    let Some((rig, win)) = shell("flood") else { return };
+    flood(&rig, &win);
+}
+
+/// A big display at twice the pixels: more cells to draw for each screen of the flood.
+#[test]
+fn ctrl_c_stops_a_flood_soon_on_a_big_display() {
+    let Some(mut rig) = Rig::start_with("flood2", (2560, 1600), 2.0) else { return };
+    let win = rig.open(&["new", "flood2"]);
+    win.until("the prompt", Win::at_prompt);
+    flood(&rig, &win);
+}
+
+fn flood(rig: &Rig, win: &Win) {
+    rig.type_text("yes\n");
+    win.until("the flood", |s| Win::lines(s).iter().filter(|l| *l == "y").count() > 20);
+    std::thread::sleep(Duration::from_millis(500));
+    let t = Instant::now();
+    rig.chord(&[key::CTRL, key::C]);
+    win.until("the prompt", Win::at_prompt);
+    let took = t.elapsed();
+    eprintln!("Ctrl+C to the prompt in a flood: {took:?}");
+    assert!(took < Duration::from_secs(1), "took {took:?}");
+}
+
+#[test]
+fn kitty_keys_when_the_program_asks_shift_enter_apart_from_enter() {
+    let Some((rig, win)) = shell("kitty") else { return };
+    rig.type_text("printf '\\e[>1uready\\n'; timeout 5 cat -v; printf '\\e[<u'\n");
+    win.until("cat with the protocol on", |s| Win::has_line(s, "ready"));
+    rig.chord(&[key::SHIFT, key::ENTER]);
+    rig.chord(&[key::CTRL, key::KEY_A]);
+    win.until("Shift+Enter and Ctrl+A as kitty writes them", |s| Win::lines(s).iter().any(|l| l.contains("^[[13;2u^[[97;5u")));
+}
+
+#[test]
+fn focus_events_and_notifications_while_another_window_has_the_keys() {
+    let Some((mut rig, first)) = shell("focus") else { return };
+    rig.type_text("printf '\\e[?1004hready\\n'; cat -v\n");
+    first.until("cat", |s| Win::has_line(s, "ready"));
+    let other = rig.open(&["new", "other"]);
+    other.until("the other prompt", Win::at_prompt);
+    first.until("told focus went", |s| !s["focused"].as_bool().unwrap() && Win::lines(s).iter().any(|l| l.contains("^[[O")));
+    rig.cli(&["send", "focus", "\x03"]);
+    first.until("the prompt again", Win::at_prompt);
+    rig.cli(&["send", "focus", "printf '\\033]777;notify;Claude;waiting\\007'\r"]);
+    let said = rig::wait("the notification", || std::fs::read_to_string(rig.dir.join("notified")).ok());
+    assert_eq!(said.trim(), "--app-name=subline-terminal -- Claude waiting");
+    // The window looked at does not notify.
+    rig.cli(&["send", "other", "\x15printf '\\033]9;seen\\007'\r"]);
+    other.until("the printf done", |s| Win::at_prompt(s) && Win::lines(s).iter().any(|l| l.contains("printf")));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!std::fs::read_to_string(rig.dir.join("notified")).unwrap().contains("seen"));
+}
+
+#[test]
+fn a_blinking_cursor_blinks() {
+    let Some((rig, win)) = shell("blink") else { return };
+    rig.type_text("printf '\\e[1 q'\n");
+    win.until("blinking, off", |s| s["blinking"] == true && s["cursor_on"] == false);
+    win.until("and on", |s| s["cursor_on"] == true);
+    rig.type_text("printf '\\e[2 q'\n");
+    win.until("steady", |s| s["blinking"] == false && s["cursor_on"] == true);
+}
+
+#[test]
+fn programs_asking_hear_the_windows_colours() {
+    let Some(mut rig) = Rig::start("askcolour") else { return };
+    rig.configure("[colors]\nbackground = \"#102030\"\n");
+    let win = rig.open(&["new", "askcolour"]);
+    win.until("the prompt", Win::at_prompt);
+    rig.type_text("printf '\\e]11;?\\a' > /dev/tty; read -r -s -t 2 -d $'\\a' a; echo \"<${a#?}>\" | cat -v\n");
+    win.until("the answer", |s| Win::has_line(s, "<]11;rgb:1010/2020/3030>"));
+}
+
+/// cat -v showing what a program that asked for the mouse (`modes`) hears.
+fn mouse_app(rig: &Rig, win: &Win, modes: &str) {
+    rig.type_text(&format!("printf '{modes}ready\\n'; cat -v\n"));
+    win.until("cat, with the mouse", |s| Win::has_line(s, "ready"));
+}
+
+fn shows(s: &serde_json::Value, text: &str) -> bool {
+    Win::lines(s).iter().any(|l| l.contains(text))
+}
+
+#[test]
+fn a_program_that_asks_for_the_mouse_hears_clicks_drags_and_the_wheel() {
+    let Some((rig, win)) = shell("mouse") else { return };
+    mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");
+    let s = win.state().unwrap();
+    let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 2;
+    rig.point(Win::cell(&s, row, 4));
+    rig.button(true);
+    rig.point(Win::cell(&s, row, 6));
+    rig.button(false);
+    rig.wheel(60.0);
+    win.until("press, drag, release, wheel", |s| shows(s, &format!("^[[<0;5;{0}M^[[<32;7;{0}M^[[<0;7;{0}m^[[<65;7;{0}M", row + 1)));
+    assert!(win.state().unwrap()["selection"].is_null(), "the program's, not a selection");
+    // With Shift it is the terminal's.
+    rig.key(key::SHIFT, true);
+    rig.point(Win::cell(&s, 0, 2));
+    rig.button(true);
+    rig.point(Win::cell(&s, 0, 7));
+    rig.button(false);
+    rig.key(key::SHIFT, false);
+    win.until("a selection", |s| s["selection"] == "printf");
+}
+
+#[test]
+fn a_finger_on_a_program_that_asks_for_the_mouse_taps_and_wheels() {
+    let Some((mut rig, win)) = shell("mtouch") else { return };
+    mouse_app(&rig, &win, "\\e[?1000h\\e[?1006h");
+    let s = win.state().unwrap();
+    let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 4;
+    rig.tap(Win::cell(&s, row, 2));
+    win.until("a click", |s| shows(s, &format!("^[[<0;3;{0}M^[[<0;3;{0}m", row + 1)));
+    let (x, y) = Win::cell(&s, row, 10);
+    let drag: Vec<(f64, f64)> = (0..=10).map(|i| (x, y - 6.0 * i as f64)).collect();
+    rig.touch(&[&drag], 30, true);
+    win.until("the wheel, down as the finger goes up", |s| shows(s, "^[[<65;11;"));
+    assert_eq!(win.state().unwrap()["offset"], 0, "no scrolling of its own");
+}
+
+#[test]
+fn a_pictures_cells_without_the_picture_are_counted_and_left_blank() {
+    let Some((rig, win)) = shell("picture") else { return };
+    // U+10EEEE three times in colour 9, the first with the marks of row 0 and column 0.
+    rig.type_text("printf '\\033[38;5;9m\\364\\216\\273\\256\\314\\205\\314\\205\\364\\216\\273\\256\\364\\216\\273\\256\\033[m.\\n'\n");
+    let s = win.until("the picture's cells", |s| s["picture_cells"] == 3);
+    assert!(Win::has_line(&s, "\u{10EEEE}\u{305}\u{305}\u{10EEEE}\u{10EEEE}."), "{:?}", Win::lines(&s));
+    assert_eq!(s["pictured_cells"], 0);
+    assert_eq!((s["pictures"].as_array().map(Vec::len), s["textures"].as_array().map(Vec::len)), (Some(0), Some(0)));
+    rig.shot("picture-cells");
+}

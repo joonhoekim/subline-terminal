@@ -1,0 +1,119 @@
+//! Selecting, the clipboard and the primary selection, the menu a hold opens, and links.
+
+use super::helpers::*;
+use super::rig::{self, Win, key};
+fn row_of(state: &serde_json::Value, line: &str) -> usize {
+    Win::lines(state).iter().position(|l| l == line).unwrap_or_else(|| panic!("no line {line:?}"))
+}
+
+#[test]
+fn holding_then_dragging_selects_and_the_menu_copies() {
+    let Some((mut rig, win)) = shell("select") else { return };
+    rig.type_text("echo alpha beta gamma\n");
+    let s = win.until("the echo", |s| Win::has_line(s, "alpha beta gamma"));
+    let row = row_of(&s, "alpha beta gamma");
+    rig.touch(&[&[Win::cell(&s, row, 1)]], 16, false);
+    win.until("the word held", |s| s["selection"] == "alpha");
+    rig.touch_more(&[&[Win::cell(&s, row, 8), Win::cell(&s, row, 14)]], 30, true);
+    let m = win.until("the menu", |s| !s["menu"].is_null());
+    assert_eq!(menu_words(&m), ["복사", "붙여넣기", "새 창", "새 pane", "오른쪽에 나누기", "아래에 나누기"]);
+    assert!(m["copied"].is_null(), "nothing copied before it is asked");
+    rig.shot("menu");
+    rig.tap(menu_item(&m, "복사"));
+    win.until("copied", |s| s["copied"] == "alpha beta gamma" && s["menu"].is_null() && s["selection"].is_null());
+    if let Some(board) = rig.paste_board() {
+        assert_eq!(board, "alpha beta gamma");
+    }
+}
+
+#[test]
+fn pasting_goes_in_brackets_when_asked() {
+    let Some((rig, win)) = shell("paste") else { return };
+    if !rig.copy_board("one\ntwo") {
+        eprintln!("skipped: no wl-copy");
+        return;
+    }
+    rig.type_text("printf '\\e[?2004hready\\n'; cat -v\n");
+    win.until("cat, in brackets", |s| Win::has_line(s, "ready") && s["bracketed_paste"] == true);
+    rig.chord(&[key::CTRL, key::SHIFT, key::V]);
+    win.until("the pasted text", |s| {
+        let lines = Win::lines(s);
+        // The tty's echo and cat's copy of the first line.
+        lines.iter().any(|l| l == "^[[200~one") && lines.iter().any(|l| l.starts_with("two^[[201~"))
+    });
+    rig.chord(&[key::CTRL, key::C]);
+    win.until("the prompt", Win::at_prompt);
+}
+
+#[test]
+fn select_all_then_copy() {
+    let Some((rig, win)) = shell("all") else { return };
+    rig.type_text("echo one; echo two\n");
+    win.until("the echo", |s| Win::has_line(s, "two"));
+    rig.chord(&[key::CTRL, key::SHIFT, key::A]);
+    win.until("all selected", |s| s["selection"].as_str().is_some_and(|t| t.contains("one\ntwo\n$")));
+    rig.chord(&[key::CTRL, key::SHIFT, key::C]);
+    win.until("copied", |s| s["copied"].as_str().is_some_and(|t| t.starts_with("$ echo one; echo two\none\ntwo\n$")));
+}
+
+#[test]
+fn osc_52_puts_text_on_the_clipboard() {
+    let Some((rig, win)) = shell("osc52") else { return };
+    rig.type_text("printf '\\e]52;c;aGVsbG8gd29ybGQ=\\a'\n");
+    win.until("copied", |s| s["copied"] == "hello world");
+    if let Some(board) = rig.paste_board() {
+        assert_eq!(board, "hello world");
+    }
+}
+
+#[test]
+fn a_selection_is_the_primary_selection() {
+    let Some((rig, win)) = shell("primary") else { return };
+    rig.type_text("echo primary-text\n");
+    let s = win.until("the echo", |s| Win::has_line(s, "primary-text"));
+    let row = row_of(&s, "primary-text");
+    rig.point(Win::cell(&s, row, 0));
+    rig.button(true);
+    rig.point(Win::cell(&s, row, 11));
+    rig.button(false);
+    win.until("the primary", |s| s["primary"] == "primary-text");
+    if let Some(p) = rig.paste_primary() {
+        assert_eq!(p, "primary-text");
+    }
+}
+
+#[test]
+fn ctrl_click_and_holding_open_links() {
+    let Some((mut rig, win)) = shell("links") else { return };
+    rig.type_text("echo see https://example.com/a. ; printf '\\e]8;;https://hyper.example/\\e\\\\here\\e]8;;\\e\\\\\\n'\n");
+    let s = win.until("the links", |s| Win::has_line(s, "here"));
+    let row = row_of(&s, "see https://example.com/a.");
+    rig.key(key::CTRL, true);
+    rig.point(Win::cell(&s, row, 10));
+    rig.button(true);
+    rig.button(false);
+    rig.key(key::CTRL, false);
+    let log = rig.dir.join("opened");
+    let opened = || std::fs::read_to_string(&log).unwrap_or_default();
+    rig::wait("the address opened", || (opened().trim() == "https://example.com/a").then_some(()));
+    let here = row_of(&s, "here");
+    rig.touch(&[&[Win::cell(&s, here, 1)]], 16, false);
+    win.until("held", |s| s["selection"] == "here");
+    rig.touch_more(&[&[Win::cell(&s, here, 1)]], 16, true);
+    let m = win.until("the menu", |s| !s["menu"].is_null());
+    assert_eq!(menu_words(&m)[0], "링크 열기");
+    rig.tap(menu_item(&m, "링크 열기"));
+    rig::wait("the hyperlink opened", || opened().lines().any(|l| l == "https://hyper.example/").then_some(()));
+    assert!(win.state().unwrap()["copied"].is_null(), "opened, not copied");
+}
+
+fn menu_words(s: &serde_json::Value) -> Vec<String> {
+    s["menu"].as_array().map(|m| m.iter().map(|i| i[0].as_str().unwrap().to_owned()).collect()).unwrap_or_default()
+}
+
+/// The middle of a menu item, logical pixels.
+fn menu_item(s: &serde_json::Value, words: &str) -> (f64, f64) {
+    let item = s["menu"].as_array().unwrap().iter().find(|i| i[0] == words).unwrap_or_else(|| panic!("no {words:?} in {:?}", s["menu"]));
+    let r: Vec<f64> = item[1].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
