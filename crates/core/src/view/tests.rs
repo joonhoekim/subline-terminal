@@ -212,7 +212,7 @@ fn many_lines_are_asked_about_before_they_go_to_a_program_that_would_run_each() 
     rig.notice(Notice::Screen(screen(&["$ "], Modes { bracketed_paste: true, ..Modes::default() })));
     rig.view.paste("a\nb".into());
     assert_eq!(rig.inputs(), [b"\x1b[200~a\rb\x1b[201~".to_vec()]);
-    let config = config::Config { paste_confirm: "multiline".into(), ..alone() };
+    let config = config::Config { paste_confirm: config::PasteConfirm::Multiline, ..alone() };
     let mut rig = Rig::with(Start::New(None), config);
     rig.attached(&["$ "], Modes { bracketed_paste: true, ..Modes::default() });
     rig.view.paste("a\nb".into());

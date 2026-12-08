@@ -61,13 +61,61 @@ pub(crate) struct Knob {
     pub(crate) unit: &'static str,
 }
 
+/// An enum of a setting's named values, as `panes::Mode` is: `ALL` in the order written,
+/// `NAMES` as the file has them in that order, `name()` and `named()` between the two.
+macro_rules! choice {
+    ($(#[$meta:meta])* $vis:vis enum $name:ident { $($(#[$of:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+        $vis enum $name {
+            $($(#[$of])* $variant),+
+        }
+
+        impl $name {
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$variant),+];
+            pub(crate) const NAMES: &'static [&'static str] = &[$($text),+];
+
+            pub(crate) fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text),+
+                }
+            }
+
+            pub(crate) fn named(name: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|c| c.name() == name)
+            }
+        }
+    };
+}
+
+choice! {
+    /// Who draws the window's title bar.
+    pub(crate) enum Decorations {
+        /// No title bar: the window manager closes and moves windows.
+        #[default]
+        None = "none",
+        /// The terminal draws one, with a close button.
+        Client = "client",
+    }
+}
+
+choice! {
+    /// When pasting text of more than one line asks first.
+    pub(crate) enum PasteConfirm {
+        /// When the program has not turned bracketed paste on, so each line would run.
+        #[default]
+        Unbracketed = "unbracketed",
+        Multiline = "multiline",
+        Never = "never",
+    }
+}
+
 const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'static str, about: &'static str) -> Knob {
     Knob { key, about, kind, default, unit }
 }
 
 pub(crate) const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
 pub(crate) const STARTS: &[&str] = &["recent", "new"];
-pub(crate) const PASTE_CONFIRMS: &[&str] = &["unbracketed", "multiline", "never"];
 pub(crate) const HINT_STYLES: &[&str] = &["box", "underline", "label"];
 /// `panes::Mode`'s names.
 pub(crate) const LAYOUTS: &[&str] = &["master-stack", "bsp"];
@@ -105,7 +153,7 @@ pub(crate) const KNOBS: &[Knob] = &[
     knob("colors.palette", Kind::Colors, "", "", "The 16 named colors, black to bright white; those left out keep theirs"),
     knob(
         "window.decorations",
-        Kind::Choice(&["none", "client"]),
+        Kind::Choice(Decorations::NAMES),
         "\"none\"",
         "",
         "none: no title bar (the window manager closes and moves windows). client: the terminal draws a title bar with a close button, for desktops that give windows none",
@@ -189,7 +237,7 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
     knob(
         "paste.confirm",
-        Kind::Choice(PASTE_CONFIRMS),
+        Kind::Choice(PasteConfirm::NAMES),
         "\"unbracketed\"",
         "",
         "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
@@ -254,13 +302,6 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Decorations {
-    #[default]
-    None,
-    Client,
-}
-
 #[derive(Debug, Clone)]
 pub struct Config {
     pub(crate) font: Option<String>,
@@ -278,8 +319,7 @@ pub struct Config {
     pub(crate) language: String,
     /// What the terminal opens with no arguments (`STARTS`).
     pub(crate) start: String,
-    /// When pasting many lines asks first (`PASTE_CONFIRMS`).
-    pub(crate) paste_confirm: String,
+    pub(crate) paste_confirm: PasteConfirm,
     /// How hints show what they pick (`HINT_STYLES`), and in which named colour (`HINT_COLORS`).
     pub(crate) hint_style: String,
     pub(crate) hint_color: String,
@@ -325,7 +365,7 @@ impl Default for Config {
             color_theme: crate::color_themes::DEFAULT.into(),
             language: "auto".into(),
             start: "recent".into(),
-            paste_confirm: "unbracketed".into(),
+            paste_confirm: PasteConfirm::Unbracketed,
             hint_style: "box".into(),
             hint_color: "yellow".into(),
             line_height: 1.3,
@@ -540,11 +580,11 @@ impl Config {
                 match knob.key {
                     "language" => self.language = s.clone(),
                     "start" => self.start = s.clone(),
-                    "paste.confirm" => self.paste_confirm = s.clone(),
+                    "paste.confirm" => self.paste_confirm = PasteConfirm::named(s).expect("one of its names"),
                     "hints.style" => self.hint_style = s.clone(),
                     "hints.color" => self.hint_color = s.clone(),
                     "panes.layout" => self.layout = Mode::named(s).expect("one of LAYOUTS"),
-                    "window.decorations" => self.decorations = if s == "client" { Decorations::Client } else { Decorations::None },
+                    "window.decorations" => self.decorations = Decorations::named(s).expect("one of its names"),
                     _ => unreachable!("a choice knob is set here"),
                 }
             }

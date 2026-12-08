@@ -460,10 +460,10 @@ impl View {
         let to_session = self.pastes_to_session(id);
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let bracketed = to_session && pane.bracketed();
-        let asks = match self.shared.config.paste_confirm.as_str() {
-            "never" => false,
-            "multiline" => true,
-            _ => !bracketed,
+        let asks = match self.shared.config.paste_confirm {
+            config::PasteConfirm::Never => false,
+            config::PasteConfirm::Multiline => true,
+            config::PasteConfirm::Unbracketed => !bracketed,
         };
         if to_session && asks && from != Selection::Primary && text.contains('\r') {
             pane.pending_paste = Some(text);
