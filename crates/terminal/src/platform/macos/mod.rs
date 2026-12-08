@@ -8,7 +8,7 @@
 //! socket) with the folder and the environment it was run in, and ends.
 
 mod keyboard;
-mod menu;
+mod menu_bar;
 mod notify;
 mod probe;
 mod render;
@@ -258,7 +258,7 @@ impl App {
             Effect::Listen(link, reader) => listen(link, reader, id),
             Effect::ForgetGlyphs => w.renderer.forget_glyphs(),
             Effect::Resized => w.layer_size(),
-            Effect::Menu => menu::build(self.mtm, w.view.keymap()),
+            Effect::Menu => menu_bar::build(self.mtm, w.view.keymap()),
             Effect::Pointer(shape) => w.content.set_pointer(shape),
             Effect::Hold { id: finger, hold, after: delay } => after(delay, move |app| {
                 if let Some(w) = app.windows.get_mut(&id) {
@@ -321,7 +321,7 @@ impl App {
     fn open(&mut self, start: Start, cwd: Option<PathBuf>, env: Option<Vec<Vec<u8>>>) -> Result<(), Box<dyn std::error::Error>> {
         let mtm = self.mtm;
         let (config, start) = config::Config::for_window(start);
-        menu::build(mtm, &config.keys);
+        menu_bar::build(mtm, &config.keys);
         config.for_sessions();
 
         let id = self.next;
@@ -523,7 +523,7 @@ define_class!(
         // An item of the terminal's in the menu bar: the window in front does it.
         #[unsafe(method(menuAction:))]
         fn menu_action(&self, item: &NSMenuItem) {
-            if let Some(action) = menu::chosen(self.mtm(), item) {
+            if let Some(action) = menu_bar::chosen(self.mtm(), item) {
                 app(move |app| {
                     if let Some(w) = app.windows.values_mut().find(|w| w.ns.isKeyWindow()) {
                         w.view.act(action);
@@ -729,7 +729,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     ns_app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let delegate = AppDelegate::new(mtm);
     ns_app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    menu::build(mtm, &subline_terminal_core::bindings::Keymap::default());
+    menu_bar::build(mtm, &subline_terminal_core::bindings::Keymap::default());
     NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
 
     // A bare start is what the Finder and the Dock launch with, files to open or not: its window

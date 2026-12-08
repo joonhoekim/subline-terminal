@@ -492,7 +492,7 @@ impl TermView {
             }
             return false;
         }
-        if super::menu::did_key(self.mtm(), event) {
+        if super::menu_bar::did_key(self.mtm(), event) {
             return true;
         }
         if !super::takes_key(self.ivars().borrow().id, Self::raw_key(event, &m).keysym, &m) {

@@ -91,18 +91,24 @@ impl View {
     /// The menu at a surface point: the link there, the selection, what is always there, and
     /// the panes' (the master, closing) when there are more than one.
     pub(super) fn show_menu(&mut self, at: (f64, f64), link: Option<links::Link>) {
-        let mut items: Vec<menu::Item> = link.map(menu::Item::OpenLink).into_iter().collect();
+        let mut items: Vec<context_menu::Item> = link.map(context_menu::Item::OpenLink).into_iter().collect();
         let pane = self.pane();
         if pane.selection.zip(pane.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
-            items.push(menu::Item::Copy);
+            items.push(context_menu::Item::Copy);
         }
-        items.extend([menu::Item::Paste, menu::Item::NewWindow, menu::Item::Split, menu::Item::SplitRight, menu::Item::SplitDown]);
+        items.extend([
+            context_menu::Item::Paste,
+            context_menu::Item::NewWindow,
+            context_menu::Item::Split,
+            context_menu::Item::SplitRight,
+            context_menu::Item::SplitDown,
+        ]);
         if self.panes.len() > 1 {
-            items.extend(self.tree.master().map(|_| menu::Item::Promote));
+            items.extend(self.tree.master().map(|_| context_menu::Item::Promote));
             if !self.narrow() {
-                items.push(if self.zoomed { menu::Item::Unzoom } else { menu::Item::Zoom });
+                items.push(if self.zoomed { context_menu::Item::Unzoom } else { context_menu::Item::Zoom });
             }
-            items.push(menu::Item::ClosePane);
+            items.push(context_menu::Item::ClosePane);
         }
         self.menu_over(at, items);
     }
@@ -116,17 +122,17 @@ impl View {
         let Some(s) = self.list.side_session_at(row, col, cols, rows) else { return false };
         let name = s.name.clone();
         if self.list.marked().contains(&name) {
-            self.menu_over(at, vec![menu::Item::EndSessions(self.list.marked().to_vec())]);
+            self.menu_over(at, vec![context_menu::Item::EndSessions(self.list.marked().to_vec())]);
             return true;
         }
-        let mut items = vec![menu::Item::RenameSession(name.clone())];
+        let mut items = vec![context_menu::Item::RenameSession(name.clone())];
         if s.ended.is_some() {
-            items.push(menu::Item::RemoveSession(name));
+            items.push(context_menu::Item::RemoveSession(name));
         } else {
-            items.push(menu::Item::EndSession(name.clone()));
-            items.push(menu::Item::OpenWindow(name.clone()));
+            items.push(context_menu::Item::EndSession(name.clone()));
+            items.push(context_menu::Item::OpenWindow(name.clone()));
             if name != self.pane().name {
-                items.push(menu::Item::OpenBeside(name));
+                items.push(context_menu::Item::OpenBeside(name));
             }
         }
         self.menu_over(at, items);
@@ -139,44 +145,44 @@ impl View {
         self.side_cell(at).is_some_and(|(row, col)| self.list.side_session_at(row, col, cols, rows).is_some())
     }
 
-    fn menu_over(&mut self, at: (f64, f64), items: Vec<menu::Item>) {
+    fn menu_over(&mut self, at: (f64, f64), items: Vec<context_menu::Item>) {
         let (bw, bh) = self.buffer_size();
         let s = self.shared.scale as f32;
         let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        self.menu = Some(menu::Menu::at(items, (at.0 as f32 * s, at.1 as f32 * s), cell, (bw as f32, bh as f32), self.bar_height(), s));
+        self.menu = Some(context_menu::Menu::at(items, (at.0 as f32 * s, at.1 as f32 * s), cell, (bw as f32, bh as f32), self.bar_height(), s));
         self.changed();
     }
 
-    pub(super) fn menu_item_at(&self, at: (f64, f64)) -> Option<menu::Item> {
+    pub(super) fn menu_item_at(&self, at: (f64, f64)) -> Option<context_menu::Item> {
         let s = self.shared.scale as f32;
         self.menu.as_ref()?.hit((at.0 as f32 * s, at.1 as f32 * s)).cloned()
     }
 
     /// An item of the menu done, or (none) the menu put away with the selection.
-    pub(super) fn menu_do(&mut self, item: Option<menu::Item>) {
+    pub(super) fn menu_do(&mut self, item: Option<context_menu::Item>) {
         self.menu = None;
         match item {
-            Some(menu::Item::OpenLink(link)) => self.open_link(&link),
-            Some(menu::Item::Copy) => {
+            Some(context_menu::Item::OpenLink(link)) => self.open_link(&link),
+            Some(context_menu::Item::Copy) => {
                 let (pane, shared) = self.parts();
                 pane.copy_selection(shared);
             }
-            Some(menu::Item::Paste) => self.paste_clipboard(),
-            Some(menu::Item::NewWindow) => self.pane_mut().ask_cwd(CwdFor::NewWindow),
-            Some(menu::Item::Split) => self.split(Placement::Mode),
-            Some(menu::Item::SplitRight) => self.split(Placement::Side(panes::Side::Right)),
-            Some(menu::Item::SplitDown) => self.split(Placement::Side(panes::Side::Bottom)),
-            Some(menu::Item::Promote) => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
-            Some(menu::Item::Zoom | menu::Item::Unzoom) => self.toggle_zoom(),
-            Some(menu::Item::ClosePane) => self.close_focused(),
-            Some(menu::Item::OpenBeside(name)) => self.open_beside(name),
-            Some(menu::Item::RenameSession(name)) => {
+            Some(context_menu::Item::Paste) => self.paste_clipboard(),
+            Some(context_menu::Item::NewWindow) => self.pane_mut().ask_cwd(CwdFor::NewWindow),
+            Some(context_menu::Item::Split) => self.split(Placement::Mode),
+            Some(context_menu::Item::SplitRight) => self.split(Placement::Side(panes::Side::Right)),
+            Some(context_menu::Item::SplitDown) => self.split(Placement::Side(panes::Side::Bottom)),
+            Some(context_menu::Item::Promote) => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
+            Some(context_menu::Item::Zoom | context_menu::Item::Unzoom) => self.toggle_zoom(),
+            Some(context_menu::Item::ClosePane) => self.close_focused(),
+            Some(context_menu::Item::OpenBeside(name)) => self.open_beside(name),
+            Some(context_menu::Item::RenameSession(name)) => {
                 self.side_focus();
                 self.list.rename(&name);
             }
-            Some(menu::Item::EndSession(name) | menu::Item::RemoveSession(name)) => self.choose(picker::Choice::Kill(name)),
-            Some(menu::Item::OpenWindow(name)) => self.choose(picker::Choice::Open(name)),
-            Some(menu::Item::EndSessions(names)) => {
+            Some(context_menu::Item::EndSession(name) | context_menu::Item::RemoveSession(name)) => self.choose(picker::Choice::Kill(name)),
+            Some(context_menu::Item::OpenWindow(name)) => self.choose(picker::Choice::Open(name)),
+            Some(context_menu::Item::EndSessions(names)) => {
                 self.list.unmark();
                 self.choose(picker::Choice::KillAll(names));
             }

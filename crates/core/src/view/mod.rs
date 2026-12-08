@@ -8,15 +8,15 @@ use std::{collections::HashMap, path::PathBuf, time::Duration};
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
 use crate::{
-    bindings, config, find,
+    bindings, color_themes, config, context_menu, find,
     font::Fonts,
     keys::{self, Key, Keysym, Modifiers},
-    lang, links, menu, mouse, opener,
+    lang, links, mouse, opener,
     palette::Palette,
     panes::{self, Rect},
     picker,
     scene::{self, Label, Layout},
-    schemes, scroll, scrollbar, selection,
+    scroll, scrollbar, selection,
     start::Start,
     tui,
 };
@@ -340,8 +340,8 @@ pub struct View {
     header_pressed: Option<(std::time::Instant, PaneId)>,
     /// The menu up after a hold or a right click, and the press on it (an item, or beside it)
     /// waiting for its release.
-    menu: Option<menu::Menu>,
-    menu_press: Option<Option<menu::Item>>,
+    menu: Option<context_menu::Menu>,
+    menu_press: Option<Option<context_menu::Item>>,
     /// The text is in a family being tried from the settings' list, not the settings' own.
     font_previewed: bool,
     pointer_at: (f64, f64),
@@ -352,7 +352,7 @@ pub struct View {
     /// When and where the last click was, and how many came in a row there.
     last_click: Option<(std::time::Instant, selection::Point, u8)>,
     /// The command palette, while it is up.
-    commands: Option<crate::commands::Commands>,
+    commands: Option<crate::command_palette::Commands>,
     /// Choosing a session, rather than showing one.
     picker: Option<picker::Picker>,
     /// The sessions at the window's left.
@@ -418,7 +418,7 @@ impl View {
         let pane = Pane::new(link, !shared.config.wrap);
         let mode = shared.config.layout;
         Ok(Self {
-            config_stamp: schemes::stamp(&shared.config.color_theme),
+            config_stamp: color_themes::stamp(&shared.config.color_theme),
             shared,
             links,
             window,

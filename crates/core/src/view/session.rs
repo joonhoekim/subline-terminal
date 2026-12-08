@@ -236,7 +236,7 @@ impl View {
                 self.window.send(&Request::RedrawPrompts);
             }
             picker::Choice::Copy(text) => self.shared.set_clipboard(text),
-            picker::Choice::Preview(name) => self.preview(name.and_then(|n| schemes::load(&n).ok())),
+            picker::Choice::Preview(name) => self.preview(name.and_then(|n| color_themes::load(&n).ok())),
             picker::Choice::Colors(scheme) => self.preview(scheme),
             picker::Choice::Font(Some(name)) => {
                 self.font_previewed = true;
@@ -375,7 +375,7 @@ impl View {
     }
 
     /// The window in `scheme`'s colours for now, or (none) in its own again.
-    fn preview(&mut self, scheme: Option<schemes::Scheme>) {
+    fn preview(&mut self, scheme: Option<color_themes::Scheme>) {
         let previewed = scheme.and_then(|s| s.palette_of().ok());
         self.shared.palette = previewed.unwrap_or_else(|| self.shared.config.palette.clone());
         self.shared.palette.opacity = self.shared.config.palette.opacity;
@@ -411,7 +411,7 @@ impl View {
     pub(super) fn reload(&mut self) {
         // Taken before the files are read, with the theme they named last: a theme newly named
         // is read once more at the next look.
-        let stamp = schemes::stamp(&self.shared.config.color_theme);
+        let stamp = color_themes::stamp(&self.shared.config.color_theme);
         if stamp == self.config_stamp {
             return;
         }

@@ -267,7 +267,7 @@ impl View {
         pane.find = None;
         pane.history = None;
         let sessions: Vec<String> = self.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
-        self.commands = Some(crate::commands::Commands::new(&self.shared.config.keys, &sessions, crate::schemes::names()));
+        self.commands = Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names()));
         self.changed();
     }
 
@@ -287,8 +287,8 @@ impl View {
         self.palette_done(done);
     }
 
-    fn palette_done(&mut self, done: Option<crate::commands::Done>) {
-        use crate::commands::{Done, Entry};
+    fn palette_done(&mut self, done: Option<crate::command_palette::Done>) {
+        use crate::command_palette::{Done, Entry};
         match done {
             None => {}
             Some(Done::Close) => self.commands = None,

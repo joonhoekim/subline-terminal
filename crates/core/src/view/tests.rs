@@ -639,9 +639,9 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     let (mut rig, at) = three_beside();
     let (b, c) = (at(&rig, "b"), at(&rig, "c"));
     rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
-    let items: Vec<menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
-    assert!(items.contains(&menu::Item::OpenWindow("c".into())), "{items:?}");
-    rig.view.menu_do(Some(menu::Item::OpenWindow("c".into())));
+    let items: Vec<context_menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    assert!(items.contains(&context_menu::Item::OpenWindow("c".into())), "{items:?}");
+    rig.view.menu_do(Some(context_menu::Item::OpenWindow("c".into())));
     let effects = rig.view.effects();
     assert!(effects.iter().any(|e| matches!(e, Effect::NewWindow { args, .. } if args.iter().any(|a| a == "c"))), "{effects:?}");
 
@@ -666,8 +666,8 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     }
     rig.view.set_modifiers(Modifiers::default());
     rig.view.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
-    let items: Vec<menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
-    assert_eq!(items, [menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
+    let items: Vec<context_menu::Item> = rig.view.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    assert_eq!(items, [context_menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
     rig.view.menu_do(items.into_iter().next());
     let killed: Vec<String> = rig.requests().into_iter().filter_map(|r| if let Request::Kill { name } = r { Some(name) } else { None }).collect();
     assert_eq!(killed, ["b", "c"]);
@@ -1582,7 +1582,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     let at = on_side(&mut rig, "gone");
     rig.view.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
     assert_eq!(menu_words(&rig), [t.rename_session, t.remove_session]);
-    rig.view.menu_do(Some(menu::Item::RenameSession("gone".into())));
+    rig.view.menu_do(Some(context_menu::Item::RenameSession("gone".into())));
     assert!(rig.view.side_focus, "the keys to the list, to type the name");
     assert!(matches!(rig.view.list.say(), picker::Say::Typing { text, .. } if text == "gone"), "{:?}", rig.view.list.say());
     // A finger held on a session: the same menu, and letting go does nothing more.

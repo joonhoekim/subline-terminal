@@ -325,7 +325,7 @@ impl Default for Config {
             keys: Keymap::default(),
             wrap: true,
             prompt_theme: "shell".into(),
-            color_theme: crate::schemes::DEFAULT.into(),
+            color_theme: crate::color_themes::DEFAULT.into(),
             language: "auto".into(),
             start: "recent".into(),
             paste_confirm: "unbracketed".into(),
@@ -524,7 +524,7 @@ impl Config {
             }
             (Kind::Scheme, Value::String(s)) => {
                 let opacity = self.palette.opacity;
-                self.palette = crate::schemes::load(s)?.palette_of()?;
+                self.palette = crate::color_themes::load(s)?.palette_of()?;
                 self.palette.opacity = opacity;
                 self.color_theme = s.clone();
             }

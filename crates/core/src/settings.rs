@@ -17,10 +17,10 @@ use toml_edit::{DocumentMut, Item, Value};
 
 use crate::{
     bindings::{self, Local, Place, combo_text},
+    color_themes::{self, Scheme},
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
-    schemes::{self, Scheme},
     tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, more_marks, scrollbar, width, wrap},
 };
 
@@ -156,9 +156,9 @@ struct Theme {
 impl Theme {
     fn of(doc: &DocumentMut) -> Result<Self, String> {
         let colors = doc.get("colors");
-        let name = colors.and_then(|c| c.get("theme")).and_then(Item::as_str).unwrap_or(schemes::DEFAULT).to_owned();
-        let mut scheme = schemes::load(&name)?;
-        let base = if schemes::carried(&name) { Some(scheme.clone()) } else { scheme.base.as_deref().and_then(|b| schemes::load(b).ok()) };
+        let name = colors.and_then(|c| c.get("theme")).and_then(Item::as_str).unwrap_or(color_themes::DEFAULT).to_owned();
+        let mut scheme = color_themes::load(&name)?;
+        let base = if color_themes::carried(&name) { Some(scheme.clone()) } else { scheme.base.as_deref().and_then(|b| color_themes::load(b).ok()) };
         let mut over = |key: String, value: Option<&str>| {
             if let Some(v) = value.filter(|v| config::hex(v).is_some()) {
                 scheme.set(&key, v.trim().to_owned());
@@ -367,7 +367,7 @@ fn value_of(what: Kind, name: &str) -> Option<Value> {
 fn names(what: Kind) -> Vec<String> {
     match what {
         Kind::Font => font_names(false),
-        Kind::Scheme => crate::schemes::names(),
+        Kind::Scheme => crate::color_themes::names(),
         Kind::Choice(choices) => choices.iter().map(|c| c.to_string()).collect(),
         _ => crate::prompt::names(),
     }
@@ -392,7 +392,7 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
         return (about, Vec::new());
     }
     if matches!(what, Kind::Scheme) {
-        return match crate::schemes::load(name) {
+        return match crate::color_themes::load(name) {
             Ok(s) => (s.about.clone(), s.sample().split('\n').map(str::to_owned).collect()),
             Err(why) => (why, Vec::new()),
         };
@@ -603,13 +603,13 @@ impl Settings {
         for over in OVER {
             put(&mut doc, over, None);
         }
-        let carried = schemes::carried(&theme.name);
+        let carried = color_themes::carried(&theme.name);
         if !(carried && theme.base.as_ref().is_some_and(|base| scheme.same_colors(base))) {
-            let name = if carried { schemes::free_name(&theme.name) } else { theme.name.clone() };
+            let name = if carried { color_themes::free_name(&theme.name) } else { theme.name.clone() };
             if carried {
                 put(&mut doc, "colors.theme", Some(Value::from(name.as_str())));
             }
-            if let Err(err) = schemes::write(&name, &scheme.made_from(&theme.name)) {
+            if let Err(err) = color_themes::write(&name, &scheme.made_from(&theme.name)) {
                 self.line_error = Some(err.to_string());
                 return None;
             }
@@ -749,11 +749,11 @@ impl Settings {
         let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme))?;
         let of = g.chosen()?;
         g.removing = None;
-        if !copy && schemes::carried(&of) {
+        if !copy && color_themes::carried(&of) {
             self.line_error = Some(t().carried_theme.into());
             return None;
         }
-        let typed = if copy { schemes::free_name(&of) } else { of.clone() };
+        let typed = if copy { color_themes::free_name(&of) } else { of.clone() };
         g.naming = Some(Naming { of, typed, copy });
         self.line_error = None;
         None
@@ -769,9 +769,11 @@ impl Settings {
         }
         let g = self.gallery.as_mut()?;
         let done = match copy {
-            true => schemes::name_free(&to).and_then(|_| schemes::load(&of)).and_then(|s| schemes::write(&to, &s.made_from(&of)).map_err(|e| e.to_string())),
+            true => color_themes::name_free(&to)
+                .and_then(|_| color_themes::load(&of))
+                .and_then(|s| color_themes::write(&to, &s.made_from(&of)).map_err(|e| e.to_string())),
             false if to == of => Ok(()),
-            false => schemes::rename(&of, &to),
+            false => color_themes::rename(&of, &to),
         };
         if let Err(why) = done {
             self.line_error = Some(why);
@@ -790,7 +792,7 @@ impl Settings {
     fn remove_theme(&mut self) -> Option<Done> {
         let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme))?;
         let name = g.chosen()?;
-        if schemes::carried(&name) {
+        if color_themes::carried(&name) {
             self.line_error = Some(t().carried_theme.into());
             return None;
         }
@@ -801,8 +803,8 @@ impl Settings {
         }
         g.removing = None;
         self.reread()?;
-        let base = schemes::load(&name).ok().and_then(|s| s.base).filter(|b| schemes::carried(b));
-        if let Err(why) = schemes::remove(&name) {
+        let base = color_themes::load(&name).ok().and_then(|s| s.base).filter(|b| color_themes::carried(b));
+        if let Err(why) = color_themes::remove(&name) {
             self.line_error = Some(why);
             return None;
         }
@@ -1575,8 +1577,8 @@ impl Settings {
                 return r + 1;
             }
         };
-        let goes = if schemes::carried(&theme.name) {
-            (t().makes_theme)(&theme.name, &schemes::free_name(&theme.name))
+        let goes = if color_themes::carried(&theme.name) {
+            (t().makes_theme)(&theme.name, &color_themes::free_name(&theme.name))
         } else {
             (t().own_theme)(&theme.name, &format!("colors/{}.toml", theme.name))
         };
@@ -1608,7 +1610,7 @@ impl Settings {
             }
             let state = if g.preview { t().preview_on } else { t().preview_off };
             c.put(top, right + 2..cols - 1, state, if g.preview { crate::tui::GREEN } else { DIM }, Color::Background, flags::BOLD);
-            for (n, line) in crate::schemes::scene().iter().enumerate() {
+            for (n, line) in crate::color_themes::scene().iter().enumerate() {
                 if top + 2 + n >= bottom {
                     break;
                 }
@@ -1686,7 +1688,7 @@ impl Settings {
         } else if matches!(g.what, Kind::Scheme) {
             keys.insert(1, ("P", t().preview, Some(H::from(Hit::Preview))));
             // A carried theme is copied; one's own is renamed and removed too.
-            let own = g.chosen().is_some_and(|n| !schemes::carried(&n));
+            let own = g.chosen().is_some_and(|n| !color_themes::carried(&n));
             let all = [
                 (copy.as_str(), t().copy, Hit::ThemeCopy),
                 (rename.as_str(), t().rename_session, Hit::ThemeRename),
@@ -1804,7 +1806,7 @@ mod tests {
         assert_eq!(s.line_error.as_ref(), Some(&why));
         recolor(&mut s, "colors.cursor", "#ff0000");
         assert_eq!(s.line_error.as_ref(), Some(&why), "nor a colour, which would make a theme");
-        assert!(!schemes::names().iter().any(|n| n.ends_with("-custom")), "{:?}", schemes::names());
+        assert!(!color_themes::names().iter().any(|n| n.ends_with("-custom")), "{:?}", color_themes::names());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), was);
 
         std::fs::write(&path, was.replace("[window\n", "[window]\n")).unwrap();
@@ -1912,15 +1914,15 @@ mod tests {
 
     /// No themes of one's own made from `base` by a test before.
     fn fresh(base: &str) {
-        for name in schemes::names().iter().filter(|n| n.starts_with(&format!("{base}-custom"))) {
-            let _ = std::fs::remove_file(schemes::dir().join(format!("{name}.toml")));
+        for name in color_themes::names().iter().filter(|n| n.starts_with(&format!("{base}-custom"))) {
+            let _ = std::fs::remove_file(color_themes::dir().join(format!("{name}.toml")));
         }
     }
 
     #[test]
     fn a_colour_changed_makes_a_theme_of_ones_own_and_the_next_goes_into_it() {
         fresh("dracula");
-        let dracula = schemes::load("dracula").unwrap();
+        let dracula = color_themes::load("dracula").unwrap();
         let (mut s, path) = page("[colors]\ntheme = \"dracula\"\nselection = \"#111111\"\n");
         // The palette's first line, and the sixth colour on it.
         choose(&mut s, "colors.palette.0-7");
@@ -1931,7 +1933,7 @@ mod tests {
         assert_eq!(recolor(&mut s, "colors.palette.0-7", "#ff0000"), Some(Done::Written));
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("theme = \"dracula-custom\"") && !text.contains("selection") && !text.contains("palette"), "{text}");
-        let own = schemes::load("dracula-custom").unwrap();
+        let own = color_themes::load("dracula-custom").unwrap();
         assert_eq!(
             (own.base.as_deref(), own.palette[5].as_str(), own.selection.as_str()),
             (Some("dracula"), "#ff0000", "#111111"),
@@ -1946,13 +1948,13 @@ mod tests {
 
         // The next goes into the same theme, and Delete gives the carried theme's back.
         assert_eq!(recolor(&mut s, "colors.cursor", "#00ff00"), Some(Done::Written));
-        assert_eq!(schemes::load("dracula-custom").unwrap().cursor, "#00ff00");
-        assert!(!schemes::names().contains(&"dracula-custom-2".to_owned()) && std::fs::read_to_string(&path).unwrap() == text);
+        assert_eq!(color_themes::load("dracula-custom").unwrap().cursor, "#00ff00");
+        assert!(!color_themes::names().contains(&"dracula-custom-2".to_owned()) && std::fs::read_to_string(&path).unwrap() == text);
         assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
-        assert_eq!(schemes::load("dracula-custom").unwrap().cursor, dracula.cursor);
+        assert_eq!(color_themes::load("dracula-custom").unwrap().cursor, dracula.cursor);
         assert_eq!(s.shown(s.chosen().unwrap()), (dracula.cursor.clone(), false));
         assert_eq!(recolor(&mut s, "colors.cursor", "red"), None);
-        assert!(s.line_error.is_some() && schemes::load("dracula-custom").unwrap().cursor == dracula.cursor, "refused");
+        assert!(s.line_error.is_some() && color_themes::load("dracula-custom").unwrap().cursor == dracula.cursor, "refused");
         let mut c = Canvas::<Hit>::new(110, 40);
         s.draw(&mut c, 3);
         let drawn: String = c.cells.iter().map(|c| c.c).collect();
@@ -1966,7 +1968,7 @@ mod tests {
     #[test]
     fn the_palette_is_two_lines_of_eight_and_the_arrows_or_a_press_choose_one() {
         let (mut s, _) = page("[colors]\ntheme = \"nord\"\n");
-        let nord = schemes::load("nord").unwrap();
+        let nord = color_themes::load("nord").unwrap();
         choose(&mut s, "colors.palette.8-15");
         let mut c = Canvas::<Hit>::new(110, 20);
         s.draw(&mut c, 3);
@@ -2001,7 +2003,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         choose(&mut s, "colors.cursor");
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Colors(Some(schemes::load("one-dark").unwrap()))));
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Colors(Some(color_themes::load("one-dark").unwrap()))));
         assert!(s.previewing());
         for _ in 0..7 {
             key(&mut s, Keysym::BackSpace, None, Modifiers::default());
@@ -2026,7 +2028,7 @@ mod tests {
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         key(&mut s, Keysym::Up, None, Modifiers::default());
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
-        assert_ne!(schemes::load("one-dark-custom").unwrap().cursor, schemes::load("one-dark").unwrap().cursor);
+        assert_ne!(color_themes::load("one-dark-custom").unwrap().cursor, color_themes::load("one-dark").unwrap().cursor);
         // A number being typed is no colour: the arrows are not taken.
         choose(&mut s, "size");
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
@@ -2039,7 +2041,7 @@ mod tests {
     fn a_theme_is_copied_under_a_name_renamed_and_removed_from_the_themes_list() {
         fresh("material");
         for name in ["mine", "ours"] {
-            let _ = schemes::remove(name);
+            let _ = color_themes::remove(name);
         }
         let (mut s, path) = page("[colors]\ntheme = \"material\"\n");
         let ctrl = Modifiers { ctrl: true, ..Default::default() };
@@ -2050,7 +2052,7 @@ mod tests {
         assert_eq!(key(&mut s, Keysym::r, Some("\u{12}"), ctrl), None);
         assert_eq!(s.line_error.as_deref(), Some(t().carried_theme));
         assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl), None);
-        assert!(schemes::carried("material") && s.line_error.as_deref() == Some(t().carried_theme));
+        assert!(color_themes::carried("material") && s.line_error.as_deref() == Some(t().carried_theme));
         key(&mut s, Keysym::d, Some("\u{4}"), ctrl);
         assert_eq!(s.line().0, format!("{}material-custom", t().new_name), "a name no theme has, offered");
         for _ in 0.."material-custom".len() {
@@ -2064,8 +2066,8 @@ mod tests {
         }
         typing(&mut s, "mine");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
-        let mine = schemes::load("mine").unwrap();
-        assert!(mine.base.as_deref() == Some("material") && mine.same_colors(&schemes::load("material").unwrap()));
+        let mine = color_themes::load("mine").unwrap();
+        assert!(mine.base.as_deref() == Some("material") && mine.same_colors(&color_themes::load("material").unwrap()));
         assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("mine"), "chosen in the list");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors]\ntheme = \"material\"\n", "the one in use stays");
         // Taken up, then renamed: the settings file follows.
@@ -2078,7 +2080,7 @@ mod tests {
         }
         typing(&mut s, "ours");
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
-        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"ours\"") && schemes::load("mine").is_err());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"ours\"") && color_themes::load("mine").is_err());
         let mut c = Canvas::<Hit>::new(100, 30);
         s.draw(&mut c, 3);
         let bottom: String = c.cells[29 * 100..].iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect();
@@ -2088,7 +2090,7 @@ mod tests {
         std::fs::write(&path, "[colors\n").unwrap();
         s.act(Hit::ThemeRemove);
         assert_eq!(s.act(Hit::ThemeRemove), None);
-        assert!(s.line_error == Some((t().file_not_toml)(1)) && schemes::load("ours").is_ok(), "{:?}", s.line_error);
+        assert!(s.line_error == Some((t().file_not_toml)(1)) && color_themes::load("ours").is_ok(), "{:?}", s.line_error);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors\n");
         std::fs::write(&path, named).unwrap();
         // Removed, asked twice: the file names the theme it was made from.
@@ -2098,7 +2100,7 @@ mod tests {
         key(&mut s, Keysym::Down, None, Modifiers::default());
         assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl), None, "asked again after another key");
         assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
-        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"material\"") && schemes::load("ours").is_err());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"material\"") && color_themes::load("ours").is_err());
         assert!(s.theme.as_ref().is_ok_and(|t| t.name == "material"));
     }
 
@@ -2111,19 +2113,19 @@ mod tests {
         assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("theme = \"gruvbox-dark\"") && !text.contains("cursor"), "{text}");
-        assert!(!schemes::names().iter().any(|n| n.starts_with("gruvbox-dark-custom")), "no theme made");
+        assert!(!color_themes::names().iter().any(|n| n.starts_with("gruvbox-dark-custom")), "no theme made");
 
-        let monokai = schemes::load("monokai").unwrap();
-        schemes::write("by-hand", &monokai).unwrap();
+        let monokai = color_themes::load("monokai").unwrap();
+        color_themes::write("by-hand", &monokai).unwrap();
         let (mut s, path) = page("[colors]\ntheme = \"by-hand\"\n");
         choose(&mut s, "colors.cursor");
         assert_eq!(s.shown(s.chosen().unwrap()), (monokai.cursor.clone(), true));
         assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), None);
         assert_eq!(s.line_error.as_deref(), Some(t().no_base));
         assert_eq!(recolor(&mut s, "colors.cursor", "#123456"), Some(Done::Written));
-        assert_eq!(schemes::load("by-hand").unwrap().cursor, "#123456");
+        assert_eq!(color_themes::load("by-hand").unwrap().cursor, "#123456");
         assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"by-hand\""));
-        std::fs::remove_file(schemes::dir().join("by-hand.toml")).unwrap();
+        std::fs::remove_file(color_themes::dir().join("by-hand.toml")).unwrap();
     }
 
     #[test]
