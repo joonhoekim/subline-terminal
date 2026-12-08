@@ -63,7 +63,7 @@ fn rows_are_read_as_text_with_whether_their_line_goes_on() {
 
 #[test]
 fn after_the_first_screen_only_changed_rows_go() {
-    let daemon = start("rows");
+    let daemon = start("rows-changed");
     let mut a = attached(&daemon, "r");
     a.send(Request::Input(line("echo one-line", "echo one-line")));
     a.until_text("one-line");

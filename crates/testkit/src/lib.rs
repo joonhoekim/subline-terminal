@@ -31,9 +31,14 @@ pub fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
     poll(what, || f().ok_or_else(String::new))
 }
 
+/// Where [`scratch`] makes the folder `name`: one place for a name in a test binary's run.
+pub fn scratch_path(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("{name}-{}", std::process::id()))
+}
+
 /// An empty folder of the test's own under the temporary one.
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let dir = scratch_path(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
