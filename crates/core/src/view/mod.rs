@@ -54,6 +54,7 @@ pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Pr
 use geometry::Arrangement;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
+use resize::Resizing;
 use sidebar::Sidebar;
 use split::PaneSet;
 use split::{Placement, Told};
@@ -169,13 +170,7 @@ pub struct View {
     shared: Shared,
     conns: Conns,
     panes: PaneSet,
-    /// The keys size and place the panes (`resize-panes`), on the focused pane's line.
-    resizing: bool,
-    /// The hold after which the panes' sessions are told the sizes the keys gave them.
-    settle: Option<u64>,
-    /// The key that ended `resize-panes`: the program, which did not hear it pressed, does not
-    /// hear it let go.
-    ended_by: Option<Keysym>,
+    resize: Resizing,
     start: Option<Start>,
     /// The panes to show again once the sessions are known (`Start::Restore`).
     restoring: Option<proto::Layout>,
@@ -272,9 +267,7 @@ impl View {
             shared,
             conns,
             panes: PaneSet::new(focus, pane, mode),
-            resizing: false,
-            settle: None,
-            ended_by: None,
+            resize: Resizing::default(),
             start: Some(start),
             restoring: None,
             told: None,
@@ -443,10 +436,10 @@ impl View {
     /// (the kitty protocol), unless the keys size the panes or it ended that.
     pub fn key_release(&mut self, event: &Key, modifiers: Modifiers) {
         self.modifiers = modifiers;
-        if self.ended_by.take_if(|k| *k == event.keysym).is_some() {
+        if self.resize.ended_by.take_if(|k| *k == event.keysym).is_some() {
             return;
         }
-        if self.page.is_none() && !self.resizing {
+        if self.page.is_none() && !self.resize.on {
             self.key_as(event, keys::Kind::Release);
         }
     }
@@ -454,7 +447,7 @@ impl View {
     /// The input method's text: being composed, and what it committed. While the keys size the
     /// panes or select, text is no key of theirs: it ends them and is dropped.
     pub fn input_method(&mut self, preedit: String, commit: Option<String>) {
-        if (self.resizing || self.pane().select.is_some()) && (!preedit.is_empty() || commit.is_some()) {
+        if (self.resize.on || self.pane().select.is_some()) && (!preedit.is_empty() || commit.is_some()) {
             self.preedit.clear();
             self.shared.out.push(Effect::DiscardComposing);
             self.keys_away();

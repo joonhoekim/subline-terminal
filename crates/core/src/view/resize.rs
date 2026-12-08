@@ -11,6 +11,25 @@ const SHIFTED: f32 = 4.0;
 /// How long after the last key of `resize-panes` the panes' sessions are told their sizes.
 const SETTLE_AFTER: Duration = Duration::from_millis(100);
 
+/// The keys sizing and placing the panes (`resize-panes`).
+#[derive(Default)]
+pub(super) struct Resizing {
+    /// The keys size and place the panes, on the focused pane's line.
+    pub(super) on: bool,
+    /// The hold after which the panes' sessions are told the sizes the keys gave them.
+    pub(super) settle: Option<u64>,
+    /// The key that ended it: the program, which did not hear it pressed, does not hear it let
+    /// go.
+    pub(super) ended_by: Option<Keysym>,
+}
+
+impl Resizing {
+    /// Over, with no sizes left to tell: what ends it fits the panes itself.
+    pub(super) fn off(&mut self) {
+        (self.on, self.settle) = (false, None);
+    }
+}
+
 impl View {
     /// Whether the terminal area is narrower or shorter than the least the panes take: only the
     /// focused one shows.
@@ -61,7 +80,7 @@ impl View {
         self.drop_layout_grab();
         if on {
             // The fit below tells the sizes the keys gave, with the zoom's.
-            (self.resizing, self.settle) = (false, None);
+            self.resize.off();
         }
         self.fit();
         self.changed();
@@ -74,22 +93,22 @@ impl View {
         }
         self.commit_preedit();
         self.set_zoom(false);
-        self.resizing = true;
+        self.resize.on = true;
         self.changed();
     }
 
     /// The keys went elsewhere (another window, the list, an overlay, a drag among the panes):
     /// sizing the panes with them ends, as Esc ends it.
     pub(super) fn keys_away(&mut self) {
-        if self.resizing {
+        if self.resize.on {
             self.stop_resizing();
         }
     }
 
     /// The keys back to the program, and the panes' sessions told the sizes they were given.
     pub(super) fn stop_resizing(&mut self) {
-        self.resizing = false;
-        if self.settle.take().is_some() {
+        self.resize.on = false;
+        if self.resize.settle.take().is_some() {
             self.fit();
         }
         self.changed();
@@ -122,7 +141,7 @@ impl View {
             None if plain && event.keysym == Keysym::equal => self.rearrange(|tree, _, room, master| tree.equalize(room, master)),
             _ => {
                 self.stop_resizing();
-                self.ended_by = Some(event.keysym);
+                self.resize.ended_by = Some(event.keysym);
             }
         }
     }
@@ -159,18 +178,18 @@ impl View {
     /// The panes' sizes changed: their sessions told at once, or a moment after the last key
     /// while the keys size them.
     pub(super) fn resized(&mut self) {
-        if !self.resizing {
+        if !self.resize.on {
             return self.fit();
         }
         self.holds += 1;
-        self.settle = Some(self.holds);
+        self.resize.settle = Some(self.holds);
         self.shared.out.push(Effect::Hold { id: SETTLE, hold: self.holds, after: SETTLE_AFTER });
     }
 
     /// The hold after the last key of `resize-panes` came: the panes' sessions are told.
     pub(super) fn settled(&mut self, hold: u64) {
-        if self.settle == Some(hold) {
-            self.settle = None;
+        if self.resize.settle == Some(hold) {
+            self.resize.settle = None;
             self.fit();
         }
     }

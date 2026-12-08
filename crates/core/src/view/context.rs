@@ -73,7 +73,7 @@ impl View {
             Some(Line::Paste)
         } else if pane.select.is_some() {
             Some(Line::Select)
-        } else if self.resizing && id == self.panes.focus && !self.alone() {
+        } else if self.resize.on && id == self.panes.focus && !self.alone() {
             Some(Line::Resize)
         } else if pane.hints.is_some() {
             Some(Line::Hints)

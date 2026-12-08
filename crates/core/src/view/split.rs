@@ -280,8 +280,8 @@ impl View {
     /// already; whether the panes' grids may have changed (zoom or sizing with the keys ended,
     /// or `id` shown alone in another's place), to be fitted.
     fn move_focus(&mut self, id: PaneId) -> bool {
-        let refit = self.alone() || (self.resizing && self.settle.is_some());
-        (self.resizing, self.settle) = (false, None);
+        let refit = self.alone() || (self.resize.on && self.resize.settle.is_some());
+        self.resize.off();
         let focused = self.focused;
         if let Some(left) = self.panes.all.get_mut(&self.panes.focus) {
             (left.pending_paste, left.hints, left.select) = (None, None, None);
@@ -340,7 +340,8 @@ impl View {
             self.move_focus(to);
         }
         if self.panes.all.len() == 1 {
-            (self.panes.zoomed, self.resizing, self.settle) = (false, false, None);
+            self.panes.zoomed = false;
+            self.resize.off();
         }
         self.pointer.pane_closed(id);
         self.touch.pane_closed(id);

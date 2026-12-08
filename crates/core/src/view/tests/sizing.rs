@@ -83,7 +83,7 @@ fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_al
         rig.view.perform(action);
         assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().narrow), "{action:?}");
     }
-    assert!(!rig.view.panes.zoomed && !rig.view.resizing);
+    assert!(!rig.view.panes.zoomed && !rig.view.resize.on);
     assert_eq!(rig.view.panes.tree.panes(), [first, second]);
     assert!(rig.requests().is_empty(), "nothing asked, nothing resized");
 
@@ -117,7 +117,7 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     rig.hold(ctrl_shift());
     rig.key(&key('S'));
     rig.hold(Modifiers::default());
-    assert!(rig.view.resizing);
+    assert!(rig.view.resize.on);
     assert_eq!(rig.view.context().map(|c| c.words), Some(lang::t().resize_bar.to_owned()), "on the pane's line");
     rig.view.effects();
     let settle = |rig: &mut Rig| {
@@ -154,11 +154,11 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     rig.key(&key('='));
     let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
     assert!((children[0].0 - rig.view.shared.config.master).abs() < 1e-4, "=: even again");
-    assert!(rig.view.resizing);
+    assert!(rig.view.resize.on);
     assert!(rig.requests().iter().all(|r| !matches!(r, Request::Resize(_))), "still waiting");
 
     rig.key(&key('x'));
-    assert!(!rig.view.resizing, "another key ends it");
+    assert!(!rig.view.resize.on, "another key ends it");
     assert!(rig.view.context().is_none());
     let requests = rig.requests();
     assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "and is not typed");
@@ -168,7 +168,7 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     rig.key(&key('S'));
     rig.hold(Modifiers::default());
     press_key(&mut rig, Keysym::Escape);
-    assert!(!rig.view.resizing);
+    assert!(!rig.view.resize.on);
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
 }
 
@@ -176,7 +176,7 @@ fn start_resizing(rig: &mut Rig) {
     rig.hold(ctrl_shift());
     rig.key(&key('S'));
     rig.hold(Modifiers::default());
-    assert!(rig.view.resizing);
+    assert!(rig.view.resize.on);
 }
 
 fn discards(rig: &mut Rig) -> bool {
@@ -189,14 +189,14 @@ fn text_from_the_input_method_ends_resizing_or_selecting_and_is_dropped() {
     start_resizing(&mut rig);
     rig.view.effects();
     rig.view.input_method("ㅌ".into(), None);
-    assert!(!rig.view.resizing, "composing ends it");
+    assert!(!rig.view.resize.on, "composing ends it");
     assert!(rig.view.preedit.is_empty() && discards(&mut rig), "and the input method drops it");
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "nothing reaches the shell");
 
     start_resizing(&mut rig);
     let panes = rig.view.panes.tree.panes();
     rig.view.input_method(String::new(), Some("ㅡ".into()));
-    assert!(!rig.view.resizing && discards(&mut rig));
+    assert!(!rig.view.resize.on && discards(&mut rig));
     assert_eq!(rig.view.panes.tree.panes(), panes, "not taken for m");
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
 
@@ -236,25 +236,25 @@ fn resizing_ends_and_tells_the_sizes_when_the_keys_go_elsewhere() {
         start_resizing(rig);
         times += 1;
         press_key(rig, if times % 2 == 1 { Keysym::Right } else { Keysym::Left });
-        assert!(rig.view.settle.is_some());
+        assert!(rig.view.resize.settle.is_some());
         rig.requests();
     };
     pending(&mut rig);
     rig.view.focus(false);
-    assert!(!rig.view.resizing && rig.view.settle.is_none(), "the window losing focus");
+    assert!(!rig.view.resize.on && rig.view.resize.settle.is_none(), "the window losing focus");
     assert!(resized(&mut rig, conns[0]), "the sizes told at once");
     rig.view.focus(true);
 
     pending(&mut rig);
     rig.view.focus_pane(second);
-    assert!(!rig.view.resizing);
+    assert!(!rig.view.resize.on);
     assert!(resized(&mut rig, conns[0]), "the keys moving to another pane tell them too");
     rig.view.focus_pane(first);
 
     for away in [View::side_focus as fn(&mut View), View::open_palette, View::open_settings] {
         pending(&mut rig);
         away(&mut rig.view);
-        assert!(!rig.view.resizing && resized(&mut rig, conns[0]));
+        assert!(!rig.view.resize.on && resized(&mut rig, conns[0]));
         rig.view.palette = None;
         rig.view.page = None;
         rig.view.side_unfocus();
@@ -264,7 +264,7 @@ fn resizing_ends_and_tells_the_sizes_when_the_keys_go_elsewhere() {
     let s = rig.view.shared.scale;
     let line = rig.view.arranged().borders[0].line;
     left_press(&mut rig, ((line.x as f64) / s, 200.0));
-    assert!(!rig.view.resizing, "a border dragged");
+    assert!(!rig.view.resize.on, "a border dragged");
 }
 
 #[test]
@@ -277,7 +277,7 @@ fn a_key_let_go_while_resizing_or_the_one_that_ended_it_is_not_sent() {
     press_key(&mut rig, Keysym::Right);
     rig.key_release(&Key { keysym: Keysym::Right, utf8: None });
     rig.key(&key('x'));
-    assert!(!rig.view.resizing);
+    assert!(!rig.view.resize.on);
     rig.key_release(&key('x'));
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "neither let go is sent");
     rig.key(&key('y'));

@@ -10,7 +10,7 @@ impl View {
     }
 
     fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
-        self.ended_by = None;
+        self.resize.ended_by = None;
         if self.pointer.menu.take().is_some() {
             self.changed();
         }
@@ -61,7 +61,7 @@ impl View {
         if self.sidebar.focused && self.side_shown() > 0 {
             return self.side_key(event, action);
         }
-        if self.resizing {
+        if self.resize.on {
             return self.resize_key(event);
         }
         // An ended session takes no keys: Enter clears it away.
