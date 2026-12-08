@@ -19,8 +19,8 @@
 
 - 설정 페이지와 세션 목록이 한 `Picker`에 있다(`Tab`이 Sessions·Settings·Help) \[미결\].
 - 세 창의 시작 코드(`linux`·`macos`·`windows`의 `mod.rs`)가 세 벌이다.
-- Metal이 그릴 때마다 buffer를 새로 만든다(`macos/render.rs`).
-- `scene::Label.rect`가 `panes::Rect`가 아니라 튜플이다.
+- Metal이 그릴 때마다 buffer를 새로 만든다(`macos/render.rs`). 다시 쓰려면 GPU가 앞 프레임을 읽는 동안 덮어쓰지 않게 buffer를 돌려 써야 한다. 성능을 잰 뒤에 한다.
+- 사각형이 두 가지다: `panes::Rect`와 튜플 `(x, y, w, h)`(`scene::Label.rect`, 스크롤바, 메뉴, 기록 패널, probe의 JSON). 하나로 맞추려면 probe를 읽는 창 테스트까지 함께 고친다(태블릿).
 
 ## 나중
 
