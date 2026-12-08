@@ -204,7 +204,7 @@ where
             let mut state = State::default();
             let mut buf = vec![0u8; READ_BUFFER_SIZE];
 
-            let poll_opts = PollMode::Level;
+            let mut poll_opts = PollMode::Level;
             let mut interest = PollingEvent::readable(0);
 
             // Safety: the PTY's sources live as long as the loop, which deregisters them last.
@@ -277,8 +277,20 @@ where
                         }
 
                         pty::READ_WRITE => {
+                            // Linux says the program's side is closed, and a level poll says it
+                            // again at once for as long as the program lives on without its
+                            // terminal: from here it is told only of what changes, until that
+                            // side is open again.
                             if event.is_interrupt() {
+                                if cfg!(target_os = "linux") && poll_opts == PollMode::Level {
+                                    poll_opts = PollMode::Edge;
+                                    self.pty.reregister(&self.poll, interest, poll_opts).unwrap();
+                                }
                                 continue;
+                            }
+                            if poll_opts == PollMode::Edge {
+                                poll_opts = PollMode::Level;
+                                self.pty.reregister(&self.poll, interest, poll_opts).unwrap();
                             }
 
                             if event.readable

@@ -69,6 +69,31 @@ fn a_daemon_with_nothing_to_do_sleeps() {
     assert!(woke <= 10 && ticks <= 5, "woken {woke} times, {ticks} ticks of CPU in 3 s");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_sleeps_while_a_program_lives_on_with_its_terminal_closed_and_reads_it_once_it_is_open_again() {
+    let daemon = start("closed");
+    let mut a = daemon.client();
+    let (closed, open) = (daemon.dir.join("closed"), daemon.dir.join("open"));
+    // The program closes the terminal, says so, and opens it again when told to.
+    let script = format!(
+        "t=$(tty); exec <&- >&- 2>&-; : > {}; while [ ! -e {} ]; do sleep 0.1; done; exec > \"$t\"; echo back; sleep 30",
+        closed.display(),
+        open.display()
+    );
+    a.send(Request::New { name: Some("c".into()), size: SIZE, cwd: None, command: ["sh".into(), "-c".into(), script].to_vec() });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    wait("the terminal closed", || closed.exists().then_some(()));
+    // As above, the time to count in is slept.
+    let before = woken(daemon.child.id());
+    std::thread::sleep(Duration::from_secs(2));
+    let after = woken(daemon.child.id());
+    let ticks = after.1 - before.1;
+    assert!(ticks <= 5, "{ticks} ticks of CPU in 2 s");
+    std::fs::write(&open, "").unwrap();
+    a.until_text("back");
+}
+
 #[cfg(unix)]
 #[test]
 fn ending_a_session_ends_a_program_that_ignores_the_hang_up() {
