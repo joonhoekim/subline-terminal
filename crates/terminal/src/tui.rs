@@ -295,8 +295,9 @@ impl<H: Copy> Canvas<H> {
         let (mut col, end) = (cols.start, cols.end);
         let buttons: Vec<_> = keys.iter().filter_map(|&(k, w, what)| what.map(|what| (k, w, what))).collect();
         let full: usize = buttons.iter().map(|(k, w, _)| width(k) + width(w) + 5).sum();
+        let fit = col + full <= end;
         for &(key, words, what) in &buttons {
-            col = if col + full <= end { self.ribbon(row, col..end, key, words, DIM, Some(what)) } else { self.key_ribbon(row, col..end, key, Some(what)) };
+            col = if fit { self.ribbon(row, col..end, key, words, DIM, Some(what)) } else { self.key_ribbon(row, col..end, key, Some(what)) };
         }
         for &(key, words, _) in keys.iter().filter(|k| k.2.is_none()) {
             let w = width(key) + 1 + width(words);
@@ -330,7 +331,7 @@ fn keys_a_press_does_are_ribbons_first_and_the_rest_plain_words_while_they_fit()
     let mut c = Canvas::<u8>::new(60, 1);
     c.keys(0, 0..60, &keys);
     let row: String = c.cells.iter().map(|c| c.c).collect();
-    assert!(row.starts_with(" Enter  edit "), "{row:?}");
+    assert!(row.starts_with(" Enter  edit ") && row.contains(" Esc  back "), "the last one's words too: {row:?}");
     assert!(row.trim_end().ends_with("↑↓ choose"), "{row:?}");
     assert_eq!(c.hits.iter().map(|h| h.3).collect::<Vec<_>>(), [1, 2], "only the buttons are pressed");
     let mut c = Canvas::<u8>::new(16, 1);

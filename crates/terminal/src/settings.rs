@@ -919,18 +919,47 @@ impl Settings {
         if pane && let Some(e) = self.chosen() {
             self.draw_chosen(c, top, bottom, (split + 2, cols - 2), e);
         }
-        let (default, sessions) = (self.short(Local::SettingsDefault), self.short(Local::SettingsSessions));
-        let mut keys = vec![
-            ("Enter", t().type_in, Some(H::from(Hit::Edit))),
-            (default.as_str(), t().default_short, Some(H::from(Hit::Default))),
-            ("Esc", t().back, Some(H::from(Hit::Back))),
-            ("↑↓", t().choose, None),
-            ("←→", t().switch, None),
-        ];
-        if !sessions.is_empty() {
-            keys.push((sessions.as_str(), t().sessions, None));
+        let sessions = self.short(Local::SettingsSessions);
+        let buttons = self.buttons();
+        let mut keys: Vec<(&str, &str, Option<H>)> = buttons.iter().map(|(key, words, what)| (key.as_str(), *words, what.map(H::from))).collect();
+        if self.editing.is_none() && !self.recording {
+            keys.push(("↑↓", t().choose, None));
+            if !sessions.is_empty() {
+                keys.push((sessions.as_str(), t().sessions, None));
+            }
         }
         c.keys(rows - 1, 0..cols, &keys);
+    }
+
+    /// The keys along the page's bottom: what they do to the chosen entry as it is, each a
+    /// button; while a value is typed or a key awaited, what ends that.
+    fn buttons(&self) -> Vec<(String, &'static str, Option<Hit>)> {
+        if self.recording {
+            return vec![("Esc".into(), t().stop, None)];
+        }
+        if self.editing.is_some() {
+            return vec![("Enter".into(), t().this_one, None), ("Esc".into(), t().stop, None)];
+        }
+        let mut keys: Vec<(&str, &'static str, Hit)> = match self.chosen().map(|e| e.kind) {
+            Some(kind) if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
+            Some(Kind::Number { .. }) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
+            Some(Kind::Choice(_)) => vec![("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
+            Some(Kind::Bool) => vec![("Enter", t().switch, Hit::Edit)],
+            Some(Kind::Keys) => vec![("Enter", t().record, Hit::Edit)],
+            Some(Kind::Color) => vec![("Enter", t().mend, Hit::Edit)],
+            Some(_) => vec![("Enter", t().type_in, Hit::Edit)],
+            None => Vec::new(),
+        };
+        let mut keys: Vec<(String, &'static str, Option<Hit>)> = keys.drain(..).map(|(key, words, what)| (key.to_owned(), words, Some(what))).collect();
+        if self.chosen().is_some_and(|e| matches!(e.kind, Kind::Keys)) {
+            keys.push((self.short(Local::SettingsOff), t().turn_off, Some(Hit::Off)));
+        }
+        if self.chosen().is_some() {
+            keys.push((self.short(Local::SettingsDefault), t().default_short, Some(Hit::Default)));
+        }
+        keys.push(("Esc".into(), t().back, Some(Hit::Back)));
+        keys.retain(|(key, ..)| !key.is_empty());
+        keys
     }
 
     /// The key of the page's own as a button shows it; empty when it has none.
@@ -954,8 +983,14 @@ impl Settings {
             let hint = (t().now)(&self.chosen().map(|e| self.shown(e).0).unwrap_or_default());
             c.put(1, cols.saturating_sub(2 + width(&hint))..cols - 1, &hint, DIM, Color::Background, 0);
         } else if self.editing.is_none() && !self.recording {
-            let hint = (t().file)(&self.path.display().to_string());
-            c.put(1, cols.saturating_sub(2 + width(&hint)).max(2 + width(&line) + 4)..cols - 1, &fit(&hint, cols / 2), DIM, Color::Background, 0);
+            // The file, whole from its end while there is room: a press opens it.
+            let room = (cols - 2).saturating_sub(2 + width(&line) + 4 + width(&(t().file)("")));
+            let hint = (t().file)(&tui::fit_end(&tui::tilde(&self.path.display().to_string()), room));
+            let at = cols.saturating_sub(2 + width(&hint));
+            if room > 8 {
+                let end = c.put(1, at..cols - 1, &hint, DIM, Color::Background, 0);
+                c.hit(1, at..end, H::from(Hit::File));
+            }
         }
     }
 
@@ -1061,30 +1096,6 @@ impl Settings {
         c.put(r, x..end, &(t().default_is)(if default.is_empty() { t().automatic } else { &default }), DIM, Color::Background, 0);
         r += 1;
         c.put(r, x..end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
-        r += 2;
-        let (default, off) = (self.short(Local::SettingsDefault), self.short(Local::SettingsOff));
-        let mut buttons: Vec<(&str, &str, Hit)> = match e.kind {
-            kind if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
-            Kind::Number { .. } | Kind::Choice(_) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
-            Kind::Bool => vec![("Enter", t().switch, Hit::Edit)],
-            Kind::Keys => vec![("Enter", t().record, Hit::Edit), (off.as_str(), t().turn_off, Hit::Off)],
-            _ => vec![("Enter", t().mend, Hit::Edit)],
-        };
-        if matches!(e.kind, Kind::Choice(_)) && !listed(e.kind) {
-            buttons[0].1 = t().previous;
-            buttons[1].1 = t().next;
-        }
-        buttons.push((default.as_str(), t().to_default, Hit::Default));
-        for (key, words, what) in buttons {
-            if r + 1 >= bottom {
-                break;
-            }
-            c.ribbon(r, x..end, key, words, ACCENT, Some(H::from(what)));
-            r += 2;
-        }
-        if r + 1 < bottom {
-            c.ribbon(r, x..end, t().file_button, t().open, DIM, Some(H::from(Hit::File)));
-        }
     }
 
     /// The prompt theme chosen, as it draws, and how the open sessions took it, from row `r`;
@@ -1415,6 +1426,27 @@ mod tests {
         assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Ctrl+X turns nothing off now");
         key(&mut s, Keysym::o, Some("o"), Modifiers { alt: true, ..Default::default() });
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
+    }
+
+    #[test]
+    fn the_keys_along_the_bottom_are_what_the_chosen_entry_takes() {
+        let (mut s, _) = page("");
+        let words = |s: &Settings| s.buttons().iter().map(|b| b.1).collect::<Vec<_>>();
+        choose(&mut s, "wrap");
+        assert_eq!(words(&s), [t().switch, t().default_short, t().back]);
+        choose(&mut s, "size");
+        assert_eq!(words(&s), [t().less, t().more, t().type_in, t().default_short, t().back]);
+        choose(&mut s, "colors.theme");
+        assert_eq!(words(&s)[..3], [t().see_all, t().previous, t().next]);
+        choose(&mut s, "keys.find");
+        assert_eq!(words(&s), [t().record, t().turn_off, t().default_short, t().back]);
+        let mut c = Canvas::<Hit>::new(100, 20);
+        s.draw(&mut c, 3);
+        let bottom: String = c.cells[19 * 100..].iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect();
+        assert!(bottom.contains(t().turn_off) && bottom.contains(t().choose), "{bottom}");
+        assert_eq!(c.at(1, 96), Some(Hit::File), "the file's path opens it");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(words(&s), [t().stop], "a key is awaited");
     }
 
     /// The colour at `wanted` typed anew.
