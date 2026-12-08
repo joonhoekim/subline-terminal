@@ -451,14 +451,14 @@ fn session_env(extra: &[String]) -> Vec<Vec<u8>> {
 
 fn connect() -> Result<(proto::Stream, Vec<SessionInfo>)> {
     let mut daemon = proto::connect()?;
-    let list = crate::status::sessions(&mut daemon)?;
+    let list = super::status::sessions(&mut daemon)?;
     Ok((daemon, list))
 }
 
 /// `act` done to session `id`, and the daemon's refusal if it refused.
 fn act(daemon: &mut proto::Stream, id: u64, act: Act) -> Result<()> {
     proto::write(daemon, &Request::OfSession { id, act })?;
-    crate::status::sessions(daemon).map(drop)
+    super::status::sessions(daemon).map(drop)
 }
 
 fn run(command: Command) -> Result<()> {
@@ -486,12 +486,12 @@ fn run(command: Command) -> Result<()> {
             let window = Panes { list: &list, leader }.pane(target)?.window;
             let cwd = cwd.or_else(|| std::env::current_dir().ok());
             let command = program(command, std::env::var_os("PATH").as_deref());
-            let name = crate::beside::start(&mut daemon, session_env(&env), None, cwd, command)?;
-            let list = crate::status::sessions(&mut daemon)?;
+            let name = super::beside::start(&mut daemon, session_env(&env), None, cwd, command)?;
+            let list = super::status::sessions(&mut daemon)?;
             let session = list.iter().find(|s| s.name == name).ok_or_else(|| format!("{name} was gone at once"))?;
             let made = Pane { session, window, index: Panes { list: &list, leader }.of(window).len() };
             // Made, the teammate runs: not shown, it is in the list for a person to open.
-            match crate::beside::show(&mut daemon, Some(window), &name, focus) {
+            match super::beside::show(&mut daemon, Some(window), &name, focus) {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => eprintln!("subline-terminal: {name} is not shown beside session {window}: {why}"),
                 Err(err) => eprintln!("subline-terminal: {name} is not shown beside session {window}: {err}"),

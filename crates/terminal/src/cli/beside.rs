@@ -60,7 +60,7 @@ pub fn start(daemon: &mut proto::Stream, env: Vec<Vec<u8>>, name: Option<String>
 pub fn show(daemon: &mut proto::Stream, of: Option<u64>, name: &str, focus: bool) -> Result<std::result::Result<(), String>> {
     let Some(of) = of else {
         // Of a session there is, as the daemon would say.
-        let list = crate::status::sessions(daemon)?;
+        let list = super::status::sessions(daemon)?;
         if !list.iter().any(|s| s.name == name) {
             return Err(format!("no session {name}").into());
         }
