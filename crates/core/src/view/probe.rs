@@ -37,7 +37,7 @@ pub(crate) enum Tree {
 }
 
 #[derive(Serialize)]
-pub struct State {
+pub(crate) struct State {
     pub(crate) name: String,
     pub(crate) title: String,
     /// The settings' page's rows while it is up.
@@ -131,12 +131,12 @@ pub struct State {
     /// The pictures held: id, version, width and height in pixels.
     pub(crate) pictures: Vec<(u32, u32, u32, u32)>,
     /// The pictures the window has as textures, id and version (where it draws them).
-    pub textures: Vec<(u32, u32)>,
+    pub(crate) textures: Vec<(u32, u32)>,
 }
 
 impl View {
     /// The view's state for the window tests; the window fills in the textures it holds.
-    pub fn probe_state(&self) -> State {
+    pub(crate) fn probe_state(&self) -> State {
         let grid = self.grid_of(self.focus);
         let full = self.full_grid();
         let pane = self.pane();

@@ -164,7 +164,7 @@ impl Pictures {
 
 /// The picture made smaller to fit a texture of at most `max` a side, each pixel the mean of
 /// those it covers; None when it fits as it is.
-pub fn fitted(rgba: &[u8], width: u32, height: u32, max: u32) -> Option<(Vec<u8>, u32, u32)> {
+pub(crate) fn fitted(rgba: &[u8], width: u32, height: u32, max: u32) -> Option<(Vec<u8>, u32, u32)> {
     if width <= max && height <= max || max == 0 {
         return None;
     }

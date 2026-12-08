@@ -22,7 +22,7 @@ use subline_terminal_core::{
     palette::Rgb,
     start::Start,
     view::{self, Abilities, Effect, Kept, Pointer, Primary, View},
-    window::{listen, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use windows_sys::{
@@ -53,8 +53,6 @@ use keyboard::Route;
 use render::Renderer;
 
 const CLASS: windows_sys::core::PCWSTR = w!("SublineTerminal");
-const DEFAULT_SIZE: (u32, u32) = (900, 560);
-const MIN_SIZE: (u32, u32) = (200, 120);
 const WM_NOTICE: u32 = WM_APP;
 const WM_PROBE: u32 = WM_APP + 1;
 const WM_TOUCHPAD: u32 = WM_APP + 2;

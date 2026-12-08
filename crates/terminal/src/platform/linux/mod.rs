@@ -38,7 +38,7 @@ use subline_terminal_core::{
     mouse,
     start::Start,
     view::{self, Effect, Pointer, View},
-    window::{listen, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use wayland_client::{
@@ -60,7 +60,6 @@ mod render;
 mod scale;
 
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
-const DEFAULT_SIZE: (u32, u32) = (900, 560);
 
 struct App {
     conn: Connection,
@@ -545,7 +544,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
     window.set_app_id(APP_ID);
     window.set_title("subline-terminal");
-    window.set_min_size(Some((200, 120)));
+    window.set_min_size(Some(MIN_SIZE));
     window.commit();
 
     let mut app = App {

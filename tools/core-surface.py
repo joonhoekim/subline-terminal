@@ -14,7 +14,7 @@ text = "\n".join(p.read_text() for p in binary)
 INTERFACE = {
     "view::Connector": "the parameter of View::new; the windows pass the Daemon that implements it",
     "view::LinkKind": "the argument of Connector::connect",
-    "view::State": "what View::probe_state gives; the windows fill in three of its fields",
+    "scene::Pass": "what Frame::passes gives; the renderers read its fields",
     "lang::Words": "what lang::words gives; the menu bar reads its fields",
     "prompt::Theme": "what prompt::theme gives and prompt::render takes",
 }

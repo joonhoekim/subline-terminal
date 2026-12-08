@@ -16,7 +16,7 @@ use subline_terminal_proto as proto;
 
 use crate::view::View;
 
-pub const ENV: &str = "SUBLINE_TERMINAL_PROBE";
+const ENV: &str = "SUBLINE_TERMINAL_PROBE";
 
 /// How long a connection's line is waited for.
 const LINE: Duration = Duration::from_millis(100);

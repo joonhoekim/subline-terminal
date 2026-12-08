@@ -147,16 +147,14 @@ pub(crate) struct Drawn {
     pub(crate) vertices: Vec<f32>,
 }
 
-/// A picture among a frame's: its pane's id and its own.
-pub type PictureKey = (u32, u32);
-
 /// The texture a pass's quads take their pixels from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tex {
     /// The glyphs' atlas.
     Atlas,
-    /// A picture's own (`PictureCache::get`); a pass whose picture has no texture is not drawn.
-    Picture(PictureKey),
+    /// A picture's own, by its pane's id and its own (`PictureCache::get`); a pass whose
+    /// picture has no texture is not drawn.
+    Picture((u32, u32)),
 }
 
 /// One draw call of a frame: triangles of `FLOATS` floats a vertex.
@@ -195,7 +193,7 @@ impl Frame {
 /// A renderer's texture for each picture of the frames it draws, of the version it was made
 /// from.
 pub struct PictureCache<T> {
-    held: HashMap<PictureKey, (u32, T)>,
+    held: HashMap<(u32, u32), (u32, T)>,
 }
 
 impl<T> Default for PictureCache<T> {
@@ -212,7 +210,7 @@ impl<T> PictureCache<T> {
     /// pictures gone from the frame, and those a new version took the place of.
     pub fn sync(&mut self, frame: &Frame, max: u32, mut make: impl FnMut(&[u8], u32, u32) -> Option<T>) -> Vec<T> {
         let pictures = || frame.panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
-        let gone: Vec<PictureKey> = self.held.keys().filter(|key| !pictures().any(|(k, _)| k == **key)).copied().collect();
+        let gone: Vec<(u32, u32)> = self.held.keys().filter(|key| !pictures().any(|(k, _)| k == **key)).copied().collect();
         let mut unwanted: Vec<T> = gone.iter().filter_map(|key| self.held.remove(key)).map(|(_, texture)| texture).collect();
         for (key, p) in pictures() {
             if self.held.get(&key).is_some_and(|(version, _)| *version == p.version) {
@@ -230,7 +228,8 @@ impl<T> PictureCache<T> {
         unwanted
     }
 
-    pub fn get(&self, key: PictureKey) -> Option<&T> {
+    /// The texture of a picture, by its pane's id and its own.
+    pub fn get(&self, key: (u32, u32)) -> Option<&T> {
         self.held.get(&key).map(|(_, texture)| texture)
     }
 

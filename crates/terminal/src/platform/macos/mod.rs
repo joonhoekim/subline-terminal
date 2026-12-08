@@ -37,14 +37,13 @@ use subline_terminal_core::{
     config,
     start::Start,
     view::{Abilities, BLINK, Daemon, Effect, Kept, Primary, TICK, View},
-    window::{listen, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto as proto;
 
 use render::Renderer;
 use view::TermView;
 
-const DEFAULT_SIZE: (u32, u32) = (900, 560);
 /// The windows to open as well when a new install takes the app's place: each one's `ARGS`, a
 /// JSON array of arrays.
 const REOPEN: &str = "SUBLINE_TERMINAL_REOPEN";
@@ -334,7 +333,7 @@ impl App {
         // Safety: the app keeps the window; closing it only orders it out.
         unsafe { ns.setReleasedWhenClosed(false) };
         ns.setTitle(&NSString::from_str("subline-terminal"));
-        ns.setMinSize(NSSize::new(200.0, 120.0));
+        ns.setMinSize(NSSize::new(MIN_SIZE.0 as f64, MIN_SIZE.1 as f64));
         let delegate = WindowDelegate::new(mtm, id);
         ns.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let content = TermView::new(mtm, frame, id);

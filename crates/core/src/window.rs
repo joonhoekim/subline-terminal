@@ -4,6 +4,11 @@
 
 pub mod probe;
 
+/// A new window's size, logical pixels, before the desktop gives it another.
+pub const DEFAULT_SIZE: (u32, u32) = (900, 560);
+/// The smallest a window is made, logical pixels.
+pub const MIN_SIZE: (u32, u32) = (200, 120);
+
 use std::{io, process::Command};
 
 use subline_terminal_proto::{self as proto, Notice};
