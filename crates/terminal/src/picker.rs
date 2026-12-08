@@ -44,6 +44,8 @@ pub enum Choice {
     Copy(String),
     /// The window in this colour theme for now, or in its own again.
     Preview(Option<String>),
+    /// The window in these colours for now (a colour being changed), or in its own again.
+    Colors(Option<crate::schemes::Scheme>),
     /// The text in this family for now (empty: the system's), or (none) in the settings' again.
     Font(Option<String>),
     /// The settings over the window.
@@ -540,6 +542,7 @@ impl Picker {
             settings::Done::Prompt => Choice::Prompt,
             settings::Done::Copy(text) => Choice::Copy(text),
             settings::Done::Preview(name) => Choice::Preview(name),
+            settings::Done::Colors(scheme) => Choice::Colors(scheme),
             settings::Done::Font(name) => Choice::Font(name),
             settings::Done::OpenFile => Choice::OpenConfig,
             settings::Done::Close => Choice::Close,

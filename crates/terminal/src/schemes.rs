@@ -41,7 +41,7 @@ pub const SCHEMES: &[(&str, &str)] = &[
 
 pub const DEFAULT: &str = "catppuccin-mocha";
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scheme {
     #[serde(default)]

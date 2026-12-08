@@ -202,6 +202,9 @@ pub enum Done {
     Copy(String),
     /// The window in this colour theme for now, or (none) in its own again.
     Preview(Option<String>),
+    /// The window in these colours for now (a colour being changed, as it is typed), or (none)
+    /// in its own again.
+    Colors(Option<Scheme>),
     /// The window's text in this family for now (empty: the one it has when the settings name
     /// none), or (none) in its own again.
     Font(Option<String>),
@@ -713,7 +716,45 @@ impl Settings {
     }
 
     pub fn previewing(&self) -> bool {
-        self.gallery.as_ref().is_some_and(|g| g.preview)
+        self.gallery.as_ref().is_some_and(|g| g.preview) || self.tinting()
+    }
+
+    /// A colour is being typed: the window shows it as it goes.
+    fn tinting(&self) -> bool {
+        self.editing.is_some() && self.chosen().is_some_and(|e| matches!(e.kind, Kind::Color | Kind::Colors))
+    }
+
+    /// What the window is asked when `done` asks nothing else: the colours with the one being
+    /// typed, once it reads as a colour, or its own again when the typing ended (`was`).
+    fn tinted(&self, was: bool, done: Option<Done>) -> Option<Done> {
+        if done.is_some() || !(was || self.tinting()) {
+            return done;
+        }
+        if !self.tinting() {
+            return Some(Done::Colors(None));
+        }
+        let value = self.editing.as_deref().filter(|v| config::hex(v).is_some())?;
+        let mut scheme = self.theme.as_ref().ok()?.scheme.clone();
+        scheme.set(&self.target(self.chosen()?), value.trim().to_owned());
+        Some(Done::Colors(Some(scheme)))
+    }
+
+    /// The colour being typed turned by the keys: ↑↓ its lightness, ←→ its hue, the page keys
+    /// its saturation. False when the key is none of them or what is typed is no colour yet.
+    fn shift(&mut self, sym: Keysym) -> bool {
+        let (hue, saturation, lightness) = match sym {
+            Keysym::Up => (0.0, 0.0, 0.02),
+            Keysym::Down => (0.0, 0.0, -0.02),
+            Keysym::Right => (5.0, 0.0, 0.0),
+            Keysym::Left => (-5.0, 0.0, 0.0),
+            Keysym::Page_Up => (0.0, 0.05, 0.0),
+            Keysym::Page_Down => (0.0, -0.05, 0.0),
+            _ => return false,
+        };
+        let Some(rgb) = self.editing.as_deref().filter(|_| self.tinting()).and_then(config::hex_bytes) else { return false };
+        self.editing = Some(config::hex_text(crate::palette::shifted(rgb, hue, saturation, lightness)));
+        self.line_error = None;
+        true
     }
 
     /// A key is awaited, to be written as a key's combination.
@@ -760,6 +801,12 @@ impl Settings {
     }
 
     pub fn act(&mut self, what: Hit) -> Option<Done> {
+        let was = self.tinting();
+        let done = self.acted(what);
+        self.tinted(was, done)
+    }
+
+    fn acted(&mut self, what: Hit) -> Option<Done> {
         if let Some(g) = &mut self.gallery {
             match what {
                 Hit::Theme(i) if i == g.selected => return self.pick(),
@@ -813,6 +860,12 @@ impl Settings {
     }
 
     pub fn key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
+        let was = self.tinting();
+        let done = self.keyed(event, m);
+        self.tinted(was, done)
+    }
+
+    fn keyed(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let sym = event.keysym;
         if self.gallery.is_some() {
             return self.gallery_key(event, m);
@@ -828,6 +881,9 @@ impl Settings {
                     return self.set(&key, Some(Value::from(combo.as_str())));
                 }
             }
+            return None;
+        }
+        if self.shift(sym) {
             return None;
         }
         if let Some(text) = &mut self.editing {
@@ -895,6 +951,12 @@ impl Settings {
 
     /// Typed text (an input method's commit): into the value being typed, or the search.
     pub fn typed(&mut self, text: &str) -> Option<Done> {
+        let was = self.tinting();
+        let done = self.typed_in(text);
+        self.tinted(was, done)
+    }
+
+    fn typed_in(&mut self, text: &str) -> Option<Done> {
         self.turned.follows = true;
         if let Some(g) = &mut self.gallery {
             g.turned.follows = true;
@@ -977,7 +1039,11 @@ impl Settings {
             return vec![("Esc".into(), t().stop, None)];
         }
         if self.editing.is_some() {
-            return vec![("Enter".into(), t().this_one, None), ("Esc".into(), t().stop, None)];
+            let mut keys = vec![("Enter".into(), t().this_one, None), ("Esc".into(), t().stop, None)];
+            if self.tinting() {
+                keys.extend([("↑↓".into(), t().lightness, None), ("←→".into(), t().hue, None), ("PgUp PgDn".into(), t().saturation, None)]);
+            }
+            return keys;
         }
         let mut keys: Vec<(&str, &'static str, Hit)> = match self.chosen().map(|e| e.kind) {
             Some(kind) if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
@@ -1608,6 +1674,49 @@ mod tests {
         s.draw(&mut c, 3);
         let text: String = c.cells.iter().map(|c| c.c).collect();
         assert!(text.contains("colors.palette.10") && text.contains("bright green"), "told beside: {text}");
+    }
+
+    #[test]
+    fn a_colour_being_typed_shows_on_the_window_and_the_arrows_turn_it() {
+        fresh("one-dark");
+        let (mut s, path) = page("[colors]\ntheme = \"one-dark\"\n");
+        let cursor = |done: Option<Done>| match done {
+            Some(Done::Colors(Some(scheme))) => scheme.cursor,
+            other => panic!("{other:?}"),
+        };
+        choose(&mut s, "colors.cursor");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Colors(Some(schemes::load("one-dark").unwrap()))));
+        assert!(s.previewing());
+        for _ in 0..7 {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        assert_eq!(key(&mut s, Keysym::f, Some("#"), Modifiers::default()), None, "no colour yet");
+        typing(&mut s, "ff000");
+        assert_eq!(cursor(key(&mut s, Keysym::_0, Some("0"), Modifiers::default())), "#ff0000");
+        assert_eq!(cursor(key(&mut s, Keysym::Right, None, Modifiers::default())), "#ff1500", "the hue on");
+        assert_eq!(cursor(key(&mut s, Keysym::Left, None, Modifiers::default())), "#ff0000");
+        assert_eq!(cursor(key(&mut s, Keysym::Down, None, Modifiers::default())), "#f50000", "darker");
+        assert_eq!(cursor(key(&mut s, Keysym::Page_Down, None, Modifiers::default())), "#ef0606", "greyer");
+        assert_eq!(s.line().0, "값 › #ef0606");
+        assert_eq!(s.buttons().iter().map(|b| b.1).collect::<Vec<_>>(), [t().this_one, t().stop, t().lightness, t().hue, t().saturation]);
+        assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Colors(None)), "the window's own again");
+        assert!(!path.exists() && !s.previewing(), "nothing written");
+        // A press elsewhere ends it too; Enter writes what the arrows left.
+        s.query.clear();
+        s.selected = s.entries.iter().position(|e| e.key == "colors.cursor").unwrap();
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(s.act(Hit::Entry(0)), Some(Done::Colors(None)));
+        choose(&mut s, "colors.cursor");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        key(&mut s, Keysym::Up, None, Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert_ne!(schemes::load("one-dark-custom").unwrap().cursor, schemes::load("one-dark").unwrap().cursor);
+        // A number being typed is no colour: the arrows are not taken.
+        choose(&mut s, "size");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
+        assert_eq!(key(&mut s, Keysym::Up, None, Modifiers::default()), None);
+        assert_eq!(s.editing.as_deref(), Some("14"));
+        fresh("one-dark");
     }
 
     #[test]

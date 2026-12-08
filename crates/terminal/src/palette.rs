@@ -88,6 +88,33 @@ impl Palette {
     }
 }
 
+/// `rgb` with its hue turned `hue` degrees and its saturation and lightness (HSL's, 0 to 1)
+/// moved by that much, each kept within what it can be.
+pub fn shifted(rgb: [u8; 3], hue: f32, saturation: f32, lightness: f32) -> [u8; 3] {
+    let [r, g, b] = float(rgb);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (l, d) = ((max + min) / 2.0, max - min);
+    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
+    let h = match () {
+        _ if d == 0.0 => 0.0,
+        _ if max == r => 60.0 * ((g - b) / d).rem_euclid(6.0),
+        _ if max == g => 60.0 * ((b - r) / d + 2.0),
+        _ => 60.0 * ((r - g) / d + 4.0),
+    };
+    let (h, s, l) = ((h + hue).rem_euclid(360.0), (s + saturation).clamp(0.0, 1.0), (l + lightness).clamp(0.0, 1.0));
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match (h / 60.0) as u8 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    byte([r, g, b].map(|v| v + l - c / 2.0))
+}
+
 /// WCAG's contrast ratio of two colours, 1 to 21.
 fn contrast(a: Rgb, b: Rgb) -> f32 {
     let light = |c: Rgb| {
@@ -113,6 +140,22 @@ fn text_over_a_selection_is_its_own_or_the_backgrounds_as_reads_better() {
     let light = Palette { background: hex(0xfafafa), foreground: hex(0x383a42), selection: hex(0xe5e5e6), ..Palette::default() };
     assert_eq!(light.over(light.foreground, light.selection), light.foreground);
     assert_eq!(nord.over(nord.selection, nord.selection), nord.background);
+}
+
+#[cfg(test)]
+#[test]
+fn a_colour_shifted_keeps_what_was_not_moved() {
+    let red = [0xc3, 0x40, 0x43];
+    assert_eq!(shifted(red, 0.0, 0.0, 0.0), red);
+    let lighter = shifted(red, 0.0, 0.0, 0.1);
+    assert!(lighter.iter().zip(red).all(|(a, b)| *a > b), "{lighter:?}");
+    assert_eq!(shifted(lighter, 0.0, 0.0, -0.1).map(|v| v.abs_diff(0x43) < 0x90), [true; 3]);
+    let green = shifted([255, 0, 0], 120.0, 0.0, 0.0);
+    assert_eq!(green, [0, 255, 0]);
+    assert_eq!(shifted([255, 0, 0], -120.0, 0.0, 0.0), [0, 0, 255], "round the other way");
+    assert_eq!(shifted([255, 0, 0], 0.0, -1.0, 0.0), [128, 128, 128]);
+    assert_eq!(shifted([128, 128, 128], 90.0, 0.0, 0.0), [128, 128, 128], "a grey has no hue to turn");
+    assert_eq!((shifted([10, 10, 10], 0.0, 0.0, -1.0), shifted([10, 10, 10], 0.0, 0.0, 1.0)), ([0; 3], [255; 3]));
 }
 
 #[cfg(test)]
