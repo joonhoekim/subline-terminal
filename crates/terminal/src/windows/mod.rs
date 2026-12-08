@@ -273,6 +273,7 @@ impl App {
                     let mut state = self.view.probe_state();
                     state.copied = self.copied.clone();
                     state.primary = self.primary.clone();
+                    state.textures = self.renderer.pictures();
                     serde_json::to_string(&state).unwrap_or_default()
                 }
             };

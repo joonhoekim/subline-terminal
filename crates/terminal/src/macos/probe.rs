@@ -52,6 +52,7 @@ pub fn listen() {
                             let mut state = w.view.probe_state();
                             state.primary = primary;
                             state.copied = w.copied.clone();
+                            state.textures = w.renderer.pictures();
                             serde_json::to_string(&state).unwrap_or_default()
                         }
                     };

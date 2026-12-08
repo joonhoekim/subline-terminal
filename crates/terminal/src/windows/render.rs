@@ -1,5 +1,8 @@
 //! Drawing a frame (scene.rs) with Direct3D 11 on a flip-model swap chain: each pane through its
-//! view and clipped to its rectangle, then the labels over them, each in one draw call.
+//! view and clipped to its rectangle (the cells' backgrounds, its pictures each from a texture
+//! of its own, then the rest), then the labels over them, each in one draw call.
+
+use std::collections::HashMap;
 
 use windows::{
     Win32::{
@@ -13,7 +16,10 @@ use windows::{
     core::{Interface, PCSTR, s},
 };
 
-use crate::scene::{self, ATLAS, Atlas, FLOATS, Frame};
+use crate::{
+    picture,
+    scene::{self, ATLAS, Atlas, FLOATS, Frame},
+};
 
 const SHADERS: &str = r#"
 cbuffer Uniforms : register(b0) { float4 screen; float4 view; };
@@ -81,7 +87,12 @@ pub struct Renderer {
     texture: ID3D11Texture2D,
     texture_view: Option<ID3D11ShaderResourceView>,
     atlas: Atlas,
+    /// A texture for each picture held, by pane and id, of the version it was made from.
+    pictures: HashMap<(u32, u32), (u32, Option<ID3D11ShaderResourceView>)>,
 }
+
+/// The longest side of a texture at every feature level the device may have.
+const MAX_TEXTURE: u32 = 8192;
 
 fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
     let mut code = None;
@@ -256,6 +267,7 @@ impl Renderer {
                 texture,
                 texture_view,
                 atlas: Atlas::default(),
+                pictures: HashMap::new(),
             })
         }
     }
@@ -312,10 +324,57 @@ impl Renderer {
         self.atlas.forget(&mut D3dTexture { context: &self.context, texture: &self.texture });
     }
 
+    /// The pictures there are textures of: id and version.
+    pub fn pictures(&self) -> Vec<(u32, u32)> {
+        let mut pictures: Vec<_> = self.pictures.iter().map(|((_, id), (version, _))| (*id, *version)).collect();
+        pictures.sort_unstable();
+        pictures
+    }
+
+    /// A texture for each of the frame's pictures, new ones and new versions made (smaller when
+    /// no texture is so big), those of pictures gone dropped.
+    fn keep_pictures(&mut self, panes: &[scene::PaneFrame]) {
+        let pictures = || panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
+        self.pictures.retain(|key, _| pictures().any(|(k, _)| k == *key));
+        for (key, p) in pictures() {
+            if self.pictures.get(&key).is_some_and(|(version, _)| *version == p.version) {
+                continue;
+            }
+            let small = picture::fitted(&p.rgba, p.width, p.height, MAX_TEXTURE);
+            let (pixels, w, h) = small.as_ref().map_or((p.rgba.as_slice(), p.width, p.height), |(pixels, w, h)| (pixels.as_slice(), *w, *h));
+            if w == 0 || h == 0 || pixels.len() < (w as usize) * (h as usize) * 4 {
+                continue;
+            }
+            let described = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_IMMUTABLE,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            };
+            let data = D3D11_SUBRESOURCE_DATA { pSysMem: pixels.as_ptr().cast(), SysMemPitch: w * 4, SysMemSlicePitch: 0 };
+            let (mut texture, mut view) = (None, None);
+            // Safety: the bytes cover the texture, w × 4 to a row, and are copied by the call.
+            let made = unsafe {
+                self.device.CreateTexture2D(&described, Some(&data as *const _), Some(&mut texture)).and_then(|()| {
+                    texture.as_ref().map_or(Ok(()), |texture: &ID3D11Texture2D| self.device.CreateShaderResourceView(texture, None, Some(&mut view)))
+                })
+            };
+            if made.is_ok() && view.is_some() {
+                self.pictures.insert(key, (p.version, view));
+            }
+        }
+    }
+
     /// Draws the frame `build` makes, `size` buffer pixels, and shows it at the next refresh;
     /// true when the device was lost and the frame is to be drawn again on a new one.
     pub fn draw(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) -> bool {
         let frame = build(&mut self.atlas, &mut D3dTexture { context: &self.context, texture: &self.texture });
+        self.keep_pictures(&frame.panes);
         let Some(swap) = self.swap.clone() else { return self.recover() };
         // Safety: the swap chain's buffer, viewed for this frame only, and a plain present.
         let drawn = unsafe { swap.GetBuffer::<ID3D11Texture2D>(0) }
@@ -331,6 +390,7 @@ impl Renderer {
     /// The frame `build` makes, drawn off screen: RGBA rows, `size` pixels.
     pub fn snapshot(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) -> Option<Vec<u8>> {
         let frame = build(&mut self.atlas, &mut D3dTexture { context: &self.context, texture: &self.texture });
+        self.keep_pictures(&frame.panes);
         let (w, h) = (size.0.max(1) as u32, size.1.max(1) as u32);
         let described = |usage, bind: u32, cpu: u32| D3D11_TEXTURE2D_DESC {
             Width: w,
@@ -369,7 +429,9 @@ impl Renderer {
     }
 
     fn render(&mut self, target: &ID3D11Texture2D, size: (i32, i32), frame: &Frame) -> windows::core::Result<()> {
-        let floats = frame.panes.iter().map(|p| p.vertices.len()).sum::<usize>() + frame.labels.len();
+        // The buffer holds each pane's vertices, then its pictures', and the labels last.
+        let of_pane = |p: &scene::PaneFrame| p.vertices.len() + p.pictures.iter().map(|d| d.vertices.len()).sum::<usize>();
+        let floats = frame.panes.iter().map(of_pane).sum::<usize>() + frame.labels.len();
         self.reserve(floats)?;
         let Some((buffer, _)) = &self.vertices else { return Ok(()) };
         // Safety: COM calls on this renderer's objects; the mapped buffers are written within
@@ -382,7 +444,8 @@ impl Renderer {
             if floats > 0 {
                 self.context.Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
                 let mut out = mapped.pData as *mut f32;
-                for vertices in frame.panes.iter().map(|p| &p.vertices).chain([&frame.labels]) {
+                let panes = frame.panes.iter().flat_map(|p| std::iter::once(&p.vertices).chain(p.pictures.iter().map(|d| &d.vertices)));
+                for vertices in panes.chain([&frame.labels]) {
                     std::ptr::copy_nonoverlapping(vertices.as_ptr(), out, vertices.len());
                     out = out.add(vertices.len());
                 }
@@ -407,8 +470,21 @@ impl Renderer {
             let mut first = 0;
             for pane in &frame.panes {
                 let (x, y, w, h) = pane.clip;
-                self.pass(size, pane.view, pane.smooth, RECT { left: x, top: y, right: x + w, bottom: y + h }, first, pane.vertices.len())?;
-                first += pane.vertices.len();
+                let clip = RECT { left: x, top: y, right: x + w, bottom: y + h };
+                let under = pane.under.min(pane.vertices.len());
+                self.pass(size, pane.view, pane.smooth, clip, first, under)?;
+                // A picture is stretched to its cells: always smoothed.
+                let mut at = first + pane.vertices.len();
+                for p in &pane.pictures {
+                    if let Some((_, texture)) = self.pictures.get(&(pane.id, p.id)) {
+                        self.context.PSSetShaderResources(0, Some(std::slice::from_ref(texture)));
+                        self.pass(size, pane.view, true, clip, at, p.vertices.len())?;
+                    }
+                    at += p.vertices.len();
+                }
+                self.context.PSSetShaderResources(0, Some(std::slice::from_ref(&self.texture_view)));
+                self.pass(size, pane.view, pane.smooth, clip, first + under, pane.vertices.len() - under)?;
+                first = at;
             }
             let whole = RECT { left: 0, top: 0, right: size.0, bottom: size.1 };
             self.pass(size, (1.0, 0.0, 0.0), false, whole, first, frame.labels.len())?;

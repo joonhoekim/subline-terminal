@@ -352,7 +352,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 Ctrl+글자는 프로그램의 키라 터미널의 동작은 Ctrl+Shift에 둔다. 글자 크기의 +, −, 0만 Ctrl만으로도 된다.
 
-그림: kitty 그래픽 프로토콜을 받는다(`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). 지금은 Linux의 창만 그린다. 움직이는 그림과 sixel은 없다.
+그림: kitty 그래픽 프로토콜을 받는다(`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). 움직이는 그림과 sixel은 없다.
 
 ### 링크와 파일 경로
 

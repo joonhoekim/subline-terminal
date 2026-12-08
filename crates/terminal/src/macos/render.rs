@@ -1,7 +1,8 @@
 //! Drawing a frame (scene.rs) with Metal on the view's CAMetalLayer: each pane through its view
-//! and clipped to its rectangle, then the labels over them, each in one draw call.
+//! and clipped to its rectangle (the cells' backgrounds, its pictures each from a texture of
+//! its own, then the rest), then the labels over them, each in one draw call.
 
-use std::ptr::NonNull;
+use std::{collections::HashMap, ptr::NonNull};
 
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::NSString;
@@ -12,7 +13,10 @@ use objc2_metal::{
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
-use crate::scene::{self, ATLAS, Atlas, FLOATS, Frame};
+use crate::{
+    picture,
+    scene::{self, ATLAS, Atlas, FLOATS, Frame},
+};
 
 const SHADERS: &str = r#"
 #include <metal_stdlib>
@@ -50,6 +54,8 @@ struct Uniforms {
     smooth: f32,
     _after_smooth: [f32; 3],
 }
+
+type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
 
 /// The atlas texture.
 struct MetalTexture<'a>(&'a ProtocolObject<dyn MTLTexture>);
@@ -89,9 +95,14 @@ pub struct Renderer {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
-    texture: Retained<ProtocolObject<dyn MTLTexture>>,
+    texture: Texture,
     atlas: Atlas,
+    /// A texture for each picture held, by pane and id, of the version it was made from.
+    pictures: HashMap<(u32, u32), (u32, Texture)>,
 }
+
+/// The longest side of a texture on every GPU macOS 13 runs on.
+const MAX_TEXTURE: u32 = 16384;
 
 impl Renderer {
     pub fn new() -> Result<Self, String> {
@@ -116,7 +127,7 @@ impl Renderer {
         };
         let texture = device.newTextureWithDescriptor(&described).ok_or("no atlas texture")?;
         scene::Texture::clear(&mut MetalTexture(&texture));
-        Ok(Self { device, queue, pipeline, texture, atlas: Atlas::default() })
+        Ok(Self { device, queue, pipeline, texture, atlas: Atlas::default(), pictures: HashMap::new() })
     }
 
     /// Forgets the glyphs drawn: another font is coming.
@@ -124,9 +135,43 @@ impl Renderer {
         self.atlas.forget(&mut MetalTexture(&self.texture));
     }
 
+    /// The pictures there are textures of: id and version.
+    pub fn pictures(&self) -> Vec<(u32, u32)> {
+        let mut pictures: Vec<_> = self.pictures.iter().map(|((_, id), (version, _))| (*id, *version)).collect();
+        pictures.sort_unstable();
+        pictures
+    }
+
+    /// A texture for each of the frame's pictures, new ones and new versions made (smaller when
+    /// no texture is so big), those of pictures gone dropped.
+    fn keep_pictures(&mut self, panes: &[scene::PaneFrame]) {
+        let pictures = || panes.iter().flat_map(|pane| pane.pictures.iter().map(move |p| ((pane.id, p.id), p)));
+        self.pictures.retain(|key, _| pictures().any(|(k, _)| k == *key));
+        for (key, p) in pictures() {
+            if self.pictures.get(&key).is_some_and(|(version, _)| *version == p.version) {
+                continue;
+            }
+            let small = picture::fitted(&p.rgba, p.width, p.height, MAX_TEXTURE);
+            let (pixels, w, h) = small.as_ref().map_or((p.rgba.as_slice(), p.width, p.height), |(pixels, w, h)| (pixels.as_slice(), *w, *h));
+            let (w, h) = (w as usize, h as usize);
+            if w == 0 || h == 0 || pixels.len() < w * h * 4 {
+                continue;
+            }
+            // Safety: a plain 2D texture's descriptor.
+            let described = unsafe { MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(MTLPixelFormat::RGBA8Unorm, w, h, false) };
+            let Some(texture) = self.device.newTextureWithDescriptor(&described) else { continue };
+            // Safety: the whole texture, the bytes covering it, w × 4 to a row.
+            unsafe {
+                texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(region(0, 0, w, h), 0, NonNull::new_unchecked(pixels.as_ptr() as *mut _), w * 4);
+            }
+            self.pictures.insert(key, (p.version, texture));
+        }
+    }
+
     /// Draws the frame `build` makes onto the layer's next drawable, `size` pixels.
     pub fn draw(&mut self, layer: &CAMetalLayer, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) {
         let frame = build(&mut self.atlas, &mut MetalTexture(&self.texture));
+        self.keep_pictures(&frame.panes);
         let Some(drawable) = layer.nextDrawable() else { return };
         let pass = MTLRenderPassDescriptor::new();
         // Safety: colour attachment 0 always exists.
@@ -147,6 +192,7 @@ impl Renderer {
     /// The frame `build` makes, drawn off screen: RGBA rows, `size` pixels.
     pub fn snapshot(&mut self, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> Frame) -> Option<Vec<u8>> {
         let frame = build(&mut self.atlas, &mut MetalTexture(&self.texture));
+        self.keep_pictures(&frame.panes);
         let (w, h) = (size.0.max(1) as usize, size.1.max(1) as usize);
         // Safety: a plain 2D texture's descriptor.
         let described = unsafe { MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(MTLPixelFormat::BGRA8Unorm, w, h, false) };
@@ -186,7 +232,19 @@ impl Renderer {
             let (x, y) = (pane.clip.0.clamp(0, w - 1), pane.clip.1.clamp(0, h - 1));
             let (cw, ch) = ((pane.clip.0 + pane.clip.2).min(w) - x, (pane.clip.1 + pane.clip.3).min(h) - y);
             encoder.setScissorRect(MTLScissorRect { x: x as usize, y: y as usize, width: cw.max(1) as usize, height: ch.max(1) as usize });
-            self.pass(encoder, &pane.vertices, size, pane.view, pane.smooth);
+            let (under, over) = pane.vertices.split_at(pane.under.min(pane.vertices.len()));
+            self.pass(encoder, under, size, pane.view, pane.smooth);
+            // A picture is stretched to its cells: always smoothed.
+            for p in pane.pictures.iter().filter(|p| !p.vertices.is_empty()) {
+                if let Some((_, texture)) = self.pictures.get(&(pane.id, p.id)) {
+                    // Safety: texture 0 is what the fragment shader samples.
+                    unsafe { encoder.setFragmentTexture_atIndex(Some(texture), 0) };
+                    self.pass(encoder, &p.vertices, size, pane.view, true);
+                }
+            }
+            // Safety: as above, the atlas again.
+            unsafe { encoder.setFragmentTexture_atIndex(Some(&self.texture), 0) };
+            self.pass(encoder, over, size, pane.view, pane.smooth);
         }
         encoder.setScissorRect(MTLScissorRect { x: 0, y: 0, width: w as usize, height: h as usize });
         self.pass(encoder, &frame.labels, size, (1.0, 0.0, 0.0), false);

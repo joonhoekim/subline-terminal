@@ -6,11 +6,9 @@
 
 | 무엇 | 지금 |
 | --- | --- |
-| macOS(Metal)와 Windows(Direct3D)의 창에서 그림 그리기 | 그림 칸이 빈칸이다. Linux(GLES)만 그린다 |
 | macOS의 상단바를 제목줄에 합치기 | 시스템 제목줄 아래에 상단바가 한 줄 더 있다 |
 | pane의 경계 위에서 크기 바꾸기 포인터 | 세 플랫폼의 창에 포인터 모양을 바꾸는 코드가 없다(OSC 22도 같은 일이다) |
 | Windows의 `attach --here` | "not here on Windows yet"으로 끝난다 |
-| 명령 기록 패널이 떠 있을 때 입력기로 친 글 | 세션에 간다(`view/input.rs`의 `typed_to`에 패널의 분기가 없다) |
 | 꺼 둔 창 테스트 7개(`tests/window.rs`의 `#[ignore]`) | 창 위를 덮던 목록에 맞춘 테스트다. probe의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다(태블릿) |
 | 비밀번호 입력 감지 | 없다 |
 | ssh 너머의 `attach --here` | 되는지 확인해 사용 안내에 적는다 |
@@ -81,6 +79,7 @@ subline-terminal 안에서 다른 프로그램(브라우저 등)을 띄우고 �
 
 | 할 일 | 기대 결과 |
 | --- | --- |
+| `fastfetch --logo-type kitty-direct`나 `chafa -f kitty 그림`(Git Bash) | 그림이 칸에 맞게 보이고 스크롤하면 따라 움직인다(Direct3D의 그림 그리기는 clippy로만 검사했다) |
 | PowerShell 세션을 `split`, `split-down`으로 나누고 pane마다 치기, 경계 끌기 | pane마다 PowerShell이 제 크기로 다시 그려지고, 키는 포커스된 pane에 간다 |
 
 ### 어느 기기에서나
@@ -124,3 +123,4 @@ subline-terminal 안에서 다른 프로그램(브라우저 등)을 띄우고 �
 | 2026-12-07 | 사이드바의 단추와 도움말, macOS의 메뉴 막대, `window.topbar_folders` | [세션 매니저](design.md#세션-매니저-사이드바-2026-10-20), [macOS](design.md#macos-2026-10-18) |
 | 2026-12-08 | 사이드바의 마지막 줄들(프로토콜 30), 세션 순서 바꾸기와 여럿 고르기(31) | [세션 매니저](design.md#세션-매니저-사이드바-2026-10-20) |
 | 2026-12-08 | 설정의 색은 내 테마에, 설정 목록의 휠·스크롤바·분류 | [설정](guide.md#설정) |
+| 2026-12-08 | macOS(Metal)와 Windows(Direct3D)의 창도 그림을 그린다 | [그림](design.md#그림-2026-10-23) |
