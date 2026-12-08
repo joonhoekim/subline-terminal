@@ -229,7 +229,7 @@ impl View {
                 let here = d.id == self.focus;
                 let (grid, clip) = if here && picked.is_some() { (window, whole) } else { (grid, tile.text) };
                 let (z, body) = (pane.magnified, tile.body);
-                let sharp = pane.sharp && z != 1.0 && !(here && self.pinch.is_some());
+                let sharp = pane.sharp && z != 1.0 && !(here && self.touch.pinch.is_some());
                 scene::PaneContent {
                     id: d.id.0,
                     screen: d.lined.as_ref().or(d.screen),

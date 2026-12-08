@@ -183,7 +183,7 @@ impl View {
             unwrap: pane.unwrap,
             along_px: pane.hscroll.px,
             screen_cols: screen.map_or(0, |s| s.cols),
-            scrolling: pane.moving() || self.finger.is_some(),
+            scrolling: pane.moving() || self.touch.finger.is_some(),
             alt_screen: screen.is_some_and(|s| s.modes.alt_screen),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
             zoom: pane.magnified,

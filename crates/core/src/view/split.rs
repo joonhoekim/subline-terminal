@@ -315,12 +315,7 @@ impl View {
         if matches!(self.grab, Some(Grab::Bar(p, _) | Grab::Along(p, _) | Grab::Select(p) | Grab::Mouse(p, _)) if p == id) {
             self.grab = None;
         }
-        if self.pinch.as_ref().is_some_and(|p| p.pane == id) {
-            self.pinch = None;
-        }
-        if self.finger.as_ref().is_some_and(|f| f.pane == Some(id)) {
-            self.finger = None;
-        }
+        self.touch.pane_closed(id);
         if self.paste_to.is_some_and(|(p, _)| p == id) {
             self.paste_to = None;
         }

@@ -55,6 +55,7 @@ use geometry::Arrangement;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use split::{Placement, Told};
 use topbar::TopButton;
+use touch::Touch;
 
 const FONT_STEP: f32 = 1.0;
 const MAX_MAGNIFIED: f32 = 4.0;
@@ -82,43 +83,6 @@ const SETTLE: i32 = -5;
 const TIP_AFTER: Duration = Duration::from_millis(500);
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
 const MAGNIFY_SPAN: f64 = 200.0;
-
-/// A finger on the window: the pane it went down on, where it went down and is, whether it moved
-/// past a tap, whether it has held long enough to select, and the hold it waits for.
-struct Finger {
-    id: i32,
-    pane: Option<PaneId>,
-    start: (f64, f64),
-    last: (f64, f64),
-    moved: bool,
-    selecting: bool,
-    hold: Option<u64>,
-    /// Magnified, the finger last went past the page's top or bottom into the history.
-    into_history: bool,
-    /// Moving along sideways (long lines shown whole) rather than up and down, as it first
-    /// went.
-    sideways: Option<bool>,
-    /// Magnified, the finger last went past the page's side along the long lines.
-    into_along: bool,
-}
-
-impl Finger {
-    fn new(id: i32, pane: Option<PaneId>, at: (f64, f64), moved: bool, hold: Option<u64>) -> Self {
-        Self { id, pane, start: at, last: at, moved, selecting: false, hold, into_history: false, sideways: None, into_along: false }
-    }
-}
-
-/// Two fingers magnifying a pane's view: the pane, where they are, and how far it was magnified,
-/// its pan, and their middle and distance when they began.
-struct Pinch {
-    pane: PaneId,
-    ids: [i32; 2],
-    at: [(f64, f64); 2],
-    magnified: f32,
-    pan: (f32, f32),
-    middle: (f64, f64),
-    distance: f64,
-}
 
 /// What presses and drags: the pointer, or a finger, which takes things from further and moves
 /// further before it drags.
@@ -293,9 +257,7 @@ pub struct View {
     blink_on: bool,
     /// The modifiers held as of the last key, pointer event or change of them.
     modifiers: Modifiers,
-    finger: Option<Finger>,
-    pinch: Option<Pinch>,
-    last_tap: Option<std::time::Instant>,
+    touch: Touch,
     /// Held down and being dragged.
     grab: Option<Grab>,
     /// When a border was last pressed, and which: pressed again soon, its split is made even.
@@ -415,9 +377,7 @@ impl View {
             focused: false,
             blink_on: true,
             modifiers: Modifiers::default(),
-            finger: None,
-            pinch: None,
-            last_tap: None,
+            touch: Touch::default(),
             grab: None,
             border_pressed: None,
             header_pressed: None,

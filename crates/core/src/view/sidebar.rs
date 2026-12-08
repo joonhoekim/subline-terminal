@@ -48,7 +48,7 @@ impl View {
         self.grab = None;
         self.list.move_cancel();
         // The finger that dragged it does not press what it is over when it goes.
-        if let Some(f) = &mut self.finger {
+        if let Some(f) = &mut self.touch.finger {
             f.moved = true;
         }
         self.changed();

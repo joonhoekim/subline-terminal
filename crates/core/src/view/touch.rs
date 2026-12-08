@@ -3,6 +3,60 @@
 
 use super::*;
 
+/// A finger on the window: the pane it went down on, where it went down and is, whether it moved
+/// past a tap, whether it has held long enough to select, and the hold it waits for.
+pub(super) struct Finger {
+    pub(super) id: i32,
+    pub(super) pane: Option<PaneId>,
+    pub(super) start: (f64, f64),
+    pub(super) last: (f64, f64),
+    pub(super) moved: bool,
+    pub(super) selecting: bool,
+    pub(super) hold: Option<u64>,
+    /// Magnified, the finger last went past the page's top or bottom into the history.
+    pub(super) into_history: bool,
+    /// Moving along sideways (long lines shown whole) rather than up and down, as it first
+    /// went.
+    pub(super) sideways: Option<bool>,
+    /// Magnified, the finger last went past the page's side along the long lines.
+    pub(super) into_along: bool,
+}
+
+impl Finger {
+    pub(super) fn new(id: i32, pane: Option<PaneId>, at: (f64, f64), moved: bool, hold: Option<u64>) -> Self {
+        Self { id, pane, start: at, last: at, moved, selecting: false, hold, into_history: false, sideways: None, into_along: false }
+    }
+}
+
+/// Two fingers magnifying a pane's view: the pane, where they are, and how far it was magnified,
+/// its pan, and their middle and distance when they began.
+pub(super) struct Pinch {
+    pub(super) pane: PaneId,
+    pub(super) ids: [i32; 2],
+    pub(super) at: [(f64, f64); 2],
+    pub(super) magnified: f32,
+    pub(super) pan: (f32, f32),
+    pub(super) middle: (f64, f64),
+    pub(super) distance: f64,
+}
+
+/// The fingers on the window: one that taps, holds, scrolls or drags, or two that pinch, and when
+/// the last tap was (a second soon after undoes the magnifying).
+#[derive(Default)]
+pub(super) struct Touch {
+    pub(super) finger: Option<Finger>,
+    pub(super) pinch: Option<Pinch>,
+    pub(super) last_tap: Option<std::time::Instant>,
+}
+
+impl Touch {
+    /// Pane `id` closed: the finger and the pinch that began on it are no more.
+    pub(super) fn pane_closed(&mut self, id: PaneId) {
+        self.pinch.take_if(|p| p.pane == id);
+        self.finger.take_if(|f| f.pane == Some(id));
+    }
+}
+
 impl View {
     /// Keeps the focused pane's magnified page over the whole pane.
     #[cfg(test)]
@@ -23,7 +77,7 @@ impl View {
     }
 
     fn pinch_moved(&mut self) {
-        let Some(p) = &self.pinch else { return };
+        let Some(p) = &self.touch.pinch else { return };
         let place = self.place_of(p.pane);
         let body = place.body;
         let (s, left, top) = (self.shared.scale, body.x as f64, body.y as f64);
@@ -57,9 +111,9 @@ impl View {
 
     /// A finger down at a surface point.
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
-        let on_side = self.side_cell(position).is_some() || self.finger.as_ref().is_some_and(|f| self.side_cell(f.start).is_some());
-        if let Some(f) = &self.finger {
-            if self.pinch.is_none() && self.picker.is_none() && !on_side {
+        let on_side = self.side_cell(position).is_some() || self.touch.finger.as_ref().is_some_and(|f| self.side_cell(f.start).is_some());
+        if let Some(f) = &self.touch.finger {
+            if self.touch.pinch.is_none() && self.picker.is_none() && !on_side {
                 let middle = ((f.last.0 + position.0) / 2.0, (f.last.1 + position.1) / 2.0);
                 let pane = f.pane.or_else(|| self.pane_under(middle)).unwrap_or(self.focus);
                 self.begin_pinch(pane, [f.id, id], [f.last, position]);
@@ -69,7 +123,7 @@ impl View {
             }
             return;
         }
-        if self.pinch.is_some() {
+        if self.touch.pinch.is_some() {
             return;
         }
         let target = self.target_at(position);
@@ -92,7 +146,7 @@ impl View {
             || (self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)))
             || (!self.side_focus && self.border_press(position, By::Finger))
         {
-            self.finger = Some(Finger::new(id, pane, position, true, None));
+            self.touch.finger = Some(Finger::new(id, pane, position, true, None));
             return;
         }
         let hold = (self.picker.is_none() && (self.side_cell(position).is_none() || self.side_session(position))).then(|| {
@@ -100,7 +154,7 @@ impl View {
             self.shared.out.push(Effect::Hold { id, hold: self.holds, after: HOLD });
             self.holds
         });
-        self.finger = Some(Finger::new(id, pane, position, false, hold));
+        self.touch.finger = Some(Finger::new(id, pane, position, false, hold));
     }
 
     /// A finger rested where it went down: on a header it drags the pane, elsewhere it selects
@@ -116,23 +170,23 @@ impl View {
             }
             return;
         }
-        let Some(f) = self.finger.as_ref().filter(|f| f.id == id && !f.moved && f.hold == Some(hold)) else { return };
+        let Some(f) = self.touch.finger.as_ref().filter(|f| f.id == id && !f.moved && f.hold == Some(hold)) else { return };
         let (at, pane) = (f.start, f.pane);
         if self.side_cell(at).is_some() {
             // Held on a session in the sidebar: its menu, and a running one is held to be
             // dragged among the others; else the finger does nothing more.
             let name = self.side_running_at(at);
             self.side_menu(at);
-            match (name, &mut self.finger) {
+            match (name, &mut self.touch.finger) {
                 (Some(name), Some(f)) => {
                     f.hold = None;
                     self.grab = Some(Grab::Session { name, from: at, by: By::Finger });
                 }
-                _ => self.finger = None,
+                _ => self.touch.finger = None,
             }
             return;
         }
-        if let Some(f) = &mut self.finger {
+        if let Some(f) = &mut self.touch.finger {
             f.hold = None;
         }
         if self.header_held(at) {
@@ -141,7 +195,7 @@ impl View {
         if let Some(pane) = pane {
             self.focus_pane(pane);
         }
-        if let Some(f) = &mut self.finger {
+        if let Some(f) = &mut self.touch.finger {
             f.selecting = true;
         }
         self.select_from(at, selection::Unit::Word);
@@ -150,13 +204,13 @@ impl View {
     /// A finger up, at `time` (milliseconds, the input's own clock).
     pub fn touch_up(&mut self, id: i32, time: u32) {
         self.set_hover(self.hover, None);
-        if let Some(pinch) = self.pinch.take_if(|p| p.ids.contains(&id)) {
+        if let Some(pinch) = self.touch.pinch.take_if(|p| p.ids.contains(&id)) {
             return self.magnify_settled(pinch.pane);
         }
         if let Some(press) = self.menu_press.take() {
             return self.menu_do(press);
         }
-        let Some(finger) = self.finger.take_if(|f| f.id == id) else { return };
+        let Some(finger) = self.touch.finger.take_if(|f| f.id == id) else { return };
         match self.grab {
             Some(Grab::Edge) => return self.edge_done(),
             Some(Grab::Bar(..) | Grab::Along(..)) => {
@@ -216,12 +270,12 @@ impl View {
                 self.changed();
             }
             let now = std::time::Instant::now();
-            if magnified && self.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
+            if magnified && self.touch.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
                 self.unmagnify(on);
-                self.last_tap = None;
+                self.touch.last_tap = None;
                 return;
             }
-            self.last_tap = Some(now);
+            self.touch.last_tap = Some(now);
             let free = self.picker.is_none() && !self.side_focus && self.side_cell(finger.start).is_none();
             // The window's own over the panes: the badge and the context lines.
             if free && (self.badge_at(finger.start).is_some() || self.on_context_line(finger.start)) {
@@ -244,14 +298,14 @@ impl View {
 
     /// A finger moved to a surface point, at `time` (milliseconds).
     pub fn touch_motion(&mut self, id: i32, time: u32, position: (f64, f64)) {
-        if let Some(p) = &mut self.pinch {
+        if let Some(p) = &mut self.touch.pinch {
             if let Some(i) = p.ids.iter().position(|&f| f == id) {
                 p.at[i] = position;
                 self.pinch_moved();
             }
             return;
         }
-        if self.finger.as_ref().is_some_and(|f| f.id == id) {
+        if self.touch.finger.as_ref().is_some_and(|f| f.id == id) {
             match self.grab {
                 Some(Grab::Edge) => return self.edge_drag_to(position),
                 Some(Grab::Bar(..)) => return self.bar_drag_to(position.1),
@@ -265,7 +319,7 @@ impl View {
         if self.pressed.is_some() && self.target_at(position) != self.pressed {
             self.set_hover(self.hover, None);
         }
-        let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else { return };
+        let Some(f) = self.touch.finger.as_mut().filter(|f| f.id == id) else { return };
         if f.selecting {
             if (position.0 - f.start.0).hypot(position.1 - f.start.1) > TAP_SLOP {
                 f.moved = true;
@@ -278,11 +332,11 @@ impl View {
             f.moved = true;
             f.hold = None;
         }
-        let Some(f) = self.finger.as_ref() else { return };
+        let Some(f) = self.touch.finger.as_ref() else { return };
         // The sessions and a page over the window turn with the finger, a row for a row.
         if self.picker.is_some() || self.side_cell(f.start).is_some() {
             let row = self.shared.fonts.cell_height as f64 / self.shared.scale;
-            let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
+            let Some(f) = self.touch.finger.as_mut().filter(|f| f.moved) else { return };
             let lines = (f.last.1 - position.1) / row;
             f.last = position;
             match &mut self.picker {
@@ -298,7 +352,7 @@ impl View {
         }
         let on = self.finger_pane(f);
         let hmax = self.max_hscroll_of(on);
-        let Some(f) = self.finger.as_mut().filter(|f| f.moved) else { return };
+        let Some(f) = self.touch.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
         if self.panes[&on].magnified != 1.0 {
@@ -340,7 +394,7 @@ impl View {
             if i == 0 && hmax > 0.0 {
                 let past;
                 (by, past) = past_edge(pan[0], by, range[0]);
-                if let Some(f) = &mut self.finger {
+                if let Some(f) = &mut self.touch.finger {
                     f.into_along = past != 0.0;
                 }
                 if past != 0.0 {
@@ -350,7 +404,7 @@ impl View {
             if i == 1 && history {
                 let past;
                 (by, past) = past_edge(pan[1], by, range[1]);
-                if let Some(f) = &mut self.finger {
+                if let Some(f) = &mut self.touch.finger {
                     f.into_history = past != 0.0;
                 }
                 if past != 0.0 {
@@ -370,7 +424,7 @@ impl View {
     /// The touches taken by the compositor: what a finger held is let go, a pane dragged put
     /// back.
     pub fn touch_cancel(&mut self) {
-        if self.finger.take().is_some() {
+        if self.touch.finger.take().is_some() {
             match self.grab {
                 Some(Grab::Border { .. }) => self.border_done(),
                 Some(Grab::Dock { .. }) => self.dock_cancel(),
@@ -379,7 +433,7 @@ impl View {
             }
         }
         self.set_hover(self.hover, None);
-        if let Some(pinch) = self.pinch.take() {
+        if let Some(pinch) = self.touch.pinch.take() {
             self.magnify_settled(pinch.pane);
         }
     }
@@ -389,28 +443,28 @@ impl View {
     /// sessions or a page they turn them. While two fingers magnify they move nothing, now and
     /// until they begin again: a gesture does one thing.
     pub fn pan_begin(&mut self, at: (f64, f64)) {
-        if self.pinch.is_none() {
-            self.finger = Some(Finger::new(DRAG, self.pane_under(at), at, true, None));
+        if self.touch.pinch.is_none() {
+            self.touch.finger = Some(Finger::new(DRAG, self.pane_under(at), at, true, None));
         }
     }
 
     /// The fingers went `by` logical pixels, right and down, at `time` (milliseconds): the page
     /// goes with them.
     pub fn pan_by(&mut self, by: (f64, f64), time: u32) {
-        let Some(from) = self.finger.as_ref().filter(|f| f.id == DRAG).map(|f| f.last) else { return };
+        let Some(from) = self.touch.finger.as_ref().filter(|f| f.id == DRAG).map(|f| f.last) else { return };
         if by == (0.0, 0.0) {
             return;
         }
         let to = (from.0 + by.0, from.1 + by.1);
         self.touch_motion(DRAG, time, to);
-        if let Some(f) = self.finger.as_mut().filter(|f| f.id == DRAG) {
+        if let Some(f) = self.touch.finger.as_mut().filter(|f| f.id == DRAG) {
             f.last = to;
         }
     }
 
     /// The fingers lifted, at `time` (milliseconds): the page slides on.
     pub fn pan_end(&mut self, time: u32) {
-        if self.finger.as_ref().is_some_and(|f| f.id == DRAG) {
+        if self.touch.finger.as_ref().is_some_and(|f| f.id == DRAG) {
             self.touch_up(DRAG, time);
         }
     }
@@ -437,25 +491,25 @@ impl View {
             Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
             _ => {}
         }
-        self.finger = None;
+        self.touch.finger = None;
         let Some(pane) = self.panes.get_mut(&id) else { return };
         pane.sharp = false;
         pane.panner.iter_mut().for_each(scroll::Scroller::reset);
         let (magnified, pan) = (pane.magnified, pane.pan);
         let (middle, distance) = (((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), (a.0 - b.0).hypot(a.1 - b.1).max(1.0));
-        self.pinch = Some(Pinch { pane: id, ids, at, magnified, pan, middle, distance });
+        self.touch.pinch = Some(Pinch { pane: id, ids, at, magnified, pan, middle, distance });
     }
 
     /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), about where it began.
     pub fn magnify(&mut self, by: f64) {
-        let Some(p) = &mut self.pinch else { return };
+        let Some(p) = &mut self.touch.pinch else { return };
         let half = ((p.at[1].0 - p.at[0].0) * (1.0 + by)).max(1.0) / 2.0;
         p.at = [(p.middle.0 - half, p.middle.1), (p.middle.0 + half, p.middle.1)];
         self.pinch_moved();
     }
 
     pub fn magnify_end(&mut self) {
-        if let Some(pinch) = self.pinch.take() {
+        if let Some(pinch) = self.touch.pinch.take() {
             self.magnify_settled(pinch.pane);
         }
     }

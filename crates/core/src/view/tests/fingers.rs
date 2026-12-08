@@ -93,7 +93,7 @@ fn a_trackpads_two_fingers_move_the_page_as_a_finger_on_the_screen_does() {
     rig.view.pan_by((0.0, 0.0), 500);
     rig.view.pan_end(30);
     assert!(rig.view.moving(), "lifted it slides on, a move of nothing having told it nothing");
-    assert!(rig.view.finger.is_none() && rig.view.menu.is_none() && rig.view.pane().selection.is_none(), "no tap, no hold");
+    assert!(rig.view.touch.finger.is_none() && rig.view.menu.is_none() && rig.view.pane().selection.is_none(), "no tap, no hold");
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn two_fingers_that_did_not_begin_or_began_while_two_zoom_move_nothing() {
     rig.view.magnify_begin(at);
     rig.view.pan_begin(at);
     rig.view.pan_by((0.0, 30.0), 30);
-    assert!(rig.view.pinch.is_some() && rig.view.finger.is_none(), "the zoom goes on alone");
+    assert!(rig.view.touch.pinch.is_some() && rig.view.touch.finger.is_none(), "the zoom goes on alone");
     rig.view.magnify_end();
     rig.view.pan_by((0.0, 30.0), 40);
     rig.view.pan_end(50);
@@ -121,5 +121,5 @@ fn two_fingers_that_did_not_begin_or_began_while_two_zoom_move_nothing() {
     rig.view.pan_by((0.0, 30.0), 70);
     rig.view.pan_end(80);
     assert_eq!(rig.view.pane().scroller.px, panned, "and a zoom that begins ends them");
-    assert!(rig.view.pinch.is_some(), "the lift of the two is not the zoom's end");
+    assert!(rig.view.touch.pinch.is_some(), "the lift of the two is not the zoom's end");
 }
