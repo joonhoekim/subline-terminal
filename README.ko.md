@@ -4,7 +4,7 @@
 
 a terminal whose sessions outlive its windows
 
-[English](README.md)
+[English](README.md) · [웹사이트](https://joonhoekim.github.io/subline-terminal/)
 
 subline-terminal은 Linux(Wayland), macOS, Windows에서 도는 터미널 에뮬레이터다. 데몬이 세션을 소유하고 창은 세션을 보이기만 하므로, 창을 닫거나 데스크톱 세션이 다시 시작돼도 셸은 계속 돈다. 스크롤은 픽셀 단위이고 관성이 있으며, 핀치는 열과 행을 그대로 둔 채 보기만 확대하고, 입력기(한글)는 플랫폼마다 터미널이 직접 다룬다. Rust로 만든다.
 

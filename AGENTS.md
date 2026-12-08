@@ -56,6 +56,8 @@
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |
 | CLI 테스트, 창 테스트(주제마다 파일 하나)와 그 하네스(`rig.rs`) | `tests/cli.rs`, `tests/window/` |
 
+`site/`는 크레이트가 아니다. 레포의 Markdown을 웹사이트로 그린다([`site/README.md`](site/README.md)).
+
 표는 맡는 일을 기준으로 적는다. 구조를 바꾸면 이 표도 고친다.
 
 프로토콜(`crates/proto`의 메시지)을 바꿀 때:
@@ -91,6 +93,7 @@
   | macOS에서 AppKit이 먼저 받는 키 | [`tools/macos-keys.sh`](docs/testing.md#macos의-키) |
   | 설치 스크립트, 패키지 | `tools/install-test.sh`와 [설치한 뒤 확인](docs/testing.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
   | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.md#readme의-그림)로 다시 찍는다(macOS) |
+  | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](docs/testing.md#웹사이트)의 build와 check |
 
 - subline에 의존하지 않는다. subline이 떠 있어야 도는 코드는 두지 않는다(창 테스트만 headless subline을 쓰고, 없으면 건너뛴다).
 - 경로(`/usr/...`)나 배포판 전용 명령을 하드코딩하지 않는다.

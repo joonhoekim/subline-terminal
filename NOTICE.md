@@ -2,7 +2,7 @@
 
 ## License
 
-subline-terminal is free software under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). The full text is in [LICENSE](LICENSE). The documentation in this repository is under the same license.
+subline-terminal is free software under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). The full text is in [LICENSE](LICENSE). The documentation and the website in this repository are under the same license.
 
 ## Trademarks
 
@@ -12,6 +12,7 @@ Apple, macOS and Mac are trademarks of Apple Inc. Microsoft and Windows are trad
 
 - [alacritty_terminal](https://github.com/alacritty/alacritty) (Apache-2.0): the daemon reads what a session's programs write with it.
 - The other Rust dependencies and their licenses are listed in `Cargo.lock`. `tools/notices.sh OUT TARGET...` writes them with the text of each license for the targets named (it runs [cargo-about](https://github.com/EmbarkStudios/cargo-about) with `about.toml` and `tools/notices.hbs`). The macOS and Windows packages carry that file as `THIRD-PARTY-NOTICES.txt`, each for its own targets.
+- The website is built with open-source packages; their license texts are in `third-party-licenses.txt` on the site.
 
 ## Derived material
 

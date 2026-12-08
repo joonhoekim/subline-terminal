@@ -4,7 +4,7 @@
 
 a terminal whose sessions outlive its windows
 
-[한국어](README.ko.md)
+[한국어](README.ko.md) · [Website](https://joonhoekim.github.io/subline-terminal/)
 
 subline-terminal is a terminal emulator for Linux (Wayland), macOS and Windows. A daemon owns the sessions and a window only shows them, so a shell keeps running when its window is closed or the desktop session restarts. Scrolling is by the pixel with inertia, a pinch zooms the view while the columns and rows stay, and the input method (Hangul) is handled by the terminal itself on each platform. It is written in Rust.
 

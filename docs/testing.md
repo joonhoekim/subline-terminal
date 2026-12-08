@@ -44,6 +44,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | 설치 스크립트 | `tools/install-test.sh`, [설치한 뒤 확인](#설치한-뒤-확인) |
 | Windows의 setup | `tools/windows-setup-test.ps1` |
 | README의 그림에 보이는 것 | [README의 그림](#readme의-그림) |
+| 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](#웹사이트) |
 
 ## 테스트가 지키는 것
 
@@ -120,6 +121,22 @@ echo "png $dir/look.png" | nc -U $dir/probe
 - 격리한 홈, 설정, 데몬 소켓에 세션들을 만들고 [probe](#probe) 창을 열어 `png PATH`로 받는다. 그림은 창의 내용만이다.
 - PATH에 bash 5 이상, git, vim, nc가 있어야 한다.
 - 글꼴은 그 기계에서 터미널이 찾는 것이다. 타일링 창 관리자는 창의 크기를 제 것으로 바꾼다. 창 관리자가 제목으로 창을 따로 두는 규칙이 있으면 `TITLE`에 그 제목을 준다.
+
+## 웹사이트
+
+`site/`는 레포의 Markdown을 정적 사이트로 그린다. 사이트의 구조와 개발 서버는 [`site/README.md`](../site/README.md)에 있다.
+
+```sh
+cd site
+pnpm install
+PAGES_BASE_PATH=/subline-terminal pnpm run build
+PAGES_BASE_PATH=/subline-terminal pnpm run check
+```
+
+- `check`는 모든 문서에 페이지가 있는지, 링크와 앵커와 그림이 가리키는 곳이 있는지 본다.
+- 사이트는 설계 문서의 묶음과 순서를 [설계](design.md#설계-문서)의 지도에서 읽는다. 새 설계 문서는 그 지도에 넣는다.
+- 첫 페이지(`site/app/page.tsx`)의 글은 README와 [설계](design.md)의 원칙을 따른다. 그 둘을 바꾸면 함께 고친다.
+- `.github/workflows/pages.yml`이 풀 리퀘스트와 `main`에서 같은 것을 돌리고, `main`의 것을 GitHub Pages에 올린다.
 
 ## clippy
 
