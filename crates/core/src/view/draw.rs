@@ -62,7 +62,7 @@ impl View {
         let dim = self.shared.config.dim;
         let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.focus && dim > 0.0).map(|(_, tile)| patch(tile.body, p.background, dim));
         // The session chosen on the list is another pane's: that pane is framed, not looked at.
-        let chosen = self.list.chosen_name().filter(|_| self.side_focus).and_then(|n| self.pane_showing(&n)).filter(|id| *id != self.focus);
+        let chosen = self.sidebar.list.chosen_name().filter(|_| self.sidebar.focused).and_then(|n| self.pane_showing(&n)).filter(|id| *id != self.focus);
         let framed = chosen.and_then(|id| a.tiles.tile(id)).map(|t| {
             let (r, w) = (t.rect, (2.0 * self.shared.scale as f32).round());
             [(r.x, r.y, r.w, w), (r.x, r.bottom() - w, r.w, w), (r.x, r.y, w, r.h), (r.right() - w, r.y, w, r.h)]
@@ -130,7 +130,7 @@ impl View {
         // The cursor told to the input method (and the compositor, which may lift the window to
         // keep it above an on-screen keyboard) only while it is in sight: looking back in the
         // history it is far below the window.
-        let side_keys = self.side_focus && self.side_shown() > 0 && self.picker.is_none();
+        let side_keys = self.sidebar.focused && self.side_shown() > 0 && self.picker.is_none();
         let caret = self.context_caret(&a);
         if let Some(rect) = caret {
             self.tell_ime(rect);
@@ -162,19 +162,19 @@ impl View {
             Some((Target::Picker(h), p)) if !side => Some((h, p)),
             _ => None,
         };
-        self.list.lit = lit(true);
+        self.sidebar.list.lit = lit(true);
         if let Some(picker) = &mut self.picker {
             picker.lit = lit(false);
         }
         let picked = self.picker.as_ref().map(|p| surface(p.screen(grid.cols, grid.rows)));
         let side_cols = self.side_shown();
-        let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.list.side_screen(side_cols as u16, grid.rows, self.side_focus)));
+        let side = (side_cols > 0 && picked.is_none()).then(|| surface(self.sidebar.list.side_screen(side_cols as u16, grid.rows, self.sidebar.focused)));
         // The sidebar has the keys: the input method composes on its search line.
         if let Some(c) = side.as_ref().map(|s| s.cursor).filter(|_| side_keys && caret.is_none()) {
             let ((ox, oy), cell) = (self.side_origin(), self.window_cell_grid().cell);
             self.tell_ime(self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell));
         }
-        let browsed = self.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
+        let browsed = self.sidebar.browse.as_ref().and_then(|(_, s)| s.as_ref()).filter(|_| picked.is_none());
         let config = &self.shared.config;
         let (hint_style, hint_color) = (config.hint_style, config.hint_color.color());
         let dressed: Vec<Dressed> = a
@@ -186,9 +186,9 @@ impl View {
                 let here = *id == self.focus;
                 // The settings and the session looked at from the list are shown in the focused
                 // pane's place, the settings alone.
-                let live = picked.is_none() && !(here && self.browse.is_some());
+                let live = picked.is_none() && !(here && self.sidebar.browse.is_some());
                 let screen = match (here, &picked) {
-                    (true, _) => picked.as_ref().or(browsed).or(pane.screen.as_ref().filter(|_| self.browse.is_none())),
+                    (true, _) => picked.as_ref().or(browsed).or(pane.screen.as_ref().filter(|_| self.sidebar.browse.is_none())),
                     (false, Some(_)) => None,
                     (false, None) => pane.screen.as_ref(),
                 };
@@ -215,7 +215,7 @@ impl View {
                 Dressed { id: *id, screen, lined, boxed, found, selected, live }
             })
             .collect();
-        let focused = self.focused && !(self.side_focus && side.is_some()) && self.browse.is_none();
+        let focused = self.focused && !(self.sidebar.focused && side.is_some()) && self.sidebar.browse.is_none();
         let preedit = if side_keys || caret.is_some() { "" } else { self.preedit.as_str() };
         let window = self.window_cell_grid();
         let (w, h) = (size.0 as f32, size.1 as f32);

@@ -371,14 +371,14 @@ impl View {
     /// want looking at.
     pub(super) fn sync_list(&mut self) {
         let others: Vec<&Pane> = self.tree.panes().iter().filter(|p| **p != self.focus).filter_map(|p| self.panes.get(p)).collect();
-        self.list.shown = others.iter().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
-        self.list.alerted = others.iter().filter(|p| p.alerted).map(|p| p.name.clone()).collect();
+        self.sidebar.list.shown = others.iter().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
+        self.sidebar.list.alerted = others.iter().filter(|p| p.alerted).map(|p| p.name.clone()).collect();
         let name = self.pane().name.clone();
         if !name.is_empty() {
-            self.list.current = Some(name);
+            self.sidebar.list.current = Some(name);
         }
-        if !self.side_focus {
-            self.list.choose_current();
+        if !self.sidebar.focused {
+            self.sidebar.list.choose_current();
         }
     }
 
@@ -417,14 +417,14 @@ impl View {
     /// The list came anew: the panes whose sessions went from it by another's doing are as
     /// cleared away; a lone one whose session has not told it ended yet waits for it to.
     pub(super) fn sessions_went(&mut self, sessions: &[proto::SessionInfo]) {
-        let gone: Vec<u64> = self.list.sessions.iter().map(|s| s.id).filter(|id| !sessions.iter().any(|s| s.id == *id)).collect();
+        let gone: Vec<u64> = self.sidebar.list.sessions.iter().map(|s| s.id).filter(|id| !sessions.iter().any(|s| s.id == *id)).collect();
         let away: Vec<PaneId> =
             self.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
         self.ending.retain(|id| !gone.contains(id));
         // Its place in the list as it comes: after those before it that stay.
         let was = |name: &str| {
-            let at = self.list.sessions.iter().position(|s| s.name == name)?;
-            let stay = self.list.sessions[..at].iter().filter(|s| !gone.contains(&s.id)).count();
+            let at = self.sidebar.list.sessions.iter().position(|s| s.name == name)?;
+            let stay = self.sidebar.list.sessions[..at].iter().filter(|s| !gone.contains(&s.id)).count();
             Some((name.to_owned(), stay))
         };
         let went: Vec<(String, usize)> = away.iter().filter_map(|p| was(&self.panes.get(p)?.name)).collect();
@@ -432,7 +432,7 @@ impl View {
         kept.retain(|(name, _)| self.shows(name) && !went.iter().any(|(again, _)| again == name));
         kept.extend(went);
         self.went = kept;
-        self.list.set_sessions(sessions.to_vec());
+        self.sidebar.list.set_sessions(sessions.to_vec());
         for id in away {
             let alone = self.panes.len() == 1;
             let Some(pane) = self.panes.get_mut(&id) else { continue };
@@ -446,7 +446,7 @@ impl View {
 
     /// Ends session `name`, as this window's own doing.
     pub(super) fn kill(&mut self, name: String) {
-        if let Some(s) = self.list.sessions.iter().find(|s| s.name == name) {
+        if let Some(s) = self.sidebar.list.sessions.iter().find(|s| s.name == name) {
             self.ending.push(s.id);
         }
         self.window.send(&Request::Kill { name });
@@ -467,7 +467,7 @@ impl View {
         let mut claimed: Vec<String> = Vec::new();
         let mut left = Vec::new();
         for mut layout in batch {
-            let free = |name: &str| !claimed.iter().any(|n| n == name) && self.list.sessions.iter().any(|s| s.name == name && s.attached == 0);
+            let free = |name: &str| !claimed.iter().any(|n| n == name) && self.sidebar.list.sessions.iter().any(|s| s.name == name && s.attached == 0);
             if layout.retain(free) {
                 claimed.extend(layout.names().into_iter().map(str::to_owned));
                 left.push(layout);
@@ -490,7 +490,7 @@ impl View {
     /// pane, the others each with a connection of its own. With none left, the session to show
     /// is chosen as `pick` chooses it.
     pub(super) fn restore(&mut self, saved: proto::Layout) {
-        let there: Vec<String> = self.list.sessions.iter().map(|s| s.name.clone()).collect();
+        let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
         let (first, mut next) = (self.focus, self.next_pane);
         let mut kept: Vec<(PaneId, String)> = Vec::new();
         let restored = panes::Layout::from_proto(&saved, |name| {

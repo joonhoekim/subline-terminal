@@ -95,11 +95,11 @@ impl View {
         if self.palette.is_some() {
             return Some(Line::Palette);
         }
-        let say = (self.side_focus && self.side_shown() > 0).then(|| self.list.say());
+        let say = (self.sidebar.focused && self.side_shown() > 0).then(|| self.sidebar.list.say());
         match say {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
             _ if self.told.is_some() => Some(Line::Told),
-            _ if self.browse.is_some() => Some(Line::Browse),
+            _ if self.sidebar.browse.is_some() => Some(Line::Browse),
             Some(picker::Say::Keys(_)) => Some(Line::ListKeys),
             None => None,
         }
@@ -182,7 +182,7 @@ impl View {
                 let right = lang::hints(&[(older.as_deref(), t.find_older), (newer.as_deref(), t.find_newer), (Some("Esc"), t.close)]);
                 Context { words, right, tone: Tone::Plain, caret: Some(caret) }
             }
-            Line::List | Line::ListKeys => match self.list.say() {
+            Line::List | Line::ListKeys => match self.sidebar.list.say() {
                 picker::Say::Alarm(words) => Context { words, right: String::new(), tone: Tone::Alarm, caret: None },
                 picker::Say::Typing { label, text, why } => {
                     let caret = format!("{label}{text}");
@@ -196,7 +196,7 @@ impl View {
                 None => plain(String::new(), String::new()),
             },
             Line::Browse => {
-                let name = self.browse.as_ref().map_or("", |(name, _)| name.as_str());
+                let name = self.sidebar.browse.as_ref().map_or("", |(name, _)| name.as_str());
                 Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }
             }
             Line::Ended => Context { words: (t.ended_bar)(pane.ended.flatten()), right: t.dismiss.into(), tone: Tone::Ended, caret: None },

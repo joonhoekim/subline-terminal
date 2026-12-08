@@ -54,6 +54,7 @@ pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Pr
 use geometry::Arrangement;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
+use sidebar::Sidebar;
 use split::{Placement, Told};
 use topbar::TopButton;
 use touch::Touch;
@@ -225,16 +226,7 @@ pub struct View {
     palette: Option<crate::command_palette::Commands>,
     /// Choosing a session, rather than showing one.
     picker: Option<picker::Picker>,
-    /// The sessions at the window's left.
-    list: picker::Picker,
-    /// The list beside the session; false, the session maximized. Each window's own.
-    expanded: bool,
-    /// The list over the session for now (collapsed or narrow), until the keys go back.
-    drawer: bool,
-    /// The keys go to the list.
-    side_focus: bool,
-    /// The session the list's chosen one is looked at in for now, and its screen once peeked.
-    browse: Option<(String, Option<Screen>)>,
+    sidebar: Sidebar,
     /// The window waits for the sessions to choose the one it starts on.
     starting: bool,
     /// The window waits for the layouts kept to take one back (`Start::Recent`).
@@ -322,11 +314,7 @@ impl View {
             title_lead: None,
             palette: None,
             picker: None,
-            list,
-            expanded,
-            drawer: false,
-            side_focus: false,
-            browse: None,
+            sidebar: Sidebar { list, expanded, drawer: false, focused: false, browse: None },
             starting: false,
             taking: false,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
@@ -609,7 +597,7 @@ impl View {
     /// Pane `id`'s session as the list has it.
     fn info_of(&self, id: PaneId) -> Option<&proto::SessionInfo> {
         let name = &self.panes[&id].name;
-        self.list.sessions.iter().find(|s| s.name == *name)
+        self.sidebar.list.sessions.iter().find(|s| s.name == *name)
     }
 
     /// Something shown changed: a frame is wanted.

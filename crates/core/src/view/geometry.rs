@@ -128,7 +128,7 @@ impl View {
         let pane = &self.panes[&id];
         let place = self.place_in(a, id);
         let window = self.window_cell_grid();
-        let browsed = id == self.focus && self.browse.is_some();
+        let browsed = id == self.focus && self.sidebar.browse.is_some();
         let shift = match (&pane.screen, &self.picker) {
             (Some(screen), None) if !browsed => (pane.scroller.px - screen.offset as f64 * window.cell.1 as f64) as f32,
             _ => 0.0,
@@ -141,7 +141,7 @@ impl View {
     /// room for it and the least the terminal takes beside it.
     pub(super) fn side_cols(&self) -> usize {
         let w = self.shared.config.sidebar_width as usize;
-        if self.expanded && w <= self.side_room() { w } else { 0 }
+        if self.sidebar.expanded && w <= self.side_room() { w } else { 0 }
     }
 
     /// The most cells the sidebar can take and leave the terminal the least it takes: 40 cells
@@ -156,7 +156,7 @@ impl View {
     /// Cells the list is drawn in at the left: beside the session, or over it as a drawer.
     pub(super) fn side_shown(&self) -> usize {
         match self.side_cols() {
-            0 if self.drawer => (self.shared.config.sidebar_width as usize).min(self.full_grid().cols as usize),
+            0 if self.sidebar.drawer => (self.shared.config.sidebar_width as usize).min(self.full_grid().cols as usize),
             cols => cols,
         }
     }

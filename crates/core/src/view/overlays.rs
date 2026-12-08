@@ -266,7 +266,7 @@ impl View {
         let pane = self.pane_mut();
         pane.find = None;
         pane.command_history = None;
-        let sessions: Vec<String> = self.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
+        let sessions: Vec<String> = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
         self.palette = Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names()));
         self.changed();
     }

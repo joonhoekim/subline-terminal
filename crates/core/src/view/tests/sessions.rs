@@ -130,7 +130,7 @@ fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_th
     let mut rig = beside_sidebar(&["other"]);
     rig.hold(ctrl_shift());
     rig.key(&key('Q'));
-    assert!(rig.view.side_focus, "the list asks");
+    assert!(rig.view.sidebar.focused, "the list asks");
     let c = rig.view.context().unwrap();
     assert!(c.tone == super::Tone::Alarm && c.words == lang::t().sure, "{:?}", c.words);
     assert!(!rig.requests().iter().any(|r| matches!(r, Request::Kill { .. })), "not at once");
@@ -141,7 +141,7 @@ fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_th
     rig.hold(ctrl_shift());
     rig.key(&key('Q'));
     assert!(rig.requests().contains(&Request::Kill { name: "s".into() }));
-    assert!(!rig.view.exited() && !rig.view.side_focus, "the window stays, the keys back at the session");
+    assert!(!rig.view.exited() && !rig.view.sidebar.focused, "the window stays, the keys back at the session");
     // Ended, the same key clears it away for the one used last.
     rig.notice(Notice::Exited { code: None });
     rig.requests();
@@ -158,7 +158,7 @@ fn another_key_calls_the_end_asked_off() {
     rig.key(&key('Q'));
     rig.hold(Modifiers::default());
     press_key(&mut rig, Keysym::Escape);
-    assert!(!rig.view.side_focus);
+    assert!(!rig.view.sidebar.focused);
     rig.hold(ctrl_shift());
     rig.key(&key('Q'));
     assert!(!rig.requests().iter().any(|r| matches!(r, Request::Kill { .. })), "asked anew");

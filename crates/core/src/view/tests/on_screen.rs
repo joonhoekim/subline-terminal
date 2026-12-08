@@ -277,7 +277,7 @@ fn another_session_does_not_get_the_pictures_of_the_one_before() {
     rig.notice(image(1));
     assert_eq!(rig.view.probe_state().pictures, [(1, 1, 8, 2)]);
     // Looked at from the list, another session's cells are not drawn with these pictures.
-    rig.view.browse = Some(("third".into(), Some(pictured(1))));
+    rig.view.sidebar.browse = Some(("third".into(), Some(pictured(1))));
     let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
     assert!(frame.panes[0].pictures[0].vertices.is_empty() && frame.panes[0].pictures.len() == 1, "kept, not drawn");
 }

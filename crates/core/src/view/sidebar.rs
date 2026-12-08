@@ -5,12 +5,25 @@ use super::*;
 /// Logical pixels the pointer moves a session pressed in the sidebar before it drags it.
 const REORDER_AFTER: f64 = 4.0;
 
+/// The sessions at the window's left, and whether they show and have the keys.
+pub(super) struct Sidebar {
+    pub(super) list: picker::Picker,
+    /// The list beside the session; false, the session maximized. Each window's own.
+    pub(super) expanded: bool,
+    /// The list over the session for now (collapsed or narrow), until the keys go back.
+    pub(super) drawer: bool,
+    /// The keys go to the list.
+    pub(super) focused: bool,
+    /// The session the list's chosen one is looked at in for now, and its screen once peeked.
+    pub(super) browse: Option<(String, Option<Screen>)>,
+}
+
 impl View {
     /// The running session at a surface point of the sidebar.
     pub(super) fn side_running_at(&self, at: (f64, f64)) -> Option<String> {
         let (row, col) = self.side_cell(at)?;
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
-        self.list.side_session_at(row, col, cols, rows).filter(|s| s.ended.is_none()).map(|s| s.name.clone())
+        self.sidebar.list.side_session_at(row, col, cols, rows).filter(|s| s.ended.is_none()).map(|s| s.name.clone())
     }
 
     /// The session held in the sidebar follows the point: once it has moved far enough it is
@@ -21,7 +34,7 @@ impl View {
             if (at.0 - from.0).hypot(at.1 - from.1) < after {
                 return;
             }
-            self.pointer.grab = self.list.move_start(name).then_some(Grab::Reorder);
+            self.pointer.grab = self.sidebar.list.move_start(name).then_some(Grab::Reorder);
             if self.pointer.grab.is_some() {
                 self.pointer.menu = None;
             }
@@ -30,14 +43,14 @@ impl View {
             return;
         }
         let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64;
-        self.list.move_over(row.floor() as isize);
+        self.sidebar.list.move_over(row.floor() as isize);
         self.changed();
     }
 
     /// The session dragged let go: the daemon is asked to keep it there.
     pub(super) fn reorder_done(&mut self) {
         self.pointer.grab = None;
-        if let Some((id, before)) = self.list.move_done() {
+        if let Some((id, before)) = self.sidebar.list.move_done() {
             self.window.send(&Request::Move { id, before });
         }
         self.changed();
@@ -46,7 +59,7 @@ impl View {
     /// The session dragged put back where it was.
     pub(super) fn reorder_cancel(&mut self) {
         self.pointer.grab = None;
-        self.list.move_cancel();
+        self.sidebar.list.move_cancel();
         // The finger that dragged it does not press what it is over when it goes.
         if let Some(f) = &mut self.touch.finger {
             f.moved = true;
@@ -57,10 +70,10 @@ impl View {
     /// The session chosen while the list has the keys, else the focused pane's, moved `by`
     /// places down the running ones (less than 0: up).
     pub(super) fn move_session(&mut self, by: isize) {
-        let name = self.list.chosen_name().filter(|_| self.side_focus).unwrap_or_else(|| self.pane().name.clone());
-        if let Some((id, before)) = self.list.move_by(&name, by) {
+        let name = self.sidebar.list.chosen_name().filter(|_| self.sidebar.focused).unwrap_or_else(|| self.pane().name.clone());
+        if let Some((id, before)) = self.sidebar.list.move_by(&name, by) {
             self.window.send(&Request::Move { id, before });
-            self.list.side_follow();
+            self.sidebar.list.side_follow();
             self.changed();
         }
     }
@@ -103,8 +116,8 @@ impl View {
     pub(super) fn side_tap(&mut self, row: usize, col: usize) {
         let (cols, rows, how) = (self.side_shown() as u16, self.full_grid().rows, self.side_press());
         self.keys_away();
-        self.side_focus = true;
-        if let Some(choice) = self.list.side_tap(row, col, cols, rows, how) {
+        self.sidebar.focused = true;
+        if let Some(choice) = self.sidebar.list.side_tap(row, col, cols, rows, how) {
             self.side_choose(choice);
         }
         self.follow_browse();
@@ -125,7 +138,7 @@ impl View {
     /// The sidebar collapsed, the session alone, or brought back beside it.
     pub(super) fn toggle_expanded(&mut self) {
         self.end_layout_grab();
-        self.expanded = !self.expanded;
+        self.sidebar.expanded = !self.sidebar.expanded;
         self.side_unfocus();
         self.fit();
         self.changed();
@@ -134,9 +147,9 @@ impl View {
     /// The keys to the list, to search it and choose; over the session when it is collapsed.
     pub(super) fn side_focus(&mut self) {
         self.keys_away();
-        self.drawer = self.side_cols() == 0;
-        self.side_focus = true;
-        self.list.side_follow();
+        self.sidebar.drawer = self.side_cols() == 0;
+        self.sidebar.focused = true;
+        self.sidebar.list.side_follow();
         // What the daemon does not tell as it changes (the times seen and used) is asked for.
         self.window.send(&Request::List);
         self.changed();
@@ -145,8 +158,8 @@ impl View {
     /// The keys back to the session; the list marks the session shown, and what was looked
     /// at goes.
     pub(super) fn side_unfocus(&mut self) {
-        (self.side_focus, self.drawer, self.browse) = (false, false, None);
-        self.list.choose_current();
+        (self.sidebar.focused, self.sidebar.drawer, self.sidebar.browse) = (false, false, None);
+        self.sidebar.list.choose_current();
         self.changed();
     }
 
@@ -170,18 +183,18 @@ impl View {
     /// While the list has the keys, the session chosen on it is looked at, not attached, until
     /// it is taken up or the keys go back; one a pane shows is not (its pane is marked instead).
     pub(super) fn follow_browse(&mut self) {
-        let chosen = self.list.chosen_name().filter(|n| self.side_focus && self.pane_showing(n).is_none());
-        if chosen.as_ref() == self.browse.as_ref().map(|(n, _)| n) {
+        let chosen = self.sidebar.list.chosen_name().filter(|n| self.sidebar.focused && self.pane_showing(n).is_none());
+        if chosen.as_ref() == self.sidebar.browse.as_ref().map(|(n, _)| n) {
             return;
         }
-        self.browse = chosen.map(|n| (n, None));
+        self.sidebar.browse = chosen.map(|n| (n, None));
         self.ask_browse();
         self.changed();
     }
 
     /// The session looked at, asked for again.
     pub(super) fn ask_browse(&mut self) {
-        if let Some((name, _)) = &self.browse {
+        if let Some((name, _)) = &self.sidebar.browse {
             let (name, rows) = (name.clone(), self.grid_of(self.focus).rows);
             self.window.send(&Request::Peek { name, offset: 0, rows });
         }
@@ -198,15 +211,15 @@ impl View {
             // Up and down the sessions, as the arrows alone go.
             Some(way @ (Action::FocusUp | Action::FocusDown)) => {
                 let keysym = if way == Action::FocusUp { Keysym::Up } else { Keysym::Down };
-                self.list.side_follow();
-                self.list.key(&Key { keysym, utf8: None }, &Modifiers::default());
+                self.sidebar.list.side_follow();
+                self.sidebar.list.key(&Key { keysym, utf8: None }, &Modifiers::default());
                 self.follow_browse();
             }
             // The sidebar is no pane: right of it are the panes, the one that had the keys last.
             Some(Action::FocusRight) => self.side_unfocus(),
             Some(Action::EndSession) => {
-                self.list.side_follow();
-                match self.list.end() {
+                self.sidebar.list.side_follow();
+                match self.sidebar.list.end() {
                     // The session shown ended: the keys go back to it, for what it says.
                     Some(picker::Choice::Kill(name)) if name == self.pane().name => {
                         self.side_unfocus();
@@ -238,8 +251,8 @@ impl View {
                 self.perform(action);
             }
             _ => {
-                self.list.side_follow();
-                if let Some(choice) = self.list.key(event, &m) {
+                self.sidebar.list.side_follow();
+                if let Some(choice) = self.sidebar.list.key(event, &m) {
                     self.side_choose(choice);
                 }
                 self.follow_browse();
@@ -285,7 +298,7 @@ impl View {
     /// window shows, the next before the one above; when another took it off the list, the
     /// nearest to where it was.
     pub(super) fn go_recent(&mut self, gone: Option<&str>) {
-        let sessions = &self.list.sessions;
+        let sessions = &self.sidebar.list.sessions;
         let free = |s: &&proto::SessionInfo| s.ended.is_none() && s.attached == 0 && !self.shows(&s.name) && Some(s.name.as_str()) != gone;
         let was = |name: &str| self.went.iter().find(|(n, _)| n == name).map(|(_, at)| *at);
         let near = gone.and_then(|name| sessions.iter().position(|s| s.name == name).or_else(|| was(name))).and_then(|at| {
@@ -314,7 +327,7 @@ impl View {
     /// The sessions running that no other pane shows, in the list's order: another by `by` from
     /// the one shown.
     pub(super) fn step_session(&mut self, by: isize) {
-        let running: Vec<String> = self.list.running().into_iter().filter(|n| !self.shown_beside(n)).collect();
+        let running: Vec<String> = self.sidebar.list.running().into_iter().filter(|n| !self.shown_beside(n)).collect();
         if running.is_empty() {
             return;
         }

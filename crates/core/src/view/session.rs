@@ -41,8 +41,8 @@ impl View {
         match notice {
             Notice::Sessions(sessions) => {
                 self.sessions_went(&sessions);
-                if !self.side_focus {
-                    self.list.choose_current();
+                if !self.sidebar.focused {
+                    self.sidebar.list.choose_current();
                 }
                 if let Some(picker) = &mut self.picker {
                     picker.set_sessions(sessions);
@@ -64,7 +64,7 @@ impl View {
                 }
             }
             Notice::Peek { name, screen } => {
-                if let Some((_, shown)) = self.browse.as_mut().filter(|(n, _)| *n == name) {
+                if let Some((_, shown)) = self.sidebar.browse.as_mut().filter(|(n, _)| *n == name) {
                     *shown = screen;
                     self.changed();
                 }
@@ -90,8 +90,8 @@ impl View {
                     if let Some(current) = self.picker.as_mut().and_then(|p| p.current.as_mut()) {
                         current.clone_from(&name);
                     }
-                    self.list.side_follow();
-                    self.browse = None;
+                    self.sidebar.list.side_follow();
+                    self.sidebar.browse = None;
                 }
                 if let Some(pane) = self.panes.get_mut(&id) {
                     (pane.ended, pane.gone, pane.name) = (None, false, name);
@@ -134,8 +134,8 @@ impl View {
     /// A request refused: told on the list while choosing (a name taken), else on the window's
     /// line; a window whose pane `of` never showed its session closes.
     fn refused(&mut self, err: String, of: PaneId) {
-        if self.picker.is_none() && self.side_focus {
-            self.list.error(err);
+        if self.picker.is_none() && self.sidebar.focused {
+            self.sidebar.list.error(err);
             self.changed();
         } else if let Some(picker) = &mut self.picker {
             picker.error(err);
@@ -463,10 +463,10 @@ impl View {
             config.for_sessions();
             self.send_env();
         }
-        self.list.set_keymap(&config.keys);
-        self.list.preview = config.preview_lines;
+        self.sidebar.list.set_keymap(&config.keys);
+        self.sidebar.list.preview = config.preview_lines;
         if simple {
-            self.list.simple = config.simple;
+            self.sidebar.list.simple = config.simple;
         }
         if let Some(page) = &mut self.picker {
             page.set_keymap(&config.keys);

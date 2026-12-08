@@ -125,7 +125,7 @@ impl View {
             return None;
         }
         if let Some((row, col)) = self.side_cell(at) {
-            return self.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows).map(Target::Side);
+            return self.sidebar.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows).map(Target::Side);
         }
         let picker = self.picker.as_ref()?;
         let l = self.cell_grid();
@@ -205,10 +205,10 @@ impl View {
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
         let Some((row, col)) = self.side_cell(at) else { return false };
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
-        let Some(s) = self.list.side_session_at(row, col, cols, rows) else { return false };
+        let Some(s) = self.sidebar.list.side_session_at(row, col, cols, rows) else { return false };
         let name = s.name.clone();
-        if self.list.marked().contains(&name) {
-            self.menu_over(at, vec![context_menu::Item::EndSessions(self.list.marked().to_vec())]);
+        if self.sidebar.list.marked().contains(&name) {
+            self.menu_over(at, vec![context_menu::Item::EndSessions(self.sidebar.list.marked().to_vec())]);
             return true;
         }
         let mut items = vec![context_menu::Item::RenameSession(name.clone())];
@@ -228,7 +228,7 @@ impl View {
     /// Whether a session of the sidebar is at `at`.
     pub(super) fn side_session(&self, at: (f64, f64)) -> bool {
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
-        self.side_cell(at).is_some_and(|(row, col)| self.list.side_session_at(row, col, cols, rows).is_some())
+        self.side_cell(at).is_some_and(|(row, col)| self.sidebar.list.side_session_at(row, col, cols, rows).is_some())
     }
 
     fn menu_over(&mut self, at: (f64, f64), items: Vec<context_menu::Item>) {
@@ -264,12 +264,12 @@ impl View {
             Some(context_menu::Item::OpenBeside(name)) => self.open_beside(name),
             Some(context_menu::Item::RenameSession(name)) => {
                 self.side_focus();
-                self.list.rename(&name);
+                self.sidebar.list.rename(&name);
             }
             Some(context_menu::Item::EndSession(name) | context_menu::Item::RemoveSession(name)) => self.choose(picker::Choice::Kill(name)),
             Some(context_menu::Item::OpenWindow(name)) => self.choose(picker::Choice::Open(name)),
             Some(context_menu::Item::EndSessions(names)) => {
-                self.list.unmark();
+                self.sidebar.list.unmark();
                 self.choose(picker::Choice::KillAll(names));
             }
             None => {}
@@ -376,7 +376,7 @@ impl View {
         let pane = &self.panes[&id];
         let asked = pane.screen.as_ref().is_some_and(|s| s.modes.mouse) && !self.modifiers.ctrl;
         let selecting = matches!(self.pointer.grab, Some(Grab::Select(_)));
-        let browsed = id == self.focus && self.browse.is_some();
+        let browsed = id == self.focus && self.sidebar.browse.is_some();
         let cell = self.cell_at(id, at).filter(|_| self.picker.is_none() && !browsed && !selecting && !asked);
         if cell == pane.link_cell {
             return;
@@ -412,7 +412,7 @@ impl View {
             return self.side_tap(row, col);
         }
         if self.picker.is_none() {
-            if self.side_focus {
+            if self.sidebar.focused {
                 return self.side_unfocus();
             }
             if self.context_press((x, y)) {
@@ -550,7 +550,7 @@ impl View {
         }
         if self.side_cell(position).is_some() {
             let lines = self.wheel_lines(vertical, discrete);
-            self.list.scroll_side(lines);
+            self.sidebar.list.scroll_side(lines);
             return self.changed();
         }
         let id = self.pane_under(position).unwrap_or(self.focus);
@@ -621,7 +621,7 @@ impl View {
             return;
         }
         // The first press while the list has the keys only gives them back.
-        if self.side_focus && self.picker.is_none() {
+        if self.sidebar.focused && self.picker.is_none() {
             self.side_unfocus();
             return;
         }

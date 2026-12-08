@@ -37,7 +37,7 @@ fn a_connection_that_ends_takes_the_window_to_the_daemon_again_and_the_pane_back
     assert_eq!(rig.daemon.borrow().len(), 4, "not connected again");
     rig.view.notice(pane, Notice::Screen(screen(&["old"], Modes::default())));
     rig.view.notice(window, Notice::Sessions(vec![info("old")]));
-    assert!(rig.view.list.sessions.is_empty());
+    assert!(rig.view.sidebar.list.sessions.is_empty());
     rig.notice(Notice::Screen(screen(&["new"], Modes::default())));
     assert_eq!(rig.view.pane().screen.as_ref().map(|s| s.text()[0].clone()).as_deref(), Some("new"));
 }
@@ -47,18 +47,18 @@ fn notices_are_of_the_connection_they_came_on() {
     let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
     rig.notice(Notice::Sessions(vec![info("s"), info("other")]));
-    assert!(rig.view.list.sessions.is_empty(), "the list is the window's own connection's");
+    assert!(rig.view.sidebar.list.sessions.is_empty(), "the list is the window's own connection's");
     rig.window(Notice::Sessions(vec![info("s"), info("other")]));
-    assert_eq!(rig.view.list.sessions.len(), 2);
+    assert_eq!(rig.view.sidebar.list.sessions.len(), 2);
     rig.hold(ctrl_shift());
     rig.key(&key('L'));
     rig.hold(Modifiers::default());
     press_key(&mut rig, Keysym::Down);
     assert!(rig.requests_on(0).iter().any(|r| matches!(r, Request::Peek { name, .. } if name == "other")), "looked at on the window's");
     rig.notice(Notice::Peek { name: "other".into(), screen: Some(screen(&["looked at"], Modes::default())) });
-    assert!(rig.view.browse.as_ref().is_some_and(|(_, s)| s.is_none()), "not an answer on the pane's");
+    assert!(rig.view.sidebar.browse.as_ref().is_some_and(|(_, s)| s.is_none()), "not an answer on the pane's");
     rig.window(Notice::Peek { name: "other".into(), screen: Some(screen(&["looked at"], Modes::default())) });
-    assert!(rig.view.browse.as_ref().is_some_and(|(_, s)| s.is_some()));
+    assert!(rig.view.sidebar.browse.as_ref().is_some_and(|(_, s)| s.is_some()));
 }
 
 /// A window showing session `s` whose daemon went and takes `more` connections more.

@@ -224,11 +224,11 @@ fn choosing_a_session_another_pane_shows_only_moves_the_keys_there() {
         proto::SessionInfo { id: 2, ..info("u") },
     ]));
     rig.requests();
-    assert_eq!(rig.view.list.shown, ["t"]);
+    assert_eq!(rig.view.sidebar.list.shown, ["t"]);
     rig.view.choose(picker::Choice::Attach("t".into()));
     assert_eq!(rig.view.focus, other);
     assert_eq!(attach_asked(&rig.requests()), None);
-    assert_eq!(rig.view.list.shown, ["s"]);
+    assert_eq!(rig.view.sidebar.list.shown, ["s"]);
     // The next session skips the ones shown.
     rig.view.step_session(1);
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("u"));
@@ -348,7 +348,7 @@ fn a_notification_from_a_pane_without_the_keys_marks_it_while_the_window_is_look
     rig.view.notice(conn, Notice::Bell);
     assert!(rig.view.panes[&other].alerted);
     assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Notify { .. })), "no banner");
-    assert_eq!(rig.view.list.alerted, ["t"]);
+    assert_eq!(rig.view.sidebar.list.alerted, ["t"]);
     rig.view.focus_pane(other);
     assert!(!rig.view.panes[&other].alerted, "seen");
     rig.view.focus(false);

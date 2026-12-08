@@ -10,7 +10,7 @@ fn the_settings_cover_the_window_and_their_sessions_tab_gives_the_list_the_keys(
     assert!(rig.view.picker.as_ref().is_some_and(|p| p.tab == picker::Tab::Settings));
     rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
     press_key(&mut rig, Keysym::Tab);
-    assert!(rig.view.picker.is_none() && rig.view.side_focus);
+    assert!(rig.view.picker.is_none() && rig.view.sidebar.focused);
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn the_help_covers_the_window_from_its_key_and_the_sidebars_button_and_the_wheel
     assert_eq!(rig.view.pane().offset, offset, "the session under it stays");
     assert_ne!(rows(&rig), before, "turned");
     press_key(&mut rig, Keysym::Escape);
-    assert!(rig.view.picker.is_none() && !rig.view.side_focus);
+    assert!(rig.view.picker.is_none() && !rig.view.sidebar.focused);
 
     rig.view.side_choose(picker::Choice::Help);
     assert_eq!(shown(&rig), Some(picker::Tab::Help), "the sidebar's button");

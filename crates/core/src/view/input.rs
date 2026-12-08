@@ -58,7 +58,7 @@ impl View {
         if self.pane().command_history.is_some() {
             return self.history_key(event, action);
         }
-        if self.side_focus && self.side_shown() > 0 {
+        if self.sidebar.focused && self.side_shown() > 0 {
             return self.side_key(event, action);
         }
         if self.resizing {
@@ -107,7 +107,7 @@ impl View {
     /// in them those that go up, down and back right.
     fn takes(&self, action: bindings::Action) -> bool {
         use bindings::Action;
-        let in_list = self.side_focus && self.side_shown() > 0;
+        let in_list = self.sidebar.focused && self.side_shown() > 0;
         let beside = match action {
             Action::FocusLeft => self.side_cols() > 0 || in_list,
             Action::FocusRight | Action::FocusUp | Action::FocusDown => in_list,
@@ -241,7 +241,7 @@ impl View {
             Action::SelectMode => self.toggle_select(),
             Action::Hints => {
                 let ground = self.ground(self.focus);
-                let browsing = self.browse.is_some();
+                let browsing = self.sidebar.browse.is_some();
                 let pane = self.pane_mut();
                 let Some(screen) = pane.screen.as_ref().filter(|_| !browsing) else { return true };
                 let known = std::cell::RefCell::new(std::collections::HashMap::new());
@@ -263,19 +263,19 @@ impl View {
             Action::Sidebar => self.toggle_expanded(),
             Action::NextSession => self.step_session(1),
             Action::NextWaiting => {
-                if let Some(name) = self.list.waiting_after(&self.pane().name) {
+                if let Some(name) = self.sidebar.list.waiting_after(&self.pane().name) {
                     self.choose(picker::Choice::Attach(name));
                 }
             }
             Action::LastSession => {
                 let pane = self.pane();
-                if let Some(name) = pane.last.clone().filter(|n| *n != pane.name && self.list.running().contains(n) && !self.shown_beside(n)) {
+                if let Some(name) = pane.last.clone().filter(|n| *n != pane.name && self.sidebar.list.running().contains(n) && !self.shown_beside(n)) {
                     self.choose(picker::Choice::Attach(name));
                 }
             }
             Action::PreviousSession => self.step_session(-1),
             Action::GoTo(n) => {
-                if let Some(name) = self.list.running().get(n as usize - 1).cloned() {
+                if let Some(name) = self.sidebar.list.running().get(n as usize - 1).cloned() {
                     self.choose(picker::Choice::Attach(name));
                 }
             }
@@ -284,7 +284,7 @@ impl View {
             Action::RenameSession => {
                 let name = self.pane().name.clone();
                 self.side_focus();
-                self.list.rename(&name);
+                self.sidebar.list.rename(&name);
                 self.changed();
             }
             Action::EndSession if self.pane().ended.is_some() => self.dismiss(),
@@ -292,7 +292,7 @@ impl View {
             Action::EndSession => {
                 let name = self.pane().name.clone();
                 self.side_focus();
-                self.list.ask_end(&name);
+                self.sidebar.list.ask_end(&name);
                 self.changed();
             }
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
@@ -413,8 +413,8 @@ impl View {
             commands.typed(&String::from_utf8_lossy(&bytes));
             return self.changed();
         }
-        if self.side_focus && self.side_shown() > 0 {
-            if let Some(choice) = self.list.typed(&String::from_utf8_lossy(&bytes)) {
+        if self.sidebar.focused && self.side_shown() > 0 {
+            if let Some(choice) = self.sidebar.list.typed(&String::from_utf8_lossy(&bytes)) {
                 self.side_choose(choice);
             }
             self.follow_browse();
@@ -462,7 +462,7 @@ impl View {
 
     fn pastes_to_session(&self, id: PaneId) -> bool {
         let taken = self.panes.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
-        self.picker.is_none() && !taken && self.palette.is_none() && !(self.side_focus && self.side_shown() > 0)
+        self.picker.is_none() && !taken && self.palette.is_none() && !(self.sidebar.focused && self.side_shown() > 0)
     }
 
     /// Pasted text as the program expects it: lines end in CR, and inside brackets when it

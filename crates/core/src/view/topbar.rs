@@ -101,7 +101,7 @@ impl View {
             (lang::t().alone_mark)(order.iter().position(|p| *p == self.focus).unwrap_or_default() + 1, order.len())
         });
         let marks = if self.side_cols() == 0 {
-            let others = self.list.sessions.iter().filter(|s| !self.shows(&s.name));
+            let others = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name));
             let (mut asking, mut bells, mut unseen) = (0, 0, 0);
             for s in others {
                 match (crate::activity::shown(s), s.bell, s.unseen) {

@@ -144,7 +144,7 @@ impl View {
         let pane = self.pane_under(position);
         if (self.picker.is_none() && self.edge_press(position, 1))
             || (self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)))
-            || (!self.side_focus && self.border_press(position, By::Finger))
+            || (!self.sidebar.focused && self.border_press(position, By::Finger))
         {
             self.touch.finger = Some(Finger::new(id, pane, position, true, None));
             return;
@@ -226,7 +226,7 @@ impl View {
         if finger.id != DRAG && self.header_at(finger.start).is_some() {
             if !finger.moved {
                 // The first tap while the list has the keys only gives them back.
-                if self.side_focus {
+                if self.sidebar.focused {
                     self.side_unfocus();
                 } else {
                     self.header_tap(finger.start);
@@ -276,7 +276,7 @@ impl View {
                 return;
             }
             self.touch.last_tap = Some(now);
-            let free = self.picker.is_none() && !self.side_focus && self.side_cell(finger.start).is_none();
+            let free = self.picker.is_none() && !self.sidebar.focused && self.side_cell(finger.start).is_none();
             // The window's own over the panes: the badge and the context lines.
             if free && (self.badge_at(finger.start).is_some() || self.on_context_line(finger.start)) {
                 return self.tap(finger.start);
@@ -341,7 +341,7 @@ impl View {
             f.last = position;
             match &mut self.picker {
                 Some(page) => page.scroll(lines),
-                None => self.list.scroll_side(lines),
+                None => self.sidebar.list.scroll_side(lines),
             }
             return self.changed();
         }
