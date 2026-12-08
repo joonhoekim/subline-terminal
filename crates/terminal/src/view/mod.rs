@@ -793,8 +793,8 @@ enum Tone {
 /// How long a command ran, short: 840ms, 1.2s, 3m 5s, 2h 4m.
 /// A setting written into the file, as the settings screen writes it; the window reads it back.
 fn write_setting(key: &str, value: impl Into<toml_edit::Value>) {
-    if !crate::settings::Settings::write(key, value.into()) {
-        eprintln!("subline-terminal: cannot write {key} to {}", config::path().display());
+    if let Err(why) = crate::settings::Settings::write(key, value.into()) {
+        eprintln!("subline-terminal: {key} is not written to {}: {why}", config::path().display());
     }
 }
 

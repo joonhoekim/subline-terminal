@@ -413,17 +413,16 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
 impl Settings {
     /// The settings file as it is now (none: an empty one, made when first written).
     pub fn load() -> Self {
-        let path = config::path();
-        let doc = std::fs::read_to_string(&path).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
-        Self::of(path, doc)
+        Self::open(config::path())
     }
 
-    #[cfg(test)]
-    fn at(path: PathBuf, text: &str) -> Self {
-        Self::of(path, text.parse().unwrap())
-    }
-
-    fn of(path: PathBuf, doc: DocumentMut) -> Self {
+    /// The file at `path`. One that cannot be read as settings shows as an empty one, with why
+    /// said: it is not written while it stays so.
+    fn open(path: PathBuf) -> Self {
+        let (doc, line_error) = match read(&path) {
+            Ok(doc) => (doc, None),
+            Err(why) => (DocumentMut::default(), Some(why)),
+        };
         Self {
             path,
             theme: Theme::of(&doc),
@@ -434,7 +433,7 @@ impl Settings {
             swatch: 0,
             editing: None,
             recording: false,
-            line_error: None,
+            line_error,
             gallery: None,
             redrawn: None,
             keymap: bindings::Keymap::default(),
@@ -521,9 +520,27 @@ impl Settings {
         (value, own)
     }
 
+    /// The file read again, so that a change is made to what it has now and not to what it had
+    /// when the page opened. A file that cannot be read as settings is left alone: why is said
+    /// and nothing is changed.
+    fn reread(&mut self) -> Option<()> {
+        match read(&self.path) {
+            Ok(doc) => {
+                self.theme = Theme::of(&doc);
+                self.doc = doc;
+                Some(())
+            }
+            Err(why) => {
+                self.line_error = Some(why);
+                None
+            }
+        }
+    }
+
     /// The file with `key` set to `value` (none: taken out), checked and written; refused, the
     /// file stays as it was and why is said. A colour goes into the colour theme.
     fn set(&mut self, key: &str, value: Option<Value>) -> Option<Done> {
+        self.reread()?;
         if theme_color(key) {
             return self.set_color(key, value.as_ref().and_then(Value::as_str));
         }
@@ -537,8 +554,8 @@ impl Settings {
         Some(Done::Written)
     }
 
-    /// `doc` as the file from now on, written when what it has at `key` is taken; else why not
-    /// is said.
+    /// `doc`, made from the file as [`Self::reread`] found it, as the file from now on:
+    /// written when what it has at `key` is taken; else why not is said.
     fn store(&mut self, doc: DocumentMut, key: &str) -> Option<()> {
         let text = doc.to_string();
         let (_, warnings) = config::Config::parse(&text);
@@ -601,9 +618,13 @@ impl Settings {
         Some(Done::Written)
     }
 
-    /// `key` written to the settings file as `value`; false when refused or not written.
-    pub fn write(key: &str, value: Value) -> bool {
-        Self::load().set(key, Some(value)).is_some()
+    /// `key` written to the settings file as `value`, or why it was not.
+    pub fn write(key: &str, value: Value) -> Result<(), String> {
+        let mut page = Self::load();
+        match page.set(key, Some(value)) {
+            Some(_) => Ok(()),
+            None => Err(page.line_error.unwrap_or_default()),
+        }
     }
 
     /// The first entry of `group` chosen, out of a search.
@@ -741,9 +762,12 @@ impl Settings {
     /// The name typed taken: the copy made and chosen in the list, or the theme renamed (in
     /// the settings file too, when it is the one in use).
     fn named(&mut self) -> Option<Done> {
-        let g = self.gallery.as_mut()?;
-        let Naming { of, typed, copy } = g.naming.as_ref()?;
+        let Naming { of, typed, copy } = self.gallery.as_ref()?.naming.as_ref()?;
         let (of, to, copy) = (of.clone(), typed.trim().to_owned(), *copy);
+        if !copy {
+            self.reread()?;
+        }
+        let g = self.gallery.as_mut()?;
         let done = match copy {
             true => schemes::name_free(&to).and_then(|_| schemes::load(&of)).and_then(|s| schemes::write(&to, &s.made_from(&of)).map_err(|e| e.to_string())),
             false if to == of => Ok(()),
@@ -776,6 +800,7 @@ impl Settings {
             return None;
         }
         g.removing = None;
+        self.reread()?;
         let base = schemes::load(&name).ok().and_then(|s| s.base).filter(|b| schemes::carried(b));
         if let Err(why) = schemes::remove(&name) {
             self.line_error = Some(why);
@@ -787,6 +812,8 @@ impl Settings {
 
     /// The settings file after the theme `name` got another name or went (`kept`: it is still
     /// there, copied): when it was the one in use, the file names `now` (none: the default).
+    /// A theme is renamed or removed only after [`Self::reread`], so the file is known to name
+    /// it or not.
     fn theme_gone(&mut self, name: &str, kept: bool, now: Option<&str>) -> Option<Done> {
         let used = self.doc.get("colors").and_then(|c| c.get("theme")).and_then(Item::as_str) == Some(name);
         if kept || !used {
@@ -1677,6 +1704,19 @@ impl Settings {
 }
 
 /// `key` set in `doc` (none: taken out), tables made as needed.
+/// The settings file at `path` (none: an empty one), or why it cannot be read as settings.
+fn read(path: &std::path::Path) -> Result<DocumentMut, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(DocumentMut::default()),
+        Err(err) => return Err(err.to_string()),
+    };
+    text.parse::<DocumentMut>().map_err(|err| {
+        let at = err.span().map_or(0, |span| span.start.min(text.len()));
+        (t().file_not_toml)(1 + text.as_bytes()[..at].iter().filter(|b| **b == b'\n').count())
+    })
+}
+
 fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
     let parts: Vec<&str> = key.split('.').collect();
     let (last, tables) = parts.split_last().expect("a key");
@@ -1730,20 +1770,62 @@ mod tests {
         }
     }
 
+    /// A page on a settings file of its own that has `text` (empty: no file yet), in the
+    /// test's folder.
     fn page(text: &str) -> (Settings, PathBuf) {
-        // A folder for each page: the tests run side by side.
         static PAGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = PAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("st-settings-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("config.toml");
-        (Settings::at(path.clone(), text), path)
+        let path = config::path().with_file_name(format!("page-{n}")).join("config.toml");
+        if !text.is_empty() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+        }
+        (Settings::open(path.clone()), path)
     }
 
     fn choose(s: &mut Settings, wanted: &str) {
         s.query.clear();
         typing(s, wanted);
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some(wanted));
+    }
+
+    #[test]
+    fn a_file_that_is_not_toml_is_never_written_over() {
+        let was = "# mine\nsize = 14\nwrap = false\n[window\nopacity = 0.9\n[keys]\ncopy = \"Ctrl+Shift+Y\"\n";
+        let why = (t().file_not_toml)(4);
+        std::fs::write(config::path(), was).unwrap();
+        assert_eq!(Settings::write("sessions.sidebar_width", Value::from(30)), Err(why.clone()), "as the window writes one");
+        assert_eq!(std::fs::read_to_string(config::path()).unwrap(), was);
+
+        let (mut s, path) = page(was);
+        assert_eq!(s.line_error.as_ref(), Some(&why), "said as the page opens");
+        choose(&mut s, "size");
+        assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), None);
+        assert_eq!(s.line_error.as_ref(), Some(&why));
+        recolor(&mut s, "colors.cursor", "#ff0000");
+        assert_eq!(s.line_error.as_ref(), Some(&why), "nor a colour, which would make a theme");
+        assert!(!schemes::names().iter().any(|n| n.ends_with("-custom")), "{:?}", schemes::names());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), was);
+
+        std::fs::write(&path, was.replace("[window\n", "[window]\n")).unwrap();
+        s.editing = None;
+        choose(&mut s, "size");
+        assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), Some(Done::Written), "mended, it is written again");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\nsize = 15\n") && text.contains("opacity = 0.9") && text.contains("Ctrl+Shift+Y"), "{text}");
+    }
+
+    #[test]
+    fn a_change_goes_onto_what_the_file_has_now() {
+        let (mut s, path) = page("size = 14\n");
+        std::fs::write(&path, "# by hand\nsize = 20\nwrap = false\n").unwrap();
+        choose(&mut s, "window.topbar");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# by hand\nsize = 20\nwrap = false\n") && text.contains("topbar = false"), "{text}");
+        choose(&mut s, "size");
+        assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("size = 21"), "a step from what the file had");
     }
 
     #[test]
@@ -1934,7 +2016,7 @@ mod tests {
         assert_eq!(s.line().0, "값 › #ef0606");
         assert_eq!(s.buttons().iter().map(|b| b.1).collect::<Vec<_>>(), [t().this_one, t().stop, t().lightness, t().hue, t().saturation]);
         assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Colors(None)), "the window's own again");
-        assert!(!path.exists() && !s.previewing(), "nothing written");
+        assert!(std::fs::read_to_string(&path).unwrap() == "[colors]\ntheme = \"one-dark\"\n" && !s.previewing(), "nothing written");
         // A press elsewhere ends it too; Enter writes what the arrows left.
         s.query.clear();
         s.selected = s.entries.iter().position(|e| e.key == "colors.cursor").unwrap();
@@ -1985,7 +2067,7 @@ mod tests {
         let mine = schemes::load("mine").unwrap();
         assert!(mine.base.as_deref() == Some("material") && mine.same_colors(&schemes::load("material").unwrap()));
         assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("mine"), "chosen in the list");
-        assert!(std::fs::read_to_string(&path).is_err(), "the one in use stays");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors]\ntheme = \"material\"\n", "the one in use stays");
         // Taken up, then renamed: the settings file follows.
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
@@ -2001,6 +2083,14 @@ mod tests {
         s.draw(&mut c, 3);
         let bottom: String = c.cells[29 * 100..].iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect();
         assert!(bottom.contains("^D") && bottom.contains("^R") && bottom.contains("^X"), "{bottom}");
+        // The file may name the theme while it is not TOML: the theme stays, and the file.
+        let named = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, "[colors\n").unwrap();
+        s.act(Hit::ThemeRemove);
+        assert_eq!(s.act(Hit::ThemeRemove), None);
+        assert!(s.line_error == Some((t().file_not_toml)(1)) && schemes::load("ours").is_ok(), "{:?}", s.line_error);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors\n");
+        std::fs::write(&path, named).unwrap();
         // Removed, asked twice: the file names the theme it was made from.
         assert_eq!(s.act(Hit::ThemeRemove), None);
         assert_eq!(s.line_error.as_deref(), Some(t().sure));
