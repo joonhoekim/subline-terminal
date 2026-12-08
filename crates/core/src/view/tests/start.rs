@@ -289,3 +289,17 @@ fn a_daemon_lost_before_a_named_session_attached_is_not_asked_for_it_again() {
     assert_eq!(rig.requests_on(at), [Request::Subscribe]);
     assert!(rig.requests_on(at + 1).is_empty());
 }
+
+#[test]
+fn a_window_opened_with_no_word_of_what_to_show_starts_as_the_settings_say() {
+    let mut rig = Rig::new(Start::Chosen);
+    rig.view.set_size((800, 400));
+    assert_eq!(rig.requests_on(0), [Request::Subscribe, Request::TakeLayouts], "recent, the settings' own");
+    assert!(!asks_for_a_session(&rig.requests_on(1)));
+
+    let mut rig = Rig::with(Start::Chosen, config::Config { start: crate::start::StartOn::New, ..alone() });
+    rig.view.set_size((800, 400));
+    assert_eq!(rig.requests_on(0), [Request::Subscribe]);
+    let asked = rig.requests_on(1);
+    assert!(matches!(asked.first(), Some(Request::New { name: None, .. })), "{asked:?}");
+}

@@ -45,7 +45,7 @@ pub(super) enum Placement {
 }
 
 /// What a new pane shows: a new session in a folder, or one there is.
-pub(super) enum Opening {
+pub(super) enum Shows {
     New(Option<PathBuf>),
     Attach(String),
 }
@@ -152,7 +152,7 @@ impl View {
         }
         if self.pane().name.is_empty() {
             let cwd = self.cwd();
-            let _ = self.open_pane(self.panes.focus, placement, Opening::New(cwd), true);
+            let _ = self.open_pane(self.panes.focus, placement, Shows::New(cwd), true);
             return;
         }
         self.pane_mut().ask_cwd(CwdFor::Split(placement));
@@ -165,7 +165,7 @@ impl View {
             CwdFor::NewWindow => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd }),
             CwdFor::Split(placement) => {
                 let cwd = cwd.or_else(|| self.cwd());
-                let _ = self.open_pane(id, placement, Opening::New(cwd), true);
+                let _ = self.open_pane(id, placement, Shows::New(cwd), true);
             }
         }
     }
@@ -173,9 +173,9 @@ impl View {
     /// A new pane from pane `from`, with its own connection, showing `opening`; it takes the
     /// keys when `focus`, and else a pane zoomed shows the others again. Not opened when there
     /// is no room or no connection: why, said on the window's line.
-    pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, opening: Opening, focus: bool) -> Result<PaneId, String> {
+    pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, shows: Shows, focus: bool) -> Result<PaneId, String> {
         let id = PaneId(self.panes.next);
-        let small = if matches!(opening, Opening::Attach(_)) { lang::t().no_room_kept } else { lang::t().no_room };
+        let small = if matches!(shows, Shows::Attach(_)) { lang::t().no_room_kept } else { lang::t().no_room };
         let tree = match self.layout_with(from, id, placement) {
             Ok(tree) => tree,
             Err(refusal) => return Err(self.refuse(refusal, small).unwrap_or(lang::t().beside_gone).to_owned()),
@@ -195,9 +195,9 @@ impl View {
         let size = self.grid_of(id);
         let overlaid = self.page.is_some();
         let pane = self.panes.all.get_mut(&id).expect("inserted above");
-        let request = match opening {
-            Opening::New(cwd) => Request::New { name: None, size, cwd },
-            Opening::Attach(name) => {
+        let request = match shows {
+            Shows::New(cwd) => Request::New { name: None, size, cwd },
+            Shows::Attach(name) => {
                 pane.name.clone_from(&name);
                 Request::Attach { name, size }
             }
@@ -222,7 +222,7 @@ impl View {
         match self.pane_showing(&name) {
             Some(id) => self.focus_pane(id),
             None if self.refused_narrow() => {}
-            None => drop(self.open_pane(self.panes.focus, Placement::Mode, Opening::Attach(name), true)),
+            None => drop(self.open_pane(self.panes.focus, Placement::Mode, Shows::Attach(name), true)),
         }
     }
 
@@ -245,7 +245,7 @@ impl View {
                 Ok(())
             }
             None if self.refused_narrow() => Err(lang::t().narrow.to_owned()),
-            None => self.open_pane(from, Placement::Mode, Opening::Attach(name), focus).map(drop),
+            None => self.open_pane(from, Placement::Mode, Shows::Attach(name), focus).map(drop),
         };
         if let Some(pane) = self.panes.all.get_mut(&from) {
             pane.send(Request::Shown { ticket, result });
@@ -471,97 +471,6 @@ impl View {
             self.ending.push(s.id);
         }
         self.conns.window.send(&Request::Kill { name });
-    }
-
-    /// A batch of layouts taken back from the daemon (`Start::Recent`): each without the panes of
-    /// sessions gone, shown in another window or in a layout before it. The first with panes
-    /// left is this window's, and each after it opens a window of its own. With none left the
-    /// next batch is taken, and with none kept the session used last is shown.
-    pub(super) fn took(&mut self, batch: Vec<proto::Layout>) {
-        if !self.taking {
-            return;
-        }
-        if batch.is_empty() {
-            self.taking = false;
-            return self.go_recent(None);
-        }
-        let mut claimed: Vec<String> = Vec::new();
-        let mut left = Vec::new();
-        for mut layout in batch {
-            let free = |name: &str| !claimed.iter().any(|n| n == name) && self.sidebar.list.sessions.iter().any(|s| s.name == name && s.attached == 0);
-            if layout.retain(free) {
-                claimed.extend(layout.names().into_iter().map(str::to_owned));
-                left.push(layout);
-            }
-        }
-        if left.is_empty() {
-            self.conns.window.send(&Request::TakeLayouts);
-            return;
-        }
-        self.taking = false;
-        let mut left = left.into_iter();
-        let first = left.next().expect("one left");
-        for other in left {
-            self.shared.out.push(Effect::NewWindow { args: panes::write_args(&other), cwd: None });
-        }
-        self.restore(first);
-    }
-
-    /// The panes `saved` had, of the sessions still there: the first in the window's first
-    /// pane, the others each with a connection of its own. With none left, the session to show
-    /// is chosen as `pick` chooses it.
-    pub(super) fn restore(&mut self, saved: proto::Layout) {
-        let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
-        let (first, mut next) = (self.panes.focus, self.panes.next);
-        let mut kept: Vec<(PaneId, String)> = Vec::new();
-        let restored = panes::Layout::from_proto(&saved, |name| {
-            there.iter().any(|n| n == name).then(|| {
-                let id = if kept.is_empty() {
-                    first
-                } else {
-                    next += 1;
-                    PaneId(next - 1)
-                };
-                kept.push((id, name.to_owned()));
-                id
-            })
-        });
-        let Some(restored) = restored else { return self.go_recent(None) };
-        self.panes.next = next;
-        *self.tree_mut() = restored.layout;
-        let env = self.env_told.then(|| self.session_env());
-        for (id, _) in &kept[1..] {
-            match self.conns.open_pane(env.clone(), &mut self.shared.out) {
-                Ok(conn) => drop(self.panes.all.insert(*id, Pane::new(conn, !self.shared.config.wrap))),
-                Err(err) => {
-                    self.failed(err.to_string());
-                    self.tree_mut().close(*id);
-                }
-            }
-        }
-        self.panes.focus = if self.panes.all.contains_key(&restored.focus) { restored.focus } else { first };
-        self.panes.zoomed = restored.zoom && self.panes.focus == restored.focus;
-        self.panes.recent = vec![self.panes.focus];
-        let overlaid = self.page.is_some();
-        for (id, name) in kept {
-            if !self.panes.all.contains_key(&id) {
-                continue;
-            }
-            let size = self.grid_of(id);
-            let (window_focused, focused) = (self.focused, id == self.panes.focus);
-            let pane = self.panes.all.get_mut(&id).expect("held above");
-            pane.name.clone_from(&name);
-            pane.send(Request::Attach { name, size });
-            pane.attached_prefs(&self.shared, overlaid);
-            pane.sent = Some(size);
-            // The first pane may have told the keys before the sessions were known.
-            if window_focused {
-                pane.tell_focus(focused);
-            }
-        }
-        self.sync_list();
-        self.set_title();
-        self.changed();
     }
 
     /// What `subline-terminal` is given to show session `name` in a window of its own.

@@ -33,6 +33,7 @@ mod effect;
 mod geometry;
 mod ime;
 mod input;
+mod opening;
 mod overlays;
 mod pane;
 mod pointer;
@@ -54,6 +55,7 @@ use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
 use geometry::Arrangement;
 use ime::Ime;
+use opening::Opening;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
@@ -173,9 +175,7 @@ pub struct View {
     conns: Conns,
     panes: PaneSet,
     resize: Resizing,
-    start: Option<Start>,
-    /// The panes to show again once the sessions are known (`Start::Restore`).
-    restoring: Option<proto::Layout>,
+    opening: Opening,
     /// What the window's line says for a while: a refusal, or what a change to the panes did.
     told: Option<Told>,
     /// The sessions this window asked the daemon to end, by id: their going from the list is
@@ -213,10 +213,6 @@ pub struct View {
     /// The page over the window (the sessions, the settings, the help), rather than the panes.
     page: Option<picker::Picker>,
     sidebar: Sidebar,
-    /// The window waits for the sessions to choose the one it starts on.
-    starting: bool,
-    /// The window waits for the layouts kept to take one back (`Start::Recent`).
-    taking: bool,
     /// This program's file, and its size and time when it started.
     exe: (std::path::PathBuf, String),
     /// The window was told to close (`Effect::Close`).
@@ -267,8 +263,7 @@ impl View {
             conns,
             panes: PaneSet::new(focus, pane, mode),
             resize: Resizing::default(),
-            start: Some(start),
-            restoring: None,
+            opening: Opening::Unsent(start),
             told: None,
             ending: Vec::new(),
             went: Vec::new(),
@@ -287,8 +282,6 @@ impl View {
             palette: None,
             page: None,
             sidebar: Sidebar { list, expanded, drawer: false, focused: false, browse: None },
-            starting: false,
-            taking: false,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
             shown: Shown::default(),
@@ -491,42 +484,13 @@ impl View {
         self.env.clone().map_or_else(proto::environment, proto::with_shell)
     }
 
+    /// Each pane's session told the size its pane has now, unless a page covers the panes; at
+    /// the first size, the window opens on what it was started with instead.
     pub(crate) fn fit(&mut self) {
-        let overlaid = self.page.is_some();
-        if let Some(start) = self.start.take() {
-            let size = self.grid_of(self.panes.focus);
-            self.conns.window.send(&Request::Subscribe);
-            let cwd = self.cwd();
-            let request = match start {
-                Start::Chosen => unreachable!("chosen when the window opens"),
-                // The session to start on is chosen once the sessions are known: the list
-                // comes as the window subscribes.
-                Start::Pick => {
-                    self.starting = true;
-                    None
-                }
-                // Answered after the sessions, which the layouts are shown with.
-                Start::Recent => {
-                    self.taking = true;
-                    self.conns.window.send(&Request::TakeLayouts);
-                    None
-                }
-                Start::New(name) => Some(Request::New { name, size, cwd }),
-                Start::Attach(name) => Some(Request::Attach { name, size }),
-                Start::Run { name, command } => Some(Request::Run { name, size, cwd, command }),
-                // The panes whose sessions are still there, once the sessions are known.
-                Start::Restore(saved) => {
-                    self.restoring = Some(saved);
-                    None
-                }
-            };
-            let (pane, shared) = self.parts();
-            if let Some(request) = request {
-                pane.send(request);
-            }
-            pane.attached_prefs(shared, overlaid);
-            pane.sent = Some(size);
-        } else if !overlaid {
+        if self.begin() {
+            return;
+        }
+        if self.page.is_none() {
             for (id, tile) in self.arranged().tiles {
                 let size = self.grid_in(&tile);
                 let Some(pane) = self.panes.all.get_mut(&id).filter(|p| p.sent != Some(size)) else { continue };

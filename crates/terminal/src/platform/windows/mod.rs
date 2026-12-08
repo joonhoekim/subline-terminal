@@ -804,7 +804,7 @@ fn create_window() -> Result<(HWND, u32), Box<dyn std::error::Error>> {
 }
 
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
-    let (config, start) = config::Config::for_window(start);
+    let config = config::Config::for_window();
     // Safety: before any window; a manifest that set it already makes this fail, harmlessly.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let (hwnd, dpi) = create_window()?;

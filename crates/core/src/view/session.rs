@@ -47,11 +47,7 @@ impl View {
                 if let Some(picker) = &mut self.page {
                     picker.set_sessions(sessions);
                 }
-                if let Some(saved) = self.restoring.take() {
-                    self.restore(saved);
-                } else if std::mem::take(&mut self.starting) {
-                    self.go_recent(None);
-                }
+                self.sessions_known();
                 self.changed();
             }
             Notice::Layouts(batch) => self.took(batch),
@@ -363,11 +359,7 @@ impl View {
             self.told = None;
             self.changed();
         }
-        self.conns.window.send(&Request::Subscribe);
-        // Its answer went with the daemon.
-        if self.taking {
-            self.conns.window.send(&Request::TakeLayouts);
-        }
+        self.ask_again();
         let overlaid = self.page.is_some();
         for (id, conn) in ids.into_iter().zip(conns) {
             let size = self.grid_of(id);

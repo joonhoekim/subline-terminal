@@ -37,15 +37,6 @@ pub enum Start {
 }
 
 impl Start {
-    /// What `Chosen` is with the settings' `start`.
-    pub(crate) fn with_setting(self, start: StartOn) -> Self {
-        match (self, start) {
-            (Self::Chosen, StartOn::Recent) => Self::Recent,
-            (Self::Chosen, StartOn::New) => Self::New(None),
-            (said, _) => said,
-        }
-    }
-
     /// What a window is opened on, for the commands that open one.
     pub fn from_words(words: &[&str]) -> Option<Self> {
         Some(match words {
