@@ -25,13 +25,13 @@ use crate::{
     tui,
 };
 
+mod conn;
 mod context;
 mod drag;
 mod draw;
 mod effect;
 mod geometry;
 mod input;
-mod link;
 mod overlays;
 mod pane;
 mod pointer;
@@ -47,11 +47,11 @@ mod tests;
 mod topbar;
 mod touch;
 
+use conn::{Conn, Conns};
+pub use conn::{ConnId, ConnKind, Connector, Daemon};
 use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, Pointer, PointerShape, Primary, Selection};
 use geometry::Arrangement;
-pub use link::{Connector, Daemon, LinkId, LinkKind};
-use link::{Link, Links};
 use pane::{CwdFor, History, OutputTo, Pane, PaneId, Place};
 use split::{Placement, Told};
 use topbar::TopButton;
@@ -226,9 +226,9 @@ impl Shared {
 
 pub struct View {
     shared: Shared,
-    links: Links,
+    conns: Conns,
     /// The window's own connection: the list, and what is done to sessions not shown.
-    window: Link,
+    window: Conn,
     /// The sessions shown, how they share the terminal area, and the one that has the keys.
     panes: HashMap<PaneId, Pane>,
     tree: panes::Layout<PaneId>,
@@ -364,16 +364,16 @@ impl View {
             selected: None,
             config,
         };
-        let mut links = Links::new(connector);
-        let window = links.open(LinkKind::Window, None, &mut shared.out)?;
-        let link = links.open(LinkKind::Pane, None, &mut shared.out)?;
+        let mut conns = Conns::new(connector);
+        let window = conns.open(ConnKind::Window, None, &mut shared.out)?;
+        let conn = conns.open(ConnKind::Pane, None, &mut shared.out)?;
         let focus = PaneId(0);
-        let pane = Pane::new(link, !shared.config.wrap);
+        let pane = Pane::new(conn, !shared.config.wrap);
         let mode = shared.config.layout;
         Ok(Self {
             config_stamp: color_themes::stamp(&shared.config.color_theme),
             shared,
-            links,
+            conns,
             window,
             panes: HashMap::from([(focus, pane)]),
             tree: panes::Layout::new(mode, focus),
@@ -643,8 +643,8 @@ impl View {
     }
 
     /// The pane a connection is of.
-    fn pane_of(&self, link: LinkId) -> Option<PaneId> {
-        self.panes.iter().find(|(_, p)| p.link.is(link)).map(|(id, _)| *id)
+    fn pane_of(&self, conn: ConnId) -> Option<PaneId> {
+        self.panes.iter().find(|(_, p)| p.conn.is(conn)).map(|(id, _)| *id)
     }
 
     /// Whether this window shows session `name`.

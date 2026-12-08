@@ -20,11 +20,11 @@ fn a_connection_that_ends_takes_the_window_to_the_daemon_again_and_the_pane_back
     rig.view.focus(true);
     rig.view.set_env(vec![b"HOME=/h".to_vec()]);
     rig.requests();
-    let (window, pane) = (rig.view.window.id(), rig.view.pane().link.id());
-    rig.view.link_ended(pane);
+    let (window, pane) = (rig.view.window.id(), rig.view.pane().conn.id());
+    rig.view.conn_ended(pane);
     assert!(!rig.view.exited());
-    let listened: Vec<LinkId> = rig.view.effects().into_iter().filter_map(|e| if let Effect::Listen(id, _) = e { Some(id) } else { None }).collect();
-    assert_eq!(listened, [rig.view.window.id(), rig.view.pane().link.id()], "both connections anew");
+    let listened: Vec<ConnId> = rig.view.effects().into_iter().filter_map(|e| if let Effect::Listen(id, _) = e { Some(id) } else { None }).collect();
+    assert_eq!(listened, [rig.view.window.id(), rig.view.pane().conn.id()], "both connections anew");
     assert!(!listened.contains(&window) && !listened.contains(&pane), "under new ids");
     assert_eq!(rig.requests_on(2), [Request::Subscribe], "the window's own first");
     let again = rig.requests_on(3);
@@ -33,7 +33,7 @@ fn a_connection_that_ends_takes_the_window_to_the_daemon_again_and_the_pane_back
     assert!(again.contains(&Request::Focus(true)), "{again:?}");
 
     // The other connection's end, and what the old ones said late, are of connections gone.
-    rig.view.link_ended(window);
+    rig.view.conn_ended(window);
     assert_eq!(rig.daemon.borrow().len(), 4, "not connected again");
     rig.view.notice(pane, Notice::Screen(screen(&["old"], Modes::default())));
     rig.view.notice(window, Notice::Sessions(vec![info("old")]));
@@ -68,7 +68,7 @@ fn daemon_gone(more: usize) -> Rig {
     rig.requests();
     rig.view.effects();
     rig.takes.set(Some(rig.daemon.borrow().len() + more));
-    rig.view.link_ended(rig.view.window.id());
+    rig.view.conn_ended(rig.view.window.id());
     rig
 }
 

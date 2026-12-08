@@ -48,7 +48,7 @@ struct Pairs {
 }
 
 impl Connector for Pairs {
-    fn connect(&mut self, _: LinkKind) -> std::io::Result<proto::Stream> {
+    fn connect(&mut self, _: ConnKind) -> std::io::Result<proto::Stream> {
         if self.takes.get().is_some_and(|most| self.daemon.borrow().len() >= most) {
             return Err(std::io::ErrorKind::ConnectionRefused.into());
         }
@@ -133,14 +133,14 @@ impl Rig {
 
     /// A notice on the focused pane's connection.
     fn notice(&mut self, notice: Notice) {
-        let link = self.view.pane().link.id();
-        self.view.notice(link, notice);
+        let conn = self.view.pane().conn.id();
+        self.view.notice(conn, notice);
     }
 
     /// A notice on the window's own connection.
     fn window(&mut self, notice: Notice) {
-        let link = self.view.window.id();
-        self.view.notice(link, notice);
+        let conn = self.view.window.id();
+        self.view.notice(conn, notice);
     }
 
     /// A frame drawn, for what drawing it tells.
@@ -266,9 +266,9 @@ impl Rig {
         let view = &mut self.view;
         let id = PaneId(view.next_pane);
         view.next_pane += 1;
-        let link = view.links.open(LinkKind::Pane, None, &mut view.shared.out).unwrap();
-        let heard = link.id();
-        view.panes.insert(id, Pane::new(link, false));
+        let conn = view.conns.open(ConnKind::Pane, None, &mut view.shared.out).unwrap();
+        let heard = conn.id();
+        view.panes.insert(id, Pane::new(conn, false));
         let first = panes::Node::Pane(view.focus);
         view.tree = panes::Layout::with_root(
             panes::Mode::MasterStack,

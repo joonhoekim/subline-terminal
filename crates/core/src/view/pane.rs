@@ -6,7 +6,7 @@ use std::{collections::VecDeque, time::Instant};
 
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
-use super::{Shared, link::Link, select, split::Placement};
+use super::{Shared, conn::Conn, select, split::Placement};
 use crate::{find, links, panes::Rect, picture, scroll, selection};
 
 /// A pane's number in its window.
@@ -59,7 +59,7 @@ pub(super) struct History {
 }
 
 pub(super) struct Pane {
-    pub(super) link: Link,
+    pub(super) conn: Conn,
     pub(super) name: String,
     /// The session this pane showed before the one it shows.
     pub(super) last: Option<String>,
@@ -134,9 +134,9 @@ pub(super) struct Pane {
 }
 
 impl Pane {
-    pub(super) fn new(link: Link, unwrap: bool) -> Self {
+    pub(super) fn new(conn: Conn, unwrap: bool) -> Self {
         Self {
-            link,
+            conn,
             name: String::new(),
             last: None,
             title: String::new(),
@@ -180,7 +180,7 @@ impl Pane {
     }
 
     pub(super) fn send(&mut self, request: Request) {
-        self.link.send(&request);
+        self.conn.send(&request);
     }
 
     /// The session's folder asked for, for `what`.
@@ -235,8 +235,8 @@ impl Pane {
     }
 
     /// On a new connection (to the new daemon), the session shown attached again at `size`.
-    pub(super) fn connected(&mut self, link: Link, size: Size, shared: &Shared, overlaid: bool) {
-        self.link = link;
+    pub(super) fn connected(&mut self, conn: Conn, size: Size, shared: &Shared, overlaid: bool) {
+        self.conn = conn;
         // What was asked of the daemon gone is not answered.
         self.cwd_for.clear();
         self.pictures = picture::Pictures::default();

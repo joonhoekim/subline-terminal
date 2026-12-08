@@ -13,12 +13,12 @@ use std::{io, process::Command};
 
 use subline_terminal_proto::{self as proto, Notice};
 
-use crate::view::LinkId;
+use crate::view::ConnId;
 
 /// Reads the daemon's notices on connection `link` on a thread of its own (`Effect::Listen`).
 /// Each goes to `deliver`, then `None` once the connection closed or the daemon went; `deliver`
 /// is called on that thread, and takes them to where the view is (`View::heard`).
-pub fn listen(link: LinkId, mut stream: proto::Stream, deliver: impl Fn(LinkId, Option<Notice>) + Send + 'static) {
+pub fn listen(link: ConnId, mut stream: proto::Stream, deliver: impl Fn(ConnId, Option<Notice>) + Send + 'static) {
     std::thread::spawn(move || {
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut stream) {
             deliver(link, Some(notice));
@@ -57,12 +57,12 @@ mod tests {
     fn the_notices_are_delivered_in_order_and_then_the_end() {
         let (mut daemon, window) = proto::Stream::pair().unwrap();
         let (heard, hears) = mpsc::channel();
-        listen(LinkId::numbered(7), window, move |link, notice| drop(heard.send((link, notice))));
+        listen(ConnId::numbered(7), window, move |link, notice| drop(heard.send((link, notice))));
         proto::write(&mut daemon, &Notice::Title("one".into())).unwrap();
         proto::write(&mut daemon, &Notice::Bell).unwrap();
         drop(daemon);
-        let got: Vec<(LinkId, Option<Notice>)> = hears.iter().collect();
-        assert_eq!(got, [(LinkId::numbered(7), Some(Notice::Title("one".into()))), (LinkId::numbered(7), Some(Notice::Bell)), (LinkId::numbered(7), None)]);
+        let got: Vec<(ConnId, Option<Notice>)> = hears.iter().collect();
+        assert_eq!(got, [(ConnId::numbered(7), Some(Notice::Title("one".into()))), (ConnId::numbered(7), Some(Notice::Bell)), (ConnId::numbered(7), None)]);
     }
 
     #[test]

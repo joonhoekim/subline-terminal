@@ -86,8 +86,8 @@ fn a_press_on_a_header_only_gives_the_keys_and_its_button_closes_the_pane() {
     let (mut rig, [first, second, third], conns) = three_panes();
     let mouse = || Notice::Screen(screen(&["$ "], Modes { mouse: true, sgr_mouse: true, ..Modes::default() }));
     for id in [first, third] {
-        let link = rig.view.panes[&id].link.id();
-        rig.view.notice(link, mouse());
+        let conn = rig.view.panes[&id].conn.id();
+        rig.view.notice(conn, mouse());
     }
     rig.requests();
     let on = on_header(&rig, third, 0.3);
@@ -229,7 +229,7 @@ fn the_wheel_and_a_finger_scroll_the_pane_under_them_and_the_keys_stay() {
     let second = rig.view.focus;
     rig.view.focus_pane(first);
     let full = Notice::Screen(screen(&["$ "], Modes { alt_screen: true, ..Modes::default() }));
-    rig.view.notice(rig.view.panes[&second].link.id(), full);
+    rig.view.notice(rig.view.panes[&second].conn.id(), full);
     rig.requests();
     let over = middle(&rig, tile_of(&rig, second).body);
     rig.pointer(over, Pointer::Motion);
@@ -322,7 +322,7 @@ fn the_window_losing_focus_ends_a_drag_and_a_change_to_the_tree_lets_go_of_a_bor
 fn a_trackpads_two_fingers_scroll_a_pane_from_its_header() {
     let (mut rig, [first, second, _], conns) = three_panes();
     let full = Notice::Screen(screen(&["$ "], Modes { alt_screen: true, ..Modes::default() }));
-    rig.view.notice(rig.view.panes[&second].link.id(), full);
+    rig.view.notice(rig.view.panes[&second].conn.id(), full);
     rig.requests();
     let on = on_header(&rig, second, 0.3);
     rig.view.pan_begin(on);

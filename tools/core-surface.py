@@ -13,7 +13,7 @@ text = "\n".join(p.read_text() for p in binary)
 # Named by no code of the binary, and public for the reason given.
 INTERFACE = {
     "view::Connector": "the parameter of View::new; the windows pass the Daemon that implements it",
-    "view::LinkKind": "the argument of Connector::connect",
+    "view::ConnKind": "the argument of Connector::connect",
     "scene::Pass": "what Frame::passes gives; the renderers read its fields",
     "lang::Words": "what lang::words gives; the menu bar reads its fields",
     "prompt::Theme": "what prompt::theme gives and prompt::render takes",

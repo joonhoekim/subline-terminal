@@ -86,8 +86,8 @@ struct App {
     scale: f64,
     /// The client area, pixels.
     client: (u32, u32),
-    notices: mpsc::Sender<(view::LinkId, Option<Notice>)>,
-    received: mpsc::Receiver<(view::LinkId, Option<Notice>)>,
+    notices: mpsc::Sender<(view::ConnId, Option<Notice>)>,
+    received: mpsc::Receiver<(view::ConnId, Option<Notice>)>,
     probes: mpsc::Receiver<probe::Asked>,
     holds: HashMap<usize, (i32, u64)>,
     next_hold: usize,

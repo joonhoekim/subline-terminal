@@ -18,20 +18,20 @@ impl View {
         }
     }
 
-    /// What was read on connection `link` (`window::listen`): a notice the daemon sent, or
+    /// What was read on connection `conn` (`window::listen`): a notice the daemon sent, or
     /// (none) its end.
-    pub fn heard(&mut self, link: LinkId, notice: Option<Notice>) {
+    pub fn heard(&mut self, conn: ConnId, notice: Option<Notice>) {
         match notice {
-            Some(notice) => self.notice(link, notice),
-            None => self.link_ended(link),
+            Some(notice) => self.notice(conn, notice),
+            None => self.conn_ended(conn),
         }
     }
 
-    /// A notice the daemon sent on connection `link`: dropped when the window no longer holds it.
-    pub(super) fn notice(&mut self, link: LinkId, notice: Notice) {
-        if self.window.is(link) {
+    /// A notice the daemon sent on connection `conn`: dropped when the window no longer holds it.
+    pub(super) fn notice(&mut self, conn: ConnId, notice: Notice) {
+        if self.window.is(conn) {
             self.window_notice(notice);
-        } else if let Some(id) = self.pane_of(link) {
+        } else if let Some(id) = self.pane_of(conn) {
             self.pane_notice(id, notice);
         }
     }
@@ -281,25 +281,25 @@ impl View {
         self.shared.open(&path.to_string_lossy());
     }
 
-    /// Connection `link` ended. When the window still held it, the daemon went, as an upgrade
+    /// Connection `conn` ended. When the window still held it, the daemon went, as an upgrade
     /// does, and every connection with it. When this program was installed anew too, the new one
     /// takes the window's place, or the client on PATH whose daemon now runs; else the window
     /// connects again. A connection the window no longer holds ended as it was closed.
-    pub(super) fn link_ended(&mut self, link: LinkId) {
-        if !self.window.is(link) && self.pane_of(link).is_none() {
+    pub(super) fn conn_ended(&mut self, conn: ConnId) {
+        if !self.window.is(conn) && self.pane_of(conn).is_none() {
             return;
         }
         // The others' ends, still to come, are of connections no longer held.
         self.window.close();
         for pane in self.panes.values_mut() {
-            pane.link.close();
+            pane.conn.close();
         }
         if proto::stamp(&self.exe.0) != self.exe.1 {
             let args = self.reopen_args();
             self.shared.out.push(Effect::Become(self.exe.0.clone(), args));
             return;
         }
-        if let Some(client) = self.links.successor(&self.exe.0) {
+        if let Some(client) = self.conns.successor(&self.exe.0) {
             let args = self.reopen_args();
             self.shared.out.push(Effect::Become(client, args));
             return;
@@ -339,7 +339,7 @@ impl View {
     pub fn reconnect(&mut self) {
         self.window.close();
         for pane in self.panes.values_mut() {
-            pane.link.close();
+            pane.conn.close();
         }
         self.reconnecting = Some(Instant::now() + RECONNECT_FOR);
         self.reconnect_now();
@@ -350,7 +350,7 @@ impl View {
         let Some(deadline) = self.reconnecting else { return };
         let env = self.env_told.then(|| self.session_env());
         let ids: Vec<PaneId> = self.panes.keys().copied().collect();
-        let (window, links) = match self.links.open_all(ids.len(), env.as_ref(), &mut self.shared.out) {
+        let (window, conns) = match self.conns.open_all(ids.len(), env.as_ref(), &mut self.shared.out) {
             Ok(opened) => opened,
             Err(_) if Instant::now() < deadline => return self.tell(lang::t().reconnecting.to_owned(), Tone::Look, RECONNECT_FOR),
             Err(err) => {
@@ -370,10 +370,10 @@ impl View {
             self.window.send(&Request::TakeLayouts);
         }
         let overlaid = self.picker.is_some();
-        for (id, link) in ids.into_iter().zip(links) {
+        for (id, conn) in ids.into_iter().zip(conns) {
             let size = self.grid_of(id);
             let Some(pane) = self.panes.get_mut(&id) else { continue };
-            pane.connected(link, size, &self.shared, overlaid);
+            pane.connected(conn, size, &self.shared, overlaid);
             if id == self.focus && !pane.name.is_empty() {
                 pane.send(Request::Focus(self.focused));
             }

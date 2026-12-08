@@ -14,9 +14,9 @@ use super::Effect;
 /// A connection's number, never taken again in the window: what a connection that went tells
 /// is told apart from what the one in its place does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct LinkId(u64);
+pub struct ConnId(u64);
 
-impl LinkId {
+impl ConnId {
     #[cfg(test)]
     pub(crate) fn numbered(number: u64) -> Self {
         Self(number)
@@ -25,14 +25,14 @@ impl LinkId {
 
 /// Which connection is opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LinkKind {
+pub enum ConnKind {
     Window,
     Pane,
 }
 
 /// What opens the window's connections (`View::new`'s).
 pub trait Connector {
-    fn connect(&mut self, kind: LinkKind) -> io::Result<proto::Stream>;
+    fn connect(&mut self, kind: ConnKind) -> io::Result<proto::Stream>;
 
     /// When the daemon went for another build's: that build's client, to take the window's
     /// place, when it is not `own`.
@@ -44,10 +44,10 @@ pub trait Connector {
 pub struct Daemon;
 
 impl Connector for Daemon {
-    fn connect(&mut self, kind: LinkKind) -> io::Result<proto::Stream> {
+    fn connect(&mut self, kind: ConnKind) -> io::Result<proto::Stream> {
         match kind {
-            LinkKind::Window => proto::connect_or_start(),
-            LinkKind::Pane => proto::connect(),
+            ConnKind::Window => proto::connect_or_start(),
+            ConnKind::Pane => proto::connect(),
         }
     }
 
@@ -57,38 +57,38 @@ impl Connector for Daemon {
 }
 
 /// The connector, and how many connections it has opened.
-pub(super) struct Links {
+pub(super) struct Conns {
     connector: Box<dyn Connector>,
     made: u64,
 }
 
-impl Links {
+impl Conns {
     pub(super) fn new(connector: Box<dyn Connector>) -> Self {
         Self { connector, made: 0 }
     }
 
     /// A connection of `kind`, telling the daemon `env` first when given: the window is asked to
     /// read it.
-    pub(super) fn open(&mut self, kind: LinkKind, env: Option<Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Link> {
+    pub(super) fn open(&mut self, kind: ConnKind, env: Option<Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<Conn> {
         let mut stream = self.connector.connect(kind)?;
         if let Some(env) = env {
             proto::write(&mut stream, &Request::Environment(env))?;
         }
         let reader = stream.try_clone()?;
         self.made += 1;
-        let id = LinkId(self.made);
+        let id = ConnId(self.made);
         out.push(Effect::Listen(id, reader));
-        Ok(Link { id, stream: Some(stream) })
+        Ok(Conn { id, stream: Some(stream) })
     }
 
     /// The window's connection and `panes` more, each telling the daemon `env` first when
     /// given: all of them, or none (and nothing for the window to read) when one could not be
     /// opened.
-    pub(super) fn open_all(&mut self, panes: usize, env: Option<&Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<(Link, Vec<Link>)> {
+    pub(super) fn open_all(&mut self, panes: usize, env: Option<&Vec<Vec<u8>>>, out: &mut Vec<Effect>) -> io::Result<(Conn, Vec<Conn>)> {
         let before = out.len();
-        let mut all = || -> io::Result<(Link, Vec<Link>)> {
-            let window = self.open(LinkKind::Window, None, out)?;
-            let panes = (0..panes).map(|_| self.open(LinkKind::Pane, env.cloned(), out)).collect::<io::Result<_>>()?;
+        let mut all = || -> io::Result<(Conn, Vec<Conn>)> {
+            let window = self.open(ConnKind::Window, None, out)?;
+            let panes = (0..panes).map(|_| self.open(ConnKind::Pane, env.cloned(), out)).collect::<io::Result<_>>()?;
             Ok((window, panes))
         };
         let opened = all();
@@ -104,24 +104,24 @@ impl Links {
 }
 
 /// A connection to the daemon, or one closed: what is sent on it then goes nowhere.
-pub(super) struct Link {
-    id: LinkId,
+pub(super) struct Conn {
+    id: ConnId,
     stream: Option<proto::Stream>,
 }
 
-impl Link {
+impl Conn {
     /// Whether `id` is this connection's while it is open.
-    pub(super) fn is(&self, id: LinkId) -> bool {
+    pub(super) fn is(&self, id: ConnId) -> bool {
         self.id == id && self.stream.is_some()
     }
 
     #[cfg(test)]
-    pub(super) fn id(&self) -> LinkId {
+    pub(super) fn id(&self) -> ConnId {
         self.id
     }
 
     pub(super) fn send(&mut self, request: &Request) {
-        // A daemon gone (an upgrade) is the reader's to tell: `View::link_ended` connects again.
+        // A daemon gone (an upgrade) is the reader's to tell: `View::conn_ended` connects again.
         if let Some(stream) = &mut self.stream {
             let _ = proto::write(stream, request);
         }

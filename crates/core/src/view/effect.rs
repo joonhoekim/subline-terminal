@@ -5,7 +5,7 @@ use std::{path::PathBuf, time::Duration};
 
 use subline_terminal_proto as proto;
 
-use super::LinkId;
+use super::ConnId;
 use crate::{mouse, palette::Rgb};
 
 /// Where pasted text comes from.
@@ -89,7 +89,7 @@ pub enum Effect {
     Become(PathBuf, Vec<String>),
     /// The daemon's notices to come from this connection: read (`window::listen`) and handed to
     /// `View::heard` with its id, its end too.
-    Listen(LinkId, proto::Stream),
+    Listen(ConnId, proto::Stream),
     /// Another font: the glyphs drawn are no longer right.
     ForgetGlyphs,
     /// The buffer's size changed: the size or the scale.

@@ -70,7 +70,7 @@ struct App {
     window: Window,
     loop_handle: LoopHandle<'static, App>,
     qh: QueueHandle<App>,
-    notices: channel::Sender<(view::LinkId, Option<Notice>)>,
+    notices: channel::Sender<(view::ConnId, Option<Notice>)>,
     gpu: Option<(Gpu, Renderer)>,
     /// Drawn at a fractional scale through a viewport, when the compositor offers it.
     fractional: Option<scale::Fractional>,
@@ -511,7 +511,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let loop_handle = event_loop.handle();
     WaylandSource::new(conn.clone(), queue).insert(loop_handle.clone()).map_err(|e| e.error)?;
 
-    let (notices, received) = channel::channel::<(view::LinkId, Option<Notice>)>();
+    let (notices, received) = channel::channel::<(view::ConnId, Option<Notice>)>();
     loop_handle
         .insert_source(received, |event, _, app: &mut App| {
             if let channel::Event::Msg((link, notice)) = event {

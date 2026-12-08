@@ -151,8 +151,8 @@ impl View {
             Err(refusal) => return Err(self.refuse(refusal, small).unwrap_or(lang::t().beside_gone).to_owned()),
         };
         let env = self.env_told.then(|| self.session_env());
-        let link = match self.links.open(LinkKind::Pane, env, &mut self.shared.out) {
-            Ok(link) => link,
+        let conn = match self.conns.open(ConnKind::Pane, env, &mut self.shared.out) {
+            Ok(conn) => conn,
             Err(err) => {
                 let words = (lang::t().pane_failed)(&err.to_string());
                 self.tell(words.clone(), Tone::Alarm, TOLD_FOR);
@@ -161,7 +161,7 @@ impl View {
         };
         self.next_pane += 1;
         *self.tree_mut() = tree;
-        self.panes.insert(id, Pane::new(link, !self.shared.config.wrap));
+        self.panes.insert(id, Pane::new(conn, !self.shared.config.wrap));
         let size = self.grid_of(id);
         let overlaid = self.picker.is_some();
         let pane = self.panes.get_mut(&id).expect("inserted above");
@@ -302,7 +302,7 @@ impl View {
         let order = self.tree.panes();
         let mut pane = self.panes.remove(&id).expect("held above");
         pane.send(Request::Detach);
-        pane.link.close();
+        pane.conn.close();
         self.tree_mut().close(id);
         self.recent.retain(|p| *p != id);
         if id == self.focus {
@@ -517,8 +517,8 @@ impl View {
         *self.tree_mut() = restored.layout;
         let env = self.env_told.then(|| self.session_env());
         for (id, _) in &kept[1..] {
-            match self.links.open(LinkKind::Pane, env.clone(), &mut self.shared.out) {
-                Ok(link) => drop(self.panes.insert(*id, Pane::new(link, !self.shared.config.wrap))),
+            match self.conns.open(ConnKind::Pane, env.clone(), &mut self.shared.out) {
+                Ok(conn) => drop(self.panes.insert(*id, Pane::new(conn, !self.shared.config.wrap))),
                 Err(err) => {
                     self.failed(err.to_string());
                     self.tree_mut().close(*id);

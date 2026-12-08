@@ -171,8 +171,8 @@ fn a_press_on_another_pane_gives_it_the_keys_and_its_program_hears_nothing() {
     let other = rig.beside("t", &["$ "]);
     let mouse = || Notice::Screen(screen(&["$ "], Modes { mouse: true, sgr_mouse: true, ..Modes::default() }));
     rig.notice(mouse());
-    let link = rig.view.panes[&other].link.id();
-    rig.view.notice(link, mouse());
+    let conn = rig.view.panes[&other].conn.id();
+    rig.view.notice(conn, mouse());
     rig.requests();
     let tile = *rig.view.arrangement().tile(other);
     let at = middle(&rig, tile.body);
@@ -254,8 +254,8 @@ fn a_session_opened_beside_gets_a_pane_of_its_own() {
 
 /// Session `name` asked for beside pane `from`'s session, on that pane's connection.
 fn asked_beside(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64) {
-    let link = rig.view.panes[&from].link.id();
-    rig.view.notice(link, Notice::ShowBeside { name: name.into(), focus, ticket });
+    let conn = rig.view.panes[&from].conn.id();
+    rig.view.notice(conn, Notice::ShowBeside { name: name.into(), focus, ticket });
 }
 
 #[test]
@@ -348,15 +348,15 @@ fn a_notification_from_a_pane_without_the_keys_marks_it_while_the_window_is_look
     let first = rig.view.focus;
     let other = rig.beside("t", &["$ "]);
     rig.view.focus(true);
-    let link = rig.view.panes[&other].link.id();
-    rig.view.notice(link, Notice::Bell);
+    let conn = rig.view.panes[&other].conn.id();
+    rig.view.notice(conn, Notice::Bell);
     assert!(rig.view.panes[&other].alerted);
     assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Notify { .. })), "no banner");
     assert_eq!(rig.view.list.alerted, ["t"]);
     rig.view.focus_pane(other);
     assert!(!rig.view.panes[&other].alerted, "seen");
     rig.view.focus(false);
-    let link = rig.view.panes[&first].link.id();
-    rig.view.notice(link, Notice::Bell);
+    let conn = rig.view.panes[&first].conn.id();
+    rig.view.notice(conn, Notice::Bell);
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Notify { .. })), "a banner while the window is not looked at");
 }
