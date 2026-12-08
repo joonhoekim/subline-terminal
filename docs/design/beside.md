@@ -1,0 +1,110 @@
+# A program starting a session beside it
+
+[← Design](../design.md) · [한국어](beside.ko.md)
+
+A program in a session can have another session shown as a [pane](panes.md) in the window that shows the session it runs in. An agent uses it to start a worker beside itself and give it work. By default the focus does not move, so that what was being typed on the side that starts it is not interrupted.
+
+The request that changes only the program in the same session (`Respawn`) is described here too. `respawn-pane` of [tmux compatibility](tmux.md) uses it.
+
+## Commands
+
+- `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]` opens a new session. Then it shows that session as a pane in the window that shows the session the calling program runs in (`SUBLINE_TERMINAL_ID`, "the calling session" below).
+- `attach --beside [--focus] NAME` shows an existing session in the same way. When there is no daemon, it does not start one and ends with an error.
+- The session of `run --beside` starts in the folder the command was run in, and its name is decided as `run`'s is ([Sessions and the daemon](sessions.md)).
+- Both print the session's name and end after they get the answer whether the window opened the pane (they wait up to 5 seconds).
+- When there is no answer or the daemon is hot restarted meanwhile, they write the reason to stderr, print the name and end with 0.
+- `--beside` is not used with `-d`, and `--focus` is used with `--beside` only.
+
+## Which window
+
+- It is the pane of a window that sets the calling session's PTY size (the daemon's `owner`).
+- When there is no such pane (the owner is an `attach --here`, or there is none), it is, of the windows' panes that show the calling session, the one that most recently gave input or took the focus.
+- When the daemon tells that pane's connection, the window adds a pane where a new pane goes. In BSP it splits that pane. Where a new pane goes is in [Panes inside a window](panes.md).
+
+## Focus
+
+- Without `--focus` the focus does not move. This is so that what was being typed on the calling side is not interrupted when an agent starts a worker.
+- A user who types the command gives `--focus`.
+- When one pane alone was being shown, that is undone and the pane is shown.
+
+## When it cannot be shown
+
+When it cannot be shown, the session stays detached, and the command writes the reason to stderr and ends with 0.
+
+- No window shows the calling session: the session is detached, the command was run outside a session, or only an `attach --here` shows the calling session. It is the same when the calling session is not in the list.
+- The window has no room: the window's context line shows it too.
+- The window could not open the new pane's connection: the window's context line shows it too.
+- When the session is already shown in that window, no pane is added and the answer is that it was shown (with `--focus` the focus moves to that pane).
+- When the session of `attach --beside` is not there (also when the daemon refuses because there is no session of that name), it ends with 1.
+
+## Remembering the calling session
+
+- For each session started beside, the daemon remembers the calling session (`SessionInfo.beside`, which `ls --json` gives too).
+- It is kept when the session could not be shown too: that session is still the calling side's, and it can be opened in the sidebar. When the command was run outside a session or the calling session is not in the list, there is nothing to remember.
+- A request to show a session beside itself (the session to show beside is the calling session itself) is not remembered.
+- `list-panes` of [tmux compatibility](tmux.md) uses it.
+- It is cleared when the calling session is removed from the list.
+
+## Starting a worker and waiting for it
+
+- The flow of starting a worker and waiting for it is done with the existing commands: `run --beside --name w1 -- claude`, `send`, `wait w1 --for idle,waiting,done --next`.
+- Have the worker write its result to a file (`capture` reads only as far as the scrollback).
+- An example is in the [Guide](../guide.md). `wait` and the status are in [Session status](status.md).
+
+## Structure
+
+### The CLI's connection
+
+- The CLI's connection does not attach to a session.
+- `run --beside` makes the session with `Request::New` (the program is given in `command`) and then `Detach`es at once. If it stayed attached, that connection would become the owner and change the size to 80 × 24.
+- The connection of `run --beside` tells its environment and the settings' shell when it opens ([Sessions and the daemon](sessions.md)). The calling program starts it, so it runs in that program's environment and folder.
+- `attach --beside` does not use `Attach`.
+- Then it names the session to show beside by its name and sends `Request::Session(Target::Name(name), Act::ShowBeside { of, focus })` (`of` is the calling session's id).
+- When there is no `SUBLINE_TERMINAL_ID` (outside a session), the CLI does not send `Act::ShowBeside`, and the session counts as not shown for that reason. Whether the session is there is then seen from the list (`Request::List`).
+
+### The daemon choosing the client that gets it
+
+- The daemon does not use `tell_owner`. That one tells every attached client when there is no owner.
+- One client gets it: the owner that is a window's pane (not an `attach --here`) and shows `of`.
+- When the owner is not that, it is the most recent of such clients to give input or take the focus. To choose it, `Client` has the time it last gave input or took the focus (`used_ms`).
+- When there is nothing to choose or the session `of` is not there, the daemon answers the CLI that it could not be shown (the `result` of `Notice::Shown` is the reason).
+- When the session to show beside is not there, it refuses with `Notice::Error`.
+
+### The notice and the answer
+
+- The daemon sets the `beside` of the session to show beside to `of`, and sends `Notice::ShowBeside { name, focus, ticket }` to the client that gets it (`name` is that session's name).
+- The daemon remembers the `ticket` and the CLI's connection until the answer comes.
+- The window opens a new pane from the pane that got the notice, `Attach`es, and then sends `Request::Shown { ticket, result }` on the connection that got the notice (the reason, when it could not open it).
+- The daemon passes that to the CLI (`Notice::Shown { id, result }`, where `id` is the id of the session to show beside).
+
+### When no answer comes
+
+- When the connection that got the notice is dropped before it answers, the daemon answers with a refusal at once.
+- When the CLI was dropped first or the `ticket` is unknown (one from before a hot restart), the answer is dropped.
+- A `ticket` sent by a connection that did not get the notice is dropped too.
+- The number of the `ticket` is carried in the state handed over and goes on after a hot restart, so a `ticket` from before a hot restart does not collide with one after it.
+- The CLI counts the 5 seconds. The daemon has nothing that wakes by time.
+
+## Changing the program
+
+The request is `Request::Session(Target, Act::Respawn { command, cwd })`. [tmux compatibility](tmux.md) names the session by its number (`Target::Id`): it is the same session when its name has changed meanwhile. The daemon starts `command` in the same session (the id, the name, `beside`, the screen's size) and ends that session's old program (its ending is not told). The screen is cleared.
+
+- When `command` is empty, it is the shell.
+- The folder is `cwd`, and without it the session's folder, and the environment is what the requesting connection told (the daemon's when there is none).
+- An ended session can be changed too.
+- Success is not answered, and only failure is answered with `Notice::Error`: the session named is not there, or `command` could not be started.
+- When `command` cannot be started, the old program runs on as it was.
+- When the PTY of the program started cannot be read, the session becomes an ended session, and the clients that show it are told that it ended.
+
+The new program gets a new terminal.
+
+- The scrollback, the title, the status, the told last lines, progress, the pictures and the modes the program turned on are gone.
+- The clients that show the session are sent `Attached` and an empty `Title` again. A window clears the ended mark and gets the whole screen. A window that was scrolled up shows the bottom again too.
+- What is the session's stays: the `owner`, the colours the window told, the times, the folder the shell told.
+- An `attach --here` gets the new screen from the start.
+
+What the old program left is not taken as the new program's.
+
+- Each program has a number that goes with its events (`Source`), and a new number is given at the change. The events left by the old program's terminal and its reading thread come with the old number and are dropped.
+- The new program also gets a new terminal, new pictures and a new place that sends to `attach --here` (the clients move over). So what the old reading thread finishes reading goes nowhere.
+- The old reading thread is waited for and closed on another thread, as with `kill` (closing a PTY can block).

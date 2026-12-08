@@ -1,0 +1,212 @@
+# Testing
+
+[← Design](design.md) · [한국어](testing.ko.md)
+
+This document says what to check each change with, and how to use the tools. The tests and the tools all use a daemon on a socket of their own. They do not touch the daemon and the sessions that are in use.
+
+## Layers
+
+| Layer | With what | Where | What it checks |
+| --- | --- | --- | --- |
+| Unit | `cargo test`, the modules' `#[cfg(test)]`. To run the core's only, `cargo test -p subline-terminal-core` | Linux, macOS, Windows | Computation that needs no window and no daemon: a key's bytes, the layout's tree, reading the settings, finding links, reading tmux commands |
+| Daemon | `cargo test -p subline-terminald --test sessions` (`crates/daemon/tests/sessions/`, one file for each topic) | Linux, macOS, Windows | Starts a real daemon on the test's socket, makes sessions, looks at them, detaches and attaches again. Hot restart is checked here too (`hot_restart::`, Linux and macOS) |
+| CLI | `cargo test -p subline-terminal --test cli` (`crates/terminal/tests/cli.rs`) | Linux, macOS, Windows | Makes, reads and ends sessions from the command line, with no window. tmux compatibility is checked here too |
+| core | `cargo test -p subline-terminal-core` (`crates/core/src/view/tests/`, one file for each topic) | Linux, macOS, Windows | Puts input into a `View` with no window, and looks at what the window is given to do (`Effect`) and at the requests sent to the daemon. A pair of sockets is in the daemon's place |
+| Window | `cargo test -p subline-terminal --test window` (`crates/terminal/tests/window/`, one file for each topic) | Linux, where [subline](https://github.com/joonhoekim/subline) is | Opens a real window in a headless subline and operates it with real input ([Window tests](#window-tests)) |
+| probe window | A window given `$SUBLINE_TERMINAL_PROBE` | macOS, Windows | Opens the window behind the others, reads its state and takes a picture ([probe](#probe)) |
+
+`cargo test` runs the unit, daemon, CLI, core and window tests, all of them. The window tests are skipped when subline is not there.
+
+To run one topic only, give the module name in front of the tests' names. For example: `cargo test -p subline-terminald --test sessions hot_restart::`, `cargo test -p subline-terminal --test window panes::`.
+
+The environment the tests expect:
+
+- Rust is `rust-version` in `Cargo.toml`.
+- On Linux the tests that draw text (the core's font and frame tests) use the installed fonts. There must be one monospace font and, for the tests of drawing a character that font lacks with another font, one font that has Hangul, Han characters and kana (on Debian and Ubuntu, `fonts-dejavu-core` and `fonts-noto-cjk`).
+- The sessions the tests start run `/bin/sh` (cmd on Windows). It may be dash.
+- The tests that need bash (shell integration, the built-in prompt and the like) use the first `bash` on PATH. When there is none they print `tests that run bash SKIPPED: …` to stderr once, and those tests pass without doing anything.
+- The tests of a command's start and of the time it took run only when that bash is 5 or later ([Shell integration](design/shell-integration.md#which-shells-have-it)). With an older one (macOS's `/bin/bash` 3.2) they print `tests of a command's start and time SKIPPED: …` once and pass.
+
+On NixOS they are run with `nix develop -c cargo test`. The development environment gives a bash with readline, and libGL. The stdenv's bash has no readline, so the shell integration cannot tell the prompt. The flake's package build does not run the tests.
+
+## What to run for a change
+
+| What was changed | What to run |
+| --- | --- |
+| Anything | `cargo test`, `cargo fmt --check`, [clippy](#clippy) |
+| The `pub` of `crates/core` | `python3 tools/core-surface.py`: it fails when there is a `pub` item that `crates/terminal` does not use |
+| Code the platforms share | All three targets with [`tools/clippy.sh`](#clippy) |
+| The Linux window, behaviour seen in a window | [Window tests](#window-tests) |
+| The macOS and Windows windows | The state and the picture of a [probe](#probe) window |
+| The protocol, the state a hot restart hands over | [Hot restart from an earlier version](#hot-restart-from-an-earlier-version) |
+| Drawing | [Screenshots](#screenshots) |
+| The path large output takes | [Throughput](#throughput) |
+| Keys that AppKit takes first on macOS | [Keys on macOS](#keys-on-macos) |
+| The install scripts | `tools/install-test.sh`, [Checking an installation](#checking-an-installation) |
+| The Windows setup | `tools/windows-setup-test.ps1` |
+| What shows in the README's figures | [The README's figures](#the-readmes-figures) |
+| The documents (adding, moving, links), `site/` | [Website](#website) |
+
+## What the tests keep to
+
+- They ask again at short intervals until the state has the value expected. After 10 seconds they fail. They do not sleep a fixed time.
+- Pixels are not compared. A screenshot is only checked for not being empty.
+- To end a test's process, find it by that process's environment (`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`). Finding it by name and ending it (`pkill -f`) can end the calling shell or the daemon in use as well.
+- A test skipped because its environment is missing prints to stderr why it is skipped (`skipped: no $OLD_BUILD` and the like). A skipped test counts as passed.
+- What the tests share (waiting, temporary folders, installing a new version, a daemon for each test and its client, a stub daemon that passes for a daemon of another protocol) is in `crates/testkit`, once only.
+
+## Window tests
+
+The tests are in `crates/terminal/tests/window/`, one file for each topic, and the harness is `rig.rs` in that folder.
+
+- The window tests need [subline](https://github.com/joonhoekim/subline) to run. The harness looks for subline in `$SUBLINE`, then as `subline` on PATH. When there is none it prints to stderr, once, a paragraph that begins `window tests SKIPPED: …` (why they are skipped, and that they run when `$SUBLINE` is given), and each test passes without doing anything.
+- Each test starts an isolated headless subline (`--gpu`), and starts a daemon and opens a window in it. The home, the settings, the runtime folder and the daemon's socket are all the test's own.
+- Keys, the pointer and touch are put in through subline's IPC. The window's state is read through the `$SUBLINE_TERMINAL_PROBE` socket.
+- They run one at a time. When several GPU compositors run together, times lose their meaning.
+- The test's subline is started with `keyboard.input_method = "external"`. The built-in Hangul input, which is the default, composes the Latin keys.
+- Replaying touch sends the events all at once. So the speed of a scroll is measured by the times of the Wayland events.
+- The harness puts `sessions.sidebar = false` into the test's settings when they have no `sidebar`, and `window.topbar = false` when they have no `window`. Most tests count the cells of a window that shows the session alone.
+- The programs the window opens (`xdg-open`, `notify-send`) are fakes placed on the harness's PATH, which write down what they get.
+- With `RIG_SHOTS=FOLDER`, screenshots of the points a test has named are left in that folder.
+- `RIG_LOG=subline=debug` keeps subline's log.
+- The shell's `SUBLINE_SOCKET` points at the subline session in use. Tests and tools always override it when they call `subline msg`.
+
+## probe
+
+When a window is opened with a socket path in `$SUBLINE_TERMINAL_PROBE`, the window listens on that socket. It answers each connection with one line and closes it. When the one line `state` is written to a connection, it answers at once with the window's state as one line of JSON. A connection that nothing is written to gets the state after a wait of 0.1 seconds. The state holds each pane's session, rectangle, rows and columns and scroll, the focus, the layout's tree and the sidebar's state.
+
+On macOS and Windows:
+
+- A window given a probe opens behind the other windows and does not take the keyboard.
+- When `png PATH` is written to a connection first, it draws the frame off screen, writes it to that file and answers `ok`. This needs no screen recording permission. When it cannot draw, it answers with the reason. The Linux window does not draw a PNG ([Screenshots](#screenshots)).
+- The macOS and Windows windows are checked this way in place of window tests. The window's behaviour is covered by the core tests.
+
+Opening a probe window on an isolated daemon:
+
+```sh
+dir=$(mktemp -d)
+export SUBLINE_TERMINAL_SOCKET=$dir/sock XDG_CONFIG_HOME=$dir/config
+SUBLINE_TERMINAL_PROBE=$dir/probe target/debug/subline-terminal new look &
+echo "png $dir/look.png" | nc -U $dir/probe
+```
+
+## Screenshots
+
+`tools/shot.sh OUT.png [TEXT...|TRACE.jsonl...]` takes a screenshot of the window on Linux.
+
+- It starts a daemon and opens a window, of the work tree's debug build, in an isolated headless subline (`--gpu`). It looks for subline in `$SUBLINE`, then on PATH, and when there is none it says so and ends.
+- An argument that is text is sent to the session (`subline-terminal send`). One that is a file is replayed as a subline touch trace. For example: `tools/pinch-out.jsonl`.
+- `SIZE=1200x800` is the window's size, `CONFIG` a settings file to start with, `THEMES` a folder of prompt themes (`NAME.toml`).
+- The `subline-terminal` inside the session is the one on PATH. To use the work tree's, write the path of `target/debug/subline-terminal` in the text.
+- On NixOS use `tools/dev-shot.sh`. It builds in the flake's default devShell (`nix develop`), finds libGL and then calls `shot.sh`.
+
+## Running the work tree
+
+- `tools/dev.sh [ARGUMENTS...]` (NixOS): builds debug in the flake's default devShell (`nix develop`), and opens a window attached to the daemon on a socket of its own, `$XDG_RUNTIME_DIR/subline-terminal-dev.sock`. The sessions in use stay on the installed daemon.
+- Elsewhere, give another `SUBLINE_TERMINAL_SOCKET` and start `target/debug/subline-terminal`.
+- `tools/try.sh`: situations to run inside the terminal and try by hand (long output, fast output, colours and attributes, wide characters and emoji, long lines, moving the cursor, full-screen programs and the like). `tools/try.sh N` runs one, and `tools/try.sh all` runs the quick ones in a row. It can be run in another terminal to compare.
+
+## Throughput
+
+`tools/bench.sh [MB]` measures how fast large output goes through.
+
+- It starts a daemon of the release build on a socket of its own, sends plain lines and coloured lines through a session and prints the MB/s.
+- It measures with no window, and on macOS and Windows also with a probe window attached.
+- The delay from a key to the screen is not measured ([Roadmap](roadmap.md)).
+
+## The README's figures
+
+`tools/figures.sh [NAME...]` takes the README's figures (`sessions`, `panes` and `commands` in `docs/figures/`) again in a macOS window.
+
+- First `cargo build --release`. The script uses the programs in `target/release` (`BIN` changes it). The figures are written to `OUT` (default `docs/figures`).
+- It makes the sessions on an isolated home, settings and daemon socket, opens a [probe](#probe) window and takes the picture with `png PATH`. A figure is the window's content alone.
+- bash 5 or later, git, vim and nc must be on PATH.
+- The font is the one the terminal finds on that machine. A tiling window manager changes the window's size to its own. When the window manager has a rule that sets a window apart by its title, give that title in `TITLE`.
+
+## Website
+
+`site/` renders the repository's Markdown as a static site. The site's structure and its development server are in [`site/README.md`](../site/README.md).
+
+```sh
+cd site
+pnpm install
+PAGES_BASE_PATH=/subline-terminal pnpm run build
+PAGES_BASE_PATH=/subline-terminal pnpm run check
+```
+
+- `check` checks that every document has a page, that what the links, anchors and figures point at is there, and that each document is there in both Korean and English with the same number of headings.
+- For each language the site reads the groups and the order of the design documents from the map in that language's [Design](design.md#design-documents). A new design document goes into both maps.
+- The text of the first page (`site/app/(en)/page.tsx`) follows the README and the principles of [Design](design.md). Change it together with those two.
+- `.github/workflows/pages.yml` runs the same on pull requests and on `main`, and publishes `main`'s to GitHub Pages.
+
+## clippy
+
+- Before committing, run `cargo fmt --check` and clippy. Warnings are at 0. CI treats clippy's warnings as errors (`-D warnings`).
+- `tools/clippy.sh [cargo clippy's arguments...]` checks the three platforms' code from any platform: Linux, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`. Nothing is linked, so the other platforms' code is checked too.
+- When rustup has the toolchain of `rust-version` in `Cargo.toml`, it checks with that. It is the one CI uses. When it does not, it checks with the default toolchain, and prints to stderr that the lints may differ and the command that installs it.
+- First `rustup target add aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc` (with `--toolchain VERSION` for the toolchain of `rust-version`).
+- On a platform that is not Linux, the libraries that the Linux target's build scripts look for with pkg-config are replaced by empty `.pc` files.
+- It uses a target folder of its own, `target/clippy` (`CARGO_TARGET_DIR` changes it).
+- On NixOS the Linux target is run inside the development environment, with rustup's clippy. The flake's development environment has no clippy. rustup's rustc is another compiler than the development environment's, so it uses a target of its own.
+
+  ```sh
+  nix develop -c sh -c 'PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=target/clippy cargo clippy --all-targets'
+  ```
+
+## CI
+
+On every push to `main` and every pull request to `main`, `.github/workflows/ci.yml` runs on Linux, macOS and Windows.
+
+- Rust is `rust-version` in `Cargo.toml`, for clippy and for the tests alike. It does not fail on a lint that came with a newer Rust.
+- clippy: `cargo clippy --locked --all-targets -- -D warnings`. On Linux `cargo fmt --check` is run too.
+- Tests: `cargo test --locked --workspace --no-fail-fast`. The test binaries after one that failed run too, so everything that failed shows in one run.
+- For the tests on Linux the two fonts above are installed. The shells are the runner's `/bin/sh` and bash as they are.
+- The window tests are skipped, because CI has no subline.
+
+## Keys on macOS
+
+`tools/macos-keys.sh` checks what the keys that AppKit takes first (Cmd and Option with the arrow keys, Backspace, Delete) reach the program as.
+
+- It opens a window on an isolated home, settings and daemon socket, puts keys into that process directly (`CGEventPostToPid`) and compares the bytes the session got with those expected.
+- The window is in front for a few seconds and has the keyboard.
+- `swiftc` (Xcode Command Line Tools) must be there.
+- The terminal app that runs this script must have the Device Control and Data Access permission in System Settings → Privacy & Security. When it is run in a session of subline-terminal, give subline-terminal that permission. The permission is tied to the signature. For a build whose signature changed, remove it from the list and add it again.
+
+## Hot restart from an earlier version
+
+When the protocol or the state a hot restart hands over ([the format](design/sessions.md#the-format-of-the-state-handed-over)) is changed, check that the daemon of the build before the change hands its sessions over to the current build. Builds earlier than the published version are not covered.
+
+```sh
+git worktree add ../old <the commit before the change, or the tag of the published version>
+(cd ../old && cargo build --release)
+OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminal --test window older
+OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sessions older
+```
+
+- Only the tests with `older` in their names run. `OLD_BUILD` is the folder that holds the `subline-terminal` and `subline-terminald` of the build before the change. Without it they print `skipped: no $OLD_BUILD` and are skipped.
+- The daemon test checks that the earlier daemon hands its sessions over, and the window test goes as far as the earlier version's window becoming the current version's window. The window test needs subline to run.
+
+## Checking an installation
+
+`tools/install-test.sh` runs, on Linux and macOS, what `tools/install.sh` does with the running daemon ([Install](install.md#the-running-daemon)).
+
+- The home, the folder installed into and the daemon's socket are all in a temporary folder. The user's installation and the daemon in use stay as they are.
+- It checks in turn: no daemon, a daemon that is hot restarted (with one session), a daemon that cannot hand its sessions over (without `--end-sessions`, and with it), a daemon that cannot be hot restarted (its protocol is newer).
+- The daemon that cannot hand its sessions over and the daemon with the newer protocol are the stub daemon of `crates/testkit` (`stub-daemon SOCKET [PROTOCOL]`). It answers every hello with that protocol and does nothing else.
+- The debug build is installed as it is. `tools/install.sh` installs the programs in the folder that `SUBLINE_TERMINAL_BUILT` points at without building.
+
+`tools/install.sh` builds release, installs it, and hot restarts the running daemon with its sessions kept ([Install](install.md)). Before and after installing:
+
+| What to check | How |
+| --- | --- |
+| Before installing, what the installation will do with the running daemon | `target/release/subline-terminal upgrade --check` ([Guide](guide.md#windows-and-sessions)) |
+| That the daemon is the installed build | `subline-terminal upgrade --check` prints a line that begins with `same` |
+| That the sessions are as they were | `subline-terminal ls` |
+| The values the daemon knows (`tail`, `status`, `beside` and the like) | `subline-terminal ls --json` |
+| On macOS, that the app that was open went over to the new version | `takes over` in the terminal's log (`terminal.log` beside the daemon's socket) |
+| That the macOS signature was made with an identity | `codesign -d -r- ~/Applications/subline-terminal.app` prints `certificate leaf` (`cdhash` means ad hoc) |
+
+- A commit that raised the protocol is installed the same way. The hot restart takes over the daemon of the earlier version. The daemon of a build earlier than the first protocol published cannot be taken over, so the installation changes nothing and ends with 3. `tools/install.sh --end-sessions` ends that daemon and its sessions and installs.
+- The work tree's build is used only by the tests and by probe windows. To see a change in the windows in use, install.
+- The stderr of a window opened from Finder, the Dock or the Start menu (a panic's backtrace included) is kept in the terminal's log (`terminal.log` beside the daemon's socket). When it passes 1MB it is moved to `terminal.log.old`.
+- For the Windows setup.exe, `tools/windows-setup-test.ps1` runs the installation, the update over a daemon with a session running, and the removal separately, as a product with a name of its own. The user's installation and PATH stay as they are.

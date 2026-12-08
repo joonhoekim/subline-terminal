@@ -34,7 +34,7 @@
 | Hot restart: the format of the state handed over and the exec, the bytes that draw a terminal again | `hot_restart/`, `daemon/hot_restart.rs`, `dump.rs` |
 | The daemon tests (one file for each topic, what they share in `helpers.rs`) | `tests/sessions/` |
 
-`crates/core`: takes input, changes state, and makes what the window must do as `Effect`s and what is to be drawn as a frame.
+`crates/core`: takes input, changes state, and produces what the window must do as `Effect`s and what is to be drawn as a frame.
 
 | What it does | Where |
 | --- | --- |
@@ -76,7 +76,7 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
 - The build is `cargo build`, the tests are `cargo test`. On NixOS it is `nix develop -c cargo test`. Rust's version is `rust-version` in `Cargo.toml`.
 - For pushes to `main` and for pull requests, CI (`.github/workflows/ci.yml`) runs the format check, clippy and the tests on Linux, macOS and Windows ([Testing](docs/testing.md#ci)).
 - Warnings stay at 0. Code that is not used is removed, not kept with `allow(dead_code)`. There are two exceptions: the window tests' harness (`#![allow(dead_code)]` in `crates/terminal/tests/window/rig.rs`: each test uses a different part of it), and `#[cfg_attr(not(test), allow(dead_code))]` on a single item that only tests call. It is not put on a whole crate or module.
-- The `pub` of `crates/core` is only what the binary uses. `python3 tools/core-surface.py` finds the `pub` items that `crates/terminal` does not use, and fails. What is used only inside the core is `pub(crate)` or narrower.
+- The `pub` of `crates/core` is only what the binary uses. `python3 tools/core-surface.py` fails when it finds a `pub` item that `crates/terminal` does not use. What is used only inside the core is `pub(crate)` or narrower.
 - The core does not depend on a crate of a window system or of the OS. Work that needs one is given to the window as an `Effect`.
 - Tests wait for a state, not for a time. They ask again at short intervals until the value expected is there (failing after 10 seconds) and do not sleep a fixed time. A test skipped because its environment is missing prints that it is skipped.
 - Do not touch the daemon and the sessions that are in use. Tests and tools use a daemon on a socket of their own (`SUBLINE_TERMINAL_SOCKET`).
@@ -104,13 +104,13 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
 
 - Commit at each step, and look at the staged diff before committing.
 - Commit messages are written in English. The subject is `Area: what is now true` (for example `Panes: the pointer over a border shows which way it drags`), and the body gives the background and the reason.
-- Formatting is `cargo fmt` (`rustfmt.toml`). A change that is formatting only is committed apart.
-- Comments are doc comments (`//!`, `///`). They say briefly, in English, what the file or item does and the constraints that cannot be known from reading the code alone. Do not write comments that follow what the code does, how it was before, or words that point at the way a decision was reached or at a conversation. The background and the reason go in the commit message.
+- Formatting is `cargo fmt` (`rustfmt.toml`). A change that is formatting only is committed separately.
+- Comments are doc comments (`//!`, `///`). They say briefly, in English, what the file or item does and the constraints that cannot be known from reading the code alone. Do not write comments that retell what the code does, how it was before, or anything that points at the way a decision was reached or at a conversation. The background and the reason go in the commit message.
 - A doc comment moves with its item and is removed with it.
 - An `unsafe` has one line `// Safety:` that says why it is sound.
 - When the implementation has to differ from the design, do not work round it in the code: propose the change to the design document first.
 - Every feature comes with its tests. Put them in the [layer](docs/testing.md#layers) that fits: unit, daemon, core or window.
-- What can only be known by using it (how it feels under the hand, how it looks) is told briefly when the work is finished. Do not ask about what can be checked automatically.
+- When the work is finished, say briefly what can only be known by using it (how it feels under the hand, how it looks). Do not ask about what can be checked automatically.
 
 ## Writing rules
 

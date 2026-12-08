@@ -1,0 +1,34 @@
+# Roadmap
+
+[← Design](design.md) · [한국어](roadmap.ko.md)
+
+This document collects what is not done yet, and ideas. Choices that are not decided are in [Open questions](open-questions.md), and what was decided against is in [Design](design.md#what-it-does-not-do) and in each topic's document.
+
+## To do
+
+| What | Now |
+| --- | --- |
+| The pointer shape a program sets (OSC 22) | The window changes only to the shape the core tells (`Effect::Pointer`). A shape sent by a program is not taken ([What programs expect and ask](design/programs.md)) |
+| `attach --here` on Windows | It ends with "not here on Windows yet" ([passthrough attach](design/attach-here.md)) |
+| Tests of what the Windows setup does with the running daemon | `tools/windows-setup-test.ps1` checks only the update over a daemon of the same build. It does not check a daemon that cannot hand its sessions over, nor a daemon that could not be replaced by the new one ([Windows](design/windows.md#distribution)) |
+| Two things without a test | The file path button of the settings page opening the editor, and `language` taking effect when the settings file is read again |
+| `attach --here` over ssh | Check that it works and write it in the [Guide](guide.md) |
+| Flags (🇰🇷) in bash's input row | In output a flag is drawn as one glyph ([Drawing](design/drawing.md)), but in the row being typed at the prompt it shows as two characters (KR). How that row's cells are laid out needs looking at |
+| Measuring the delay from a key to the screen | There is no tool that measures it. `tools/bench.sh` measures only the throughput of large output ([Testing](testing.md#throughput)) |
+
+## Later
+
+- subline integration: a list of sessions in the subline shell. It uses the daemon's list request as it is.
+- Pictures: sixel and iTerm2's picture protocol, animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
+- To do when there is a use for them: the events' `seq`, the daemon's incarnation id, checking the socket's peer, "not now" for `next-waiting`.
+
+## Ideas
+
+They are not decided, and are not implemented before they are.
+
+Starting another program (a browser and so on) inside subline-terminal and giving its inside (the DOM and so on) to an agent. The directions looked at:
+
+- The terminal holding a window: the terminal's cells cannot hold a GUI window. Drawing a picture in the cells only shows the screen: there is no input and no DOM.
+- A browser's inside: the Chrome DevTools Protocol gives the DOM and the page, and Playwright and the MCP servers already give it to an agent. What the terminal would add is little more than tying together which session started which browser.
+- Another program's inside: it differs with each program (the accessibility tree AT-SPI, a program's own API). There is no general way.
+- subline doing it: subline, being the compositor, is the nearer place from which to give a window's picture, input and accessibility tree to an agent. subline-terminal is the side that joins a session and its window.

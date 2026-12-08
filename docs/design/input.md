@@ -1,0 +1,193 @@
+# Input
+
+[← Design](../design.md) · [한국어](input.ko.md)
+
+The design of what the mouse, fingers and the trackpad do in the terminal, and of the features that handle input (paste protection, links, hints, selecting text with the keyboard).
+
+The rules of keys are in [Keys](keys.md), how scrolling and pinch zoom look on the screen in [Drawing](drawing.md), and focus and input between panes in [Panes](panes.md).
+
+## Mouse reporting
+
+- A press, a drag, letting go and the wheel are sent to a program that wants the mouse (modes 1000, 1002 and 1003, SGR 1006 and the old format). Movement without a button is sent only to a program that turned 1003 on. Alt and Ctrl are sent along.
+- The position is sent in cells. When the program turned SGR pixels (1016) on, it is sent in pixels.
+- With Shift held, nothing is sent to the program and it is the terminal's selection. So Shift is not in a report.
+- The old format cannot send a position past 223 cells. An event at such a position is not sent.
+- When the program does not want the mouse and is full screen (alt screen), the wheel goes as the up and down arrow keys. When the program neither wants the mouse nor is full screen, the wheel scrolls the scrollback.
+- The wheel goes to the pane under the pointer. One step is three rows.
+
+## Selecting with the mouse
+
+- Dragging with the left button selects by the character. Pressing the same cell again within 400ms selects by the word, and once more by the row.
+- When the button is let go, the selected text becomes the primary selection. A middle click pastes it.
+- When the system has no primary selection, the window remembers the selected text. On macOS the app's windows remember it together, and on Windows each window remembers its own.
+- A right click puts a menu up at that place.
+
+## Fingers
+
+- When the program wants the mouse, a tap is a click and a drag is the wheel. In a full-screen program that does not want the mouse, a drag is the up and down arrow keys.
+- A long press is always the terminal's selection, even when the program wants the mouse. It selects the word at the place pressed, and the menu comes up when the finger is lifted.
+- A long press is 450ms. Moving more than 12px (logical pixels) before that is a drag.
+- Two fingers are pinch zoom. They move the page and scale it together. It is not done over the list of sessions or on a page that covers the window.
+- A finger and a pinch are bound to the pane they started in.
+
+### While zoomed
+
+- One finger moves the screen. Horizontal and vertical each have their own inertia and their own spring at the end.
+- Dragging past the top or bottom end scrolls the scrollback by as much as went over. When the program is full screen or wants the mouse, what went over is not passed on.
+- While lines are unwrapped, it also moves sideways by as much as went past the side end.
+- Tapping twice within 350ms returns to the original size.
+
+## Trackpad
+
+- A two-finger scroll moves the page as one finger on the screen does. On letting go it glides by the terminal's scroll physics.
+- While zoomed, a two-finger scroll moves the page in every direction.
+- Over the list of sessions or a page that covers the window, a two-finger scroll scrolls that.
+- A pinch only zooms in and out. Only the scale changes, centred on the point where the pinch started, and the page does not move even when the fingers move together. Moving is done by the two-finger scroll. One gesture, one action.
+- A two-finger scroll during a pinch is dropped. After the pinch ends it is still dropped until a scroll starts anew.
+- The window passes a two-finger scroll as `pan_begin`, `pan_by` and `pan_end`, and a pinch as `magnify_begin`, `magnify` and `magnify_end`.
+- Two fingers on a touch screen move the page and scale it together.
+- The way to undo the zoom is to pinch it smaller. A two-finger double tap is on macOS only.
+- Linux:
+  - Of the pinch of `zwp_pointer_gestures_v1`, only the scale is used. The number of fingers is not looked at. Gestures of three fingers or more are taken to be the compositor's.
+  - A two-finger scroll is the events whose axis source is finger. It has ended when the axis stop comes or the pointer leaves the window.
+- The rules on macOS are in [macOS](macos.md), and the rules on Windows in [Windows](windows.md).
+
+## The input method's cursor
+
+- The cursor rectangle told to the input method is sent only when the cursor shows and the scrollback is not scrolled up.
+- This is because, when it is sent while the scrollback is scrolled up, the compositor lifts the window to show the cursor above the on-screen keyboard.
+- When there is a context line that takes text (find, the command palette, a session's new name), that line's input place is sent; otherwise, when the list of sessions has the keys, the place of the list's cursor.
+- It is sent only when the rectangle has changed.
+- Text the input method commits comes as text, not as keys. That text is sent to the session even while the paste question is up, while hints are up, or in a pane whose session has ended ([Open questions](../open-questions.md)).
+
+## Paste protection
+
+- When the text to paste has a newline and the program has not turned bracketed paste on, the terminal asks before pasting. This is because without bracketed paste each line is run at once.
+- It asks only when pasting into a session. It does not ask while find, the command history, the command palette, the list of sessions or a page that covers the window takes the text.
+- The [context line](window.md) at the bottom shows `Paste N lines · the first line that is not empty` and the keys (⏎ Paste, Esc cancel).
+- Enter pastes. Every key that is not Enter gives it up. No key goes to the program. Pressing a modifier alone is not an answer.
+- The text goes to the pane where the paste was done.
+- `paste.confirm` sets when it asks.
+
+  | Value | When it asks |
+  | --- | --- |
+  | `unbracketed` (default) | When there are several lines and the program has not turned bracketed paste on |
+  | `multiline` | Whenever there are several lines, even with bracketed paste |
+  | `never` | It does not ask |
+
+- Control characters other than newline and tab (ESC included) are always taken out. This is because an ESC ends bracketed paste early or becomes a key that was not in the text.
+- A newline is sent as CR.
+- The `send` command and a middle click do not ask. A middle click only takes the control characters out. The text of the `send` command does not pass through a window and goes as it is.
+
+## Links
+
+- There are three kinds of link: one the program marked (OSC 8), an address written in the text (a URL), and a [file path](#file-path-links) written in the text. When two overlap on one cell, it is the one that comes first in this order.
+- An address written in the text is one that starts with `https://`, `http://`, `file://`, `ftp://` or `mailto:`. Punctuation at the end is left out of the address. A closing parenthesis belongs to the address only when there is an opening parenthesis inside the address.
+- Ctrl+click opens a link. A finger opens it with [Open link] in the menu that a long press puts up. The right click's menu has [Open link] too.
+- With the mouse over it, a link is underlined. It is looked for again when the pointer goes to another cell, and the underline is removed when the screen changes. It is not drawn while selecting with the mouse.
+- While the program wants the mouse, the underline is drawn only when the pointer moves with Ctrl held.
+- Ctrl+click on a link opens the link even when the program wants the mouse. Ctrl+click where there is no link goes to the program.
+- A URL and a path are read on across wrapped rows (the row's wrap mark is used). Up to 16 rows are joined upward and downward.
+
+### The program that opens it
+
+- The program that opens a link is set by the command line of `open.url`, the program that opens a file by that of `open.file`. When it is empty, the platform's desktop opens it.
+- The command takes the target at the place of `{}`. Without a `{}` it takes it at the end.
+- When that program cannot be run, the window's context line shows the setting's name, the program and the reason.
+- A file is a full path or a `file:` link. The rest are links.
+- `{line}` and `{col}` of `open.file` are the position written after the path. Without a position they are 1. For example: `code --goto {}:{line}:{col}`.
+- A folder is always opened by the desktop (Explorer and so on).
+- Windows' "a link does not run a program" is the rule for when it is empty ([Windows](windows.md#opening-links)). A command the user set is run as it is.
+
+## File path links
+
+Ctrl+click (for a finger, a long press and [Open link]) opens a file path in the text with `open.file`.
+
+- The candidate is the piece, cut at spaces, that contains the cell pressed.
+- A piece without `/`, `\` or `.` is not looked at. Neither is a piece with no letter or digit at all, nor a piece that has `://` in it.
+- It is a link only when it is a file or folder that is really there. So code such as `df.info()` is not a link.
+
+### Trimming
+
+It is done in this order.
+
+1. The pair that encloses it is stripped: `` ` ``, `"`, `'`, `()`, `[]`, `<>`, `{}`. When the cell pressed is inside pairs, the innermost is looked at first, and when no file is found there, the outer one (`app/[id]/page.tsx`).
+2. The position is taken off: `:12`, `:12:5`, `(12,5)`, `#L12`, and the form `File "app.py", line 12`.
+3. The path is resolved: `~/` from the home folder, an absolute path as it is, and the rest looked for in the session's folder and at the top of that folder's git work tree, in that order.
+4. When that file is not there, the characters at the end are taken off one at a time and it is looked at again.
+   - Only characters that are not ASCII and punctuation are taken off: `apps/page.tsx에서는` → `apps/page.tsx`.
+   - ASCII letters and digits are not taken off. `main.r` is not looked for just because `main.rs` is not there.
+
+### Relative paths
+
+- When the session's folder is not known, relative paths are not looked at.
+- When the program in front is `ssh` (or `mosh`, `mosh-client`), relative paths are not looked at. This is because the session's folder is this machine's and the text is another machine's.
+- Whether a path is absolute is judged by the platform's rules. On Windows the form `C:\…` is an absolute path.
+
+## hints
+
+`hints` (default Ctrl+Shift+E, on macOS also Cmd+Shift+E) finds the spots that can be chosen on the screen that shows, puts labels on them and takes the keys.
+
+- The spots: URLs and OSC 8 links, the paths of files that are really there (found as in [File path links](#file-path-links)), git hashes.
+- A git hash is 7–40 hexadecimal characters with no letter or digit before or after. One that is digits only or letters only is not taken for a hash.
+- It works on a screen that is scrolled up too.
+- When there is no spot, nothing happens. They are not put up while another session is looked at in the sidebar either.
+- When the screen changes, the labels are taken away.
+- The [context line](window.md) at the bottom shows the guidance. When they are put up while selecting text with the keyboard or resizing a pane, hints take the keys and the context line shows the guidance of what was there first.
+
+### Labels
+
+- A label is drawn over the cells just before its spot. It does not hide the spot.
+- The spot is underlined, and a box goes round the label and the spot together.
+- When a spot is near the start of its row and there are too few cells before it, every row is pushed right by that much while the labels are up.
+- The letters are `asdfghjkl`. When there are more than nine spots, every label is two letters.
+- When the first letter of a two-letter label is typed, the labels that do not start with that letter go away.
+- When there are more than 81, only the 81 lowest on the screen get labels.
+- The shape is changed with `hints.style`: `box` (default, a box and an underline), `underline` (the underline alone), `label` (the label alone).
+- The colour is changed with `hints.color`. It is one of the colour theme's six named colours (`yellow`, `red`, `green`, `blue`, `magenta`, `cyan`), and the default is `yellow`.
+
+### Keys
+
+- Typing a label opens a URL or a path and copies a hash.
+- Typing it with Shift copies whatever it is.
+- Esc or another key gives it up. That key does not go to the program. Pressing a modifier alone does not count as a key.
+
+## Selecting text with the keyboard
+
+`select-mode` (default Ctrl+Shift+Space) selects text of the screen and the scrollback with keys alone.
+
+- A selection cursor appears at the place of the terminal's cursor. When the screen is scrolled up or the cursor does not show, it appears at the first column of the middle row.
+- It takes the keys. Nothing goes to the program. Of the terminal's keys only `select-mode` (which ends the mode) and the keys of the text size work.
+- When the input method sends text, the mode ends and that text is dropped.
+- When new output pushes the screen up, the selection cursor and the selection follow their text.
+- The [context line](window.md) at the bottom shows the keys.
+
+### Movement
+
+| Key | What it does |
+| --- | --- |
+| `h` `j` `k` `l`, the arrow keys | One cell, one row |
+| `w` `b` `e` | A word |
+| `0` `^` `$`, Home and End | The row's start, its first character, its end |
+| `g` `G` | The very top and the very bottom of the scrollback |
+| `H` `M` `L` | The top, the middle and the bottom of the screen that shows |
+| Ctrl+U and Ctrl+D | Half a screen |
+| PageUp and PageDown | One screen |
+
+- When the cursor goes off the screen, it scrolls only as far as needed.
+
+### Selection and copying
+
+- `v` starts selecting by the character, `V` by the row. While selecting, the same key ends the selection and the other key changes the unit. `o` goes to the other end of the selection.
+- `y` or Enter copies and leaves. When nothing is selected, it copies the character at the cursor.
+- Esc ends the selection. Pressed once more, it ends the mode.
+- A place is remembered as a row counted upward from the bottom row of the screen, and a column. So a selection can be longer than the screen.
+- On copying, the daemon is asked for the text of those rows (`Request::TextRows`). The window cuts it at the columns, and the lines the terminal wrapped are joined again.
+
+### What it does not have
+
+- Rectangular selection.
+- Find inside the mode. Find is done outside the mode.
+- The selection mode while lines are unwrapped (`toggle-wrap`, [Drawing](drawing.md)).
+- The selection mode while another session is looked at in the sidebar and while a page that covers the window is up.
+- The keys inside it are not changed with `[keys]`.

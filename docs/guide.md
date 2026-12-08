@@ -1,0 +1,517 @@
+# Guide
+
+[한국어](guide.ko.md)
+
+How to use subline-terminal. Installing is in [Install](install.md), why it behaves this way in [Design](design.md), and what is not done yet in the [Roadmap](roadmap.md).
+
+## What it is
+
+- `subline-terminald` (the daemon) owns the sessions. A session is one shell (or program) with a name.
+- `subline-terminal` (the terminal) opens windows and draws the sessions. The left of a window is the list of sessions (the sidebar), the right is the attached session. When the right is split into several panes, each pane shows one session.
+- A session keeps running in the daemon when its window is closed or is killed. The daemon starts by itself when the terminal first needs it. It is not started separately or registered as a service.
+- Linux is Wayland only (there is no X11 window). macOS is 13 or newer. Windows is 10 1809 or newer.
+
+## Install
+
+Installing and updating on each platform are in [Install](install.md). Everywhere, run `tools/install.sh` in the repository, and on NixOS install with the flake.
+
+### What to know on macOS
+
+- One process opens many windows. `subline-terminal new`, `attach` and `run` typed in a shell have the running app open a window. Each window starts sessions with the settings that window read (`shell`, `shell_integration.ssh`).
+- Cmd+Q or closing the last window ends the app, and the sessions live on. Sessions end at logging out and at a reboot.
+- Opening a shell script (`.command`, `.sh` and so on) with subline-terminal in Finder opens a window that runs it in that script's folder (choose it under "Open with" in the file's info). The window stays after the script ends.
+- When Mission Control's Ctrl+number is on, Ctrl+1–9 does not reach the window (use Cmd+1–9).
+- The stderr of an app started from Finder or the Dock (a panic's backtrace included) is kept in `~/.local/state/subline-terminal/terminal.log`. Past 1MB it is moved to `terminal.log.old`.
+- zsh, the default shell of macOS, has no shell integration ("Shell integration" below), so the features that need the integration do not work. To use them, set `shell = "bash"`.
+
+### What to know on Windows
+
+- From the Start menu and File Explorer it is opened with `subline-terminalw.exe` (which starts `subline-terminal.exe` without a console window). Its stderr is kept in `%LOCALAPPDATA%\subline-terminal\terminal.log`.
+- The settings file is `%USERPROFILE%\.config\subline-terminal\config.toml` (the same outside Git Bash). When no font is set it is Cascadia Mono, or Consolas when that is missing.
+- Copy and paste convert line endings to Windows' own (CR LF).
+- The shell is the program `SHELL` points at with a Windows path (bash, in a window opened from Git Bash), without it `pwsh.exe`, then `powershell.exe`. The PowerShell integration tells only the prompt's boundaries and the current folder. The built-in prompt themes work in bash only.
+- There is one process for each window. Sessions end at logging off and at a reboot. Ending the daemon in Task Manager leaves the shells.
+- Of the links that are Ctrl+clicked, only `http`, `https` and `mailto` addresses are opened by the browser and the mail program. File links and the settings file are opened in Notepad and folders in File Explorer, and programs are not run.
+- What is not there: hot restart, notification banners (the taskbar button flashes), the window's opacity, `attach --here`, `subline-terminal claude`.
+- When `conpty.dll` and `OpenConsole.exe` (Windows Terminal's) are beside the executable or on `PATH`, they are used in place of the system's conhost.
+
+## Using it
+
+### Windows and sessions
+
+| What is done | Command |
+| --- | --- |
+| Opening a window (as the setting `start` says: the split window closed last, the most recent session, or a new session) | `subline-terminal` |
+| Opening a window on the most recent session that no other window shows (a new session when there is none. A closed window's layout is not restored) | `subline-terminal pick` |
+| Opening a window on a new session | `subline-terminal new [NAME]` |
+| Attaching to an existing session in a window | `subline-terminal attach NAME` |
+| Attaching inside the current terminal (VS Code and others) | `subline-terminal attach --here [--create] NAME` |
+| A session that runs a program in place of a shell (without `--name` the name is the program's file name) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
+| Making a session only, without a window (prints the name) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--name NAME] [--] PROGRAM [ARGS...]` |
+| Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] NAME` |
+| Claude Code's teammates in the panes beside it (macOS, Linux, "Claude Code's agent teams" below) | `subline-terminal claude [ARGS...]` |
+| The list of sessions (the name, the state and the title, separated by tabs) | `subline-terminal ls` |
+| The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
+| The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
+| The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
+| Waiting for a session to come to a status | `subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]` |
+| Ending a session | `subline-terminal kill NAME` |
+| Sending text to a session | `subline-terminal send NAME TEXT` |
+| Reading a session's text (the scrollback too, with `-n` that many of the last rows) | `subline-terminal capture NAME [-n LINES]` |
+| The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
+| Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
+| Replacing the daemon with the new version on the disk | `subline-terminal upgrade` |
+| Seeing what the running daemon is (changes nothing) | `subline-terminal upgrade --check` |
+| Ending a daemon that cannot hand its sessions over and starting the new version's daemon | `subline-terminal upgrade --end-sessions` |
+| How to use it, the version (also the protocol and the build of the daemon it starts) | `subline-terminal --help`, `subline-terminal --version` |
+
+- When no name is given, the first free number (`1`, `2`, …) is the name. A session of `run` has the program's file name as its name. When another session uses the name given, `-1`, `-2` is added after it.
+- Closing a pane or a window (Ctrl+Shift+W, on macOS also Cmd+W. With one pane the window closes) only detaches from the session. Attach again with `subline-terminal` or `attach NAME`. On attaching again, the screen and the scrollback are as the daemon kept them.
+- A session's state is `attached (the number of windows)`, `detached` or `ended (the exit code)`. An ended session stays in the list until it is cleared away. In a pane that shows an ended session, Enter or the button in the context line clears that session away.
+- Two windows can show the same session. The session's size follows the window that last had input or took the focus. When that window changes the size, the other windows that show the same session soon get the screen at the new size.
+- When the running daemon is of an earlier version, the commands that open a window or make a session, and `upgrade`, hot restart that daemon and replace it with the new version with its sessions kept. A daemon older than the first protocol published cannot hand its sessions over: the command gives that daemon's pid and how to end it (`subline-terminal upgrade --end-sessions`) and ends with an error. `upgrade --end-sessions` ends that daemon and starts the new version's daemon. That daemon's sessions end with it. When the system does not give the pid, the command says to end the daemon process by hand (on Windows, in Task Manager).
+- `upgrade --check` prints one line about the running daemon. The first word is its kind, and after it come `protocol=`, `pid=` and `build=`, as far as they are known. The exit code tells the kind too.
+
+  | First word | Exit code | What is running |
+  | --- | --- | --- |
+  | `same` | 0 | A daemon of the build this `subline-terminal` starts. `upgrade` has nothing to replace |
+  | `none` | 10 | There is no daemon |
+  | `restartable` | 11 | A daemon that `upgrade` hot restarts |
+  | `incompatible` | 12 | A daemon that cannot hand its sessions over. `upgrade` ends with an error and `upgrade --end-sessions` ends it |
+  | `newer` | 13 | A daemon with a newer protocol. `upgrade` ends with an error and the daemon stays as it is |
+- Inside a session there are `SUBLINE_TERMINAL_SESSION` (the session's name when it was made) and `SUBLINE_TERMINAL_ID` (the session's number, the same when the name changes).
+
+### Panes
+
+One window is split into several panes to see sessions side by side. Each pane shows one session, and keys go to the pane that has the focus.
+
+| Key (default) | Name in `[keys]` | What it does |
+| --- | --- | --- |
+| Ctrl+Shift+D | `split` | A new pane with a new session (in the current session's folder). The layout (`panes.layout`) decides where |
+| (none, on macOS Cmd+D and Cmd+Shift+D) | `split-right`, `split-down` | Splitting right and down |
+| Ctrl+Shift+←→↑↓ | `focus-left` and so on | To the pane on that side. When there are several, the one that had the focus last. In the leftmost pane ← goes to the sidebar's list of sessions, in the list ↑↓ choose a session and → goes to the pane |
+| Ctrl+Shift+] · [ (on macOS also Cmd+] · [) | `next-pane`, `previous-pane` | The next and the previous pane |
+| Ctrl+Shift+M | `promote-pane` | The focused pane to the master's place (in master stack) |
+| Ctrl+Shift+S | `resize-panes` | Changing size and place with the keys (below) |
+| Ctrl+Shift+Enter (on macOS also Cmd+Shift+Enter) | `zoom-pane` | Showing the focused pane alone over the whole terminal area, and putting it back when pressed again |
+| (none) | `move-pane-left` and so on | Swapping places with the pane on that side |
+| Ctrl+Shift+W (on macOS also Cmd+W) | `close-pane` | Closing the pane. The session stays in the list. The window closes when it is the last pane |
+| (none) | `equalize-panes`, `retile-panes`, `pane-to-window`, `close-window` | Making the sizes even, laying out again in the layout's shape, the pane's session to a new window, closing the window |
+
+- The terminal has the panes' keys (←→↑↓, ] [, M, S, Enter) only in a split window. With one pane they go to the program. While the sidebar shows, the terminal has ← even with one pane (it goes to the list), and while the list has the keys it has ↑↓→ too. Otherwise they go to the program. To move with keys such as I, J, K and L as well, give them to `focus-up`, `focus-left`, `focus-down` and `focus-right` in `[keys]`. At the first split the window's context line shows those keys once.
+- Pressing or tapping another pane only moves the focus (it does not go to the program). Text being composed goes into the pane it was typed in before the focus moves.
+- Scrolling with the wheel and with fingers, and the pinch, are taken by the pane under them (the focus stays).
+- Dragging the border between panes changes their sizes, and pressing it twice makes them even.
+- During `resize-panes` (Ctrl+Shift+S) the pane's context line shows the keys. ←→ move the focused pane's right border (the left one when there is none) by 4 cells, and ↑↓ its bottom border (the top one when there is none) by 2 rows. With Shift it is four times that. Ctrl+arrow keys swap places with the pane on that side, `m` swaps with the master, and `=` makes them even. Esc and Enter end it, and any other key (Hangul input included) ends it too and does not go to the program. It also ends when the keys go to another pane, the sidebar or the palette, or when the window loses the focus. On macOS Spaces and Mission Control use Ctrl+arrow keys, so unless they are freed in System Settings, use `move-pane-*` in the command palette. The session's size changes 0.1 seconds after the last key.
+- Showing one pane alone (Ctrl+Shift+Enter, pressing the pane's header twice, [Pane alone] in the menu): the focused pane takes the whole terminal area without a header, and the topbar shows it, as `pane 2 of 3 alone`. The sessions of the hidden panes keep their size. Moving the focus, splitting or changing the layout undoes it first. It stays after a hot restart.
+- Pressing a pane's header only moves the focus. The ✕ at its right end closes that pane. Dragging the header (with a finger, after a long press) moves the pane: dropped on a side of another pane the two share that pane's place half and half, dropped on its centre the two swap places, and dropped on an edge of the terminal area it gets 1/3 of the area along that whole side. Where the panes could not keep their minimum size it is not moved, and the window's context line says so. Esc stops it.
+- When there is no room to split (20 cells × 5 rows for each pane) nothing is opened, and the window's context line says so.
+- When the window gets narrow, first the sidebar collapses (when the width the panes need at their smallest is not left), and when the panes still do not fit only the focused pane shows (as when showing one pane alone). Meanwhile the focus keys change which pane shows, and splitting, [Open beside], moving, resizing, showing one pane alone and changing the layout are not done, with the reason said in the window's context line. It goes back when the window gets wider.
+- The sidebar marks the sessions that the window's panes show. Choosing such a session moves the focus to that pane. Ctrl+Tab and choosing the most recent session skip those sessions. [Open beside] in the sidebar's session menu and in the command palette, and Ctrl+Enter in the list (`list-open-beside`), open that session in a new pane.
+- When a bell or a notification comes in a pane that is not focused, that pane's header gets a `!`. When the window has no focus, a notification is shown.
+- The pane of a session removed from the list elsewhere closes (with one pane, it shows the session nearest to that one in the list that no other window shows. When there is none, a new session).
+- When a window hot restarts, it opens its panes and layout as they were. The panes of sessions gone in the meantime are left out.
+- When a window with two or more panes is closed, its layout (the layout mode, the shape, the ratios, the sessions, the focus, showing one pane alone) is kept with the daemon. A window opened with `start = "recent"` (`subline-terminal`) restores the layout closed most recently. Each time such a window is opened one closed window comes back, the most recent first, and when all are back it opens the most recent session. A session renamed in the meantime comes with its new name, and a session removed or shown by another window is left out as if its pane had been closed. On macOS, ending the app with Cmd+Q keeps the layouts of all windows (those with one pane too) with the daemon at once, and when the app is opened next those windows open again in the order they were opened. The layouts kept (those of the 8 most recent closings at most) are lost when the daemon ends or at a reboot.
+- The layout is changed with [Layout: master stack] and [Layout: BSP] in the command palette. The settings are in `[panes]`:
+
+```toml
+[panes]
+layout = "master-stack"   # or "bsp": splits the focused pane in half along its longer side
+master = 0.667            # the master's width in master stack
+dim = 0.3                 # dims the panes that are not focused, 0 leaves them as they are
+```
+
+### A program starting a session beside it
+
+A program in a session can start another session in the pane beside its own. It is for programs that start workers and share work out to them.
+
+- `run --beside [--name NAME] -- PROGRAM` starts PROGRAM in a new session, and opens that session as a pane in the window that shows the session this command was run in (where the layout puts a new pane). `attach --beside NAME` opens an existing session in the same way (it ends with an error when there is no such session).
+- The keys stay in the calling pane. To move them to the new pane, as when the user types the command by hand, give `--focus`. A window that showed one pane alone shows every pane again.
+- When the window answers that it opened the pane (it waits up to 5 seconds), the session's name is printed. When it cannot be opened beside (no window shows the calling session, there is no room, there is no answer), the reason is written to stderr, the name is printed and it ends with 0. The session stays in the list and can be opened in the sidebar.
+- A session started beside remembers the calling session (`beside` in `ls --json`, the calling session's id). This is forgotten when the calling session is removed from the list.
+
+The flow of starting a worker, giving it work and waiting for it to end is done with the existing commands. Have the worker write its result to a file (`capture` reads only as far as the scrollback).
+
+```sh
+name=$(subline-terminal run --beside --name worker-1 -- my-worker)
+subline-terminal send "$name" $'Summarize src/ into /tmp/worker-1.md, then stop.\r'
+subline-terminal wait "$name" --for idle,waiting,done --next --timeout 20m
+cat /tmp/worker-1.md
+```
+
+### Claude Code's agent teams (`subline-terminal claude`)
+
+On macOS and Linux, when Claude Code is started in a session with `subline-terminal claude [ARGS...]` in place of `claude`, the teammates of agent teams start in the panes beside it. It uses, unchanged, the way Claude Code starts teammates in tmux panes when it is inside tmux.
+
+- It runs `claude --teammate-mode tmux ARGS...`, and gives that process alone `TMUX`, `TMUX_PANE` and a `tmux` at the front of PATH (`tmux-shim/tmux` in the state folder, a link that points at subline-terminal). The shell and the teammates' sessions do not have them, and they are not passed to sessions made with `subline-terminal run --beside` and the like from a program Claude Code started. ARGS are added as they are, so `subline-terminal claude --resume` and the subcommands work too. Agent teams are turned on in Claude Code's own settings.
+- Each teammate is a session, and one started beside the leader's session (`beside` in `ls --json`). Its name is the teammate name Claude Code chose (`-1` when it is taken). The keys stay with the leader.
+- A teammate runs even when no window shows the leader or there is no room to show it as a pane. It can be opened in the sidebar.
+- The leader does not draw pictures (kitty graphics): Claude Code takes itself to be inside tmux and asks for passthrough, and gets the answer that there is none. Copying works.
+- This `tmux` knows only the commands Claude Code calls. A command it does not know ends with 1, and that command line is kept in `terminal.log` in the state folder. When teammates do not start after Claude Code is updated to a new version, look there.
+- Windows does not have it. Teammates run in-process.
+
+### Sidebar
+
+| Key (default) | What it does |
+| --- | --- |
+| Ctrl+Shift+L (on macOS also Cmd+L) | The list takes the keys: find, choose with ↑↓ with a preview, switch with Enter, go back to the terminal with Esc |
+| Ctrl+Shift+B | Collapsing the sidebar and bringing it back (for each window) |
+| Ctrl+Tab, Ctrl+Shift+Tab | The next and the previous session in this window (Ctrl+PageDown and PageUp go to the program) |
+| Ctrl+Shift+T, Ctrl+Shift+` | A new session in this window (in the folder the window was opened in) |
+| Ctrl+Shift+N (on macOS also Cmd+N) | A new window with a new session (in the current session's folder) |
+| Ctrl+Shift+R | Renaming the current session |
+| Ctrl+Shift+Q | Ending the current session: it asks once, and ends it when pressed once more. The window stays. On an ended session it clears it away |
+| Ctrl+1–9 (on macOS also Cmd+1–9) | The nth running session |
+| Ctrl+Shift+PageUp · PageDown | The session one place up or down in the list (`move-session-up`, `move-session-down`): the chosen session while the list has the keys, otherwise the session being shown |
+| Ctrl+Shift+J (on macOS also Cmd+J) | The next session that waits for the user: one that is waiting, without one a done or error one, without one a session whose bell rang, without one a session with unseen output |
+| Ctrl+Shift+, (on macOS also Cmd+,) | The settings page |
+| Ctrl+Shift+/ (on macOS also Cmd+Shift+/) | The help page (`help`): shows what this terminal is and the keys used most, as they are bound now. ↑↓ and the wheel scroll, Esc closes it |
+
+- At the top of the sidebar are the buttons [+ New session] and [Find], at the bottom [? Help] and [⚙ Settings]. When there are ended sessions, [✕ Clear ended N] is at the bottom too, and pressing it removes every ended session from the list. Collapsing is the button at the left end of the topbar. Dragging the sidebar's right side changes its width (16–60 cells), which is written to `sessions.sidebar_width`.
+- When there are words to find, [+ New session] makes one with that name. When no session is found, Enter does the same.
+- Under a session its last lines are shown (`sessions.preview_lines`, default 2): the end of the newest command's output, or the end of the screen when there are no prompt marks. For Claude Code with its hook set, the prompt sent and the end of the last answer are shown (without the hook, the text around the input box is shown).
+- A name given as a number (`1`, `2`) is shown as the title when the session has a title.
+- When there are many sessions or the window is small, press `Simple` at the top of the sidebar: each session shows only its name and time in one row. Pressing it again brings it back.
+- The list has the running sessions first, in the order they were made. The order can be changed: drag a session and drop it (the mouse and the pen drag while pressed, and a finger drags on after a long press has put the menu up. Esc stops it) or press Ctrl+Shift+PageUp or PageDown. Only running sessions are moved among themselves, and nothing is moved while there are words to find. The daemon has the order, so all windows, `ls` and Ctrl+1–9 follow it together and it stays after a hot restart. Unseen output, the bell and notifications (OSC 9 and others) are added as badges.
+- A session's second line starts with the status the program told: `▸` busy, `?` waiting, `✓` done, `✕` error. After it come the progress (`40%`) and then the note told (the note is shown only when there is a status mark). When no note is shown it is the title, and for a session that has no title or whose title is shown in the name's place it is the folder.
+- Several sessions can be marked and ended at once. Pressing a session with Shift held marks every session from the one being shown (or the one last pressed plainly) to that one, and pressing with Ctrl held (on macOS Cmd, where a press with Ctrl is the right button) marks that one session as well or unmarks it (the first time, the session being shown is marked with it). While the list has the keys Shift+↑↓ mark too. Marked sessions are shown with a `✓` and a darker background. Pressing one of the marked sessions with the right button brings up [End all marked], and the list's ending keys (Ctrl+X, Delete) also ask once and end them all (ended sessions are removed from the list). A plain press, Esc, or the keys going back to the terminal unmarks them.
+- When there are more sessions than room, a scrollbar shows at the list's right side (it shows the position only and cannot be dragged). The wheel, two fingers on the trackpad and dragging with a finger scroll the list.
+- Pressing a session with the right button (with a finger, a long press) brings up a menu: Rename, End, Open in a new window, Open beside (not there for the focused pane's session). The menu of an ended session is Rename and Remove from list.
+- In the list ^D asks once, and when pressed once more ends every session but those this window's panes show.
+
+The keys that work while the list, the settings, the command history or find has the keys are also changed and turned off in `[keys]`. The hints on the screen show the keys bound now.
+
+| Screen | Name in `[keys]` | Default | What it does |
+| --- | --- | --- | --- |
+| List | `list-new` | Ctrl+N | A new session (the words being found are its name) |
+| List | `list-rename` | Ctrl+R | Renaming the chosen session |
+| List | `list-end` | Ctrl+X, Delete | Ending the chosen session (twice), clearing an ended session away |
+| List | `list-end-others` | Ctrl+D | Ending every session but those this window's panes show (twice) |
+| List | `list-open-window` | Shift+Enter | The chosen session in a new window |
+| List | `list-open-beside` | Ctrl+Enter | The chosen session in a new pane |
+| Settings | `settings-default` | Delete | Back to the default. In the list of colour themes, deleting the chosen theme of your own (twice) |
+| Settings | `settings-off` | Ctrl+X | Turning the chosen key off. In the list of colour themes, deleting the chosen theme of your own (twice) |
+| Settings | `settings-preview` | Ctrl+P | Turning the preview of the list of colour themes on and off |
+| Settings | `settings-all-fonts` | Ctrl+A | In the list of fonts, all fonts or monospace only |
+| Settings | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | From the settings to the list of sessions |
+| Settings | `settings-theme-copy` | Ctrl+D | In the list of colour themes, copying the chosen theme into a theme of your own (a name is typed) |
+| Settings | `settings-theme-rename` | Ctrl+R | In the list of colour themes, renaming the chosen theme of your own |
+| Command history | `history-copy` | Ctrl+C (on macOS also Cmd+C) | Copying the chosen command's output |
+| Command history | `history-copy-command` | Ctrl+Y | Copying the chosen command's text only |
+| Command history | `history-copy-both` | Ctrl+B | Copying `$ command` and the output under it together |
+| Command history | `history-insert` | Ctrl+Enter | Puts the chosen command into the prompt (does not run it). Only while the shell is in the foreground |
+| Find | `find-older` | Enter | To the match before (the older one) |
+| Find | `find-newer` | Shift+Enter | To the match after |
+
+↑↓, PageUp and PageDown, Home and End, Enter, Esc, Backspace and Tab are the same on every screen and cannot be changed. PageUp and PageDown move a list (sessions, settings, themes and fonts, help) by one screen.
+
+When the window is narrow (less than the list + 40 cells, and for a split window less than the list + the width the panes need at their smallest) the sidebar collapses by itself. To have new windows open with it collapsed, `sessions.sidebar = false`.
+
+### Other keys
+
+Copy is Ctrl+Shift+C, paste Ctrl+Shift+V, find Ctrl+Shift+F, the command palette Ctrl+Shift+P, the command history Ctrl+Shift+H, the previous and the next prompt Ctrl+Shift+Z and X, copying the last command's output Ctrl+Shift+Y, opening that output in the editor Ctrl+Shift+O (in the command history, the chosen command's output. The whole scrollback is `open-scrollback` in the command palette. The file is written to `subline-terminal/output/` in the cache folder and opened by the program of `open.file`. Files more than a day old are deleted at the next write), wrapping and unwrapping long lines Ctrl+Shift+G, the text size Ctrl+=/-/0. macOS binds Cmd combinations as well where there is a convention. On macOS Cmd+←/→ go to the start and the end of the line (they send Home and End to the program). Cmd+Backspace deletes from the start of the line to the cursor (Ctrl+U), and Cmd+Fn+Delete from the cursor to the end of the line (Ctrl+K). The default keys do not use Alt (Option) (the window manager uses it). For moving a word back, moving a word forward and deleting the next word, give keys to `word-back`, `word-forward` and `delete-word-forward` in `[keys]`. Ctrl+Shift+K (on macOS also Cmd+K) clears the scrollback and leaves the prompt at the top of the screen. Every key and its description are in `subline-terminal config schema`.
+
+Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on the screen and moves as in vi. `h j k l` and the arrow keys, `w b e` (words), `0 ^ $` (the row's start, first character and end), `g G` (the top and the bottom of the scrollback), `H M L` (the top, the middle and the bottom of the screen), Ctrl+U and Ctrl+D (half a screen), PageUp and PageDown. `v` starts a selection by characters and `V` one by rows, and `o` goes to the other end. `y` or Enter copies and ends it. Esc clears the selection, and pressed once more ends it. A long selection that goes on into the scrollback works too. It cannot be used while long lines are shown unwrapped (Ctrl+Shift+G).
+
+Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
+
+Paste: when text of several rows is pasted into a program that has not turned bracketed paste on (each row may be run), the context line shows how many rows there are and the first row, and asks. Enter pastes and any other key stops it. `paste.confirm` changes it: `unbracketed` (default), `multiline` (always asks), `never`. Control characters other than tab and newline are not pasted. A middle click does not ask.
+
+Scrolling is by the pixel and has inertia. A pinch with two fingers zooms the view only, not the text size (pinch zoom. The columns × rows stay).
+
+Selection: dragging with the mouse selects by characters, pressing twice by words, pressing three times by rows. A finger drags after a long press. The selected text becomes the primary selection, and a middle click pastes it. Ctrl+Insert and Shift+Insert are copy and paste too, and Ctrl+Shift+A selects the whole screen. The right button (with a finger, letting go after a long press) puts up a menu there with [Open link] (over a link), [Copy] (when something is selected), [Paste], [New window], [New pane], [Split right] and [Split down]. With two or more panes it also has [To master] (in master stack), [Pane alone] (or [Every pane]) and [Close pane]. It closes on a press elsewhere, a key or a turn of the wheel.
+
+Scrolling: Shift+PageUp and PageDown go one screen, Shift+Home and End to the top and the bottom (in a full-screen program they go to the program). When output comes while the screen is scrolled up, "New output ↓" is shown at the bottom right. While scrolling, a scrollbar shows at the right edge (with ticks at the prompts and the matches) and can be dragged.
+
+Find looks row by row through the whole scrollback and screen. When the words to find are all lower case, case is ignored. It is not a regular expression. Copying the last command's output copies it whole even when the output is longer than the screen.
+
+While long lines are unwrapped (Ctrl+Shift+G) scrolling goes sideways: a finger (the axis is fixed to the direction it first went), Shift+wheel, a horizontal wheel. While typing it follows the cursor, and while finding it follows the match. While moved sideways, a horizontal scrollbar shows at the bottom and can be dragged. With `wrap = false` a window opens unwrapped. Lines the program split itself and full-screen programs are not unwrapped, and a line longer than 2000 cells is cut.
+
+Ctrl+letter is the program's key, so the terminal's actions are on Ctrl+Shift. Only the text size's +, − and 0 also work with Ctrl alone.
+
+Pictures: the terminal takes the kitty graphics protocol (`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). There are no animated pictures and no sixel.
+
+### Links and file paths
+
+Ctrl+click (with a finger, a long press and [Open link]) opens text on the screen. With the mouse over it, what can be opened is underlined. Inside a program that uses the mouse (Claude Code, vim and others) Ctrl+click on a link opens the link too (the underline shows while Ctrl is held).
+
+- Addresses: links the program marked (OSC 8) and text that starts with `https://`, `http://`, `file://`, `ftp://` or `mailto:`. One wrapped onto the next row is read as one.
+- File paths: a link only when it is a file or a folder that is really there. It is looked for as an absolute path, under `~/`, in the session's folder, then in the top folder of its git work tree. A word without `/` or `.` is not looked for.
+- A position after the path: `src/main.rs:12:5`, `src/main.rs:12`, `index.ts(12,5)`, `README.md#L12`, `File "app.py", line 12`.
+- A path in a sentence: of what is wrapped in backticks, quotes or brackets, only the inside is looked at. A Korean particle and punctuation that follow it are taken off (`apps/page.tsx에서는` → `apps/page.tsx`).
+- To open it at that line in the editor, use `{line}` and `{col}` in `open.file` (1 when there is no position).
+
+  ```toml
+  [open]
+  file = "code --goto {}:{line}:{col}"   # VS Code
+  # file = "zed {}:{line}:{col}"
+  ```
+- In a session where `ssh` or `mosh` is running, it is not looked for in the session's folder (the text is another machine's).
+- Choosing with the keys (Ctrl+Shift+E, on macOS also Cmd+Shift+E): every link, file path and git hash (7–40 hexadecimal characters. Those that are digits only or letters only are left out) on the visible screen gets a letter label in the cell right before it and a box round it (at the start of a row, where there is no cell before it, the screen is pushed a cell or two to the right while the labels are there) (`a s d f g h j k l`, two letters past nine). Typing that letter opens links and paths and copies hashes. Typed with Shift it copies whatever it is (a path as its whole path). Any other key stops it. The shape is changed with `hints.style` (`box` a box, the default / `underline` an underline only / `label` the label only) and the colour with `hints.color` (`yellow` the default, `red`, `green`, `blue`, `magenta`, `cyan`: it follows that colour of the colour theme).
+
+### Sending text to a session
+
+`send` sends TEXT as bytes, as it is. It adds no newline, so to run a command put one in.
+
+```sh
+subline-terminal new -d build                 # the session build, without a window
+subline-terminal send build $'cargo test\n'   # runs cargo test in that session
+subline-terminal attach build                 # shows that session in a window
+```
+
+With `--wait [TIME]`, after sending it waits until the session's output has come and no more comes for that time (default `500ms`, written as `1s` or `2m`). Read it with `capture` after that. For a command of the shell, `exec`, which waits until that command ends, is the right one, and `--wait` is for programs that do not mark their prompts, such as a REPL. The echo of the input is output too, so give plenty of time to a program that computes for a long time without output. A program that draws without rest, as with a spinner (Claude Code and others), does not go quiet, so use `wait NAME --for idle,waiting`. When `--timeout` (default 1 minute) passes it ends with code 2, and when the session ends it ends at once. It is an error when the session's name changes or the session is gone from the list while waiting.
+
+```sh
+subline-terminal send py $'print(sum(range(10)))\n' --wait
+subline-terminal capture py -n 3
+```
+
+`send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
+
+### Sharing a session with another program
+
+Another program (a script, an agent) runs commands and gets the results in a session the user sees in a window.
+
+```sh
+SHELL=bash subline-terminal new -d work       # without shell in the settings it starts with the $SHELL of the side that makes it
+subline-terminal attach work                  # the user sees it in a window
+subline-terminal exec work -- 'make && make test'
+echo $?                                       # how that line ended
+subline-terminal capture work -n 40           # the last 40 rows as text
+subline-terminal history work                 # the commands typed
+```
+
+- `exec` joins COMMAND with spaces and types it at the prompt as one line (the shell reads pipes and `&&` inside quotes). When the next prompt comes it prints that command's output only and ends with its exit code. A command that had no output prints nothing.
+- A line for which the shell told no exit code is not counted as a success and ends with an error: a line that ran nothing, such as one with a comment only, and a line of a shell still running with an earlier version's integration. The shell of a new session gets the current version's integration.
+- The shell integration (OSC 133) tells the prompts, so `exec` and `history` work only in sessions of a shell with the integration (bash, PowerShell). With a shell without it, `exec` ends after 5 seconds with "shows no prompts".
+- When a command is still running in that session, a full-screen program (vim, less) is up, or the shell has ended, `exec` does not type and ends (the text typed would go to that program). When the user and a program type into the same session at once the text mixes, so use separate sessions.
+- When a command's output is longer than the scrollback (10000 rows), that command's prompt is pushed out and how it ended cannot be known. `exec` says so and ends.
+- `capture -n` counts rows: a long line the terminal wrapped comes out as several rows.
+- `capture`, `history` and `exec` do not attach to the session: the number of windows and the session's size stay.
+
+### Session status and the other sessions of the same tree
+
+Each session has what it is doing now (`activity`: `busy`, `idle`, `waiting`, `done`, `error`), and other programs read it. Without any integration it is guessed from the terminal, and when the program tells it itself, that is used. It need not be an agent (a long build, a deploy script, the user's note).
+
+```sh
+subline-terminal ls --json                         # id, name, cwd, program, tree, repo, branch, activity, status, progress...
+subline-terminal peers                             # the other sessions working in this repository
+
+# What follows is called by a program running in the session (a script, an agent's hook)
+subline-terminal status busy 'migrating the db'    # this session: busy, with a note
+subline-terminal status busy --edited src/db.rs    # the file edited, into the note (the last three)
+subline-terminal status idle                       # the note stays
+subline-terminal status clear
+subline-terminal say 'Done: 3 files changed'       # this session's last line to show in the sidebar (of several lines, the last 4)
+subline-terminal say                               # shows the end of the screen again
+```
+
+- What is told with `status` and `say` stays only while the program that told it is in front (foreground). The daemon remembers the process group that was in front when it was told, and when output comes to the session after that and the group in front is another, it clears the told status and the line of `say`.
+  - Called by a running program or its hook (`subline-terminal status busy` in a deploy script, Claude Code's hook), it stays until that program ends or another program comes in front. The command is meant to be used this way.
+  - Typed at the shell's prompt, it does not stay. What is in front then is `subline-terminal status` itself, so it is cleared when the command ends and the prompt comes again. It cannot be used to leave a note on a session that waits for input at the prompt.
+  - To clear it without ending the program, call `status clear` and `say` (without arguments).
+  - On Windows the process group in front cannot be known, so it is not cleared this way. It stays until `status clear` is called or the session's program ends.
+
+- The guess (`activity_told: false`): idle when the shell is in front. When a program is in front: waiting if it rang the bell or sent a notification (OSC 9 and others) after its last output (or up to 1.5 seconds before it), otherwise busy if it wrote output within 3 seconds, and idle otherwise. It changes with time, so `ls --watch` does not print a new line for a change of the guess alone.
+- The told status (`status`, `activity_told: true`) takes precedence over the guess. A `status idle` after `done` or `error` was told does not change that status (it becomes `idle` when the session is used again, as below). With `status STATE` alone the note stays, and `--edited FILE` adds that file at the front of the note `edited …` (as its path in the tree when it is inside the tree).
+- A program also tells without a command, with OSC 7501: `printf '\e]7501;state=working\e\\'`. `state` is `working` (busy), `blocked` (waiting), `done`, `error`, `idle` or `clear`, `msg=` (base64) is the note, and `progress=` (0–100, together with `working` or `blocked`) is the progress. When `blocked` has no `msg`, `kind=` (`permission`, `question`, `auth`) becomes the note. The values are joined with `:` (`state=working:progress=40`). What is told this way is also cleared, as with `status`, when the program that told it leaves the front. A report with an `id` (a program's subtask) is not read. Asked with `OSC 7501 ; ?`, the terminal answers with the same text.
+- `done` and `error` become `idle` when that session is used again (on input, or when the window takes the focus).
+- `tail` is the session's last lines (up to 4 lines): what the program told with `say`, without it the end of the newest command's output, and the end of the screen when there are no prompt marks. It is what the sidebar shows under a session.
+- `progress` is the progress the program in front told (OSC 9;4: `cargo`, `systemd` and others): `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0–100}`, or `null` when it tells none. In a window it shows as the bar at the topbar's bottom edge and as `40%` in the sidebar.
+- `program` is the name of the program in front (`null` when the shell is in front). It shows in the sidebar and the topbar too. It is read again every time output comes to the session, so when a program becomes another program with `exec`, the name follows.
+- `tree` is the git work tree of the session's folder, `repo` that repository's git folder, and `branch` that tree's branch. Another worktree of the same repository has a different `tree` and the same `repo`.
+- `peers` prints, of the other sessions that told a status or run a program known as an agent (`claude`, `codex`, `gemini`, `aider`, `opencode`), those of the same work tree and those of other work trees of the same repository (with their branch). When there are none it prints nothing.
+- `peers --changed` prints only the sessions that are not resting (not idle), and only when they differ from what this session got from `peers` the last time. It suits being called at every prompt from an agent's hook.
+- `wait NAME --for done,waiting` prints the status and ends with 0 when the session comes to one of those. The statuses are `busy`, `idle`, `waiting`, `done`, `error` and `ended` (the guessed one when none was told). It ends with 2 when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon. `--next` counts only after the session has left the status it was first seen in: use it to send work to a session that is already `done` and wait for the next `done`.
+
+  ```sh
+  subline-terminal send agent $'review the changes in src/auth\n'
+  subline-terminal wait agent --for done,waiting,error --next --timeout 20m
+  subline-terminal capture agent -n 100
+  ```
+- `ls --watch` prints one line of JSON each time the list changes, and goes on when the daemon is replaced by a new version.
+
+Any agent can call these commands from its own hooks: `status idle ''` and `peers` when it starts, `status busy` and `peers --changed` at every prompt (what is printed goes into the context), `status busy --edited FILE` after writing a file, `status idle` when it is finished.
+
+For Claude Code there is `subline-terminal hook claude`, which does all of that. It reads the hook's JSON (stdin) and does as above (waiting while it waits for a permission, a question or a plan's approval, error when it ends on an API error, `status clear` when the session ends). Only a Claude Code that runs interactively in the session's terminal tells its status: a `claude -p` run inside it, or the Claude panel of an editor started in the session, does not. Claude Code also tells its status to the terminal directly (OSC 7501), so the hook makes up for where that does not reach (inside tmux, an earlier version), and the note (the files edited) and `peers` come through the hook only. `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PreToolUse": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PostToolUseFailure": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }]
+  }
+}
+```
+
+Outside a session or without a daemon it does nothing and always ends with success, so it can stay set when Claude Code is used in another terminal.
+
+### Attaching inside another terminal (VS Code and others)
+
+`attach --here NAME` opens no window, and has the terminal the command was typed in draw the session. The daemon sends the session once as it is now (the scrollback, the screen, the cursor, the modes, the title), and after that passes the program's output on as it is. Drawing, the scrollback and selection are the outer terminal's. Closing the outer terminal only detaches, and the session lives. There is no key of its own for detaching. When the session ends, the command ends too, with its exit code.
+
+- With `--create`, when there is no session of that name a new one is made in the current folder (tmux's `new -A`).
+- The session's size follows the side that last had input, as with windows, and when the size changes the whole screen is sent again.
+- While the outer terminal has the session (while it is the one that last had input), the outer terminal answers the program's queries (device attributes, colours and the colour scheme, the terminal's name, the kitty keyboard).
+- The shell's OSC 133 goes out as it is, so VS Code's shell integration (its command marks) uses it.
+- When the daemon is replaced by a new version it attaches again (keys typed in between may be lost).
+- Windows does not have it yet.
+
+To use it as VS Code's default terminal, put a profile in `settings.json` (`.osx` on macOS, and `path` as the whole path so that VS Code can find it):
+
+```json
+"terminal.integrated.profiles.linux": {
+  "subline-terminal": {
+    "path": "subline-terminal",
+    "args": ["attach", "--here", "--create", "${workspaceFolderBasename}"]
+  }
+},
+"terminal.integrated.defaultProfile.linux": "subline-terminal"
+```
+
+Each workspace folder attaches to the session of its name, so when VS Code is closed and opened again the same session (and what was running in it) is there as it was. The same session is opened in a window too, with `subline-terminal attach NAME`.
+
+### Shell integration
+
+bash and PowerShell have the integration. There is none for zsh and fish.
+
+The daemon starts a bash session with `--rcfile`, reads the user's `~/.bashrc` (on macOS the files a login bash reads) and then adds the terminal's integration. `.bashrc` is not changed. The integration tells the prompt's boundaries (OSC 133) and the current folder (OSC 7), and with them the previous and the next prompt, copying the last output, a new session's folder and the built-in prompt themes (`prompt.theme`) work. A PowerShell session gets, after its profile, an integration that tells only the prompt's boundaries and the current folder.
+
+Taking the integration over ssh: with `shell_integration.ssh = true`, `ssh HOST` typed in a session starts a bash with the integration on the remote machine (when the remote machine has bash and base64. Without them, the remote login shell as it is). The remote machine's files are not touched. When there is a remote command, port forwarding (`-N`) or `-T`, or `~/.ssh/config` has a `RemoteCommand` for that host, `ssh` runs unchanged. The setting is used from the next new session. Mind that bash starts even when the remote login shell is not bash.
+
+```toml
+[shell_integration]
+ssh = true
+```
+
+The built-in prompt (`prompt.theme`): the default `shell` is the prompt as bash made it (starship and the like). When a theme's name is given, the terminal draws the prompt. The bundled themes are chosen in the settings page, at `prompt.theme` with Enter, while seeing them drawn, and are also seen with `subline-terminal prompt --demo [NAME…]`. A theme of your own is `themes/NAME.toml` beside the settings file: the joining shape (ribbon, pill, text), one line or two, the segments and their order (dir, git, status, duration, time, session, host), shortening the folder (full, short, base), a leading character and colours for each segment. The terminal draws the ribbon and pill characters itself, so they need no font. Changing the theme applies to the open sessions too: a session with the shell in front is drawn again at once (the text being typed stays), and one with a program running follows from its next prompt. For a session opened without the integration, the settings page shows the line to type in that shell. While a command of several lines is being typed (PS2), an empty line goes into the command and the text being typed moves to the next line.
+
+On bash older than 5 (the `/bin/bash` 3.2 of macOS) only the prompt marks, the folder and a command's exit code work. `exec` and `history` work, and `history` has no time taken. There is no mark of a command's start, so telling when a command ends does not work, and when the theme is changed the prompt changes from the next prompt. The integration's hooks are put before and after the user's `PROMPT_COMMAND` (as an array from bash 5.1). The integration is added only when `TERM_PROGRAM=subline-terminal`.
+
+In a bash opened without the integration, add it with `eval "$(subline-terminal shell-integration bash)"`. For PowerShell it is `subline-terminal shell-integration powershell | Out-String | Invoke-Expression`.
+
+### Settings
+
+The file is `$XDG_CONFIG_HOME/subline-terminal/config.toml` (by default `~/.config/subline-terminal/config.toml`, the same on macOS). Without it everything is the default. A change in a window's settings page (Ctrl+Shift+,) is written to this file, and when the file is edited by hand the open windows soon follow.
+
+```toml
+font = "JetBrains Mono"   # without it, the system's monospace. In the settings page Enter shows the list to choose from
+size = 14
+start = "recent"          # or "new"
+language = "ko"           # auto, ko, en, ja
+
+[colors]
+theme = "tokyo-night"
+
+[sessions]
+sidebar = true
+sidebar_width = 28
+preview_lines = 2         # the number of last lines shown under a session in the sidebar (0–4, 0 shows none)
+simple = false            # with true the sidebar of a new window shows the sessions a row each (the Simple button at the top of the sidebar changes it for each window)
+
+[window]
+decorations = "client"    # on desktops that give no title bar
+topbar_folders = 2        # only the last two folders in the topbar (…/git/subline-terminal). With 0 (the default) the whole path
+
+[keys]
+new-window = "Ctrl+N"
+select-all = []           # turned off
+list-end = "Ctrl+X"       # the keys of each screen are here too
+```
+
+- `subline-terminal config schema`: for each key its description, kind and default.
+- `subline-terminal config check [FILE]`: prints the warnings one to a line as `file path: warning`. When there are warnings it ends with failure. A wrong value and an unknown key are only warnings, and that key keeps its default.
+- A warning says what is wrong, with the value: `size: "big" is not 6~72` when the kind differs, `size: 200 is outside 6~72` when it is out of range, `sessions.split: no such setting` for a key that is not there, `keys.pick-session: no such action` for an action that is not there. Names and values that are not in this document and in `config schema`, such as `start = "pick"`, are not read and print the same warning (`start: "pick" is not one of recent, new`).
+- When even one colour of `colors.palette` cannot be read, the whole list is not used (the 16 colours stay the theme's).
+- Every warning is written to stderr (the log), and when an open window reads the file again the first warning also shows in the window's context line.
+- When the settings file is not TOML, the settings page does not write to that file. The page shows "Line N of the file is not TOML: settings are not saved", and for the settings the window writes itself, such as the sidebar's width, the window's context line says that they could not be written either. Once the file is mended it writes again.
+- For what could not be done, the reason shows in the window's context line for a few seconds and is kept in the log too: requests the daemon refused (no such session, a name already in use. While the list or a page has the keys it shows there), a program of `open.url` or `open.file` that could not be started, files and settings that could not be written.
+- The shell and the programs that open (`shell`, `open.url`, `open.file`): left empty, each platform chooses. The shell is `$SHELL`, without it the login shell, then `/bin/sh` (on Windows the `SHELL` of a Windows path, without it `pwsh`, then `powershell`). Links are opened by `xdg-open`, on macOS by the default app (files by `open -t`), and on Windows only web and mail links by the browser and the mail program, files by Notepad. The value is a command line of the program and its arguments separated by spaces, and what holds a space is wrapped in `"…"` or `'…'` (a program's whole path alone need not be wrapped). Backslashes are kept as they are. `open.url` and `open.file` put the link or the path where `{}` is, or at the end when there is no `{}`. A file is a whole path or a `file:` link, and a folder is always opened by the desktop. bash and PowerShell get the shell integration only when given without arguments. A changed shell is used from the next new session, and a command that cannot be started is kept in the log (stderr when started from a console, otherwise `terminal.log`).
+
+  ```toml
+  shell = "zsh -l"                                   # Linux, macOS
+  # shell = 'C:\Program Files\Git\bin\bash.exe'      # Windows: Git Bash (no arguments, so the integration is added)
+  # shell = "pwsh -NoLogo"                           # Windows: with arguments, so without the integration
+  # shell = "wsl.exe ~"
+
+  [open]
+  url = "firefox --new-tab"                          # Linux
+  file = "code --goto {}"                            # VS Code (the same on Windows)
+  # url = "open -a Safari"                           # macOS
+  # file = "open -a 'Visual Studio Code'"            # macOS
+  # file = '"C:\Program Files\Notepad++\notepad++.exe" -multiInst'   # Windows
+  ```
+
+  On macOS the `PATH` of an app started from the Dock is short: write a program it cannot find as its whole path.
+- Colour themes: catppuccin-mocha (the default), macchiato, frappe and latte, dracula, nord, gruvbox-dark and light, solarized-dark and light, tokyo-night, storm and day, one-dark and light, rose-pine, moon and dawn, everforest and light, kanagawa, nightfox, night-owl, ayu-dark and light, github-dark and light, material. More are added as `colors/NAME.toml` beside the settings file.
+- Changing colours: a colour (`colors.foreground`…`colors.palette.15`) changed in the settings page is not written to `[colors]` but to a theme of your own. When a bundled theme was in use, `colors/NAME-custom.toml` is made with that whole theme copied into it and `colors.theme` is changed to it, and when it is already a theme of your own that file is changed. Delete puts that colour back to the colour of the theme it was made from (the file's `base`). When another theme is chosen the changed colours do not come along. Colours written in `[colors]` by hand (`background = "#000000"`, `palette = […]`) go over the theme, and are moved into a theme of your own when a colour is changed in the settings page. When the file of a theme of your own is edited by hand, the open windows soon follow too.
+- While a colour is being typed it shows on the window at once, as far as it reads as a colour (with Esc the colour as it was, and nothing is written). While typing, ↑↓ change the lightness, ←→ the hue, and PageUp and PageDown the saturation. The 16 colours are two lines of eight colours, and in the chosen line ←→ (or a press) choose a colour.
+- In the list of colour themes (Enter at colors.theme) Ctrl+D copies the chosen theme into a theme of your own with the name typed, Ctrl+R renames a theme of your own, and Ctrl+X or Delete (twice) deletes a theme of your own. When the theme in use is renamed the settings file follows, and when it is deleted it goes back to the theme it was made from. A bundled theme can only be copied.
+- When the settings page is wide (104 cells or more), the groups (Start, Programs, Text, Colors, Window, Prompt, Language, Keys) are lined up at the left and the list shows the chosen group only. Tab and Shift+Tab go to the next and the previous group, and find looks through all of them. On each line the setting's name is in the language of the screens, and the file's key follows it dimmed. The line of keys at the bottom shows only what works on the chosen line, and pressing the file path at the top right opens the settings file.
+- The list of the settings page and the lists of themes and fonts are scrolled with the wheel (two fingers on the trackpad, dragging with a finger), and the scrollbar at the right side shows whereabouts it is. The chosen line stays, and pressing a key shows the chosen line again.
+- A change in the settings page is written to the file at once. The file's comments and order are left as they are. A refused value stays as it was typed, with the reason shown beside it. ←→ change numbers and choices, and Enter types a value or takes the keys to press. A setting with more than three choices is chosen from a list opened with Enter.
+- In the list of colour themes, with the preview on (Ctrl+P, or P when there are no words to find), the whole window takes the colours of each theme as it is chosen. Nothing is written to the file. Enter uses that theme, and Esc or leaving the list goes back to the colours as they were. When the window is wide (100 cells or more) a panel of examples (a prompt, ls, git diff, a compile error, git log) is added beside the list.
+- Where the colour themes differ from their originals: for the themes whose selection colour is "invert the text colour" (ayu, material, github) it was chosen from the theme's other colours. one-light has no terminal palette, so Atom's values were fitted to one-dark's places. material is Darker. The bright black of solarized-dark was raised to base01 (the original is the same as the background).
+- The list of fonts (Enter at `font`): the top one is "system default", and choosing it takes `font` out of the settings. It shows monospace only, and Ctrl+A (or A when there are no words to find) switches to all fonts and back. The window's font changes as the list is moved through, Esc goes back to the font as it was, and Enter writes it to the settings. The list is read once, when a window first uses it, so a font installed after that shows only after the window is opened again.
+- `language`: `auto` (the default) looks at the first value there is of `LC_ALL`, `LC_MESSAGES` and `LANG`, in that order (ko, ja, and English for the rest). The settings' descriptions (`config schema`) and the words of the CLI are in English.
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.padding` (logical pixels, default 8), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `paste.confirm`, `hints.style`, `hints.color` (in their sections above).
+
+### Files and environment variables
+
+| What | Where |
+| --- | --- |
+| The daemon's socket | `$XDG_STATE_HOME/subline-terminal/sock` (by default `~/.local/state/...`, the folder is 0700). On Windows `%LOCALAPPDATA%\subline-terminal\sock` |
+| Using the daemon of another socket | `SUBLINE_TERMINAL_SOCKET=PATH` |
+| The daemon program to start | `SUBLINE_TERMINALD=PATH` (without it beside `subline-terminal`, then on `PATH`) |
+
+The socket is not put under `/run/user` because that folder is removed when the last login session ends.
+
+## Compared with tmux and zellij
+
+### What is the same
+
+- Sessions live apart from the terminal's windows. They are detached from and attached to again.
+- There are commands that correspond to `new -s`, `ls`, `attach -t`, `kill-session`, `send-keys` and `new -d` (`new`, `ls`, `attach`, `kill`, `send`, `new -d`).
+- Several windows can attach to the same session.
+- A reboot ends the sessions (the same in tmux by default).
+
+### What differs
+
+| | subline-terminal | tmux / zellij |
+| --- | --- | --- |
+| Where | It is a GUI terminal itself (Linux Wayland, macOS, Windows). Inside another terminal, `attach --here` only passes one session through as it is | A TUI that runs inside another terminal emulator |
+| Keys | There is no prefix key. The terminal's actions are on Ctrl+Shift (on macOS also Cmd), and all the other keys go to the program | tmux has a prefix (Ctrl+B), zellij has mode keys |
+| Drawing | The window itself draws the screen the daemon interpreted. Scrolling by the pixel and inertia, pinch zoom, selecting by touch, handling the input method (Hangul composition) and the kitty keyboard protocol are features of the terminal itself | The outer terminal draws. Scrolling is that tool's way, such as copy mode |
+| Scrollback | After attaching again, the daemon's scrollback is scrolled as it is | That tool's buffer is seen with that tool's keys |
+| Hot restart | Sessions go on when the daemon is replaced by a new version (`upgrade`, `install.sh`) | Replacing the server with a new version means ending the sessions |
+| Choosing a session | The sidebar at the left of the window (preview, badges) | `choose-tree`, zellij's session manager |
+
+### What it does not have
+
+- There are no tabs inside the terminal. Sessions are chosen in the sidebar.
+- Attaching from another machine: the daemon takes only the same user's local Unix socket. It cannot be attached to over SSH (inside another terminal on the same machine, `attach --here`).
+- There are no layout files, plugins or command system for scripts (tmux's command language and hooks, zellij's KDL layouts and WASM plugins). The table above is the whole CLI.
+- There is no bringing sessions back after a reboot (the likes of tmux-resurrect and zellij's session resurrection).
+- Only bash and PowerShell have the shell integration. In zsh and fish the features that need the integration (the previous and the next prompt, the command history, `exec`, telling when a command ends) do not work.
+
+### Using it with tmux
+
+subline-terminal cannot keep the sessions of a remote machine. When remote work must live through a lost network, use tmux (or zellij) on the remote machine, and open that SSH inside a subline-terminal session.
+
+```sh
+subline-terminal new server       # one local session is used for that server
+ssh server -t tmux new -A -s main
+```
+
+- The local session is alive, so the SSH connection is kept when the window is closed. When the connection is lost, the remote tmux keeps the work.
+- tmux's prefix (Ctrl+B) goes to tmux as it is. The terminal's keys are on Ctrl+Shift, so they seldom collide.
+- What a program inside tmux puts on the clipboard with OSC 52 goes to the window's clipboard when tmux passes it outside (tmux's `set-clipboard on`). An OSC 52 with which a program reads the clipboard is not answered.
+- tmux draws on the alternate screen (alt screen), so the output inside it does not gather in subline-terminal's scrollback. Scrolling is done with tmux's copy mode or mouse mode.
+- A remote shell has no shell integration by default, so the previous and the next prompt and copying the last output do not work in that session (`shell_integration.ssh` can take it there, but it does not reach a shell inside tmux).

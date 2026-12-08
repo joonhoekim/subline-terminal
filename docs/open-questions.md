@@ -1,0 +1,100 @@
+# Open questions
+
+[← Design](design.md) · [한국어](open-questions.ko.md)
+
+This document collects what is not decided yet. Until it is decided, the "Now" written here is the behaviour, and an agent does not decide it on its own. Each item gives the current behaviour and, when something is known, what is "Known". Once decided, it is moved to that topic's document and removed from here. What is to be done and ideas are in the [Roadmap](roadmap.md).
+
+## Sessions and the daemon
+
+### Machines where logind ends the user's processes
+
+- **Now**: the daemon stays in the login session's cgroup. When logind's `KillUserProcesses` is `no` (the default of most distributions) it lives on after logging out, and when it is `yes` it ends at logging out. The daemon does nothing of its own about it.
+- **Known**: even started with `systemd-run --user --scope` it does not live on. With linger turned on, or as a user service, it lives on. A user service goes down with the last login session when linger is off.
+- **Documents**: [Sessions and the daemon](design/sessions.md)
+
+### Whether one process opens many windows on Linux
+
+- **Now**: on Linux and Windows each window is a process. Only on macOS does one process open many windows.
+- **Known**: the reason it is so on macOS is that with a process for each window there is a Dock icon for each window and cycling windows with Cmd+\` does not work.
+- **Documents**: [macOS](design/macos.md)
+
+### Two builds of the same size and modification time
+
+- **Now**: the client judges whether the `subline-terminald` on disk is a different build from the running daemon by the program file's size and modification time. The modification times of the Nix store are all the same, so two builds whose sizes are the same too are not noticed as different builds and the daemon is not hot restarted.
+- **Documents**: [Sessions and the daemon](design/sessions.md), [Install](install.md#nixos)
+
+## Attaching inside another terminal
+
+### `attach --here`'s command name
+
+- **Now**: it is `attach --here NAME`. `attach NAME` opens a window.
+- **Known**: a separate name (`here`, `tty`) is a candidate.
+- **Documents**: [passthrough attach](design/attach-here.md)
+
+### A key that detaches from `attach --here`
+
+- **Now**: there is none. Closing the outer terminal detaches.
+- **Known**: the question is whether a key like tmux's Ctrl+B d is needed.
+- **Documents**: [passthrough attach](design/attach-here.md)
+
+### A VS Code extension
+
+- **Now**: there is none. `attach --here` is set in a terminal profile of VS Code ([Guide](guide.md#attaching-inside-another-terminal-vs-code-and-others)).
+- **Known**: an extension would attach with the `Pseudoterminal` API and choose a session with a Quick Pick.
+
+## The window
+
+### What to leave of a collapsed sidebar
+
+- **Now**: a collapsed sidebar is hidden completely. The other sessions' badges are summarised in the topbar.
+- **Known**: leaving only the badges in a thin line is a candidate.
+- **Documents**: [The list of sessions: the sidebar](design/sidebar.md)
+
+### Folding old panes when the stack overflows
+
+- **Now**: in master stack, when the stack has no room, the new pane is not added and the window's context line says so. The session stays in the list.
+- **Known**: folding old panes to a header of one row is a candidate.
+- **Documents**: [Panes inside a window](design/panes.md)
+
+### The leader's pictures in tmux compatibility
+
+- **Now**: the leader of `subline-terminal claude` draws no pictures. This is because the shim answers that there is no tmux passthrough.
+- **Known**: accepting the passthrough would let it draw pictures.
+- **Documents**: [tmux compatibility](design/tmux.md)
+
+### The settings page and the list of sessions being one type
+
+- **Now**: the pages that cover the window (the sessions, settings and help tabs) and the sidebar's list of sessions are one type in the code (`Picker`).
+- **Documents**: [Around the terminal](design/window.md)
+
+### A pane that was waiting for a session when the daemon goes away
+
+- **Now**: when a pane has asked for a session (a new session, attaching by name, a session that runs a program) and the daemon goes away before the pane gets the daemon's answer, the request is not sent again after connecting again. The pane never got a session's name, so it is empty, and it is filled when a session is chosen in the sidebar. A pane that was showing a session attaches to its session again after connecting again.
+- **Documents**: [Panes inside a window](design/panes.md)
+
+### When the context line is not that of what takes the keys
+
+- **Now**: the order keys are taken in and the order the context line is chosen in are separate. When two are up together, the context line is sometimes that of the one that does not take the keys.
+  - When hints are shown while text is being selected with the keyboard, hints take the keys and the line is that of selecting text.
+  - When hints or the command history are shown while a pane is being resized with keys, hints or the command history take the keys and the line is that of resizing.
+  - When find is opened in an ended session, the find line shows but the characters typed do not go into find. The ended session takes the keys.
+  - The pane's line puts resizing before hints, the command history and find, but hints and the command history take the keys before resizing does.
+- **Documents**: [Around the terminal](design/window.md), [Keys](design/keys.md)
+
+### Key releases that go to the program while something else takes the keys
+
+- **Now**: a program that asked to be told of key releases (the kitty keyboard protocol) hears that a key was released unless the settings or help page is up or a pane is being resized with keys. It hears it also while find, the command palette, the command history, the sidebar, selecting text with the keyboard, hints or the paste question take the keys. It does not hear the press, only the release.
+- **Documents**: [Keys](design/keys.md)
+
+### Text the input method commits at the paste question, with hints and in an ended session
+
+- **Now**: text the input method commits goes another way than keys. The pages, the command palette, the sidebar that has the keys and find take that text, and the command history drops it. Selecting text with the keyboard and resizing a pane are ended by that text. While the paste question is up, while hints are up or in a pane whose session ended, those take the keys, but text the input method commits goes to the session.
+- **Documents**: [Input](design/input.md), [Keys](design/keys.md)
+
+## Drawing
+
+### Whether to share subline's scroll physics
+
+- **Now**: the terminal computes the inertia and the spring of scrolling itself.
+- **Known**: using subline's `subline-motion` and `subline-gesture` crates was a candidate.
+- **Documents**: [Drawing](design/drawing.md)

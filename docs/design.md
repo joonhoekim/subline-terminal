@@ -4,7 +4,7 @@
 
 subline-terminal is a terminal whose sessions outlive its windows. The daemon `subline-terminald` owns the sessions, and the terminal `subline-terminal` opens windows and draws the sessions. A session keeps running in the daemon when its window is closed or the desktop session restarts. It runs on Linux (Wayland), macOS and Windows.
 
-Of tmux, three commands were needed: `new -s`, `ls` and `attach -t`: a session lives apart from its window, and is chosen from a list and attached again. Those three made as a GUI are the centre of it. The main use is keeping long-running programs (agents such as Claude Code) alive whatever happens to the window.
+Three things were needed from tmux, `new -s`, `ls` and `attach -t`: a session lives apart from its window, and is chosen from a list and attached again. Those three made as a GUI are the centre of it. The main use is keeping long-running programs (agents such as Claude Code) alive whatever happens to the window.
 
 What the design documents say is the current behaviour. Numbers are starting values, and for what the settings can change, `subline-terminal config schema` shows the description, the kind and the default. What is not decided yet is in [Open questions](open-questions.md), and what is not done yet in the [Roadmap](roadmap.md). How to use it is in the [Guide](guide.md).
 
@@ -21,7 +21,7 @@ What the design documents say is the current behaviour. Numbers are starting val
 They are what decides when decisions conflict.
 
 1. **Sessions live apart from windows.** Closing a window detaches from its session, and ending the session is a separate act. A session lives on after logging out, and goes on when the daemon is replaced by a new version ([Sessions and the daemon](design/sessions.md)). A reboot is the end.
-2. **Interpreted state is handed over, not bytes.** The daemon interprets what the PTY writes, and the terminal gets only the cells that show and draws them. So attaching again costs nothing, and the daemon knows a session's screen, title and status while there is no window ([Between the daemon and the terminal](design/protocol.md)).
+2. **Interpreted state is handed over, not bytes.** The daemon interprets the PTY's output, and the terminal gets only the cells that show and draws them. So attaching again costs nothing, and the daemon knows a session's screen, title and status while there is no window ([Between the daemon and the terminal](design/protocol.md)).
 3. **Placing windows is the window manager's work.** Putting several windows side by side (layout, size, focus) is done by the platform's window manager. The [panes](design/panes.md) inside a window are for users without a tiling window manager, and on platforms that have one they are the same feature with the same keys.
 4. **The terminal's cells come first.** Anything always shown is expensive, even one line. A panel kept open for long resizes the session, and a panel looked at for a moment covers it and leaves its size alone. Only two places hold the keys for long: the terminal and the sidebar ([Around the terminal](design/window.md)).
 5. **A program's keys go to the program.** There is no prefix key. The terminal's actions are on Ctrl+Shift (on macOS also on Cmd, where there is a convention), and no default key uses Alt ([Keys](design/keys.md)).
@@ -34,12 +34,12 @@ They are what decides when decisions conflict.
 
 - The core is a crate of its own (`crates/core`) and does not depend on a crate of a window system or of the OS. It takes input, changes state and returns what the window must do as `Effect`s: drawing again, the title, the clipboard and the primary selection, a request to paste, opening links and files, notifications, the input method's cursor, moving and closing the window, the colours for the window's frame, whether there is a topbar, a new window, becoming the newly installed program, reading the notices of a connection to the daemon, the pointer's shape, timers and the like.
 - With every key and pointer event the window passes the modifiers held at that moment.
-- The times a window has are put in by the window: the time that moves what moves by itself (inertial scrolling and the like) and the times of finger and trackpad events.
+- The window supplies the times that it has: the time that moves what moves by itself (inertial scrolling and the like) and the times of finger and trackpad events.
 - The core opens the connections to the daemon. The window passes one thing that opens a connection (`Connector`), reads the notices that come from the connection and passes them to the core.
 - What the platforms' windows do alike (the thread that reads notices, starting programs, the [probe](testing.md#probe) server, a window's default size) is in the core too.
 - The core makes what is to be drawn into a frame's vertices. The window only uploads to the glyph atlas (the `Texture` trait) and draws ([Drawing](design/drawing.md)).
 - There is no trait for a window backend or for a screen, and no general list widget.
-- The Linux window uses Wayland directly with smithay-client-toolkit. Merging into winit would lose the times of Wayland events, the pinch, the primary selection and text-input-v3.
+- The Linux window uses Wayland directly with smithay-client-toolkit. Unifying on winit would lose the times of Wayland events, the pinch, the primary selection and text-input-v3.
 - The macOS and Windows windows do not use winit either, because the input method has to be handled directly ([macOS](design/macos.md), [Windows](design/windows.md)).
 
 | What | What is used |

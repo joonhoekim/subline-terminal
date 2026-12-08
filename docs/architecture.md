@@ -59,7 +59,7 @@ The daemon stops the threads that read the PTYs, writes the sessions' state to a
 
 There are two state machines to know.
 
-- `Opening` (`view/opening.rs`): what the window asks the daemon and waits for after it gets its first size, by what it was opened with ([Panes inside a window](design/panes.md)).
+- `Opening` (`view/opening.rs`): what the window asks the daemon and waits for after it gets its first size, depending on what it was opened with ([Panes inside a window](design/panes.md)).
 - `KeysTo` (`view/input.rs`): where one key goes. Of what is up, the one that comes first in the order takes the key. The context lines have an order of their own ([Around the terminal](design/window.md)).
 
 ### The platforms' windows

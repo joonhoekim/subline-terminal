@@ -1,0 +1,556 @@
+# Panes inside a window
+
+[← Design](../design.md) · [한국어](panes.ko.md)
+
+The terminal area at the right of the sidebar (the rectangle without the topbar and the sidebar) can be split into several panes. This is because many Windows users work without a tiling window manager. Platforms that have a window manager get the same feature and the same keys: there is one code path, and the window tests can verify it.
+
+Placing several windows side by side (layout, size, focus) is the work of each platform's window manager (tiling window managers such as subline, rift-grid and subline-windows). Panes inside a window do not replace it.
+
+- The layout mode is master stack by default, and BSP can be chosen. In either, dragging a border changes the sizes freely, and a pane can be dragged and dropped at another place (docking).
+- A program in a session can start a session beside its own: [A program starting a session beside it](beside.md).
+- `subline-terminal claude` makes the agent teams of Claude Code start their teammates in these panes in place of tmux: [tmux compatibility](tmux.md).
+
+## Words used
+
+- "Cell" means only the place of one character.
+- Making the view larger with a pinch is "pinch zoom", and one pane alone filling the whole terminal area is "showing one pane alone".
+- Front order is the order of the panes as the tree is walked from the left and the top.
+- In master stack the large pane at the left is called the master, and the panes stacked one above another at its right the stack.
+- The tree is in master stack's shape when the root is a `row`, has two children, and its first child is a pane.
+- Only when the layout mode is master stack and the tree is in this shape is that pane the master and the second child (a pane or a `column`) the stack. BSP has no master, whatever the tree's shape.
+
+## Shape
+
+### Panes and the tree
+
+- One pane has one session.
+- A window with a single pane has no header and no border. The only things about splitting are the topbar's split button and the menu's split items and [Open beside].
+- The keys that move between panes and change the layout go to the program when there is a single pane ([Keys](#keys)).
+- The layout is a tree.
+  - A split node has a direction (`row`: side by side, `column`: one above another) and two children or more. Each child has a ratio, and they add up to 1. A leaf is a pane.
+  - The tree is always kept in this form. A split node left with one child is replaced by that child. A split node with the same direction as its parent has its children put straight into the parent (the ratios are multiplied). So panes lined up in one line are always the children of one node.
+  - A border lies between two neighbouring children of one node. Dragging it changes the ratios of those two only.
+
+### Layout modes
+
+- Each window has one layout mode: master stack (the default) or BSP.
+- The layout mode decides two things: where a new pane goes, and the shape when the panes are laid out again (`retile-panes`).
+- Dragging to resize, docking, splitting in a given direction, closing and focus do not depend on the layout mode.
+- A new window's layout mode is decided by the setting `panes.layout` (`master-stack`, `bsp`).
+- [Layout: master stack] and [Layout: BSP] in the command palette change that window's layout mode.
+  - Changing to master stack lays the panes out again in that shape (the same as `retile-panes`).
+  - Changing to BSP leaves the tree as it is.
+
+### Where a new pane goes
+
+- In master stack a new pane goes at the end (the bottom) of the stack, and the children of the stack node share the height evenly.
+  - When the root is a `row` (whether it is in master stack's shape or docking gave it three children or more), the pane is added to its last child. If that is a pane, that pane and the new pane are joined in a `column`, and if it is a `column`, the pane is added at its end.
+  - When the root is not a `row` (there is one pane, or docking split the root one above another), the root and the new pane are joined in a `row`, and the old root gets the master's ratio.
+  - The master's ratio is the setting `panes.master` (default 0.667, 0.2–0.8).
+- In BSP a new pane goes where the focused pane is split in half along its longer side. When the pane has more than twice as many columns as rows the new pane goes to the right, and otherwise below.
+
+### Closing
+
+- The leaf is taken out, and the remaining siblings share its ratio in proportion to their own.
+- There is one exception: when the master is closed, the first pane of the stack goes to the master's place and takes over the master's ratio unchanged.
+
+### Borders and padding
+
+- Each pane has padding inside it (`window.padding`).
+- A border is drawn as a 1 pixel line midway between the paddings of two neighbouring panes (the theme's foreground, faint).
+- The ratios of a split node are added up from the front to work out where each child's end must be. Each child gets the largest size whose inside, without the padding and the header, is a whole number of cells, with its end not past that place. So moving one border leaves the other borders where they are.
+- The pixels left over go to the last child.
+- A ratio is a real number in memory and is saved in thousandths. When the thousandths do not add up to 1000 they are scaled in proportion when read.
+
+### Headers
+
+- In a window with two panes or more each pane has one row at its top (the row height of the terminal's font). With one pane there is no header.
+- Like a row of the [sidebar](sidebar.md) it shows the status symbol (`▸` busy, `?` waiting, `✓` done, `✕` error), the session's name, and the note or the title.
+- At its right end is the close button (`close-pane`).
+- The notification badge is here.
+- The focused pane's header is drawn more strongly.
+- A press on it gives the pane the focus (it does not go to the program).
+- Dragging it is docking ([Size and place](#size-and-place)). A long press with a finger starts docking.
+- Pressing it twice shows that pane alone.
+- No menu opens over a header.
+- The header's row is not part of the PTY. So when one pane becomes two, the PTY of the first pane loses one row.
+
+### Minimum size
+
+- A pane does not get smaller than 20 cells × 5 rows, not counting the header.
+- A split, an added pane, a drop, `retile-panes`, `equalize-panes` or a change to master stack that would make some pane smaller than that is not done. The window's context line shows the reason instead.
+- A pane already smaller than that because the window shrank does not stop what is done elsewhere, as long as it does not get smaller.
+- Dragging a border stops there.
+- When a new pane cannot be added for lack of room (as when the stack of master stack overflows), the pane is not added and the window's context line says so.
+  - If a new session was to be opened, it shows "No room: not opened" and no session is made.
+  - If an existing session was to be opened beside, it shows "No room: not opened. The session is in the list".
+  - Folding the stack's older panes down to their one-row headers to make room is not done ([Open questions](../open-questions.md)).
+
+### Narrow windows
+
+When the window gets narrow, it is reduced in this order.
+
+- First the sidebar collapses by itself. The threshold is the list's width plus the minimum width the terminal area must have. That minimum width is 40 cells with one pane, and with two or more the tree's minimum width (the width that gives each pane its minimum size and padding). The rules of collapsing are in [Sidebar](sidebar.md).
+- If that is still not enough (the terminal area is smaller than the tree's minimum width or height), only the focused pane shows. It looks the same as showing one pane alone, and the topbar marks it. The PTYs of the hidden panes stay as they are.
+- When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
+- While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
+- During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes` and changing the layout mode show the reason on the window's context line and are not done.
+
+### The mark of focus
+
+- A pane that is not focused is dimmed (`panes.dim`, 0–1, default 0.3, 0 turns it off).
+- That pane's cursor is a hollow box (the same as the terminal's cursor while the list has the keys).
+- The focused pane is not dimmed even while the sidebar has the keys.
+- The topbar and the window's title show the session of the focused pane.
+- The sidebar marks every session shown in this window, and marks the session of the focused pane most strongly.
+- The topbar's buttons (find, command history) act on the focused pane. The topbar has a split button (`split`).
+
+### The hint at the first split
+
+- The first time there are two panes, the window's context line gives a hint once, for 10 seconds: that the keys a split window takes from the program (the arrow keys of focus, `next-pane` and `previous-pane`, `promote-pane`, `resize-panes`, `zoom-pane`; by default `^⇧←→↑↓ ] [ M S ⏎`) are the panes' keys in a split window, and that `[keys]` changes them.
+- The keys are shown as they are bound at that moment. If none of them is bound, there is no hint.
+- Whether it has been shown is kept in the state file beside the settings file (`state.toml`).
+
+### Showing one pane alone
+
+`zoom-pane` turns it on and off.
+
+- The focused pane takes the whole terminal area, without a header. The tree stays as it is and only the drawing changes.
+- That pane changes its PTY to the new size, and the PTYs of the hidden panes stay as they are.
+- The topbar marks that it is on.
+- It is turned off when a new pane opens while one pane shows alone (a split, open beside), when the focus goes to another pane, or when a program starts a session beside.
+- Closing the pane that shows turns it off too. The remaining panes are given their sizes once, and the pane being closed is not.
+- When a hidden pane is closed (its session was removed elsewhere) it stays on. When one pane is left it is turned off.
+- `resize-panes` turns it off when it starts.
+- What changes the layout (`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, changing the layout mode) turns it off after the change. When the change cannot be made (the minimum size, not in master stack's shape), showing one pane alone stays on and the window's context line shows the reason. No action is refused because one pane shows alone.
+
+## Size and place
+
+### Dragging a border
+
+- Any border can be dragged.
+- A border can be grabbed within 4 logical pixels on either side with the mouse, and 12 with a finger.
+- Over it, and while it is dragged, the resize pointer is shown. The same goes for the sidebar's right side.
+  - The core tells the shape with `Effect::Pointer` and the window changes it.
+  - The Linux window changes it with wp_cursor_shape_v1, and leaves it alone when the compositor does not have that.
+- A border between panes of the stack has a header right below it, so it is grabbed above the line.
+- During the drag the panes are only drawn at their new sizes, and `Resize` is sent when the border is let go.
+- Pressing it twice makes that node's ratios even. When there is a master and the border is the root's, the master's ratio becomes `panes.master`.
+
+### Changing size and place with keys
+
+`resize-panes` starts it.
+
+- → and ← move the focused pane's right border (the left border when there is none), ↑ and ↓ its bottom border (the top border when there is none), in that direction, by 4 cells or 2 rows at a time. With Shift it is four times as far.
+- Ctrl+arrow keys are `move-pane-*`, `m` is `promote-pane`, `=` is `equalize-panes`.
+- Esc and Enter end it. Any other key ends it and does not go to the program (nor does that key's release).
+- Text the input method composes or commits ends it too and is dropped. Text being composed when it starts is first committed to that pane.
+- It also ends when the keys go elsewhere: when the focus goes to another pane, when the window loses the focus, when the sidebar, the command palette or the settings page takes the keys, when dragging a border or docking starts.
+- The pane's context line shows the keys.
+- `Resize` is sent 100ms after the last key. A `Resize` that was waiting when it ends is sent at once.
+
+### Making even and laying out again
+
+- `equalize-panes`: makes the children's ratios even in every node. When there is a master, the master's ratio at the root is `panes.master`.
+- `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. In BSP it is the same as `equalize-panes`.
+
+### docking
+
+Dragging a pane by its header moves it.
+
+- With the mouse it starts once the pointer has moved 4 logical pixels, with a finger after a long press on the header.
+- During the drag, the place of the drop is shown as a translucent rectangle.
+- The place of the drop is decided by the rectangles on the screen at that moment. The result of a drop is the tree with the dragged pane taken out and put in there (in the centre, the tree with the two panes swapped). The minimum size is checked on that result, and a place that would break it is not shown.
+- Over an edge of the terminal area (the inner 12 logical pixels, 24 for a finger): the pane is dropped along the whole of that side of the area and gets 1/3 of the terminal area. This band takes precedence over a pane's edge.
+- Over another pane: the pane's diagonals divide it into four triangles, and the triangle the pointer is in chooses the side.
+  - When the pointer is in the centre (within the middle 1/2 of the width and the height), the two panes change places.
+  - Towards a side, that pane is split in half with the dragged pane on that side.
+- Letting go over the dragged pane itself, or where the tree's shape would not change, does nothing.
+- Letting go anywhere else (the sidebar, the topbar, outside the window) or pressing Esc gives it up.
+- Moving a pane leaves its session, connection and focus as they are. Only the panes whose size changed send `Resize`.
+
+### Moving with keys
+
+- `move-pane-left`, `-right`, `-up`, `-down`: the pane changes places with the pane in that direction (chosen by the same rule as moving the focus). When there is no pane in that direction, nothing is done.
+- Dropping along a whole side of the area is done by docking only.
+- `promote-pane`: when there is a master, the focused pane and the master change places. When the focused pane is the master, it changes places with the first pane of the stack.
+- When the tree is not in master stack's shape, the window's context line shows "Not in master stack's shape (retile-panes)" and it is not done.
+
+## Panes and sessions
+
+### Splitting and opening beside
+
+- Splitting opens a new session in the folder of the focused pane's session. The new pane gets the focus.
+- When a pane is closed, the remaining pane that had the focus most recently gets the focus.
+- There are three ways to open an existing session beside: [Open beside] in the sidebar's session menu (right click, long press), Ctrl+Enter while the list has the keys (`list-open-beside`), the command palette.
+- These also go where a new pane goes, as `split` does, and the new pane gets the focus.
+- If the session is already shown in this window, only the focus moves to that pane.
+
+### In one window a session has one pane
+
+- Inside one window a session shows in one pane only. If two panes showed the same session, the PTY size would change back and forth, following the pane used last.
+- Different windows can show the same session ([Sessions](sessions.md)).
+- Choosing a session shown in another pane of this window, in the sidebar, with Ctrl+1–9 or with `next-waiting`, moves the focus to that pane.
+- The command palette does not list the sessions shown in this window.
+- `next-session` and `previous-session` skip the sessions shown in other panes.
+- Choosing the most recent session (`start = recent`) and choosing the session to go to after [Clear away] leave out the sessions shown in this window.
+- The list's `list-end-others` (ending all but this window's) keeps every session shown in a pane of this window.
+
+### What the focused pane takes
+
+- A row of the sidebar is a session. Pressing it makes the focused pane show that session.
+- The actions done "here" are taken by the focused pane: the next, the previous and the nth session, to a session that waits, a new session (Ctrl+Shift+T, which changes that pane's session), renaming, ending the session.
+- `last-session` is remembered per pane.
+- The preview (↑↓ in the list) is shown in the focused pane. A session shown in a pane of this window is not previewed, and when it is another pane's, an outline is drawn round that pane.
+
+### Closing a pane
+
+- Closing a pane detaches from its session (the session lives on). It means the same as closing a window.
+- When a pane is closed with `close-pane` or the header's close button, the window's context line shows "The session stays in the list. KEY ends it" for 4 seconds (KEY is the key bound to `end-session`). When no key is bound it shows the first sentence only. This is for users used to Windows Terminal, where closing a pane ends the shell too.
+- When a pane is closed by `pane-to-window` or [Clear away] there is no such hint.
+- Closing the last pane closes the window.
+
+### A pane whose session ended
+
+- When a pane's session ends, the screen stays as it is and that pane's context line shows "Ended (code N)" and [Clear away].
+- Clearing it away removes the session from the list.
+  - With several panes, that pane is closed.
+  - With a single pane, it shows the session nearest to that session in the list: the next session below, or when there is none the session just above (among those that are running and that no window shows).
+  - When there is no such session, a new session is opened.
+  - Only when the session cleared away is not in the list does the pane go to the most recently used session.
+- When the session is removed elsewhere (`kill`, [Clear away] in another window), the pane that showed it does the same as when it is cleared away: with several panes it is closed, and a single pane shows the nearest session. A single pane does so after it gets the notice that the session ended.
+
+### Restoring a closed window's layout
+
+The layout belongs to the window, and when the window is closed it is kept with the daemon. Opening a window again restores it.
+
+Keeping:
+
+- When a window with two panes or more is closed, its layout is kept with the daemon. A window is closed by its close button and by `close-window`. A window with one pane keeps nothing.
+- The layout holds the layout mode, the tree, the ratios, the sessions' names, the focus and showing one pane alone.
+- The unit kept is a batch: the windows closed together. Closing one window gives one layout.
+- Cmd+Q on macOS closes every window of the app, and a window with one pane goes in as a layout too. The batch is in the order the windows were opened.
+- A window that is killed (ended by force) cannot keep its layout.
+- The environment variable `SUBLINE_TERMINAL_REOPEN` on macOS is used for a hot restart only. Cmd+Q goes through the daemon's batches.
+
+What the daemon keeps:
+
+- The daemon keeps up to 8 batches, the most recent first.
+- It keeps them in memory only and hands them over in a hot restart. They are gone after a reboot or when the daemon ends ([Sessions](sessions.md)).
+- When a session's name changes, the name in the layouts is changed too, and the panes of a session removed from the list are taken out. The panes of sessions that are already gone when the layouts are kept are taken out too.
+- The panes of a session that ended but was not removed stay (as in a hot restart).
+- A layout with no pane left and an empty batch are dropped.
+
+Taking:
+
+- A window opened without arguments, when the setting `start` is `recent` (the default), takes the most recent batch from the daemon (the daemon no longer has it) and restores it. The values of `start` are in [Sessions](sessions.md).
+- The window that took it restores the first layout of the batch, and opens a new window with the `restore` argument for each of the other layouts (the only batches with several layouts are those kept by Cmd+Q on macOS).
+- When all that was kept has been taken, the window shows the most recently used session that no window shows, and opens a new session when there is none. So each time a window is opened, the windows that were closed come back one at a time, the most recent first.
+- The window that takes sends `Subscribe` and then `TakeLayouts` on the window's connection, so that it gets the list of sessions first.
+- Windows opened with `new`, `attach`, `run`, `pick` or `restore` and windows with `start = "new"` take nothing. `pick` shows the most recently used session that no window shows, and opens a new session when there is none. A window that showed no session at a hot restart comes up again with `pick`.
+- When the connection to the daemon is lost before the answer comes, `TakeLayouts` is sent again after attaching again.
+- An accepted limit: when the window closes after `TakeLayouts` is sent and before the answer comes, that batch is lost.
+
+Taking panes out when restoring:
+
+- When a layout taken from the daemon is restored, the panes of sessions that are not in the list and of sessions another client is attached to (those that show in another window) are taken out.
+- When one layout has two panes of the same session, the later one is taken out.
+- When a pane's connection cannot be opened, that pane is closed and the window's context line shows the reason.
+- Taking a pane out is the same as closing that pane with `close-pane` ([Closing](#closing)). But a restored window has no record of focus, so when the focused pane is taken out, the pane nearest in front order gets the focus. When the pane that showed alone is taken out, showing one pane alone is turned off.
+- The panes of sessions that an earlier layout took are taken out of a later layout.
+- A layout with no pane left is passed over and the next layout is looked at. When nothing is left in a batch, that batch is dropped and the next batch is taken.
+- Taking out the panes of sessions that are gone when restoring after a hot restart follows this rule too.
+- There is one rule for taking panes out, `SavedLayout::retain`, and the daemon and the window share it. The master is promoted only when the layout mode is master stack.
+
+Hot restart:
+
+- When a hot restart makes the window the new program, the layout is passed as arguments and does not go through the daemon ([Structure](#structure)).
+- Windows has no hot restart. But when a new version is installed while sessions are running the daemon lives on, so the layouts kept live on too.
+
+## Focus and input
+
+### Presses and taps
+
+- Pressing a pane or tapping it with a finger gives that pane the focus.
+- A press that moves the focus does not go to the program. So a program with mouse reporting on (vim's `mouse=a`, htop) does not get the tap that gives focus as a click.
+- A press on the pane already focused goes to the program ([Input](input.md)).
+- When a pane is pressed while the sidebar has the keys, the first press is used to take the keys back and does not go to the program ([Sidebar](sidebar.md)).
+- Scrolling by dragging a finger does not move the focus.
+- The wheel and scrolling go to the pane under the pointer (the focus does not move).
+- A press, a drag and a pinch are tied to the pane they began in, and are that pane's until they are let go.
+
+### Moving the focus with keys
+
+- Moving in a direction goes to the pane that had the focus most recently, among those that share a border in that direction and overlap along it. So going left and then right comes back to the pane it started from.
+- When there is no pane in that direction, nothing is done.
+- The sidebar is not a pane.
+  - `focus-left` from the leftmost pane goes to the sidebar when it is not collapsed.
+  - While the list has the keys, `focus-right` gives the keys back to the terminal area whatever the number of panes (to the pane that had the focus most recently).
+  - While the list has the keys, `focus-up` and `-down` choose a session, and `focus-left` does nothing.
+- Moving in order follows front order. In master stack's shape it goes from the master through the stack from the top.
+
+### When the focus moves
+
+- Text being composed is committed first (as when going to the sidebar).
+- The paste question, selecting text with the keyboard and hints are given up.
+
+### The focus told to the daemon
+
+- `Focus` is sent to the daemon on the focused pane's connection only.
+- When the focus goes to another pane, `Focus(false)` is sent on the connection of the pane it left and `Focus(true)` on the connection of the pane that got it.
+- When the window loses or gets the focus, it is also sent on the focused pane's connection only.
+- The focus reports (`CSI I` and `CSI O` of mode 1004) are written by the daemon.
+  - A session has the focus when at least one of the clients that show it has the keys. The program is told only when that changes.
+  - Losing the keys touches neither the size nor done and error.
+  - `attach --here` sends the focus reports of the outer terminal as `Focus` ([passthrough attach](attach-here.md)).
+- So "done and error are cleared when the window gets the focus" ([Session status](status.md)) happens only to the session of the pane that got the focus.
+
+### PTY size
+
+- Each pane's PTY size is fitted to its rectangle (without the header).
+- When another window shows the same session too, the PTY size follows the side that typed or got the focus last ([Sessions](sessions.md)). This rule applies pane by pane.
+
+## What each pane has and what the window has
+
+| Per pane | One per window |
+| --- | --- |
+| The header | The layout mode |
+| The screen, the pictures | The sidebar |
+| Scrolling and the scrollbar | The topbar |
+| Unwrapping lines and its bar | The command palette |
+| Pinch zoom | The settings |
+| Selection, find, hints, selecting text with the keyboard | The menu, the tooltip |
+| The command history panel | The text size, the theme |
+| The new output badge, the notification badge | The window's context line |
+| The paste question, the ended mark | The place of the drop while docking |
+| The pane's context line | |
+
+- The command history panel covers the right of its pane. When the pane is too narrow to hold the panel (fewer than 24 cells), it covers the right of the terminal area. The panel's rules are in [Around the terminal](window.md).
+
+### Context lines
+
+There are two context lines.
+
+- The pane's is put up at the bottom of that pane. When one pane has several to show, the one that comes first in this order shows: the paste question, selecting text with the keyboard, resizing panes (in the focused pane only), hints, the command history, find, ended.
+- The window's is put up at the bottom of the terminal area, at its width. When there are several, the one that comes first in this order shows: the command palette, the list's refusal, question and renaming, what the window tells for a moment, the preview, the list's key hints.
+- What the window tells for a moment is the message about refused input, the hint on closing a pane, the hint at the first split, the reason a split, a drop, starting beside or a change of layout was not done, the message that it is connecting to the daemon again, and the reason a file or the settings could not be written.
+- Where the window's line and a pane's line overlap, only one of the two shows. That order is in [Around the terminal](window.md).
+- The order in which the context lines show is decided separately from the order keys are taken in, so when two are up together the line that shows may not be the line of what takes the keys.
+- While the settings or help page is up, no line is put up.
+
+### Menus
+
+- The menu (right click, long press) belongs to the window and opens in the focused pane. What is chosen is done to the focused pane.
+  - A right click on another pane only moves the focus and opens no menu.
+  - A long press with a finger on another pane gives that pane the focus, and the menu opens when the finger is lifted.
+- The menu always has [New pane], [Split right] and [Split down]. With two panes or more it has [Close pane], with a master it also has [To master], and when the window is not narrow [Pane alone] (while one pane shows alone, [Every pane]).
+
+### Notifications
+
+- A notification from a session shown in no pane of this window is put up even when the window has the focus ([Sidebar](sidebar.md)).
+- A notification or a bell from a session that is shown is put up when the window does not have the focus (on Windows the taskbar flashes).
+- When the window has the focus and that session is in a pane that is not focused, there is no banner, and a badge is put on that pane's header and on the sidebar's row. It is cleared when that pane gets the focus.
+- This badge is held by the pane, not by the daemon (the daemon does not keep the bell of an attached session as a badge).
+- Telling when a command ends ([Shell integration](shell-integration.md)) is not done when that pane is focused and the window has the focus.
+
+## Keys
+
+The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, macOS adds ⌘ keys) are in [Keys](keys.md).
+
+| Name | Linux and Windows | Added on macOS | What it does |
+| --- | --- | --- | --- |
+| `split` | Ctrl+Shift+D | | Opens a new pane: in master stack at the end of the stack, in BSP by splitting the focused pane along its longer side |
+| `split-right`, `split-down` | None | ⌘D, ⌘⇧D | Splits the focused pane in half in that direction, whatever the layout mode |
+| `focus-left`, `-right`, `-up`, `-down` | Ctrl+Shift+←→↑↓ | | Moves the focus in a direction. Left of the leftmost pane is the sidebar's list (when it shows) |
+| `next-pane`, `previous-pane` | Ctrl+Shift+], Ctrl+Shift+[ | ⌘], ⌘[ | Moves the focus in order |
+| `promote-pane` | Ctrl+Shift+M | | Changes places with the master |
+| `move-pane-left`, `-right`, `-up`, `-down` | None (Ctrl+arrow keys inside `resize-panes`) | | Changes places with the pane in that direction |
+| `resize-panes` | Ctrl+Shift+S | | Changing size and place with keys ([Size and place](#size-and-place)) |
+| `equalize-panes`, `retile-panes` | None | | Making even, laying out again in the layout mode's shape |
+| `zoom-pane` | Ctrl+Shift+Enter | ⌘⇧Enter | Shows one pane alone, or shows every pane again |
+| `close-pane` | Ctrl+Shift+W | ⌘W | Closes the pane. When there is a single pane it closes the window |
+| `close-window` | None | | Closes the window |
+| `pane-to-window` | None | | Shows the focused pane's session in a new window and closes the pane |
+
+- All of them are in `[keys]` and the command palette. Changing the layout mode is in the command palette only.
+
+### When there is one pane
+
+- The keys that work between panes (`focus-*`, `next-pane` and `previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `zoom-pane`) are taken by the terminal only when there are two panes or more. In a window that is not split they go to the program as they are.
+- The exception: with one pane the terminal still takes them when there is somewhere to go.
+  - `focus-left` while the sidebar is not collapsed: from the leftmost pane it gives the keys to the list.
+  - `focus-left`, `-right`, `-up`, `-down` while the list has the keys: `focus-up` and `-down` choose a session as ↑↓ do, and `focus-right` gives the keys back to the pane ([Focus and input](#focus-and-input)).
+  - Otherwise, with one pane, `focus-up`, `-down` and `-right` go to the program.
+  - The sidebar's buttons are not a place the focus goes to.
+- On macOS a ⌘ combination that is not a key of the terminal goes back to macOS. The keys that are for panes only (⌘[ ⌘] and the like) are given back to macOS too when there is one pane.
+
+### Closing a window and closing a pane
+
+- Ctrl+Shift+W and ⌘W on macOS are `close-pane`. In a window with one pane it closes the window.
+- `close-window` has no default key.
+- `close-pane` works even while the sidebar, the settings and help pages, the command palette or the command history panel has the keys (and so does `close-window`).
+
+### Why the default keys were chosen and the keys that collide
+
+- The panes' default keys use Ctrl+Shift only. I, J, K and L are not given as defaults because J, K and L are bound to other actions: they can be bound in `[keys]`.
+- Ctrl+Shift+←→↑↓ is used by PowerShell's PSReadLine and by micro for selection. WezTerm uses these keys for pane focus too.
+- Ctrl+Shift+Enter is used by PSReadLine (Windows mode) to insert a line below, and by kitty for a new window (a split).
+- Ctrl+Shift+M is mark mode in Windows Terminal.
+- macOS uses Ctrl+arrow keys for Spaces and Mission Control by default. So the Ctrl+arrow keys inside `resize-panes` (`move-pane-*`) do not reach the window unless the user frees those keys in System Settings. In that case `move-pane-*` in the command palette is used.
+- That the colliding keys are the panes' keys in a split window is told by the hint at the first split ([The hint at the first split](#the-hint-at-the-first-split)).
+- Ctrl+Shift+[ ] are the key positions of the US layout. On a layout with other characters at those positions (German and the like), change them in `[keys]` or use the arrow keys.
+
+## Structure
+
+### The window's core
+
+In the window's core (`crates/core`) three things deal with splitting: the layout (the `panes` module), the pane (`Pane`), the window (`View`).
+
+The layout, the `panes` module (`crates/core/src/panes/`): the layout mode and the tree (`Layout<PaneId>`). It knows nothing of `View`. The unit tests look at this alone. What it does:
+
+- Adding at the place of a new pane, splitting in a given direction, closing (with the master's promotion), keeping the tree's form.
+- Drops (which side of which pane, the centre, which side of the area) and changing places, `promote`.
+- Moving a border (dragging and keys), making even, laying out again. The minimum size checks of these.
+- Choosing the neighbour (order of recent use), going round in front order.
+- Working out the rectangles: given the cell, the padding and the header, it computes each pane's rectangle and the list of borders.
+- Working out the place of a drop: from one point it computes the drop and its rectangle.
+- Converting to and from `SavedLayout`, writing and reading it as a list of arguments.
+
+The pane, `Pane` of `view/pane.rs`: gathers what is needed to show one session. The actions on the attached session (input, taking notices, scrolling, find) are methods of `Pane`. What it holds:
+
+- The connection (`Conn`), the session's name and title, the screen, the pictures, the size sent.
+- Scrolling (`offset`, the scrollers, the prompts' places, the pending jump), unwrapping lines, pinch zoom (the scale, the pan, sharpness), the wheel's remainder.
+- The selection, selecting text with the keyboard, hints, find, the command history.
+- The new output badge, the notification badge, ended, where a command's output goes, the paste question, the link under the pointer, the cell of mouse reporting, `last` (the session this pane showed just before).
+
+The window, `View`: holds the rest. The methods of `Pane` take `&mut Shared`. So their borrows do not overlap with the fields of `View`. What it holds:
+
+- `Shared` (the fonts, the settings, the palette, the scale, what the window must do (`out`), whether to draw again, what the window tells for a moment).
+- `PaneSet` (the `Layout`, `HashMap<PaneId, Pane>`, the focus, the order in which panes last had the focus, showing one pane alone).
+- `Conns` (the window's connection, what opens connections, the deadline for connecting again).
+- The window's: the sidebar (`list`, not collapsed, covering, having the keys), the preview (`browse`: it follows the list's cursor and is drawn in the focused pane's rectangle), the settings and help pages, the command palette, the menu, the tooltip.
+- Input's: the fingers and the pinch (with the pane they began in), the pointer's position and the last press, the text being composed and the input method's cursor, the cursor's blinking, the window's focus.
+- The rest: the text size, the folder and the environment, the program file, whether to end.
+
+There is one drag state (`grab: Option<Grab>`).
+
+- Everything that is dragged while pressed is kept here: the scrollbar, the unwrap bar, the sidebar's edge, a pane's border, a press on a header and docking (the dragged pane and the place of the drop), the selection, a mouse button sent to the program, changing the order of sessions in the sidebar.
+- What is a pane's has its `PaneId`.
+
+Paste:
+
+- When the window is asked to read the clipboard, the pane that will take the text is remembered (`paste_to`). The text arrives later.
+
+### Where place and size are decided
+
+- Place and size are decided in one place. The `panes` module divides the terminal area, which is the window's size without the topbar and the sidebar.
+- The header, the scrollbar, the unwrap bar, the command history panel, the badges, the pane's context line, the range of the pinch's pan, the input method's cursor and finding what was pressed all go by their pane's rectangle.
+- Only the sidebar, the topbar, the window's context line and a command history panel wider than its pane (it covers the terminal area) look at the window's edges directly.
+
+### Connections to the daemon
+
+There is one connection to the daemon for the window and one for each pane.
+
+Why one for each pane:
+
+- In the daemon one client shows one session (the scroll position, the size, the environment, `own()` and `leave()` of `Client`). This model fits one pane as it is. So a connection for each pane adds nothing to the protocol or the daemon. The only things in the protocol because of splitting are keeping layouts, starting beside and changing the program (`respawn-pane`).
+- Several panes are not carried on one connection. That would need the daemon's `Client` to be divided by view, and a pane attached to every request and notice about the attached session.
+
+The window's connection:
+
+- What it sends: `Subscribe`, `RedrawPrompts`, `KeepLayouts` and `TakeLayouts` that keep and take layouts, `List` when the list takes the keys, and what is done to a named session (`Request::Session`): `Kill`, `Rename`, the preview's `Peek`, and `Move` that changes the order of sessions.
+- What it gets: `Sessions`, `Elsewhere`, `CommandEnded` of a session nobody is attached to, `Redrawn`, the preview's `Peek`, `Layouts`, the refusals of `Kill` and `Rename`.
+
+A pane's connection:
+
+- Each time a connection is opened it tells that window's session environment (the environment the window was given, when there is one, and the shell that window's settings decide) with `Environment`, and then sends `New` (which runs a program when one is given) or `Attach`, and `Colors` and `Unwrap`.
+- After that it sends everything about the attached session: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, the scrollback's `Peek` (`Request::Session`), `Shown` that answers the notice to start beside, `Detach` when the pane is closed.
+- It gets every notice of the attached session. The notice to start beside (`Notice::ShowBeside`) comes on this connection too. So the window knows which pane to start it beside.
+- A refusal (`Notice::Error`) comes on that connection too, so there is no guessing where it arose.
+- With two panes or more, when a refusal comes for a pane that has not received its first screen, that pane is closed and the window's context line shows the reason.
+- With one pane, when a refusal comes before the first screen, the window's context line shows the reason and the window is closed. A refusal that comes while the list has the keys or while a page is up is shown in that list, and the window is not closed.
+- When a new pane's connection cannot be opened, no pane is made and the window's context line shows the reason.
+- When the settings are read again `Colors` is sent, and when the session environment the settings decide has changed or the window was given a new environment `Environment` is sent, on every pane's connection.
+
+`Conn`:
+
+- A connection is wrapped by `Conn`: a `ConnId` that is not used again inside the window, the writing side, closing.
+- What is read comes through `View::heard(ConnId, Option<Notice>)` (`Effect::Listen(ConnId, Stream)`): it is a notice, or the connection lost (`None`). What is of an id the window does not hold is dropped.
+- When any one live connection is lost, the daemon is gone. Every connection is closed. If a new version was installed the window becomes the new program ([The hot restart's arguments](#the-hot-restarts-arguments) below; the order of choosing is in [Sessions](sessions.md)), and otherwise the window's connection and the connection of each pane are opened anew and each pane attaches to its session again (`View::reconnect`). The loss of an old connection that comes after that is dropped by its id.
+- When a pane is closed, `Detach` is sent and the connection is `shutdown`. The reading thread ends, and that loss is dropped by its id.
+
+Opening connections:
+
+- Connections are opened by the connector (`Connector`) that `View::new` is given.
+- In a window the window's connection is opened with `connect_or_start` of the protocol crate (it starts the daemon or has it hot restarted), and the panes' connections after it with `connect`. Both take the session environment (`SessionEnv`) and tell it on that connection.
+- It is the same when attaching again: the window's connection is opened first and the panes' connections after it. When any one cannot be opened, those opened are dropped and it is all opened again from the start at the next tick (every 0.5 seconds). It does not wait, so the window takes input and draws during that time.
+- While opening again, the window's context line shows "Connecting to the daemon again". When it still cannot open after 10 seconds, the window is closed.
+- A pane that attached again sends `Attach` to its session, and the focused pane sends `Focus` too. A `Cwd` whose answer did not come before the loss is dropped.
+- In the core tests it is a pair of sockets.
+
+The list and "the sessions shown in this window":
+
+- The daemon sends the list to the subscribed connections each time it changes. So `List` is not asked again after attaching, ending or renaming. `List` is sent only when the list takes the keys (it gets the values the daemon does not tell at every change: the time seen and the time used).
+- "The sessions shown in this window" are worked out from the panes' session names. `SessionInfo.attached` is not used because the notices of two connections do not come in a matching order.
+- `SessionInfo.attached` is the number of connections attached to that session. When one window shows the session in one pane it is 1. `ls` shows it as `attached (N)`.
+
+The folder of a split:
+
+- The pane asks for `Cwd`, and when the answer comes the new pane is opened in that folder. What the answer is for is remembered, as where a command's output goes is.
+
+### Drawing
+
+The frame of each pane, the order in which the three backends draw the panes, the pictures' textures, the text size under pinch zoom and the glyph atlas are in [Drawing](drawing.md).
+
+### The format of a layout
+
+- The format of a layout is the protocol's `SavedLayout` alone: the layout mode, the tree (a split node's direction and each child's ratio in thousandths, a leaf's session name), the number of the focused pane, showing one pane alone.
+- The tree of the `panes` module converts to and from it, and the hot restart's list of arguments writes and reads it too.
+
+### Keeping layouts
+
+- The requests go on the window's connection.
+- `Request::KeepLayouts(Vec<SavedLayout>)` keeps one batch.
+- `Request::TakeLayouts` takes the most recent batch, and the answer is `Notice::Layouts(Vec<SavedLayout>)` (empty when there is none).
+- Taking happens in one step in the daemon, so two windows do not get the same batch.
+
+### The hot restart's arguments
+
+In a hot restart `reopen_args` passes the layout as a list of arguments. The hot restart itself is in [Sessions](sessions.md).
+
+- It is written in front order, and a session's name is always one argument. So whatever the name holds, there is no escaping.
+- For example: `restore master-stack row 2 667 pane NAME 333 column 2 500 pane NAME 500 pane NAME focus 2 zoom`.
+  - A split node is its direction, the number of children, and for each child its ratio in thousandths and the child.
+  - `focus N` is the pane's number in front order, from 0. When it is 0 it is not written.
+- `SUBLINE_TERMINAL_REOPEN` on macOS holds each window's list of arguments as a JSON array. It does not break when a session's name has a tab or a newline.
+- When restoring, the panes of sessions that are gone are taken out, and when none is left the window opens as `pick` does.
+- With one pane that shows no session it is `pick`.
+- With one pane and the layout mode the same as the settings' it is `attach NAME`.
+- When the name starts with `--` or the layout mode differs from the settings', it is written with the layout mode, as `restore bsp pane NAME`.
+
+### The state a hot restart hands over
+
+- The batches kept, each session's `beside` and the number of the last `ticket` given are in the state the daemon hands over to the next daemon. Its format is in [Sessions and the daemon](sessions.md#the-format-of-the-state-handed-over).
+
+### probe
+
+The values the window tests read ([Testing](../testing.md)):
+
+- `panes`: for each pane the session, the rectangle, the rows and columns, the scrolling.
+- `focus`: the number of the focused pane. The window's focus is `focused`.
+- `layout`: the layout mode and the tree, the borders.
+- The flat fields about a session are the values of the focused pane.
+- `alone` is whether only the focused pane shows (one pane shows alone, or the window is narrow). During that time the other panes in `panes` have their rectangles in the tree.
+
+## What it does not have
+
+The following are not there. When one is needed it is decided separately.
+
+- Tabs inside a pane.
+- Floating panes.
+- Layout files, and preset layouts beyond the two modes.
+- Typing into several panes at once.
+- Dragging a session from the sidebar and dropping it into a pane.
+- Dragging out of the window to make a new window.
+- Moving a pane between windows.
+- tmux compatibility on Windows.

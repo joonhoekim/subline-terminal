@@ -1,0 +1,147 @@
+# Session status
+
+[← Design](../design.md) · [한국어](status.ko.md)
+
+What a session is doing now is known in two ways. One is what the program in the session itself told (a status and a note), and when it does not tell, the other is what is guessed from what the terminal saw (output, the bell, notifications). The sidebar shows it ([Sidebar](sidebar.md)), and other programs read it with `ls --json` and `peers`.
+
+No particular agent is depended on. The ways to tell are the general commands (`status`, `say`) and OSC 7501, and what is specific to an agent is only a converter from that agent's hooks to the general commands.
+
+## Told status
+
+- The status is `busy`, `idle`, `waiting`, `done` or `error` (`Activity`).
+  - `waiting` is waiting for the user (a permission, a question).
+  - `done` is finished and not yet seen by the user, `error` is stopped by an error and not yet seen.
+- A status has a note with it.
+- There are two ways to tell, the `status` command and OSC 7501, and they write to the same place. The one that came later wins. Only idle does not overwrite done and error ([done and error](#done-and-error)).
+- The told status is cleared [when the program that told it leaves the front](#when-the-told-status-is-cleared).
+- The told status and the note (with the process group that was written down), and the times of the bell and notifications (those used for guessing), are handed over to a hot restart. Progress is not handed over ([Sessions and the daemon](sessions.md)).
+
+### The status command
+
+- `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE]` tells the status of the session this command runs in.
+- When no note is given, the note that was there stays.
+- `--edited FILE` makes the note a list of the files edited (`edited file, file, file`, the last three with the newest first). When the note that was there is not of this form, it is dropped. When the file is inside the git work tree of the folder the command was run in, it is written as its path inside that. The path is written as that platform writes it (`src\db.rs` on Windows).
+- `status clear` clears the told status.
+- The session is known by `SUBLINE_TERMINAL_ID` (the session's number) in the environment. Without it, it is found by the name in `SUBLINE_TERMINAL_SESSION`.
+- When it is run outside a session or that session's program has ended, it prints an error and ends with 1.
+
+### When the told status is cleared
+
+- When the daemon receives a status, it writes down with it the foreground process group of that session's PTY. Who sent it is not looked at: whether it is the `status` command or OSC 7501, the group in front when it was received is written down.
+- The daemon looks at the group in front again when output comes to the session and when it receives a status, progress or last lines. When the group differs from the one written down, it clears the told status.
+  - For `subline-terminal status …` typed at the prompt, that command itself is the group in front. It is cleared when the command ends and the shell prints the prompt again.
+  - What is told while a program runs (that program's OSC 7501, the `status` of a hook that program ran) is written down with that program's group. It stays while the program is in front, and is cleared when the program ends or is stopped and the shell or another program comes to the front.
+  - The group is looked at when output comes, so the status stays while nothing is printed after the front has changed.
+- It is also cleared when the session's program ends and when the session's program is changed ([Changing the program](beside.md#changing-the-program)).
+- After a hot restart it is compared with the group taken over: when the same group is in front, it stays.
+- Windows has no foreground group to ask about, so it does not clear when the front changes. It clears only at `clear`, when the program ends and when the program is changed.
+
+### done and error
+
+- done and error become idle when that session is used again: on input in an attached window, when a window that shows that session gets the focus, or when a window attaches to that session. Text sent with `send` does not count as use.
+- A window that only shows it does not count as use.
+- A report of idle does not overwrite done and error. A program's report and the `status` command (a hook) write to the same place and come in no set order, so this keeps the idle at the end of a turn from clearing done.
+
+## Guessed status
+
+When the program does not tell, the status is guessed from what the terminal saw. The order is as follows.
+
+1. When the shell is in front, idle.
+2. When the bell or a notification is later than the last output or within 1.5 seconds before it, waiting. A program draws its question and then rings the bell.
+3. When there was output within 3 seconds, busy.
+4. Otherwise idle.
+
+- The guess is made by the reading side (the window and the CLI) from the times in the list.
+- An ended session has neither a told status nor a guessed status.
+- Windows does not know the program in front ([What programs expect](programs.md)), so the guess is always idle.
+
+## OSC 7501
+
+- When a program tells its status with `OSC 7501 ; state=…:msg=…:progress=… ST`, the daemon puts it in as the session's told status.
+- The query `OSC 7501 ; ? ST` is answered with the same text. It means that the terminal reads this report, and the program starts sending after it gets the answer.
+
+  | `state` of 7501 | The session's status |
+  | --- | --- |
+  | `working` | busy |
+  | `blocked` | waiting. `kind` (`permission`, `question`, `auth`) is used as the note when the note is empty |
+  | `done` | done |
+  | `error` | error |
+  | `idle` | idle |
+  | `clear` | Clears the told status |
+
+- `msg` is the note (base64 is decoded. The `=` at the end may be missing).
+- A report replaces the whole note. Without `msg` it is emptied.
+- `progress` is the session's progress (the same place as OSC 9;4, [What programs expect](programs.md)). Only 0–100 in a `working` or `blocked` report is read. A report without `progress` leaves the progress that was there as it is.
+- When the same key comes several times, the last is read.
+- `app` and `title` are not read.
+- A report with an `id` is a subtask of the program and is dropped: a session has one status.
+- The following reports are dropped.
+  - The whole is over 4096 bytes.
+  - The decoded note is over 2048 bytes.
+  - `state` is missing or is a value not in the table above.
+  - `msg` is not base64, or what it decodes to is not UTF-8 or has a control character in it.
+- Characters that change the reading direction of text or have no width are taken out of the note.
+
+## Telling the last lines
+
+The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a program whose screen ends with its own input box (an agent), the end of the screen is of no use, so it tells the last lines itself.
+
+- `subline-terminal say TEXT` tells them (`Act::Say`, sent with the session's number). It is up to the last 4 lines of the text, without its empty lines.
+- Telling empty text leaves the last lines to the screen again.
+- They are cleared by the same rule as the told status ([When the told status is cleared](#when-the-told-status-is-cleared)): they are cleared when the process group that was in front when they were told leaves the front, and also when the session's program is changed. The session's program ending does not by itself clear them.
+- They are handed over to a hot restart.
+- They are separate from the note: the text `peers` prints has the note and not the last lines. JSON (`ls --json`, `peers --json`) has both (`status.note`, `tail`).
+
+## Reading other sessions
+
+- Other programs read the sessions with `ls --json` and `peers`.
+- `peers` tells the other sessions that work in the same git work tree, and the sessions that work in another work tree of the same repository.
+- A session that works is a session that told a status or has in front a program that works by itself (`claude`, `codex`, `gemini`, `aider`, `opencode`).
+- The git work tree (tree), the repository's git folder (repo) and the branch are found by the CLI, going up from the session's folder. The daemon knows nothing of git.
+- Ended sessions and the session this command runs in are left out. When the folder the command was run in is not inside a git work tree, nothing is printed.
+- `peers --changed` tells only the sessions that are not at rest (not idle), and only when they differ from what was told last time. What is compared is the session's number, status and note. What was told last time is kept in `told-ID` in the socket folder (written every time `peers` is run).
+- `peers --json` prints `tree`, `same_tree` and `other_trees` as JSON. The form of one session is the same as in `ls --json`.
+
+## The command that waits for a status
+
+```
+subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]
+```
+
+- STATE is `busy`, `idle`, `waiting`, `done`, `error` or `ended`.
+- When the session reaches that status, it prints the status and ends with 0.
+- It ends with 2 when the time runs out, and with 1 when there is no daemon or no session.
+- When the session waited for disappears from the list, it counts as `ended`.
+- `--timeout` takes `20m`, `90s`, `2h`, `500ms`, or seconds as a number alone. Without it, it waits without end.
+- `--next` counts only after the session has left its current status. It is used when sending work to a session that is already done and waiting for the next done.
+- It uses the daemon's subscription to the list. It does not attach to the session. When the connection breaks it connects again (it passes through a hot restart).
+- A guessed status counts too. A guess that changes with time is looked at again by the command every second.
+
+## Claude Code hook
+
+`subline-terminal hook claude` takes a hook event of Claude Code on standard input and turns it into what `status`, `say` and `peers` do. How to set it up is in the [Guide](../guide.md).
+
+- Status:
+
+  | Event | Status |
+  | --- | --- |
+  | SessionStart | idle, and the note is emptied |
+  | UserPromptSubmit | busy |
+  | PostToolUse | busy. The files that Edit, MultiEdit, Write and NotebookEdit were given are put in the note (the last three) |
+  | PreToolUse (AskUserQuestion, ExitPlanMode) | waiting |
+  | Notification (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, no kind) | waiting |
+  | Notification (`idle_prompt`), Stop | idle |
+  | Any other Notification | Not changed |
+  | PostToolUseFailure | busy. idle when the user stopped it |
+  | StopFailure | error |
+  | SessionEnd | Clears the told status |
+
+- Last lines:
+  - When a prompt is sent, the last lines of the prompt with `› ` put before them.
+  - When a turn ends, the end of the last answer (`last_assistant_message`).
+  - When it waits for a permission or a question, the text of that notification.
+  - When the session starts or ends, they are cleared.
+- At SessionStart it prints `peers`, at UserPromptSubmit `peers --changed`.
+- Only a Claude Code that is in the session's terminal tells anything (`CLAUDE_CODE_ENTRYPOINT` in the environment is missing or is `cli`). A `claude -p` run inside it, or a Claude Code started by an editor, tells nothing.
+- The status and the last lines that the hook told are also written down with [the process group in front](#when-the-told-status-is-cleared). When Claude Code ends and the shell comes to the front, they are cleared even when no SessionEnd came.
+- Outside a session or without a daemon it does nothing. It does not fail (a failure would stop the agent).
