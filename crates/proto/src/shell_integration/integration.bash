@@ -29,9 +29,10 @@ if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 4 ]; then
             printf '\e]133;D;%s\a' "$__st_s"
         fi
         # Without PS0 the prompt says whether a command ran: __st_n is the number (\#) of the
-        # command the prompt before this one was for.
+        # command the prompt before this one was for, empty before the first.
         __st_end=
-        [ -z "$__st_full" ] && [ -n "${__st_n:-}" ] && __st_end=$'\e]133;D;'$__st_s$'\a'
+        __st_n=${__st_n:-}
+        [ -z "$__st_full" ] && [ -n "$__st_n" ] && __st_end=$'\e]133;D;'$__st_s$'\a'
         printf '\e]7;file://%s%s\a' "${HOSTNAME:-}" "${PWD// /%20}"
         return $__st_s
     }
