@@ -37,9 +37,10 @@ use serde::{Deserialize, Serialize};
 use subline_terminal_core::{
     config,
     start::Start,
-    view::{BLINK, Daemon, Effect, LinkId, Selection, TICK, View},
+    view::{BLINK, Daemon, Effect, Selection, TICK, View},
+    window::{listen, spawn_detached},
 };
-use subline_terminal_proto::{self as proto, Notice};
+use subline_terminal_proto as proto;
 
 use render::Renderer;
 use view::TermView;
@@ -255,7 +256,9 @@ impl App {
                     if event.clickCount() == 2 { w.title_pressed_twice() } else { w.ns.performWindowDragWithEvent(&event) }
                 }
             }
-            Effect::Listen(link, reader) => listen(link, reader, id),
+            Effect::Listen(link, reader) => listen(link, reader, move |link, notice| {
+                DispatchQueue::main().exec_async(move || window(id, move |w| w.view.heard(link, notice)));
+            }),
             Effect::ForgetGlyphs => w.renderer.forget_glyphs(),
             Effect::Resized => w.layer_size(),
             Effect::Menu => menu_bar::build(self.mtm, w.view.keymap()),
@@ -447,33 +450,14 @@ impl Window {
     }
 }
 
-/// A program of the desktop's, waited for on a thread of its own.
-fn spawn(command: &mut std::process::Command) {
-    if let Ok(mut child) = command.spawn() {
-        std::thread::spawn(move || child.wait());
-    }
-}
-
 /// A link in the browser it is for; a file in the text editor (`open` would take a .toml to
 /// Xcode).
 fn open(target: &str) {
     if target.starts_with('/') {
-        spawn(std::process::Command::new("open").args(["-t", target]));
+        drop(spawn_detached(std::process::Command::new("open").args(["-t", target])));
     } else if let Some(url) = NSURL::URLWithString(&NSString::from_str(target)) {
         NSWorkspace::sharedWorkspace().openURL(&url);
     }
-}
-
-/// The daemon's notices on window `id`'s connection `link`, read on a thread of their own and
-/// handed to the main thread; the end of them when the connection closed or the daemon went (an
-/// upgrade).
-fn listen(link: LinkId, mut reader: UnixStream, id: u64) {
-    std::thread::spawn(move || {
-        while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
-            DispatchQueue::main().exec_async(move || window(id, move |w| w.view.notice(link, notice)));
-        }
-        DispatchQueue::main().exec_async(move || window(id, move |w| w.view.link_ended(link)));
-    });
 }
 
 fn tick(app_: &mut App) {

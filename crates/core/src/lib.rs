@@ -4,7 +4,8 @@
 //! selection, the session list, the settings' pages. A platform's window hands it what happened
 //! (a key, the pointer, a finger, a notice from the daemon), does what it asks in return
 //! ([`view::Effect`]: set the title, read the clipboard, open another window), and draws the
-//! frame it builds ([`scene::Frame`]: rectangles and glyphs in buffer pixels).
+//! frame it builds ([`scene::Frame`]: rectangles and glyphs in buffer pixels). What every
+//! platform's window does the same way around its view is in [`window`].
 //!
 //! The rest is what the view is made of and what the commands without a window share with it:
 //! the settings file ([`config`]), the keys ([`keys`], [`bindings`]), the words in each language
@@ -24,6 +25,7 @@ pub mod prompt;
 pub mod scene;
 pub mod start;
 pub mod view;
+pub mod window;
 pub mod worktree;
 
 mod boxes;

@@ -1,7 +1,7 @@
 //! The window on Wayland: smithay-client-toolkit for the window and its input, GLES on EGL. It
 //! hands the input to the view and does what the view asks.
 
-use std::{io, os::unix::net::UnixStream, time::Duration};
+use std::{io, time::Duration};
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
@@ -38,8 +38,9 @@ use subline_terminal_core::{
     mouse,
     start::Start,
     view::{self, Effect, Pointer, View},
+    window::{listen, spawn_detached},
 };
-use subline_terminal_proto::{self as proto, Notice};
+use subline_terminal_proto::Notice;
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
@@ -135,8 +136,10 @@ impl App {
             Effect::Primary(text) => self.set_primary(text),
             Effect::Paste(view::Selection::Clipboard) => self.paste_clipboard(),
             Effect::Paste(view::Selection::Primary) => self.paste_primary(),
-            Effect::Open(target) => spawn(std::process::Command::new("xdg-open").arg(target)),
-            Effect::Notify { title, body } => spawn(std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body])),
+            Effect::Open(target) => drop(spawn_detached(std::process::Command::new("xdg-open").arg(target))),
+            Effect::Notify { title, body } => {
+                drop(spawn_detached(std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body])));
+            }
             Effect::ImeCursor(rect) => self.ime.set_cursor(rect),
             Effect::DiscardComposing => self.ime.discard(),
             Effect::MoveWindow => {
@@ -150,7 +153,7 @@ impl App {
                 if let Some(cwd) = cwd {
                     new.current_dir(cwd);
                 }
-                spawn(&mut new);
+                drop(spawn_detached(&mut new));
             }
             Effect::Become(exe, args) => {
                 use std::os::unix::process::CommandExt;
@@ -158,7 +161,10 @@ impl App {
                 eprintln!("subline-terminal: could not become {}: {err}", exe.display());
                 self.view.reconnect();
             }
-            Effect::Listen(link, reader) => listen(link, reader, self.notices.clone()),
+            Effect::Listen(link, reader) => {
+                let notices = self.notices.clone();
+                listen(link, reader, move |link, notice| drop(notices.send((link, notice))));
+            }
             Effect::ForgetGlyphs => {
                 if let Some((gpu, renderer)) = &mut self.gpu {
                     renderer.forget_glyphs(&gpu.gl);
@@ -197,13 +203,6 @@ impl App {
         renderer.draw(&gpu.gl, size, |atlas, texture| view.frame(atlas, texture));
         gpu.swap();
         self.frame_pending = true;
-    }
-}
-
-/// A program of the desktop's, waited for on a thread of its own.
-fn spawn(command: &mut std::process::Command) {
-    if let Ok(mut child) = command.spawn() {
-        std::thread::spawn(move || child.wait());
     }
 }
 
@@ -498,19 +497,6 @@ impl ProvidesRegistryState for App {
 delegate_registry!(App);
 smithay_client_toolkit::delegate_dispatch2!(App);
 
-/// The daemon's notices on connection `link`, read on a thread of their own; `None` when the
-/// connection closed or the daemon went (an upgrade).
-fn listen(link: view::LinkId, mut reader: UnixStream, notices: channel::Sender<(view::LinkId, Option<Notice>)>) {
-    std::thread::spawn(move || {
-        while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
-            if notices.send((link, Some(notice))).is_err() {
-                return;
-            }
-        }
-        let _ = notices.send((link, None));
-    });
-}
-
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let (config, start) = config::Config::for_window(start);
     let view = View::new(start, config, Box::new(view::Daemon), DEFAULT_SIZE)?;
@@ -524,10 +510,8 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let (notices, received) = channel::channel::<(view::LinkId, Option<Notice>)>();
     loop_handle
         .insert_source(received, |event, _, app: &mut App| {
-            match event {
-                channel::Event::Msg((link, Some(notice))) => app.view.notice(link, notice),
-                channel::Event::Msg((link, None)) => app.view.link_ended(link),
-                channel::Event::Closed => {}
+            if let channel::Event::Msg((link, notice)) = event {
+                app.view.heard(link, notice);
             }
             app.apply();
         })

@@ -16,7 +16,9 @@ use objc2_user_notifications::{
     UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
-use super::{app, spawn};
+use subline_terminal_core::window::spawn_detached;
+
+use super::app;
 
 const WINDOW: &str = "window";
 
@@ -46,7 +48,7 @@ pub fn post(title: &str, body: &str, window: u64) {
     if !bundled() {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         let script = format!("display notification {} with title {}", quote(body), quote(title));
-        spawn(std::process::Command::new("osascript").args(["-e", &script]));
+        drop(spawn_detached(std::process::Command::new("osascript").args(["-e", &script])));
         return;
     }
     let center = UNUserNotificationCenter::currentNotificationCenter();

@@ -23,8 +23,9 @@ use subline_terminal_core::{
     palette::Rgb,
     start::Start,
     view::{self, Effect, Pointer, View},
+    window::{listen, spawn_detached},
 };
-use subline_terminal_proto::{self as proto, Notice};
+use subline_terminal_proto::Notice;
 use windows_sys::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -216,7 +217,7 @@ impl App {
                 if let Some(cwd) = cwd {
                     new.current_dir(cwd);
                 }
-                spawn(&mut new);
+                drop(spawn_detached(&mut new));
             }
             Effect::Become(exe, args) => match std::process::Command::new(&exe).args(&args).creation_flags(CREATE_NO_WINDOW).spawn() {
                 Ok(_) => std::process::exit(0),
@@ -225,7 +226,15 @@ impl App {
                     self.view.reconnect();
                 }
             },
-            Effect::Listen(link, reader) => listen(link, reader, self.notices.clone(), self.hwnd as usize),
+            Effect::Listen(link, reader) => {
+                let (notices, hwnd) = (self.notices.clone(), self.hwnd as usize);
+                listen(link, reader, move |link, notice| {
+                    if notices.send((link, notice)).is_ok() {
+                        // Safety: posting to a window that may have gone is harmless.
+                        unsafe { PostMessageW(hwnd as HWND, WM_NOTICE, 0, 0) };
+                    }
+                });
+            }
             Effect::ForgetGlyphs => self.renderer.forget_glyphs(),
             // The swap chain follows the client area (WM_SIZE); the view draws into its part.
             Effect::Resized => {}
@@ -489,10 +498,7 @@ impl App {
 
     fn notices(&mut self) {
         while let Ok((link, notice)) = self.received.try_recv() {
-            match notice {
-                Some(notice) => self.view.notice(link, notice),
-                None => self.view.link_ended(link),
-            }
+            self.view.heard(link, notice);
         }
     }
 
@@ -532,13 +538,6 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-/// A program of the desktop's, waited for on a thread of its own.
-fn spawn(command: &mut std::process::Command) {
-    if let Ok(mut child) = command.spawn() {
-        std::thread::spawn(move || child.wait());
-    }
-}
-
 /// What a link or the settings' file opens in.
 #[derive(Debug, PartialEq)]
 enum Opening {
@@ -576,27 +575,9 @@ fn open(target: String) {
         match opening {
             Opening::Address(address) => shell(w!("open"), address.as_ref()),
             Opening::Path(path) if path.is_dir() => shell(w!("explore"), path.as_os_str()),
-            Opening::Path(path) if path.is_file() => spawn(std::process::Command::new("notepad.exe").arg(&path)),
+            Opening::Path(path) if path.is_file() => drop(spawn_detached(std::process::Command::new("notepad.exe").arg(&path))),
             Opening::Path(_) => {}
         }
-    });
-}
-
-/// The daemon's notices on connection `link`, read on a thread of their own and posted to the
-/// window; `None` when the connection closed or the daemon went.
-fn listen(link: view::LinkId, mut reader: proto::Stream, notices: mpsc::Sender<(view::LinkId, Option<Notice>)>, hwnd: usize) {
-    std::thread::spawn(move || {
-        let post = |notice| {
-            let sent = notices.send((link, notice)).is_ok();
-            // Safety: posting to a window that may have gone is harmless.
-            sent && unsafe { PostMessageW(hwnd as HWND, WM_NOTICE, 0, 0) } != 0
-        };
-        while let Ok(Some(notice)) = proto::read::<Notice>(&mut reader) {
-            if !post(Some(notice)) {
-                return;
-            }
-        }
-        post(None);
     });
 }
 

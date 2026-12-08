@@ -145,8 +145,8 @@ pub enum Effect {
     /// This program was installed anew: its new file takes the window's place with these
     /// arguments. When that fails, `View::reconnect`.
     Become(PathBuf, Vec<String>),
-    /// The daemon's notices to come from this connection: read them and hand them to
-    /// `View::notice` with its id, and the id to `View::link_ended` when it ends.
+    /// The daemon's notices to come from this connection: read (`window::listen`) and handed to
+    /// `View::heard` with its id, its end too.
     Listen(LinkId, proto::Stream),
     /// Another font: the glyphs drawn are no longer right.
     ForgetGlyphs,

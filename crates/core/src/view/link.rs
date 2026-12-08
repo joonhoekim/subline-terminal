@@ -17,6 +17,13 @@ use super::Effect;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LinkId(u64);
 
+impl LinkId {
+    #[cfg(test)]
+    pub(crate) fn numbered(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// Which connection is opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkKind {

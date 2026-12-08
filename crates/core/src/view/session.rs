@@ -18,8 +18,17 @@ impl View {
         }
     }
 
+    /// What was read on connection `link` (`window::listen`): a notice the daemon sent, or
+    /// (none) its end.
+    pub fn heard(&mut self, link: LinkId, notice: Option<Notice>) {
+        match notice {
+            Some(notice) => self.notice(link, notice),
+            None => self.link_ended(link),
+        }
+    }
+
     /// A notice the daemon sent on connection `link`: dropped when the window no longer holds it.
-    pub fn notice(&mut self, link: LinkId, notice: Notice) {
+    pub(super) fn notice(&mut self, link: LinkId, notice: Notice) {
         if self.window.is(link) {
             self.window_notice(notice);
         } else if let Some(id) = self.pane_of(link) {
@@ -281,7 +290,7 @@ impl View {
     /// does, and every connection with it. When this program was installed anew too, the new one
     /// takes the window's place, or the client on PATH whose daemon now runs; else the window
     /// connects again. A connection the window no longer holds ended as it was closed.
-    pub fn link_ended(&mut self, link: LinkId) {
+    pub(super) fn link_ended(&mut self, link: LinkId) {
         if !self.window.is(link) && self.pane_of(link).is_none() {
             return;
         }
