@@ -6,6 +6,8 @@ use std::sync::mpsc;
 
 use subline_terminal_proto::Notice;
 
+use crate::ids::ClientId;
+
 /// The start of the hyperlink [`crate::scan`] puts on a prompt.
 const MARK: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt";
 
@@ -50,7 +52,7 @@ impl Strip {
 
 #[derive(Default)]
 pub struct Tap {
-    clients: Vec<(u64, mpsc::Sender<Notice>)>,
+    clients: Vec<(ClientId, mpsc::Sender<Notice>)>,
     strip: Strip,
     /// The bytes the parser holds back in a synchronized update, which a dump does not have.
     unapplied: Vec<u8>,
@@ -76,7 +78,7 @@ impl Tap {
 
     /// `client` takes the stream on from `dump` (made with the terminal locked since the last
     /// bytes parsed).
-    pub fn join(&mut self, client: u64, out: mpsc::Sender<Notice>, dump: &[u8]) {
+    pub fn join(&mut self, client: ClientId, out: mpsc::Sender<Notice>, dump: &[u8]) {
         self.leave(client);
         let _ = out.send(Notice::Bytes(Self::start(dump, &self.unapplied)));
         self.clients.push((client, out));
@@ -105,7 +107,7 @@ impl Tap {
         bytes
     }
 
-    pub fn leave(&mut self, client: u64) {
+    pub fn leave(&mut self, client: ClientId) {
         self.clients.retain(|(k, _)| *k != client);
     }
 
@@ -142,7 +144,7 @@ mod tests {
         tap.parsed(b"\x1b[?2026hab", 2);
         tap.parsed(b"c", 3);
         let (tx, rx) = mpsc::channel();
-        tap.join(1, tx, b"dump");
+        tap.join(ClientId(1), tx, b"dump");
         tap.parsed(b"\x1b[?2026l", 0);
         let got: Vec<Vec<u8>> = rx.try_iter().map(|n| if let Notice::Bytes(b) = n { b } else { panic!() }).collect();
         assert!(got[0].ends_with(b"\x1b[3Jdumpabc"));

@@ -18,6 +18,7 @@ use subline_terminal_proto::{self as proto, SessionInfo, Size, Status};
 use crate::{
     answers, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
+    ids::{ClientId, SessionId, Source},
     pictures::Pictures,
     pty, scan,
     sync::locked,
@@ -31,33 +32,36 @@ pub(crate) enum Ev {
     Found(scan::Found),
     /// What a graphics command is answered with.
     Answer(String),
-    /// No session's: wakes the thread that reads these, for an upgrade asked for.
-    #[cfg(unix)]
-    Wake,
 }
 
-pub(crate) type Events = mpsc::Sender<(u64, Ev)>;
+/// What the thread that reads the sessions' events is sent.
+pub(crate) enum Message {
+    Event(Source, Ev),
+    /// An upgrade was asked for: nothing of a session's, it only wakes the thread.
+    #[cfg(unix)]
+    Upgrade,
+}
+
+pub(crate) type Events = mpsc::Sender<Message>;
 
 #[derive(Clone)]
 pub(crate) struct Proxy {
-    pub(crate) session: u64,
+    pub(crate) source: Source,
     pub(crate) events: Events,
 }
 
 impl EventListener for Proxy {
     fn send_event(&self, event: Event) {
-        let _ = self.events.send((self.session, Ev::Term(event)));
+        let _ = self.events.send(Message::Event(self.source, Ev::Term(event)));
     }
 }
 
 pub(crate) type Reader = EventLoop<pty::Pty, Proxy>;
 
 pub(crate) struct Session {
-    pub(crate) id: u64,
-    /// The number its terminal's and reader's events come with: its id, but once its program
-    /// was replaced, a number of the new one's, so that what the old reader still told is not
-    /// taken as the new program's.
-    pub(crate) source: u64,
+    pub(crate) id: SessionId,
+    /// The number its program's terminal and reader tell their events with.
+    pub(crate) source: Source,
     pub(crate) name: String,
     pub(crate) title: String,
     pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
@@ -83,7 +87,7 @@ pub(crate) struct Session {
     pub(crate) bell: bool,
     /// The client whose size it has and whose bells, notifications and clipboard it is: the
     /// one that used it last.
-    pub(crate) owner: Option<u64>,
+    pub(crate) owner: Option<ClientId>,
     /// Whether its program was last told a window showing it has the keys (mode 1004).
     pub(crate) focused: bool,
     /// The process group in front when last looked, and its program's name unless it is the
@@ -102,7 +106,7 @@ pub(crate) struct Session {
     pub(crate) progress: Option<proto::Progress>,
     pub(crate) pictures: Arc<Mutex<Pictures>>,
     /// The session whose program asked for this one to be shown beside it.
-    pub(crate) beside: Option<u64>,
+    pub(crate) beside: Option<SessionId>,
     /// The last lines of what its terminal shows ([`crate::text::tail`]), as last looked.
     pub(crate) tail: Vec<String>,
     /// The last lines its program said it has to show, and the process group in front when it
@@ -112,11 +116,11 @@ pub(crate) struct Session {
 
 impl Session {
     /// A session just made: no reader yet, used and seen now.
-    pub(crate) fn new(id: u64, name: String, term: Arc<FairMutex<Term<Proxy>>>, size: Size, pid: i32, fd: pty::Fd) -> Self {
+    pub(crate) fn new(id: SessionId, name: String, term: Arc<FairMutex<Term<Proxy>>>, size: Size, pid: i32, fd: pty::Fd) -> Self {
         let pictures = Pictures::of_cells((size.cell_width, size.cell_height));
         Self {
             id,
-            source: id,
+            source: Source::of(id),
             name,
             title: String::new(),
             term,
@@ -161,11 +165,11 @@ impl Session {
             bell: self.bell,
             cwd: self.folder().map(|p| p.to_string_lossy().into_owned()),
             program: self.front.clone().filter(|_| self.ended.is_none()),
-            id: self.id,
+            id: self.id.0,
             status: self.status.as_ref().map(|(s, _)| s.clone()),
             notified_ms: self.notified_ms,
             progress: self.progress.filter(|_| self.ended.is_none()),
-            beside: self.beside,
+            beside: self.beside.map(|of| of.0),
             tail: self.said.as_ref().map_or_else(|| self.tail.clone(), |(lines, _)| lines.clone()),
         }
     }
@@ -317,11 +321,12 @@ mod tests {
         use subline_terminal_proto::{Activity, Size, Status};
 
         use super::{Proxy, Session};
+        use crate::ids::{SessionId, Source};
 
-        let proxy = Proxy { session: 1, events: mpsc::channel().0 };
+        let proxy = Proxy { source: Source(1), events: mpsc::channel().0 };
         let term = Term::new(Config::default(), &TermSize::new(8, 2), proxy);
         let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
-        let mut s = Session::new(1, "s".into(), Arc::new(FairMutex::new(term)), size, 1, -1);
+        let mut s = Session::new(SessionId(1), "s".into(), Arc::new(FairMutex::new(term)), size, 1, -1);
         let done = |group| Some((Status { state: Activity::Done, note: "old".into(), since_ms: 0 }, group));
         (s.front_group, s.status) = (-1, done(-1));
         s.tell(Some((Activity::Idle, "new".into())));

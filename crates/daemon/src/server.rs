@@ -11,14 +11,14 @@ use std::{
 
 use subline_terminal_proto::{self as proto, Listener, Notice, Request, Stream};
 
-use crate::{daemon::Daemon, session::Ev, sync::locked};
+use crate::{daemon::Daemon, ids::ClientId, session::Message, sync::locked};
 
 /// Output that comes close together is shown once.
 const SETTLE: Duration = Duration::from_millis(4);
 const FRAME: Duration = Duration::from_millis(16);
 
 /// Session events, shown to the clients at most once a frame and soon after output settles.
-pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>) {
+pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) {
     let mut dirty = HashSet::new();
     let mut since: Option<Instant> = None;
     // When the sessions are to be sent again for their last lines.
@@ -29,9 +29,11 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<(u64, Ev)>
             None => list_due.map_or(Duration::from_secs(3600), |at| at.saturating_duration_since(Instant::now())),
         };
         match events.recv_timeout(wait) {
-            Ok((id, event)) => {
+            Ok(message) => {
                 let mut d = locked(&daemon);
-                d.event(id, event, &mut dirty);
+                if let Message::Event(source, event) = message {
+                    d.event(source, event, &mut dirty);
+                }
                 #[cfg(unix)]
                 if let Some(ending) = d.upgrade_waits_for() {
                     drop(d);
@@ -102,7 +104,7 @@ fn writer(mut stream: Stream, notices: mpsc::Receiver<Notice>) {
     }
 }
 
-pub(crate) fn serve(daemon: Arc<Mutex<Daemon>>, id: u64, mut stream: Stream) {
+pub(crate) fn serve(daemon: Arc<Mutex<Daemon>>, id: ClientId, mut stream: Stream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || writer(out, rx));

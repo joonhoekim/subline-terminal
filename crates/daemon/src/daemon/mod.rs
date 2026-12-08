@@ -29,10 +29,11 @@ use crate::upgrade;
 use crate::{
     answers,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
+    ids::{ClientId, SessionId, Source, Ticket},
     layouts::KeptLayouts,
     pictures::Pictures,
     pty, scan, screen,
-    session::{self, Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
+    session::{self, Ev, Events, Message, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
     sync::locked,
     tap, text,
 };
@@ -43,7 +44,7 @@ const WIDEST: usize = 2000;
 
 struct Client {
     out: mpsc::Sender<Notice>,
-    session: Option<u64>,
+    session: Option<SessionId>,
     offset: usize,
     above: usize,
     /// The session's lines scrolled away when this client was last shown it, to keep a view
@@ -69,7 +70,7 @@ struct Client {
 
 pub(crate) struct Daemon {
     sessions: Vec<Session>,
-    clients: HashMap<u64, Client>,
+    clients: HashMap<ClientId, Client>,
     next: u64,
     events: Events,
     #[cfg(unix)]
@@ -83,7 +84,7 @@ pub(crate) struct Daemon {
     /// The install to become, and the client that asked: done where the events are read, so
     /// that what the readers tell as they stop is taken in before.
     #[cfg(unix)]
-    upgrade_to: Option<(std::path::PathBuf, u64)>,
+    upgrade_to: Option<(std::path::PathBuf, ClientId)>,
     /// The programs of sessions ended, being waited out.
     ending: Vec<JoinHandle<()>>,
     /// The layouts of windows that closed.
@@ -113,7 +114,7 @@ impl Daemon {
     }
 
     /// A client connected, whose notices go to `out`.
-    pub(crate) fn connect(&mut self, client: u64, out: mpsc::Sender<Notice>) {
+    pub(crate) fn connect(&mut self, client: ClientId, out: mpsc::Sender<Notice>) {
         let c = Client {
             out,
             session: None,
@@ -132,7 +133,7 @@ impl Daemon {
         self.clients.insert(client, c);
     }
 
-    pub(crate) fn disconnect(&mut self, client: u64) {
+    pub(crate) fn disconnect(&mut self, client: ClientId) {
         self.unanswered(client);
         self.leave(client);
         self.clients.remove(&client);
@@ -140,8 +141,8 @@ impl Daemon {
     }
 
     /// The clients showing the sessions in `changed` are sent their screens.
-    pub(crate) fn show_changed(&mut self, changed: &HashSet<u64>) {
-        let shown: Vec<u64> = self.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| changed.contains(&s))).map(|(id, _)| *id).collect();
+    pub(crate) fn show_changed(&mut self, changed: &HashSet<SessionId>) {
+        let shown: Vec<ClientId> = self.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| changed.contains(&s))).map(|(id, _)| *id).collect();
         for client in shown {
             self.show(client);
         }
@@ -166,11 +167,11 @@ impl Daemon {
         None
     }
 
-    fn session(&self, id: u64) -> Option<&Session> {
+    fn session(&self, id: SessionId) -> Option<&Session> {
         self.sessions.iter().find(|s| s.id == id)
     }
 
-    fn session_mut(&mut self, id: u64) -> Option<&mut Session> {
+    fn session_mut(&mut self, id: SessionId) -> Option<&mut Session> {
         self.sessions.iter_mut().find(|s| s.id == id)
     }
 
@@ -178,11 +179,11 @@ impl Daemon {
         self.sessions.iter().find(|s| s.name == name)
     }
 
-    fn by_name(&self, name: &str) -> Option<u64> {
+    fn by_name(&self, name: &str) -> Option<SessionId> {
         self.named(name).map(|s| s.id)
     }
 
-    fn attached(&self, id: u64) -> u32 {
+    fn attached(&self, id: SessionId) -> u32 {
         self.clients.values().filter(|c| c.session == Some(id)).count() as u32
     }
 
@@ -208,8 +209,8 @@ impl Daemon {
     }
 
     /// A terminal whose events come with `source` ([`Session::source`]).
-    fn term(&self, source: u64, size: Size) -> Arc<FairMutex<Term<Proxy>>> {
-        let proxy = Proxy { session: source, events: self.events.clone() };
+    fn term(&self, source: Source, size: Size) -> Arc<FairMutex<Term<Proxy>>> {
+        let proxy = Proxy { source, events: self.events.clone() };
         let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
         Arc::new(FairMutex::new(Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy)))
     }
@@ -217,20 +218,20 @@ impl Daemon {
     /// Starts reading the PTY into the session's terminal, its events coming with `source`.
     fn read(
         &self,
-        source: u64,
+        source: Source,
         term: &Arc<FairMutex<Term<Proxy>>>,
         tap: &Arc<Mutex<tap::Tap>>,
         pictures: &Arc<Mutex<Pictures>>,
         mut pty: pty::Pty,
     ) -> io::Result<(EventLoopSender, JoinHandle<(Reader, LoopState)>)> {
-        let proxy = Proxy { session: source, events: self.events.clone() };
+        let proxy = Proxy { source, events: self.events.clone() };
         let events = self.events.clone();
-        pty.found_to(move |found| drop(events.send((source, Ev::Found(found)))));
+        pty.found_to(move |found| drop(events.send(Message::Event(source, Ev::Found(found)))));
         let (tap, pictures, events) = (tap.clone(), pictures.clone(), self.events.clone());
         let parsed = Box::new(move |bytes: &[u8], held| locked(&tap).parsed(bytes, held));
         let graphics = Box::new(move |term: &mut Term<Proxy>, body: &[u8]| {
             if let Some(answer) = locked(&pictures).command(term, body) {
-                let _ = events.send((source, Ev::Answer(answer)));
+                let _ = events.send(Message::Event(source, Ev::Answer(answer)));
             }
         });
         let reader = EventLoop::new(term.clone(), proxy, pty, parsed, graphics)?;
@@ -245,14 +246,14 @@ impl Daemon {
         cwd: Option<std::path::PathBuf>,
         env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>,
         program: Option<&[String]>,
-    ) -> io::Result<u64> {
-        let id = self.next;
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id, env, program)?;
+    ) -> io::Result<SessionId> {
+        let id = SessionId(self.next);
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id.0, env, program)?;
         self.next += 1;
         let (pid, fd) = (pty.pid(), pty.fd());
-        let term = self.term(id, size);
+        let term = self.term(Source::of(id), size);
         let mut session = Session::new(id, name, term, size, pid, fd);
-        let (sender, reader) = self.read(id, &session.term, &session.tap, &session.pictures, pty)?;
+        let (sender, reader) = self.read(Source::of(id), &session.term, &session.tap, &session.pictures, pty)?;
         (session.pty, session.reader) = (Some(sender), Some(reader));
         self.sessions.push(session);
         Ok(id)
@@ -266,7 +267,7 @@ impl Daemon {
 
     /// The upgrade asked for, ahead of the events still waiting.
     #[cfg(unix)]
-    pub(crate) fn upgrade_asked(&mut self, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
+    pub(crate) fn upgrade_asked(&mut self, events: &mpsc::Receiver<Message>, dirty: &mut HashSet<SessionId>) {
         if let Some((program, client)) = self.upgrade_to.take() {
             self.upgrade(&program, client, events, dirty);
         }
@@ -274,7 +275,7 @@ impl Daemon {
 
     /// Becomes `program`, which takes every session over; tells `client` if it could not.
     #[cfg(unix)]
-    fn upgrade(&mut self, program: &std::path::Path, client: u64, events: &mpsc::Receiver<(u64, Ev)>, dirty: &mut HashSet<u64>) {
+    fn upgrade(&mut self, program: &std::path::Path, client: ClientId, events: &mpsc::Receiver<Message>, dirty: &mut HashSet<SessionId>) {
         let mut stopped = Vec::new();
         // All told first: each may read on a little for the rest of an escape.
         for s in &self.sessions {
@@ -290,7 +291,8 @@ impl Daemon {
         // Of a backlog too long to take in, the programs' ends (they were reaped, and tell no more)
         // and their questions (they wait for the answers).
         let by = Instant::now() + Duration::from_millis(200);
-        for (id, event) in events.try_iter() {
+        for message in events.try_iter() {
+            let Message::Event(source, event) = message else { continue };
             let owed = matches!(
                 event,
                 Ev::Term(Event::ChildExit(_) | Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_))
@@ -298,11 +300,11 @@ impl Daemon {
                     | Ev::Found(scan::Found::Ask(_))
             );
             if owed || Instant::now() < by {
-                self.event(id, event, dirty);
+                self.event(source, event, dirty);
             }
         }
         // Typed or answered, and not taken by the program yet.
-        let mut unsent: HashMap<u64, Vec<u8>> = HashMap::new();
+        let mut unsent: HashMap<SessionId, Vec<u8>> = HashMap::new();
         for (id, stopped) in &mut stopped {
             if let Ok((reader, state)) = stopped {
                 unsent.insert(*id, reader.unsent(state));
@@ -314,7 +316,7 @@ impl Daemon {
                 .sessions
                 .iter()
                 .map(|s| upgrade::SavedSession {
-                    id: s.id,
+                    id: s.id.0,
                     name: s.name.clone(),
                     title: s.title.clone(),
                     size: s.size,
@@ -329,11 +331,11 @@ impl Daemon {
                     status: s.status.clone(),
                     pictures: Some(upgrade::SavedPictures::of(&locked(&s.pictures))),
                     unsent: unsent.get(&s.id).cloned().unwrap_or_default(),
-                    beside: s.beside,
+                    beside: s.beside.map(|of| of.0),
                 })
                 .collect(),
             layouts: self.layouts.saved(),
-            tickets: self.waiting.last_ticket(),
+            tickets: self.waiting.last_ticket().0,
         };
         let err = upgrade::exec(program, saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
@@ -372,19 +374,20 @@ impl Daemon {
     pub(crate) fn resume(&mut self, saved: upgrade::Saved) {
         self.next = saved.next;
         self.layouts = KeptLayouts::from_saved(saved.layouts);
-        self.waiting = beside::Waiting::after(saved.tickets);
+        self.waiting = beside::Waiting::after(Ticket(saved.tickets));
         for v in saved.sessions {
-            let term = self.term(v.id, v.size);
+            let id = SessionId(v.id);
+            let term = self.term(Source::of(id), v.size);
             feed(&mut term.lock(), &v.dump);
             let kept = answers::Kept::in_dump(&v.dump);
             let pictures = v.pictures.map(upgrade::SavedPictures::restored).unwrap_or_default();
-            let mut session = Session::new(v.id, v.name, term, v.size, v.pid, v.fd);
+            let mut session = Session::new(id, v.name, term, v.size, v.pid, v.fd);
             let cell = std::mem::replace(&mut *locked(&session.pictures), pictures).cell;
             locked(&session.pictures).cell = cell;
             session.kept = kept;
             (session.title, session.ended, session.active_ms) = (v.title, v.ended, v.active_ms);
             (session.used_ms, session.seen_ms, session.bell) = (v.used_ms, v.seen_ms, v.bell);
-            (session.status, session.beside) = (v.status, v.beside);
+            (session.status, session.beside) = (v.status, v.beside.map(SessionId));
             session.look_at_tail();
             if v.fd >= 0 && v.ended.is_none() && pty::reaped(v.pid) {
                 session.ended = Some(None);
@@ -393,7 +396,7 @@ impl Daemon {
             } else if v.fd >= 0 && v.ended.is_none() {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let pty = pty::Pty::adopt(unsafe { OwnedFd::from_raw_fd(v.fd) }, v.pid);
-                match pty.and_then(|pty| self.read(v.id, &session.term, &session.tap, &session.pictures, pty)) {
+                match pty.and_then(|pty| self.read(Source::of(id), &session.term, &session.tap, &session.pictures, pty)) {
                     Ok((sender, reader)) => {
                         session.pty = Some(sender);
                         session.reader = Some(reader);
@@ -411,7 +414,7 @@ impl Daemon {
     }
 
     /// Sends the client the screen it looks at.
-    fn show(&mut self, client: u64) {
+    fn show(&mut self, client: ClientId) {
         let Some(c) = self.clients.get(&client).filter(|c| !c.bytes) else {
             return;
         };
@@ -450,14 +453,14 @@ impl Daemon {
 
     /// Whether the client counts in joined lines (it unwrapped them, outside a full-screen
     /// program).
-    fn joined(&self, client: u64) -> bool {
+    fn joined(&self, client: ClientId) -> bool {
         let Some(c) = self.clients.get(&client).filter(|c| c.unwrapped) else { return false };
         c.session.and_then(|id| self.session(id)).is_some_and(|s| !alt_screen(&s.term.lock()))
     }
 
     /// To the clients showing session `id`; of those drawing it as bytes, only what the bytes
     /// do not tell.
-    fn tell_attached(&self, id: u64, notice: Notice) {
+    fn tell_attached(&self, id: SessionId, notice: Notice) {
         let told = !matches!(notice, Notice::Attached { .. } | Notice::Exited { .. });
         for c in self.clients.values().filter(|c| c.session == Some(id) && !(c.bytes && told)) {
             let _ = c.out.send(notice.clone());
@@ -466,7 +469,7 @@ impl Daemon {
 
     /// To the window that owns the session, else to every window showing it; nowhere when a
     /// client drawing it as bytes owns it (its terminal had the bytes).
-    fn tell_owner(&self, id: u64, notice: Notice) {
+    fn tell_owner(&self, id: SessionId, notice: Notice) {
         let owner = self.session(id).and_then(|s| s.owner);
         match owner.and_then(|o| self.clients.get(&o)).filter(|c| c.session == Some(id)) {
             Some(c) if c.bytes => {}
@@ -477,13 +480,13 @@ impl Daemon {
 
     /// Whether this daemon answers the program's questions for session `id`: not while a
     /// client drawing it as bytes owns it, whose terminal answers them itself.
-    fn answers(&self, id: u64) -> bool {
+    fn answers(&self, id: SessionId) -> bool {
         let owner = self.session(id).and_then(|s| s.owner);
         !owner.and_then(|o| self.clients.get(&o)).is_some_and(|c| c.bytes && c.session == Some(id))
     }
 
     /// Session `id` takes `size`, and its program is told in band if it asked to be (2048).
-    fn resize(&mut self, id: u64, size: Size) {
+    fn resize(&mut self, id: SessionId, size: Size) {
         let answers = self.answers(id);
         if let Some(s) = self.session_mut(id)
             && s.resize(size)
@@ -496,7 +499,7 @@ impl Daemon {
 
     /// Session `id` taken to just before session `before` in the list, or to its end. False
     /// when either is not there.
-    fn move_session(&mut self, id: u64, before: Option<u64>) -> bool {
+    fn move_session(&mut self, id: SessionId, before: Option<SessionId>) -> bool {
         let Some(from) = self.sessions.iter().position(|s| s.id == id) else { return false };
         if before.is_some_and(|b| b == id || self.session(b).is_none()) {
             return false;
@@ -518,7 +521,7 @@ impl Daemon {
     }
 
     /// `client` used session `id`: it owns it, and the session takes its size.
-    fn own(&mut self, client: u64, id: u64) {
+    fn own(&mut self, client: ClientId, id: SessionId) {
         let size = self.clients.get(&client).and_then(|c| c.size);
         let mut seen = false;
         if let Some(s) = self.session_mut(id) {
@@ -536,7 +539,7 @@ impl Daemon {
     }
 
     /// `client` no longer shows its session: another window showing it owns it, at its size.
-    fn leave(&mut self, client: u64) {
+    fn leave(&mut self, client: ClientId) {
         let Some(id) = self.clients.get(&client).and_then(|c| c.session) else { return };
         if let Some(s) = self.session_mut(id) {
             locked(&s.tap).leave(client);
@@ -559,7 +562,7 @@ impl Daemon {
 
     /// Session `id` has the keys while a client showing it (but `leaving`) has them: its
     /// program hears when that changes, if it asked to (mode 1004).
-    fn refocus(&mut self, id: u64, leaving: Option<u64>) {
+    fn refocus(&mut self, id: SessionId, leaving: Option<ClientId>) {
         let focused = self.clients.iter().any(|(k, c)| Some(*k) != leaving && c.session == Some(id) && c.focused);
         let Some(s) = self.session_mut(id).filter(|s| s.focused != focused) else { return };
         s.focused = focused;
@@ -570,8 +573,8 @@ impl Daemon {
     }
 
     /// The other windows showing session `id` see its new size even when nothing redraws.
-    fn show_others(&mut self, client: u64, id: u64) {
-        let others: Vec<u64> = self.clients.iter().filter(|(k, c)| **k != client && c.session == Some(id)).map(|(k, _)| *k).collect();
+    fn show_others(&mut self, client: ClientId, id: SessionId) {
+        let others: Vec<ClientId> = self.clients.iter().filter(|(k, c)| **k != client && c.session == Some(id)).map(|(k, _)| *k).collect();
         for k in others {
             self.show(k);
         }
@@ -579,7 +582,7 @@ impl Daemon {
 
     /// The client shows session `id` from now on; drawing it as `bytes`, all of it as it is
     /// now and then its output.
-    fn attach(&mut self, client: u64, id: u64, size: Size, bytes: bool) {
+    fn attach(&mut self, client: ClientId, id: SessionId, size: Size, bytes: bool) {
         if self.session(id).is_none() {
             return;
         }
@@ -609,7 +612,7 @@ impl Daemon {
 
     /// The history goes; outside a full-screen program the rows above the newest prompt (the
     /// shell in front) or the cursor's row go first, so that line ends up at the top.
-    fn clear_history(&mut self, id: u64) {
+    fn clear_history(&mut self, id: SessionId) {
         let Some(s) = self.session_mut(id) else { return };
         let front = s.ended.is_none() && pty::in_front(s.fd, s.pid);
         let mut term = s.term.lock();
@@ -625,7 +628,7 @@ impl Daemon {
         scrolled(&mut term, &mut s.scrolled);
         feed(&mut term, b"\x1b[3J");
         drop(term);
-        let clients: Vec<u64> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
+        let clients: Vec<ClientId> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
         for client in clients {
             if let Some(c) = self.clients.get_mut(&client) {
                 (c.offset, c.anchor, c.seen_scrolled) = (0, None, None);
@@ -635,7 +638,7 @@ impl Daemon {
     }
 
     /// Ends the program (the PTY hangs up when its reader goes) and forgets the session.
-    fn kill(&mut self, id: u64) {
+    fn kill(&mut self, id: SessionId) {
         let Some(i) = self.sessions.iter().position(|s| s.id == id) else {
             return;
         };
@@ -664,12 +667,12 @@ impl Daemon {
     /// place in `cwd` (else its folder), in `client`'s environment: the same number, name, size
     /// and what it is beside, on an empty screen. The windows showing it start over on that
     /// screen.
-    fn respawn(&mut self, client: u64, id: u64, program: Option<&[String]>, cwd: Option<std::path::PathBuf>) -> io::Result<()> {
+    fn respawn(&mut self, client: ClientId, id: SessionId, program: Option<&[String]>, cwd: Option<std::path::PathBuf>) -> io::Result<()> {
         let env = self.clients.get(&client).and_then(|c| c.env.clone());
         let Some(s) = self.session(id) else { return Ok(()) };
         let (name, size, cwd) = (s.name.clone(), s.size, cwd.or_else(|| s.folder()));
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id, env.as_deref(), program)?;
-        let source = self.next;
+        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id.0, env.as_deref(), program)?;
+        let source = Source(self.next);
         self.next += 1;
         let term = self.term(source, size);
         let s = self.sessions.iter_mut().find(|s| s.id == id).expect("looked up above");
@@ -699,7 +702,7 @@ impl Daemon {
             Ok((sender, reader)) => (s.pty, s.reader) = (Some(sender), Some(reader)),
             Err(_) => s.ended = Some(None),
         }
-        let shown: Vec<u64> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
+        let shown: Vec<ClientId> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
         self.tell_attached(id, Notice::Attached { name });
         self.tell_attached(id, Notice::Title(String::new()));
         for client in shown {
@@ -717,15 +720,13 @@ impl Daemon {
 
     /// An event of the terminal or reader `source` ([`Session::source`]): none of a session's
     /// now (its program replaced, or it is gone) is dropped.
-    pub(crate) fn event(&mut self, source: u64, event: Ev, dirty: &mut HashSet<u64>) {
+    pub(crate) fn event(&mut self, source: Source, event: Ev, dirty: &mut HashSet<SessionId>) {
         let Some(id) = self.sessions.iter().find(|s| s.source == source).map(|s| s.id) else { return };
         let attached = self.attached(id);
         let answers = self.answers(id);
         let Some(s) = self.session_mut(id) else { return };
         let event = match event {
             Ev::Term(event) => event,
-            #[cfg(unix)]
-            Ev::Wake => return,
             Ev::Answer(answer) => {
                 if answers {
                     s.send(Msg::Input(answer.into_bytes().into()));

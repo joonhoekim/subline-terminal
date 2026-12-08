@@ -6,6 +6,7 @@ mod answers;
 mod daemon;
 mod dump;
 mod event_loop;
+mod ids;
 mod layouts;
 mod output;
 mod pictures;
@@ -90,6 +91,6 @@ fn main() {
     for (id, stream) in (1..).zip(listener.incoming()) {
         let Ok(stream) = stream else { continue };
         let daemon = daemon.clone();
-        thread::spawn(move || serve(daemon, id, stream));
+        thread::spawn(move || serve(daemon, ids::ClientId(id), stream));
     }
 }

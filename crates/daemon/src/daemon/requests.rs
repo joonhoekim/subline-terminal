@@ -6,10 +6,17 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{answers, pty, screen, session::now_ms, sync::locked, text};
+use crate::{
+    answers,
+    ids::{ClientId, SessionId, Ticket},
+    pty, screen,
+    session::now_ms,
+    sync::locked,
+    text,
+};
 
 impl Daemon {
-    pub(crate) fn handle(&mut self, client: u64, request: Request) {
+    pub(crate) fn handle(&mut self, client: ClientId, request: Request) {
         let current = self.clients.get(&client).and_then(|c| c.session);
         match request {
             Request::Hello { .. } => self.reply(client, Notice::Hello { version: proto::VERSION, build: self.build.clone() }),
@@ -178,14 +185,14 @@ impl Daemon {
                 drop(pictures);
                 self.reply(client, notice);
             }
-            Request::SetStatus { id, status } => match self.session_mut(id) {
+            Request::SetStatus { id, status } => match self.session_mut(SessionId(id)) {
                 Some(s) if s.ended.is_none() => {
                     s.tell(status);
                     self.list_changed();
                 }
                 _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
             },
-            Request::Say { id, lines } => match self.session_mut(id) {
+            Request::Say { id, lines } => match self.session_mut(SessionId(id)) {
                 Some(s) if s.ended.is_none() => {
                     s.say(lines);
                     self.list_changed();
@@ -193,7 +200,7 @@ impl Daemon {
                 _ => self.reply(client, Notice::Error(format!("no running session {id}"))),
             },
             Request::Move { id, before } => {
-                if self.move_session(id, before) {
+                if self.move_session(SessionId(id), before.map(SessionId)) {
                     self.list_changed();
                 } else {
                     self.reply(client, Notice::Error(format!("no session {id} to move there")));
@@ -251,15 +258,15 @@ impl Daemon {
                 let batch = self.layouts.take();
                 self.reply(client, Notice::Layouts(batch));
             }
-            Request::ShowBeside { of, name, focus } => self.show_beside(client, of, &name, focus),
-            Request::Shown { ticket, result } => self.shown(client, ticket, result),
+            Request::ShowBeside { of, name, focus } => self.show_beside(client, SessionId(of), &name, focus),
+            Request::Shown { ticket, result } => self.shown(client, Ticket(ticket), result),
             Request::Respawn { name, command } => match self.by_name(&name) {
                 Some(id) => self.respawn_for(client, id, &command, None),
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
-            Request::OfSession { id, act } => match self.session(id) {
+            Request::OfSession { id, act } => match Some(SessionId(id)).and_then(|id| Some((id, self.session(id)?))) {
                 None => self.reply(client, Notice::Error(format!("no session numbered {id}"))),
-                Some(s) => match act {
+                Some((id, s)) => match act {
                     Act::Respawn { command, cwd } => self.respawn_for(client, id, &command, cwd),
                     Act::Send(bytes) => match self.session_mut(id) {
                         Some(s) if s.ended.is_none() => s.send(Msg::Input(bytes.into())),
@@ -289,7 +296,7 @@ impl Daemon {
             Request::Upgrade { program } => {
                 if self.upgrade_to.is_some() {
                     self.reply(client, Notice::Error("an upgrade is under way".into()));
-                } else if self.events.send((0, crate::session::Ev::Wake)).is_ok() {
+                } else if self.events.send(crate::session::Message::Upgrade).is_ok() {
                     self.upgrade_to = Some((program, client));
                 } else {
                     self.reply(client, Notice::Error("the daemon cannot upgrade: its events are not read".into()));
@@ -310,7 +317,7 @@ impl Daemon {
     }
 
     /// Session `id` named `to`, a name no other session has.
-    fn rename(&mut self, id: u64, to: String) {
+    fn rename(&mut self, id: SessionId, to: String) {
         let Some(s) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
         let from = std::mem::replace(&mut s.name, to.clone());
         self.layouts.renamed(&from, &to);
@@ -320,7 +327,7 @@ impl Daemon {
 
     /// Session `id` running `command` (none: the shell) in place of its program, in `cwd` if
     /// given; `client` is told when it could not start.
-    fn respawn_for(&mut self, client: u64, id: u64, command: &[String], cwd: Option<PathBuf>) {
+    fn respawn_for(&mut self, client: ClientId, id: SessionId, command: &[String], cwd: Option<PathBuf>) {
         let program = (!command.is_empty()).then_some(command);
         if let Err(err) = self.respawn(client, id, program, cwd) {
             let what = program.map_or("a shell", |p| p[0].as_str());
@@ -329,7 +336,7 @@ impl Daemon {
         }
     }
 
-    pub(super) fn reply(&self, client: u64, notice: Notice) {
+    pub(super) fn reply(&self, client: ClientId, notice: Notice) {
         if let Some(c) = self.clients.get(&client) {
             let _ = c.out.send(notice);
         }
@@ -337,7 +344,7 @@ impl Daemon {
 
     /// A new session of `program` (else the shell) in the client's environment, which it then
     /// shows.
-    fn start(&mut self, client: u64, name: String, size: Size, cwd: Option<PathBuf>, program: Option<&[String]>, bytes: bool) {
+    fn start(&mut self, client: ClientId, name: String, size: Size, cwd: Option<PathBuf>, program: Option<&[String]>, bytes: bool) {
         let env = self.clients.get(&client).and_then(|c| c.env.clone());
         match self.spawn(name, size, cwd, env.as_deref(), program) {
             Ok(id) => self.attach(client, id, size, bytes),
