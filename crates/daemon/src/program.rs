@@ -273,13 +273,15 @@ impl Program {
     }
 
     /// Process group `group` is in front now: whether another program is than was. What the
-    /// one that was said goes with it.
+    /// group that was said goes with it. Its leader's name is read at every look: a shell's
+    /// child is in front under the shell's name until it becomes the program, and a program
+    /// may become another.
     fn in_front_now(&mut self, group: i32, pid: i32) -> bool {
-        if group == self.front.group {
-            return false;
+        let mut gone = false;
+        if group != self.front.group {
+            self.front.group = group;
+            gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
         }
-        self.front.group = group;
-        let gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
         let name = pty::front_of(group, pid);
         std::mem::replace(&mut self.front.name, name.clone()) != name || gone
     }

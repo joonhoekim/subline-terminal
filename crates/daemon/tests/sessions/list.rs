@@ -179,3 +179,22 @@ fn the_list_tells_the_shells_folder_and_the_program_in_front() {
     a.send(Request::Input(vec![3]));
     watcher.until("the shell back in front", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.program.is_none())).then_some(()));
 }
+
+#[cfg(unix)]
+#[test]
+fn the_list_tells_the_program_one_in_front_became() {
+    let daemon = start("front-became");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let mut a = attached(&daemon, "a");
+    a.send(Request::Input(b"sh -c 'echo ready; read x; exec cat'\n".to_vec()));
+    watcher.until("sh in front", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.program.is_some())).then_some(()));
+    // The first line is for sh's read; cat writes the second, as the program it is by then.
+    // Its name is not always cat's (one program of many names), and never the shell's: sh,
+    // or the bash macOS's /bin/sh runs.
+    a.send(Request::Input(b"go\nmore\n".to_vec()));
+    watcher.until("cat in front, of the same group", |n| {
+        let cat = |s: &proto::SessionInfo| s.name == "a" && s.program.as_deref().is_some_and(|p| !matches!(p, "sh" | "bash"));
+        matches!(n, Notice::Sessions(s) if s.iter().any(cat)).then_some(())
+    });
+}
