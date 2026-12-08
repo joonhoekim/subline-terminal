@@ -32,8 +32,6 @@ pub fn listen(handle: &LoopHandle<'static, App>) {
 fn answer(mut stream: UnixStream, app: &App) {
     let _ = stream.set_nonblocking(false);
     let mut state = app.view.probe_state();
-    state.copied = app.copied.as_ref().map(|(_, text)| text.clone());
-    state.primary = app.primary_text.as_ref().map(|(_, text)| text.clone());
     state.textures = app.gpu.as_ref().map(|(_, renderer)| renderer.pictures()).unwrap_or_default();
     if let Ok(mut line) = serde_json::to_string(&state) {
         line.push('\n');

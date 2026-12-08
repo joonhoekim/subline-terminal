@@ -507,7 +507,7 @@ smithay_client_toolkit::delegate_dispatch2!(App);
 
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let (config, start) = config::Config::for_window(start);
-    let view = View::new(start, config, Box::new(view::Daemon), DEFAULT_SIZE)?;
+    let view = View::new(start, config, Box::new(view::Daemon), view::Abilities::default(), DEFAULT_SIZE)?;
     let conn = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init(&conn)?;
     let qh = queue.handle();

@@ -114,6 +114,28 @@ pub enum Selection {
     Primary,
 }
 
+/// What the window's system does for the view, which the view does itself where it does not.
+#[derive(Default)]
+pub struct Abilities {
+    pub primary: Primary,
+}
+
+/// Where what was last selected is kept for a middle click to paste.
+#[derive(Default)]
+pub enum Primary {
+    /// The system has a primary selection: the window sets it (`Effect::Primary`) and reads it
+    /// (`Effect::Paste`).
+    #[default]
+    System,
+    /// The system has none: the view keeps the text and pastes it, and the window hears of
+    /// neither.
+    Kept(Kept),
+}
+
+/// The text last selected, which the windows given the same one share.
+#[derive(Clone, Default)]
+pub struct Kept(std::rc::Rc<std::cell::RefCell<Option<String>>>);
+
 /// What the view asks of the window it is in.
 #[derive(Debug)]
 pub enum Effect {
@@ -248,6 +270,10 @@ struct Shared {
     scale: f64,
     out: Vec<Effect>,
     dirty: bool,
+    primary: Primary,
+    /// What this window last put on the clipboard and made the primary selection.
+    copied: Option<String>,
+    selected: Option<String>,
 }
 
 impl Shared {
@@ -274,14 +300,20 @@ impl Shared {
 
     fn set_clipboard(&mut self, text: String) {
         if !text.is_empty() {
+            self.copied = Some(text.clone());
             self.out.push(Effect::Clipboard(text));
         }
     }
 
     /// The selection's text as the primary selection.
     fn set_primary(&mut self, text: String) {
-        if !text.is_empty() {
-            self.out.push(Effect::Primary(text));
+        if text.is_empty() {
+            return;
+        }
+        self.selected = Some(text.clone());
+        match &self.primary {
+            Primary::System => self.out.push(Effect::Primary(text)),
+            Primary::Kept(kept) => *kept.0.borrow_mut() = Some(text),
         }
     }
 
@@ -418,7 +450,7 @@ pub struct View {
 
 impl View {
     /// A window starting on `start`, its connections to the daemon opened by `connector`.
-    pub fn new(start: Start, config: config::Config, connector: Box<dyn Connector>, size: (u32, u32)) -> std::io::Result<Self> {
+    pub fn new(start: Start, config: config::Config, connector: Box<dyn Connector>, abilities: Abilities, size: (u32, u32)) -> std::io::Result<Self> {
         let font_size = config.size;
         let expanded = config.sidebar;
         let mut list = picker::Picker::default();
@@ -431,6 +463,9 @@ impl View {
             scale: 1.0,
             out: Vec::new(),
             dirty: true,
+            primary: abilities.primary,
+            copied: None,
+            selected: None,
             config,
         };
         let mut links = Links::new(connector);

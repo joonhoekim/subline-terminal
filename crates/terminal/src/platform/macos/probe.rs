@@ -38,7 +38,6 @@ pub fn listen() {
             let (send, receive) = mpsc::channel();
             DispatchQueue::main().exec_async(move || {
                 app(move |app| {
-                    let primary = app.primary.clone();
                     let Some(w) = app.windows.values_mut().next() else {
                         let _ = send.send("no window".to_owned());
                         return;
@@ -50,8 +49,6 @@ pub fn listen() {
                         },
                         None => {
                             let mut state = w.view.probe_state();
-                            state.primary = primary;
-                            state.copied = w.copied.clone();
                             state.textures = w.renderer.pictures();
                             serde_json::to_string(&state).unwrap_or_default()
                         }

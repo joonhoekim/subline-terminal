@@ -101,9 +101,9 @@ pub struct State {
     pub(crate) commands: Option<(Vec<String>, usize, Vec<Rect>)>,
     /// The line along the pane's bottom: its words, and where it is in logical pixels.
     pub(crate) context: Option<(String, Rect)>,
-    pub copied: Option<String>,
+    pub(crate) copied: Option<String>,
     /// What this window made the primary selection.
-    pub primary: Option<String>,
+    pub(crate) primary: Option<String>,
     pub(crate) font_size: f32,
     /// The family the text is in.
     pub(crate) font: String,
@@ -135,8 +135,7 @@ pub struct State {
 }
 
 impl View {
-    /// The view's state for the window tests; the window fills in what it put on the
-    /// clipboard and the primary selection.
+    /// The view's state for the window tests; the window fills in the textures it holds.
     pub fn probe_state(&self) -> State {
         let grid = self.grid_of(self.focus);
         let full = self.full_grid();
@@ -224,8 +223,8 @@ impl View {
             context: self.context_line().map(|l| (l[1].text.clone(), logical(l[0].rect, scale))),
             menu: self.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, scale))).collect()),
             selection: pane.selection.zip(screen).map(|(sel, s)| sel.text(s)),
-            copied: None,
-            primary: None,
+            copied: self.shared.copied.clone(),
+            primary: self.shared.selected.clone(),
             font_size: self.font_size,
             font: self.shared.fonts.family.clone(),
             background: self.shared.palette.background.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect(),

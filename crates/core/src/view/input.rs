@@ -443,8 +443,21 @@ impl View {
     }
 
     pub(super) fn paste_primary(&mut self) {
-        self.paste_to = Some((self.focus, Selection::Primary));
-        self.shared.out.push(Effect::Paste(Selection::Primary));
+        let kept = match &self.shared.primary {
+            Primary::System => None,
+            Primary::Kept(kept) => Some(kept.0.borrow().clone()),
+        };
+        match kept {
+            None => {
+                self.paste_to = Some((self.focus, Selection::Primary));
+                self.shared.out.push(Effect::Paste(Selection::Primary));
+            }
+            Some(Some(text)) => {
+                self.paste_to = Some((self.focus, Selection::Primary));
+                self.paste(text);
+            }
+            Some(None) => {}
+        }
     }
 
     fn pastes_to_session(&self, id: PaneId) -> bool {

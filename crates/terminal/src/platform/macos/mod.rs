@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use subline_terminal_core::{
     config,
     start::Start,
-    view::{BLINK, Daemon, Effect, Selection, TICK, View},
+    view::{Abilities, BLINK, Daemon, Effect, Kept, Primary, TICK, View},
     window::{listen, spawn_detached},
 };
 use subline_terminal_proto as proto;
@@ -63,8 +63,6 @@ pub struct Window {
     ns: Retained<NSWindow>,
     content: Retained<TermView>,
     renderer: Renderer,
-    /// What this window last put on the clipboard.
-    copied: Option<String>,
     /// A frame is due to animate what moves.
     animating: bool,
     /// The view draws a topbar, which is the window's title bar.
@@ -76,8 +74,8 @@ pub struct App {
     windows: BTreeMap<u64, Window>,
     next: u64,
     /// What was last selected in any window: a middle click pastes it (macOS has no primary
-    /// selection).
-    primary: Option<String>,
+    /// selection), which the windows' views do between them.
+    primary: Kept,
     /// The window to open once launching is done, unless the app was launched to open files.
     pending: Option<Start>,
     mtm: MainThreadMarker,
@@ -200,13 +198,6 @@ impl App {
 
     fn effect(&mut self, id: u64, effect: Effect) {
         match effect {
-            Effect::Primary(text) => return self.primary = Some(text),
-            Effect::Paste(Selection::Primary) => {
-                if let (Some(text), Some(w)) = (self.primary.clone(), self.windows.get_mut(&id)) {
-                    w.view.paste(text);
-                }
-                return;
-            }
             Effect::NewWindow { args, cwd } => {
                 let words: Vec<&str> = args.iter().map(String::as_str).collect();
                 if let Some(start) = Start::from_words(&words)
@@ -228,7 +219,6 @@ impl App {
                 board.clearContents();
                 // Safety: the pasteboard type is AppKit's constant.
                 board.setString_forType(&NSString::from_str(&text), unsafe { NSPasteboardTypeString });
-                w.copied = Some(text);
             }
             Effect::Paste(_) => {
                 // Safety: the pasteboard type is AppKit's constant.
@@ -350,7 +340,7 @@ impl App {
         if let Some(layer) = content.metal_layer() {
             layer.setDevice(Some(&renderer.device));
         }
-        let mut view = View::new(start, config, Box::new(Daemon), DEFAULT_SIZE)?;
+        let mut view = View::new(start, config, Box::new(Daemon), Abilities { primary: Primary::Kept(self.primary.clone()) }, DEFAULT_SIZE)?;
         if let Some(env) = env {
             view.set_env(env);
         }
@@ -373,7 +363,7 @@ impl App {
             }
             None => ns.center(),
         }
-        self.windows.insert(id, Window { view, ns: ns.clone(), content, renderer, copied: None, animating: false, topbar: false, _delegate: delegate });
+        self.windows.insert(id, Window { view, ns: ns.clone(), content, renderer, animating: false, topbar: false, _delegate: delegate });
         // What the view asks first: a topbar that is the title bar changes the content's size.
         self.apply(id);
         if let Some(w) = self.windows.get_mut(&id) {
@@ -719,7 +709,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         Start::Chosen if reopen.is_empty() => (None, Some(Start::Chosen)),
         start => (Some(start), None),
     };
-    APP.with(|cell| *cell.borrow_mut() = Some(App { windows: BTreeMap::new(), next: 0, primary: None, pending, mtm }));
+    APP.with(|cell| *cell.borrow_mut() = Some(App { windows: BTreeMap::new(), next: 0, primary: Kept::default(), pending, mtm }));
     let opened = APP.with(|cell| {
         let mut slot = cell.borrow_mut();
         let app = slot.as_mut().expect("the app");

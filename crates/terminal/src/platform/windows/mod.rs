@@ -22,7 +22,7 @@ use subline_terminal_core::{
     mouse, opener,
     palette::Rgb,
     start::Start,
-    view::{self, Effect, Pointer, View},
+    view::{self, Abilities, Effect, Kept, Pointer, Primary, View},
     window::{listen, spawn_detached},
 };
 use subline_terminal_proto::Notice;
@@ -92,11 +92,6 @@ struct App {
     notices: mpsc::Sender<(view::LinkId, Option<Notice>)>,
     received: mpsc::Receiver<(view::LinkId, Option<Notice>)>,
     probes: mpsc::Receiver<probe::Asked>,
-    /// What this window last put on the clipboard.
-    copied: Option<String>,
-    /// What was last selected in the window: a middle click pastes it (Windows has no primary
-    /// selection).
-    primary: Option<String>,
     holds: HashMap<usize, (i32, u64)>,
     next_hold: usize,
     /// The first half of a character beyond the BMP, from WM_CHAR.
@@ -174,18 +169,11 @@ impl App {
                 // Safety: a NUL-ended title.
                 unsafe { SetWindowTextW(self.hwnd, title.as_ptr()) };
             }
-            Effect::Clipboard(text) => {
-                clipboard::set(self.hwnd, &text);
-                self.copied = Some(text);
-            }
-            Effect::Primary(text) => self.primary = Some(text),
-            Effect::Paste(view::Selection::Clipboard) => {
+            Effect::Clipboard(text) => clipboard::set(self.hwnd, &text),
+            // The view keeps the primary selection itself (`Primary::Kept`).
+            Effect::Primary(_) => {}
+            Effect::Paste(_) => {
                 if let Some(text) = clipboard::get(self.hwnd) {
-                    self.view.paste(text);
-                }
-            }
-            Effect::Paste(view::Selection::Primary) => {
-                if let Some(text) = self.primary.clone() {
                     self.view.paste(text);
                 }
             }
@@ -298,8 +286,6 @@ impl App {
                 },
                 None => {
                     let mut state = self.view.probe_state();
-                    state.copied = self.copied.clone();
-                    state.primary = self.primary.clone();
                     state.textures = self.renderer.pictures();
                     serde_json::to_string(&state).unwrap_or_default()
                 }
@@ -862,7 +848,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let client = client_size(hwnd);
     let renderer = Renderer::new(::windows::Win32::Foundation::HWND(hwnd), client)?;
     let logical = ((client.0 as f64 / scale).round() as u32, (client.1 as f64 / scale).round() as u32);
-    let mut view = View::new(start, config, Box::new(view::Daemon), logical)?;
+    let mut view = View::new(start, config, Box::new(view::Daemon), Abilities { primary: Primary::Kept(Kept::default()) }, logical)?;
     view.set_scale(scale);
     view.set_size(logical);
     let (notices, received) = mpsc::channel();
@@ -878,8 +864,6 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         notices,
         received,
         probes,
-        copied: None,
-        primary: None,
         holds: HashMap::new(),
         next_hold: 0,
         surrogate: None,
