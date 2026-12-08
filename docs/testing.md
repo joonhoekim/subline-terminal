@@ -26,6 +26,7 @@
 - 테스트가 띄우는 세션은 `/bin/sh`(Windows는 cmd)를 돈다. dash여도 된다.
 - bash가 있어야 하는 테스트(셸 연동, 내장 프롬프트 따위)는 PATH의 첫 `bash`를 쓴다. 없으면 한 번 `tests that run bash SKIPPED: …`를 stderr에 찍고 그 테스트들은 아무것도 하지 않고 통과한다.
 - 명령의 시작과 걸린 시간을 보는 테스트는 그 bash가 5 이상이어야 돈다([셸 연동](design/shell-integration.md#어떤-셸에-있는지)). 그보다 옛것이면(macOS의 `/bin/bash` 3.2) 한 번 `tests of a command's start and time SKIPPED: …`를 찍고 통과한다.
+- Windows에서 그림을 보는 데몬 테스트는 콘솔이 그래픽 명령을 터미널에 넘겨야 돈다. 시스템의 conhost는 넘기지 않는다([Windows](design/windows.md#pty)). 그러면 `the test of pictures SKIPPED: …`를 stderr에 찍고 통과한다.
 
 NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readline이 있는 bash와 libGL을 준다. stdenv의 bash는 readline이 없어 셸 연동이 프롬프트를 알리지 못한다. flake의 패키지 빌드는 테스트를 돌리지 않는다.
 
@@ -162,6 +163,8 @@ PAGES_BASE_PATH=/subline-terminal pnpm run check
 - 테스트: `cargo test --locked --workspace --no-fail-fast`. 실패한 테스트 바이너리 뒤의 것도 모두 돌아서, 한 번에 실패한 것이 다 보인다.
 - Linux의 테스트에는 위의 글꼴 둘을 설치한다. 셸은 러너의 `/bin/sh`와 bash 그대로다.
 - 창 테스트는 CI에 subline이 없어 건너뛴다.
+- macOS의 bash는 `/bin/bash` 3.2여서 명령의 시작과 걸린 시간을 보는 테스트를 건너뛴다.
+- Windows의 콘솔은 시스템의 conhost여서 그림을 보는 데몬 테스트를 건너뛴다.
 
 ## macOS의 키
 
