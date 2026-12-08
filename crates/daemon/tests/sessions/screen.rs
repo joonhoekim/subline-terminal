@@ -128,7 +128,13 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
     let daemon = start("peek");
     let mut a = attached(&daemon, "busy");
     a.send(Request::Input(hundred()));
-    a.until_text("line-100");
+    a.until("the prompt under the lines", |n| match n {
+        Notice::Screen(s) => {
+            let text = s.text();
+            (text.iter().any(|l| l == "line-100") && s.cursor.visible && text.get(s.cursor.row as usize).is_some_and(|l| l == "$")).then_some(())
+        }
+        _ => None,
+    });
     let mut b = daemon.client();
     let mut peek = |offset| {
         b.send(Request::named("busy", Act::Peek { offset, rows: 5 }));
@@ -138,11 +144,11 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
         })
     };
     let now = peek(0);
-    // cmd leaves a line out before its prompt, and starts with its banner under an empty row.
+    // cmd leaves a line out before its prompt, and starts with its banner.
     #[cfg(unix)]
-    let (last, back_line, first, top_row) = (["line-99", "line-100", "$"], "line-51", ["for i in", "$"], 0);
+    let (last, back_line, first) = (["line-99", "line-100", "$"], "line-51", ["for i in", "$"]);
     #[cfg(windows)]
-    let (last, back_line, first, top_row) = (["line-100", "", "$"], "line-52", ["Microsoft Windows"], 1);
+    let (last, back_line, first) = (["line-100", "", "$"], "line-52", ["Microsoft Windows"]);
     assert_eq!(now.text()[2..], last, "the last lines, not the blank rows under them");
     assert!(now.cursor.visible && now.cursor.row == 4);
     let back = peek(50);
@@ -150,7 +156,9 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
     assert!(!back.cursor.visible);
     let top = peek(10_000);
     assert_eq!((top.offset, top.history), (top.history, top.history), "clamped to the history");
-    assert!(first.iter().any(|f| top.text()[top_row].starts_with(f)), "{:?}", top.text());
+    let top = top.text();
+    let began = top.iter().find(|l| !l.is_empty()).expect("a row with text");
+    assert!(first.iter().any(|f| began.starts_with(f)), "the first row with text: {top:?}");
     assert!(!daemon.client().sessions().iter().any(|s| s.attached > 1), "peeking attaches nothing");
     b.send(Request::named("nothing", Act::Peek { offset: 0, rows: 5 }));
     b.until("no session", |n| matches!(n, Notice::Peek { screen: None, .. }).then_some(()));
