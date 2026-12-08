@@ -1,6 +1,6 @@
 # tmux 호환
 
-[← 설계](../design.ko.md)
+[← 설계](../design.ko.md) · [English](tmux.md)
 
 Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄운다(`teammateMode`가 `tmux`이거나, `auto`이고 `TMUX`가 있을 때). `subline-terminal claude [ARGS...]`는 Claude Code가 tmux 대신 이 터미널의 [pane](panes.ko.md)을 쓰게 한다. macOS와 Linux만이다.
 

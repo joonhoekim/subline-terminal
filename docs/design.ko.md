@@ -1,5 +1,7 @@
 # subline-terminal 설계
 
+[English](design.md)
+
 subline-terminal은 세션이 창보다 오래 사는 터미널이다. 데몬 `subline-terminald`가 세션을 소유하고, 터미널 `subline-terminal`이 창을 띄워 세션을 그린다. 창을 닫거나 데스크톱 세션이 다시 시작돼도 세션은 데몬에서 계속 돈다. Linux(Wayland), macOS, Windows에서 돈다.
 
 tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 창과 따로 살고, 목록에서 골라 다시 붙는 것. 이 셋을 GUI로 만든 것이 중심이다. 주된 쓰임은 오래 도는 프로그램(Claude Code 같은 에이전트)을 창과 상관없이 살려 두는 것이다.

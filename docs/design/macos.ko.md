@@ -1,6 +1,6 @@
 # macOS
 
-[← 설계](../design.ko.md)
+[← 설계](../design.ko.md) · [English](macos.md)
 
 Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macOS의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가운데 하나다: 입력을 core에 넘기고, core가 돌려준 할 일을 하고, core가 만든 프레임을 그린다. 이 문서는 macOS에서만 다른 것과 그 이유를 적는다.
 

@@ -1,6 +1,6 @@
 # 그림
 
-[← 설계](../design.ko.md)
+[← 설계](../design.ko.md) · [English](pictures.md)
 
 kitty 그래픽 프로토콜을 받는다. fastfetch, yazi, chafa, timg가 쓰는 프로토콜이다. 그림은 칸에 묶여 있어서 글자처럼 스크롤되고, 히스토리에 남고, 세션과 함께 핫 리스타트를 넘어간다.
 

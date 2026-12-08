@@ -1,6 +1,6 @@
 # 설치
 
-[← 설계](design.ko.md) · [사용 안내](guide.ko.md)
+[← 설계](design.ko.md) · [사용 안내](guide.ko.md) · [English](install.md)
 
 소스에서 빌드해 설치한다. 설치와 업데이트는 어느 플랫폼에서나 `tools/install.sh`이고, NixOS만 flake로 설치한다.
 

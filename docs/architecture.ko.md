@@ -1,6 +1,6 @@
 # 코드 구조
 
-[← 설계](design.ko.md)
+[← 설계](design.ko.md) · [English](architecture.md)
 
 설계 문서가 무엇을 하는지를 적는다면, 이 문서는 코드가 어떻게 나뉘어 있고 어디를 열어야 하는지를 적는다. 크레이트와 폴더마다 맡는 일의 표는 [AGENTS.md](../AGENTS.ko.md#구조)에 있다. 구조를 바꾸면 이 문서도 고친다.
 

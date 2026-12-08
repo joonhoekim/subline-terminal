@@ -17,7 +17,7 @@ subline-terminal is a terminal emulator for Linux (Wayland), macOS and Windows. 
 - **A list of sessions, and panes.** The sidebar lists the sessions, each with its last lines and what it is doing: busy, waiting for you, done, failed. One key goes to the next session that waits. A window splits into panes, a session in each, and there is no prefix key: the terminal's keys are on Ctrl+Shift, and the rest go to the program. [Sidebar](docs/design/sidebar.md) · [Panes](docs/design/panes.md)
 - **Commands for scripts and agents.** Sessions are started, written to, read and waited for from the command line: `subline-terminal new`, `send`, `exec`, `capture`, `wait`. Any program says what it is doing with `subline-terminal status` or an escape sequence, and the sidebar shows it; a hook does that for Claude Code, and `subline-terminal claude` puts the teammates of its agent teams in panes. [Session status](docs/design/status.md) · [tmux compatibility](docs/design/tmux.md)
 
-The principles behind these, and what decides when they conflict, are in [Design](docs/design.md). How it compares with tmux and zellij is in the [Guide](docs/guide.md#tmux-zellij와-견주기).
+The principles behind these, and what decides when they conflict, are in [Design](docs/design.md). How it compares with tmux and zellij is in the [Guide](docs/guide.md#compared-with-tmux-and-zellij).
 
 ## Why it exists
 
@@ -25,7 +25,7 @@ Of tmux, three commands were needed: `new -s`, `ls` and `attach -t`, because a s
 
 ## Status
 
-A personal, experimental project. The settings format, the commands and the protocol between the daemon and the terminal change without notice, and the documentation is in Korean. The places to start:
+A personal, experimental project. The settings format, the commands and the protocol between the daemon and the terminal change without notice. The documents are in English and in Korean. The places to start:
 
 - [Install](docs/install.md): NixOS, Linux, macOS and Windows
 - [Guide](docs/guide.md): the commands, the keys, the settings

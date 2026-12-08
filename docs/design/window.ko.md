@@ -1,6 +1,6 @@
 # 터미널 둘레
 
-[← 설계](../design.ko.md)
+[← 설계](../design.ko.md) · [English](window.md)
 
 터미널의 칸 둘레(위, 아래, 오른쪽)에 무엇을 두는지다. 왼쪽은 [사이드바](sidebar.ko.md)다.
 

@@ -1,5 +1,7 @@
 # 사용 안내
 
+[English](guide.md)
+
 subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게 동작하는지는 [설계](design.ko.md), 아직 하지 않은 일은 [로드맵](roadmap.ko.md)에 있다.
 
 ## 무엇인가

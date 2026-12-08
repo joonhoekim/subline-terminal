@@ -1,6 +1,6 @@
 # Windows
 
-[← 설계](../design.ko.md)
+[← 설계](../design.ko.md) · [English](windows.md)
 
 Windows를 지원하느라 복잡도가 지나치게 늘지 않게 한다: 다른 플랫폼과 같은 모양을 지키되, 비싼 것은 두지 않는다. Linux와 macOS의 동작은 바꾸지 않는다. Windows 10 1809 이상에서 돈다(ConPTY와 AF_UNIX 소켓이 그때부터 있다).
 

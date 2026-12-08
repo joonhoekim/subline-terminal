@@ -1,6 +1,6 @@
 # passthrough attach
 
-[← 설계](../design.ko.md)
+[← 설계](../design.ko.md) · [English](attach-here.md)
 
 `subline-terminal attach --here NAME`은 명령을 친 그 터미널에서 세션에 붙는다. 데몬이 붙을 때 제 상태를 VT 바이트로 풀어 보내고(핫 리스타트의 덤프), 그 뒤로는 PTY 출력을 그대로 흘린다. 그리기는 바깥 터미널이 한다.
 
