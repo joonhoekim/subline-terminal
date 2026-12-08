@@ -302,13 +302,12 @@ impl Daemon {
             }
         }
         // Typed or answered, and not taken by the program yet.
-        let mut unsent = Vec::new();
+        let mut unsent: HashMap<u64, Vec<u8>> = HashMap::new();
         for (id, stopped) in &mut stopped {
             if let Ok((reader, state)) = stopped {
-                unsent.push((*id, reader.unsent(state)));
+                unsent.insert(*id, reader.unsent(state));
             }
         }
-        unsent.retain(|(_, bytes)| !bytes.is_empty());
         let saved = upgrade::Saved {
             next: self.next,
             sessions: self
@@ -324,21 +323,19 @@ impl Daemon {
                     pid: if s.ended.is_none() { s.pid } else { -1 },
                     fd: if s.ended.is_none() { s.fd } else { -1 },
                     dump: s.dump(&s.term.lock(), false),
+                    used_ms: s.used_ms,
+                    seen_ms: s.seen_ms,
+                    bell: s.bell,
+                    status: s.status.clone(),
+                    pictures: Some(upgrade::SavedPictures::of(&locked(&s.pictures))),
+                    unsent: unsent.get(&s.id).cloned().unwrap_or_default(),
+                    beside: s.beside,
                 })
                 .collect(),
-            extras: self.sessions.iter().map(|s| upgrade::SavedExtra { id: s.id, used_ms: s.used_ms, seen_ms: s.seen_ms, bell: s.bell }).collect(),
-            statuses: self
-                .sessions
-                .iter()
-                .filter_map(|s| s.status.as_ref().map(|(status, group)| upgrade::SavedStatus { id: s.id, status: status.clone(), group: *group }))
-                .collect(),
-            pictures: self.sessions.iter().map(|s| upgrade::SavedPictures::of(s.id, &locked(&s.pictures))).collect(),
-            unsent,
             layouts: self.layouts.saved(),
-            beside: self.sessions.iter().filter_map(|s| Some((s.id, s.beside?))).collect(),
             tickets: self.waiting.last_ticket(),
         };
-        let err = upgrade::exec(program, &saved, self.listener);
+        let err = upgrade::exec(program, saved, self.listener);
         // Still here: read the PTYs again, through fds of their own.
         let mut revived = Vec::new();
         for (id, stopped) in stopped {
@@ -362,8 +359,8 @@ impl Daemon {
             {
                 s.pty = Some(sender);
                 s.reader = Some(reader);
-                if let Some((_, bytes)) = saved.unsent.iter().find(|(u, _)| *u == id) {
-                    s.send(Msg::Input(bytes.clone().into()));
+                if let Some(bytes) = unsent.remove(&id).filter(|bytes| !bytes.is_empty()) {
+                    s.send(Msg::Input(bytes.into()));
                 }
             }
         }
@@ -372,26 +369,22 @@ impl Daemon {
 
     /// The sessions an older self left.
     #[cfg(unix)]
-    pub(crate) fn resume(&mut self, mut saved: upgrade::Saved) {
+    pub(crate) fn resume(&mut self, saved: upgrade::Saved) {
         self.next = saved.next;
-        self.layouts = KeptLayouts::from_saved(std::mem::take(&mut saved.layouts));
+        self.layouts = KeptLayouts::from_saved(saved.layouts);
         self.waiting = beside::Waiting::after(saved.tickets);
         for v in saved.sessions {
-            let extra = saved.extras.iter().find(|e| e.id == v.id).cloned();
             let term = self.term(v.id, v.size);
             feed(&mut term.lock(), &v.dump);
             let kept = asks::Kept::in_dump(&v.dump);
-            let pictures = saved.pictures.iter().position(|p| p.id == v.id).map(|i| saved.pictures.swap_remove(i).restored()).unwrap_or_default();
+            let pictures = v.pictures.map(upgrade::SavedPictures::restored).unwrap_or_default();
             let mut session = Session::new(v.id, v.name, term, v.size, v.pid, v.fd);
             let cell = std::mem::replace(&mut *locked(&session.pictures), pictures).cell;
             locked(&session.pictures).cell = cell;
             session.kept = kept;
             (session.title, session.ended, session.active_ms) = (v.title, v.ended, v.active_ms);
-            session.used_ms = extra.as_ref().map_or(v.active_ms, |e| e.used_ms);
-            session.seen_ms = extra.as_ref().map_or(v.active_ms, |e| e.seen_ms);
-            session.bell = extra.as_ref().is_some_and(|e| e.bell);
-            session.status = saved.statuses.iter().find(|a| a.id == v.id).map(|a| (a.status.clone(), a.group));
-            session.beside = saved.beside.iter().find(|(id, _)| *id == v.id).map(|(_, of)| *of);
+            (session.used_ms, session.seen_ms, session.bell) = (v.used_ms, v.seen_ms, v.bell);
+            (session.status, session.beside) = (v.status, v.beside);
             session.look_at_tail();
             if v.fd >= 0 && v.ended.is_none() && pty::reaped(v.pid) {
                 session.ended = Some(None);
@@ -406,8 +399,8 @@ impl Daemon {
                         session.reader = Some(reader);
                         // A full-screen program draws again: the dump is not all it set.
                         pty::size_changed(v.fd);
-                        if let Some(i) = saved.unsent.iter().position(|(id, _)| *id == v.id) {
-                            session.send(Msg::Input(saved.unsent.swap_remove(i).1.into()));
+                        if !v.unsent.is_empty() {
+                            session.send(Msg::Input(v.unsent.into()));
                         }
                     }
                     Err(_) => session.ended = Some(None),
