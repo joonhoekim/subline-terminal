@@ -4,7 +4,9 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
+repository.workspace = true
+publish.workspace = true
+description = "What subline-terminal's tests share: waiting for a state, folders of their own, and a daemon of their own with its clients"
 
 [dependencies]
-subline-terminal-proto = { version = "0.1.0", path = "../proto" }
+subline-terminal-proto = { path = "../proto" }

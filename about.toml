@@ -24,3 +24,5 @@ targets = [
 ]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
+# The workspace's own crates (publish = false) are not third parties: the notices leave them out.
+private = { ignore = true }

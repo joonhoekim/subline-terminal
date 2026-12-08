@@ -7,6 +7,9 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/joonhoekim/subline-terminal"
+# Installed from source or from a package of the programs, never from crates.io.
+publish = false
 
 # The window's own part is a crate of its own, and so are the protocol and the terminal the
 # daemon keeps: thin LTO inlines across them. Measured with tools/bench.sh, output goes through
