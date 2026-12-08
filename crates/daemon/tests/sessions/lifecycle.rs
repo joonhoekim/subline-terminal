@@ -38,6 +38,28 @@ fn names_stay_unique_and_sessions_end() {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
+#[test]
+fn a_daemon_keeps_nothing_its_starter_had_open() {
+    use std::{
+        io::Read,
+        os::fd::{AsRawFd, FromRawFd},
+    };
+    let mut ends = [0; 2];
+    // Safety: pipe writes two fds into the integers given.
+    assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0);
+    // Safety: both were just opened and are owned here.
+    let (mut read, write) = unsafe { (std::fs::File::from_raw_fd(ends[0]), std::fs::File::from_raw_fd(ends[1])) };
+    // Safety: plain fcntl on an fd this process owns.
+    unsafe { libc::fcntl(read.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+    // Neither end closes on exec: the daemon is started with both.
+    let daemon = start("inherited");
+    let _shell = attached(&daemon, "s");
+    drop(write);
+    // The pipe ends once nothing has it open to write: not the daemon, nor its session's shell.
+    wait("the end of the pipe the daemon was started with", || matches!(read.read(&mut [0]), Ok(0)).then_some(()));
+}
+
 #[test]
 fn an_ended_program_leaves_the_mouse_to_the_window() {
     let daemon = start("ended-mouse");

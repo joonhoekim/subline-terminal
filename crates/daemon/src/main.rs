@@ -56,6 +56,10 @@ fn main() {
         },
         _ => None,
     };
+    #[cfg(unix)]
+    if taken_over.is_none() {
+        pty::close_inherited();
+    }
     #[cfg(windows)]
     let taken_over = None::<(Option<std::convert::Infallible>, Listener)>;
     let (saved, listener) = match taken_over {

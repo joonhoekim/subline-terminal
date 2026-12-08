@@ -59,6 +59,18 @@ pub fn set_cloexec(fd: RawFd, on: bool) {
     }
 }
 
+/// Closes what whoever started this process left open in it, but for its standard three: a
+/// daemon that kept them would give them to every program it starts, and would hold the far
+/// end of a pipe of its starter's for as long as it runs. For the start of a daemon that takes
+/// nothing over, before it opens anything of its own.
+pub fn close_inherited() {
+    let open: Vec<RawFd> = std::fs::read_dir("/dev/fd").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+    for fd in open.into_iter().filter(|&fd| fd > 2) {
+        // Safety: nothing of this process's own is open: the folder read above was closed with its reading.
+        unsafe { libc::close(fd) };
+    }
+}
+
 impl Pty {
     /// The shell the client's settings ask for (`proto::env::SHELL_VAR`), else `$SHELL` (else the
     /// login shell, else /bin/sh), on a new PTY, in `cwd` when it is a folder, for session
