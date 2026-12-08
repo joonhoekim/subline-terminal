@@ -211,7 +211,12 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
             command.env("SUBLINE_TERMINAL_ID", id);
         }
         let mut child = command.spawn().unwrap();
-        write!(child.stdin.take().unwrap(), "{{\"hook_event_name\":\"{event}\",\"cwd\":{:?}{more}}}", repo.to_string_lossy()).unwrap();
+        let event = format!("{{\"hook_event_name\":\"{event}\",\"cwd\":{:?}{more}}}", repo.to_string_lossy());
+        // Outside a session the hook ends without reading the event: its pipe may be closed by now.
+        match child.stdin.take().unwrap().write_all(event.as_bytes()) {
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => panic!("{e}"),
+            _ => {}
+        }
         let out = child.wait_with_output().unwrap();
         assert!(out.status.success());
         String::from_utf8_lossy(&out.stdout).into_owned()
