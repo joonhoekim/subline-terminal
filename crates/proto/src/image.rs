@@ -1,5 +1,6 @@
-//! Where in a picture a cell is: kitty's row and column marks (its `rowcolumn-diacritics.txt`),
-//! the n-th mark being the number n.
+//! Where in a picture a cell is: kitty's row and column marks (its
+//! `gen/rowcolumn-diacritics.txt`, GPL-3.0, made from Unicode 6.0.0's `UnicodeData.txt`), the
+//! n-th mark being the number n.
 
 #[rustfmt::skip]
 pub const MARKS: [char; 297] = [

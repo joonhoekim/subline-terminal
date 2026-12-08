@@ -3,7 +3,7 @@
 //! parsed handed on while the terminal is still locked, so a client taking the output as bytes
 //! from a dump on misses nothing and gets nothing twice; a program's end told after its last
 //! output is read; and graphics commands taken out and done to the terminal as it stands where
-//! they come.
+//! they come. The Apache license is in `LICENSES/Apache-2.0.txt`.
 
 use std::{
     borrow::Cow,
