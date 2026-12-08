@@ -74,6 +74,34 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     b.until("no session", |n| matches!(n, Notice::Error(e) if e.contains("nothing")).then_some(()));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_prompt_wider_than_the_window_is_one_prompt_and_its_commands_are_read_without_it() {
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("wide-prompt");
+    let rc = format!("PS1='{}$ '\n", "w".repeat(SIZE.cols as usize + 8));
+    let mut a = bash_session(&daemon, &bash().to_string_lossy(), &rc, "b", "w$");
+    a.send(Request::Input(b"echo one\nfalse\n".to_vec()));
+    let history = wait("two commands done", || {
+        a.send(Request::History);
+        let h = a.until("the history", |n| match n {
+            Notice::History(h) => Some(h.clone()),
+            _ => None,
+        });
+        (h.len() >= 2 && h.iter().all(|c| c.done)).then_some(h)
+    });
+    let ended: Vec<_> = history.iter().map(|c| (c.text.as_str(), c.status)).collect();
+    assert_eq!(ended, [("false", Some(1)), ("echo one", Some(0))], "each once, and not the prompt's last row with it");
+    a.send(Request::Prompts);
+    let prompts = a.until("the prompts", |n| match n {
+        Notice::Prompts(p) => Some(p.clone()),
+        _ => None,
+    });
+    assert_eq!(prompts.len(), 3, "the rows a prompt wraps on to are not prompts: {prompts:?}");
+}
+
 #[test]
 fn the_history_has_the_commands_typed_and_how_each_ended() {
     let daemon = start("history");

@@ -91,13 +91,22 @@ pub fn find<T>(term: &Term<T>, query: &str, by: Lines) -> Vec<Match> {
     found
 }
 
+/// Whether row `up` has cells of a prompt's mark.
+fn marked<T>(term: &Term<T>, up: usize) -> bool {
+    (0..term.grid().columns()).any(|c| term.grid()[line(term, up)][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some_and(|m| !m.typed)))
+}
+
+/// Whether a prompt begins on row `up`: not the rows a prompt wider than the terminal wraps on to.
+fn prompt_on<T>(term: &Term<T>, up: usize) -> bool {
+    marked(term, up) && !(up + 1 < lines(term) && wrapped(term, up + 1) && marked(term, up + 1))
+}
+
+/// The lines a prompt begins on, counted up from the bottom.
 pub fn prompts<T>(term: &Term<T>, by: Lines) -> Vec<usize> {
-    let cols = term.grid().columns();
+    let rows = term.grid().screen_lines() as i32;
     let units = units(term, by);
-    let marked = |(start, n): (Line, usize)| {
-        (0..n).any(|k| (0..cols).any(|c| term.grid()[start + k as i32][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some_and(|m| !m.typed))))
-    };
-    (0..units.len()).filter(|&up| marked(units[units.len() - 1 - up])).collect()
+    let begins = |(start, n): (Line, usize)| (0..n as i32).any(|k| prompt_on(term, (rows - 1 - (start.0 + k)) as usize));
+    (0..units.len()).filter(|&up| begins(units[units.len() - 1 - up])).collect()
 }
 
 /// How far up from the bottom [`tail`] looks for prompts, and the characters it keeps of a line.
@@ -108,9 +117,7 @@ const TAIL_CHARS: usize = 200;
 /// output of the newest command that wrote any, when the shell marked a prompt near the
 /// bottom (the prompt waiting under it is not what the session last showed); else of the screen.
 pub fn tail<T>(term: &Term<T>, most: usize) -> Vec<String> {
-    let cols = term.grid().columns();
-    let prompt = |up: usize| (0..cols).any(|c| term.grid()[line(term, up)][Column(c)].hyperlink().is_some_and(|h| mark(h.uri()).is_some_and(|m| !m.typed)));
-    let prompts: Vec<usize> = (0..lines(term).min(NEAR)).filter(|&up| prompt(up)).collect();
+    let prompts: Vec<usize> = (0..lines(term).min(NEAR)).filter(|&up| prompt_on(term, up)).collect();
     let text = if prompts.is_empty() {
         (0..term.grid().screen_lines()).rev().map(|up| row_text(term, up)).collect::<Vec<_>>().join("\n")
     } else {
@@ -160,25 +167,20 @@ fn prompt_row<T>(term: &Term<T>, up: usize) -> (Option<Mark>, String) {
     (found, typed.trim().to_owned())
 }
 
-/// What was typed on row `up`, marked typed: after the column the prompt ended at, counted from
-/// the first row of the line (a prompt's last line wider than the terminal wraps), through the rows
-/// it wraps on to. Not the marked cells alone — readline draws the prompt's last line again after
-/// a \r (a redraw, a line brought back from the history) while the mark is open.
+/// What was typed from row `up`, the first marked typed under a prompt of many lines: after the
+/// column the prompt ended at, through the rows it wraps on to. The column is counted along the
+/// prompt's last line, which goes on over the rows above when it is wider than the terminal, or
+/// from the start of this row when readline wrote a carriage return where it wrapped: either
+/// way it is where this row's part of the prompt ends. Not the marked cells alone — readline
+/// draws the prompt's last line again after a \r (a redraw, a line brought back from the
+/// history) while the mark is open.
 fn typed_text<T>(term: &Term<T>, up: usize) -> Option<String> {
     let cols = term.grid().columns();
     let at = (0..cols).find_map(|c| term.grid()[line(term, up)][Column(c)].hyperlink().and_then(|h| mark(h.uri())).filter(|m| m.typed))?.at?;
-    let mut first = up;
-    while first + 1 < lines(term) && wrapped(term, first + 1) {
-        first += 1;
-    }
-    let (mut typed, mut skip) = (String::new(), at);
-    let mut row = first;
+    let mut typed = String::new();
+    let (mut row, mut from) = (up, at % cols);
     loop {
-        for c in 0..cols {
-            if skip > 0 {
-                skip -= 1;
-                continue;
-            }
+        for c in from..cols {
             let cell = &term.grid()[line(term, row)][Column(c)];
             if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
                 typed.push(cell.c);
@@ -187,7 +189,7 @@ fn typed_text<T>(term: &Term<T>, up: usize) -> Option<String> {
         if row == 0 || !wrapped(term, row) {
             break;
         }
-        row -= 1;
+        (row, from) = (row - 1, 0);
     }
     Some(typed.trim().to_owned())
 }
@@ -381,6 +383,30 @@ mod tests {
         let wide = "\x1b]133;A\x07\r\nrepo\r\n~/abcdefghij> \x1b]133;B\x07";
         let t = term(format!("{wide}ls\r\n\x1b]133;C\x07\x1b]133;D;0\x07{wide}").as_bytes());
         assert_eq!(history(&t, Lines::Rows)[0].text, "ls");
+        // readline writes the character that wraps, a carriage return, and that row from its start.
+        let wide = "\x1b]133;A\x07\r\nrepo\r\n~/abcdefghi\rij> \x1b]133;B\x07";
+        let t = term(format!("{wide}ls\r\n\x1b]133;C\x07\x1b]133;D;0\x07{wide}").as_bytes());
+        assert_eq!(history(&t, Lines::Rows)[0].text, "ls");
+    }
+
+    #[test]
+    fn a_prompt_wider_than_the_terminal_is_one_prompt_with_what_is_typed_after_it() {
+        // As the terminal wraps it, and as readline writes it: the character that wraps, a
+        // carriage return, and that row from its start.
+        for wide in ["\x1b]133;A\x07host:/a/long$ \x1b]133;B\x07", "\x1b]133;A\x07host:/a/lon\rng$ \x1b]133;B\x07"] {
+            let input = format!("{wide}echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07{wide}false\r\n\x1b]133;C\x07\x1b]133;D;1\x07{wide}");
+            let t = term(input.as_bytes());
+            assert_eq!(prompts(&t, Lines::Rows), [1, 3, 7], "the rows the prompts begin on: {wide:?}");
+            assert_eq!(prompts(&t, Lines::Joined), [0, 1, 3]);
+            let h = history(&t, Lines::Rows);
+            let typed: Vec<_> = h.iter().map(|c| (c.text.as_str(), c.status, c.line)).collect();
+            assert_eq!(typed, [("false", Some(1), 3), ("echo hi", Some(0), 7)], "not the prompt's last row with it: {wide:?}");
+            assert_eq!(history(&t, Lines::Joined).iter().map(|c| c.line).collect::<Vec<_>>(), [1, 3]);
+            assert_eq!(output_of(&t, 7), "hi");
+            assert_eq!(output_of(&t, 3), "");
+            assert_eq!(command_output(&t, 0), "hi");
+            assert_eq!(tail(&t, 4), ["hi"]);
+        }
     }
 
     #[test]

@@ -88,7 +88,8 @@ pub struct Scan {
     params: Vec<u8>,
     /// kitty's title waiting for its body.
     title: Option<String>,
-    /// A prompt's mark is open: the shell's next mark or line ends it.
+    /// A prompt's mark is open: the shell's next mark or line ends it. Not a carriage return:
+    /// readline writes one into a prompt wider than the terminal, where its row ends.
     prompt: bool,
     /// A prompt began and its mark waits for the prompt's first character: a prompt that starts
     /// with a line break (starship's) would leave a mark on no cell.
@@ -193,7 +194,7 @@ impl Scan {
                     self.held.push(b);
                     self.state = State::Esc;
                 }
-                (State::Ground, b'\r' | b'\n') if self.prompt => {
+                (State::Ground, b'\n') if self.prompt => {
                     self.prompt = false;
                     out.extend_from_slice(PROMPT_END);
                     out.push(b);
@@ -750,8 +751,14 @@ mod tests {
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
         assert_eq!(
             String::from_utf8_lossy(&out),
-            "\x1b]133;A\x1b\\\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\> \x1b]8;;\x1b\\\r\nnext",
+            "\x1b]133;A\x1b\\\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\> \r\x1b]8;;\x1b\\\nnext",
             "a line ends the mark"
+        );
+        let (out, _) = scan(&[b"\x1b]133;A\x07host:/a/long/pa\rpath$ \x1b]133;B\x07ls\r\n"]);
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\host:/a/long/pa\rpath$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n",
+            "a carriage return does not: readline writes one where a prompt wider than the terminal wraps"
         );
     }
 
@@ -763,7 +770,7 @@ mod tests {
         let end = "\x1b]8;;\x1b\\";
         assert_eq!(
             text,
-            format!("\x1b]133;A;redo\x07\r\n{}repo on main{end}\r\n> \x1b]133;B\x07{}echo hi\r{end}\nhi\r\n", open("redo&n=1"), open("typed&at=2")),
+            format!("\x1b]133;A;redo\x07\r\n{}repo on main\r{end}\n> \x1b]133;B\x07{}echo hi\r{end}\nhi\r\n", open("redo&n=1"), open("typed&at=2")),
             "what is typed ends at the line feed: readline's \\r redraws stay in it"
         );
         let (out, _) = scan(&[b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"]);
