@@ -143,7 +143,7 @@ impl View {
         } else {
             eprintln!("subline-terminal: {err}");
             if self.panes.get(&of).is_some_and(|p| p.screen.is_none()) {
-                self.exit = true;
+                self.exit();
             }
         }
     }
@@ -169,11 +169,6 @@ impl View {
         self.shared.scale = scale;
         self.shared.out.push(Effect::Resized);
         self.set_font_size(self.font_size);
-    }
-
-    /// Whether the topbar is shown, which a window that makes it its title bar asks.
-    pub fn has_topbar(&self) -> bool {
-        self.bar_height() > 0.0
     }
 
     /// The topbar stands for the window's title bar, with `lead` logical pixels at its left kept
@@ -257,7 +252,7 @@ impl View {
             picker::Choice::Help => self.open_help(),
             picker::Choice::Find => self.side_focus(),
             picker::Choice::Close if current.is_some() => self.picker = None,
-            picker::Choice::Close => self.exit = true,
+            picker::Choice::Close => self.exit(),
         }
         self.set_title();
     }
@@ -372,7 +367,7 @@ impl View {
     /// No daemon to connect to: the window closes.
     fn gone(&mut self, err: std::io::Error) {
         eprintln!("subline-terminal: the daemon went away: {err}");
-        self.exit = true;
+        self.exit();
     }
 
     /// The window's colours to every pane's session.

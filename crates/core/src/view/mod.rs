@@ -12,7 +12,7 @@ use crate::{
     font::Fonts,
     keys::{self, Key, Keysym, Modifiers},
     lang, links, mouse, opener,
-    palette::Palette,
+    palette::{Palette, Rgb},
     panes::{self, Rect},
     picker,
     scene::{self, Label, Layout},
@@ -137,6 +137,17 @@ pub enum Effect {
     DiscardComposing,
     /// The title bar was pressed: the window moves with the pointer.
     MoveWindow,
+    /// The view is done: the window closes.
+    Close,
+    /// The colours a frame the system draws around the window takes: at first, and when they
+    /// change.
+    Colors {
+        background: Rgb,
+        foreground: Rgb,
+    },
+    /// Whether the view draws a topbar, which a window may make its title bar
+    /// (`View::set_title_lead`): at first, and when it changes.
+    Topbar(bool),
     /// Another window: `subline-terminal ARGS`, in `cwd`.
     NewWindow {
         args: Vec<String>,
@@ -217,6 +228,14 @@ enum Grab {
     Session { name: String, from: (f64, f64), finger: bool },
     /// A session dragged in the sidebar, to the place among the others where it is let go.
     Reorder,
+}
+
+/// What the window was last told of the view's own, to be told again when it changes
+/// (`Effect::Colors`, `Effect::Topbar`).
+#[derive(Default)]
+struct Shown {
+    colors: Option<(Rgb, Rgb)>,
+    topbar: Option<bool>,
 }
 
 /// What the window and each of its panes use: the text's fonts, the settings, the colours, the
@@ -372,7 +391,9 @@ pub struct View {
     taking: bool,
     /// This program's file, and its size and time when it started.
     exe: (std::path::PathBuf, String),
+    /// The window was told to close (`Effect::Close`).
     exit: bool,
+    shown: Shown,
     /// Being composed in the input method, shown at the cursor.
     pub(crate) preedit: String,
     /// The cursor's rectangle as last told to the input method.
@@ -469,6 +490,7 @@ impl View {
             taking: false,
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
+            shown: Shown::default(),
             preedit: String::new(),
             ime_cursor: None,
             holds: 0,
@@ -484,17 +506,26 @@ impl View {
 
     /// What the window is to do, in the order asked.
     pub fn effects(&mut self) -> Vec<Effect> {
+        let colors = (self.shared.palette.background, self.shared.palette.foreground);
+        if self.shown.colors.replace(colors) != Some(colors) {
+            self.shared.out.push(Effect::Colors { background: colors.0, foreground: colors.1 });
+        }
+        let topbar = self.bar_height() > 0.0;
+        if self.shown.topbar.replace(topbar) != Some(topbar) {
+            self.shared.out.push(Effect::Topbar(topbar));
+        }
         std::mem::take(&mut self.shared.out)
     }
 
-    /// The background and foreground a frame the system draws around the window takes.
-    #[cfg(windows)]
-    pub fn frame_colors(&self) -> (crate::palette::Rgb, crate::palette::Rgb) {
-        (self.shared.palette.background, self.shared.palette.foreground)
+    /// The view is done: the window is told to close, once.
+    fn exit(&mut self) {
+        if !std::mem::replace(&mut self.exit, true) {
+            self.shared.out.push(Effect::Close);
+        }
     }
 
-    /// The window is to close.
-    pub fn exited(&self) -> bool {
+    #[cfg(test)]
+    fn exited(&self) -> bool {
         self.exit
     }
 
@@ -529,9 +560,12 @@ impl View {
         &self.exe.0
     }
 
-    /// The window closed: the sessions go on without it, and the daemon keeps its layout when
-    /// it has panes to lay out.
+    /// The window closes: the sessions go on without it, and the daemon keeps its layout when
+    /// it has panes to lay out. A window already closing is left as it is.
     pub fn close(&mut self) {
+        if self.exit {
+            return;
+        }
         if let Some(layout) = self.kept_layout() {
             self.keep_layouts(vec![layout]);
         }
@@ -539,11 +573,11 @@ impl View {
     }
 
     /// The window closes with the others, whose layouts are kept together (`keep_layouts`).
-    pub fn leave(&mut self) {
+    fn leave(&mut self) {
         for pane in self.panes.values_mut() {
             pane.send(Request::Detach);
         }
-        self.exit = true;
+        self.exit();
     }
 
     /// The layout the window hands on as it closes: none for a single pane, which opens again
@@ -557,14 +591,23 @@ impl View {
         self.tree.to_proto(self.focus, self.zoomed, |p| self.panes[&p].name.clone())
     }
 
-    /// The batch kept as windows close together (the app quits): every window's layout, of a
-    /// single pane too, in the order given; none of a window already closing.
-    pub fn closing_together<'a>(views: impl IntoIterator<Item = &'a View>) -> Vec<proto::Layout> {
-        views.into_iter().filter(|v| !v.exit).map(View::handed_on).collect()
+    /// The windows close together (the app quits): every window's layout, of a single pane too,
+    /// is kept in one batch in the order given, for the next window opened as the settings'
+    /// `start = recent` says to open again, each in a window of its own. A window already
+    /// closing has no part in it.
+    pub fn close_together<'a>(views: impl IntoIterator<Item = &'a mut View>) {
+        let mut open: Vec<&mut View> = views.into_iter().filter(|v| !v.exit).collect();
+        let batch = open.iter().map(|v| v.handed_on()).collect();
+        if let Some(first) = open.first_mut() {
+            first.keep_layouts(batch);
+        }
+        for view in open {
+            view.leave();
+        }
     }
 
     /// Windows' layouts, closed together, for the daemon to keep until a window takes them back.
-    pub fn keep_layouts(&mut self, batch: Vec<proto::Layout>) {
+    fn keep_layouts(&mut self, batch: Vec<proto::Layout>) {
         if !batch.is_empty() {
             self.window.send(&Request::KeepLayouts(batch));
         }

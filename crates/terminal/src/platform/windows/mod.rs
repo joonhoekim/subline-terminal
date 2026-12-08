@@ -107,8 +107,9 @@ struct App {
     pan: Option<Pan>,
     /// The touch screen's and pens' contacts down on the window.
     touching: Vec<u32>,
-    /// The background and foreground the title bar was last given.
-    framed: Option<(Rgb, Rgb)>,
+    /// The view is done (`Effect::Close`): the message loop destroys the window once the
+    /// message that ended it is handled, the window no longer borrowed.
+    closed: bool,
 }
 
 /// Two fingers on the touchpad moving the page from where the pointer was: as a finger, or as
@@ -146,7 +147,6 @@ impl App {
                 self.effect(effect);
             }
         }
-        self.frame();
         if self.view.moving() || self.touchpad.as_ref().is_some_and(touchpad::Touchpad::interacting) {
             self.redraw();
         }
@@ -154,12 +154,7 @@ impl App {
 
     /// The system's title bar in the theme's colours: Windows 11 takes them as they are,
     /// Windows 10 only whether it is dark.
-    fn frame(&mut self) {
-        let colors = self.view.frame_colors();
-        if self.framed == Some(colors) {
-            return;
-        }
-        self.framed = Some(colors);
+    fn frame(&self, colors: (Rgb, Rgb)) {
         for (attribute, value) in frame_attributes(colors) {
             // Safety: a value of the size the attribute takes; a Windows that knows it not says so, harmlessly.
             unsafe { DwmSetWindowAttribute(self.hwnd, attribute as u32, (&raw const value).cast(), size_of::<u32>() as u32) };
@@ -211,6 +206,10 @@ impl App {
                     PostMessageW(self.hwnd, WM_SYSCOMMAND, (SC_MOVE | HTCAPTION) as usize, 0);
                 }
             }
+            Effect::Close => self.closed = true,
+            Effect::Colors { background, foreground } => self.frame((background, foreground)),
+            // The system's title bar stays above a topbar.
+            Effect::Topbar(_) => {}
             Effect::NewWindow { args, cwd } => {
                 let mut new = std::process::Command::new(self.view.program());
                 new.args(args).creation_flags(CREATE_NO_WINDOW);
@@ -888,7 +887,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         touchpad: None,
         pan: None,
         touching: Vec::new(),
-        framed: None,
+        closed: false,
     };
     // The view's first connections are read from now.
     app.apply();
@@ -931,7 +930,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
             if !(keys && key_message(&msg)) {
                 DispatchMessageW(&msg);
             }
-            if !closing && with_app(|app| app.view.exited()).unwrap_or(false) {
+            if !closing && with_app(|app| app.closed).unwrap_or(false) {
                 closing = true;
                 DestroyWindow(hwnd);
             }

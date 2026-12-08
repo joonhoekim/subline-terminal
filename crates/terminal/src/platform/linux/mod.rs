@@ -104,6 +104,8 @@ struct App {
     ime: ime::Ime,
     text_inputs: Option<ZwpTextInputManagerV3>,
     view: View,
+    /// The view is done (`Effect::Close`): the event loop ends.
+    closed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -149,6 +151,9 @@ impl App {
                     self.window.move_(seat, self.serial);
                 }
             }
+            Effect::Close => self.closed = true,
+            // The compositor's title bar is its own, and a topbar is drawn inside the window.
+            Effect::Colors { .. } | Effect::Topbar(_) => {}
             Effect::NewWindow { args, cwd } => {
                 let mut new = std::process::Command::new(self.view.program());
                 new.args(args);
@@ -579,6 +584,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         ime: ime::Ime::default(),
         text_inputs,
         view,
+        closed: false,
     };
     // The view's first connections are read from now.
     app.apply();
@@ -597,7 +603,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
             TimeoutAction::ToDuration(view::BLINK)
         })
         .map_err(|e| io::Error::other(e.to_string()))?;
-    while !app.view.exited() {
+    while !app.closed {
         event_loop.dispatch(Duration::from_millis(100), &mut app)?;
         app.apply();
     }

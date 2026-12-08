@@ -67,6 +67,8 @@ pub struct Window {
     copied: Option<String>,
     /// A frame is due to animate what moves.
     animating: bool,
+    /// The view draws a topbar, which is the window's title bar.
+    topbar: bool,
     _delegate: Retained<WindowDelegate>,
 }
 
@@ -137,17 +139,9 @@ impl App {
         }
     }
 
-    /// The app quits (⌘Q): every window's layout is kept in one batch, in the order the windows
-    /// opened, for the next window opened as the settings' `start = recent` says to open again,
-    /// each in a window of its own.
+    /// The app quits (⌘Q): the windows close together, in the order they opened.
     fn quit(&mut self) {
-        let batch = View::closing_together(self.windows.values().map(|w| &w.view));
-        if let Some(w) = self.windows.values_mut().find(|w| !w.view.exited()) {
-            w.view.keep_layouts(batch);
-        }
-        for w in self.windows.values_mut() {
-            w.view.leave();
-        }
+        View::close_together(self.windows.values_mut().map(|w| &mut w.view));
     }
 
     /// Files opened with the app (a script double-clicked in the Finder): each runs in a window
@@ -175,7 +169,6 @@ impl App {
         let mut redraw = false;
         loop {
             let Some(w) = self.windows.get_mut(&id) else { return };
-            w.titlebar();
             let effects = w.view.effects();
             if effects.is_empty() {
                 break;
@@ -192,9 +185,6 @@ impl App {
             }
         }
         let Some(w) = self.windows.get_mut(&id) else { return };
-        if w.view.exited() {
-            w.ns.close();
-        }
         if w.view.moving() && !w.animating {
             w.animating = true;
             after(Duration::from_millis(8), move |app| {
@@ -256,6 +246,13 @@ impl App {
                     if event.clickCount() == 2 { w.title_pressed_twice() } else { w.ns.performWindowDragWithEvent(&event) }
                 }
             }
+            Effect::Close => w.ns.close(),
+            Effect::Topbar(shown) => {
+                w.topbar = shown;
+                w.titlebar();
+            }
+            // The title bar is the topbar, or the system's in its own colours.
+            Effect::Colors { .. } => {}
             Effect::Listen(link, reader) => listen(link, reader, move |link, notice| {
                 DispatchQueue::main().exec_async(move || window(id, move |w| w.view.heard(link, notice)));
             }),
@@ -376,12 +373,14 @@ impl App {
             }
             None => ns.center(),
         }
-        let mut w = Window { view, ns: ns.clone(), content, renderer, copied: None, animating: false, _delegate: delegate };
-        w.titlebar();
-        let size = w.content.frame().size;
-        w.layer_size();
-        w.view.set_size((size.width as u32, size.height as u32));
-        self.windows.insert(id, w);
+        self.windows.insert(id, Window { view, ns: ns.clone(), content, renderer, copied: None, animating: false, topbar: false, _delegate: delegate });
+        // What the view asks first: a topbar that is the title bar changes the content's size.
+        self.apply(id);
+        if let Some(w) = self.windows.get_mut(&id) {
+            let size = w.content.frame().size;
+            w.layer_size();
+            w.view.set_size((size.width as u32, size.height as u32));
+        }
         if probe::probed() {
             ns.orderBack(None);
         } else {
@@ -398,7 +397,7 @@ impl Window {
     /// over it, and the window's buttons have the bar's left. A full screen window has none.
     fn titlebar(&mut self) {
         let mask = self.ns.styleMask();
-        let merged = self.view.has_topbar();
+        let merged = self.topbar;
         if mask.contains(NSWindowStyleMask::FullSizeContentView) != merged {
             self.ns.setStyleMask(if merged { mask | NSWindowStyleMask::FullSizeContentView } else { mask - NSWindowStyleMask::FullSizeContentView });
             self.ns.setTitlebarAppearsTransparent(merged);
@@ -548,21 +547,19 @@ define_class!(
 
         #[unsafe(method(windowDidEnterFullScreen:))]
         fn did_enter_full_screen(&self, _: &NSNotification) {
-            window(*self.ivars(), |_| {});
+            window(*self.ivars(), Window::titlebar);
         }
 
         #[unsafe(method(windowDidExitFullScreen:))]
         fn did_exit_full_screen(&self, _: &NSNotification) {
-            window(*self.ivars(), |_| {});
+            window(*self.ivars(), Window::titlebar);
         }
 
         #[unsafe(method(windowWillClose:))]
         fn will_close(&self, _: &NSNotification) {
             let id = *self.ivars();
             app(move |app| {
-                if let Some(mut w) = app.windows.remove(&id)
-                    && !w.view.exited()
-                {
+                if let Some(mut w) = app.windows.remove(&id) {
                     w.view.close();
                 }
             });

@@ -2301,8 +2301,55 @@ fn windows_closing_together_keep_every_layout_in_their_order_of_one_pane_too() {
     let mut closing = panes_rig(false);
     closing.notice(Notice::Attached { name: "d".into() });
     closing.view.close();
-    let batch = View::closing_together([&one.view, &closing.view, &split.view]);
+    for rig in [&mut one, &mut closing, &mut split] {
+        rig.requests();
+        rig.view.effects();
+    }
+    View::close_together([&mut one.view, &mut closing.view, &mut split.view]);
+    let batch = kept(&one.requests_on(0));
     assert_eq!(batch.iter().map(proto::Layout::names).collect::<Vec<_>>(), [vec!["c"], vec!["a", "b"]], "not the one already closed");
+    assert!(kept(&split.requests()).is_empty() && kept(&closing.requests()).is_empty(), "one batch, on the first window's connection");
+    let closes = |rig: &mut Rig| rig.view.effects().iter().filter(|e| matches!(e, Effect::Close)).count();
+    assert_eq!((closes(&mut one), closes(&mut closing), closes(&mut split)), (1, 0, 1), "each told to close once");
+}
+
+#[test]
+fn the_window_is_told_to_close_once() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.hold(ctrl_shift());
+    rig.key(&key('W'));
+    let effects = rig.view.effects();
+    assert_eq!(effects.iter().filter(|e| matches!(e, Effect::Close)).count(), 1, "{effects:?}");
+    assert!(rig.requests().contains(&Request::Detach));
+    rig.view.close();
+    assert!(rig.view.effects().is_empty() && rig.requests().is_empty(), "closing, it is not closed again");
+}
+
+#[test]
+fn the_window_is_told_the_frames_colours_and_the_topbar_at_first_and_when_they_change() {
+    let colors = |effects: &[Effect]| -> Vec<(Rgb, Rgb)> {
+        effects.iter().filter_map(|e| if let Effect::Colors { background, foreground } = e { Some((*background, *foreground)) } else { None }).collect()
+    };
+    let topbars =
+        |effects: &[Effect]| -> Vec<bool> { effects.iter().filter_map(|e| if let Effect::Topbar(shown) = e { Some(*shown) } else { None }).collect() };
+    let mut rig = Rig::new(Start::New(None));
+    let palette = rig.view.shared.palette.clone();
+    let first = rig.view.effects();
+    assert_eq!(colors(&first), [(palette.background, palette.foreground)]);
+    assert_eq!(topbars(&first), [false]);
+    rig.attached(&["$ "], Modes::default());
+    rig.key(&key('a'));
+    let later = rig.view.effects();
+    assert!(colors(&later).is_empty() && topbars(&later).is_empty(), "not again while they stay");
+    rig.view.shared.palette.background = [0.5, 0.25, 0.125];
+    rig.view.shared.config.topbar = true;
+    let changed = rig.view.effects();
+    assert_eq!(colors(&changed), [([0.5, 0.25, 0.125], palette.foreground)]);
+    assert_eq!(topbars(&changed), [true]);
+    assert!(rig.view.effects().is_empty());
+    let mut barred = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    assert_eq!(topbars(&barred.view.effects()), [true], "a window with a topbar is told so at first");
 }
 
 /// A window opened as `start = recent`, told the sessions `there`, then the batch `batch`.
