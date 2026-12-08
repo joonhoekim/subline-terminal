@@ -350,11 +350,21 @@ impl Default for Config {
     }
 }
 
+/// The unit tests write settings as the window does, each test into a folder of its own that
+/// goes when the test ends: not into the user's file.
+#[cfg(test)]
 pub fn path() -> PathBuf {
-    // The unit tests write settings as the window does: not into the user's file.
-    if cfg!(test) {
-        return std::env::temp_dir().join(format!("subline-terminal-test-{}/config.toml", std::process::id()));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use subline_terminal_testkit::Scratch;
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    thread_local! {
+        static FOLDER: Scratch = Scratch::new(&format!("subline-terminal-test-{}", MADE.fetch_add(1, Ordering::Relaxed)));
     }
+    FOLDER.with(|folder| folder.join("config.toml"))
+}
+
+#[cfg(not(test))]
+pub fn path() -> PathBuf {
     // Windows has no HOME but in Git Bash: the window opened from the Start menu reads the same
     // file through the profile's folder.
     let home = std::env::var_os("HOME").or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None });

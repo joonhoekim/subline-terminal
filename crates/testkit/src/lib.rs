@@ -37,6 +37,29 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// A folder as [`scratch`] makes, removed when this is dropped: also when the test panics.
+pub struct Scratch(PathBuf);
+
+impl Scratch {
+    pub fn new(name: &str) -> Self {
+        Self(scratch(name))
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        remove(&self.0);
+    }
+}
+
 /// Removed, again while a program that ended a moment ago still holds it (on Windows).
 pub fn remove(dir: &Path) {
     for _ in 0..100 {

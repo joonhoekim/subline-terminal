@@ -1880,8 +1880,7 @@ fn panes_rig(hint: bool) -> Rig {
 fn panes_in(mut rig: Rig, hint: bool) -> Rig {
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let state = std::env::temp_dir().join(format!("subline-terminal-state-{}-{made}.toml", std::process::id()));
-    let _ = std::fs::remove_file(&state);
+    let state = config::path().with_file_name(format!("state-{made}.toml"));
     if !hint {
         std::fs::write(&state, "split_hint = true\n").unwrap();
     }
@@ -1948,7 +1947,6 @@ fn a_split_starts_a_new_session_in_the_focused_ones_folder_on_a_connection_of_it
     again.attached(&["$ "], Modes::default());
     split_by_key(&mut again, "t");
     assert!(again.view.told.is_none(), "nor in another window: the state file has it");
-    let _ = std::fs::remove_file(&rig.view.state_file);
 }
 
 #[test]
