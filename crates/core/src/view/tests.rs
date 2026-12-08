@@ -1020,12 +1020,19 @@ fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
     rig.view.effects();
     rig.view.shared.open("https://example.com");
     assert_eq!(opened(&mut rig.view), 1);
-    // One that cannot start is told, and nothing else happens.
+    // In a program the settings name, the window is asked to run it and not the desktop.
     let config = config::Config { open_url: "subline-terminal-no-such-browser {}".into(), ..alone() };
     let mut rig = Rig::with(Start::New(None), config);
     rig.view.effects();
     rig.view.shared.open("https://example.com");
-    assert_eq!(opened(&mut rig.view), 0);
+    let effects = rig.view.effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Open(_))), "{effects:?}");
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Run { setting: "open.url", words } if words[..] == ["subline-terminal-no-such-browser", "https://example.com"])),
+        "{effects:?}"
+    );
 }
 
 #[test]
@@ -1051,7 +1058,16 @@ fn a_path_written_in_the_sessions_folder_is_underlined_under_the_pointer_and_ope
     rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
     rig.view.effects();
     rig.pointer(point(0.5, 5.5), Pointer::Press(Some(mouse::Button::Left)));
-    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Open(_))), "to the settings' editor, not the desktop");
+    let effects = rig.view.effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Open(_))), "to the settings' editor, not the desktop");
+    let ran = effects.iter().find_map(|e| if let Effect::Run { setting, words } = e { Some((*setting, words.clone())) } else { None });
+    let (setting, words) = ran.expect("the window is asked to run it");
+    assert_eq!(setting, "open.file");
+    assert_eq!(words, ["subline-terminal-no-such-editor".to_owned(), format!("{}:12", dir.join("src/main.rs").display())]);
+    assert!(rig.view.told.is_none());
+    rig.view.failed("open.file: nowhere: not found".into());
+    let told = rig.view.told.as_ref().expect("said on the window's line");
+    assert_eq!((told.words.as_str(), told.tone), ("open.file: nowhere: not found", Tone::Alarm));
     rig.notice(Notice::Screen(screen(&["other"], Modes::default())));
     assert_eq!(rig.view.pane().link_under, None, "the screen changed under it");
     std::fs::remove_dir_all(&dir).unwrap();

@@ -37,7 +37,7 @@ use subline_terminal_core::{
     config,
     start::Start,
     view::{Abilities, BLINK, Daemon, Effect, Kept, Primary, TICK, View},
-    window::{listen, probe, spawn_detached},
+    window::{listen, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto as proto;
 
@@ -227,6 +227,11 @@ impl App {
                 }
             }
             Effect::Open(target) => open(&target),
+            Effect::Run { setting, words } => {
+                if let Err(why) = open_with(setting, &words) {
+                    w.view.failed(why);
+                }
+            }
             Effect::Notify { title, body } => notify::post(&title, &body, id),
             Effect::ImeCursor(rect) => w.content.set_cursor(rect),
             Effect::DiscardComposing => w.content.discard_composing(),

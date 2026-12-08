@@ -30,6 +30,16 @@ pub fn spawn_detached(command: &mut Command) -> io::Result<()> {
     Ok(())
 }
 
+/// Runs the program a setting names for a link or a file (`Effect::Run`): `words` are the
+/// program and its arguments. What kept it from starting is given in words for the window's
+/// line (`View::failed`).
+pub fn open_with(setting: &str, words: &[String]) -> Result<(), String> {
+    let Some((program, args)) = words.split_first() else { return Ok(()) };
+    // Windows' own search finds .exe alone: `code` is code.cmd.
+    let found = proto::which(std::path::Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| program.into());
+    spawn_detached(Command::new(found).args(args)).map_err(|err| format!("{setting}: {program}: {err}"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -48,6 +58,15 @@ mod tests {
         drop(daemon);
         let got: Vec<(LinkId, Option<Notice>)> = hears.iter().collect();
         assert_eq!(got, [(LinkId::numbered(7), Some(Notice::Title("one".into()))), (LinkId::numbered(7), Some(Notice::Bell)), (LinkId::numbered(7), None)]);
+    }
+
+    #[test]
+    fn what_kept_a_settings_program_from_starting_is_said_with_the_setting_and_the_program() {
+        let said = open_with("open.file", &["/no/such/editor".into(), "/a.rs".into()]).unwrap_err();
+        assert!(said.starts_with("open.file: /no/such/editor: "), "{said}");
+        assert_eq!(open_with("open.file", &[]), Ok(()), "no program named, nothing to run");
+        #[cfg(unix)]
+        assert_eq!(open_with("open.url", &["true".into(), "https://x.org".into()]), Ok(()), "found on the PATH");
     }
 
     #[cfg(unix)]

@@ -22,7 +22,7 @@ use subline_terminal_core::{
     palette::Rgb,
     start::Start,
     view::{self, Abilities, Effect, Kept, Pointer, Primary, View},
-    window::{listen, probe, spawn_detached},
+    window::{listen, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use windows_sys::{
@@ -170,6 +170,11 @@ impl App {
                 }
             }
             Effect::Open(target) => open(target),
+            Effect::Run { setting, words } => {
+                if let Err(why) = open_with(setting, &words) {
+                    self.view.failed(why);
+                }
+            }
             Effect::Notify { .. } => self.flash(),
             Effect::ImeCursor((x, y, w, h)) => {
                 let s = |v: i32| (v as f64 * self.scale).round() as i32;

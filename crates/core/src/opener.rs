@@ -1,5 +1,5 @@
-//! Links and files in the programs the settings name (`open.url`, `open.file`); what they leave
-//! to the desktop goes to the window as `Effect::Open`.
+//! Links and files in the programs the settings name (`open.url`, `open.file`), which the
+//! window runs (`Effect::Run`); what they leave to the desktop goes to it as `Effect::Open`.
 
 use std::path::PathBuf;
 
@@ -80,19 +80,6 @@ pub(crate) fn chosen(link: &str, place: Option<Place>, url: &str, file: &str) ->
         Target::Url(link) => ("open.url", command(url, &link, None)),
     };
     (!words.is_empty()).then_some((setting, words))
-}
-
-/// `words` run on their own, waited for on a thread; what kept it from starting is told.
-pub(crate) fn run(setting: &str, words: &[String]) {
-    let Some((program, args)) = words.split_first() else { return };
-    // Windows' own search finds .exe alone: `code` is code.cmd.
-    let found = proto::which(std::path::Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| program.into());
-    match std::process::Command::new(found).args(args).spawn() {
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-        }
-        Err(err) => eprintln!("subline-terminal: {setting}: {program}: {err}"),
-    }
 }
 
 #[cfg(test)]

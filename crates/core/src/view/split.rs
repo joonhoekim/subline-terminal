@@ -39,6 +39,12 @@ impl View {
         self.changed();
     }
 
+    /// Something asked for could not be done: why is said on the window's line, and in the log.
+    pub fn failed(&mut self, why: String) {
+        eprintln!("subline-terminal: {why}");
+        self.tell(why, Tone::Alarm, TOLD_FOR);
+    }
+
     /// Every TICK: what the window's line said goes once its time is up.
     pub(super) fn told_lapsed(&mut self) {
         if self.told.as_ref().is_some_and(|t| t.until <= Instant::now()) {

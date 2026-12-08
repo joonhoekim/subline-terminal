@@ -38,7 +38,7 @@ use subline_terminal_core::{
     mouse,
     start::Start,
     view::{self, Effect, Pointer, View},
-    window::{listen, probe, spawn_detached},
+    window::{listen, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use wayland_client::{
@@ -140,6 +140,11 @@ impl App {
             Effect::Paste(view::Selection::Clipboard) => self.paste_clipboard(),
             Effect::Paste(view::Selection::Primary) => self.paste_primary(),
             Effect::Open(target) => drop(spawn_detached(std::process::Command::new("xdg-open").arg(target))),
+            Effect::Run { setting, words } => {
+                if let Err(why) = open_with(setting, &words) {
+                    self.view.failed(why);
+                }
+            }
             Effect::Notify { title, body } => {
                 drop(spawn_detached(std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body])));
             }

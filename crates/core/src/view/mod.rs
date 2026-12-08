@@ -148,6 +148,13 @@ pub enum Effect {
     Paste(Selection),
     /// A link or a file, in what the desktop opens it with.
     Open(String),
+    /// A link or a file, in the program setting `setting` names for it: `words` are the program
+    /// and its arguments, run by `window::open_with`; what kept it from starting goes to
+    /// `View::failed`.
+    Run {
+        setting: &'static str,
+        words: Vec<String>,
+    },
     Notify {
         title: String,
         body: String,
@@ -323,10 +330,10 @@ impl Shared {
     }
 
     fn open_at(&mut self, link: &str, place: Option<links::Place>) {
-        match opener::chosen(link, place, &self.config.open_url, &self.config.open_file) {
-            Some((setting, words)) => opener::run(setting, &words),
-            None => self.out.push(Effect::Open(link.to_owned())),
-        }
+        self.out.push(match opener::chosen(link, place, &self.config.open_url, &self.config.open_file) {
+            Some((setting, words)) => Effect::Run { setting, words },
+            None => Effect::Open(link.to_owned()),
+        });
     }
 }
 
