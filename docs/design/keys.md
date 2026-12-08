@@ -1,0 +1,79 @@
+# 키
+
+[← 설계](../design.md)
+
+터미널이 스스로 쓰는 키는 모두 `[keys]`에 이름이 있고, 사용자가 바꾸거나 끌 수 있다. 여기에는 기본 키를 고르는 규칙, 화면마다의 키, 이름 없이 하드코딩한 키, 다른 화면이 키를 가진 동안 터미널의 키가 어떻게 도는지를 적는다.
+
+키마다의 기본값은 그 기능의 문서에 있다: 세션은 [사이드바](sidebar.md), 분할은 [pane](panes.md), macOS의 ⌘ 키는 [macOS](macos.md), 그 밖은 [터미널 둘레](window.md)와 [입력](input.md). 모든 키의 목록과 바꾸기는 설정 페이지의 키 항목이 맡는다([사용 안내](../guide.md)).
+
+## 기본 키를 고르는 규칙
+
+- 기본 키에 Alt(macOS의 Option)는 쓰지 않는다. rift-grid 같은 창 관리자가 모든 키를 Alt에 두기 때문이다. 그래서 `toggle-wrap`은 Ctrl+Shift+G이고, macOS의 단어 이동·지우기(`word-back`·`word-forward`·`delete-word-forward`)에는 기본 키가 없다.
+- 테스트가 모든 기본 키에 Alt가 없는지 본다.
+- Linux와 Windows는 Ctrl+Shift 바탕이다.
+- macOS는 그 키들에 iTerm2·Ghostty의 관례인 ⌘ 키를 더한다. Linux·Windows에 기본 키가 없는 것에도 더한다(`split-right`의 Cmd+D 따위).
+- 같은 조합이 화면마다 다른 일을 해도 된다(Ctrl+X: 목록에서는 끝내기, 설정에서는 키 끄기).
+
+## 기본 키와 그 이유
+
+- `session-1`~`session-9`는 Ctrl+1~9다. Alt+숫자는 셸과 TUI가 쓴다. macOS는 Cmd+1~9도 건다.
+- `next-session`·`previous-session`은 Ctrl+Tab·Ctrl+Shift+Tab이다. Ctrl+PageDown·PageUp은 걸지 않는다: neovim 따위가 탭을 바꾸는 키다. 설정 페이지에서 세션 목록으로 나가는 `settings-sessions`에는 Ctrl+PageUp·PageDown이 Ctrl+Tab과 함께 걸려 있다.
+- `sessions`(Ctrl+Shift+L)가 목록에 키를 준다. `pick-session`은 같은 동작이고 기본 키가 없다. 이름은 있어서 `[keys]`로 키를 줄 수 있다.
+- `clear-history`는 Ctrl+Shift+K다. macOS의 Cmd+K와 같은 글자다.
+- `history-copy`는 Ctrl+C이고, macOS는 Cmd+C도 건다.
+- `end-session`은 Ctrl+Shift+Q다([세션 끝내기](#세션-끝내기)).
+
+## 화면마다의 키
+
+터미널의 화면(세션 목록, 설정, 명령 기록, 찾기)이 키를 가진 동안에만 도는 키도 `[keys]`에 이름이 있다.
+
+| 화면 | 이름 | 기본 키 | 하는 일 |
+| --- | --- | --- | --- |
+| 세션 목록 | `list-new` | Ctrl+N | 찾는 말을 이름으로 새 세션을 만든다 |
+| | `list-rename` | Ctrl+R | 고른 세션의 이름을 바꾼다 |
+| | `list-end` | Ctrl+X, Delete | 고른 세션을 끝낸다(두 번 누른다). 끝난 세션은 치운다 |
+| | `list-end-others` | Ctrl+D | 이 창이 보이는 세션 말고 모두 끝낸다(두 번 누른다) |
+| | `list-open-window` | Shift+Enter | 고른 세션을 새 창에 보인다 |
+| | `list-open-beside` | Ctrl+Enter | 고른 세션을 이 창의 새 pane에 보인다 |
+| 설정 | `settings-default` | Delete | 기본값으로 되돌린다. 색 테마 목록에서는 사용자가 만든 테마를 지운다(두 번 누른다) |
+| | `settings-off` | Ctrl+X | 고른 키를 끈다. 색 테마 목록에서는 사용자가 만든 테마를 지운다(두 번 누른다) |
+| | `settings-preview` | Ctrl+P | 색 테마 목록에서 창이 고른 테마를 따라 바뀔지 |
+| | `settings-all-fonts` | Ctrl+A | 글꼴 목록에서 모든 글꼴과 고정폭 글꼴 사이를 오간다 |
+| | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | 설정을 나가 세션 목록으로 간다 |
+| | `settings-theme-copy` | Ctrl+D | 고른 테마에서 사용자의 테마를 만든다 |
+| | `settings-theme-rename` | Ctrl+R | 사용자가 만든 테마의 이름을 바꾼다 |
+| 명령 기록 | `history-copy` | Ctrl+C(macOS는 Cmd+C도) | 고른 명령의 출력을 복사한다 |
+| | `history-copy-command` | Ctrl+Y | 명령의 글만 복사한다 |
+| | `history-copy-both` | Ctrl+B | `$ 명령`과 출력을 함께 복사한다 |
+| | `history-insert` | Ctrl+Enter | 명령을 프롬프트에 넣는다(실행하지 않는다) |
+| 찾기 | `find-older` | Enter | 앞의(더 오래된) 찾은 곳으로 간다 |
+| | `find-newer` | Shift+Enter | 뒤의(더 새) 찾은 곳으로 간다 |
+
+- 화면의 안내(목록의 키 줄, 설정의 단추, 찾기·명령 기록의 줄)는 지금 걸린 키를 보이고, 꺼 둔 키는 빼고 보인다.
+- 화면의 안내 문구는 낱말만 번역에 두고 키는 keymap에서 가져와 잇는다.
+- 명령 기록의 키가 하는 일은 [터미널 둘레](window.md)에 있다.
+
+## 하드코딩한 키
+
+- 목록을 오가고 줄을 고치는 키는 `[keys]`에 이름이 없다: ↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab. 어느 화면에서나 같은 키라 이름을 주지 않았다.
+- 테마 목록에서 찾는 말이 비었을 때의 P(미리보기)와 글꼴 목록에서 찾는 말이 비었을 때의 A(모든 글꼴)도 하드코딩이다. 글자라서 자판과 입력기를 따른다. 두벌식 한글 자판의 같은 자리 글자(ㅔ, ㅁ)도 받는다.
+
+## 다른 화면이 키를 가진 동안
+
+목록이나 찾기가 키를 가진 동안에도 터미널의 키가 먼저다. 그 화면에서 뜻이 있는 것만 돌고, 나머지 키는 그 화면의 것이다.
+
+- 사이드바가 키를 가진 동안 도는 것: 설정과 도움말 페이지, 새 창, 창 닫기와 pane 닫기, 글자 크기, 붙여넣기(찾는 말에 들어간다), 새 세션, 다음·이전 세션, n번째 세션, `next-waiting`, `last-session`, 세션 옮기기, 세션 끝내기, 사이드바 접기. pane 사이를 가는 키는 목록 안에서 위·아래의 세션을 고르고, 오른쪽은 키를 pane에 돌려준다.
+- 설정이나 도움말 페이지가 떠 있는 동안 도는 것: 설정·도움말 페이지 사이를 오가기, 세션 목록으로 가기, 새 창, 창 닫기와 pane 닫기, 글자 크기, 붙여넣기.
+- 찾기 중에는 터미널의 키가 모두 돈다. `find`는 찾기를 닫는다. 줄을 고치는 동작(`line-start`, `word-back` 따위)은 프로그램에 가지 않는다. 붙여넣기는 찾는 말에 들어간다.
+- 명령 기록이 키를 가진 동안 도는 것: 글자 크기, 창 닫기와 pane 닫기, command palette, `open-output`, 그리고 패널을 닫는 `history`.
+- command palette가 떠 있는 동안 도는 것: 글자 크기, 창 닫기와 pane 닫기, 그리고 palette를 닫는 `palette`.
+- 설정에서 키를 받아 적는 동안만 모든 키가 그대로 그리로 간다.
+
+## 세션 끝내기
+
+- `end-session`의 기본 키는 Ctrl+Shift+Q다. `close-pane`의 Ctrl+Shift+W 옆이고 다른 동작이 쓰지 않는 키다. Ctrl+Shift+X는 `next-command`(다음 프롬프트로)이고 Ctrl+Shift+Z와 짝이다.
+- macOS에 Cmd 조합은 주지 않는다. Cmd+Q는 앱을 끝내고 세션은 산다.
+- 한 번 누르면 목록이 키를 갖고 지금 세션에 "정말? 한 번 더"를 묻는다(목록의 `list-end`와 같은 물음). 한 번 더 누르면 끝낸다. 다른 키는 그만둔다.
+- 끝내기 물음 사이에 수식 키만 누르거나 떼는 것은 물음을 그만두지 않는다.
+- 창은 남아 끝난 화면을 보인다. 끝난 세션에서 누르면 Enter처럼 치운다.
+- command palette에도 있다.
