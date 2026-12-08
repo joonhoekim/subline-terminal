@@ -1,6 +1,6 @@
 # AGENTS.md — subline-terminal에서 일하는 에이전트를 위한 규칙
 
-설계의 기준은 [docs/design.md](docs/design.md), 진행 순서와 상태는 [docs/plan.md](docs/plan.md)다(주인의 피드백 표도 거기). 결정 표기는 subline과 같다: \[확정\]/\[잠정\]/\[미결\].
+설계의 기준은 [docs/design.md](docs/design.md), 남은 일과 기기에서 확인할 것은 [docs/plan.md](docs/plan.md)다. 결정 표기는 subline과 같다: \[확정\]/\[잠정\]/\[미결\].
 \[미결\]은 임의로 정하지 않는다. 가장 단순한 동작으로 두고 `TODO(미결)`을 달거나 사람에게 묻는다.
 
 이 레포는 2026-10-17 `~/subline`에서 돌던 세션에서 시작했다. subline(주인의 Wayland 컴포지터·셸, `~/git/subline`)의 일은 그 레포의 `AGENTS.md`를 따라 그쪽에서 한다(여기서 찾은 subline 버그도).
@@ -12,13 +12,15 @@
 | `crates/proto` | — | 메시지(postcard, length-prefixed), 소켓 경로, 데몬에 붙기·띄우기·핫 리스타트 요청 |
 | `crates/daemon` | `subline-terminald` | 세션: 자체 PTY(`pty.rs`), `alacritty_terminal::Term`, 화면 자르기(`screen.rs`), 핫 리스타트(`upgrade.rs`, `dump.rs`: 새 데몬이 세션을 넘겨받는다), 프롬프트 표시·명령 이력·세션의 마지막 줄들(`lines.rs`) |
 | `crates/terminal` | `subline-terminal` | 창에 의존하지 않는 core(`view/`: 입력을 받아 상태를 바꾸고 `Effect`로 창이 할 일을 내놓는다)와 프레임 만들기(`scene.rs`), Linux의 창(`linux/`: sctk, GLES `render.rs`, 입력기 `ime.rs`, 클립보드), macOS의 창(`macos/`: AppKit을 objc2로, Metal `render.rs`, 입력기 클라이언트 `view.rs`, 한 프로세스에 창 여럿), 글꼴(`font.rs`), 키(`keys.rs`), 스크롤 물리(`scroll.rs`), 선택, 세션 목록(`picker.rs`: 사이드바와 창을 덮는 페이지), 도움말 페이지(`help.rs`), macOS의 메뉴 막대(`macos/menu.rs`), 세션의 상태·마지막 줄 알리기와 Claude Code hook(`status.rs`), 설정 |
+| `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치 |
 
-프로토콜을 바꾸면 `proto::VERSION`을 올리고, 이전 버전에서 핫 리스타트하는 테스트를 돌린다(`git worktree`로 이전 버전을 release로 빌드하고 `OLD_BUILD=그 target/release cargo test -p subline-terminal --test window older`). `Request::Hello`와 `Notice::Hello`는 모든 버전에서 첫 variant이고 바꾸지 않는다(새 클라이언트가 이전 버전의 데몬을 핫 리스타트시키는 데 쓴다). 새 variant는 enum 끝에 붙인다.
+프로토콜을 바꾸면 `proto::VERSION`을 올리고, 이전 버전에서 핫 리스타트하는 테스트를 돌린다(`git worktree`로 이전 버전을 release로 빌드하고 `OLD_BUILD=그 target/release cargo test -p subline-terminal --test window older`, 데몬 쪽은 `-p subline-terminald --test sessions older`). `Request::Hello`와 `Notice::Hello`는 모든 버전에서 첫 variant이고 바꾸지 않는다(새 클라이언트가 이전 버전의 데몬을 핫 리스타트시키는 데 쓴다). 새 variant는 enum 끝에 붙인다.
 
 ## 개발 루프
 
 - 작업은 태블릿에서 한다(`user@192.0.2.2:~/git/subline-terminal`). 빌드는 네이티브(aarch64), `cargo build`, `cargo test`.
 - `cargo test`: 단위 테스트, 데몬 통합 테스트(`crates/daemon/tests`, 데몬을 테스트 전용 소켓으로 띄운다), 창 테스트(`crates/terminal/tests/window.rs`, 하네스는 `tests/rig`: 격리한 headless subline에 창을 띄우고 subline IPC로 키·포인터·터치를 넣고, 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다. subline은 `$SUBLINE`, `~/git/subline/target/release/subline`, PATH 순으로 찾고 없으면 건너뛴다. `RIG_LOG=subline=debug`로 subline 로그를 남긴다). NixOS에서는 `nix develop -c cargo test`(devShell이 readline 있는 bash와 libGL을 준다).
+- 창 테스트는 한 번에 하나씩 돈다. 상태가 기대한 값이 될 때까지 짧게 묻고(10초 넘으면 실패) 고정 시간을 자지 않는다. 픽셀은 견주지 않고 스크린샷이 비어 있지 않은지만 본다. 테스트의 subline은 `keyboard.input_method = "external"`로 띄운다(기본인 내장 한글은 영문 키를 조합한다). 터치 재생은 이벤트를 한꺼번에 보내므로 스크롤의 속도는 Wayland 이벤트의 시각으로 잰다. 하네스는 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를 넣는다.
 - 경고는 0으로 둔다(2026-11-17, 사람: "전체 코드 품질을 끌어올리는 게 목표야"). 커밋 전에 `cargo fmt --check`와 clippy를 본다. clippy는 rustup의 것이라 flake의 rustc와 버전이 달라 target을 따로 쓴다: `nix develop -c sh -c 'PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=target/clippy cargo clippy --all-targets'`. macOS와 Windows의 코드도 여기서 본다(링크는 못 해도 검사는 된다, `rustup target add aarch64-apple-darwin x86_64-pc-windows-msvc`): 같은 명령에 `--target aarch64-apple-darwin`, `--target x86_64-pc-windows-msvc`(이 둘은 `nix develop` 없이). 공용 코드를 고치면 세 타깃을 다 돌린다.
 - 창을 보는 법: `tools/shot.sh OUT.png [글...|궤적.jsonl...]`. 격리한 headless subline(`--gpu`, `$SUBLINE` 또는 `~/git/subline/target/release/subline`)에 데몬과 창을 띄우고, 글은 세션에 보내고(`subline-terminal send`), 파일은 subline 터치 궤적으로 재생한 뒤 스크린샷을 찍는다. 예: `tools/pinch-out.jsonl`. NixOS에서는 `tools/dev-shot.sh`(빌드하고 libGL을 찾아 준 뒤 shot.sh).
 - 맥에서 창을 보는 법: 격리한 소켓(`SUBLINE_TERMINAL_SOCKET`)에 데몬을 띄우고 `$SUBLINE_TERMINAL_PROBE`를 준 창을 연 뒤 probe 소켓에 `png PATH`를 보낸다. 주인의 데몬과 세션을 건드리지 않는다. 맥에서 Linux 타깃의 clippy는 돌지 않는다(wayland-sys의 빌드 스크립트): macOS와 Windows 타깃만 보고, Linux는 태블릿에 남긴다.

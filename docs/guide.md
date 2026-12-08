@@ -1,6 +1,6 @@
 # 사용 안내
 
-subline-terminal을 설치하고 쓰는 법. 설계와 경위는 [design.md](design.md), 진행 상태는 [plan.md](plan.md)에 있다.
+subline-terminal을 설치하고 쓰는 법. 설계와 경위는 [design.md](design.md), 남은 일은 [plan.md](plan.md)에 있다.
 
 ## 무엇인가
 
@@ -134,6 +134,9 @@ macOS에서 알아 둘 것:
 
 - 한 프로세스가 창 여럿을 띄운다. 셸에서 친 `subline-terminal new`·`attach`·`run`은 떠 있는 앱에 창을 열게 한다.
 - Cmd+Q나 마지막 창 닫기는 앱을 끝내고, 세션은 산다. 로그아웃과 재부팅에서 세션이 끝난다.
+- Finder에서 셸 스크립트(`.command`, `.sh` 등)를 subline-terminal로 열면 그 스크립트의 폴더에서 돌리는 창이 뜬다(파일 정보의 "다음으로 열기"에서 고른다). 끝난 뒤에도 창은 남는다.
+- 서명 인증서 만들기: 키체인 접근 → 인증서 지원 → 인증서 생성에서 신원 유형 "자체 서명 루트", 인증서 유형 "코드 서명". 그 이름을 `SUBLINE_TERMINAL_SIGN`에 준다(`security find-identity -v -p codesigning`으로 확인).
+- Mission Control의 Ctrl+숫자가 켜져 있으면 Ctrl+1~9는 창까지 오지 않는다(Cmd+1~9를 쓴다).
 - Finder·Dock에서 띄운 앱의 stderr(panic의 backtrace 포함)는 `~/.local/state/subline-terminal/terminal.log`에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
 - 셸 연동은 bash만 있다(아래 "셸 연동"). macOS의 기본 셸 zsh에서는 연동이 필요한 기능이 돌지 않는다. zsh 연동은 두지 않는다: `shell = "bash"`로 쓴다.
 
@@ -161,6 +164,8 @@ tools/install.sh
 Windows에서 알아 둘 것:
 
 - 시작 메뉴와 탐색기에서는 `subline-terminalw.exe`(콘솔 창 없이 `subline-terminal.exe`를 띄운다)로 연다. 그 stderr는 `%LOCALAPPDATA%\subline-terminal\terminal.log`에 남는다.
+- 설정 파일은 `%USERPROFILE%\.config\subline-terminal\config.toml`이다(Git Bash 밖에서도 같다). 글꼴을 정하지 않으면 Cascadia Mono, 없으면 Consolas다.
+- 복사와 붙여넣기는 줄 끝을 Windows의 것(CR LF)으로 맞춘다.
 - 셸은 `SHELL`이 Windows 경로로 가리키는 프로그램(Git Bash에서 연 창이면 bash), 없으면 `pwsh.exe`, 그다음 `powershell.exe`다. PowerShell 연동은 프롬프트의 경계와 지금 폴더만 알린다. 내장 프롬프트 테마는 bash에서만 돈다.
 - 창마다 프로세스가 하나다. 로그오프와 재부팅에서 세션이 끝난다. 데몬을 작업 관리자에서 끝내면 셸이 남는다.
 - Ctrl+클릭한 링크는 `http`·`https`·`mailto` 주소만 브라우저·메일 프로그램이 연다. 파일 링크와 설정 파일은 메모장에, 폴더는 탐색기에 열고, 프로그램은 실행하지 않는다.
@@ -194,7 +199,7 @@ Windows에서 알아 둘 것:
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal upgrade` |
 
-- 이름을 주지 않으면 만든 시각으로 짓는다. `run`의 세션은 프로그램 파일 이름으로 짓는다(겹치면 `-1`, `-2`).
+- 이름을 주지 않으면 비어 있는 첫 숫자(`1`, `2`, …)가 이름이다. `run`의 세션은 프로그램 파일 이름으로 짓는다(겹치면 `-1`, `-2`).
 - pane이나 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도. pane이 하나면 창이 닫힌다) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
 - 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 끝난 세션은 치울 때까지 목록에 남는다.
 - 같은 세션을 두 창이 볼 수 있다. 세션 크기는 마지막으로 입력했거나 포커스를 받은 창을 따른다.
@@ -336,6 +341,18 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 붙여넣기: 여러 행의 글을 bracketed paste를 켜지 않은 프로그램에 붙이면(행마다 실행될 수 있다) 아래 줄에 몇 행인지와 첫 행을 보이고 묻는다. Enter는 붙이고 다른 키는 그만둔다. `paste.confirm`으로 바꾼다: `unbracketed`(기본), `multiline`(늘 묻는다), `never`. 탭과 줄바꿈 말고의 제어 문자는 붙이지 않는다. 가운데 클릭은 묻지 않는다.
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(열 × 행은 그대로).
+
+선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[붙여넣기]·[새 창]과 pane의 항목이 든 메뉴를 띄운다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+
+스크롤: Shift+PageUp·PageDown은 한 화면씩, Shift+Home·End는 맨 위·맨 아래로 간다(전체 화면 프로그램에서는 프로그램에 간다). 위를 보는 동안 출력이 오면 오른쪽 아래에 "새 출력 ↓"이 뜬다. 스크롤하는 동안 오른쪽 가장자리에 스크롤바가 보이고(프롬프트와 찾은 곳에 눈금), 끌 수 있다.
+
+찾기는 히스토리와 화면 전체에서 행마다 찾는다. 찾는 말이 소문자뿐이면 대소문자를 가리지 않는다. 정규식은 아니다. 마지막 명령의 출력 복사는 출력이 화면을 넘어도 통째로 복사한다.
+
+긴 줄을 편 동안(Ctrl+Shift+G)은 옆으로 스크롤한다: 손가락(처음 간 방향으로 축이 고정된다), Shift+휠, 가로 휠. 치는 동안은 커서를, 찾을 때는 찾은 곳을 따라간다. 옆으로 옮긴 동안 아래쪽에 가로 스크롤바가 보이고 끌 수 있다. `wrap = false`면 창이 편 채로 열린다. 프로그램이 스스로 나눠 찍은 줄과 전체 화면 프로그램은 펴지지 않고, 2000칸을 넘는 줄은 잘린다.
+
+Ctrl+글자는 프로그램의 키라 터미널의 동작은 Ctrl+Shift에 둔다. 글자 크기의 +, −, 0만 Ctrl만으로도 된다.
+
+그림: kitty 그래픽 프로토콜을 받는다(`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). 지금은 Linux의 창만 그린다. 움직이는 그림과 sixel은 없다.
 
 ### 링크와 파일 경로
 
@@ -485,6 +502,10 @@ ssh 너머로 연동 가져가기: `shell_integration.ssh = true`면 세션에�
 ssh = true
 ```
 
+내장 프롬프트(`prompt.theme`): 기본 `shell`은 bash가 만든 프롬프트 그대로다(starship 등). 테마 이름을 주면 터미널이 프롬프트를 그린다. 실어 둔 테마는 설정 탭의 `prompt.theme`에서 Enter로 그림과 함께 보며 고르고, `subline-terminal prompt --demo [NAME…]`로도 본다. 내 테마는 설정 파일 옆 `themes/NAME.toml`이다: 잇는 모양(ribbon·pill·text), 한 줄·두 줄, 조각과 순서(dir·git·status·duration·time·session·host), 폴더 줄이기(full·short·base), 조각마다 앞글자와 색. 리본과 알약 글자는 터미널이 직접 그려 글꼴이 없어도 된다. 테마를 바꾸면 열린 세션에도 적용한다: 셸이 앞에 있는 세션은 곧 다시 그리고(치던 글은 그대로), 프로그램이 돌고 있으면 다음 프롬프트부터다. 연동 없이 연 세션은 설정 탭이 그 셸에서 칠 줄을 보인다. 여러 줄 명령을 치는 중(PS2)이면 그 줄이 하나 넘어간다.
+
+bash 5 미만(macOS의 `/bin/bash` 3.2)에서는 프롬프트의 표시와 폴더만 된다. 명령의 표시와 걸린 시간, 프롬프트 다시 그리기가 없어 `exec`·`history`·끝난 명령 알림이 돌지 않는다. `PROMPT_COMMAND`가 배열이면(bash 5.1부터) 연동의 hook을 그 처음과 끝에 넣는다. 연동은 `TERM_PROGRAM=subline-terminal`일 때만 붙는다.
+
 연동 없이 연 bash에서는 `eval "$(subline-terminal shell-integration bash)"`로 붙인다. PowerShell은 `subline-terminal shell-integration powershell | Out-String | Invoke-Expression`. zsh와 fish 연동은 두지 않는다.
 
 ### 설정
@@ -541,6 +562,12 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 색 테마 목록(colors.theme에서 Enter)에서 Ctrl+D는 고른 테마를 친 이름의 내 테마로 복사하고, Ctrl+R은 내 테마의 이름을 바꾸고, Ctrl+X·Delete(두 번)는 내 테마를 지운다. 쓰고 있는 테마의 이름을 바꾸면 설정 파일도 따르고, 지우면 바탕이 된 테마로 돌아간다. 실어 둔 테마는 복사만 된다.
 - 설정 탭이 넓으면(104칸~) 왼쪽에 분류(시작·프로그램·글자·색·창·프롬프트·언어·키)가 늘어서고 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 분류로 가고, 찾기는 전체에서 찾는다. 줄마다 설정의 이름이 화면의 언어로 나오고 파일의 키가 흐리게 뒤따른다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.
 - 설정 탭의 목록과 테마·글꼴 목록은 휠(트랙패드 두 손가락, 손가락 끌기)로 넘기고, 오른쪽 변의 스크롤바가 어디쯤인지 보인다. 고른 줄은 그대로 있고, 키를 누르면 고른 줄이 다시 보인다.
+- 설정 탭에서 바꾸면 곧 파일에 쓴다. 파일의 주석과 순서는 그대로 둔다. 거절된 값은 친 그대로 남고 이유가 옆에 보인다. ←→는 숫자와 고르기를 바꾸고, Enter는 값을 치거나 누를 키를 받는다. 고를 것이 셋을 넘는 설정은 Enter로 목록을 열어 고른다.
+- 색 테마 목록에서 미리보기(Ctrl+P, 찾는 말이 비었으면 P)를 켜면 고르는 대로 창 전체가 그 테마의 색이 된다. 파일에는 쓰지 않는다. Enter는 그 테마를 쓰고, Esc나 목록을 나가면 원래 색으로 돌아간다. 창이 넓으면(100칸~) 목록 옆에 예시 패널(프롬프트, ls, git diff, 컴파일 오류, git log)이 붙는다.
+- 색 테마가 원본과 다른 곳: 선택 색이 "글자색 뒤집기"인 테마(ayu, monokai, material, github)는 그 테마의 다른 색에서 골랐다. one-light는 터미널 팔레트가 없어 Atom의 값을 one-dark의 자리에 맞췄다. material은 Darker다. solarized-dark의 bright black은 base01로 올렸다(원래 것은 배경과 같다).
+- 글꼴 목록(`font`에서 Enter): 맨 위는 "시스템 기본"이고 고르면 설정에서 `font`를 뺀다. 고정폭만 보이고 Ctrl+A(찾는 말이 없으면 A)로 모든 글꼴과 오간다. 목록에서 움직이는 대로 창의 글꼴이 바뀌고, Esc면 원래 글꼴로 돌아가고 Enter면 설정에 쓴다. 목록은 창이 처음 쓸 때 한 번 읽으므로, 그 뒤에 설치한 글꼴은 창을 다시 띄워야 보인다.
+- `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
+- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.padding`(논리 픽셀, 기본 8), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다).
 
 ### 파일과 환경 변수
 

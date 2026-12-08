@@ -314,7 +314,7 @@ cmux가 구현한 문법이다. parser는 ghostty fork(clone에 없는 submodule
 
 ## subline-terminal에 쓸 것
 
-이 레포의 지금: `hook claude`는 `crates/terminal/src/status.rs:570-614`에서 이벤트를 옮긴다. OSC 7501(R1)은 상태 자리 하나에 나중에 온 것이 이기는 방식이고, `id` 보고는 버리고, `msg`는 메모를 통째로 바꾼다(`docs/design.md:188-205`). inbox(4단계)는 하지 않기로 했다(`docs/plan.md:740`). 세션 묶기는 환경 변수만 쓴다(`SUBLINE_TERMINAL_ID`, `crates/proto/src/process.rs:14-16`).
+이 레포의 지금: `hook claude`는 `crates/terminal/src/status.rs:570-614`에서 이벤트를 옮긴다. OSC 7501(R1)은 상태 자리 하나에 나중에 온 것이 이기는 방식이고, `id` 보고는 버리고, `msg`는 메모를 통째로 바꾼다(`docs/design.md:188-205`). inbox(4단계)는 하지 않기로 했다(`docs/design.md`의 "조사에서 고른 기능"). 세션 묶기는 환경 변수만 쓴다(`SUBLINE_TERMINAL_ID`, `crates/proto/src/process.rs:14-16`).
 
 ### 지금의 `hook claude`가 빠질 수 있는 곳
 
@@ -340,5 +340,5 @@ cmux가 구현한 문법이다. parser는 ghostty fork(clone에 없는 submodule
 ### 가져오지 않을 것
 
 - Feed(PermissionRequest를 120초까지 막음), 자동 `continue`, hibernation, transcript로 남은 일 알아보기, 에이전트 CLI로 이름 짓기, Chief: 모두 특정 에이전트의 hook 결정 형식, transcript, 화면에 기댄다. cmux 자신도 그 묶임 때문에 Codex를 막지 않는 쪽으로 둔다(2절).
-- 에이전트 메시지: 이미 하지 않기로 했다(`docs/plan.md:740`). cmux의 설계가 그 제약을 확인해 준다: 쉬는 Codex/Kiro는 hook으로 깨울 수 없고, Claude만 `asyncRewake` + 2로 끝내기로 깨운다.
+- 에이전트 메시지: 이미 하지 않기로 했다(`docs/design.md`의 "조사에서 고른 기능"). cmux의 설계가 그 제약을 확인해 준다: 쉬는 Codex/Kiro는 hook으로 깨울 수 없고, Claude만 `asyncRewake` + 2로 끝내기로 깨운다.
 - 묶기를 위한 제목·mtime 짐작: cmux가 만들었다가 지웠다(`agent-session-tracking-spec.md:268-280`).
