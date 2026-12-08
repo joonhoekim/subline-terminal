@@ -44,7 +44,7 @@ use windows_sys::{
 use crate::{
     Start, config,
     keys::{Key, Modifiers},
-    lang, mouse, opener,
+    mouse, opener,
     palette::Rgb,
     view::{self, Effect, Pointer, View},
 };
@@ -876,12 +876,7 @@ fn create_window() -> Result<(HWND, u32), Box<dyn std::error::Error>> {
 }
 
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
-    let (config, warnings) = config::Config::load();
-    for w in &warnings {
-        eprintln!("subline-terminal: {}: {w}", config::path().display());
-    }
-    let start = start.as_set(&config.start);
-    lang::set(lang::resolve(&config.language));
+    let (config, start) = config::Config::for_window(start);
     // Safety: before any window; a manifest that set it already makes this fail, harmlessly.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let (hwnd, dpi) = create_window()?;

@@ -45,7 +45,7 @@ use wayland_protocols::wp::{
 use crate::{
     Start, config,
     keys::{Key, Modifiers},
-    lang, mouse,
+    mouse,
     view::{self, Effect, Pointer, View},
 };
 use render::{Gpu, Renderer};
@@ -511,12 +511,7 @@ fn listen(link: view::LinkId, mut reader: UnixStream, notices: channel::Sender<(
 }
 
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
-    let (config, warnings) = config::Config::load();
-    for w in &warnings {
-        eprintln!("subline-terminal: {}: {w}", config::path().display());
-    }
-    let start = start.as_set(&config.start);
-    lang::set(lang::resolve(&config.language));
+    let (config, start) = config::Config::for_window(start);
     let view = View::new(start, config, Box::new(view::Daemon), DEFAULT_SIZE)?;
     let conn = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init(&conn)?;

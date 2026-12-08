@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use subline_terminal_proto::{self as proto, Notice};
 
 use crate::{
-    Start, config, lang,
+    Start, config,
     view::{self as core, Effect, View},
 };
 use render::Renderer;
@@ -319,12 +319,7 @@ impl App {
     /// `env` (the program's own when not given).
     fn open(&mut self, start: Start, cwd: Option<PathBuf>, env: Option<Vec<Vec<u8>>>) -> Result<(), Box<dyn std::error::Error>> {
         let mtm = self.mtm;
-        let (config, warnings) = config::Config::load();
-        for w in &warnings {
-            eprintln!("subline-terminal: {}: {w}", config::path().display());
-        }
-        let start = start.as_set(&config.start);
-        lang::set(lang::resolve(&config.language));
+        let (config, start) = config::Config::for_window(start);
         menu::build(mtm, &config.keys);
         config.for_sessions();
 

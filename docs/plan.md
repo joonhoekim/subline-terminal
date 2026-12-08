@@ -18,7 +18,6 @@
 리팩터링에서 남긴 것:
 
 - 설정 페이지와 세션 목록이 한 `Picker`에 있다(`Tab`이 Sessions·Settings·Help) \[미결\].
-- 세 창의 시작 코드(`linux`·`macos`·`windows`의 `mod.rs`)가 세 벌이다.
 
 ## 나중
 

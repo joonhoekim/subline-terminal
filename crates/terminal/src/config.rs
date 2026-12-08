@@ -406,6 +406,19 @@ impl Config {
         subline_terminal_proto::set_ssh(self.ssh_integration);
     }
 
+    /// The settings a window starts with, and `start` as they have it for a window opened with
+    /// no word of what to show: the file's warnings go to stderr, and the words are in the
+    /// settings' language from here on.
+    pub fn for_window(start: crate::Start) -> (Self, crate::Start) {
+        let (config, warnings) = Self::load();
+        for w in &warnings {
+            eprintln!("subline-terminal: {}: {w}", path().display());
+        }
+        crate::lang::set(crate::lang::resolve(&config.language));
+        let start = start.as_set(&config.start);
+        (config, start)
+    }
+
     /// The file's settings and its warnings; no file is the defaults.
     pub fn load() -> (Self, Vec<String>) {
         match std::fs::read_to_string(path()) {
