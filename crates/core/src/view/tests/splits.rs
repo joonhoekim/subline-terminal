@@ -1,0 +1,362 @@
+//! Panes: splitting, the keys between them, closing, sessions shown beside, how each is drawn.
+
+use super::*;
+
+#[test]
+fn each_pane_is_drawn_in_its_own_rectangle_through_its_own_zoom() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["left"], Modes::default());
+    let other = rig.beside("t", &["right"]);
+    rig.view.panes.get_mut(&other).unwrap().zoom = 2.0;
+    let a = rig.view.arrangement();
+    let (one, two) = (*a.tile(rig.view.focus), *a.tile(other));
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    let ids: Vec<u32> = frame.panes.iter().map(|p| p.id).collect();
+    assert_eq!(ids, [rig.view.focus.0, other.0], "in front order");
+    let clip = |r: Rect| (r.x.floor() as i32, r.y.floor() as i32, (r.right().ceil() - r.x.floor()) as i32, (r.bottom().ceil() - r.y.floor()) as i32);
+    assert_eq!(frame.panes[0].clip, clip(one.text));
+    assert_eq!(frame.panes[1].clip, clip(two.text));
+    assert!(frame.panes[0].clip.0 + frame.panes[0].clip.2 <= frame.panes[1].clip.0, "side by side");
+    assert_eq!((frame.panes[0].view, frame.panes[0].smooth), ((1.0, 0.0, 0.0), false));
+    let body = two.body;
+    assert_eq!((frame.panes[1].view, frame.panes[1].smooth), ((2.0, -body.x, -body.y), true), "zoomed about its own body's corner");
+    rig.view.panes.get_mut(&other).unwrap().sharp = true;
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert_eq!((frame.panes[0].view, frame.panes[1].view, frame.panes[1].smooth), ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), false), "its cells drawn bigger");
+}
+
+#[test]
+fn with_two_panes_each_has_a_header_and_the_one_without_the_keys_is_dimmed() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["left"], Modes::default());
+    assert!(rig.view.chrome(&rig.view.arrangement()).is_empty(), "one pane: as it was");
+    let other = rig.beside("build", &["right"]);
+    let mut build = info("build");
+    build.status = Some(proto::Status { state: proto::Activity::Waiting, note: "asks".into(), since_ms: 0 });
+    rig.window(Notice::Sessions(vec![info("s"), build]));
+    rig.view.panes.get_mut(&other).unwrap().alerted = true;
+    let a = rig.view.arrangement();
+    let (one, two) = (*a.tile(rig.view.focus), *a.tile(other));
+    let chrome = rig.view.chrome(&a);
+    let texts: Vec<&str> = chrome.iter().map(|l| l.text.as_str()).filter(|t| !t.is_empty()).collect();
+    assert_eq!(texts, ["s", crate::boxes::CLOSE.encode_utf8(&mut [0; 4]), "!", "?", "build", "asks", crate::boxes::CLOSE.encode_utf8(&mut [0; 4])]);
+    let header = |tile: &panes::Tile| chrome.iter().find(|l| l.rect == tile.header.unwrap()).expect("its header's ground");
+    let p = &rig.view.shared.palette;
+    assert_eq!((header(&one).bg, header(&two).bg), (p.mix(0.16), p.mix(0.06)), "strong where the keys are");
+    let name = chrome.iter().find(|l| l.text == "build").unwrap();
+    assert_eq!((name.rect.x, name.rect.y), (two.text.x + 2.0 * rig.view.shared.fonts.cell_width, two.rect.y), "after its mark, from where its cells begin");
+    let close = chrome.iter().rfind(|l| l.text.starts_with(crate::boxes::CLOSE)).unwrap();
+    assert_eq!(
+        close.rect,
+        panes::Rect::new(two.rect.right() - two.header.unwrap().h, two.rect.y, two.header.unwrap().h, two.header.unwrap().h),
+        "at its right end"
+    );
+    let border = a.tiles.borders[0].line;
+    assert!(chrome.iter().any(|l| l.rect == border && l.alpha == 1.0), "the border between them");
+    let dim = rig.view.shared.config.dim;
+    let dimmed: Vec<_> = chrome.iter().filter(|l| l.bg == p.background && l.alpha == dim).map(|l| l.rect).collect();
+    assert_eq!(dimmed, [two.body], "only the pane without the keys, below its header");
+    let at = |f: &dyn Fn(&Label) -> bool| chrome.iter().position(f).unwrap();
+    assert!(at(&|l| l.rect == border) > at(&|l| l.alpha == dim), "the border is not dimmed with the pane it lies on");
+    rig.view.shared.config.dim = 0.0;
+    let chrome = rig.view.chrome(&a);
+    assert!(!chrome.iter().any(|l| l.rect == two.body), "panes.dim = 0: none dimmed");
+}
+
+#[test]
+fn a_pane_without_the_keys_draws_its_cursor_as_an_empty_box() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["a"], Modes::default());
+    rig.view.focused = true;
+    let other = rig.beside("t", &["a"]);
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    let cursor = rig.view.shared.palette.cursor;
+    let filled = |vertices: &[f32]| vertices.chunks(6 * scene::FLOATS).filter(|q| q[4..7] == cursor).count();
+    assert_eq!(filled(&frame.panes[0].vertices), 1, "a block where the keys go");
+    assert_eq!(filled(&frame.panes[1].vertices), 4, "four sides of a box in pane {other:?}");
+}
+
+#[test]
+fn a_split_starts_a_new_session_in_the_focused_ones_folder_on_a_connection_of_its_own() {
+    let mut rig = panes_rig(true);
+    let first = rig.view.focus;
+    rig.hold(ctrl_shift());
+    rig.key(&key('D'));
+    assert_eq!(rig.requests_on(1), [Request::Cwd]);
+    assert_eq!(rig.view.panes.len(), 1, "not before the folder comes");
+    rig.notice(Notice::Cwd(Some(std::env::temp_dir())));
+    assert_eq!(rig.daemon.borrow().len(), 3, "a connection for the new pane");
+    let new = rig.view.focus;
+    assert_ne!(new, first, "the new pane has the keys");
+    assert_eq!(rig.view.tree.panes(), [first, new]);
+    let size = rig.view.grid_of(new);
+    let asked = rig.requests_on(2);
+    assert_eq!(asked.first(), Some(&Request::New { name: None, size, cwd: Some(std::env::temp_dir()) }), "{asked:?}");
+    assert!(rig.requests_on(1).contains(&Request::Resize(rig.view.grid_of(first))), "the first pane made room");
+    // The first split says which keys are the panes' now, once.
+    let told = rig.view.told.as_ref().map(|t| t.words.clone()).expect("the hint");
+    let left = rig.view.shared.config.keys.short_of(bindings::Action::FocusLeft).unwrap();
+    assert!(told.contains(&left[..left.len() - "←".len()]), "{told:?}");
+    for action in [bindings::Action::PromotePane, bindings::Action::NextPane, bindings::Action::ResizePanes, bindings::Action::ZoomPane] {
+        let key = rig.view.shared.config.keys.short_of(action).unwrap();
+        assert!(told.contains(key.chars().last().unwrap()), "{action:?} in {told:?}");
+    }
+    rig.view.told = None;
+    rig.notice(Notice::Attached { name: "t".into() });
+    split_by_key(&mut rig, "u");
+    assert_eq!(rig.view.panes.len(), 3);
+    assert!(rig.view.told.is_none(), "not again");
+    let mut again = Rig::new(Start::New(None));
+    again.view.state_file = rig.view.state_file.clone();
+    again.attached(&["$ "], Modes::default());
+    split_by_key(&mut again, "t");
+    assert!(again.view.told.is_none(), "nor in another window: the state file has it");
+}
+
+#[test]
+fn a_split_without_room_says_so_and_opens_nothing() {
+    let mut rig = panes_rig(false);
+    rig.view.set_size((120, 400));
+    rig.requests();
+    rig.hold(ctrl_shift());
+    rig.key(&key('D'));
+    assert_eq!(rig.requests(), [], "no folder asked");
+    assert_eq!(rig.view.panes.len(), 1);
+    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().no_room));
+    assert_eq!(rig.view.window_line(), Some(Line::Told));
+}
+
+#[test]
+fn the_panes_keys_are_the_terminals_only_in_a_split_window() {
+    let mut rig = panes_rig(false);
+    assert!(!rig.view.takes_key(Keysym::Left, &ctrl_shift()), "one pane: the program's");
+    rig.hold(ctrl_shift());
+    press_key(&mut rig, Keysym::Left);
+    assert!(!rig.inputs().is_empty(), "typed to the program");
+    rig.hold(Modifiers::default());
+    let first = rig.view.focus;
+    split_by_key(&mut rig, "t");
+    let second = rig.view.focus;
+    rig.requests();
+    assert!(rig.view.takes_key(Keysym::Left, &ctrl_shift()));
+    rig.hold(ctrl_shift());
+    press_key(&mut rig, Keysym::Left);
+    assert_eq!(rig.view.focus, first);
+    press_key(&mut rig, Keysym::Right);
+    assert_eq!(rig.view.focus, second);
+    press_key(&mut rig, Keysym::bracketright);
+    assert_eq!(rig.view.focus, first, "the next in front order, round");
+    assert!(rig.inputs().is_empty(), "nothing typed");
+}
+
+#[test]
+fn only_the_focused_panes_session_hears_the_window_has_the_keys() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    let other = rig.beside("t", &["$ "]);
+    rig.view.focus(true);
+    assert_eq!(rig.requests_on(1), [Request::Focus(true)]);
+    assert_eq!(rig.requests_on(2), []);
+    rig.view.focus_pane(other);
+    assert_eq!((rig.requests_on(1), rig.requests_on(2)), (vec![Request::Focus(false)], vec![Request::Focus(true)]));
+    rig.view.focus(false);
+    assert_eq!((rig.requests_on(1), rig.requests_on(2)), (vec![], vec![Request::Focus(false)]));
+    rig.view.focus_pane(first);
+    assert_eq!((rig.requests_on(1), rig.requests_on(2)), (vec![], vec![]), "the window does not have them");
+}
+
+#[test]
+fn a_press_on_another_pane_gives_it_the_keys_and_its_program_hears_nothing() {
+    let mut rig = panes_rig(false);
+    let other = rig.beside("t", &["$ "]);
+    let mouse = || Notice::Screen(screen(&["$ "], Modes { mouse: true, sgr_mouse: true, ..Modes::default() }));
+    rig.notice(mouse());
+    let link = rig.view.panes[&other].link.id();
+    rig.view.notice(link, mouse());
+    rig.requests();
+    let tile = *rig.view.arrangement().tile(other);
+    let at = middle(&rig, tile.body);
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(rig.view.focus, other);
+    rig.pointer((at.0 + 30.0, at.1), Pointer::Motion);
+    rig.pointer((at.0 + 30.0, at.1), Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "neither program hears the press, its drag or its release");
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert!(rig.requests_on(2).iter().any(|r| matches!(r, Request::Input(_))), "the next press is its program's");
+}
+
+#[test]
+fn closing_a_pane_leaves_its_session_and_says_how_to_end_it() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    let opened = split_by_key(&mut rig, "t");
+    rig.requests();
+    rig.hold(ctrl_shift());
+    rig.key(&key('W'));
+    assert_eq!(rig.requests_on(opened), [Request::Detach]);
+    assert!(closed(&rig, opened), "its connection closed after");
+    assert!(!rig.view.exited());
+    assert_eq!((rig.view.focus, rig.view.tree.panes()), (first, vec![first]));
+    assert!(rig.requests_on(1).contains(&Request::Resize(rig.view.grid_of(first))), "the room back");
+    let told = rig.view.told.as_ref().map(|t| t.words.clone()).unwrap();
+    assert!(told.contains(&rig.view.shared.config.keys.short_of(bindings::Action::EndSession).unwrap()), "{told:?}");
+    rig.key(&key('W'));
+    assert!(rig.view.exited(), "the last pane closes the window");
+}
+
+#[test]
+fn closing_the_master_promotes_the_first_of_the_stack() {
+    let mut rig = panes_rig(false);
+    let master = rig.view.focus;
+    split_by_key(&mut rig, "t");
+    let second = rig.view.focus;
+    split_by_key(&mut rig, "u");
+    let third = rig.view.focus;
+    assert_eq!(rig.view.tree.master(), Some(master));
+    rig.view.close_pane(master, None);
+    assert_eq!(rig.view.tree.master(), Some(second));
+    assert_eq!(rig.view.focus, third, "the focused one keeps the keys");
+}
+
+#[test]
+fn choosing_a_session_another_pane_shows_only_moves_the_keys_there() {
+    let mut rig = panes_rig(false);
+    let other = rig.beside("t", &["$ "]);
+    rig.window(Notice::Sessions(vec![
+        proto::SessionInfo { attached: 1, ..info("s") },
+        proto::SessionInfo { attached: 1, id: 1, ..info("t") },
+        proto::SessionInfo { id: 2, ..info("u") },
+    ]));
+    rig.requests();
+    assert_eq!(rig.view.list.shown, ["t"]);
+    rig.view.choose(picker::Choice::Attach("t".into()));
+    assert_eq!(rig.view.focus, other);
+    assert_eq!(attach_asked(&rig.requests()), None);
+    assert_eq!(rig.view.list.shown, ["s"]);
+    // The next session skips the ones shown.
+    rig.view.step_session(1);
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("u"));
+}
+
+#[test]
+fn a_session_opened_beside_gets_a_pane_of_its_own() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { id: 1, ..info("t") }]));
+    rig.requests();
+    rig.view.choose(picker::Choice::Beside("t".into()));
+    let new = rig.view.focus;
+    assert_ne!(new, first);
+    assert_eq!(rig.requests_on(2).first(), Some(&Request::Attach { name: "t".into(), size: rig.view.grid_of(new) }));
+    rig.view.choose(picker::Choice::Beside("s".into()));
+    assert_eq!((rig.view.focus, rig.view.panes.len()), (first, 2), "shown already: the keys go there");
+}
+
+/// Session `name` asked for beside pane `from`'s session, on that pane's connection.
+fn asked_beside(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64) {
+    let link = rig.view.panes[&from].link.id();
+    rig.view.notice(link, Notice::ShowBeside { name: name.into(), focus, ticket });
+}
+
+#[test]
+fn a_session_asked_for_beside_a_pane_goes_at_the_stacks_end_and_the_keys_stay() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    let two = split_by_key(&mut rig, "t");
+    let second = rig.view.focus;
+    with(&mut rig, ctrl_shift(), Keysym::Return);
+    assert!(rig.view.zoomed);
+    rig.requests();
+    rig.view.effects();
+
+    asked_beside(&mut rig, first, "w", false, 7);
+    let new = *rig.view.tree.panes().last().unwrap();
+    assert_eq!(rig.view.tree.panes(), [first, second, new], "at the stack's end");
+    assert_eq!(rig.view.focus, second, "the keys stay");
+    assert!(!rig.view.zoomed, "every pane shown");
+    let opened = rig.daemon.borrow().len() - 1;
+    assert_eq!(rig.requests_on(opened).first(), Some(&Request::Attach { name: "w".into(), size: rig.view.grid_of(new) }));
+    assert!(!rig.requests_on(opened).iter().any(|r| matches!(r, Request::Focus(_))), "nor told it has them");
+    assert_eq!(rig.requests_on(1), [Request::Shown { ticket: 7, result: Ok(()) }], "answered on the pane told");
+    assert!(rig.requests_on(two).iter().all(|r| matches!(r, Request::Resize(_))), "{two}: only made room");
+
+    // Shown already in a pane the zoomed one hides: every pane shown again, the keys left.
+    rig.view.focus_pane(first);
+    with(&mut rig, ctrl_shift(), Keysym::Return);
+    assert!(rig.view.zoomed);
+    rig.requests();
+    asked_beside(&mut rig, first, "t", false, 8);
+    assert_eq!((rig.view.focus, rig.view.panes.len(), rig.view.zoomed), (first, 3, false));
+    assert_eq!(shown(&rig), [first, second, new]);
+    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: 8, result: Ok(()) }));
+    asked_beside(&mut rig, first, "t", true, 9);
+    assert_eq!((rig.view.focus, rig.view.panes.len()), (second, 3), "shown already: the keys go there");
+    assert!(rig.requests_on(1).contains(&Request::Shown { ticket: 9, result: Ok(()) }));
+
+    rig.view.set_size((120, 400));
+    rig.requests();
+    asked_beside(&mut rig, first, "x", false, 10);
+    let refused = rig.requests_on(1);
+    let [Request::Shown { ticket: 10, result: Err(why) }] = refused.as_slice() else { panic!("{refused:?}") };
+    assert_eq!(rig.view.panes.len(), 3);
+    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some(why.as_str()), "said on the window's line too");
+}
+
+#[test]
+fn a_new_panes_session_refused_closes_that_pane_alone_and_says_why() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }]));
+    rig.view.choose(picker::Choice::Beside("gone".into()));
+    rig.notice(Notice::Error("no session gone".into()));
+    assert!(!rig.view.exited());
+    assert_eq!((rig.view.focus, rig.view.panes.len()), (first, 1));
+    assert_eq!(rig.view.told.as_ref().map(|t| t.words.as_str()), Some("no session gone"));
+}
+
+#[test]
+fn a_session_ended_elsewhere_closes_its_pane() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    let other = rig.beside("t", &["$ "]);
+    let all = vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { attached: 1, id: 1, ..info("t") }];
+    rig.window(Notice::Sessions(all.clone()));
+    rig.window(Notice::Sessions(all[..1].to_vec()));
+    assert!(!rig.view.panes.contains_key(&other));
+    assert_eq!(rig.view.focus, first);
+    // Renamed elsewhere: the same session, the pane stays.
+    let other = rig.beside("t", &["$ "]);
+    rig.window(Notice::Sessions(all.clone()));
+    rig.window(Notice::Sessions(vec![all[0].clone(), proto::SessionInfo { name: "t2".into(), ..all[1].clone() }]));
+    assert!(rig.view.panes.contains_key(&other));
+}
+
+#[test]
+fn a_session_ended_here_in_a_split_window_closes_its_pane_once_cleared() {
+    let mut rig = panes_rig(false);
+    let other = rig.beside("t", &["$ "]);
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { attached: 1, id: 1, ..info("t") }]));
+    rig.view.focus_pane(other);
+    rig.view.dismiss();
+    assert!(rig.requests().contains(&Request::Kill { name: "t".into() }));
+    assert!(!rig.view.panes.contains_key(&other));
+}
+
+#[test]
+fn a_notification_from_a_pane_without_the_keys_marks_it_while_the_window_is_looked_at() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    let other = rig.beside("t", &["$ "]);
+    rig.view.focus(true);
+    let link = rig.view.panes[&other].link.id();
+    rig.view.notice(link, Notice::Bell);
+    assert!(rig.view.panes[&other].alerted);
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Notify { .. })), "no banner");
+    assert_eq!(rig.view.list.alerted, ["t"]);
+    rig.view.focus_pane(other);
+    assert!(!rig.view.panes[&other].alerted, "seen");
+    rig.view.focus(false);
+    let link = rig.view.panes[&first].link.id();
+    rig.view.notice(link, Notice::Bell);
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Notify { .. })), "a banner while the window is not looked at");
+}

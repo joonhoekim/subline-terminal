@@ -1,0 +1,384 @@
+//! The view without a window: input in, what it asks of the window and the daemon out. The
+//! daemon is the other end of a socket pair, read here.
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
+
+use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Modes, Notice, Request, Screen};
+
+use super::*;
+use crate::tui::Canvas;
+
+mod clipboard;
+mod connections;
+mod dragging;
+mod fingers;
+mod ime;
+mod keyboard;
+mod layouts;
+mod on_screen;
+mod pages;
+mod panels;
+mod probing;
+mod session_list;
+mod sessions;
+mod sizing;
+mod splits;
+mod start;
+mod topbar;
+
+struct Rig {
+    view: View,
+    /// The modifiers held, which the rig sends with each key and pointer event as a window does.
+    held: Modifiers,
+    /// The daemon's ends of the window's connections, in the order they were opened: the
+    /// window's own first, then the pane's.
+    daemon: Rc<RefCell<Vec<proto::Stream>>>,
+    /// How many connections the daemon takes in all, when it is to refuse the ones past them.
+    takes: Rc<Cell<Option<usize>>>,
+}
+
+/// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
+struct Pairs {
+    daemon: Rc<RefCell<Vec<proto::Stream>>>,
+    takes: Rc<Cell<Option<usize>>>,
+}
+
+impl Connector for Pairs {
+    fn connect(&mut self, _: LinkKind) -> std::io::Result<proto::Stream> {
+        if self.takes.get().is_some_and(|most| self.daemon.borrow().len() >= most) {
+            return Err(std::io::ErrorKind::ConnectionRefused.into());
+        }
+        let (ours, theirs) = proto::Stream::pair()?;
+        theirs.set_read_timeout(Some(Duration::from_millis(200)))?;
+        self.daemon.borrow_mut().push(theirs);
+        Ok(ours)
+    }
+
+    fn successor(&self, _: &std::path::Path) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+impl Rig {
+    /// A window with the session alone, its list collapsed.
+    fn new(start: Start) -> Self {
+        Self::with(start, alone())
+    }
+
+    /// A window with the list beside the session.
+    fn sided(start: Start) -> Self {
+        Self::with(start, config::Config { topbar: false, ..Default::default() })
+    }
+
+    fn with(start: Start, config: config::Config) -> Self {
+        Self::able(start, config, Abilities::default())
+    }
+
+    fn able(start: Start, config: config::Config, abilities: Abilities) -> Self {
+        let (daemon, takes) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)));
+        let mut view = View::new(start, config, Box::new(Pairs { daemon: daemon.clone(), takes: takes.clone() }), abilities, (800, 400)).unwrap();
+        view.set_scale(2.0);
+        Self { view, daemon, takes, held: Modifiers::default() }
+    }
+
+    /// The modifiers held from now on.
+    fn hold(&mut self, modifiers: Modifiers) {
+        self.held = modifiers;
+        self.view.modifiers_changed(modifiers);
+    }
+
+    fn key(&mut self, key: &Key) {
+        self.view.key(key, self.held);
+    }
+
+    fn key_repeat(&mut self, key: &Key) {
+        self.view.key_repeat(key, self.held);
+    }
+
+    fn key_release(&mut self, key: &Key) {
+        self.view.key_release(key, self.held);
+    }
+
+    fn pointer(&mut self, at: (f64, f64), kind: Pointer) {
+        self.view.pointer(at, kind, self.held);
+    }
+
+    /// The requests sent on connection `i` (in the order opened) since the last look.
+    fn requests_on(&mut self, i: usize) -> Vec<Request> {
+        let mut out = Vec::new();
+        let mut daemon = self.daemon.borrow_mut();
+        let Some(stream) = daemon.get_mut(i) else { return out };
+        stream.set_nonblocking(true).unwrap();
+        while let Ok(Some(request)) = proto::read::<Request>(stream) {
+            out.push(request);
+        }
+        stream.set_nonblocking(false).unwrap();
+        out
+    }
+
+    /// The requests sent on every connection since the last look, a connection's after the
+    /// one's opened before it.
+    fn requests(&mut self) -> Vec<Request> {
+        let opened = self.daemon.borrow().len();
+        (0..opened).flat_map(|i| self.requests_on(i)).collect()
+    }
+
+    fn inputs(&mut self) -> Vec<Vec<u8>> {
+        self.requests().into_iter().filter_map(|r| if let Request::Input(bytes) = r { Some(bytes) } else { None }).collect()
+    }
+
+    /// A notice on the focused pane's connection.
+    fn notice(&mut self, notice: Notice) {
+        let link = self.view.pane().link.id();
+        self.view.notice(link, notice);
+    }
+
+    /// A notice on the window's own connection.
+    fn window(&mut self, notice: Notice) {
+        let link = self.view.window.id();
+        self.view.notice(link, notice);
+    }
+
+    /// A frame drawn, for what drawing it tells.
+    fn frame(&mut self) {
+        self.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    }
+
+    /// A session attached, showing `rows`.
+    fn attached(&mut self, rows: &[&str], modes: Modes) {
+        self.view.set_size((800, 400));
+        self.notice(Notice::Attached { name: "s".into() });
+        self.notice(Notice::Screen(screen(rows, modes)));
+        self.requests();
+        self.view.effects();
+    }
+}
+
+/// The settings of a window with the session alone: no list beside it, no topbar.
+fn alone() -> config::Config {
+    config::Config { sidebar: false, topbar: false, ..Default::default() }
+}
+
+fn screen(rows: &[&str], modes: Modes) -> Screen {
+    let cols = 20;
+    let mut canvas: Canvas<()> = Canvas::new(cols, rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        canvas.put(i, 0..cols, row, Color::Foreground, Color::Background, 0);
+    }
+    let cursor = Cursor { col: 0, row: rows.len() as u16 - 1, shape: CursorShape::Block, visible: true, blinking: false };
+    Screen {
+        cols: cols as u16,
+        rows: rows.len() as u16,
+        cells: canvas.cells,
+        cursor,
+        modes,
+        offset: 0,
+        history: 0,
+        above: 0,
+        links: vec![],
+        scrolled: 0,
+        images: vec![],
+    }
+}
+
+/// An atlas texture that keeps nothing.
+struct Nowhere;
+
+impl scene::Texture for Nowhere {
+    fn upload(&mut self, _: i32, _: i32, _: i32, _: i32, _: &[u8]) {}
+    fn clear(&mut self) {}
+}
+
+fn key(c: char) -> Key {
+    Key { keysym: Keysym::new(c as u32), utf8: Some(c.to_string()) }
+}
+
+fn ctrl_shift() -> Modifiers {
+    Modifiers { ctrl: true, shift: true, ..Modifiers::default() }
+}
+
+fn info(name: &str) -> proto::SessionInfo {
+    proto::SessionInfo {
+        name: name.into(),
+        title: String::new(),
+        attached: 0,
+        ended: None,
+        active_ms: 0,
+        used_ms: 0,
+        unseen: false,
+        bell: false,
+        cwd: None,
+        program: None,
+        id: 0,
+        status: None,
+        notified_ms: 0,
+        progress: None,
+        beside: None,
+        tail: Vec::new(),
+    }
+}
+
+/// A session `s` attached beside the list, which has `s` and `names` in it.
+fn beside_sidebar(names: &[&str]) -> Rig {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let mut all = vec![proto::SessionInfo { attached: 1, ..info("s") }];
+    all.extend(names.iter().map(|n| info(n)));
+    rig.window(Notice::Sessions(all));
+    rig.requests();
+    rig.view.effects();
+    rig
+}
+
+fn attach_asked(requests: &[Request]) -> Option<String> {
+    requests.iter().find_map(|r| if let Request::Attach { name, .. } = r { Some(name.clone()) } else { None })
+}
+
+fn press_key(rig: &mut Rig, sym: Keysym) {
+    rig.key(&Key { keysym: sym, utf8: None });
+}
+
+fn moves(requests: &[Request]) -> Vec<(u64, Option<u64>)> {
+    requests.iter().filter_map(|r| if let Request::Move { id, before } = r { Some((*id, *before)) } else { None }).collect()
+}
+
+/// The middle of a rectangle of buffer pixels, as a surface point.
+fn middle(rig: &Rig, r: panes::Rect) -> (f64, f64) {
+    let s = rig.view.shared.scale;
+    ((r.x + r.w / 2.0) as f64 / s, (r.y + r.h / 2.0) as f64 / s)
+}
+
+fn redraws(rig: &mut Rig) -> usize {
+    rig.view.effects().into_iter().filter(|e| matches!(e, Effect::Redraw)).count()
+}
+
+fn asked(rig: &mut Rig) -> Vec<u32> {
+    rig.requests().into_iter().filter_map(|r| if let Request::Image { id } = r { Some(id) } else { None }).collect()
+}
+
+impl Rig {
+    /// A second pane at the right of the first, showing session `name`; the first keeps the keys.
+    fn beside(&mut self, name: &str, rows: &[&str]) -> PaneId {
+        let view = &mut self.view;
+        let id = PaneId(view.next_pane);
+        view.next_pane += 1;
+        let link = view.links.open(LinkKind::Pane, None, &mut view.shared.out).unwrap();
+        let heard = link.id();
+        view.panes.insert(id, Pane::new(link, false));
+        let first = panes::Node::Pane(view.focus);
+        view.tree = panes::Layout::with_root(
+            panes::Mode::MasterStack,
+            panes::Node::Split { dir: panes::Dir::Row, children: vec![(0.5, first), (0.5, panes::Node::Pane(id))] },
+        );
+        view.notice(heard, Notice::Attached { name: name.into() });
+        view.notice(heard, Notice::Screen(screen(rows, Modes::default())));
+        self.requests();
+        self.view.effects();
+        id
+    }
+}
+
+/// A window on session `s`, the first split's hint taken as shown unless `hint`.
+fn panes_rig(hint: bool) -> Rig {
+    panes_in(Rig::new(Start::New(None)), hint)
+}
+
+/// `rig` with its own state file, which says the first split's hint was shown unless `hint`, and
+/// a session attached.
+fn panes_in(mut rig: Rig, hint: bool) -> Rig {
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let state = config::path().with_file_name(format!("state-{made}.toml"));
+    if !hint {
+        std::fs::write(&state, "split_hint = true\n").unwrap();
+    }
+    rig.view.state_file = state;
+    rig.attached(&["$ "], Modes::default());
+    rig
+}
+
+/// The focused pane split with the key, the new pane's connection told the folder and the
+/// session started there: the index of that connection.
+fn split_by_key(rig: &mut Rig, name: &str) -> usize {
+    rig.hold(ctrl_shift());
+    rig.key(&key('D'));
+    rig.hold(Modifiers::default());
+    assert!(rig.requests().contains(&Request::Cwd), "the folder asked of the focused pane's session");
+    rig.notice(Notice::Cwd(Some(std::env::temp_dir())));
+    let opened = rig.daemon.borrow().len() - 1;
+    rig.notice(Notice::Attached { name: name.into() });
+    rig.notice(Notice::Screen(screen(&["$ "], Modes::default())));
+    opened
+}
+
+fn closed(rig: &Rig, i: usize) -> bool {
+    let mut daemon = rig.daemon.borrow_mut();
+    let stream = &mut daemon[i];
+    stream.set_nonblocking(true).unwrap();
+    let eof = matches!(proto::read::<Request>(stream), Ok(None));
+    stream.set_nonblocking(false).unwrap();
+    eof
+}
+
+fn kept(requests: &[Request]) -> Vec<proto::Layout> {
+    requests.iter().find_map(|r| if let Request::KeepLayouts(batch) = r { Some(batch.clone()) } else { None }).unwrap_or_default()
+}
+
+/// A window of three panes in master stack, each on a connection of its own: the panes in front
+/// order, and the places of their connections.
+fn three_panes() -> (Rig, [PaneId; 3], [usize; 3]) {
+    let mut rig = panes_rig(false);
+    let first = rig.view.focus;
+    let two = split_by_key(&mut rig, "t");
+    let second = rig.view.focus;
+    let three = split_by_key(&mut rig, "u");
+    let third = rig.view.focus;
+    rig.requests();
+    rig.view.effects();
+    (rig, [first, second, third], [1, two, three])
+}
+
+fn tile_of(rig: &Rig, id: PaneId) -> panes::Tile {
+    *rig.view.arrangement().tile(id)
+}
+
+/// A surface point `fx` of the way along pane `id`'s header, its middle down.
+fn on_header(rig: &Rig, id: PaneId, fx: f32) -> (f64, f64) {
+    let h = tile_of(rig, id).header.unwrap();
+    let s = rig.view.shared.scale;
+    ((h.x + fx * h.w) as f64 / s, (h.y + h.h / 2.0) as f64 / s)
+}
+
+fn resized(rig: &mut Rig, i: usize) -> bool {
+    rig.requests_on(i).iter().any(|r| matches!(r, Request::Resize(_)))
+}
+
+fn left_press(rig: &mut Rig, at: (f64, f64)) {
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+}
+
+fn left_release(rig: &mut Rig, at: (f64, f64)) {
+    rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+}
+
+fn sizes(rig: &mut Rig, i: usize) -> Vec<Size> {
+    rig.requests_on(i).into_iter().filter_map(|r| if let Request::Resize(size) = r { Some(size) } else { None }).collect()
+}
+
+fn shown(rig: &Rig) -> Vec<PaneId> {
+    rig.view.arranged().tiles.iter().map(|(id, _)| *id).collect()
+}
+
+fn with(rig: &mut Rig, m: Modifiers, sym: Keysym) {
+    rig.hold(m);
+    press_key(rig, sym);
+    rig.hold(Modifiers::default());
+}
+
+fn listened(rig: &mut Rig) -> usize {
+    rig.view.effects().iter().filter(|e| matches!(e, Effect::Listen(..))).count()
+}

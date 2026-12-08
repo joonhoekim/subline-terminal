@@ -1,0 +1,283 @@
+//! What is on a pane's screen: links, hints, selecting with the keys, the mouse, pictures.
+
+use super::*;
+
+#[test]
+fn a_link_goes_to_the_desktop_unless_the_settings_name_a_program() {
+    let opened = |view: &mut View| view.effects().into_iter().filter(|e| matches!(e, Effect::Open(_))).count();
+    let mut rig = Rig::new(Start::New(None));
+    rig.view.effects();
+    rig.view.shared.open("https://example.com");
+    assert_eq!(opened(&mut rig.view), 1);
+    // In a program the settings name, the window is asked to run it and not the desktop.
+    let config = config::Config { open_url: "subline-terminal-no-such-browser {}".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.view.effects();
+    rig.view.shared.open("https://example.com");
+    let effects = rig.view.effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Open(_))), "{effects:?}");
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Run { setting: "open.url", words } if words[..] == ["subline-terminal-no-such-browser", "https://example.com"])),
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn a_path_written_in_the_sessions_folder_is_underlined_under_the_pointer_and_opens_at_its_place() {
+    let dir = std::env::temp_dir().join(format!("subline-terminal-links-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "").unwrap();
+    let config = config::Config { open_file: "subline-terminal-no-such-editor {}:{line}".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["`src/main.rs:12`에", "src/gone.rs"], Modes::default());
+    let name = rig.view.pane().name.clone();
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
+    let l = rig.view.layout();
+    let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
+    rig.pointer(point(0.5, 5.5), Pointer::Motion);
+    let link = rig.view.pane().link_under.clone().expect("the path under the pointer");
+    assert_eq!((link.target.as_str(), link.place), (dir.join("src/main.rs").to_str().unwrap(), Some((12, None))));
+    assert_eq!(link.cells.len(), "src/main.rs:12".len(), "the path and its place, not the backticks or the particle");
+    rig.pointer(point(1.5, 2.5), Pointer::Motion);
+    assert_eq!(rig.view.pane().link_under, None, "no such file, no link");
+    rig.pointer(point(0.5, 5.5), Pointer::Motion);
+    assert!(rig.view.pane().link_under.is_some());
+    rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+    rig.view.effects();
+    rig.pointer(point(0.5, 5.5), Pointer::Press(Some(mouse::Button::Left)));
+    let effects = rig.view.effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Open(_))), "to the settings' editor, not the desktop");
+    let ran = effects.iter().find_map(|e| if let Effect::Run { setting, words } = e { Some((*setting, words.clone())) } else { None });
+    let (setting, words) = ran.expect("the window is asked to run it");
+    assert_eq!(setting, "open.file");
+    assert_eq!(words, ["subline-terminal-no-such-editor".to_owned(), format!("{}:12", dir.join("src/main.rs").display())]);
+    assert!(rig.view.told.is_none());
+    rig.view.failed("open.file: nowhere: not found".into());
+    let told = rig.view.told.as_ref().expect("said on the window's line");
+    assert_eq!((told.words.as_str(), told.tone), ("open.file: nowhere: not found", Tone::Alarm));
+    rig.notice(Notice::Screen(screen(&["other"], Modes::default())));
+    assert_eq!(rig.view.pane().link_under, None, "the screen changed under it");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn ctrl_click_opens_a_link_where_the_program_takes_the_mouse_and_the_rest_goes_to_it() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["see https://x.org", "nothing here"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
+    let l = rig.view.layout();
+    let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
+    rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+    rig.pointer(point(0.5, 6.5), Pointer::Motion);
+    assert!(rig.view.pane().link_under.is_some(), "underlined while Ctrl is held");
+    rig.view.effects();
+    rig.pointer(point(0.5, 6.5), Pointer::Press(Some(mouse::Button::Left)));
+    rig.pointer(point(0.5, 6.5), Pointer::Release(Some(mouse::Button::Left)));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Open(url) if url == "https://x.org")));
+    assert!(rig.inputs().is_empty(), "the program hears nothing of it");
+    rig.pointer(point(1.5, 2.5), Pointer::Press(Some(mouse::Button::Left)));
+    assert!(!rig.inputs().is_empty(), "no link there: the program gets the click");
+    rig.hold(Modifiers::default());
+    rig.pointer(point(0.5, 7.5), Pointer::Motion);
+    assert!(rig.view.pane().link_under.is_none(), "without Ctrl the program's");
+}
+
+#[test]
+fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
+    let dir = std::env::temp_dir().join(format!("subline-terminal-hints-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "").unwrap();
+    let config = config::Config { open_file: "subline-terminal-no-such-editor".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["d3b1b4b fix", "see src/a.rs:3", "https://x.org"], Modes::default());
+    let name = rig.view.pane().name.clone();
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(dir.to_string_lossy().into()), ..info(&name) }]));
+    let copied = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
+    let start = |rig: &mut Rig| {
+        rig.hold(ctrl_shift());
+        rig.key(&key('E'));
+        rig.hold(Modifiers::default());
+        rig.view.effects();
+    };
+    start(&mut rig);
+    let labels: Vec<String> = rig.view.pane().hints.as_ref().unwrap().hints.iter().map(|h| h.label.clone()).collect();
+    assert_eq!(labels, ["a", "s", "d"], "the hash, the path, the address, from the top");
+    assert_eq!(rig.view.context().unwrap().words, lang::t().hints_bar);
+    rig.key(&Key { keysym: Keysym::Shift_L, utf8: None });
+    assert!(rig.view.pane().hints.is_some(), "Shift alone is no key");
+    rig.key(&key('a'));
+    assert_eq!(copied(&mut rig).as_deref(), Some("d3b1b4b"), "a hash is copied");
+    assert!(rig.view.pane().hints.is_none() && rig.inputs().is_empty(), "and the letter is not typed");
+    start(&mut rig);
+    rig.key(&key('S'));
+    assert_eq!(copied(&mut rig), Some(dir.join("src/a.rs").to_string_lossy().into_owned()), "with Shift a path is copied, whole");
+    start(&mut rig);
+    rig.key(&key('d'));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Open(url) if url == "https://x.org")), "an address is opened");
+    start(&mut rig);
+    rig.key(&key('x'));
+    assert!(rig.view.pane().hints.is_none() && rig.inputs().is_empty(), "another key stops, and is not typed");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_keys_move_a_cursor_of_the_terminals_own_and_copy_what_is_selected() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ echo one two", "one two", "$ "], Modes::default());
+    let at = |rig: &Rig| rig.view.pane().select.as_ref().map(|s| s.cursor);
+    rig.hold(ctrl_shift());
+    rig.key(&Key { keysym: Keysym::space, utf8: Some(" ".into()) });
+    rig.hold(Modifiers::default());
+    assert_eq!(at(&rig), Some((0, 0)), "at the terminal's cursor: the bottom row");
+    assert_eq!(rig.view.context().unwrap().words, lang::t().select_bar);
+    for c in ['k', 'k', 'w', 'w'] {
+        rig.key(&key(c));
+    }
+    assert_eq!(at(&rig), Some((2, 7)), "two rows up, two words on: one");
+    rig.key(&key('v'));
+    rig.key(&key('j'));
+    rig.key(&key('0'));
+    rig.key(&key('e'));
+    assert_eq!(at(&rig), Some((1, 2)), "the end of the row below's first word");
+    let screen = rig.view.pane().screen.clone().unwrap();
+    assert_eq!(rig.view.pane().select_span(&screen), Some(((0, 7), (1, 2))), "marked from where it began to the cursor");
+    assert!(rig.inputs().is_empty(), "nothing is typed to the program");
+    rig.key(&key('y'));
+    assert_eq!(rig.requests(), [Request::TextRows { top: 2, bottom: 1 }]);
+    assert!(rig.view.pane().select.is_none(), "copying ends it");
+    rig.view.effects();
+    rig.notice(Notice::TextRows(vec![("$ echo one two      ".into(), false), ("one two             ".into(), false)]));
+    let copied = rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
+    assert_eq!(copied.as_deref(), Some("one two\none"));
+
+    // Whole lines, the other end, and Esc: the selection first, then the mode.
+    rig.view.perform(bindings::Action::SelectMode);
+    rig.key(&key('k'));
+    rig.key(&key('V'));
+    rig.key(&key('k'));
+    rig.key(&key('o'));
+    assert_eq!(at(&rig), Some((1, 0)), "the cursor at the other end");
+    assert_eq!(rig.view.pane().select_span(&screen), Some(((0, 0), (1, 19))), "whole rows");
+    rig.key(&Key { keysym: Keysym::Escape, utf8: None });
+    assert!(rig.view.pane().select.as_ref().is_some_and(|s| s.anchor.is_none()), "Esc lets the selection go");
+    rig.key(&Key { keysym: Keysym::Escape, utf8: None });
+    assert!(rig.view.pane().select.is_none(), "and then ends");
+    assert!(rig.inputs().is_empty());
+}
+
+#[test]
+fn a_program_that_asked_for_pixels_hears_the_mouse_in_them() {
+    let mut rig = Rig::new(Start::New(None));
+    let cells = Modes { mouse: true, sgr_mouse: true, ..Modes::default() };
+    rig.attached(&["full screen", ""], cells);
+    let l = rig.view.layout();
+    // Half a cell into the cell at column 3 of row 1, in surface points (the scale is 2).
+    let at = ((l.origin.0 + 3.5 * l.cell.0) as f64 / 2.0, (l.origin.1 + 1.5 * l.cell.1) as f64 / 2.0);
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(rig.inputs(), [b"\x1b[<0;4;2M".to_vec()]);
+    rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+    rig.notice(Notice::Screen(screen(&["full screen", ""], Modes { sgr_pixels: true, ..cells })));
+    rig.requests();
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    let size = rig.view.full_grid();
+    let (x, y) = ((3.5 * size.cell_width as f64) as usize + 1, (1.5 * size.cell_height as f64) as usize + 1);
+    assert_eq!(rig.inputs(), [format!("\x1b[<0;{x};{y}M").into_bytes()]);
+}
+
+fn pictured(version: u32) -> Screen {
+    let mut shown = screen(&["", "", "$ "], Modes::default());
+    for (i, cell) in crate::picture::tests::placed(1, 4, 2, 20).into_iter().enumerate().filter(|(_, c)| crate::picture::is_picture(c)) {
+        shown.cells[i] = cell;
+    }
+    shown.images = vec![proto::ImageRef { id: 1, version, width: 8, height: 2, cols: 0, rows: 0 }];
+    shown
+}
+
+fn image(version: u32) -> Notice {
+    Notice::Image { id: 1, version, width: 8, height: 2, rgba: vec![version as u8; 8 * 2 * 4] }
+}
+
+#[test]
+fn a_picture_the_screen_names_is_asked_for_and_drawn_in_its_cells_once_it_comes() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.notice(Notice::Screen(pictured(1)));
+    assert_eq!(asked(&mut rig), [1]);
+    rig.notice(Notice::Screen(pictured(1)));
+    assert_eq!(asked(&mut rig), [0u32; 0], "asked once");
+    let mut atlas = scene::Atlas::default();
+    let frame = rig.view.frame(&mut atlas, &mut Nowhere);
+    assert!(frame.panes[0].pictures.is_empty());
+    let state = rig.view.probe_state();
+    assert_eq!((state.picture_cells, state.pictured_cells, state.pictures.len()), (8, 0, 0));
+    rig.view.effects();
+    rig.notice(image(1));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Redraw)));
+    let frame = rig.view.frame(&mut atlas, &mut Nowhere);
+    let [drawn] = &frame.panes[0].pictures[..] else { panic!("one picture") };
+    assert_eq!((drawn.id, drawn.version, drawn.width, drawn.height), (1, 1, 8, 2));
+    assert_eq!(drawn.vertices.len(), 8 * 6 * scene::FLOATS);
+    let (layout, v) = (rig.view.layout(), &drawn.vertices);
+    let last = &v[7 * 6 * scene::FLOATS..];
+    assert_eq!(
+        last[..4],
+        [layout.origin.0 + 3.0 * layout.cell.0, layout.origin.1 + layout.cell.1, 0.75, 0.5],
+        "the cell's corner, and its part of the picture"
+    );
+    assert_eq!(last[4 * scene::FLOATS..][..4], [layout.origin.0 + 4.0 * layout.cell.0, layout.origin.1 + 2.0 * layout.cell.1, 1.0, 1.0]);
+    let state = rig.view.probe_state();
+    assert_eq!((state.picture_cells, state.pictured_cells, state.pictures), (8, 8, vec![(1, 1, 8, 2)]));
+    let mut sel = selection::Selection::new((0, 0), selection::Unit::Char);
+    sel.head = (2, 1);
+    assert_eq!(sel.text(rig.view.pane().screen.as_ref().unwrap()), "\n\n$", "copied as blanks");
+}
+
+#[test]
+fn a_picture_changed_is_asked_for_again_and_one_the_session_lacks_only_once() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.notice(Notice::Screen(pictured(1)));
+    rig.notice(image(1));
+    assert_eq!(asked(&mut rig), [1]);
+    rig.notice(Notice::Screen(pictured(2)));
+    assert_eq!(asked(&mut rig), [1], "other pixels under the id");
+    rig.notice(image(2));
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert_eq!((frame.panes[0].pictures[0].version, frame.panes[0].pictures[0].rgba[0]), (2, 2));
+    rig.notice(Notice::Screen(pictured(3)));
+    assert_eq!(asked(&mut rig), [1]);
+    rig.view.effects();
+    rig.notice(Notice::Image { id: 1, version: 0, width: 0, height: 0, rgba: vec![] });
+    assert!(rig.view.effects().is_empty(), "nothing to draw");
+    rig.notice(Notice::Screen(pictured(3)));
+    assert_eq!(asked(&mut rig), [0u32; 0], "the session has none: not asked again");
+    let mut rows = pictured(3);
+    rows.cells[45].c = 'x';
+    let rows = rig.view.pane().screen.as_ref().unwrap().rows_to(&rows).unwrap();
+    rig.notice(Notice::Rows(rows));
+    assert_eq!(asked(&mut rig), [0u32; 0], "nor when only rows change");
+}
+
+#[test]
+fn another_session_does_not_get_the_pictures_of_the_one_before() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.notice(Notice::Screen(pictured(1)));
+    rig.notice(image(1));
+    rig.notice(Notice::Screen(pictured(2)));
+    assert_eq!(asked(&mut rig), [1, 1]);
+    rig.view.choose(picker::Choice::Attach("other".into()));
+    assert!(rig.view.probe_state().pictures.is_empty(), "dropped with the session");
+    rig.notice(image(2));
+    assert!(rig.view.probe_state().pictures.is_empty(), "the answer to what was asked of the session before");
+    rig.notice(Notice::Attached { name: "other".into() });
+    rig.notice(Notice::Screen(pictured(1)));
+    assert_eq!(asked(&mut rig), [1], "the same id is another picture there");
+    rig.notice(image(1));
+    assert_eq!(rig.view.probe_state().pictures, [(1, 1, 8, 2)]);
+    // Looked at from the list, another session's cells are not drawn with these pictures.
+    rig.view.browse = Some(("third".into(), Some(pictured(1))));
+    let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+    assert!(frame.panes[0].pictures[0].vertices.is_empty() && frame.panes[0].pictures.len() == 1, "kept, not drawn");
+}

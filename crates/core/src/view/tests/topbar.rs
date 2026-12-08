@@ -1,0 +1,119 @@
+//! The topbar: its words, its buttons and their tooltips.
+
+use super::*;
+
+#[test]
+fn a_folder_too_long_for_the_topbar_keeps_its_end() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let cwd = "/srv/projects/a/very/long/way/down/to/subline-terminal";
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(cwd.into()), ..info("s") }]));
+    let rest = |rig: &Rig| rig.view.topbar().unwrap().words[2].text.clone();
+    assert_eq!(rest(&rig), format!(" · {cwd}"), "room for it all");
+    rig.view.set_size((340, 400));
+    let cut = rest(&rig);
+    assert!(cut.starts_with(" · …") && cut.ends_with("line-terminal"), "{cut:?}");
+}
+
+#[test]
+fn a_topbar_that_is_the_windows_title_bar_leaves_its_left_to_the_windows_buttons_and_moves_the_window() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let moved = |rig: &mut Rig| rig.view.effects().iter().any(|e| matches!(e, Effect::MoveWindow));
+    let bar = rig.view.topbar().unwrap();
+    let empty = (bar.words[0].rect.w as f64 / rig.view.shared.scale * 0.7, 4.0);
+    let (button, name) = (bar.buttons[0].1.rect, bar.words[1].rect);
+    left_press(&mut rig, empty);
+    left_release(&mut rig, empty);
+    assert!(!moved(&mut rig), "the window has a title bar of its own");
+
+    rig.view.set_title_lead(Some(78.0));
+    let lead = 78.0 * rig.view.shared.scale as f32;
+    let bar = rig.view.topbar().unwrap();
+    assert_eq!(bar.buttons[0].1.rect.x, button.x + lead, "the list's button after the window's");
+    assert_eq!(bar.words[1].rect.x, name.x + lead, "and the name after it");
+    let first_right = bar.buttons[1..].iter().map(|(_, l)| l.rect.x).fold(f32::MAX, f32::min);
+    assert!(bar.words[2].rect.x + bar.words[2].rect.w <= first_right, "the words end before the buttons on the right");
+    left_press(&mut rig, empty);
+    assert!(moved(&mut rig));
+    left_release(&mut rig, empty);
+    let on_button = middle(&rig, bar.buttons[0].1.rect);
+    left_press(&mut rig, on_button);
+    assert!(!moved(&mut rig), "a button is a button");
+    left_release(&mut rig, on_button);
+
+    rig.view.set_title_lead(None);
+    assert_eq!(rig.view.topbar().unwrap().buttons[0].1.rect.x, button.x);
+}
+
+#[test]
+fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_does() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let bar = rig.view.topbar().unwrap();
+    let [find, more] = [TopButton::Find, TopButton::More].map(|b| bar.buttons.iter().find(|(w, _)| *w == b).unwrap().1.rect);
+    let plain = bar.buttons[0].1.bg;
+    rig.pointer(middle(&rig, find), Pointer::Motion);
+    assert_eq!(rig.view.hover, Some(Target::Top(TopButton::Find)));
+    let lit = rig.view.topbar().unwrap().buttons.into_iter().find(|(w, _)| *w == TopButton::Find).unwrap().1.bg;
+    assert_ne!(lit, plain, "lighter");
+    let effects = rig.view.effects();
+    assert!(effects.iter().any(|e| matches!(e, Effect::Redraw)));
+    let Some(&Effect::Hold { id, hold, after }) = effects.iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!("{effects:?}") };
+    assert_eq!(after, TIP_AFTER);
+    let (x, y) = middle(&rig, find);
+    rig.pointer((x + 1.0, y + 1.0), Pointer::Motion);
+    assert_eq!(redraws(&mut rig), 0, "the same button: nothing to draw again");
+    assert!(rig.view.tip_label().is_none(), "not yet");
+
+    rig.view.hold_elapsed(id, hold);
+    let tip = rig.view.tip_label().expect("after the rest");
+    let key = rig.view.shared.config.keys.short_of(bindings::Action::Find).unwrap();
+    assert_eq!(tip.text, format!("{}  {key}", (lang::t().action)(bindings::Action::Find)));
+    assert!(tip.rect.y >= find.bottom(), "under the button");
+    assert_eq!(redraws(&mut rig), 1);
+
+    // At the window's edge it stays inside.
+    rig.pointer(middle(&rig, more), Pointer::Motion);
+    let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
+    rig.view.hold_elapsed(id, hold - 1);
+    assert!(rig.view.tip_label().is_none(), "an older rest is not this one's");
+    rig.view.hold_elapsed(id, hold);
+    let tip = rig.view.tip_label().unwrap();
+    assert!(tip.rect.x + tip.rect.w <= rig.view.buffer_size().0 as f32, "{:?}", tip.rect);
+    rig.view.effects();
+
+    rig.pointer((0.0, 0.0), Pointer::Leave);
+    assert_eq!(rig.view.hover, None);
+    assert!(rig.view.tip_label().is_none());
+    assert_eq!(redraws(&mut rig), 1);
+}
+
+#[test]
+fn a_press_on_a_topbar_button_looks_pressed_until_let_go_or_left() {
+    let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
+    rig.attached(&["$ "], Modes::default());
+    let rect = |rig: &Rig, b| rig.view.topbar().unwrap().buttons.into_iter().find(|(w, _)| *w == b).unwrap().1;
+    let at = middle(&rig, rect(&rig, TopButton::Find).rect);
+    rig.pointer(at, Pointer::Motion);
+    let hovered = rect(&rig, TopButton::Find).bg;
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(rig.view.pressed, Some(Target::Top(TopButton::Find)));
+    assert_ne!(rect(&rig, TopButton::Find).bg, hovered, "pressed is not only over it");
+    rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!((rig.view.pressed, rig.view.hover), (None, Some(Target::Top(TopButton::Find))));
+
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    rig.pointer((at.0, at.1 + 100.0), Pointer::Motion);
+    assert_eq!(rig.view.pressed, None, "moved away");
+
+    // A finger: pressed while it is down, never over.
+    rig.pointer(at, Pointer::Leave);
+    rig.view.touch_down(1, at);
+    assert_eq!((rig.view.pressed, rig.view.hover), (Some(Target::Top(TopButton::Find)), None));
+    rig.view.touch_up(1, 0);
+    assert_eq!(rig.view.pressed, None);
+    rig.view.touch_down(1, at);
+    rig.view.touch_cancel();
+    assert_eq!(rig.view.pressed, None);
+}
