@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # The macOS app bundle, for install.sh and package-macos.sh to source.
 
 # bundle OUT.app DIR [NOTICES]: subline-terminal.app at OUT.app from the programs in DIR, with

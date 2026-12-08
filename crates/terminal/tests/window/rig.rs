@@ -1,6 +1,6 @@
 //! Windows in a headless subline of their own (`--gpu`), driven by its input over IPC and read
-//! back through the window's probe socket. Without subline (`$SUBLINE`, else
-//! `~/git/subline/target/release/subline`) the tests are skipped.
+//! back through the window's probe socket. Without subline (`$SUBLINE`, else `subline` on
+//! PATH) the tests are skipped.
 
 #![allow(dead_code)]
 
@@ -45,14 +45,12 @@ pub struct Win {
     pub child: Child,
 }
 
-/// `$SUBLINE`, else a release build in `~/git/subline`, else subline on PATH, as tools/shot.sh finds it.
+/// `$SUBLINE`, else subline on PATH, as tools/shot.sh finds it.
 fn subline() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("SUBLINE") {
         return Some(PathBuf::from(path)).filter(|p| p.is_file());
     }
-    let built = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("git/subline/target/release/subline");
-    let on_path = || std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("subline")).find(|p| p.is_file());
-    Some(built).filter(|p| p.is_file()).or_else(on_path)
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("subline")).find(|p| p.is_file())
 }
 
 /// Says once in a run that the window tests do not run, and how to make them. Written to
@@ -63,7 +61,7 @@ fn say_skipped() {
     SAID.call_once(|| {
         let why = match std::env::var_os("SUBLINE") {
             Some(path) => format!("$SUBLINE ({}) is not a file", Path::new(&path).display()),
-            None => "there is no subline at ~/git/subline/target/release/subline or on PATH".to_owned(),
+            None => "$SUBLINE is not set and there is no subline on PATH".to_owned(),
         };
         let said = format!(
             "\nwindow tests SKIPPED: they open windows in a headless subline compositor, and {why}. \

@@ -1,4 +1,10 @@
+# cargo's build output
 /target/
+# other projects' sources, cloned to read
 /external/
+# one machine's notes and procedures (local/dev.md)
 /local/
+# an editor assistant's worktrees and settings
 .claude/
+# nix build's link to its output
+/result

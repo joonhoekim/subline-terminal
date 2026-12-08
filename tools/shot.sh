@@ -3,14 +3,17 @@
 # its own runtime dir, home, config and daemon socket.
 #   tools/shot.sh OUT.png [TEXT...]   each TEXT is sent to the session (a file: a subline touch
 #                                     trace, replayed), then a moment's wait
-# SUBLINE: the subline binary (default ~/git/subline/target/release/subline, else subline on PATH).
+# SUBLINE: the subline binary (default: subline on PATH).
 # SIZE: 1200x800. On NixOS: tools/dev-shot.sh, which builds and finds libEGL first.
 # CONFIG: a settings file to start with; THEMES: a folder of prompt themes (NAME.toml) for it.
 set -euo pipefail
 out=$(realpath -m "$1"); shift
 root=$(cd "$(dirname "$0")/.." && pwd)
-subline=${SUBLINE:-$HOME/git/subline/target/release/subline}
-[ -x "$subline" ] || subline=$(command -v subline)
+subline=${SUBLINE:-$(command -v subline || true)}
+if [ ! -x "$subline" ]; then
+    echo "shot.sh: no subline to open the window in: set \$SUBLINE to its binary, or put subline on PATH" >&2
+    exit 1
+fi
 # A build environment may have SIZE for something else (nix's is the size program).
 [[ ${SIZE:-} =~ ^[0-9]+x[0-9]+$ ]] || SIZE=1200x800
 term=$root/target/debug/subline-terminal
@@ -21,7 +24,8 @@ mkdir -p "$t/cfg/subline" && printf '[shell]\nosk = false\n[tutorial]\noffer = f
 [ -f "${CONFIG:-}" ] && mkdir -p "$t/cfg/subline-terminal" && cp "$CONFIG" "$t/cfg/subline-terminal/config.toml"
 [ -d "${THEMES:-}" ] && mkdir -p "$t/cfg/subline-terminal/themes" && cp "$THEMES"/*.toml "$t/cfg/subline-terminal/themes/"
 export HOME=$t/home XDG_CONFIG_HOME=$t/cfg XDG_STATE_HOME=$t/state XDG_DATA_HOME=$t/data XDG_RUNTIME_DIR=$t
-export SHELL=$(command -v bash) SUBLINE_TERMINAL_SOCKET=$t/st.sock SUBLINE_TERMINALD=$root/target/debug/subline-terminald
+SHELL=$(command -v bash)
+export SHELL SUBLINE_TERMINAL_SOCKET=$t/st.sock SUBLINE_TERMINALD=$root/target/debug/subline-terminald
 cleanup() {
     for p in $(pgrep -u "$(id -u)"); do
         [ "$p" = $$ ] && continue

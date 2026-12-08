@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=subline-terminal
-Comment=창을 닫아도 세션이 살아 있는 터미널
+Comment=A terminal whose sessions outlive its windows
+Comment[ko]=창을 닫아도 세션이 살아 있는 터미널
 Icon=io.github.joonhoekim.SublineTerminal
 Exec=subline-terminal
 Categories=System;TerminalEmulator;

@@ -18,7 +18,8 @@ fi
 t=$(mktemp -d /tmp/stk.XXXX)
 mkdir -p "$t/home" "$t/cfg" "$t/state"
 export HOME=$t/home XDG_CONFIG_HOME=$t/cfg XDG_STATE_HOME=$t/state
-export SUBLINE_TERMINAL_SOCKET=$t/st.sock SUBLINE_TERMINALD=$(dirname "$TERM_BIN")/subline-terminald
+SUBLINE_TERMINALD=$(dirname "$TERM_BIN")/subline-terminald
+export SUBLINE_TERMINAL_SOCKET=$t/st.sock SUBLINE_TERMINALD
 
 cat > "$t/post.swift" <<'EOF'
 import CoreGraphics
