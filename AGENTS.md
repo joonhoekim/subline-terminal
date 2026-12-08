@@ -3,6 +3,7 @@
 ## 먼저 읽을 것
 
 - [설계](docs/design.md): 원칙과 주제별 설계 문서의 지도. 설계 문서에 적힌 것이 지금의 동작이다.
+- [코드 구조](docs/architecture.md): 크레이트와 의존 방향, 데몬과 창의 모델, 바꾸려는 것마다 어디서 읽기 시작하는지.
 - [테스트](docs/testing.md): 무엇을 바꾸면 무엇을 돌리는지, 도구의 사용법.
 - [미결 질문](docs/open-questions.md): 아직 정하지 않은 것. 여기 있는 것은 임의로 정하지 않는다. 가장 단순한 동작으로 두고 `TODO(미결)`을 달거나 개발자에게 묻는다.
 - [로드맵](docs/roadmap.md): 아직 하지 않은 일과 아이디어.
@@ -13,11 +14,11 @@
 
 | 크레이트 | 바이너리 | 맡는 일 |
 | --- | --- | --- |
-| `crates/proto` | — | 데몬과 클라이언트가 주고받는 것. 메시지(`msg.rs`)와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지(`compat.rs`), 프레임(길이를 앞에 붙인 postcard), 소켓 경로와 데몬에 붙기·띄우기·핫 리스타트 요청(`daemon.rs`), 띄우는 프로그램의 환경과 명령 줄(`process.rs`), 셸 연동 스크립트(`integration.rs`), 배치의 형식(`layout.rs`), 그림 칸의 표시(`image.rs`) |
+| `crates/proto` | — | 데몬과 클라이언트가 맞춰야 하는 것. 프로토콜(메시지와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지, 길이를 앞에 붙인 postcard 프레임, 넘기는 배치의 형식, 그림 칸의 표시), 소켓 경로, 클라이언트의 연결(데몬에 붙기·띄우기·핫 리스타트 요청), 세션에 주는 환경, 명령 줄을 낱말로 읽고 프로그램을 PATH에서 찾는 규칙, 셸 연동 스크립트 |
 | `crates/daemon` | `subline-terminald` | 세션을 소유한다. 아래 표 |
 | `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
 | `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 바이너리. `main.rs`는 명령 줄을 읽어 넘기기만 한다. 창을 열지 않는 명령은 `cli/`, 플랫폼마다의 창은 `platform/`. 아래 표 |
-| `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치 |
+| `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트(`daemon::{Daemon, Client}`) |
 
 `crates/daemon`:
 
@@ -28,21 +29,22 @@
 | 해석기가 버리는 것을 출력에서 알아보기(알림, 상태, 프롬프트), 질의의 답, 그림 | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | 화면 자르기, 줄을 글로 읽기(프롬프트, 명령 이력, 마지막 줄들), 바이트로 붙은 클라이언트 | `screen.rs`, `text.rs`, `tap.rs` |
 | 클라이언트와 세션, 요청과 이벤트가 그것들에 하는 일, 옆에 띄우기, 닫힌 창의 배치 | `daemon/`, `server.rs`, `layouts.rs` |
-| 핫 리스타트: 넘기는 상태의 형식과 exec, 터미널을 다시 그리는 바이트 | `upgrade/`, `daemon/handover.rs`, `dump.rs` |
-| 데몬 테스트 | `tests/` |
+| 핫 리스타트: 넘기는 상태의 형식과 exec, 터미널을 다시 그리는 바이트 | `hot_restart/`, `daemon/hot_restart.rs`, `dump.rs` |
+| 데몬 테스트(주제마다 파일 하나, 함께 쓰는 것은 `helpers.rs`) | `tests/sessions/` |
 
 `crates/core`: 입력을 받아 상태를 바꾸고, 창이 할 일을 `Effect`로, 그릴 것을 프레임으로 내놓는다.
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 창 하나의 상태(`View`): pane, 데몬과의 연결, 사이드바, 키·포인터·손가락, 스크롤, 덮는 패널, probe가 읽는 값, core 테스트 | `view/` |
-| pane의 배치: 배치 방식과 트리, 사각형 셈. `view/`를 모른다 | `panes.rs` |
-| 프레임을 정점으로 내놓기 | `scene.rs` |
-| 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`colors/`), 터미널의 화면을 칸에 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
+| 창 하나의 상태(`View`): pane, 데몬과의 연결, 사이드바, 키·포인터·손가락, 스크롤, 덮는 패널, 문맥 줄, probe가 읽는 값. core 테스트는 주제마다 파일 하나로 `view/tests/`에 있다 | `view/` |
+| pane의 배치: 배치 방식과 트리, 사각형 셈, docking, 넘기고 보관하는 배치의 형식. `view/`를 모른다 | `panes/`, `rect.rs` |
+| 프레임을 정점으로 내놓기, 글자 아틀라스 | `scene/` |
+| 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`crates/core/colors/`), 터미널의 화면을 칸에 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
 | 입력: 프로그램에 보내는 키, 터미널의 동작과 기본 키, 마우스 보고, 스크롤 물리와 스크롤바, 선택, hints, 링크와 여는 프로그램, 찾기 | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
-| 터미널의 화면: 세션 목록, 설정, 도움말, command palette, 메뉴, 화면의 말 | `picker.rs`, `settings.rs`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang.rs` |
+| 터미널의 화면: 세션 목록과 창을 덮는 페이지, 설정 페이지, 도움말, command palette, 메뉴, 화면의 말 | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang.rs` |
 | 설정 파일과 스키마 | `config.rs` |
-| 창과 CLI가 함께 쓰는 규칙: 세션의 상태를 짐작하기, 창이 무엇으로 열리는지와 그 명령 줄, git 작업 트리, 내장 프롬프트와 그 테마(`themes/`) | `activity.rs`, `start.rs`, `worktree.rs`, `prompt.rs` |
+| 창과 CLI가 함께 쓰는 규칙: 세션의 상태를 짐작하기, 창이 무엇으로 열리는지와 그 명령 줄, git 작업 트리, 내장 프롬프트와 그 테마(`crates/core/themes/`) | `activity.rs`, `start.rs`, `worktree.rs`, `prompt.rs` |
+| 플랫폼의 창들이 똑같이 하는 일: 데몬의 알림을 읽는 스레드, 창과 따로 도는 프로그램 띄우기, probe 서버, 창의 기본 크기와 최소 크기 | `window.rs`, `window/` |
 
 `crates/terminal`:
 
@@ -52,21 +54,24 @@
 | Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |
-| CLI 테스트와 창 테스트, 창 테스트의 하네스 | `tests/` |
+| CLI 테스트, 창 테스트(주제마다 파일 하나)와 그 하네스(`rig.rs`) | `tests/cli.rs`, `tests/window/` |
 
 표는 맡는 일을 기준으로 적는다. 구조를 바꾸면 이 표도 고친다.
 
-프로토콜(`crates/proto/src/msg.rs`)을 바꿀 때:
+프로토콜(`crates/proto`의 메시지)을 바꿀 때:
 
 - `proto::VERSION`을 올린다. 프로토콜을 바꾸는 단계마다 올려, enum이 다른 두 빌드가 같은 버전으로 붙지 않게 한다.
 - 새 variant는 enum의 끝에 붙인다.
-- 버전이 다른 클라이언트와 데몬은 네 메시지만 함께 쓴다: `Request::Hello`(0), `Request::Upgrade`(11), `Notice::Hello`(0), `Notice::Error`(7). 새 클라이언트가 이전 버전의 데몬을 핫 리스타트시키는 데 쓰므로, 이 넷은 모든 버전에서 enum 안의 자리와 필드가 같다. `crates/proto/src/compat.rs`의 테스트가 그 바이트를 고정한다.
+- 버전이 다른 클라이언트와 데몬은 네 메시지만 함께 쓴다: `Request::Hello`, `Request::HotRestart`, `Notice::Hello`, `Notice::Error`. 새 클라이언트가 이전 버전의 데몬을 핫 리스타트시키는 데 쓰므로, 이 넷은 제 enum의 맨 앞에 있고 처음 공개한 프로토콜(`compat::BASELINE`)부터 모든 버전에서 자리와 필드가 같다. `crates/proto`의 테스트가 그 바이트를 고정한다([데몬과 터미널 사이](docs/design/protocol.md)).
 - [이전 버전에서 핫 리스타트하는 테스트](docs/testing.md#이전-버전에서-핫-리스타트)를 돌린다.
+
+핫 리스타트로 넘기는 상태(`crates/daemon`의 `hot_restart/`)를 바꿀 때는 [형식의 규칙](docs/design/sessions.md#넘기는-상태의-형식)을 따르고 같은 테스트를 돌린다.
 
 ## 빌드와 테스트
 
-- 빌드는 `cargo build`, 테스트는 `cargo test`다. NixOS에서는 `nix develop -c cargo test`다.
-- 경고는 0으로 둔다. `allow(dead_code)`를 달지 않는다.
+- 빌드는 `cargo build`, 테스트는 `cargo test`다. NixOS에서는 `nix develop -c cargo test`다. Rust의 버전은 `Cargo.toml`의 `rust-version`이다.
+- `main`으로 가는 푸시와 풀 리퀘스트는 CI(`.github/workflows/ci.yml`)가 Linux, macOS, Windows에서 서식, clippy, 테스트를 돌린다([테스트](docs/testing.md#ci)).
+- 경고는 0으로 둔다. 쓰지 않는 코드는 `allow(dead_code)`로 남기지 않고 지운다. 예외는 둘이다: 창 테스트의 하네스(`crates/terminal/tests/window/rig.rs`의 `#![allow(dead_code)]`: 테스트마다 쓰는 것이 달라서다)와, 테스트만 부르는 항목 하나에 단 `#[cfg_attr(not(test), allow(dead_code))]`다. 크레이트나 모듈 전체에는 달지 않는다.
 - `crates/core`의 `pub`은 바이너리가 쓰는 것만이다. `python3 tools/core-surface.py`가 `crates/terminal`이 쓰지 않는 `pub` 항목을 찾아 실패한다. core 안에서만 쓰는 것은 `pub(crate)`나 그보다 좁게 둔다.
 - core는 창 시스템과 OS의 크레이트에 의존하지 않는다. 그런 것이 필요한 일은 `Effect`로 창에 시킨다.
 - 테스트는 시간이 아니라 상태를 기다린다. 기대한 값이 될 때까지 짧게 되풀이해 묻고(10초를 넘으면 실패) 고정 시간을 자지 않는다. 환경이 없어 건너뛰는 테스트는 건너뛴다고 찍는다.
@@ -77,14 +82,15 @@
   | --- | --- |
   | 무엇이든 | `cargo test`, `cargo fmt --check`, [clippy](docs/testing.md#clippy) |
   | `crates/core`의 `pub` | `python3 tools/core-surface.py` |
-  | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`) | [`tools/clippy.sh`](docs/testing.md#clippy)로 세 타깃 모두 |
-  | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돈다) |
+  | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`, `crates/terminal`의 `cli/`) | [`tools/clippy.sh`](docs/testing.md#clippy)로 세 타깃 모두 |
+  | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돌고 없으면 건너뛴다고 찍는다) |
   | macOS·Windows의 창 | [probe 창](docs/testing.md#probe)에서 `png PATH`로 그림을 받아 본다 |
   | 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.md#이전-버전에서-핫-리스타트) |
   | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.md#스크린샷)로 스크린샷 |
   | 큰 출력이 지나는 경로(PTY 읽기, 해석, 화면 보내기) | [`tools/bench.sh`](docs/testing.md#처리량) |
   | macOS에서 AppKit이 먼저 받는 키 | [`tools/macos-keys.sh`](docs/testing.md#macos의-키) |
   | 설치 스크립트, 패키지 | [설치한 뒤 확인](docs/testing.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
+  | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.md#readme의-그림)로 다시 찍는다(macOS) |
 
 - subline에 의존하지 않는다. subline이 떠 있어야 도는 코드는 두지 않는다(창 테스트만 headless subline을 쓰고, 없으면 건너뛴다).
 - 경로(`/usr/...`)나 배포판 전용 명령을 하드코딩하지 않는다.
