@@ -113,6 +113,8 @@ pub enum Local {
     SettingsPreview,
     SettingsAllFonts,
     SettingsSessions,
+    SettingsThemeCopy,
+    SettingsThemeRename,
     HistoryCopy,
     HistoryCopyCommand,
     HistoryCopyBoth,
@@ -134,7 +136,13 @@ impl Local {
     pub fn place(self) -> Place {
         match self {
             Local::ListNew | Local::ListRename | Local::ListEnd | Local::ListEndOthers | Local::ListOpenWindow | Local::ListOpenBeside => Place::List,
-            Local::SettingsDefault | Local::SettingsOff | Local::SettingsPreview | Local::SettingsAllFonts | Local::SettingsSessions => Place::Settings,
+            Local::SettingsDefault
+            | Local::SettingsOff
+            | Local::SettingsPreview
+            | Local::SettingsAllFonts
+            | Local::SettingsSessions
+            | Local::SettingsThemeCopy
+            | Local::SettingsThemeRename => Place::Settings,
             Local::HistoryCopy | Local::HistoryCopyCommand | Local::HistoryCopyBoth | Local::HistoryInsert => Place::History,
             Local::FindOlder | Local::FindNewer => Place::Find,
         }
@@ -153,8 +161,18 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     (Local::ListEndOthers, "list-end-others", "While the sessions have the keys: ends every session but the window's, pressed twice", &["Ctrl+D"]),
     (Local::ListOpenWindow, "list-open-window", "While the sessions have the keys: shows the session chosen in a new window", &["Shift+Enter"]),
     (Local::ListOpenBeside, "list-open-beside", "While the sessions have the keys: shows the session chosen in a new pane of this window", &["Ctrl+Enter"]),
-    (Local::SettingsDefault, "settings-default", "In the settings: puts the default back", &["Delete"]),
-    (Local::SettingsOff, "settings-off", "In the settings: turns the key chosen off", &["Ctrl+X"]),
+    (
+        Local::SettingsDefault,
+        "settings-default",
+        "In the settings: puts the default back; in their color themes, removes the theme chosen, one of your own, pressed twice",
+        &["Delete"],
+    ),
+    (
+        Local::SettingsOff,
+        "settings-off",
+        "In the settings: turns the key chosen off; in their color themes, removes the theme chosen, one of your own, pressed twice",
+        &["Ctrl+X"],
+    ),
     (
         Local::SettingsPreview,
         "settings-preview",
@@ -168,6 +186,13 @@ pub const LOCALS: &[(Local, &str, &str, &[&str])] = &[
         &["Ctrl+A"],
     ),
     (Local::SettingsSessions, "settings-sessions", "In the settings: leaves them for the sessions", &["Ctrl+Tab", "Ctrl+PageUp", "Ctrl+PageDown"]),
+    (
+        Local::SettingsThemeCopy,
+        "settings-theme-copy",
+        "In the settings' color themes: makes a theme of your own from the one chosen, under a name typed",
+        &["Ctrl+D"],
+    ),
+    (Local::SettingsThemeRename, "settings-theme-rename", "In the settings' color themes: renames the theme chosen, one of your own", &["Ctrl+R"]),
     (Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", HISTORY_COPY),
     (Local::HistoryCopyCommand, "history-copy-command", "In the command history: copies the command chosen, as it was typed", &["Ctrl+Y"]),
     (Local::HistoryCopyBoth, "history-copy-both", "In the command history: copies the command chosen after a $ and its output under it", &["Ctrl+B"]),

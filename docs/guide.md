@@ -308,11 +308,13 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | 목록 | `list-end-others` | Ctrl+D | 이 창의 pane들이 보이는 세션 말고 모두 끝내기 (두 번) |
 | 목록 | `list-open-window` | Shift+Enter | 고른 세션을 새 창에 |
 | 목록 | `list-open-beside` | Ctrl+Enter | 고른 세션을 새 pane에 |
-| 설정 | `settings-default` | Delete | 기본값으로 |
-| 설정 | `settings-off` | Ctrl+X | 고른 키 끄기 |
+| 설정 | `settings-default` | Delete | 기본값으로. 색 테마 목록에서는 고른 내 테마 지우기 (두 번) |
+| 설정 | `settings-off` | Ctrl+X | 고른 키 끄기. 색 테마 목록에서는 고른 내 테마 지우기 (두 번) |
 | 설정 | `settings-preview` | Ctrl+P | 색 테마 목록의 미리보기 켜고 끄기 |
 | 설정 | `settings-all-fonts` | Ctrl+A | 글꼴 목록에서 모든 글꼴, 고정폭만 |
 | 설정 | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | 설정에서 세션 목록으로 |
+| 설정 | `settings-theme-copy` | Ctrl+D | 색 테마 목록에서 고른 테마를 내 테마로 복사 (이름을 친다) |
+| 설정 | `settings-theme-rename` | Ctrl+R | 색 테마 목록에서 고른 내 테마의 이름 바꾸기 |
 | 명령 기록 | `history-copy` | Ctrl+C (macOS Cmd+C도) | 고른 명령의 출력 복사 |
 | 명령 기록 | `history-copy-command` | Ctrl+Y | 고른 명령의 글만 복사 |
 | 명령 기록 | `history-copy-both` | Ctrl+B | `$ 명령`과 그 아래 출력을 함께 복사 |
@@ -535,6 +537,9 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
   macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
 - 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, monokai, material. 설정 파일 옆 `colors/NAME.toml`로 더한다.
 - 색 고치기: 설정 탭에서 색(`colors.foreground`…`colors.palette.15`)을 고치면 `[colors]`에 쓰지 않고 내 테마에 쓴다. 실어 둔 테마를 쓰고 있었으면 그 테마를 통째로 옮긴 `colors/NAME-custom.toml`을 만들어 `colors.theme`을 그것으로 바꾸고, 이미 내 테마면 그 파일을 고친다. Delete는 그 색을 바탕이 된 테마(파일의 `base`)의 색으로 되돌린다. 다른 테마로 바꾸면 고친 색이 따라오지 않는다. 손으로 `[colors]`에 적은 색(`background = "#000000"`, `palette = […]`)은 지금처럼 테마 위에 덮이고, 설정 탭에서 색을 고칠 때 내 테마로 옮겨진다. 내 테마 파일을 손으로 고쳐도 열린 창이 곧 따른다.
+- 색을 치는 동안 색으로 읽히는 대로 창에 바로 보인다(Esc면 원래 색, 쓰지 않는다). 치는 중에 ↑↓는 밝기, ←→는 색상, PageUp·PageDown은 채도를 바꾼다. 16색은 여덟 색씩 두 줄이고, 고른 줄에서 ←→(또는 누르기)로 색을 고른다.
+- 색 테마 목록(colors.theme에서 Enter)에서 Ctrl+D는 고른 테마를 친 이름의 내 테마로 복사하고, Ctrl+R은 내 테마의 이름을 바꾸고, Ctrl+X·Delete(두 번)는 내 테마를 지운다. 쓰고 있는 테마의 이름을 바꾸면 설정 파일도 따르고, 지우면 바탕이 된 테마로 돌아간다. 실어 둔 테마는 복사만 된다.
+- 설정 탭이 넓으면(104칸~) 왼쪽에 분류(시작·프로그램·글자·색·창·프롬프트·언어·키)가 늘어서고 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 분류로 가고, 찾기는 전체에서 찾는다. 줄마다 설정의 이름이 화면의 언어로 나오고 파일의 키가 흐리게 뒤따른다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.
 - 설정 탭의 목록과 테마·글꼴 목록은 휠(트랙패드 두 손가락, 손가락 끌기)로 넘기고, 오른쪽 변의 스크롤바가 어디쯤인지 보인다. 고른 줄은 그대로 있고, 키를 누르면 고른 줄이 다시 보인다.
 
 ### 파일과 환경 변수

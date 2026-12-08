@@ -203,6 +203,10 @@ pub enum Hit {
     Preview,
     /// Every family in the fonts' list, or those of one width alone.
     AllFonts,
+    /// The colour theme chosen in the list: a copy of one's own made, renamed, removed.
+    ThemeCopy,
+    ThemeRename,
+    ThemeRemove,
     /// The line that brings the integration into a shell opened without it, copied.
     CopyIntegration,
 }
@@ -290,6 +294,16 @@ struct Gallery {
     /// The fonts' list has every family, not those of one width alone.
     all: bool,
     turned: Turned,
+    /// A name being typed for the colour theme chosen: its copy's, or (not `copy`) its own.
+    naming: Option<Naming>,
+    /// The colour theme whose removal was asked once.
+    removing: Option<String>,
+}
+
+struct Naming {
+    of: String,
+    typed: String,
+    copy: bool,
 }
 
 impl Gallery {
@@ -574,11 +588,9 @@ impl Settings {
         if !(carried && theme.base.as_ref().is_some_and(|base| scheme.same_colors(base))) {
             let name = if carried { schemes::free_name(&theme.name) } else { theme.name.clone() };
             if carried {
-                scheme.about = format!("Your own, made from {}", theme.name);
-                scheme.base = Some(theme.name.clone());
                 put(&mut doc, "colors.theme", Some(Value::from(name.as_str())));
             }
-            if let Err(err) = schemes::write(&name, &scheme) {
+            if let Err(err) = schemes::write(&name, &scheme.made_from(&theme.name)) {
                 self.line_error = Some(err.to_string());
                 return None;
             }
@@ -593,7 +605,7 @@ impl Settings {
     }
 
     /// The first entry of `group` chosen, out of a search.
-    fn to_group(&mut self, group: &str) {
+    fn go_to_group(&mut self, group: &str) {
         self.query.clear();
         self.selected = self.found().iter().position(|&i| self.entries[i].group == group).unwrap_or(0);
         (self.editing, self.recording, self.line_error) = (None, false, None);
@@ -603,7 +615,7 @@ impl Settings {
     /// Tab: the group after the chosen entry's (`by` less than 0: before), round.
     fn group_step(&mut self, by: i32) {
         let now = self.chosen().map_or(0, |e| GROUPS.iter().position(|g| *g == e.group).unwrap_or(0));
-        self.to_group(GROUPS[(now as i32 + by).rem_euclid(GROUPS.len() as i32) as usize]);
+        self.go_to_group(GROUPS[(now as i32 + by).rem_euclid(GROUPS.len() as i32) as usize]);
     }
 
     /// ←→: a number by a step, a choice to the next, a switch flipped.
@@ -656,7 +668,8 @@ impl Settings {
                 let font = matches!(e.kind, Kind::Font);
                 let all = font && !names(e.kind).contains(&now) && font_names(true).contains(&now);
                 let selected = if all { font_names(true) } else { names(e.kind) }.iter().position(|n| *n == now).unwrap_or(0);
-                self.gallery = Some(Gallery { what: e.kind, query: String::new(), selected, preview: font, all, turned: Turned::default() });
+                self.gallery =
+                    Some(Gallery { what: e.kind, query: String::new(), selected, preview: font, all, turned: Turned::default(), naming: None, removing: None });
                 None
             }
             Kind::Bool | Kind::Choice(_) => self.nudge(1),
@@ -705,6 +718,83 @@ impl Settings {
             self.gallery = None;
         }
         done
+    }
+
+    /// A name asked for the colour theme chosen: its copy's (one no theme has yet offered), or
+    /// its own, which a carried theme does not change.
+    fn name_theme(&mut self, copy: bool) -> Option<Done> {
+        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme))?;
+        let of = g.chosen()?;
+        g.removing = None;
+        if !copy && schemes::carried(&of) {
+            self.line_error = Some(t().carried_theme.into());
+            return None;
+        }
+        let typed = if copy { schemes::free_name(&of) } else { of.clone() };
+        g.naming = Some(Naming { of, typed, copy });
+        self.line_error = None;
+        None
+    }
+
+    /// The name typed taken: the copy made and chosen in the list, or the theme renamed (in
+    /// the settings file too, when it is the one in use).
+    fn named(&mut self) -> Option<Done> {
+        let g = self.gallery.as_mut()?;
+        let Naming { of, typed, copy } = g.naming.as_ref()?;
+        let (of, to, copy) = (of.clone(), typed.trim().to_owned(), *copy);
+        let done = match copy {
+            true => schemes::name_free(&to).and_then(|_| schemes::load(&of)).and_then(|s| schemes::write(&to, &s.made_from(&of)).map_err(|e| e.to_string())),
+            false if to == of => Ok(()),
+            false => schemes::rename(&of, &to),
+        };
+        if let Err(why) = done {
+            self.line_error = Some(why);
+            return None;
+        }
+        g.naming = None;
+        g.query.clear();
+        g.selected = g.found().iter().position(|n| *n == to).unwrap_or(0);
+        g.turned.follows = true;
+        self.line_error = None;
+        self.theme_gone(&of, copy, Some(&to)).or_else(|| self.previewed())
+    }
+
+    /// The colour theme chosen removed, asked twice; a carried one stays. The one in use gives
+    /// way to the theme it was made from.
+    fn remove_theme(&mut self) -> Option<Done> {
+        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme))?;
+        let name = g.chosen()?;
+        if schemes::carried(&name) {
+            self.line_error = Some(t().carried_theme.into());
+            return None;
+        }
+        if g.removing.as_deref() != Some(name.as_str()) {
+            g.removing = Some(name);
+            self.line_error = Some(t().sure.into());
+            return None;
+        }
+        g.removing = None;
+        let base = schemes::load(&name).ok().and_then(|s| s.base).filter(|b| schemes::carried(b));
+        if let Err(why) = schemes::remove(&name) {
+            self.line_error = Some(why);
+            return None;
+        }
+        self.line_error = None;
+        self.theme_gone(&name, false, base.as_deref()).or_else(|| self.previewed())
+    }
+
+    /// The settings file after the theme `name` got another name or went (`kept`: it is still
+    /// there, copied): when it was the one in use, the file names `now` (none: the default).
+    fn theme_gone(&mut self, name: &str, kept: bool, now: Option<&str>) -> Option<Done> {
+        let used = self.doc.get("colors").and_then(|c| c.get("theme")).and_then(Item::as_str) == Some(name);
+        if kept || !used {
+            self.theme = Theme::of(&self.doc);
+            return None;
+        }
+        let mut doc = self.doc.clone();
+        put(&mut doc, "colors.theme", now.map(Value::from));
+        self.store(doc, "colors.theme")?;
+        Some(Done::Written)
     }
 
     /// P with nothing searched in the colour themes: the preview on or off.
@@ -797,9 +887,33 @@ impl Settings {
     fn gallery_key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
         let g = self.gallery.as_mut()?;
         g.turned.follows = true;
+        if let Some(naming) = &mut g.naming {
+            match event.keysym {
+                Keysym::Return | Keysym::KP_Enter => return self.named(),
+                Keysym::Escape => g.naming = None,
+                Keysym::BackSpace => {
+                    naming.typed.pop();
+                }
+                _ => {
+                    if let Some(t) = keys::line_text(event, m) {
+                        naming.typed.push_str(t);
+                    }
+                }
+            }
+            self.line_error = None;
+            return None;
+        }
         let last = g.found().len().saturating_sub(1);
         let text = keys::search_text(event, m).unwrap_or("");
         let local = self.keymap.local(Place::Settings, event.keysym, m);
+        if matches!(g.what, Kind::Scheme) {
+            match local {
+                Some(Local::SettingsThemeCopy) => return self.name_theme(true),
+                Some(Local::SettingsThemeRename) => return self.name_theme(false),
+                Some(Local::SettingsOff | Local::SettingsDefault) => return self.remove_theme(),
+                _ => g.removing = None,
+            }
+        }
         if (local == Some(Local::SettingsPreview) && matches!(g.what, Kind::Scheme)) || Self::toggles_preview(g, text) {
             return self.toggle_preview();
         }
@@ -847,6 +961,9 @@ impl Settings {
                 Hit::Back => return self.close_gallery(),
                 Hit::Preview => return self.toggle_preview(),
                 Hit::AllFonts => return self.toggle_all(),
+                Hit::ThemeCopy => return self.name_theme(true),
+                Hit::ThemeRename => return self.name_theme(false),
+                Hit::ThemeRemove => return self.remove_theme(),
                 _ => return None,
             }
             return self.previewed();
@@ -864,7 +981,7 @@ impl Settings {
                 None
             }
             Hit::Group(g) => {
-                self.to_group(GROUPS[g]);
+                self.go_to_group(GROUPS[g]);
                 None
             }
             Hit::Less => self.nudge(-1),
@@ -874,7 +991,7 @@ impl Settings {
             Hit::Off => self.off(),
             Hit::File => Some(Done::OpenFile),
             Hit::Back => Some(Done::Close),
-            Hit::Theme(_) | Hit::Preview | Hit::AllFonts => None,
+            Hit::Theme(_) | Hit::Preview | Hit::AllFonts | Hit::ThemeCopy | Hit::ThemeRename | Hit::ThemeRemove => None,
             Hit::CopyIntegration => Some(Done::Copy(INTEGRATION.into())),
         }
     }
@@ -997,6 +1114,11 @@ impl Settings {
         self.turned.follows = true;
         if let Some(g) = &mut self.gallery {
             g.turned.follows = true;
+            if let Some(naming) = &mut g.naming {
+                naming.typed.push_str(text);
+                self.line_error = None;
+                return None;
+            }
             if Self::toggles_preview(g, text) {
                 return self.toggle_preview();
             }
@@ -1017,6 +1139,9 @@ impl Settings {
 
     /// The search line's text and where its cursor is.
     pub fn line(&self) -> (String, usize) {
+        if let Some(naming) = self.gallery.as_ref().and_then(|g| g.naming.as_ref()) {
+            return (format!("{}{}", t().new_name, naming.typed), 2 + width(t().new_name) + width(&naming.typed));
+        }
         if let Some(g) = &self.gallery {
             let label = match g.what {
                 Kind::Scheme => t().scheme_search,
@@ -1119,7 +1244,8 @@ impl Settings {
     fn draw_line<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>) {
         let cols = c.cols;
         let (line, _) = self.line();
-        let colour = if self.editing.is_some() || self.recording { YELLOW } else { ACCENT };
+        let naming = self.gallery.as_ref().is_some_and(|g| g.naming.is_some());
+        let colour = if self.editing.is_some() || self.recording || naming { YELLOW } else { ACCENT };
         let label_end = line.find('›').map_or(0, |i| i + '›'.len_utf8());
         let col = c.put(1, 2..cols - 1, &line[..label_end], colour, Color::Background, flags::BOLD);
         c.put(1, col..cols - 1, &line[label_end..], Color::Foreground, Color::Background, 0);
@@ -1228,7 +1354,8 @@ impl Settings {
             let value = if e.unit.is_empty() { value } else { format!("{value} {}", e.unit) };
             let value = fit(&value, ((end - x) / 2).saturating_sub(2));
             let vcol = end.saturating_sub(width(&value) + 2);
-            name(c, vcol);
+            // A colour's swatch stands before its value.
+            name(c, if matches!(e.kind, Kind::Color) { vcol.saturating_sub(3) } else { vcol });
             if let (Kind::Color, Some(rgb)) = (e.kind, typed.or_else(|| hex(&value))) {
                 c.put(r, vcol.saturating_sub(3)..end, "██", rgb, bg, 0);
             }
@@ -1522,8 +1649,21 @@ impl Settings {
             c.put(top, 3..right, if matches!(g.what, Kind::Font) { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
         }
         let mut keys = vec![("Enter", t().this_one, Some(H::from(Hit::Edit))), ("Esc", t().stop, Some(H::from(Hit::Back))), ("↑↓", t().choose, None)];
-        if matches!(g.what, Kind::Scheme) {
+        let (copy, rename, remove) = (self.short(Local::SettingsThemeCopy), self.short(Local::SettingsThemeRename), self.short(Local::SettingsOff));
+        if g.naming.is_some() {
+            keys = vec![("Enter", t().this_one, None), ("Esc", t().stop, None)];
+        } else if matches!(g.what, Kind::Scheme) {
             keys.insert(1, ("P", t().preview, Some(H::from(Hit::Preview))));
+            // A carried theme is copied; one's own is renamed and removed too.
+            let own = g.chosen().is_some_and(|n| !schemes::carried(&n));
+            let all = [
+                (copy.as_str(), t().copy, Hit::ThemeCopy),
+                (rename.as_str(), t().rename_session, Hit::ThemeRename),
+                (remove.as_str(), t().remove, Hit::ThemeRemove),
+            ];
+            for (n, (key, words, what)) in all.into_iter().enumerate().filter(|(n, (key, ..))| !key.is_empty() && (*n == 0 || own)) {
+                keys.insert(2 + n.min(keys.len() - 2), (key, words, Some(H::from(what))));
+            }
         }
         if matches!(g.what, Kind::Font) {
             keys.insert(1, ("A", if g.all { t().fonts_mono } else { t().fonts_all }, Some(H::from(Hit::AllFonts))));
@@ -1807,6 +1947,65 @@ mod tests {
         assert_eq!(key(&mut s, Keysym::Up, None, Modifiers::default()), None);
         assert_eq!(s.editing.as_deref(), Some("14"));
         fresh("one-dark");
+    }
+
+    #[test]
+    fn a_theme_is_copied_under_a_name_renamed_and_removed_from_the_themes_list() {
+        fresh("material");
+        for name in ["mine", "ours"] {
+            let _ = schemes::remove(name);
+        }
+        let (mut s, path) = page("[colors]\ntheme = \"material\"\n");
+        let ctrl = Modifiers { ctrl: true, ..Default::default() };
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        typing(&mut s, "material");
+        // A carried theme is copied, not renamed or removed.
+        assert_eq!(key(&mut s, Keysym::r, Some("\u{12}"), ctrl), None);
+        assert_eq!(s.line_error.as_deref(), Some(t().carried_theme));
+        assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl), None);
+        assert!(schemes::carried("material") && s.line_error.as_deref() == Some(t().carried_theme));
+        key(&mut s, Keysym::d, Some("\u{4}"), ctrl);
+        assert_eq!(s.line().0, format!("{}material-custom", t().new_name), "a name no theme has, offered");
+        for _ in 0.."material-custom".len() {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(&mut s, "nord");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
+        assert!(s.line_error.is_some() && s.line().0.ends_with("nord"), "a name taken is refused and stays");
+        for _ in 0..4 {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(&mut s, "mine");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let mine = schemes::load("mine").unwrap();
+        assert!(mine.base.as_deref() == Some("material") && mine.same_colors(&schemes::load("material").unwrap()));
+        assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("mine"), "chosen in the list");
+        assert!(std::fs::read_to_string(&path).is_err(), "the one in use stays");
+        // Taken up, then renamed: the settings file follows.
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        key(&mut s, Keysym::r, Some("\u{12}"), ctrl);
+        assert_eq!(s.line().0, format!("{}mine", t().new_name));
+        for _ in 0..4 {
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
+        }
+        typing(&mut s, "ours");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"ours\"") && schemes::load("mine").is_err());
+        let mut c = Canvas::<Hit>::new(100, 30);
+        s.draw(&mut c, 3);
+        let bottom: String = c.cells[29 * 100..].iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect();
+        assert!(bottom.contains("^D") && bottom.contains("^R") && bottom.contains("^X"), "{bottom}");
+        // Removed, asked twice: the file names the theme it was made from.
+        assert_eq!(s.act(Hit::ThemeRemove), None);
+        assert_eq!(s.line_error.as_deref(), Some(t().sure));
+        key(&mut s, Keysym::Up, None, Modifiers::default());
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl), None, "asked again after another key");
+        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"material\"") && schemes::load("ours").is_err());
+        assert!(s.theme.as_ref().is_ok_and(|t| t.name == "material"));
     }
 
     #[test]

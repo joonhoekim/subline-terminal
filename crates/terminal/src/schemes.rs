@@ -92,6 +92,28 @@ pub fn free_name(base: &str) -> String {
     std::iter::once(first.clone()).chain((2..).map(|n| format!("{first}-{n}"))).find(|n| !taken.contains(n)).expect("names without end")
 }
 
+/// Whether a theme of one's own can be called `name`: a file's name, and no theme's yet.
+pub fn name_free(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) || name.ends_with(".toml") {
+        return Err(format!("{name:?} is not a name for a theme"));
+    }
+    if names().iter().any(|n| n == name) {
+        return Err(format!("there is a theme {name:?} already"));
+    }
+    Ok(())
+}
+
+/// The theme `from` of one's own called `to` from now on.
+pub fn rename(from: &str, to: &str) -> Result<(), String> {
+    name_free(to)?;
+    std::fs::rename(dir().join(format!("{from}.toml")), dir().join(format!("{to}.toml"))).map_err(|e| e.to_string())
+}
+
+/// The theme `name` of one's own, gone.
+pub fn remove(name: &str) -> Result<(), String> {
+    std::fs::remove_file(dir().join(format!("{name}.toml"))).map_err(|e| e.to_string())
+}
+
 /// `scheme` kept as the theme `name` of one's own.
 pub fn write(name: &str, scheme: &Scheme) -> std::io::Result<()> {
     let path = dir().join(format!("{name}.toml"));
@@ -152,6 +174,16 @@ impl Scheme {
             _ => key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.palette.get_mut(i)),
         };
         place.map(|p| *p = value).is_some()
+    }
+
+    /// As a theme of one's own made from the theme `name`: from a carried one, that is what
+    /// its colours go back to; from one's own, what that one was made from.
+    pub fn made_from(mut self, name: &str) -> Self {
+        if carried(name) {
+            self.about = format!("Your own, made from {name}");
+            self.base = Some(name.to_owned());
+        }
+        self
     }
 
     /// Whether every colour is the one `other` has.
