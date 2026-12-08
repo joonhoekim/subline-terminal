@@ -1,12 +1,14 @@
 # 프롬프트 테마
 
-`subline-terminal prompt`가 bash의 PS1을 그리는 테마의 형식. 테마 하나가 TOML 파일 하나다: 터미널이 가진 것은 `crates/terminal/themes/NAME.toml`(`prompt.rs`의 `THEMES`에 넣는다), 자기 것은 설정 파일 옆 `themes/NAME.toml`. 설정 `prompt.theme = "NAME"`(설정 탭에서 ←→).
+[← 설계](design.md) · [셸 연동](design/shell-integration.md)
+
+`subline-terminal prompt`가 bash의 PS1을 그리는 테마의 형식. 테마 하나가 TOML 파일 하나다: 터미널이 가진 것은 `crates/terminal/themes/NAME.toml`(`prompt.rs`의 `THEMES`에 넣는다), 자기 것은 설정 파일 옆 `themes/NAME.toml`. 설정 `prompt.theme = "NAME"`(설정 페이지에서 ←→).
 
 ## 형식
 
 | 키 | 뜻 | 값 |
 | --- | --- | --- |
-| `about` | 한 줄 설명(설정 탭과 데모에 보인다) | 글 |
+| `about` | 한 줄 설명(설정 페이지와 데모에 보인다) | 글 |
 | `style` | 조각을 잇는 모양 | `ribbon`(색 띠, 화살표로 이어짐), `pill`(양끝이 둥근 띠, 떨어져), `text`(색 글자, 구분자로) |
 | `separator` | 조각 사이 | ribbon: 이음 글자(기본 ``), pill: 사이(기본 공백), text: 사이(기본 ` · `) |
 | `begin`, `end` | ribbon의 맨 앞·맨 뒤 모양 | 글자(기본: 앞은 없음, 뒤는 이음 글자) |
@@ -30,16 +32,4 @@
 THEMES=폴더 SIZE=1200x900 tools/shot.sh out.png "$(printf 'clear; subline-terminal prompt --demo\r')"
 ```
 
-(`tools/shot.sh`는 격리한 headless subline에 창을 띄운다. 그 안의 `subline-terminal`은 PATH의 것이므로 `target/debug/subline-terminal`을 쓰려면 경로를 적는다.)
-
-## 바꿔 볼 축
-
-| 축 | 갈래 |
-| --- | --- |
-| 모양 | 띠(화살표, 비스듬히, 둥글게), 알약, 글자만, 괄호 |
-| 줄 | 한 줄, 두 줄(위에 정보, 아래 입력), 앞에 빈 줄 |
-| 틀 | 없음, 상자 모서리(╭─ ╰─), 세로 막대(▌), 들여쓰기 |
-| 정보의 양 | 폴더만 → 폴더·가지 → 시간·세션·호스트까지 |
-| 폴더 | 전체, 앞글자로 줄임, 마지막만 |
-| 색 | 팔레트를 따름(0–15), 고정 색(#hex), 한 가지 색의 명암, 색 없음 |
-| 표시 글자 | ❯ › $ λ → ▶ 와 실패했을 때의 색 |
+`tools/shot.sh`의 쓰는 법은 [테스트](testing.md#스크린샷)에 있다.
