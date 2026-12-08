@@ -106,7 +106,7 @@ impl Builder<'_> {
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
                 let (x, y) = (grid.origin.0 + col * cw, grid.origin.1 + (row - screen.above as f32) * ch + grid.shift);
                 // Long lines shown whole run far past the pane.
-                if c.magnify.view.0 == 1.0 && (x + 2.0 * cw < c.clip.0 || x > c.clip.0 + c.clip.2) {
+                if c.magnify.view.0 == 1.0 && (x + 2.0 * cw < c.clip.x || x > c.clip.right()) {
                     continue;
                 }
                 let bold = cell.flags & flags::BOLD != 0;
@@ -320,7 +320,7 @@ impl Builder<'_> {
             })
             .collect();
         self.pictures.clear();
-        let (x, y, w, h) = c.clip;
+        let (x, y, w, h) = c.clip.tuple();
         let (left, top) = (x.floor(), y.floor());
         PaneFrame {
             id: c.id,

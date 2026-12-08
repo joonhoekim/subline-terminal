@@ -11,8 +11,8 @@ use subline_terminal_proto::{Cell, CursorShape, Screen, flags};
 use crate::{
     font::{self, Face, Fonts},
     palette::{Palette, Rgb},
-    panes::Rect,
     picture::{self, Pictures},
+    rect::Rect,
 };
 
 mod atlas;
@@ -76,7 +76,7 @@ pub(crate) struct PaneContent<'a> {
     pub(crate) screen: Option<&'a Screen>,
     pub(crate) grid: CellGrid,
     /// What it is drawn inside, buffer pixels: left, top, width and height.
-    pub(crate) clip: (f32, f32, f32, f32),
+    pub(crate) clip: Rect,
     pub(crate) magnify: Magnify,
     pub(crate) focused: bool,
     pub(crate) cursor_on: bool,
@@ -158,7 +158,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
             id: 0,
             screen: Some(side),
             grid,
-            clip: (0.0, 0.0, content.size.0 as f32, content.size.1 as f32),
+            clip: Rect::new(0.0, 0.0, content.size.0 as f32, content.size.1 as f32),
             magnify: Magnify::NONE,
             focused: true,
             cursor_on: true,

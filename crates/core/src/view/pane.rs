@@ -7,7 +7,7 @@ use std::{collections::VecDeque, time::Instant};
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, Size};
 
 use super::{Shared, conn::Conn, select, split::Placement};
-use crate::{find, links, panes::Rect, picture, scroll, selection};
+use crate::{find, links, picture, rect::Rect, scroll, selection};
 
 /// A pane's number in its window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

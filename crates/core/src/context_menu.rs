@@ -1,7 +1,7 @@
 //! The small menu a held finger (or the right button) brings up: rows of buttons over where it
 //! was pressed, with what can be done there (on the terminal, or on a session in the sidebar).
 
-use crate::panes::Rect;
+use crate::rect::Rect;
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, PartialEq)]

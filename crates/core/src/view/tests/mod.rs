@@ -247,7 +247,7 @@ fn moves(requests: &[Request]) -> Vec<(u64, Option<u64>)> {
 }
 
 /// The middle of a rectangle of buffer pixels, as a surface point.
-fn middle(rig: &Rig, r: panes::Rect) -> (f64, f64) {
+fn middle(rig: &Rig, r: Rect) -> (f64, f64) {
     let s = rig.view.shared.scale;
     ((r.x + r.w / 2.0) as f64 / s, (r.y + r.h / 2.0) as f64 / s)
 }

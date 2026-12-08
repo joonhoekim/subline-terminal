@@ -200,7 +200,7 @@ impl View {
     }
 
     /// Whether a surface point falls in a rectangle of buffer pixels.
-    pub(super) fn inside(&self, (x, y): (f64, f64), r: panes::Rect) -> bool {
+    pub(super) fn inside(&self, (x, y): (f64, f64), r: Rect) -> bool {
         let s = self.shared.scale;
         let (x, y) = ((x * s) as f32, (y * s) as f32);
         x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()

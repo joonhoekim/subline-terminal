@@ -218,7 +218,7 @@ impl View {
         let preedit = if side_keys || caret.is_some() { "" } else { self.preedit.as_str() };
         let window = self.window_cell_grid();
         let (w, h) = (size.0 as f32, size.1 as f32);
-        let whole = (window.pad, window.pad + window.top, (w - 2.0 * window.pad).max(0.0), (h - 2.0 * window.pad - window.top).max(0.0));
+        let whole = Rect::new(window.pad, window.pad + window.top, (w - 2.0 * window.pad).max(0.0), (h - 2.0 * window.pad - window.top).max(0.0));
         let grids: Vec<CellGrid> = dressed.iter().map(|d| self.pane_cell_grid_in(&a, d.id)).collect();
         let panes = dressed
             .iter()
@@ -227,7 +227,7 @@ impl View {
                 let pane = &self.panes[&d.id];
                 let tile = a.tile(d.id);
                 let here = d.id == self.focus;
-                let (grid, clip) = if here && picked.is_some() { (window, whole) } else { (grid, tile.text.tuple()) };
+                let (grid, clip) = if here && picked.is_some() { (window, whole) } else { (grid, tile.text) };
                 let (z, body) = (pane.magnified, tile.body);
                 let sharp = pane.sharp && z != 1.0 && !(here && self.pinch.is_some());
                 scene::PaneContent {

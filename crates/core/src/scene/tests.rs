@@ -22,7 +22,7 @@ impl Texture for Counted {
 
 /// Pane 0 showing `screen` from `grid`, clipped to its margin in a window 400 × 200.
 fn shown<'a>(screen: Option<&'a Screen>, grid: CellGrid, pictures: &'a Pictures) -> PaneContent<'a> {
-    let clip = (grid.pad, grid.pad + grid.top, 400.0 - 2.0 * grid.pad, 200.0 - 2.0 * grid.pad - grid.top);
+    let clip = Rect::new(grid.pad, grid.pad + grid.top, 400.0 - 2.0 * grid.pad, 200.0 - 2.0 * grid.pad - grid.top);
     PaneContent {
         id: 0,
         screen,
@@ -231,8 +231,8 @@ fn each_pane_is_clipped_to_its_rectangle_and_zoomed_by_its_own_view() {
     let magnify = Magnify { view: (2.0, -204.0, -4.0), sharp: false };
     let panes = |sharp| {
         vec![
-            PaneContent { clip: (4.0, 4.0, 191.5, 192.0), ..self::shown(Some(&shown), left, &none) },
-            PaneContent { id: 7, clip: (204.0, 4.0, 192.0, 192.0), magnify: Magnify { sharp, ..magnify }, ..self::shown(Some(&shown), right, &none) },
+            PaneContent { clip: Rect::new(4.0, 4.0, 191.5, 192.0), ..self::shown(Some(&shown), left, &none) },
+            PaneContent { id: 7, clip: Rect::new(204.0, 4.0, 192.0, 192.0), magnify: Magnify { sharp, ..magnify }, ..self::shown(Some(&shown), right, &none) },
         ]
     };
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &window(panes(false), &[]));

@@ -3,16 +3,16 @@
 use serde::Serialize;
 
 use super::View;
-use crate::panes;
+use crate::{panes, rect::Rect};
 
-/// Left, top, width and height.
-pub(crate) type Rect = (f32, f32, f32, f32);
+/// A rectangle as the JSON has it: left, top, width and height.
+pub(crate) type Xywh = (f32, f32, f32, f32);
 
 /// A pane: its session, where it is in logical pixels, its grid, and how far it looks back.
 #[derive(Serialize)]
 pub(crate) struct Pane {
     pub(crate) name: String,
-    pub(crate) rect: Rect,
+    pub(crate) rect: Xywh,
     pub(crate) cols: u16,
     pub(crate) rows: u16,
     pub(crate) offset: usize,
@@ -26,7 +26,7 @@ pub(crate) struct Pane {
 pub(crate) struct Layout {
     pub(crate) mode: &'static str,
     pub(crate) tree: Tree,
-    pub(crate) borders: Vec<(Vec<usize>, usize, Rect)>,
+    pub(crate) borders: Vec<(Vec<usize>, usize, Xywh)>,
 }
 
 #[derive(Serialize)]
@@ -78,14 +78,14 @@ pub(crate) struct State {
     pub(crate) pan: (f32, f32),
     pub(crate) sharp: bool,
     /// "New output" shown, x, y, width, height in logical pixels.
-    pub(crate) badge: Option<Rect>,
+    pub(crate) badge: Option<Xywh>,
     /// The title bar's close button, when the window draws a bar.
-    pub(crate) close: Option<Rect>,
+    pub(crate) close: Option<Xywh>,
     /// The topbar's words, and its buttons and where each is, logical pixels.
-    pub(crate) topbar: Option<(String, Vec<(String, Rect)>)>,
+    pub(crate) topbar: Option<(String, Vec<(String, Xywh)>)>,
     pub(crate) selection: Option<String>,
     /// The menu's items and where each is, logical pixels.
-    pub(crate) menu: Option<Vec<(String, Rect)>>,
+    pub(crate) menu: Option<Vec<(String, Xywh)>>,
     /// The scrollbar while it shows: the thumb's top and height, logical pixels, and its ticks.
     pub(crate) scrollbar: Option<(f32, f32, usize)>,
     /// The bar along the bottom while it shows: the thumb's left and width, and the track's top,
@@ -95,12 +95,12 @@ pub(crate) struct State {
     pub(crate) find: Option<(String, usize, usize)>,
     /// The command palette: what is typed, the words of the rows shown (the chosen one's place in
     /// what is found) and where the first is, logical pixels.
-    pub(crate) palette: Option<(String, Vec<String>, usize, Rect)>,
+    pub(crate) palette: Option<(String, Vec<String>, usize, Xywh)>,
     /// The command history shown: each row's words (the newest last), the chosen one's place
     /// in the history (0 the newest), and where each row is, logical pixels.
-    pub(crate) commands: Option<(Vec<String>, usize, Vec<Rect>)>,
+    pub(crate) commands: Option<(Vec<String>, usize, Vec<Xywh>)>,
     /// The line along the pane's bottom: its words, and where it is in logical pixels.
-    pub(crate) context: Option<(String, Rect)>,
+    pub(crate) context: Option<(String, Xywh)>,
     pub(crate) copied: Option<String>,
     /// What this window made the primary selection.
     pub(crate) primary: Option<String>,
@@ -203,7 +203,7 @@ impl View {
             along_bar: pane.along_bar(&self.shared, &place).map(|bar| {
                 let (left, width) = bar.thumb(pane.hscroll.px);
                 let s = scale as f32;
-                (left / s, width / s, bar.track.1 / s)
+                (left / s, width / s, bar.track.y / s)
             }),
             find: pane.find.as_ref().map(|f| (f.query.clone(), f.matches.len(), f.current)),
             palette: self.commands.as_ref().map(|c| {
@@ -257,7 +257,7 @@ fn tree<T: PartialEq>(node: &panes::Node<T>, order: &[T]) -> Tree {
     }
 }
 
-fn logical(r: panes::Rect, scale: f64) -> Rect {
+fn logical(r: Rect, scale: f64) -> Xywh {
     let s = scale as f32;
     (r.x / s, r.y / s, r.w / s, r.h / s)
 }

@@ -153,7 +153,7 @@ fn the_pointer_over_a_border_or_the_lists_edge_shows_which_way_it_drags() {
     let upright = borders.iter().find(|b| b.line.w <= b.line.h).expect("the master's border").line;
     let level = borders.iter().find(|b| b.line.w > b.line.h).expect("a border in the stack").line;
     // Not at their middles, where the upright one meets a header of the stack.
-    let on = |line: panes::Rect| ((line.x + line.w * 0.3) as f64 / s, (line.y + line.h * 0.3) as f64 / s);
+    let on = |line: Rect| ((line.x + line.w * 0.3) as f64 / s, (line.y + line.h * 0.3) as f64 / s);
     let inside = {
         let tile = rig.view.arranged().tiles.iter().find(|(id, _)| *id == first).map(|(_, t)| t.text).expect("the first pane");
         ((tile.x + tile.w / 2.0) as f64 / s, (tile.y + tile.h / 2.0) as f64 / s)

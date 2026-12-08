@@ -377,7 +377,7 @@ impl View {
     /// The pointer looks like what a press there would drag: a border between panes or the
     /// list's edge, under it or held.
     fn shape_pointer(&mut self, position: (f64, f64), kind: Pointer) {
-        let along = |line: panes::Rect| if line.w <= line.h { PointerShape::Columns } else { PointerShape::Rows };
+        let along = |line: Rect| if line.w <= line.h { PointerShape::Columns } else { PointerShape::Rows };
         let shape = match &self.grab {
             Some(Grab::Edge) => PointerShape::Columns,
             Some(Grab::Border { node, after, .. }) => {

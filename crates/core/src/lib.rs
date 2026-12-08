@@ -39,6 +39,7 @@ mod links;
 mod panes;
 mod picker;
 mod picture;
+mod rect;
 mod scroll;
 mod scrollbar;
 mod selection;

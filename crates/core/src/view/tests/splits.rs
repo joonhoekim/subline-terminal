@@ -46,11 +46,7 @@ fn with_two_panes_each_has_a_header_and_the_one_without_the_keys_is_dimmed() {
     let name = chrome.iter().find(|l| l.text == "build").unwrap();
     assert_eq!((name.rect.x, name.rect.y), (two.text.x + 2.0 * rig.view.shared.fonts.cell_width, two.rect.y), "after its mark, from where its cells begin");
     let close = chrome.iter().rfind(|l| l.text.starts_with(crate::boxes::CLOSE)).unwrap();
-    assert_eq!(
-        close.rect,
-        panes::Rect::new(two.rect.right() - two.header.unwrap().h, two.rect.y, two.header.unwrap().h, two.header.unwrap().h),
-        "at its right end"
-    );
+    assert_eq!(close.rect, Rect::new(two.rect.right() - two.header.unwrap().h, two.rect.y, two.header.unwrap().h, two.header.unwrap().h), "at its right end");
     let border = a.tiles.borders[0].line;
     assert!(chrome.iter().any(|l| l.rect == border && l.alpha == 1.0), "the border between them");
     let dim = rig.view.shared.config.dim;

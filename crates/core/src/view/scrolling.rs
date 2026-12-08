@@ -15,7 +15,7 @@ impl Pane {
         let (w, margin) = ((6.0 * s).round(), (3.0 * s).round());
         let top = body.y + margin;
         Some(scrollbar::Bar {
-            track: (body.right() - w - margin, top, w, body.bottom() - top - margin),
+            track: Rect::new(body.right() - w - margin, top, w, body.bottom() - top - margin),
             history: screen.history,
             rows: (screen.rows - screen.above) as usize,
             min_thumb: 24.0 * s,
@@ -39,7 +39,7 @@ impl Pane {
         let (h, margin) = ((6.0 * s).round(), (3.0 * s).round());
         let view = place.text.w as f64;
         Some(scrollbar::Along {
-            track: (left, body.bottom() - h - margin, body.right() - left - 2.0 * margin - 6.0 * s, h),
+            track: Rect::new(left, body.bottom() - h - margin, body.right() - left - 2.0 * margin - 6.0 * s, h),
             total: view + max,
             view,
             min_thumb: 24.0 * s,
@@ -185,7 +185,7 @@ impl View {
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
         let on = |bar: &scrollbar::Along| {
-            let (tx, ty, tw, th) = bar.track;
+            let (tx, ty, tw, th) = bar.track.tuple();
             by >= ty - 18.0 * s as f32 && by <= ty + th && bx >= tx && bx <= tx + tw
         };
         let found = self.shown().into_iter().find_map(|id| {
@@ -214,7 +214,7 @@ impl View {
         let pane = &self.panes[&id];
         let along = pane.along_bar(&self.shared, &place).map(|bar| {
             let (left, width) = bar.thumb(pane.hscroll.px);
-            let (_, y, _, h) = bar.track;
+            let (y, h) = (bar.track.y, bar.track.h);
             let p = &self.shared.palette;
             Label {
                 text: String::new(),
@@ -233,7 +233,7 @@ impl View {
     fn scrollbar_labels_up(&self, pane: &Pane, place: &Place) -> Vec<Label> {
         let Some(bar) = pane.scrollbar(&self.shared, place) else { return Vec::new() };
         let p = &self.shared.palette;
-        let (x, _, w, _) = bar.track;
+        let (x, w) = (bar.track.x, bar.track.w);
         let s = self.shared.scale as f32;
         let patch = |rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
         let mut out = Vec::new();
@@ -258,7 +258,7 @@ impl View {
         let found = self.shown().into_iter().find_map(|id| {
             let (pane, place) = (&self.panes[&id], self.place_of(id));
             let bar = pane.scrollbar(&self.shared, &place)?;
-            let (tx, ty, _, th) = bar.track;
+            let (tx, ty, th) = (bar.track.x, bar.track.y, bar.track.h);
             let on = bx >= tx - 18.0 * s as f32 && bx <= place.body.right() && by >= ty && by <= ty + th;
             on.then(|| (id, bar.thumb(pane.lines_up(&self.shared))))
         });
