@@ -1,7 +1,7 @@
 //! A session shown beside another: one window's pane is told, and its answer handed on to the
 //! client that asked.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 use subline_terminal_proto::Notice;
 
@@ -83,11 +83,11 @@ impl Daemon {
     /// The window's pane `window` answered `ticket`: handed on to the client that asked, if
     /// it is still there. A ticket not this pane's (or from before an upgrade) is dropped.
     pub(super) fn shown(&mut self, window: ClientId, ticket: Ticket, result: Result<(), String>) {
-        if !self.waiting.asked.get(&ticket).is_some_and(|a| a.window == window) {
-            return;
+        let Entry::Occupied(asked) = self.waiting.asked.entry(ticket) else { return };
+        if asked.get().window == window {
+            let asked = asked.remove();
+            self.reply(asked.by, Notice::Shown { id: asked.id.0, result });
         }
-        let asked = self.waiting.asked.remove(&ticket).expect("looked up above");
-        self.reply(asked.by, Notice::Shown { id: asked.id.0, result });
     }
 
     /// `client` went: what it was asked to show is answered as not shown, and what it asked is
