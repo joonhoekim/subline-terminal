@@ -9,7 +9,7 @@
 | 층 | 무엇으로 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
 | 단위 | `cargo test`, 모듈의 `#[cfg(test)]`. core의 것만 돌리려면 `cargo test -p subline-terminal-core` | Linux, macOS, Windows | 창과 데몬 없이 되는 계산: 키의 바이트, 배치의 트리, 설정 읽기, 링크 찾기, tmux 명령 읽기 |
-| 데몬 | `cargo test -p subline-terminald`(`crates/daemon/tests/sessions.rs`) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다 |
+| 데몬 | `cargo test -p subline-terminald`(`crates/daemon/tests`) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다 |
 | CLI | `cargo test -p subline-terminal --test cli` | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
 | core | `cargo test -p subline-terminal-core`(`crates/core`의 `view/tests.rs`) | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
 | 창 | `cargo test -p subline-terminal --test window` | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다([창 테스트](#창-테스트)) |
@@ -28,7 +28,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | 플랫폼이 함께 쓰는 코드 | [`tools/clippy.sh`](#clippy)로 세 타깃 모두 |
 | Linux의 창, 창에서 보이는 동작 | [창 테스트](#창-테스트) |
 | macOS·Windows의 창 | [probe](#probe) 창의 상태와 그림 |
-| 프로토콜, 핫 리스타트의 덤프 | [이전 버전에서 핫 리스타트](#이전-버전에서-핫-리스타트) |
+| 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트](#이전-버전에서-핫-리스타트) |
 | 그리기 | [스크린샷](#스크린샷) |
 | 큰 출력이 지나는 경로 | [처리량](#처리량) |
 | macOS에서 AppKit이 먼저 받는 키 | [macOS의 키](#macos의-키) |
@@ -123,16 +123,16 @@ echo "png $dir/look.png" | nc -U $dir/probe
 
 ## 이전 버전에서 핫 리스타트
 
-프로토콜이나 핫 리스타트의 덤프를 바꾸면, 이전 버전의 데몬이 세션을 지금 버전에 넘기는지 본다.
+프로토콜이나 핫 리스타트로 넘기는 상태([형식](design/sessions.md#넘기는-상태의-형식))를 바꾸면, 바꾸기 전 빌드의 데몬이 세션을 지금 빌드에 넘기는지 본다. 공개한 버전보다 앞선 빌드는 대상이 아니다.
 
 ```sh
-git worktree add ../old <이전 커밋>
+git worktree add ../old <바꾸기 전의 커밋이나 공개한 버전의 태그>
 (cd ../old && cargo build --release)
 OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminal --test window older
 OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sessions older
 ```
 
-- `OLD_BUILD`는 이전 버전의 `subline-terminal`과 `subline-terminald`가 있는 폴더다. 없으면 `skipped: no $OLD_BUILD`를 찍고 건너뛴다.
+- `OLD_BUILD`는 바꾸기 전 빌드의 `subline-terminal`과 `subline-terminald`가 있는 폴더다. 없으면 `skipped: no $OLD_BUILD`를 찍고 건너뛴다.
 - 데몬 쪽 테스트는 이전 데몬이 세션을 넘기는 것을, 창 쪽 테스트는 이전 버전의 창이 지금 버전의 창이 되는 것까지 본다. 창 쪽은 subline이 있어야 돈다.
 
 ## 설치한 뒤 확인

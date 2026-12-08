@@ -14,10 +14,22 @@
 | 크레이트 | 바이너리 | 맡는 일 |
 | --- | --- | --- |
 | `crates/proto` | — | 데몬과 클라이언트가 주고받는 것. 메시지(`msg.rs`)와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지(`compat.rs`), 프레임(길이를 앞에 붙인 postcard), 소켓 경로와 데몬에 붙기·띄우기·핫 리스타트 요청(`daemon.rs`), 띄우는 프로그램의 환경과 명령 줄(`process.rs`), 셸 연동 스크립트(`integration.rs`), 배치의 형식(`layout.rs`), 그림 칸의 표시(`image.rs`) |
-| `crates/daemon` | `subline-terminald` | 세션을 소유한다. PTY(`pty.rs`, Windows는 `pty_windows.rs`), PTY를 읽어 `alacritty_terminal::Term`에 넣는 루프(`event_loop.rs`), 세션(`session.rs`)과 셸 띄우기(`shell.rs`), 클라이언트의 요청과 세션의 이벤트(`daemon/`, `server.rs`), 화면 자르기(`screen.rs`), 해석기가 버리는 것을 출력에서 알아보기(`notes.rs`: 알림·상태·프롬프트, `asks.rs`: 질의의 답, `pictures.rs`: 그림), 줄을 글로 읽기(`lines.rs`: 프롬프트·명령 이력·마지막 줄들), 바이트로 붙은 클라이언트(`bytes.rs`), 닫힌 창의 배치(`layouts.rs`), 핫 리스타트(`upgrade/`: 넘기는 상태의 형식과 exec, `dump.rs`: 터미널을 다시 그리는 바이트) |
+| `crates/daemon` | `subline-terminald` | 세션을 소유한다. 아래 표 |
 | `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
 | `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 바이너리. `main.rs`는 명령 줄을 읽어 넘기기만 한다. 창을 열지 않는 명령은 `cli/`, 플랫폼마다의 창은 `platform/`. 아래 표 |
 | `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치 |
+
+`crates/daemon`:
+
+| 맡는 일 | 자리 |
+| --- | --- |
+| 세션(프로그램이 바뀌어도 그대로인 것)과 그 프로그램(PTY의 프로세스, 출력을 읽어 넣는 터미널), 셸 띄우기, 스레드가 함께 쓰는 것의 잠금 | `session.rs`, `program.rs`, `shell.rs`, `ids.rs`, `sync.rs` |
+| PTY, PTY를 읽어 `alacritty_terminal::Term`에 넣는 루프 | `pty.rs`, Windows는 `pty_windows.rs`, `event_loop.rs` |
+| 해석기가 버리는 것을 출력에서 알아보기(알림, 상태, 프롬프트), 질의의 답, 그림 | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
+| 화면 자르기, 줄을 글로 읽기(프롬프트, 명령 이력, 마지막 줄들), 바이트로 붙은 클라이언트 | `screen.rs`, `text.rs`, `tap.rs` |
+| 클라이언트와 세션, 요청과 이벤트가 그것들에 하는 일, 옆에 띄우기, 닫힌 창의 배치 | `daemon/`, `server.rs`, `layouts.rs` |
+| 핫 리스타트: 넘기는 상태의 형식과 exec, 터미널을 다시 그리는 바이트 | `upgrade/`, `daemon/handover.rs`, `dump.rs` |
+| 데몬 테스트 | `tests/` |
 
 `crates/core`: 입력을 받아 상태를 바꾸고, 창이 할 일을 `Effect`로, 그릴 것을 프레임으로 내놓는다.
 
@@ -68,7 +80,7 @@
   | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`) | [`tools/clippy.sh`](docs/testing.md#clippy)로 세 타깃 모두 |
   | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돈다) |
   | macOS·Windows의 창 | [probe 창](docs/testing.md#probe)에서 `png PATH`로 그림을 받아 본다 |
-  | 프로토콜, 핫 리스타트의 덤프 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.md#이전-버전에서-핫-리스타트) |
+  | 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.md#이전-버전에서-핫-리스타트) |
   | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.md#스크린샷)로 스크린샷 |
   | 큰 출력이 지나는 경로(PTY 읽기, 해석, 화면 보내기) | [`tools/bench.sh`](docs/testing.md#처리량) |
   | macOS에서 AppKit이 먼저 받는 키 | [`tools/macos-keys.sh`](docs/testing.md#macos의-키) |

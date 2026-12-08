@@ -94,7 +94,7 @@ sixel과 iTerm2의 그림 프로토콜은 받지 않는다([로드맵](../roadma
 ## passthrough attach와 핫 리스타트
 
 - [passthrough attach](attach-here.md): 바깥 터미널에는 그래픽 명령을 받은 그대로 보낸다. 붙을 때의 덤프에서는 자리표시자를 공백으로 바꾼다. 그래서 붙기 전의 그림은 바깥에서 보이지 않는다.
-- [핫 리스타트](sessions.md): 그림은 저장한 상태의 뒤에 붙여 넘긴다.
+- [핫 리스타트](sessions.md): 그림은 넘기는 상태에 세션마다 함께 든다.
 
 ## 한계
 
