@@ -83,6 +83,21 @@ fn the_window_that_used_a_session_last_has_its_size() {
 
 #[cfg(unix)]
 #[test]
+fn a_window_sees_the_size_another_gave_its_session_though_the_program_draws_nothing() {
+    let daemon = start("resized");
+    let mut owner = daemon.client();
+    owner.send(Request::Run { name: Some("s".into()), size: SIZE, cwd: None, command: vec!["sleep".into(), "30".into()] });
+    owner.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let mut other = daemon.client();
+    other.send(Request::Attach { name: "s".into(), size: SIZE });
+    other.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    owner.send(Request::Focus(true));
+    owner.send(Request::Resize(Size { cols: 50, rows: 10, ..SIZE }));
+    other.until("the owner's new size", |n| matches!(n, Notice::Screen(s) if (s.cols, s.rows) == (50, 10)).then_some(()));
+}
+
+#[cfg(unix)]
+#[test]
 fn the_program_hears_when_the_windows_showing_it_have_the_keys_and_losing_them_takes_nothing() {
     let daemon = start("focus-out");
     let mut wide = attached(&daemon, "s");

@@ -19,7 +19,8 @@ impl Daemon {
     }
 
     /// The client's size; its session takes it unless another window owns the session, whose
-    /// size stays until this one is used.
+    /// size stays until this one is used. The other windows showing the session are shown it
+    /// at its new size: its program may draw nothing when told.
     pub(super) fn resized(&mut self, client: ClientId, size: Size) {
         if let Some(c) = self.clients.get_mut(&client) {
             c.size = Some(size);
@@ -27,6 +28,7 @@ impl Daemon {
         let own = self.current_session(client).filter(|s| s.owner.is_none_or(|o| o == client)).map(|s| s.id);
         if let Some(id) = own {
             self.resize(id, size);
+            self.show_others(client, id);
         }
         self.show(client);
     }
