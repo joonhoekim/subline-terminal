@@ -196,7 +196,8 @@ pub fn powershell(daemon: &Daemon, name: &str, cwd: &std::path::Path) -> Client 
     c
 }
 
-/// bash reading the terminal's answer to `ask` up to `end`, then printing it visibly.
+/// A line that has bash ask the terminal `ask`, read its answer up to `end` and print it
+/// visibly. `end` is the answer's last byte: what is left unread, the shell reads as typed.
 #[cfg(unix)]
 pub fn answer(ask: &str, end: &str) -> Vec<u8> {
     named("", ask, end)
@@ -205,15 +206,23 @@ pub fn answer(ask: &str, end: &str) -> Vec<u8> {
 /// As [`answer`], with `name` before what it prints: to tell it from an answer still on the screen.
 #[cfg(unix)]
 pub fn named(name: &str, ask: &str, end: &str) -> Vec<u8> {
-    format!("bash -c \"printf '{ask}' > /dev/tty; IFS= read -r -s -t 2 -d \\$'{end}' a; printf '{name}<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
+    asking(name, ask, "", end, 2)
 }
 
 /// As [`answer`], saying `ready` once it has asked (not so spelt in the line typed, which the
 /// screen shows first) and waiting longer for what comes.
 #[cfg(unix)]
 pub fn listen(ask: &str, end: &str) -> Vec<u8> {
-    format!("bash -c \"printf '{ask}' > /dev/tty; echo rea''dy; IFS= read -r -s -t 10 -d \\$'{end}' a; printf '<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n")
-        .into_bytes()
+    asking("", ask, "echo rea''dy; ", end, 10)
+}
+
+/// The line of [`answer`]: bash runs `then` once it has asked, and waits `secs` seconds for the
+/// answer. The terminal's echo is off from before it asks: an answer that came before bash
+/// read would be echoed onto the line the answer is printed on.
+#[cfg(unix)]
+fn asking(name: &str, ask: &str, then: &str, end: &str, secs: u32) -> Vec<u8> {
+    let read = format!("IFS= read -r -s -t {secs} -d \\$'{end}' a");
+    format!("bash -c \"stty -echo; printf '{ask}' > /dev/tty; {then}{read}; stty echo; printf '{name}<%s>\\n' \\\"\\${{a#?}}\\\"\" | cat -v\n").into_bytes()
 }
 
 /// Has the daemon become another install of itself, which takes the sessions over; `a` asked.

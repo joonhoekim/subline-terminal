@@ -56,8 +56,8 @@ fn what_the_parser_does_not_know_is_answered_too() {
     a.until_text("<]7501;?^[>");
     a.send(Request::Input(answer("\\033[16t", "t")));
     a.until_text(&format!("<[6;{};{}>", SIZE.cell_height, SIZE.cell_width));
-    a.send(Request::Input(answer("\\033[4 q\\033P\\$q q\\033\\\\\\\\", "q")));
-    a.until_text("<P1$r4 >");
+    a.send(Request::Input(answer("\\033[4 q\\033P\\$q q\\033\\\\\\\\", "\\\\\\\\")));
+    a.until_text("<P1$r4 q^[>");
     a.send(Request::Input(answer("\\033P+q524742\\033\\\\\\\\", "\\\\\\\\")));
     a.until_text("<P1+r524742^[>");
 }
