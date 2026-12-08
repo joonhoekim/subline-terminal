@@ -28,6 +28,7 @@ mod sessions;
 mod sizing;
 mod splits;
 mod start;
+mod taking_keys;
 mod topbar;
 
 struct Rig {
