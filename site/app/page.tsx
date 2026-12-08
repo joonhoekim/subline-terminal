@@ -272,7 +272,6 @@ export default function Home() {
         <h2 id="not-title">What it does not do</h2>
         <ul className="plain-list">
           <li>Tabs inside the terminal. Sessions are switched in the sidebar.</li>
-          <li>Messages between sessions. They would wake an idle agent without the user knowing.</li>
           <li>Shell integration for zsh and fish.</li>
           <li>Bringing sessions back after a reboot.</li>
           <li>
