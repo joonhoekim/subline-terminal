@@ -25,7 +25,7 @@ use toml_edit::{DocumentMut, Item, Value};
 
 use self::{
     file::read,
-    gallery::{Gallery, font_names, listed, names, value_of},
+    gallery::{Gallery, Listed},
     themes::{Theme, theme_color},
 };
 use crate::{
@@ -400,10 +400,11 @@ impl Settings {
                 Value::from(choices[(i + by).rem_euclid(choices.len() as i32) as usize])
             }
             Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => {
-                let names = names(kind);
+                let list = Listed::of(kind)?;
+                let names = list.names();
                 let i = names.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 let name = &names[(i + by).rem_euclid(names.len() as i32) as usize];
-                return self.set(&key, value_of(kind, name));
+                return self.set(&key, list.value(name));
             }
             Kind::Bool { .. } => Value::from(now != "true"),
             _ => return None,
@@ -422,17 +423,11 @@ impl Settings {
     /// Enter: a switch flipped, a key waited for, or a value to type from what it is now.
     fn edit(&mut self) -> Option<Done> {
         let e = self.chosen()?;
+        if let Some(what) = Listed::of(e.kind) {
+            self.gallery = Some(Gallery::of(what, &self.now(e)));
+            return None;
+        }
         match e.kind {
-            kind if listed(kind) => {
-                let now = self.now(e);
-                // A family not of one width is in the list of them all.
-                let font = matches!(e.kind, Kind::Font { .. });
-                let all = font && !names(e.kind).contains(&now) && font_names(true).contains(&now);
-                let selected = if all { font_names(true) } else { names(e.kind) }.iter().position(|n| *n == now).unwrap_or(0);
-                self.gallery =
-                    Some(Gallery { what: e.kind, query: String::new(), selected, preview: font, all, turned: Turned::default(), naming: None, removing: None });
-                None
-            }
             Kind::Bool { .. } | Kind::Choice { .. } => self.nudge(1),
             Kind::Keys => {
                 self.recording = true;
@@ -676,10 +671,10 @@ impl Settings {
         }
         if let Some(g) = &self.gallery {
             let label = match g.what {
-                Kind::Scheme { .. } => t().scheme_search,
-                Kind::Theme { .. } => t().theme_search,
-                Kind::Font { .. } => t().font_search,
-                _ => t().search,
+                Listed::Colors => t().scheme_search,
+                Listed::Prompts => t().theme_search,
+                Listed::Fonts => t().font_search,
+                Listed::Choice(_) => t().search,
             };
             return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
         }

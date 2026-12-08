@@ -5,7 +5,7 @@ use subline_terminal_proto::{Color, flags};
 
 use super::{
     Entry, Group, Hit, INTEGRATION, NAMED, SWATCHES, Settings,
-    gallery::{Gallery, card, listed, names},
+    gallery::{Gallery, Listed},
     label,
     themes::theme_color,
 };
@@ -92,7 +92,7 @@ impl Settings {
             return keys;
         }
         let mut keys: Vec<(&str, &'static str, Hit)> = match self.chosen().map(|e| e.kind) {
-            Some(kind) if listed(kind) => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
+            Some(kind) if Listed::of(kind).is_some() => vec![("Enter", t().see_all, Hit::Edit), ("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
             Some(Kind::Number { .. }) => vec![("←", t().less, Hit::Less), ("→", t().more, Hit::More), ("Enter", t().type_in, Hit::Edit)],
             Some(Kind::Choice { .. }) => vec![("←", t().previous, Hit::Less), ("→", t().next, Hit::More)],
             Some(Kind::Bool { .. }) => vec![("Enter", t().switch, Hit::Edit)],
@@ -308,7 +308,7 @@ impl Settings {
         let range = match e.kind {
             Kind::Number { min, max, .. } => format!("{min}~{max} {}", e.unit),
             Kind::Choice { names: choices, .. } => choices.join(" · "),
-            Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => names(e.kind).join(" · "),
+            Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => Listed::of(e.kind).map(|list| list.names().join(" · ")).unwrap_or_default(),
             Kind::Bool { .. } => t().on_off.into(),
             Kind::Color { .. } | Kind::Colors => "#rrggbb".into(),
             Kind::Keys => t().keys_range.into(),
@@ -393,7 +393,7 @@ impl Settings {
     /// after.
     fn draw_scheme<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize), e: &Entry) -> usize {
         let now = self.shown(e).0;
-        let (about, lines) = card(e.kind, &now);
+        let (about, lines) = Listed::Colors.card(&now);
         for line in wrap(&format!("{now}: {about}"), end - x) {
             c.put(r, x..end, &line, YELLOW, Color::Background, 0);
             r += 1;
@@ -449,7 +449,7 @@ impl Settings {
         c.put(2, 0..cols, &format!("├{}┤", "─".repeat(cols - 2)), DIM, Color::Background, 0);
         // Beside the colour themes, when there is room: a scene drawn in the palette's own colours,
         // which the preview (P) shows in the theme chosen.
-        let scene = matches!(g.what, Kind::Scheme { .. }) && cols >= 100;
+        let scene = g.what == Listed::Colors && cols >= 100;
         let right = if scene { cols - 50 } else { cols - 1 };
         if scene {
             c.put(2, right..cols, "┬", DIM, Color::Background, 0);
@@ -469,9 +469,9 @@ impl Settings {
         let found = g.found();
         let selected = g.selected.min(found.len().saturating_sub(1));
         let now = self.chosen().map(|e| self.now(e)).unwrap_or_default();
-        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| card(g.what, n)).collect();
+        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| g.what.card(n)).collect();
         // Fonts are many and a line each; a theme has its sample under it and a line between.
-        let font = matches!(g.what, Kind::Font { .. });
+        let font = g.what == Listed::Fonts;
         let height = |k: usize| if font { 2 } else { 2 + cards[k].1.len().max(1) };
         let room = bottom - top;
         // A card's last row is the line between it and the next: the last one shown needs none.
@@ -528,13 +528,13 @@ impl Settings {
         more_marks(c, (top, bottom), right, first, found.len().saturating_sub(last));
         scrollbar(c, right - 1, (top, bottom), (first, last - first, found.len()));
         if found.is_empty() {
-            c.put(top, 3..right, if matches!(g.what, Kind::Font { .. }) { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
+            c.put(top, 3..right, if g.what == Listed::Fonts { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
         }
         let mut keys = vec![("Enter", t().this_one, Some(H::from(Hit::Edit))), ("Esc", t().stop, Some(H::from(Hit::Back))), ("↑↓", t().choose, None)];
         let (copy, rename, remove) = (self.short(Local::SettingsThemeCopy), self.short(Local::SettingsThemeRename), self.short(Local::SettingsOff));
         if g.naming.is_some() {
             keys = vec![("Enter", t().this_one, None), ("Esc", t().stop, None)];
-        } else if matches!(g.what, Kind::Scheme { .. }) {
+        } else if g.what == Listed::Colors {
             keys.insert(1, ("P", t().preview, Some(H::from(Hit::Preview))));
             // A carried theme is copied; one's own is renamed and removed too.
             let own = g.chosen().is_some_and(|n| !color_themes::carried(&n));
@@ -547,7 +547,7 @@ impl Settings {
                 keys.insert(2 + n.min(keys.len() - 2), (key, words, Some(H::from(what))));
             }
         }
-        if matches!(g.what, Kind::Font { .. }) {
+        if g.what == Listed::Fonts {
             keys.insert(1, ("A", if g.all { t().fonts_mono } else { t().fonts_all }, Some(H::from(Hit::AllFonts))));
         }
         c.keys(rows - 1, 0..cols, &keys);

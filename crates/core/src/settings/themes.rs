@@ -4,7 +4,11 @@
 
 use toml_edit::{DocumentMut, Item, Value};
 
-use super::{Done, Settings, file::put, gallery::Naming};
+use super::{
+    Done, Settings,
+    file::put,
+    gallery::{Listed, Naming},
+};
 use crate::{
     color_themes::{self, Scheme},
     config::{self, Kind},
@@ -110,7 +114,7 @@ impl Settings {
     /// A name asked for the colour theme chosen: its copy's (one no theme has yet offered), or
     /// its own, which a carried theme does not change.
     pub(super) fn name_theme(&mut self, copy: bool) -> Option<Done> {
-        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme { .. }))?;
+        let g = self.gallery.as_mut().filter(|g| g.what == Listed::Colors)?;
         let of = g.chosen()?;
         g.removing = None;
         if !copy && color_themes::carried(&of) {
@@ -154,7 +158,7 @@ impl Settings {
     /// The colour theme chosen removed, asked twice; a carried one stays. The one in use gives
     /// way to the theme it was made from.
     pub(super) fn remove_theme(&mut self) -> Option<Done> {
-        let g = self.gallery.as_mut().filter(|g| matches!(g.what, Kind::Scheme { .. }))?;
+        let g = self.gallery.as_mut().filter(|g| g.what == Listed::Colors)?;
         let name = g.chosen()?;
         if color_themes::carried(&name) {
             self.line_error = Some(t().carried_theme.into());

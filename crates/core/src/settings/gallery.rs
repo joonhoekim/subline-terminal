@@ -9,15 +9,95 @@ use crate::{
     config::Kind,
     keys::{self, Key, Keysym, Modifiers},
     lang::{self, t},
-    start::StartOn,
     tui::{self, fuzzy},
 };
 
+/// What a list is of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Listed {
+    /// The font families installed.
+    Fonts,
+    /// The prompt themes.
+    Prompts,
+    /// The colour themes.
+    Colors,
+    /// The names a setting is one of.
+    Choice(&'static [&'static str]),
+}
+
+impl Listed {
+    /// The list a setting of `kind` is chosen from; none for one that is stepped through or
+    /// typed, as a choice of three or fewer is.
+    pub(super) fn of(kind: Kind) -> Option<Self> {
+        match kind {
+            Kind::Font { .. } => Some(Self::Fonts),
+            Kind::Theme { .. } => Some(Self::Prompts),
+            Kind::Scheme { .. } => Some(Self::Colors),
+            Kind::Choice { names, .. } if names.len() > 3 => Some(Self::Choice(names)),
+            _ => None,
+        }
+    }
+
+    /// What is listed; of the fonts, the families of one width.
+    pub(super) fn names(self) -> Vec<String> {
+        match self {
+            Self::Fonts => font_names(false),
+            Self::Prompts => crate::prompt::names(),
+            Self::Colors => crate::color_themes::names(),
+            Self::Choice(names) => names.iter().map(|name| name.to_string()).collect(),
+        }
+    }
+
+    /// What a name of the list is written as: none for the fonts' first, which leaves it unset.
+    pub(super) fn value(self, name: &str) -> Option<Value> {
+        (!(self == Self::Fonts && name == t().font_default)).then(|| Value::from(name))
+    }
+
+    /// A card in the list: what it is, then how it looks, a line each.
+    pub(super) fn card(self, name: &str) -> (String, Vec<String>) {
+        match self {
+            // The languages' list shows each in its own words.
+            Self::Choice(names) if names == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
+            Self::Choice(_) => (String::new(), Vec::new()),
+            Self::Fonts => {
+                let about = match crate::font::installed().iter().find(|f| f.name == name) {
+                    _ if name == t().font_default => crate::font::default_family().unwrap_or_default().to_owned(),
+                    Some(f) if !f.mono => t().font_not_mono.to_owned(),
+                    _ => String::new(),
+                };
+                (about, Vec::new())
+            }
+            Self::Colors => match crate::color_themes::load(name) {
+                Ok(s) => (s.about.clone(), s.sample().split('\n').map(str::to_owned).collect()),
+                Err(why) => (why, Vec::new()),
+            },
+            Self::Prompts => match crate::prompt::load(name) {
+                _ if name == "shell" => (t().shell_card.into(), Vec::new()),
+                Ok(t) => {
+                    let about = t.about.clone();
+                    let t = crate::prompt::Theme { space_before: false, ..t };
+                    let moments = crate::prompt::moments();
+                    let shown =
+                        moments.iter().take(2).map(|m| format!("{}ls -l", crate::prompt::shown(&crate::prompt::render(&t, m)))).collect::<Vec<_>>().join("\n");
+                    (about, shown.split('\n').map(str::to_owned).collect())
+                }
+                Err(why) => (why, Vec::new()),
+            },
+        }
+    }
+}
+
+/// The fonts' list: the one the settings leave it to first, then the families installed, of one
+/// width or (`all`) every one.
+fn font_names(all: bool) -> Vec<String> {
+    let installed = crate::font::installed().iter().filter(|f| all || f.mono).map(|f| f.name.clone());
+    std::iter::once(t().font_default.to_owned()).chain(installed).collect()
+}
+
 pub(super) struct Gallery {
-    /// Prompt themes or colour themes.
-    pub(super) what: Kind,
+    pub(super) what: Listed,
     pub(super) query: String,
-    /// Into the themes found.
+    /// Into the names found.
     pub(super) selected: usize,
     /// The colour theme or the font chosen shown on the window as it is chosen, not yet written.
     pub(super) preview: bool,
@@ -37,14 +117,29 @@ pub(super) struct Naming {
 }
 
 impl Gallery {
+    /// The list of `what` with `now`, the setting's value, chosen in it. A font follows the
+    /// choice on the window from the start, and one not of one width is found in the list of
+    /// every family.
+    pub(super) fn of(what: Listed, now: &str) -> Self {
+        let font = what == Listed::Fonts;
+        let all = font && !what.names().iter().any(|n| n == now) && font_names(true).iter().any(|n| n == now);
+        let mut list = Self { what, query: String::new(), selected: 0, preview: font, all, turned: Turned::default(), naming: None, removing: None };
+        list.selected = list.names().iter().position(|n| n == now).unwrap_or(0);
+        list
+    }
+
+    fn names(&self) -> Vec<String> {
+        if self.what == Listed::Fonts { font_names(self.all) } else { self.what.names() }
+    }
+
     pub(super) fn found(&self) -> Vec<String> {
         let q = tui::query(&self.query);
-        let names = if matches!(self.what, Kind::Font { .. }) { font_names(self.all) } else { names(self.what) };
-        let mut found: Vec<(i32, usize, String)> = names
+        let mut found: Vec<(i32, usize, String)> = self
+            .names()
             .into_iter()
             .enumerate()
             .filter_map(|(i, n)| {
-                let about = card(self.what, &n).0;
+                let about = self.what.card(&n).0;
                 let s = fuzzy(&q, &n).map(|(s, _)| s + 10).max(fuzzy(&q, &about).map(|(s, _)| s))?;
                 Some((s, i, n))
             })
@@ -63,78 +158,10 @@ impl Gallery {
     /// About how many rows a card takes: what a turn of the wheel is measured in.
     pub(super) fn card_rows(&self) -> f64 {
         match self.what {
-            Kind::Font { .. } => 2.0,
-            Kind::Choice { .. } => 3.0,
-            _ => 4.0,
+            Listed::Fonts => 2.0,
+            Listed::Choice(_) => 3.0,
+            Listed::Prompts | Listed::Colors => 4.0,
         }
-    }
-}
-
-/// Chosen from a list of them all rather than stepped through: the themes, and choices of more
-/// than three.
-pub(super) fn listed(kind: Kind) -> bool {
-    match kind {
-        Kind::Theme { .. } | Kind::Scheme { .. } | Kind::Font { .. } => true,
-        Kind::Choice { names: choices, .. } => choices.len() > 3,
-        _ => false,
-    }
-}
-
-/// The fonts' list: the one the settings leave it to first, then the families installed, of one
-/// width or (`all`) every one.
-pub(super) fn font_names(all: bool) -> Vec<String> {
-    let installed = crate::font::installed().iter().filter(|f| all || f.mono).map(|f| f.name.clone());
-    std::iter::once(t().font_default.to_owned()).chain(installed).collect()
-}
-
-/// What a name of a list is written as: none for the fonts' first, which leaves it unset.
-pub(super) fn value_of(what: Kind, name: &str) -> Option<Value> {
-    (!(matches!(what, Kind::Font { .. }) && name == t().font_default)).then(|| Value::from(name))
-}
-
-pub(super) fn names(what: Kind) -> Vec<String> {
-    match what {
-        Kind::Font { .. } => font_names(false),
-        Kind::Scheme { .. } => crate::color_themes::names(),
-        Kind::Choice { names: choices, .. } => choices.iter().map(|c| c.to_string()).collect(),
-        _ => crate::prompt::names(),
-    }
-}
-
-/// A card in the list: what it is, then how it looks, a line each.
-pub(super) fn card(what: Kind, name: &str) -> (String, Vec<String>) {
-    if let Kind::Choice { names: choices, .. } = what {
-        // The languages' list shows each in its own words.
-        return match choices {
-            _ if choices == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
-            _ if choices == StartOn::NAMES => (if name == StartOn::New.name() { t().start_new } else { t().start_recent }.to_owned(), Vec::new()),
-            _ => (String::new(), Vec::new()),
-        };
-    }
-    if matches!(what, Kind::Font { .. }) {
-        let about = match crate::font::installed().iter().find(|f| f.name == name) {
-            _ if name == t().font_default => crate::font::default_family().unwrap_or_default().to_owned(),
-            Some(f) if !f.mono => t().font_not_mono.to_owned(),
-            _ => String::new(),
-        };
-        return (about, Vec::new());
-    }
-    if matches!(what, Kind::Scheme { .. }) {
-        return match crate::color_themes::load(name) {
-            Ok(s) => (s.about.clone(), s.sample().split('\n').map(str::to_owned).collect()),
-            Err(why) => (why, Vec::new()),
-        };
-    }
-    match crate::prompt::load(name) {
-        _ if name == "shell" => (t().shell_card.into(), Vec::new()),
-        Ok(t) => {
-            let about = t.about.clone();
-            let t = crate::prompt::Theme { space_before: false, ..t };
-            let moments = crate::prompt::moments();
-            let shown = moments.iter().take(2).map(|m| format!("{}ls -l", crate::prompt::shown(&crate::prompt::render(&t, m)))).collect::<Vec<_>>().join("\n");
-            (about, shown.split('\n').map(str::to_owned).collect())
-        }
-        Err(why) => (why, Vec::new()),
     }
 }
 
@@ -142,7 +169,7 @@ impl Settings {
     /// The theme chosen in the list, written.
     pub(super) fn pick(&mut self) -> Option<Done> {
         let g = self.gallery.as_ref()?;
-        let value = value_of(g.what, &g.chosen()?);
+        let value = g.what.value(&g.chosen()?);
         let key = self.chosen()?.key.clone();
         let done = self.set(&key, value);
         if done.is_some() {
@@ -153,7 +180,7 @@ impl Settings {
 
     /// P with nothing searched in the colour themes: the preview on or off.
     pub(super) fn toggles_preview(g: &Gallery, text: &str) -> bool {
-        matches!(g.what, Kind::Scheme { .. }) && g.query.is_empty() && matches!(text, "p" | "P" | "ㅔ")
+        g.what == Listed::Colors && g.query.is_empty() && matches!(text, "p" | "P" | "ㅔ")
     }
 
     pub(super) fn toggle_preview(&mut self) -> Option<Done> {
@@ -165,7 +192,7 @@ impl Settings {
     /// The preview following the theme chosen, when it is on.
     pub(super) fn previewed(&self) -> Option<Done> {
         let g = self.gallery.as_ref().filter(|g| g.preview)?;
-        if matches!(g.what, Kind::Font { .. }) {
+        if g.what == Listed::Fonts {
             return Some(Done::Font(g.chosen().map(|name| if name == t().font_default { String::new() } else { name })));
         }
         Some(Done::Preview(g.chosen()))
@@ -173,7 +200,7 @@ impl Settings {
 
     /// A with nothing searched in the fonts: every family, or those of one width.
     fn toggles_all(g: &Gallery, text: &str) -> bool {
-        matches!(g.what, Kind::Font { .. }) && g.query.is_empty() && matches!(text, "a" | "A" | "ㅁ")
+        g.what == Listed::Fonts && g.query.is_empty() && matches!(text, "a" | "A" | "ㅁ")
     }
 
     /// The fonts' list with every family or without, the one chosen kept where it still is.
@@ -188,7 +215,7 @@ impl Settings {
     /// The list put away: the window in its own colours again if it was showing another's.
     pub(super) fn close_gallery(&mut self) -> Option<Done> {
         let g = self.gallery.take().filter(|g| g.preview)?;
-        Some(if matches!(g.what, Kind::Font { .. }) { Done::Font(None) } else { Done::Preview(None) })
+        Some(if g.what == Listed::Fonts { Done::Font(None) } else { Done::Preview(None) })
     }
 
     pub(super) fn gallery_key(&mut self, event: &Key, m: &Modifiers) -> Option<Done> {
@@ -213,7 +240,7 @@ impl Settings {
         let last = g.found().len().saturating_sub(1);
         let text = keys::search_text(event, m).unwrap_or("");
         let local = self.keymap.local(Place::Settings, event.keysym, m);
-        if matches!(g.what, Kind::Scheme { .. }) {
+        if g.what == Listed::Colors {
             match local {
                 Some(Local::SettingsThemeCopy) => return self.name_theme(true),
                 Some(Local::SettingsThemeRename) => return self.name_theme(false),
@@ -221,10 +248,10 @@ impl Settings {
                 _ => g.removing = None,
             }
         }
-        if (local == Some(Local::SettingsPreview) && matches!(g.what, Kind::Scheme { .. })) || Self::toggles_preview(g, text) {
+        if (local == Some(Local::SettingsPreview) && g.what == Listed::Colors) || Self::toggles_preview(g, text) {
             return self.toggle_preview();
         }
-        if (local == Some(Local::SettingsAllFonts) && matches!(g.what, Kind::Font { .. })) || Self::toggles_all(g, text) {
+        if (local == Some(Local::SettingsAllFonts) && g.what == Listed::Fonts) || Self::toggles_all(g, text) {
             return self.toggle_all();
         }
         match event.keysym {
