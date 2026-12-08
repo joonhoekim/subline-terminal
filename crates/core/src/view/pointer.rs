@@ -134,7 +134,6 @@ impl View {
     }
 
     /// Whether a session of the sidebar is at `at`.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(super) fn side_session(&self, at: (f64, f64)) -> bool {
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
         self.side_cell(at).is_some_and(|(row, col)| self.list.side_session_at(row, col, cols, rows).is_some())

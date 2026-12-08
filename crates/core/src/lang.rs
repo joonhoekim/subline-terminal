@@ -110,13 +110,9 @@ pub struct Words {
     pub(crate) help_more: &'static [&'static str],
     pub(crate) scroll: &'static str,
     /// The menu bar's titles, where the platform keeps one.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu_file: &'static str,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu_edit: &'static str,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu_view: &'static str,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu_window: &'static str,
     pub(crate) taken: &'static str,
     pub(crate) name_empty: &'static str,

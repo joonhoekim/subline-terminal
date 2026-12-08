@@ -56,7 +56,6 @@ impl View {
     }
 
     /// A finger down at a surface point.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
         let on_side = self.side_cell(position).is_some() || self.finger.as_ref().is_some_and(|f| self.side_cell(f.start).is_some());
         if let Some(f) = &self.finger {
@@ -370,7 +369,6 @@ impl View {
 
     /// The touches taken by the compositor: what a finger held is let go, a pane dragged put
     /// back.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn touch_cancel(&mut self) {
         if self.finger.take().is_some() {
             match self.grab {
@@ -445,7 +443,6 @@ impl View {
 
     /// A trackpad's double tap with two fingers: the zoomed view under the pointer back to its
     /// size.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn smart_magnify(&mut self) {
         let id = self.pane_under(self.pointer_at).unwrap_or(self.focus);
         if self.panes[&id].zoom != 1.0 {
@@ -454,7 +451,6 @@ impl View {
     }
 
     /// Whether something moves by itself, wanting frames (`animate`) until it stops.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn moving(&self) -> bool {
         self.panes.values().any(Pane::moving)
     }

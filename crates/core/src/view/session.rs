@@ -163,14 +163,12 @@ impl View {
     }
 
     /// Whether the topbar is shown, which a window that makes it its title bar asks.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn has_topbar(&self) -> bool {
         self.bar_height() > 0.0
     }
 
     /// The topbar stands for the window's title bar, with `lead` logical pixels at its left kept
     /// for the window's own buttons; none when the window has a title bar of its own.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn set_title_lead(&mut self, lead: Option<f64>) {
         if lead != self.title_lead {
             self.title_lead = lead;
@@ -307,14 +305,12 @@ impl View {
 
     /// The folder new sessions start in: this one's own when it was given one, else the
     /// program's.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn set_cwd(&mut self, cwd: std::path::PathBuf) {
         self.cwd = Some(cwd);
     }
 
     /// The environment new sessions start with, which the window tells the daemon: this one's
     /// own when it was given one (`proto::with_shell` of it), else the program's.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn set_env(&mut self, env: Vec<Vec<u8>>) {
         self.env = Some(env);
         self.send_env();

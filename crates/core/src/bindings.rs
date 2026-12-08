@@ -616,7 +616,6 @@ impl Combo {
 
     /// The character Shift makes of the key on a US keyboard, when the combination has Shift
     /// and such a key: `?` of Shift+/.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn shifted(&self) -> Option<char> {
         let key = self.key.key_char().filter(|_| self.shift)?;
         SHIFTED.iter().find(|(plain, _)| *plain == key).map(|(_, shifted)| *shifted)
@@ -701,7 +700,6 @@ impl Keymap {
     }
 
     /// The combinations that do `action`, first the one the screens show.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn combos(&self, action: Action) -> impl Iterator<Item = &Combo> {
         self.actions.iter().filter(move |(_, a)| *a == action).map(|(c, _)| c)
     }

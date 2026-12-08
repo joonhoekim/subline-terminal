@@ -96,7 +96,6 @@ impl View {
 
     /// Whether `sym` with `m` held is one of the terminal's own keys here, or the settings await
     /// it: the window keeps the others for the system.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn takes_key(&self, sym: Keysym, m: &Modifiers) -> bool {
         self.picker.as_ref().is_some_and(picker::Picker::recording) || self.shared.config.keys.action(sym, m).is_some_and(|a| self.takes(a))
     }
@@ -159,7 +158,6 @@ impl View {
     }
 
     /// What the terminal does asked for without its key, from a menu.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn act(&mut self, action: bindings::Action) {
         use bindings::Action;
         if self.picker.is_some() && matches!(action, Action::OpenConfig | Action::Help) {
@@ -171,7 +169,6 @@ impl View {
     }
 
     /// The keys as the settings have them.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn keymap(&self) -> &bindings::Keymap {
         &self.shared.config.keys
     }
