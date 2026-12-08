@@ -1,5 +1,5 @@
 //! The numbers the daemon tells things apart by, each a type of its own so that one is not
-//! taken for another. Those a client is told are the protocol's; the state an upgrade hands
+//! taken for another. Those a client is told are the protocol's; the state a hot restart hands
 //! over carries them as `u64`.
 
 pub(crate) use subline_terminal_proto::{SessionId, Ticket};
@@ -15,7 +15,7 @@ pub(crate) struct ClientId(pub(crate) u64);
 pub(crate) struct Source(pub(crate) u64);
 
 impl Source {
-    /// That of a session's first program, and of its program after an upgrade.
+    /// That of a session's first program, and of its program after a hot restart.
     pub(crate) fn of(session: SessionId) -> Self {
         Self(session.0)
     }

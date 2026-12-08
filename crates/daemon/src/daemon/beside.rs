@@ -79,7 +79,7 @@ impl Daemon {
     }
 
     /// The window's pane `window` answered `ticket`: handed on to the client that asked, if
-    /// it is still there. A ticket not this pane's (or from before an upgrade) is dropped.
+    /// it is still there. A ticket not this pane's (or from before a hot restart) is dropped.
     pub(super) fn shown(&mut self, window: ClientId, ticket: Ticket, result: Result<(), String>) {
         let Entry::Occupied(asked) = self.waiting.asked.entry(ticket) else { return };
         if asked.get().window == window {

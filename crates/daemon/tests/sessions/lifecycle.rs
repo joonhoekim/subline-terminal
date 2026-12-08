@@ -135,7 +135,7 @@ fn a_client_starts_the_daemon_which_stays() {
     remove(&dir);
 }
 
-/// Upgraded to a build in a folder of its own (as nix installs each), the daemon is another
+/// Hot restarted into a build in a folder of its own (as nix installs each), the daemon is another
 /// client's: the one on PATH beside it, which an old window becomes.
 #[cfg(unix)]
 fn a_window_finds_the_client_of_a_daemon_installed_elsewhere(dir: &std::path::Path) {
@@ -160,7 +160,7 @@ fn a_window_finds_the_client_of_a_daemon_installed_elsewhere(dir: &std::path::Pa
     assert_eq!(proto::client::client_of_running_daemon(&client, path), None, "that client is this one");
 }
 
-/// On Windows (no upgrade): a client of a newer daemon ends the one running when no session runs
+/// On Windows (no hot restart): a client of a newer daemon ends the one running when no session runs
 /// on it and starts its own; when one runs, it keeps the one running.
 #[cfg(windows)]
 fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
@@ -214,8 +214,8 @@ fn a_program_in_the_shells_own_group_that_ignores_the_hang_up_ends_too() {
 
 #[cfg(windows)]
 #[test]
-fn on_windows_an_upgrade_ends_a_daemon_only_when_no_session_runs() {
-    let mut daemon = start("no-upgrade");
+fn on_windows_a_hot_restart_ends_a_daemon_only_when_no_session_runs() {
+    let mut daemon = start("no-hot-restart");
     let mut a = attached(&daemon, "running");
     a.send(Request::HotRestart { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));

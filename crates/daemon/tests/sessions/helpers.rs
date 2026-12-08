@@ -225,18 +225,18 @@ fn asking(name: &str, ask: &str, then: &str, end: &str, secs: u32) -> Vec<u8> {
 
 /// Has the daemon become another install of itself, which takes the sessions over; `a` asked.
 #[cfg(unix)]
-pub fn upgrade(daemon: &Daemon, a: &mut Client) {
+pub fn hot_restart(daemon: &Daemon, a: &mut Client) {
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::HotRestart { program });
-    assert_eq!(upgrade_over(a), None);
+    assert_eq!(hot_restart_over(a), None);
 }
 
-/// Waits for the upgrade `a` asked for to be over: the daemon became the other program and
+/// Waits for the hot restart `a` asked for to be over: the daemon became the other program and
 /// the connection closed (none), or it stayed and said why.
 #[cfg(unix)]
-pub fn upgrade_over(a: &mut Client) -> Option<String> {
-    wait("the upgrade to be over", || match proto::read::<Notice>(&mut a.stream) {
+pub fn hot_restart_over(a: &mut Client) -> Option<String> {
+    wait("the hot restart to be over", || match proto::read::<Notice>(&mut a.stream) {
         Ok(None) => Some(None),
         Ok(Some(Notice::Error(refusal))) => Some(Some(refusal)),
         Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(None),

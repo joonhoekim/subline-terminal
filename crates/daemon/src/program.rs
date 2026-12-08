@@ -44,9 +44,9 @@ pub(crate) enum Ev {
 /// What the thread that reads the programs' events is sent.
 pub(crate) enum Message {
     Event(Source, Ev),
-    /// An upgrade was asked for: nothing of a program's, it only wakes the thread.
+    /// A hot restart was asked for: nothing of a program's, it only wakes the thread.
     #[cfg(unix)]
-    Upgrade,
+    HotRestart,
 }
 
 pub(crate) type Events = mpsc::Sender<Message>;
@@ -110,7 +110,7 @@ pub(crate) struct Front {
 pub(crate) enum Life {
     /// It runs, and a thread reads its PTY, which the thread owns: `input` is the way to it.
     Running { pid: i32, fd: pty::Fd, input: EventLoopSender, reader: JoinHandle<(Reader, LoopState)> },
-    /// It runs, and nothing reads its PTY: its reader stopped for an upgrade, and holds the PTY
+    /// It runs, and nothing reads its PTY: its reader stopped for a hot restart, and holds the PTY
     /// open until a new daemon or a new reader has it. `unsent` is what the reader was given
     /// and did not write.
     #[cfg(unix)]

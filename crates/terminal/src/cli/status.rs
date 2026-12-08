@@ -103,7 +103,7 @@ pub fn list_json() -> Result<()> {
     Ok(())
 }
 
-/// The sessions as a line of JSON whenever they change, through the daemon's upgrades, until
+/// The sessions as a line of JSON whenever they change, through the daemon's hot restarts, until
 /// it is gone.
 pub fn watch() -> Result<()> {
     let mut last = String::new();

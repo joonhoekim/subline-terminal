@@ -1,5 +1,5 @@
 //! A session's PTY and its program, held by its master fd and the program's pid only, so that
-//! an upgrade can exec a new daemon that takes both over: the program stays this process's
+//! a hot restart can exec a new daemon that takes both over: the program stays this process's
 //! child and the fd stays open across the exec.
 
 use std::{
@@ -169,7 +169,7 @@ impl Pty {
         Self::adopt(master, child.id() as i32)
     }
 
-    /// A PTY and program this process already has (after an upgrade's exec).
+    /// A PTY and program this process already has (after a hot restart's exec).
     pub fn adopt(master: OwnedFd, pid: i32) -> io::Result<Self> {
         nonblocking(master.as_raw_fd());
         // The exec kept it open: the programs started from now on do not get it.

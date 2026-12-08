@@ -1,6 +1,6 @@
 //! The layouts of windows that closed, kept for windows opened later to take back: batches of
 //! those that closed together, the newest first. They live as long as the daemon, and go over
-//! an upgrade.
+//! a hot restart.
 
 use std::collections::VecDeque;
 

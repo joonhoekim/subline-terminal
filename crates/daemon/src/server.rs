@@ -34,10 +34,10 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
                 match message {
                     Message::Event(source, event) => d.event(source, event, &mut dirty),
                     #[cfg(unix)]
-                    Message::Upgrade => {}
+                    Message::HotRestart => {}
                 }
                 #[cfg(unix)]
-                if let Some(ending) = d.upgrade_waits_for() {
+                if let Some(ending) = d.hot_restart_waits_for() {
                     drop(d);
                     // The exec ends the threads that see to these.
                     let by = Instant::now() + Duration::from_millis(1500);
@@ -45,7 +45,7 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
                         thread::sleep(Duration::from_millis(10));
                     }
                     d = locked(&daemon);
-                    d.upgrade_asked(&events, &mut dirty);
+                    d.hot_restart_asked(&events, &mut dirty);
                 }
                 drop(d);
                 if !dirty.is_empty() {

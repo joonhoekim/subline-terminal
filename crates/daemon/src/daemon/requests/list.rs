@@ -1,5 +1,5 @@
 //! Requests about the daemon and all its sessions: the list, the client's environment, the
-//! prompts drawn again, the layouts kept, and an upgrade.
+//! prompts drawn again, the layouts kept, and a hot restart.
 
 use std::path::PathBuf;
 
@@ -58,25 +58,25 @@ impl Daemon {
     }
 
     /// The daemon is to become `program`: done where the events are read
-    /// ([`Daemon::upgrade_asked`]), which this wakes.
+    /// ([`Daemon::hot_restart_asked`]), which this wakes.
     #[cfg(unix)]
-    pub(super) fn upgrade_to(&mut self, client: ClientId, program: PathBuf) {
+    pub(super) fn hot_restart_into(&mut self, client: ClientId, program: PathBuf) {
         // An old window asks for the program this daemon already is: nothing to become.
         if proto::program::stamp(&program) == self.build {
             self.reply(client, Notice::Error(format!("already running {}", program.display())));
-        } else if self.upgrade_to.is_some() {
-            self.reply(client, Notice::Error("an upgrade is under way".into()));
-        } else if self.events.send(crate::program::Message::Upgrade).is_ok() {
-            self.upgrade_to = Some((program, client));
+        } else if self.hot_restart_into.is_some() {
+            self.reply(client, Notice::Error("a hot restart is under way".into()));
+        } else if self.events.send(crate::program::Message::HotRestart).is_ok() {
+            self.hot_restart_into = Some((program, client));
         } else {
-            self.reply(client, Notice::Error("the daemon cannot upgrade: its events are not read".into()));
+            self.reply(client, Notice::Error("the daemon cannot hot restart: its events are not read".into()));
         }
     }
 
     /// Nothing hands a ConPTY over: with no session running this daemon ends for the new one,
     /// which the client starts once the connection closes.
     #[cfg(windows)]
-    pub(super) fn upgrade_to(&mut self, client: ClientId, program: PathBuf) {
+    pub(super) fn hot_restart_into(&mut self, client: ClientId, program: PathBuf) {
         if proto::program::stamp(&program) == self.build {
             return self.reply(client, Notice::Error(format!("already running {}", program.display())));
         }

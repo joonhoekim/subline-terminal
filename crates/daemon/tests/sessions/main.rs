@@ -11,6 +11,8 @@ mod attach;
 mod beside;
 mod bytes;
 mod commands;
+#[cfg(unix)]
+mod hot_restart;
 mod layouts;
 mod lifecycle;
 mod list;
@@ -19,5 +21,3 @@ mod pictures;
 mod respawn;
 mod screen;
 mod shell;
-#[cfg(unix)]
-mod upgrade;

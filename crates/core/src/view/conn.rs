@@ -42,7 +42,7 @@ pub trait Connector {
 }
 
 /// The daemon of a window on the desktop: the window's connection starts it when none answers
-/// and upgrades it when it is another build's; the panes' connect to the one it found.
+/// and hot restarts it when it is another build's; the panes' connect to the one it found.
 pub struct Daemon;
 
 impl Connector for Daemon {
@@ -142,7 +142,7 @@ impl Conn {
     }
 
     pub(super) fn send(&mut self, request: &Request) {
-        // A daemon gone (an upgrade) is the reader's to tell: `View::conn_ended` connects again.
+        // A daemon gone (a hot restart) is the reader's to tell: `View::conn_ended` connects again.
         if let Some(stream) = &mut self.stream {
             let _ = proto::write(stream, request);
         }

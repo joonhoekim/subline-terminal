@@ -18,7 +18,7 @@ impl Daemon {
     pub(crate) fn handle(&mut self, client: ClientId, request: Request) {
         match request {
             Request::Hello { .. } => self.hello(client),
-            Request::HotRestart { program } => self.upgrade_to(client, program),
+            Request::HotRestart { program } => self.hot_restart_into(client, program),
 
             Request::Environment(vars) => self.environment(client, &vars),
             Request::List => self.reply(client, Notice::Sessions(self.list())),

@@ -6,8 +6,8 @@ use subline_terminal_testkit::reinstall;
 use super::helpers::*;
 use super::rig::{Rig, Win};
 #[test]
-fn the_window_comes_back_after_the_daemon_upgrades() {
-    let Some((rig, win)) = shell("upgrade") else { return };
+fn the_window_comes_back_after_the_daemon_hot_restarts() {
+    let Some((rig, win)) = shell("hot-restart") else { return };
     rig.type_text("echo before\n");
     win.until("the echo", |s| Win::has_line(s, "before"));
     let pid = rig.daemon_pid().expect("the daemon");
@@ -25,7 +25,7 @@ fn the_window_comes_back_after_the_daemon_upgrades() {
 /// A daemon of an earlier build (`$OLD_BUILD`: the folder with its subline-terminal and
 /// subline-terminald) hands its sessions to this one, whatever the protocol.
 #[test]
-fn an_older_daemon_upgrades_to_this_one_keeping_its_sessions() {
+fn an_older_daemon_hot_restarts_into_this_one_keeping_its_sessions() {
     let Some(old) = std::env::var_os("OLD_BUILD").map(std::path::PathBuf::from) else {
         eprintln!("skipped: no $OLD_BUILD");
         return;

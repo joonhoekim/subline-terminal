@@ -155,7 +155,7 @@ mod unix {
                 Ok(Some(Notice::Attached { name: renamed })) => name = renamed,
                 Ok(Some(Notice::Error(e))) => finish(1, Some(e)),
                 Ok(Some(_)) => {}
-                // The daemon went (an upgrade): attached again when it is back.
+                // The daemon went (a hot restart): attached again when it is back.
                 Ok(None) | Err(_) => {
                     let deadline = Instant::now() + Duration::from_secs(10);
                     let again = loop {

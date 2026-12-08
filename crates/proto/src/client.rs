@@ -1,4 +1,4 @@
-//! The daemon's socket, and a client's connection to it: started when none answers, upgraded
+//! The daemon's socket, and a client's connection to it: started when none answers, hot restarted
 //! when an older one does.
 
 use std::{
@@ -23,7 +23,7 @@ pub fn connect(env: &SessionEnv) -> io::Result<Stream> {
 }
 
 /// A connection to the daemon, started when none answers (`$SUBLINE_TERMINALD`, else
-/// `subline-terminald` beside this program, else on PATH) and upgraded when its program on disk
+/// `subline-terminald` beside this program, else on PATH) and hot restarted when its program on disk
 /// is not the one running: it becomes the new one and keeps its sessions. It is told `env` as
 /// [`connect`] tells it.
 pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
@@ -46,7 +46,7 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
             "the daemon speaks version {theirs}, newer than this subline-terminal's {VERSION}: open a new window (the sessions go on)"
         ))),
         Ok((mut stream, _)) | Err(Mismatch::Version(_, mut stream)) => {
-            let Some(program) = program else { return Err(io::Error::other("no subline-terminald to upgrade to")) };
+            let Some(program) = program else { return Err(io::Error::other("no subline-terminald to hot restart into")) };
             write(&mut stream, &Request::HotRestart { program })?;
             // The daemon closes every connection as it execs (on Windows, as it ends).
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -55,7 +55,7 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
                     Ok(Some(notice)) => notice,
                     // Still there: it did not become the new one.
                     Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
-                        return Err(io::Error::other("the daemon running did not upgrade in time"));
+                        return Err(io::Error::other("the daemon running did not hot restart in time"));
                     }
                     Ok(None) | Err(_) => break,
                 };
@@ -200,7 +200,7 @@ pub fn peer_pid(_: &Stream) -> Option<u32> {
 /// protocol, any other). An install that puts each build in a folder of its own (nix's) leaves
 /// the old client's folder as it was, so the client cannot find the new one beside itself.
 pub fn client_of_running_daemon(own: &std::path::Path, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    // An upgrade keeps the socket listening across the exec: one try, so a daemon that died
+    // A hot restart keeps the socket listening across the exec: one try, so a daemon that died
     // costs the window no wait before it starts another.
     let stream = Stream::connect(socket_path()).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
@@ -359,7 +359,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_daemon_of_an_older_protocol_is_upgraded_to_this_ones() {
+    fn only_a_daemon_of_an_older_protocol_is_hot_restarted_into_this_ones() {
         assert!(newer(VERSION + 1));
         assert!(!newer(VERSION));
         assert!(!newer(VERSION - 1));

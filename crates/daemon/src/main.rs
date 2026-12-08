@@ -6,6 +6,8 @@ mod answers;
 mod daemon;
 mod dump;
 mod event_loop;
+#[cfg(unix)]
+mod hot_restart;
 mod ids;
 mod layouts;
 mod output;
@@ -21,8 +23,6 @@ mod shell;
 mod sync;
 mod tap;
 mod text;
-#[cfg(unix)]
-mod upgrade;
 
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -48,7 +48,7 @@ fn main() {
     let resumed = match args.as_slice() {
         [flag, state, listener] if flag == "--resume" => match (state.parse::<RawFd>(), listener.parse::<RawFd>()) {
             (Ok(state), Ok(listener)) => {
-                let saved = upgrade::read_state(state).inspect_err(|err| upgrade::abandon(err, listener)).ok();
+                let saved = hot_restart::read_state(state).inspect_err(|err| hot_restart::abandon(err, listener)).ok();
                 // Safety: the listening socket was kept open across the exec for this.
                 Some((saved, unsafe { Listener::from_raw_fd(listener) }))
             }

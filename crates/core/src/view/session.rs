@@ -277,7 +277,7 @@ impl View {
         self.shared.open(&path.to_string_lossy());
     }
 
-    /// Connection `conn` ended. When the window still held it, the daemon went, as an upgrade
+    /// Connection `conn` ended. When the window still held it, the daemon went, as a hot restart
     /// does, and every connection with it. When this program was installed anew too, the new one
     /// takes the window's place, or the client on PATH whose daemon now runs; else the window
     /// connects again. A connection the window no longer holds ended as it was closed.

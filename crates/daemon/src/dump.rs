@@ -1,5 +1,5 @@
 //! A terminal written out as the bytes that draw it again: every line of the history and the
-//! screen with its colours, then the cursor, the modes and the title. An upgraded daemon feeds
+//! screen with its colours, then the cursor, the modes and the title. A hot restarted daemon feeds
 //! them to a fresh terminal of the same size. A full-screen program's screen is kept; the
 //! screen under it is not (the program draws again when told the size).
 

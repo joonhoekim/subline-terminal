@@ -4,7 +4,7 @@ mod beside;
 mod clients;
 mod events;
 #[cfg(unix)]
-mod handover;
+mod hot_restart;
 mod requests;
 mod sessions;
 
@@ -41,7 +41,7 @@ pub(crate) struct Daemon {
     /// The install to become, and the client that asked: done where the events are read, so
     /// that what the readers tell as they stop is taken in before.
     #[cfg(unix)]
-    upgrade_to: Option<(std::path::PathBuf, ClientId)>,
+    hot_restart_into: Option<(std::path::PathBuf, ClientId)>,
     /// The programs of sessions ended, being waited out.
     ending: Vec<JoinHandle<()>>,
     /// The layouts of windows that closed.
@@ -63,7 +63,7 @@ impl Daemon {
             pushed_ms: 0,
             stale: false,
             #[cfg(unix)]
-            upgrade_to: None,
+            hot_restart_into: None,
             ending: Vec::new(),
             layouts: KeptLayouts::default(),
             waiting: beside::Waiting::default(),

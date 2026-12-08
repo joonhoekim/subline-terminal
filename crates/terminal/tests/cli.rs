@@ -547,8 +547,8 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     // The daemon becomes another install of itself: the command attaches again.
     let program = daemon.dir.join("subline-terminald-new");
     reinstall(&daemon.program, &program);
-    let upgraded = output(daemon.cli(&["upgrade"]).env("SUBLINE_TERMINALD", &program));
-    assert!(upgraded.status.success());
+    let restarted = output(daemon.cli(&["upgrade"]).env("SUBLINE_TERMINALD", &program));
+    assert!(restarted.status.success());
     again.until_out("attached again", |out| out.matches("\x1b[3J").count() >= 2);
     again.type_in("echo up-$((6*7))\n");
     again.until("up-42");

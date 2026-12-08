@@ -1,4 +1,4 @@
-//! An upgrade: the daemon becomes a newer one that takes every session over, and takes over
+//! A hot restart: the daemon becomes a newer one that takes every session over, and takes over
 //! what an older one left.
 
 use std::{
@@ -14,34 +14,33 @@ use subline_terminal_proto::{Exit, Notice};
 
 use super::{Daemon, beside};
 use crate::{
-    answers, dump,
+    answers, dump, hot_restart,
     ids::{ClientId, SessionId, Source, Ticket},
     layouts::KeptLayouts,
     program::{Ev, Message, Program, feed},
     pty, scan,
     session::Session,
     sync::locked,
-    upgrade,
 };
 
 impl Daemon {
-    /// What is to end before the upgrade asked for, when one is.
-    pub(crate) fn upgrade_waits_for(&mut self) -> Option<Vec<JoinHandle<()>>> {
-        self.upgrade_to.is_some().then(|| std::mem::take(&mut self.ending))
+    /// What is to end before the hot restart asked for, when one is.
+    pub(crate) fn hot_restart_waits_for(&mut self) -> Option<Vec<JoinHandle<()>>> {
+        self.hot_restart_into.is_some().then(|| std::mem::take(&mut self.ending))
     }
 
-    /// The upgrade asked for, ahead of the events still waiting.
-    pub(crate) fn upgrade_asked(&mut self, events: &mpsc::Receiver<Message>, dirty: &mut HashSet<SessionId>) {
-        if let Some((program, client)) = self.upgrade_to.take() {
-            self.upgrade(&program, client, events, dirty);
+    /// The hot restart asked for, ahead of the events still waiting.
+    pub(crate) fn hot_restart_asked(&mut self, events: &mpsc::Receiver<Message>, dirty: &mut HashSet<SessionId>) {
+        if let Some((program, client)) = self.hot_restart_into.take() {
+            self.hot_restart(&program, client, events, dirty);
         }
     }
 
     /// Becomes `program`, which takes every session over; tells `client` if it could not.
-    fn upgrade(&mut self, program: &std::path::Path, client: ClientId, events: &mpsc::Receiver<Message>, dirty: &mut HashSet<SessionId>) {
+    fn hot_restart(&mut self, program: &std::path::Path, client: ClientId, events: &mpsc::Receiver<Message>, dirty: &mut HashSet<SessionId>) {
         self.stop_readers();
         self.take_in_what_is_owed(events, dirty);
-        let err = upgrade::exec(program, self.saved(), self.listener);
+        let err = hot_restart::exec(program, self.saved(), self.listener);
         self.revive_readers();
         self.reply(client, Notice::Error(format!("could not become {}: {err}", program.display())));
     }
@@ -80,14 +79,14 @@ impl Daemon {
 
     /// What the new daemon is handed: every session as it stands, with what was typed or
     /// answered and not taken by its program yet.
-    fn saved(&mut self) -> upgrade::Saved {
+    fn saved(&mut self) -> hot_restart::Saved {
         let sessions = self.sessions.iter_mut().map(|s| {
             let life = match s.program.process() {
-                Some((pid, fd)) => upgrade::SavedLife::Running { pid, fd, unsent: s.program.unsent().to_vec() },
-                None => upgrade::SavedLife::Ended(s.program.ended().and_then(|exit| exit.code)),
+                Some((pid, fd)) => hot_restart::SavedLife::Running { pid, fd, unsent: s.program.unsent().to_vec() },
+                None => hot_restart::SavedLife::Ended(s.program.ended().and_then(|exit| exit.code)),
             };
             let program = &s.program;
-            upgrade::SavedSession {
+            hot_restart::SavedSession {
                 id: s.id.0,
                 name: s.name.clone(),
                 size: s.size,
@@ -98,17 +97,17 @@ impl Daemon {
                 seen_ms: s.seen_ms,
                 notified_ms: s.notified_ms,
                 bell: s.bell,
-                program: upgrade::SavedProgram {
+                program: hot_restart::SavedProgram {
                     title: program.title.clone(),
                     dump: program.dump(&program.term.lock(), dump::For::Daemon),
                     status: program.status.clone(),
                     said: program.said.clone(),
-                    pictures: upgrade::SavedPictures::of(&locked(&program.pictures)),
+                    pictures: hot_restart::SavedPictures::of(&locked(&program.pictures)),
                     life,
                 },
             }
         });
-        upgrade::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions: sessions.collect() }
+        hot_restart::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions: sessions.collect() }
     }
 
     /// Still here: the PTYs are read again. One that cannot be stays stopped, its PTY open.
@@ -121,16 +120,16 @@ impl Daemon {
     }
 
     /// The sessions an older self left.
-    pub(crate) fn resume(&mut self, saved: upgrade::Saved) {
+    pub(crate) fn resume(&mut self, saved: hot_restart::Saved) {
         self.next = saved.next;
         self.layouts = KeptLayouts::from_saved(saved.layouts);
         self.waiting = beside::Waiting::after(Ticket(saved.tickets));
         for v in saved.sessions {
             let (id, saved) = (SessionId(v.id), v.program);
             let ended = match saved.life {
-                upgrade::SavedLife::Ended(code) => code,
+                hot_restart::SavedLife::Ended(code) => code,
                 // Ended, how unknown, unless its PTY is read again below.
-                upgrade::SavedLife::Running { .. } => None,
+                hot_restart::SavedLife::Running { .. } => None,
             };
             let mut program = Program::ended_with(Source::of(id), v.size, &self.events, ended);
             feed(&mut program.term.lock(), &saved.dump);
@@ -138,7 +137,7 @@ impl Daemon {
             let cell = std::mem::replace(&mut *locked(&program.pictures), saved.pictures.restored()).cell;
             locked(&program.pictures).cell = cell;
             (program.title, program.status, program.said) = (saved.title, saved.status, saved.said);
-            if let upgrade::SavedLife::Running { pid, fd, unsent } = saved.life {
+            if let hot_restart::SavedLife::Running { pid, fd, unsent } = saved.life {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let master = unsafe { OwnedFd::from_raw_fd(fd) };
                 // Reaped by the daemon before, which did not say so: the fd is let go.

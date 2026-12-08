@@ -14,8 +14,8 @@ use subline_terminal_testkit::{reinstall, wait};
 use super::helpers::*;
 
 #[test]
-fn an_upgrade_keeps_the_sessions_running() {
-    let daemon = start("upgrade");
+fn a_hot_restart_keeps_the_sessions_running() {
+    let daemon = start("hot-restart");
     let mut a = daemon.client();
     a.send(Request::New { name: Some("keep".into()), size: SIZE, cwd: None, command: Vec::new() });
     a.send(Request::Input(b"echo before-$$\n".to_vec()));
@@ -27,7 +27,7 @@ fn an_upgrade_keeps_the_sessions_running() {
     // Asked to become the program it is, it stays; another install of it, it becomes.
     a.send(Request::HotRestart { program: env!("CARGO_BIN_EXE_subline-terminald").into() });
     a.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with("already running")).then_some(()));
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
 
     let mut b = daemon.client();
     let list = b.sessions();
@@ -41,13 +41,13 @@ fn an_upgrade_keeps_the_sessions_running() {
 }
 
 #[test]
-fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
-    let daemon = start("upgrade-midway");
+fn a_hot_restart_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
+    let daemon = start("hot-restart-midway");
     let fifo = daemon.dir.join("go");
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "keep");
     // Half a title and half of "é", in one write with the mark before them (as `mid_escape`
-    // has it); the rest once the upgrade is asked for.
+    // has it); the rest once the hot restart is asked for.
     a.send(Request::Input(
         format!("printf 'mark%s\\033]2;ti\\303' ed; read x < {0}; sleep 0.05; printf '\\251tle\\007'; printf '%s%s\\n' -af ter\n", fifo.display()).into_bytes(),
     ));
@@ -56,7 +56,7 @@ fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::HotRestart { program });
     std::fs::write(&fifo, "x\n").unwrap();
-    assert_eq!(upgrade_over(&mut a), None);
+    assert_eq!(hot_restart_over(&mut a), None);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     b.until_text("-after");
@@ -66,10 +66,10 @@ fn an_upgrade_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
 }
 
 #[test]
-fn a_session_made_after_an_upgrade_has_no_other_sessions_terminal() {
-    let daemon = start("upgrade-fds");
+fn a_session_made_after_a_hot_restart_has_no_other_sessions_terminal() {
+    let daemon = start("hot-restart-fds");
     let mut a = attached(&daemon, "kept");
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
     let mut b = attached(&daemon, "made");
     b.send(Request::Input(b"for f in 3 4 5 6 7 8 9; do if (: <&$f) 2>/dev/null; then printf 'has%s\\n' -$f; fi; done; printf 'all%s\\n' -told\n".to_vec()));
     b.until_text("all-told");
@@ -78,8 +78,8 @@ fn a_session_made_after_an_upgrade_has_no_other_sessions_terminal() {
 }
 
 #[test]
-fn an_upgrade_that_fails_leaves_the_sessions_as_they_were() {
-    let daemon = start("upgrade-fails");
+fn a_hot_restart_that_fails_leaves_the_sessions_as_they_were() {
+    let daemon = start("hot-restart-fails");
     let mut ended = attached(&daemon, "ended");
     ended.send(Request::Input(b"exit\n".to_vec()));
     ended.until("the exit", |n| matches!(n, Notice::Exited { .. }).then_some(()));
@@ -93,7 +93,7 @@ fn an_upgrade_that_fails_leaves_the_sessions_as_they_were() {
     }
 }
 
-/// `program` ends with 3 while the upgrade to `to` waits for another session's escape.
+/// `program` ends with 3 while the hot restart to `to` waits for another session's escape.
 fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
     let mut a = mid_escape(daemon);
     let fifo = daemon.dir.join("go");
@@ -108,24 +108,24 @@ fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
     // while it waits. It has by now, and waits longer than this.
     std::thread::sleep(Duration::from_millis(60));
     go.write_all(b"x\n").unwrap();
-    upgrade_over(&mut a);
+    hot_restart_over(&mut a);
     let mut c = daemon.client();
     wait("its status", || c.sessions().iter().any(|s| s.name == "b" && s.ended == Some(Exit { code: Some(3) })).then_some(()));
 }
 
 #[test]
 fn a_program_that_ends_as_the_readers_stop_ends_with_its_status() {
-    let daemon = start("upgrade-end");
+    let daemon = start("hot-restart-end");
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     ends_as_the_readers_stop(&daemon, program);
-    let daemon = start("upgrade-end-fails");
+    let daemon = start("hot-restart-end-fails");
     ends_as_the_readers_stop(&daemon, daemon.dir.join("nothing-here"));
 }
 
 #[test]
-fn each_client_that_asks_for_an_upgrade_that_fails_is_told() {
-    let daemon = start("upgrade-two");
+fn each_client_that_asks_for_a_hot_restart_that_fails_is_told() {
+    let daemon = start("hot-restart-two");
     let mut a = mid_escape(&daemon);
     let mut b = daemon.client();
     for c in [&mut a, &mut b] {
@@ -137,8 +137,8 @@ fn each_client_that_asks_for_an_upgrade_that_fails_is_told() {
 }
 
 #[test]
-fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
-    let daemon = start("upgrade-flood");
+fn a_hot_restart_does_not_wait_behind_a_flood_of_events() {
+    let daemon = start("hot-restart-flood");
     let mut a = attached(&daemon, "calm");
     let mut f = daemon.client();
     f.send(Request::New {
@@ -153,14 +153,14 @@ fn an_upgrade_does_not_wait_behind_a_flood_of_events() {
     // the daemon.
     std::thread::sleep(Duration::from_millis(1500));
     let started = Instant::now();
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
     assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
     let mut c = daemon.client();
     c.send(Request::named("flood", Act::Kill));
     assert_eq!(c.sessions().len(), 1);
 }
 
-/// All of what was typed comes to a program that reads it only after the upgrade to `to`.
+/// All of what was typed comes to a program that reads it only after the hot restart to `to`.
 fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
     let mut a = attached(daemon, "x");
     let out = daemon.dir.join("out");
@@ -176,34 +176,34 @@ fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
 }
 
 #[test]
-fn what_was_typed_and_not_read_yet_goes_through_an_upgrade() {
-    let daemon = start("upgrade-typed");
+fn what_was_typed_and_not_read_yet_goes_through_a_hot_restart() {
+    let daemon = start("hot-restart-typed");
     let program = daemon.dir.join("subline-terminald");
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     typed_is_read_after(&daemon, program);
-    let daemon = start("upgrade-typed-fails");
+    let daemon = start("hot-restart-typed-fails");
     typed_is_read_after(&daemon, daemon.dir.join("nothing-here"));
 }
 
 #[test]
-fn a_session_ended_just_before_an_upgrade_is_ended_all_the_same() {
+fn a_session_ended_just_before_a_hot_restart_is_ended_all_the_same() {
     if !has_bash() {
         return;
     }
-    let daemon = start("upgrade-kill");
+    let daemon = start("hot-restart-kill");
     let (mut a, mut z) = (attached(&daemon, "x"), attached(&daemon, "z"));
     let pid_file = daemon.dir.join("pid");
     a.send(Request::Input(format!("bash -c 'trap \"\" HUP; echo $$ > {}; exec sleep 30'\n", pid_file.display()).into_bytes()));
     let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
     z.send(Request::named("x", Act::Kill));
-    upgrade(&daemon, &mut z);
+    hot_restart(&daemon, &mut z);
     let alive = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
     wait("the program to end", || (!alive()).then_some(()));
 }
 
 #[test]
-fn failed_upgrades_leave_no_fds_behind() {
-    let daemon = start("upgrade-fd-count");
+fn failed_hot_restarts_leave_no_fds_behind() {
+    let daemon = start("hot-restart-fd-count");
     let mut a = attached(&daemon, "a");
     let mut b = attached(&daemon, "b");
     let count = || {
@@ -225,8 +225,8 @@ fn failed_upgrades_leave_no_fds_behind() {
 
 /// Where the first wait for the rest runs out: a picture's command cut in two.
 #[test]
-fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
-    let daemon = start("upgrade-picture-cut");
+fn a_hot_restart_in_the_middle_of_a_picture_keeps_it() {
+    let daemon = start("hot-restart-picture-cut");
     let fifo = daemon.dir.join("go");
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut a = attached(&daemon, "keep");
@@ -240,49 +240,49 @@ fn an_upgrade_in_the_middle_of_a_picture_keeps_it() {
     reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
     a.send(Request::HotRestart { program });
     std::fs::write(&fifo, "x\n").unwrap();
-    assert_eq!(upgrade_over(&mut a), None);
+    assert_eq!(hot_restart_over(&mut a), None);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     pictures(&mut b, "the picture", |i| !i.is_empty());
 }
 
 #[test]
-fn after_an_upgrade_the_program_in_front_draws_again() {
+fn after_a_hot_restart_the_program_in_front_draws_again() {
     if !has_bash() {
         return;
     }
-    let daemon = start("upgrade-redraw");
+    let daemon = start("hot-restart-redraw");
     let mut a = attached(&daemon, "keep");
     a.send(Request::Input(b"bash -c \"trap 'printf w%sd\\\\\\\\n inche' WINCH; printf 'tr%s\\\\\\\\n' apped; while :; do sleep 0.1; done\"\n".to_vec()));
     a.until_text("trapped");
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     b.until_text("winched");
 }
 
 #[test]
-fn an_upgrade_draws_what_a_synchronized_update_holds() {
-    let daemon = start("upgrade-sync");
+fn a_hot_restart_draws_what_a_synchronized_update_holds() {
+    let daemon = start("hot-restart-sync");
     let mut a = attached(&daemon, "keep");
-    // The mark and the update's start are one write (as `mid_escape` has it): the upgrade is
+    // The mark and the update's start are one write (as `mid_escape` has it): the hot restart is
     // asked for as soon as the mark shows, before the update's own time runs out.
     a.send(Request::Input(b"printf 'mark%s\\033[?2026hin-%s' ed sync; sleep 5\n".to_vec()));
     a.until_text("marked");
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     b.until_text("in-sync");
 }
 
 #[test]
-fn kept_layouts_go_over_an_upgrade() {
-    let daemon = start("layouts-upgrade");
+fn kept_layouts_go_over_a_hot_restart() {
+    let daemon = start("layouts-hot-restart");
     let mut a = daemon.client();
     made(&mut a, &["a", "b"]);
     a.send(Request::KeepLayouts(vec![layout(&["a", "b"], 1)]));
     a.send(Request::KeepLayouts(vec![layout(&["b", "a"], 0)]));
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
     assert_eq!(b.take_layouts(), [layout(&["b", "a"], 0)]);
     assert_eq!(b.take_layouts(), [layout(&["a", "b"], 1)]);
@@ -293,7 +293,7 @@ fn kept_layouts_go_over_an_upgrade() {
 /// sessions to this one, in the state as that build writes it: one from the first published
 /// state on, whose fields this one reads and whose missing ones it takes as their defaults.
 #[test]
-fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside() {
+fn an_older_daemon_hot_restarts_into_this_one_with_no_layouts_kept_and_nothing_beside() {
     let Some(old) = std::env::var_os("OLD_BUILD").map(PathBuf::from) else {
         eprintln!("skipped: no $OLD_BUILD");
         return;
@@ -305,7 +305,7 @@ fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside(
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     a.send(Request::Input(b"echo from-the-old-$((6*7))\n".to_vec()));
     a.until_text("from-the-old-42");
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
     let list = b.sessions();
     assert_eq!(list.iter().map(|s| (s.name.as_str(), s.beside)).collect::<Vec<_>>(), [("kept", None)]);
@@ -317,27 +317,27 @@ fn an_older_daemon_upgrades_to_this_one_with_no_layouts_kept_and_nothing_beside(
 }
 
 #[test]
-fn the_order_sessions_were_moved_to_goes_through_an_upgrade() {
-    let daemon = start("move-upgrade");
+fn the_order_sessions_were_moved_to_goes_through_a_hot_restart() {
+    let daemon = start("move-hot-restart");
     let _held: Vec<_> = ["a", "b", "c"].iter().map(|name| attached(&daemon, name)).collect();
     let mut c = daemon.client();
     let list = c.sessions();
     c.send(Request::numbered(list[2].id, Act::Move { before: Some(list[0].id) }));
     assert_eq!(c.sessions()[0].name, "c");
-    upgrade(&daemon, &mut c);
+    hot_restart(&daemon, &mut c);
     let names: Vec<String> = daemon.client().sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["c", "a", "b"]);
 }
 
 #[test]
-fn an_upgrade_keeps_the_pictures() {
-    let daemon = start("upgrade-pictures");
+fn a_hot_restart_keeps_the_pictures() {
+    let daemon = start("hot-restart-pictures");
     let mut a = attached(&daemon, "keep");
     a.send(Request::Input(
         format!("printf '\\033_Ga=t,f=32,s=2,v=1,i=5,q=2;{BLUE_WHITE}\\033\\\\\\033_Ga=T,f=32,s=2,v=1,i=5,c=2,q=2;{RED_GREEN}\\033\\\\\\n'\n").into_bytes(),
     ));
     let before = pictures(&mut a, "the picture", |i| i == [proto::ImageRef { id: 5, version: 2, width: 2, height: 1, cols: 2, rows: 1 }]);
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
 
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
@@ -351,14 +351,14 @@ fn an_upgrade_keeps_the_pictures() {
 }
 
 #[test]
-fn what_a_session_is_beside_and_the_tickets_go_over_an_upgrade() {
-    let daemon = start("beside-upgrade");
+fn what_a_session_is_beside_and_the_tickets_go_over_a_hot_restart() {
+    let daemon = start("beside-hot-restart");
     let mut a = attached(&daemon, "lead");
     let lead = info_of(&a.sessions(), "lead").id;
     let cli = run_beside(&daemon, lead, "worker");
     let (_, _, before) = told_to_show(&mut a);
     drop(cli);
-    upgrade(&daemon, &mut a);
+    hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
     assert_eq!(info_of(&b.sessions(), "worker").beside, Some(lead));
     b.send(Request::Attach { name: "lead".into(), size: SIZE });
@@ -382,7 +382,7 @@ fn what_a_session_is_beside_and_the_tickets_go_over_an_upgrade() {
 fn a_daemon_handed_a_state_it_cannot_read_starts_clean_and_ends_the_programs() {
     use std::os::unix::fs::PermissionsExt;
 
-    let daemon = start("upgrade-unreadable");
+    let daemon = start("hot-restart-unreadable");
     let mut a = attached(&daemon, "lost");
     a.send(Request::Input(b"echo pid-$$-\n".to_vec()));
     let pid = a.until("the shell's pid", |n| match n {
