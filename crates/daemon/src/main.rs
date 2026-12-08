@@ -7,7 +7,6 @@ mod daemon;
 mod dump;
 mod event_loop;
 mod layouts;
-mod lines;
 mod notes;
 mod pictures;
 #[cfg_attr(windows, path = "pty_windows.rs")]
@@ -18,6 +17,7 @@ mod session;
 mod shell;
 mod sync;
 mod tap;
+mod text;
 #[cfg(unix)]
 mod upgrade;
 

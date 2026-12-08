@@ -6,7 +6,7 @@ use alacritty_terminal::event_loop::Msg;
 use subline_terminal_proto::{self as proto, Act, Notice, Request, Size};
 
 use super::Daemon;
-use crate::{answers, lines, pty, screen, session::now_ms, sync::locked};
+use crate::{answers, pty, screen, session::now_ms, sync::locked, text};
 
 impl Daemon {
     pub(crate) fn handle(&mut self, client: u64, request: Request) {
@@ -109,28 +109,28 @@ impl Daemon {
             }
             Request::Find { query } => {
                 let joined = self.joined(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| lines::find(&s.term.lock(), &query, joined));
+                let found = current.and_then(|id| self.session(id)).map(|s| text::find(&s.term.lock(), &query, joined));
                 self.reply(client, Notice::Found(found.unwrap_or_default()));
             }
             Request::History => {
                 let joined = self.joined(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| lines::history(&s.term.lock(), joined));
+                let found = current.and_then(|id| self.session(id)).map(|s| text::history(&s.term.lock(), joined));
                 self.reply(client, Notice::History(found.unwrap_or_default()));
             }
             Request::Prompts => {
                 let joined = self.joined(client);
-                let found = current.and_then(|id| self.session(id)).map(|s| lines::prompts(&s.term.lock(), joined));
+                let found = current.and_then(|id| self.session(id)).map(|s| text::prompts(&s.term.lock(), joined));
                 self.reply(client, Notice::Prompts(found.unwrap_or_default()));
             }
             Request::TextRows { top, bottom } => {
-                let rows = current.and_then(|id| self.session(id)).map(|s| lines::rows(&s.term.lock(), top, bottom));
+                let rows = current.and_then(|id| self.session(id)).map(|s| text::rows(&s.term.lock(), top, bottom));
                 self.reply(client, Notice::TextRows(rows.unwrap_or_default()));
             }
             Request::CommandOutput { below } => {
                 let joined = self.joined(client);
                 let text = current.and_then(|id| self.session(id)).map(|s| {
                     let term = s.term.lock();
-                    lines::command_output(&term, lines::row_below(&term, below, joined))
+                    text::command_output(&term, text::row_below(&term, below, joined))
                 });
                 self.reply(client, Notice::CommandOutput(text.unwrap_or_default()));
             }
@@ -157,14 +157,14 @@ impl Daemon {
             }
             Request::HistoryOf { name } => match self.named(&name) {
                 Some(s) => {
-                    let found = lines::history(&s.term.lock(), false);
+                    let found = text::history(&s.term.lock(), false);
                     self.reply(client, Notice::History(found));
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
             },
             Request::CommandOutputOf { name, below } => match self.named(&name) {
                 Some(s) => {
-                    let text = lines::output_of(&s.term.lock(), below);
+                    let text = text::output_of(&s.term.lock(), below);
                     self.reply(client, Notice::CommandOutput(text));
                 }
                 None => self.reply(client, Notice::Error(format!("no session {name}"))),
@@ -217,7 +217,7 @@ impl Daemon {
                 let mut done = proto::Redrawn::default();
                 for s in self.sessions.iter_mut().filter(|s| s.ended.is_none()) {
                     let front = pty::in_front(s.fd, s.pid);
-                    match lines::newest_prompt(&s.term.lock()) {
+                    match text::newest_prompt(&s.term.lock()) {
                         Some(true) if front => {
                             s.send(Msg::Input(proto::REDRAW.into()));
                             done.now.push(s.name.clone());

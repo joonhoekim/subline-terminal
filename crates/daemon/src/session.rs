@@ -104,7 +104,7 @@ pub(crate) struct Session {
     pub(crate) pictures: Arc<Mutex<Pictures>>,
     /// The session whose program asked for this one to be shown beside it.
     pub(crate) beside: Option<u64>,
-    /// The last lines of what its terminal shows ([`crate::lines::tail`]), as last looked.
+    /// The last lines of what its terminal shows ([`crate::text::tail`]), as last looked.
     pub(crate) tail: Vec<String>,
     /// The last lines its program said it has to show, and the process group in front when it
     /// said them.
@@ -173,7 +173,7 @@ impl Session {
 
     /// Looks at the end of what its terminal shows again: whether it changed.
     pub(crate) fn look_at_tail(&mut self) -> bool {
-        let tail = crate::lines::tail(&self.term.lock(), proto::TAIL_LINES);
+        let tail = crate::text::tail(&self.term.lock(), proto::TAIL_LINES);
         std::mem::replace(&mut self.tail, tail.clone()) != tail
     }
 

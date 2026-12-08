@@ -30,12 +30,12 @@ use crate::{
     answers,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     layouts::KeptLayouts,
-    lines, notes,
+    notes,
     pictures::Pictures,
     pty, screen,
     session::{self, Ev, Events, Proxy, Reader, Session, alt_screen, feed, now_ms, scrolled, window_size},
     sync::locked,
-    tap,
+    tap, text,
 };
 
 const HISTORY: usize = 10_000;
@@ -617,7 +617,7 @@ impl Daemon {
         if !alt_screen(&term) {
             let cursor = term.grid().cursor.point.line.0;
             let rows = term.grid().screen_lines() as i32;
-            let prompt = front.then(|| lines::prompts(&term, false).first().map(|&up| rows - 1 - up as i32)).flatten();
+            let prompt = front.then(|| text::prompts(&term, false).first().map(|&up| rows - 1 - up as i32)).flatten();
             let top = prompt.filter(|row| (0..=cursor).contains(row)).unwrap_or(cursor);
             if top > 0 {
                 feed(&mut term, format!("\x1b[{top}S\x1b[{top}A").as_bytes());
@@ -787,7 +787,7 @@ impl Daemon {
                 if ms < 1000 {
                     return;
                 }
-                let command = lines::history(&s.term.lock(), false).into_iter().next().map(|c| c.text).unwrap_or_default();
+                let command = text::history(&s.term.lock(), false).into_iter().next().map(|c| c.text).unwrap_or_default();
                 let notice = Notice::CommandEnded { name: s.name.clone(), command, status, ms };
                 if attached == 0 {
                     for c in self.clients.values().filter(|c| c.subscribed) {
