@@ -4,7 +4,17 @@
 
 use subline_terminal_proto as proto;
 
-use crate::panes;
+use crate::{config::choice, panes};
+
+choice! {
+    /// What a window opened with no word of what to show opens on (the settings' `start`).
+    pub(crate) enum StartOn {
+        /// The session used last that no other window shows; a new one when there is none.
+        #[default]
+        Recent = "recent",
+        New = "new",
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Start {
@@ -28,11 +38,11 @@ pub enum Start {
 
 impl Start {
     /// What `Chosen` is with the settings' `start`.
-    pub(crate) fn with_setting(self, start: &str) -> Self {
-        match self {
-            Self::Chosen if start == "recent" => Self::Recent,
-            Self::Chosen => Self::New(None),
-            start => start,
+    pub(crate) fn with_setting(self, start: StartOn) -> Self {
+        match (self, start) {
+            (Self::Chosen, StartOn::Recent) => Self::Recent,
+            (Self::Chosen, StartOn::New) => Self::New(None),
+            (said, _) => said,
         }
     }
 

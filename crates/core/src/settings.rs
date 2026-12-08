@@ -21,6 +21,7 @@ use crate::{
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
+    start::StartOn,
     tui::{self, ACCENT, Canvas, DIM, RED, SURFACE, YELLOW, fit, fuzzy, more_marks, scrollbar, width, wrap},
 };
 
@@ -379,7 +380,7 @@ fn card(what: Kind, name: &str) -> (String, Vec<String>) {
         // The languages' list shows each in its own words.
         return match choices {
             _ if choices == config::LANGUAGES => crate::lang::card(name),
-            _ if choices == config::STARTS => (if name == "new" { t().start_new } else { t().start_recent }.to_owned(), Vec::new()),
+            _ if choices == StartOn::NAMES => (if name == StartOn::New.name() { t().start_new } else { t().start_recent }.to_owned(), Vec::new()),
             _ => (String::new(), Vec::new()),
         };
     }

@@ -26,6 +26,7 @@ use crate::{
     bindings::{self, Combo, Keymap},
     palette::{Palette, Rgb},
     panes::Mode,
+    start::StartOn,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -87,6 +88,7 @@ macro_rules! choice {
         }
     };
 }
+pub(crate) use choice;
 
 choice! {
     /// Who draws the window's title bar.
@@ -115,7 +117,6 @@ const fn knob(key: &'static str, kind: Kind, default: &'static str, unit: &'stat
 }
 
 pub(crate) const LANGUAGES: &[&str] = &["auto", "ko", "en", "ja"];
-pub(crate) const STARTS: &[&str] = &["recent", "new"];
 pub(crate) const HINT_STYLES: &[&str] = &["box", "underline", "label"];
 /// `panes::Mode`'s names.
 pub(crate) const LAYOUTS: &[&str] = &["master-stack", "bsp"];
@@ -181,7 +182,7 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
     knob(
         "start",
-        Kind::Choice(STARTS),
+        Kind::Choice(StartOn::NAMES),
         "\"recent\"",
         "",
         "What subline-terminal opens with no arguments, beside the sessions: recent, the session used last that no other window shows (a new one when there is none); new, a new session (new, attach and run say it outright)",
@@ -317,8 +318,7 @@ pub struct Config {
     pub prompt_theme: String,
     pub(crate) color_theme: String,
     pub(crate) language: String,
-    /// What the terminal opens with no arguments (`STARTS`).
-    pub(crate) start: String,
+    pub(crate) start: StartOn,
     pub(crate) paste_confirm: PasteConfirm,
     /// How hints show what they pick (`HINT_STYLES`), and in which named colour (`HINT_COLORS`).
     pub(crate) hint_style: String,
@@ -364,7 +364,7 @@ impl Default for Config {
             prompt_theme: "shell".into(),
             color_theme: crate::color_themes::DEFAULT.into(),
             language: "auto".into(),
-            start: "recent".into(),
+            start: StartOn::Recent,
             paste_confirm: PasteConfirm::Unbracketed,
             hint_style: "box".into(),
             hint_color: "yellow".into(),
@@ -462,7 +462,7 @@ impl Config {
             eprintln!("subline-terminal: {}: {w}", path().display());
         }
         crate::lang::set(crate::lang::resolve(&config.language));
-        let start = start.with_setting(&config.start);
+        let start = start.with_setting(config.start);
         (config, start)
     }
 
@@ -579,7 +579,7 @@ impl Config {
                 }
                 match knob.key {
                     "language" => self.language = s.clone(),
-                    "start" => self.start = s.clone(),
+                    "start" => self.start = StartOn::named(s).expect("one of its names"),
                     "paste.confirm" => self.paste_confirm = PasteConfirm::named(s).expect("one of its names"),
                     "hints.style" => self.hint_style = s.clone(),
                     "hints.color" => self.hint_color = s.clone(),
@@ -775,10 +775,10 @@ file = "code --goto {}"
 
     #[test]
     fn the_start_is_the_sessions_unless_a_new_one_is_chosen() {
-        assert_eq!(Config::parse("").0.start, "recent");
-        assert_eq!(Config::parse("start = \"new\"\n").0.start, "new");
+        assert_eq!(Config::parse("").0.start, StartOn::Recent);
+        assert_eq!(Config::parse("start = \"new\"\n").0.start, StartOn::New);
         let (c, warnings) = Config::parse("start = \"list\"\n");
-        assert_eq!((c.start.as_str(), warnings.len()), ("recent", 1));
+        assert_eq!((c.start, warnings.len()), (StartOn::Recent, 1));
     }
 
     #[test]
@@ -787,6 +787,6 @@ file = "code --goto {}"
         assert_eq!(warned("start = \"pick\"\n"), ["start: \"pick\" is not one of recent, new"]);
         assert_eq!(warned("[sessions]\nsplit = 20\n"), ["sessions.split: no such setting"]);
         assert_eq!(warned("[keys]\npick-session = \"Ctrl+Shift+O\"\n"), ["keys.pick-session: no such action"]);
-        assert_eq!(Config::parse("start = \"pick\"\n").0.start, "recent", "the default stays");
+        assert_eq!(Config::parse("start = \"pick\"\n").0.start, StartOn::Recent, "the default stays");
     }
 }
