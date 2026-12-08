@@ -151,6 +151,8 @@ pub struct Words {
 
     // The settings.
     pub group_text: &'static str,
+    /// What Tab goes to on the settings' page: the next group.
+    pub section: &'static str,
     pub group_colors: &'static str,
     pub group_window: &'static str,
     pub group_prompt: &'static str,
@@ -361,6 +363,7 @@ pub static KO: Words = Words {
     sessions: "세션",
 
     group_text: "글자",
+    section: "다음 분류",
     group_colors: "색",
     group_window: "창",
     group_prompt: "프롬프트",
@@ -642,6 +645,7 @@ pub static EN: Words = Words {
     sessions: "sessions",
 
     group_text: "Text",
+    section: "next section",
     group_colors: "Colors",
     group_window: "Window",
     group_prompt: "Prompt",
@@ -920,6 +924,7 @@ pub static JA: Words = Words {
     sessions: "セッション",
 
     group_text: "文字",
+    section: "次の分類",
     group_colors: "色",
     group_window: "ウィンドウ",
     group_prompt: "プロンプト",

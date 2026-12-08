@@ -125,10 +125,16 @@ fn entries() -> Vec<Entry> {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
         out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: "keys", from: 0 });
     }
-    let order = ["start", "programs", "text", "colors", "window", "prompt", "language", "keys"];
-    out.sort_by_key(|e| order.iter().position(|g| *g == e.group));
+    out.sort_by_key(|e| GROUPS.iter().position(|g| *g == e.group));
     out
 }
+
+/// The groups, in the page's order.
+const GROUPS: [&str; 8] = ["start", "programs", "text", "colors", "window", "prompt", "language", "keys"];
+
+/// The page is this many cells wide or more: the groups are listed at the left and the list
+/// has the chosen one's entries alone.
+const RAIL_COLS: usize = 104;
 
 /// A colour of the colour theme's, by its key in `[colors]`.
 fn theme_color(key: &str) -> bool {
@@ -181,6 +187,8 @@ const PANE_COLS: usize = 72;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hit {
     Entry(usize),
+    /// A group of the list at the left, into `GROUPS`.
+    Group(usize),
     /// A colour of a palette's line: the entry, and which of its eight.
     Swatch(usize, usize),
     Less,
@@ -584,6 +592,20 @@ impl Settings {
         Self::load().set(key, Some(value)).is_some()
     }
 
+    /// The first entry of `group` chosen, out of a search.
+    fn to_group(&mut self, group: &str) {
+        self.query.clear();
+        self.selected = self.found().iter().position(|&i| self.entries[i].group == group).unwrap_or(0);
+        (self.editing, self.recording, self.line_error) = (None, false, None);
+        self.turned.follows = true;
+    }
+
+    /// Tab: the group after the chosen entry's (`by` less than 0: before), round.
+    fn group_step(&mut self, by: i32) {
+        let now = self.chosen().map_or(0, |e| GROUPS.iter().position(|g| *g == e.group).unwrap_or(0));
+        self.to_group(GROUPS[(now as i32 + by).rem_euclid(GROUPS.len() as i32) as usize]);
+    }
+
     /// ←→: a number by a step, a choice to the next, a switch flipped.
     fn nudge(&mut self, by: i32) -> Option<Done> {
         let e = self.chosen()?;
@@ -841,6 +863,10 @@ impl Settings {
                 self.line_error = None;
                 None
             }
+            Hit::Group(g) => {
+                self.to_group(GROUPS[g]);
+                None
+            }
             Hit::Less => self.nudge(-1),
             Hit::More => self.nudge(1),
             Hit::Edit => self.edit(),
@@ -932,6 +958,7 @@ impl Settings {
             _ => {}
         }
         match sym {
+            Keysym::Tab | Keysym::ISO_Left_Tab if !m.ctrl && !m.alt => self.group_step(if m.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }),
             Keysym::Up => self.selected = self.selected.saturating_sub(1),
             Keysym::Down => self.selected = (self.selected + 1).min(last),
             Keysym::Page_Up => self.selected = self.selected.saturating_sub(10),
@@ -1012,21 +1039,25 @@ impl Settings {
         let (cols, rows) = (c.cols, c.rows);
         let bottom = rows - 2;
         let pane = cols >= PANE_COLS;
-        let split = if pane { (cols * 11 / 20).max(30) } else { cols - 1 };
+        // The groups' column ends at `rail` (0: none), the list at `split`.
+        let rail = if cols >= RAIL_COLS { GROUPS.iter().map(|g| width(group_name(g))).max().unwrap_or(0) + 8 } else { 0 };
+        let split = if pane { rail + ((cols - rail) * 11 / 20).max(30) } else { cols - 1 };
         self.draw_line(c);
         if let Some(g) = &self.gallery {
             return self.draw_gallery(c, top, g);
         }
-        let middle =
-            if pane { format!("├{}┬{}┤", "─".repeat(split - 1), "─".repeat(cols - split - 2)) } else { format!("├{}┤", "─".repeat(cols - 2)) };
-        c.put(2, 0..cols, &middle, DIM, Color::Background, 0);
-        if pane {
-            c.put(bottom, split..cols, "┴", DIM, Color::Background, 0);
+        c.put(2, 0..cols, &format!("├{}┤", "─".repeat(cols - 2)), DIM, Color::Background, 0);
+        for line in [rail, split].into_iter().filter(|line| (1..cols - 1).contains(line)) {
+            c.put(2, line..cols, "┬", DIM, Color::Background, 0);
+            c.put(bottom, line..cols, "┴", DIM, Color::Background, 0);
             for r in top..bottom {
-                c.put(r, split..cols, "│", DIM, Color::Background, 0);
+                c.put(r, line..cols, "│", DIM, Color::Background, 0);
             }
         }
-        self.draw_entries(c, top, bottom, split);
+        if rail > 0 {
+            self.draw_groups(c, top, bottom, rail);
+        }
+        self.draw_entries(c, (top, bottom), (rail + 1, split), rail > 0);
         if pane && let Some(e) = self.chosen() {
             self.draw_chosen(c, top, bottom, (split + 2, cols - 2), e);
         }
@@ -1035,6 +1066,7 @@ impl Settings {
         let mut keys: Vec<(&str, &str, Option<H>)> = buttons.iter().map(|(key, words, what)| (key.as_str(), *words, what.map(H::from))).collect();
         if self.editing.is_none() && !self.recording {
             keys.push(("↑↓", t().choose, None));
+            keys.push(("Tab", t().section, None));
             if !sessions.is_empty() {
                 keys.push((sessions.as_str(), t().sessions, None));
             }
@@ -1110,15 +1142,21 @@ impl Settings {
         }
     }
 
-    /// The entries, with a heading where the group changes, left of `end`.
-    fn draw_entries<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, end: usize) {
+    /// The entries in the columns `x..end`: with a heading where the group changes, or
+    /// (`grouped`, the groups being listed beside) those of the chosen one's group alone. What
+    /// a search found is listed whole.
+    fn draw_entries<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, (top, bottom): (usize, usize), (x, end): (usize, usize), grouped: bool) {
         let found = self.found();
         let selected = self.selected.min(found.len().saturating_sub(1));
+        let only = self.chosen().map(|e| e.group).filter(|_| grouped && self.query.is_empty());
         let mut lines: Vec<(Option<usize>, &str)> = Vec::new();
         let mut last = "";
         for (k, &i) in found.iter().enumerate() {
             let g = self.entries[i].group;
-            if g != last && self.query.is_empty() {
+            if only.is_some_and(|only| only != g) {
+                continue;
+            }
+            if g != last && self.query.is_empty() && only.is_none() {
                 lines.push((None, g));
                 last = g;
             }
@@ -1142,27 +1180,27 @@ impl Settings {
         for (n, &(k, heading)) in lines.iter().enumerate().skip(first).take(room) {
             let r = top + n - first;
             let Some(k) = k else {
-                c.put(r, 2..end, &format!("── {} ", group_name(heading)), DIM, Color::Background, flags::BOLD);
+                c.put(r, x + 1..end, &format!("── {} ", group_name(heading)), DIM, Color::Background, flags::BOLD);
                 continue;
             };
             let e = &self.entries[found[k]];
             let chosen = k == selected;
             let bg = if chosen { SURFACE } else { Color::Background };
-            c.fill(r, 1..end, bg);
+            c.fill(r, x..end, bg);
             if chosen {
-                c.put(r, 1..end, "▌", ACCENT, bg, 0);
+                c.put(r, x..end, "▌", ACCENT, bg, 0);
             }
-            c.hit(r, 1..end, H::from(Hit::Entry(k)));
+            c.hit(r, x..end, H::from(Hit::Entry(k)));
             // Its name in the screens' language, then its key in the file, dim, while it fits.
             let name = |c: &mut Canvas<H>, vcol: usize| {
                 let (fg, bold) = if chosen { (ACCENT, flags::BOLD) } else { (Color::Foreground, 0) };
                 let end = vcol.saturating_sub(1);
                 let called = label(&e.key);
                 if called.is_empty() {
-                    c.put(r, 3..end, &fit(&e.key, end.saturating_sub(4)), fg, bg, bold);
+                    c.put(r, x + 2..end, &fit(&e.key, end.saturating_sub(x + 3)), fg, bg, bold);
                     return;
                 }
-                let col = c.put(r, 3..end, &fit(called, end.saturating_sub(4)), fg, bg, bold);
+                let col = c.put(r, x + 2..end, &fit(called, end.saturating_sub(x + 3)), fg, bg, bold);
                 if col + 2 + width(&e.key) < end {
                     c.put(r, col + 2..end, &e.key, DIM, bg, 0);
                 }
@@ -1172,7 +1210,7 @@ impl Settings {
             if matches!(e.kind, Kind::Colors) {
                 // Eight colours side by side, a cell between them while there is room; the
                 // chosen line marks the one the keys change.
-                let each = if end >= 48 { 3 } else { 2 };
+                let each = if end - x >= 48 { 3 } else { 2 };
                 let vcol = end.saturating_sub(each * SWATCHES + 2);
                 name(c, vcol);
                 for i in 0..SWATCHES {
@@ -1188,7 +1226,7 @@ impl Settings {
             }
             let (value, set) = self.shown(e);
             let value = if e.unit.is_empty() { value } else { format!("{value} {}", e.unit) };
-            let value = fit(&value, (end / 2).saturating_sub(2));
+            let value = fit(&value, ((end - x) / 2).saturating_sub(2));
             let vcol = end.saturating_sub(width(&value) + 2);
             name(c, vcol);
             if let (Kind::Color, Some(rgb)) = (e.kind, typed.or_else(|| hex(&value))) {
@@ -1198,6 +1236,33 @@ impl Settings {
         }
         more_marks(c, (top, bottom), end, first, lines.len().saturating_sub(first + room));
         scrollbar(c, end - 1, (top, bottom), (first, room, lines.len()));
+    }
+
+    /// The groups down the page's left, in the columns before `end`: the chosen entry's marked,
+    /// each with how many entries it has (of those found, while searching); a press goes to
+    /// its first.
+    fn draw_groups<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, end: usize) {
+        let found = self.found();
+        let now = self.chosen().map(|e| e.group);
+        for (n, group) in GROUPS.iter().enumerate().take(bottom - top) {
+            let r = top + n;
+            let chosen = now == Some(*group);
+            let count = found.iter().filter(|&&i| self.entries[i].group == *group).count();
+            let bg = if chosen { SURFACE } else { Color::Background };
+            c.fill(r, 1..end, bg);
+            if chosen {
+                c.put(r, 1..end, "▌", ACCENT, bg, 0);
+            }
+            let fg = match (chosen, count) {
+                (true, _) => ACCENT,
+                (false, 0) => DIM,
+                (false, _) => Color::Foreground,
+            };
+            c.put(r, 3..end, group_name(group), fg, bg, if chosen { flags::BOLD } else { 0 });
+            let count = count.to_string();
+            c.put(r, end.saturating_sub(width(&count) + 1)..end, &count, DIM, bg, 0);
+            c.hit(r, 1..end, H::from(Hit::Group(n)));
+        }
     }
 
     /// The chosen entry in `x..end`: what it does, its default and range, and buttons.
@@ -1680,8 +1745,8 @@ mod tests {
         let mut c = Canvas::<Hit>::new(110, 20);
         s.draw(&mut c, 3);
         let rgb = |text: &str| hex(text).unwrap();
-        let row = (0..20).find(|r| c.at(*r, 35) == Some(Hit::Swatch(0, 0))).expect("the line's swatches");
-        let line = &c.cells[row * 110..][..60];
+        let row = (0..20).find(|r| (0..110).any(|col| c.at(*r, col) == Some(Hit::Swatch(0, 0)))).expect("the line's swatches");
+        let line = &c.cells[row * 110..][..80];
         for i in 0..8 {
             assert!(line.iter().any(|cell| cell.c == '█' && cell.fg == rgb(&nord.palette[8 + i])), "bright colour {i}");
         }
@@ -1962,6 +2027,53 @@ mod tests {
         s.draw(&mut c, 3);
         let rows: Vec<String> = c.cells.chunks(110).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
         assert!(rows[3].contains("▌ 줄 높이  line_height"), "the name, then the key: {:?}", rows[3]);
+    }
+
+    #[test]
+    fn a_wide_page_lists_the_groups_at_the_left_and_tab_goes_from_one_to_the_next() {
+        let (mut s, _) = page("");
+        let drawn = |s: &Settings, cols: usize| {
+            let mut c = Canvas::<Hit>::new(cols, 24);
+            s.draw(&mut c, 3);
+            let rows: Vec<String> = c.cells.chunks(cols).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
+            (rows, c)
+        };
+        let (narrow, _) = drawn(&s, 100);
+        assert!(
+            narrow[3].contains(&format!("── {}", t().group_start)) && narrow.iter().any(|r| r.contains(&format!("── {}", t().group_text))),
+            "headings in one list"
+        );
+        let (wide, c) = drawn(&s, 130);
+        assert!(
+            wide[3].contains(&format!("▌ {}", t().group_start)) && wide[4].trim_start_matches('│').trim_start().starts_with(t().group_programs),
+            "{wide:#?}"
+        );
+        assert!(!wide.iter().any(|r| r.contains("── ") || r.contains("line_height")), "the chosen group's entries alone: {wide:#?}");
+        assert!(wide[3].contains(" 1 │"), "how many it has: {:?}", wide[3]);
+        assert_eq!(c.at(6, 4), Some(Hit::Group(3)));
+        assert_eq!(s.act(Hit::Group(3)), None);
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
+        let (colors, _) = drawn(&s, 130);
+        assert!(colors[6].contains(&format!("▌ {}", t().group_colors)) && colors.iter().any(|r| r.contains("colors.selection")), "{colors:#?}");
+        // Down goes on into the next group; Tab to a group's first, round.
+        for _ in 0..7 {
+            key(&mut s, Keysym::Down, None, Modifiers::default());
+        }
+        assert_eq!(s.chosen().map(|e| e.group), Some("window"));
+        key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("prompt.theme"));
+        key(&mut s, Keysym::Tab, Some("\t"), Modifiers { shift: true, ..Default::default() });
+        key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
+        for _ in 0..4 {
+            key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
+        }
+        assert_eq!(s.chosen().map(|e| e.group), Some("keys"), "round");
+        // A search lists what it finds whole, and the groups count it.
+        typing(&mut s, "sidebar");
+        let (found, _) = drawn(&s, 130);
+        assert!(found.iter().any(|r| r.contains("sessions.sidebar_width")) && found.iter().any(|r| r.contains("keys.sidebar")), "{found:#?}");
+        assert!(found[3].contains(t().group_start) && found[3].contains(" 0 │"), "none of the start's: {:?}", found[3]);
     }
 
     #[test]
