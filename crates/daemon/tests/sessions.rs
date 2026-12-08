@@ -2327,3 +2327,105 @@ fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between(
     cli.send(Request::OfSession { id, act: Act::Kill });
     cli.until("gone", |n| matches!(n, Notice::Error(e) if e == &format!("no session numbered {id}")).then_some(()));
 }
+
+#[cfg(unix)]
+fn respawn(c: &mut Client, name: &str, command: &[&str]) {
+    c.send(Request::Respawn { name: name.into(), command: command.iter().map(|w| w.to_string()).collect() });
+}
+
+/// What the program set (its title, what it said it does, how far a window was scrolled back
+/// in its output) goes with it; who owns the session stays.
+#[cfg(unix)]
+#[test]
+fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner() {
+    let daemon = Daemon::start("respawn-resets");
+    let mut w = attached(&daemon, "pane");
+    let mut other = daemon.client();
+    other.send(Request::Attach { name: "pane".into(), size: SIZE });
+    other.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    w.send(Request::Input(b"printf '\\033]2;the-old-title\\007'\n".to_vec()));
+    w.until("the title", |n| matches!(n, Notice::Title(t) if t == "the-old-title").then_some(()));
+    w.send(Request::Input(hundred()));
+    w.until_text("line-100");
+    w.send(Request::Scroll { offset: 60, above: 0 });
+    w.until("history", |n| matches!(n, Notice::Screen(s) if s.offset == 60).then_some(()));
+    let mut cli = daemon.client();
+    let id = info_of(&cli.sessions(), "pane").id;
+    cli.send(Request::SetStatus { id, status: Some((proto::Activity::Busy, "building".into())) });
+    let before = info_of(&cli.sessions(), "pane");
+    assert_eq!((before.title.as_str(), before.status.as_ref().map(|s| s.state)), ("the-old-title", Some(proto::Activity::Busy)));
+
+    let told = w.notices.len();
+    respawn(&mut cli, "pane", &["sh", "-c", "echo the-new-one; exec sh"]);
+    w.until("the new program at the bottom", |n| match n {
+        Notice::Screen(s) if s.text().iter().any(|l| l == "the-new-one") => Some(assert_eq!(s.offset, 0)),
+        _ => None,
+    });
+    let since: Vec<&Notice> = w.notices[told..].iter().filter(|n| matches!(n, Notice::Attached { .. } | Notice::Title(_))).collect();
+    assert!(matches!(since[..], [Notice::Attached { name }, Notice::Title(title)] if name == "pane" && title.is_empty()), "{since:?}");
+    let after = info_of(&cli.sessions(), "pane");
+    assert_eq!((after.id, after.title.as_str(), after.status, after.ended), (id, "", None, None));
+
+    cli.send(Request::OfSession { id, act: Act::Clipboard("copied".into()) });
+    w.until("the clipboard", |n| matches!(n, Notice::Clipboard(t) if t == "copied").then_some(()));
+    other.sessions();
+    assert!(!other.notices.iter().any(|n| matches!(n, Notice::Clipboard(_))), "the owner's alone");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_session_whose_program_ended_is_respawned_and_the_new_programs_end_is_told() {
+    let daemon = Daemon::start("respawn-ended");
+    let mut w = attached(&daemon, "pane");
+    w.send(Request::Input(b"exit 3\n".to_vec()));
+    w.until("the end", |n| matches!(n, Notice::Exited { code: Some(3) }).then_some(()));
+    let mut cli = daemon.client();
+    assert_eq!(info_of(&cli.sessions(), "pane").ended, Some(Some(3)));
+    respawn(&mut cli, "pane", &[]);
+    w.until("the shell again", |n| matches!(n, Notice::Screen(s) if s.text().iter().any(|l| l.starts_with('$'))).then_some(()));
+    assert_eq!(info_of(&cli.sessions(), "pane").ended, None);
+    w.send(Request::Input(b"echo again-$((6*7))\n".to_vec()));
+    w.until_text("again-42");
+    w.send(Request::Input(b"exit 4\n".to_vec()));
+    w.until("the new program's end", |n| matches!(n, Notice::Exited { code: Some(4) }).then_some(()));
+    assert_eq!(info_of(&cli.sessions(), "pane").ended, Some(Some(4)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_respawn_whose_program_does_not_start_leaves_the_session_running() {
+    let daemon = Daemon::start("respawn-fails");
+    let mut w = attached(&daemon, "pane");
+    w.send(Request::Input(b"echo the-old-one\n".to_vec()));
+    w.until_text("the-old-one");
+    let mut cli = daemon.client();
+    let missing = daemon.dir.join("nothing-here");
+    respawn(&mut cli, "pane", &[missing.to_str().unwrap()]);
+    let start = format!("could not start {} in pane: ", missing.display());
+    cli.until("the refusal", |n| matches!(n, Notice::Error(e) if e.starts_with(&start)).then_some(()));
+    w.send(Request::Input(b"echo still-$((6*7))\n".to_vec()));
+    w.until_text("still-42");
+    let text = w.screen.as_ref().unwrap().text();
+    assert!(text.iter().any(|l| l == "the-old-one"), "{text:?}");
+    assert_eq!(info_of(&cli.sessions(), "pane").ended, None);
+    assert!(!w.notices.iter().any(|n| matches!(n, Notice::Exited { .. })));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_attached_as_bytes_goes_on_with_the_respawned_program() {
+    let daemon = Daemon::start("respawn-bytes");
+    let mut w = attached(&daemon, "pane");
+    w.send(Request::Input(b"echo the-old-one\n".to_vec()));
+    w.until_text("the-old-one");
+    let mut out = Outside::attach(&daemon, "pane", SIZE, None);
+    out.until_like("the dump", &w.screen.clone().unwrap().text());
+    let mut cli = daemon.client();
+    respawn(&mut cli, "pane", &["sh", "-c", "echo the-new-one; exec sh"]);
+    w.until_text("the-new-one");
+    w.send(Request::Input(b"echo typed-$((6*7))\n".to_vec()));
+    w.until_text("typed-42");
+    out.until_like("the new program's screen", &w.screen.clone().unwrap().text());
+    assert!(!out.text().iter().any(|l| l.contains("the-old-one")), "{:?}", out.text());
+    assert_eq!(out.take(Duration::from_millis(100)), None, "the old program's end untold");
+}
