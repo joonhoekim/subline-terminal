@@ -91,7 +91,7 @@ mod unix {
     /// Attached to `name` as bytes (made in `cwd` when given and missing); its name, as it may
     /// be told another.
     fn attach(mut stream: Stream, name: &str, cwd: Option<std::path::PathBuf>) -> Result<(Stream, String), String> {
-        let sent = proto::write(&mut stream, &Request::Environment(proto::environment()))
+        let sent = proto::write(&mut stream, &Request::Environment(proto::env::environment()))
             .and_then(|_| proto::write(&mut stream, &Request::AttachBytes { name: name.to_owned(), size: size(), cwd }));
         sent.map_err(|e| e.to_string())?;
         loop {
@@ -112,7 +112,7 @@ mod unix {
         }
         subline_terminal_core::config::Config::load().0.for_sessions();
         let cwd = create.then(|| std::env::current_dir().ok()).flatten();
-        let (stream, mut name) = attach(proto::connect_or_start()?, name, cwd)?;
+        let (stream, mut name) = attach(proto::client::connect_or_start()?, name, cwd)?;
         let writer = Arc::new(Mutex::new(stream.try_clone()?));
         let mut winch = winch()?;
         raw()?;
@@ -161,7 +161,7 @@ mod unix {
                 Ok(None) | Err(_) => {
                     let deadline = Instant::now() + Duration::from_secs(10);
                     let again = loop {
-                        match proto::connect().map_err(|e| e.to_string()).and_then(|s| attach(s, &name, None)) {
+                        match proto::client::connect().map_err(|e| e.to_string()).and_then(|s| attach(s, &name, None)) {
                             Ok(again) => break again,
                             Err(e) if Instant::now() > deadline => finish(1, Some(format!("the daemon did not come back: {e}"))),
                             Err(_) => std::thread::sleep(Duration::from_millis(100)),

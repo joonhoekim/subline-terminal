@@ -47,13 +47,13 @@ pub struct Daemon;
 impl Connector for Daemon {
     fn connect(&mut self, kind: ConnKind) -> io::Result<proto::Stream> {
         match kind {
-            ConnKind::Window => proto::connect_or_start(),
-            ConnKind::Pane => proto::connect(),
+            ConnKind::Window => proto::client::connect_or_start(),
+            ConnKind::Pane => proto::client::connect(),
         }
     }
 
     fn successor(&self, own: &Path) -> Option<PathBuf> {
-        proto::client_of_running_daemon(own, std::env::var_os("PATH").as_deref())
+        proto::client::client_of_running_daemon(own, std::env::var_os("PATH").as_deref())
     }
 }
 

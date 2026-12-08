@@ -41,7 +41,7 @@ pub fn spawn_detached(command: &mut Command) -> io::Result<()> {
 pub fn open_with(setting: &str, words: &[String]) -> Result<(), String> {
     let Some((program, args)) = words.split_first() else { return Ok(()) };
     // Windows' own search finds .exe alone: `code` is code.cmd.
-    let found = proto::which(std::path::Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| program.into());
+    let found = proto::program::which(std::path::Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| program.into());
     spawn_detached(Command::new(found).args(args)).map_err(|err| format!("{setting}: {program}: {err}"))
 }
 

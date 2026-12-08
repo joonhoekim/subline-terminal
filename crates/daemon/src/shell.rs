@@ -19,8 +19,8 @@ const BASH_START: &str = "# Written by subline-terminald for the bash it starts:
 /// The file bash starts with: [`BASH_START`], then the terminal's integration; written anew by
 /// each daemon, next to its socket.
 pub fn bash_rc() -> Option<std::path::PathBuf> {
-    let path = subline_terminal_proto::socket_dir().ok()?.join("bash-rc");
-    let text = format!("{BASH_START}{}", subline_terminal_proto::BASH);
+    let path = subline_terminal_proto::paths::socket_dir().ok()?.join("bash-rc");
+    let text = format!("{BASH_START}{}", subline_terminal_proto::shell_integration::BASH);
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
         std::fs::write(&path, text).ok()?;
     }
@@ -32,6 +32,6 @@ pub fn bash_rc() -> Option<std::path::PathBuf> {
 #[cfg(windows)]
 pub fn powershell_args() -> Vec<String> {
     use base64::Engine;
-    let utf16: Vec<u8> = subline_terminal_proto::POWERSHELL.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let utf16: Vec<u8> = subline_terminal_proto::shell_integration::POWERSHELL.encode_utf16().flat_map(u16::to_le_bytes).collect();
     ["-NoLogo", "-NoExit", "-EncodedCommand"].map(String::from).into_iter().chain([base64::engine::general_purpose::STANDARD.encode(utf16)]).collect()
 }

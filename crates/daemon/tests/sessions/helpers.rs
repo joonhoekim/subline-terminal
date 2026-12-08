@@ -184,7 +184,7 @@ pub fn bash_session(daemon: &Daemon, bash: &str, rc: &str, name: &str, prompt: &
 pub fn powershell(daemon: &Daemon, name: &str, cwd: &std::path::Path) -> Client {
     let mut c = daemon.client();
     let mut env: Vec<Vec<u8>> =
-        std::env::vars_os().filter(|(k, _)| k != "SHELL").map(|(k, v)| [proto::os_bytes(&k), b"=".to_vec(), proto::os_bytes(&v)].concat()).collect();
+        std::env::vars_os().filter(|(k, _)| k != "SHELL").map(|(k, v)| [proto::env::os_bytes(&k), b"=".to_vec(), proto::env::os_bytes(&v)].concat()).collect();
     env.push(format!("SHELL={}", system(r"WindowsPowerShell\v1.0\powershell.exe").display()).into_bytes());
     c.send(Request::Environment(env));
     c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: Some(cwd.to_owned()) });

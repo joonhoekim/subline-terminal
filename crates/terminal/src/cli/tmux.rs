@@ -429,18 +429,20 @@ fn default_shell() -> String {
 fn program(command: Vec<String>, path: Option<&OsStr>) -> Option<Vec<String>> {
     match command.as_slice() {
         [] => None,
-        [word] if word.chars().all(|c| c.is_ascii_alphanumeric() || "_-./".contains(c)) && proto::which(Path::new(word), path).is_some() => Some(command),
+        [word] if word.chars().all(|c| c.is_ascii_alphanumeric() || "_-./".contains(c)) && proto::program::which(Path::new(word), path).is_some() => {
+            Some(command)
+        }
         [line] => Some(vec![default_shell(), "-c".into(), line.clone()]),
         _ => Some(command),
     }
 }
 
 /// The environment for a session this starts: this program's as any client's
-/// ([`proto::environment`] leaves out what `subline-terminal claude` gave it), with `extra`
+/// ([`proto::env::environment`] leaves out what `subline-terminal claude` gave it), with `extra`
 /// (`NAME=VALUE`s) in place of the variables of their names.
 fn session_env(extra: &[String]) -> Vec<Vec<u8>> {
     subline_terminal_core::config::Config::load().0.for_sessions();
-    let mut env = proto::environment();
+    let mut env = proto::env::environment();
     for var in extra {
         let key = &var[..=var.find('=').expect("checked as read")];
         env.retain(|v| !v.starts_with(key.as_bytes()));
@@ -450,7 +452,7 @@ fn session_env(extra: &[String]) -> Vec<Vec<u8>> {
 }
 
 fn connect() -> Result<(proto::Stream, Vec<SessionInfo>)> {
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     let list = super::status::sessions(&mut daemon)?;
     Ok((daemon, list))
 }
@@ -549,7 +551,7 @@ pub fn main(args: &[String]) -> i32 {
             // Logged, to learn what a newer Claude Code calls.
             let line = format!("subline-terminal as tmux: {why}: tmux {}", quoted(args));
             eprintln!("{line}");
-            if let Ok(mut log) = proto::terminal_log() {
+            if let Ok(mut log) = proto::paths::terminal_log() {
                 let _ = writeln!(log, "{line}");
             }
             return 1;
@@ -581,14 +583,14 @@ pub fn called_as_tmux(argv0: Option<&OsStr>) -> bool {
 pub fn claude(args: &[&str]) -> Result<()> {
     use std::os::unix::process::CommandExt;
 
-    let id = proto::own_session().ok_or_else(|| format!("subline-terminal claude runs in a subline-terminal session (no ${})", proto::ID_VAR))?;
-    let daemon = proto::connect_or_start()?;
+    let id = proto::env::own_session().ok_or_else(|| format!("subline-terminal claude runs in a subline-terminal session (no ${})", proto::env::ID_VAR))?;
+    let daemon = proto::client::connect_or_start()?;
     let pid = peer_pid(&daemon).unwrap_or(0);
     drop(daemon);
     let shim = shim()?;
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path = std::env::join_paths(std::iter::once(shim.clone()).chain(std::env::split_paths(&path).filter(|p| *p != shim)))?;
-    let mut tmux = OsString::from(proto::socket_path());
+    let mut tmux = OsString::from(proto::paths::socket_path());
     tmux.push(format!(",{pid},0"));
     let err = std::process::Command::new("claude")
         .args(["--teammate-mode", "tmux"])
@@ -603,8 +605,8 @@ pub fn claude(args: &[&str]) -> Result<()> {
 /// The shim's folder, with `tmux` in it a link to this program (made again when it points
 /// elsewhere, as after an install to another place).
 fn shim() -> Result<PathBuf> {
-    proto::socket_dir()?;
-    let dir = proto::shim_dir().ok_or("the socket has no folder")?;
+    proto::paths::socket_dir()?;
+    let dir = proto::env::shim_dir().ok_or("the socket has no folder")?;
     std::fs::create_dir_all(&dir)?;
     let link = dir.join(NAME);
     let exe = std::env::current_exe()?;
@@ -649,7 +651,7 @@ mod tests {
     use super::*;
 
     fn words(line: &str) -> Vec<String> {
-        proto::words(line)
+        proto::program::words(line)
     }
 
     fn parsed(line: &str) -> Command {

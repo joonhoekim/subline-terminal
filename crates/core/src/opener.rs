@@ -56,7 +56,7 @@ fn percent_decoded(s: &str) -> Option<String> {
 /// The command line `line` with `what` in place of each `{}`, or after it when it has none;
 /// `{line}` and `{col}` are the place in a file, 1 when none was written.
 pub(crate) fn command(line: &str, what: &str, place: Option<Place>) -> Vec<String> {
-    let mut words = proto::command(line);
+    let mut words = proto::program::command(line);
     if words.is_empty() {
         return words;
     }

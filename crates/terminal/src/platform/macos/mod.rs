@@ -589,7 +589,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 fn app_socket() -> std::io::Result<PathBuf> {
-    Ok(proto::socket_dir()?.join("app.sock"))
+    Ok(proto::paths::socket_dir()?.join("app.sock"))
 }
 
 /// The window to the app already up, when there is one; false when there is none.
@@ -654,7 +654,7 @@ fn log_to_file() {
     if unsafe { libc::isatty(2) } == 1 {
         return;
     }
-    let Ok(file) = proto::terminal_log() else { return };
+    let Ok(file) = proto::paths::terminal_log() else { return };
     use std::os::fd::AsRawFd;
     // Safety: both descriptors are open; 2 is replaced by the file.
     unsafe { libc::dup2(file.as_raw_fd(), 2) };

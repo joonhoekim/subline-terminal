@@ -42,7 +42,7 @@ pub struct Fd;
 type Vars = [(OsString, OsString)];
 
 impl Pty {
-    /// The shell the client's settings ask for (`proto::SHELL_VAR`), else `$SHELL` when it names
+    /// The shell the client's settings ask for (`proto::env::SHELL_VAR`), else `$SHELL` when it names
     /// a file as Windows does, else PowerShell (`pwsh.exe`, else `powershell.exe`) on a new
     /// ConPTY, in `cwd` when it is a folder, for session `name`, with `env` (the asking client's;
     /// none: the daemon's own); bash and PowerShell given no arguments with the terminal's
@@ -52,9 +52,9 @@ impl Pty {
         let mut vars: Vec<(OsString, OsString)> = env.map_or_else(|| std::env::vars_os().collect(), <[_]>::to_vec);
         let var = |vars: &Vars, key: &str| vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.clone());
         let path = var(&vars, "PATH");
-        let chosen = subline_terminal_proto::command(&var(&vars, subline_terminal_proto::SHELL_VAR).unwrap_or_default().to_string_lossy());
+        let chosen = subline_terminal_proto::program::command(&var(&vars, subline_terminal_proto::env::SHELL_VAR).unwrap_or_default().to_string_lossy());
         vars.retain(|(k, _)| {
-            !k.eq_ignore_ascii_case(subline_terminal_proto::SHELL_VAR) && !subline_terminal_proto::RUN_VARS.iter().any(|v| k.eq_ignore_ascii_case(v))
+            !k.eq_ignore_ascii_case(subline_terminal_proto::env::SHELL_VAR) && !subline_terminal_proto::env::RUN_VARS.iter().any(|v| k.eq_ignore_ascii_case(v))
         });
         let (program, args) = match (program, chosen.as_slice()) {
             (Some([program, args @ ..]), _) => (program.clone(), args.to_vec()),
@@ -64,21 +64,21 @@ impl Pty {
                 let shell = var(&vars, "SHELL")
                     .map(PathBuf::from)
                     .filter(|s| s.is_absolute() && s.is_file())
-                    .or_else(|| subline_terminal_proto::which(Path::new("pwsh.exe"), path.as_deref()))
+                    .or_else(|| subline_terminal_proto::program::which(Path::new("pwsh.exe"), path.as_deref()))
                     .map_or_else(|| "powershell.exe".into(), |s| s.to_string_lossy().into_owned());
                 let args = integration(&shell);
                 (shell, args)
             }
         };
         let not_found = || io::Error::new(io::ErrorKind::NotFound, format!("{program}: not found"));
-        let found = subline_terminal_proto::which(Path::new(&program), path.as_deref()).ok_or_else(not_found)?;
+        let found = subline_terminal_proto::program::which(Path::new(&program), path.as_deref()).ok_or_else(not_found)?;
         if let Some(bin) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("subline-terminal.exe"))).filter(|b| b.is_file()) {
             set(&mut vars, "SUBLINE_TERMINAL_BIN", bin.into());
         }
         // The client's own folder as MSYS gave it (`C:/x`), which bash would keep.
         vars.retain(|(k, _)| !k.eq_ignore_ascii_case("PWD"));
         set(&mut vars, "SUBLINE_TERMINAL_SESSION", name.into());
-        set(&mut vars, subline_terminal_proto::ID_VAR, id.to_string().into());
+        set(&mut vars, subline_terminal_proto::env::ID_VAR, id.to_string().into());
         set(&mut vars, "TERM", "xterm-256color".into());
         set(&mut vars, "COLORTERM", "truecolor".into());
         set(&mut vars, "TERM_PROGRAM", "subline-terminal".into());

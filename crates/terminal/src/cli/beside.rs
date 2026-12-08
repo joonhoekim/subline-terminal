@@ -17,17 +17,17 @@ const WAIT: Duration = Duration::from_secs(5);
 /// A new session of `command`, by `name` if given, shown beside this one; its name is printed.
 pub fn run(name: Option<String>, command: Vec<String>, focus: bool) -> Result<()> {
     subline_terminal_core::config::Config::load().0.for_sessions();
-    let mut daemon = proto::connect_or_start()?;
+    let mut daemon = proto::client::connect_or_start()?;
     // Its environment is this program's, as a program it starts would have.
-    let name = start(&mut daemon, proto::environment(), name, std::env::current_dir().ok(), Some(command))?;
-    let shown = show(&mut daemon, proto::own_session(), &name, focus)?;
+    let name = start(&mut daemon, proto::env::environment(), name, std::env::current_dir().ok(), Some(command))?;
+    let shown = show(&mut daemon, proto::env::own_session(), &name, focus)?;
     report(&name, shown)
 }
 
 /// Session `name` shown beside this one; its name is printed.
 pub fn attach(name: &str, focus: bool) -> Result<()> {
-    let mut daemon = proto::connect()?;
-    let shown = show(&mut daemon, proto::own_session(), name, focus)?;
+    let mut daemon = proto::client::connect()?;
+    let shown = show(&mut daemon, proto::env::own_session(), name, focus)?;
     report(name, shown)
 }
 
@@ -64,7 +64,7 @@ pub fn show(daemon: &mut proto::Stream, of: Option<u64>, name: &str, focus: bool
         if !list.iter().any(|s| s.name == name) {
             return Err(format!("no session {name}").into());
         }
-        return Ok(Err(format!("not run in a subline-terminal session (no ${})", proto::ID_VAR)));
+        return Ok(Err(format!("not run in a subline-terminal session (no ${})", proto::env::ID_VAR)));
     };
     proto::write(daemon, &Request::ShowBeside { of, name: name.to_owned(), focus })?;
     let until = Instant::now() + WAIT;

@@ -24,7 +24,7 @@ impl Daemon {
     /// The environment the sessions the client starts are given.
     pub(super) fn environment(&mut self, client: ClientId, vars: &[Vec<u8>]) {
         if let Some(c) = self.clients.get_mut(&client) {
-            c.env = Some(proto::parse_environment(vars));
+            c.env = Some(proto::env::parse_environment(vars));
         }
     }
 
@@ -37,7 +37,7 @@ impl Daemon {
             let front = pty::in_front(fd, pid);
             match text::newest_prompt(&s.program.term.lock()) {
                 Some(true) if front => {
-                    s.program.write(proto::REDRAW);
+                    s.program.write(proto::shell_integration::REDRAW);
                     done.now.push(s.name.clone());
                 }
                 Some(_) => done.next.push(s.name.clone()),
@@ -62,7 +62,7 @@ impl Daemon {
     #[cfg(unix)]
     pub(super) fn upgrade_to(&mut self, client: ClientId, program: PathBuf) {
         // An old window asks for the program this daemon already is: nothing to become.
-        if proto::stamp(&program) == self.build {
+        if proto::program::stamp(&program) == self.build {
             self.reply(client, Notice::Error(format!("already running {}", program.display())));
         } else if self.upgrade_to.is_some() {
             self.reply(client, Notice::Error("an upgrade is under way".into()));
@@ -77,12 +77,12 @@ impl Daemon {
     /// which the client starts once the connection closes.
     #[cfg(windows)]
     pub(super) fn upgrade_to(&mut self, client: ClientId, program: PathBuf) {
-        if proto::stamp(&program) == self.build {
+        if proto::program::stamp(&program) == self.build {
             return self.reply(client, Notice::Error(format!("already running {}", program.display())));
         }
         let running: Vec<&str> = self.sessions.iter().filter(|s| s.program.running()).map(|s| s.name.as_str()).collect();
         if running.is_empty() {
-            let _ = std::fs::remove_file(proto::socket_path());
+            let _ = std::fs::remove_file(proto::paths::socket_path());
             std::process::exit(0);
         }
         self.reply(client, Notice::Error(format!("sessions run on the older subline-terminald ({}): end them for the new one", running.join(", "))));

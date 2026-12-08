@@ -77,7 +77,7 @@ pub(crate) fn names() -> Vec<String> {
 /// The size and time of the settings file and of the theme `name` when it is one's own: what
 /// the window watches to see either change.
 pub(crate) fn stamp(name: &str) -> String {
-    let stamp = subline_terminal_proto::stamp;
+    let stamp = subline_terminal_proto::program::stamp;
     format!("{} {}", stamp(&crate::config::path()), stamp(&dir().join(format!("{name}.toml"))))
 }
 

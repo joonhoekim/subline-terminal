@@ -9,7 +9,7 @@ use subline_terminal_proto::{self as proto, Notice, Request};
 use super::status::duration;
 
 pub fn list() -> Result<(), Box<dyn std::error::Error>> {
-    let Ok(mut daemon) = proto::connect() else {
+    let Ok(mut daemon) = proto::client::connect() else {
         return Ok(());
     };
     proto::write(&mut daemon, &Request::List)?;
@@ -33,7 +33,7 @@ pub fn list() -> Result<(), Box<dyn std::error::Error>> {
 /// A new session with no window on it, at 80 × 24 until one shows it; its name is printed.
 pub fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<(), Box<dyn std::error::Error>> {
     Config::load().0.for_sessions();
-    let mut daemon = proto::connect_or_start()?;
+    let mut daemon = proto::client::connect_or_start()?;
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
     let cwd = std::env::current_dir().ok();
     let request = match command {
@@ -55,7 +55,7 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<()
 }
 
 pub fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     proto::write(&mut daemon, &Request::Kill { name: name.to_owned() })?;
     proto::write(&mut daemon, &Request::List)?;
     while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
@@ -89,7 +89,7 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::e
         return Err(USAGE.into());
     }
     let timeout = timeout.unwrap_or(Duration::from_secs(60));
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     // The last output's time, None once the session ended.
     let written = |daemon: &mut proto::Stream| -> Result<Option<u64>, Box<dyn std::error::Error>> {
         let list = ask(daemon, &Request::List, |n| if let Notice::Sessions(list) = n { Some(list) } else { None })?;
@@ -147,7 +147,7 @@ pub fn capture(name: &str, lines: Option<usize>) -> Result<(), Box<dyn std::erro
     if lines == Some(0) {
         return Ok(());
     }
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     let all = peek(&mut daemon, name, 1)?.history + 1;
     let rows = lines.unwrap_or(all).min(all).clamp(1, u16::MAX as usize) as u16;
     let mut text = peek(&mut daemon, name, rows)?.text();
@@ -170,7 +170,7 @@ fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command
 /// The commands typed at the session's prompts, the oldest first: how each ended, how long it
 /// ran, what it was.
 pub fn history(name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     for c in commands(&mut daemon, name)?.iter().rev() {
         let status = match (c.done, c.status) {
             (false, _) => "…".to_owned(),
@@ -191,7 +191,7 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     if line.contains(['\n', '\r']) {
         return Err("exec takes one line".into());
     }
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     let sessions = ask(&mut daemon, &Request::List, |n| match n {
         Notice::Sessions(s) => Some(s),
         _ => None,

@@ -60,7 +60,7 @@ pub fn set_cloexec(fd: RawFd, on: bool) {
 }
 
 impl Pty {
-    /// The shell the client's settings ask for (`proto::SHELL_VAR`), else `$SHELL` (else the
+    /// The shell the client's settings ask for (`proto::env::SHELL_VAR`), else `$SHELL` (else the
     /// login shell, else /bin/sh), on a new PTY, in `cwd` when it is a folder, for session
     /// `name` (number `id`), with `env` (the asking client's; none: the daemon's own); bash
     /// given no arguments with the terminal's integration after the user's own start. With
@@ -95,7 +95,7 @@ impl Pty {
             Some(env) => env.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str().map(str::to_owned)),
             None => std::env::var(key).ok(),
         };
-        let chosen = subline_terminal_proto::command(&var(subline_terminal_proto::SHELL_VAR).unwrap_or_default());
+        let chosen = subline_terminal_proto::program::command(&var(subline_terminal_proto::env::SHELL_VAR).unwrap_or_default());
         let shell = match (program, chosen.first()) {
             (Some([program, ..]), _) => program.clone(),
             (_, Some(chosen)) => chosen.clone(),
@@ -105,8 +105,8 @@ impl Pty {
         if let Some(env) = env {
             command.env_clear().envs(env.iter().cloned());
         }
-        command.env_remove(subline_terminal_proto::SHELL_VAR);
-        for var in subline_terminal_proto::RUN_VARS {
+        command.env_remove(subline_terminal_proto::env::SHELL_VAR);
+        for var in subline_terminal_proto::env::RUN_VARS {
             command.env_remove(var);
         }
         // The shell the settings chose is the session's $SHELL too: programs that start "the
@@ -128,7 +128,7 @@ impl Pty {
         if let Some(bin) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("subline-terminal"))).filter(|b| b.is_file()) {
             command.env("SUBLINE_TERMINAL_BIN", bin);
         }
-        command.env("SUBLINE_TERMINAL_SESSION", name).env(subline_terminal_proto::ID_VAR, id.to_string());
+        command.env("SUBLINE_TERMINAL_SESSION", name).env(subline_terminal_proto::env::ID_VAR, id.to_string());
         command
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))

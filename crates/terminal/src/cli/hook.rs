@@ -76,7 +76,7 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
 /// would. Outside a session, or with no daemon, nothing; it never fails, which would stop the
 /// agent.
 pub fn run() {
-    if proto::own_session().is_none() && std::env::var_os("SUBLINE_TERMINAL_SESSION").is_none() {
+    if proto::env::own_session().is_none() && std::env::var_os("SUBLINE_TERMINAL_SESSION").is_none() {
         return;
     }
     if !claude_at_terminal(std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref()) {

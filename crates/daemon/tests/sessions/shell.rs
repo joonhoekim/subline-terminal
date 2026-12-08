@@ -85,7 +85,7 @@ fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() 
     let mut env: Vec<Vec<u8>> = env.into_iter().map(String::into_bytes).collect();
     env.push(format!("HOME={}", daemon.dir.display()).into_bytes());
     env.push(b"MARK=told".to_vec());
-    env.push(format!("{}={shell}", proto::SHELL_VAR).into_bytes());
+    env.push(format!("{}={shell}", proto::env::SHELL_VAR).into_bytes());
     a.send(Request::Environment(env));
     a.send(Request::New { name: Some("chosen".into()), size: SIZE, cwd: None });
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
@@ -185,13 +185,13 @@ fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from()
     }
     let daemon = start("run-vars");
     let mut a = daemon.client();
-    let run: Vec<String> = proto::RUN_VARS.iter().map(|v| format!("{v}=1")).collect();
+    let run: Vec<String> = proto::env::RUN_VARS.iter().map(|v| format!("{v}=1")).collect();
     let mut vars: Vec<&str> = run.iter().map(String::as_str).collect();
     vars.push("CLAUDE_CODE_USE_BEDROCK=1");
     a.send(Request::Environment(bash_env(&daemon, &vars)));
     a.send(Request::New { name: Some("c".into()), size: SIZE, cwd: None });
     a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
-    let taken: String = proto::RUN_VARS.iter().map(|v| format!("${{{v}}}")).collect();
+    let taken: String = proto::env::RUN_VARS.iter().map(|v| format!("${{{v}}}")).collect();
     a.send(Request::Input(format!("echo \"<{taken}|$CLAUDE_CODE_USE_BEDROCK>\"\n").into_bytes()));
     a.until_text("<|1>");
 }

@@ -1,26 +1,28 @@
-//! What the daemon and its clients say to each other: messages, each a little-endian u32
-//! length and then postcard, over a Unix socket that outlives the login session.
+//! What subline-terminal's daemon and its clients share.
+//!
+//! The daemon (`subline-terminald`) owns the sessions; the windows and the command line are its
+//! clients. This crate is what the two sides must agree on:
+//!
+//! - the protocol (`src/wire`, its items at the crate's root: [`Request`], [`Notice`]): the
+//!   messages and their framing, and what two versions of them have in common;
+//! - [`paths`]: where the daemon's socket is;
+//! - [`client`]: a client's connection to the daemon, which starts it when none answers and asks
+//!   one of another build to become the client's own;
+//! - [`mod@env`]: the environment a client sends for the sessions it starts, and the variables that
+//!   mean something to both sides;
+//! - [`program`]: a command line as its words and a program found on PATH, by the one rule both
+//!   sides read the settings' and the requests' commands with;
+//! - [`shell_integration`]: the scripts the daemon gives the shells it starts, which the command
+//!   line also prints.
 
-pub mod compat;
-mod daemon;
-mod frame;
-pub mod image;
-mod integration;
-pub mod layout;
-mod msg;
-mod process;
+pub mod client;
+pub mod env;
+pub mod paths;
+pub mod program;
+pub mod shell_integration;
+mod wire;
 
-#[cfg(unix)]
-pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
-#[cfg(windows)]
-pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
-
-pub use daemon::*;
-pub use frame::*;
-pub use integration::*;
-pub use layout::Layout;
-pub use msg::*;
-pub use process::*;
-
-/// Bumped whenever a message changes; a client and a daemon of other versions do not talk.
-pub const VERSION: u32 = 31;
+pub use wire::{
+    Act, Activity, Cell, Color, Colors, Command, Cursor, CursorShape, IMAGE_CELL, ImageRef, Layout, Listener, Match, Modes, Notice, Progress, ProgressKind,
+    RESET, Redrawn, Request, Rgb, Rows, Screen, SessionInfo, Size, Status, Stream, TAIL_LINES, VERSION, compat, flags, image, kitty, layout, read, write,
+};

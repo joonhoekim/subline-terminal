@@ -290,7 +290,7 @@ impl View {
             palette: None,
             page: None,
             sidebar: Sidebar { list, expanded, drawer: false, focused: false, browse: None },
-            exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
+            exe: std::env::current_exe().map(|p| (p.clone(), proto::program::stamp(&p))).unwrap_or_default(),
             exit: false,
             shown: Shown::default(),
             ime: Ime::default(),
@@ -470,7 +470,7 @@ impl View {
     /// The environment sessions started from this window take: its own when it was given one,
     /// else the program's; the shell as the settings say.
     fn session_env(&self) -> Vec<Vec<u8>> {
-        self.env.clone().map_or_else(proto::environment, proto::with_shell)
+        self.env.clone().map_or_else(proto::env::environment, proto::env::with_shell)
     }
 
     /// Each pane's session told the size its pane has now, unless a page covers the panes; at

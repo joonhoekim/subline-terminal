@@ -76,7 +76,7 @@ fn main() {
         ["capture", name, "-n", n] => n.parse().map_err(|_| format!("not a number of lines: {n}").into()).and_then(|n| sessions::capture(name, Some(n))),
         ["history", name] => sessions::history(name),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")).map(|code| std::process::exit(code)),
-        ["upgrade"] => proto::connect_or_start().map(drop).map_err(Into::into),
+        ["upgrade"] => proto::client::connect_or_start().map(drop).map_err(Into::into),
         ["prompt", "--demo", names @ ..] => {
             print!("{}", prompt::demo(names));
             Ok(())
@@ -86,15 +86,15 @@ fn main() {
             Ok(())
         }
         ["shell-integration", "bash"] => {
-            print!("{}", proto::BASH);
+            print!("{}", proto::shell_integration::BASH);
             Ok(())
         }
         ["shell-integration", "ssh"] => {
-            print!("{}", proto::ssh_command());
+            print!("{}", proto::shell_integration::ssh_command());
             Ok(())
         }
         ["shell-integration", "powershell"] => {
-            print!("{}", proto::POWERSHELL);
+            print!("{}", proto::shell_integration::POWERSHELL);
             Ok(())
         }
         ["config", "schema"] => {

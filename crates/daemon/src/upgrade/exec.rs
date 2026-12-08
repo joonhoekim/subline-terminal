@@ -58,7 +58,7 @@ fn state_file() -> io::Result<File> {
 /// No memfd here: a file in the socket's own folder, gone from it as soon as it is open.
 #[cfg(not(target_os = "linux"))]
 fn state_file() -> io::Result<File> {
-    let path = subline_terminal_proto::socket_dir()?.join(format!("state-{}", std::process::id()));
+    let path = subline_terminal_proto::paths::socket_dir()?.join(format!("state-{}", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
     std::fs::remove_file(&path)?;

@@ -87,7 +87,7 @@ pub fn sessions(daemon: &mut proto::Stream) -> Result<Vec<SessionInfo>> {
 
 /// No daemon is no sessions.
 pub(super) fn all() -> Result<Vec<SessionInfo>> {
-    match proto::connect() {
+    match proto::client::connect() {
         Ok(mut daemon) => sessions(&mut daemon),
         Err(_) => Ok(Vec::new()),
     }
@@ -105,7 +105,7 @@ pub fn watch() -> Result<()> {
     let mut last = String::new();
     let mut out = std::io::stdout();
     loop {
-        let mut daemon = (0..50).find_map(|_| proto::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).ok_or("no daemon")?;
+        let mut daemon = (0..50).find_map(|_| proto::client::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).ok_or("no daemon")?;
         proto::write(&mut daemon, &Request::Subscribe)?;
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut daemon) {
             if let Notice::Sessions(list) = notice {
@@ -201,7 +201,7 @@ pub fn wait(words: &[&str]) -> Result<i32> {
     let until = timeout.map(|t| std::time::Instant::now() + t);
     let (lists, heard) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        while let Some(mut daemon) = (0..50).find_map(|_| proto::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
+        while let Some(mut daemon) = (0..50).find_map(|_| proto::client::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
             if proto::write(&mut daemon, &Request::Subscribe).is_err() {
                 continue;
             }
@@ -242,14 +242,14 @@ pub fn wait(words: &[&str]) -> Result<i32> {
 /// The session this process runs in: by its number, else (a session made before there were
 /// numbers in it) by the name it was made with.
 pub(super) fn own_in(list: &[SessionInfo]) -> Option<u64> {
-    proto::own_session().or_else(|| {
+    proto::env::own_session().or_else(|| {
         let name = std::env::var("SUBLINE_TERMINAL_SESSION").ok()?;
         list.iter().find(|s| s.name == name).map(|s| s.id)
     })
 }
 
 fn own_id(list: &[SessionInfo]) -> Result<u64> {
-    own_in(list).ok_or_else(|| format!("not in a subline-terminal session (no ${})", proto::ID_VAR).into())
+    own_in(list).ok_or_else(|| format!("not in a subline-terminal session (no ${})", proto::env::ID_VAR).into())
 }
 
 pub fn own() -> Result<()> {
@@ -261,7 +261,7 @@ pub fn own() -> Result<()> {
 }
 
 fn set_status(id: u64, status: Option<(Activity, String)>) -> Result<()> {
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     proto::write(&mut daemon, &Request::SetStatus { id, status })?;
     sessions(&mut daemon).map(drop)
 }
@@ -329,7 +329,7 @@ pub fn last_lines(text: &str) -> Vec<String> {
 
 /// The last lines session `id` has to show are `text`'s; with none, its screen's again.
 pub(super) fn set_said(id: u64, text: &str) -> Result<()> {
-    let mut daemon = proto::connect()?;
+    let mut daemon = proto::client::connect()?;
     proto::write(&mut daemon, &Request::Say { id, lines: last_lines(text) })?;
     sessions(&mut daemon).map(drop)
 }
@@ -437,7 +437,7 @@ pub fn peers_told(list: &[SessionInfo], here: &Path, changed: bool) -> String {
     let now = now_ms();
     let me = own_in(list);
     let key = told_key(&chosen(list, me, here, Some(now)), now);
-    let told = me.and_then(|id| proto::socket_dir().ok().map(|d| d.join(format!("told-{id}"))));
+    let told = me.and_then(|id| proto::paths::socket_dir().ok().map(|d| d.join(format!("told-{id}"))));
     let last = told.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
     if let Some(f) = &told {
         let _ = std::fs::write(f, &key);

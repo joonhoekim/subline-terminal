@@ -1,7 +1,7 @@
 //! What a client and a daemon of different versions say to each other.
 //!
 //! A client that finds a daemon of another version or build asks it to become the client's own
-//! (see [`crate::connect_or_start`]). Until it has, the two share only these four messages, so
+//! (see [`crate::client::connect_or_start`]). Until it has, the two share only these four messages, so
 //! each keeps its place in its enum (postcard writes a variant as its index) and its fields in
 //! every version, as they have been since protocol 3, the first whose daemon upgrades:
 //!

@@ -64,14 +64,14 @@ fn main() {
             Ok(Some(l)) => (None, l),
             Ok(None) => return,
             Err(err) => {
-                eprintln!("subline-terminald: {}: {err}", proto::socket_path().display());
+                eprintln!("subline-terminald: {}: {err}", proto::paths::socket_path().display());
                 std::process::exit(1);
             }
         },
     };
     #[cfg(unix)]
     pty::set_cloexec(listener.as_raw_fd(), true);
-    let build = std::env::current_exe().map(|exe| proto::stamp(&exe)).unwrap_or_default();
+    let build = std::env::current_exe().map(|exe| proto::program::stamp(&exe)).unwrap_or_default();
     let (events, received) = mpsc::channel();
     #[cfg(unix)]
     let daemon = Daemon::new(events, listener.as_raw_fd(), build);

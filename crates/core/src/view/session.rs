@@ -290,7 +290,7 @@ impl View {
         for pane in self.panes.all.values_mut() {
             pane.conn.close();
         }
-        if proto::stamp(&self.exe.0) != self.exe.1 {
+        if proto::program::stamp(&self.exe.0) != self.exe.1 {
             let args = self.reopen_args();
             self.shared.out.push(Effect::Become(self.exe.0.clone(), args));
             return;
@@ -310,7 +310,7 @@ impl View {
     }
 
     /// The environment new sessions start with, which the window tells the daemon: this one's
-    /// own when it was given one (`proto::with_shell` of it), else the program's.
+    /// own when it was given one (`proto::env::with_shell` of it), else the program's.
     pub fn set_env(&mut self, env: Vec<Vec<u8>>) {
         self.env = Some(env);
         self.send_env();
