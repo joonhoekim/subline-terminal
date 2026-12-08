@@ -28,7 +28,7 @@ impl Dispatch2<ZwpPointerGesturePinchV1, App> for GestureData {
         match event {
             Event::Begin { .. } => {
                 app.pinch.scale = Some(1.0);
-                app.drag = None;
+                app.panning = false;
                 app.view.magnify_begin(app.pointer_at);
             }
             Event::Update { scale, .. } => {

@@ -58,8 +58,8 @@ const BAR: f32 = 30.0;
 const TAP_SLOP: f64 = 12.0;
 /// How long a finger rests before it selects.
 const HOLD: Duration = Duration::from_millis(450);
-/// The finger a trackpad's two-finger scrolling stands for.
-pub const DRAG: i32 = -3;
+/// The finger a trackpad's two-finger scrolling stands for (`View::pan_begin`).
+const DRAG: i32 = -3;
 /// The hold a topbar button's tooltip waits on, as a finger's would.
 const TIP: i32 = -4;
 /// The hold the panes' sizes wait on after a key of `resize-panes`.

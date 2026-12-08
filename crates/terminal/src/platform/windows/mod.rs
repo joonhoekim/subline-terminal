@@ -98,20 +98,13 @@ struct App {
     /// The pointer's leaving is asked to be told.
     tracking: bool,
     touchpad: Option<touchpad::Touchpad>,
-    pan: Option<Pan>,
+    /// How far the touchpad's two fingers have gone since they began, logical pixels.
+    panned: (f64, f64),
     /// The touch screen's and pens' contacts down on the window.
     touching: Vec<u32>,
     /// The view is done (`Effect::Close`): the message loop destroys the window once the
     /// message that ended it is handled, the window no longer borrowed.
     closed: bool,
-}
-
-/// Two fingers on the touchpad moving the page from where the pointer was: as a finger, or as
-/// the wheel when the view takes no finger.
-struct Pan {
-    start: (f64, f64),
-    last: (f64, f64),
-    wheel: bool,
 }
 
 thread_local! {
@@ -417,31 +410,17 @@ impl App {
             let time = millis(0);
             match gesture {
                 touchpad::Gesture::Begin => {
-                    let at = self.view_pointer();
-                    self.pan = Some(Pan { start: at, last: at, wheel: !self.view.drag_begin(at) });
+                    self.panned = (0.0, 0.0);
+                    self.view.pan_begin(self.view_pointer());
                 }
                 touchpad::Gesture::Pan(x, y) => {
-                    let Some(pan) = &mut self.pan else { continue };
-                    let to = (pan.start.0 + x / self.scale, pan.start.1 + y / self.scale);
-                    let by = (to.0 - pan.last.0, to.1 - pan.last.1);
-                    pan.last = to;
-                    if !pan.wheel {
-                        self.view.touch_motion(view::DRAG, time, to);
-                    } else if by != (0.0, 0.0) {
-                        // Down the history is a positive turn: the fingers going up.
-                        let at = pan.start;
-                        self.view.pointer(at, Pointer::Axis { horizontal: -by.0, vertical: -by.1, discrete: 0 }, modifiers());
-                    }
+                    let to = (x / self.scale, y / self.scale);
+                    let by = (to.0 - self.panned.0, to.1 - self.panned.1);
+                    self.panned = to;
+                    self.view.pan_by(by, time);
                 }
-                touchpad::Gesture::Lift => {
-                    if self.pan.take().is_some_and(|p| !p.wheel) {
-                        self.view.touch_up(view::DRAG, time);
-                    }
-                }
-                touchpad::Gesture::MagnifyBegin => {
-                    self.pan = None;
-                    self.view.magnify_begin(self.view_pointer());
-                }
+                touchpad::Gesture::Lift => self.view.pan_end(time),
+                touchpad::Gesture::MagnifyBegin => self.view.magnify_begin(self.view_pointer()),
                 touchpad::Gesture::Magnify(by) => self.view.magnify(by),
                 touchpad::Gesture::MagnifyEnd => self.view.magnify_end(),
             }
@@ -851,7 +830,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         surrogate: None,
         tracking: false,
         touchpad: None,
-        pan: None,
+        panned: (0.0, 0.0),
         touching: Vec::new(),
         closed: false,
     };

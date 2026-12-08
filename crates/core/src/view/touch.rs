@@ -385,15 +385,34 @@ impl View {
     }
 
     /// Two fingers on a trackpad began to move the page from a surface point: as one finger on
-    /// the screen would, sliding on by the terminal's own physics when let go (`touch_motion` and
-    /// `touch_up` with `DRAG`); over the sessions or a page it turns them. False while two
-    /// fingers zoom.
-    pub fn drag_begin(&mut self, at: (f64, f64)) -> bool {
-        if self.pinch.is_some() {
-            return false;
+    /// the screen would, sliding on by the terminal's own physics when they lift; over the
+    /// sessions or a page they turn them. While two fingers zoom they move nothing, now and
+    /// until they begin again: a gesture does one thing.
+    pub fn pan_begin(&mut self, at: (f64, f64)) {
+        if self.pinch.is_none() {
+            self.finger = Some(Finger::new(DRAG, self.pane_under(at), at, true, None));
         }
-        self.finger = Some(Finger::new(DRAG, self.pane_under(at), at, true, None));
-        true
+    }
+
+    /// The fingers went `by` logical pixels, right and down, at `time` (milliseconds): the page
+    /// goes with them.
+    pub fn pan_by(&mut self, by: (f64, f64), time: u32) {
+        let Some(from) = self.finger.as_ref().filter(|f| f.id == DRAG).map(|f| f.last) else { return };
+        if by == (0.0, 0.0) {
+            return;
+        }
+        let to = (from.0 + by.0, from.1 + by.1);
+        self.touch_motion(DRAG, time, to);
+        if let Some(f) = self.finger.as_mut().filter(|f| f.id == DRAG) {
+            f.last = to;
+        }
+    }
+
+    /// The fingers lifted, at `time` (milliseconds): the page slides on.
+    pub fn pan_end(&mut self, time: u32) {
+        if self.finger.as_ref().is_some_and(|f| f.id == DRAG) {
+            self.touch_up(DRAG, time);
+        }
     }
 
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it,

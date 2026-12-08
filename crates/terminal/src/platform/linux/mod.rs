@@ -86,9 +86,8 @@ struct App {
     cursor: cursor::Cursor,
     gestures: Option<ZwpPointerGesturesV1>,
     pinch: gestures::Pinch,
-    /// Two fingers scrolling on a touchpad: the finger on the screen they stand for, or none
-    /// when they turn the wheel instead (over the picker or the sidebar).
-    drag: Option<Drag>,
+    /// Two fingers are scrolling on a touchpad, which Wayland tells only by their first move.
+    panning: bool,
     touch: Option<wl_touch::WlTouch>,
     /// The latest input serial, which setting the clipboard needs.
     serial: u32,
@@ -105,12 +104,6 @@ struct App {
     view: View,
     /// The view is done (`Effect::Close`): the event loop ends.
     closed: bool,
-}
-
-#[derive(Clone, Copy)]
-struct Drag {
-    finger: (f64, f64),
-    wheel: bool,
 }
 
 impl App {
@@ -423,7 +416,7 @@ impl PointerHandler for App {
                     Pointer::Over
                 }
                 PointerEventKind::Leave { .. } => {
-                    self.drag_end(0);
+                    self.pan_end(0);
                     Pointer::Leave
                 }
             };
@@ -437,29 +430,22 @@ impl App {
     /// Two fingers scrolling on a touchpad move the page as one finger on the screen would, and
     /// the terminal slides it on when they lift (the scroll's stop).
     fn finger_axis(&mut self, at: (f64, f64), time: u32, horizontal: AxisScroll, vertical: AxisScroll) {
-        let by = (horizontal.absolute, vertical.absolute);
-        let moving = by != (0.0, 0.0);
-        if self.drag.is_none() && moving {
-            let wheel = !self.view.drag_begin(at);
-            self.drag = Some(Drag { finger: at, wheel });
-        }
-        let Some(mut drag) = self.drag else { return };
-        if moving && drag.wheel {
-            self.view.pointer(at, Pointer::Axis { horizontal: by.0, vertical: by.1, discrete: 0 }, self.modifiers);
-        } else if moving {
-            // Down the history is a positive turn: the finger going up.
-            drag.finger = (drag.finger.0 - by.0, drag.finger.1 - by.1);
-            self.drag = Some(drag);
-            self.view.touch_motion(view::DRAG, time, drag.finger);
+        // Down the history is a positive turn: the fingers going up.
+        let by = (-horizontal.absolute, -vertical.absolute);
+        if by != (0.0, 0.0) {
+            if !std::mem::replace(&mut self.panning, true) {
+                self.view.pan_begin(at);
+            }
+            self.view.pan_by(by, time);
         } else if horizontal.stop || vertical.stop {
-            self.drag_end(time);
+            self.pan_end(time);
         }
         self.apply();
     }
 
-    fn drag_end(&mut self, time: u32) {
-        if self.drag.take().is_some_and(|d| !d.wheel) {
-            self.view.touch_up(view::DRAG, time);
+    fn pan_end(&mut self, time: u32) {
+        if std::mem::take(&mut self.panning) {
+            self.view.pan_end(time);
         }
     }
 }
@@ -578,7 +564,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         cursor,
         gestures,
         pinch: gestures::Pinch::default(),
-        drag: None,
+        panning: false,
         touch: None,
         serial: 0,
         copied: None,

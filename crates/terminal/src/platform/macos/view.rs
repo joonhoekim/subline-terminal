@@ -20,7 +20,7 @@ use objc2_quartz_core::CAMetalLayer;
 use subline_terminal_core::{
     keys::{Key, Keysym, Modifiers},
     mouse,
-    view::{DRAG, Pointer, PointerShape},
+    view::{Pointer, PointerShape},
 };
 
 use super::keyboard;
@@ -49,8 +49,6 @@ pub struct Ivars {
     waiting: Option<Vec<Retained<NSEvent>>>,
     /// The key is being given again, the how many-th time.
     again: Option<u32>,
-    /// Where the finger that two on a trackpad stand for is, while they move the page.
-    drag: Option<(f64, f64)>,
     /// The pointer's shape over the view.
     pointer: PointerShape,
 }
@@ -435,23 +433,13 @@ impl TermView {
         let at = self.at(event);
         let began = phase.intersects(NSEventPhase::Began | NSEventPhase::MayBegin);
         let ended = phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled);
-        let mut ivars = self.ivars().borrow_mut();
-        if began {
-            ivars.drag = Some(at);
-        }
-        let Some(mut finger) = ivars.drag else { return true };
-        finger = (finger.0 + dx, finger.1 + dy);
-        ivars.drag = (!ended).then_some(finger);
-        drop(ivars);
         self.on_window(move |app| {
-            if began && !app.view.drag_begin(at) {
-                return;
+            if began {
+                app.view.pan_begin(at);
             }
-            if dx != 0.0 || dy != 0.0 {
-                app.view.touch_motion(DRAG, time, finger);
-            }
+            app.view.pan_by((dx, dy), time);
             if ended {
-                app.view.touch_up(DRAG, time);
+                app.view.pan_end(time);
             }
         });
         true

@@ -300,11 +300,11 @@ fn a_trackpad_zooms_and_its_two_fingers_move_the_zoomed_page_about() {
     rig.view.magnify_end();
     assert!(rig.view.pane().zoom > 1.5, "{}", rig.view.pane().zoom);
     let pan = rig.view.pane().pan;
-    assert!(rig.view.drag_begin((200.0, 100.0)));
-    rig.view.touch_motion(DRAG, 10, (150.0, 100.0));
-    rig.view.touch_motion(DRAG, 20, (100.0, 60.0));
+    rig.view.pan_begin((200.0, 100.0));
+    rig.view.pan_by((-50.0, 0.0), 10);
+    rig.view.pan_by((-50.0, -40.0), 20);
     assert!(rig.view.pane().pan.0 < pan.0 && rig.view.pane().pan.1 < pan.1, "left and up: {pan:?} to {:?}", rig.view.pane().pan);
-    rig.view.touch_up(DRAG, 30);
+    rig.view.pan_end(30);
     assert!(rig.view.moving(), "it slides on");
     assert!(rig.view.pane().selection.is_none() && rig.view.menu.is_none(), "no tap, no hold");
 }
@@ -722,9 +722,9 @@ fn a_finger_and_a_trackpads_two_turn_the_sessions_under_them() {
     let after = first(&rig);
     assert!(after > 0, "a finger moved up shows those further down");
     assert_eq!(attach_asked(&rig.requests()), None, "and takes none up");
-    assert!(rig.view.drag_begin(at), "a trackpad's two fingers too");
-    rig.view.touch_motion(DRAG, 30, (at.0, at.1 + 40.0 * row));
-    rig.view.touch_up(DRAG, 40);
+    rig.view.pan_begin(at);
+    rig.view.pan_by((0.0, 40.0 * row), 30);
+    rig.view.pan_end(40);
     assert_eq!(first(&rig), 0, "and back");
 }
 
@@ -2796,10 +2796,10 @@ fn a_trackpads_two_fingers_scroll_a_pane_from_its_header() {
     rig.view.notice(rig.view.panes[&second].link.id(), full);
     rig.requests();
     let on = on_header(&rig, second, 0.3);
-    assert!(rig.view.drag_begin(on));
-    rig.view.touch_motion(DRAG, 10, (on.0, on.1 - 40.0));
-    rig.view.touch_motion(DRAG, 20, (on.0, on.1 - 80.0));
-    rig.view.touch_up(DRAG, 30);
+    rig.view.pan_begin(on);
+    rig.view.pan_by((0.0, -40.0), 10);
+    rig.view.pan_by((0.0, -40.0), 20);
+    rig.view.pan_end(30);
     assert!(rig.requests_on(conns[1]).iter().any(|r| matches!(r, Request::Input(_))), "scrolled as the wheel does");
     assert_ne!(rig.view.focus, first);
 }
@@ -3248,4 +3248,64 @@ fn the_probe_answers_each_connection_with_a_line_the_state_or_a_png_of_the_frame
     let client = probe_asked(&socket, None);
     questions.recv_timeout(wait).unwrap().refuse("no window");
     assert_eq!(client.join().unwrap(), "no window\n");
+}
+
+/// A window on a history of a hundred lines, and the point two fingers rest on.
+fn pan_rig() -> (Rig, (f64, f64)) {
+    let mut rig = Rig::new(Start::New(None));
+    let mut screen = screen(&["line"; 10], Modes::default());
+    screen.history = 100;
+    rig.notice(Notice::Attached { name: "a".into() });
+    rig.notice(Notice::Screen(screen));
+    let origin = rig.view.layout().origin;
+    (rig, (origin.0 as f64 / 2.0 + 100.0, origin.1 as f64 / 2.0 + 60.0))
+}
+
+#[test]
+fn a_trackpads_two_fingers_move_the_page_as_a_finger_on_the_screen_does() {
+    let (mut rig, at) = pan_rig();
+    rig.view.pan_begin(at);
+    rig.view.pan_by((0.0, 30.0), 10);
+    rig.view.pan_by((0.0, 30.0), 20);
+    let panned = rig.view.pane().scroller.px;
+    assert!(panned > 0.0, "down with the fingers, into the history");
+
+    let (mut touched, _) = pan_rig();
+    touched.view.touch_down(1, at);
+    touched.view.touch_motion(1, 10, (at.0, at.1 + 30.0));
+    touched.view.touch_motion(1, 20, (at.0, at.1 + 60.0));
+    assert_eq!(touched.view.pane().scroller.px, panned, "as far as a finger that went the same way");
+
+    rig.view.pan_by((0.0, 0.0), 500);
+    rig.view.pan_end(30);
+    assert!(rig.view.moving(), "lifted it slides on, a move of nothing having told it nothing");
+    assert!(rig.view.finger.is_none() && rig.view.menu.is_none() && rig.view.pane().selection.is_none(), "no tap, no hold");
+}
+
+#[test]
+fn two_fingers_that_did_not_begin_or_began_while_two_zoom_move_nothing() {
+    let (mut rig, at) = pan_rig();
+    rig.view.pan_by((0.0, 30.0), 10);
+    rig.view.pan_end(20);
+    assert_eq!(rig.view.pane().scroller.px, 0.0, "not begun");
+    assert!(!rig.view.moving());
+
+    rig.view.magnify_begin(at);
+    rig.view.pan_begin(at);
+    rig.view.pan_by((0.0, 30.0), 30);
+    assert!(rig.view.pinch.is_some() && rig.view.finger.is_none(), "the zoom goes on alone");
+    rig.view.magnify_end();
+    rig.view.pan_by((0.0, 30.0), 40);
+    rig.view.pan_end(50);
+    assert_eq!(rig.view.pane().scroller.px, 0.0, "nor once the zoom ended: a gesture does one thing");
+
+    rig.view.pan_begin(at);
+    rig.view.pan_by((0.0, 30.0), 60);
+    let panned = rig.view.pane().scroller.px;
+    assert!(panned > 0.0, "begun again they do");
+    rig.view.magnify_begin(at);
+    rig.view.pan_by((0.0, 30.0), 70);
+    rig.view.pan_end(80);
+    assert_eq!(rig.view.pane().scroller.px, panned, "and a zoom that begins ends them");
+    assert!(rig.view.pinch.is_some(), "the lift of the two is not the zoom's end");
 }
