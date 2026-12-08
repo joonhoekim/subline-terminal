@@ -35,7 +35,7 @@ A personal, experimental project. The settings format, the commands and the prot
 
 ## Build
 
-Rust 1.95 or newer. Linux is Wayland only; macOS is 13 or newer, Windows 10 1809 or newer. On Debian:
+Rust 1.98 or newer. Linux is Wayland only; macOS is 13 or newer, Windows 10 1809 or newer. On Debian:
 
     sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libegl1 libgles2
     cargo build --release

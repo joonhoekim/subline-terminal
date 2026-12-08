@@ -31,10 +31,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The newest stable, as tools/clippy.sh has on a developer's machine: the code is kept
-      # free of its lints, which are not those of rust-version's clippy.
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
-      - run: rustup default stable
+      # The one version the repo states, and not the newest stable: a new Rust's lints do not
+      # fail a change that has none of its own.
+      - name: Rust of Cargo.toml's rust-version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal --component clippy,rustfmt --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update

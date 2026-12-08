@@ -35,7 +35,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다. 세션이 
 
 ## 빌드
 
-Rust 1.95 이상이 필요하다. Linux는 Wayland 전용이고, macOS는 13 이상, Windows는 10 1809 이상이다. Debian에서는:
+Rust 1.98 이상이 필요하다. Linux는 Wayland 전용이고, macOS는 13 이상, Windows는 10 1809 이상이다. Debian에서는:
 
     sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libegl1 libgles2
     cargo build --release

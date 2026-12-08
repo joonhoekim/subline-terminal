@@ -5,7 +5,7 @@ members = ["crates/proto", "crates/daemon", "crates/core", "crates/terminal", "c
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.98"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/joonhoekim/subline-terminal"
 # Installed from source or from a package of the programs, never from crates.io.

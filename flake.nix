@@ -1,7 +1,8 @@
 {
   description = "subline-terminal: a terminal whose sessions outlive its windows";
 
-  # rust-version 1.95 and edition 2024: nixos-unstable's rustc has to be at least that.
+  # rust-version 1.98 and edition 2024: the rustc of the nixpkgs flake.lock pins has to be at
+  # least that (it is 1.98).
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   # Linux only: on macOS the app is built and signed on each Mac by tools/install.sh, so the
