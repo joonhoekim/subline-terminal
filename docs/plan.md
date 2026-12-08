@@ -7,7 +7,7 @@
 | 무엇 | 지금 |
 | --- | --- |
 | macOS의 상단바를 제목줄에 합치기 | 시스템 제목줄 아래에 상단바가 한 줄 더 있다 |
-| Linux의 창에서 크기 바꾸기 포인터 | core가 알리는 모양(`Effect::Pointer`)을 Linux의 창이 쓰지 않는다(wp_cursor_shape_v1). macOS와 Windows는 바꾼다. 프로그램이 정하는 포인터 모양(OSC 22)은 어디에도 없다 |
+| 프로그램이 정하는 포인터 모양(OSC 22) | 창은 core가 알리는 모양(`Effect::Pointer`)만 바꾼다. 프로그램이 보낸 모양은 받지 않는다 |
 | Windows의 `attach --here` | "not here on Windows yet"으로 끝난다 |
 | 꺼 둔 창 테스트 7개(`tests/window.rs`의 `#[ignore]`) | 창 위를 덮던 목록에 맞춘 테스트다. probe의 `sidebar`·`side_focus`·`browse`·`ended`·`side_origin`으로 사이드바에 맞게 다시 쓴다(태블릿) |
 | 비밀번호 입력 감지 | 없다 |
@@ -54,6 +54,7 @@ subline-terminal 안에서 다른 프로그램(브라우저 등)을 띄우고 �
 | --- | --- |
 | `nix develop -c cargo test`, Linux 타깃 clippy | 통과하고 경고가 없다(`a_spinner_turning_in_a_title_does_not_send_the_list_again` 포함) |
 | 이전 버전(프로토콜 30)을 release로 빌드해 `OLD_BUILD=… cargo test -p subline-terminal --test window older` | 통과한다 |
+| pane의 경계와 사이드바의 오른쪽 변에 마우스 올리기, 끌기 | 좌우·상하 크기 바꾸기 포인터가 되고, 벗어나면 기본 포인터로 돌아온다(subline에 wp_cursor_shape_v1이 없으면 바뀌지 않는다) |
 | pane의 경계를 손가락으로 끌기, 두 번 탭 | 마우스보다 넓은 범위에서 잡히고, 두 번 탭하면 두 pane이 같은 크기가 된다 |
 | pane의 헤더를 길게 눌러 끌기 | pane이 따라오고 놓은 자리에 붙는다 |
 | pane 둘에서 한글을 조합하는 중에 다른 pane을 마우스로·손가락으로 누르기 | 조합한 글이 원래 pane에 한 번만 들어가고, 누른 pane에는 들어가지 않는다 |

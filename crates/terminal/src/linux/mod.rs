@@ -51,6 +51,7 @@ use crate::{
 use render::{Gpu, Renderer};
 
 mod clipboard;
+mod cursor;
 mod gestures;
 mod ime;
 mod probe;
@@ -79,6 +80,7 @@ struct App {
     pointer: Option<wl_pointer::WlPointer>,
     /// Where the pointer last was on the window: a pinch has no point of its own.
     pointer_at: (f64, f64),
+    cursor: cursor::Cursor,
     gestures: Option<ZwpPointerGesturesV1>,
     pinch: gestures::Pinch,
     /// Two fingers scrolling on a touchpad: the finger on the screen they stand for, or none
@@ -162,8 +164,7 @@ impl App {
                 }
             }
             Effect::Menu => {}
-            // TODO: the pointer's shape (wp_cursor_shape_v1); the compositor's own is shown.
-            Effect::Pointer(_) => {}
+            Effect::Pointer(shape) => self.cursor.shape(shape),
             Effect::Resized => {
                 let (w, h) = self.view.buffer_size();
                 if let Some((gpu, _)) = &self.gpu {
@@ -308,6 +309,9 @@ impl SeatHandler for App {
         }
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seats.get_pointer(qh, &seat).ok();
+            if let Some(pointer) = &self.pointer {
+                self.cursor.attach(pointer, qh);
+            }
             if let (Some(pointer), Some(gestures)) = (&self.pointer, &self.gestures) {
                 self.pinch.object = Some(gestures.get_pinch_gesture(pointer, qh, gestures::GestureData));
             }
@@ -326,6 +330,7 @@ impl SeatHandler for App {
             if let Some(pinch) = self.pinch.object.take() {
                 pinch.destroy();
             }
+            self.cursor.detach();
             p.release();
         }
     }
@@ -399,7 +404,10 @@ impl PointerHandler for App {
                 PointerEventKind::Axis { horizontal, vertical, .. } => {
                     Pointer::Axis { horizontal: horizontal.absolute, vertical: vertical.absolute, discrete: vertical.discrete }
                 }
-                PointerEventKind::Enter { .. } => Pointer::Over,
+                PointerEventKind::Enter { serial } => {
+                    self.cursor.entered(serial);
+                    Pointer::Over
+                }
                 PointerEventKind::Leave { .. } => {
                     self.drag_end(0);
                     Pointer::Leave
@@ -534,6 +542,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let primary = PrimarySelectionManagerState::bind(&globals, &qh).ok();
     let text_inputs = globals.bind::<ZwpTextInputManagerV3, App, ime::TextInputData>(&qh, 1..=1, ime::TextInputData).ok();
     let gestures = globals.bind::<ZwpPointerGesturesV1, App, gestures::GestureData>(&qh, 1..=3, gestures::GestureData).ok();
+    let cursor = cursor::Cursor::bind(&globals, &qh);
     let xdg = XdgShell::bind(&globals, &qh)?;
     let surface = compositor.create_surface(&qh);
     let fractional = globals
@@ -571,6 +580,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         keyboard: None,
         pointer: None,
         pointer_at: (0.0, 0.0),
+        cursor,
         gestures,
         pinch: gestures::Pinch::default(),
         drag: None,
