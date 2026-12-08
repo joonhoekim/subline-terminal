@@ -55,6 +55,7 @@ const BAR: f32 = 30.0;
 /// Logical pixels a finger may move and still tap.
 const TAP_SLOP: f64 = 12.0;
 /// How long a finger rests before it selects.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const HOLD: Duration = Duration::from_millis(450);
 /// The finger a trackpad's two-finger scrolling stands for.
 pub const DRAG: i32 = -3;
@@ -124,6 +125,7 @@ pub enum Effect {
     Paste(Selection),
     /// A link or a file, in what the desktop opens it with.
     Open(String),
+    #[cfg_attr(windows, allow(dead_code))]
     Notify {
         title: String,
         body: String,
@@ -181,6 +183,7 @@ pub enum Pointer {
     Motion,
     Release(Option<mouse::Button>),
     /// It came onto the window.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Over,
     Leave,
     /// Turned: logical pixels across and down, and whole notches of a wheel.
@@ -492,6 +495,7 @@ impl View {
     }
 
     /// Whether a frame is wanted.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn dirty(&self) -> bool {
         self.shared.dirty
     }
@@ -507,6 +511,7 @@ impl View {
         ((size.0 as f64 * scale).round() as i32, (size.1 as f64 * scale).round() as i32)
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn logical_size(&self) -> (u32, u32) {
         self.size
     }
@@ -519,6 +524,7 @@ impl View {
     }
 
     /// This program's file as it was when it started.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn program(&self) -> &std::path::Path {
         &self.exe.0
     }
@@ -632,6 +638,7 @@ impl View {
     }
 
     /// The input method went away: nothing is being composed.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn input_method_gone(&mut self) {
         self.preedit.clear();
         self.changed();

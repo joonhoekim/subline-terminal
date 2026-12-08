@@ -3,7 +3,6 @@
 //! NAME` in the terminal it is typed in.
 
 // Much of what fingers and the window's own title bar do is for Linux's alone.
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 mod beside;
 mod bindings;
