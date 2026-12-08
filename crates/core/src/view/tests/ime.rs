@@ -19,9 +19,9 @@ fn a_frame_tells_the_input_method_where_the_cursor_is_once() {
 fn what_is_composed_goes_to_the_pane_it_was_typed_in_before_the_keys_move() {
     let mut rig = panes_rig(false);
     let other = rig.beside("t", &["$ "]);
-    rig.view.preedit = "한".into();
+    rig.view.ime.preedit = "한".into();
     rig.view.focus_pane(other);
     assert_eq!(rig.requests_on(1), [Request::Input("한".as_bytes().to_vec())]);
-    assert!(rig.view.preedit.is_empty());
+    assert!(rig.view.ime.preedit.is_empty());
     assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::DiscardComposing)));
 }

@@ -216,7 +216,7 @@ impl View {
             })
             .collect();
         let focused = self.focused && !(self.sidebar.focused && side.is_some()) && self.sidebar.browse.is_none();
-        let preedit = if side_keys || caret.is_some() { "" } else { self.preedit.as_str() };
+        let preedit = if side_keys || caret.is_some() { "" } else { self.ime.preedit.as_str() };
         let window = self.window_cell_grid();
         let (w, h) = (size.0 as f32, size.1 as f32);
         let whole = Rect::new(window.pad, window.pad + window.top, (w - 2.0 * window.pad).max(0.0), (h - 2.0 * window.pad - window.top).max(0.0));
@@ -256,20 +256,12 @@ impl View {
             panes,
             chrome: &chrome,
             labels: &labels,
-            side: side.as_ref().map(|s| (s, side_grid, if side_keys && caret.is_none() { self.preedit.as_str() } else { "" }, over)),
+            side: side.as_ref().map(|s| (s, side_grid, if side_keys && caret.is_none() { self.ime.preedit.as_str() } else { "" }, over)),
         };
         let frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
         self.frames += 1;
         self.shared.dirty = false;
         frame
-    }
-
-    /// The cursor's rectangle, logical pixels, told to the input method when it moved.
-    fn tell_ime(&mut self, rect: (i32, i32, i32, i32)) {
-        if self.ime_cursor != Some(rect) {
-            self.ime_cursor = Some(rect);
-            self.shared.out.push(Effect::ImeCursor(rect));
-        }
     }
 
     /// A cell at physical `at`, `cell` big, in logical pixels.

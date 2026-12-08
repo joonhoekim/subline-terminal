@@ -266,16 +266,6 @@ impl View {
         }
     }
 
-    /// What is being composed typed into the focused pane, and the input method told to drop
-    /// it.
-    pub(super) fn commit_preedit(&mut self) {
-        if !self.preedit.is_empty() {
-            let text = std::mem::take(&mut self.preedit);
-            self.typed(text.into_bytes());
-            self.shared.out.push(Effect::DiscardComposing);
-        }
-    }
-
     /// The keys to pane `id` as `focus_pane` gives them, the pane that had them perhaps closed
     /// already; whether the panes' grids may have changed (zoom or sizing with the keys ended,
     /// or `id` shown alone in another's place), to be fitted.

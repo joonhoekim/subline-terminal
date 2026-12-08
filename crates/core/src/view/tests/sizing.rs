@@ -190,7 +190,7 @@ fn text_from_the_input_method_ends_resizing_or_selecting_and_is_dropped() {
     rig.view.effects();
     rig.view.input_method("ㅌ".into(), None);
     assert!(!rig.view.resize.on, "composing ends it");
-    assert!(rig.view.preedit.is_empty() && discards(&mut rig), "and the input method drops it");
+    assert!(rig.view.ime.preedit.is_empty() && discards(&mut rig), "and the input method drops it");
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "nothing reaches the shell");
 
     start_resizing(&mut rig);
@@ -203,7 +203,7 @@ fn text_from_the_input_method_ends_resizing_or_selecting_and_is_dropped() {
     rig.view.input_method("가".into(), None);
     start_resizing(&mut rig);
     assert_eq!(rig.inputs(), ["가".as_bytes().to_vec()], "what was composed before goes to the pane first");
-    assert!(rig.view.preedit.is_empty() && discards(&mut rig));
+    assert!(rig.view.ime.preedit.is_empty() && discards(&mut rig));
     press_key(&mut rig, Keysym::Escape);
 
     rig.view.focus_pane(first);

@@ -31,6 +31,7 @@ mod drag;
 mod draw;
 mod effect;
 mod geometry;
+mod ime;
 mod input;
 mod overlays;
 mod pane;
@@ -52,6 +53,7 @@ pub use conn::{ConnId, ConnKind, Connector, Daemon};
 use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
 use geometry::Arrangement;
+use ime::Ime;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
@@ -220,10 +222,7 @@ pub struct View {
     /// The window was told to close (`Effect::Close`).
     exit: bool,
     shown: Shown,
-    /// Being composed in the input method, shown at the cursor.
-    pub(crate) preedit: String,
-    /// The cursor's rectangle as last told to the input method.
-    ime_cursor: Option<(i32, i32, i32, i32)>,
+    ime: Ime,
     /// Holds told of: the latest's number.
     holds: u64,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
@@ -293,8 +292,7 @@ impl View {
             exe: std::env::current_exe().map(|p| (p.clone(), proto::stamp(&p))).unwrap_or_default(),
             exit: false,
             shown: Shown::default(),
-            preedit: String::new(),
-            ime_cursor: None,
+            ime: Ime::default(),
             holds: 0,
             paste_to: None,
             cwd: None,
@@ -442,29 +440,6 @@ impl View {
         if self.page.is_none() && !self.resize.on {
             self.key_as(event, keys::Kind::Release);
         }
-    }
-
-    /// The input method's text: being composed, and what it committed. While the keys size the
-    /// panes or select, text is no key of theirs: it ends them and is dropped.
-    pub fn input_method(&mut self, preedit: String, commit: Option<String>) {
-        if (self.resize.on || self.pane().select.is_some()) && (!preedit.is_empty() || commit.is_some()) {
-            self.preedit.clear();
-            self.shared.out.push(Effect::DiscardComposing);
-            self.keys_away();
-            self.pane_mut().select = None;
-            return self.changed();
-        }
-        self.preedit = preedit;
-        if let Some(text) = commit {
-            self.typed(text.into_bytes());
-        }
-        self.changed();
-    }
-
-    /// The input method went away: nothing is being composed.
-    pub fn input_method_gone(&mut self) {
-        self.preedit.clear();
-        self.changed();
     }
 }
 

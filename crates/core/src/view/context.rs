@@ -150,7 +150,7 @@ impl View {
     /// What `line` says, pane `id`'s when it is a pane's.
     fn context_of(&self, line: Line, id: PaneId) -> Context {
         let t = lang::t();
-        let preedit = self.preedit.as_str();
+        let preedit = self.ime.preedit.as_str();
         let pane = &self.panes.all[&id];
         let plain = |words: String, right: String| Context { words, right, tone: Tone::Plain, caret: None };
         match line {

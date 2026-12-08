@@ -8,7 +8,7 @@ fn a_typed_key_goes_to_the_session_and_the_input_method_commits_too() {
     rig.attached(&["$ "], Modes::default());
     rig.key(&key('a'));
     rig.view.input_method("하".into(), None);
-    assert_eq!(rig.view.preedit, "하");
+    assert_eq!(rig.view.ime.preedit, "하");
     rig.view.input_method(String::new(), Some("한".into()));
     assert_eq!(rig.inputs(), [b"a".to_vec(), "한".as_bytes().to_vec()]);
 }
