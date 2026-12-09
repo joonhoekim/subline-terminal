@@ -26,7 +26,7 @@ examples/harness/orchestrator.sh --keep
 
 - **The panes.** The orchestrator stays where it was and keeps the keys. Each member opens in a pane of its own, with its session's name and its status in the pane's header.
 - **The borders.** Each time the orchestrator types into a member, a mark moves along the borders from its pane to the member's. Each time it reads of a member (a `wait` that reached its state, a `capture`), a mark of another colour comes back. The orchestrator rests a little between two commands so that the marks can be told apart: `HARNESS_PACE=0` runs it without the rests.
-- **The sidebar.** Every session is in the list with what it told: the orchestrator's step, each member's work and then its result.
+- **The sidebar.** Every session is in the list with what it told: the orchestrator's step, each member's work and then its result. The members are under the orchestrator, and pressing the count at the orchestrator's row (`▾` and the number of members) folds them to that row with a count of what they are doing.
 - **A member is a session.** Press its pane and type the name of a folder: it works as it did for the orchestrator. Drag a border to give a pane more room.
 - **The other layout.** [Turn the layout the other way] in the command palette (the action `transpose-panes`) puts the members side by side below the orchestrator. `stack = "below"` in `[panes]` of the settings makes that the layout a window is first split in.
 

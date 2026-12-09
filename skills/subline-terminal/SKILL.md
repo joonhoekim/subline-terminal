@@ -62,7 +62,7 @@ subline-terminal ls --json
 - `peers --changed` prints only the sessions that are not at rest, and only when they differ from what `peers` gave this session last. Call it before each new piece of work.
 - A session shows in `peers` when it told a status. Telling yours is how the others notice you.
 - When a peer edits the files you are about to edit, tell the user before you go on.
-- `ls --json` has every session: `id`, `name`, `state` (`attached`, `detached`, `ended`), `exit_code`, `cwd`, `program`, `tree`, `branch`, `activity`, `status`, `tail`, `beside`.
+- `ls --json` has every session: `id`, `name`, `state` (`attached`, `detached`, `ended`), `exit_code`, `cwd`, `program`, `tree`, `branch`, `activity`, `status`, `tail`, `parent` (the id of the session it was started beside, under which the sidebar shows it).
 
 ## Run things in other sessions
 

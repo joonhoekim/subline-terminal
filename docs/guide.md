@@ -138,7 +138,7 @@ A program in a session can start another session in the pane beside its own. It 
 - `run --beside [--name NAME] -- PROGRAM` starts PROGRAM in a new session, and opens that session as a pane in the window that shows the session this command was run in (where the layout puts a new pane). `attach --beside NAME` opens an existing session in the same way (it ends with an error when there is no such session).
 - The keys stay in the calling pane. To move them to the new pane, as when the user types the command by hand, give `--focus`. A window that showed one pane alone shows every pane again.
 - When the window answers that it opened the pane (it waits up to 5 seconds), the session's name is printed. When it cannot be opened beside (no window shows the calling session, there is no room, there is no answer), the reason is written to stderr, the name is printed and it ends with 0. The session stays in the list and can be opened in the sidebar.
-- A session started beside remembers the calling session (`beside` in `ls --json`, the calling session's id). This is forgotten when the calling session is removed from the list.
+- A session started beside shows in the sidebar under the calling session (`parent` in `ls --json`, the calling session's id). When the calling session ends, it comes out to the top ([The sidebar's tree](#the-sidebars-tree)).
 
 The flow of starting a worker, giving it work and waiting for it to end is done with the existing commands. Have the worker write its result to a file (`capture` reads only as far as the scrollback).
 
@@ -154,7 +154,7 @@ cat /tmp/worker-1.md
 On macOS and Linux, when Claude Code is started in a session with `subline-terminal claude [ARGS...]` in place of `claude`, the teammates of agent teams start in the panes beside it. It uses, unchanged, the way Claude Code starts teammates in tmux panes when it is inside tmux.
 
 - It runs `claude --teammate-mode tmux ARGS...`, and gives that process alone `TMUX`, `TMUX_PANE` and a `tmux` at the front of PATH (`tmux-shim/tmux` in the state folder, a link that points at subline-terminal). The shell and the teammates' sessions do not have them, and they are not passed to sessions made with `subline-terminal run --beside` and the like from a program Claude Code started. ARGS are added as they are, so `subline-terminal claude --resume` and the subcommands work too. Agent teams are turned on in Claude Code's own settings.
-- Each teammate is a session, and one started beside the leader's session (`beside` in `ls --json`). Its name is the teammate name Claude Code chose (`-1` when it is taken). The keys stay with the leader.
+- Each teammate is a session, and one started beside the leader's session. It shows in the sidebar under the leader (`parent` in `ls --json`). Its name is the teammate name Claude Code chose (`-1` when it is taken). The keys stay with the leader.
 - A teammate runs even when no window shows the leader or there is no room to show it as a pane. It can be opened in the sidebar.
 - The leader does not draw pictures (kitty graphics): Claude Code takes itself to be inside tmux and asks for passthrough, and gets the answer that there is none. Copying works.
 - This `tmux` knows only the commands Claude Code calls. A command it does not know ends with 1, and that command line is kept in `terminal.log` in the state folder. When teammates do not start after Claude Code is updated to a new version, look there.
@@ -182,11 +182,12 @@ On macOS and Linux, when Claude Code is started in a session with `subline-termi
 - Under a session its last lines are shown (`sessions.preview_lines`, default 2): the end of the newest command's output, or the end of the screen when there are no prompt marks. For Claude Code with its hook set, the prompt sent and the end of the last answer are shown (without the hook, the text around the input box is shown).
 - A name given as a number (`1`, `2`) is shown as the title when the session has a title.
 - When there are many sessions or the window is small, press `Simple` at the top of the sidebar: each session shows only its name and time in one row. Pressing it again brings it back.
-- The list has the running sessions first, in the order they were made. The order can be changed: drag a session and drop it (the mouse and the pen drag while pressed, and a finger drags on after a long press has put the menu up. Esc stops it) or press Ctrl+Shift+PageUp or PageDown. Only running sessions are moved among themselves, and nothing is moved while there are words to find. The daemon has the order, so all windows, `ls` and Ctrl+1–9 follow it together and it stays after a hot restart. Unseen output, the bell and notifications (OSC 9 and others) are added as badges.
+- The list is a tree: a session started beside shows indented under the session that started it ([The sidebar's tree](#the-sidebars-tree)). Among the sessions in the same place, the running ones come first, in the order they were made. Unseen output, the bell and notifications (OSC 9 and others) are added as badges.
+- The order can be changed: drag a session and drop it (the mouse and the pen drag while pressed, and a finger drags on after a long press has put the menu up. Esc stops it) or press Ctrl+Shift+PageUp or PageDown. The keys move a session only among the running sessions under the same parent, and nothing is moved while there are words to find. The daemon has the order, so all windows, `ls` and Ctrl+1–9 follow it together and it stays after a hot restart.
 - A session's second line starts with the status the program told: `▸` busy, `?` waiting, `✓` done, `✕` error. After it come the progress (`40%`) and then the note told (the note is shown only when there is a status mark). When no note is shown it is the title, and for a session that has no title or whose title is shown in the name's place it is the folder.
 - Several sessions can be marked and ended at once. Pressing a session with Shift held marks every session from the one being shown (or the one last pressed plainly) to that one, and pressing with Ctrl held (on macOS Cmd, where a press with Ctrl is the right button) marks that one session as well or unmarks it (the first time, the session being shown is marked with it). While the list has the keys Shift+↑↓ mark too. Marked sessions are shown with a `✓` and a darker background. Pressing one of the marked sessions with the right button brings up [End all marked], and the list's ending keys (Ctrl+X, Delete) also ask once and end them all (ended sessions are removed from the list). A plain press, Esc, or the keys going back to the terminal unmarks them.
 - When there are more sessions than room, a scrollbar shows at the list's right side (it shows the position only and cannot be dragged). The wheel, two fingers on the trackpad and dragging with a finger scroll the list.
-- Pressing a session with the right button (with a finger, a long press) brings up a menu: Rename, End, Open in a new window, Open beside (not there for the focused pane's session). The menu of an ended session is Rename and Remove from list.
+- Pressing a session with the right button (with a finger, a long press) brings up a menu: Rename, End, Open in a new window, Open beside (not there for the focused pane's session), Take out of window (when the session has a pane in a window of two or more panes), Fold or Unfold (when it has children). The menu of an ended session is Rename and Remove from list.
 - In the list ^D asks once, and when pressed once more ends every session but those this window's panes show.
 
 The keys that work while the list, the settings, the command history or find has the keys are also changed and turned off in `[keys]`. The hints on the screen show the keys bound now.
@@ -216,6 +217,18 @@ The keys that work while the list, the settings, the command history or find has
 ↑↓, PageUp and PageDown, Home and End, Enter, Esc, Backspace and Tab are the same on every screen and cannot be changed. PageUp and PageDown move a list (sessions, settings, themes and fonts, help) by one screen.
 
 When the window is narrow (less than the list + 40 cells, and for a split window less than the list + the width the panes need at their smallest) the sidebar collapses by itself. To have new windows open with it collapsed, `sessions.sidebar = false`.
+
+### The sidebar's tree
+
+A session started beside shows once, under the session that started it. The daemon remembers parents and children, so every window draws the same tree, and `ls` too prints a child under its parent, two spaces in (the rules in detail are in [The tree](design/sidebar.md#the-tree)).
+
+- What becomes the parent: the session that called `run --beside` or `attach --beside`, and, for [Open beside] in the menu, the focused pane's session (or, when this window shows its ancestors, the topmost of them). A session split with [New pane] has no parent.
+- Dragging changes it: dropped on the top quarter of a session's row it goes before it, on the bottom quarter after it, and in the middle it becomes that session's last child. A line or the row's background shows where it would go.
+- The window follows: dragged under a session shown in this window, it opens in a pane beside it; dragged out of a group shown in this window, its pane closes. Closing a pane (`close-pane`, the header, [Take out of window] in the menu) or moving it to a new window takes its session out of its group when the parent shows in this window. Other windows stay as they are.
+- When a parent ends, its children come out to the top. Ending a parent does not end its children.
+- A session with children shows the number of its descendants before its time (`▾3`). Pressing it, or ← while the list has the keys, folds the group to that row (`▸3`). → unfolds it. A folded row counts the states of the sessions it hides (`?1 ✓2`).
+- ← goes to the parent when the group is folded or there are no children, and → goes to the first child when it is unfolded. While there are words to find, the list shows what was found in its order, without the tree, and ←→ do nothing.
+- Ctrl+1–9 and the next and previous session count the rows shown. `next-waiting` looks inside folded groups as well.
 
 ### Other keys
 
