@@ -28,11 +28,25 @@ An agent that runs outside the sessions (in another terminal or app) uses them t
 
 | Works | Does not |
 | --- | --- |
-| `run -d`, `new -d`, `ls --json`, `status --of`, `wait`, `capture`, `history`, `send`, `exec`, `kill`, `peers` | `self`, `status`, `say` end with 1. `run --beside` starts its session without showing it: there is no session to be beside |
+| `run -d`, `new -d`, `ls --json`, `status --of`, `wait`, `capture`, `history`, `send`, `exec`, `kill`, `peers`, `run --beside --of NAME`, `attach --beside --of NAME`, `--parent NAME` | `self`, `status`, `say` end with 1. `run --beside` without `--of` starts its session without showing it: there is no session to be beside |
 
 - A session started with `run -d` or `new -d` works in the folder the command is called in. `peers` finds the sessions of the git work tree of that folder.
 - Put the name of your unit of work (the work tree's folder, the task) in front of a session's name: `fix-login-dev`. Names are shared by every session, and the user reads in the sidebar what each is for.
-- Do not open a window (`attach NAME`). The session is in the sidebar, and a window would cover what the user is looking at. Tell the user the name; open a window only when the user asks.
+- Gather the sessions of one unit of work in one window, and under one session in the sidebar:
+
+```sh
+# Its first session: a shell in the work tree. Use it when it is there already.
+subline-terminal new -d fix-login
+# A window on it when none shows it (state is not attached in ls --json). The command lasts as long as the window, so start it apart.
+nohup subline-terminal attach fix-login >/dev/null 2>&1 &
+# What the user should see: a pane beside it.
+subline-terminal run --beside --of fix-login --name fix-login-dev -- npm run dev
+# What the user need not see: under it in the sidebar.
+subline-terminal run -d --parent fix-login --name fix-login-test -- cargo test
+```
+
+- Open one window for a unit of work, and only where a window can be opened. When the user has closed it, do not open it again unless the user asks.
+- `--of NAME` and `--parent NAME` end with 1 when there is no such session, and make nothing. When `--beside --of` cannot show the pane it says why on stderr: tell the user the name, and the user opens it from the sidebar.
 - `kill` the sessions you started when you are finished, except those the user is to keep (a shell handed over, a server in use). Tell the user which you left, by name.
 
 ## Tell the user what you are doing
@@ -75,7 +89,7 @@ subline-terminal ls --json
 - `peers --changed` prints only the sessions that are not at rest, and only when they differ from what `peers` gave this session last. Call it before each new piece of work.
 - A session shows in `peers` when it told a status. Telling yours is how the others notice you.
 - When a peer edits the files you are about to edit, tell the user before you go on.
-- `ls --json` has every session: `id`, `name`, `state` (`attached`, `detached`, `ended`), `exit_code`, `cwd`, `program`, `tree`, `branch`, `activity`, `status`, `tail`, `parent` (the id of the session it was started beside, under which the sidebar shows it).
+- `ls --json` has every session: `id`, `name`, `state` (`attached`, `detached`, `ended`), `exit_code`, `cwd`, `program`, `tree`, `branch`, `activity`, `status`, `tail`, `parent` (the id of the session the sidebar shows it under: the one it was started beside, or given with `--parent`).
 
 ## Run things in other sessions
 

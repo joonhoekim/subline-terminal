@@ -51,8 +51,8 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 있는 세션에 창으로 붙기 | `subline-terminal attach NAME` |
 | 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |
 | 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
-| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--name NAME] [--] PROGRAM [ARGS...]` |
-| 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] NAME` |
+| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
+| 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] NAME` |
 | Claude Code의 teammate를 옆의 pane에 (macOS, Linux, 아래 "Claude Code의 agent teams") | `subline-terminal claude [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목. 터미널에서는 열을 맞추고, 파이프로 받으면 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
@@ -140,6 +140,14 @@ dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 �
 - 키는 부른 쪽 pane에 그대로 있다. 사용자가 직접 칠 때처럼 새 pane으로 옮기려면 `--focus`. 한 pane만 보던 창은 모든 pane을 다시 보인다.
 - 창이 pane을 열었다고 답하면(5초까지 기다린다) 세션 이름을 찍는다. 띄우지 못하면(부른 세션을 보이는 창이 없다, 자리가 모자라다, 답이 없다) 이유를 stderr에 쓰고 이름을 찍고 0으로 끝난다. 세션은 목록에 남아 사이드바에서 열 수 있다.
 - 옆에 띄운 세션은 사이드바에서 부른 세션 아래에 보인다(`ls --json`의 `parent`, 부른 세션의 id). 부른 세션이 끝나면 맨 위로 나온다([사이드바의 트리](#사이드바의-트리)).
+- `--of NAME`은 부른 세션 대신 NAME의 세션 옆에 띄운다. 세션 밖의 프로그램(다른 앱의 에이전트, 스크립트)이 사용자가 창에 보이는 세션 옆에 띄울 때 쓴다. 세션 안에서 불러도 `--of`의 세션이 기준이다. 그 세션이 없으면 아무것도 만들지 않고 1로 끝난다.
+- 창 없이 만드는 세션(`new -d`, `run -d`)은 `--parent NAME`으로 NAME의 세션 아래에 둔다. 그 세션이 없거나 끝났으면 만들지 않고 1로 끝난다.
+
+```sh
+# 세션 밖에서: 창에 보이는 ws 옆에 dev 서버를, ws 아래에 테스트를
+subline-terminal run --beside --of ws --name ws-dev -- npm run dev
+subline-terminal run -d --parent ws --name ws-test -- cargo test
+```
 
 워커를 띄우고 일을 맡겨 끝나기를 기다리는 흐름은 세션의 명령으로 한다. 결과는 워커가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
 
@@ -232,7 +240,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 옆에 띄운 세션은 띄운 세션 아래에 한 번만 보인다. 부모와 자식은 데몬이 기억하므로 모든 창이 같은 트리를 그리고, `ls`도 자식을 부모 아래에 두 칸씩 들여 찍는다(자세한 규칙은 [사이드바의 트리](design/sidebar.ko.md#트리)).
 
-- 부모가 되는 것: `run --beside`·`attach --beside`를 부른 세션, 메뉴의 [옆에 열기]로 열 때 포커스된 pane의 세션(그 세션의 조상이 이 창에 보이면 맨 위의 조상). [새 pane]으로 나눈 세션에는 부모가 없다.
+- 부모가 되는 것: `run --beside`·`attach --beside`를 부른 세션(`--of`가 있으면 그 세션), `new -d`·`run -d`의 `--parent`의 세션, 메뉴의 [옆에 열기]로 열 때 포커스된 pane의 세션(그 세션의 조상이 이 창에 보이면 맨 위의 조상). [새 pane]으로 나눈 세션에는 부모가 없다.
 - 끌어서 바꾼다: 세션 행의 위쪽 4분의 1에 놓으면 그 앞, 아래쪽 4분의 1이면 그 뒤, 가운데면 그 세션의 마지막 자식이 된다. 놓일 자리는 줄이나 행의 바탕으로 보인다.
 - 창도 따라간다: 이 창에 보이는 세션 아래로 끌어 넣으면 그 옆에 pane이 열리고, 이 창에 보이는 묶음에서 끌어 내면 그 pane이 닫힌다. pane을 닫거나(`close-pane`, 머리줄, 메뉴의 [창에서 빼기]) 새 창으로 옮기면, 부모가 이 창에 보일 때 그 세션은 묶음에서 나온다. 다른 창은 그대로다.
 - 부모가 끝나면 자식은 맨 위로 나온다. 부모를 끝내도 자식은 끝나지 않는다.
@@ -482,6 +490,7 @@ examples/harness/orchestrator.sh --keep
 
 [Orca](https://github.com/stablyai/orca)의 에이전트는 세션 밖에서 돌고, 세션 밖에서 되는 명령(`run -d`, `new -d`, `wait`, `capture`, `exec`, `kill`, `peers`)으로 세션을 띄운다. 세션은 사이드바에 보이고, 에이전트가 끝나거나 Orca를 꺼도 남는다([Orca와 함께 쓰기](design/orca.ko.md)).
 
+- 사용자가 볼 세션은 워크스페이스마다 창 하나에 모은다: 워크스페이스의 첫 세션에 창을 하나 띄우고, 나머지는 `run --beside --of WS`로 그 옆 pane에, 보지 않아도 되는 것은 `run -d --parent WS`로 그 아래에 둔다([창 띄우기](design/orca.ko.md#창-띄우기)).
 - Orca 에이전트가 띄운 세션은 그 에이전트의 Orca 식별 변수와 토큰을 받지 않는다. 세션의 `orca` 명령과 Claude Code가 그 에이전트인 척하지 않는다.
 - 레포의 `examples/orca/`에 스크립트 둘이 있다([`examples/orca/README.md`](../examples/orca/README.md)): Orca의 에이전트를 사이드바의 세션 하나로 보이는 루프, Orca가 워크스페이스를 지울 때 그 worktree의 세션을 끝내는 archive script.
 

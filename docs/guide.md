@@ -51,8 +51,8 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Attaching to an existing session in a window | `subline-terminal attach NAME` |
 | Attaching inside the current terminal (VS Code and others) | `subline-terminal attach --here [--create] NAME` |
 | A session that runs a program in place of a shell (without `--name` the name is the program's file name) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
-| Making a session only, without a window (prints the name) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--name NAME] [--] PROGRAM [ARGS...]` |
-| Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] NAME` |
+| Making a session only, without a window (prints the name) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
+| Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] NAME` |
 | Claude Code's teammates in the panes beside it (macOS, Linux, "Claude Code's agent teams" below) | `subline-terminal claude [ARGS...]` |
 | The list of sessions (the name, the state and the title: lined up on a terminal, separated by tabs when piped) | `subline-terminal ls` |
 | The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
@@ -140,6 +140,14 @@ A program in a session can start another session in the pane beside its own. It 
 - The keys stay in the calling pane. To move them to the new pane, as when the user types the command by hand, give `--focus`. A window that showed one pane alone shows every pane again.
 - When the window answers that it opened the pane (it waits up to 5 seconds), the session's name is printed. When it cannot be opened beside (no window shows the calling session, there is no room, there is no answer), the reason is written to stderr, the name is printed and it ends with 0. The session stays in the list and can be opened in the sidebar.
 - A session started beside shows in the sidebar under the calling session (`parent` in `ls --json`, the calling session's id). When the calling session ends, it comes out to the top ([The sidebar's tree](#the-sidebars-tree)).
+- `--of NAME` starts it beside the session NAME in place of the calling session. A program outside the sessions (an agent of another app, a script) uses it to start a session beside one the user has in a window. Called inside a session too, the session of `--of` is the one. When there is no such session, nothing is made and it ends with 1.
+- A session made without a window (`new -d`, `run -d`) is put under the session NAME with `--parent NAME`. When there is no such session or it has ended, nothing is made and it ends with 1.
+
+```sh
+# Outside the sessions: a dev server beside ws, which a window shows, and the tests under ws
+subline-terminal run --beside --of ws --name ws-dev -- npm run dev
+subline-terminal run -d --parent ws --name ws-test -- cargo test
+```
 
 The flow of starting a worker, giving it work and waiting for it to end is done with the commands for sessions. Have the worker write its result to a file (`capture` reads only as far as the scrollback).
 
@@ -232,7 +240,7 @@ When the window is narrow (less than the list + 40 cells, and for a split window
 
 A session started beside shows once, under the session that started it. The daemon remembers parents and children, so every window draws the same tree, and `ls` too prints a child under its parent, two spaces in (the rules in detail are in [The tree](design/sidebar.md#the-tree)).
 
-- What becomes the parent: the session that called `run --beside` or `attach --beside`, and, for [Open beside] in the menu, the focused pane's session (or, when this window shows its ancestors, the topmost of them). A session split with [New pane] has no parent.
+- What becomes the parent: the session that called `run --beside` or `attach --beside` (the session of `--of` when it is given), the session of `--parent` for `new -d` and `run -d`, and, for [Open beside] in the menu, the focused pane's session (or, when this window shows its ancestors, the topmost of them). A session split with [New pane] has no parent.
 - Dragging changes it: dropped on the top quarter of a session's row it goes before it, on the bottom quarter after it, and in the middle it becomes that session's last child. A line or the row's background shows where it would go.
 - The window follows: dragged under a session shown in this window, it opens in a pane beside it; dragged out of a group shown in this window, its pane closes. Closing a pane (`close-pane`, the header, [Take out of window] in the menu) or moving it to a new window takes its session out of its group when the parent shows in this window. Other windows stay as they are.
 - When a parent ends, its children come out to the top. Ending a parent does not end its children.
@@ -482,6 +490,7 @@ examples/harness/orchestrator.sh --keep
 
 An agent of [Orca](https://github.com/stablyai/orca) runs outside the sessions, and starts sessions with the commands that work outside a session (`run -d`, `new -d`, `wait`, `capture`, `exec`, `kill`, `peers`). The sessions are in the sidebar, and stay when the agent ends or Orca is closed ([Working with Orca](design/orca.md)).
 
+- The sessions the user is to see are gathered in one window for each workspace: a window on the workspace's first session, the rest beside it as panes with `run --beside --of WS`, and those not to see under it with `run -d --parent WS` ([Opening a window](design/orca.md#opening-a-window)).
 - A session an Orca agent starts is not given that agent's Orca identity variables and tokens. An `orca` command and a Claude Code in the session do not pass for that agent.
 - `examples/orca/` in the repository has two scripts ([`examples/orca/README.md`](../examples/orca/README.md)): a loop that shows Orca's agents as one session in the sidebar, and an archive script that ends a worktree's sessions when Orca removes its workspace.
 

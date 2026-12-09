@@ -10,7 +10,7 @@ An agent that runs in a session uses the commands every program uses ([Session s
 - An agent that reads the format keeps the `description` in its context and reads the rest when the work calls for it. The description therefore says when the skill applies: the environment has `SUBLINE_TERMINAL_ID`, the user speaks of sessions, panes or the sidebar, or an agent outside the sessions starts programs in sessions the user can open.
 - The skill has what the agent cannot know from the usage:
   - how it tells that it runs in a session, and what the commands do outside one;
-  - the rules for an agent that calls from outside the sessions: the name of its unit of work in front of a session's name, no window opened but the name told, the sessions it started ended and those it left told ([Working with Orca](orca.md#the-skill));
+  - the rules for an agent that calls from outside the sessions: the name of its unit of work in front of a session's name, the sessions of a unit of work gathered in one window with `--beside --of` and under one session with `--parent`, the sessions it started ended and those it left told ([Working with Orca](orca.md#the-skill));
   - which status to tell when (`waiting` when it cannot go on without the user);
   - that `peers` shows the other sessions working in the same tree, and that telling a status is what makes a session show there;
   - which command fits which work: `run --beside` for what the user should see, `run -d` for the background, `exec` for a shell's line, `send` and `wait` for a program that is not at a prompt;
