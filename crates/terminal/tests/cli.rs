@@ -259,6 +259,8 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     // Claude Code's hooks: the other sessions at work into the prompt's context, its own status told.
     let hook_with = |id: Option<&str>, event: &str, more: &str| {
         let mut command = daemon.cli(&["hook", "claude"]);
+        // As the Claude Code of a session's terminal: the tests may run under another one.
+        command.env_remove("CLAUDE_CODE_ENTRYPOINT");
         command.current_dir(&repo).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
         if let Some(id) = id {
             command.env("SUBLINE_TERMINAL_ID", id);
