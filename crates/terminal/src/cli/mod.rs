@@ -2,6 +2,7 @@
 
 pub mod beside;
 pub mod config;
+pub mod daemon;
 pub mod here;
 pub mod hook;
 pub mod prompt;
@@ -9,7 +10,6 @@ pub mod sessions;
 pub mod status;
 #[cfg(unix)]
 pub mod tmux;
-pub mod upgrade;
 
 use subline_terminal_proto::{self as proto, env::SessionEnv};
 

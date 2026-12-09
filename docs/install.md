@@ -27,7 +27,7 @@ tools/install.sh
 
 `tools/install.sh` and the install scripts in the packages (`install-app.sh`, `install.ps1`) treat the running daemon in the same way.
 
-- Before changing anything, they ask with the `subline-terminal` to be installed what the running daemon is (`subline-terminal upgrade --check`, [Guide](guide.md#windows-and-sessions)). What is asked is the daemon on the socket the command uses, and asking does not change that daemon.
+- Before changing anything, they ask with the `subline-terminal` to be installed what the running daemon is (`subline-terminal daemon status`, [Guide](guide.md#windows-and-sessions)). What is asked is the daemon on the socket the command uses, and asking does not change that daemon.
 - After the programs are replaced, they change that daemon to the new version with the installed `subline-terminal`.
 
 | The running daemon | What the installation does | Exit code |
@@ -119,7 +119,7 @@ nix profile add github:joonhoekim/subline-terminal   # nix profile install on an
 
 **Updating and hot restart**
 
-- After `nixos-rebuild switch`, when a window is opened with the new version or `subline-terminal upgrade` is typed, the client sees that the `subline-terminald` beside it differs from the running daemon and changes the daemon to the new version. The sessions go on. The rules by which the windows that were open go over to the new version are in [Sessions](design/sessions.md).
+- After `nixos-rebuild switch`, when a window is opened with the new version or `subline-terminal daemon restart` is typed, the client sees that the `subline-terminald` beside it differs from the running daemon and changes the daemon to the new version. The sessions go on. The rules by which the windows that were open go over to the new version are in [Sessions](design/sessions.md).
 - The values that tell versions apart are the program file's size and modification time. The modification times of the Nix store are all the same, so two builds whose sizes are the same too are not noticed as different versions ([Open questions](open-questions.md)).
 
 The flake provides Linux only. macOS is installed as [below](#macos).

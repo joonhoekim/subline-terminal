@@ -27,7 +27,7 @@ tools/install.sh
 
 `tools/install.sh`와 패키지에 든 설치 스크립트(`install-app.sh`, `install.ps1`)는 돌고 있는 데몬을 똑같이 다룬다.
 
-- 무엇이든 바꾸기 전에, 설치할 `subline-terminal`로 돌고 있는 데몬이 무엇인지 묻는다(`subline-terminal upgrade --check`, [사용 안내](guide.ko.md#창과-세션)). 묻는 것은 명령이 쓰는 소켓의 데몬이고, 물어도 그 데몬은 바뀌지 않는다.
+- 무엇이든 바꾸기 전에, 설치할 `subline-terminal`로 돌고 있는 데몬이 무엇인지 묻는다(`subline-terminal daemon status`, [사용 안내](guide.ko.md#창과-세션)). 묻는 것은 명령이 쓰는 소켓의 데몬이고, 물어도 그 데몬은 바뀌지 않는다.
 - 프로그램을 바꾼 뒤에 설치한 `subline-terminal`로 그 데몬을 새 버전으로 바꾼다.
 
 | 돌고 있는 데몬 | 설치가 하는 일 | 종료 코드 |
@@ -119,7 +119,7 @@ nix profile add github:joonhoekim/subline-terminal   # 옛 Nix는 nix profile in
 
 **업데이트와 핫 리스타트**
 
-- `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal upgrade`를 치면, 클라이언트가 제 옆의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다. 열려 있던 창이 새 버전으로 넘어가는 규칙은 [세션](design/sessions.ko.md)에 있다.
+- `nixos-rebuild switch` 뒤 새 버전으로 창을 열거나 `subline-terminal daemon restart`를 치면, 클라이언트가 제 옆의 `subline-terminald`가 도는 데몬과 다른 것을 보고 데몬을 새 버전으로 바꾼다. 세션은 이어진다. 열려 있던 창이 새 버전으로 넘어가는 규칙은 [세션](design/sessions.ko.md)에 있다.
 - 버전을 가리는 값은 프로그램 파일의 크기와 수정 시각이다. Nix 스토어의 수정 시각은 모두 같아서, 크기까지 같은 두 빌드는 다른 버전으로 알아채지 못한다([미결 질문](open-questions.ko.md)).
 
 flake는 Linux만 제공한다. macOS는 [아래](#macos)와 같이 설치한다.

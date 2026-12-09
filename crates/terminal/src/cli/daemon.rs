@@ -1,7 +1,7 @@
-//! `upgrade`: the daemon running becomes the one on disk and keeps its sessions (a hot restart).
-//! `upgrade --check` tells what `upgrade` would meet without changing it, for an install to ask
-//! before it replaces anything; `upgrade --end-sessions` ends a daemon that cannot hand its
-//! sessions over, and starts this version's.
+//! `daemon restart`: the daemon running becomes the one on disk and keeps its sessions (a hot
+//! restart). `daemon status` tells what `daemon restart` would meet without changing it, for an
+//! install to ask before it replaces anything; `daemon restart --end-sessions` ends a daemon that
+//! cannot hand its sessions over, and starts this version's.
 
 use subline_terminal_proto::{
     self as proto,
@@ -9,26 +9,27 @@ use subline_terminal_proto::{
     env::SessionEnv,
 };
 
-/// How `upgrade --check` ends, by what runs: the build `upgrade` would leave as it is.
+/// How `daemon status` ends, by what runs: the build `daemon restart` would leave as it is.
 pub const SAME: i32 = 0;
 /// No daemon runs.
 pub const NONE: i32 = 10;
-/// A daemon `upgrade` hot restarts.
+/// A daemon `daemon restart` hot restarts.
 pub const RESTARTABLE: i32 = 11;
-/// A daemon that cannot hand its sessions over: `upgrade` fails, `upgrade --end-sessions` ends it.
+/// A daemon that cannot hand its sessions over: `daemon restart` fails, and ends it with
+/// `--end-sessions`.
 pub const INCOMPATIBLE: i32 = 12;
-/// A daemon newer than this command: `upgrade` fails and the daemon stays.
+/// A daemon newer than this command: `daemon restart` fails and the daemon stays.
 pub const NEWER: i32 = 13;
 
 /// The daemon running becomes the one on disk; one is started when none runs.
-pub fn hot_restart() -> Result<(), Box<dyn std::error::Error>> {
+pub fn restart() -> Result<(), Box<dyn std::error::Error>> {
     client::connect_or_start(&SessionEnv::default()).map(drop).map_err(Into::into)
 }
 
 /// Prints what runs on the daemon's socket in one line (its first word the kind, then the
 /// daemon's protocol and process as far as they are known) and returns the code to end with.
 /// The daemon is sent a hello and nothing else.
-pub fn check() -> Result<i32, Box<dyn std::error::Error>> {
+pub fn status() -> Result<i32, Box<dyn std::error::Error>> {
     let (line, code) = describe(&client::running()?);
     println!("{line}");
     Ok(code)
@@ -45,17 +46,17 @@ fn describe(running: &Running) -> (String, i32) {
     }
 }
 
-/// As [`hot_restart`], and a daemon from before the first published protocol is ended first,
+/// As [`restart`], and a daemon from before the first published protocol is ended first,
 /// its sessions with it: said on stdout when it was.
 pub fn end_sessions() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(pid) = client::end_unpublished()? {
         println!("ended the subline-terminald running (pid {pid}) and its sessions");
     }
-    hot_restart()
+    restart()
 }
 
 /// `--version`: this program's version and protocol, and the build of the daemon it starts,
-/// which `upgrade` compares with the one running.
+/// which `daemon restart` compares with the one running.
 pub fn version() -> String {
     let daemon = proto::program::which(&client::daemon_program(), std::env::var_os("PATH").as_deref());
     let build = daemon.as_deref().map(proto::program::stamp).filter(|b| !b.is_empty());

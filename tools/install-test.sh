@@ -38,8 +38,8 @@ check() {
 }
 
 # The daemon on the scratch socket, as the installed command finds it: its kind, its process.
-kind() { "$client" upgrade --check | cut -d' ' -f1 || true; }
-daemon_pid() { "$client" upgrade --check | sed -n 's/.* pid=\([0-9]*\).*/\1/p' || true; }
+kind() { "$client" daemon status | cut -d' ' -f1 || true; }
+daemon_pid() { "$client" daemon status | sed -n 's/.* pid=\([0-9]*\).*/\1/p' || true; }
 
 # end PID: ends a process this script started, or the daemon on the scratch socket.
 end() {

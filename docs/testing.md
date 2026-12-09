@@ -202,8 +202,8 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 
 | What to check | How |
 | --- | --- |
-| Before installing, what the installation will do with the running daemon | `target/release/subline-terminal upgrade --check` ([Guide](guide.md#windows-and-sessions)) |
-| That the daemon is the installed build | `subline-terminal upgrade --check` prints a line that begins with `same` |
+| Before installing, what the installation will do with the running daemon | `target/release/subline-terminal daemon status` ([Guide](guide.md#windows-and-sessions)) |
+| That the daemon is the installed build | `subline-terminal daemon status` prints a line that begins with `same` |
 | That the sessions are as they were | `subline-terminal ls` |
 | The values the daemon knows (`tail`, `status`, `beside` and the like) | `subline-terminal ls --json` |
 | On macOS, that the app that was open went over to the new version | `takes over` in the terminal's log (`terminal.log` beside the daemon's socket) |

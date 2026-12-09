@@ -76,8 +76,8 @@ en.Incompatible=The subline-terminald running cannot hand its sessions to this v
 ko.Incompatible=돌고 있는 subline-terminald는 이 버전에 세션을 넘기지 못합니다. 처음 공개한 프로토콜보다 앞선 빌드입니다. 설치하면 그 데몬이 끝나고 세션도 함께 끝납니다.%n%n설치하고 세션을 끝낼까요?
 en.NothingInstalled=Nothing was installed: the subline-terminald running cannot hand its sessions to this version. It and the windows open on it go on as they are. Installing ends that daemon, and its sessions end with it.
 ko.NothingInstalled=아무것도 설치하지 않았습니다. 돌고 있는 subline-terminald는 이 버전에 세션을 넘기지 못합니다. 그 데몬과 거기에 열린 창은 그대로 돕니다. 설치하면 그 데몬이 끝나고 세션도 함께 끝납니다.
-en.NotGivenWay=Installed, but the running daemon did not give way to the new one. "subline-terminal upgrade" in a terminal says why.
-ko.NotGivenWay=설치했지만 돌고 있는 데몬이 새 데몬으로 바뀌지 않았습니다. 터미널에서 "subline-terminal upgrade"를 실행하면 이유를 알려 줍니다.
+en.NotGivenWay=Installed, but the running daemon did not give way to the new one. "subline-terminal daemon restart" in a terminal says why.
+ko.NotGivenWay=설치했지만 돌고 있는 데몬이 새 데몬으로 바뀌지 않았습니다. 터미널에서 "subline-terminal daemon restart"를 실행하면 이유를 알려 줍니다.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; Flags: unchecked
@@ -237,7 +237,7 @@ begin
     Log('PATH was not written');
 end;
 
-// How `subline-terminal upgrade --check` ends, by the daemon running.
+// How `subline-terminal daemon status` ends, by the daemon running.
 const
   NoDaemon = 10;
   Incompatible = 12;
@@ -258,12 +258,12 @@ begin
   DaemonKind := 0;
   try
     ExtractTemporaryFile('subline-terminal.exe');
-    DaemonAsked := Exec(ExpandConstant('{tmp}\subline-terminal.exe'), 'upgrade --check', '', SW_HIDE, ewWaitUntilTerminated, DaemonKind);
+    DaemonAsked := Exec(ExpandConstant('{tmp}\subline-terminal.exe'), 'daemon status', '', SW_HIDE, ewWaitUntilTerminated, DaemonKind);
   except
     Log('The daemon running was not asked what it is: ' + GetExceptionMessage);
   end;
   if DaemonAsked then
-    Log('upgrade --check ended with ' + IntToStr(DaemonKind))
+    Log('daemon status ended with ' + IntToStr(DaemonKind))
   else
     Log('The daemon running was not asked what it is');
   if DaemonAsked and (DaemonKind = Incompatible)
@@ -283,9 +283,9 @@ begin
     exit;
   if not DaemonAsked and (GetArrayLength(Running(Dir, True)) = 0) then
     exit;
-  Words := 'upgrade';
+  Words := 'daemon restart';
   if DaemonAsked and (DaemonKind = Incompatible) then
-    Words := 'upgrade --end-sessions';
+    Words := 'daemon restart --end-sessions';
   if Exec(AddBackslash(Dir) + 'subline-terminal.exe', Words, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
     exit;
   Log('The running daemon did not give way: ' + Words + ' ended with ' + IntToStr(Code));

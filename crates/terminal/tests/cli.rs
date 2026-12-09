@@ -561,7 +561,7 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     // The daemon becomes another install of itself: the command attaches again.
     let program = daemon.dir.join("subline-terminald-new");
     reinstall(&daemon.program, &program);
-    let restarted = output(daemon.cli(&["upgrade"]).env("SUBLINE_TERMINALD", &program));
+    let restarted = output(daemon.cli(&["daemon", "restart"]).env("SUBLINE_TERMINALD", &program));
     assert!(restarted.status.success());
     again.until_out("attached again", |out| out.matches("\x1b[3J").count() >= 2);
     again.type_in("echo up-$((6*7))\n");
@@ -775,7 +775,7 @@ fn a_daemon_from_before_the_first_published_protocol_is_named_with_how_to_end_it
         output(&mut command)
     };
     let before = stub_daemon::UNPUBLISHED;
-    for args in [&["ls"][..], &["ls", "--json"], &["new", "-d", "s"], &["kill", "s"], &["upgrade"]] {
+    for args in [&["ls"][..], &["ls", "--json"], &["new", "-d", "s"], &["kill", "s"], &["daemon", "restart"]] {
         let out = run(args);
         let said = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{args:?}: {said}");
@@ -784,20 +784,23 @@ fn a_daemon_from_before_the_first_published_protocol_is_named_with_how_to_end_it
             said.contains(&format!("(pid {}) speaks protocol {before}, from before the first published one ({BASELINE})", std::process::id())),
             "{args:?}: {said}"
         );
-        assert!(said.contains("its sessions end with it: `subline-terminal upgrade --end-sessions` ends it and starts this version's"), "{args:?}: {said}");
+        assert!(
+            said.contains("its sessions end with it: `subline-terminal daemon restart --end-sessions` ends it and starts this version's"),
+            "{args:?}: {said}"
+        );
         assert!(!said.contains("run this again"), "it reads the same when an install ran the command: {said}");
     }
-    let checked = run(&["upgrade", "--check"]);
+    let checked = run(&["daemon", "status"]);
     assert_eq!(checked.status.code(), Some(12), "{}", String::from_utf8_lossy(&checked.stderr));
     assert_eq!(String::from_utf8_lossy(&checked.stdout), format!("incompatible protocol={before} pid={}\n", std::process::id()));
     let asked: Vec<Request> = was_asked.try_iter().collect();
     assert!(!asked.is_empty() && asked.iter().all(|r| matches!(r, Request::Hello { .. })), "{asked:?}");
 }
 
-/// `upgrade --check` tells what `upgrade` would meet and leaves it as it is: the daemon is
+/// `daemon status` tells what `daemon restart` would meet and leaves it as it is: the daemon is
 /// not started, not hot restarted, and its sessions stay.
 #[test]
-fn upgrade_check_tells_what_runs_and_changes_nothing() {
+fn daemon_status_tells_what_runs_and_changes_nothing() {
     let checked = |command: &mut Command| {
         let out = output(command);
         (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
@@ -805,40 +808,41 @@ fn upgrade_check_tells_what_runs_and_changes_nothing() {
 
     let nowhere = subline_terminal_testkit::Scratch::new("cli-check-none");
     let mut none = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
-    none.args(["upgrade", "--check"]).env("SUBLINE_TERMINAL_SOCKET", nowhere.join("sock")).env("SUBLINE_TERMINALD", daemon_program());
+    none.args(["daemon", "status"]).env("SUBLINE_TERMINAL_SOCKET", nowhere.join("sock")).env("SUBLINE_TERMINALD", daemon_program());
     assert_eq!(checked(&mut none), (Some(10), "none\n".into(), String::new()));
     assert!(!nowhere.join("sock").exists(), "no daemon was started to ask");
 
     let daemon = start("check");
     assert_eq!(daemon.run(&["new", "-d", "kept"]).unwrap(), "kept\n");
-    let (code, said, err) = checked(&mut daemon.cli(&["upgrade", "--check"]));
+    let (code, said, err) = checked(&mut daemon.cli(&["daemon", "status"]));
     assert_eq!((code, err.as_str()), (Some(0), ""), "{said}");
     let same =
         format!("same protocol={} pid={} build=", subline_terminal_proto::VERSION, if cfg!(unix) { daemon.child.id().to_string() } else { "unknown".into() });
     assert!(if cfg!(unix) { said.starts_with(&same) } else { said.starts_with("same protocol=") } && said.trim_end().len() > same.len(), "{said}");
 
-    // Another install of the daemon on disk: `upgrade` would hot restart, the check does not.
+    // Another install of the daemon on disk: `daemon restart` would hot restart, `daemon status` does not.
     #[cfg(unix)]
     {
         let program = daemon.dir.join("subline-terminald-new");
         reinstall(&daemon.program, &program);
         let restartable = (Some(11), format!("restartable protocol={} pid={}\n", subline_terminal_proto::VERSION, daemon.child.id()), String::new());
         for _ in 0..2 {
-            assert_eq!(checked(daemon.cli(&["upgrade", "--check"]).env("SUBLINE_TERMINALD", &program)), restartable);
+            assert_eq!(checked(daemon.cli(&["daemon", "status"]).env("SUBLINE_TERMINALD", &program)), restartable);
         }
         assert!(daemon.run(&["ls"]).unwrap().starts_with("kept\t"));
-        assert!(output(daemon.cli(&["upgrade"]).env("SUBLINE_TERMINALD", &program)).status.success());
-        let (code, said, _) = checked(daemon.cli(&["upgrade", "--check"]).env("SUBLINE_TERMINALD", &program));
+        assert!(output(daemon.cli(&["daemon", "restart"]).env("SUBLINE_TERMINALD", &program)).status.success());
+        let (code, said, _) = checked(daemon.cli(&["daemon", "status"]).env("SUBLINE_TERMINALD", &program));
         assert_eq!(code, Some(0), "hot restarted: {said}");
         assert!(output(daemon.cli(&["ls"]).env("SUBLINE_TERMINALD", &program)).stdout.starts_with(b"kept\t"), "the session went on");
     }
 }
 
-/// `upgrade --end-sessions` ends a daemon that cannot hand its sessions over, the process that
-/// answered on the socket, and starts this version's; `upgrade` alone leaves it running.
+/// `daemon restart --end-sessions` ends a daemon that cannot hand its sessions over, the process
+/// that answered on the socket, and starts this version's; `daemon restart` alone leaves it
+/// running.
 #[cfg(unix)]
 #[test]
-fn upgrade_end_sessions_ends_a_daemon_from_before_the_first_published_protocol_and_starts_this_one() {
+fn daemon_restart_end_sessions_ends_a_daemon_from_before_the_first_published_protocol_and_starts_this_one() {
     use std::os::unix::process::ExitStatusExt;
     use subline_terminal_testkit::stub_daemon;
 
@@ -853,18 +857,18 @@ fn upgrade_end_sessions_ends_a_daemon_from_before_the_first_published_protocol_a
         (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
 
-    assert_eq!(run(&["upgrade", "--check"]), (Some(12), format!("incompatible protocol={} pid={}\n", stub_daemon::UNPUBLISHED, old.id()), String::new()));
-    let (code, _, said) = run(&["upgrade"]);
+    assert_eq!(run(&["daemon", "status"]), (Some(12), format!("incompatible protocol={} pid={}\n", stub_daemon::UNPUBLISHED, old.id()), String::new()));
+    let (code, _, said) = run(&["daemon", "restart"]);
     assert_eq!(code, Some(1), "{said}");
-    assert!(said.contains("upgrade --end-sessions"), "{said}");
+    assert!(said.contains("daemon restart --end-sessions"), "{said}");
     assert_eq!(old.try_wait().unwrap(), None, "it runs on until it is asked to be ended");
 
-    let (code, said, err) = run(&["upgrade", "--end-sessions"]);
+    let (code, said, err) = run(&["daemon", "restart", "--end-sessions"]);
     // This version's daemon, which the command started, is the test's to end.
     let started = subline_terminal_proto::Stream::connect(&socket).ok().and_then(|s| subline_terminal_proto::client::peer_pid(&s));
     let ended = old.wait().unwrap();
-    let now = run(&["upgrade", "--check"]);
-    let again = run(&["upgrade", "--end-sessions"]);
+    let now = run(&["daemon", "status"]);
+    let again = run(&["daemon", "restart", "--end-sessions"]);
     if let Some(pid) = started.filter(|pid| *pid != old.id()) {
         // Safety: signals the daemon on this test's socket.
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };

@@ -64,9 +64,9 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Reading a session's text (the scrollback too, with `-n` that many of the last rows) | `subline-terminal capture NAME [-n LINES]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
-| Replacing the daemon with the new version on the disk | `subline-terminal upgrade` |
-| Seeing what the running daemon is (changes nothing) | `subline-terminal upgrade --check` |
-| Ending a daemon that cannot hand its sessions over and starting the new version's daemon | `subline-terminal upgrade --end-sessions` |
+| Replacing the daemon with the new version on the disk | `subline-terminal daemon restart` |
+| Seeing what the running daemon is (changes nothing) | `subline-terminal daemon status` |
+| Ending a daemon that cannot hand its sessions over and starting the new version's daemon | `subline-terminal daemon restart --end-sessions` |
 | How to use all the commands | `subline-terminal help` (`--help`) |
 | How to use one command | `subline-terminal help COMMAND` (`COMMAND --help`) |
 | The version (also the protocol and the build of the daemon it starts) | `subline-terminal --version` |
@@ -75,16 +75,16 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 - Closing a pane or a window (Ctrl+Shift+W, on macOS also Cmd+W. With one pane the window closes) only detaches from the session. Attach again with `subline-terminal` or `attach NAME`. On attaching again, the screen and the scrollback are as the daemon kept them.
 - A session's state is `attached (the number of windows)`, `detached` or `ended (the exit code)`. An ended session stays in the list until it is cleared away. In a pane that shows an ended session, Enter or the button in the context line clears that session away.
 - Two windows can show the same session. The session's size follows the window that last had input or took the focus. When that window changes the size, the other windows that show the same session soon get the screen at the new size.
-- When the running daemon is of an earlier version, the commands that open a window or make a session, and `upgrade`, hot restart that daemon and replace it with the new version with its sessions kept. A daemon older than the first protocol published cannot hand its sessions over: the command gives that daemon's pid and how to end it (`subline-terminal upgrade --end-sessions`) and ends with an error. `upgrade --end-sessions` ends that daemon and starts the new version's daemon. That daemon's sessions end with it. When the system does not give the pid, the command says to end the daemon process by hand (on Windows, in Task Manager).
-- `upgrade --check` prints one line about the running daemon. The first word is its kind, and after it come `protocol=`, `pid=` and `build=`, as far as they are known. The exit code tells the kind too.
+- When the running daemon is of an earlier version, the commands that open a window or make a session, and `daemon restart`, hot restart that daemon and replace it with the new version with its sessions kept. A daemon older than the first protocol published cannot hand its sessions over: the command gives that daemon's pid and how to end it (`subline-terminal daemon restart --end-sessions`) and ends with an error. `daemon restart --end-sessions` ends that daemon and starts the new version's daemon. That daemon's sessions end with it. When the system does not give the pid, the command says to end the daemon process by hand (on Windows, in Task Manager).
+- `daemon status` prints one line about the running daemon. The first word is its kind, and after it come `protocol=`, `pid=` and `build=`, as far as they are known. The exit code tells the kind too.
 
   | First word | Exit code | What is running |
   | --- | --- | --- |
-  | `same` | 0 | A daemon of the build this `subline-terminal` starts. `upgrade` has nothing to replace |
+  | `same` | 0 | A daemon of the build this `subline-terminal` starts. `daemon restart` has nothing to replace |
   | `none` | 10 | There is no daemon |
-  | `restartable` | 11 | A daemon that `upgrade` hot restarts |
-  | `incompatible` | 12 | A daemon that cannot hand its sessions over. `upgrade` ends with an error and `upgrade --end-sessions` ends it |
-  | `newer` | 13 | A daemon with a newer protocol. `upgrade` ends with an error and the daemon stays as it is |
+  | `restartable` | 11 | A daemon that `daemon restart` hot restarts |
+  | `incompatible` | 12 | A daemon that cannot hand its sessions over. `daemon restart` ends with an error and `daemon restart --end-sessions` ends it |
+  | `newer` | 13 | A daemon with a newer protocol. `daemon restart` ends with an error and the daemon stays as it is |
 - Inside a session there are `SUBLINE_TERMINAL_SESSION` (the session's name when it was made) and `SUBLINE_TERMINAL_ID` (the session's number, the same when the name changes).
 
 ### Panes
@@ -496,7 +496,7 @@ The socket is not put under `/run/user` because that folder is removed when the 
 | Keys | There is no prefix key. The terminal's actions are on Ctrl+Shift (on macOS also Cmd), and all the other keys go to the program | tmux has a prefix (Ctrl+B), zellij has mode keys |
 | Drawing | The window itself draws the screen the daemon interpreted. Scrolling by the pixel and inertia, pinch zoom, selecting by touch, handling the input method (Hangul composition) and the kitty keyboard protocol are features of the terminal itself | The outer terminal draws. Scrolling is that tool's way, such as copy mode |
 | Scrollback | After attaching again, the daemon's scrollback is scrolled as it is | That tool's buffer is seen with that tool's keys |
-| Hot restart | Sessions go on when the daemon is replaced by a new version (`upgrade`, `install.sh`) | Replacing the server with a new version means ending the sessions |
+| Hot restart | Sessions go on when the daemon is replaced by a new version (`daemon restart`, `install.sh`) | Replacing the server with a new version means ending the sessions |
 | Choosing a session | The sidebar at the left of the window (preview, badges) | `choose-tree`, zellij's session manager |
 
 ### What it does not have

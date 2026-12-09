@@ -87,7 +87,7 @@ fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
         std::fs::copy(&from, &copy).unwrap();
         reinstall(&copy, to);
     }
-    rig.cli(&["upgrade"]);
+    rig.cli(&["daemon", "restart"]);
     let after = win.until("the window back with its panes", |s| s["panes"].as_array().unwrap().len() == 3 && Win::has_line(s, "in-the-third"));
     assert_eq!(pane_names(&after), pane_names(&before));
     assert_eq!((&after["layout"]["mode"], &after["focus"]), (&before["layout"]["mode"], &before["focus"]));

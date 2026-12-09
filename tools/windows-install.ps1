@@ -50,10 +50,10 @@ function Ask([string]$Exe, [string[]]$Words) {
 # The daemon on the socket the commands use, asked through the subline-terminal about to be
 # installed: nothing is changed.
 $kinds = @{ 0 = "same"; 10 = "none"; 11 = "restartable"; 12 = "incompatible"; 13 = "newer" }
-$code = Ask (Join-Path $From "subline-terminal.exe") @("upgrade", "--check")
+$code = Ask (Join-Path $From "subline-terminal.exe") @("daemon", "status")
 $found = $said
 if (-not $kinds.ContainsKey($code)) {
-    [Console]::Error.WriteLine("nothing was installed: the daemon running could not be asked what it is (upgrade --check ended with $code)")
+    [Console]::Error.WriteLine("nothing was installed: the daemon running could not be asked what it is (daemon status ended with $code)")
     exit 1
 }
 $kind = $kinds[$code]
@@ -102,7 +102,7 @@ $link.Save()
 # that cannot hand its sessions over is ended, its sessions with it, and this version's started.
 if ($kind -ne "none") {
     $client = Join-Path $Prefix "subline-terminal.exe"
-    $words = @("upgrade")
+    $words = @("daemon", "restart")
     if ($kind -eq "incompatible") { $words += "--end-sessions" }
     $code = Ask $client $words
     if ($code -ne 0) {
@@ -110,7 +110,7 @@ if ($kind -ne "none") {
         exit 4
     }
     if ($said) { Write-Output $said }
-    $code = Ask $client @("upgrade", "--check")
+    $code = Ask $client @("daemon", "status")
     if ($code -eq 0) { Write-Output "this version's daemon is running" }
     else { Write-Output "the daemon running has sessions and stays as it is ($said): the new one starts once they have ended" }
 }

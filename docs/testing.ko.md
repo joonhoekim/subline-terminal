@@ -202,8 +202,8 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 
 | 볼 것 | 방법 |
 | --- | --- |
-| 설치하기 전에, 돌고 있는 데몬을 설치가 어떻게 다룰지 | `target/release/subline-terminal upgrade --check`([사용 안내](guide.ko.md#창과-세션)) |
-| 데몬이 설치한 빌드인지 | `subline-terminal upgrade --check`가 `same`으로 시작하는 행을 찍는다 |
+| 설치하기 전에, 돌고 있는 데몬을 설치가 어떻게 다룰지 | `target/release/subline-terminal daemon status`([사용 안내](guide.ko.md#창과-세션)) |
+| 데몬이 설치한 빌드인지 | `subline-terminal daemon status`가 `same`으로 시작하는 행을 찍는다 |
 | 세션이 그대로인지 | `subline-terminal ls` |
 | 데몬이 아는 값(`tail`, `status`, `beside` 따위) | `subline-terminal ls --json` |
 | macOS에서 열려 있던 앱이 새 버전으로 넘어갔는지 | 터미널 로그(데몬 소켓 옆의 `terminal.log`)의 `takes over` |

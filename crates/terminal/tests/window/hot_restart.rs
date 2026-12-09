@@ -16,7 +16,7 @@ fn the_window_comes_back_after_the_daemon_hot_restarts() {
     let copy = rig.dir.join("copy");
     std::fs::copy(&program, &copy).unwrap();
     reinstall(&copy, &program);
-    rig.cli(&["upgrade"]);
+    rig.cli(&["daemon", "restart"]);
     rig.type_text("echo after\n");
     win.until("typing on", |s| Win::has_line(s, "before") && Win::has_line(s, "after"));
     assert_eq!(rig.daemon_pid(), Some(pid), "the same process");
@@ -39,7 +39,7 @@ fn an_older_daemon_hot_restarts_into_this_one_keeping_its_sessions() {
     win.until("the echo", |s| Win::has_line(s, "from-the-old-one"));
     let pid = rig.daemon_pid().unwrap();
     reinstall(&std::path::Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name("subline-terminald"), &program);
-    rig.cli(&["upgrade"]);
+    rig.cli(&["daemon", "restart"]);
     assert_eq!(rig.daemon_pid(), Some(pid));
     let again = rig.open(&["attach", "kept"]);
     again.until("the same session", |s| Win::has_line(s, "from-the-old-one"));
@@ -56,7 +56,7 @@ fn an_older_daemon_hot_restarts_into_this_one_keeping_its_sessions() {
     for (from, to) in [(old.join("subline-terminald"), &program), (old.join("subline-terminal"), &window)] {
         reinstall(&from, to);
     }
-    let out = rig.command(&window).arg("upgrade").output().unwrap();
+    let out = rig.command(&window).args(["daemon", "restart"]).output().unwrap();
     // A build that knows to leave a daemon of a newer protocol be (from protocol 17 on) does.
     if !out.status.success() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("newer"), "{}", String::from_utf8_lossy(&out.stderr));

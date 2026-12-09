@@ -217,7 +217,7 @@ fn unpublished(version: Option<u32>, pid: Option<u32>) -> String {
         None => format!("is from before the first published protocol ({BASELINE})"),
     };
     let end = match pid {
-        Some(_) => "`subline-terminal upgrade --end-sessions` ends it and starts this version's",
+        Some(_) => "`subline-terminal daemon restart --end-sessions` ends it and starts this version's",
         None if cfg!(windows) => "end subline-terminald.exe in the Task Manager for this version's to start",
         None => "end the subline-terminald process for this version's to start",
     };
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(
             said,
             format!(
-                "the subline-terminald running (pid 41) speaks protocol {before}, from before the first published one ({BASELINE}) and cannot hand its sessions to this version; its sessions end with it: `subline-terminal upgrade --end-sessions` ends it and starts this version's"
+                "the subline-terminald running (pid 41) speaks protocol {before}, from before the first published one ({BASELINE}) and cannot hand its sessions to this version; its sessions end with it: `subline-terminal daemon restart --end-sessions` ends it and starts this version's"
             )
         );
         let unknown = unpublished(None, None);

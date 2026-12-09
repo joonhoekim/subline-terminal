@@ -13,7 +13,7 @@
 # what runs (none, same, restartable, incompatible, newer), $daemon_found the line that told it.
 daemon_before_install() {
     local client=$1 end_sessions=$2 again=$3 code=0
-    daemon_found=$("$client" upgrade --check) || code=$?
+    daemon_found=$("$client" daemon status) || code=$?
     case $code in
         0) daemon_kind=same ;;
         10) daemon_kind=none ;;
@@ -21,7 +21,7 @@ daemon_before_install() {
         12) daemon_kind=incompatible ;;
         13) daemon_kind=newer ;;
         *)
-            echo "nothing was installed: the daemon running could not be asked what it is ($client upgrade --check ended with $code)" >&2
+            echo "nothing was installed: the daemon running could not be asked what it is ($client daemon status ended with $code)" >&2
             return 1
             ;;
     esac
@@ -42,7 +42,7 @@ EOF
 # restarted; one that cannot is ended, its sessions with it, and this version's started. It
 # fails (4), saying why, when the daemon running is not the one installed after that.
 daemon_after_install() {
-    local client=$1 words=(upgrade) reason now
+    local client=$1 words=(daemon restart) reason now
     case $daemon_kind in
         none) return 0 ;;
         incompatible) words+=(--end-sessions) ;;
@@ -51,7 +51,7 @@ daemon_after_install() {
         echo "installed, but the running daemon was not hot restarted: ${reason#subline-terminal: }" >&2
         return 4
     fi
-    if ! now=$("$client" upgrade --check); then
+    if ! now=$("$client" daemon status); then
         echo "installed, but the running daemon was not hot restarted: it is still another build ($now)" >&2
         return 4
     fi

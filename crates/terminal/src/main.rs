@@ -6,7 +6,7 @@
 mod cli;
 mod platform;
 
-use cli::{beside, here, hook, sessions, status, upgrade};
+use cli::{beside, daemon, here, hook, sessions, status};
 use subline_terminal_core::{
     config, prompt,
     start::{RunWords, Start, run_words},
@@ -54,13 +54,13 @@ The session a command runs in
   hook claude                                 Claude Code's hook: tells the session's status
 
 The daemon
-  upgrade                                     the daemon running becomes the one installed, its
+  daemon restart                              the daemon running becomes the one installed, its
                                               sessions kept (a hot restart)
-  upgrade --check                             what runs, changing nothing: none (ends with 10),
+  daemon status                               what runs, changing nothing: none (ends with 10),
                                               same (0), restartable (11), incompatible (12),
                                               newer (13)
-  upgrade --end-sessions                      as upgrade, ending a daemon that cannot hand its
-                                              sessions over, and its sessions
+  daemon restart --end-sessions               as daemon restart, ending a daemon that cannot hand
+                                              its sessions over, and its sessions
 
 Settings and shells
   config schema                               every setting: what it is, its kind, its default
@@ -113,12 +113,14 @@ fn usage(words: &[&str]) -> ! {
 }
 
 /// The words when they ask for help, as the command asked about: `help`, `--help`,
-/// `help COMMAND`, `COMMAND --help`. A `--help` further on is the command's own word, as in
-/// `run -- PROGRAM --help`, and the words after `claude` are Claude Code's.
+/// `help COMMAND`, `COMMAND --help`, and `daemon` with its second word (`daemon restart --help`).
+/// A `--help` further on is the command's own word, as in `run -- PROGRAM --help`, and the
+/// words after `claude` are Claude Code's.
 fn help_asked<'a>(words: &[&'a str]) -> Option<Option<&'a str>> {
     match words {
         ["help" | "--help" | "-h"] => Some(None),
         ["help", command] => Some(Some(command)),
+        ["help", command @ "daemon", _] | [command @ "daemon", _, "--help" | "-h"] => Some(Some(command)),
         [command, "--help" | "-h"] if *command != "claude" => Some(Some(command)),
         _ => None,
     }
@@ -186,9 +188,9 @@ fn main() {
         ["capture", name, "-n", n] => n.parse().map_err(|_| format!("not a number of lines: {n}").into()).and_then(|n| sessions::capture(name, Some(n))),
         ["history", name] => sessions::history(name),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")).map(|code| std::process::exit(code)),
-        ["upgrade"] => upgrade::hot_restart(),
-        ["upgrade", "--check"] => upgrade::check().map(|code| std::process::exit(code)),
-        ["upgrade", "--end-sessions"] => upgrade::end_sessions(),
+        ["daemon", "restart"] => daemon::restart(),
+        ["daemon", "status"] => daemon::status().map(|code| std::process::exit(code)),
+        ["daemon", "restart", "--end-sessions"] => daemon::end_sessions(),
         ["prompt", "--demo", names @ ..] => {
             print!("{}", prompt::demo(names));
             Ok(())
@@ -215,7 +217,7 @@ fn main() {
         }
         ["config", "check", rest @ ..] if rest.len() <= 1 => cli::config::check(rest.first().map(std::path::PathBuf::from)),
         ["--version" | "-V"] => {
-            println!("{}", upgrade::version());
+            println!("{}", daemon::version());
             Ok(())
         }
         _ => usage(&words),
@@ -268,7 +270,7 @@ mod tests {
     fn every_command_main_takes_is_in_the_usage() {
         let lines = usage_lines();
         let arms = dispatched();
-        for command in ["upgrade", "shell-integration", "prompt", "hook", "config", "ls", "--version"] {
+        for command in ["daemon", "shell-integration", "prompt", "hook", "config", "ls", "--version"] {
             assert!(arms.iter().any(|a| a[0] == command), "the dispatch is read: {command} in {arms:?}");
         }
         for arm in &arms {
@@ -289,6 +291,9 @@ mod tests {
         assert_eq!(help_asked(&["--help"]), Some(None));
         assert_eq!(help_asked(&["help", "send"]), Some(Some("send")));
         assert_eq!(help_asked(&["new", "--help"]), Some(Some("new")));
+        assert_eq!(help_asked(&["daemon", "--help"]), Some(Some("daemon")));
+        assert_eq!(help_asked(&["daemon", "restart", "--help"]), Some(Some("daemon")));
+        assert_eq!(help_asked(&["help", "daemon", "status"]), Some(Some("daemon")));
         assert_eq!(help_asked(&["run", "--", "ls", "--help"]), None);
         assert_eq!(help_asked(&["claude", "--help"]), None);
         assert_eq!(help_asked(&["help", "claude"]), Some(Some("claude")));
@@ -297,7 +302,7 @@ mod tests {
         assert_eq!(new.lines().count(), 2, "{new}");
         let send = command_usage("send").unwrap();
         assert!(send.lines().count() == 2 && send.contains("types TEXT into a session"), "the line it goes on in: {send}");
-        assert!(command_usage("upgrade").unwrap().lines().count() >= 6);
+        assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);
         assert_eq!(command_usage("Windows"), None, "a heading is no command");

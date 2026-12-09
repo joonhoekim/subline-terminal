@@ -127,7 +127,7 @@ The rules common to the platforms are in [Input](input.md).
 - A running daemon is not ended when the programs are overwritten.
   - setup.exe does not use the Restart Manager. Using it would end the daemon and the sessions.
   - A running program is renamed to `.old` and so moved out of the way.
-  - After the programs are changed, `subline-terminal upgrade` is called. A daemon without sessions is replaced by the new daemon, and a daemon with running sessions stays as it is ([Hot restart](#hot-restart)).
+  - After the programs are changed, `subline-terminal daemon restart` is called. A daemon without sessions is replaced by the new daemon, and a daemon with running sessions stays as it is ([Hot restart](#hot-restart)).
 - Before it changes the programs, the installation asks what the running daemon is ([Install](../install.md#the-running-daemon)). setup.exe differs from `install.ps1` in the following.
   - When a daemon that cannot hand its sessions over is running, it asks whether to end that daemon and its sessions. When the answer is not to end them (an installation that shows no message box does the same), it installs nothing and ends.
   - When the daemon cannot be replaced by the new daemon after installing, it says so with a message box and in the installation log. It does not say so with the exit code.
