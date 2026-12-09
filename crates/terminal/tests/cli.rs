@@ -364,6 +364,57 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
     assert_eq!(ended(&["wait", "s", "--for", "ended"]).1, Some(1), "a session that is gone was never seen");
 }
 
+/// A program started with `run` is the session's own process, with no shell behind it. It is
+/// the program in front all the same, under its command's name (the stub is a script, whose
+/// process has its interpreter's): an agent's name is one at work for `peers`, and what it
+/// does is guessed from what it writes.
+#[cfg(unix)]
+#[test]
+fn a_session_started_with_a_program_is_listed_with_it_and_guessed_by_what_it_writes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let daemon = start("run-program");
+    let repo = daemon.dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let bin = daemon.dir.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    // Quiet until it is given a line, then writing without rest.
+    std::fs::write(bin.join("codex"), "#!/bin/sh\nread -r work\nwhile :; do echo working; sleep 0.2; done\n").unwrap();
+    std::fs::set_permissions(bin.join("codex"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let in_repo = |args: &[&str]| {
+        let out = output(daemon.cli(args).current_dir(&repo).env("PATH", &path));
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    in_repo(&["new", "-d", "lead"]);
+    assert_eq!(in_repo(&["run", "-d", "--", "codex"]), "codex\n");
+    assert_eq!(in_repo(&["run", "-d", "--name", "napper", "--", "sleep", "60"]), "napper\n");
+
+    let (agent, lead, napper) = (listed(&daemon, "codex"), listed(&daemon, "lead"), listed(&daemon, "napper"));
+    assert_eq!((agent["program"].as_str(), agent["at_work"].as_bool()), (Some("codex"), Some(true)), "before it has written anything");
+    assert_eq!((napper["program"].as_str(), napper["at_work"].as_bool()), (Some("sleep"), Some(false)), "no agent");
+    assert_eq!((lead["program"].as_str(), lead["at_work"].as_bool()), (None, Some(false)), "a shell");
+    let peers = output(daemon.cli(&["peers"]).current_dir(&repo).env("SUBLINE_TERMINAL_ID", lead["id"].to_string()));
+    let peers = String::from_utf8_lossy(&peers.stdout).into_owned();
+    assert!(peers.contains(&format!("codex [id {}] codex, ", agent["id"])), "{peers}");
+    assert!(!peers.contains("napper"), "{peers}");
+
+    let guessed = |name: &str, state: &str| {
+        wait(&format!("{name} guessed {state}"), || {
+            let s = listed(&daemon, name);
+            (s["activity"] == state && s["activity_told"] == false).then_some(())
+        });
+    };
+    guessed("codex", "idle");
+    guessed("napper", "idle");
+    daemon.run(&["send", "codex", "go\n"]).unwrap();
+    guessed("codex", "busy");
+    assert_eq!(daemon.run(&["status", "--of", "codex", "napper"]).unwrap(), "codex\tbusy\t\nnapper\tidle\t\n");
+    assert_eq!(daemon.run(&["wait", "codex", "--for", "busy,idle"]).unwrap(), "codex\tbusy\t\n", "as the list has it");
+    assert_eq!(listed(&daemon, "codex")["program"], "codex", "not its process's name, a shell's");
+}
+
 /// A program for a session that stands in for an agent: it tells `idle`, and for each line it
 /// reads tells `done` with the line as its note, without a `busy` between that a waiter could
 /// see. It prints nothing but the terminal's echo of what is typed.
