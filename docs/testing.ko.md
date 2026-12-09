@@ -45,6 +45,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | macOS에서 AppKit이 먼저 받는 키 | [macOS의 키](#macos의-키) |
 | 설치 스크립트 | `tools/install-test.sh`, [설치한 뒤 확인](#설치한-뒤-확인) |
 | Windows의 setup | `tools/windows-setup-test.ps1` |
+| 릴리스 스크립트, Linux 패키지, 릴리스 workflow | [릴리스](#릴리스) |
 | README의 그림에 보이는 것 | [README의 그림](#readme의-그림) |
 | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](#웹사이트) |
 
@@ -213,3 +214,42 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 - 작업 트리의 빌드는 테스트와 probe 창에만 쓰인다. 쓰고 있는 창에서 바뀐 것을 보려면 설치한다.
 - Finder·Dock·시작 메뉴에서 뜬 창의 stderr(panic의 backtrace 포함)는 터미널 로그(데몬 소켓 옆의 `terminal.log`)에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
 - Windows의 setup.exe는 `tools/windows-setup-test.ps1`이 설치, 세션이 도는 데몬 위의 업데이트, 지우기를 제 이름의 제품으로 따로 돌려 본다. 사용자의 설치와 PATH는 그대로다.
+
+## 릴리스
+
+버전을 매기는 규칙과 릴리스의 순서는 [릴리스](releasing.ko.md)에 있다. 그 스크립트와 패키지는 다음으로 확인한다.
+
+| 볼 것 | 방법 |
+| --- | --- |
+| `tools/release.sh`, `tools/release-check.sh`, `tools/release-notes.sh` | `tools/release-test.sh` |
+| Linux 패키지(`tools/package-linux.sh`, `tools/linux-install.sh`) | `tools/package-linux-test.sh PACKAGE` |
+| 릴리스 workflow와 세 플랫폼의 패키지 | [dry run](releasing.ko.md#dry-run) |
+
+### 릴리스 스크립트
+
+`tools/release-test.sh`는 세 스크립트를 이 저장소의 clone에서 돌려 본다.
+
+- clone은 임시 폴더에 있고 remote가 없다. 이 저장소의 커밋, 태그, 작업 트리는 그대로다.
+- clone은 마지막 커밋의 것이고, 세 스크립트만 작업 트리의 것을 쓴다.
+- `release.sh`가 거절하는 것(잘못된 버전, `main`의 것보다 옛 버전, `main`이 아닌 브랜치, 깨끗하지 않은 작업 트리, 이미 있는 태그)과 그때 아무것도 바뀌지 않는 것을 본다.
+- 릴리스 하나를 만들어 커밋 둘과 태그, 두 커밋의 버전과 릴리스 날짜, `Cargo.lock`을 본다.
+- 태그에서 빌드한 프로그램의 `--version`이 릴리스 날짜를 찍고, 그 뒤 커밋의 것은 찍지 않는 것을 본다. 프로그램은 `target/release-test`에 빌드한다.
+- `release-check.sh`가 그 태그를 받고, 다른 태그, 릴리스 날짜가 없는 것, `-dev` 버전을 거절하는 것을 본다.
+- 첫 릴리스의 글과, 커밋 몇 개 뒤에 만든 다음 릴리스의 글을 본다.
+
+### Linux 패키지
+
+`tools/package-linux-test.sh PACKAGE`는 그것을 돌린 Linux에서 패키지를 확인한다. 릴리스 workflow가 배포판마다의 컨테이너에서 돌리는 것이 이 스크립트다.
+
+- 홈, 설치하는 폴더, 데몬의 소켓이 모두 임시 폴더의 것이다. 사용자의 설치와 쓰고 있는 데몬은 그대로다.
+- `ldd`, `objdump`, `readelf`(binutils)가 있어야 한다.
+
+| 보는 것 | 방법 |
+| --- | --- |
+| 패키지에 든 파일 | 압축을 푼 폴더의 목록 |
+| 두 프로그램이 필요로 하는 라이브러리와 심볼이 그 기계에 있는지 | `ldd -r` |
+| `tools/package-linux.sh`가 맞춘 glibc보다 새 심볼을 요구하지 않는지 | `objdump -T`의 `GLIBC_` 버전 |
+| 로더가 배포판이 두는 자리의 것인지 | `readelf -l` |
+| 패키지의 `install.sh`가 설치하는지 | 프로그램, 짧은 이름, 데스크톱 항목과 아이콘 |
+| 설치한 명령이 패키지의 버전인지 | `subline-terminal --version` |
+| 창 없이 데몬이 뜨고 세션이 생기는지 | `new -d`, `ls` |

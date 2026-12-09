@@ -45,6 +45,7 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 | Keys that AppKit takes first on macOS | [Keys on macOS](#keys-on-macos) |
 | The install scripts | `tools/install-test.sh`, [Checking an installation](#checking-an-installation) |
 | The Windows setup | `tools/windows-setup-test.ps1` |
+| The release scripts, the Linux package, the release workflow | [Releases](#releases) |
 | What shows in the README's figures | [The README's figures](#the-readmes-figures) |
 | The documents (adding, moving, links), `site/` | [Website](#website) |
 
@@ -213,3 +214,42 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 - The work tree's build is used only by the tests and by probe windows. To see a change in the windows in use, install.
 - The stderr of a window opened from Finder, the Dock or the Start menu (a panic's backtrace included) is kept in the terminal's log (`terminal.log` beside the daemon's socket). When it passes 1MB it is moved to `terminal.log.old`.
 - For the Windows setup.exe, `tools/windows-setup-test.ps1` runs the installation, the update over a daemon with a session running, and the removal separately, as a product with a name of its own. The user's installation and PATH stay as they are.
+
+## Releases
+
+The rules for numbering versions and the order of a release are in [Releasing](releasing.md). Its scripts and packages are checked with the following.
+
+| What to check | How |
+| --- | --- |
+| `tools/release.sh`, `tools/release-check.sh`, `tools/release-notes.sh` | `tools/release-test.sh` |
+| The Linux package (`tools/package-linux.sh`, `tools/linux-install.sh`) | `tools/package-linux-test.sh PACKAGE` |
+| The release workflow and the packages of the three platforms | A [dry run](releasing.md#dry-run) |
+
+### The release scripts
+
+`tools/release-test.sh` runs the three scripts in a clone of this repository.
+
+- The clone is in a temporary folder and has no remote. This repository's commits, tags and work tree stay as they are.
+- The clone is of the last commit, and only the three scripts are those of the work tree.
+- It checks what `release.sh` refuses (a wrong version, a version older than that of `main`, a branch that is not `main`, a work tree that is not clean, a tag already there) and that nothing is changed then.
+- It makes a release and checks the two commits and the tag, the version and the release date of both commits, and `Cargo.lock`.
+- It checks that the `--version` of the program built at the tag prints the release date, and that of the commit after it prints none. The programs are built in `target/release-test`.
+- It checks that `release-check.sh` takes that tag, and refuses another tag, a release without its date and a `-dev` version.
+- It checks the notes of the first release, and those of the next release made some commits later.
+
+### The Linux package
+
+`tools/package-linux-test.sh PACKAGE` checks a package on the Linux it is run on. It is the script the release workflow runs in a container of each distribution.
+
+- The home, the folder installed into and the daemon's socket are all in a temporary folder. The user's installation and the daemon in use stay as they are.
+- It needs `ldd`, `objdump` and `readelf` (binutils).
+
+| What it checks | How |
+| --- | --- |
+| The files in the package | The list of the unpacked folder |
+| That the libraries and symbols the two programs need are on that machine | `ldd -r` |
+| That they need no symbol newer than the glibc `tools/package-linux.sh` builds for | The `GLIBC_` versions of `objdump -T` |
+| That the loader is the one in the place distributions keep it | `readelf -l` |
+| That the package's `install.sh` installs | The programs, the short name, the desktop entry and the icon |
+| That the installed command has the package's version | `subline-terminal --version` |
+| That the daemon starts and a session is made without a window | `new -d`, `ls` |

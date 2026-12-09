@@ -93,6 +93,7 @@ const FIXED: [string, string][] = [
   [DESIGN_MAP, "design"],
   ["docs/architecture.md", "dev"],
   ["docs/testing.md", "dev"],
+  ["docs/releasing.md", "dev"],
   ["docs/open-questions.md", "dev"],
   ["docs/roadmap.md", "dev"],
   ["README.md", "repo"],

@@ -105,4 +105,5 @@ What is not there for each topic is in that topic's document.
 - [Roadmap](roadmap.md): what is not done yet, and ideas
 - [Architecture](architecture.md): the crates and which depends on which, the daemon's and the window's models, where to start reading
 - [Testing](testing.md): what to run for which change, how to use the tools
+- [Releasing](releasing.md): the rules for numbering versions, the order in which a release is made, the release workflow
 - [Install](install.md), [Guide](guide.md), [Prompt themes](prompt-themes.md)

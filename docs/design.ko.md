@@ -105,4 +105,5 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [로드맵](roadmap.ko.md): 아직 하지 않은 일과 아이디어
 - [코드 구조](architecture.ko.md): 크레이트와 의존 방향, 데몬과 창의 모델, 어디서 읽기 시작하는지
 - [테스트](testing.ko.md): 무엇을 바꾸면 무엇을 돌리는지, 도구의 사용법
+- [릴리스](releasing.ko.md): 버전을 매기는 규칙, 릴리스를 만드는 순서, 릴리스 workflow
 - [설치](install.ko.md), [사용 안내](guide.ko.md), [프롬프트 테마](prompt-themes.ko.md)

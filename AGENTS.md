@@ -10,6 +10,7 @@
 - [Open questions](docs/open-questions.md): what is not decided yet. Do not decide what is here on your own. Leave the simplest behaviour with a `TODO(미결)`, or ask the developer.
 - [Roadmap](docs/roadmap.md): what is not done yet, and ideas.
 - [Guide](docs/guide.md), [Install](docs/install.md): the documents the user reads. Change them together with the behaviour.
+- [Releasing](docs/releasing.md): the rules for numbering versions, the order in which a release is made, the release workflow.
 - `local/` (ignored by git): when it is there, `local/dev.md` holds what is particular to that machine (access, procedures for each device, the commit author and pushing, how to call the developer, what to check on a device).
 
 ## Structure
@@ -94,6 +95,7 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
   | The path large output takes (reading the PTY, interpreting, sending the screen) | [`tools/bench.sh`](docs/testing.md#throughput) |
   | Keys that AppKit takes first on macOS | [`tools/macos-keys.sh`](docs/testing.md#keys-on-macos) |
   | The install scripts, the packages | `tools/install-test.sh` and [Checking an installation](docs/testing.md#checking-an-installation); for the Windows setup, `tools/windows-setup-test.ps1` |
+  | The version, the release scripts (`tools/release*.sh`), the Linux package, the release workflow | [`tools/release-test.sh`, `tools/package-linux-test.sh`, a dry run](docs/testing.md#releases) |
   | What shows in the README's figures (`docs/figures/`) | Take them again with [`tools/figures.sh`](docs/testing.md#the-readmes-figures) (macOS) |
   | The documents (adding, moving, links), `site/` | The build and check of the [Website](docs/testing.md#website) |
 

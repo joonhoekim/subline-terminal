@@ -2,7 +2,7 @@
 
 [← 설계](design.ko.md) · [사용 안내](guide.ko.md) · [English](install.md)
 
-소스에서 빌드해 설치한다. 설치와 업데이트는 어느 플랫폼에서나 `tools/install.sh`이고, NixOS만 flake로 설치한다.
+[릴리스의 패키지](#릴리스에서-설치)로 설치하거나, 소스에서 빌드해 설치한다. 소스에서는 설치와 업데이트가 어느 플랫폼에서나 `tools/install.sh`이고, NixOS만 flake로 설치한다.
 
 ```sh
 git clone https://github.com/joonhoekim/subline-terminal.git
@@ -23,9 +23,46 @@ tools/install.sh
 | [macOS](#macos) | `tools/install.sh` | `~/Applications/subline-terminal.app`, 명령은 `~/.local/bin`에 링크 |
 | [Windows](#windows) | `tools/install.sh`(Git Bash) | `%LOCALAPPDATA%\Programs\subline-terminal` |
 
+## 릴리스에서 설치
+
+[릴리스](https://github.com/joonhoekim/subline-terminal/releases)마다 플랫폼별 패키지가 있다. 빌드 도구는 필요 없다.
+
+| 플랫폼 | 파일 | 설치 |
+| --- | --- | --- |
+| macOS 13 이상(Apple silicon, Intel) | `subline-terminal-macos-VERSION.zip` | 압축을 풀고 그 폴더에서 `bash install-app.sh` |
+| Windows 10 1809 이상(x64) | `subline-terminal-windows-VERSION-setup.exe` | 연다. zip(`subline-terminal-windows-VERSION.zip`)은 풀어서 `install.ps1`을 돌린다 |
+| Linux(x86_64, aarch64) | `subline-terminal-linux-ARCH-VERSION.tar.gz` | 압축을 풀고 그 폴더에서 `bash install.sh` |
+| NixOS | 없다 | [flake](#nixos) |
+
+- 패키지의 설치 스크립트는 `tools/install.sh`와 같은 자리에 설치하고, [돌고 있는 데몬](#돌고-있는-데몬)과 [짧은 이름](#짧은-이름)도 똑같이 다룬다.
+- 업데이트는 새 릴리스의 패키지를 같은 방법으로 설치하는 것이다.
+- 패키지는 서명하지 않았다. 처음 열 때 할 일은 macOS는 [다른 맥으로 옮기기](#다른-맥으로-옮기기)에, Windows는 [다른 PC로 옮기기](#다른-pc로-옮기기)에 있다.
+- 릴리스의 `SHA256SUMS`에 패키지의 체크섬이 있다. 받은 폴더에서 `sha256sum --check --ignore-missing SHA256SUMS`로 확인한다. 패키지가 이 저장소에서 만들어졌는지 확인하는 법은 [릴리스](releasing.ko.md#attestation)에 있다.
+- 설치한 버전과 릴리스 날짜는 `subline-terminal --version`이 찍는다.
+
+### 지원하는 Linux 배포판
+
+| 배포판 | 설치 |
+| --- | --- |
+| Ubuntu 22.04 이상, Debian 12 이상, Arch Linux | 릴리스의 tar.gz |
+| NixOS | [flake](#nixos) |
+| 그 밖 | [소스에서 빌드](#linux) |
+
+- 프로그램은 빌드할 때 맞춘 glibc보다 옛 glibc에서는 뜨지 않는다. 패키지는 glibc 2.35(Ubuntu 22.04의 것)에 맞춰 빌드하므로, glibc가 그보다 옛것인 배포판에서는 돌지 않는다.
+- 릴리스마다 확인하는 배포판은 위의 셋이다([릴리스](releasing.ko.md#linux-패키지)).
+- NixOS에는 다른 배포판이 두는 자리에 로더와 라이브러리가 없어서 패키지의 프로그램이 뜨지 않는다.
+- 패키지에는 라이브러리가 들어 있지 않다. 실행에 필요한 것은 배포판의 패키지로 설치한다. Wayland 데스크톱을 쓰는 기계에는 이미 있다.
+
+  | 배포판 | 패키지 |
+  | --- | --- |
+  | Debian, Ubuntu | `libwayland-client0`, `libwayland-egl1`, `libxkbcommon0`, `libegl1`, `libgles2` |
+  | Arch Linux | `wayland`, `libxkbcommon`, `libglvnd` |
+
+- 그래픽 드라이버(Mesa)와 [있으면 좋은 것](#linux)은 소스에서 설치할 때와 같다.
+
 ## 돌고 있는 데몬
 
-`tools/install.sh`와 패키지에 든 설치 스크립트(`install-app.sh`, `install.ps1`)는 돌고 있는 데몬을 똑같이 다룬다.
+`tools/install.sh`와 패키지에 든 설치 스크립트(`install.sh`, `install-app.sh`, `install.ps1`)는 돌고 있는 데몬을 똑같이 다룬다.
 
 - 무엇이든 바꾸기 전에, 설치할 `subline-terminal`로 돌고 있는 데몬이 무엇인지 묻는다(`subline-terminal daemon status`, [사용 안내](guide.ko.md#창과-세션)). 묻는 것은 명령이 쓰는 소켓의 데몬이고, 물어도 그 데몬은 바뀌지 않는다.
 - 프로그램을 바꾼 뒤에 설치한 `subline-terminal`로 그 데몬을 새 버전으로 바꾼다.
@@ -51,7 +88,7 @@ tools/install.sh
 | Windows | `subline-terminal.exe`를 복사한 `slt.exe` |
 | NixOS | 패키지의 `bin/slt`(symlink) |
 
-- `--short NAMES`는 `slt` 대신 그 이름들을 설치한다. 이름 사이에 쉼표를 둔다(`tools/install.sh --short slt,st`). `--no-short`는 설치하지 않는다. `install-app.sh`도 같고, `install.ps1`은 `-Short NAMES`, `-NoShort`다.
+- `--short NAMES`는 `slt` 대신 그 이름들을 설치한다. 이름 사이에 쉼표를 둔다(`tools/install.sh --short slt,st`). `--no-short`는 설치하지 않는다. 패키지의 `install.sh`와 `install-app.sh`도 같고, `install.ps1`은 `-Short NAMES`, `-NoShort`다.
 - Linux와 macOS에서 그 폴더에 같은 이름의 다른 프로그램이 있으면 그대로 두고 그렇다고 알린다. 설치는 계속한다.
 - 파일 이름이 될 수 없는 이름이나 프로그램 자신의 이름을 주면 아무것도 설치하지 않고 2로 끝난다.
 - 설치는 전에 설치한 짧은 이름을 지우지 않는다. 쓰지 않을 이름은 그 폴더에서 지운다.
@@ -149,7 +186,7 @@ cd subline-terminal
 tools/install.sh
 ```
 
-`tools/install.sh`는 release로 빌드하고 다음을 설치한다.
+`tools/install.sh`는 release로 빌드하고 다음을 설치한다(`tools/linux-install.sh`를 부른다).
 
 - `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`(`PREFIX`가 `~/.local`을 대신한다). `~/.local/bin`이 `PATH`에 있어야 한다.
 - `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop`과 아이콘(`$XDG_DATA_HOME/icons/hicolor/scalable/apps`). `XDG_DATA_HOME`이 없으면 `~/.local/share`다.
@@ -159,6 +196,19 @@ tools/install.sh
 
 - 로그아웃 뒤에도 세션이 살려면 logind의 `KillUserProcesses`가 `no`여야 한다(대부분 배포판의 기본). `yes`인 기계에서는 데몬이 따로 하는 일이 없다([세션](design/sessions.ko.md), [미결 질문](open-questions.ko.md)). 재부팅하면 세션은 끝난다.
 - 한글 입력은 Wayland의 text-input-v3로 받는다. 컴포지터(또는 그 위의 입력기)가 이를 지원해야 한다.
+
+### 다른 기계로 옮기기
+
+```sh
+pip install cargo-zigbuild                  # zig도 함께 설치된다
+cargo install cargo-about --features cli    # 패키지에 넣는 라이선스 고지를 만든다
+tools/package-linux.sh                      # target/subline-terminal-linux-ARCH-VERSION.tar.gz
+```
+
+- 빌드한 기계의 아키텍처(x86_64, aarch64)용 패키지다. 두 프로그램, `install.sh`(`tools/linux-install.sh`)와 그것이 읽는 `install-daemon.sh`, `install-names.sh`, 데스크톱 항목과 아이콘, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다.
+- 프로그램은 빌드한 기계의 glibc가 무엇이든 glibc 2.35에 맞춰 빌드된다(`cargo zigbuild`). 도는 배포판은 [위](#지원하는-linux-배포판)와 같다.
+- 받은 기계에서 압축을 풀고 그 폴더에서 `bash install.sh`를 돌린다. 설치하는 것과 자리는 위의 `tools/install.sh`와 같다. 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 다루고, `--end-sessions`는 `bash install.sh --end-sessions`로 준다.
+- `tools/package-linux-test.sh PACKAGE`가 패키지를 확인한다([테스트](testing.ko.md#릴리스)).
 
 ## macOS
 

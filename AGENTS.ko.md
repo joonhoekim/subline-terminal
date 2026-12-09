@@ -10,6 +10,7 @@
 - [미결 질문](docs/open-questions.ko.md): 아직 정하지 않은 것. 여기 있는 것은 임의로 정하지 않는다. 가장 단순한 동작으로 두고 `TODO(미결)`을 달거나 개발자에게 묻는다.
 - [로드맵](docs/roadmap.ko.md): 아직 하지 않은 일과 아이디어.
 - [사용 안내](docs/guide.ko.md), [설치](docs/install.ko.md): 사용자가 읽는 문서. 동작을 바꾸면 함께 고친다.
+- [릴리스](docs/releasing.ko.md): 버전을 매기는 규칙, 릴리스를 만드는 순서, 릴리스 workflow.
 - `local/`(git이 무시한다): 있으면 그 기계의 사정(접속, 기기마다의 절차, 커밋 작성자와 푸시, 개발자를 부르는 법, 기기에서 확인할 것)이 `local/dev.md`에 있다.
 
 ## 구조
@@ -94,6 +95,7 @@
   | 큰 출력이 지나는 경로(PTY 읽기, 해석, 화면 보내기) | [`tools/bench.sh`](docs/testing.ko.md#처리량) |
   | macOS에서 AppKit이 먼저 받는 키 | [`tools/macos-keys.sh`](docs/testing.ko.md#macos의-키) |
   | 설치 스크립트, 패키지 | `tools/install-test.sh`와 [설치한 뒤 확인](docs/testing.ko.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
+  | 버전, 릴리스 스크립트(`tools/release*.sh`), Linux 패키지, 릴리스 workflow | [`tools/release-test.sh`, `tools/package-linux-test.sh`, dry run](docs/testing.ko.md#릴리스) |
   | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.ko.md#readme의-그림)로 다시 찍는다(macOS) |
   | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](docs/testing.ko.md#웹사이트)의 build와 check |
 

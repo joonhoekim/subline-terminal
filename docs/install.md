@@ -2,7 +2,7 @@
 
 [← Design](design.md) · [Guide](guide.md) · [한국어](install.ko.md)
 
-subline-terminal is built from source and installed. Installing and updating are `tools/install.sh` on every platform, and only NixOS installs with the flake.
+subline-terminal is installed from [a release's package](#installing-from-a-release), or built from source and installed. From source, installing and updating are `tools/install.sh` on every platform, and only NixOS installs with the flake.
 
 ```sh
 git clone https://github.com/joonhoekim/subline-terminal.git
@@ -23,9 +23,46 @@ tools/install.sh
 | [macOS](#macos) | `tools/install.sh` | `~/Applications/subline-terminal.app`, the commands linked in `~/.local/bin` |
 | [Windows](#windows) | `tools/install.sh` (Git Bash) | `%LOCALAPPDATA%\Programs\subline-terminal` |
 
+## Installing from a release
+
+Every [release](https://github.com/joonhoekim/subline-terminal/releases) has a package for each platform. No build tools are needed.
+
+| Platform | File | Installing |
+| --- | --- | --- |
+| macOS 13 or later (Apple silicon, Intel) | `subline-terminal-macos-VERSION.zip` | Unpack it and run `bash install-app.sh` in that folder |
+| Windows 10 1809 or later (x64) | `subline-terminal-windows-VERSION-setup.exe` | Open it. The zip (`subline-terminal-windows-VERSION.zip`) is unpacked and its `install.ps1` run |
+| Linux (x86_64, aarch64) | `subline-terminal-linux-ARCH-VERSION.tar.gz` | Unpack it and run `bash install.sh` in that folder |
+| NixOS | None | [The flake](#nixos) |
+
+- A package's install script installs to the same places as `tools/install.sh`, and treats [the running daemon](#the-running-daemon) and [the short name](#the-short-name) in the same way.
+- Updating is installing the package of a new release in the same way.
+- The packages are not signed. What to do the first time one is opened is in [Moving to another Mac](#moving-to-another-mac) for macOS and in [Moving to another PC](#moving-to-another-pc) for Windows.
+- The release's `SHA256SUMS` holds the checksums of the packages. Check them with `sha256sum --check --ignore-missing SHA256SUMS` in the folder they were downloaded to. How to check that a package was made by this repository is in [Releasing](releasing.md#attestations).
+- `subline-terminal --version` prints the version installed and its release date.
+
+### Linux distributions supported
+
+| Distribution | Installing |
+| --- | --- |
+| Ubuntu 22.04 or later, Debian 12 or later, Arch Linux | The release's tar.gz |
+| NixOS | [The flake](#nixos) |
+| Others | [Build from source](#linux) |
+
+- A program does not start on a glibc older than the one it was built for. The packages are built for glibc 2.35 (Ubuntu 22.04's), so they do not run on a distribution whose glibc is older than that.
+- The distributions checked for every release are the three above ([Releasing](releasing.md#the-linux-packages)).
+- NixOS has no loader and no libraries in the places other distributions keep them, so the package's programs do not start.
+- The package holds no libraries. What is needed to run is installed from the distribution's packages. A machine with a Wayland desktop has them already.
+
+  | Distribution | Packages |
+  | --- | --- |
+  | Debian, Ubuntu | `libwayland-client0`, `libwayland-egl1`, `libxkbcommon0`, `libegl1`, `libgles2` |
+  | Arch Linux | `wayland`, `libxkbcommon`, `libglvnd` |
+
+- The graphics driver (Mesa) and what is [good to have](#linux) are as when installing from source.
+
 ## The running daemon
 
-`tools/install.sh` and the install scripts in the packages (`install-app.sh`, `install.ps1`) treat the running daemon in the same way.
+`tools/install.sh` and the install scripts in the packages (`install.sh`, `install-app.sh`, `install.ps1`) treat the running daemon in the same way.
 
 - Before changing anything, they ask with the `subline-terminal` to be installed what the running daemon is (`subline-terminal daemon status`, [Guide](guide.md#windows-and-sessions)). What is asked is the daemon on the socket the command uses, and asking does not change that daemon.
 - After the programs are replaced, they change that daemon to the new version with the installed `subline-terminal`.
@@ -51,7 +88,7 @@ An install makes the `subline-terminal` command usable under the short name `slt
 | Windows | `slt.exe`, a copy of `subline-terminal.exe` |
 | NixOS | The package's `bin/slt` (a symlink) |
 
-- `--short NAMES` installs those names in place of `slt`, with commas between them (`tools/install.sh --short slt,st`). `--no-short` installs none. `install-app.sh` takes the same, and `install.ps1` takes `-Short NAMES` and `-NoShort`.
+- `--short NAMES` installs those names in place of `slt`, with commas between them (`tools/install.sh --short slt,st`). `--no-short` installs none. The packages' `install.sh` and `install-app.sh` take the same, and `install.ps1` takes `-Short NAMES` and `-NoShort`.
 - On Linux and macOS, when that folder has another program under the same name, it is left as it is and the install says so. The install goes on.
 - For a name that cannot be a file's name, or one of the programs' own names, nothing is installed and it ends with 2.
 - An install does not remove a short name installed before. Remove from that folder the names that are not wanted.
@@ -149,7 +186,7 @@ cd subline-terminal
 tools/install.sh
 ```
 
-`tools/install.sh` builds release and installs the following.
+`tools/install.sh` builds release and installs the following (it calls `tools/linux-install.sh`).
 
 - `~/.local/bin/subline-terminal` and `~/.local/bin/subline-terminald` (`PREFIX` takes the place of `~/.local`). `~/.local/bin` must be on `PATH`.
 - `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop` and the icon (`$XDG_DATA_HOME/icons/hicolor/scalable/apps`). Without `XDG_DATA_HOME` it is `~/.local/share`.
@@ -159,6 +196,19 @@ Things to know:
 
 - For sessions to live on after logging out, logind's `KillUserProcesses` must be `no` (the default of most distributions). On a machine where it is `yes`, the daemon does nothing about it ([Sessions](design/sessions.md), [Open questions](open-questions.md)). A reboot ends the sessions.
 - Hangul input is taken through Wayland's text-input-v3. The compositor (or the input method on it) must support it.
+
+### Moving to another machine
+
+```sh
+pip install cargo-zigbuild                  # brings zig too
+cargo install cargo-about --features cli    # makes the license notices that go in the package
+tools/package-linux.sh                      # target/subline-terminal-linux-ARCH-VERSION.tar.gz
+```
+
+- The package is for the architecture of the machine that built it (x86_64, aarch64). It holds the two programs, `install.sh` (`tools/linux-install.sh`) and the `install-daemon.sh` and `install-names.sh` it reads, the desktop entry and the icon, `읽어보기.txt`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`.
+- The programs are built for glibc 2.35 whatever glibc the building machine has (`cargo zigbuild`). The distributions they run on are as [above](#linux-distributions-supported).
+- On the machine that received it, unpack it and run `bash install.sh` in that folder. What it installs and where are as for `tools/install.sh` above. It treats the running daemon as [above](#the-running-daemon), and `--end-sessions` is given as `bash install.sh --end-sessions`.
+- `tools/package-linux-test.sh PACKAGE` checks a package ([Testing](testing.md#releases)).
 
 ## macOS
 
