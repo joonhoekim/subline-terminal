@@ -34,7 +34,7 @@ Sessions
   attach --beside [--focus] NAME              a session in a pane beside the one it is typed in
   attach --here [--create] NAME               a session in the terminal it is typed in
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
-  ls [--json | --watch]                       the sessions
+  ls [--json | --watch]                       the sessions, each under its parent
   kill NAME                                   ends a session
   send NAME TEXT [--wait [500ms]] [--timeout 1m]
                                               types TEXT into a session

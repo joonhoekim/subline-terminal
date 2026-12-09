@@ -165,7 +165,6 @@ fn send_waits_for_what_a_program_writes_to_settle() {
 }
 
 /// `ls --json`'s session `name`.
-#[cfg(unix)]
 fn listed(daemon: &Daemon, name: &str) -> serde_json::Value {
     let list: serde_json::Value = serde_json::from_str(&daemon.run(&["ls", "--json"]).unwrap()).unwrap();
     list.as_array().unwrap().iter().find(|s| s["name"] == name).cloned().unwrap_or_else(|| panic!("no {name} in {list}"))
@@ -412,6 +411,23 @@ fn detached_sessions_are_made_without_a_window() {
 
     daemon.run(&["kill", "keep-1"]).unwrap();
     assert!(!daemon.run(&["ls"]).unwrap().contains("keep-1\tdetached"));
+}
+
+#[test]
+fn ls_prints_a_session_under_its_parent_and_the_json_names_the_parent() {
+    let daemon = start("ls-tree");
+    for name in ["lead", "other", "worker"] {
+        daemon.run(&["new", "-d", name]).unwrap();
+    }
+    let lead = listed(&daemon, "lead")["id"].as_u64().unwrap();
+    // Called beside the lead from inside it: no window shows the lead, and it is under it all the same.
+    let beside = output(daemon.cli(&["attach", "--beside", "worker"]).env("SUBLINE_TERMINAL_ID", lead.to_string()));
+    assert!(beside.status.success(), "{beside:?}");
+    let list = daemon.run(&["ls"]).unwrap();
+    let names: Vec<&str> = list.lines().filter_map(|l| l.split('\t').next()).collect();
+    assert_eq!(names, ["lead", "  worker", "other"], "{list}");
+    assert_eq!(listed(&daemon, "worker")["parent"].as_u64(), Some(lead));
+    assert_eq!(listed(&daemon, "other")["parent"], serde_json::Value::Null);
 }
 
 /// `subline-terminal ARGS` with no daemon to talk to: its output, or its error when it failed.

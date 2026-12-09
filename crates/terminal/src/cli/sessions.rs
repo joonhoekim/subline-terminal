@@ -14,14 +14,16 @@ pub fn list() -> Result<(), Box<dyn std::error::Error>> {
     proto::write(&mut daemon, &Request::List)?;
     while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
         if let Notice::Sessions(sessions) = notice {
-            for s in sessions {
+            // As a tree: a session under its parent, two spaces in for each parent above it.
+            for row in subline_terminal_core::tree::rows(&sessions, false) {
+                let s = &sessions[row.index];
                 let state = match (s.ended, s.attached) {
                     (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
                     (Some(Exit { code: None }), _) => "ended".to_owned(),
                     (None, 0) => "detached".to_owned(),
                     (None, n) => format!("attached ({n})"),
                 };
-                println!("{}\t{state}\t{}", s.name, s.title);
+                println!("{}{}\t{state}\t{}", "  ".repeat(row.depth), s.name, s.title);
             }
             break;
         }
