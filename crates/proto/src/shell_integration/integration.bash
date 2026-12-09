@@ -1,4 +1,4 @@
-if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 4 ]; then
+if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 5 ]; then
     # Where a command starts, its time and the key to draw the prompt again need bash 5 (PS0,
     # EPOCHREALTIME, READLINE_LINE, ${var@P}): an older one (macOS's 3.2) has the marks of its
     # prompts, its folder and how each command ended.
@@ -18,7 +18,7 @@ if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 4 ]; then
     fi
     # A command starts: its mark, before what it writes.
     [ -z "$__st_full" ] || [[ ${PS0:-} == *'133;C'* ]] || PS0='\e]133;C\a'"${PS0:-}"
-    __st_on=4
+    __st_on=5
     __st_bin=${SUBLINE_TERMINAL_BIN:-subline-terminal}
     __st_status() {
         __st_s=$?
@@ -57,10 +57,22 @@ if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 4 ]; then
         [ -n "$__st_full" ] || PS1+='\[${__st_end:$(( (\# == __st_n) * ${#__st_end} ))}${__st_end:$(( (__st_n = \#) * 0 )):0}\]'
         PS1+='\[\e]133;A'"${__st_full:+;redo}"'\a\]'"${p:-$__st_own}"'\[\e]133;B\a\]'
         __st_set=$PS1
+        # A line continued (PS2) says so as its prompt is expanded, until the next prompt.
+        __st_two=
+        [ -z "$__st_full" ] || [[ ${PS2:-} == *__st_two=* ]] || PS2='${PS2:$((__st_two=1, 0)):0}'"${PS2:-}"
     }
     # The terminal's key to draw the prompt again: the line typed is put aside, an empty line
-    # accepted (a new prompt), the line given back where the cursor was.
-    __st_aside() { __st_line=$READLINE_LINE __st_point=$READLINE_POINT READLINE_LINE= READLINE_POINT=0 __st_again=1; }
+    # accepted (a new prompt), the line given back where the cursor was. At a line continued
+    # nothing is accepted: an empty line would go into the command, and no prompt comes to draw.
+    __st_aside() {
+        __st_line=$READLINE_LINE __st_point=$READLINE_POINT
+        if [ -n "${__st_two:-}" ]; then
+            bind '"\e[57402~": ""'
+        else
+            bind '"\e[57402~": accept-line'
+            READLINE_LINE= READLINE_POINT=0 __st_again=1
+        fi
+    }
     __st_back() { READLINE_LINE=$__st_line READLINE_POINT=$__st_point; }
     [ -n "$__st_full" ] && for __st_m in emacs vi-insert; do
         bind -m $__st_m -x '"\e[57401~": __st_aside' 2>/dev/null

@@ -198,6 +198,45 @@ fn the_users_prompt_hooks_in_an_array_run_before_the_prompt_is_marked() {
 
 #[cfg(unix)]
 #[test]
+fn a_prompt_is_drawn_again_with_the_line_typed_and_at_a_continued_line_nothing_is() {
+    if !bash_marks_commands() {
+        return;
+    }
+    let daemon = start("redraw");
+    // Each prompt drawn says its number.
+    let rc = "PS2='more> '\nPROMPT_COMMAND='PS1=\"p$((++k))$ \"'\n";
+    let mut a = bash_session(&daemon, &bash().to_string_lossy(), rc, "b", "p1$");
+    let redraw = |a: &mut Client| {
+        a.send(Request::RedrawPrompts);
+        let redrawn = a.until("what was drawn again", |n| match n {
+            Notice::Redrawn(r) => Some(r.clone()),
+            _ => None,
+        });
+        assert_eq!(redrawn.now, ["b"], "{redrawn:?}");
+    };
+    // A command continued on a second line: no empty line goes into it, and the prompt after
+    // it erases none of its output.
+    a.send(Request::Input(b"printf '<%s>\\n' one \"a\n".to_vec()));
+    a.until_text("more>");
+    redraw(&mut a);
+    a.send(Request::Input(b"b\"\necho next-$((1+1))\n".to_vec()));
+    a.until_text("next-2");
+    let screen = a.screen.as_ref().unwrap().text();
+    let from = screen.iter().position(|l| l == "<one>").unwrap_or_else(|| panic!("{screen:?}"));
+    assert_eq!(screen[from..from + 4], ["<one>", "<a", "b>", "p2$ echo next-$((1+1))"], "{screen:?}");
+    // At a prompt: a new one in the old one's place, the line typed in it.
+    a.send(Request::Input(b"echo ke".to_vec()));
+    a.until_text("p3$ echo ke");
+    redraw(&mut a);
+    a.until_text("p4$ echo ke");
+    a.send(Request::Input(b"pt-$((1+1))\n".to_vec()));
+    a.until_text("kept-2");
+    let screen = a.screen.as_ref().unwrap().text();
+    assert!(screen.contains(&"p4$ echo kept-$((1+1))".to_owned()) && !screen.iter().any(|l| l.starts_with("p3$")), "{screen:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from() {
     if !has_bash() {
         return;
