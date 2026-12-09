@@ -215,6 +215,13 @@ fn the_probe_tells_the_marks_and_holds_their_time_for_a_picture() {
     assert_eq!(flow["way"][0], serde_json::json!([first.0 / scale, first.1 / scale]), "its way in logical pixels");
     assert!(!marks(&rig, Typed).is_empty(), "held past its time, it is still drawn");
 
+    // A pane closed while the time is held: no frame takes its mark away, and it is not told.
+    let (mut closing, [_, second, _], _) = three_panes();
+    passed(&mut closing, second, "s", Typed);
+    closing.view.hold_flows(Some(0.5));
+    closing.view.close_pane(second, None);
+    assert!(serde_json::to_value(closing.view.probe_state()).unwrap()["flows"].as_array().unwrap().is_empty());
+
     rig.view.hold_flows(None);
     assert!(rig.view.moving(), "its time goes on, from its start");
     let begun = Instant::now();

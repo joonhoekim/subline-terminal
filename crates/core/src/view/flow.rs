@@ -131,12 +131,14 @@ impl View {
         self.changed();
     }
 
-    /// The marks on their way as they are drawn now.
+    /// The marks on their way as they are drawn now. A mark whose pane was closed since the
+    /// frame that last moved the marks is not one: no frame moves them while their time is held.
     pub(super) fn flows_shown(&self, a: &Arrangement) -> Vec<Shown> {
         let (time, scale) = (self.flow_time(), self.shared.scale as f32);
         let (spur, inset) = (SPUR * self.shared.fonts.cell_width, (WIDTH * scale).round() / 2.0);
         let way = |m: &Mark| a.tiles.route(m.from, m.to, spur, inset).unwrap_or_default();
-        self.flows.marks.iter().map(|m| Shown { from: m.from, to: m.to, kind: m.kind, far: self.flows.far(m, time), way: way(m) }).collect()
+        let there = |m: &&Mark| self.panes.all.contains_key(&m.from) && self.panes.all.contains_key(&m.to);
+        self.flows.marks.iter().filter(there).map(|m| Shown { from: m.from, to: m.to, kind: m.kind, far: self.flows.far(m, time), way: way(m) }).collect()
     }
 
     /// The marks, drawn over the panes and their borders.
