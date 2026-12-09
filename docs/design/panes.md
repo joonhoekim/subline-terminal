@@ -6,7 +6,7 @@ The terminal area at the right of the sidebar (the rectangle without the topbar 
 
 Placing several windows side by side (layout, size, focus) is the work of each platform's window manager (tiling window managers such as subline, rift-grid and subline-windows). Panes inside a window do not replace it.
 
-- The layout mode is master stack by default, and BSP can be chosen. In either, dragging a border changes the sizes freely, and a pane can be dragged and dropped at another place (docking).
+- The layout mode is master stack by default, and BSP can be chosen. Master stack has the stack at the master's right or below it. In either, dragging a border changes the sizes freely, and a pane can be dragged and dropped at another place (docking).
 - A program in a session can start a session beside its own: [A program starting a session beside it](beside.md).
 - `subline-terminal claude` makes the agent teams of Claude Code start their teammates in these panes in place of tmux: [tmux compatibility](tmux.md).
 
@@ -15,9 +15,9 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 - "Cell" means only the place of one character.
 - Making the view larger with a pinch is "pinch zoom", and one pane alone filling the whole terminal area is "showing one pane alone".
 - Front order is the order of the panes as the tree is walked from the left and the top.
-- In master stack the large pane at the left is called the master, and the panes stacked one above another at its right the stack.
-- The tree is in master stack's shape when the root is a `row`, has two children, and its first child is a pane.
-- Only when the layout mode is master stack and the tree is in this shape is that pane the master and the second child (a pane or a `column`) the stack. BSP has no master, whatever the tree's shape.
+- In master stack the large pane is called the master, and the panes in one line beside it the stack. The stack is one above another at the master's right, or side by side below the master ([Where the stack is](#where-the-stack-is)).
+- The tree is in master stack's shape when the root is a split node, has two children, and its first child is a pane.
+- Only when the layout mode is master stack and the tree is in this shape is that pane the master and the second child (a pane, or a split node of the other direction than the root) the stack. BSP has no master, whatever the tree's shape.
 
 ## Shape
 
@@ -38,15 +38,37 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 - Dragging to resize, docking, splitting in a given direction, closing and focus do not depend on the layout mode.
 - A new window's layout mode is decided by the setting `panes.layout` (`master-stack`, `bsp`).
 - [Layout: master stack] and [Layout: BSP] in the command palette change that window's layout mode.
-  - Changing to master stack lays the panes out again in that shape (the same as `retile-panes`).
+  - Changing to master stack lays the panes out again in that shape. The stack is where the setting `panes.stack` says.
   - Changing to BSP leaves the tree as it is.
+
+### Where the stack is
+
+In master stack the stack is in one of two places.
+
+```
+ At the right (row)         Below (column)
+
+         |  stack                  master
+ master  |---------       -------------------------
+         |  stack          stack | stack | stack
+```
+
+- At the right: the master is the large pane at the left, and the stack is one above another at its right.
+- Below: the master takes the whole width at the top, and the stack is side by side below it.
+- Where a window's stack is, is the direction of the root: at the right for a `row`, below for a `column`. No value is kept apart from the tree. So a layout handed over or kept comes back with the stack at the same place from the tree alone.
+- A window with one pane has no direction of the root. The setting `panes.stack` (`right` by default, `below`) decides the two things of that time: where the stack is when a window is first split, and where it is when the layout mode is changed to master stack.
+- A change to the setting leaves the stack of a split window where it is.
+- `transpose-panes` turns that window's layout the other way. Every split node's direction changes (a `row` to a `column`, a `column` to a `row`), and the ratios and front order stay as they are.
+  - In master stack's shape, the stack at the right goes below, and the stack below goes to the right. The master is still the master.
+  - It does not depend on the layout mode or on the tree's shape. It is done in BSP too, and to a tree that is not in master stack's shape.
+- When docking changes the direction of the root (a `row` root dropped on along the top or the bottom side of the area, a `column` root along the left or the right side), the place of the stack follows that direction.
 
 ### Where a new pane goes
 
-- In master stack a new pane goes at the end (the bottom) of the stack, and the children of the stack node share the height evenly.
-  - When the root is a `row` (whether it is in master stack's shape or docking gave it three children or more), the pane is added to its last child. If that is a pane, that pane and the new pane are joined in a `column`, and if it is a `column`, the pane is added at its end.
-  - When the root is not a `row` (there is one pane, or docking split the root one above another), the root and the new pane are joined in a `row`, and the old root gets the master's ratio.
-  - The master's ratio is the setting `panes.master` (default 0.667, 0.2–0.8).
+- In master stack a new pane goes at the end of the stack (the bottom of a stack at the right, the right end of a stack below), and the children of the stack node share its length evenly.
+  - When the root is a split node (whether it is in master stack's shape or docking gave it three children or more), the pane is added to its last child. If that is a pane, that pane and the new pane are joined in a split node of the other direction than the root, and if it is a split node, the pane is added at its end.
+  - When there is one pane, that pane and the new pane are joined in the direction of `panes.stack` (`right` is a `row`, `below` a `column`), and the first pane gets the master's ratio.
+  - The master's ratio is the setting `panes.master` (default 0.667, 0.2–0.8). It is a ratio of the width when the stack is at the right, and of the height when it is below.
 - In BSP a new pane goes where the focused pane is split in half along its longer side. When the pane has more than twice as many columns as rows the new pane goes to the right, and otherwise below.
 
 ### Closing
@@ -78,7 +100,7 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 ### Minimum size
 
 - A pane does not get smaller than 20 cells × 5 rows, not counting the header.
-- A split, an added pane, a drop, `retile-panes`, `equalize-panes` or a change to master stack that would make some pane smaller than that is not done. The window's context line shows the reason instead.
+- A split, an added pane, a drop, `retile-panes`, `equalize-panes`, `transpose-panes` or a change to master stack that would make some pane smaller than that is not done. The window's context line shows the reason instead.
 - A pane already smaller than that because the window shrank does not stop what is done elsewhere, as long as it does not get smaller.
 - Dragging a border stops there.
 - When a new pane cannot be added for lack of room (as when the stack of master stack overflows), the pane is not added and the window's context line says so.
@@ -94,7 +116,7 @@ When the window gets narrow, it is reduced in this order.
 - If that is still not enough (the terminal area is smaller than the tree's minimum width or height), only the focused pane shows. It looks the same as showing one pane alone, and the topbar marks it. The PTYs of the hidden panes stay as they are.
 - When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
 - While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
-- During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes` and changing the layout mode show the reason on the window's context line and are not done.
+- During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
 
 ### The mark of focus
 
@@ -122,7 +144,7 @@ When the window gets narrow, it is reduced in this order.
 - Closing the pane that shows turns it off too. The remaining panes are given their sizes once, and the pane being closed is not.
 - When a hidden pane is closed (its session was removed elsewhere) it stays on. When one pane is left it is turned off.
 - `resize-panes` turns it off when it starts.
-- What changes the layout (`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, changing the layout mode) turns it off after the change. When the change cannot be made (the minimum size, not in master stack's shape), showing one pane alone stays on and the window's context line shows the reason. No action is refused because one pane shows alone.
+- What changes the layout (`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, `transpose-panes`, changing the layout mode) turns it off after the change. When the change cannot be made (the minimum size, not in master stack's shape), showing one pane alone stays on and the window's context line shows the reason. No action is refused because one pane shows alone.
 
 ## Size and place
 
@@ -133,7 +155,7 @@ When the window gets narrow, it is reduced in this order.
 - Over it, and while it is dragged, the resize pointer is shown. The same goes for the sidebar's right side.
   - The core tells the shape with `Effect::Pointer` and the window changes it.
   - The Linux window changes it with wp_cursor_shape_v1, and leaves it alone when the compositor does not have that.
-- A border between panes of the stack has a header right below it, so it is grabbed above the line.
+- A border that lies level (one between panes one above another, and the one between the master and a stack below it) has a header right below it, so it is grabbed above the line.
 - During the drag the panes are only drawn at their new sizes, and `Resize` is sent when the border is let go.
 - Pressing it twice makes that node's ratios even. When there is a master and the border is the root's, the master's ratio becomes `panes.master`.
 
@@ -152,7 +174,8 @@ When the window gets narrow, it is reduced in this order.
 ### Making even and laying out again
 
 - `equalize-panes`: makes the children's ratios even in every node. When there is a master, the master's ratio at the root is `panes.master`.
-- `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. In BSP it is the same as `equalize-panes`.
+- `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. The stack stays where it is (it follows the direction of the root). In BSP it is the same as `equalize-panes`.
+- `transpose-panes`: turns the layout the other way ([Where the stack is](#where-the-stack-is)).
 
 ### docking
 
@@ -287,7 +310,7 @@ Hot restart:
   - `focus-left` from the leftmost pane goes to the sidebar when it is not collapsed.
   - While the list has the keys, `focus-right` gives the keys back to the terminal area whatever the number of panes (to the pane that had the focus most recently).
   - While the list has the keys, `focus-up` and `-down` choose a session, and `focus-left` does nothing.
-- Moving in order follows front order. In master stack's shape it goes from the master through the stack from the top.
+- Moving in order follows front order. In master stack's shape it goes from the master through the stack: from the top of a stack at the right, from the left of a stack below.
 
 ### When the focus moves
 
@@ -367,6 +390,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 | `move-pane-left`, `-right`, `-up`, `-down` | None (Ctrl+arrow keys inside `resize-panes`) | | Changes places with the pane in that direction |
 | `resize-panes` | Ctrl+Shift+S | | Changing size and place with keys ([Size and place](#size-and-place)) |
 | `equalize-panes`, `retile-panes` | None | | Making even, laying out again in the layout mode's shape |
+| `transpose-panes` | None | | Turns the layout the other way. In master stack the stack goes from the right to below, and from below to the right |
 | `zoom-pane` | Ctrl+Shift+Enter | ⌘⇧Enter | Shows one pane alone, or shows every pane again |
 | `close-pane` | Ctrl+Shift+W | ⌘W | Closes the pane. When there is a single pane it closes the window |
 | `close-window` | None | | Closes the window |
@@ -376,7 +400,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 
 ### When there is one pane
 
-- The keys that work between panes (`focus-*`, `next-pane` and `previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `zoom-pane`) are taken by the terminal only when there are two panes or more. In a window that is not split they go to the program as they are.
+- The keys that work between panes (`focus-*`, `next-pane` and `previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`) are taken by the terminal only when there are two panes or more. In a window that is not split they go to the program as they are.
 - The exception: with one pane the terminal still takes them when there is somewhere to go.
   - `focus-left` while the sidebar is not collapsed: from the leftmost pane it gives the keys to the list.
   - `focus-left`, `-right`, `-up`, `-down` while the list has the keys: `focus-up` and `-down` choose a session as ↑↓ do, and `focus-right` gives the keys back to the pane ([Focus and input](#focus-and-input)).
@@ -410,7 +434,7 @@ The layout, the `panes` module (`crates/core/src/panes/`): the layout mode and t
 
 - Adding at the place of a new pane, splitting in a given direction, closing (with the master's promotion), keeping the tree's form.
 - Drops (which side of which pane, the centre, which side of the area) and changing places, `promote`.
-- Moving a border (dragging and keys), making even, laying out again. The minimum size checks of these.
+- Moving a border (dragging and keys), making even, laying out again, turning the layout the other way. The minimum size checks of these.
 - Choosing the neighbour (order of recent use), going round in front order.
 - Working out the rectangles: given the cell, the padding and the header, it computes each pane's rectangle and the list of borders.
 - Working out the place of a drop: from one point it computes the drop and its rectangle.
@@ -505,6 +529,7 @@ The frame of each pane, the order in which the three backends draw the panes, th
 ### The format of a layout
 
 - The format of a layout is the protocol's `SavedLayout` alone: the layout mode, the tree (a split node's direction and each child's ratio in thousandths, a leaf's session name), the number of the focused pane, showing one pane alone.
+- Where the stack is, is the direction of the root, so it is not a part of the format.
 - The tree of the `panes` module converts to and from it, and the hot restart's list of arguments writes and reads it too.
 
 ### Keeping layouts
@@ -522,6 +547,7 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
 - For example: `restore master-stack row 2 667 pane NAME 333 column 2 500 pane NAME 500 pane NAME focus 2 zoom`.
   - A split node is its direction, the number of children, and for each child its ratio in thousandths and the child.
   - `focus N` is the pane's number in front order, from 0. When it is 0 it is not written.
+  - A window with the stack below is `restore master-stack column 2 667 pane NAME 333 row 2 500 pane NAME 500 pane NAME`.
 - `SUBLINE_TERMINAL_REOPEN` on macOS holds each window's list of arguments as a JSON array. It does not break when a session's name has a tab or a newline.
 - When restoring, the panes of sessions that are gone are taken out, and when none is left the window opens as `last` does.
 - With one pane that shows no session it is `last`.

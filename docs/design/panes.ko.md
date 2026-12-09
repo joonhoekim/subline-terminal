@@ -6,7 +6,7 @@
 
 창 여럿을 나란히 놓는 일(배치, 크기, 포커스)은 각 플랫폼의 창 관리자(subline, rift-grid, subline-windows 같은 타일링 창 관리자)의 일이다. 창 안의 분할은 그것을 대신하지 않는다.
 
-- 배치 방식은 master stack이 기본이고 BSP를 고를 수 있다. 어느 쪽이든 경계를 끌어 크기를 자유롭게 바꾸고, pane을 끌어 다른 위치에 드롭한다(docking).
+- 배치 방식은 master stack이 기본이고 BSP를 고를 수 있다. master stack은 stack을 master의 오른쪽에 두거나 아래에 둔다. 어느 쪽이든 경계를 끌어 크기를 자유롭게 바꾸고, pane을 끌어 다른 위치에 드롭한다(docking).
 - 세션 안의 프로그램은 제 옆에 세션을 띄울 수 있다: [프로그램이 옆에 띄우기](beside.ko.md).
 - Claude Code의 agent teams가 tmux 대신 이 pane에 teammate를 띄우게 하는 `subline-terminal claude`가 있다: [tmux 호환](tmux.ko.md).
 
@@ -15,9 +15,9 @@
 - "칸"은 글자 하나의 자리(cell)만 뜻한다.
 - 핀치로 크게 보는 것은 "핀치 확대"이고, pane 하나만 터미널 영역 전체에 보이는 것은 "한 pane만 보기"다.
 - 앞 순서는 트리를 왼쪽·위부터 도는 pane의 순서다.
-- master stack에서 왼쪽의 큰 pane을 master, 그 오른쪽에 위아래로 쌓인 pane들을 stack이라고 부른다.
-- 트리가 master stack 모양이라는 것은 루트가 `row`이고 자식이 둘이며 첫 자식이 pane이라는 뜻이다.
-- 배치 방식이 master stack이고 트리가 이 모양일 때만 그 pane이 master, 둘째 자식(pane이거나 `column`)이 stack이다. BSP에는 트리의 모양과 상관없이 master가 없다.
+- master stack에서 큰 pane을 master, 그 옆에 한 줄로 늘어선 pane들을 stack이라고 부른다. stack은 master의 오른쪽에 위아래로 쌓이거나, master의 아래에 가로로 늘어선다([stack의 위치](#stack의-위치)).
+- 트리가 master stack 모양이라는 것은 루트가 분할 노드이고 자식이 둘이며 첫 자식이 pane이라는 뜻이다.
+- 배치 방식이 master stack이고 트리가 이 모양일 때만 그 pane이 master, 둘째 자식(pane이거나 루트와 방향이 다른 분할 노드)이 stack이다. BSP에는 트리의 모양과 상관없이 master가 없다.
 
 ## 모양
 
@@ -38,15 +38,37 @@
 - 끌어 조절하기, docking, 방향을 정한 나누기, 닫기, 포커스는 배치 방식과 상관없다.
 - 새 창의 배치 방식은 설정 `panes.layout`(`master-stack`, `bsp`)이 정한다.
 - command palette의 [배치: master stack]·[배치: BSP]는 그 창의 배치 방식을 바꾼다.
-  - master stack으로 바꾸면 pane들을 그 모양으로 다시 배치한다(`retile-panes`와 같다).
+  - master stack으로 바꾸면 pane들을 그 모양으로 다시 배치한다. stack의 위치는 설정 `panes.stack`의 것이다.
   - BSP로 바꾸면 트리를 그대로 둔다.
+
+### stack의 위치
+
+master stack에서 stack의 위치는 둘이다.
+
+```
+ 오른쪽 (row)               아래 (column)
+
+         |  stack                  master
+ master  |---------       -------------------------
+         |  stack          stack | stack | stack
+```
+
+- 오른쪽: master가 왼쪽의 큰 pane이고, stack은 그 오른쪽에 위아래로 쌓인다.
+- 아래: master가 위에서 너비 전체를 차지하고, stack은 그 아래에 가로로 늘어선다.
+- 창의 stack 위치는 루트의 방향이다: `row`면 오른쪽, `column`이면 아래다. 따로 두는 값이 없다. 그래서 넘기거나 맡긴 배치는 트리만으로 같은 위치로 되살아난다.
+- pane이 하나인 창에는 루트의 방향이 없다. 설정 `panes.stack`(`right`가 기본, `below`)이 정하는 것은 그때의 둘이다: 창을 처음 나눌 때 stack의 위치, 그리고 배치 방식을 master stack으로 바꿀 때 stack의 위치.
+- 나뉜 창의 stack 위치는 설정을 바꿔도 그대로다.
+- `transpose-panes`는 그 창의 배치를 가로세로로 바꾼다. 모든 분할 노드의 방향을 바꾸고(`row`는 `column`으로, `column`은 `row`로) 비율과 앞 순서는 그대로 둔다.
+  - master stack 모양이면 오른쪽의 stack이 아래로, 아래의 stack이 오른쪽으로 간다. master는 그대로 master다.
+  - 배치 방식과 트리의 모양을 가리지 않는다. BSP에서도, master stack 모양이 아닌 트리에서도 한다.
+- docking으로 루트의 방향이 바뀌면(영역의 위나 아래 변에 드롭한 `row` 루트, 왼쪽이나 오른쪽 변에 드롭한 `column` 루트) stack의 위치도 그 방향을 따른다.
 
 ### 새 pane의 위치
 
-- master stack에서 새 pane의 위치는 stack의 끝(아래)이고, stack 노드의 자식들은 높이를 고르게 나눈다.
-  - 루트가 `row`면(master stack 모양이든, docking으로 자식이 셋 이상이 되었든) 그 마지막 자식에 더한다. 그것이 pane이면 그 pane과 새 pane을 `column`으로 묶고, `column`이면 끝에 더한다.
-  - 루트가 `row`가 아니면(pane이 하나이거나, docking으로 루트가 위아래로 나뉘었다) 루트와 새 pane을 `row`로 묶고, 옛 루트가 master의 비율을 받는다.
-  - master의 비율은 설정 `panes.master`(기본 0.667, 0.2~0.8)다.
+- master stack에서 새 pane의 위치는 stack의 끝(오른쪽의 stack은 맨 아래, 아래의 stack은 맨 오른쪽)이고, stack 노드의 자식들은 그 길이를 고르게 나눈다.
+  - 루트가 분할 노드면(master stack 모양이든, docking으로 자식이 셋 이상이 되었든) 그 마지막 자식에 더한다. 그것이 pane이면 그 pane과 새 pane을 루트와 다른 방향의 분할 노드로 묶고, 분할 노드면 그 끝에 더한다.
+  - pane이 하나면 그 pane과 새 pane을 `panes.stack`의 방향으로 묶고(`right`는 `row`, `below`는 `column`), 원래 pane이 master의 비율을 받는다.
+  - master의 비율은 설정 `panes.master`(기본 0.667, 0.2~0.8)다. stack이 오른쪽이면 너비의 비율이고, 아래면 높이의 비율이다.
 - BSP에서 새 pane의 위치는 포커스된 pane을 긴 쪽으로 반씩 나눈 곳이다. 열 수가 행 수의 두 배를 넘으면 오른쪽, 아니면 아래다.
 
 ### 닫기
@@ -78,7 +100,7 @@
 ### 최소 크기
 
 - pane은 헤더를 빼고 20칸 × 5행보다 작아지지 않는다.
-- 어느 pane을 그보다 작게 만들 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, master stack으로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다.
+- 어느 pane을 그보다 작게 만들 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, `transpose-panes`, master stack으로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다.
 - 창이 줄어 이미 그보다 작은 pane은 더 작아지지 않는 한 다른 곳의 동작을 막지 않는다.
 - 경계 끌기는 거기서 멈춘다.
 - 자리가 모자라 새 pane을 더하지 못하면(master stack의 stack이 넘칠 때가 그렇다) 그 pane을 더하지 않고 창의 문맥 줄에 알린다.
@@ -94,7 +116,7 @@
 - 그래도 모자라면(터미널 영역이 트리의 최소 너비나 높이보다 작다) 포커스된 pane만 보인다. 한 pane만 보기와 같은 모습이고, 상단바에 표시한다. 가려진 pane의 PTY는 그대로다.
 - 넓어지면 되돌린다. 글자 크기를 키울 때도 같다. 비율은 바뀌지 않는다.
 - 좁아서 포커스된 pane만 보이는 동안 포커스·순서 키는 보이는 pane을 바꾼다.
-- 그동안 나누기, 옮기기(`move-pane-*`, `promote-pane`), 옆에 띄우기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, 배치 방식 바꾸기는 창의 문맥 줄에 이유를 보이고 하지 않는다.
+- 그동안 나누기, 옮기기(`move-pane-*`, `promote-pane`), 옆에 띄우기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, 배치 방식 바꾸기는 창의 문맥 줄에 이유를 보이고 하지 않는다.
 
 ### 포커스의 표시
 
@@ -122,7 +144,7 @@
 - 보이는 pane을 닫아도 풀린다. 남은 pane들이 한 번 크기를 받고, 닫는 pane은 받지 않는다.
 - 가려진 pane을 닫으면(다른 곳에서 지운 세션) 그대로 본다. pane이 하나만 남으면 풀린다.
 - `resize-panes`는 시작할 때 푼다.
-- 배치를 바꾸는 것(`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, 배치 방식 바꾸기)은 바꾼 뒤에 풀린다. 바꾸지 못하면(최소 크기, master stack 모양이 아님) 한 pane만 보기는 그대로이고 창의 문맥 줄에 이유를 보인다. 한 pane만 보는 중이라는 이유로 거절하는 동작은 없다.
+- 배치를 바꾸는 것(`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, `transpose-panes`, 배치 방식 바꾸기)은 바꾼 뒤에 풀린다. 바꾸지 못하면(최소 크기, master stack 모양이 아님) 한 pane만 보기는 그대로이고 창의 문맥 줄에 이유를 보인다. 한 pane만 보는 중이라는 이유로 거절하는 동작은 없다.
 
 ## 크기와 위치
 
@@ -133,7 +155,7 @@
 - 그 위에 오면, 그리고 끄는 동안 크기 바꾸기 포인터를 보인다. 사이드바의 오른쪽 변도 같다.
   - core가 `Effect::Pointer`로 모양을 알리고 창이 바꾼다.
   - Linux의 창은 wp_cursor_shape_v1로 바꾸고, 컴포지터에 그것이 없으면 그대로 둔다.
-- stack의 pane 사이 경계는 바로 아래가 헤더라서 선의 위쪽에서 잡힌다.
+- 가로로 놓인 경계(위아래로 쌓인 pane 사이의 것, stack이 아래일 때 master와 stack 사이의 것)는 바로 아래가 헤더라서 선의 위쪽에서 잡힌다.
 - 끄는 동안은 pane들을 새 크기로 그리기만 하고, 손을 뗄 때 `Resize`를 보낸다.
 - 두 번 누르면 그 노드의 비율을 고르게 한다. master가 있고 루트의 경계면 master의 비율을 `panes.master`로 한다.
 
@@ -152,7 +174,8 @@
 ### 고르게 하기와 다시 배치
 
 - `equalize-panes`: 노드마다 자식의 비율을 고르게 한다. master가 있으면 루트에서 master의 비율은 `panes.master`다.
-- `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. BSP는 `equalize-panes`와 같다.
+- `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. stack의 위치는 그대로다(루트의 방향을 따른다). BSP는 `equalize-panes`와 같다.
+- `transpose-panes`: 배치를 가로세로로 바꾼다([stack의 위치](#stack의-위치)).
 
 ### docking
 
@@ -287,7 +310,7 @@
   - 펴진 사이드바에는 맨 왼쪽 pane에서 `focus-left`로 간다.
   - 목록이 키를 가진 동안 `focus-right`는 pane 수와 상관없이 키를 터미널 영역에 돌려준다(가장 최근에 포커스를 가졌던 pane으로).
   - 목록이 키를 가진 동안 `focus-up`·`-down`은 세션을 고르고, `focus-left`는 아무것도 하지 않는다.
-- 순서로 옮기기는 앞 순서다. master stack 모양이면 master 다음에 stack을 위에서부터 돈다.
+- 순서로 옮기기는 앞 순서다. master stack 모양이면 master 다음에 stack을 돈다: 오른쪽의 stack은 위에서부터, 아래의 stack은 왼쪽에서부터.
 
 ### 포커스가 옮겨 갈 때
 
@@ -367,6 +390,7 @@
 | `move-pane-left`·`-right`·`-up`·`-down` | 없음(`resize-panes` 안에서 Ctrl+방향키) | | 그 방향의 pane과 위치를 바꾼다 |
 | `resize-panes` | Ctrl+Shift+S | | 키로 크기와 위치 바꾸기([크기와 위치](#크기와-위치)) |
 | `equalize-panes`, `retile-panes` | 없음 | | 고르게, 배치 방식의 모양으로 다시 배치 |
+| `transpose-panes` | 없음 | | 배치를 가로세로로 바꾼다. master stack은 stack이 오른쪽에서 아래로, 아래에서 오른쪽으로 간다 |
 | `zoom-pane` | Ctrl+Shift+Enter | ⌘⇧Enter | 한 pane만 보거나 되돌린다 |
 | `close-pane` | Ctrl+Shift+W | ⌘W | pane을 닫는다. 하나뿐이면 창을 닫는다 |
 | `close-window` | 없음 | | 창을 닫는다 |
@@ -376,7 +400,7 @@
 
 ### pane이 하나일 때
 
-- pane 사이의 키(`focus-*`, `next-pane`·`previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `zoom-pane`)는 pane이 둘 이상일 때만 터미널이 가져간다. 나누지 않은 창에서는 그대로 프로그램에 간다.
+- pane 사이의 키(`focus-*`, `next-pane`·`previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`)는 pane이 둘 이상일 때만 터미널이 가져간다. 나누지 않은 창에서는 그대로 프로그램에 간다.
 - 예외: pane이 하나여도 갈 곳이 있으면 터미널이 가져간다.
   - 사이드바가 펴져 있는 동안 `focus-left`: 맨 왼쪽 pane에서 목록에 키를 준다.
   - 목록이 키를 가진 동안 `focus-left`·`-right`·`-up`·`-down`: `focus-up`·`-down`은 ↑↓처럼 세션을 고르고, `focus-right`는 키를 pane에 돌려준다([포커스와 입력](#포커스와-입력)).
@@ -410,7 +434,7 @@
 
 - 새 pane의 위치에 더하기, 방향을 정한 나누기, 닫기(master 승격 포함), 트리의 형태 지키기.
 - 드롭(어느 pane의 어느 변, 가운데, 영역의 어느 변)과 위치 바꾸기, `promote`.
-- 경계 옮기기(끌기와 키), 고르게 하기, 다시 배치. 이 일들의 최소 크기 검사.
+- 경계 옮기기(끌기와 키), 고르게 하기, 다시 배치, 배치를 가로세로로 바꾸기. 이 일들의 최소 크기 검사.
 - 이웃 고르기(최근 순서), 앞 순서로 돌기.
 - 사각형 셈: 칸, 여백, 헤더를 받아 pane마다 사각형과 경계 목록을 계산한다.
 - 드롭될 곳 셈: 점 하나에서 드롭과 그 사각형을 계산한다.
@@ -505,6 +529,7 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
 ### 배치의 형식
 
 - 배치의 형식은 프로토콜의 `SavedLayout` 하나다: 배치 방식, 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기.
+- stack의 위치는 루트의 방향이므로 따로 들어가지 않는다.
 - `panes` 모듈의 트리가 이것과 오가고, 핫 리스타트의 인자 목록도 이것을 쓰고 읽는다.
 
 ### 배치 맡기기
@@ -522,6 +547,7 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
 - 예: `restore master-stack row 2 667 pane 이름 333 column 2 500 pane 이름 500 pane 이름 focus 2 zoom`.
   - 분할 노드는 방향, 자식 수, 그리고 자식마다 천분율 비율과 그 자식이다.
   - `focus N`은 앞 순서의 pane 번호로 0부터다. 0이면 쓰지 않는다.
+  - stack이 아래인 창은 `restore master-stack column 2 667 pane 이름 333 row 2 500 pane 이름 500 pane 이름`이다.
 - macOS의 `SUBLINE_TERMINAL_REOPEN`은 창마다의 인자 목록을 JSON 배열로 담는다. 세션 이름에 탭이나 줄바꿈이 있어도 깨지지 않는다.
 - 되살릴 때 없는 세션의 pane은 빼고, 하나도 남지 않으면 `last`처럼 연다.
 - pane이 하나고 세션을 보이지 않으면 `last`다.
