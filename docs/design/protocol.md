@@ -65,7 +65,11 @@ Besides the screen, the daemon holds semantic information about a session and se
 A command that reads without attaching to the session changes neither the number of windows that show it nor the session's size.
 
 - What is done without attaching to a session is sent as one request, `Request::Session(Target, Act)`. `Target` is the session's name or number, and `Act` is what to do. When there is no such session, the daemon refuses with `Notice::Error` (when `Act::Peek` was asked by name, it answers with a `Notice::Peek` without a screen).
-- `capture NAME [-n LINES]` reads with `Act::Peek`. Without `-n` it prints everything, the scrollback included, and does not print the blank lines at the end.
+- `capture NAME [-n LINES] [--rows]` reads with `Act::Peek`. Without `-n` it prints everything, the scrollback included, and does not print the blank lines at the end.
+- `capture` prints line by line: a long line the terminal wrapped into several rows is printed as one line. What reads it is a script, and a script looks for a line the program printed, while the rows depend on the session's width, which changes with the window and the pane. The output `exec` prints is line by line too.
+- With `--rows` it prints the screen's rows as they are. This is for reading the layout of a screen, as of a full-screen program.
+- `-n` counts what is printed: lines, or rows with `--rows`.
+- The command joins the lines. Whether a row goes on in the next is in the screen of `Act::Peek` (`flags::WRAPPED` on the row's last cell). A line that ends where it fills its row has no such mark, so it is not joined to the next line.
 - `history NAME` reads with `Act::History` and prints the commands typed, one to a line, oldest first: the exit code (`…` when it still runs, `-` when it is not known), the time it took (`123ms`, `-` when it is not known) and the command, separated by tabs.
 - `exec NAME -- COMMAND...` types one command line with `Act::Send`, waits with `Act::History` for that command to end, and then reads its output with `Act::CommandOutput` and prints it. It ends with the command's exit code (0 when it is not known).
 - `exec` recognises the command it typed by the prompt's number (`n=` of the prompt mark). When the scrollback is full old prompts leave it, so they cannot be told by counting.

@@ -96,6 +96,7 @@ What a session's status is and how it is told is in [Status](status.md). This se
 ## Last lines
 
 - The daemon sends each session's last lines with the list (`SessionInfo::tail`, up to 4 lines). A line taken from the screen is at most 200 characters.
+- A line is a line the program printed: a long line the terminal wrapped into several rows is read as one line. In a narrow session a row is only the end piece of its line, so reading rows would show the end of a line and not its start. The list cuts a line wider than itself with `…`.
 - When the shell has marked its prompts (OSC 133, [Shell integration](shell-integration.md)), they are the end of the output of the newest command that has output. The prompt waiting below is left out. Without prompt marks they are the end of the screen.
 - Lines with no letter or digit (empty lines, rules) are left out, and runs of spaces between words are reduced to one space.
 - The prompt is looked for in the bottom 400 rows only.
