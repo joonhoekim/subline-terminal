@@ -513,7 +513,7 @@ fn run(command: Command) -> Result<()> {
             let (mut daemon, list) = connect()?;
             let id = Panes { list: &list, leader }.pane(target)?.session.id;
             let bytes = keys.iter().flat_map(|k| if literal { k.as_bytes().to_vec() } else { key(k) }).collect();
-            act(&mut daemon, id, Act::Send(bytes))?;
+            act(&mut daemon, id, Act::Send { bytes, from: None })?;
         }
         Command::KillPane { target } => {
             let (mut daemon, list) = connect()?;

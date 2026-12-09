@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use subline_terminal_proto::{Act, Notice, Size, Target};
+use subline_terminal_proto::{Act, MessageKind, Notice, Size, Target};
 
 use super::super::{Daemon, Feed};
 use crate::{
@@ -64,12 +64,16 @@ impl Daemon {
         };
         let running = self.session(id).is_some_and(|s| s.program.running());
         match act {
-            Act::Send(_) | Act::SetStatus(_) | Act::Say(_) if !running => self.reply(client, Notice::Error(format!("session {target} has ended"))),
-            Act::Send(bytes) => {
+            Act::Send { .. } | Act::SetStatus(_) | Act::Say(_) if !running => self.reply(client, Notice::Error(format!("session {target} has ended"))),
+            Act::Send { bytes, from } => {
                 if let Some(s) = self.session(id) {
                     s.program.write(bytes);
                 }
+                if let Some(from) = from {
+                    self.passed(from, id, MessageKind::Typed);
+                }
             }
+            Act::Read { by } => self.passed(id, by, MessageKind::Read),
             Act::SetStatus(status) => {
                 if let Some(s) = self.session_mut(id) {
                     s.program.tell(status);
@@ -102,6 +106,17 @@ impl Daemon {
             }
             Act::Move { before } => self.move_in_list(client, id, before),
             Act::ShowBeside { of, focus } => self.show_beside(client, of, id, focus),
+        }
+    }
+
+    /// Something passed from session `from` to session `to`, two sessions there are: the windows
+    /// that show `to` are told, by the name of `from`.
+    fn passed(&self, from: SessionId, to: SessionId, kind: MessageKind) {
+        if from != to
+            && self.session(to).is_some()
+            && let Some(from) = self.session(from)
+        {
+            self.tell_attached(to, Notice::Message { from: from.name.clone(), kind });
         }
     }
 

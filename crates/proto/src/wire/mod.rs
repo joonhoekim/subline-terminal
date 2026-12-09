@@ -22,11 +22,11 @@ pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
 pub use colors::{Colors, Rgb};
 pub use frame::{read, write};
 pub use layout::SavedLayout;
-pub use notice::{Command, Match, Notice, RESET, Redrawn};
+pub use notice::{Command, Match, MessageKind, Notice, RESET, Redrawn};
 pub use request::{Act, Request, Target};
 pub use screen::{Cell, Color, Cursor, CursorShape, IMAGE_CELL, ImageRef, Modes, Rows, Screen, Size, flags, kitty};
 pub use session::{Activity, Exit, Progress, ProgressKind, SessionId, SessionInfo, Status, TAIL_LINES, Ticket};
 
 /// Bumped whenever a message changes: a client and a daemon of other versions say no more to
 /// each other than [`compat`] has.
-pub const VERSION: u32 = 32;
+pub const VERSION: u32 = 33;

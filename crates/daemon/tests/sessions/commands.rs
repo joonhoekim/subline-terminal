@@ -30,7 +30,7 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
     a.send(Request::Detach);
     let mut b = daemon.client();
     b.send(Request::Subscribe);
-    b.send(Request::named("b", Act::Send(b"sleep 1.4\n".to_vec())));
+    b.send(Request::named("b", Act::Send { bytes: b"sleep 1.4\n".to_vec(), from: None }));
     b.until("told elsewhere", |n| matches!(n, Notice::CommandEnded { command, .. } if command == "sleep 1.4").then_some(()));
 }
 
@@ -49,7 +49,7 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     // Answered after the detach on the same connection: the daemon has it.
     a.sessions();
     let mut b = daemon.client();
-    b.send(Request::named("b", Act::Send(b"echo one; echo two\ntrue\nfalse\n".to_vec())));
+    b.send(Request::named("b", Act::Send { bytes: b"echo one; echo two\ntrue\nfalse\n".to_vec(), from: None }));
     let history = wait("three commands done", || {
         b.send(Request::named("b", Act::History));
         let h = b.until("the history", |n| match n {

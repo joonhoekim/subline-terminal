@@ -92,7 +92,7 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::e
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
     let before = written(&mut daemon)?;
-    proto::write(&mut daemon, &Request::named(name, Act::Send(text.as_bytes().to_vec())))?;
+    proto::write(&mut daemon, &Request::named(name, Act::Send { bytes: text.as_bytes().to_vec(), from: None }))?;
     let after = written(&mut daemon)?;
     let (Some(quiet), Some(mut seen)) = (quiet, before) else { return Ok(0) };
     // Output came when the time of the last one changed; it settled when it has not for `quiet`.
@@ -208,7 +208,7 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     // The number, not the count: once the history is full, old prompts go as new ones come.
     let last = before.first().map(|c| c.n);
     let enter = if cfg!(windows) { "\r" } else { "\n" };
-    let request = Request::named(name, Act::Send(format!("{line}{enter}").into_bytes()));
+    let request = Request::named(name, Act::Send { bytes: format!("{line}{enter}").into_bytes(), from: None });
     proto::write(&mut daemon, &request)?;
     let (typed, mut seen) = (Instant::now(), false);
     let command = loop {

@@ -140,9 +140,9 @@ fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
     watcher.until("a made", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 1)).then_some(()));
     a.send(Request::Detach);
     watcher.until("a left", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.attached == 0)).then_some(()));
-    a.send(Request::named("a", Act::Send(line("echo out", "echo out"))));
+    a.send(Request::named("a", Act::Send { bytes: line("echo out", "echo out"), from: None }));
     watcher.until("output no window saw", |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.unseen)).then_some(()));
-    a.send(Request::named("a", Act::Send(printf(&daemon, "\\a\\e]9;done\\a"))));
+    a.send(Request::named("a", Act::Send { bytes: printf(&daemon, "\\a\\e]9;done\\a"), from: None }));
     let (mut bell, mut told) = (false, false);
     watcher.until("the bell kept and told elsewhere", |n| {
         bell |= matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "a" && s.bell));

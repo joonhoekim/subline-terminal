@@ -136,8 +136,9 @@ impl fmt::Display for Target {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Act {
     /// Bytes for its program without showing it, as tmux's send-keys; refused when the program
-    /// has ended.
-    Send(Vec<u8>),
+    /// has ended. Typed by a program that runs in session `from`, the windows that show this
+    /// session are told so ([`Notice::Message`]).
+    Send { bytes: Vec<u8>, from: Option<SessionId> },
     /// Ends its program, when it runs, and forgets the session. The windows showing one that
     /// ran are told it exited, with no code.
     Kill,
@@ -179,4 +180,28 @@ pub enum Act {
     /// answer on ([`Notice::Shown`]). The session is beside `of` from now on
     /// ([`SessionInfo::beside`]), shown or not. The client that asks need not show a session.
     ShowBeside { of: SessionId, focus: bool },
+    /// A program that runs in session `by` was handed something of this session by the command
+    /// it called: its screen, its commands, a command's output, or that it came to what the
+    /// command waited for. The windows that show `by` are told ([`Notice::Message`]). The daemon
+    /// does not tell these from what it is asked alone: a command asks more than it hands on.
+    Read { by: SessionId },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_send_carries_the_session_it_was_typed_from_and_a_read_the_one_that_read() {
+        let typed = Request::named("w", Act::Send { bytes: b"hi".to_vec(), from: Some(SessionId(3)) });
+        let bytes = [27, 0, 1, b'w', 0, 2, b'h', b'i', 1, 3];
+        assert_eq!(postcard::to_stdvec(&typed).unwrap(), bytes);
+        assert_eq!(postcard::from_bytes::<Request>(&bytes).unwrap(), typed);
+        let outside = Request::named("w", Act::Send { bytes: b"hi".to_vec(), from: None });
+        assert_eq!(postcard::to_stdvec(&outside).unwrap(), [27, 0, 1, b'w', 0, 2, b'h', b'i', 0]);
+        let read = Request::numbered(SessionId(7), Act::Read { by: SessionId(3) });
+        let bytes = [27, 1, 7, 12, 3];
+        assert_eq!(postcard::to_stdvec(&read).unwrap(), bytes);
+        assert_eq!(postcard::from_bytes::<Request>(&bytes).unwrap(), read);
+    }
 }

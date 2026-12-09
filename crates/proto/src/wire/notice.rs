@@ -79,6 +79,19 @@ pub enum Notice {
     Image { id: u32, version: u32, width: u32, height: u32, rgba: Vec<u8> },
     /// The session's folder: the answer to [`Request::Cwd`].
     Cwd(Option<PathBuf>),
+    /// To the clients that show the session something passed to, from the session named `from`:
+    /// what a program in `from` typed into it ([`Act::Send`]), or what a program in it read of
+    /// `from` ([`Act::Read`]). A window that shows both draws it going from one to the other.
+    Message { from: String, kind: MessageKind },
+}
+
+/// What passed from one session to another ([`Notice::Message`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MessageKind {
+    /// Bytes a program in the one typed into the other.
+    Typed,
+    /// Text of the one that a program in the other read.
+    Read,
 }
 
 /// A command typed at a prompt: the prompt's line up from the bottom (as [`Notice::Prompts`]
@@ -121,3 +134,18 @@ pub struct Match {
 /// screen, no mouse, paste, focus or kitty keyboard reports, normal cursor keys and keypad, the
 /// cursor shown, plain text, wrapped and not inserted, ASCII, its own colours.
 pub const RESET: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?1016l\x1b[?2031l\x1b[?2048l\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[0m\x1b[?7h\x1b[4l\x1b[20l\x1b[?1005l\x1b(B\x1b)B\x1b*B\x1b+B\x0f\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_between_sessions_names_its_sender_and_its_kind() {
+        let typed = Notice::Message { from: "lead".into(), kind: MessageKind::Typed };
+        assert_eq!(postcard::to_stdvec(&typed).unwrap(), [26, 4, b'l', b'e', b'a', b'd', 0]);
+        let read = Notice::Message { from: "w".into(), kind: MessageKind::Read };
+        let bytes = [26, 1, b'w', 1];
+        assert_eq!(postcard::to_stdvec(&read).unwrap(), bytes);
+        assert_eq!(postcard::from_bytes::<Notice>(&bytes).unwrap(), read);
+    }
+}

@@ -302,7 +302,7 @@ fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between(
     cli.send(Request::named("teammate", Act::Rename { to: "moved".into(), numbered: false }));
     cli.sessions();
     let _other = attached(&daemon, "teammate");
-    cli.send(Request::numbered(id, Act::Send(b"echo sent-$((6*7))\n".to_vec())));
+    cli.send(Request::numbered(id, Act::Send { bytes: b"echo sent-$((6*7))\n".to_vec(), from: None }));
     a.until_text("sent-42");
     cli.send(Request::numbered(id, Act::Rename { to: "teammate".into(), numbered: true }));
     cli.send(Request::numbered(id, Act::Rename { to: "teammate".into(), numbered: true }));
