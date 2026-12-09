@@ -254,6 +254,33 @@ fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from()
     a.until_text("<|1>");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_session_does_not_take_over_the_orca_agent_it_was_started_from() {
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("orca-vars");
+    let mut a = daemon.client();
+    let identity = [
+        "ORCA_TERMINAL_HANDLE",
+        "ORCA_AGENT_SESSION_ID",
+        "ORCA_AGENT_SESSION_SPAWN_TOKEN",
+        "ORCA_PANE_KEY",
+        "ORCA_AGENT_HOOK_PORT",
+        "ORCA_AGENT_HOOK_TOKEN",
+        "ORCA_AGENT_TEAMS_TEAM_ID",
+    ];
+    let settings = ["ORCA_STRUCTURED_SESSION", "ORCA_CLI_COMMAND", "ORCA_USER_DATA_PATH", "ORCA_ENVIRONMENT"];
+    let vars: Vec<String> = identity.iter().chain(&settings).map(|v| format!("{v}=1")).collect();
+    a.send(Request::Environment(bash_env(&daemon, &vars.iter().map(String::as_str).collect::<Vec<_>>())));
+    a.send(Request::New { name: Some("o".into()), size: SIZE, cwd: None, command: Vec::new() });
+    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let read = |names: &[&str]| names.iter().map(|v| format!("${{{v}}}")).collect::<String>();
+    a.send(Request::Input(format!("echo \"<{}|{}>\"\n", read(&identity), read(&settings)).into_bytes()));
+    a.until_text("<|1111>");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {

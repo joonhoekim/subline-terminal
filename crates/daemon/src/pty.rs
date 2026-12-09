@@ -118,8 +118,12 @@ impl Pty {
             command.env_clear().envs(env.iter().cloned());
         }
         command.env_remove(subline_terminal_proto::env::SHELL_VAR);
-        for var in subline_terminal_proto::env::RUN_VARS {
-            command.env_remove(var);
+        let names: Vec<std::ffi::OsString> = match env {
+            Some(env) => env.iter().map(|(k, _)| k.clone()).collect(),
+            None => std::env::vars_os().map(|(k, _)| k).collect(),
+        };
+        for name in names.iter().filter(|k| k.to_str().is_some_and(subline_terminal_proto::env::is_run_var)) {
+            command.env_remove(name);
         }
         // The shell the settings chose is the session's $SHELL too: programs that start "the
         // user's shell" (vim's :sh, a subshell) would start the one the client had.

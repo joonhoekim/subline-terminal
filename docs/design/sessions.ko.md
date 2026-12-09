@@ -77,7 +77,7 @@
 - 환경을 알리지 않은 연결의 세션은 데몬의 환경으로 뜬다.
 - 그래서 데몬을 처음 띄운 곳의 환경(SSH 셸, 다른 프로그램 안)이 세션에 들어가지 않는다.
 - 터미널의 변수는 그 위에 얹는다: `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=subline-terminal`, `SUBLINE_TERMINAL_SESSION`(만들 때의 세션 이름), `SUBLINE_TERMINAL_ID`(세션 번호), 그리고 데몬 옆에 `subline-terminal`이 있으면 `SUBLINE_TERMINAL_BIN`(그 경로).
-- 클라이언트의 환경에서 세션에 넣지 않는 것: 창을 띄운 쪽이 준 `XDG_ACTIVATION_TOKEN`과 `DESKTOP_STARTUP_ID`, Claude Code가 제 자식에 두는 변수([tmux 호환](tmux.ko.md)).
+- 클라이언트의 환경에서 세션에 넣지 않는 것: 창을 띄운 쪽이 준 `XDG_ACTIVATION_TOKEN`과 `DESKTOP_STARTUP_ID`, Claude Code가 제 자식에 두는 변수([tmux 호환](tmux.ko.md)), Orca가 제 에이전트에 두는 식별 변수와 토큰([Orca와 함께 쓰기](orca.ko.md#세션에-넘어가는-orca의-환경)).
 - 셸은 다음 순서로 고른다.
   1. 설정의 `shell`(명령 줄). 클라이언트가 데몬에 보내는 환경의 `SUBLINE_TERMINAL_SHELL`로 간다. 이 변수는 세션의 환경에는 남기지 않는다.
   2. 클라이언트 환경의 `SHELL`(환경을 알리지 않은 클라이언트면 데몬의 것).

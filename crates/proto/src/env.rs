@@ -10,11 +10,22 @@ use crate::SessionId;
 pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
 
 /// What a program sets for the programs it runs about its own run, which a session started from
-/// one of those does not take over: Claude Code's, which would tell the Claude Code in the
-/// session that it runs under another (as its child, which keeps no transcript) and hand it the
-/// other's session, process and messaging socket. Its settings (`CLAUDE_CODE_USE_BEDROCK` and
-/// the like) are not among them.
-pub const RUN_VARS: [&str; 12] = [
+/// one of those does not take over (with [`RUN_VAR_PREFIXES`]; [`is_run_var`] asks both).
+///
+/// - Claude Code's would tell the Claude Code in the session that it runs under another (as its
+///   child, which keeps no transcript) and hand it the other's session, process and messaging
+///   socket.
+/// - Orca's name the Orca agent, pane and workspace a process belongs to, and hand it that
+///   agent's tokens: an `orca` command in the session would send and take that agent's mail, and
+///   a Claude Code in it would report its status as that pane's (through the hooks Orca installs
+///   for every Claude Code). They are the inherited identity Orca 1.4.300 removes from its own
+///   environment when it starts, and may change with Orca's version.
+///
+/// The programs' settings stay: `CLAUDE_CODE_USE_BEDROCK` and the like, `ORCA_CLI_COMMAND`,
+/// `ORCA_USER_DATA_PATH`, the Orca a command reaches (`ORCA_ENVIRONMENT`), and
+/// `ORCA_STRUCTURED_SESSION`, which names no agent and makes `orca` refuse to guess from the
+/// folder which Orca pane it speaks for.
+pub const RUN_VARS: [&str; 31] = [
     "AI_AGENT",
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_NOTES_DIR",
@@ -27,7 +38,36 @@ pub const RUN_VARS: [&str; 12] = [
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_EFFORT",
     "CLAUDE_PID",
+    "ORCA_ACP_DIRECT_MCP_AGENT",
+    "ORCA_AGENT_LAUNCH",
+    "ORCA_AGENT_LAUNCH_TOKEN",
+    "ORCA_AGENT_PANE",
+    "ORCA_AGENT_SESSION_ID",
+    "ORCA_AGENT_SESSION_SPAWN_TOKEN",
+    "ORCA_AGENT_SESSION_TOOL_TOKEN",
+    "ORCA_BOT_TOOLS_TOKEN",
+    "ORCA_CLAUDE_AGENT_STATUS_SETTINGS",
+    "ORCA_CLAUDE_HOOK_PLUGIN_DIR",
+    "ORCA_MCP_TOKEN",
+    "ORCA_PANE_KEY",
+    "ORCA_PROJECT_GROUP_ID",
+    "ORCA_SHARED_TOOL_PROCESS_PROVIDER",
+    "ORCA_TAB_ID",
+    "ORCA_TERMINAL_HANDLE",
+    "ORCA_WORKSPACE_ID",
+    "ORCA_WORKSPACE_ROOT",
+    "ORCA_WORKTREE_ID",
 ];
+
+/// The beginnings of the names of more of [`RUN_VARS`]: Orca's hook endpoint and token for a
+/// pane's agent, its agent teams, and the orchestration host the agent was started by.
+pub const RUN_VAR_PREFIXES: [&str; 3] = ["ORCA_AGENT_HOOK_", "ORCA_AGENT_TEAMS_", "ORCA_ORCHESTRATION_COMPATIBILITY_"];
+
+/// Whether a session leaves out the variable `name` ([`RUN_VARS`], [`RUN_VAR_PREFIXES`]). The
+/// name is matched as written: Windows, whose names ignore case, asks with it in capitals.
+pub fn is_run_var(name: &str) -> bool {
+    RUN_VARS.contains(&name) || RUN_VAR_PREFIXES.iter().any(|p| name.starts_with(p))
+}
 
 /// A session's [`crate::SessionInfo::id`], in its programs' environment.
 pub const ID_VAR: &str = "SUBLINE_TERMINAL_ID";
@@ -135,6 +175,25 @@ pub fn os_string(bytes: &[u8]) -> std::ffi::OsString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agents_identity_is_a_run_var_and_a_programs_settings_are_not() {
+        for name in ["CLAUDECODE", "ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY", "ORCA_AGENT_HOOK_PORT", "ORCA_AGENT_TEAMS_SHIM_BIN"] {
+            assert!(is_run_var(name), "{name}");
+        }
+        for name in [
+            "CLAUDE_CODE_USE_BEDROCK",
+            "ORCA_STRUCTURED_SESSION",
+            "ORCA_CLI_COMMAND",
+            "ORCA_USER_DATA_PATH",
+            "ORCA_ENVIRONMENT",
+            "ORCA_AGENT_HOOK",
+            "orca_pane_key",
+            "PATH",
+        ] {
+            assert!(!is_run_var(name), "{name}");
+        }
+    }
 
     #[test]
     fn what_subline_terminal_claude_gave_its_process_is_not_handed_on_but_a_real_tmuxs_is() {

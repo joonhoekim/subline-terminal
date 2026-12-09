@@ -54,7 +54,8 @@ impl Pty {
         let path = var(&vars, "PATH");
         let chosen = subline_terminal_proto::program::command(&var(&vars, subline_terminal_proto::env::SHELL_VAR).unwrap_or_default().to_string_lossy());
         vars.retain(|(k, _)| {
-            !k.eq_ignore_ascii_case(subline_terminal_proto::env::SHELL_VAR) && !subline_terminal_proto::env::RUN_VARS.iter().any(|v| k.eq_ignore_ascii_case(v))
+            !k.eq_ignore_ascii_case(subline_terminal_proto::env::SHELL_VAR)
+                && !k.to_str().is_some_and(|k| subline_terminal_proto::env::is_run_var(&k.to_ascii_uppercase()))
         });
         let (program, args) = match (program, chosen.as_slice()) {
             (Some([program, args @ ..]), _) => (program.clone(), args.to_vec()),
