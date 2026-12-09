@@ -173,6 +173,7 @@ On every push to `main` and every pull request to `main`, `.github/workflows/ci.
 - clippy: `cargo clippy --locked --all-targets -- -D warnings`. On Linux `cargo fmt --check` is run too.
 - Tests: `cargo test --locked --workspace --no-fail-fast`. The test binaries after one that failed run too, so everything that failed shows in one run.
 - For the tests on Linux the two fonts above are installed. The shells are the runner's `/bin/sh` and bash as they are.
+- Nix: `nix flake check` builds the flake's package. The package builds from a list of files of its own (the fileset in `nix/package.nix`), so a file the build reads that is missing from the list fails here.
 - The window tests are skipped, because CI has no subline.
 - macOS's bash is `/bin/bash` 3.2, so the tests of a command's start and of the time it took are skipped.
 - The console on Windows is the system's conhost, so the daemon test that looks at pictures is skipped.

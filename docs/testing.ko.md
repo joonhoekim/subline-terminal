@@ -173,6 +173,7 @@ PAGES_BASE_PATH=/subline-terminal pnpm run check
 - clippy: `cargo clippy --locked --all-targets -- -D warnings`. Linux에서는 `cargo fmt --check`도 본다.
 - 테스트: `cargo test --locked --workspace --no-fail-fast`. 실패한 테스트 바이너리 뒤의 것도 모두 돌아서, 한 번에 실패한 것이 다 보인다.
 - Linux의 테스트에는 위의 글꼴 둘을 설치한다. 셸은 러너의 `/bin/sh`와 bash 그대로다.
+- Nix: `nix flake check`가 flake의 패키지를 빌드한다. 패키지는 제 파일 목록(`nix/package.nix`의 fileset)으로 빌드해서, 빌드가 읽는 파일이 그 목록에 빠지면 여기서 실패한다.
 - 창 테스트는 CI에 subline이 없어 건너뛴다.
 - macOS의 bash는 `/bin/bash` 3.2여서 명령의 시작과 걸린 시간을 보는 테스트를 건너뛴다.
 - Windows의 콘솔은 시스템의 conhost여서 그림을 보는 데몬 테스트를 건너뛴다.
