@@ -55,13 +55,20 @@ pub fn end_sessions() -> Result<(), Box<dyn std::error::Error>> {
     restart()
 }
 
-/// `--version`: this program's version and protocol, and the build of the daemon it starts,
-/// which `daemon restart` compares with the one running.
+/// `--version`: this program's version, the day it was released, its protocol, and the build of
+/// the daemon it starts, which `daemon restart` compares with the one running.
 pub fn version() -> String {
     let daemon = proto::program::which(&client::daemon_program(), std::env::var_os("PATH").as_deref());
     let build = daemon.as_deref().map(proto::program::stamp).filter(|b| !b.is_empty());
     let daemon = build.map_or_else(|| "no subline-terminald found".to_owned(), |b| format!("subline-terminald build {b}"));
-    format!("subline-terminal {} (protocol {}, {daemon})", env!("CARGO_PKG_VERSION"), proto::VERSION)
+    version_line(env!("CARGO_PKG_VERSION"), env!("SUBLINE_TERMINAL_RELEASE_DATE"), &daemon)
+}
+
+/// A release has the day it was made after its version; a version between releases (`-dev`)
+/// has none.
+fn version_line(version: &str, date: &str, daemon: &str) -> String {
+    let date = if date.is_empty() { String::new() } else { format!(" ({date})") };
+    format!("subline-terminal {version}{date} (protocol {}, {daemon})", proto::VERSION)
 }
 
 #[cfg(test)]
@@ -86,5 +93,18 @@ mod tests {
         codes.dedup();
         assert_eq!(codes.len(), 5, "one code a kind");
         assert!(codes.iter().all(|c| ![1, 2].contains(c)), "1 and 2 are a failure and a usage error");
+    }
+
+    #[test]
+    fn a_release_says_its_day_and_a_version_between_releases_says_none() {
+        let protocol = proto::VERSION;
+        assert_eq!(
+            version_line("0.1.0", "2026-12-20", "no subline-terminald found"),
+            format!("subline-terminal 0.1.0 (2026-12-20) (protocol {protocol}, no subline-terminald found)")
+        );
+        assert_eq!(
+            version_line("0.2.0-dev", "", "subline-terminald build 7-1.2"),
+            format!("subline-terminal 0.2.0-dev (protocol {protocol}, subline-terminald build 7-1.2)")
+        );
     }
 }

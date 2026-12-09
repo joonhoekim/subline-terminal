@@ -19,6 +19,7 @@ bundle() {
     else
         echo "the app has no THIRD-PARTY-NOTICES.txt: tools/package-macos.sh makes one to give to others" >&2
     fi
+    # The numbers only: a version between releases is 0.2.0-dev, which a bundle's cannot be.
     cat > "$out/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -28,8 +29,8 @@ bundle() {
 <key>CFBundleExecutable</key><string>subline-terminal</string>
 <key>CFBundleIconFile</key><string>subline-terminal</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>${version%%-*}</string>
+<key>CFBundleVersion</key><string>${version%%-*}</string>
 <key>LSMinimumSystemVersion</key><string>$MACOS_MINIMUM</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>

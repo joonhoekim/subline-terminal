@@ -35,7 +35,8 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Joonhoe Kim
-VersionInfoVersion={#AppVersion}
+; The numbers only: a version between releases is 0.2.0-dev, which a file's version cannot be.
+VersionInfoVersion={#Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)}
 DefaultDirName={localappdata}\Programs\{#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
