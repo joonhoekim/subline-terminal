@@ -22,17 +22,29 @@ const RANG_MS: u64 = 1500;
 /// rang or asked for a notification since it last wrote waits, any other idle (as is the shell
 /// at its prompt). Whether it said; none once ended.
 pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
+    told_or_guessed(s, now, s.program.is_some())
+}
+
+/// As [`activity`], for a command that waits for the session to come to rest: the guess is
+/// that of a program whatever is in front. A session started with a program has no shell in
+/// front of which the program would be, and one that has just started and written nothing is
+/// not at a prompt yet: neither rests until it has been quiet.
+pub fn activity_waited_for(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
+    told_or_guessed(s, now, true)
+}
+
+fn told_or_guessed(s: &SessionInfo, now: u64, program: bool) -> Option<(Activity, bool)> {
     if s.ended.is_some() {
         return None;
     }
     if let Some(st) = &s.status {
         return Some((st.state, true));
     }
-    let guess = match s.program {
-        None => Activity::Idle,
-        Some(_) if s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
-        Some(_) if now.saturating_sub(s.active_ms) < BUSY_MS => Activity::Busy,
-        Some(_) => Activity::Idle,
+    let guess = match program {
+        false => Activity::Idle,
+        true if s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
+        true if now.saturating_sub(s.active_ms) < BUSY_MS => Activity::Busy,
+        true => Activity::Idle,
     };
     Some((guess, false))
 }
@@ -116,6 +128,9 @@ mod tests {
         let at = |program: Option<&str>, active_ms, notified_ms| SessionInfo { active_ms, notified_ms, ..session(1, &dir, program, None) };
         let now = 100_000;
         assert_eq!(activity(&at(None, now, 0), now), Some((Activity::Idle, false)), "the shell at its prompt");
+        assert_eq!(activity_waited_for(&at(None, now, 0), now), Some((Activity::Busy, false)), "waited for, it rests once it is quiet");
+        assert_eq!(activity_waited_for(&at(None, now - 10_000, 0), now), Some((Activity::Idle, false)));
+        assert_eq!(activity_waited_for(&session(1, &dir, None, Some(Activity::Done)), now), Some((Activity::Done, true)), "what it said, as it said it");
         assert_eq!(activity(&at(Some("codex"), now - 1000, 0), now), Some((Activity::Busy, false)), "writing");
         assert_eq!(activity(&at(Some("codex"), now - 10_000, 0), now), Some((Activity::Idle, false)), "quiet");
         assert_eq!(activity(&at(Some("codex"), now - 10_000, now - 10_500), now), Some((Activity::Waiting, false)), "rang after its question");

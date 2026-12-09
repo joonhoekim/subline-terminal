@@ -80,7 +80,9 @@ subline-terminal kill "$name"
 ```
 
 - `run --beside` leaves the keys with you. When the pane cannot be shown it says why on stderr, still prints the name and ends with 0: the session runs, and the user can open it from the sidebar.
-- `wait NAME --for STATE[,STATE...]` prints the state reached and ends with 0. The states are `busy`, `idle`, `waiting`, `done`, `error` and `ended`. `--next` counts only after the session has left the state it is in now.
+- `wait NAME... --for STATE[,STATE...]` waits for the first of the sessions named to come to a state, prints its line and ends with 0. The line is the name, the state and the note, with tabs between them. The states are `busy`, `idle`, `waiting`, `done`, `error` and `ended`.
+- `status --of NAME...` prints the same line for each session named, without waiting.
+- A program that tells no status is `idle` for `wait` once it has written nothing for 3 seconds, and `busy` until then.
 - A session whose program ended stays in the list (`state` is `ended`, `exit_code` in `ls --json`) until `kill NAME` removes it.
 - `capture NAME -n LINES` prints the last lines of a session's text. A long line the terminal wrapped is one line, however narrow the session's pane is (`--rows` prints the screen's rows instead). It reads only as far as the scrollback, so have a worker write a long result to a file.
 
@@ -101,12 +103,24 @@ subline-terminal history build
 ```sh
 subline-terminal send py $'print(6 * 7)\n' --wait
 subline-terminal capture py -n 5
-
-subline-terminal send worker $'Summarise src/ into /tmp/worker.md, then stop.\r'
-subline-terminal wait worker --for idle,waiting,done --next --timeout 20m
 ```
 
 - `--wait` ends when the session's output has gone quiet. A program that draws without rest (a spinner) never goes quiet: use `wait` for it.
+
+Give another agent its work with `--enter --mark`, and wait from the mark:
+
+```sh
+subline-terminal wait worker --for idle,waiting --timeout 1m
+mark=$(subline-terminal send worker 'Summarise src/ into /tmp/worker.md, then stop.' --enter --mark)
+subline-terminal wait worker --for idle,waiting,done,error,ended --since "$mark" --timeout 20m
+```
+
+- Send only to a session that is at rest: wait for `idle` or `waiting` first.
+- `--enter` types the text and then Enter by itself. Text and `\r` sent at once reach an agent's input box as pasted text, and the line is not submitted.
+- `--mark` prints the time just before the text is typed. `wait --since MARK` counts only a state the session came to after it, so it does not end on the `idle` or the `done` the session was at before the work, and does not miss work that finished before the wait began.
+- With several workers, send to each, then wait for the first to finish and take it out of the names: `wait a b c --for done,error,ended --since "$mark"`, with the mark of the first `send`.
+- `wait --next` counts from when the wait began. Use it for a session someone else gives work to.
+- Read the line with `IFS=$'\t' read -r name state note`.
 
 ## Rules
 

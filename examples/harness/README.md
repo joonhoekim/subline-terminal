@@ -1,6 +1,6 @@
 # A harness in panes
 
-An example of a harness: an orchestrator that starts members in the panes beside it, gives each a piece of work, waits for them and reads the results back. It uses the `subline-terminal` command alone, and names no agent: the member is a small script here, and any program takes its place.
+An example of a harness: an orchestrator that starts members in the panes beside it, gives each a piece of work, takes them as they finish and reads the results back. It uses the `subline-terminal` command alone, and names no agent: the member is a small script here, and any program takes its place.
 
 | File | What it is |
 | --- | --- |
@@ -19,7 +19,7 @@ examples/harness/orchestrator.sh --keep
 
 - It starts three members, one for each of the first three folders of the folder it is run in. To give the work yourself, name the folders: `examples/harness/orchestrator.sh --keep docs crates`.
 - With `--keep` the members stay open when it ends. Without it they are ended, and their panes close.
-- It ends with 0 when every member finished its work, and with 1 when one told an error, ended or took longer than `HARNESS_TIMEOUT`.
+- It ends with 0 when every member finished its work, and with 1 when one told an error or ended, or when no member finished for `HARNESS_TIMEOUT`. The summary then has where each member left stands.
 - Outside a session it says so and ends with 1.
 
 ## What to watch
@@ -46,9 +46,9 @@ examples/harness/orchestrator.sh --keep
 | Its own status | `status busy NOTE`, `status done NOTE`, `say TEXT` | The sidebar shows it, and other programs read it |
 | Starting a member | `run --beside --name NAME -- PROGRAM` | A session in a pane beside the orchestrator's. It prints the name the session got |
 | Is the member ready | `wait NAME --for idle,waiting` | A program that has just started does not take keys yet |
-| Giving the work | `send NAME TEXT` | Types the text into the member. The Enter is part of the text |
-| Did it take the work | `wait NAME --for busy,done,error,ended` | The next wait must not end on the rest the member was at before the work |
-| Waiting for it | `wait NAME --for idle,waiting,done,error,ended` | Prints the state reached |
+| Giving the work | `send NAME TEXT --enter --mark` | Types the text into the member, and then Enter by itself: a program with a line editor takes text and Enter sent at once as pasted text. Prints the time just before it typed |
+| Taking the members as they finish | `wait NAME... --for idle,waiting,done,error,ended --since MARK` | Ends at the first member that came to a state after the work was typed, and prints its name, its state and its note. The rest the member was at before the work does not count |
+| Where a member stands | `status --of NAME` | The same line without waiting, for the members left when the time ran out |
 | The result | The file the member wrote, or else `capture NAME -n 20` | A file holds the result alone. The screen's lines come as the member printed them, but with whatever else it printed |
 | Ending the members | `kill NAME` | An ended session stays in the list until it is removed |
 
@@ -66,8 +66,8 @@ HARNESS_MEMBER='my-agent' examples/harness/orchestrator.sh --keep \
 
 `my-agent` stands for any program that takes its work at a prompt: an agent's command line, a REPL. What the orchestrator expects of it:
 
-- **It takes a line and an Enter as its work.** A program that wants more keys than that (a prompt to confirm first) needs them added to what `send` types.
-- **Its status tells when it is finished.** A program that tells its status (`subline-terminal status done`, or OSC 7501) is waited for exactly. For one that tells nothing the terminal guesses: busy while it prints, at rest once it has printed nothing for 3 seconds. A program that keeps drawing while it waits for the user is never at rest by the guess.
+- **It takes a line and an Enter as its work.** `send --enter` types them so that a line editor takes the Enter as a key. A program that wants more keys than that (a prompt to confirm first) needs another `send` for them.
+- **Its status tells when it is finished.** A program that tells its status (`subline-terminal status done`, or OSC 7501) is waited for exactly. For one that tells nothing the terminal guesses: busy while it prints, at rest once it has printed nothing for 3 seconds, and the rest counts once it printed something after the work was typed (the echo of the work is enough). A program that keeps drawing while it waits for the user is never at rest by the guess.
 - **Its result is a file.** The orchestrator gives its members the folder `HARNESS_RESULTS` in their environment, and reads the file named as the member's session there (`$HARNESS_RESULTS/$SUBLINE_TERMINAL_SESSION`). Ask for it in the work: `'Summarise docs/ in three lines and write them to $HARNESS_RESULTS/$SUBLINE_TERMINAL_SESSION.'` Without a file the summary has the last lines of the member's screen, which for a program with an input box at the bottom are that box.
 
 A shell is not such a program: the terminal takes a shell at its prompt to be at rest, whatever runs in it next. To run lines in a shell and get how each ended, use `subline-terminal exec NAME -- LINE`.

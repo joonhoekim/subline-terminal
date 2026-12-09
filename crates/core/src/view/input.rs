@@ -354,14 +354,13 @@ impl View {
         self.page.is_none() && !taken && self.palette.is_none() && !self.list_has_keys()
     }
 
-    /// Pasted text as the program expects it: lines end in CR, and inside brackets when it
-    /// asked for them. Control characters but the tab and the line's end are dropped: an
-    /// escape would end the brackets early or be a key the text never meant. Text of many
-    /// lines going to the session waits to be asked about as the settings say
-    /// (`paste.confirm`); a middle click's does not. It goes to the pane it was asked for in.
+    /// Pasted text as the program expects it ([`keys::pasted`]), and inside brackets when it
+    /// asked for them. Text of many lines going to the session waits to be asked about as the
+    /// settings say (`paste.confirm`); a middle click's does not. It goes to the pane it was
+    /// asked for in.
     pub fn paste(&mut self, text: String) {
         let (id, from) = self.paste_to.take().unwrap_or((self.panes.focus, PasteSource::Clipboard));
-        let text: String = text.replace("\r\n", "\r").replace('\n', "\r").chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\r')).collect();
+        let text = keys::pasted(&text);
         let to_session = self.pastes_to_session(id);
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let bracketed = to_session && pane.bracketed();
@@ -379,7 +378,6 @@ impl View {
 
     pub(super) fn paste_now(&mut self, id: PaneId, text: String) {
         let bracketed = self.pastes_to_session(id) && self.panes.all.get(&id).is_some_and(Pane::bracketed);
-        let bytes = if bracketed { format!("\x1b[200~{text}\x1b[201~") } else { text };
-        self.typed_to(id, bytes.into_bytes());
+        self.typed_to(id, if bracketed { keys::bracketed(&text) } else { text.into_bytes() });
     }
 }

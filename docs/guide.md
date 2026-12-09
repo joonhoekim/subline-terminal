@@ -57,10 +57,11 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The list of sessions (the name, the state and the title, separated by tabs) | `subline-terminal ls` |
 | The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
+| The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
-| Waiting for a session to come to a status | `subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]` |
+| Waiting for one of several sessions to come to a status | `subline-terminal wait NAME... --for STATE[,STATE…] [--next \| --since MARK] [--timeout 20m]` |
 | Ending a session | `subline-terminal kill NAME` |
-| Sending text to a session | `subline-terminal send NAME TEXT` |
+| Sending text to a session (with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
@@ -140,14 +141,23 @@ A program in a session can start another session in the pane beside its own. It 
 - When the window answers that it opened the pane (it waits up to 5 seconds), the session's name is printed. When it cannot be opened beside (no window shows the calling session, there is no room, there is no answer), the reason is written to stderr, the name is printed and it ends with 0. The session stays in the list and can be opened in the sidebar.
 - A session started beside shows in the sidebar under the calling session (`parent` in `ls --json`, the calling session's id). When the calling session ends, it comes out to the top ([The sidebar's tree](#the-sidebars-tree)).
 
-The flow of starting a worker, giving it work and waiting for it to end is done with the existing commands. Have the worker write its result to a file (`capture` reads only as far as the scrollback).
+The flow of starting a worker, giving it work and waiting for it to end is done with the commands for sessions. Have the worker write its result to a file (`capture` reads only as far as the scrollback).
 
 ```sh
 name=$(subline-terminal run --beside --name worker-1 -- my-worker)
-subline-terminal send "$name" $'Summarize src/ into /tmp/worker-1.md, then stop.\r'
-subline-terminal wait "$name" --for idle,waiting,done --next --timeout 20m
+subline-terminal wait "$name" --for idle,waiting --timeout 1m       # until it is ready for text
+mark=$(subline-terminal send "$name" 'Summarize src/ into /tmp/worker-1.md, then stop.' --enter --mark)
+subline-terminal wait "$name" --for idle,waiting,done --since "$mark" --timeout 20m
 cat /tmp/worker-1.md
 ```
+
+- `send --enter` types the text and types Enter apart from it. `--mark` prints the time just before the text is typed.
+- `wait --since "$mark"` counts only a status reached after it. It does not end on the idle from before the work or the done of the work before, and it takes the done of a worker that finished before `wait` was run.
+- With several workers, check that all are at rest, send to them in turn, and give `wait` all the names with the mark of the first `send`. `wait` prints the line of the session that finishes first ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
+
+  ```sh
+  IFS=$'\t' read -r name state note < <(subline-terminal wait worker-1 worker-2 --for done,error,ended --since "$mark")
+  ```
 
 ### Claude Code's agent teams (`subline-terminal claude`)
 
@@ -274,7 +284,7 @@ Ctrl+click (with a finger, a long press and [Open link]) opens text on the scree
 
 ### Sending text to a session
 
-`send` sends TEXT as bytes, as it is. It adds no newline, so to run a command put one in.
+`send` sends TEXT as bytes, as it is. It adds no newline, so to run a command in a shell put one in.
 
 ```sh
 subline-terminal new -d build                 # the session build, without a window
@@ -289,6 +299,18 @@ subline-terminal send py $'print(sum(range(10)))\n' --wait
 subline-terminal capture py -n 3
 ```
 
+With `--enter`, it types TEXT and then types Enter apart from it. It is for giving a line to a full-screen program that has a line editor (an agent, a REPL that reads its line itself).
+
+```sh
+subline-terminal send agent 'review the changes in src/auth' --enter
+```
+
+- When the text and the Enter are sent at once (`$'…\r'`), such a program takes both as pasted text: the Enter becomes a newline of the text, and the input is not submitted.
+- `--enter` waits for the program to draw the text it got, and then types Enter. When the program draws nothing, it types Enter after 1 second.
+- When the program has turned bracketed paste on, the text goes as a paste (the control characters are taken out, and a newline is a newline within the text). Text of several lines is one input too.
+
+With `--mark`, it prints the time just before the text is typed (milliseconds since the Unix epoch). It is given to `wait --since` ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
+
 `send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
 
 ### Seeing what passes between sessions
@@ -301,6 +323,7 @@ subline-terminal send worker $'make test\n'   # blue, from lead's pane to worker
 subline-terminal exec worker -- make test      # blue there, and green back with its output
 subline-terminal capture worker -n 20          # green, from worker's pane to lead's
 subline-terminal wait worker --for done        # green, when worker says it is done
+subline-terminal status --of worker            # green
 ```
 
 - The sender is the session the command is called in. A command typed outside a session shows nothing.
@@ -370,13 +393,21 @@ subline-terminal say                               # shows the end of the screen
 - `tree` is the git work tree of the session's folder, `repo` that repository's git folder, and `branch` that tree's branch. Another worktree of the same repository has a different `tree` and the same `repo`.
 - `peers` prints, of the other sessions that told a status or run a program known as an agent (`claude`, `codex`, `gemini`, `aider`, `opencode`), those of the same work tree and those of other work trees of the same repository (with their branch). When there are none it prints nothing.
 - `peers --changed` prints only the sessions that are not resting (not idle), and only when they differ from what this session got from `peers` the last time. It suits being called at every prompt from an agent's hook.
-- `wait NAME --for done,waiting` prints the status and ends with 0 when the session comes to one of those. The statuses are `busy`, `idle`, `waiting`, `done`, `error` and `ended` (the guessed one when none was told). It ends with 2 when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon. `--next` counts only after the session has left the status it was first seen in: use it to send work to a session that is already `done` and wait for the next `done`.
+- `status --of NAME...` prints one line for each name: the name, the status and the note, separated by tabs (`worker<TAB>done<TAB>the tests pass`). The statuses are `busy`, `idle`, `waiting`, `done`, `error` and `ended` (the guessed one when none was told). When there is no note, the third field is empty. A shell script reads it without a JSON parser.
 
   ```sh
-  subline-terminal send agent $'review the changes in src/auth\n'
-  subline-terminal wait agent --for done,waiting,error --next --timeout 20m
+  IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
+  ```
+- `wait NAME... --for done,waiting` prints the line of a session (the line `status --of` prints) and ends with 0 when one of the sessions named comes to one of those statuses. It is the same line when there is one name. When several sessions are at such a status already, it is the one named first. It ends with 2 when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon.
+- `wait` guesses a session that tells no status from its output: busy when there was output within 3 seconds, and idle otherwise. It is the same when the shell is in front. So for a program that has just started, or a session that has just written, `wait --for idle` waits until the output stops, though `status --of` has it as idle.
+- `wait --since MARK` counts only a status reached after MARK. MARK is what `send --mark` printed. A told status counts when it was told at MARK or later, a guessed one when there was output at MARK or later (`ended` always counts). Use it to wait for a session to finish the work sent to it. The session has to be at rest when the work is sent.
+
+  ```sh
+  mark=$(subline-terminal send agent 'review the changes in src/auth' --enter --mark)
+  subline-terminal wait agent --for done,waiting,error --since "$mark" --timeout 20m
   subline-terminal capture agent -n 100
   ```
+- `wait --next` counts only a status reached after `wait` was run. Use it to wait for the next `done` of a session that someone else gives work to.
 - `ls --watch` prints one line of JSON each time the list changes, and goes on when the daemon is replaced by a new version.
 
 Any agent can call these commands from its own hooks: `status idle ''` and `peers` when it starts, `status busy` and `peers --changed` at every prompt (what is printed goes into the context), `status busy --edited FILE` after writing a file, `status idle` when it is finished.

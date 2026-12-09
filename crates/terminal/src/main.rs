@@ -36,13 +36,16 @@ Sessions
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
   ls [--json | --watch]                       the sessions, each under its parent
   kill NAME                                   ends a session
-  send NAME TEXT [--wait [500ms]] [--timeout 1m]
-                                              types TEXT into a session
+  send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]
+                                              types TEXT into a session; --enter types Enter after
+                                              it, --mark prints the time for wait --since
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
-  wait NAME --for STATE[,STATE...] [--next] [--timeout 20m]
-                                              waits for a session to come to a state
+  wait NAME... --for STATE[,STATE...] [--next | --since MARK] [--timeout 20m]
+                                              waits for the first of the sessions to come to a
+                                              state; prints its name, state and note
+  status --of NAME...                         what sessions do: name, state and note on a line each
 
 The session a command runs in
   self                                        the session, as JSON
@@ -312,7 +315,10 @@ mod tests {
         }
         let literal = |word: &&str| word.chars().all(|c| c.is_ascii_lowercase());
         let seconds: Vec<&str> = forms.iter().flat_map(|form| form[1..].iter().copied().take_while(|w| literal(w))).collect();
-        let second = words.get(1).filter(|_| forms.iter().all(|form| form.get(1).is_some_and(literal)))?;
+        // A form that goes on with an option (`status --of`) has no second word to check.
+        let worded: Vec<_> = forms.iter().filter(|form| !form.get(1).is_some_and(|w| w.starts_with('-'))).collect();
+        let checked = !worded.is_empty() && worded.iter().all(|form| form.get(1).is_some_and(literal));
+        let second = words.get(1).filter(|w| checked && !w.starts_with('-'))?;
         (!seconds.contains(second)).then(|| format!("{command} has no {second}"))
     }
 
@@ -350,6 +356,9 @@ mod tests {
         assert_eq!(fault(&["run", "--besides"]).as_deref(), Some("run has no --besides"));
         assert_eq!(fault(&["capture", "s", "--lines", "3"]).as_deref(), Some("capture has no --lines"));
         assert_eq!(fault(&["status", "working"]).as_deref(), Some("status has no working"));
+        assert_eq!(fault(&["status", "--of", "worker"]), None);
+        assert_eq!(fault(&["wait", "a", "b", "--for", "done", "--since", "$mark"]), None);
+        assert_eq!(fault(&["send", "worker", "text", "--enter", "--mark"]), None);
 
         let lines = skill_lines();
         for read in [
@@ -384,7 +393,7 @@ mod tests {
         let new = command_usage("new").unwrap();
         assert_eq!(new.lines().count(), 2, "{new}");
         let send = command_usage("send").unwrap();
-        assert!(send.lines().count() == 2 && send.contains("types TEXT into a session"), "the line it goes on in: {send}");
+        assert!(send.lines().count() == 3 && send.contains("types TEXT into a session"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);

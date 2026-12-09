@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1010  # `done` is a status here
 # An orchestrator: it starts a member in a pane beside it for each piece of work, types the
-# work into the member, waits for it, reads the result back and prints a summary.
+# work into the member, takes the members as they finish, reads each result back and prints a
+# summary.
 # Run it in a subline-terminal session. README.md says what to watch while it runs.
 #
 #   orchestrator.sh [--keep] [WORK...]
@@ -12,7 +13,7 @@
 #   HARNESS_MEMBER  the command line of the member's program, in place of member.sh.
 #   HARNESS_PACE    the seconds it rests between two commands (default 0.7). It is there
 #                   for the eye only: 0 runs the same without the rests.
-#   HARNESS_TIMEOUT how long it waits for one member (default 5m).
+#   HARNESS_TIMEOUT how long it waits for the next member to finish (default 5m).
 
 # The session's programs are given the command's path, for when it is not on PATH.
 st=${SUBLINE_TERMINAL_BIN:-subline-terminal}
@@ -84,56 +85,83 @@ for work in "$@"; do
     sleep "$pace"
 done
 
-# 2. The work, typed into each member. Each of these three commands is a message between
-#    this session and the member's, and shows as a mark along the borders between the two
-#    panes: what is typed goes out in one colour, what is read comes back in another.
+# 2. Every member waited for until it is ready. A program that has just started does not take
+#    keys yet: it is at rest when it does. `wait` prints the member's name, its state and its
+#    note with tabs between them, which is not needed here.
 "$st" status busy "handing out the work"
+for name in "${names[@]}"; do
+    "$st" wait "$name" --for idle,waiting --timeout 30 >/dev/null
+    sleep "$pace"
+done
+
+# 3. The work, typed into each member. `send --enter` types the text and then Enter by itself:
+#    sent at once, a program with a line editor of its own would take the Enter as part of
+#    pasted text. `--mark` prints the time just before the text is typed, and the first one is
+#    kept for step 4. Each `send` is a message from this session to the member's, and shows as
+#    a mark along the borders between the two panes.
+since=
 i=0
 for work in "$@"; do
     name=${names[$i]}
     i=$((i + 1))
-    # A program that has just started is not ready for keys. It is at rest when it is.
-    "$st" wait "$name" --for idle,waiting --timeout 30 >/dev/null
-    sleep "$pace"
-    # `send` types the text as it is. The Enter at its end is part of the text.
-    "$st" send "$name" "$work"$'\r'
+    mark=$("$st" send "$name" "$work" --enter --mark)
+    [ -n "$since" ] || since=$mark
     echo "$name <- $work"
-    sleep "$pace"
-    # The member has the work once it is busy. Waiting for that here keeps the wait of
-    # step 3 from ending on the rest the member was at before it got the work. A member
-    # that tells `done` or `error` may be there already.
-    "$st" wait "$name" --for busy,done,error,ended --timeout 10 >/dev/null
     sleep "$pace"
 done
 
-# 3. Each member waited for, and its result read. `wait` prints the state it ended on.
+# One line of the summary for member $1, which ended at $2 with the result $3.
+failed=0
+summary=
+record() {
+    local line
+    line=$(printf '%-9s %-7s %s' "$1" "$2" "$3")
+    echo "$1 -> $2"
+    summary="$summary$line"$'\n'
+    case $2 in
+        error | ended | timeout) failed=$((failed + 1)) ;;
+    esac
+    # `say` gives the sidebar this session's last line.
+    "$st" say "$line"
+}
+
+# 4. The members taken as they finish. `wait` with several names ends at the first that came
+#    to one of the states, and `--since` counts only a state it came to after the work was
+#    typed: not the rest it was at before, and also the `done` of a member that finished
+#    before this wait began. A `wait` that reached its state is a message from the member's
+#    session to this one, and shows in another colour.
 #    The result is the file the member wrote. A member that wrote none has its screen read:
 #    `capture` prints the screen's last lines, each as the member printed it however narrow
 #    its pane is. The last three that are not empty are taken, as one line.
 "$st" status busy "waiting for $# members"
-failed=0
-summary=
-for name in "${names[@]}"; do
-    state=$("$st" wait "$name" --for idle,waiting,done,error,ended --timeout "$timeout")
-    [ -n "$state" ] || state=timeout
+left=("${names[@]}")
+while [ ${#left[@]} -gt 0 ]; do
+    IFS=$'\t' read -r name state _ < <("$st" wait "${left[@]}" --for idle,waiting,done,error,ended --since "$since" --timeout "$timeout")
+    # The time ran out. `status --of` prints where a member stands, in the line `wait` prints:
+    # its name, its state and its note.
+    if [ -z "$name" ]; then
+        for name in "${left[@]}"; do
+            IFS=$'\t' read -r _ state note < <("$st" status --of "$name")
+            record "$name" timeout "${state:-gone}: $note"
+        done
+        break
+    fi
     sleep "$pace"
     if [ -s "$HARNESS_RESULTS/$name" ]; then
         result=$(tail -n 1 "$HARNESS_RESULTS/$name")
     else
         result=$("$st" capture "$name" -n 20 | grep . | tail -n 3 | paste -sd '|' -)
     fi
-    case $state in
-        error | ended | timeout) failed=$((failed + 1)) ;;
-    esac
-    line=$(printf '%-9s %-5s %s' "$name" "$state" "$result")
-    echo "$name -> $state"
-    summary="$summary$line"$'\n'
-    # `say` gives the sidebar this session's last line.
-    "$st" say "$line"
+    record "$name" "$state" "$result"
     sleep "$pace"
+    rest=()
+    for other in "${left[@]}"; do
+        [ "$other" = "$name" ] || rest+=("$other")
+    done
+    left=("${rest[@]}")
 done
 
-# 4. The summary. The status told lasts as long as this program does.
+# 5. The summary. The status told lasts as long as this program does.
 echo
 printf '%s' "$summary"
 if [ "$failed" -eq 0 ]; then

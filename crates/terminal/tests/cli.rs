@@ -345,23 +345,176 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
         let out = output(&mut daemon.cli(args));
         (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
     };
-    assert_eq!(ended(&["wait", "s", "--for", "idle,ended"]), ("idle\n".into(), Some(0)), "the shell at its prompt");
+    assert_eq!(ended(&["wait", "s", "--for", "idle,ended"]), ("s\tidle\t\n".into(), Some(0)), "the shell at its prompt");
     assert_eq!(ended(&["wait", "s", "--for", "waiting", "--timeout", "1"]), (String::new(), Some(2)));
     says("done");
     assert_eq!(ended(&["wait", "s", "--for", "done", "--next", "--timeout", "1"]), (String::new(), Some(2)), "not the done it was at already");
     let mut waiting = daemon.cli(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
-    // When the waiter first looks cannot be seen: the session works and is done again until
-    // the waiter has seen one such turn.
+    // When the waiter began cannot be seen: the session is told done again until the waiter
+    // has seen one told since.
     wait("the waiter to end", || {
-        says("busy");
         says("done");
         waiting.try_wait().unwrap()
     });
     let out = waiting.wait_with_output().unwrap();
-    assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.status.code()), ("done\n", Some(0)), "the done after it worked again");
+    assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.status.code()), ("s\tdone\t\n", Some(0)), "the done told after the wait began");
     assert!(daemon.run(&["wait", "nothing", "--for", "done"]).unwrap_err().contains("no session nothing"));
+    assert!(daemon.run(&["wait", "s", "nothing", "--for", "done"]).unwrap_err().contains("no session nothing"), "one of those named");
     daemon.run(&["kill", "s"]).unwrap();
     assert_eq!(ended(&["wait", "s", "--for", "ended"]).1, Some(1), "a session that is gone was never seen");
+}
+
+/// A program for a session that stands in for an agent: it tells `idle`, and for each line it
+/// reads tells `done` with the line as its note, without a `busy` between that a waiter could
+/// see. It prints nothing but the terminal's echo of what is typed.
+#[cfg(unix)]
+fn worker(daemon: &Daemon, name: &str) {
+    let script = r#""$SUBLINE_TERMINAL_BIN" status idle; while read -r work; do "$SUBLINE_TERMINAL_BIN" status done "did $work"; done"#;
+    let made = output(&mut daemon.cli(&["run", "-d", "--name", name, "--", "sh", "-c", script]));
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    // The idle it told, not the one guessed of a program that has written nothing yet.
+    wait("the worker to tell that it rests", || listed(daemon, name)["activity_told"].as_bool().filter(|told| *told));
+}
+
+/// Work given with `send --mark` and waited for with `wait --since` is the work waited for,
+/// however long after it finished the wait begins and whatever the session finished before.
+#[cfg(unix)]
+#[test]
+fn a_wait_from_the_mark_of_a_send_ends_at_what_the_session_came_to_after_it() {
+    let daemon = start("since");
+    worker(&daemon, "w");
+    let given = |work: &str| daemon.run(&["send", "w", work, "--enter", "--mark"]).unwrap().trim().to_owned();
+    let noted = || daemon.run(&["status", "--of", "w"]).unwrap();
+    let since = |mark: &str, time: &str| {
+        let out = output(&mut daemon.cli(&["wait", "w", "--for", "idle,done,error", "--since", mark, "--timeout", time]));
+        (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
+    };
+
+    let first = given("one");
+    poll("the first work done", || if noted() == "w\tdone\tdid one\n" { Ok(()) } else { Err(noted()) });
+    // The session finished before this wait began, and no busy was there to see.
+    assert_eq!(since(&first, "10"), ("w\tdone\tdid one\n".into(), Some(0)));
+
+    // A mark taken later, as a second send's would be: the done there is of the work before.
+    let later = daemon.run(&["send", "w", "", "--mark"]).unwrap().trim().to_owned();
+    assert_eq!(since(&later, "1"), (String::new(), Some(2)), "nothing was done since");
+    let second = given("two");
+    assert!(second.parse::<u64>().unwrap() >= later.parse::<u64>().unwrap(), "a mark is a time: {later} then {second}");
+    assert_eq!(since(&second, "10"), ("w\tdone\tdid two\n".into(), Some(0)), "the done of the second work, not of the first");
+    assert_eq!(since(&first, "10").0, "w\tdone\tdid two\n", "and asked again from an earlier mark, what it is at now");
+
+    // An ended session does nothing more: it counts whenever it ended.
+    daemon.run(&["send", "w", "\u{4}"]).unwrap();
+    daemon.run(&["wait", "w", "--for", "ended", "--timeout", "10"]).unwrap();
+    let mark = (second.parse::<u64>().unwrap() + 600_000).to_string();
+    assert_eq!(since(&mark, "1").1, Some(2), "ended was not asked for");
+    let out = daemon.run(&["wait", "w", "--for", "done,ended", "--since", &mark, "--timeout", "10"]).unwrap();
+    assert_eq!(out, "w\tended\t\n");
+}
+
+/// `wait` with several names ends at the first that comes to a state, and `status --of` prints
+/// the same lines without waiting.
+#[cfg(unix)]
+#[test]
+fn a_wait_for_several_sessions_prints_the_first_to_come_to_a_state() {
+    let daemon = start("several");
+    for name in ["a", "b", "c d"] {
+        worker(&daemon, name);
+    }
+    assert_eq!(daemon.run(&["status", "--of", "a", "c d"]).unwrap(), "a\tidle\t\nc d\tidle\t\n", "a line each, in the order named");
+    assert!(daemon.run(&["status", "--of", "a", "nothing"]).unwrap_err().contains("no session nothing"));
+    assert!(daemon.run(&["status", "--of"]).unwrap_err().contains("status --of NAME..."));
+
+    let all = ["wait", "a", "b", "c d", "--for", "done,ended", "--timeout", "10"];
+    assert_eq!(output(&mut daemon.cli(&[&all[..6], &["--timeout", "1"]].concat())).status.code(), Some(2), "none is done");
+    let mark = daemon.run(&["send", "b", "second", "--enter", "--mark"]).unwrap();
+    assert_eq!(daemon.run(&all).unwrap(), "b\tdone\tdid second\n", "the one that finished, not the one named first");
+    daemon.run(&["send", "c d", "third", "--enter"]).unwrap();
+    let rest = ["wait", "a", "c d", "--for", "done,ended", "--since", mark.trim(), "--timeout", "10"];
+    assert_eq!(daemon.run(&rest).unwrap(), "c d\tdone\tdid third\n", "a name with a space is one field");
+    // Both are done: the one named first.
+    assert_eq!(daemon.run(&all).unwrap(), "b\tdone\tdid second\n");
+    daemon.run(&["kill", "a"]).unwrap();
+    assert!(daemon.run(&["wait", "a", "b", "--for", "ended"]).unwrap_err().contains("no session a"), "one that is gone was never seen");
+}
+
+/// A line editor in a session, as an agent's is: it reads in raw mode, and takes what comes in
+/// one read with more than a key in it as pasted text, whose CR is a newline of the text. With
+/// `brackets` it asks for bracketed paste and takes only what is inside the brackets as text.
+/// It draws what it has after each read and prints `ran <text>` when Enter comes as a key by
+/// itself, with `/` where the text has a newline.
+#[cfg(unix)]
+fn line_editor(daemon: &Daemon, name: &str, brackets: bool) {
+    let script = r#"
+stty raw -echo
+[ -z "$1" ] || printf '\033[?2004h'
+cr=$(printf '\r'); open=$(printf '\033[200~'); close=$(printf '\033[201~')
+line=
+printf 'ready\r\n'
+while chunk=$(dd bs=4096 count=1 2>/dev/null; echo .); do
+    chunk=${chunk%.}
+    [ -n "$chunk" ] || exit
+    if [ "$chunk" = "$cr" ]; then
+        printf 'ran %s\r\n' "$line"
+        line=
+        continue
+    fi
+    case $chunk in
+        "$open"*"$close") chunk=${chunk#"$open"}; chunk=${chunk%"$close"} ;;
+    esac
+    line=$line$(printf '%s' "$chunk" | tr '\r' '/')
+    printf 'has %s\r\n' "$line"
+done
+"#;
+    let made = output(&mut daemon.cli(&["run", "-d", "--name", name, "--", "sh", "-c", script, "editor", if brackets { "brackets" } else { "" }]));
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    poll("the editor to read", || {
+        let shown = daemon.run(&["capture", name]).unwrap();
+        if shown.contains("ready") { Ok(()) } else { Err(shown) }
+    });
+}
+
+/// Text and its Enter sent at once are one read to a line editor in raw mode, which takes the
+/// Enter as a newline of pasted text. `send --enter` types the Enter apart, after the editor
+/// drew the text, and the text as a paste where the editor asked for brackets.
+#[cfg(unix)]
+#[test]
+fn send_types_enter_apart_from_the_text_for_a_line_editor_that_takes_a_burst_as_a_paste() {
+    let daemon = start("enter");
+    let shows = |name: &str, line: &str| {
+        poll(line, || {
+            let shown = daemon.run(&["capture", name]).unwrap();
+            if shown.lines().any(|l| l == line) { Ok(()) } else { Err(shown) }
+        })
+    };
+
+    line_editor(&daemon, "raw", false);
+    daemon.run(&["send", "raw", "one\r"]).unwrap();
+    shows("raw", "has one/");
+    assert!(!daemon.run(&["capture", "raw"]).unwrap().contains("ran"), "sent at once, the Enter is in the text");
+    daemon.run(&["send", "raw", "\r"]).unwrap();
+    shows("raw", "ran one/");
+    daemon.run(&["send", "raw", "two words", "--enter"]).unwrap();
+    shows("raw", "ran two words");
+    // Each time: the Enter goes only once the text was taken.
+    for n in 0..5 {
+        daemon.run(&["send", "raw", &format!("again {n}"), "--enter"]).unwrap();
+        shows("raw", &format!("ran again {n}"));
+    }
+
+    line_editor(&daemon, "pastes", true);
+    daemon.run(&["send", "pastes", "first\nsecond\u{1b}[201~", "--enter"]).unwrap();
+    shows("pastes", "ran first/second[201~");
+    assert!(!daemon.run(&["capture", "pastes"]).unwrap().contains("200~"), "the brackets were the editor's to take");
+
+    // A program that writes nothing of what it gets has the Enter all the same, after a while.
+    let quiet = r#"stty -echo; echo ready; read -r line; echo "got $line""#;
+    assert!(output(&mut daemon.cli(&["run", "-d", "--name", "quiet", "--", "sh", "-c", quiet])).status.success());
+    shows("quiet", "ready");
+    daemon.run(&["send", "quiet", "silently", "--enter"]).unwrap();
+    daemon.run(&["wait", "quiet", "--for", "ended", "--timeout", "10"]).unwrap();
+    let shown = daemon.run(&["capture", "quiet"]).unwrap();
+    assert_eq!(shown, "ready\ngot silently\n", "nothing was echoed, and the line was taken");
 }
 
 #[cfg(unix)]
@@ -889,6 +1042,11 @@ fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_bet
 
     within(&["send", "w", "echo sent\n"]);
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), vec![]), "send: typed, lead to w");
+    // `exec` types only at a prompt: the line sent has ended.
+    poll("the line sent to end", || {
+        let history = daemon.run(&["history", "w"]).unwrap();
+        if history.lines().any(|l| l.ends_with("\techo sent") && !l.starts_with('…')) { Ok(()) } else { Err(history) }
+    });
     within(&["exec", "w", "--", "echo run"]);
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), read.to_vec()), "exec: the line typed, its output read, once each");
     within(&["capture", "w", "-n", "2"]);
@@ -897,6 +1055,10 @@ fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_bet
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], read.to_vec()), "history");
     within(&["wait", "w", "--for", "idle"]);
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], read.to_vec()), "wait: the state waited for reached the caller");
+    within(&["status", "--of", "w"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], read.to_vec()), "status --of: the line it printed");
+    within(&["send", "w", "echo entered", "--enter"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), vec![]), "send --enter: one message, though it writes twice");
     within(&["send", "w", "echo settled\n", "--wait", "200ms"]);
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), read.to_vec()), "send --wait: typed, and its settling read");
 
@@ -941,9 +1103,9 @@ fn the_example_harness_gives_its_members_work_reads_their_results_and_ends_them(
         std::fs::write(work.join(file), "").unwrap();
     }
     // The orchestrator as session `lead`, its rests left out: how it ended, and what it printed.
-    let harness = |folders: &[&str]| {
+    let harness = |folders: &[&str], env: &[(&str, &str)]| {
         let mut run = daemon.cli(&["run", "-d", "--name", "lead", "--"]);
-        run.arg(bash()).arg(&orchestrator).args(folders).current_dir(&work).env("HARNESS_PACE", "0").env("TMPDIR", &temporary);
+        run.arg(bash()).arg(&orchestrator).args(folders).current_dir(&work).env("HARNESS_PACE", "0").env("TMPDIR", &temporary).envs(env.iter().copied());
         assert!(output(&mut run).status.success());
         daemon.run(&["wait", "lead", "--for", "ended", "--timeout", "60"]).unwrap();
         let (code, printed) = (listed(&daemon, "lead")["exit_code"].clone(), daemon.run(&["capture", "lead"]).unwrap());
@@ -954,18 +1116,30 @@ fn the_example_harness_gives_its_members_work_reads_their_results_and_ends_them(
     };
 
     // Without folders named: the folders of the one it runs in.
-    let (code, printed) = harness(&[]);
+    let (code, printed) = harness(&[], &[]);
     assert_eq!(code, 0, "{printed}");
-    for line in
-        ["member-1 <- one", "member-2 -> done", "member-1  done  one: 2 files, 0 folders", "member-2  done  two: 1 files, 1 folders", "all 2 members are done"]
-    {
+    for line in [
+        "member-1 <- one",
+        "member-2 -> done",
+        "member-1  done    one: 2 files, 0 folders",
+        "member-2  done    two: 1 files, 1 folders",
+        "all 2 members are done",
+    ] {
         assert!(printed.lines().any(|l| l == line), "{line}: {printed}");
     }
 
     // A member that told an error: the summary has it, and the orchestrator ends with 1.
-    let (code, printed) = harness(&["one", "nothing"]);
+    let (code, printed) = harness(&["one", "nothing"], &[]);
     assert_eq!(code, 1, "{printed}");
-    for line in ["member-1  done  one: 2 files, 0 folders", "member-2  error no folder nothing", "1 of 2 members did not finish"] {
+    for line in ["member-1  done    one: 2 files, 0 folders", "member-2  error   no folder nothing", "1 of 2 members did not finish"] {
+        assert!(printed.lines().any(|l| l == line), "{line}: {printed}");
+    }
+
+    // Members that do not finish in time: the summary has where each stands.
+    let stuck = r#""$SUBLINE_TERMINAL_BIN" status idle; read -r work; "$SUBLINE_TERMINAL_BIN" status busy "at $work"; exec sleep 100"#;
+    let (code, printed) = harness(&["one", "two"], &[("HARNESS_MEMBER", stuck), ("HARNESS_TIMEOUT", "2")]);
+    assert_eq!(code, 1, "{printed}");
+    for line in ["member-1  timeout busy: at one", "member-2  timeout busy: at two", "2 of 2 members did not finish"] {
         assert!(printed.lines().any(|l| l == line), "{line}: {printed}");
     }
 

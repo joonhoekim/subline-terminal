@@ -57,10 +57,11 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션 목록 (이름, 상태, 제목을 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
+| 다른 세션의 상태와 메모 (이름, 상태, 메모를 탭으로 나눠) | `subline-terminal status --of NAME...` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
-| 세션이 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]` |
+| 세션들 가운데 하나가 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... --for STATE[,STATE…] [--next \| --since MARK] [--timeout 20m]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
-| 세션에 글 보내기 | `subline-terminal send NAME TEXT` |
+| 세션에 글 보내기 (`--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
@@ -140,14 +141,23 @@ dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 �
 - 창이 pane을 열었다고 답하면(5초까지 기다린다) 세션 이름을 찍는다. 띄우지 못하면(부른 세션을 보이는 창이 없다, 자리가 모자라다, 답이 없다) 이유를 stderr에 쓰고 이름을 찍고 0으로 끝난다. 세션은 목록에 남아 사이드바에서 열 수 있다.
 - 옆에 띄운 세션은 사이드바에서 부른 세션 아래에 보인다(`ls --json`의 `parent`, 부른 세션의 id). 부른 세션이 끝나면 맨 위로 나온다([사이드바의 트리](#사이드바의-트리)).
 
-워커를 띄우고 일을 맡겨 끝나기를 기다리는 흐름은 있는 명령으로 한다. 결과는 워커가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
+워커를 띄우고 일을 맡겨 끝나기를 기다리는 흐름은 세션의 명령으로 한다. 결과는 워커가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
 
 ```sh
 name=$(subline-terminal run --beside --name worker-1 -- my-worker)
-subline-terminal send "$name" $'Summarize src/ into /tmp/worker-1.md, then stop.\r'
-subline-terminal wait "$name" --for idle,waiting,done --next --timeout 20m
+subline-terminal wait "$name" --for idle,waiting --timeout 1m       # 글을 받을 준비가 될 때까지
+mark=$(subline-terminal send "$name" 'Summarize src/ into /tmp/worker-1.md, then stop.' --enter --mark)
+subline-terminal wait "$name" --for idle,waiting,done --since "$mark" --timeout 20m
 cat /tmp/worker-1.md
 ```
+
+- `send --enter`는 글을 치고 Enter를 따로 친다. `--mark`는 글을 치기 직전의 시각을 찍는다.
+- `wait --since "$mark"`는 그 뒤에 이른 상태만 센다. 일을 받기 전의 idle이나 지난 일의 done에 끝나지 않고, 워커가 `wait`를 부르기 전에 일을 끝냈어도 그 done을 받는다.
+- 워커가 여럿이면 모두 쉬는 것을 확인한 뒤 차례로 보내고, 첫 `send`의 mark로 `wait`에 이름을 모두 준다. `wait`는 먼저 끝난 세션의 행을 찍는다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
+
+  ```sh
+  IFS=$'\t' read -r name state note < <(subline-terminal wait worker-1 worker-2 --for done,error,ended --since "$mark")
+  ```
 
 ### Claude Code의 agent teams (`subline-terminal claude`)
 
@@ -274,7 +284,7 @@ Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 화면의 글을 연�
 
 ### 세션에 글 보내기
 
-`send`는 TEXT를 그대로 바이트로 보낸다. 줄바꿈은 붙이지 않으므로 명령을 실행하려면 직접 넣는다.
+`send`는 TEXT를 그대로 바이트로 보낸다. 줄바꿈은 붙이지 않으므로 셸에서 명령을 실행하려면 직접 넣는다.
 
 ```sh
 subline-terminal new -d build                 # 창 없이 build 세션
@@ -289,6 +299,18 @@ subline-terminal send py $'print(sum(range(10)))\n' --wait
 subline-terminal capture py -n 3
 ```
 
+`--enter`를 붙이면 TEXT를 친 뒤 Enter를 따로 친다. 줄 편집기가 있는 전체 화면 프로그램(에이전트, 줄을 직접 읽는 REPL)에 한 줄을 넣을 때 쓴다.
+
+```sh
+subline-terminal send agent 'review the changes in src/auth' --enter
+```
+
+- 글과 Enter를 한 번에 보내면(`$'…\r'`) 그런 프로그램은 둘을 붙여넣은 글로 받아, Enter가 글의 줄바꿈이 되고 입력이 제출되지 않는다.
+- `--enter`는 프로그램이 받은 글을 그리기를 기다렸다가 Enter를 친다. 프로그램이 아무것도 그리지 않으면 1초 뒤에 친다.
+- 프로그램이 bracketed paste를 켰으면 글은 붙여넣기로 간다(제어 문자를 빼고, 줄바꿈은 글 안의 줄바꿈이 된다). 여러 행인 글도 한 입력이다.
+
+`--mark`를 붙이면 글을 치기 직전의 시각(Unix epoch부터의 밀리초)을 찍는다. `wait --since`에 준다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
+
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다(`ls --json`은 `[]`). 데몬이 돌고 있는데 말이 통하지 않으면 `ls`도 오류로 끝난다(빈 목록이 아니다).
 
 ### 세션 사이에 오가는 것 보기
@@ -301,6 +323,7 @@ subline-terminal send worker $'make test\n'   # 파랑, lead의 pane에서 worke
 subline-terminal exec worker -- make test      # 파랑이 가고, 출력과 함께 초록이 돌아온다
 subline-terminal capture worker -n 20          # 초록, worker의 pane에서 lead의 pane으로
 subline-terminal wait worker --for done        # 초록, worker가 done이라고 알릴 때
+subline-terminal status --of worker            # 초록
 ```
 
 - 보낸 세션은 명령을 부른 세션이다. 세션 밖에서 친 명령은 아무것도 보이지 않는다.
@@ -370,13 +393,21 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
 - `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(브랜치와 함께)을 찍는다. 없으면 아무것도 찍지 않는다.
 - `peers --changed`는 쉬지 않는(idle이 아닌) 세션만, 이 세션이 지난번 `peers`로 받은 것과 달라졌을 때만 찍는다. 에이전트의 hook에서 프롬프트마다 부르기 좋다.
-- `wait NAME --for done,waiting`은 세션이 그 상태 중 하나가 되면 그 상태를 찍고 0으로 끝난다. 상태는 `busy`·`idle`·`waiting`·`done`·`error`·`ended`(알린 것이 없으면 짐작한 것). `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 2, 세션이나 데몬이 없으면 1이다. `--next`는 처음 본 상태를 떠난 뒤에만 센다: 이미 `done`인 세션에 일을 보내고 그다음 `done`을 기다릴 때 쓴다.
+- `status --of NAME...`은 이름마다 한 행을 찍는다: 이름, 상태, 메모를 탭으로 나눈다(`worker<TAB>done<TAB>the tests pass`). 상태는 `busy`·`idle`·`waiting`·`done`·`error`·`ended`(알린 것이 없으면 짐작한 것)다. 메모가 없으면 셋째 칸은 비어 있다. 셸 스크립트에서 JSON 파서 없이 읽는다.
 
   ```sh
-  subline-terminal send agent $'review the changes in src/auth\n'
-  subline-terminal wait agent --for done,waiting,error --next --timeout 20m
+  IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
+  ```
+- `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 이미 그 상태인 세션이 여럿이면 이름을 준 순서에서 앞선 것이다. `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 2, 세션이나 데몬이 없으면 1이다.
+- 상태를 알리지 않는 세션은 `wait`가 출력으로 짐작한다: 3초 안에 출력이 있었으면 busy, 없었으면 idle이다. 셸이 앞에 있어도 같다. 그래서 막 띄운 프로그램이나 방금 출력한 세션은 `status --of`가 idle이라고 해도 `wait --for idle`이 출력이 멎을 때까지 기다린다.
+- `wait --since MARK`는 MARK 뒤에 이른 상태만 센다. MARK는 `send --mark`가 찍은 것이다. 알린 상태는 MARK 이후에 알린 것만, 짐작한 상태는 MARK 이후에 출력이 있었던 것만 센다(`ended`는 늘 센다). 일을 보낸 세션이 그 일을 끝내기를 기다릴 때 쓴다. 보낼 때 그 세션은 쉬고 있어야 한다.
+
+  ```sh
+  mark=$(subline-terminal send agent 'review the changes in src/auth' --enter --mark)
+  subline-terminal wait agent --for done,waiting,error --since "$mark" --timeout 20m
   subline-terminal capture agent -n 100
   ```
+- `wait --next`는 `wait`를 부른 뒤에 이른 상태만 센다. 다른 쪽이 일을 주는 세션의 다음 `done`을 기다릴 때 쓴다.
 - `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 버전으로 바뀌어도 이어 간다.
 
 어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.

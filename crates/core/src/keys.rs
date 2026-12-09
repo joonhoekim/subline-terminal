@@ -12,6 +12,18 @@ pub struct Key {
     pub utf8: Option<String>,
 }
 
+/// Pasted text as a program expects it: lines end in CR, and control characters but the tab
+/// and the line's end are dropped. An escape would end the brackets early or be a key the text
+/// never meant.
+pub fn pasted(text: &str) -> String {
+    text.replace("\r\n", "\r").replace('\n', "\r").chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\r')).collect()
+}
+
+/// [`pasted`] text inside the brackets a program asked for (bracketed paste).
+pub fn bracketed(text: &str) -> Vec<u8> {
+    format!("\x1b[200~{text}\x1b[201~").into_bytes()
+}
+
 /// What a key types into a line the terminal draws, a name or a value: its text, unless Ctrl is
 /// held or it is a control character. Alt types (macOS's Option makes letters).
 pub(crate) fn line_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
@@ -264,6 +276,12 @@ pub(crate) fn encode(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Mod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_text_ends_its_lines_in_cr_and_has_no_other_control_characters() {
+        assert_eq!(pasted("a\r\nb\nc\td\x1b[201~\x07"), "a\rb\rc\td[201~");
+        assert_eq!(bracketed("a\rb"), b"\x1b[200~a\rb\x1b[201~");
+    }
 
     #[test]
     fn a_name_takes_alts_letters_and_a_search_leaves_them_to_shortcuts() {

@@ -3,10 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use subline_terminal_core::tree;
+use subline_terminal_core::{keys, tree};
 use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request};
 
-use super::status::duration;
+use super::status::{duration, now_ms};
 
 pub fn list() -> Result<(), Box<dyn std::error::Error>> {
     let Some(mut daemon) = super::connect_to_running()? else {
@@ -66,26 +66,58 @@ pub fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// `send NAME TEXT [--wait [500ms]] [--timeout 1m]`: with `--wait`, until the session wrote
-/// and then wrote nothing for that long; 2 when the time ran out first.
-pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::error::Error>> {
-    const USAGE: &str = "send NAME TEXT [--wait [500ms]] [--timeout 1m]";
-    // `send NAME --wait` would type the flag.
-    if matches!(text, "--wait" | "--timeout") {
-        return Err(USAGE.into());
+/// How long `send --enter` waits for the session to write what was typed before it types the
+/// Enter all the same: a program that echoes nothing takes the Enter after this.
+const ECHO_WITHIN: Duration = Duration::from_secs(1);
+
+/// What `send` does besides typing the text.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Sending {
+    /// Enter is typed after the text, apart from it.
+    enter: bool,
+    /// The time before the text is typed is printed, for `wait --since`.
+    mark: bool,
+    /// It waits until the session wrote and then wrote nothing for this long.
+    quiet: Option<Duration>,
+    /// How long it waits for that at most.
+    timeout: Option<Duration>,
+}
+
+const SEND_USAGE: &str = "send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]";
+
+fn sending(text: &str, rest: &[&str]) -> Result<Sending, &'static str> {
+    // `send NAME --enter` would type the flag.
+    if matches!(text, "--enter" | "--mark" | "--wait" | "--timeout") {
+        return Err(SEND_USAGE);
     }
-    let (mut quiet, mut timeout) = (None, None);
+    let mut asked = Sending::default();
     let mut words = rest.iter().peekable();
     while let Some(word) = words.next() {
         match *word {
-            "--wait" => quiet = Some(words.next_if(|w| duration(w).is_some()).and_then(|w| duration(w)).unwrap_or(Duration::from_millis(500))),
-            "--timeout" => timeout = Some(words.next().and_then(|t| duration(t)).ok_or(USAGE)?),
-            _ => return Err(USAGE.into()),
+            "--enter" => asked.enter = true,
+            "--mark" => asked.mark = true,
+            "--wait" => asked.quiet = Some(words.next_if(|w| duration(w).is_some()).and_then(|w| duration(w)).unwrap_or(Duration::from_millis(500))),
+            "--timeout" => asked.timeout = Some(words.next().and_then(|t| duration(t)).ok_or(SEND_USAGE)?),
+            _ => return Err(SEND_USAGE),
         }
     }
-    if timeout.is_some() && quiet.is_none() {
-        return Err(USAGE.into());
+    if asked.timeout.is_some() && asked.quiet.is_none() {
+        return Err(SEND_USAGE);
     }
+    Ok(asked)
+}
+
+/// `send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]`: TEXT typed into the
+/// session as it is.
+///
+/// With `--enter`, Enter is typed after it in a write of its own, once the session wrote what
+/// it got: a line editor that reads in raw mode takes a text and a CR that come in one read as
+/// pasted text, and the CR as a newline of it. Where the program asked for bracketed paste the
+/// text goes as a paste. With `--mark`, the time before the text is typed is printed. With
+/// `--wait`, it ends when the session wrote and then wrote nothing for that long; 2 when the
+/// time ran out first.
+pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::error::Error>> {
+    let Sending { enter, mark, quiet, timeout } = sending(text, rest)?;
     let timeout = timeout.unwrap_or(Duration::from_secs(60));
     let mut daemon = super::connect()?;
     // The last output's time, None once the session ended.
@@ -95,13 +127,29 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::e
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
     let before = written(&mut daemon)?;
-    let typed = Act::Send { bytes: text.as_bytes().to_vec(), from: proto::env::own_session() };
-    proto::write(&mut daemon, &Request::named(name, typed))?;
-    let after = written(&mut daemon)?;
+    let bytes = match enter && before.is_some() && peek(&mut daemon, name, 1)?.modes.bracketed_paste {
+        true => keys::bracketed(&keys::pasted(text)),
+        false => text.as_bytes().to_vec(),
+    };
+    let since = now_ms();
+    proto::write(&mut daemon, &Request::named(name, Act::Send { bytes, from: proto::env::own_session() }))?;
+    let mut now = written(&mut daemon)?;
+    if enter {
+        let typed = Instant::now();
+        while now.is_some() && now == before && typed.elapsed() < ECHO_WITHIN {
+            std::thread::sleep(Duration::from_millis(10));
+            now = written(&mut daemon)?;
+        }
+        // No sender: the text was the message, and this is its end.
+        proto::write(&mut daemon, &Request::named(name, Act::Send { bytes: b"\r".to_vec(), from: None }))?;
+        now = written(&mut daemon)?;
+    }
+    if mark {
+        println!("{since}");
+    }
     let (Some(quiet), Some(mut seen)) = (quiet, before) else { return Ok(0) };
     // Output came when the time of the last one changed; it settled when it has not for `quiet`.
     let (until, mut came, mut changed) = (Instant::now() + timeout, false, Instant::now());
-    let mut now = after;
     loop {
         match now {
             None => return Ok(0),
@@ -277,4 +325,24 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     command.status.ok_or_else(|| {
         format!("{name}'s shell did not tell how the line ended: it ran nothing, or the shell has an older integration (a new session has this one)").into()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn send_reads_what_it_does_besides_typing() {
+        assert_eq!(sending("text", &[]), Ok(Sending::default()));
+        assert_eq!(
+            sending("text", &["--enter", "--mark", "--wait", "--timeout", "5s"]),
+            Ok(Sending { enter: true, mark: true, quiet: Some(Duration::from_millis(500)), timeout: Some(Duration::from_secs(5)) })
+        );
+        assert_eq!(sending("text", &["--wait", "2s", "--enter"]).map(|s| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)));
+        assert_eq!(sending("text", &["--timeout", "5s"]), Err(SEND_USAGE), "a time to wait at most, and no wait");
+        assert_eq!(sending("text", &["--bad"]), Err(SEND_USAGE));
+        for flag in ["--enter", "--mark", "--wait", "--timeout"] {
+            assert_eq!(sending(flag, &[]), Err(SEND_USAGE), "{flag} in the text's place would be typed");
+        }
+    }
 }
