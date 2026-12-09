@@ -367,6 +367,64 @@ fn a_session_ended_elsewhere_closes_its_pane() {
 }
 
 #[test]
+fn a_session_ended_elsewhere_takes_its_pane_alone_whatever_the_layout_and_its_place() {
+    let layouts = [
+        ("the stack at the right", panes::Mode::MasterStack, panes::Stack::Right),
+        ("the stack below", panes::Mode::MasterStack, panes::Stack::Below),
+        ("bsp", panes::Mode::Bsp, panes::Stack::Right),
+    ];
+    for (layout, mode, stack) in layouts {
+        for (gone, parented, told_first) in [(0, false, false), (1, false, true), (1, true, false), (2, true, true), (2, false, false)] {
+            let mut config = alone();
+            (config.layout, config.master.stack) = (mode, stack);
+            let why = format!("{layout}, pane {gone} ended, under a parent: {parented}, told it ended first: {told_first}");
+            let mut rig = panes_in(Rig::with(Start::New(None), config), false);
+            let first = rig.view.panes.focus;
+            let two = split_by_key(&mut rig, "t");
+            let second = rig.view.panes.focus;
+            let three = split_by_key(&mut rig, "u");
+            let third = rig.view.panes.focus;
+            let (panes, conns, names) = ([first, second, third], [1, two, three], ["s", "t", "u"]);
+            rig.view.focus_pane(first);
+            let parent = |i: usize| (parented && i > 0).then_some(SessionId(0));
+            let all: Vec<proto::SessionInfo> =
+                (0..3).map(|i| proto::SessionInfo { attached: 1, id: SessionId(i as u64), parent: parent(i), ..info(names[i]) }).collect();
+            rig.window(Notice::Sessions(all.clone()));
+            rig.requests();
+            rig.view.effects();
+
+            if told_first {
+                let conn = rig.view.panes.all[&panes[gone]].conn.id();
+                rig.view.notice(conn, Notice::Exited(proto::Exit { code: None }));
+            }
+            let left: Vec<proto::SessionInfo> =
+                (all.iter().filter(|s| s.name != names[gone])).map(|s| proto::SessionInfo { parent: s.parent.filter(|_| gone != 0), ..s.clone() }).collect();
+            rig.window(Notice::Sessions(left.clone()));
+            rig.window(Notice::Sessions(left));
+
+            let stay: Vec<usize> = (0..3).filter(|i| *i != gone).collect();
+            assert_eq!(shown(&rig), [panes[stay[0]], panes[stay[1]]], "{why}");
+            assert!(!rig.view.exited(), "{why}");
+            assert_eq!(rig.requests_on(conns[gone]).last(), Some(&Request::Detach), "{why}");
+            assert!(closed(&rig, conns[gone]), "{why}: its connection is closed");
+            for i in stay {
+                assert_eq!(rig.view.panes.all[&panes[i]].name, names[i], "{why}");
+                assert!(
+                    rig.requests_on(conns[i]).iter().all(|r| matches!(r, Request::Resize(_) | Request::Focus(_))),
+                    "{why}: {} is only sized or given the keys",
+                    names[i]
+                );
+                assert!(!closed(&rig, conns[i]), "{why}: {} stays attached", names[i]);
+            }
+            assert!(
+                !rig.requests_on(0).iter().any(|r| matches!(r, Request::Session(_, Act::SetParent(_) | Act::Kill))),
+                "{why}: nothing is asked of the others"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_session_ended_here_in_a_split_window_closes_its_pane_once_cleared() {
     let mut rig = panes_rig(false);
     let other = rig.beside("t", &["$ "]);
