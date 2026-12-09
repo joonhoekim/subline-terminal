@@ -33,9 +33,11 @@ fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
     out.term.resize(alacritty_terminal::term::test::TermSize::new(50, 10));
     out.until_like("at the new size", &w.screen.clone().unwrap().text());
 
-    out.client.send(Request::Input(b"printf '\\033[?1049h\\033[Hfull screen'; sleep 1; printf '\\033[?1049l'\n".to_vec()));
-    w.until_text("full screen");
+    // The program stays until a line is typed: both have drawn its screen by then.
+    out.client.send(Request::Input(b"printf '\\033[?1049h\\033[Hfull screen'; read x; printf '\\033[?1049l'\n".to_vec()));
+    w.until("the full-screen program", |n| matches!(n, Notice::Screen(s) if s.modes.alt_screen && s.text()[0] == "full screen").then_some(()));
     out.until_like("a full-screen program", &w.screen.clone().unwrap().text());
+    out.client.send(Request::Input(b"\n".to_vec()));
     out.until_like("and back", &{
         w.until("the shell again", |n| matches!(n, Notice::Screen(s) if !s.modes.alt_screen).then_some(()));
         w.screen.clone().unwrap().text()

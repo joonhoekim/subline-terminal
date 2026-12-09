@@ -62,7 +62,7 @@ fn a_hot_restart_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
     b.until_text("-after");
     let screen = b.screen.as_ref().unwrap().text();
     assert!(screen.iter().any(|l| l.trim_end() == "marked-after"), "no rest of the escape as text: {screen:?}");
-    assert_eq!(b.sessions()[0].title, "ti\u{e9}tle");
+    assert_eq!(b.sessions()[0].title, "ti\u{e9}tle", "{screen:?}");
 }
 
 #[test]
