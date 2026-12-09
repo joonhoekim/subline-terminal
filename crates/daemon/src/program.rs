@@ -201,9 +201,13 @@ impl Program {
         }
     }
 
-    /// Bytes for the program to read, as if typed.
+    /// Bytes for the program to read, as if typed. None are not passed on: a write of nothing
+    /// tells the loop that the PTY takes no more, and what is typed after it would wait behind it.
     pub(crate) fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
-        self.send(Msg::Input(bytes.into()));
+        let bytes = bytes.into();
+        if !bytes.is_empty() {
+            self.send(Msg::Input(bytes));
+        }
     }
 
     /// It ended with `code`: what it said it was doing goes, and the mouse is left to the

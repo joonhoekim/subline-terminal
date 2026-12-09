@@ -302,6 +302,8 @@ fn a_session_done_to_by_its_number_is_that_one_whatever_names_change_in_between(
     cli.send(Request::named("teammate", Act::Rename { to: "moved".into(), numbered: false }));
     cli.sessions();
     let _other = attached(&daemon, "teammate");
+    // Text of no bytes is nothing typed: what is typed after it arrives.
+    cli.send(Request::numbered(id, Act::Send { bytes: Vec::new(), from: None }));
     cli.send(Request::numbered(id, Act::Send { bytes: b"echo sent-$((6*7))\n".to_vec(), from: None }));
     a.until_text("sent-42");
     cli.send(Request::numbered(id, Act::Rename { to: "teammate".into(), numbered: true }));
