@@ -69,7 +69,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Ending a daemon that cannot hand its sessions over and starting the new version's daemon | `subline-terminal daemon restart --end-sessions` |
 | How to use all the commands | `subline-terminal help` (`--help`) |
 | How to use one command | `subline-terminal help COMMAND` (`COMMAND --help`) |
-| The version (also the protocol and the build of the daemon it starts) | `subline-terminal --version` |
+| The version and its release date (also the protocol and the build of the daemon it starts) | `subline-terminal --version` |
 
 - When no name is given, the first free number (`1`, `2`, …) is the name. A session of `run` has the program's file name as its name. When another session uses the name given, `-1`, `-2` is added after it.
 - Closing a pane or a window (Ctrl+Shift+W, on macOS also Cmd+W. With one pane the window closes) only detaches from the session. Attach again with `subline-terminal` or `attach NAME`. On attaching again, the screen and the scrollback are as the daemon kept them.

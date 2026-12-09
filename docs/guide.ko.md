@@ -69,7 +69,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션을 넘기지 못하는 데몬을 끝내고 새 버전의 데몬 띄우기 | `subline-terminal daemon restart --end-sessions` |
 | 명령 전체의 쓰는 법 | `subline-terminal help` (`--help`) |
 | 명령 하나의 쓰는 법 | `subline-terminal help COMMAND` (`COMMAND --help`) |
-| 버전(프로토콜과 띄울 데몬의 빌드도) | `subline-terminal --version` |
+| 버전과 릴리스 날짜(프로토콜과 띄울 데몬의 빌드도) | `subline-terminal --version` |
 
 - 이름을 주지 않으면 비어 있는 첫 숫자(`1`, `2`, …)가 이름이다. `run`의 세션은 프로그램 파일 이름이 이름이다. 준 이름을 다른 세션이 쓰고 있으면 뒤에 `-1`, `-2`가 붙는다.
 - pane이나 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도. pane이 하나면 창이 닫힌다) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
