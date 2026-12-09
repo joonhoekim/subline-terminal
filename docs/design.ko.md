@@ -93,6 +93,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [프로그램이 기대하는 것과 묻는 것](design/programs.ko.md): kitty 키보드, 색, 클립보드, 알림, 질의, 진행률
 - [셸 연동](design/shell-integration.ko.md): 프롬프트 표시, 명령의 결과, 내장 프롬프트, 끝난 명령 알림, 원격 셸
 - [세션의 상태](design/status.ko.md): 알린 상태와 짐작한 상태, OSC 7501, `status`·`peers`·`wait`·`say`, Claude Code hook
+- [에이전트에게 제공하는 것](design/agents.ko.md): 에이전트에게 명령을 가르치는 skill, 설치하는 방법, 한 에이전트만을 위한 것
 
 **플랫폼**
 

@@ -174,11 +174,13 @@ export default function Home() {
                 <code>send</code>, <code>exec</code>, <code>capture</code>, <code>wait</code>. Any program says what it
                 is doing with <code>subline-terminal status</code> or an escape sequence, and the sidebar shows it. A
                 hook does that for Claude Code, and <code>subline-terminal claude</code> puts the teammates of its agent
-                teams in panes.
+                teams in panes. <code>subline-terminal skill install DIR</code> gives any agent a skill that teaches it
+                these commands.
               </p>
               <p className="more">
                 <Link href={design("status")}>Session status</Link> · <Link href={design("beside")}>Starting beside</Link>{" "}
-                · <Link href={design("tmux")}>tmux compatibility</Link>
+                · <Link href={design("tmux")}>tmux compatibility</Link> ·{" "}
+                <Link href={design("agents")}>What an agent is given</Link>
               </p>
             </div>
             <Shot

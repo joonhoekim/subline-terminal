@@ -93,6 +93,7 @@ What is not there for each topic is in that topic's document.
 - [What programs expect and ask](design/programs.md): the kitty keyboard, colours, the clipboard, notifications, queries, progress
 - [Shell integration](design/shell-integration.md): prompt marks, a command's result, the built-in prompt, telling when a command ends, remote shells
 - [Session status](design/status.md): told status and guessed status, OSC 7501, `status`, `peers`, `wait` and `say`, the Claude Code hook
+- [What an agent is given](design/agents.md): the skill that teaches an agent the commands, how it is installed, what is for one agent alone
 
 **Platforms**
 

@@ -47,6 +47,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | Windows의 setup | `tools/windows-setup-test.ps1` |
 | 릴리스 스크립트, Linux 패키지, 릴리스 workflow | [릴리스](#릴리스) |
 | README의 그림에 보이는 것 | [README의 그림](#readme의-그림) |
+| skill이 부르는 명령이나 옵션, skill | [skill](#skill) |
 | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](#웹사이트) |
 
 ## 테스트가 지키는 것
@@ -56,6 +57,15 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 - 테스트의 프로세스를 끝낼 때는 그 프로세스의 환경(`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`)으로 찾는다. 이름으로 찾아 끝내면(`pkill -f`) 부른 셸이나 쓰고 있는 데몬까지 끝낼 수 있다.
 - 환경이 없어 건너뛰는 테스트는 왜 건너뛰는지를 stderr에 찍는다(`skipped: no $OLD_BUILD` 따위). 건너뛴 테스트는 통과로 센다.
 - 테스트가 함께 쓰는 것(기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트, 다른 프로토콜의 데몬인 척하는 stub 데몬)은 `crates/testkit`에 한 번만 둔다.
+
+## skill
+
+에이전트용 skill(`skills/subline-terminal/SKILL.md`, [에이전트에게 제공하는 것](design/agents.ko.md))은 명령에 대한 글이고, `crates/terminal`의 단위 테스트가 읽는다.
+
+- `every_command_line_in_the_skill_is_one_the_usage_has`(`main.rs`)는 skill에서 명령 줄을 꺼낸다: 코드 블록에서는 `subline-terminal` 뒤에 오는 것, 본문에서는 명령으로 시작하는 코드. usage에 없는 명령, 그 명령에 없는 옵션, 그 명령이 받지 않는 둘째 단어(`status working`)가 있으면 실패한다.
+- `the_skill_keeps_the_rules_of_its_format`(`cli/skill.rs`)은 frontmatter가 형식의 규칙을 어기면 실패한다: `name`이 폴더의 이름이 아니거나, `description`이 없거나 1024자보다 길거나, 형식에 없는 필드가 있을 때.
+- CLI 테스트 `the_skill_is_printed_and_installed_into_a_folder_of_skills`는 `skill`과 `skill install`을 실행한다.
+- 테스트는 skill의 명령 줄을 실행하지 않는다. skill의 한 줄이 하는 일을 바꾼 뒤에는 그 줄을 자기 소켓(`SUBLINE_TERMINAL_SOCKET`)의 데몬에 실행해 본다.
 
 ## 창 테스트
 

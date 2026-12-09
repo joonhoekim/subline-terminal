@@ -53,13 +53,15 @@
 
 | What it does | Where |
 | --- | --- |
-| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside | `cli/` |
+| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside | `cli/` |
 | The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | The Win32 window, Direct3D 11, IMM32, the clipboard, the precision touchpad | `platform/windows/` |
 | The CLI tests, the window tests (one file for each topic) and their harness (`rig.rs`) | `tests/cli.rs`, `tests/window/` |
 
 `site/` is not a crate. It renders the repository's Markdown as a website ([`site/README.md`](site/README.md)).
+
+`skills/` is not a crate. It holds the skill that teaches an agent the commands (`skills/subline-terminal/SKILL.md`), which the binary embeds and `subline-terminal skill` prints and installs ([What an agent is given](docs/design/agents.md)).
 
 The tables are written by what each part does. Change them when the structure changes.
 
@@ -126,7 +128,7 @@ They apply to the documents, commit messages, code comments and the words of the
 ## Writing documents
 
 - A document holds the current behaviour and its reason only. Who decided it and when, how it was before, what was measured, and the record of work done go in commit messages. Do not write dates or step numbers, and do not quote what someone said.
-- A document exists side by side as `X.ko.md` in Korean and `X.md` in English. `NOTICE.md` and `site/README.md` are in English only.
+- A document exists side by side as `X.ko.md` in Korean and `X.md` in English. `NOTICE.md`, `site/README.md` and `skills/subline-terminal/SKILL.md` are in English only.
 - A change to one is made to the other in the same commit. Where the two differ, the Korean is the source.
 - The headings of the two languages' documents correspond one to one, in the same order. This is so that a reader can switch language at the place being read. The line right under a document's title has the link to the document in the other language.
 - Links in a Korean document point at `.ko.md`, links in an English document at `.md`.

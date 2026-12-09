@@ -47,6 +47,7 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 | The Windows setup | `tools/windows-setup-test.ps1` |
 | The release scripts, the Linux package, the release workflow | [Releases](#releases) |
 | What shows in the README's figures | [The README's figures](#the-readmes-figures) |
+| The commands or options the skill names, the skill | [The skill](#the-skill) |
 | The documents (adding, moving, links), `site/` | [Website](#website) |
 
 ## What the tests keep to
@@ -56,6 +57,15 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 - To end a test's process, find it by that process's environment (`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`). Finding it by name and ending it (`pkill -f`) can end the calling shell or the daemon in use as well.
 - A test skipped because its environment is missing prints to stderr why it is skipped (`skipped: no $OLD_BUILD` and the like). A skipped test counts as passed.
 - What the tests share (waiting, temporary folders, installing a new version, a daemon for each test and its client, a stub daemon that passes for a daemon of another protocol) is in `crates/testkit`, once only.
+
+## The skill
+
+The skill for agents (`skills/subline-terminal/SKILL.md`, [What an agent is given](design/agents.md)) is text about the commands, and the unit tests of `crates/terminal` read it.
+
+- `every_command_line_in_the_skill_is_one_the_usage_has` (`main.rs`) takes the command lines out of the skill: in its code blocks what follows `subline-terminal`, and in its text the code that begins with a command. It fails when one names a command the usage does not have, an option that command does not have, or a second word the command does not take (`status working`).
+- `the_skill_keeps_the_rules_of_its_format` (`cli/skill.rs`) fails when the frontmatter breaks the format's rules: the `name` is not the folder's name, the `description` is missing or longer than 1024 characters, or there is a field the format does not have.
+- The CLI test `the_skill_is_printed_and_installed_into_a_folder_of_skills` runs `skill` and `skill install`.
+- The tests do not run the skill's command lines. After changing what a line in the skill does, run that line against a daemon on a socket of its own (`SUBLINE_TERMINAL_SOCKET`).
 
 ## Window tests
 

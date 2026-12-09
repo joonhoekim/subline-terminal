@@ -53,13 +53,15 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기 | `cli/` |
+| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기 | `cli/` |
 | Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |
 | CLI 테스트, 창 테스트(주제마다 파일 하나)와 그 하네스(`rig.rs`) | `tests/cli.rs`, `tests/window/` |
 
 `site/`는 크레이트가 아니다. 레포의 Markdown을 웹사이트로 그린다([`site/README.md`](site/README.md)).
+
+`skills/`는 크레이트가 아니다. 에이전트에게 명령을 가르치는 skill(`skills/subline-terminal/SKILL.md`)이 있고, 바이너리가 그것을 품어 `subline-terminal skill`이 출력하고 설치한다([에이전트에게 제공하는 것](docs/design/agents.ko.md)).
 
 표는 맡는 일을 기준으로 적는다. 구조를 바꾸면 이 표도 고친다.
 
@@ -126,7 +128,7 @@
 ## 문서를 쓸 때
 
 - 문서에는 지금의 동작과 그 이유만 쓴다. 누가 언제 정했는지, 전에는 어땠는지, 무엇을 측정해 봤는지, 끝낸 일의 기록은 커밋 메시지에 쓴다. 날짜와 단계 번호를 적지 않고, 누군가의 말을 옮겨 적지 않는다.
-- 문서는 한국어 `X.ko.md`와 영어 `X.md`로 나란히 둔다. `NOTICE.md`와 `site/README.md`는 영어만 있다.
+- 문서는 한국어 `X.ko.md`와 영어 `X.md`로 나란히 둔다. `NOTICE.md`, `site/README.md`, `skills/subline-terminal/SKILL.md`는 영어만 있다.
 - 한쪽을 고치면 같은 커밋에서 다른 쪽도 고친다. 둘이 다르면 한국어가 원본이다.
 - 두 언어의 문서는 제목이 같은 순서로 하나씩 대응한다. 읽던 곳에서 언어를 바꿀 수 있게 하기 위해서다. 문서의 제목 바로 아래 줄에 다른 언어의 문서로 가는 링크를 둔다.
 - 한국어 문서의 링크는 `.ko.md`를, 영어 문서의 링크는 `.md`를 가리킨다.

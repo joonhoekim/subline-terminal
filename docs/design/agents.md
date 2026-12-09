@@ -1,0 +1,49 @@
+# What an agent is given
+
+[← Design](../design.md) · [한국어](agents.ko.md)
+
+An agent that runs in a session uses the commands every program uses ([Session status](status.md), [A program starting a session beside it](beside.md)). This document says how the agent learns them, and what is made for one agent alone.
+
+## The skill
+
+- `skills/subline-terminal/SKILL.md` in the repository is a skill in the Agent Skills format: a folder named as the skill, with a `SKILL.md` that begins with a frontmatter (`name`, `description`) and goes on in Markdown.
+- An agent that reads the format keeps the `description` in its context and reads the rest when the work calls for it. The description therefore says when the skill applies: the environment has `SUBLINE_TERMINAL_ID`, or the user speaks of sessions, panes or the sidebar.
+- The skill has what the agent cannot know from the usage:
+  - how it tells that it runs in a session, and what the commands do outside one;
+  - which status to tell when (`waiting` when it cannot go on without the user);
+  - that `peers` shows the other sessions working in the same tree, and that telling a status is what makes a session show there;
+  - which command fits which work: `run --beside` for what the user should see, `run -d` for the background, `exec` for a shell's line, `send` and `wait` for a program that is not at a prompt;
+  - the rules: it does not type into or end a session it did not start, and it prefers an exit code to reading a screen;
+  - the exit codes.
+- The skill adds no behaviour. Everything in it is a command, so an agent without the skill that reads `subline-terminal help` can do the same.
+- The skill names no agent. Any agent that runs commands in a shell uses it.
+- The skill is one file. The format allows scripts and reference files beside `SKILL.md`, and the skill needs none: what it would run is the program itself.
+- The skill is in English only. It is text an agent reads, as a program's text is, and not a document.
+
+## Delivering it
+
+- The file is embedded in the binary. The skill printed is that of the version installed, so the commands it names are the commands that binary has.
+- `subline-terminal skill` prints it.
+- `subline-terminal skill install DIR` writes `DIR/subline-terminal/SKILL.md` and prints that path. The folder has the skill's name, as the format asks.
+- The program knows no agent's folder: DIR is given. Which folders an agent reads changes with the agent, and a list in the program would be wrong until the next version. The folders are in the [Guide](../guide.md#the-skill-for-agents).
+- What is in `DIR/subline-terminal` decides whether it is written:
+
+  | There is | Then |
+  | --- | --- |
+  | Nothing, or an empty folder | The skill is written |
+  | A `SKILL.md` whose `name` is `subline-terminal` | It is replaced: it is an earlier copy of this skill |
+  | A `SKILL.md` with another name, a folder without a `SKILL.md` that holds something, a file | It is left as it is, and the command ends with an error |
+
+- The install scripts do not install the skill. They do not know which agents the user has.
+
+## In step with the commands
+
+The skill is text about the commands, so a test reads it ([Testing](../testing.md#the-skill)).
+
+- Every command line in it names a command the usage has, with options that command has.
+- Its frontmatter keeps the format's rules: the `name` is the folder's name, in lowercase letters, digits and hyphens, the `description` is there and within 1024 characters, and there is no field the format does not have.
+
+## What is for one agent
+
+- `subline-terminal hook claude` tells the status from Claude Code's hook events ([Session status](status.md#claude-code-hook)). A hook runs at every event; a skill is read when the agent chooses to. So the hook tells the status more reliably than the skill, and the skill covers what no hook does.
+- `subline-terminal claude` starts the teammates of Claude Code's agent teams in panes ([tmux compatibility](tmux.md)).
