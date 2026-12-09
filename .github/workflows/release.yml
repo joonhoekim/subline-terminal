@@ -1,0 +1,238 @@
+# A release: the packages of a version for macOS, Windows and Linux, checked, with their
+# checksums, as a draft release on GitHub. A pushed tag v* starts it (tools/release.sh makes the
+# tag); the draft is published by hand.
+# Started by hand (Actions, "Release", Run workflow) it is a dry run: the packages are made and
+# checked the same and kept as the run's artifacts, and no release is made.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # A tag has to be the release it names: packages are not made from a version between
+  # releases, or from one without its day.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.ref_type == 'tag'
+        run: tools/release-check.sh "$GITHUB_REF_NAME"
+      - if: github.ref_type != 'tag'
+        run: echo "::notice::A dry run of $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1) -- the packages are made and checked, and no release is made"
+
+  macos:
+    name: package (macOS)
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust of Cargo.toml's rust-version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-about@0.9.3
+      - run: tools/package-macos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: target/subline-terminal-macos-*.zip
+          if-no-files-found: error
+
+  windows:
+    name: package (Windows)
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust of Cargo.toml's rust-version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-about@0.9.3
+      # tools/package-windows.sh finds ISCC.exe where Inno Setup puts it.
+      - name: Inno Setup 6
+        run: |
+          if [ ! -x "$PROGRAMFILES (x86)/Inno Setup 6/ISCC.exe" ]; then
+            choco install innosetup --version=6.7.1 --no-progress --yes
+          fi
+      - run: tools/package-windows.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: |
+            target/subline-terminal-windows-*.zip
+            target/subline-terminal-windows-*-setup.exe
+          if-no-files-found: error
+
+  # One package for each architecture, built on a runner of that architecture for the glibc
+  # tools/package-linux.sh names, whatever glibc the runner has.
+  linux:
+    name: package (Linux ${{ matrix.arch }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust of Cargo.toml's rust-version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev python3-venv
+      - name: cargo-zigbuild and zig
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.24.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-about@0.9.3
+      - run: tools/package-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: target/subline-terminal-linux-*.tar.gz
+          if-no-files-found: error
+
+  # The Linux packages on the distributions they are for, each with the run-time libraries the
+  # install document lists and nothing else. Arch Linux has no aarch64 image.
+  linux-test:
+    name: test (${{ matrix.image }} ${{ matrix.arch }})
+    needs: linux
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ${{ matrix.image }}
+      # An init: the daemon the test starts and ends is waited for.
+      options: --init
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        image: ['ubuntu:22.04', 'debian:12', 'archlinux:latest']
+        exclude:
+          - arch: aarch64
+            image: 'archlinux:latest'
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+          - image: 'ubuntu:22.04'
+            libraries: apt-get update && apt-get install -y --no-install-recommends binutils libwayland-client0 libwayland-egl1 libxkbcommon0 libegl1 libgles2
+          - image: 'debian:12'
+            libraries: apt-get update && apt-get install -y --no-install-recommends binutils libwayland-client0 libwayland-egl1 libxkbcommon0 libegl1 libgles2
+          - image: 'archlinux:latest'
+            libraries: pacman -Syu --noconfirm binutils wayland libxkbcommon libglvnd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: packages
+      - name: The run-time libraries, and binutils to read the programs with
+        run: ${{ matrix.libraries }}
+      - shell: bash
+        run: tools/package-linux-test.sh packages/subline-terminal-linux-*.tar.gz
+
+  # The checksums of every package and the notes of the release, kept as an artifact.
+  checksums:
+    needs: [macos, windows, linux-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The notes list the commits since the release before: the history and the tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packages
+          merge-multiple: true
+      - run: |
+          cd packages
+          sha256sum subline-terminal-* > SHA256SUMS
+          cat SHA256SUMS
+      - run: |
+          tools/release-notes.sh > packages/RELEASE-NOTES.md
+          cat packages/RELEASE-NOTES.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            packages/SHA256SUMS
+            packages/RELEASE-NOTES.md
+          if-no-files-found: error
+
+  # The draft release of a tag, with every package and the checksums. An attestation of where
+  # the packages were built is made when the repository is public: a private one of a user
+  # cannot have them.
+  publish:
+    needs: checksums
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packages
+          merge-multiple: true
+      - if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: packages/subline-terminal-*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv packages/RELEASE-NOTES.md "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" packages/*
