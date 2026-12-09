@@ -53,7 +53,7 @@ An Orca agent runs outside a session: its environment has no `SUBLINE_TERMINAL_I
 
 | Work | Do not work |
 | --- | --- |
-| `run -d`, `new -d`, `ls --json`, `status --of`, `wait`, `capture`, `history`, `send`, `exec`, `kill`, `peers` (finds by the tree of the folder it is called in), `attach NAME` (where a window can be opened) | `self`, `status`, `say` (end with 1). `run --beside` makes the session but does not show it. No [message](flow.md) marks (there is no sending session) |
+| `run -d`, `new -d`, `ls --json`, `status --of`, `wait`, `capture`, `history`, `send`, `exec`, `kill`, `peers` (finds by the tree of the folder it is called in), `attach NAME` (where a window can be opened), `--parent NAME`, `--beside --of NAME` | `self`, `status`, `say` (end with 1). `run --beside` without `--of` makes the session but does not show it. No [message](flow.md) marks (there is no sending session) |
 
 For each use:
 
@@ -71,8 +71,7 @@ For each use:
 - The tie is the session's folder. A session of `run -d` and `new -d` starts in the folder the command was typed in, and an Orca agent's folder is its workspace's worktree. So `tree` in `ls --json` is Orca's `worktree.path`. Which workspace a session belongs to is known without a naming rule.
 - `peers` finds by the tree of the folder it is called in, outside a session too. An Orca agent sees with `peers` the agents in sessions that work in the same worktree (a Claude Code the user started in subline-terminal, say).
 - The other way, an agent in a session does not see agents in Orca terminals with `peers`. They are not sessions.
-- Parent: a session started outside a session has no parent (it is at the top of the sidebar). No command sets a parent from outside a session ([Roadmap](../roadmap.md)).
-- In the sidebar a workspace's sessions are grouped by their names ([Names](#names)). The sidebar does not group by `tree`: grouping git worktrees is among [what it does not do](../design.md#what-it-does-not-do).
+- In the sidebar a workspace's sessions are grouped by their names and their parent. The workspace's name goes in front of theirs ([Names](#names)), and the rest are put under the workspace's first session (`run -d --parent WS`, `run --beside --of WS`). A session started outside a session without a parent is at the top of the sidebar. The sidebar does not group by `tree`: grouping git worktrees is among [what it does not do](../design.md#what-it-does-not-do).
 
 #### Names
 
@@ -91,9 +90,19 @@ For each use:
 
 ### Opening a window
 
-- An agent does not open a window. The session is in the sidebar, and the user opens it. A window that opens covers what the user was looking at. The agent tells the session's name, and opens a window with `attach NAME` only when the user asks.
+- The sessions the user is to see (a dev server, tests, a shell to hand over) are gathered as panes in one window for each workspace. A window for each session would cover what the user was looking at, and scatter.
+
+  | Step | Command |
+  | --- | --- |
+  | The workspace's first session | `new -d WS` (a shell in that worktree). When it is there, it is used |
+  | A window when there is none | When `state` of `WS` in `ls --json` is not `attached`, `attach WS`. The command does not end until the window closes, so it is started in the background (`nohup subline-terminal attach WS >/dev/null 2>&1 &`) |
+  | A session to see | `run --beside --of WS --name WS-dev -- npm run dev`: as a pane in the window that shows `WS` |
+  | A session not to see | `run -d --parent WS --name WS-test -- cargo test`: under `WS` in the sidebar |
+
+- One window is opened for each workspace. When the user closed it, it is not opened again until the user asks to see it.
+- When `--beside --of` cannot show the session (no window, no room), the session stays in the sidebar. The agent tells its name.
 - `attach NAME` works only where a window can be opened (`WAYLAND_DISPLAY` on Wayland, the login session on macOS). An agent the Orca app started inherits that environment; an agent of an `orca serve` started over ssh does not.
-- `run --beside` and `attach --beside` show beside the session they are called in. Outside a session there is no beside, so nothing shows.
+- On macOS, when the app runs, `attach NAME` hands the window to the app and ends at once. On Linux the process is the window.
 
 ### Remote: `orca serve` on Linux
 
@@ -152,7 +161,7 @@ For each use:
 
 ## The skill
 
-- The skill (`skills/subline-terminal/SKILL.md`) has a section for an agent that calls from outside a session ("Outside a session"): the commands that work and those that do not ([the table above](#the-commands-outside-a-session)), that `peers` finds by the tree of the folder it is called in, that names start with the name of the unit of work, that it opens no window and tells the name, that it ends the sessions it started and tells which it left.
+- The skill (`skills/subline-terminal/SKILL.md`) has a section for an agent that calls from outside a session ("Outside a session"): the commands that work and those that do not ([the table above](#the-commands-outside-a-session)), that `peers` finds by the tree of the folder it is called in, that names start with the name of the unit of work, that it gathers a unit of work in one window with `--beside --of` and under one session with `--parent`, that it ends the sessions it started and tells which it left.
 - The description tells the use outside a session too: starting programs, from outside a session, in sessions the user can open.
 - The skill names no agent and no app ([What an agent is given](agents.md#the-skill)). So it says "unit of work", and Orca's name and Orca's rules (the workspace's name, `orca` commands) do not go in it. They go in the instructions the user gives Orca's agents (a global `CLAUDE.md` and the like) or in an Orca plugin.
 

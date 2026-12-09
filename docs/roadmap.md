@@ -22,8 +22,6 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 - Pictures: sixel and iTerm2's picture protocol, animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
 - Working with Orca ([Working with Orca](design/orca.md)):
   - An Orca plugin, in a repository of its own, not this one. It shows a workspace's sessions (those whose `tree` in `ls --json` is that worktree) in Orca's sidebar, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"`. When the plugin gets the event of a workspace removed, it ends the sessions there in place of the archive script.
-  - A parent from outside a session (`run -d --parent NAME`, `new -d --parent NAME`): when the sessions grouped by name are scattered in the sidebar. `Act::SetParent` is there, so the protocol does not change.
-  - Showing beside from outside a session (`run --beside --of NAME`, `attach --beside --of NAME`): an Orca agent starts a session beside the one the user looks at. `Act::ShowBeside { of }` is there.
   - Ending a tree's sessions (`kill --tree PATH` or `ls --tree PATH`): so that the archive script does not filter `ls --json` with `jq`.
 - To do when there is a use for them: the events' `seq`, the daemon's incarnation id, checking the socket's peer, "not now" for `next-waiting`.
 

@@ -8,12 +8,15 @@ The request that changes only the program in the same session (`Respawn`) is des
 
 ## Commands
 
-- `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]` opens a new session. Then it shows that session as a pane in the window that shows the session the calling program runs in (`SUBLINE_TERMINAL_ID`, "the calling session" below).
-- `attach --beside [--focus] NAME` shows an existing session in the same way. When there is no daemon, it does not start one and ends with an error.
+- `subline-terminal run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]` opens a new session. Then it shows that session as a pane in the window that shows the session the calling program runs in (`SUBLINE_TERMINAL_ID`, "the calling session" below).
+- `attach --beside [--focus] [--of NAME] NAME` shows an existing session in the same way. When there is no daemon, it does not start one and ends with an error.
+- With `--of NAME`, the session of that name is the calling session. Called inside a session too, the session of `--of` wins: there is one rule for which session it goes beside.
+- `--of` is for a program outside the sessions (an agent of another app, a script) to show a session beside one the user has in a window. Outside a session there is no `SUBLINE_TERMINAL_ID`.
+- When there is no session of `--of`, nothing is made and it ends with 1. `run --beside` looks before it makes the session.
 - The session of `run --beside` starts in the folder the command was run in, and its name is decided as `run`'s is ([Sessions and the daemon](sessions.md)).
 - Both print the session's name and end after they get the answer whether the window opened the pane (they wait up to 5 seconds).
 - When there is no answer or the daemon is hot restarted meanwhile, they write the reason to stderr, print the name and end with 0.
-- `--beside` is not used with `-d`, and `--focus` is used with `--beside` only.
+- `--beside` is not used with `-d`, and `--focus` and `--of` are used with `--beside` only.
 
 ## Which window
 
@@ -40,7 +43,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 ## The parent
 
 - The [parent](sidebar.md#the-parent) of a session started beside becomes the calling session (`SessionInfo.parent`, `parent` in `ls --json`). Another parent it had is replaced. The sidebar draws the session under the calling session.
-- It is kept when the session could not be shown too: that session is still the calling side's, and it can be opened in the sidebar. When the command was run outside a session or the calling session is not in the list, there is nothing to keep.
+- It is kept when the session could not be shown too: that session is still the calling side's, and it can be opened in the sidebar. When the command was run outside a session without `--of` or the calling session is not in the list, there is nothing to keep.
 - The parent is not changed for a request to show a session beside itself (the session to show beside is the calling session itself), when the calling session is a descendant of the session to show (it would make a cycle), or when the calling session has ended.
 - `list-panes` of [tmux compatibility](tmux.md) uses it.
 - It is cleared when the calling session ends or is removed from the list ([When a parent ends](sidebar.md#when-a-parent-ends)).
@@ -75,7 +78,8 @@ When it cannot be shown, the session stays detached, and the command writes the 
 - The connection of `run --beside` tells its environment and the settings' shell when it opens ([Sessions and the daemon](sessions.md)). The calling program starts it, so it runs in that program's environment and folder.
 - `attach --beside` does not use `Attach`.
 - Then it names the session to show beside by its name and sends `Request::Session(Target::Name(name), Act::ShowBeside { of, focus })` (`of` is the calling session's id).
-- When there is no `SUBLINE_TERMINAL_ID` (outside a session), the CLI does not send `Act::ShowBeside`, and the session counts as not shown for that reason. Whether the session is there is then seen from the list (`Request::List`).
+- With `--of NAME`, the CLI finds the session of that name in the list (`Request::List`) and sends its id as `of`. The daemon does not look at where `of` came from.
+- When there is neither `--of` nor `SUBLINE_TERMINAL_ID` (outside a session), the CLI does not send `Act::ShowBeside`, and the session counts as not shown for that reason. Whether the session is there is then seen from the list (`Request::List`).
 
 ### The daemon choosing the client that gets it
 

@@ -53,7 +53,7 @@ Orca 에이전트는 세션 밖에서 돈다: 환경에 `SUBLINE_TERMINAL_ID`가
 
 | 되는 것 | 되지 않는 것 |
 | --- | --- |
-| `run -d`, `new -d`, `ls --json`, `status --of`, `wait`, `capture`, `history`, `send`, `exec`, `kill`, `peers`(명령을 부른 폴더의 트리로 찾는다), `attach NAME`(창을 띄울 수 있는 환경에서) | `self`, `status`, `say`(1로 끝난다). `run --beside`는 세션을 만들지만 보이지 않는다. [메시지](flow.ko.md)의 표시가 없다(보낸 세션이 없다) |
+| `run -d`, `new -d`, `ls --json`, `status --of`, `wait`, `capture`, `history`, `send`, `exec`, `kill`, `peers`(명령을 부른 폴더의 트리로 찾는다), `attach NAME`(창을 띄울 수 있는 환경에서), `--parent NAME`, `--beside --of NAME` | `self`, `status`, `say`(1로 끝난다). `--of` 없는 `run --beside`는 세션을 만들지만 보이지 않는다. [메시지](flow.ko.md)의 표시가 없다(보낸 세션이 없다) |
 
 쓰임마다:
 
@@ -71,8 +71,7 @@ Orca 에이전트는 세션 밖에서 돈다: 환경에 `SUBLINE_TERMINAL_ID`가
 - 묶음은 세션의 폴더다. `run -d`와 `new -d`의 세션은 명령을 친 폴더에서 뜨고, Orca 에이전트의 폴더는 워크스페이스의 worktree다. 그래서 `ls --json`의 `tree`가 Orca의 `worktree.path`와 같다. 이름 규칙이 없어도 어느 워크스페이스의 세션인지 안다.
 - `peers`는 세션 밖에서도 부른 폴더의 트리로 찾는다. Orca 에이전트는 `peers`로 같은 worktree에서 일하는 세션의 에이전트(사용자가 subline-terminal에서 띄운 Claude Code 따위)를 본다.
 - 반대로 세션의 에이전트는 `peers`로 Orca 터미널의 에이전트를 보지 못한다. 그것은 세션이 아니다.
-- 부모: 세션 밖에서 띄운 세션은 부모가 없다(사이드바의 맨 위). 세션 밖에서 부모를 둘 명령은 없다([로드맵](../roadmap.ko.md)).
-- 사이드바에서 워크스페이스의 세션은 이름으로 묶인다([이름](#이름)). 사이드바가 `tree`로 묶지 않는다: git worktree 묶기는 [하지 않는 것](../design.ko.md#하지-않는-것)이다.
+- 사이드바에서 워크스페이스의 세션은 이름과 부모로 묶인다. 이름 앞에 워크스페이스의 이름을 붙이고([이름](#이름)), 워크스페이스의 첫 세션 아래에 나머지를 둔다(`run -d --parent WS`, `run --beside --of WS`). 부모 없이 세션 밖에서 띄운 세션은 사이드바의 맨 위에 온다. 사이드바가 `tree`로 묶지 않는다: git worktree 묶기는 [하지 않는 것](../design.ko.md#하지-않는-것)이다.
 
 #### 이름
 
@@ -91,9 +90,19 @@ Orca 에이전트는 세션 밖에서 돈다: 환경에 `SUBLINE_TERMINAL_ID`가
 
 ### 창 띄우기
 
-- 에이전트는 창을 띄우지 않는다. 세션은 사이드바에 있고, 사용자가 연다. 창을 띄우면 사용자가 보던 것을 가린다. 에이전트는 세션의 이름을 알리고, 사용자가 보라고 할 때만 `attach NAME`으로 창을 띄운다.
+- 사용자가 볼 세션(dev 서버, 테스트, 넘겨줄 셸)은 워크스페이스마다 창 하나에 pane으로 모은다. 창이 세션마다 하나씩 뜨면 사용자가 보던 것을 덮고 흩어진다.
+
+  | 단계 | 명령 |
+  | --- | --- |
+  | 워크스페이스의 첫 세션 | `new -d WS`(그 worktree의 셸). 이미 있으면 그것을 쓴다 |
+  | 창이 없으면 띄운다 | `ls --json`에서 `WS`의 `state`가 `attached`가 아니면 `attach WS`. 창이 닫힐 때까지 끝나지 않는 명령이므로 백그라운드로 띄운다(`nohup subline-terminal attach WS >/dev/null 2>&1 &`) |
+  | 보일 세션 | `run --beside --of WS --name WS-dev -- npm run dev`: `WS`를 보이는 창에 pane으로 |
+  | 보이지 않아도 되는 세션 | `run -d --parent WS --name WS-test -- cargo test`: 사이드바에서 `WS` 아래 |
+
+- 창은 워크스페이스마다 하나만 띄운다. 사용자가 그 창을 닫았으면 다시 띄우지 않고, 사용자가 보라고 할 때 띄운다.
+- `--beside --of`가 보이지 못하면(창이 없다, 자리가 모자라다) 세션은 사이드바에 남는다. 에이전트는 그 이름을 알린다.
 - `attach NAME`은 창을 띄울 수 있는 환경(Wayland의 `WAYLAND_DISPLAY`, macOS의 로그인 세션)에서만 된다. Orca 앱이 띄운 에이전트는 그 환경을 물려받고, ssh로 띄운 `orca serve`의 에이전트는 물려받지 않는다.
-- `run --beside`와 `attach --beside`는 부른 세션 옆에 띄운다. 세션 밖에서는 옆이 없으므로 보이지 않는다.
+- macOS에서는 앱이 이미 떠 있으면 `attach NAME`이 앱에 창을 넘기고 바로 끝난다. Linux에서는 그 프로세스가 창이다.
 
 ### 원격: Linux의 `orca serve`
 
@@ -152,7 +161,7 @@ Orca 에이전트는 세션 밖에서 돈다: 환경에 `SUBLINE_TERMINAL_ID`가
 
 ## skill
 
-- skill(`skills/subline-terminal/SKILL.md`)에는 세션 밖에서 부르는 에이전트를 위한 절("Outside a session")이 있다: 되는 명령과 되지 않는 명령([위의 표](#세션-밖에서-되는-명령)), `peers`가 부른 폴더의 트리로 찾는다는 것, 이름 앞에 작업 단위의 이름을 붙이는 것, 창을 띄우지 않고 이름을 알리는 것, 띄운 세션을 끝내고 남긴 세션을 알리는 것.
+- skill(`skills/subline-terminal/SKILL.md`)에는 세션 밖에서 부르는 에이전트를 위한 절("Outside a session")이 있다: 되는 명령과 되지 않는 명령([위의 표](#세션-밖에서-되는-명령)), `peers`가 부른 폴더의 트리로 찾는다는 것, 이름 앞에 작업 단위의 이름을 붙이는 것, 작업 단위마다 창 하나에 `--beside --of`로 모으고 `--parent`로 묶는 것, 띄운 세션을 끝내고 남긴 세션을 알리는 것.
 - description도 세션 밖의 쓰임을 말한다: 세션 밖에서 사용자가 열어 볼 수 있는 세션에 프로그램을 띄울 때.
 - skill은 어느 에이전트와 앱의 이름도 적지 않는다([에이전트에게 제공하는 것](agents.ko.md#skill)). 그래서 "작업 단위"라고 쓰고, Orca의 이름과 Orca 쪽 규칙(워크스페이스의 이름, `orca` 명령)은 넣지 않는다. 그것은 사용자가 Orca의 에이전트에 주는 지시(전역 `CLAUDE.md` 따위)나 Orca 플러그인에 둔다.
 

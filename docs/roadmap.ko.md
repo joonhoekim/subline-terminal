@@ -22,8 +22,6 @@
 - 그림: sixel과 iTerm2의 그림 프로토콜, 움직이는 그림, 그림 자르기와 `z`([그림](design/pictures.ko.md)).
 - Orca 연동([Orca와 함께 쓰기](design/orca.ko.md)):
   - Orca 플러그인. 이 레포가 아니라 따로 된 레포에 둔다. Orca 사이드바에 워크스페이스의 세션(`ls --json`의 `tree`가 그 worktree인 것)을 보이고, 누르면 `orca terminal create --command "subline-terminal attach --here NAME"`으로 연다. 플러그인이 워크스페이스를 지우는 이벤트를 받으면 archive script 대신 거기서 세션을 끝낸다.
-  - 세션 밖에서 부모 두기(`run -d --parent NAME`, `new -d --parent NAME`): 이름으로 묶은 세션이 사이드바에서 흩어져 불편하면. `Act::SetParent`가 있어 프로토콜을 바꾸지 않는다.
-  - 세션 밖에서 옆에 띄우기(`run --beside --of NAME`, `attach --beside --of NAME`): Orca 에이전트가 사용자가 보는 세션 옆에 띄운다. `Act::ShowBeside { of }`가 있다.
   - 트리의 세션 정리(`kill --tree PATH` 또는 `ls --tree PATH`): archive script가 `ls --json`을 `jq`로 거르지 않게 한다.
 - 쓸 곳이 생기면 할 것: 이벤트의 `seq`, 데몬의 incarnation id, 소켓의 상대 확인, `next-waiting`의 "지금은 말고".
 

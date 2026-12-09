@@ -57,6 +57,9 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - `new -d [NAME]` and `run -d [--name NAME] [--] PROGRAM [ARGS...]` open no window: they only make the session, print its name and end. It is tmux's `new -d`. `-d` is also written `--detached`.
 - The session starts in the folder the command was run in.
 - The session's size is 80 × 24, and when a window attaches it becomes that window's size.
+- `--parent NAME` (`new -d --parent NAME [NAME]`, `run -d --parent NAME …`) puts the new session under the session NAME ([The parent](sidebar.md#the-parent)). A program outside the sessions uses it to gather the sessions it starts under one in the sidebar.
+- When the session of `--parent` is not there or has ended, no session is made and it ends with 1.
+- `--parent` is used with `-d` only. A session shown beside has the session it is beside as its parent ([A program starting a session beside it](beside.md#the-parent)).
 
 ## A session that two windows show
 
