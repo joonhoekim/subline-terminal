@@ -147,7 +147,7 @@ pub enum Act {
     Rename { to: String, numbered: bool },
     /// It runs `command` (a program and its arguments; none: the shell) in place of its
     /// program, which ends untold, in `cwd` when given, else in the session's folder. The
-    /// session keeps its number, name, size and what it is beside, and its screen and history
+    /// session keeps its number, name, size, parent and folding, and its screen and history
     /// start empty.
     Respawn { command: Vec<String>, cwd: Option<PathBuf> },
     /// Text on the clipboard of the window the session takes its size from, as its program's
@@ -177,14 +177,20 @@ pub enum Act {
     Move { before: Option<SessionId> },
     /// Shown in a pane beside session `of` in a window that shows `of`, taking the keys when
     /// `focus`: the daemon tells one window's pane ([`Notice::ShowBeside`]) and hands its
-    /// answer on ([`Notice::Shown`]). The session is beside `of` from now on
-    /// ([`SessionInfo::beside`]), shown or not. The client that asks need not show a session.
+    /// answer on ([`Notice::Shown`]). The session's parent is `of` from now on
+    /// ([`SessionInfo::parent`]), shown or not, unless that would make a cycle or `of` has
+    /// ended. The client that asks need not show a session.
     ShowBeside { of: SessionId, focus: bool },
     /// A program that runs in session `by` was handed something of this session by the command
     /// it called: its screen, its commands, a command's output, or that it came to what the
     /// command waited for. The windows that show `by` are told ([`Notice::Message`]). The daemon
     /// does not tell these from what it is asked alone: a command asks more than it hands on.
     Read { by: SessionId },
+    /// Listed under session `parent` from now on, or at the top. Refused when `parent` is not
+    /// in the list, has ended, or is this session or a descendant of it.
+    SetParent(Option<SessionId>),
+    /// Its descendants hidden in the lists (true) or drawn under it again.
+    Fold(bool),
 }
 
 #[cfg(test)]
@@ -203,5 +209,18 @@ mod tests {
         let bytes = [27, 1, 7, 12, 3];
         assert_eq!(postcard::to_stdvec(&read).unwrap(), bytes);
         assert_eq!(postcard::from_bytes::<Request>(&bytes).unwrap(), read);
+    }
+
+    #[test]
+    fn a_parent_set_and_a_fold_are_the_last_acts() {
+        let parent = Request::numbered(SessionId(7), Act::SetParent(Some(SessionId(3))));
+        let bytes = [27, 1, 7, 13, 1, 3];
+        assert_eq!(postcard::to_stdvec(&parent).unwrap(), bytes);
+        assert_eq!(postcard::from_bytes::<Request>(&bytes).unwrap(), parent);
+        assert_eq!(postcard::to_stdvec(&Request::numbered(SessionId(7), Act::SetParent(None))).unwrap(), [27, 1, 7, 13, 0]);
+        let fold = Request::numbered(SessionId(7), Act::Fold(true));
+        let bytes = [27, 1, 7, 14, 1];
+        assert_eq!(postcard::to_stdvec(&fold).unwrap(), bytes);
+        assert_eq!(postcard::from_bytes::<Request>(&bytes).unwrap(), fold);
     }
 }

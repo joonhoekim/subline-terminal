@@ -106,6 +106,16 @@ impl Daemon {
             }
             Act::Move { before } => self.move_in_list(client, id, before),
             Act::ShowBeside { of, focus } => self.show_beside(client, of, id, focus),
+            Act::SetParent(parent) => match self.set_parent(id, parent) {
+                Ok(true) => self.list_changed(),
+                Ok(false) => {}
+                Err(why) => self.reply(client, Notice::Error(format!("session {target} cannot be listed there: {why}"))),
+            },
+            Act::Fold(folded) => {
+                if self.fold(id, folded) {
+                    self.list_changed();
+                }
+            }
         }
     }
 

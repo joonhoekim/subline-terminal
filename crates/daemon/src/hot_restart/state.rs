@@ -57,8 +57,9 @@ pub(crate) struct SavedSession {
     pub id: u64,
     pub name: String,
     pub size: Size,
-    /// The session it was shown beside.
-    pub beside: Option<u64>,
+    /// The session it is listed under. Written where the first published build wrote the
+    /// session it was shown beside, which is what it was then.
+    pub parent: Option<u64>,
     /// The folder a shell in it last said it is in.
     pub cwd: Option<std::path::PathBuf>,
     pub active_ms: u64,
@@ -67,6 +68,8 @@ pub(crate) struct SavedSession {
     pub notified_ms: u64,
     pub bell: bool,
     pub program: SavedProgram,
+    /// Its descendants hidden in the lists: the field after the program's life.
+    pub folded: bool,
 }
 
 /// A session's program as it goes over.
@@ -186,7 +189,7 @@ impl SavedSession {
         record.field(&self.id)?;
         record.field(&self.name)?;
         record.field(&self.size)?;
-        record.field(&self.beside)?;
+        record.field(&self.parent)?;
         record.field(&self.cwd.as_ref().map(|p| p.as_os_str().as_bytes()))?;
         record.field(&self.active_ms)?;
         record.field(&self.used_ms)?;
@@ -199,6 +202,7 @@ impl SavedSession {
         record.field(&program.said)?;
         record.field(&program.pictures)?;
         record.field(&program.life)?;
+        record.field(&self.folded)?;
         Ok(record.0)
     }
 
@@ -210,7 +214,7 @@ impl SavedSession {
             id,
             name: fields.required(&field("name"))?,
             size: fields.required(&field("size"))?,
-            beside: fields.required(&field("beside"))?,
+            parent: fields.required(&field("parent"))?,
             cwd: fields.required::<Option<Vec<u8>>>(&field("cwd"))?.map(|p| OsString::from_vec(p).into()),
             active_ms: fields.required(&field("active_ms"))?,
             used_ms: fields.required(&field("used_ms"))?,
@@ -225,6 +229,7 @@ impl SavedSession {
                 pictures: fields.required(&field("pictures"))?,
                 life: fields.required(&field("life"))?,
             },
+            folded: fields.since(&field("folded"))?,
         })
     }
 }
@@ -256,7 +261,6 @@ impl Fields<'_> {
     /// did not have it yet. This is how a field added after the first published build is
     /// read; fields added together are read as one, a tuple, so that the first without the
     /// second is an error.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn since<T: DeserializeOwned + Default>(&mut self, name: &str) -> io::Result<T> {
         if self.0.is_empty() { Ok(T::default()) } else { self.required(name) }
     }
@@ -287,7 +291,7 @@ mod tests {
             id: 3,
             name: "kept".into(),
             size: SIZE,
-            beside: None,
+            parent: None,
             cwd: Some("/w".into()),
             active_ms: 7,
             used_ms: 9,
@@ -302,12 +306,13 @@ mod tests {
                 pictures: SavedPictures::of(&pictures()),
                 life: SavedLife::Running { pid: 41, fd: 9, unsent: b"typed".to_vec() },
             },
+            folded: false,
         };
         let over = SavedSession {
             id: 4,
             name: "over".into(),
             size: SIZE,
-            beside: Some(3),
+            parent: Some(3),
             cwd: None,
             active_ms: 7,
             used_ms: 7,
@@ -322,6 +327,7 @@ mod tests {
                 pictures: SavedPictures::of(&Pictures::default()),
                 life: SavedLife::Ended(Some(2)),
             },
+            folded: false,
         };
         let layouts = vec![vec![SavedLayout { mode: Mode::Bsp, root: SavedNode::Pane("kept".into()), focus: 0, zoom: true }]];
         Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over] }
@@ -350,10 +356,20 @@ mod tests {
             1, 1, 4,
     ];
 
+    /// The sessions' records in `WRITTEN`.
+    fn written_sessions() -> Vec<Vec<u8>> {
+        let mut fields = Fields(&WRITTEN);
+        let _: (u64, u64, Vec<Vec<SavedLayout>>) = (fields.required("").unwrap(), fields.required("").unwrap(), fields.required("").unwrap());
+        fields.required("").unwrap()
+    }
+
     #[test]
-    fn the_state_is_written_as_the_first_published_build_wrote_it_and_reads_back() {
-        assert_eq!(saved().to_bytes().unwrap(), WRITTEN);
-        assert_eq!(Saved::read(&WRITTEN).unwrap(), saved());
+    fn the_state_is_written_as_the_first_published_build_wrote_it_then_the_folding_and_reads_back() {
+        for (session, written) in saved().sessions.iter().zip(written_sessions()) {
+            assert_eq!(session.to_bytes().unwrap(), [written, vec![0]].concat());
+        }
+        assert_eq!(Saved::read(&saved().to_bytes().unwrap()).unwrap(), saved());
+        assert_eq!(Saved::read(&WRITTEN).unwrap(), saved(), "not folded, as no session was");
         assert_eq!(saved().ptys(), [9]);
         let restored = Saved::read(&WRITTEN).unwrap().sessions.remove(0).program.pictures.restored();
         let p = restored.get(7).unwrap();
@@ -371,6 +387,15 @@ mod tests {
         record.field(&sessions).unwrap();
         record.field(&"the state's").unwrap();
         record.0
+    }
+
+    #[test]
+    fn a_session_folded_goes_over_folded() {
+        let mut folded = saved();
+        folded.sessions[0].folded = true;
+        let bytes = folded.sessions[0].to_bytes().unwrap();
+        assert_eq!(bytes.last(), Some(&1));
+        assert_eq!(Saved::read(&folded.to_bytes().unwrap()).unwrap(), folded);
     }
 
     #[test]
@@ -409,10 +434,13 @@ mod tests {
     fn a_session_cut_short_is_an_error_that_names_it() {
         let saved = saved();
         let session = saved.sessions[0].to_bytes().unwrap();
-        for cut in 0..session.len() {
+        // Where the folding begins: cut there, it is an earlier build's session.
+        let folding = session.len() - 1;
+        for cut in 0..folding {
             assert!(SavedSession::read(&session[..cut]).is_err(), "cut at {cut}");
         }
-        let err = SavedSession::read(&session[..session.len() - 1]).unwrap_err().to_string();
+        assert_eq!(SavedSession::read(&session[..folding]).unwrap(), saved.sessions[0]);
+        let err = SavedSession::read(&session[..folding - 1]).unwrap_err().to_string();
         assert!(err.starts_with("session 3's life: "), "{err}");
     }
 }

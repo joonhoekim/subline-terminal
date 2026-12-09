@@ -20,8 +20,9 @@ fn session(name: &str, attached: u32, ended: Option<Exit>) -> SessionInfo {
         status: None,
         notified_ms: 0,
         progress: None,
-        beside: None,
+        parent: None,
         tail: Vec::new(),
+        folded: false,
     }
 }
 

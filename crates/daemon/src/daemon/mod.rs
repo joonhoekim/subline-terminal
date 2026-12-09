@@ -7,6 +7,7 @@ mod events;
 mod hot_restart;
 mod requests;
 mod sessions;
+mod tree;
 
 #[cfg(unix)]
 use std::os::fd::RawFd;

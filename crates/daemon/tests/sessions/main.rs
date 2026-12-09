@@ -22,3 +22,4 @@ mod pictures;
 mod respawn;
 mod screen;
 mod shell;
+mod tree;

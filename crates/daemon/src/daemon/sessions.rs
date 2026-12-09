@@ -105,9 +105,7 @@ impl Daemon {
         };
         let s = self.sessions.remove(i);
         self.layouts.removed(&s.name);
-        for other in self.sessions.iter_mut().filter(|o| o.beside == Some(id)) {
-            other.beside = None;
-        }
+        self.tidy_tree();
         let running = s.program.running();
         self.end(s.program);
         if running {

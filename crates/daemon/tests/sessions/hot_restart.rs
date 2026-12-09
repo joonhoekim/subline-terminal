@@ -308,7 +308,7 @@ fn an_older_daemon_hot_restarts_into_this_one_with_no_layouts_kept_and_nothing_b
     hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
     let list = b.sessions();
-    assert_eq!(list.iter().map(|s| (s.name.as_str(), s.beside)).collect::<Vec<_>>(), [("kept", None)]);
+    assert_eq!(list.iter().map(|s| (s.name.as_str(), s.parent)).collect::<Vec<_>>(), [("kept", None)]);
     assert!(b.take_layouts().is_empty());
     b.send(Request::Attach { name: "kept".into(), size: SIZE });
     b.until_text("from-the-old-42");
@@ -351,16 +351,19 @@ fn a_hot_restart_keeps_the_pictures() {
 }
 
 #[test]
-fn what_a_session_is_beside_and_the_tickets_go_over_a_hot_restart() {
+fn a_sessions_parent_its_folding_and_the_tickets_go_over_a_hot_restart() {
     let daemon = start("beside-hot-restart");
     let mut a = attached(&daemon, "lead");
     let lead = info_of(&a.sessions(), "lead").id;
     let cli = run_beside(&daemon, lead, "worker");
     let (_, _, before) = told_to_show(&mut a);
     drop(cli);
+    a.send(Request::named("lead", Act::Fold(true)));
+    assert!(info_of(&a.sessions(), "lead").folded);
     hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
-    assert_eq!(info_of(&b.sessions(), "worker").beside, Some(lead));
+    let list = b.sessions();
+    assert_eq!((info_of(&list, "worker").parent, info_of(&list, "lead").folded), (Some(lead), true));
     b.send(Request::Attach { name: "lead".into(), size: SIZE });
     b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     let mut cli = daemon.client();
@@ -372,7 +375,8 @@ fn what_a_session_is_beside_and_the_tickets_go_over_a_hot_restart() {
     b.send(Request::Shown { ticket: after, result: Ok(()) });
     assert_eq!(shown(&mut cli).1, Ok(()));
     b.send(Request::named("lead", Act::Kill));
-    assert_eq!(info_of(&b.sessions(), "worker").beside, None, "the session it was beside gone");
+    let list = b.sessions();
+    assert_eq!(info_of(&list, "worker").parent, None, "the session it was under gone");
 }
 
 /// A daemon handed a state it cannot read (one of a build from before the state's first

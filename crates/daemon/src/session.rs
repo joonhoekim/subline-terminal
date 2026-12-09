@@ -16,8 +16,10 @@ pub(crate) struct Session {
     pub(crate) id: SessionId,
     pub(crate) name: String,
     pub(crate) size: Size,
-    /// The session whose program asked for this one to be shown beside it.
-    pub(crate) beside: Option<SessionId>,
+    /// The session it is listed under ([`proto::SessionInfo::parent`]).
+    pub(crate) parent: Option<SessionId>,
+    /// Its descendants hidden in the lists.
+    pub(crate) folded: bool,
     /// The client whose size it has and whose bells, notifications and clipboard it is: the
     /// one that used it last.
     pub(crate) owner: Option<ClientId>,
@@ -50,7 +52,8 @@ impl Session {
             id,
             name,
             size,
-            beside: None,
+            parent: None,
+            folded: false,
             owner: None,
             focused: false,
             colors: proto::Colors::default(),
@@ -82,8 +85,9 @@ impl Session {
             status: program.status.as_ref().map(|(s, _)| s.clone()),
             notified_ms: self.notified_ms,
             progress: program.progress.filter(|_| program.running()),
-            beside: self.beside,
+            parent: self.parent,
             tail: program.said.as_ref().map_or_else(|| self.tail.clone(), |(lines, _)| lines.clone()),
+            folded: self.folded,
         }
     }
 

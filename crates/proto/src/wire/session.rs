@@ -66,13 +66,17 @@ pub struct SessionInfo {
     pub notified_ms: u64,
     /// How far its program says it has come (OSC 9;4), while it says.
     pub progress: Option<Progress>,
-    /// The session whose program asked for it to be shown beside it ([`Act::ShowBeside`]),
-    /// while that one is in the list.
-    pub beside: Option<SessionId>,
+    /// The session it is listed under: the one whose program asked for it to be shown beside
+    /// it ([`Act::ShowBeside`]), or as [`Act::SetParent`] set it. Always a running session in
+    /// the list, never itself or a descendant of its own.
+    pub parent: Option<SessionId>,
     /// The last lines of what it shows, up to [`TAIL_LINES`] with anything on them: as its
     /// program said them ([`Act::Say`]), else the end of the newest command's output, else
     /// of its screen.
     pub tail: Vec<String>,
+    /// Its descendants are not drawn under it in the lists ([`Act::Fold`]); only while it has
+    /// children.
+    pub folded: bool,
 }
 
 /// How many lines [`SessionInfo::tail`] has at most.
@@ -127,5 +131,36 @@ impl Activity {
 
     pub fn from_word(word: &str) -> Option<Self> {
         [Self::Busy, Self::Idle, Self::Waiting, Self::Done, Self::Error].into_iter().find(|s| s.word() == word)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_parent_comes_before_the_tail_and_the_folding_last() {
+        let info = SessionInfo {
+            name: "w".into(),
+            title: String::new(),
+            attached: 0,
+            ended: None,
+            active_ms: 0,
+            used_ms: 0,
+            unseen: false,
+            bell: false,
+            cwd: None,
+            program: None,
+            id: SessionId(4),
+            status: None,
+            notified_ms: 0,
+            progress: None,
+            parent: Some(SessionId(3)),
+            tail: vec!["x".into()],
+            folded: true,
+        };
+        let bytes = postcard::to_stdvec(&info).unwrap();
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1]), "{bytes:?}");
+        assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

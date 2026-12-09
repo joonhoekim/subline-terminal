@@ -33,8 +33,8 @@ fn one_windows_pane_is_told_to_show_a_session_beside_and_its_answer_goes_to_who_
 
     let list = cli.sessions();
     let worker = info_of(&list, "worker");
-    assert_eq!((worker.id, worker.beside, worker.attached), (id, Some(lead), 1), "the connection that asked left it");
-    assert_eq!(info_of(&list, "lead").beside, None);
+    assert_eq!((worker.id, worker.parent, worker.attached), (id, Some(lead), 1), "the connection that asked left it");
+    assert_eq!(info_of(&list, "lead").parent, None);
     for c in [&mut other, &mut here] {
         c.sessions();
         assert!(!c.notices.iter().any(|n| matches!(n, Notice::ShowBeside { .. })), "one window told");
@@ -61,7 +61,7 @@ fn with_no_window_showing_the_session_asking_the_answer_is_no_at_once() {
     let mut cli = run_beside(&daemon, id, "worker");
     let (_, result) = shown(&mut cli);
     assert_eq!(result, Err("no window shows lead".into()));
-    assert_eq!(info_of(&cli.sessions(), "worker").beside, Some(id), "beside it all the same");
+    assert_eq!(info_of(&cli.sessions(), "worker").parent, Some(id), "beside it all the same");
     cli.send(Request::named("worker", Act::ShowBeside { of: SessionId(999), focus: true }));
     assert!(shown(&mut cli).1.is_err(), "asked from no session");
     cli.send(Request::named("nope", Act::ShowBeside { of: id, focus: true }));

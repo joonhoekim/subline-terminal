@@ -91,8 +91,9 @@ mod tests {
             status: status.map(|state| Status { state, note: String::new(), since_ms: 0 }),
             notified_ms: 0,
             progress: None,
-            beside: None,
+            parent: None,
             tail: Vec::new(),
+            folded: false,
         }
     }
 

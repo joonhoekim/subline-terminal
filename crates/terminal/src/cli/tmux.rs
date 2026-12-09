@@ -346,15 +346,15 @@ struct Panes<'a> {
 
 impl<'a> Panes<'a> {
     /// The window session `s` is a pane of: the leader's own is the leader's, even when the
-    /// leader was itself shown beside another; any other's is the one it is beside.
+    /// leader is itself listed under another; any other's is the one it is listed under.
     fn window_of(&self, s: &SessionInfo) -> SessionId {
-        if Some(s.id) == self.leader { s.id } else { s.beside.unwrap_or(s.id) }
+        if Some(s.id) == self.leader { s.id } else { s.parent.unwrap_or(s.id) }
     }
 
-    /// The panes of window `window` in order: its first pane, then the sessions shown beside it
+    /// The panes of window `window` in order: its first pane, then the sessions listed under it
     /// as they were made. Empty when there is no such session.
     fn of(&self, window: SessionId) -> Vec<Pane<'a>> {
-        let mut sessions: Vec<&SessionInfo> = self.list.iter().filter(|s| s.beside == Some(window)).collect();
+        let mut sessions: Vec<&SessionInfo> = self.list.iter().filter(|s| s.parent == Some(window)).collect();
         sessions.sort_by_key(|s| s.id);
         let Some(first) = self.list.iter().find(|s| s.id == window) else { return Vec::new() };
         std::iter::once(first).chain(sessions).enumerate().map(|(index, session)| Pane { session, window, index }).collect()
@@ -748,8 +748,8 @@ mod tests {
         assert!(target("%x").is_err() && target("3:0.x").is_err());
     }
 
-    fn session(id: u64, name: &str, beside: Option<u64>) -> SessionInfo {
-        let (id, beside) = (SessionId(id), beside.map(SessionId));
+    fn session(id: u64, name: &str, parent: Option<u64>) -> SessionInfo {
+        let (id, parent) = (SessionId(id), parent.map(SessionId));
         SessionInfo {
             name: name.into(),
             title: String::new(),
@@ -765,8 +765,9 @@ mod tests {
             status: None,
             notified_ms: 0,
             progress: None,
-            beside,
+            parent,
             tail: Vec::new(),
+            folded: false,
         }
     }
 

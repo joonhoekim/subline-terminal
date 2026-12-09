@@ -90,7 +90,8 @@ impl Daemon {
                 id: s.id.0,
                 name: s.name.clone(),
                 size: s.size,
-                beside: s.beside.map(|of| of.0),
+                parent: s.parent.map(|of| of.0),
+                folded: s.folded,
                 cwd: s.cwd.clone(),
                 active_ms: s.active_ms,
                 used_ms: s.used_ms,
@@ -151,9 +152,10 @@ impl Daemon {
             }
             let mut session = Session::new(id, v.name, v.size, program);
             (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (v.active_ms, v.used_ms, v.seen_ms, v.notified_ms);
-            (session.bell, session.beside, session.cwd) = (v.bell, v.beside.map(SessionId), v.cwd);
+            (session.bell, session.parent, session.folded, session.cwd) = (v.bell, v.parent.map(SessionId), v.folded, v.cwd);
             session.look_at_tail();
             self.sessions.push(session);
         }
+        self.tidy_tree();
     }
 }

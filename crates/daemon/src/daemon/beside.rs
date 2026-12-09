@@ -49,17 +49,15 @@ struct Asked {
 }
 
 impl Daemon {
-    /// Session `id` to be shown beside session `of`, as `by` asks: it is beside `of` from now
-    /// on, and the window chosen is told; with none, `by` is told why at once.
+    /// Session `id` to be shown beside session `of`, as `by` asks: it is listed under `of`
+    /// from now on when it can be, and the window chosen is told; with none, `by` is told why
+    /// at once.
     pub(super) fn show_beside(&mut self, by: ClientId, of: SessionId, id: SessionId, focus: bool) {
         let Some(name) = self.session(id).map(|s| s.name.clone()) else { return };
         let Some(caller) = self.session(of).map(|s| s.name.clone()) else {
             return self.reply(by, Notice::Shown { id, result: Err(format!("no session {of} to show {name} beside")) });
         };
-        if id != of
-            && let Some(s) = self.session_mut(id).filter(|s| s.beside != Some(of))
-        {
-            s.beside = Some(of);
+        if self.parent_if_it_can(id, of) {
             self.list_changed();
         }
         let Some(window) = self.beside_window(of) else {

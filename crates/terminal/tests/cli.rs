@@ -662,7 +662,7 @@ fn claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux() {
     let made = output(daemon.cli(&["run", "--beside", "--name", "lead", "--", "/bin/sh"]).env("SUBLINE_TERMINAL_ID", first.to_string()));
     assert!(made.status.success());
     let lead = listed(&daemon, "lead")["id"].as_u64().unwrap();
-    assert_eq!(listed(&daemon, "lead")["beside"].as_u64(), Some(first));
+    assert_eq!(listed(&daemon, "lead")["parent"].as_u64(), Some(first));
     // A claude that says what it was given.
     let bin = daemon.dir.join("bin");
     std::fs::create_dir(&bin).unwrap();
@@ -701,7 +701,7 @@ fn claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux() {
     let pane = String::from_utf8_lossy(&split.stdout).trim().to_owned();
     let id: u64 = pane.strip_prefix('%').and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("{pane}"));
     let made = listed(&daemon, "cat");
-    assert_eq!((made["id"].as_u64(), made["beside"].as_u64()), (Some(id), Some(lead)));
+    assert_eq!((made["id"].as_u64(), made["parent"].as_u64()), (Some(id), Some(lead)));
     tmux.run(&["set-option", "-p", "-t", &pane, "remain-on-exit", "failed"]).unwrap();
     assert_eq!(tmux.run(&["show-options", "-Av", "-t", &pane, "default-shell"]).unwrap(), "/bin/sh\n");
     tmux.run(&["respawn-pane", "-k", "-t", &pane, "--", TELLS]).unwrap();

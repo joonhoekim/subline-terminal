@@ -44,7 +44,7 @@ fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_
     let list: serde_json::Value = serde_json::from_str(&ls).unwrap();
     let id = |name: &str| list.as_array().unwrap().iter().find(|s| s["name"] == name).map(|s| s["id"].clone()).unwrap();
     let worker = list.as_array().unwrap().iter().find(|s| s["name"] == "worker").unwrap();
-    assert_eq!(worker["beside"], id("lead"), "{ls}");
+    assert_eq!(worker["parent"], id("lead"), "{ls}");
 }
 
 /// `subline-terminal claude` in the window's shell, with a claude that starts a teammate as

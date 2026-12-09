@@ -232,8 +232,9 @@ fn info(name: &str) -> proto::SessionInfo {
         status: None,
         notified_ms: 0,
         progress: None,
-        beside: None,
+        parent: None,
         tail: Vec::new(),
+        folded: false,
     }
 }
 
