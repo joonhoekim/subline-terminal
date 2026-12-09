@@ -46,7 +46,7 @@ locked_of() { git -C "$repo" show "$1:Cargo.lock" | awk '/^name = "subline-termi
 # The first two words of --version, and the third when it is a day.
 says() {
     cargo build --quiet --manifest-path "$repo/Cargo.toml" -p subline-terminal
-    "$CARGO_TARGET_DIR/debug/subline-terminal" --version | sed -E 's/^([^ ]+ [^ ]+)( \([0-9-]+\))?.*/\1\2/'
+    "$CARGO_TARGET_DIR/debug/subline-terminal" --version | sed -E 's/^([^ ]+ [^ ]+) \(([0-9]{4}-[0-9]{2}-[0-9]{2}), .*/\1 (\2)/; s/^([^ ]+ [^ ]+) \(protocol.*/\1/'
 }
 
 git clone --quiet "$root" "$repo"

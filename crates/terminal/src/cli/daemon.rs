@@ -64,11 +64,11 @@ pub fn version() -> String {
     version_line(env!("CARGO_PKG_VERSION"), env!("SUBLINE_TERMINAL_RELEASE_DATE"), &daemon)
 }
 
-/// A release has the day it was made after its version; a version between releases (`-dev`)
-/// has none.
+/// A release has the day it was made first in the brackets after its version; a version
+/// between releases (`-dev`) has none.
 fn version_line(version: &str, date: &str, daemon: &str) -> String {
-    let date = if date.is_empty() { String::new() } else { format!(" ({date})") };
-    format!("subline-terminal {version}{date} (protocol {}, {daemon})", proto::VERSION)
+    let date = if date.is_empty() { String::new() } else { format!("{date}, ") };
+    format!("subline-terminal {version} ({date}protocol {}, {daemon})", proto::VERSION)
 }
 
 #[cfg(test)]
@@ -100,7 +100,7 @@ mod tests {
         let protocol = proto::VERSION;
         assert_eq!(
             version_line("0.1.0", "2026-12-20", "no subline-terminald found"),
-            format!("subline-terminal 0.1.0 (2026-12-20) (protocol {protocol}, no subline-terminald found)")
+            format!("subline-terminal 0.1.0 (2026-12-20, protocol {protocol}, no subline-terminald found)")
         );
         assert_eq!(
             version_line("0.2.0-dev", "", "subline-terminald build 7-1.2"),

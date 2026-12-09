@@ -20,7 +20,7 @@ The version is the `MAJOR.MINOR.PATCH` of semantic versioning. There is one, in 
 
 ### The release date
 
-- `subline-terminal --version` prints the release date after a release's version: `subline-terminal 0.1.0 (2026-12-20) (protocol …)`. A `-dev` version prints no date.
+- `subline-terminal --version` prints the release date after a release's version: `subline-terminal 0.1.0 (2026-12-20, protocol …)`. A `-dev` version prints no date.
 - The date is written as `date` under `[workspace.metadata.release]` in `Cargo.toml`, and the build script of `crates/terminal` reads it into the program.
 - The time of the build is not used. The same source has to build the same program whenever it is built, and a Nix build has neither a clock nor `.git`.
 

@@ -20,7 +20,7 @@
 
 ### 릴리스 날짜
 
-- `subline-terminal --version`은 릴리스의 버전 뒤에 릴리스 날짜를 찍는다: `subline-terminal 0.1.0 (2026-12-20) (protocol …)`. `-dev` 버전은 날짜를 찍지 않는다.
+- `subline-terminal --version`은 릴리스의 버전 뒤에 릴리스 날짜를 찍는다: `subline-terminal 0.1.0 (2026-12-20, protocol …)`. `-dev` 버전은 날짜를 찍지 않는다.
 - 날짜는 `Cargo.toml`의 `[workspace.metadata.release]`에 `date`로 적혀 있고, `crates/terminal`의 빌드 스크립트가 읽어 프로그램에 넣는다.
 - 빌드한 시각을 쓰지 않는다. 같은 소스는 언제 빌드해도 같은 프로그램이어야 하고, Nix의 빌드에는 시계도 `.git`도 없다.
 
