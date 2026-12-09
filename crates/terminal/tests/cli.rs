@@ -542,10 +542,11 @@ fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_i
         daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir).env("SUBLINE_TERMINAL_BIN", env!("CARGO_BIN_EXE_subline-terminal")),
     );
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
-    let ssh = |line: &str| {
-        let out = output(&mut daemon.cli(&["exec", "s", "--", line]));
-        String::from_utf8_lossy(&out.stdout).replace('\n', "")
-    };
+    // The lines the stand-in wrote. bash on macOS now and then writes one of its own between
+    // them (`child setpgid … Operation not permitted`, when it and the child it starts both
+    // set the child's group).
+    let said = |out: &[u8]| String::from_utf8_lossy(out).lines().filter(|l| l.starts_with('<')).collect::<String>();
+    let ssh = |line: &str| said(&output(&mut daemon.cli(&["exec", "s", "--", line])).stdout);
     assert_eq!(ssh("ssh host"), "<-t><host><there>", "bash with the integration is asked for there");
     assert_eq!(ssh("ssh -p 2222 -i key me@host"), "<-t><-p><2222><-i><key><me@host><there>", "options with what they take");
     assert_eq!(ssh("ssh host uptime"), "<host><uptime>", "a command is the user's");
@@ -561,8 +562,7 @@ fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_i
     std::fs::remove_file(daemon.dir.join("subline-terminal/config.toml")).unwrap();
     let made = output(daemon.cli(&["new", "-d", "plain"]).env("SHELL", bash()).env("HOME", &daemon.dir));
     assert!(made.status.success());
-    let out = output(&mut daemon.cli(&["exec", "plain", "--", "ssh host"]));
-    assert_eq!(String::from_utf8_lossy(&out.stdout).replace('\n', ""), "<host>");
+    assert_eq!(said(&output(&mut daemon.cli(&["exec", "plain", "--", "ssh host"])).stdout), "<host>");
 }
 
 #[test]
@@ -1040,13 +1040,18 @@ fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_bet
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
 
+    // `exec` types only at a prompt: the line sent before it, the last of w's history, has
+    // ended. Asked outside a session, which is no message.
+    let ended = |line: &str| {
+        poll("the line sent to end", || {
+            let history = daemon.run(&["history", "w"]).unwrap();
+            if history.lines().last().is_some_and(|l| l.ends_with(&format!("\t{line}")) && !l.starts_with('…')) { Ok(()) } else { Err(history) }
+        })
+    };
+
     within(&["send", "w", "echo sent\n"]);
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), vec![]), "send: typed, lead to w");
-    // `exec` types only at a prompt: the line sent has ended.
-    poll("the line sent to end", || {
-        let history = daemon.run(&["history", "w"]).unwrap();
-        if history.lines().any(|l| l.ends_with("\techo sent") && !l.starts_with('…')) { Ok(()) } else { Err(history) }
-    });
+    ended("echo sent");
     within(&["exec", "w", "--", "echo run"]);
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), read.to_vec()), "exec: the line typed, its output read, once each");
     within(&["capture", "w", "-n", "2"]);
@@ -1070,6 +1075,7 @@ fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_bet
 
     // Typed outside a session: no sender, so no message.
     daemon.run(&["send", "w", "echo outside\n"]).unwrap();
+    ended("echo outside");
     daemon.run(&["exec", "w", "--", "echo outside"]).unwrap();
     daemon.run(&["capture", "w", "-n", "2"]).unwrap();
     daemon.run(&["wait", "w", "--for", "idle"]).unwrap();
