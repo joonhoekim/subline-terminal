@@ -328,6 +328,18 @@ pub(crate) const KNOBS: &[Knob] = &[
         "How far the panes without the keys fade toward the background; 0 not at all",
     ),
     knob(
+        "panes.flow",
+        Kind::Bool { get: |c| c.flow, set: |c, on| c.flow = on },
+        "",
+        "What a program in one pane's session types into another's or reads of it (send, exec, capture, wait) is shown as a mark that moves along the borders from the one pane to the other",
+    ),
+    knob(
+        "panes.flow_duration",
+        Kind::Number { min: 100.0, max: 3000.0, step: 50.0, get: |c| c.flow_duration, set: |c, v| c.flow_duration = v },
+        "ms",
+        "How long such a mark takes from one pane to the other",
+    ),
+    knob(
         "sessions.preview_lines",
         Kind::Number { min: 0.0, max: 4.0, step: 1.0, get: |c| c.preview_lines as f32, set: |c, v| c.preview_lines = v as usize },
         "lines",
@@ -397,6 +409,10 @@ pub struct Config {
     pub(crate) master: Master,
     /// How far the panes without the keys fade toward the background, 0 to 1.
     pub(crate) dim: f32,
+    /// What passes between two panes' sessions is shown moving along the borders.
+    pub(crate) flow: bool,
+    /// Milliseconds such a mark takes.
+    pub(crate) flow_duration: f32,
     /// A command line; empty: the daemon's own choice.
     pub(crate) shell: String,
     /// Command lines; empty: the desktop's.
@@ -433,6 +449,8 @@ impl Default for Config {
             layout: Mode::MasterStack,
             master: Master { share: 0.667, stack: Stack::Right },
             dim: 0.3,
+            flow: true,
+            flow_duration: 600.0,
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
@@ -758,6 +776,19 @@ mod tests {
         for key in ["panes.layout:", "panes.stack:", "panes.master:", "panes.dim:"] {
             assert!(text.contains(key), "{key} in {text}");
         }
+    }
+
+    #[test]
+    fn messages_between_panes_are_shown_unless_turned_off_for_as_long_as_set() {
+        let c = Config::default();
+        assert_eq!((c.flow, c.flow_duration), (true, 600.0));
+        let (c, warnings) = Config::parse("[panes]\nflow = false\nflow_duration = 1200\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((c.flow, c.flow_duration), (false, 1200.0));
+        let (c, warnings) = Config::parse("[panes]\nflow = 1\nflow_duration = 20\n");
+        assert_eq!((c.flow, c.flow_duration), (true, 600.0), "the defaults kept");
+        let text = warnings.join("\n");
+        assert!(text.contains("panes.flow:") && text.contains("panes.flow_duration:"), "{text}");
     }
 
     #[test]
