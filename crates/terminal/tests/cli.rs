@@ -800,6 +800,81 @@ fn what_tmux_is_given_to_load_goes_to_the_clipboard_of_the_window_showing_the_se
     assert_eq!(copied, "copied 한글", "the one with -w alone");
 }
 
+/// What a program in session `lead` sends to session `w` and reads of it with the commands, and
+/// what the same commands do typed outside a session.
+#[cfg(unix)]
+#[test]
+fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_between_the_two() {
+    use subline_terminal_proto::{MessageKind, Notice, Request, Size};
+    use subline_terminal_testkit::daemon::Client;
+
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("messages");
+    for name in ["lead", "w"] {
+        let made = output(daemon.cli(&["new", "-d", name]).env("SHELL", bash()).env("HOME", &daemon.dir));
+        assert!(made.status.success());
+    }
+    let lead = listed(&daemon, "lead")["id"].as_u64().unwrap().to_string();
+    let shows = |name: &str| {
+        let mut window = daemon.client();
+        window.send(Request::Attach { name: name.into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+        window.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+        window
+    };
+    let (mut at_lead, mut at_w) = (shows("lead"), shows("w"));
+    // The messages a window was told of since it was last asked, once the daemon did all the
+    // commands before asked of it.
+    let told = |window: &mut Client| {
+        window.sessions();
+        let told: Vec<(String, MessageKind)> =
+            window.notices.iter().filter_map(|n| if let Notice::Message { from, kind } = n { Some((from.clone(), *kind)) } else { None }).collect();
+        window.notices.clear();
+        told
+    };
+    let typed = [("lead".to_owned(), MessageKind::Typed)];
+    let read = [("w".to_owned(), MessageKind::Read)];
+    let within = |args: &[&str]| {
+        let out = output(daemon.cli(args).env("SUBLINE_TERMINAL_ID", &lead));
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+
+    within(&["send", "w", "echo sent\n"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), vec![]), "send: typed, lead to w");
+    within(&["exec", "w", "--", "echo run"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), read.to_vec()), "exec: the line typed, its output read, once each");
+    within(&["capture", "w", "-n", "2"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], read.to_vec()), "capture: read once, though it looks twice");
+    within(&["history", "w"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], read.to_vec()), "history");
+    within(&["wait", "w", "--for", "idle"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], read.to_vec()), "wait: the state waited for reached the caller");
+    within(&["send", "w", "echo settled\n", "--wait", "200ms"]);
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), read.to_vec()), "send --wait: typed, and its settling read");
+
+    // The time ran out, or the command failed: nothing was handed over.
+    let out = output(daemon.cli(&["wait", "w", "--for", "error", "--timeout", "1"]).env("SUBLINE_TERMINAL_ID", &lead));
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!output(daemon.cli(&["capture", "nothing"]).env("SUBLINE_TERMINAL_ID", &lead)).status.success());
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], vec![]));
+
+    // Typed outside a session: no sender, so no message.
+    daemon.run(&["send", "w", "echo outside\n"]).unwrap();
+    daemon.run(&["exec", "w", "--", "echo outside"]).unwrap();
+    daemon.run(&["capture", "w", "-n", "2"]).unwrap();
+    daemon.run(&["wait", "w", "--for", "idle"]).unwrap();
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], vec![]));
+
+    // Run as tmux by a program in the session: send-keys is typed from it.
+    let link = daemon.dir.join("tmux");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_subline-terminal"), &link).unwrap();
+    let tmux = Tmux { daemon: &daemon, link, env: vec![("TMUX_PANE".into(), format!("%{lead}"))], lead: lead.parse().unwrap() };
+    let pane = format!("%{}", listed(&daemon, "w")["id"].as_u64().unwrap());
+    tmux.run(&["send-keys", "-t", &pane, "echo keys", "Enter"]).unwrap();
+    assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), vec![]), "send-keys");
+}
+
 /// A daemon from before the first published protocol has no message a client could ask it to
 /// hot restart with: the commands say so and how to end it, and send it nothing but a hello.
 #[test]

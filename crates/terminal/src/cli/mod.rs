@@ -30,6 +30,22 @@ fn connect_to_running() -> std::io::Result<Option<proto::Stream>> {
     }
 }
 
+/// Tells the daemon that this command handed something of session `of` to the program that
+/// called it, when that program runs in a session: the windows that show both draw it passing
+/// from the one to the other. The daemon has told them when this returns.
+fn read(daemon: &mut proto::Stream, of: proto::Target) {
+    if let Some(by) = proto::env::own_session()
+        && proto::write(daemon, &proto::Request::Session(of, proto::Act::Read { by })).is_ok()
+    {
+        let _ = status::sessions(daemon);
+    }
+}
+
+/// As [`read`], of the session named `name`.
+fn read_named(daemon: &mut proto::Stream, name: &str) {
+    read(daemon, proto::Target::Name(name.to_owned()));
+}
+
 /// What the sessions a command starts take from the settings.
 fn session_env() -> SessionEnv {
     subline_terminal_core::config::Config::load().0.session_env()

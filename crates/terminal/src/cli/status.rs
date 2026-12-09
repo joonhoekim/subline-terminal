@@ -234,6 +234,9 @@ pub fn wait(words: &[&str]) -> Result<i32> {
             let state = activity(s, now_ms()).map_or("ended", |(a, _)| a.word());
             if waiter.ends_at(state) {
                 println!("{state}");
+                if let Ok(mut daemon) = super::connect() {
+                    super::read(&mut daemon, proto::Target::Id(s.id));
+                }
                 return Ok(0);
             }
         }

@@ -92,7 +92,8 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::e
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
     let before = written(&mut daemon)?;
-    proto::write(&mut daemon, &Request::named(name, Act::Send { bytes: text.as_bytes().to_vec(), from: None }))?;
+    let typed = Act::Send { bytes: text.as_bytes().to_vec(), from: proto::env::own_session() };
+    proto::write(&mut daemon, &Request::named(name, typed))?;
     let after = written(&mut daemon)?;
     let (Some(quiet), Some(mut seen)) = (quiet, before) else { return Ok(0) };
     // Output came when the time of the last one changed; it settled when it has not for `quiet`.
@@ -102,7 +103,10 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::e
         match now {
             None => return Ok(0),
             Some(t) if t != seen => (seen, came, changed) = (t, true, Instant::now()),
-            Some(_) if came && changed.elapsed() >= quiet => return Ok(0),
+            Some(_) if came && changed.elapsed() >= quiet => {
+                super::read_named(&mut daemon, name);
+                return Ok(0);
+            }
             Some(_) => {}
         }
         if Instant::now() >= until {
@@ -152,6 +156,7 @@ pub fn capture(name: &str, lines: Option<usize>) -> Result<(), Box<dyn std::erro
     for line in text {
         println!("{line}");
     }
+    super::read_named(&mut daemon, name);
     Ok(())
 }
 
@@ -175,6 +180,7 @@ pub fn history(name: &str) -> Result<(), Box<dyn std::error::Error>> {
         let ms = c.ms.map_or("-".to_owned(), |ms| format!("{ms}ms"));
         println!("{status}\t{ms}\t{}", c.text);
     }
+    super::read_named(&mut daemon, name);
     Ok(())
 }
 
@@ -208,7 +214,7 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     // The number, not the count: once the history is full, old prompts go as new ones come.
     let last = before.first().map(|c| c.n);
     let enter = if cfg!(windows) { "\r" } else { "\n" };
-    let request = Request::named(name, Act::Send { bytes: format!("{line}{enter}").into_bytes(), from: None });
+    let request = Request::named(name, Act::Send { bytes: format!("{line}{enter}").into_bytes(), from: proto::env::own_session() });
     proto::write(&mut daemon, &request)?;
     let (typed, mut seen) = (Instant::now(), false);
     let command = loop {
@@ -236,6 +242,7 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
     if !output.is_empty() {
         println!("{output}");
     }
+    super::read_named(&mut daemon, name);
     command.status.ok_or_else(|| {
         format!("{name}'s shell did not tell how the line ended: it ran nothing, or the shell has an older integration (a new session has this one)").into()
     })
