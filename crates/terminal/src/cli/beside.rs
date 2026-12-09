@@ -1,6 +1,6 @@
 //! `run --beside` and `attach --beside`: a session shown in a pane beside the session the
-//! command runs in, by the window that shows that one. The command's connection never shows a
-//! session itself, so it takes no session's size.
+//! command runs in, or the one `--of` names, by the window that shows that one. The command's
+//! connection never shows a session itself, so it takes no session's size.
 
 use std::{
     path::PathBuf,
@@ -14,20 +14,32 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// How long the window's answer is waited for.
 const WAIT: Duration = Duration::from_secs(5);
 
-/// A new session of `command`, by `name` if given, shown beside this one; its name is printed.
-pub fn run(name: Option<String>, command: Vec<String>, focus: bool) -> Result<()> {
+/// A new session of `command`, by `name` if given, shown beside this one or session `of`; its
+/// name is printed.
+pub fn run(name: Option<String>, command: Vec<String>, focus: bool, of: Option<&str>) -> Result<()> {
     // Its environment is this program's, as a program it starts would have.
     let mut daemon = proto::client::connect_or_start(&super::session_env())?;
+    let beside = beside(&mut daemon, of)?;
     let name = start(&mut daemon, name, std::env::current_dir().ok(), Some(command))?;
-    let shown = show(&mut daemon, proto::env::own_session(), &name, focus)?;
-    report(&name, shown)
+    let shown = show(&mut daemon, beside, &name, focus)?;
+    report(&name, of, shown)
 }
 
-/// Session `name` shown beside this one; its name is printed.
-pub fn attach(name: &str, focus: bool) -> Result<()> {
+/// Session `name` shown beside this one or session `of`; its name is printed.
+pub fn attach(name: &str, focus: bool, of: Option<&str>) -> Result<()> {
     let mut daemon = super::connect()?;
-    let shown = show(&mut daemon, proto::env::own_session(), name, focus)?;
-    report(name, shown)
+    let beside = beside(&mut daemon, of)?;
+    let shown = show(&mut daemon, beside, name, focus)?;
+    report(name, of, shown)
+}
+
+/// The session to show beside: the one `of` names, which must be there, else the one this runs
+/// in.
+fn beside(daemon: &mut proto::Stream, of: Option<&str>) -> Result<Option<SessionId>> {
+    let Some(of) = of else { return Ok(proto::env::own_session()) };
+    let list = super::status::sessions(daemon)?;
+    let session = list.iter().find(|s| s.name == of).ok_or_else(|| format!("no session {of}"))?;
+    Ok(Some(session.id))
 }
 
 /// A new session of `command` (a program and its arguments; none: the shell) in `cwd` and the
@@ -85,9 +97,10 @@ pub fn show(daemon: &mut proto::Stream, of: Option<SessionId>, name: &str, focus
 }
 
 /// The name printed, and why it is not shown on stderr.
-fn report(name: &str, shown: std::result::Result<(), String>) -> Result<()> {
+fn report(name: &str, of: Option<&str>, shown: std::result::Result<(), String>) -> Result<()> {
     if let Err(why) = shown {
-        eprintln!("subline-terminal: {name} is not shown beside this session: {why}");
+        let beside = of.unwrap_or("this session");
+        eprintln!("subline-terminal: {name} is not shown beside {beside}: {why}");
     }
     println!("{name}");
     Ok(())

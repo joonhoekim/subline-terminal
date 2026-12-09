@@ -667,6 +667,46 @@ fn ls_prints_a_session_under_its_parent_and_the_json_names_the_parent() {
     assert_eq!(listed(&daemon, "other")["parent"], serde_json::Value::Null);
 }
 
+#[test]
+fn a_program_outside_the_sessions_names_the_parent_and_the_session_beside() {
+    let daemon = start("outside");
+    #[cfg(unix)]
+    let (sleep, quick) = (["sleep", "30"].as_slice(), ["true"].as_slice());
+    #[cfg(windows)]
+    let (sleep, quick) = (["ping", "-n", "30", "127.0.0.1"].as_slice(), ["cmd", "/c", "exit"].as_slice());
+    let names = || daemon.run(&["ls"]).unwrap().lines().filter_map(|l| l.split('\t').next().map(str::to_owned)).collect::<Vec<_>>();
+    daemon.run(&["new", "-d", "ws"]).unwrap();
+    let ws = listed(&daemon, "ws")["id"].as_u64().unwrap();
+
+    assert_eq!(daemon.run(&[["run", "-d", "--parent", "ws", "--name", "ws-test", "--"].as_slice(), sleep].concat()), Ok("ws-test\n".into()));
+    assert_eq!(daemon.run(&["new", "-d", "ws-shell", "--parent", "ws"]), Ok("ws-shell\n".into()));
+    for name in ["ws-test", "ws-shell"] {
+        assert_eq!(listed(&daemon, name)["parent"].as_u64(), Some(ws), "{name}");
+    }
+    assert!(daemon.run(&["new", "-d", "--parent", "nope", "never"]).unwrap_err().contains("no session nope"));
+    assert!(!names().contains(&"never".to_owned()), "nothing is made under no session");
+    daemon.run(&[["run", "-d", "--name", "gone", "--"].as_slice(), quick].concat()).unwrap();
+    daemon.run(&["wait", "gone", "--for", "ended", "--timeout", "10s"]).unwrap();
+    assert!(daemon.run(&["new", "-d", "--parent", "gone"]).unwrap_err().contains("gone has ended"));
+
+    // Beside a session no window shows: it is made, under that session, and said not shown.
+    let out = output(daemon.cli(&[["run", "--beside", "--of", "ws", "--name", "ws-dev", "--"].as_slice(), sleep].concat()).current_dir(&daemon.dir));
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "ws-dev\n");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ws-dev is not shown beside ws"), "{out:?}");
+    assert_eq!(listed(&daemon, "ws-dev")["parent"].as_u64(), Some(ws));
+    // In a session, --of wins over the session it runs in.
+    daemon.run(&["new", "-d", "other"]).unwrap();
+    let shell = listed(&daemon, "ws-shell")["id"].as_u64().unwrap();
+    let out = output(daemon.cli(&["attach", "--of", "ws", "--beside", "other"]).env("SUBLINE_TERMINAL_ID", shell.to_string()));
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(listed(&daemon, "other")["parent"].as_u64(), Some(ws));
+    let out = output(&mut daemon.cli(&[["run", "--beside", "--of", "nope", "--name", "never", "--"].as_slice(), sleep].concat()));
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("no session nope"), "{out:?}");
+    assert!(!names().contains(&"never".to_owned()), "nothing is made beside no session");
+    assert!(daemon.run(&["attach", "--beside", "--of", "nope", "other"]).unwrap_err().contains("no session nope"));
+}
+
 /// `subline-terminal ARGS` with no daemon to talk to: its output, or its error when it failed.
 fn alone(args: &[&str]) -> Result<String, String> {
     let out = output(Command::new(env!("CARGO_BIN_EXE_subline-terminal")).args(args));

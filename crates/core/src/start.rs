@@ -80,24 +80,30 @@ fn is_detached(word: &str) -> bool {
 #[derive(Debug, PartialEq)]
 pub struct RunWords {
     pub detached: bool,
-    /// Shown beside the session it runs in, taking the keys when `focus`.
+    /// Shown beside the session it runs in, or beside session `of`, taking the keys when
+    /// `focus`.
     pub beside: bool,
     pub focus: bool,
+    pub of: Option<String>,
+    /// Listed under this session; detached only.
+    pub parent: Option<String>,
     pub name: Option<String>,
     /// The program and its arguments.
     pub command: Vec<String>,
 }
 
-/// The words after `run` (`[-d | --beside [--focus]] [--name NAME] [--] PROGRAM [ARGS...]`, the
-/// options in any order).
+/// The words after `run` (`[-d [--parent NAME] | --beside [--focus] [--of NAME]] [--name NAME]
+/// [--] PROGRAM [ARGS...]`, the options in any order).
 pub fn run_words(mut words: &[&str]) -> Option<RunWords> {
-    let (mut detached, mut beside, mut focus, mut name) = (false, false, false, None);
+    let (mut detached, mut beside, mut focus, mut name, mut of, mut parent) = (false, false, false, None, None, None);
     loop {
         match words {
             [word, rest @ ..] if is_detached(word) && !detached => (detached, words) = (true, rest),
             ["--beside", rest @ ..] if !beside => (beside, words) = (true, rest),
             ["--focus", rest @ ..] if !focus => (focus, words) = (true, rest),
             ["--name", given, rest @ ..] if name.is_none() => (name, words) = (Some(given.to_string()), rest),
+            ["--of", given, rest @ ..] if of.is_none() => (of, words) = (Some(given.to_string()), rest),
+            ["--parent", given, rest @ ..] if parent.is_none() => (parent, words) = (Some(given.to_string()), rest),
             ["--", rest @ ..] => {
                 words = rest;
                 break;
@@ -106,8 +112,8 @@ pub fn run_words(mut words: &[&str]) -> Option<RunWords> {
         }
     }
     let command: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-    let fits = !command.is_empty() && !(detached && beside) && (beside || !focus);
-    fits.then_some(RunWords { detached, beside, focus, name, command })
+    let fits = !command.is_empty() && !(detached && beside) && (beside || (!focus && of.is_none())) && (detached || parent.is_none());
+    fits.then_some(RunWords { detached, beside, focus, of, parent, name, command })
 }
 
 #[cfg(test)]
@@ -138,6 +144,8 @@ mod tests {
             detached: false,
             beside: true,
             focus,
+            of: None,
+            parent: None,
             name: name.map(str::to_owned),
             command: command.iter().map(|w| w.to_string()).collect(),
         };
@@ -146,6 +154,19 @@ mod tests {
         assert_eq!(words(&["--focus", "worker"]), None, "--focus only beside");
         assert_eq!(words(&["--beside", "-d", "worker"]), None, "beside or detached");
         assert_eq!(Start::from_words(&["run", "--beside", "worker"]), None, "not a window's");
+    }
+
+    #[test]
+    fn run_takes_the_session_beside_with_beside_and_the_parent_detached() {
+        let of = |w: &[&str]| run_words(w).map(|w| (w.beside, w.of, w.command.join(" ")));
+        assert_eq!(of(&["--of", "ws", "--beside", "--", "npm", "--of", "x"]), Some((true, Some("ws".into()), "npm --of x".into())));
+        assert_eq!(of(&["--of", "ws", "npm"]), None, "--of only beside");
+        assert_eq!(of(&["--of", "ws", "-d", "npm"]), None);
+        let parent = |w: &[&str]| run_words(w).map(|w| (w.detached, w.parent, w.name));
+        assert_eq!(parent(&["--parent", "ws", "-d", "--name", "t", "make"]), Some((true, Some("ws".into()), Some("t".into()))));
+        assert_eq!(parent(&["--parent", "ws", "--beside", "make"]), None, "beside, the parent is the session beside");
+        assert_eq!(Start::from_words(&["run", "--parent", "ws", "make"]), None, "--parent only detached");
+        assert_eq!(Start::from_words(&["run", "--of", "ws", "make"]), None);
     }
 
     #[test]

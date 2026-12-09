@@ -52,9 +52,21 @@ fn table(rows: &[[String; 3]], aligned: bool) -> Vec<String> {
     rows.iter().map(|[name, state, title]| format!("{}  {}  {title}", pad(name, names), pad(state, states)).trim_end().to_owned()).collect()
 }
 
-/// A new session with no window on it, at 80 × 24 until one shows it; its name is printed.
-pub fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<(), Box<dyn std::error::Error>> {
+/// A new session with no window on it, at 80 × 24 until one shows it, listed under session
+/// `parent` if given, which must be running; its name is printed.
+pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let mut daemon = proto::client::connect_or_start(&super::session_env())?;
+    let parent = match parent {
+        Some(parent) => {
+            let list = super::status::sessions(&mut daemon)?;
+            let session = list.iter().find(|s| s.name == parent).ok_or_else(|| format!("no session {parent}"))?;
+            if session.ended.is_some() {
+                return Err(format!("{parent} has ended: an ended session is no parent").into());
+            }
+            Some(session.id)
+        }
+        None => None,
+    };
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
     let cwd = std::env::current_dir().ok();
     let request = Request::New { name, size, cwd, command: command.unwrap_or_default() };
@@ -64,7 +76,14 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>) -> Result<()
             Notice::Error(err) => return Err(err.into()),
             Notice::Attached { name } => {
                 println!("{name}");
-                return Ok(());
+                return match parent {
+                    // Set after it is made, as the window's drag does; a refusal is the answer.
+                    Some(parent) => {
+                        proto::write(&mut daemon, &Request::named(&name, Act::SetParent(Some(parent))))?;
+                        super::status::sessions(&mut daemon).map(drop).map_err(|e| format!("{name} is not under its parent: {e}").into())
+                    }
+                    None => Ok(()),
+                };
             }
             _ => {}
         }
