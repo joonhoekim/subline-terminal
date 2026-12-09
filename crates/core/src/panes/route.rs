@@ -34,6 +34,24 @@ struct Meeting {
     into: (f32, f32),
     /// The pane's length that way.
     depth: f32,
+    /// Where that side begins and ends along the line.
+    side: (f32, f32),
+}
+
+impl Meeting {
+    /// Where the way's end inside the pane is when the way leaves or comes to the line at `at`.
+    fn end(&self, at: (f32, f32), spur: f32) -> (f32, f32) {
+        let far = spur.min(self.depth / 4.0);
+        (at.0 + self.into.0 * far, at.1 + self.into.1 * far)
+    }
+
+    /// Whether a way that turns at `turn` goes into the pane from there, not from the side's
+    /// middle: `turn` is on this side, less than `spur` from its middle.
+    fn straight_from(&self, turn: (f32, f32), spur: f32) -> bool {
+        let down = self.into.1 == 0.0;
+        let (across, along, middle) = if down { (turn.0 - self.at.0, turn.1, self.at.1) } else { (turn.1 - self.at.1, turn.0, self.at.0) };
+        across.abs() < 0.01 && (along - middle).abs() < spur && along > self.side.0 && along < self.side.1
+    }
 }
 
 /// The lines, the places on them where two meet or a pane meets one, and which places follow
@@ -129,9 +147,11 @@ impl<T: Copy + PartialEq> Arranged<T> {
     /// quarter of the pane where that is less) to the middle of one of its sides, along the
     /// borders and the sides of the area the panes share (`inset` in from them) by the shortest
     /// way to the middle of a side of `to`, and `spur` into it. Only a side that lies on a
-    /// border is left or come to. Two panes that face each other over a border with their
-    /// middles less than `spur` apart are joined straight across it. None when one of the two is not shown, they are the same, or
-    /// neither has a side on a border.
+    /// border is left or come to. Where the way turns on such a side less than `spur` from its
+    /// middle, it goes into the pane from the turn, with no step along the side. Two panes that
+    /// face each other over a border with their middles less than `spur` apart are joined
+    /// straight across it. None when one of the two is not shown, they are the same, or neither
+    /// has a side on a border.
     pub(crate) fn route(&self, from: T, to: T, spur: f32, inset: f32) -> Option<Vec<(f32, f32)>> {
         let shown = |pane: T| self.tiles.iter().find(|(p, _)| *p == pane).map(|(_, t)| t.rect);
         let (from, to) = (shown(from).filter(|_| from != to)?, shown(to)?);
@@ -161,14 +181,18 @@ impl<T: Copy + PartialEq> Arranged<T> {
         let (leaving, coming) = (meet(from), meet(to));
         let places = |met: &[(usize, Meeting)]| met.iter().map(|(place, _)| *place).collect::<Vec<_>>();
         let way = web.shortest(&places(&leaving), &places(&coming))?;
-        let end = |met: &[(usize, Meeting)], place: usize| {
-            let m = &met.iter().find(|(p, _)| *p == place).expect("the way ends at a meeting").1;
-            let far = spur.min(m.depth / 4.0);
-            (m.at.0 + m.into.0 * far, m.at.1 + m.into.1 * far)
-        };
-        let (first, last) = (*way.first().expect("a way has a place"), *way.last().expect("a way has a place"));
-        let points = std::iter::once(end(&leaving, first)).chain(way.iter().map(|p| web.places[*p])).chain([end(&coming, last)]);
-        Some(straightened(points))
+        let mut on: Vec<(f32, f32)> = way.iter().map(|p| web.places[*p]).collect();
+        let (first, last) = (way[0], way[way.len() - 1]);
+        let out = &leaving.iter().find(|(p, _)| *p == first).expect("the way begins at a meeting").1;
+        let into = &coming.iter().find(|(p, _)| *p == last).expect("the way ends at a meeting").1;
+        if on.len() > 1 && out.straight_from(on[1], spur) {
+            on.remove(0);
+        }
+        if on.len() > 1 && into.straight_from(on[on.len() - 2], spur) {
+            on.pop();
+        }
+        let (start, end) = (out.end(on[0], spur), into.end(on[on.len() - 1], spur));
+        Some(straightened(std::iter::once(start).chain(on).chain([end])))
     }
 
     /// The rectangle the panes shown take together.
@@ -190,15 +214,16 @@ fn meetings(lines: &[Line], pane: Rect) -> Vec<Meeting> {
         } else {
             ([(pane.y, 1.0), (pane.bottom(), -1.0)], middle.0, line.a.1)
         };
+        let side = if line.down() { (pane.y, pane.bottom()) } else { (pane.x, pane.right()) };
         if at < line.along(line.a) - NEAR || at > line.along(line.b) + NEAR {
             continue;
         }
-        for (side, into) in sides {
-            if (side - across).abs() <= NEAR {
+        for (edge, into) in sides {
+            if (edge - across).abs() <= NEAR {
                 met.push(if line.down() {
-                    Meeting { at: (across, at), line: i, into: (into, 0.0), depth: pane.w }
+                    Meeting { at: (across, at), line: i, into: (into, 0.0), depth: pane.w, side }
                 } else {
-                    Meeting { at: (at, across), line: i, into: (0.0, into), depth: pane.h }
+                    Meeting { at: (at, across), line: i, into: (0.0, into), depth: pane.h, side }
                 });
             }
         }
@@ -219,11 +244,7 @@ fn facing(lines: &[Line], from: Rect, to: Rect, spur: f32) -> Option<Vec<(f32, f
     }
     let between = (one + other) / 2.0;
     let at = if line.down() { (a.at.0, between) } else { (between, a.at.1) };
-    let end = |m: &Meeting| {
-        let far = spur.min(m.depth / 4.0);
-        (at.0 + m.into.0 * far, at.1 + m.into.1 * far)
-    };
-    Some(vec![end(a), end(b)])
+    Some(vec![a.end(at, spur), b.end(at, spur)])
 }
 
 /// `points` without those that repeat the one before, and without those on a straight line
