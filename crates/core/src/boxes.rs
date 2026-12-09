@@ -363,6 +363,33 @@ mod tests {
     }
 
     #[test]
+    fn the_lines_of_a_tree_and_a_bar_meet_from_cell_to_cell_at_any_origin_and_height() {
+        let rects = |c: char, cell| -> Vec<(f32, f32, f32, f32)> {
+            shapes(c, cell).unwrap().iter().map(|s| if let Shape::Rect(x, y, w, h, _) = *s { (x, y, w, h) } else { panic!("{c} {s:?}") }).collect()
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        for cell @ (x, y, w, h) in [CELL, (10.5, 47.5, 10.63, 17.0), (3.25, 0.75, 8.5, 31.0), (12.0, 57.0, 12.75, 23.0)] {
+            let line = rects('│', cell)[0];
+            for (c, down) in [('│', true), ('├', true), ('└', false)] {
+                // The strokes in the line's column, from the top: none leaves a gap before the next.
+                let mut column: Vec<_> = rects(c, cell).into_iter().filter(|r| near(r.0, line.0) && near(r.2, line.2)).collect();
+                column.sort_by(|a, b| a.1.total_cmp(&b.1));
+                let mut reached = y;
+                for r in &column {
+                    assert!(r.1 <= reached + 1e-3, "{c} {cell:?} {column:?}");
+                    reached = reached.max(r.1 + r.3);
+                }
+                assert!(if down { near(reached, y + h) } else { reached < y + h }, "{c} {cell:?} {column:?}");
+                // Its branch ends where the next cell's line begins, at its height and thickness.
+                let rule = rects('─', (x + w, y, w, h)).into_iter().find(|r| near(r.0, x + w)).expect("from the cell's left edge");
+                assert!(c == '│' || rects(c, cell).iter().any(|r| near(r.0 + r.2, rule.0) && near(r.1, rule.1) && near(r.3, rule.3)), "{c} {cell:?}");
+            }
+            let [bar] = rects('▌', cell)[..] else { panic!("one block") };
+            assert!(near(bar.0, x) && near(bar.1, y) && near(bar.1 + bar.3, y + h), "{cell:?} {bar:?}");
+        }
+    }
+
+    #[test]
     fn blocks_and_shades() {
         assert_eq!(shapes('█', CELL).unwrap(), [Shape::Rect(10.0, 20.0, 9.0, 19.0, 1.0)]);
         assert_eq!(shapes('▒', CELL).unwrap(), [Shape::Rect(10.0, 20.0, 9.0, 19.0, 0.5)]);

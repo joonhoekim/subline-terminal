@@ -408,8 +408,104 @@ fn children_are_drawn_under_their_parent_indented_with_guides_and_a_count() {
     p.simple = false;
     let lines = side(&p);
     let each = p.item_rows();
-    assert!(lines[top + each - 1].starts_with(" │──") || lines[top + each - 1].starts_with(" │─"), "the line under lead from its children's depth: {lines:#?}");
+    assert!(lines[top + each - 1].starts_with(" ├──"), "the line under lead from its children's guide line: {lines:#?}");
     assert!(lines[top + 4 * each - 1].starts_with("────"), "the group's last line from the left end: {lines:#?}");
+}
+
+/// The characters of column `col` of the sidebar, 30 × 60, in `rows`.
+fn column(p: &Picker, col: usize, rows: std::ops::Range<usize>) -> String {
+    let lines = p.side_screen(30, 60, true).text();
+    lines[rows].iter().map(|l| l.chars().nth(col).unwrap()).collect()
+}
+
+#[test]
+fn a_guide_line_runs_unbroken_from_under_the_parent_to_its_last_child() {
+    let mut p = grouped();
+    p.preview = 2;
+    let (top, _) = find(&p, "lead");
+    let each = p.item_rows();
+    let (rest, line) = ("│".repeat(each - 2), "│".repeat(each - 1));
+    // lead's rows under its dot and its divider, a's and its divider, x's and its divider, b's first row.
+    let first = format!("{rest}├├{rest}│{line}├└");
+    assert_eq!(column(&p, 1, top + 1..top + 3 * each + 1), first, "{:#?}", side(&p));
+    assert_eq!(column(&p, 1, top + 3 * each + 1..top + 4 * each - 1).trim(), "", "nothing under the last child's branch");
+    // a's rows under its dot and its divider, x's first row.
+    assert_eq!(column(&p, 3, top + each + 1..top + 2 * each + 1), format!("{rest}├└"));
+    assert_eq!(column(&p, 3, top + 2 * each + 1..top + 3 * each - 1).trim(), "");
+    let lines = p.side_screen(30, 60, true).text();
+    assert!(lines[top + each - 1].starts_with(" ├───"), "lead's divider from the guide: {lines:#?}");
+    assert!(lines[top + 2 * each - 1].starts_with(" │ ├─"), "a's from its children's, lead's going through: {lines:#?}");
+    assert!(lines[top + 3 * each - 1].starts_with(" ├───"), "x's back at lead's: {lines:#?}");
+    assert!(lines[top + 4 * each - 1].starts_with("─────"), "the group's last from the left end: {lines:#?}");
+    assert!(lines[top + 1].starts_with(" │ ") && lines[top + each + 1].starts_with(" │ │ "), "beside the second rows' words: {lines:#?}");
+
+    p.simple = true;
+    assert_eq!(column(&p, 1, top..top + 5), "○├│└○", "one row each: {:#?}", side(&p));
+
+    // Folded, lead has nothing drawn under it.
+    p.simple = false;
+    p.sessions[0].folded = true;
+    assert_eq!(column(&p, 1, top + 1..top + each - 1).trim(), "", "{:#?}", side(&p));
+}
+
+#[test]
+fn sessions_deeper_than_the_indentation_share_the_second_levels_guide_line() {
+    let mut p = Picker::default();
+    p.set_sessions(crate::tree::tests::listed(&["lead", "a<lead", "x<a", "y<x", "z<a"]));
+    let (top, _) = find(&p, "lead");
+    let each = p.item_rows();
+    let rest = "│".repeat(each - 2);
+    // a's rows under its dot and its divider, x's rows and its divider, y's, z's first row.
+    assert_eq!(column(&p, 3, top + each + 1..top + 4 * each + 1), format!("{rest}├├{rest}├├{rest}├└"), "{:#?}", side(&p));
+    p.simple = true;
+    let lines = side(&p);
+    let rows: Vec<&str> = lines[top + 1..top + 5].iter().map(|l| l.trim_end()).collect();
+    assert!(
+        rows[0].starts_with(" └─○ a") && rows[1].starts_with("   ├─○ x") && rows[2].starts_with("   ├─○ y") && rows[3].starts_with("   └─○ z"),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn the_bars_of_neighbouring_sessions_shown_join_through_the_line_between() {
+    let mut p = Picker::over("a");
+    let mut list = crate::tree::tests::listed(&["lead", "a<lead", "b<lead", "solo", "g", "h<g", "far"]);
+    list[4].folded = true;
+    p.set_sessions(list);
+    p.shown = vec!["lead".into(), "solo".into(), "h".into()];
+    p.preview = 1;
+    let each = p.item_rows();
+    let (top, _) = find(&p, "lead");
+    let bars = |p: &Picker, rows: std::ops::Range<usize>| -> Vec<Option<Color>> {
+        let screen = p.side_screen(30, 60, false);
+        rows.map(|r| &screen.cells[r * 30]).map(|cell| (cell.c == '▌').then_some(cell.fg)).collect()
+    };
+    let item = |colour: Option<Color>| vec![colour; each - 1];
+    let expected = [
+        // lead, shown, and the line to a.
+        item(Some(DIM)),
+        vec![Some(DIM)],
+        // a, the focused pane's: the accent on its own rows alone. b is not shown.
+        item(Some(ACCENT)),
+        vec![None],
+        item(None),
+        vec![None],
+        // solo, and g, folded over h: both shown.
+        item(Some(DIM)),
+        vec![Some(DIM)],
+        item(Some(DIM)),
+        vec![None],
+        item(None),
+    ]
+    .concat();
+    assert_eq!(bars(&p, top..top + 6 * each - 1), expected, "{:#?}", side(&p));
+    let lines = p.side_screen(30, 60, false).text();
+    assert!(lines[top + each - 1].starts_with("▌├──"), "the line to a from its guide, beside the bar: {lines:#?}");
+    assert!(lines[top + 4 * each - 1].starts_with("▌───"), "the line to g: {lines:#?}");
+
+    p.simple = true;
+    let one = |colour: Option<Color>| vec![colour];
+    assert_eq!(bars(&p, top..top + 6), [one(Some(DIM)), one(Some(ACCENT)), one(None), one(Some(DIM)), one(Some(DIM)), one(None)].concat());
 }
 
 #[test]

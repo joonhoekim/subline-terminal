@@ -206,6 +206,9 @@ impl Picker {
         // The whole tree, for what a folded row hides and how many each has under it.
         let tree = if self.query.is_empty() { crate::tree::rows(&self.sessions, false) } else { Vec::new() };
         let landing = self.moving.as_ref().and_then(|m| m.landing).map(|l| l.mark);
+        let under = |i: usize| -> Vec<usize> {
+            tree.iter().position(|row| row.index == i).map(|at| crate::tree::under(&tree, at).iter().map(|r| r.index).collect()).unwrap_or_default()
+        };
         for (k, &i) in items.iter().enumerate().skip(first).take(room) {
             let r = top + each * (k - first);
             let s = &self.sessions[i];
@@ -228,24 +231,26 @@ impl Picker {
                 c.fill(row, 0..end, bg);
                 c.hit(row, 0..end, Hit::Item(k));
             }
-            if !self.simple {
-                divider(&mut c, r + filled, &drawn, k);
-            }
             guides(&mut c, r..r + filled, &drawn, k, bg);
-            let below: Vec<usize> =
-                tree.iter().position(|row| row.index == i).map(|at| crate::tree::under(&tree, at).iter().map(|r| r.index).collect()).unwrap_or_default();
+            let below = under(i);
             let hidden: &[usize] = if s.folded { &below } else { &[] };
             let is_current = |n: &str| self.current.as_deref() == Some(n);
             let here = is_current(&s.name);
             let beside = !here && self.shown.contains(&s.name);
-            // A folded row bears the marks of those it hides.
-            let hidden_here = hidden.iter().any(|&h| is_current(&self.sessions[h].name));
-            let hidden_beside = hidden.iter().any(|&h| self.shown.contains(&self.sessions[h].name));
-            if here || beside || hidden_here || hidden_beside {
-                let colour = if here || hidden_here { ACCENT } else { DIM };
+            let bar = self.bar(i, hidden);
+            if let Some(colour) = bar {
                 for row in r..r + filled {
                     c.put(row, 0..end, "▌", colour, bg, 0);
                 }
+            }
+            if !self.simple {
+                // The bar goes on through the line to an item that has one too.
+                let joined = bar.is_some()
+                    && items.get(k + 1).is_some_and(|&next| {
+                        let below = if self.sessions[next].folded { under(next) } else { Vec::new() };
+                        self.bar(next, &below).is_some()
+                    });
+                divider(&mut c, r + filled, &drawn, k, joined);
             }
             let (dot, colour) = match (s.ended, here || beside, s.attached) {
                 _ if marked => ("✓", ACCENT),
@@ -408,10 +413,15 @@ fn pill(c: &mut Canvas<Hit>, row: usize, (left, right): (usize, usize), words: &
 /// The deepest a row is indented: deeper sessions are drawn at this depth.
 const MAX_INDENT: usize = 2;
 
-/// Whether the guide line of depth `depth` goes on below row `k`: a row at that depth comes
-/// before any shallower.
-fn continues(drawn: &[Row], k: usize, depth: usize) -> bool {
-    drawn[k + 1..].iter().find(|r| r.depth <= depth).is_some_and(|r| r.depth == depth)
+/// The level a row is drawn at: its depth, as far as rows are indented.
+fn level_of(row: &Row) -> usize {
+    row.depth.min(MAX_INDENT)
+}
+
+/// Whether the guide line of level `level` goes on below row `k`: a row drawn at that level
+/// comes before any drawn nearer the left.
+fn continues(drawn: &[Row], k: usize, level: usize) -> bool {
+    drawn[k + 1..].iter().map(level_of).find(|&l| l <= level).is_some_and(|l| l == level)
 }
 
 /// The column of the guide line from a session at depth `level - 1` to its children.
@@ -419,15 +429,14 @@ fn guide_col(level: usize) -> usize {
     1 + 2 * (level - 1)
 }
 
-/// The guide lines down `rows`, item `k`'s: from its parent's dot to its first row, and on
-/// for the levels above that go on below it.
+/// The guide lines down `rows`, item `k`'s: the branch to its first row, on for the levels
+/// that go on below it, and from under its dot when the item after it is drawn under it.
 fn guides(c: &mut Canvas<Hit>, rows: Range<usize>, drawn: &[Row], k: usize, bg: Color) {
-    let depth = drawn[k].depth;
-    let shown = depth.min(MAX_INDENT);
+    let shown = level_of(&drawn[k]);
     for level in 1..=shown {
         let col = guide_col(level);
         let own = level == shown;
-        let on = continues(drawn, k, if own { depth } else { level });
+        let on = continues(drawn, k, level);
         for row in rows.clone() {
             let line = match (own && row == rows.start, on) {
                 (true, true) => "├─",
@@ -438,20 +447,33 @@ fn guides(c: &mut Canvas<Hit>, rows: Range<usize>, drawn: &[Row], k: usize, bg: 
             c.put(row, col..col + 2, line, DIM, bg, 0);
         }
     }
+    if drawn.get(k + 1).is_some_and(|next| level_of(next) > shown) {
+        let col = guide_col(shown + 1);
+        for row in rows.start + 1..rows.end {
+            c.put(row, col..col + 1, "│", DIM, bg, 0);
+        }
+    }
 }
 
-/// The line under item `k` on `row`: from the depth of the item after it, the guide lines
-/// that go on through it to its left.
-fn divider(c: &mut Canvas<Hit>, row: usize, drawn: &[Row], k: usize) {
+/// The line under item `k` on `row`: it branches from the guide line of the item after it,
+/// and the guide lines of the levels before that one go on through the row at its left. When
+/// `joined`, the bar at the left end goes on through the row.
+fn divider(c: &mut Canvas<Hit>, row: usize, drawn: &[Row], k: usize, joined: bool) {
     let end = c.cols - 1;
-    let next = drawn.get(k + 1).map_or(0, |r| r.depth.min(MAX_INDENT));
-    for level in 1..=next {
-        if level == next || continues(drawn, k, level) {
+    let next = drawn.get(k + 1).map_or(0, level_of);
+    let from = 2 * next;
+    c.put(row, from..c.cols, &format!("{}┤", "─".repeat(end - from)), DIM, Color::Background, 0);
+    for level in 1..next {
+        if continues(drawn, k, level) {
             c.put(row, guide_col(level)..end, "│", DIM, Color::Background, 0);
         }
     }
-    let from = 2 * next;
-    c.put(row, from..c.cols, &format!("{}┤", "─".repeat(end - from)), DIM, Color::Background, 0);
+    if next > 0 {
+        c.put(row, guide_col(next)..end, "├", DIM, Color::Background, 0);
+    }
+    if joined {
+        c.put(row, 0..end, "▌", DIM, Color::Background, 0);
+    }
 }
 
 /// The parts of a summary that fit in `room` cells, each with a cell after it: what waits
@@ -472,6 +494,13 @@ fn state_colour(state: Activity) -> Color {
 }
 
 impl Picker {
+    /// The colour of the bar at the left end of session `i`'s rows, when this window shows it
+    /// or one of `hidden`, those its folded row hides: the accent for the focused pane's.
+    fn bar(&self, i: usize, hidden: &[usize]) -> Option<Color> {
+        let names = || std::iter::once(i).chain(hidden.iter().copied()).map(|s| &self.sessions[s].name);
+        if names().any(|n| self.current.as_ref() == Some(n)) { Some(ACCENT) } else { names().any(|n| self.shown.contains(n)).then_some(DIM) }
+    }
+
     /// What the sessions `hidden` are doing, counted: those that wait, failed, finished and
     /// are busy, each with its mark and colour.
     fn summary(&self, hidden: &[usize]) -> Vec<(String, Color)> {
