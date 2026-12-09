@@ -37,6 +37,19 @@ A personal, experimental project. The settings format, the commands and the prot
 - [Testing](docs/testing.md): what to check a change with
 - [AGENTS.md](AGENTS.md): rules for agents working in this repository
 
+## Install
+
+Download your platform's package from the [releases](https://github.com/joonhoekim/subline-terminal/releases/latest). No build tools are needed.
+
+| Platform | File | Install |
+| --- | --- | --- |
+| macOS 13 or later | `subline-terminal-macos-VERSION.zip` | Unpack it and run `bash install-app.sh` in its folder |
+| Windows 10 1809 or later | `subline-terminal-windows-VERSION-setup.exe` | Open it |
+| Linux (Wayland, glibc 2.35 or newer) | `subline-terminal-linux-ARCH-VERSION.tar.gz` | Unpack it and run `bash install.sh` in its folder |
+| NixOS | None | The repository's flake |
+
+The packages are not signed. What to do the first time one is opened, updating, and the Linux distributions supported are in [Install](docs/install.md#installing-from-a-release).
+
 ## Build
 
 Rust 1.98 or newer. Linux is Wayland only; macOS is 13 or newer, Windows 10 1809 or newer. On Debian:

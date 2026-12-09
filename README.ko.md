@@ -37,6 +37,19 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다. 세션이 
 - [테스트](docs/testing.ko.md): 바꾼 것을 무엇으로 확인하는지
 - [AGENTS.md](AGENTS.ko.md): 이 레포에서 일하는 에이전트를 위한 규칙
 
+## 설치
+
+[릴리스](https://github.com/joonhoekim/subline-terminal/releases/latest)에서 플랫폼의 패키지를 받는다. 빌드 도구는 필요 없다.
+
+| 플랫폼 | 받을 파일 | 설치 |
+| --- | --- | --- |
+| macOS 13 이상 | `subline-terminal-macos-VERSION.zip` | 압축을 풀고 그 폴더에서 `bash install-app.sh` |
+| Windows 10 1809 이상 | `subline-terminal-windows-VERSION-setup.exe` | 연다 |
+| Linux(Wayland, glibc 2.35 이상) | `subline-terminal-linux-ARCH-VERSION.tar.gz` | 압축을 풀고 그 폴더에서 `bash install.sh` |
+| NixOS | 없다 | 레포의 flake |
+
+패키지는 서명하지 않았다. 처음 열 때 할 일, 업데이트, 지원하는 Linux 배포판은 [설치](docs/install.ko.md#릴리스에서-설치)에 있다.
+
 ## 빌드
 
 Rust 1.98 이상이 필요하다. Linux는 Wayland 전용이고, macOS는 13 이상, Windows는 10 1809 이상이다. Debian에서는:
