@@ -54,7 +54,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Making a session only, without a window (prints the name) | `subline-terminal new -d [NAME]`, `subline-terminal run -d [--name NAME] [--] PROGRAM [ARGS...]` |
 | Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] NAME` |
 | Claude Code's teammates in the panes beside it (macOS, Linux, "Claude Code's agent teams" below) | `subline-terminal claude [ARGS...]` |
-| The list of sessions (the name, the state and the title, separated by tabs) | `subline-terminal ls` |
+| The list of sessions (the name, the state and the title: lined up on a terminal, separated by tabs when piped) | `subline-terminal ls` |
 | The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |

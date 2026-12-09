@@ -1,6 +1,7 @@
 //! The commands on sessions that need no window: `ls`, `new -d`, `run -d`, `kill`, `send`,
 //! `capture`, `history` and `exec`.
 
+use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
 use subline_terminal_core::{keys, tree};
@@ -16,20 +17,39 @@ pub fn list() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
         if let Notice::Sessions(sessions) = notice {
             // As a tree: a session under its parent, two spaces in for each parent above it.
-            for tree::Row { index, depth } in tree::rows(&sessions, false) {
-                let s = &sessions[index];
-                let state = match (s.ended, s.attached) {
-                    (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
-                    (Some(Exit { code: None }), _) => "ended".to_owned(),
-                    (None, 0) => "detached".to_owned(),
-                    (None, n) => format!("attached ({n})"),
-                };
-                println!("{}{}\t{state}\t{}", "  ".repeat(depth), s.name, s.title);
+            let rows: Vec<[String; 3]> = tree::rows(&sessions, false)
+                .into_iter()
+                .map(|tree::Row { index, depth }| {
+                    let s = &sessions[index];
+                    let state = match (s.ended, s.attached) {
+                        (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
+                        (Some(Exit { code: None }), _) => "ended".to_owned(),
+                        (None, 0) => "detached".to_owned(),
+                        (None, n) => format!("attached ({n})"),
+                    };
+                    [format!("{}{}", "  ".repeat(depth), s.name), state, s.title.clone()]
+                })
+                .collect();
+            for line in table(&rows, std::io::stdout().is_terminal()) {
+                println!("{line}");
             }
             break;
         }
     }
     Ok(())
+}
+
+/// The lines of `ls`: the columns apart by a tab, or on a terminal (`aligned`) apart by spaces
+/// up to the widest of each column, as a tab would not line up the names a tree indents.
+fn table(rows: &[[String; 3]], aligned: bool) -> Vec<String> {
+    use unicode_width::UnicodeWidthStr;
+    if !aligned {
+        return rows.iter().map(|r| r.join("\t")).collect();
+    }
+    let wide = |c: usize| rows.iter().map(|r| r[c].width()).max().unwrap_or(0);
+    let (names, states) = (wide(0), wide(1));
+    let pad = |s: &str, to: usize| format!("{s}{}", " ".repeat(to - s.width()));
+    rows.iter().map(|[name, state, title]| format!("{}  {}  {title}", pad(name, names), pad(state, states)).trim_end().to_owned()).collect()
 }
 
 /// A new session with no window on it, at 80 × 24 until one shows it; its name is printed.
@@ -330,6 +350,18 @@ pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ls_parts_its_columns_by_a_tab_and_on_a_terminal_lines_them_up() {
+        let row = |a: &str, b: &str, c: &str| [a.to_owned(), b.to_owned(), c.to_owned()];
+        let rows = [row("lead", "attached (1)", "작업"), row("  worker", "detached", ""), row("한글", "ended", "x")];
+        assert_eq!(table(&rows, false), ["lead\tattached (1)\t작업", "  worker\tdetached\t", "한글\tended\tx"]);
+        assert_eq!(
+            table(&rows, true),
+            ["lead      attached (1)  작업", "  worker  detached", "한글      ended         x"],
+            "a wide character takes two columns"
+        );
+    }
 
     #[test]
     fn send_reads_what_it_does_besides_typing() {

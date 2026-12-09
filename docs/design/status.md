@@ -25,7 +25,7 @@ No particular agent is depended on. The ways to tell are the general commands (`
 - The session is known by `SUBLINE_TERMINAL_ID` (the session's number) in the environment. Without it, it is found by the name in `SUBLINE_TERMINAL_SESSION`.
 - When it is run outside a session or that session's program has ended, it prints an error and ends with 1.
 - `subline-terminal status --of NAME...` reads the status of other sessions. It is in a form a shell script reads without a JSON parser.
-  - It prints one line for each name. A line is the name, the status and the note with tabs between them (as the lines of `ls` are).
+  - It prints one line for each name. A line is the name, the status and the note with tabs between them (as the lines of `ls` are when piped).
   - The status is the one `wait` counts: the told status, without one the guessed status, and `ended` when the program has ended.
   - When there is no note, the third field is empty. A tab or a newline in the note is printed as a space.
   - It can be run outside a session too. When there is no session of that name, it prints an error and ends with 1.
