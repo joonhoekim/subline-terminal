@@ -278,6 +278,23 @@ subline-terminal capture py -n 3
 
 `send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
 
+### Seeing what passes between sessions
+
+When a program in one session types into another session or reads of it, and a window shows both as panes, a mark moves along the borders from the one pane to the other: blue for what is typed, green for what is read.
+
+```sh
+# in the session lead, with the session worker in a pane beside it
+subline-terminal send worker $'make test\n'   # blue, from lead's pane to worker's
+subline-terminal exec worker -- make test      # blue there, and green back with its output
+subline-terminal capture worker -n 20          # green, from worker's pane to lead's
+subline-terminal wait worker --for done        # green, when worker says it is done
+```
+
+- The sender is the session the command is called in. A command typed outside a session shows nothing.
+- `history`, `send --wait` and the `send-keys` of `subline-terminal claude` show the same way.
+- Nothing is shown while one pane is shown alone, or when one of the two sessions is not in a pane of the window.
+- `panes.flow = false` turns it off, and `panes.flow_duration` is how long a mark takes (milliseconds, default 600).
+
 ### Sharing a session with another program
 
 Another program (a script, an agent) runs commands and gets the results in a session the user sees in a window.

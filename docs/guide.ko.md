@@ -278,6 +278,23 @@ subline-terminal capture py -n 3
 
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다(`ls --json`은 `[]`). 데몬이 돌고 있는데 말이 통하지 않으면 `ls`도 오류로 끝난다(빈 목록이 아니다).
 
+### 세션 사이에 오가는 것 보기
+
+한 세션의 프로그램이 다른 세션에 글을 치거나 그 세션의 글을 읽고, 창이 두 세션을 pane으로 보이고 있으면, 표시 하나가 경계를 따라 한 pane에서 다른 pane으로 움직인다. 친 것은 파랑, 읽은 것은 초록이다.
+
+```sh
+# lead 세션 안에서, worker 세션이 옆 pane에 있을 때
+subline-terminal send worker $'make test\n'   # 파랑, lead의 pane에서 worker의 pane으로
+subline-terminal exec worker -- make test      # 파랑이 가고, 출력과 함께 초록이 돌아온다
+subline-terminal capture worker -n 20          # 초록, worker의 pane에서 lead의 pane으로
+subline-terminal wait worker --for done        # 초록, worker가 done이라고 알릴 때
+```
+
+- 보낸 세션은 명령을 부른 세션이다. 세션 밖에서 친 명령은 아무것도 보이지 않는다.
+- `history`, `send --wait`, `subline-terminal claude`의 `send-keys`도 같은 방식으로 보인다.
+- pane 하나만 보이는 동안, 그리고 두 세션 중 하나가 창의 pane에 없을 때는 보이지 않는다.
+- `panes.flow = false`로 끄고, `panes.flow_duration`이 표시 하나에 걸리는 시간이다(밀리초, 기본 600).
+
 ### 세션을 다른 프로그램과 같이 쓰기
 
 사용자가 창으로 보는 세션에서 다른 프로그램(스크립트, 에이전트)이 명령을 돌리고 결과를 받는다.

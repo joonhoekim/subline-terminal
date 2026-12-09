@@ -32,3 +32,5 @@ subline-terminal 안에서 다른 프로그램(브라우저 등)을 띄우고 �
 - 브라우저의 속: Chrome DevTools Protocol이 DOM과 페이지를 주고, Playwright와 MCP 서버들이 이미 그것을 에이전트에게 준다. 터미널이 더할 것은 어느 세션이 어느 브라우저를 띄웠는지 묶어 주는 정도다.
 - 다른 프로그램의 속: 앱마다 다르다(접근성 트리 AT-SPI, 앱의 자체 API). 일반적인 방법은 없다.
 - subline이 맡기: 창의 그림·입력·접근성 트리를 에이전트에게 주는 자리로는 컴포지터인 subline이 더 가깝다. subline-terminal은 세션과 그 창을 잇는 쪽이다.
+
+Claude Code의 agent teams가 leader와 teammate 사이에 주고받는 것을 [세션 사이의 메시지](design/flow.ko.md)로 보이기. agent teams는 tmux가 아니라 Claude Code의 제 파일로 주고받으므로 터미널에는 보이지 않는다. 그 파일의 형식은 Claude Code의 것이고 버전에 따라 바뀔 수 있다.

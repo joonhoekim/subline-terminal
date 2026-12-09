@@ -72,3 +72,13 @@ A command that reads without attaching to the session changes neither the number
 - `exec` works only with the prompt marks of shell integration ([Shell integration](shell-integration.md)). When the text typed does not show as a new prompt's command within 5 seconds, it ends with an error.
 - It does not type when the session has ended, when a full-screen program is up, or when the previous command is still running.
 - When the command's output is longer than the scrollback and its prompt leaves the scrollback, how it ended cannot be known, and it ends with an error.
+
+## Messages between sessions
+
+What passes between two sessions is told to the windows, which show it ([Messages between sessions](flow.md)).
+
+- `Act::Send { bytes, from }` has the session its command was called in as `from` (the `SUBLINE_TERMINAL_ID` of the command's environment; none outside a session). The daemon writes the bytes whoever sent them.
+- `Act::Read { by }` says that the command handed text of the session named to its program, which runs in session `by`. The daemon answers nothing to it. A command sends it once, after the text is printed, and then asks for the list, so that the daemon has told the windows before the command ends.
+- For each of the two the daemon sends `Notice::Message { from, kind }` to the clients that show the receiver: for a send the session typed into, with `kind` `Typed`, and for a read the session `by`, with `kind` `Read`. `from` is the name of the other session.
+- It sends nothing when the two are the same session, when one of them is not in the list, or when the send was refused.
+- The text itself is not in the notice.

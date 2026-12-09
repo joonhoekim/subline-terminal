@@ -39,8 +39,8 @@
 
 | What it does | Where |
 | --- | --- |
-| The state of one window (`View`): the panes, the connections to the daemon, the sidebar, keys, pointer and fingers, scrolling, the panels that cover, the context lines, the values the probe reads. The core tests are in `view/tests/`, one file for each topic | `view/` |
-| The layout of the panes: the layout mode and the tree, working out the rectangles, docking, the format of a layout handed over and kept. Knows nothing of `view/` | `panes/`, `rect.rs` |
+| The state of one window (`View`): the panes, the connections to the daemon, the sidebar, keys, pointer and fingers, scrolling, the panels that cover, the context lines, the marks of what passes between panes, the values the probe reads. The core tests are in `view/tests/`, one file for each topic | `view/` |
+| The layout of the panes: the layout mode and the tree, working out the rectangles, the way from one pane to another along the borders, docking, the format of a layout handed over and kept. Knows nothing of `view/` | `panes/`, `rect.rs` |
 | Making a frame into vertices, the glyph atlas | `scene/` |
 | Text and drawing: fonts, the characters the terminal draws itself, pictures, colours and colour themes (`crates/core/colors/`), drawing the terminal's own screens in cells | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
 | Input: the keys sent to the program, the terminal's actions and default keys, mouse reporting, scroll physics and the scrollbar, selection, hints, links and the programs that open them, find | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |

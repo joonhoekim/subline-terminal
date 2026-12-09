@@ -77,6 +77,7 @@ What is not there for each topic is in that topic's document.
 - [Panes inside a window](design/panes.md): panes, the layout modes, docking, the window's connections to the daemon
 - [A program starting a session beside it](design/beside.md): a program in a session starting a session in the pane beside its own
 - [tmux compatibility](design/tmux.md): the agent teams of Claude Code in panes (`subline-terminal claude`)
+- [Messages between sessions](design/flow.md): what one pane's session types into another's or reads of it, shown moving along the borders
 
 **Input**
 
