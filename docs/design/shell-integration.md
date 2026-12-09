@@ -59,6 +59,7 @@ The daemon does not remember a command's result separately. It puts the place of
   - The shell is in front (`tcgetpgrp`. On Windows, when the shell has no child process).
   - The last prompt carried the `133;A;redo` mark.
 - That key is a readline macro and does not stay in the history. The line being typed is put away and put back at the new prompt.
+- While a command is being continued on a further line (PS2), the key does nothing. No empty line goes into the command being typed, and the session changes from its next prompt. Whether a line is being continued is known from a variable that is set when bash expands PS2. The daemon cannot tell this state, so it answers that session as one drawn again at once.
 - The other sessions change from their next prompt.
 - The daemon answers with the names of the sessions drawn again at once, of the sessions that will change from their next prompt, and of the sessions without prompt marks (`Notice::Redrawn`), and the settings page shows them.
 
