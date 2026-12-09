@@ -65,6 +65,7 @@ pub enum Action {
     ResizePanes,
     EqualizePanes,
     RetilePanes,
+    TransposePanes,
     ZoomPane,
     ClosePane,
     PaneToWindow,
@@ -93,6 +94,7 @@ impl Action {
                 | Self::ResizePanes
                 | Self::EqualizePanes
                 | Self::RetilePanes
+                | Self::TransposePanes
                 | Self::ZoomPane
         )
     }
@@ -222,7 +224,9 @@ const MOVE_PANE_DOWN: &str = "Swaps the focused pane with the pane below (in a s
 const RESIZE_PANES: &str = "Sizes and places the panes with the keys: the arrows move the focused pane's border, with Shift four times as far; Ctrl+arrows swap it with the pane there, m with the master, = makes the panes even; Esc or Enter ends, and any other key ends without being typed (in a split window)";
 const ZOOM_PANE: &str = "Shows the focused pane alone over the terminal area, or every pane again (in a split window)";
 const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
-const RETILE_PANES: &str = "Lays the panes out in the layout's shape again: in master-stack the first the master, the others stacked at its right";
+const RETILE_PANES: &str =
+    "Lays the panes out in the layout's shape again: in master-stack the first the master, the others the stack, at the side of the master it is at now";
+const TRANSPOSE_PANES: &str = "Turns the layout the other way, the sizes kept: panes side by side go one above another, and those one above another side by side. In master-stack the stack at the master's right goes below it, and back (in a split window)";
 const CLOSE_PANE: &str = "Closes the focused pane, its session going on; the last pane closes the window";
 const MOVE_SESSION_UP: &str = "Moves the session shown, or the one chosen while the sessions have the keys, a place up among the running ones";
 const MOVE_SESSION_DOWN: &str = "Moves it a place down";
@@ -326,6 +330,7 @@ pub(crate) const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
     (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
     (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    (Action::TransposePanes, "transpose-panes", TRANSPOSE_PANES, &[]),
     (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter"]),
     (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W"]),
     (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
@@ -450,6 +455,7 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
     (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
     (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    (Action::TransposePanes, "transpose-panes", TRANSPOSE_PANES, &[]),
     (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter", "Cmd+Shift+Enter"]),
     (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W", "Cmd+W"]),
     (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),

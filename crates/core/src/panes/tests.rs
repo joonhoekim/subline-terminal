@@ -102,7 +102,9 @@ fn a_split_child_has_every_cell_it_was_given_with_a_margin_floats_do_not_hold() 
     assert_eq!(two.cols, three.cols, "the column's width is counted once");
 }
 
-const MASTER: f32 = 0.667;
+const MASTER: Master = Master { share: 0.667, stack: Stack::Right };
+/// The stack below the master.
+const BELOW: Master = Master { stack: Stack::Below, ..MASTER };
 
 fn pane(p: u32) -> Node<u32> {
     Node::Pane(p)
@@ -121,9 +123,14 @@ fn shape(node: &Node<u32>) -> String {
 }
 
 fn stacked(count: u32) -> Layout<u32> {
+    stacked_as(MASTER, count)
+}
+
+/// Panes 1 to `count` added one after another in master stack, as `master` has it.
+fn stacked_as(master: Master, count: u32) -> Layout<u32> {
     let mut l = Layout::new(Mode::MasterStack, 1);
     for p in 2..=count {
-        l.add(p, 1, ROOM, MASTER).unwrap();
+        l.add(p, 1, ROOM, master).unwrap();
     }
     l
 }
@@ -144,13 +151,37 @@ fn master_stack_puts_each_new_pane_at_the_end_of_the_stack() {
 }
 
 #[test]
-fn a_new_pane_goes_into_the_last_child_of_a_root_row_and_beside_any_other_root() {
+fn with_the_stack_below_each_new_pane_goes_to_the_end_of_the_row_under_the_master() {
+    let mut l = Layout::new(Mode::MasterStack, 1);
+    l.add(2, 1, ROOM, BELOW).unwrap();
+    assert_eq!(shape(l.root()), "column(667:1 333:2)");
+    l.add(3, 2, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(667:1 333:row(500:2 500:3))", "the root says where the stack is, not the settings");
+    l.add(4, 1, ROOM, BELOW).unwrap();
+    assert_eq!(shape(l.root()), "column(667:1 333:row(333:2 334:3 333:4))", "the stack's widths even");
+    assert_eq!((l.master(), l.panes()), (Some(1), vec![1, 2, 3, 4]), "front order: the master, then the stack from the left");
+    let a = l.arrange(ROOM);
+    let (master, stack) = (rect(&a, 1), [2, 3, 4].map(|p| rect(&a, p)));
+    assert_eq!((master.x, master.y, master.w), (AREA.x, AREA.y, AREA.w), "the master across the whole width at the top");
+    assert!(stack.iter().all(|r| r.y == master.bottom() && r.bottom() == AREA.bottom()), "the stack in one row under it: {stack:?}");
+    assert_eq!((stack[0].x, stack[1].x, stack[2].x, stack[2].right()), (AREA.x, stack[0].right(), stack[1].right(), AREA.right()));
+    assert_eq!(l.add(5, 1, ROOM, BELOW), Ok(()));
+    assert_eq!(l.add(6, 1, ROOM, BELOW), Err(Refusal::TooSmall), "a row of five has less than twenty columns each");
+    assert_eq!(l.panes(), [1, 2, 3, 4, 5], "left as it was");
+}
+
+#[test]
+fn a_new_pane_goes_into_the_last_child_of_the_root_across_it() {
     let mut l = Layout::with_root(Mode::MasterStack, split(Dir::Column, vec![(0.5, pane(1)), (0.5, pane(2))]));
     l.add(3, 1, ROOM, MASTER).unwrap();
-    assert_eq!(shape(l.root()), "row(667:column(500:1 500:2) 333:3)", "the old root takes the master's share");
+    assert_eq!(shape(l.root()), "column(500:1 500:row(500:2 500:3))", "a root column: beside its last");
     let mut l = Layout::with_root(Mode::MasterStack, split(Dir::Row, vec![(0.4, pane(1)), (0.3, pane(2)), (0.3, pane(3))]));
-    l.add(4, 1, ROOM, MASTER).unwrap();
-    assert_eq!(shape(l.root()), "row(400:1 300:2 300:column(500:3 500:4))");
+    l.add(4, 1, ROOM, BELOW).unwrap();
+    assert_eq!(shape(l.root()), "row(400:1 300:2 300:column(500:3 500:4))", "a root row of three: under its last");
+    let top = split(Dir::Row, vec![(0.5, pane(1)), (0.5, pane(2))]);
+    let mut l = Layout::with_root(Mode::MasterStack, split(Dir::Column, vec![(0.4, top), (0.3, pane(3)), (0.3, pane(4))]));
+    l.add(5, 1, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(400:row(500:1 500:2) 300:3 300:row(500:4 500:5))");
 }
 
 #[test]
@@ -177,10 +208,30 @@ fn a_master_whose_stack_begins_with_a_split_takes_the_splits_first_pane() {
 }
 
 #[test]
+fn with_the_stack_below_closing_the_master_promotes_the_stacks_leftmost() {
+    let mut l = stacked_as(BELOW, 5);
+    assert!(l.move_border(&[], 0, AREA.y + 0.5 * AREA.h, ROOM), "the master's share changed");
+    let Node::Split { children, .. } = l.root().clone() else { panic!("a split") };
+    assert!(l.close(1));
+    let Node::Split { dir, children: after } = l.root() else { panic!("a split") };
+    assert_eq!((*dir, after[0].0, &after[0].1), (Dir::Column, children[0].0, &pane(2)), "the master's place and share to the stack's first");
+    assert_eq!((l.master(), l.panes()), (Some(2), vec![2, 3, 4, 5]));
+    assert!(l.close(4), "one of the stack");
+    assert_eq!(l.panes(), [2, 3, 5]);
+    assert!(l.close(2));
+    assert!(l.close(3));
+    assert_eq!(shape(l.root()), "5");
+    let stack = split(Dir::Row, vec![(0.5, split(Dir::Column, vec![(0.5, pane(2)), (0.5, pane(3))])), (0.5, pane(4))]);
+    let mut l = Layout::with_root(Mode::MasterStack, split(Dir::Column, vec![(0.6, pane(1)), (0.4, stack)]));
+    assert!(l.close(1));
+    assert_eq!(shape(l.root()), "column(600:2 400:row(500:3 500:4))", "a stack that begins with a split gives that split's first");
+}
+
+#[test]
 fn out_of_master_stack_shape_closing_shares_in_proportion_and_there_is_no_master() {
     let root = split(Dir::Column, vec![(0.7, split(Dir::Row, vec![(0.6, pane(1)), (0.4, pane(2))])), (0.3, pane(3))]);
     let mut l = Layout::with_root(Mode::MasterStack, root.clone());
-    assert_eq!(l.master(), None);
+    assert_eq!(l.master(), None, "the first of the two is not a pane");
     assert_eq!(l.promote(2), Err(Refusal::NotMasterStack));
     assert_eq!(l.root(), &root, "promote changed nothing");
     l.equalize(ROOM, MASTER).unwrap();
@@ -192,6 +243,8 @@ fn out_of_master_stack_shape_closing_shares_in_proportion_and_there_is_no_master
     assert_eq!(l.promote(2), Err(Refusal::NotMasterStack), "a row of three");
     assert!(l.close(1), "not a master: no promotion");
     assert_eq!(shape(l.root()), "row(600:2 400:3)");
+    let mut l = Layout::with_root(Mode::MasterStack, split(Dir::Column, vec![(0.5, pane(1)), (0.3, pane(2)), (0.2, pane(3))]));
+    assert_eq!((l.master(), l.promote(2)), (None, Err(Refusal::NotMasterStack)), "a column of three");
 }
 
 #[test]
@@ -202,6 +255,11 @@ fn promote_swaps_with_the_master_and_the_master_with_the_stacks_first() {
     l.promote(3).unwrap();
     assert_eq!(l.panes(), [2, 3, 1, 4]);
     assert_eq!(shape(l.root()), "row(667:2 333:column(333:3 334:1 333:4))", "the shares stay");
+    let mut l = stacked_as(BELOW, 4);
+    l.promote(3).unwrap();
+    assert_eq!(l.panes(), [3, 2, 1, 4], "below too");
+    l.promote(3).unwrap();
+    assert_eq!(shape(l.root()), "column(667:2 333:row(333:3 334:1 333:4))", "the master with the stack's leftmost");
 }
 
 #[test]
@@ -224,6 +282,14 @@ fn equalize_gives_the_master_its_share_and_evens_the_rest() {
     let mut l = Layout::with_root(Mode::MasterStack, root.clone());
     assert_eq!(l.equalize(ROOM, MASTER), Err(Refusal::TooSmall), "15 columns each in the stack's row");
     assert_eq!(l.root(), &root);
+    let stack = split(Dir::Row, vec![(0.7, pane(2)), (0.2, pane(3)), (0.1, pane(4))]);
+    let below = split(Dir::Column, vec![(0.5, pane(1)), (0.5, stack)]);
+    let mut l = Layout::with_root(Mode::MasterStack, below.clone());
+    l.equalize(wide, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(667:1 333:row(333:2 334:3 333:4))", "below: the master's share of the height");
+    let mut l = Layout::with_root(Mode::MasterStack, below);
+    l.equalize_node(&[], wide, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(667:1 333:row(700:2 200:3 100:4))", "the root's border alone");
 }
 
 #[test]
@@ -286,6 +352,62 @@ fn retiling_and_master_stack_put_the_panes_in_its_shape_and_bsp_keeps_the_tree()
 }
 
 #[test]
+fn retiling_keeps_the_stack_where_the_root_has_it_and_a_change_to_master_stack_puts_it_where_set() {
+    let mut l = stacked_as(BELOW, 3);
+    l.dock(3, Dock::Beside(1, Side::Left), ROOM).unwrap();
+    assert_eq!(shape(l.root()), "column(667:row(500:3 500:1) 333:2)");
+    assert_eq!(l.master(), None);
+    l.retile(ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(667:3 333:row(500:1 500:2))", "a root column: the stack below, whatever is set");
+    let mut l = stacked(3);
+    l.retile(ROOM, BELOW).unwrap();
+    assert_eq!(shape(l.root()), "row(667:1 333:column(500:2 500:3))", "a root row: at the right");
+    l.set_mode(Mode::MasterStack, ROOM, BELOW).unwrap();
+    assert_eq!(shape(l.root()), "column(667:1 333:row(500:2 500:3))", "changed to master stack: as set");
+    let mut l = Layout::with_root(Mode::Bsp, split(Dir::Column, vec![(0.5, pane(1)), (0.5, pane(2))]));
+    l.set_mode(Mode::MasterStack, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "row(667:1 333:2)", "from BSP: as set, not as the root was");
+    let wide = Room { area: Rect { w: 2400.0, h: 380.0, ..AREA }, ..ROOM };
+    let mut l = Layout::with_root(Mode::Bsp, split(Dir::Row, (1..=4).map(|p| (0.25, pane(p))).collect()));
+    assert_eq!(l.set_mode(Mode::MasterStack, wide, Master { share: 0.5, ..MASTER }), Err(Refusal::TooSmall), "a stack of three in 380 pixels");
+    assert_eq!(l.mode(), Mode::Bsp);
+    l.set_mode(Mode::MasterStack, wide, Master { share: 0.5, ..BELOW }).unwrap();
+    assert_eq!(shape(l.root()), "column(500:1 500:row(333:2 334:3 333:4))", "below there is room");
+}
+
+#[test]
+fn transposing_turns_every_split_the_other_way_and_keeps_the_shares() {
+    let mut l = stacked(4);
+    assert!(l.move_border(&[], 0, AREA.x + 0.5 * AREA.w, ROOM));
+    let before = shape(l.root());
+    l.transpose(ROOM).unwrap();
+    assert_eq!(shape(l.root()), before.replace("row", "ROW").replace("column", "row").replace("ROW", "column"));
+    assert_eq!((l.master(), l.panes()), (Some(1), vec![1, 2, 3, 4]), "the master and front order as they were");
+    let a = l.arrange(ROOM);
+    assert_eq!((rect(&a, 1).w, rect(&a, 2).y), (AREA.w, rect(&a, 1).bottom()), "the stack under the master");
+    l.add(5, 1, ROOM, MASTER).unwrap();
+    assert_eq!(l.panes(), [1, 2, 3, 4, 5]);
+    assert_eq!(rect(&l.arrange(ROOM), 5).right(), AREA.right(), "a new pane at the end of the row");
+    l.close(5);
+    l.transpose(ROOM).unwrap();
+    assert_eq!(shape(l.root()), before, "and back");
+
+    let nested =
+        split(Dir::Row, vec![(0.3, pane(1)), (0.7, split(Dir::Column, vec![(0.4, pane(2)), (0.6, split(Dir::Row, vec![(0.5, pane(3)), (0.5, pane(4))]))]))]);
+    let mut l = Layout::with_root(Mode::Bsp, nested);
+    l.transpose(ROOM).unwrap();
+    assert_eq!((l.mode(), shape(l.root())), (Mode::Bsp, "column(300:1 700:row(400:2 600:column(500:3 500:4)))".to_owned()), "in BSP too");
+    let mut one = Layout::new(Mode::MasterStack, 1);
+    one.transpose(ROOM).unwrap();
+    assert_eq!(one.root(), &pane(1));
+
+    let low = Room { area: Rect { h: 300.0, ..AREA }, ..ROOM };
+    let mut l = Layout::with_root(Mode::MasterStack, split(Dir::Row, (1..=3).map(|p| (1.0 / 3.0, pane(p))).collect()));
+    assert_eq!(l.transpose(low), Err(Refusal::TooSmall), "three one above another in 300 pixels");
+    assert_eq!(shape(l.root()), "row(333:1 334:2 333:3)");
+}
+
+#[test]
 fn a_neighbour_is_across_the_edge_the_one_focused_last_first() {
     let l = stacked(5);
     let a = l.arrange(ROOM);
@@ -294,6 +416,10 @@ fn a_neighbour_is_across_the_edge_the_one_focused_last_first() {
     assert_eq!(a.neighbour(3, Side::Left, &[]), Some(1));
     assert_eq!((a.neighbour(3, Side::Top, &[]), a.neighbour(3, Side::Bottom, &[])), (Some(2), Some(4)));
     assert_eq!((a.neighbour(2, Side::Top, &[]), a.neighbour(3, Side::Right, &[]), a.neighbour(1, Side::Left, &[])), (None, None, None));
+    let a = stacked_as(BELOW, 4).arrange(ROOM);
+    assert_eq!((a.neighbour(1, Side::Bottom, &[4, 1, 2]), a.neighbour(1, Side::Bottom, &[])), (Some(4), Some(2)), "below: under the master");
+    assert_eq!((a.neighbour(3, Side::Top, &[]), a.neighbour(3, Side::Left, &[]), a.neighbour(3, Side::Right, &[])), (Some(1), Some(2), Some(4)));
+    assert_eq!((a.neighbour(1, Side::Right, &[]), a.neighbour(4, Side::Right, &[]), a.neighbour(3, Side::Bottom, &[])), (None, None, None));
     let l = Layout::with_root(Mode::Bsp, split(Dir::Column, vec![(0.5, split(Dir::Row, vec![(0.5, pane(1)), (0.5, pane(2))])), (0.5, pane(3))]));
     let a = l.arrange(ROOM);
     assert_eq!(a.neighbour(3, Side::Top, &[2]), Some(2));
@@ -307,6 +433,8 @@ fn next_and_previous_go_round_in_front_order() {
     assert_eq!([1, 2, 3].map(|p| l.previous(p)), [3, 1, 2]);
     let one = Layout::new(Mode::MasterStack, 7);
     assert_eq!((one.next(7), one.previous(7)), (7, 7));
+    let l = stacked_as(BELOW, 3);
+    assert_eq!([1, 2, 3].map(|p| l.next(p)), [2, 3, 1], "below: the master, then the stack from the left");
 }
 
 fn named(p: u32) -> String {
@@ -322,6 +450,12 @@ fn handed_on_and_back_the_layout_is_the_same() {
     let back = Layout::from_saved(&saved, |name| name[1..].parse().ok()).unwrap();
     assert_eq!(shape(back.layout.root()), shape(l.root()));
     assert_eq!((back.focus, back.zoom), (3, true));
+    let below = stacked_as(BELOW, 4);
+    let args = write_args(&below.to_saved(2, false, named));
+    assert_eq!(args.join(" "), "restore master-stack column 2 667 pane s1 333 row 3 333 pane s2 334 pane s3 333 pane s4 focus 1");
+    let read = read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
+    let back = Layout::from_saved(&read, |name| name[1..].parse().ok()).unwrap();
+    assert_eq!((shape(back.layout.root()), back.layout.master(), back.focus), (shape(below.root()), Some(1), 2), "the stack below as the tree has it");
 }
 
 #[test]
@@ -350,6 +484,9 @@ fn panes_of_sessions_not_opened_are_closed_and_the_nearest_takes_the_focus() {
     let back = Layout::from_saved(&saved, without(&["s3"])).unwrap();
     assert_eq!((back.focus, back.zoom), (1, true), "the focused one kept");
     assert!(Layout::from_saved(&saved, without(&["s1", "s2", "s3", "s4"])).is_none());
+    let below = stacked_as(BELOW, 4).to_saved(0, false, named);
+    let back = Layout::from_saved(&below, without(&["s1"])).unwrap();
+    assert_eq!(shape(back.layout.root()), "column(667:2 333:row(501:3 499:4))", "below, the master gone: the stack's first promoted");
 }
 
 #[test]
@@ -471,6 +608,24 @@ fn the_areas_edge_takes_a_third_and_comes_before_the_pane_under_it() {
 }
 
 #[test]
+fn with_the_stack_below_a_pane_docks_by_the_rectangles_and_the_shape_follows_the_tree() {
+    let l = stacked_as(BELOW, 3);
+    assert_eq!(l.drop_zone(3, into(&l, 2, 0.9, 0.5), BAND, ROOM), None, "at the right of the pane it is right of");
+    assert_eq!(l.drop_zone(2, (AREA.x + 100.0, AREA.y + 1.0), BAND, ROOM).map(|z| z.dock), Some(Dock::Edge(Side::Top)));
+    let mut top = l.clone();
+    top.dock(3, Dock::Edge(Side::Top), ROOM).unwrap();
+    assert_eq!(shape(top.root()), "column(333:3 445:1 222:2)", "joining the root's column");
+    assert_eq!(top.master(), None, "three in the root");
+    let mut side = l.clone();
+    side.dock(3, Dock::Edge(Side::Left), ROOM).unwrap();
+    assert_eq!(shape(side.root()), "row(333:3 667:column(667:1 333:2))");
+    assert_eq!(side.master(), Some(3), "a split of two whose first is a pane: the stack at its right now");
+    let mut swapped = l;
+    swapped.dock(3, Dock::Swap(1), ROOM).unwrap();
+    assert_eq!((swapped.master(), swapped.panes()), (Some(3), vec![3, 2, 1]));
+}
+
+#[test]
 fn nothing_is_dropped_on_the_pane_itself_or_where_the_shape_stays() {
     let l = stacked(3);
     assert_eq!(l.drop_zone(2, into(&l, 2, 0.5, 0.5), BAND, ROOM), None, "on itself");
@@ -561,6 +716,27 @@ fn a_border_dragged_too_far_stops_at_the_smallest_pane() {
 }
 
 #[test]
+fn with_the_stack_below_borders_move_the_masters_height_and_the_stacks_widths() {
+    let mut l = stacked_as(BELOW, 3);
+    let a = l.arrange(ROOM);
+    assert_eq!(a.borders.iter().map(|b| (b.node.clone(), b.line.w > b.line.h)).collect::<Vec<_>>(), [(vec![], true), (vec![1], false)]);
+    let (master, left) = (rect(&a, 1), rect(&a, 2));
+    assert_eq!(l.border_beside(1, Side::Bottom, ROOM), Some((vec![], 0, master.bottom())));
+    assert_eq!(l.border_beside(3, Side::Top, ROOM), Some((vec![], 0, master.bottom())), "the root's, along the whole stack");
+    assert_eq!(l.border_beside(2, Side::Right, ROOM), Some((vec![1], 0, left.right())));
+    assert_eq!((l.border_beside(1, Side::Right, ROOM), l.border_beside(3, Side::Right, ROOM)), (None, None), "the area's edge");
+    assert!(l.move_border(&[], 0, AREA.y, ROOM));
+    assert_eq!(l.arrange(ROOM).tile(1).unwrap().rows, MIN_ROWS, "the master stops at five rows");
+    assert!(l.move_border(&[], 0, AREA.bottom(), ROOM));
+    let a = l.arrange(ROOM);
+    assert_eq!((a.tile(2).unwrap().rows, a.tile(3).unwrap().rows), (MIN_ROWS, MIN_ROWS), "the stack does too");
+    let before = rect(&a, 1);
+    assert!(l.move_border(&[1], 0, AREA.x, ROOM), "the stack's own border");
+    let a = l.arrange(ROOM);
+    assert_eq!((a.tile(2).unwrap().cols, rect(&a, 1)), (MIN_COLS, before), "the master's left alone");
+}
+
+#[test]
 fn the_border_nearest_a_point_within_reach_is_found() {
     let a = stacked(3).arrange(ROOM);
     let (root, stack) = (a.borders[0].line, a.borders[1].line);
@@ -600,6 +776,7 @@ fn the_least_the_panes_take_adds_up_side_by_side_and_takes_the_most_across() {
     let small = Room { area: Rect { w: 100.0, h: 50.0, ..AREA }, ..ROOM };
     assert_eq!(l.least_room(small).area, Rect { w, h, ..AREA }, "grown to it");
     assert_eq!(l.least_room(ROOM), ROOM, "kept where it holds it");
+    assert_eq!(stacked_as(BELOW, 4).least(CELL, PAD), (3.0 * pane_w, 2.0 * (pane_h + CELL.1)), "the master over a stack of three");
 }
 
 #[test]

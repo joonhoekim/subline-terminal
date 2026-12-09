@@ -28,6 +28,7 @@ mod session_list;
 mod sessions;
 mod sizing;
 mod splits;
+mod stack_below;
 mod start;
 mod taking_keys;
 mod topbar;

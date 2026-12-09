@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 /// Where a new pane goes, and the shape the panes are tiled back into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Mode {
-    /// A big pane at the left, the others stacked at its right.
+    /// A big pane, the master, and the others in a line beside it, the stack: one above another
+    /// at its right, or side by side below it.
     #[default]
     MasterStack,
     /// The focused pane halved along its longer side.
@@ -45,6 +46,14 @@ impl Dir {
 
     pub fn named(name: &str) -> Option<Self> {
         [Self::Row, Self::Column].into_iter().find(|d| d.name() == name)
+    }
+
+    /// The other one.
+    pub fn across(self) -> Self {
+        match self {
+            Self::Row => Self::Column,
+            Self::Column => Self::Row,
+        }
     }
 }
 
@@ -104,7 +113,7 @@ impl SavedLayout {
     /// Takes out the pane at `at` in front order, the tree left in normal form; not the only one.
     fn close(&mut self, at: usize) {
         let master = self.mode == Mode::MasterStack
-            && matches!(&self.root, SavedNode::Split { dir: Dir::Row, children } if children.len() == 2 && matches!(children[0].1, SavedNode::Pane(_)));
+            && matches!(&self.root, SavedNode::Split { children, .. } if children.len() == 2 && matches!(children[0].1, SavedNode::Pane(_)));
         if master && at == 0 {
             let heir = self.names()[1].to_owned();
             self.root.take(1);
@@ -295,6 +304,20 @@ mod tests {
         assert_eq!((shape(&l.root), l.focus, l.zoom), ("b".to_owned(), 0, false), "the focus gone: the nearest, not zoomed");
         assert!(!l.retain(|_| false), "none kept");
         assert_eq!(l.names(), ["b"], "left as it was");
+    }
+
+    #[test]
+    fn with_the_stack_below_the_master_taken_out_leaves_its_place_to_the_stacks_first() {
+        let stack = SavedNode::Split { dir: Dir::Row, children: ["b", "c", "d"].iter().map(|n| (333, pane(n))).collect() };
+        let root = SavedNode::Split { dir: Dir::Column, children: vec![(600, pane("a")), (400, stack)] };
+        let mut l = SavedLayout { mode: Mode::MasterStack, root: root.clone(), focus: 0, zoom: false };
+        assert!(l.retain(|n| n != "a"));
+        assert_eq!(shape(&l.root), "column(600:b 400:row(333:c 333:d))");
+        assert!(l.retain(|n| n != "c"));
+        assert_eq!(shape(&l.root), "column(600:b 400:d)");
+        let mut l = SavedLayout { mode: Mode::Bsp, root, focus: 0, zoom: false };
+        assert!(l.retain(|n| n != "a"));
+        assert_eq!(shape(&l.root), "row(333:b 333:c 333:d)", "BSP has no master");
     }
 
     #[test]

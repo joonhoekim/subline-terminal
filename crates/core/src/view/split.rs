@@ -338,9 +338,10 @@ impl View {
         self.close_pane(self.panes.focus, None);
     }
 
-    /// The layout changed by `change` (given the focused pane, the room and the master's share),
-    /// every pane shown again and resized; or why not, said. Not while the window is narrow.
-    pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, f32) -> Result<(), panes::Refusal>) {
+    /// The layout changed by `change` (given the focused pane, the room and the master as the
+    /// settings have it), every pane shown again and resized; or why not, said. Not while the
+    /// window is narrow.
+    pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, panes::Master) -> Result<(), panes::Refusal>) {
         if self.refused_narrow() {
             return;
         }

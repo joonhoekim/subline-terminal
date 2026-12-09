@@ -77,8 +77,16 @@ fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_al
     rig.requests();
 
     use bindings::Action;
-    for action in [Action::Split, Action::ZoomPane, Action::ResizePanes, Action::EqualizePanes, Action::RetilePanes, Action::MovePaneLeft, Action::PromotePane]
-    {
+    for action in [
+        Action::Split,
+        Action::ZoomPane,
+        Action::ResizePanes,
+        Action::EqualizePanes,
+        Action::RetilePanes,
+        Action::TransposePanes,
+        Action::MovePaneLeft,
+        Action::PromotePane,
+    ] {
         rig.view.shared.told = None;
         rig.view.perform(action);
         assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().narrow), "{action:?}");
@@ -153,7 +161,7 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     assert_eq!(rig.view.panes.tree.panes(), [first, second, third], "m: the master with the stack's first");
     rig.key(&key('='));
     let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
-    assert!((children[0].0 - rig.view.shared.config.master).abs() < 1e-4, "=: even again");
+    assert!((children[0].0 - rig.view.shared.config.master.share).abs() < 1e-4, "=: even again");
     assert!(rig.view.resize.on);
     assert!(rig.requests().iter().all(|r| !matches!(r, Request::Resize(_))), "still waiting");
 

@@ -48,6 +48,7 @@ impl View {
             Action::PromotePane => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
             Action::EqualizePanes => self.rearrange(|tree, _, room, master| tree.equalize(room, master)),
             Action::RetilePanes => self.rearrange(|tree, _, room, master| tree.retile(room, master)),
+            Action::TransposePanes => self.rearrange(|tree, _, room, _| tree.transpose(room)),
             Action::ResizePanes => self.start_resizing(),
             Action::ZoomPane => self.toggle_zoom(),
             Action::ClosePane => self.close_focused(),

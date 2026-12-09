@@ -102,7 +102,7 @@ One window is split into several panes to see sessions side by side. Each pane s
 | Ctrl+Shift+Enter (on macOS also Cmd+Shift+Enter) | `zoom-pane` | Showing the focused pane alone over the whole terminal area, and putting it back when pressed again |
 | (none) | `move-pane-left` and so on | Swapping places with the pane on that side |
 | Ctrl+Shift+W (on macOS also Cmd+W) | `close-pane` | Closing the pane. The session stays in the list. The window closes when it is the last pane |
-| (none) | `equalize-panes`, `retile-panes`, `pane-to-window`, `close-window` | Making the sizes even, laying out again in the layout's shape, the pane's session to a new window, closing the window |
+| (none) | `equalize-panes`, `retile-panes`, `transpose-panes`, `pane-to-window`, `close-window` | Making the sizes even, laying out again in the layout's shape, turning the layout the other way, the pane's session to a new window, closing the window |
 
 - The terminal has the panes' keys (←→↑↓, ] [, M, S, Enter) only in a split window. With one pane they go to the program. While the sidebar shows, the terminal has ← even with one pane (it goes to the list), and while the list has the keys it has ↑↓→ too. Otherwise they go to the program. To move with keys such as I, J, K and L as well, give them to `focus-up`, `focus-left`, `focus-down` and `focus-right` in `[keys]`. At the first split the window's context line shows those keys once.
 - Pressing or tapping another pane only moves the focus (it does not go to the program). Text being composed goes into the pane it was typed in before the focus moves.
@@ -118,12 +118,16 @@ One window is split into several panes to see sessions side by side. Each pane s
 - The pane of a session removed from the list elsewhere closes (with one pane, it shows the session nearest to that one in the list that no other window shows. When there is none, a new session).
 - When a window hot restarts, it opens its panes and layout as they were. The panes of sessions gone in the meantime are left out.
 - When a window with two or more panes is closed, its layout (the layout mode, the shape, the ratios, the sessions, the focus, showing one pane alone) is kept with the daemon. A window opened with `start = "recent"` (`subline-terminal`) restores the layout closed most recently. Each time such a window is opened one closed window comes back, the most recent first, and when all are back it opens the most recent session. A session renamed in the meantime comes with its new name, and a session removed or shown by another window is left out as if its pane had been closed. On macOS, ending the app with Cmd+Q keeps the layouts of all windows (those with one pane too) with the daemon at once, and when the app is opened next those windows open again in the order they were opened. The layouts kept (those of the 8 most recent closings at most) are lost when the daemon ends or at a reboot.
-- The layout is changed with [Layout: master stack] and [Layout: BSP] in the command palette. The settings are in `[panes]`:
+- The layout is changed with [Layout: master stack] and [Layout: BSP] in the command palette.
+- Master stack is one large pane (the master) and the panes in one line beside it (the stack). The stack is one above another at the master's right (`stack = "right"`), or the master takes the whole width at the top and the stack is side by side below it (`stack = "below"`). A new pane goes at the end of the stack.
+- `transpose-panes` ([Turn the layout the other way] in the command palette) turns that window's layout the other way: the stack at the right goes below, and the stack below goes to the right. The ratios of the sizes stay. The `stack` setting is where the stack is when a window is first split and when the layout is changed to master stack, and a split window stays as it was turned.
+- The settings are in `[panes]`:
 
 ```toml
 [panes]
 layout = "master-stack"   # or "bsp": splits the focused pane in half along its longer side
-master = 0.667            # the master's width in master stack
+stack = "right"           # or "below": the master at the top, the stack side by side below it
+master = 0.667            # the master's size in master stack (the width with the stack at the right, the height with it below)
 dim = 0.3                 # dims the panes that are not focused, 0 leaves them as they are
 ```
 

@@ -29,7 +29,7 @@ use crate::{
     bindings::{self, Combo, Keymap},
     hints, lang,
     palette::{Palette, Rgb},
-    panes::Mode,
+    panes::{Master, Mode, Stack},
     start::StartOn,
 };
 
@@ -307,13 +307,19 @@ pub(crate) const KNOBS: &[Knob] = &[
         "panes.layout",
         Kind::Choice { names: LAYOUTS, get: |c| c.layout.name(), set: |c, name| Mode::named(name).map(|v| c.layout = v) },
         "",
-        "Where a new window puts a new pane, and the shape retiling gives the panes: master-stack, a big pane at the left and the others stacked at its right; bsp, the focused pane halved along its longer side",
+        "Where a new window puts a new pane, and the shape retiling gives the panes: master-stack, a big pane (the master) and the others in a line beside it (the stack); bsp, the focused pane halved along its longer side",
+    ),
+    knob(
+        "panes.stack",
+        Kind::Choice { names: Stack::NAMES, get: |c| c.master.stack.name(), set: |c, name| Stack::named(name).map(|v| c.master.stack = v) },
+        "",
+        "Where master-stack puts the stack when a window is first split and when a window is changed to master-stack: right, the master at the left and the stack one above another at its right; below, the master at the top and the stack side by side below it (transpose-panes turns a window's layout the other way)",
     ),
     knob(
         "panes.master",
-        Kind::Number { min: 0.2, max: 0.8, step: 0.05, get: |c| c.master, set: |c, v| c.master = v },
+        Kind::Number { min: 0.2, max: 0.8, step: 0.05, get: |c| c.master.share, set: |c, v| c.master.share = v },
         "",
-        "How much of the width the master pane takes, in master-stack, when the stack begins and when the panes are made even",
+        "How much the master pane takes, in master-stack, when the stack begins and when the panes are made even: of the width with the stack at its right, of the height with the stack below it",
     ),
     knob(
         "panes.dim",
@@ -387,8 +393,8 @@ pub struct Config {
     pub(crate) command_after: f32,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
     pub(crate) layout: Mode,
-    /// The master pane's share of the width.
-    pub(crate) master: f32,
+    /// The master pane's share, and where the stack begins.
+    pub(crate) master: Master,
     /// How far the panes without the keys fade toward the background, 0 to 1.
     pub(crate) dim: f32,
     /// A command line; empty: the daemon's own choice.
@@ -425,7 +431,7 @@ impl Default for Config {
             command_after: 30.0,
             ssh_integration: false,
             layout: Mode::MasterStack,
-            master: 0.667,
+            master: Master { share: 0.667, stack: Stack::Right },
             dim: 0.3,
             shell: String::new(),
             open_url: String::new(),
@@ -741,14 +747,15 @@ mod tests {
     #[test]
     fn panes_are_laid_out_as_set_within_their_ranges() {
         let c = Config::default();
-        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, 0.667, 0.3));
-        let (c, warnings) = Config::parse("[panes]\nlayout = \"bsp\"\nmaster = 0.5\ndim = 0\n");
+        let as_set = Master { share: 0.667, stack: Stack::Right };
+        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, as_set, 0.3));
+        let (c, warnings) = Config::parse("[panes]\nlayout = \"bsp\"\nstack = \"below\"\nmaster = 0.5\ndim = 0\n");
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!((c.layout, c.master, c.dim), (Mode::Bsp, 0.5, 0.0));
-        let (c, warnings) = Config::parse("[panes]\nlayout = \"tabs\"\nmaster = 0.9\ndim = 1.5\n");
-        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, 0.667, 0.3), "the defaults kept");
+        assert_eq!((c.layout, c.master, c.dim), (Mode::Bsp, Master { share: 0.5, stack: Stack::Below }, 0.0));
+        let (c, warnings) = Config::parse("[panes]\nlayout = \"tabs\"\nstack = \"left\"\nmaster = 0.9\ndim = 1.5\n");
+        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, as_set, 0.3), "the defaults kept");
         let text = warnings.join("\n");
-        for key in ["panes.layout:", "panes.master:", "panes.dim:"] {
+        for key in ["panes.layout:", "panes.stack:", "panes.master:", "panes.dim:"] {
             assert!(text.contains(key), "{key} in {text}");
         }
     }
@@ -846,6 +853,7 @@ mod tests {
         agree(hints::Tint::ALL, hints::Tint::NAMES, hints::Tint::name, hints::Tint::named);
         agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
         agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
+        agree(Stack::ALL, Stack::NAMES, Stack::name, Stack::named);
     }
 
     #[test]
