@@ -13,7 +13,11 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 
 ## 설치
 
-플랫폼마다의 설치와 업데이트는 [설치](install.ko.md)에 있다. 어디서나 레포에서 `tools/install.sh`를 돌리고, NixOS는 flake로 설치한다. 명령은 짧은 이름 `slt`로도 쓴다([설치](install.ko.md#짧은-이름)).
+플랫폼마다의 설치와 업데이트는 [설치](install.ko.md)에 있다. 어디서나 레포에서 `tools/install.sh`를 돌리고, NixOS는 flake로 설치한다.
+
+- `subline-terminal`은 치기에 길다. 설치 스크립트는 같은 폴더에 짧은 이름 `slt`를 symlink로 만든다. `slt ls`는 `subline-terminal ls`와 같다.
+- 다른 이름도 symlink로 쓸 수 있다. 가장 간단한 방법은 설치 스크립트에 이름을 주는 것이다: `tools/install.sh --short slt,st`([설치](install.ko.md#짧은-이름)).
+- 아래의 명령은 모두 `subline-terminal`로 적었다. 짧은 이름으로 쳐도 같다.
 
 ### macOS에서 알아 둘 것
 
@@ -63,7 +67,9 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal upgrade` |
 | 돌고 있는 데몬이 무엇인지 보기 (아무것도 바꾸지 않는다) | `subline-terminal upgrade --check` |
 | 세션을 넘기지 못하는 데몬을 끝내고 새 버전의 데몬 띄우기 | `subline-terminal upgrade --end-sessions` |
-| 쓰는 법, 버전(프로토콜과 띄울 데몬의 빌드도) | `subline-terminal --help`, `subline-terminal --version` |
+| 명령 전체의 쓰는 법 | `subline-terminal help` (`--help`) |
+| 명령 하나의 쓰는 법 | `subline-terminal help COMMAND` (`COMMAND --help`) |
+| 버전(프로토콜과 띄울 데몬의 빌드도) | `subline-terminal --version` |
 
 - 이름을 주지 않으면 비어 있는 첫 숫자(`1`, `2`, …)가 이름이다. `run`의 세션은 프로그램 파일 이름이 이름이다. 준 이름을 다른 세션이 쓰고 있으면 뒤에 `-1`, `-2`가 붙는다.
 - pane이나 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도. pane이 하나면 창이 닫힌다) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.

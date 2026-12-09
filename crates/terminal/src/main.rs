@@ -14,6 +14,8 @@ use subline_terminal_core::{
 use subline_terminal_proto as proto;
 
 const USAGE: &str = "\
+subline-terminal: a terminal whose sessions outlive its windows
+
 usage: subline-terminal [COMMAND]
 
 Windows
@@ -67,13 +69,59 @@ Settings and shells
   prompt --demo [NAME...]                     the prompt themes, drawn
   shell-integration bash|powershell|ssh       the script a shell takes the integration from
 
-  --help                                      this
+Help
+  help, --help                                the commands, as here
+  help COMMAND, COMMAND --help                one command's lines
   --version                                   the version, the protocol and the daemon's build
+
+The guide: https://joonhoekim.github.io/subline-terminal/guide/
 ";
 
-fn usage() -> ! {
-    eprint!("{USAGE}");
+/// The lines of the usage that are about one command, those they go on in too.
+fn command_usage(command: &str) -> Option<String> {
+    let mut found = String::new();
+    let mut taking = false;
+    for line in USAGE.lines() {
+        let entry = line.strip_prefix("  ").filter(|rest| !rest.starts_with(' '));
+        taking = match entry {
+            Some(entry) => entry.split([' ', ',']).next() == Some(command),
+            None => taking && line.starts_with("   "),
+        };
+        if taking {
+            found.push_str(line);
+            found.push('\n');
+        }
+    }
+    (!found.is_empty()).then_some(found)
+}
+
+/// What is said of words that are no command: the lines of the command they begin with, or
+/// that there is no such command.
+fn usage_of(words: &[&str]) -> String {
+    match words.first().and_then(|command| Some((command, command_usage(command)?))) {
+        Some((command, lines)) => format!("usage: subline-terminal {command} ...\n{lines}"),
+        None => match words.first() {
+            Some(word) => format!("subline-terminal: no command {word}\n`subline-terminal --help` lists the commands\n"),
+            None => USAGE.to_owned(),
+        },
+    }
+}
+
+fn usage(words: &[&str]) -> ! {
+    eprint!("{}", usage_of(words));
     std::process::exit(2);
+}
+
+/// The words when they ask for help, as the command asked about: `help`, `--help`,
+/// `help COMMAND`, `COMMAND --help`. A `--help` further on is the command's own word, as in
+/// `run -- PROGRAM --help`, and the words after `claude` are Claude Code's.
+fn help_asked<'a>(words: &[&'a str]) -> Option<Option<&'a str>> {
+    match words {
+        ["help" | "--help" | "-h"] => Some(None),
+        ["help", command] => Some(Some(command)),
+        [command, "--help" | "-h"] if *command != "claude" => Some(Some(command)),
+        _ => None,
+    }
 }
 
 fn main() {
@@ -84,6 +132,14 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match help_asked(&words) {
+        Some(None) => return print!("{USAGE}"),
+        Some(Some(command)) => match command_usage(command) {
+            Some(lines) => return print!("usage: subline-terminal {command} ...\n{lines}"),
+            None => usage(&[command]),
+        },
+        None => {}
+    }
     if let Some(start) = Start::from_words(&words) {
         if let Err(err) = platform::run(start) {
             eprintln!("subline-terminal: {err}");
@@ -98,7 +154,7 @@ fn main() {
         ["run", rest @ ..] => match run_words(rest) {
             Some(RunWords { beside: true, focus, name, command, .. }) => beside::run(name, command, focus),
             Some(RunWords { detached: true, name, command, .. }) => sessions::detached(name, Some(command)),
-            _ => usage(),
+            _ => usage(&words),
         },
         ["attach", "--beside", name] if !name.starts_with("--") => beside::attach(name, false),
         ["attach", "--beside", "--focus", name] | ["attach", "--focus", "--beside", name] => beside::attach(name, true),
@@ -158,15 +214,11 @@ fn main() {
             Ok(())
         }
         ["config", "check", rest @ ..] if rest.len() <= 1 => cli::config::check(rest.first().map(std::path::PathBuf::from)),
-        ["--help" | "-h"] => {
-            print!("{USAGE}");
-            Ok(())
-        }
         ["--version" | "-V"] => {
             println!("{}", upgrade::version());
             Ok(())
         }
-        _ => usage(),
+        _ => usage(&words),
     };
     if let Err(err) = result {
         eprintln!("subline-terminal: {err}");
@@ -216,19 +268,45 @@ mod tests {
     fn every_command_main_takes_is_in_the_usage() {
         let lines = usage_lines();
         let arms = dispatched();
-        for command in ["upgrade", "shell-integration", "prompt", "hook", "config", "ls", "--version", "--help"] {
+        for command in ["upgrade", "shell-integration", "prompt", "hook", "config", "ls", "--version"] {
             assert!(arms.iter().any(|a| a[0] == command), "the dispatch is read: {command} in {arms:?}");
         }
         for arm in &arms {
             let first = &arm[0];
             let named = lines.iter().any(|line| line.first() == Some(&first.as_str()) && arm.iter().all(|w| line.contains(&w.as_str())));
-            assert!(named || ["-h", "-V"].contains(&first.as_str()), "{arm:?} is not in the usage");
+            assert!(named || ["-V"].contains(&first.as_str()), "{arm:?} is not in the usage");
         }
         // The commands that open a window are read by `Start::from_words`.
         for words in [&["pick"][..], &["new", "s"], &["attach", "s"], &["run", "sh"], &["restore", "bsp", "pane", "s"]] {
             assert!(Start::from_words(words).is_some(), "{words:?} opens a window");
             assert!(lines.iter().any(|line| line.first() == Some(&words[0])), "{words:?} is not in the usage");
         }
+    }
+
+    #[test]
+    fn help_is_of_all_the_commands_or_of_one() {
+        assert_eq!(help_asked(&["help"]), Some(None));
+        assert_eq!(help_asked(&["--help"]), Some(None));
+        assert_eq!(help_asked(&["help", "send"]), Some(Some("send")));
+        assert_eq!(help_asked(&["new", "--help"]), Some(Some("new")));
+        assert_eq!(help_asked(&["run", "--", "ls", "--help"]), None);
+        assert_eq!(help_asked(&["claude", "--help"]), None);
+        assert_eq!(help_asked(&["help", "claude"]), Some(Some("claude")));
+        assert!(Start::from_words(&["new", "--help"]).is_some(), "which is why help is read first");
+        let new = command_usage("new").unwrap();
+        assert_eq!(new.lines().count(), 2, "{new}");
+        let send = command_usage("send").unwrap();
+        assert!(send.lines().count() == 2 && send.contains("types TEXT into a session"), "the line it goes on in: {send}");
+        assert!(command_usage("upgrade").unwrap().lines().count() >= 6);
+        assert!(command_usage("help").is_some() && command_usage("--version").is_some());
+        assert_eq!(command_usage("nothing"), None);
+        assert_eq!(command_usage("Windows"), None, "a heading is no command");
+    }
+
+    #[test]
+    fn words_that_are_no_command_get_that_commands_lines() {
+        assert!(usage_of(&["kill"]).starts_with("usage: subline-terminal kill ...\n  kill NAME"));
+        assert!(usage_of(&["nothing", "x"]).starts_with("subline-terminal: no command nothing\n"));
     }
 
     #[test]

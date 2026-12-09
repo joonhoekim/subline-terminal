@@ -13,7 +13,11 @@ How to use subline-terminal. Installing is in [Install](install.md), why it beha
 
 ## Install
 
-Installing and updating on each platform are in [Install](install.md). Everywhere, run `tools/install.sh` in the repository, and on NixOS install with the flake. The command has the short name `slt` too ([Install](install.md#the-short-name)).
+Installing and updating on each platform are in [Install](install.md). Everywhere, run `tools/install.sh` in the repository, and on NixOS install with the flake.
+
+- `subline-terminal` is long to type. The install script makes the short name `slt` in the same folder, as a symlink. `slt ls` is the same as `subline-terminal ls`.
+- Other names can be symlinks too. The simplest way is to give the install script the names: `tools/install.sh --short slt,st` ([Install](install.md#the-short-name)).
+- The commands below are all written with `subline-terminal`. Typed with the short name they are the same.
 
 ### What to know on macOS
 
@@ -63,7 +67,9 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Replacing the daemon with the new version on the disk | `subline-terminal upgrade` |
 | Seeing what the running daemon is (changes nothing) | `subline-terminal upgrade --check` |
 | Ending a daemon that cannot hand its sessions over and starting the new version's daemon | `subline-terminal upgrade --end-sessions` |
-| How to use it, the version (also the protocol and the build of the daemon it starts) | `subline-terminal --help`, `subline-terminal --version` |
+| How to use all the commands | `subline-terminal help` (`--help`) |
+| How to use one command | `subline-terminal help COMMAND` (`COMMAND --help`) |
+| The version (also the protocol and the build of the daemon it starts) | `subline-terminal --version` |
 
 - When no name is given, the first free number (`1`, `2`, …) is the name. A session of `run` has the program's file name as its name. When another session uses the name given, `-1`, `-2` is added after it.
 - Closing a pane or a window (Ctrl+Shift+W, on macOS also Cmd+W. With one pane the window closes) only detaches from the session. Attach again with `subline-terminal` or `attach NAME`. On attaching again, the screen and the scrollback are as the daemon kept them.

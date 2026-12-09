@@ -55,6 +55,8 @@ An install makes the `subline-terminal` command usable under the short name `slt
 - On Linux and macOS, when that folder has another program under the same name, it is left as it is and the install says so. The install goes on.
 - For a name that cannot be a file's name, or one of the programs' own names, nothing is installed and it ends with 2.
 - An install does not remove a short name installed before. Remove from that folder the names that are not wanted.
+- Names can be added after installing too. Run the install script again with the names, or link by hand: `ln -s subline-terminal ~/.local/bin/NAME`. The program does not look at the name it is called by (`tmux` alone is the exception, [tmux compatibility](design/tmux.md)).
+- A link goes in the folder the commands are in. On macOS a link put in another folder does not find the daemon in that folder and starts the `subline-terminald` on `PATH`.
 - `setup.exe` asks whether to install `slt.exe` (by default it does). For another name, copy `subline-terminal.exe` to that name.
 - `st` and `sbt` are other programs' names and so are not the default (suckless's terminal, Scala's build tool).
 
