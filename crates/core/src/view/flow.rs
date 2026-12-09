@@ -181,6 +181,11 @@ fn eased(t: f32) -> f32 {
 /// way in the first [`TRAVEL`] of the time; then it rests at the end while the tail follows it
 /// in and fades.
 fn drawn(way: &[(f32, f32)], far: f32, width: f32, tail: f32) -> Vec<(Rect, f32)> {
+    // Each line of the way where a mark `width` across it lies on whole pixels: the stretches
+    // that meet at a corner then have the same edges there.
+    let whole = |at: f32| (at - width / 2.0).round() + width / 2.0;
+    let way: Vec<(f32, f32)> = way.iter().map(|(x, y)| (whole(*x), whole(*y))).collect();
+    let way = &way[..];
     let length: f32 = way.windows(2).map(|s| (s[1].0 - s[0].0).abs() + (s[1].1 - s[0].1).abs()).sum();
     if length <= 0.0 {
         return Vec::new();
@@ -208,7 +213,9 @@ fn drawn(way: &[(f32, f32)], far: f32, width: f32, tail: f32) -> Vec<(Rect, f32)
 }
 
 /// The part of `way` from `from` to `to` along it, `width` across, as rectangles: one for each
-/// straight stretch. At a corner the stretch that comes to it takes the corner's square.
+/// straight stretch. At a corner the stretch that comes to it takes the corner's square, and
+/// the one that leaves it begins past the square, so that no two rectangles overlap. `way`'s
+/// lines are where a mark that wide lies on whole pixels.
 fn stretch(way: &[(f32, f32)], from: f32, to: f32, width: f32) -> Vec<Rect> {
     let (half, last) = (width / 2.0, way.len().saturating_sub(2));
     let mut out = Vec::new();
@@ -220,14 +227,14 @@ fn stretch(way: &[(f32, f32)], from: f32, to: f32, width: f32) -> Vec<Rect> {
         let (a, b) = (from.max(begins), to.min(ends));
         if a < b && long > 0.0 {
             // Along this stretch, from its start.
-            let p = if a == begins && i > 0 { a - begins + half } else { a - begins };
+            let p = if i > 0 { (a - begins).max(half) } else { a - begins };
             let q = if b == ends && i < last { b - begins + half } else { b - begins };
             if p < q {
                 let (x0, y0, x1, y1) = (ax + step.0 * p, ay + step.1 * p, ax + step.0 * q, ay + step.1 * q);
                 out.push(if ay == by {
-                    Rect::new(x0.min(x1), (ay - half).round(), (x1 - x0).abs(), width)
+                    Rect::new(x0.min(x1), ay - half, (x1 - x0).abs(), width)
                 } else {
-                    Rect::new((ax - half).round(), y0.min(y1), width, (y1 - y0).abs())
+                    Rect::new(ax - half, y0.min(y1), width, (y1 - y0).abs())
                 });
             }
         }

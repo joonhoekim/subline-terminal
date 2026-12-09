@@ -146,6 +146,33 @@ fn a_mark_is_drawn_as_thick_and_as_long_as_set_and_in_the_colours_set() {
 }
 
 #[test]
+fn a_mark_that_turns_is_drawn_on_whole_pixels_in_rectangles_that_do_not_overlap() {
+    let (mut rig, [_, _, third], _) = three_panes();
+    passed(&mut rig, third, "s", Typed);
+    assert_eq!(way(&rig).len(), 4, "out of the master, along the border, into the stack's last");
+    let mut turned = false;
+    for step in 0..=40 {
+        rig.view.hold_flows(Some(step as f32 / 40.0));
+        let shown: Vec<Rect> = marks(&rig, Typed).into_iter().map(|(rect, _)| rect).collect();
+        for (i, r) in shown.iter().enumerate() {
+            // Across its way a rectangle is as wide as the mark, and there on whole pixels.
+            let (across, down) = (r.h == 6.0 && r.y.fract() == 0.0, r.w == 6.0 && r.x.fract() == 0.0);
+            assert!(across || down, "{r:?} at step {step}");
+            for other in &shown[i + 1..] {
+                let (w, h) = (r.right().min(other.right()) - r.x.max(other.x), r.bottom().min(other.bottom()) - r.y.max(other.y));
+                assert!(w <= 0.0 || h <= 0.0, "{r:?} and {other:?} overlap at step {step}");
+                // At a corner the one takes the corner's square and the other begins at its side.
+                let (flat, tall) = if r.w > r.h { (r, other) } else { (other, r) };
+                let level = (flat.y == tall.y || flat.bottom() == tall.bottom()) && (flat.x == tall.right() || flat.right() == tall.x);
+                let plumb = (flat.x == tall.x || flat.right() == tall.right()) && (flat.y == tall.bottom() || flat.bottom() == tall.y);
+                turned |= (flat.w > flat.h) != (tall.w > tall.h) && (level || plumb);
+            }
+        }
+    }
+    assert!(turned, "it was drawn round a corner");
+}
+
+#[test]
 fn with_reads_turned_off_only_what_is_typed_is_shown() {
     let (mut rig, [first, second, _], _) = three_panes();
     rig.view.shared.config.flow_reads = false;
