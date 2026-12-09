@@ -287,3 +287,4 @@ Git Bash에서 `tools/package-windows.sh`가 만든다. [Inno Setup 6](https://j
 
 - 설정 파일과 데몬 소켓의 자리, 환경 변수는 [사용 안내](guide.ko.md#파일과-환경-변수)에 있다.
 - 설치가 제대로 되었는지 보는 법은 [테스트](testing.ko.md#설치한-뒤-확인)에 있다.
+- 설치는 에이전트용 skill을 어느 에이전트의 폴더에도 넣지 않는다. 쓰는 에이전트의 폴더에 `subline-terminal skill install DIR`로 설치한다([사용 안내](guide.ko.md#에이전트용-skill)).
