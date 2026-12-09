@@ -359,6 +359,33 @@ For Claude Code there is `subline-terminal hook claude`, which does all of that.
 
 Outside a session or without a daemon it does nothing and always ends with success, so it can stay set when Claude Code is used in another terminal.
 
+### The skill for agents
+
+An agent that runs in a session learns the commands above from a skill: one file, `SKILL.md`, in the Agent Skills format that several agents read. It says how the agent tells that it runs in a session, which status to tell when, how to notice the other sessions of the same tree, how to run programs in other sessions and wait for them, and which sessions it leaves alone. It names no agent, so every agent gets the same file.
+
+```sh
+subline-terminal skill                             # prints the skill
+subline-terminal skill install ~/.agents/skills    # writes ~/.agents/skills/subline-terminal/SKILL.md
+subline-terminal skill install ~/.claude/skills
+```
+
+- `skill install DIR` writes `DIR/subline-terminal/SKILL.md`, makes the folders that are missing and prints the path it wrote.
+- A copy of this skill that is there is replaced. The skill is that of the version installed, so install it again after installing a new version of subline-terminal.
+- When `DIR/subline-terminal` holds something that is not this skill, it is left as it is and the command ends with an error.
+- DIR is a folder the agent reads skills from: one under the home folder serves every project, one in a repository serves that repository.
+
+| Agent | For every project | For one repository |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills` | `.claude/skills` |
+| Codex | `~/.agents/skills` | `.agents/skills` |
+| Gemini CLI | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills` |
+| GitHub Copilot | `~/.copilot/skills`, `~/.agents/skills` | `.github/skills`, `.claude/skills`, `.agents/skills` |
+| opencode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` |
+
+
+- The table has what each agent's own documentation says. `~/.agents/skills` and `~/.claude/skills` together reach all of them.
+- The agent reads the skill when the work calls for it. A hook runs at every event without the agent choosing to, so with [`hook claude`](#session-status-and-the-other-sessions-of-the-same-tree) set the status is told by the hook, and the skill is for the rest.
+
 ### Attaching inside another terminal (VS Code and others)
 
 `attach --here NAME` opens no window, and has the terminal the command was typed in draw the session. The daemon sends the session once as it is now (the scrollback, the screen, the cursor, the modes, the title), and after that passes the program's output on as it is. Drawing, the scrollback and selection are the outer terminal's. Closing the outer terminal only detaches, and the session lives. There is no key of its own for detaching. When the session ends, the command ends too, with its exit code.

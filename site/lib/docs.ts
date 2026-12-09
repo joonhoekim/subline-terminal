@@ -12,6 +12,7 @@
 //   NOTICE.md                          -> /notice/               (ROOT_PAGES below)
 //   <dir>/README.md outside docs/      -> /repo/<dir>/           (every one, picked up automatically)
 //   <dir>/<NAME>.md outside docs/      -> /repo/<dir>/<name>/
+//   skills/**                          -> no page: links to it go to its GitHub page
 //
 // A document that has one language only is rendered once, at the route of the language it is
 // in, and both navigations list it with its language marked. ONE_LANGUAGE names those that are
@@ -78,6 +79,9 @@ const KO_PREFIX = "ko";
 
 /** The one file of site/ that is a document. */
 const SITE_README = "site/README.md";
+
+/** The skills the program installs for agents: program text in Markdown, not documents. */
+const SKILLS_DIR = "skills/";
 
 /** Documents that are written in one language only, by rule (AGENTS.md, "Writing documents"). */
 const ONE_LANGUAGE = new Set<string>(["NOTICE.md", SITE_README]);
@@ -218,7 +222,7 @@ function shortTitle(title: string): string {
 
 /** The route segments of a pair's English file; null for a file that is not a document. */
 function slugOf(key: string): string[] | null {
-  if ((key.startsWith("site/") && key !== SITE_README) || key.startsWith(".")) return null;
+  if ((key.startsWith("site/") && key !== SITE_README) || key.startsWith(SKILLS_DIR) || key.startsWith(".")) return null;
   const dir = path.posix.dirname(key);
   const base = path.posix.basename(key, path.posix.extname(key));
   const tail = base.toLowerCase() === "readme" ? [] : [base.toLowerCase()];

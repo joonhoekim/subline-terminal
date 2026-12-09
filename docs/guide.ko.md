@@ -359,6 +359,33 @@ Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 
 
 세션 밖이나 데몬이 없을 때는 아무것도 하지 않고 늘 성공으로 끝나므로, 다른 터미널에서 Claude Code를 써도 걸어 둘 수 있다.
 
+### 에이전트용 skill
+
+세션에서 도는 에이전트는 위의 명령들을 skill로 배운다: 여러 에이전트가 읽는 Agent Skills 형식의 파일 하나(`SKILL.md`)다. 에이전트가 세션 안에서 도는지 아는 방법, 언제 어떤 상태를 알릴지, 같은 트리의 다른 세션을 알아차리는 방법, 다른 세션에서 프로그램을 실행하고 기다리는 방법, 건드리지 않을 세션을 적는다. 어느 에이전트의 이름도 적지 않으므로 모든 에이전트가 같은 파일을 받는다.
+
+```sh
+subline-terminal skill                             # skill을 출력한다
+subline-terminal skill install ~/.agents/skills    # ~/.agents/skills/subline-terminal/SKILL.md를 쓴다
+subline-terminal skill install ~/.claude/skills
+```
+
+- `skill install DIR`은 `DIR/subline-terminal/SKILL.md`를 쓰고, 없는 폴더를 만들고, 쓴 경로를 출력한다.
+- 이미 있는 이 skill의 사본은 바꿔 쓴다. skill은 설치된 버전의 것이므로, subline-terminal의 새 버전을 설치한 뒤에는 다시 설치한다.
+- `DIR/subline-terminal`에 이 skill이 아닌 것이 있으면 그대로 두고 오류로 끝난다.
+- DIR은 에이전트가 skill을 읽는 폴더다: 홈 폴더 아래의 것은 모든 프로젝트에, 레포 안의 것은 그 레포에 쓰인다.
+
+| 에이전트 | 모든 프로젝트에 | 레포 하나에 |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills` | `.claude/skills` |
+| Codex | `~/.agents/skills` | `.agents/skills` |
+| Gemini CLI | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills` |
+| GitHub Copilot | `~/.copilot/skills`, `~/.agents/skills` | `.github/skills`, `.claude/skills`, `.agents/skills` |
+| opencode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` |
+
+
+- 표는 각 에이전트의 문서가 말하는 것이다. `~/.agents/skills`와 `~/.claude/skills` 둘이면 모두에 닿는다.
+- 에이전트는 일에 필요할 때 skill을 읽는다. hook은 에이전트가 고르지 않아도 이벤트마다 실행되므로, [`hook claude`](#세션의-상태와-같은-트리의-다른-세션)를 설정했다면 상태는 hook이 알리고 skill은 나머지에 쓰인다.
+
 ### 다른 터미널 안에서 붙기 (VS Code 등)
 
 `attach --here NAME`은 창을 열지 않고, 명령을 친 터미널이 세션을 그리게 한다. 데몬이 세션을 지금 모습 그대로(스크롤백, 화면, 커서, 모드, 제목) 한 번 보내고, 그 뒤로는 프로그램의 출력을 그대로 흘린다. 그리기·스크롤백·선택은 바깥 터미널의 것이다. 바깥 터미널을 닫으면 떨어질 뿐 세션은 산다. 떨어지는 키는 따로 없다. 세션이 끝나면 명령도 그 종료 코드로 끝난다.

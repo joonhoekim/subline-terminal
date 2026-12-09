@@ -15,6 +15,7 @@ let
       ../Cargo.toml
       ../Cargo.lock
       ../crates
+      ../skills
       ../tools/io.github.joonhoekim.SublineTerminal.desktop
       ../tools/io.github.joonhoekim.SublineTerminal.svg
     ];

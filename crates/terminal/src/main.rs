@@ -68,6 +68,8 @@ Settings and shells
   prompt [--status N] [--duration MS]         the built-in prompt, for a shell's PS1
   prompt --demo [NAME...]                     the prompt themes, drawn
   shell-integration bash|powershell|ssh       the script a shell takes the integration from
+  skill                                       the skill that teaches an agent these commands
+  skill install DIR                           writes it as DIR/subline-terminal/SKILL.md
 
 Help
   help, --help                                the commands, as here
@@ -211,6 +213,11 @@ fn main() {
             print!("{}", proto::shell_integration::POWERSHELL);
             Ok(())
         }
+        ["skill"] => {
+            print!("{}", cli::skill::SKILL);
+            Ok(())
+        }
+        ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)),
         ["config", "schema"] => {
             print!("{}", config::schema());
             Ok(())
@@ -282,6 +289,83 @@ mod tests {
         for words in [&["last"][..], &["new", "s"], &["attach", "s"], &["run", "sh"], &["restore", "bsp", "pane", "s"]] {
             assert!(Start::from_words(words).is_some(), "{words:?} opens a window");
             assert!(lines.iter().any(|line| line.first() == Some(&words[0])), "{words:?} is not in the usage");
+        }
+    }
+
+    /// What the usage has of one command before each description: its forms, each as its words.
+    fn forms(command: &str) -> Vec<Vec<&'static str>> {
+        let entries = USAGE.lines().filter_map(|line| line.strip_prefix("  ").filter(|rest| !rest.starts_with(' ')));
+        let forms = entries.map(|entry| entry.split("  ").next().unwrap().split([' ', '|', '[', ']']).filter(|w| !w.is_empty()).collect::<Vec<_>>());
+        forms.filter(|words| words.first() == Some(&command)).collect()
+    }
+
+    /// What is wrong with a command line as the usage has the command: no such command, an
+    /// option none of its forms has, or a second word that is none of those its forms begin
+    /// with when they all begin with one (`status busy`, `status clear`).
+    fn fault(words: &[&str]) -> Option<String> {
+        let command = words.first()?;
+        if command_usage(command).is_none() {
+            return Some(format!("no command {command}"));
+        }
+        let forms = forms(command);
+        if let Some(option) = words.iter().find(|w| w.starts_with('-') && !forms.iter().any(|form| form.contains(w))) {
+            return Some(format!("{command} has no {option}"));
+        }
+        let literal = |word: &&str| word.chars().all(|c| c.is_ascii_lowercase());
+        let seconds: Vec<&str> = forms.iter().flat_map(|form| form[1..].iter().copied().take_while(|w| literal(w))).collect();
+        let second = words.get(1).filter(|_| forms.iter().all(|form| form.get(1).is_some_and(literal)))?;
+        (!seconds.contains(second)).then(|| format!("{command} has no {second}"))
+    }
+
+    /// The command lines the skill names: in its code blocks what follows `subline-terminal`,
+    /// and in its text the code that does or that begins with a command. Each as its words, up
+    /// to where the line is the shell's again or another program's.
+    fn skill_lines() -> Vec<Vec<&'static str>> {
+        const PROGRAM: &str = "subline-terminal ";
+        let mut found = Vec::new();
+        let mut fenced = false;
+        for line in cli::skill::SKILL.lines() {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                continue;
+            }
+            let code: Vec<&str> = if fenced { vec![line] } else { line.split('`').skip(1).step_by(2).collect() };
+            for code in code {
+                let called: Vec<&str> = code.match_indices(PROGRAM).map(|(at, _)| &code[at + PROGRAM.len()..]).collect();
+                let bare = code.split_whitespace().next().is_some_and(|first| command_usage(first).is_some());
+                for text in if called.is_empty() && !fenced && bare { vec![code] } else { called } {
+                    let words = text.split_whitespace().map(|w| w.trim_end_matches(')'));
+                    found.push(words.take_while(|w| !["--", "|", "&&", ";"].contains(w) && !w.starts_with('#')).collect());
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn every_command_line_in_the_skill_is_one_the_usage_has() {
+        assert_eq!(fault(&["run", "--beside", "--name", "server"]), None);
+        assert_eq!(fault(&["status", "waiting", "a note"]), None);
+        assert_eq!(fault(&["skill", "install", "DIR"]), None);
+        assert_eq!(fault(&["frobnicate"]).as_deref(), Some("no command frobnicate"));
+        assert_eq!(fault(&["run", "--besides"]).as_deref(), Some("run has no --besides"));
+        assert_eq!(fault(&["capture", "s", "--lines", "3"]).as_deref(), Some("capture has no --lines"));
+        assert_eq!(fault(&["status", "working"]).as_deref(), Some("status has no working"));
+
+        let lines = skill_lines();
+        for read in [
+            &["run", "--beside", "--name", "server"][..],
+            &["wait", "\"$name\"", "--for", "ended", "--timeout", "20m"],
+            &["peers", "--changed"],
+            &["wait", "--timeout"],
+        ] {
+            assert!(lines.iter().any(|line| line == read), "the skill's lines are read: {read:?} in {lines:?}");
+        }
+        for line in &lines {
+            assert_eq!(fault(line), None, "in the skill: subline-terminal {}", line.join(" "));
+        }
+        for command in ["self", "status", "say", "peers", "ls", "run", "new", "wait", "capture", "history", "exec", "send", "kill"] {
+            assert!(lines.iter().any(|line| line[0] == command), "the skill says nothing of {command}");
         }
     }
 

@@ -7,6 +7,7 @@ pub mod here;
 pub mod hook;
 pub mod prompt;
 pub mod sessions;
+pub mod skill;
 pub mod status;
 #[cfg(unix)]
 pub mod tmux;
