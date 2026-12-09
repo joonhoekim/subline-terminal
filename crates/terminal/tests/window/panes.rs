@@ -202,3 +202,61 @@ fn a_stack_pane_dragged_by_its_header_to_the_left_edge_takes_a_third_there() {
     assert!((width / total - 1.0 / 3.0).abs() < 0.03, "a third: {width} of {total}");
     rig.shot("docked-left");
 }
+
+/// The direction of the root split.
+fn root_dir(s: &serde_json::Value) -> String {
+    s["layout"]["tree"]["dir"].as_str().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn set_below_the_stack_is_a_row_under_the_master_and_the_layout_turns_the_other_way_and_comes_back_closed() {
+    let Some(mut rig) = Rig::start_without_keyboard("below") else { return };
+    rig.configure("[panes]\nstack = \"below\"\n");
+    let mut win = rig.open(&["new", "below"]);
+    win.until("the prompt", Win::at_prompt);
+    for n in [2, 3] {
+        rig.chord(&[key::CTRL, key::SHIFT, key::D]);
+        win.until("another pane at its prompt", |s| pane_count(s) == n && Win::at_prompt(s));
+    }
+    let s = win.state().unwrap();
+    assert_eq!((s["layout"]["mode"].as_str(), root_dir(&s).as_str()), (Some("master-stack"), "column"));
+    let r = rects(&s);
+    let (master, left, right) = (&r[0], &r[1], &r[2]);
+    assert!((master[2] - (left[2] + right[2])).abs() <= 2.0, "the master as wide as the stack's two together: {r:?}");
+    assert!((left[1] - (master[1] + master[3])).abs() <= 2.0 && (right[1] - left[1]).abs() <= 2.0, "both under the master: {r:?}");
+    assert!((right[0] - (left[0] + left[2])).abs() <= 2.0, "side by side: {r:?}");
+    assert_eq!(s["focus"], 2, "the new pane at the row's end has the keys");
+    rig.shot("stack-below");
+
+    // The border under the master, from just above it: the stack's headers start on the line.
+    let (master_rows, under) = (grid(&s, 0).1, grid(&s, 1));
+    let border = s["layout"]["borders"].as_array().unwrap().iter().find(|b| b[0] == serde_json::json!([])).expect("the root's border").clone();
+    let line: Vec<f64> = border[2].as_array().unwrap().iter().map(f).collect();
+    let at = (line[0] + line[2] / 4.0, line[1] - 2.0);
+    drag(&rig, at, (at.0, at.1 - 20.0), (at.0, at.1 - 60.0));
+    let s = win.until("the master shorter, the stack taller", |s| grid(s, 0).1 < master_rows && grid(s, 1).1 > under.1 && grid(s, 2).1 > under.1);
+    assert_eq!(grid(&s, 1).0, under.0, "as wide as it was");
+    let (cols, rows) = grid(&s, 2);
+    rig.type_text("stty size\n");
+    let before = win.until("the session told its new height", |s| Win::has_line(s, &format!("{rows} {cols}")));
+
+    rig.close();
+    rig::wait("the window to go", || win.gone().then_some(()));
+    win = rig.open(&[]);
+    let after = win.until("the three panes back", |s| pane_count(s) == 3 && pane_names(s) == pane_names(&before));
+    assert_eq!(root_dir(&after), "column", "the stack below as the tree kept it");
+    for (a, b) in rects(&after).iter().zip(rects(&before)) {
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= 2.0), "{a:?} where it was at {b:?}");
+    }
+
+    rig.chord(&[key::CTRL, key::SHIFT, key::P]);
+    win.until("the palette", |s| !s["palette"].is_null());
+    rig.type_text("transpose");
+    win.until("the action found first", |s| s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "pane 배치의 가로세로 바꾸기"));
+    rig.chord(&[key::ENTER]);
+    let s = win.until("the stack at the master's right", |s| s["palette"].is_null() && root_dir(s) == "row");
+    let r = rects(&s);
+    assert!((r[1][0] - (r[0][0] + r[0][2])).abs() <= 2.0 && (r[2][1] - (r[1][1] + r[1][3])).abs() <= 2.0, "one above another beside the master: {r:?}");
+    assert_eq!(pane_names(&s), pane_names(&before), "front order as it was");
+    rig.shot("stack-turned");
+}
