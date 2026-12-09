@@ -5,7 +5,7 @@ members = ["crates/proto", "crates/daemon", "crates/core", "crates/terminal", "c
 [workspace.package]
 # MAJOR.MINOR.PATCH of a release; between releases, the next version with -dev
 # (docs/releasing.md). tools/release.sh sets it.
-version = "0.1.0"
+version = "0.2.0-dev"
 edition = "2024"
 rust-version = "1.98"
 license = "GPL-3.0-or-later"
@@ -16,7 +16,6 @@ publish = false
 # The day a release was made, which --version prints: tools/release.sh writes
 # `date = "YYYY-MM-DD"` under this for a release and takes it away for the -dev version after.
 [workspace.metadata.release]
-date = "2026-12-09"
 
 # The window's own part is a crate of its own, and so are the protocol and the terminal the
 # daemon keeps: thin LTO inlines across them. Measured with tools/bench.sh, output goes through
