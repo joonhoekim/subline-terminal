@@ -46,7 +46,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 하는 일 | 명령 |
 | --- | --- |
 | 창 열기 (설정 `start`대로: 마지막에 닫은 나눈 창, 최근 세션, 또는 새 세션) | `subline-terminal` |
-| 다른 창이 보이지 않는 최근 세션으로 창 열기 (없으면 새 세션. 닫은 창의 배치는 되살리지 않는다) | `subline-terminal pick` |
+| 다른 창이 보이지 않는 최근 세션으로 창 열기 (없으면 새 세션. 닫은 창의 배치는 되살리지 않는다) | `subline-terminal last` |
 | 새 세션으로 창 열기 | `subline-terminal new [NAME]` |
 | 있는 세션에 창으로 붙기 | `subline-terminal attach NAME` |
 | 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |

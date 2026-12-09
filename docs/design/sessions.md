@@ -38,7 +38,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 
 - Every place that starts the terminal without arguments, such as a window manager's terminal key, follows this one setting.
 - `new [NAME]`, `attach NAME` and `run` have nothing to do with this setting.
-- `pick` has nothing to do with this setting either: it takes no layout out and opens by the rest of `recent`'s order (the most recently used session that is not attached, and a new session when there is none).
+- `last` has nothing to do with this setting either: it takes no layout out and opens by the rest of `recent`'s order (the most recently used session that is not attached, and a new session when there is none).
 - However it is opened, the setting `sessions.sidebar` decides whether it opens with the sidebar shown ([Sidebar](sidebar.md)).
 
 ### A session that runs a program

@@ -21,7 +21,7 @@ fn the_first_size_starts_the_session_and_later_ones_resize_it() {
 
 #[test]
 fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows() {
-    let mut rig = Rig::sided(Start::Pick);
+    let mut rig = Rig::sided(Start::Last);
     rig.view.set_size((800, 400));
     assert_eq!(rig.requests_on(0), [Request::Subscribe], "the list comes as the window subscribes");
     assert_eq!(attach_asked(&rig.requests()), None, "not before it comes");
@@ -31,7 +31,7 @@ fn a_window_with_no_session_named_takes_the_one_used_last_that_no_window_shows()
     rig.window(Notice::Sessions(vec![at("x", 1, 0, None)]));
     assert_eq!(attach_asked(&rig.requests()), None, "only when the window opens");
 
-    let mut rig = Rig::sided(Start::Pick);
+    let mut rig = Rig::sided(Start::Last);
     rig.view.set_size((800, 400));
     rig.window(Notice::Sessions(vec![at("shown", 9, 1, None)]));
     assert!(rig.requests().iter().any(|r| matches!(r, Request::New { .. })), "none free: a new one");
@@ -175,8 +175,8 @@ fn a_session_named_is_asked_for_at_the_first_size_whatever_the_daemon_has() {
 }
 
 #[test]
-fn a_window_that_picks_takes_no_layout_and_with_no_session_at_all_starts_one() {
-    let mut rig = Rig::new(Start::Pick);
+fn a_window_on_the_session_used_last_takes_no_layout_and_with_no_session_at_all_starts_one() {
+    let mut rig = Rig::new(Start::Last);
     rig.view.set_size((800, 400));
     rig.requests();
     rig.window(Notice::Layouts(vec![row_of(&["a", "b"])]));
@@ -185,7 +185,7 @@ fn a_window_that_picks_takes_no_layout_and_with_no_session_at_all_starts_one() {
     let asked = rig.requests_on(1);
     assert!(matches!(asked.first(), Some(Request::New { name: None, .. })), "{asked:?}");
 
-    let mut rig = Rig::new(Start::Pick);
+    let mut rig = Rig::new(Start::Last);
     rig.view.set_size((800, 400));
     rig.window(Notice::Sessions(vec![proto::SessionInfo { used_ms: 2, ..info("a") }, info("b")]));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("a"));
@@ -233,13 +233,13 @@ fn a_window_restored_with_no_session_left_at_all_starts_one_and_restores_once() 
 
 #[test]
 fn a_daemon_lost_while_the_window_waits_to_start_is_asked_again_for_what_it_had_not_answered() {
-    let mut pick = Rig::new(Start::Pick);
-    pick.view.set_size((800, 400));
-    let at = daemon_back(&mut pick);
-    assert_eq!(pick.requests_on(at), [Request::Subscribe]);
-    assert!(pick.requests_on(at + 1).is_empty(), "no session to show again yet");
-    pick.window(Notice::Sessions(vec![info("a")]));
-    assert_eq!(attach_asked(&pick.requests_on(at + 1)).as_deref(), Some("a"), "picked on the new connection");
+    let mut last = Rig::new(Start::Last);
+    last.view.set_size((800, 400));
+    let at = daemon_back(&mut last);
+    assert_eq!(last.requests_on(at), [Request::Subscribe]);
+    assert!(last.requests_on(at + 1).is_empty(), "no session to show again yet");
+    last.window(Notice::Sessions(vec![info("a")]));
+    assert_eq!(attach_asked(&last.requests_on(at + 1)).as_deref(), Some("a"), "picked on the new connection");
 
     let mut recent = Rig::new(Start::Recent);
     recent.view.set_size((800, 400));

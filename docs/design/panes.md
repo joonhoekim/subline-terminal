@@ -247,7 +247,7 @@ Taking:
 - The window that took it restores the first layout of the batch, and opens a new window with the `restore` argument for each of the other layouts (the only batches with several layouts are those kept by Cmd+Q on macOS).
 - When all that was kept has been taken, the window shows the most recently used session that no window shows, and opens a new session when there is none. So each time a window is opened, the windows that were closed come back one at a time, the most recent first.
 - The window that takes sends `Subscribe` and then `TakeLayouts` on the window's connection, so that it gets the list of sessions first.
-- Windows opened with `new`, `attach`, `run`, `pick` or `restore` and windows with `start = "new"` take nothing. `pick` shows the most recently used session that no window shows, and opens a new session when there is none. A window that showed no session at a hot restart comes up again with `pick`.
+- Windows opened with `new`, `attach`, `run`, `last` or `restore` and windows with `start = "new"` take nothing. `last` shows the most recently used session that no window shows, and opens a new session when there is none. A window that showed no session at a hot restart comes up again with `last`.
 - When the connection to the daemon is lost before the answer comes, `TakeLayouts` is sent again after attaching again.
 - An accepted limit: when the window closes after `TakeLayouts` is sent and before the answer comes, that batch is lost.
 
@@ -523,8 +523,8 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
   - A split node is its direction, the number of children, and for each child its ratio in thousandths and the child.
   - `focus N` is the pane's number in front order, from 0. When it is 0 it is not written.
 - `SUBLINE_TERMINAL_REOPEN` on macOS holds each window's list of arguments as a JSON array. It does not break when a session's name has a tab or a newline.
-- When restoring, the panes of sessions that are gone are taken out, and when none is left the window opens as `pick` does.
-- With one pane that shows no session it is `pick`.
+- When restoring, the panes of sessions that are gone are taken out, and when none is left the window opens as `last` does.
+- With one pane that shows no session it is `last`.
 - With one pane and the layout mode the same as the settings' it is `attach NAME`.
 - When the name starts with `--` or the layout mode differs from the settings', it is written with the layout mode, as `restore bsp pane NAME`.
 

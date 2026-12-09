@@ -452,11 +452,11 @@ impl View {
     }
 
     /// What `subline-terminal` is given to show this window again: its panes, the session of one
-    /// as `attach` does when the layout's mode is the settings' own, or `pick` when it shows none.
+    /// as `attach` does when the layout's mode is the settings' own, or `last` when it shows none.
     pub fn reopen_args(&self) -> Vec<String> {
         let order = self.panes.tree.panes();
         match order.as_slice() {
-            [one] if self.panes.all[one].name.is_empty() => vec!["pick".to_owned()],
+            [one] if self.panes.all[one].name.is_empty() => vec!["last".to_owned()],
             [one] if self.panes.tree.mode() == self.shared.config.layout => self.open_args(&self.panes.all[one].name),
             _ => panes::write_args(&self.handed_on()),
         }

@@ -20,7 +20,7 @@ usage: subline-terminal [COMMAND]
 
 Windows
   (no command)                                a window on what the settings open
-  pick                                        a window on the session used last that none shows
+  last                                        a window on the session used last that none shows
   new [NAME]                                  a window on a new session
   attach NAME                                 a window on a session there is
   run [--name NAME] [--] PROGRAM [ARGS...]    a window on a session that runs PROGRAM
@@ -277,7 +277,7 @@ mod tests {
             assert!(named || ["-V"].contains(&first.as_str()), "{arm:?} is not in the usage");
         }
         // The commands that open a window are read by `Start::from_words`.
-        for words in [&["pick"][..], &["new", "s"], &["attach", "s"], &["run", "sh"], &["restore", "bsp", "pane", "s"]] {
+        for words in [&["last"][..], &["new", "s"], &["attach", "s"], &["run", "sh"], &["restore", "bsp", "pane", "s"]] {
             assert!(Start::from_words(words).is_some(), "{words:?} opens a window");
             assert!(lines.iter().any(|line| line.first() == Some(&words[0])), "{words:?} is not in the usage");
         }

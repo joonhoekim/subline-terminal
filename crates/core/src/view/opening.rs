@@ -20,7 +20,7 @@ pub(super) enum Opening {
 /// What a window does once the sessions are known.
 pub(super) enum Then {
     /// Shows the session used last that no window shows, else a new one.
-    PickRecent,
+    Last,
     /// Shows the panes of a layout whose sessions are still there (`Start::Restore`).
     Restore(proto::SavedLayout),
 }
@@ -48,7 +48,7 @@ impl View {
         self.conns.window.send(&Request::Subscribe);
         let cwd = self.cwd();
         let (request, next) = match (start, self.shared.config.start) {
-            (Start::Pick, _) => (None, Opening::AwaitingSessions(Then::PickRecent)),
+            (Start::Last, _) => (None, Opening::AwaitingSessions(Then::Last)),
             (Start::Recent, _) | (Start::Chosen, StartOn::Recent) => {
                 self.conns.window.send(&Request::TakeLayouts);
                 (None, Opening::AwaitingLayouts)
@@ -74,7 +74,7 @@ impl View {
     /// again.
     pub(super) fn sessions_known(&mut self) {
         match std::mem::replace(&mut self.opening, Opening::Open) {
-            Opening::AwaitingSessions(Then::PickRecent) => self.go_recent(None),
+            Opening::AwaitingSessions(Then::Last) => self.go_recent(None),
             Opening::AwaitingSessions(Then::Restore(saved)) => self.restore(saved),
             other => self.opening = other,
         }
@@ -125,7 +125,7 @@ impl View {
 
     /// The panes `saved` had, of the sessions still there: the first in the window's first
     /// pane, the others each with a connection of its own. With none left, the session to show
-    /// is chosen as `pick` chooses it.
+    /// is chosen as `last` chooses it.
     fn restore(&mut self, saved: proto::SavedLayout) {
         let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
         let (first, mut next) = (self.panes.focus, self.panes.next);

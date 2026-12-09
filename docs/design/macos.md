@@ -96,7 +96,7 @@ The rules common to the platforms are in [Input](input.md). What differs on macO
 ## Many windows
 
 - One process opens many windows. With a process for each window there would be a Dock icon for each window, and Cmd+\` could not cycle through the windows.
-- While the app is running, a command typed in a shell that opens a window (`subline-terminal`, `pick`, `new`, `attach`, `run`) passes the command's arguments, cwd and environment to that app and ends. The app opens the window, and a new session of that window starts in the cwd and environment passed to it.
+- While the app is running, a command typed in a shell that opens a window (`subline-terminal`, `last`, `new`, `attach`, `run`) passes the command's arguments, cwd and environment to that app and ends. The app opens the window, and a new session of that window starts in the cwd and environment passed to it.
 - The channel for passing them is `app.sock` beside the daemon's socket. So that only one of the processes started at the same time becomes the app, it takes the lock file beside it and checks.
 - A new window opens to the lower right of the last window. The first window opens at the centre of the screen.
 - The cwd of an app started from the Dock or the Finder is `/`. A session of a window whose cwd is `/` starts in the home folder.

@@ -46,7 +46,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | What is done | Command |
 | --- | --- |
 | Opening a window (as the setting `start` says: the split window closed last, the most recent session, or a new session) | `subline-terminal` |
-| Opening a window on the most recent session that no other window shows (a new session when there is none. A closed window's layout is not restored) | `subline-terminal pick` |
+| Opening a window on the most recent session that no other window shows (a new session when there is none. A closed window's layout is not restored) | `subline-terminal last` |
 | Opening a window on a new session | `subline-terminal new [NAME]` |
 | Attaching to an existing session in a window | `subline-terminal attach NAME` |
 | Attaching inside the current terminal (VS Code and others) | `subline-terminal attach --here [--create] NAME` |

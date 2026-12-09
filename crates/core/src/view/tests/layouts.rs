@@ -24,7 +24,7 @@ fn three_panes_handed_on_come_back_as_they_were() {
     let attached: Vec<String> = (1..4).filter_map(|i| attach_asked(&back.requests_on(i))).collect();
     assert_eq!(attached, ["a", "b", "--c"], "each on its own connection");
     assert_eq!(back.view.reopen_args(), args);
-    // Of those gone, the panes left out; none left: the session used last, as `pick`.
+    // Of those gone, the panes left out; none left: the session used last, as `last`.
     let mut gone = Rig::new(start_of(&words));
     gone.view.set_size((800, 400));
     gone.window(Notice::Sessions(vec![proto::SessionInfo { id: SessionId(1), ..info("b") }, proto::SessionInfo { id: SessionId(5), ..info("x") }]));

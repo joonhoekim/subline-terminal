@@ -21,9 +21,9 @@ pub enum Start {
     /// As the settings' `start` says.
     Chosen,
     /// The session used last that no window shows, else a new one.
-    Pick,
+    Last,
     /// The newest layouts kept as windows closed, taken back from the daemon: one in this
-    /// window, each other in a window of its own. With none kept, as `Pick`.
+    /// window, each other in a window of its own. With none kept, as `Last`.
     Recent,
     New(Option<String>),
     Attach(String),
@@ -41,7 +41,7 @@ impl Start {
     pub fn from_words(words: &[&str]) -> Option<Self> {
         Some(match words {
             [] => Self::Chosen,
-            ["pick"] => Self::Pick,
+            ["last"] => Self::Last,
             ["new"] => Self::New(None),
             ["new", name] if !is_detached(name) => Self::New(Some(name.to_string())),
             ["attach", name] if !name.starts_with("--") => Self::Attach(name.to_string()),
@@ -59,7 +59,7 @@ impl Start {
         match self {
             // Each the app's settings choose.
             Self::Chosen | Self::Recent => vec![],
-            Self::Pick => vec!["pick".into()],
+            Self::Last => vec!["last".into()],
             Self::New(None) => vec!["new".into()],
             Self::New(Some(name)) => vec!["new".into(), name.clone()],
             Self::Attach(name) => vec!["attach".into(), name.clone()],
