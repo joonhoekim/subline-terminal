@@ -73,6 +73,12 @@ fn the_probe_answers_each_connection_with_a_line_the_state_or_a_png_of_the_frame
     questions.recv_timeout(wait).unwrap().answer(&mut rig.view, Vec::new(), no_picture);
     assert_eq!(client.join().unwrap(), "no frame here\n", "why there is no picture, in place of ok");
 
+    for (line, answer) in [("flow 0.25", "ok\n"), ("flow off", "ok\n"), ("flow far", "flow takes off or how far along, 0 to 1: far\n")] {
+        let client = probe_asked(&socket, Some(line));
+        questions.recv_timeout(wait).unwrap().answer(&mut rig.view, Vec::new(), no_picture);
+        assert_eq!(client.join().unwrap(), answer, "{line}");
+    }
+
     let client = probe_asked(&socket, None);
     questions.recv_timeout(wait).unwrap().refuse("no window");
     assert_eq!(client.join().unwrap(), "no window\n");

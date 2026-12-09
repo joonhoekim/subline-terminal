@@ -1,0 +1,225 @@
+//! What passes between the sessions of two panes: the marks that show it, where they are as
+//! time goes, and when there are none.
+
+use std::time::Instant;
+
+use proto::MessageKind::{Read, Typed};
+
+use super::*;
+
+/// The daemon tells pane `to`'s connection that something passed to its session from `from`.
+fn passed(rig: &mut Rig, to: PaneId, from: &str, kind: proto::MessageKind) {
+    let conn = rig.view.panes.all[&to].conn.id();
+    rig.view.notice(conn, Notice::Message { from: from.into(), kind });
+}
+
+/// The rectangles drawn in the colour marks of `kind` have, and how opaque each is, the head's
+/// first.
+fn marks(rig: &Rig, kind: proto::MessageKind) -> Vec<(Rect, f32)> {
+    let color = rig.view.shared.palette.rgb(if kind == Typed { tui::ACCENT } else { tui::GREEN });
+    let a = rig.view.arrangement();
+    rig.view.chrome(&a).into_iter().filter(|l| l.bg == color && l.text.is_empty()).map(|l| (l.rect, l.alpha)).collect()
+}
+
+/// The marks on their way: the sessions each goes between, and how far along it is.
+fn on_their_way(rig: &Rig) -> Vec<(String, String, f32)> {
+    let name = |id: PaneId| rig.view.panes.all[&id].name.clone();
+    rig.view.flows_shown(&rig.view.arrangement()).into_iter().map(|m| (name(m.from), name(m.to), m.far)).collect()
+}
+
+fn way(rig: &Rig) -> Vec<(f32, f32)> {
+    rig.view.flows_shown(&rig.view.arrangement()).remove(0).way
+}
+
+fn within(r: Rect, (x, y): (f32, f32)) -> bool {
+    x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
+}
+
+fn time(rig: &Rig) -> Duration {
+    Duration::from_secs_f32(rig.view.shared.config.flow_duration / 1000.0)
+}
+
+#[test]
+fn a_mark_goes_from_the_senders_pane_along_the_border_into_the_receivers_and_is_gone() {
+    let (mut rig, [first, _, third], _) = three_panes();
+    assert!(!rig.view.moving() && redraws(&mut rig) == 0);
+    passed(&mut rig, third, "s", Typed);
+    assert_eq!(redraws(&mut rig), 1, "a frame for it");
+    assert!(rig.view.moving(), "and frames until it ends");
+    assert!(marks(&rig, Read).is_empty(), "typed, in its own colour");
+
+    let (from, to) = (tile_of(&rig, first).rect, tile_of(&rig, third).rect);
+    let way = way(&rig);
+    assert!(within(from, way[0]) && within(to, *way.last().unwrap()), "{way:?}");
+    let border = rig.view.arrangement().tiles.borders.iter().map(|b| b.line).find(|l| l.h > l.w).unwrap();
+    assert!(way[1..way.len() - 1].iter().all(|p| p.0 == border.x + 0.5), "between its ends, on the border the two share: {way:?}");
+
+    // The frame that first draws it is its start: its head inside the sender's pane, solid.
+    let begun = Instant::now();
+    assert!(rig.view.animate(begun));
+    let head = marks(&rig, Typed)[0];
+    assert!(head.1 == 1.0 && within(from, (head.0.x, head.0.y)), "{head:?}");
+    let wide = head.0.h;
+    assert_eq!(wide, 6.0, "three pixels at a scale of two: thicker than the border's one");
+
+    // Part of the way: its head on the border, the tail behind it fainter piece by piece.
+    assert!(rig.view.animate(begun + time(&rig).mul_f32(0.35)));
+    let shown = marks(&rig, Typed);
+    let head = shown[0];
+    assert!(head.0.w == wide && head.0.x == border.x - 2.0, "on the border, across it: {head:?}");
+    assert!(head.0.y > from.y + from.h / 2.0 && head.0.bottom() < to.y + to.h / 2.0, "between the two middles: {head:?}");
+    let faint: Vec<f32> = shown.iter().map(|m| m.1).collect();
+    assert!(faint.len() > 5 && faint.windows(2).all(|pair| pair[1] <= pair[0]) && *faint.last().unwrap() < 0.1, "{faint:?}");
+
+    // Its head at the end, inside the receiver's pane, while the tail follows it in.
+    assert!(rig.view.animate(begun + time(&rig).mul_f32(0.8)));
+    let head = marks(&rig, Typed)[0];
+    assert!(within(to, (head.0.x, head.0.y)) && head.0.right() >= way.last().unwrap().0 - 0.5 && head.1 < 1.0, "{head:?}");
+
+    // Its time over: one more frame, without it, and then none.
+    assert!(rig.view.animate(begun + time(&rig)), "a frame that takes it away");
+    assert!(marks(&rig, Typed).is_empty() && !rig.view.moving());
+    rig.frame();
+    rig.view.effects();
+    assert!(!rig.view.animate(begun + time(&rig) * 2), "nothing more to draw");
+    assert_eq!(redraws(&mut rig), 0);
+}
+
+#[test]
+fn what_is_read_goes_the_other_way_in_another_colour() {
+    let (mut rig, [first, second, _], _) = three_panes();
+    // A program in the first pane's session read of the second's: told to the first pane.
+    passed(&mut rig, first, "t", Read);
+    assert_eq!(on_their_way(&rig), [("t".to_owned(), "s".to_owned(), 0.0)]);
+    let way = way(&rig);
+    assert!(within(tile_of(&rig, second).rect, way[0]) && within(tile_of(&rig, first).rect, *way.last().unwrap()), "{way:?}");
+    assert!(!marks(&rig, Read).is_empty() && marks(&rig, Typed).is_empty());
+}
+
+#[test]
+fn a_burst_shows_as_marks_a_third_of_the_way_apart() {
+    let (mut rig, [_, second, third], _) = three_panes();
+    for _ in 0..5 {
+        passed(&mut rig, second, "s", Typed);
+    }
+    assert_eq!(on_their_way(&rig).len(), 1, "those that came together are one mark");
+    assert_eq!(redraws(&mut rig), 1);
+    let begun = Instant::now();
+    rig.view.animate(begun);
+    let whole = time(&rig);
+    let at = |part: f32| begun + whole.mul_f32(part);
+    rig.view.animate(at(0.2));
+    passed(&mut rig, second, "s", Typed);
+    assert_eq!(on_their_way(&rig).len(), 1, "not a third of the way along yet: part of the same mark");
+    // Another kind, and another pair of panes, have marks of their own.
+    passed(&mut rig, second, "s", Read);
+    passed(&mut rig, third, "s", Typed);
+    assert_eq!(on_their_way(&rig).len(), 3);
+
+    let same = |rig: &Rig| rig.view.flows_shown(&rig.view.arrangement()).iter().filter(|m| m.to == second && m.kind == Typed).count();
+    // A message, and the frame that first draws its mark if it has one.
+    let passed_at = |rig: &mut Rig, part: f32| {
+        rig.view.animate(at(part));
+        passed(rig, second, "s", Typed);
+        rig.view.animate(at(part));
+        same(rig)
+    };
+    assert_eq!(passed_at(&mut rig, 0.34), 2, "a third along: the next follows it");
+    assert_eq!(passed_at(&mut rig, 0.5), 2, "the one that follows is not a third along");
+    assert_eq!(passed_at(&mut rig, 0.68), 3);
+    assert_eq!(passed_at(&mut rig, 0.99), 3, "three on their way, a third apart: no fourth before the first ends");
+    assert_eq!(passed_at(&mut rig, 1.02), 3, "the first ended, and the next follows the last");
+    rig.view.animate(at(3.0));
+    assert!(on_their_way(&rig).is_empty() && !rig.view.moving());
+}
+
+#[test]
+fn nothing_is_shown_without_both_panes_in_sight_or_with_the_setting_off() {
+    let (mut rig, [first, second, _], _) = three_panes();
+    rig.frame();
+    let nothing = |rig: &mut Rig, why: &str| {
+        assert!(on_their_way(rig).is_empty() && !rig.view.moving(), "{why}");
+        assert_eq!(redraws(rig), 0, "{why}");
+        assert!(!rig.view.animate(Instant::now()), "{why}");
+    };
+    passed(&mut rig, second, "elsewhere", Typed);
+    nothing(&mut rig, "the sender's session is in no pane of this window");
+    passed(&mut rig, second, "t", Typed);
+    nothing(&mut rig, "from the pane itself");
+
+    rig.view.set_zoom(true);
+    rig.frame();
+    rig.view.effects();
+    passed(&mut rig, second, "s", Typed);
+    nothing(&mut rig, "one pane shown alone");
+    rig.view.set_zoom(false);
+    rig.view.open_settings();
+    rig.frame();
+    rig.view.effects();
+    passed(&mut rig, second, "s", Typed);
+    nothing(&mut rig, "a page over the panes");
+    rig.view.page = None;
+
+    rig.view.shared.config.flow = false;
+    rig.frame();
+    rig.view.effects();
+    passed(&mut rig, second, "s", Typed);
+    nothing(&mut rig, "panes.flow = false");
+
+    // A pane closed while a mark is on its way to it: the mark goes with it.
+    rig.view.shared.config.flow = true;
+    passed(&mut rig, second, "s", Typed);
+    assert_eq!(on_their_way(&rig).len(), 1);
+    rig.view.animate(Instant::now());
+    rig.view.close_pane(second, None);
+    assert!(rig.view.animate(Instant::now()));
+    assert!(on_their_way(&rig).is_empty() && rig.view.panes.all.contains_key(&first));
+}
+
+#[test]
+fn a_mark_takes_as_long_as_the_setting_says_and_follows_a_border_moved() {
+    let (mut rig, [first, _, third], _) = three_panes();
+    rig.view.shared.config.flow_duration = 2000.0;
+    passed(&mut rig, third, "s", Typed);
+    let begun = Instant::now();
+    rig.view.animate(begun);
+    rig.view.animate(begun + Duration::from_millis(1000));
+    assert_eq!(on_their_way(&rig), [("s".to_owned(), "u".to_owned(), 0.5)]);
+    // The way is worked out from the panes as they are at each frame.
+    let before = way(&rig);
+    let room = rig.view.room();
+    let border = rig.view.arrangement().tiles.borders.iter().find(|b| b.line.h > b.line.w).cloned().unwrap();
+    assert!(rig.view.panes.tree.move_border(&border.node, border.after, border.line.x - 200.0, room));
+    let after = way(&rig);
+    assert!(after[1].0 < before[1].0 - 100.0, "{before:?} {after:?}");
+    assert!(within(tile_of(&rig, first).rect, after[0]));
+    rig.view.animate(begun + Duration::from_millis(2000));
+    assert!(on_their_way(&rig).is_empty());
+}
+
+#[test]
+fn the_probe_tells_the_marks_and_holds_their_time_for_a_picture() {
+    let (mut rig, [_, second, _], _) = three_panes();
+    passed(&mut rig, second, "s", Typed);
+    rig.view.animate(Instant::now());
+    rig.view.effects();
+    rig.view.hold_flows(Some(0.5));
+    assert_eq!(redraws(&mut rig), 1, "drawn where it is held");
+    rig.frame();
+    assert!(!rig.view.moving() && !rig.view.animate(Instant::now() + Duration::from_secs(60)), "no frames asked for while it is held");
+    let state = serde_json::to_value(rig.view.probe_state()).unwrap();
+    let flow = &state["flows"][0];
+    assert_eq!((&flow["from"], &flow["to"], &flow["kind"], &flow["far"]), (&"s".into(), &"t".into(), &"typed".into(), &0.5.into()), "{flow}");
+    let scale = rig.view.shared.scale as f32;
+    let first = way(&rig)[0];
+    assert_eq!(flow["way"][0], serde_json::json!([first.0 / scale, first.1 / scale]), "its way in logical pixels");
+    assert!(!marks(&rig, Typed).is_empty(), "held past its time, it is still drawn");
+
+    rig.view.hold_flows(None);
+    assert!(rig.view.moving(), "its time goes on, from its start");
+    let begun = Instant::now();
+    rig.view.animate(begun);
+    assert_eq!(on_their_way(&rig)[0].2, 0.0);
+    rig.view.animate(begun + time(&rig));
+    assert!(serde_json::to_value(rig.view.probe_state()).unwrap()["flows"].as_array().unwrap().is_empty());
+}

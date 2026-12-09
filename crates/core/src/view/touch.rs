@@ -525,7 +525,7 @@ impl View {
 
     /// Whether something moves by itself, wanting frames (`animate`) until it stops.
     pub fn moving(&self) -> bool {
-        self.panes.all.values().any(Pane::moving)
+        self.panes.all.values().any(Pane::moving) || self.flows.moving()
     }
 }
 

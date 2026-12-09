@@ -8,6 +8,7 @@ use crate::rect::Rect;
 
 mod arrange;
 mod dock;
+mod route;
 mod saved;
 
 use arrange::arranged;

@@ -31,6 +31,7 @@ mod context;
 mod drag;
 mod draw;
 mod effect;
+mod flow;
 mod geometry;
 mod ime;
 mod input;
@@ -55,6 +56,7 @@ use conn::Conns;
 pub use conn::{ConnId, ConnKind, Connector, Daemon};
 use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
+use flow::Flows;
 use geometry::Arrangement;
 use ime::Ime;
 use input::KeysTo;
@@ -235,6 +237,8 @@ pub struct View {
     cwd: Option<std::path::PathBuf>,
     /// The environment new sessions start with, when not the program's.
     env: Option<Vec<Vec<u8>>>,
+    /// What passes between the panes' sessions, on its way along the borders.
+    flows: Flows,
 }
 
 impl View {
@@ -296,6 +300,7 @@ impl View {
             paste_to: None,
             cwd: None,
             env: None,
+            flows: Flows::default(),
         })
     }
 
@@ -387,14 +392,17 @@ impl View {
         }
     }
 
-    /// Moves what moves by itself (the scrollers sliding on, the page settling) on to `now`;
-    /// true when a frame is wanted.
+    /// Moves what moves by itself (the scrollers sliding on, the page settling, the marks of
+    /// what passes between panes) on to `now`; true when a frame is wanted.
     pub fn animate(&mut self, now: std::time::Instant) -> bool {
         for id in self.panes.tree.panes() {
             let place = self.place_of(id);
             if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.animate(&mut self.shared, &place, now);
             }
+        }
+        if self.flows_step(now) {
+            self.shared.dirty = true;
         }
         self.shared.dirty
     }

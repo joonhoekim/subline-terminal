@@ -818,3 +818,124 @@ fn the_border_beside_a_pane_is_the_one_at_the_level_where_they_meet() {
     assert!(nested.move_border(&node, after, at + 4.0 * CELL.0, ROOM));
     assert_eq!(nested.arrange(ROOM).tile(3).unwrap().cols, nested.arrange(ROOM).tile(4).unwrap().cols + 8, "four cells from one to the other");
 }
+
+const SPUR: f32 = 30.0;
+const INSET: f32 = 2.0;
+
+fn route(a: &Arranged<u32>, from: u32, to: u32) -> Vec<(f32, f32)> {
+    let way = a.route(from, to, SPUR, INSET).unwrap_or_else(|| panic!("no way from {from} to {to}"));
+    let inside = |pane: u32, (x, y): (f32, f32)| {
+        let r = rect(a, pane);
+        x > r.x && x < r.right() && y > r.y && y < r.bottom()
+    };
+    assert!(inside(from, way[0]) && inside(to, *way.last().unwrap()), "from inside the one into the other: {way:?}");
+    // Between the two spurs it keeps to a border's line or a side of the area.
+    let sides = [Rect { w: 0.0, ..AREA }, Rect { h: 0.0, ..AREA }, Rect { x: AREA.right(), w: 0.0, ..AREA }, Rect { y: AREA.bottom(), h: 0.0, ..AREA }];
+    let lines: Vec<Rect> = a.borders.iter().map(|b| b.line).chain(sides).collect();
+    for pair in way[1..way.len() - 1].windows(2) {
+        let ((ax, ay), (bx, by)) = (pair[0], pair[1]);
+        assert!(ax == bx || ay == by, "straight across or down: {way:?}");
+        let (x, y, r, b) = (ax.min(bx), ay.min(by), ax.max(bx), ay.max(by));
+        let near = INSET + 1.5;
+        let on = |l: &Rect| x >= l.x - near && r <= l.right() + near && y >= l.y - near && b <= l.bottom() + near;
+        assert!(lines.iter().any(on), "{pair:?} of {way:?} is on no line");
+    }
+    way
+}
+
+/// The middle of a border's line across it: where a mark on it is.
+fn line_x(a: &Arranged<u32>, i: usize) -> f32 {
+    a.borders[i].line.x + 0.5
+}
+
+fn line_y(a: &Arranged<u32>, i: usize) -> f32 {
+    a.borders[i].line.y + 0.5
+}
+
+fn middle(a: &Arranged<u32>, pane: u32) -> (f32, f32) {
+    let r = rect(a, pane);
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+#[test]
+fn the_way_between_a_master_and_a_pane_of_its_stack_is_along_the_border_they_share() {
+    let a = stacked(4).arrange(ROOM);
+    let x = line_x(&a, a.borders.iter().position(|b| b.line.h > b.line.w).unwrap());
+    let (m, w) = (middle(&a, 1).1, middle(&a, 4).1);
+    assert_eq!(route(&a, 1, 4), [(x - SPUR, m), (x, m), (x, w), (x + SPUR, w)], "out of the master, down the border, into the last of the stack");
+    assert_eq!(route(&a, 4, 1), [(x + SPUR, w), (x, w), (x, m), (x - SPUR, m)], "and the same way back");
+    let two = middle(&a, 2).1;
+    assert_eq!(route(&a, 2, 4), [(x + SPUR, two), (x, two), (x, w), (x + SPUR, w)], "two of the stack apart: by the master's border, the shorter way");
+    let (across, under) = (middle(&a, 2).0, rect(&a, 3).y.floor() + 0.5);
+    assert_eq!(route(&a, 2, 3), [(across, under - SPUR), (across, under + SPUR)], "two of the stack that touch: across their border");
+}
+
+#[test]
+fn two_panes_side_by_side_are_joined_across_their_border() {
+    let a = arranged(split(Dir::Row, vec![(0.5, pane(1)), (0.5, pane(2))]));
+    let (x, y) = (line_x(&a, 0), middle(&a, 1).1);
+    assert_eq!(route(&a, 1, 2), [(x - SPUR, y), (x + SPUR, y)]);
+    let a = arranged(split(Dir::Column, vec![(0.5, pane(1)), (0.5, pane(2))]));
+    let (x, y) = (middle(&a, 1).0, line_y(&a, 0));
+    assert_eq!(route(&a, 2, 1), [(x, y + SPUR), (x, y - SPUR)]);
+}
+
+#[test]
+fn a_master_on_top_reaches_a_pane_of_the_row_below_along_the_border_under_it() {
+    let below = split(Dir::Row, vec![(0.34, pane(2)), (0.33, pane(3)), (0.33, pane(4))]);
+    let a = arranged(split(Dir::Column, vec![(0.6, pane(1)), (0.4, below)]));
+    let y = line_y(&a, a.borders.iter().position(|b| b.line.w > b.line.h).unwrap());
+    let (m, w) = (middle(&a, 1).0, middle(&a, 3).0);
+    assert!((m - w).abs() < 1.0, "their middles are half a pixel apart");
+    assert_eq!(route(&a, 1, 3), [((m + w) / 2.0, y - SPUR), ((m + w) / 2.0, y + SPUR)], "straight into the one under its middle, without a step aside");
+    // The last of the row is nearer by the border at its left than by the middle of its top.
+    let (left, down) = (rect(&a, 4).x.floor() + 0.5, middle(&a, 4).1);
+    assert_eq!(route(&a, 1, 4), [(m, y - SPUR), (m, y), (left, y), (left, down), (left + SPUR, down)]);
+}
+
+#[test]
+fn panes_whose_borders_do_not_meet_are_joined_round_a_side_of_the_area() {
+    let a = arranged(split(Dir::Row, vec![(0.3, pane(1)), (0.4, pane(2)), (0.3, pane(3))]));
+    let way = route(&a, 1, 3);
+    let (first, second) = (line_x(&a, 0), line_x(&a, 1));
+    let side = way[2].1;
+    assert!(side == AREA.y + INSET || side == AREA.bottom() - INSET, "{way:?}");
+    let (from, to) = (middle(&a, 1).1, middle(&a, 3).1);
+    assert_eq!(way, [(first - SPUR, from), (first, from), (first, side), (second, side), (second, to), (second + SPUR, to)]);
+}
+
+#[test]
+fn in_a_tree_of_halves_the_way_is_the_shortest_along_the_borders() {
+    // One at the left; at its right two over a pair side by side.
+    let lower = split(Dir::Row, vec![(0.5, pane(3)), (0.5, pane(4))]);
+    let right = split(Dir::Column, vec![(0.5, pane(2)), (0.5, lower)]);
+    let a = arranged(split(Dir::Row, vec![(0.5, pane(1)), (0.5, right)]));
+    let way = route(&a, 1, 4);
+    let down = |x: f32| a.borders.iter().any(|b| b.line.h > b.line.w && b.line.x + 0.5 == x);
+    assert!(down(way[1].0), "out by the border at its right: {way:?}");
+    // Into pane 4 from above, along the border under pane 2: shorter than round by its left.
+    let (x, y) = (middle(&a, 4).0, rect(&a, 4).y);
+    assert_eq!(way[way.len() - 2..], [(x, y.floor() + 0.5), (x, y.floor() + 0.5 + SPUR)], "{way:?}");
+    for (from, to) in [(1, 2), (2, 3), (3, 4), (4, 2), (3, 1)] {
+        let (there, mut back) = (route(&a, from, to), route(&a, to, from));
+        back.reverse();
+        assert_eq!(there, back, "{from} to {to} and back");
+    }
+}
+
+#[test]
+fn a_spur_is_no_longer_than_a_quarter_of_its_pane() {
+    let a = arranged(split(Dir::Row, vec![(0.5, pane(1)), (0.5, pane(2))]));
+    let way = a.route(1, 2, 400.0, INSET).unwrap();
+    assert_eq!((way[1].0 - way[0].0, way.len()), (rect(&a, 1).w / 4.0 + rect(&a, 2).w / 4.0, 2));
+}
+
+#[test]
+fn there_is_no_way_to_the_same_pane_one_not_shown_or_with_one_pane_alone() {
+    let layout = stacked(3);
+    let a = layout.arrange(ROOM);
+    assert_eq!(a.route(2, 2, SPUR, INSET), None);
+    assert_eq!(a.route(2, 9, SPUR, INSET), None);
+    assert_eq!(layout.arrange_alone(2, ROOM).route(2, 3, SPUR, INSET), None, "the other is hidden");
+    assert_eq!(Layout::new(Mode::MasterStack, 1).arrange(ROOM).route(1, 1, SPUR, INSET), None);
+}

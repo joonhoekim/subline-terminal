@@ -37,6 +37,17 @@ pub(crate) enum Tree {
     Split { dir: &'static str, children: Vec<(f32, Tree)> },
 }
 
+/// A mark of something passing between two panes' sessions: the sessions it goes from and to,
+/// its kind (`typed`, `read`), how far along it is (0 to 1), and its way in logical pixels.
+#[derive(Serialize)]
+pub(crate) struct Flow {
+    pub(crate) from: String,
+    pub(crate) to: String,
+    pub(crate) kind: &'static str,
+    pub(crate) far: f32,
+    pub(crate) way: Vec<(f32, f32)>,
+}
+
 #[derive(Serialize)]
 pub(crate) struct State {
     pub(crate) name: String,
@@ -56,6 +67,8 @@ pub(crate) struct State {
     pub(crate) focus: usize,
     pub(crate) alone: bool,
     pub(crate) layout: Layout,
+    /// The marks on their way between panes.
+    pub(crate) flows: Vec<Flow>,
     /// The list's first cell, logical pixels.
     pub(crate) side_origin: (f32, f32),
     /// The rows drawn, trailing blanks cut.
@@ -173,6 +186,20 @@ impl View {
                 tree: tree(self.panes.tree.root(), &order),
                 borders: arranged.borders.iter().map(|b| (b.node.clone(), b.after, logical(b.line, scale))).collect(),
             },
+            flows: self
+                .flows_shown(&a)
+                .into_iter()
+                .map(|m| Flow {
+                    from: self.panes.all[&m.from].name.clone(),
+                    to: self.panes.all[&m.to].name.clone(),
+                    kind: match m.kind {
+                        subline_terminal_proto::MessageKind::Typed => "typed",
+                        subline_terminal_proto::MessageKind::Read => "read",
+                    },
+                    far: m.far,
+                    way: m.way.into_iter().map(|(x, y)| (x / scale as f32, y / scale as f32)).collect(),
+                })
+                .collect(),
             side_origin: (self.side_origin().0 / scale as f32, self.side_origin().1 / scale as f32),
             lines: screen.map(|s| s.text()).unwrap_or_default(),
             cols: grid.cols,

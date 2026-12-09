@@ -17,6 +17,7 @@ mod connections;
 mod dragging;
 mod failures;
 mod fingers;
+mod flows;
 mod ime;
 mod keyboard;
 mod layouts;

@@ -50,7 +50,8 @@ impl View {
     }
 
     /// Over the panes when there are more than one: each one's header, the borders between
-    /// them, those without the keys dimmed, and where a pane dragged would dock.
+    /// them, those without the keys dimmed, the marks of what passes between them, and where a
+    /// pane dragged would dock.
     pub(super) fn chrome(&self, a: &Arrangement) -> Vec<Label> {
         if a.tiles.tiles.len() < 2 || self.page.is_some() {
             return Vec::new();
@@ -69,7 +70,8 @@ impl View {
                 .map(|(x, y, w, h)| patch(Rect { x, y, w, h }, p.cursor, 1.0))
         });
         // The borders lie on the first pixels of the pane after them: over its dimming.
-        headers.flatten().chain(dimmed).chain(borders).chain(framed.into_iter().flatten()).chain(self.dock_label()).collect()
+        let marks = self.flow_labels(a);
+        headers.flatten().chain(dimmed).chain(borders).chain(marks).chain(framed.into_iter().flatten()).chain(self.dock_label()).collect()
     }
 
     /// Pane `id`'s header in `rect`, its words from `x`: how its session stands, its name, its
