@@ -49,6 +49,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - `--name`, `-d` and `--beside` are written before the program, in any order. Everything after `--` and from the program's name on is the program's arguments.
 - The environment, the folder and `TERM` are the same as a shell's session. Shell integration is not put in, and the settings' `shell` does not change `SHELL` either.
 - When the program ends, it is the same as a session whose shell ended.
+- The daemon keeps, with that program, that the session was started with a program and the file name of the command it was started with. While it runs, that program is the program in front in the session ([What programs expect](programs.md#the-folder-and-the-program-in-front)). So the guess of the status, `peers`, the topbar and the sidebar treat it as a program started from a shell ([Session status](status.md#guessed-status)).
 - It is the command a desktop uses to start a program in a terminal (a `Terminal=true` app, "run in a terminal").
 
 ### Making one without a window
@@ -145,7 +146,7 @@ Replacing the daemon with a new version would end the sessions it owns. So there
 
   | Handed over | Not handed over |
   | --- | --- |
-  | The name, the number, the title, the size, the folder the shell told, the exit code | Progress |
+  | The name, the number, the title, the size, the folder the shell told, the exit code, the name of the program the session was started with | Progress |
   | The times of the last output, use and notification, the time a window last saw it, the bell | The connections and the `owner` (the windows attach again) |
   | The told status and note, the told last lines ([Session status](status.md)) | The colours the window told |
   | The pictures, the layouts the windows kept, the sessions' parents and folding ([The sidebar's tree](sidebar.md#the-tree)), the number of the last `ticket` given ([Starting beside](beside.md)) | |

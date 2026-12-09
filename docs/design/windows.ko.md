@@ -162,7 +162,7 @@ Windows의 창은 창에 의존하지 않는 core를 함께 쓰는 백엔드 가
 - 창의 투명.
 - `attach --here`([passthrough attach](attach-here.ko.md)).
 - tmux 호환과 `subline-terminal claude`([tmux 호환](tmux.ko.md)).
-- 상단바의 프로그램 이름([프로그램](programs.ko.md)).
+- 셸에서 띄운 프로그램의 이름. 프로그램으로 띄운 세션의 프로그램만 안다([프로그램](programs.ko.md)).
 
 ## 테스트
 

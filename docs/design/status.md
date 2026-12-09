@@ -58,7 +58,8 @@ When the program does not tell, the status is guessed from what the terminal saw
 
 - The guess is made by the reading side (the window and the CLI) from the times in the list.
 - An ended session has neither a told status nor a guessed status.
-- Windows does not know the program in front ([What programs expect](programs.md)), so the guess is always idle.
+- A session started with a program (`run`) has no shell that could be in front. While it runs, that program is the program in front ([What programs expect](programs.md#the-folder-and-the-program-in-front)), so the first rule does not apply to it, and it is guessed by the other rules.
+- Windows does not know the program in front of a session started with a shell ([What programs expect](programs.md)), so the guess for that session is always idle. A session started with a program is guessed as on the other platforms.
 
 ## OSC 7501
 
@@ -123,9 +124,10 @@ subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--
 - It uses the daemon's subscription to the list. It does not attach to the session. When the connection breaks it connects again (it passes through a hot restart).
 - A guessed status counts too. A guess that changes with time is looked at again by the command every second.
 - `wait` does not use the first rule of the [guess](#guessed-status) (idle when the shell is in front). Whatever is in front, it guesses by the other rules: busy when there was output within 3 seconds, and idle otherwise.
-  - A session whose program was started with `run` has no shell. That program is the session's program, so the shell always seems to be in front, and by the first rule the session is idle while it writes too.
-  - A program that has just started has told nothing yet. By the first rule it is idle before it is ready for text.
-  - So `wait --for idle` can wait, until there was no output for 3 seconds, for a session that `status --of` and `ls --json` have as idle.
+  - The daemon looks at the program in front when output comes. A command typed into a shell starts after the shell has written that text again (echo), so what was in front at that look is still the shell. By the first rule a `wait --since` after a `send` ends with idle before the command has started.
+  - A shell that has just started is in front before it has written its prompt too. By the first rule it is idle before it is ready for text.
+  - So for a session with the shell in front, `wait --for idle` can wait until there was no output for 3 seconds, though `status --of` and `ls --json` have it as idle.
+  - The first rule does not apply to a session started with a program, so `wait`, `status --of`, `ls --json` and the sidebar guess the same for it.
 
 ### Counting only the statuses after a point
 

@@ -9,13 +9,24 @@ The daemon only recognises it and leaves the stream as it is. This is because an
 ## The folder and the program in front
 
 - The daemon knows the session's folder and the program in front.
-- The folder is what the shell told with OSC 7. When the shell has never told one, it is the current folder of the process of the session's program (the shell) (`/proc/PID/cwd` on Linux, `proc_pidinfo` on macOS).
+- The folder is what the shell told with OSC 7. When the shell has never told one, it is the current folder of the session's process (`/proc/PID/cwd` on Linux, `proc_pidinfo` on macOS).
 - A folder that another host told is not used ([Shell integration](shell-integration.md)).
-- The program is the name of the process that leads the PTY's foreground process group. When that group is that of the session's program (the shell) itself, there is no program.
+- The program is the name of the process that leads the PTY's foreground process group.
+- When that group is that of the session's own process, it depends on what the session was started with.
+
+  | What the session was started with | The program |
+  | --- | --- |
+  | A shell (a session opened without a command; a shell chosen with the setting `shell` is the same) | None. The shell is at its prompt |
+  | A program (`run`, `new -- PROGRAM`, `run --beside`, the `command` of [Changing the program](beside.md#changing-the-program)) | The file name of the command it was started with (without the extension on Windows; the same as the session's default name) |
+
+- The name of the process of a session started with a program is not read. The process of a program that is a script has the interpreter's name (`node`, `python3`, `bash`), and the daemon knows already what was started. So the program of `run -- env A=1 PROGRAM` is `env`.
+- The name is there from when the program is started. A program that has printed nothing shows too.
+- A shell started in a session started with a program (`run -- bash`) is a program. The daemon does not tell shells by their names.
+- Once the program has ended, there is no program.
 - The daemon looks at the group in front when output comes (also when it receives a status, progress or last lines), and reads the name again each time it looks. So:
-  - A program that started without printing anything shows when it prints something.
+  - A program that started from a shell without printing anything shows when it prints something.
   - One that did an exec inside the same group gets its new name at the first look after that. The name seen before the shell's child became the program (the shell's name) also changes at the next look.
-- Windows does not show the program, and knows the folder by OSC 7 only ([Windows](windows.md)).
+- Windows does not know the group in front. A session started with a shell has no program, and the program of a session started with a program is the file name of the command it was started with, while it runs. The folder is known by OSC 7 only ([Windows](windows.md)).
 - How the topbar shows the folder and the program is in [Around the terminal](window.md).
 
 ## Keyboard

@@ -162,7 +162,7 @@ These are the rules when `open.url` and `open.file` are empty ([Input](input.md)
 - Window transparency.
 - `attach --here` ([passthrough attach](attach-here.md)).
 - tmux compatibility and `subline-terminal claude` ([tmux compatibility](tmux.md)).
-- The program's name in the topbar ([Programs](programs.md)).
+- The name of a program started from a shell. Only the program of a session started with a program is known ([Programs](programs.md)).
 
 ## Tests
 
