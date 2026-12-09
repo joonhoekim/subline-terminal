@@ -2,9 +2,9 @@
 
 [← Design](../design.md) · [한국어](orca.ko.md)
 
-[Orca](https://github.com/stablyai/orca) is a desktop app that keeps a workspace for each git worktree and starts and supervises agents in it. This document says which of subline-terminal and Orca does what when both are used on one machine, what works now and what does not, and what could change.
+[Orca](https://github.com/stablyai/orca) is a desktop app that keeps a workspace for each git worktree and starts and supervises agents in it. This document says which of subline-terminal and Orca does what when both are used on one machine, the rules an Orca agent follows with sessions, and how Orca is seen from subline-terminal.
 
-"Now" in this document is the behaviour checked with subline-terminal 0.2.0-dev and Orca 1.4.300. The [proposals](#proposals) and the [open questions](#open-questions) are not decided.
+Orca's behaviour is as checked with Orca 1.4.300.
 
 ## Orca's concepts
 
@@ -45,7 +45,7 @@ Only what touches subline-terminal.
 | How an agent is given work | The side that started it | An agent Orca started gets Orca mail, an agent started in a session gets `send` and `wait` |
 | Claude Code's agent teams | The side the leader runs in | `orca claude-teams` in an Orca terminal, `subline-terminal claude` in a session |
 
-## An Orca agent starts sessions (now)
+## An Orca agent starts sessions
 
 An Orca agent runs outside a session: its environment has no `SUBLINE_TERMINAL_ID`. It starts and drives sessions with the commands that work outside a session.
 
@@ -71,7 +71,8 @@ For each use:
 - The tie is the session's folder. A session of `run -d` and `new -d` starts in the folder the command was typed in, and an Orca agent's folder is its workspace's worktree. So `tree` in `ls --json` is Orca's `worktree.path`. Which workspace a session belongs to is known without a naming rule.
 - `peers` finds by the tree of the folder it is called in, outside a session too. An Orca agent sees with `peers` the agents in sessions that work in the same worktree (a Claude Code the user started in subline-terminal, say).
 - The other way, an agent in a session does not see agents in Orca terminals with `peers`. They are not sessions.
-- Parent: a session started outside a session has no parent (it is at the top of the sidebar). No command sets a parent from outside a session ([Proposals](#proposals)).
+- Parent: a session started outside a session has no parent (it is at the top of the sidebar). No command sets a parent from outside a session ([Roadmap](../roadmap.md)).
+- In the sidebar a workspace's sessions are grouped by their names ([Names](#names)). The sidebar does not group by `tree`: grouping git worktrees is among [what it does not do](../design.md#what-it-does-not-do).
 
 #### Names
 
@@ -82,12 +83,15 @@ For each use:
 ### Cleaning up
 
 - The agent that started a session ends it (the skill's rule). A session stays when the agent ends or when Orca's worker closes. That is also why a session is used.
-- When Orca removes a workspace (`worktree rm`, the cleanup rules), that worktree's sessions run on in a folder that is gone. Orca does not know the sessions.
-- A session the user is to keep (a shell handed over, a dev server in use) is not ended by the agent. The agent tells the user what it started and what it left.
+- A session the user is to keep (a shell handed over, a dev server in use) is not ended by the agent. The agent tells the user the names of the sessions it left.
+- Orca does not know the sessions. When Orca removes a workspace (`worktree rm`, the cleanup rules), the sessions left run on in a folder that is gone.
+- Orca's archive script ends them. An archive script is a shell command in the repository's `orca.yaml` (`scripts.archive`) or in Orca's settings for the repository, which Orca runs in the worktree before it removes the workspace. [`examples/orca/archive.sh`](../../examples/orca/README.md) is that script: it ends every session whose `tree` in `ls --json` is that worktree.
+- The sessions the user kept are ended too. How to tell the sessions to keep is not decided ([Open questions](../open-questions.md#which-sessions-the-orca-archive-script-keeps)).
+- The archive script always ends with 0. Orca does not remove a workspace whose archive script failed.
 
 ### Opening a window
 
-- An agent does not open a window. The session is in the sidebar, and the user opens it. A window that opens covers what the user was looking at.
+- An agent does not open a window. The session is in the sidebar, and the user opens it. A window that opens covers what the user was looking at. The agent tells the session's name, and opens a window with `attach NAME` only when the user asks.
 - `attach NAME` works only where a window can be opened (`WAYLAND_DISPLAY` on Wayland, the login session on macOS). An agent the Orca app started inherits that environment; an agent of an `orca serve` started over ssh does not.
 - `run --beside` and `attach --beside` show beside the session they are called in. Outside a session there is no beside, so nothing shows.
 
@@ -107,35 +111,29 @@ For each use:
 
 ### Orca's environment in a session
 
-- A session starts with the environment of the connection that made it ([Sessions and the daemon](sessions.md#environment-and-shell)). A session an Orca agent starts gets that agent's Orca variables as they are: `ORCA_TERMINAL_HANDLE`, `ORCA_AGENT_SESSION_ID`, `ORCA_AGENT_SESSION_SPAWN_TOKEN`, `ORCA_STRUCTURED_SESSION` and others (checked).
-- These variables say which Orca agent a process belongs to. Another agent or an `orca` command started in the session may take itself for the agent that started the session. What Orca does with these variables is not checked.
-- The variables Claude Code sets for its children are already left out for the same reason (`proto::env::RUN_VARS`, [tmux compatibility](tmux.md#what-a-new-session-is-not-given)). Orca's are not ([Open questions](#whether-to-leave-out-orcas-variables)).
+- A session starts with the environment of the connection that made it ([Sessions and the daemon](sessions.md#environment-and-shell)). The connection an Orca agent starts a session on has the variables Orca set for that agent.
+- Of those, the variables that say which Orca agent, pane and workspace a process belongs to, and that agent's tokens, are not given to the session. Given, they would do this:
+  - An `orca` command in the session sends and takes Orca mail as that agent (`ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`). It can empty that agent's mailbox.
+  - A Claude Code in the session tells its status as that Orca pane's. The hooks Orca installs for every Claude Code tell it when `ORCA_AGENT_HOOK_PORT`, `ORCA_AGENT_HOOK_TOKEN` and `ORCA_PANE_KEY` are there. Two sides would tell one agent's status.
+- The variables left out come from the "inherited identity" list Orca 1.4.300 removes from its own environment when it starts. They are in `proto::env::RUN_VARS` and `RUN_VAR_PREFIXES` by name (`ORCA_AGENT_SESSION_ID` and the like) and by prefix (`ORCA_AGENT_HOOK_`, `ORCA_AGENT_TEAMS_`, `ORCA_ORCHESTRATION_COMPATIBILITY_`), beside the variables Claude Code sets for its children ([tmux compatibility](tmux.md#what-a-new-session-is-not-given)). The list may change with Orca's version.
+- Orca's settings are given: `ORCA_CLI_COMMAND`, `ORCA_USER_DATA_PATH`, `ORCA_CLI_BIN_DIR`, the Orca a command reaches (`ORCA_ENVIRONMENT`, `ORCA_PAIRING_CODE`).
+- `ORCA_STRUCTURED_SESSION` is given too. It is a mark that names no agent, and when there are no identity variables it stops an `orca` command from guessing an Orca pane of the worktree from the folder and sending and taking mail as that pane. A program in a session that an Orca worker started cannot pass for an Orca pane of the same worktree.
 
 ## Seeing Orca from subline-terminal
 
 - There is nothing now. The sidebar shows sessions only.
 - subline-terminal depends on no particular program ([Principle](../design.md#principles) 6). No code has the sidebar read Orca directly.
-- Within that principle, a session can read Orca and tell it as its own status. This changes no code.
-
-  ```sh
-  # A loop in the session "orca". It tells Orca's state as this session's status and last lines.
-  while :; do
-    # orca agent list --json → count the agents that wait for the user (blocked, waiting)
-    # if any: subline-terminal status waiting '2 agents wait'
-    #         subline-terminal say $'slt-orca-design: claude waits\nrift-grid: codex waits'
-    # else if any works: status busy, else: status idle
-    sleep 5
-  done
-  ```
+- Within that principle, a session can read Orca and tell it as its own status. This changes no code. [`examples/orca/summary.sh`](../../examples/orca/README.md) is that loop. The user starts it in a session.
+- Every 5 seconds the loop reads `orca agent list --json`, and when it changed tells this session's status and last lines (a line for each agent that waits or works).
 
   | Orca agent states | Session status |
   | --- | --- |
   | Any `blocked` or `waiting` | `waiting` |
   | Any `working` | `busy` |
   | Only `done` | `done` |
-  | None | `idle` |
+  | None, or Orca does not answer | `idle` |
 
-- The one `orca` row in the sidebar sums up all of Orca, and its badges and notifications come as any session's do. Opening the row shows the loop's output (one line for each workspace).
+- The one `orca` row in the sidebar sums up all of Orca, and its badges and notifications come as any session's do. An agent that waits for the user is known without opening Orca. Opening the row shows every agent, one line each.
 - A session for each agent, showing its screen with `orca terminal read --screen`, would also work. But the read is not a stream, so the screen lags, and there are as many sessions as Orca agents. Not done.
 
 ## When the harness and orchestration are both there
@@ -154,75 +152,14 @@ For each use:
 
 ## The skill
 
-- The skill (`skills/subline-terminal/SKILL.md`) is written for an agent inside a session. Outside a session is one item of "Is this a session".
-- What to change for an agent that calls from outside a session:
-  - The description gets the use outside a session: starting programs, from outside a session, in sessions the user can open.
-  - A section "Outside a session": the commands that work and those that do not ([the table above](#the-commands-outside-a-session)), where the user sees the sessions (the sidebar), that it opens no window, that names start with the name of the unit of work, that it tells which sessions it left.
-  - A wrong line: "Outside a session … `peers` prints nothing" differs from the behaviour now. `peers` finds by the tree of the folder it is called in.
-- The skill names no agent and no app ([What an agent is given](agents.md#the-skill)). Orca's name and Orca's rules (the workspace's name, `orca` commands) do not go in the skill. They go in the instructions the user gives Orca's agents (a global `CLAUDE.md` and the like) or in an Orca plugin.
+- The skill (`skills/subline-terminal/SKILL.md`) has a section for an agent that calls from outside a session ("Outside a session"): the commands that work and those that do not ([the table above](#the-commands-outside-a-session)), that `peers` finds by the tree of the folder it is called in, that names start with the name of the unit of work, that it opens no window and tells the name, that it ends the sessions it started and tells which it left.
+- The description tells the use outside a session too: starting programs, from outside a session, in sessions the user can open.
+- The skill names no agent and no app ([What an agent is given](agents.md#the-skill)). So it says "unit of work", and Orca's name and Orca's rules (the workspace's name, `orca` commands) do not go in it. They go in the instructions the user gives Orca's agents (a global `CLAUDE.md` and the like) or in an Orca plugin.
 
-## Proposals
+## On Orca's side
 
-### On subline-terminal's side
-
-| What | Size | Priority | Content |
-| --- | --- | --- | --- |
-| The skill's section outside a session | Small | 1 | That of [The skill](#the-skill). The skill's test checks the command lines |
-| Not passing Orca's agent variables to sessions | Small | 1 | Add Orca's agent identity variables to `RUN_VARS`, or take them from a setting ([Open questions](#whether-to-leave-out-orcas-variables)) |
-| A parent from outside a session: `run -d --parent NAME`, `new -d --parent NAME` | Small | 2 | `Act::SetParent` exists, so the protocol does not change. Used to keep one top session for each workspace and gather the rest under it |
-| Beside from outside a session: `run --beside --of NAME`, `attach --beside --of NAME` | Small | 3 | `Act::ShowBeside { of }` exists, so the CLI only turns the name into a number. An Orca agent shows a dev server beside the user's session |
-| Cleaning up a tree's sessions: `kill --tree PATH` or `ls --tree PATH` | Small | 3 | Ends a worktree's sessions when the workspace is removed. Now `ls --json` must be filtered with a JSON parser |
-| An example of an Orca summary session: `examples/orca/` | Small | 2 | [The loop above](#seeing-orca-from-subline-terminal) in bash. No code of subline-terminal changes |
-
-### On Orca's side
-
-| What | How | Priority |
-| --- | --- | --- |
-| A workspace's sessions in Orca's sidebar | An Orca plugin (trusted worker) reads `subline-terminal ls --json`, shows the sessions whose `tree` is the workspace's path, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"` | 2 |
-| Ending a workspace's sessions when it is removed | A hook of the same plugin, or the repo's archive hook (`orca.yaml`), ends the tree's sessions. Whether a plugin receives an event when a workspace is removed is not checked | 3 |
-
-What Orca does not have:
-
-- A way for a program outside Orca to attach to an Orca terminal's stream. `terminal read` reads a given range.
-- A way for another program to own an Orca terminal's PTY (subline-terminal as what Orca terminals run on). Running `attach --here` in an Orca terminal stands in for it now.
-- A way to send Orca mail to an agent outside Orca.
-
-## Open questions
-
-What is decided moves to this document and to [Open questions](../open-questions.md) and the [Roadmap](../roadmap.md).
-
-### Whether to leave out Orca's variables
-
-- **Now**: a session gets the Orca variables of the connection that made it.
-- **Options**: (a) leave out Orca's agent identity variables (`ORCA_TERMINAL_HANDLE`, `ORCA_AGENT_SESSION_ID`, `ORCA_AGENT_SESSION_SPAWN_TOKEN`, `ORCA_STRUCTURED_SESSION`) in the code, as `RUN_VARS` does. (b) take the variables to leave out from a setting. (c) keep them.
-- **Recommended**: (a). The reason is that of `RUN_VARS` (variables a program sets for its children about its own run), and Orca's setting variables (`ORCA_CLI_COMMAND` and the like) stay. Check first what Orca does with these variables.
-
-### Whether to group a workspace's sessions in the sidebar
-
-- **Now**: sessions started outside a session are scattered at the top. Grouping by git worktree is in [What it does not do](../design.md#what-it-does-not-do).
-- **Options**: (a) only the workspace's name in front of the name. (b) add `--parent`, and the agent keeps a top session for each workspace (a shell in that worktree) and starts the rest under it. (c) the sidebar groups by `tree`.
-- **Recommended**: start with (a), and (b) if the scattering gets in the way. (c) changes what is not done.
-
-### Whether an Orca agent opens windows
-
-- **Now**: the skill has no rule. `attach NAME` opens a window where the environment allows.
-- **Options**: (a) it does not: the session stays in the sidebar and its name is told. (b) `attach NAME` only when the user asks to see it. (c) beside the session the user looks at, with `run --beside --of NAME` (proposed).
-- **Recommended**: (a) as the rule, and (b) when the user asks.
-
-### Who cleans up
-
-- **Now**: the agent that started a session `kill`s it. Sessions stay when the workspace is removed.
-- **Options**: (a) the agent's rule only. (b) Orca's side (a plugin or an archive hook) ends the tree's sessions when it removes a workspace. (c) the daemon tells of sessions whose folder is gone.
-- **Recommended**: (a) and (b). (b) also ends shells handed to the user, so decide together a mark for the sessions to keep (a naming rule or the like).
-
-### Whether to keep an Orca summary in subline-terminal
-
-- **Now**: none.
-- **Options**: (a) the user runs the loop of `examples/orca/` in a session. (b) none: Orca's state is seen in Orca.
-- **Recommended**: (a). No code, and the sidebar shows the agents waiting for the user without opening Orca.
-
-### Where an Orca plugin goes
-
-- **Now**: none.
-- **Options**: (a) in this repository's `examples/` or `integrations/`. (b) in a repository of its own.
-- **Recommended**: (b). It follows Orca's plugin API and has nothing to do with this repository's tests (Rust, CI).
+- Showing a workspace's sessions in Orca's sidebar is an Orca plugin's work. The plugin goes in a repository of its own, not this one: it changes with Orca's plugin API, and has nothing to do with this repository's tests (Rust, CI). What is to be done is in the [Roadmap](../roadmap.md).
+- What Orca does not have:
+  - A way for a program outside Orca to follow an Orca terminal's stream. `terminal read` reads a range.
+  - A way for another program to own an Orca terminal's PTY (subline-terminal as what is under an Orca terminal). Running `attach --here` in an Orca terminal takes its place now.
+  - A way to send Orca mail to an agent outside Orca.
