@@ -48,6 +48,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | 릴리스 스크립트, Linux 패키지, 릴리스 workflow | [릴리스](#릴리스) |
 | README의 그림에 보이는 것 | [README의 그림](#readme의-그림) |
 | skill이 부르는 명령이나 옵션, skill | [skill](#skill) |
+| 예제 하네스가 쓰는 명령, `examples/harness/` | [예제 하네스](#예제-하네스) |
 | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](#웹사이트) |
 
 ## 테스트가 지키는 것
@@ -66,6 +67,16 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 - `the_skill_keeps_the_rules_of_its_format`(`cli/skill.rs`)은 frontmatter가 형식의 규칙을 어기면 실패한다: `name`이 폴더의 이름이 아니거나, `description`이 없거나 1024자보다 길거나, 형식에 없는 필드가 있을 때.
 - CLI 테스트 `the_skill_is_printed_and_installed_into_a_folder_of_skills`는 `skill`과 `skill install`을 실행한다.
 - 테스트는 skill의 명령 줄을 실행하지 않는다. skill의 한 줄이 하는 일을 바꾼 뒤에는 그 줄을 자기 소켓(`SUBLINE_TERMINAL_SOCKET`)의 데몬에 실행해 본다.
+
+## 예제 하네스
+
+예제 하네스(`examples/harness/`, [그 README](../examples/harness/README.md))는 명령을 쓰는 bash 스크립트 둘이고, CLI 테스트가 실행한다.
+
+- `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them`(`crates/terminal/tests/cli.rs`)은 오케스트레이터를 테스트의 데몬에 창 없이 세션으로 띄운다. 오케스트레이터가 옆에 띄우는 멤버들은 pane 없이 돈다.
+- 모든 멤버가 끝낼 때와 하나가 error를 알릴 때의 요약과 종료 코드, 오케스트레이터가 끝나면 멤버와 결과 폴더가 남지 않는 것, 세션 밖에서는 아무것도 띄우지 않는 것을 본다.
+- Linux와 macOS에서 PATH의 첫 `bash`로 돈다. macOS의 bash 3.2로 충분하다. Windows에는 이 테스트가 없다.
+- 테스트는 창을 보지 않는다. 예제가 창에서 보이는 것(pane, 경계를 따라 움직이는 표시)을 바꾼 뒤에는 [probe](#probe) 창에서 실행해 그림을 받는다.
+- shellcheck가 설치된 곳에서는 `shellcheck examples/harness/*.sh`로 스크립트를 확인한다.
 
 ## 창 테스트
 

@@ -407,6 +407,23 @@ subline-terminal skill install ~/.claude/skills
 - The table has what each agent's own documentation says. `~/.agents/skills` and `~/.claude/skills` together reach all of them.
 - The agent reads the skill when the work calls for it. A hook runs at every event without the agent choosing to, so with [`hook claude`](#session-status-and-the-other-sessions-of-the-same-tree) set the status is told by the hook, and the skill is for the rest.
 
+### An example harness
+
+`examples/harness/` in the repository is a harness to run and to start from: an orchestrator that starts members in the panes beside it, gives each a piece of work, waits for them and reads their results. It is a bash script that uses the commands above alone. Its member is a small script, so no agent need be installed, and any program takes the member's place ([`examples/harness/README.md`](../examples/harness/README.md)).
+
+```sh
+# in a session, in a clone of the repository
+examples/harness/orchestrator.sh --keep
+```
+
+- The orchestrator's pane stays where it is and keeps the keys. A member opens in a pane for each of the first three folders of the current folder. Folders named after the command are the work in their place.
+- Each pane's header and the sidebar show the session's status: the orchestrator's step, each member's work and then its result.
+- What the orchestrator types into a member (`send`) moves along the borders to that member's pane in blue, and what it reads of it (a `wait` that reached its state, `capture`) comes back in green ([Seeing what passes between sessions](#seeing-what-passes-between-sessions)). The orchestrator rests between two commands so that the marks can be told apart.
+- A member is a session like any other. With `--keep` the members stay when the orchestrator ends: press a member's pane and type the name of a folder, and it does that work. Without `--keep` the orchestrator ends them and their panes close.
+- Dragging a border gives a pane more room, and Ctrl+Shift+S changes the sizes with the keys ([Panes](#panes)).
+- The members are one above another at the orchestrator's right. [Turn the layout the other way] in the command palette (`transpose-panes`) puts them side by side below it, and `stack = "below"` in `[panes]` makes that the layout of a window when it is first split.
+- `HARNESS_MEMBER='PROGRAM ARGS'` starts another program as the member, such as an agent's command line. What the orchestrator expects of that program is in the example's README.
+
 ### Attaching inside another terminal (VS Code and others)
 
 `attach --here NAME` opens no window, and has the terminal the command was typed in draw the session. The daemon sends the session once as it is now (the scrollback, the screen, the cursor, the modes, the title), and after that passes the program's output on as it is. Drawing, the scrollback and selection are the outer terminal's. Closing the outer terminal only detaches, and the session lives. There is no key of its own for detaching. When the session ends, the command ends too, with its exit code.

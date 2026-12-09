@@ -80,11 +80,14 @@ const KO_PREFIX = "ko";
 /** The one file of site/ that is a document. */
 const SITE_README = "site/README.md";
 
+/** The example harness's document. */
+const HARNESS_README = "examples/harness/README.md";
+
 /** The skills the program installs for agents: program text in Markdown, not documents. */
 const SKILLS_DIR = "skills/";
 
 /** Documents that are written in one language only, by rule (AGENTS.md, "Writing documents"). */
-const ONE_LANGUAGE = new Set<string>(["NOTICE.md", SITE_README]);
+const ONE_LANGUAGE = new Set<string>(["NOTICE.md", SITE_README, HARNESS_README]);
 
 /** First route segments a file of docs/ cannot take: the site's own files and the routes of files outside docs/. */
 const RESERVED = new Set<string>([...Object.values(ROOT_PAGES), KO_PREFIX, "repo", "_repo", "_next", "pages.txt"]);
@@ -94,6 +97,7 @@ const FIXED: [string, string][] = [
   ["docs/install.md", "use"],
   ["docs/guide.md", "use"],
   ["docs/prompt-themes.md", "use"],
+  [HARNESS_README, "use"],
   [DESIGN_MAP, "design"],
   ["docs/architecture.md", "dev"],
   ["docs/testing.md", "dev"],

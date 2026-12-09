@@ -48,6 +48,7 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 | The release scripts, the Linux package, the release workflow | [Releases](#releases) |
 | What shows in the README's figures | [The README's figures](#the-readmes-figures) |
 | The commands or options the skill names, the skill | [The skill](#the-skill) |
+| The commands the example harness uses, `examples/harness/` | [The example harness](#the-example-harness) |
 | The documents (adding, moving, links), `site/` | [Website](#website) |
 
 ## What the tests keep to
@@ -66,6 +67,16 @@ The skill for agents (`skills/subline-terminal/SKILL.md`, [What an agent is give
 - `the_skill_keeps_the_rules_of_its_format` (`cli/skill.rs`) fails when the frontmatter breaks the format's rules: the `name` is not the folder's name, the `description` is missing or longer than 1024 characters, or there is a field the format does not have.
 - The CLI test `the_skill_is_printed_and_installed_into_a_folder_of_skills` runs `skill` and `skill install`.
 - The tests do not run the skill's command lines. After changing what a line in the skill does, run that line against a daemon on a socket of its own (`SUBLINE_TERMINAL_SOCKET`).
+
+## The example harness
+
+The example harness (`examples/harness/`, [its README](../examples/harness/README.md)) is two bash scripts that use the commands, and a CLI test runs them.
+
+- `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them` (`crates/terminal/tests/cli.rs`) starts the orchestrator as a session on the test's daemon, with no window. The members it starts beside it run without a pane.
+- It checks the summary and the exit code when every member finishes and when one tells an error, that the members and the folder of their results are gone when the orchestrator ends, and that the orchestrator starts nothing outside a session.
+- It runs on Linux and macOS, with the first `bash` on PATH. The bash 3.2 of macOS is enough. Windows does not have the test.
+- The test does not look at a window. After changing what the example shows in a window (the panes, the marks along the borders), run it in a [probe](#probe) window and take a picture.
+- Where shellcheck is installed, `shellcheck examples/harness/*.sh` checks the scripts.
 
 ## Window tests
 

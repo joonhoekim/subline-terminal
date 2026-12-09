@@ -63,6 +63,8 @@
 
 `skills/` is not a crate. It holds the skill that teaches an agent the commands (`skills/subline-terminal/SKILL.md`), which the binary embeds and `subline-terminal skill` prints and installs ([What an agent is given](docs/design/agents.md)).
 
+`examples/` is not a crate. It holds programs that use the commands, to run and to start from. `examples/harness/` is an orchestrator that starts members in the panes beside it ([`examples/harness/README.md`](examples/harness/README.md)), and a CLI test runs it.
+
 The tables are written by what each part does. Change them when the structure changes.
 
 When changing the protocol (the messages of `crates/proto`):
@@ -99,6 +101,7 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
   | The install scripts, the packages | `tools/install-test.sh` and [Checking an installation](docs/testing.md#checking-an-installation); for the Windows setup, `tools/windows-setup-test.ps1` |
   | The version, the release scripts (`tools/release*.sh`), the Linux package, the release workflow | [`tools/release-test.sh`, `tools/package-linux-test.sh`, a dry run](docs/testing.md#releases) |
   | What shows in the README's figures (`docs/figures/`) | Take them again with [`tools/figures.sh`](docs/testing.md#the-readmes-figures) (macOS) |
+  | The commands the example harness uses, `examples/harness/` | `cargo test -p subline-terminal --test cli the_example_harness` ([The example harness](docs/testing.md#the-example-harness)) |
   | The documents (adding, moving, links), `site/` | The build and check of the [Website](docs/testing.md#website) |
 
 - Do not depend on subline. There is no code that needs subline to be running (only the window tests use a headless subline, and they are skipped without one).
@@ -128,7 +131,7 @@ They apply to the documents, commit messages, code comments and the words of the
 ## Writing documents
 
 - A document holds the current behaviour and its reason only. Who decided it and when, how it was before, what was measured, and the record of work done go in commit messages. Do not write dates or step numbers, and do not quote what someone said.
-- A document exists side by side as `X.ko.md` in Korean and `X.md` in English. `NOTICE.md`, `site/README.md` and `skills/subline-terminal/SKILL.md` are in English only.
+- A document exists side by side as `X.ko.md` in Korean and `X.md` in English. `NOTICE.md`, `site/README.md`, `examples/harness/README.md` and `skills/subline-terminal/SKILL.md` are in English only.
 - A change to one is made to the other in the same commit. Where the two differ, the Korean is the source.
 - The headings of the two languages' documents correspond one to one, in the same order. This is so that a reader can switch language at the place being read. The line right under a document's title has the link to the document in the other language.
 - Links in a Korean document point at `.ko.md`, links in an English document at `.md`.

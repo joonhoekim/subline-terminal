@@ -15,7 +15,7 @@ file has the route below, and the Korean file has the same route under `/ko/`.
 | `README.md`, `README.ko.md` | `/readme/` | `/ko/`, the Korean front page |
 | `AGENTS.md`, `AGENTS.ko.md` | `/agents/` | `/ko/agents/` |
 | `NOTICE.md`, English only | `/notice/` | |
-| `<dir>/README.md` and `<dir>/<NAME>.md` outside `docs/`; of `site/`, this file only (English only); of `skills/`, none (a skill is text for an agent, and a link to it goes to its GitHub page) | `/repo/<dir>/`, `/repo/<dir>/<name>/` | `/ko/repo/<dir>/`, `/ko/repo/<dir>/<name>/` |
+| `<dir>/README.md` and `<dir>/<NAME>.md` outside `docs/`; of `site/`, this file only (English only); `examples/harness/README.md` is in English only; of `skills/`, none (a skill is text for an agent, and a link to it goes to its GitHub page) | `/repo/<dir>/`, `/repo/<dir>/<name>/` | `/ko/repo/<dir>/`, `/ko/repo/<dir>/<name>/` |
 
 The landing page `/` is written in [`app/(en)/page.tsx`](<app/(en)/page.tsx>) in English: what the program is, the
 screenshots of `docs/figures/` with the ideas they show, the platforms, a short version of the principles and of what

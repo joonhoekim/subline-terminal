@@ -875,6 +875,66 @@ fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_bet
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (typed.to_vec(), vec![]), "send-keys");
 }
 
+/// The example harness (`examples/harness/`) run in a session without a window, with the member
+/// of its folder: its members are started, given their work, waited for and ended, and its
+/// summary and exit code say how they ended.
+#[cfg(unix)]
+#[test]
+fn the_example_harness_gives_its_members_work_reads_their_results_and_ends_them() {
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("harness");
+    let orchestrator = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/harness/orchestrator.sh");
+    let (work, temporary) = (daemon.dir.join("work"), daemon.dir.join("tmp"));
+    for folder in [work.join("one"), work.join("two/inner"), temporary.clone()] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    for file in ["one/a", "one/b", "two/c"] {
+        std::fs::write(work.join(file), "").unwrap();
+    }
+    // The orchestrator as session `lead`, its rests left out: how it ended, and what it printed.
+    let harness = |folders: &[&str]| {
+        let mut run = daemon.cli(&["run", "-d", "--name", "lead", "--"]);
+        run.arg(bash()).arg(&orchestrator).args(folders).current_dir(&work).env("HARNESS_PACE", "0").env("TMPDIR", &temporary);
+        assert!(output(&mut run).status.success());
+        daemon.run(&["wait", "lead", "--for", "ended", "--timeout", "60"]).unwrap();
+        let (code, printed) = (listed(&daemon, "lead")["exit_code"].clone(), daemon.run(&["capture", "lead"]).unwrap());
+        assert_eq!(daemon.run(&["ls"]).unwrap().lines().count(), 1, "its members are ended with it");
+        assert_eq!(std::fs::read_dir(&temporary).unwrap().count(), 0, "and their results' folder is gone");
+        daemon.run(&["kill", "lead"]).unwrap();
+        (code, printed)
+    };
+
+    // Without folders named: the folders of the one it runs in.
+    let (code, printed) = harness(&[]);
+    assert_eq!(code, 0, "{printed}");
+    for line in
+        ["member-1 <- one", "member-2 -> done", "member-1  done  one: 2 files, 0 folders", "member-2  done  two: 1 files, 1 folders", "all 2 members are done"]
+    {
+        assert!(printed.lines().any(|l| l == line), "{line}: {printed}");
+    }
+
+    // A member that told an error: the summary has it, and the orchestrator ends with 1.
+    let (code, printed) = harness(&["one", "nothing"]);
+    assert_eq!(code, 1, "{printed}");
+    for line in ["member-1  done  one: 2 files, 0 folders", "member-2  error no folder nothing", "1 of 2 members did not finish"] {
+        assert!(printed.lines().any(|l| l == line), "{line}: {printed}");
+    }
+
+    // Outside a session it starts nothing.
+    let mut outside = daemon.command(bash(), &[]);
+    outside
+        .arg(&orchestrator)
+        .env("SUBLINE_TERMINAL_BIN", env!("CARGO_BIN_EXE_subline-terminal"))
+        .env_remove("SUBLINE_TERMINAL_ID")
+        .env_remove("SUBLINE_TERMINAL_SESSION");
+    let out = output(&mut outside);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a subline-terminal session"), "{out:?}");
+    assert_eq!(daemon.run(&["ls"]).unwrap(), "");
+}
+
 /// A daemon from before the first published protocol has no message a client could ask it to
 /// hot restart with: the commands say so and how to end it, and send it nothing but a hello.
 #[test]

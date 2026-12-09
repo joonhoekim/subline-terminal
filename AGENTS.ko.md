@@ -63,6 +63,8 @@
 
 `skills/`는 크레이트가 아니다. 에이전트에게 명령을 가르치는 skill(`skills/subline-terminal/SKILL.md`)이 있고, 바이너리가 그것을 품어 `subline-terminal skill`이 출력하고 설치한다([에이전트에게 제공하는 것](docs/design/agents.ko.md)).
 
+`examples/`는 크레이트가 아니다. 명령을 쓰는 프로그램으로, 그대로 실행해 보고 고쳐 쓰는 예제가 있다. `examples/harness/`는 멤버들을 옆 pane에 띄우는 오케스트레이터이고([`examples/harness/README.md`](examples/harness/README.md)), CLI 테스트가 실행한다.
+
 표는 맡는 일을 기준으로 적는다. 구조를 바꾸면 이 표도 고친다.
 
 프로토콜(`crates/proto`의 메시지)을 바꿀 때:
@@ -99,6 +101,7 @@
   | 설치 스크립트, 패키지 | `tools/install-test.sh`와 [설치한 뒤 확인](docs/testing.ko.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
   | 버전, 릴리스 스크립트(`tools/release*.sh`), Linux 패키지, 릴리스 workflow | [`tools/release-test.sh`, `tools/package-linux-test.sh`, dry run](docs/testing.ko.md#릴리스) |
   | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.ko.md#readme의-그림)로 다시 찍는다(macOS) |
+  | 예제 하네스가 쓰는 명령, `examples/harness/` | `cargo test -p subline-terminal --test cli the_example_harness`([예제 하네스](docs/testing.ko.md#예제-하네스)) |
   | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](docs/testing.ko.md#웹사이트)의 build와 check |
 
 - subline에 의존하지 않는다. subline이 떠 있어야 도는 코드는 두지 않는다(창 테스트만 headless subline을 쓰고, 없으면 건너뛴다).
@@ -128,7 +131,7 @@
 ## 문서를 쓸 때
 
 - 문서에는 지금의 동작과 그 이유만 쓴다. 누가 언제 정했는지, 전에는 어땠는지, 무엇을 측정해 봤는지, 끝낸 일의 기록은 커밋 메시지에 쓴다. 날짜와 단계 번호를 적지 않고, 누군가의 말을 옮겨 적지 않는다.
-- 문서는 한국어 `X.ko.md`와 영어 `X.md`로 나란히 둔다. `NOTICE.md`, `site/README.md`, `skills/subline-terminal/SKILL.md`는 영어만 있다.
+- 문서는 한국어 `X.ko.md`와 영어 `X.md`로 나란히 둔다. `NOTICE.md`, `site/README.md`, `examples/harness/README.md`, `skills/subline-terminal/SKILL.md`는 영어만 있다.
 - 한쪽을 고치면 같은 커밋에서 다른 쪽도 고친다. 둘이 다르면 한국어가 원본이다.
 - 두 언어의 문서는 제목이 같은 순서로 하나씩 대응한다. 읽던 곳에서 언어를 바꿀 수 있게 하기 위해서다. 문서의 제목 바로 아래 줄에 다른 언어의 문서로 가는 링크를 둔다.
 - 한국어 문서의 링크는 `.ko.md`를, 영어 문서의 링크는 `.md`를 가리킨다.
