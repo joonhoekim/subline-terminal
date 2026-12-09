@@ -1,6 +1,6 @@
 ---
 name: subline-terminal
-description: Use the subline-terminal CLI from inside one of its sessions. Tell the user what you are doing (status, say), notice the other agents that work in the same git work tree (peers), and run programs in other sessions (run --beside, run -d, wait, capture, exec, send). Use it when the environment has SUBLINE_TERMINAL_ID, or when the user speaks of subline-terminal, its sessions, its panes or its sidebar.
+description: Use the subline-terminal CLI from inside one of its sessions, or from outside them to run programs in sessions the user can open. Tell the user what you are doing (status, say), notice the other agents that work in the same git work tree (peers), and run programs in other sessions (run --beside, run -d, wait, capture, exec, send). Use it when the environment has SUBLINE_TERMINAL_ID, or when the user speaks of subline-terminal, its sessions, its panes or its sidebar.
 license: GPL-3.0-or-later
 compatibility: Needs the subline-terminal command, and for most of it a program that runs inside a subline-terminal session.
 ---
@@ -18,9 +18,22 @@ subline-terminal self
 ```
 
 - In a session it prints the session as one line of JSON (`id`, `name`, `cwd`, `tree`, `branch`, `activity`, `status`) and ends with 0.
-- Outside a session it ends with 1. `status` and `say` end with 1 too, `peers` prints nothing, and `run --beside` starts its session without showing it.
+- Outside a session it ends with 1. What works there is in [Outside a session](#outside-a-session).
 - A session's programs have `SUBLINE_TERMINAL_ID` (the session's number), `SUBLINE_TERMINAL_SESSION` (its name when it was made) and `SUBLINE_TERMINAL_BIN` (the path of the command, for when it is not on PATH) in their environment.
 - The commands that take a NAME work from anywhere.
+
+## Outside a session
+
+An agent that runs outside the sessions (in another terminal or app) uses them to run what should outlive it or what the user should be able to open: a dev server, a long build, a shell handed to the user.
+
+| Works | Does not |
+| --- | --- |
+| `run -d`, `new -d`, `ls --json`, `status --of`, `wait`, `capture`, `history`, `send`, `exec`, `kill`, `peers` | `self`, `status`, `say` end with 1. `run --beside` starts its session without showing it: there is no session to be beside |
+
+- A session started with `run -d` or `new -d` works in the folder the command is called in. `peers` finds the sessions of the git work tree of that folder.
+- Put the name of your unit of work (the work tree's folder, the task) in front of a session's name: `fix-login-dev`. Names are shared by every session, and the user reads in the sidebar what each is for.
+- Do not open a window (`attach NAME`). The session is in the sidebar, and a window would cover what the user is looking at. Tell the user the name; open a window only when the user asks.
+- `kill` the sessions you started when you are finished, except those the user is to keep (a shell handed over, a server in use). Tell the user which you left, by name.
 
 ## Tell the user what you are doing
 

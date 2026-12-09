@@ -246,6 +246,8 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     let peers = as_session(&idb, &["peers"]).unwrap();
     assert!(peers.contains("this git working tree") && peers.contains(&format!("a [id {ida}], busy for")) && peers.contains("(refactoring auth)"), "{peers}");
     assert_eq!(as_session(&ida, &["peers"]).unwrap(), "", "not itself");
+    let outside = output(daemon.cli(&["peers"]).current_dir(repo.join("src")));
+    assert!(String::from_utf8_lossy(&outside.stdout).contains(&format!("a [id {ida}], busy for")), "outside a session, by the folder: {outside:?}");
     let own = as_session(&idb, &["self"]).unwrap();
     assert!(own.contains("\"name\":\"b\""), "{own}");
     let by_name = output(daemon.cli(&["self"]).env("SUBLINE_TERMINAL_SESSION", "a"));

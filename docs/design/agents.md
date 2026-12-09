@@ -7,16 +7,17 @@ An agent that runs in a session uses the commands every program uses ([Session s
 ## The skill
 
 - `skills/subline-terminal/SKILL.md` in the repository is a skill in the Agent Skills format: a folder named as the skill, with a `SKILL.md` that begins with a frontmatter (`name`, `description`) and goes on in Markdown.
-- An agent that reads the format keeps the `description` in its context and reads the rest when the work calls for it. The description therefore says when the skill applies: the environment has `SUBLINE_TERMINAL_ID`, or the user speaks of sessions, panes or the sidebar.
+- An agent that reads the format keeps the `description` in its context and reads the rest when the work calls for it. The description therefore says when the skill applies: the environment has `SUBLINE_TERMINAL_ID`, the user speaks of sessions, panes or the sidebar, or an agent outside the sessions starts programs in sessions the user can open.
 - The skill has what the agent cannot know from the usage:
   - how it tells that it runs in a session, and what the commands do outside one;
+  - the rules for an agent that calls from outside the sessions: the name of its unit of work in front of a session's name, no window opened but the name told, the sessions it started ended and those it left told ([Working with Orca](orca.md#the-skill));
   - which status to tell when (`waiting` when it cannot go on without the user);
   - that `peers` shows the other sessions working in the same tree, and that telling a status is what makes a session show there;
   - which command fits which work: `run --beside` for what the user should see, `run -d` for the background, `exec` for a shell's line, `send` and `wait` for a program that is not at a prompt;
   - the rules: it does not type into or end a session it did not start, and it prefers an exit code to reading a screen;
   - the exit codes.
 - The skill adds no behaviour. Everything in it is a command, so an agent without the skill that reads `subline-terminal help` can do the same.
-- The skill names no agent. Any agent that runs commands in a shell uses it.
+- The skill names no agent and no app. Any agent that runs commands in a shell uses it.
 - The skill is one file. The format allows scripts and reference files beside `SKILL.md`, and the skill needs none: what it would run is the program itself.
 - The skill is in English only. It is text an agent reads, as a program's text is, and not a document.
 

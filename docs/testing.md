@@ -64,7 +64,7 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 The skill for agents (`skills/subline-terminal/SKILL.md`, [What an agent is given](design/agents.md)) is text about the commands, and the unit tests of `crates/terminal` read it.
 
 - `every_command_line_in_the_skill_is_one_the_usage_has` (`main.rs`) takes the command lines out of the skill: in its code blocks what follows `subline-terminal`, and in its text the code that begins with a command. It fails when one names a command the usage does not have, an option that command does not have, or a second word the command does not take (`status working`).
-- `the_skill_keeps_the_rules_of_its_format` (`cli/skill.rs`) fails when the frontmatter breaks the format's rules: the `name` is not the folder's name, the `description` is missing or longer than 1024 characters, or there is a field the format does not have.
+- `the_skill_keeps_the_rules_of_its_format` (`cli/skill.rs`) fails when the frontmatter breaks the format's rules: the `name` is not the folder's name, the `description` is missing or longer than 1024 characters, or there is a field the format does not have. It fails too when the skill has the name of an agent or an app (Claude, Codex, Gemini, Orca).
 - The CLI test `the_skill_is_printed_and_installed_into_a_folder_of_skills` runs `skill` and `skill install`.
 - The tests do not run the skill's command lines. After changing what a line in the skill does, run that line against a daemon on a socket of its own (`SUBLINE_TERMINAL_SOCKET`).
 
