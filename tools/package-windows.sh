@@ -35,7 +35,8 @@ subline-terminal $version, Windows 10 1809 이상(x64)
     powershell -ExecutionPolicy Bypass -File install.ps1
 
 프로그램이 %LOCALAPPDATA%\Programs\subline-terminal에 들어가고, 그 폴더가 사용자 PATH에
-더해지며(새로 연 셸부터), 시작 메뉴에 subline-terminal이 생긴다. 이미 설치되어 있으면 새 버전으로
+더해지며(새로 연 셸부터), 시작 메뉴에 subline-terminal이 생긴다. 명령의 짧은 이름 slt.exe도
+함께 들어간다(-Short slt,st로 이름을 정하고, -NoShort로 뺀다). 이미 설치되어 있으면 새 버전으로
 바뀐다. 세션이 도는 데몬은 그대로 두고 다음에 새로 뜰 때 새 버전이 된다.
 
 설치하지 않고 이 폴더의 subline-terminalw.exe를 바로 열어도 된다.

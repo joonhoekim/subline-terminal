@@ -5,6 +5,9 @@
 # home, the folders installed into, the daemon's socket. What is installed for the user and the
 # daemon in use are not touched.
 #
+# It also takes the command's short names through: the default, names given, none, and a name
+# that is another program's.
+#
 # It installs the debug build as it is ($SUBLINE_TERMINAL_BUILT), built here first with the
 # stub daemon the tests share (crates/testkit).
 set -euo pipefail
@@ -72,6 +75,24 @@ install
 check "the install ends well" "$code" 0
 check "the command is installed" "$("$client" --version | cut -d' ' -f1)" subline-terminal
 check "no daemon was started" "$(kind)" none
+check "the short name is the command" "$("$PREFIX/bin/slt" --version)" "$("$client" --version)"
+
+echo "the short names"
+install --short slt,st0
+check "a name given is the command" "$("$PREFIX/bin/st0" --version)" "$("$client" --version)"
+rm "$PREFIX/bin/slt" "$PREFIX/bin/st0"
+install --no-short
+check "--no-short installs none" "$(ls "$PREFIX/bin" | tr '\n' ' ')" "subline-terminal subline-terminald "
+printf '#!/bin/sh\necho another\n' > "$PREFIX/bin/slt"
+chmod +x "$PREFIX/bin/slt"
+install
+check "the install ends well" "$code" 0
+check "another program under the name is left" "$("$PREFIX/bin/slt")" another
+check "it says the name was not installed" "$(printf '%s\n' "$said" | grep -c 'the short name slt was not installed')" 1
+rm "$PREFIX/bin/slt"
+install --short a/b
+check "a name that is no file name ends with 2" "$code" 2
+install
 
 echo "a daemon of another build runs, with a session"
 mkdir "$scratch/before"

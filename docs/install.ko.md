@@ -39,7 +39,24 @@ tools/install.sh
 | 무엇인지 묻지 못했다 | 아무것도 바꾸지 않는다 | 1 |
 
 - 설치는 했지만 돌고 있는 데몬이 새 버전이 되지 못하면 `installed, but`으로 시작하는 행에 이유를 쓰고 4로 끝난다. 프로토콜이 더 새 데몬이 돌고 있을 때가 그렇다. 프로그램은 설치되어 있고, 데몬은 돌던 그대로다.
-- `tools/install.sh`는 `--end-sessions`가 아닌 인자를 받으면 쓰는 법을 찍고 2로 끝난다.
+- `tools/install.sh`는 모르는 인자를 받으면 쓰는 법을 찍고 2로 끝난다. 받는 인자는 `--end-sessions`와 [짧은 이름](#짧은-이름)의 `--short`, `--no-short`다.
+
+## 짧은 이름
+
+설치는 `subline-terminal` 명령을 짧은 이름 `slt`로도 쓸 수 있게 한다. `slt ls`는 `subline-terminal ls`와 같다.
+
+| 플랫폼 | 짧은 이름 |
+| --- | --- |
+| Linux, macOS | 명령이 있는 폴더(`~/.local/bin`)의 symlink |
+| Windows | `subline-terminal.exe`를 복사한 `slt.exe` |
+| NixOS | 패키지의 `bin/slt`(symlink) |
+
+- `--short NAMES`는 `slt` 대신 그 이름들을 설치한다. 이름 사이에 쉼표를 둔다(`tools/install.sh --short slt,st`). `--no-short`는 설치하지 않는다. `install-app.sh`도 같고, `install.ps1`은 `-Short NAMES`, `-NoShort`다.
+- Linux와 macOS에서 그 폴더에 같은 이름의 다른 프로그램이 있으면 그대로 두고 그렇다고 알린다. 설치는 계속한다.
+- 파일 이름이 될 수 없는 이름이나 프로그램 자신의 이름을 주면 아무것도 설치하지 않고 2로 끝난다.
+- 설치는 전에 설치한 짧은 이름을 지우지 않는다. 쓰지 않을 이름은 그 폴더에서 지운다.
+- `setup.exe`는 `slt.exe`를 설치할지 묻는다(기본은 설치). 다른 이름은 `subline-terminal.exe`를 그 이름으로 복사한다.
+- `st`와 `sbt`는 다른 프로그램의 이름이라 기본으로 쓰지 않는다(suckless의 터미널, Scala의 빌드 도구).
 
 ## 빌드만 하기
 
@@ -186,7 +203,7 @@ cargo install cargo-about --features cli    # 패키지에 넣는 라이선스 �
 tools/package-macos.sh                      # target/subline-terminal-macos-VERSION.zip
 ```
 
-- zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`와 그것이 읽는 `install-daemon.sh`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 앱 안에도 `LICENSE.txt`와 `THIRD-PARTY-NOTICES.txt`가 있다.
+- zip에는 앱(Apple silicon과 Intel을 한 프로그램에), `install-app.sh`와 그것이 읽는 `install-daemon.sh`, `install-names.sh`, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다. 앱 안에도 `LICENSE.txt`와 `THIRD-PARTY-NOTICES.txt`가 있다.
 - `THIRD-PARTY-NOTICES.txt`는 `tools/notices.sh`가 `cargo-about`으로 만든다. `tools/install.sh`로 그 맥에 설치할 때는 `cargo-about`이 없어도 된다.
 - 받은 맥에서 압축을 풀고 그 폴더에서 `bash install-app.sh`를 돌린다. Apple의 공증을 받지 않은 앱이라, 이 스크립트가 격리 표시(quarantine)를 지우고 `~/Applications`와 `~/.local/bin`에 설치한다. 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 다루고, `--end-sessions`는 `bash install-app.sh --end-sessions`로 준다.
 - 앱을 손으로 옮겨 열었다면 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기".

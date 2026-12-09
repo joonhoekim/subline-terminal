@@ -13,7 +13,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 
 ## 설치
 
-플랫폼마다의 설치와 업데이트는 [설치](install.ko.md)에 있다. 어디서나 레포에서 `tools/install.sh`를 돌리고, NixOS는 flake로 설치한다.
+플랫폼마다의 설치와 업데이트는 [설치](install.ko.md)에 있다. 어디서나 레포에서 `tools/install.sh`를 돌리고, NixOS는 flake로 설치한다. 명령은 짧은 이름 `slt`로도 쓴다([설치](install.ko.md#짧은-이름)).
 
 ### macOS에서 알아 둘 것
 

@@ -13,7 +13,7 @@ How to use subline-terminal. Installing is in [Install](install.md), why it beha
 
 ## Install
 
-Installing and updating on each platform are in [Install](install.md). Everywhere, run `tools/install.sh` in the repository, and on NixOS install with the flake.
+Installing and updating on each platform are in [Install](install.md). Everywhere, run `tools/install.sh` in the repository, and on NixOS install with the flake. The command has the short name `slt` too ([Install](install.md#the-short-name)).
 
 ### What to know on macOS
 

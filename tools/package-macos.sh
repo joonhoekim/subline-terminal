@@ -30,6 +30,7 @@ cp "$root/LICENSE" "$work/$name/LICENSE.txt"
 bundle "$work/$name/subline-terminal.app" "$work/bin" "$work/$name/THIRD-PARTY-NOTICES.txt"
 cp "$root/tools/macos-install-app.sh" "$work/$name/install-app.sh"
 cp "$root/tools/install-daemon.sh" "$work/$name/install-daemon.sh"
+cp "$root/tools/install-names.sh" "$work/$name/install-names.sh"
 cat > "$work/$name/읽어보기.txt" << EOF
 subline-terminal $version, macOS $MACOS_MINIMUM 이상(Apple silicon, Intel)
 
@@ -38,7 +39,8 @@ subline-terminal $version, macOS $MACOS_MINIMUM 이상(Apple silicon, Intel)
     bash install-app.sh
 
 subline-terminal.app이 ~/Applications에 들어가고, 셸에서 쓰는 subline-terminal은
-~/.local/bin에 링크된다(그 폴더가 PATH에 있어야 한다). 이미 설치되어 있으면 새 버전으로
+~/.local/bin에 링크된다(그 폴더가 PATH에 있어야 한다). 짧은 이름 slt도 함께 링크된다
+(--short slt,st로 이름을 정하고, --no-short로 뺀다). 이미 설치되어 있으면 새 버전으로
 바뀌고, 돌고 있는 세션과 창은 이어진다.
 
 돌고 있는 데몬이 세션을 새 버전에 넘기지 못하는 버전이면 아무것도 바꾸지 않고 멈춘다.

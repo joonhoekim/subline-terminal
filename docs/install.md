@@ -39,7 +39,24 @@ tools/install.sh
 | It could not be asked what it is | Changes nothing | 1 |
 
 - When it installed but the running daemon did not become the new version, it writes the reason in a line that begins with `installed, but` and ends with 4. This happens when a daemon with a newer protocol is running. The programs are installed, and the daemon runs as it was.
-- When `tools/install.sh` gets an argument that is not `--end-sessions`, it prints the usage and ends with 2.
+- When `tools/install.sh` gets an argument it does not know, it prints the usage and ends with 2. The arguments it takes are `--end-sessions`, and `--short` and `--no-short` of [the short name](#the-short-name).
+
+## The short name
+
+An install makes the `subline-terminal` command usable under the short name `slt` too. `slt ls` is the same as `subline-terminal ls`.
+
+| Platform | The short name |
+| --- | --- |
+| Linux, macOS | A symlink in the folder the commands are in (`~/.local/bin`) |
+| Windows | `slt.exe`, a copy of `subline-terminal.exe` |
+| NixOS | The package's `bin/slt` (a symlink) |
+
+- `--short NAMES` installs those names in place of `slt`, with commas between them (`tools/install.sh --short slt,st`). `--no-short` installs none. `install-app.sh` takes the same, and `install.ps1` takes `-Short NAMES` and `-NoShort`.
+- On Linux and macOS, when that folder has another program under the same name, it is left as it is and the install says so. The install goes on.
+- For a name that cannot be a file's name, or one of the programs' own names, nothing is installed and it ends with 2.
+- An install does not remove a short name installed before. Remove from that folder the names that are not wanted.
+- `setup.exe` asks whether to install `slt.exe` (by default it does). For another name, copy `subline-terminal.exe` to that name.
+- `st` and `sbt` are other programs' names and so are not the default (suckless's terminal, Scala's build tool).
 
 ## Building only
 
@@ -186,7 +203,7 @@ cargo install cargo-about --features cli    # makes the license notices that go 
 tools/package-macos.sh                      # target/subline-terminal-macos-VERSION.zip
 ```
 
-- The zip holds the app (Apple silicon and Intel in one program), `install-app.sh` and the `install-daemon.sh` it reads, `읽어보기.txt`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`. `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` are inside the app too.
+- The zip holds the app (Apple silicon and Intel in one program), `install-app.sh` and the `install-daemon.sh` and `install-names.sh` it reads, `읽어보기.txt`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`. `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` are inside the app too.
 - `THIRD-PARTY-NOTICES.txt` is made by `tools/notices.sh` with `cargo-about`. Installing on that Mac with `tools/install.sh` does not need `cargo-about`.
 - On the Mac that received it, unpack it and run `bash install-app.sh` in that folder. The app is not notarised by Apple, so this script removes the quarantine mark and installs into `~/Applications` and `~/.local/bin`. It treats the running daemon as [above](#the-running-daemon), and `--end-sessions` is given as `bash install-app.sh --end-sessions`.
 - When the app was moved by hand and opened: System Settings → Privacy & Security → "Open Anyway".

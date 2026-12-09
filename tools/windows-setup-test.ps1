@@ -39,7 +39,8 @@ foreach ($version in "0.1.0", "0.1.1") {
 
 try {
     Setup "0.1.0"
-    Check "the programs are in place" (@("subline-terminal.exe", "subline-terminalw.exe", "subline-terminald.exe", "LICENSE.txt") | ForEach-Object { Test-Path (Join-Path $app $_) }) -notcontains $false
+    Check "the programs are in place" (@("subline-terminal.exe", "subline-terminalw.exe", "subline-terminald.exe", "slt.exe", "LICENSE.txt") | ForEach-Object { Test-Path (Join-Path $app $_) }) -notcontains $false
+    Check "the short name is the command" ((& "$app\slt.exe" --version) -eq (& "$app\subline-terminal.exe" --version))
     Check "the uninstall entry says 0.1.0" ((Get-ItemProperty $key).DisplayVersion -eq "0.1.0")
     $entries = (RawPath) -split ";" | Where-Object { $_ -eq $app }
     Check "PATH has the folder once" (@($entries).Count -eq 1)

@@ -191,7 +191,7 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 
 ## 설치한 뒤 확인
 
-`tools/install-test.sh`는 `tools/install.sh`가 돌고 있는 데몬을 다루는 것([설치](install.ko.md#돌고-있는-데몬))을 Linux와 macOS에서 돌려 본다.
+`tools/install-test.sh`는 `tools/install.sh`가 돌고 있는 데몬을 다루는 것([설치](install.ko.md#돌고-있는-데몬))과 [짧은 이름](install.ko.md#짧은-이름)을 설치하는 것을 Linux와 macOS에서 돌려 본다.
 
 - 홈, 설치하는 폴더, 데몬의 소켓이 모두 임시 폴더의 것이다. 사용자의 설치와 쓰고 있는 데몬은 그대로다.
 - 데몬이 없을 때, 핫 리스타트하는 데몬(세션 하나와 함께), 세션을 넘기지 못하는 데몬(`--end-sessions` 없이, 그리고 주고), 핫 리스타트하지 못하는 데몬(프로토콜이 더 새 것)을 차례로 본다.

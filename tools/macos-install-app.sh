@@ -4,7 +4,7 @@
 # the commands' socket, sessions and windows going on in the new one. The new app is put beside
 # the old and renamed into its place: a running one is not written over.
 #
-#     install-app.sh [--end-sessions] [APP]
+#     install-app.sh [--end-sessions] [--short NAMES | --no-short] [APP]
 #
 # Before anything is replaced the daemon running is asked what it is (install-daemon.sh). One
 # that cannot hand its sessions to this version stops the install, which replaced nothing and
@@ -12,12 +12,16 @@
 # could not hot restart the daemon says so and ends with 4. --again COMMAND is what the person
 # is told to run for --end-sessions, when another script ran this one.
 #
+# The command has a short name too, `slt`, linked beside it. --short NAMES links those names
+# in its place (--short slt,st), --no-short none (install-names.sh).
+#
 # A copy from another Mac carries macOS's quarantine, which would have Gatekeeper refuse an
 # app not notarised by Apple: it is taken off here. tools/install.sh runs this for its own
 # build; a package from tools/package-macos.sh has it as install-app.sh beside the app.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-end_sessions=no again="bash $0 --end-sessions" app=$here/subline-terminal.app
+source "$here/install-names.sh"
+end_sessions=no short=slt again="bash $0 --end-sessions" app=$here/subline-terminal.app
 while [ $# -gt 0 ]; do
     case $1 in
         --end-sessions) end_sessions=yes ;;
@@ -25,14 +29,23 @@ while [ $# -gt 0 ]; do
             again=${2:?--again takes a command}
             shift
             ;;
+        --no-short) short= ;;
+        --short)
+            [ $# -gt 1 ] || { echo "--short takes names" >&2; exit 2; }
+            short=$2
+            shift
+            ;;
         -*)
-            echo "usage: $0 [--end-sessions] [APP]" >&2
+            echo "usage: $0 [--end-sessions] [--short NAMES | --no-short] [APP]" >&2
             exit 2
             ;;
         *) app=$1 ;;
     esac
     shift
 done
+names=()
+while IFS= read -r name; do names+=("$name"); done < <(short_names "$short")
+short_names "$short" > /dev/null
 apps=${APPS:-$HOME/Applications}
 prefix=${PREFIX:-$HOME/.local}
 [ -d "$app/Contents/MacOS" ] || { echo "no app at $app" >&2; exit 1; }
@@ -48,6 +61,7 @@ mv "$new" "$final"
 rm -rf "$old"
 ln -sf "$final/Contents/MacOS/subline-terminal" "$prefix/bin/subline-terminal"
 ln -sf "$final/Contents/MacOS/subline-terminald" "$prefix/bin/subline-terminald"
+link_short_names "$final/Contents/MacOS/subline-terminal" "$prefix/bin" ${names[@]+"${names[@]}"}
 daemon_after_install "$prefix/bin/subline-terminal"
 echo "installed $final, the commands linked into $prefix/bin"
 case ":$PATH:" in

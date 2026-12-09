@@ -191,7 +191,7 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 
 ## Checking an installation
 
-`tools/install-test.sh` runs, on Linux and macOS, what `tools/install.sh` does with the running daemon ([Install](install.md#the-running-daemon)).
+`tools/install-test.sh` runs, on Linux and macOS, what `tools/install.sh` does with the running daemon ([Install](install.md#the-running-daemon)) and its installing of [the short name](install.md#the-short-name).
 
 - The home, the folder installed into and the daemon's socket are all in a temporary folder. The user's installation and the daemon in use stay as they are.
 - It checks in turn: no daemon, a daemon that is hot restarted (with one session), a daemon that cannot hand its sessions over (without `--end-sessions`, and with it), a daemon that cannot be hot restarted (its protocol is newer).

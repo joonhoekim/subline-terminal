@@ -38,9 +38,11 @@ rustPlatform.buildRustPackage {
     wayland
   ];
 
-  # subline-terminalw is the Start menu's on Windows: elsewhere it only says so.
+  # subline-terminalw is the Start menu's on Windows: elsewhere it only says so. slt is the
+  # command's short name.
   postInstall = ''
     rm $out/bin/subline-terminalw
+    ln -s subline-terminal $out/bin/slt
     install -Dm644 tools/io.github.joonhoekim.SublineTerminal.desktop -t $out/share/applications
     install -Dm644 tools/io.github.joonhoekim.SublineTerminal.svg -t $out/share/icons/hicolor/scalable/apps
   '';

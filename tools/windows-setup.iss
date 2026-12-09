@@ -68,6 +68,8 @@ Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 [CustomMessages]
 en.DesktopShortcut=Create a desktop shortcut
 ko.DesktopShortcut=바탕 화면에 바로 가기 만들기
+en.ShortName=Install the short command name slt
+ko.ShortName=짧은 명령 이름 slt 설치
 en.Running={#AppName} is running. Removing it closes its windows and ends every session in them.%n%nGo on?
 ko.Running={#AppName}이 돌고 있습니다. 지우면 창이 닫히고 그 안의 세션이 모두 끝납니다.%n%n계속할까요?
 en.Incompatible=The subline-terminald running cannot hand its sessions to this version: it is from before the first published protocol. Installing ends that daemon, and its sessions end with it.%n%nInstall, and end them?
@@ -79,9 +81,11 @@ ko.NotGivenWay=설치했지만 돌고 있는 데몬이 새 데몬으로 바뀌�
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; Flags: unchecked
+Name: "shortname"; Description: "{cm:ShortName}"
 
 [Files]
 Source: "{#BinDir}\subline-terminal.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\subline-terminal.exe"; DestDir: "{app}"; DestName: "slt.exe"; Flags: ignoreversion; Tasks: shortname
 Source: "{#BinDir}\subline-terminalw.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\subline-terminald.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
@@ -129,7 +133,7 @@ begin
   SetArrayLength(Result, 0);
   Query := 'SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name = ''subline-terminald.exe''';
   if not DaemonOnly then
-    Query := Query + ' OR Name = ''subline-terminal.exe'' OR Name = ''subline-terminalw.exe''';
+    Query := Query + ' OR Name = ''subline-terminal.exe'' OR Name = ''subline-terminalw.exe'' OR Name = ''slt.exe''';
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Wmi := Locator.ConnectServer('.', 'root\CIMV2');
@@ -176,6 +180,7 @@ begin
   MoveAside(Dir, 'subline-terminal');
   MoveAside(Dir, 'subline-terminalw');
   MoveAside(Dir, 'subline-terminald');
+  MoveAside(Dir, 'slt');
 end;
 
 function PathEntries(var Raw: String): TArrayOfString;

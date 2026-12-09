@@ -3,7 +3,10 @@
 # daemon running with no sessions gives way to the new one, and one with sessions stays as it is.
 # tools/install.sh runs it on a build; package-windows.sh puts it in the zip as install.ps1.
 #
-#     powershell -ExecutionPolicy Bypass -File install.ps1 [-EndSessions]
+#     powershell -ExecutionPolicy Bypass -File install.ps1 [-EndSessions] [-Short NAMES | -NoShort]
+#
+# The command has a short name too, slt.exe, a copy of subline-terminal.exe beside it. -Short
+# NAMES installs those names in its place (-Short slt,st), -NoShort none.
 #
 # Before anything is replaced the daemon running is asked what it is. One that cannot hand its
 # sessions to this version (it is from before the first published protocol) stops the install,
@@ -15,6 +18,8 @@ param(
     [string]$From = $PSScriptRoot,
     [string]$Prefix = (Join-Path $env:LOCALAPPDATA "Programs\subline-terminal"),
     [switch]$EndSessions,
+    [string]$Short = "slt",
+    [switch]$NoShort,
     [string]$Again = "powershell -ExecutionPolicy Bypass -File install.ps1 -EndSessions"
 )
 
@@ -22,6 +27,14 @@ $ErrorActionPreference = "Stop"
 $exes = "subline-terminal", "subline-terminalw", "subline-terminald"
 foreach ($exe in $exes) {
     if (-not (Test-Path (Join-Path $From "$exe.exe"))) { throw "no $exe.exe in $From" }
+}
+$names = @()
+if (-not $NoShort) { $names = @($Short -split "," | Where-Object { $_ }) }
+foreach ($name in $names) {
+    if ($exes -contains $name -or $name -notmatch '^[A-Za-z0-9_][A-Za-z0-9._-]*$') {
+        [Console]::Error.WriteLine("-Short takes names with commas between them (slt,st), not '$name'")
+        exit 2
+    }
 }
 
 # Runs subline-terminal: how it ended, and in $said what it wrote, its errors too. What a
@@ -62,6 +75,11 @@ foreach ($exe in $exes) {
     Copy-Item (Join-Path $From "$exe.exe") $to
     # What a browser downloaded is marked so; SmartScreen would ask at every first start.
     Unblock-File $to
+}
+foreach ($name in $names) {
+    $to = Join-Path $Prefix "$name.exe"
+    if (Test-Path $to) { Rename-Item $to "$name.$PID.old" }
+    Copy-Item (Join-Path $Prefix "subline-terminal.exe") $to
 }
 
 # As written, %USERPROFILE% and all, and written back so.
