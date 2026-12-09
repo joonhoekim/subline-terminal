@@ -49,7 +49,7 @@ examples/harness/orchestrator.sh --keep
 | Giving the work | `send NAME TEXT` | Types the text into the member. The Enter is part of the text |
 | Did it take the work | `wait NAME --for busy,done,error,ended` | The next wait must not end on the rest the member was at before the work |
 | Waiting for it | `wait NAME --for idle,waiting,done,error,ended` | Prints the state reached |
-| The result | The file the member wrote, or else `capture NAME -n 20` | A screen's rows are as wide as its pane, so a long line read from the screen comes in pieces |
+| The result | The file the member wrote, or else `capture NAME -n 20` | A file holds the result alone. The screen's lines come as the member printed them, but with whatever else it printed |
 | Ending the members | `kill NAME` | An ended session stays in the list until it is removed |
 
 What each command does is in the [Guide](../../docs/guide.md), and the skill that teaches an agent the same commands is [`skills/subline-terminal/SKILL.md`](../../skills/subline-terminal/SKILL.md).
@@ -68,7 +68,7 @@ HARNESS_MEMBER='my-agent' examples/harness/orchestrator.sh --keep \
 
 - **It takes a line and an Enter as its work.** A program that wants more keys than that (a prompt to confirm first) needs them added to what `send` types.
 - **Its status tells when it is finished.** A program that tells its status (`subline-terminal status done`, or OSC 7501) is waited for exactly. For one that tells nothing the terminal guesses: busy while it prints, at rest once it has printed nothing for 3 seconds. A program that keeps drawing while it waits for the user is never at rest by the guess.
-- **Its result is a file.** The orchestrator gives its members the folder `HARNESS_RESULTS` in their environment, and reads the file named as the member's session there (`$HARNESS_RESULTS/$SUBLINE_TERMINAL_SESSION`). Ask for it in the work: `'Summarise docs/ in three lines and write them to $HARNESS_RESULTS/$SUBLINE_TERMINAL_SESSION.'` Without a file the summary has the last rows of the member's screen, which for a program with an input box at the bottom are that box.
+- **Its result is a file.** The orchestrator gives its members the folder `HARNESS_RESULTS` in their environment, and reads the file named as the member's session there (`$HARNESS_RESULTS/$SUBLINE_TERMINAL_SESSION`). Ask for it in the work: `'Summarise docs/ in three lines and write them to $HARNESS_RESULTS/$SUBLINE_TERMINAL_SESSION.'` Without a file the summary has the last lines of the member's screen, which for a program with an input box at the bottom are that box.
 
 A shell is not such a program: the terminal takes a shell at its prompt to be at rest, whatever runs in it next. To run lines in a shell and get how each ended, use `subline-terminal exec NAME -- LINE`.
 

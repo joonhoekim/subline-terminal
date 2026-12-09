@@ -164,6 +164,30 @@ fn a_session_is_peeked_at_without_attaching_and_back_up_its_history() {
     b.until("no session", |n| matches!(n, Notice::Peek { screen: None, .. }).then_some(()));
 }
 
+// Windows' console draws the rows itself, and whether a row wrapped is as it tells it.
+#[cfg(unix)]
+#[test]
+fn a_line_longer_than_a_narrow_session_is_read_as_one_line_and_a_row_filled_to_its_end_as_its_own() {
+    let daemon = start("joined");
+    let mut a = daemon.client();
+    a.send(Request::New { name: Some("narrow".into()), size: proto::Size { cols: 20, ..SIZE }, cwd: None, command: Vec::new() });
+    a.until_text("$");
+    let mut b = daemon.client();
+    b.send(Request::Subscribe);
+    a.send(Request::Input(printf(&daemon, "result: api: 2 files, 0 folders\\n01234567890123456789\\nnext\\n")));
+    a.until_line("next");
+    b.send(Request::named("narrow", Act::Peek { offset: 0, rows: 5 }));
+    let seen = b.until("a peek", |n| match n {
+        Notice::Peek { screen, .. } => Some(screen.clone().expect("the session is there")),
+        _ => None,
+    });
+    assert_eq!(seen.text(), ["result: api: 2 files", ", 0 folders", "01234567890123456789", "next", "$"], "the rows, 20 columns wide");
+    assert_eq!(seen.lines(), ["result: api: 2 files, 0 folders", "01234567890123456789", "next", "$"], "the full row is not joined to the next");
+    let last = ["result: api: 2 files, 0 folders", "01234567890123456789", "next"];
+    b.send(Request::List);
+    b.until("its last lines", |n| matches!(n, Notice::Sessions(s) if s[0].tail.ends_with(&last.map(String::from))).then_some(()));
+}
+
 // Windows' console moves what a program printed past the marks it passes on: see PowerShell's below.
 #[cfg(unix)]
 #[test]

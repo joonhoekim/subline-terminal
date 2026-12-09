@@ -56,19 +56,39 @@ pub struct ImageRef {
 }
 
 impl Screen {
+    /// Each row's text as it is in its cells, and whether its line goes on in the next row.
+    fn row_texts(&self) -> impl Iterator<Item = (String, bool)> + '_ {
+        self.cells[self.above as usize * self.cols as usize..].chunks(self.cols.max(1) as usize).map(|row| {
+            let mut s = String::new();
+            for c in row.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0) {
+                s.push(c.c);
+                s.extend(c.extra.as_deref());
+            }
+            (s, row.last().is_some_and(|c| c.flags & flags::WRAPPED != 0))
+        })
+    }
+
     /// The text, row by row with trailing blanks cut.
     pub fn text(&self) -> Vec<String> {
-        self.cells[self.above as usize * self.cols as usize..]
-            .chunks(self.cols.max(1) as usize)
-            .map(|row| {
-                let mut s = String::new();
-                for c in row.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0) {
-                    s.push(c.c);
-                    s.extend(c.extra.as_deref());
-                }
-                s.trim_end().to_owned()
-            })
-            .collect()
+        self.row_texts().map(|(s, _)| s.trim_end().to_owned()).collect()
+    }
+
+    /// The text, line by line with trailing blanks cut: the rows the terminal wrapped a line
+    /// into are one line again. The first line begins at the first row, also when its line
+    /// began on a row above the screen.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut line = String::new();
+        for (s, goes_on) in self.row_texts() {
+            line.push_str(&s);
+            if !goes_on {
+                lines.push(std::mem::take(&mut line).trim_end().to_owned());
+            }
+        }
+        if !line.is_empty() {
+            lines.push(line.trim_end().to_owned());
+        }
+        lines
     }
 }
 
@@ -225,6 +245,16 @@ mod tests {
             scrolled: 0,
             images: vec![],
         }
+    }
+
+    #[test]
+    fn the_rows_a_line_was_wrapped_into_are_one_line_and_a_row_filled_to_its_end_is_its_own() {
+        let mut s = screen(&["result: a", "b c      ", "full row.", "next     ", "         "]);
+        s.cells[8].flags |= flags::WRAPPED;
+        assert_eq!(s.text(), ["result: a", "b c", "full row.", "next", ""]);
+        assert_eq!(s.lines(), ["result: ab c", "full row.", "next", ""], "the blank a row ends with at the wrap is the line's");
+        s.cells[5 * 9 - 1].flags |= flags::WRAPPED;
+        assert_eq!(s.lines().len(), 4, "a line that goes on under the last row ends there");
     }
 
     #[test]

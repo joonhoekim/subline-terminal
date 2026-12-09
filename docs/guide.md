@@ -61,7 +61,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Waiting for a session to come to a status | `subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]` |
 | Ending a session | `subline-terminal kill NAME` |
 | Sending text to a session | `subline-terminal send NAME TEXT` |
-| Reading a session's text (the scrollback too, with `-n` that many of the last rows) | `subline-terminal capture NAME [-n LINES]` |
+| Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
 | Replacing the daemon with the new version on the disk | `subline-terminal daemon restart` |
@@ -325,7 +325,7 @@ SHELL=bash subline-terminal new -d work       # without shell in the settings it
 subline-terminal attach work                  # the user sees it in a window
 subline-terminal exec work -- 'make && make test'
 echo $?                                       # how that line ended
-subline-terminal capture work -n 40           # the last 40 rows as text
+subline-terminal capture work -n 40           # the last 40 lines as text
 subline-terminal history work                 # the commands typed
 ```
 
@@ -334,7 +334,7 @@ subline-terminal history work                 # the commands typed
 - The shell integration (OSC 133) tells the prompts, so `exec` and `history` work only in sessions of a shell with the integration (bash, PowerShell). With a shell without it, `exec` ends after 5 seconds with "shows no prompts".
 - When a command is still running in that session, a full-screen program (vim, less) is up, or the shell has ended, `exec` does not type and ends (the text typed would go to that program). When the user and a program type into the same session at once the text mixes, so use separate sessions.
 - When a command's output is longer than the scrollback (10000 rows), that command's prompt is pushed out and how it ended cannot be known. `exec` says so and ends.
-- `capture -n` counts rows: a long line the terminal wrapped comes out as several rows.
+- `capture` prints line by line: a long line the terminal wrapped into several rows is one line, and `-n` counts those lines. In a narrow session too, a line reads as the program printed it. With `--rows` it prints the screen's rows as they are, and `-n` counts rows.
 - `capture`, `history` and `exec` do not attach to the session: the number of windows and the session's size stay.
 
 ### Session status and the other sessions of the same tree

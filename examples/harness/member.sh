@@ -36,7 +36,7 @@ while read -r -p '> ' work; do
     counted=$?
     echo "result: $result"
     # The result goes to a file where the orchestrator named a folder for the results. The
-    # screen is as wide as the pane, and a long line read back from it comes in pieces.
+    # screen has it among whatever else was printed, and only as far as the scrollback.
     [ ! -d "${HARNESS_RESULTS:-}" ] || echo "$result" >"$HARNESS_RESULTS/$me"
     if [ "$counted" -eq 0 ]; then
         "$st" status done "$result"

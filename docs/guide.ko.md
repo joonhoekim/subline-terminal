@@ -61,7 +61,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션이 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 세션에 글 보내기 | `subline-terminal send NAME TEXT` |
-| 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 행) | `subline-terminal capture NAME [-n LINES]` |
+| 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal daemon restart` |
@@ -325,7 +325,7 @@ SHELL=bash subline-terminal new -d work       # 설정의 shell이 없으면 만
 subline-terminal attach work                  # 사용자는 창으로 본다
 subline-terminal exec work -- 'make && make test'
 echo $?                                       # 그 줄이 끝난 상태
-subline-terminal capture work -n 40           # 마지막 40행을 텍스트로
+subline-terminal capture work -n 40           # 마지막 40줄을 텍스트로
 subline-terminal history work                 # 친 명령들
 ```
 
@@ -334,7 +334,7 @@ subline-terminal history work                 # 친 명령들
 - 프롬프트는 셸 연동(OSC 133)이 알려 주므로, `exec`·`history`는 연동이 있는 셸(bash, PowerShell)의 세션에서만 된다. 연동이 없는 셸이면 `exec`는 5초 뒤 "shows no prompts"로 끝난다.
 - 그 세션에서 명령이 아직 돌고 있거나, 전체 화면 프로그램(vim, less)이 떠 있거나, 셸이 끝났으면 `exec`는 치지 않고 끝난다(친 글이 그 프로그램에 가기 때문이다). 사용자와 프로그램이 같은 세션에 동시에 치면 글이 섞이므로 세션을 나눈다.
 - 명령의 출력이 스크롤백(10000행)보다 길면 그 명령의 프롬프트가 밀려 나가 어떻게 끝났는지 알 수 없다. `exec`는 그렇다고 말하고 끝난다.
-- `capture -n`은 행을 센다: 터미널이 접은 긴 줄은 여러 행으로 나온다.
+- `capture`는 줄 단위로 출력한다: 터미널이 여러 행으로 접은 긴 줄도 한 줄이고, `-n`은 그 줄을 센다. 세션이 좁아도 프로그램이 출력한 줄 그대로 읽힌다. `--rows`를 붙이면 화면의 행 그대로 출력하고 `-n`은 행을 센다.
 - `capture`·`history`·`exec`는 세션에 붙지 않는다: 창의 수도 세션 크기도 그대로다.
 
 ### 세션의 상태와 같은 트리의 다른 세션

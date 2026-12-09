@@ -108,8 +108,8 @@ done
 
 # 3. Each member waited for, and its result read. `wait` prints the state it ended on.
 #    The result is the file the member wrote. A member that wrote none has its screen read:
-#    `capture` prints the screen's last rows, which are as wide as the member's pane. The
-#    last three that are not empty are taken, as one line.
+#    `capture` prints the screen's last lines, each as the member printed it however narrow
+#    its pane is. The last three that are not empty are taken, as one line.
 "$st" status busy "waiting for $# members"
 failed=0
 summary=

@@ -143,20 +143,48 @@ fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Scre
     .ok_or_else(|| format!("no session {name}").into())
 }
 
-/// The session's last `lines` lines, its whole history without; one look asks for one row first
-/// to learn how many there are, as the rows past them would come as blank cells.
-pub fn capture(name: &str, lines: Option<usize>) -> Result<(), Box<dyn std::error::Error>> {
-    if lines == Some(0) {
+/// `capture NAME [-n LINES] [--rows]`: the session's last LINES lines, its whole history
+/// without. A line is what the program printed as one: the rows the terminal wrapped it into
+/// are joined back. With `--rows` it is each row of the screen, as wide as the session.
+///
+/// One look asks for one row first to learn how many there are, as the rows past them would
+/// come as blank cells. The last lines are looked for in more rows until there are more of them
+/// than asked: the first of the rows read may begin in the middle of its line.
+pub fn capture(name: &str, options: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    const USAGE: &str = "capture NAME [-n LINES] [--rows]";
+    let (mut last, mut by_rows) = (None, false);
+    let mut words = options.iter();
+    while let Some(word) = words.next() {
+        match *word {
+            "-n" => {
+                let n = words.next().ok_or(USAGE)?;
+                last = Some(n.parse::<usize>().map_err(|_| format!("not a number of lines: {n}"))?);
+            }
+            "--rows" => by_rows = true,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    if last == Some(0) {
         return Ok(());
     }
     let mut daemon = super::connect()?;
-    let all = peek(&mut daemon, name, 1)?.history + 1;
-    let rows = lines.unwrap_or(all).min(all).clamp(1, u16::MAX as usize) as u16;
-    let mut text = peek(&mut daemon, name, rows)?.text();
-    while text.last().is_some_and(String::is_empty) {
-        text.pop();
+    let all = (peek(&mut daemon, name, 1)?.history + 1).min(u16::MAX as usize);
+    let mut rows = last.unwrap_or(all).clamp(1, all);
+    let mut printed = loop {
+        let screen = peek(&mut daemon, name, rows as u16)?;
+        if by_rows {
+            break screen.text();
+        }
+        let lines = screen.lines();
+        match last {
+            Some(n) if lines.len() <= n && rows < all => rows = rows.saturating_mul(2).min(all),
+            _ => break lines[lines.len().saturating_sub(last.unwrap_or(usize::MAX))..].to_vec(),
+        }
+    };
+    while printed.last().is_some_and(String::is_empty) {
+        printed.pop();
     }
-    for line in text {
+    for line in printed {
         println!("{line}");
     }
     super::read_named(&mut daemon, name);

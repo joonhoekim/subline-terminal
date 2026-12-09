@@ -38,7 +38,7 @@ Sessions
   kill NAME                                   ends a session
   send NAME TEXT [--wait [500ms]] [--timeout 1m]
                                               types TEXT into a session
-  capture NAME [-n LINES]                     a session's text
+  capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
   wait NAME --for STATE[,STATE...] [--next] [--timeout 20m]
@@ -186,8 +186,7 @@ fn main() {
                 std::process::exit(code)
             }
         }),
-        ["capture", name] => sessions::capture(name, None),
-        ["capture", name, "-n", n] => n.parse().map_err(|_| format!("not a number of lines: {n}").into()).and_then(|n| sessions::capture(name, Some(n))),
+        ["capture", name, options @ ..] => sessions::capture(name, options),
         ["history", name] => sessions::history(name),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")).map(|code| std::process::exit(code)),
         ["daemon", "restart"] => daemon::restart(),

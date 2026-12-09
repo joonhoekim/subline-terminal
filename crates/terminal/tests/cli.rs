@@ -119,6 +119,37 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
 
 #[cfg(unix)]
 #[test]
+fn capture_prints_a_line_a_narrow_session_wrapped_as_one_and_its_rows_when_asked() {
+    let daemon = start("capture-lines");
+    // A client that attaches gives the session its size: 20 columns.
+    let mut narrow = daemon.client();
+    let size = subline_terminal_proto::Size { cols: 20, rows: 24, cell_width: 10, cell_height: 20 };
+    narrow.send(Request::New { name: Some("s".into()), size, cwd: None, command: Vec::new() });
+    narrow.until_text("$");
+    daemon.run(&["send", "s", "printf 'result: api: 2 files, 0 folders\\n01234567890123456789\\nnext\\n'\n"]).unwrap();
+    narrow.until("the prompt under what it printed", |n| match n {
+        subline_terminal_proto::Notice::Screen(s) => {
+            let text = s.text();
+            (s.cursor.row > 0 && text[s.cursor.row as usize - 1] == "next" && !text[s.cursor.row as usize].is_empty()).then_some(())
+        }
+        _ => None,
+    });
+    let lines = |args: &[&str]| daemon.run(args).unwrap().lines().map(str::to_owned).collect::<Vec<_>>();
+    // Under what it printed is the shell's prompt, a row and a line.
+    let all = lines(&["capture", "s"]);
+    assert_eq!(all[all.len() - 4..all.len() - 1], ["result: api: 2 files, 0 folders", "01234567890123456789", "next"], "{all:?}");
+    let rows = lines(&["capture", "s", "--rows"]);
+    assert_eq!(rows[rows.len() - 5..rows.len() - 1], ["result: api: 2 files", ", 0 folders", "01234567890123456789", "next"], "{rows:?}");
+    assert_eq!(lines(&["capture", "s", "-n", "3"])[..2], ["01234567890123456789", "next"], "the row filled to its end is a line");
+    assert_eq!(lines(&["capture", "s", "-n", "4"])[0], "result: api: 2 files, 0 folders", "-n counts lines: four of them are five rows");
+    assert_eq!(lines(&["capture", "s", "--rows", "-n", "4"])[0], ", 0 folders", "with --rows it counts rows");
+    assert_eq!(lines(&["capture", "s", "-n", "1000"]), all, "no more than there are");
+    assert!(daemon.run(&["capture", "s", "--lines", "3"]).unwrap_err().contains("capture NAME [-n LINES] [--rows]"));
+    assert!(daemon.run(&["capture", "s", "-n", "x"]).unwrap_err().contains("not a number of lines: x"));
+}
+
+#[cfg(unix)]
+#[test]
 fn send_waits_for_what_a_program_writes_to_settle() {
     if !has_bash() {
         return;

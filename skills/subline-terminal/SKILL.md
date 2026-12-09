@@ -82,7 +82,7 @@ subline-terminal kill "$name"
 - `run --beside` leaves the keys with you. When the pane cannot be shown it says why on stderr, still prints the name and ends with 0: the session runs, and the user can open it from the sidebar.
 - `wait NAME --for STATE[,STATE...]` prints the state reached and ends with 0. The states are `busy`, `idle`, `waiting`, `done`, `error` and `ended`. `--next` counts only after the session has left the state it is in now.
 - A session whose program ended stays in the list (`state` is `ended`, `exit_code` in `ls --json`) until `kill NAME` removes it.
-- `capture NAME -n LINES` prints the last rows of a session's text. It reads only as far as the scrollback, so have a worker write a long result to a file.
+- `capture NAME -n LINES` prints the last lines of a session's text. A long line the terminal wrapped is one line, however narrow the session's pane is (`--rows` prints the screen's rows instead). It reads only as far as the scrollback, so have a worker write a long result to a file.
 
 A shell session runs one line after another and tells how each ended:
 
