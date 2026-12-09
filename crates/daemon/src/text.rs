@@ -116,10 +116,16 @@ const TAIL_CHARS: usize = 200;
 /// The last `most` lines with a letter or a digit on them of what the terminal shows: of the
 /// output of the newest command that wrote any, when the shell marked a prompt near the
 /// bottom (the prompt waiting under it is not what the session last showed); else of the screen.
+/// A line is what the program wrote as one, the rows it was wrapped into joined back.
 pub fn tail<T>(term: &Term<T>, most: usize) -> Vec<String> {
     let prompts: Vec<usize> = (0..lines(term).min(NEAR)).filter(|&up| prompt_on(term, up)).collect();
     let text = if prompts.is_empty() {
-        (0..term.grid().screen_lines()).rev().map(|up| row_text(term, up)).collect::<Vec<_>>().join("\n")
+        // The top row's line begins above the screen when the row over it wrapped.
+        let mut top = term.grid().screen_lines();
+        while top < lines(term) && wrapped(term, top) {
+            top += 1;
+        }
+        joined(term, 0..top)
     } else {
         (0..prompts.len()).map(|i| output_after(term, &prompts, i)).find(|t| !t.trim().is_empty()).unwrap_or_default()
     };
@@ -299,8 +305,14 @@ fn output_after<T>(term: &Term<T>, prompts: &[usize], i: usize) -> String {
     if first == 0 || first - 1 < last {
         return String::new();
     }
+    joined(term, last..first)
+}
+
+/// Rows `ups` (up from the bottom) from the top down as lines: the rows the terminal wrapped a
+/// line into joined back, trailing blanks and the blank lines at the end cut.
+fn joined<T>(term: &Term<T>, ups: std::ops::Range<usize>) -> String {
     let mut text = String::new();
-    for up in (last..first).rev() {
+    for up in ups.rev() {
         let s = row_text(term, up);
         if wrapped(term, up) {
             text.push_str(&s);
@@ -419,6 +431,11 @@ mod tests {
         let t = term(b"x\r\ny\r\nz");
         assert_eq!(tail(&t, 2), ["y", "z"], "no prompt marked: the screen");
         assert_eq!(tail(&term(P.as_bytes()), 4), Vec::<String>::new());
+        // 10 columns: a line wrapped into rows is one line, a row filled to its end is its own.
+        let t = term(b"result: 2 files\r\n0123456789\r\nz");
+        assert_eq!(tail(&t, 4), ["result: 2 files", "0123456789", "z"], "not `result: 2` and `files`");
+        let t = term(b"a\r\nb\r\nc\r\nresult: 2 files\r\ny\r\nz");
+        assert_eq!(tail(&t, 4), ["result: 2 files", "y", "z"], "from where its line begins, above the screen");
     }
 
     #[test]

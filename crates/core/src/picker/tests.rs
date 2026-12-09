@@ -220,6 +220,12 @@ fn a_session_shows_its_last_lines_under_it_and_its_title_for_a_name_that_is_a_nu
     let lines = tall(&p);
     let at = row(&p, "○ build");
     assert!(lines[at + 2].contains("▏Compiling x") && lines[at + 3].contains("▏Finished dev"), "the last two: {lines:#?}");
+    let long = SessionInfo { tail: vec!["result: api: 2 files, 0 folders, 0 links".into()], ..session("long", 0, None) };
+    let mut narrow = picker();
+    narrow.preview = 2;
+    narrow.set_sessions(vec![session("main", 1, None), long]);
+    let cut = tall(&narrow).into_iter().find(|l| l.contains("▏result")).expect("its last line");
+    assert!(cut.contains('…') && !tall(&narrow).iter().any(|l| l.contains("links")), "a line wider than the list is cut, not wrapped: {cut:?}");
     assert_eq!(p.side_session_at(at + 3, 3, 30, 40).map(|s| s.name.as_str()), Some("build"), "its rows are the session's");
     assert_eq!(p.side_tap(at + 4, 3, 30, 40, Press::Plain), None, "the line between two sessions is neither's");
     assert_eq!(p.side_tap(at + 3, 3, 30, 40, Press::Plain), Some(Choice::Attach("build".into())));
