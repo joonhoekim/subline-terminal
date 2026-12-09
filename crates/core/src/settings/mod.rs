@@ -824,6 +824,29 @@ mod tests {
     }
 
     #[test]
+    fn the_look_of_messages_between_sessions_is_set_in_the_window_group_after_turning_them_on() {
+        let (mut s, path) = page("");
+        let flow: Vec<&str> = s.entries.iter().filter(|e| e.key.starts_with("panes.flow")).map(|e| e.key.as_str()).collect();
+        assert_eq!(
+            flow,
+            ["panes.flow", "panes.flow_duration", "panes.flow_reads", "panes.flow_typed_color", "panes.flow_read_color", "panes.flow_width", "panes.flow_tail"],
+            "together, in this order"
+        );
+        let at = |s: &Settings, key: &str| s.entries.iter().position(|e| e.key == key).unwrap();
+        assert_eq!(at(&s, "panes.flow_tail") - at(&s, "panes.flow"), 6, "one after another");
+        assert!(s.entries.iter().filter(|e| e.key.starts_with("panes.flow")).all(|e| e.group == Group::Window));
+        let defaults: Vec<&str> = s.entries.iter().filter(|e| e.key.starts_with("panes.flow_")).map(|e| e.default.as_str()).collect();
+        assert_eq!(defaults, ["600", "true", "\"bright-blue\"", "\"bright-green\"", "3", "24"]);
+
+        choose(&mut s, "panes.flow_typed_color");
+        key(&mut s, Keysym::Right, None, Modifiers::default());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("flow_typed_color = \"bright-magenta\""), "→ the next named colour");
+        choose(&mut s, "panes.flow_width");
+        key(&mut s, Keysym::Right, None, Modifiers::default());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("flow_width = 4"));
+    }
+
+    #[test]
     fn every_setting_and_key_is_on_the_page() {
         let (s, _) = page("");
         for k in config::KNOBS.iter().filter(|k| !matches!(k.kind, Kind::Colors)) {

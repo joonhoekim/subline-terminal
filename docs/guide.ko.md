@@ -294,6 +294,14 @@ subline-terminal wait worker --for done        # 초록, worker가 done이라고
 - `history`, `send --wait`, `subline-terminal claude`의 `send-keys`도 같은 방식으로 보인다.
 - pane 하나만 보이는 동안, 그리고 두 세션 중 하나가 창의 pane에 없을 때는 보이지 않는다.
 - `panes.flow = false`로 끄고, `panes.flow_duration`이 표시 하나에 걸리는 시간이다(밀리초, 기본 600).
+- 모양은 아래 키로 바꾼다. 설정 페이지에서는 창 묶음에 있다.
+
+  | 키 | 무엇 | 기본 |
+  | --- | --- | --- |
+  | `panes.flow_reads` | 읽은 것(초록)도 보이기. `false`면 친 것만 | `true` |
+  | `panes.flow_typed_color`, `panes.flow_read_color` | 친 것과 읽은 것의 색. 색 테마의 이름 있는 색(`red`, `bright-cyan` 등)이라 테마를 따른다 | `bright-blue`, `bright-green` |
+  | `panes.flow_width` | 굵기, 논리 픽셀(1~12) | 3 |
+  | `panes.flow_tail` | 옅어지는 꼬리의 길이, 칸(0~80). 0이면 머리만 | 24 |
 
 ### 세션을 다른 프로그램과 같이 쓰기
 

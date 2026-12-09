@@ -3,7 +3,40 @@
 
 use subline_terminal_proto::{Color, Colors};
 
+use crate::config::choice;
+
 pub type Rgb = [f32; 3];
+
+choice! {
+    /// One of the colour theme's 16 named colours as a setting names it, so that the setting
+    /// follows the theme.
+    pub(crate) enum ThemeColor {
+        #[default]
+        Black = "black",
+        Red = "red",
+        Green = "green",
+        Yellow = "yellow",
+        Blue = "blue",
+        Magenta = "magenta",
+        Cyan = "cyan",
+        White = "white",
+        BrightBlack = "bright-black",
+        BrightRed = "bright-red",
+        BrightGreen = "bright-green",
+        BrightYellow = "bright-yellow",
+        BrightBlue = "bright-blue",
+        BrightMagenta = "bright-magenta",
+        BrightCyan = "bright-cyan",
+        BrightWhite = "bright-white",
+    }
+}
+
+impl ThemeColor {
+    /// The named colour, as cells have it: its place in the palette.
+    pub(crate) fn color(self) -> Color {
+        Color::Indexed(Self::ALL.iter().position(|c| *c == self).unwrap_or_default() as u8)
+    }
+}
 
 fn float(c: [u8; 3]) -> Rgb {
     c.map(|v| v as f32 / 255.0)
@@ -156,6 +189,17 @@ fn a_colour_shifted_keeps_what_was_not_moved() {
     assert_eq!(shifted([255, 0, 0], 0.0, -1.0, 0.0), [128, 128, 128]);
     assert_eq!(shifted([128, 128, 128], 90.0, 0.0, 0.0), [128, 128, 128], "a grey has no hue to turn");
     assert_eq!((shifted([10, 10, 10], 0.0, 0.0, -1.0), shifted([10, 10, 10], 0.0, 0.0, 1.0)), ([0; 3], [255; 3]));
+}
+
+#[cfg(test)]
+#[test]
+fn a_named_colour_is_the_palettes_at_its_place() {
+    assert_eq!(ThemeColor::ALL.len(), 16);
+    assert_eq!(
+        (ThemeColor::Black.color(), ThemeColor::BrightGreen.color(), ThemeColor::BrightBlue.color()),
+        (Color::Indexed(0), Color::Indexed(10), Color::Indexed(12))
+    );
+    assert_eq!(ThemeColor::BrightWhite.color(), Color::Indexed(15));
 }
 
 #[cfg(test)]

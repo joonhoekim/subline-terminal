@@ -32,10 +32,11 @@ A message has the session that sent it, the session that received it, and a kind
 ## The mark
 
 - The mark comes out of the inside of the sender's pane, goes along the borders, and goes into the inside of the receiver's pane, where it ends.
-- The mark is a bright head and a tail that fades toward its end. A border is 1 pixel, so the mark is thicker (3 pixels).
+- The mark is a bright head and a tail that fades toward its end. A border is 1 pixel, so the mark is thicker (`panes.flow_width`, default 3 pixels).
+- The tail's length is a number of cells (`panes.flow_tail`, default 24 cells). It does not change with the length of the way or the time taken, so it looks the same length on any way. On a short way it takes at most 0.6 of the way, so that the head stands apart from the tail.
 - The time it takes is `panes.flow_duration` (default 600ms) whatever the length of the way. It is slow at the start and at the end and fast between. Once the head is at the end, the tail follows it in and fades.
-- The colours are the colour theme's. A typed message is the theme's bright blue, a read its bright green. The colour tells the kind, and the way it moves tells the direction.
-- With `panes.flow = false` nothing is shown.
+- The colour is one of the colour theme's 16 named colours. A typed message is `panes.flow_typed_color` (default `bright-blue`), a read `panes.flow_read_color` (default `bright-green`). They are names, not `#rrggbb`, so the mark follows the colour theme when it changes. The colour tells the kind, and the way it moves tells the direction.
+- With `panes.flow = false` nothing is shown. With `panes.flow_reads = false` reads are not shown, only what is typed.
 - The mark takes none of the terminal's cells and changes no pane's size.
 - A system setting that asks for less motion is not read. What turns the mark off is `panes.flow`.
 

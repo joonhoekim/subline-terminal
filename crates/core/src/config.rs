@@ -28,7 +28,7 @@ use toml::Value;
 use crate::{
     bindings::{self, Combo, Keymap},
     hints, lang,
-    palette::{Palette, Rgb},
+    palette::{Palette, Rgb, ThemeColor},
     panes::{Master, Mode, Stack},
     start::StartOn,
 };
@@ -340,6 +340,36 @@ pub(crate) const KNOBS: &[Knob] = &[
         "How long such a mark takes from one pane to the other",
     ),
     knob(
+        "panes.flow_reads",
+        Kind::Bool { get: |c| c.flow_reads, set: |c, on| c.flow_reads = on },
+        "",
+        "What a program reads of another pane's session (capture, history, exec's output, wait) is shown too, moving from that pane to the reader's; false shows only what is typed",
+    ),
+    knob(
+        "panes.flow_typed_color",
+        Kind::Choice { names: ThemeColor::NAMES, get: |c| c.flow_typed_color.name(), set: |c, name| ThemeColor::named(name).map(|v| c.flow_typed_color = v) },
+        "",
+        "The color of the mark of what is typed: one of the color theme's named colors, so it follows the theme",
+    ),
+    knob(
+        "panes.flow_read_color",
+        Kind::Choice { names: ThemeColor::NAMES, get: |c| c.flow_read_color.name(), set: |c, name| ThemeColor::named(name).map(|v| c.flow_read_color = v) },
+        "",
+        "The color of the mark of what is read: one of the color theme's named colors, so it follows the theme",
+    ),
+    knob(
+        "panes.flow_width",
+        Kind::Number { min: 1.0, max: 12.0, step: 1.0, get: |c| c.flow_width, set: |c, v| c.flow_width = v },
+        "px",
+        "How thick the mark is, logical pixels (a border is 1)",
+    ),
+    knob(
+        "panes.flow_tail",
+        Kind::Number { min: 0.0, max: 80.0, step: 2.0, get: |c| c.flow_tail, set: |c, v| c.flow_tail = v },
+        "cells",
+        "How long the mark's fading tail is, cells across; on a short way it is shorter (at most 0.6 of the way); 0 the head alone",
+    ),
+    knob(
         "sessions.preview_lines",
         Kind::Number { min: 0.0, max: 4.0, step: 1.0, get: |c| c.preview_lines as f32, set: |c, v| c.preview_lines = v as usize },
         "lines",
@@ -413,6 +443,14 @@ pub struct Config {
     pub(crate) flow: bool,
     /// Milliseconds such a mark takes.
     pub(crate) flow_duration: f32,
+    /// What is read is shown too, not only what is typed.
+    pub(crate) flow_reads: bool,
+    pub(crate) flow_typed_color: ThemeColor,
+    pub(crate) flow_read_color: ThemeColor,
+    /// Logical pixels across.
+    pub(crate) flow_width: f32,
+    /// Cells: how long a mark's tail is at most.
+    pub(crate) flow_tail: f32,
     /// A command line; empty: the daemon's own choice.
     pub(crate) shell: String,
     /// Command lines; empty: the desktop's.
@@ -451,6 +489,11 @@ impl Default for Config {
             dim: 0.3,
             flow: true,
             flow_duration: 600.0,
+            flow_reads: true,
+            flow_typed_color: ThemeColor::BrightBlue,
+            flow_read_color: ThemeColor::BrightGreen,
+            flow_width: 3.0,
+            flow_tail: 24.0,
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
@@ -792,6 +835,46 @@ mod tests {
     }
 
     #[test]
+    fn the_look_of_a_messages_mark_is_read_within_its_ranges_and_defaults_to_the_accent_and_green_3_pixels_and_24_cells() {
+        let c = Config::default();
+        assert!(c.flow_reads);
+        assert_eq!(
+            (c.flow_typed_color.color(), c.flow_read_color.color()),
+            (crate::tui::ACCENT, crate::tui::GREEN),
+            "the theme's bright blue and bright green"
+        );
+        assert_eq!((c.flow_width, c.flow_tail), (3.0, 24.0));
+
+        let (c, warnings) =
+            Config::parse("[panes]\nflow_reads = false\nflow_typed_color = \"magenta\"\nflow_read_color = \"bright-yellow\"\nflow_width = 6\nflow_tail = 0\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            (c.flow_reads, c.flow_typed_color, c.flow_read_color, c.flow_width, c.flow_tail),
+            (false, ThemeColor::Magenta, ThemeColor::BrightYellow, 6.0, 0.0)
+        );
+
+        let (c, warnings) = Config::parse(
+            "[panes]\nflow_reads = \"no\"\nflow_typed_color = \"#ff0000\"\nflow_read_color = \"bright green\"\nflow_width = 0.5\nflow_tail = 100\n",
+        );
+        let d = Config::default();
+        assert_eq!(
+            (c.flow_reads, c.flow_typed_color, c.flow_read_color, c.flow_width, c.flow_tail),
+            (true, d.flow_typed_color, d.flow_read_color, 3.0, 24.0),
+            "the defaults kept"
+        );
+        let text = warnings.join("\n");
+        for key in [
+            "panes.flow_reads:",
+            "panes.flow_typed_color: \"#ff0000\" is not one of black,",
+            "panes.flow_read_color:",
+            "panes.flow_width: 0.5 is outside 1~12",
+            "panes.flow_tail: 100 is outside 0~80",
+        ] {
+            assert!(text.contains(key), "{key} in {text}");
+        }
+    }
+
+    #[test]
     fn the_schema_lists_the_settings_of_the_table_and_the_actions_each_once() {
         let s = schema();
         let listed: Vec<&str> = s.lines().skip(2).map(|row| row.split('`').nth(1).expect("a key")).collect();
@@ -882,6 +965,7 @@ mod tests {
         agree(StartOn::ALL, StartOn::NAMES, StartOn::name, StartOn::named);
         agree(hints::Style::ALL, hints::Style::NAMES, hints::Style::name, hints::Style::named);
         agree(hints::Tint::ALL, hints::Tint::NAMES, hints::Tint::name, hints::Tint::named);
+        agree(ThemeColor::ALL, ThemeColor::NAMES, ThemeColor::name, ThemeColor::named);
         agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
         agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
         agree(Stack::ALL, Stack::NAMES, Stack::name, Stack::named);

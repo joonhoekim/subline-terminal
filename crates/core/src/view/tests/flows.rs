@@ -6,6 +6,7 @@ use std::time::Instant;
 use proto::MessageKind::{Read, Typed};
 
 use super::*;
+use crate::palette::ThemeColor;
 
 /// The daemon tells pane `to`'s connection that something passed to its session from `from`.
 fn passed(rig: &mut Rig, to: PaneId, from: &str, kind: proto::MessageKind) {
@@ -16,7 +17,13 @@ fn passed(rig: &mut Rig, to: PaneId, from: &str, kind: proto::MessageKind) {
 /// The rectangles drawn in the colour marks of `kind` have, and how opaque each is, the head's
 /// first.
 fn marks(rig: &Rig, kind: proto::MessageKind) -> Vec<(Rect, f32)> {
-    let color = rig.view.shared.palette.rgb(if kind == Typed { tui::ACCENT } else { tui::GREEN });
+    let config = &rig.view.shared.config;
+    marks_in(rig, if kind == Typed { config.flow_typed_color.color() } else { config.flow_read_color.color() })
+}
+
+/// The rectangles of marks drawn in `color`, and how opaque each is.
+fn marks_in(rig: &Rig, color: proto::Color) -> Vec<(Rect, f32)> {
+    let color = rig.view.shared.palette.rgb(color);
     let a = rig.view.arrangement();
     rig.view.chrome(&a).into_iter().filter(|l| l.bg == color && l.text.is_empty()).map(|l| (l.rect, l.alpha)).collect()
 }
@@ -94,6 +101,59 @@ fn what_is_read_goes_the_other_way_in_another_colour() {
     let way = way(&rig);
     assert!(within(tile_of(&rig, second).rect, way[0]) && within(tile_of(&rig, first).rect, *way.last().unwrap()), "{way:?}");
     assert!(!marks(&rig, Read).is_empty() && marks(&rig, Typed).is_empty());
+}
+
+/// How long the rectangles of a mark `width` across are along its way altogether, buffer
+/// pixels.
+fn drawn_length(shown: &[(Rect, f32)], width: f32) -> f32 {
+    shown.iter().map(|(r, _)| r.w * r.h / width).sum()
+}
+
+#[test]
+fn a_mark_is_drawn_as_thick_and_as_long_as_set_and_in_the_colours_set() {
+    let (mut rig, [_, second, third], _) = three_panes();
+    let cell = rig.view.shared.fonts.cell_width;
+    passed(&mut rig, third, "s", Typed);
+    rig.view.hold_flows(Some(0.35));
+    let head = marks(&rig, Typed)[0].0;
+    assert_eq!(head.w.min(head.h), 6.0, "by default three pixels at a scale of two");
+    let default = drawn_length(&marks(&rig, Typed), 6.0);
+
+    rig.view.shared.config.flow_width = 5.0;
+    let shown = marks(&rig, Typed);
+    assert!(shown[0].0.w.min(shown[0].0.h) == 10.0 && shown.iter().all(|(r, _)| r.w == 10.0 || r.h == 10.0), "five pixels at a scale of two: {shown:?}");
+    rig.view.shared.config.flow_width = 3.0;
+
+    // Tails shorter than the way gone so far, so that it is all drawn.
+    for cells in [4.0, 8.0] {
+        rig.view.shared.config.flow_tail = cells;
+        let length = drawn_length(&marks(&rig, Typed), 6.0);
+        assert!((length - cells * cell).abs() <= 6.0, "{cells} cells: {length}, a cell {cell}");
+    }
+    rig.view.shared.config.flow_tail = 0.0;
+    let shown = marks(&rig, Typed);
+    assert!(drawn_length(&shown, 6.0) <= 2.0 * 6.0 && shown.iter().all(|(_, alpha)| *alpha == 1.0), "the head alone: {shown:?}");
+    rig.view.shared.config.flow_tail = 24.0;
+
+    let config = &mut rig.view.shared.config;
+    (config.flow_typed_color, config.flow_read_color) = (ThemeColor::Magenta, ThemeColor::BrightYellow);
+    assert!(marks_in(&rig, tui::ACCENT).is_empty(), "no longer the default's colour");
+    assert_eq!(drawn_length(&marks_in(&rig, ThemeColor::Magenta.color()), 6.0), default, "the same mark in the colour set");
+    rig.view.hold_flows(None);
+    passed(&mut rig, second, "s", Read);
+    rig.view.hold_flows(Some(0.35));
+    assert!(!marks_in(&rig, ThemeColor::BrightYellow.color()).is_empty() && marks_in(&rig, tui::GREEN).is_empty(), "a read in its colour set");
+}
+
+#[test]
+fn with_reads_turned_off_only_what_is_typed_is_shown() {
+    let (mut rig, [first, second, _], _) = three_panes();
+    rig.view.shared.config.flow_reads = false;
+    passed(&mut rig, first, "t", Read);
+    assert!(on_their_way(&rig).is_empty() && !rig.view.moving());
+    assert_eq!(redraws(&mut rig), 0);
+    passed(&mut rig, second, "s", Typed);
+    assert_eq!(on_their_way(&rig).len(), 1, "what is typed still shows");
 }
 
 #[test]

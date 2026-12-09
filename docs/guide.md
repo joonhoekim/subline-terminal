@@ -294,6 +294,14 @@ subline-terminal wait worker --for done        # green, when worker says it is d
 - `history`, `send --wait` and the `send-keys` of `subline-terminal claude` show the same way.
 - Nothing is shown while one pane is shown alone, or when one of the two sessions is not in a pane of the window.
 - `panes.flow = false` turns it off, and `panes.flow_duration` is how long a mark takes (milliseconds, default 600).
+- Its look is set with the keys below. On the settings page they are in the Window group.
+
+  | Key | What | Default |
+  | --- | --- | --- |
+  | `panes.flow_reads` | Reads (green) are shown too. `false` shows only what is typed | `true` |
+  | `panes.flow_typed_color`, `panes.flow_read_color` | The colours of what is typed and what is read. A colour theme's named colour (`red`, `bright-cyan` and the like), so it follows the theme | `bright-blue`, `bright-green` |
+  | `panes.flow_width` | How thick, logical pixels (1 to 12) | 3 |
+  | `panes.flow_tail` | How long the fading tail is, cells (0 to 80). 0 is the head alone | 24 |
 
 ### Sharing a session with another program
 

@@ -13,11 +13,10 @@ use super::*;
 const APART: f32 = 1.0 / 3.0;
 /// The part of its time a mark's head takes to go the way; in the rest its tail follows it in.
 const TRAVEL: f32 = 0.7;
-/// A mark's width, logical pixels: a border is one.
-const WIDTH: f32 = 3.0;
-/// How long a mark's tail is and how far it goes into and comes out of a pane, cells across.
-const TAIL: f32 = 24.0;
+/// How far a mark's way goes into and comes out of a pane, cells across.
 const SPUR: f32 = 6.0;
+/// The most of its way a mark's tail takes, so that on a short way the head still shows apart.
+const TAIL_SHARE: f32 = 0.6;
 /// The pieces a tail is drawn in, each fainter than the one before.
 const PIECES: usize = 14;
 
@@ -101,10 +100,16 @@ impl View {
         Duration::from_secs_f32(self.shared.config.flow_duration / 1000.0)
     }
 
+    /// How thick a mark is, whole buffer pixels.
+    fn flow_width(&self) -> f32 {
+        (self.shared.config.flow_width * self.shared.scale as f32).round().max(1.0)
+    }
+
     /// The daemon told pane `to`'s connection that something passed to its session from session
     /// `from`: shown when a pane of this window shows that one too, and the panes are in sight.
     pub(super) fn message(&mut self, to: PaneId, from: &str, kind: MessageKind) {
-        if !self.shared.config.flow || self.page.is_some() || self.alone() {
+        let config = &self.shared.config;
+        if !config.flow || (kind == MessageKind::Read && !config.flow_reads) || self.page.is_some() || self.alone() {
             return;
         }
         let Some(from) = self.pane_showing(from).filter(|from| *from != to) else { return };
@@ -134,8 +139,8 @@ impl View {
     /// The marks on their way as they are drawn now. A mark whose pane was closed since the
     /// frame that last moved the marks is not one: no frame moves them while their time is held.
     pub(super) fn flows_shown(&self, a: &Arrangement) -> Vec<Shown> {
-        let (time, scale) = (self.flow_time(), self.shared.scale as f32);
-        let (spur, inset) = (SPUR * self.shared.fonts.cell_width, (WIDTH * scale).round() / 2.0);
+        let time = self.flow_time();
+        let (spur, inset) = (SPUR * self.shared.fonts.cell_width, self.flow_width() / 2.0);
         let way = |m: &Mark| a.tiles.route(m.from, m.to, spur, inset).unwrap_or_default();
         let there = |m: &&Mark| self.panes.all.contains_key(&m.from) && self.panes.all.contains_key(&m.to);
         self.flows.marks.iter().filter(there).map(|m| Shown { from: m.from, to: m.to, kind: m.kind, far: self.flows.far(m, time), way: way(m) }).collect()
@@ -143,15 +148,16 @@ impl View {
 
     /// The marks, drawn over the panes and their borders.
     pub(super) fn flow_labels(&self, a: &Arrangement) -> Vec<Label> {
-        let p = &self.shared.palette;
-        let width = (WIDTH * self.shared.scale as f32).round();
-        let tail = TAIL * self.shared.fonts.cell_width;
+        let (p, config) = (&self.shared.palette, &self.shared.config);
+        let width = self.flow_width();
+        let tail = config.flow_tail * self.shared.fonts.cell_width;
         let mut out = Vec::new();
         for Shown { kind, far, way, .. } in self.flows_shown(a) {
-            let color = p.rgb(match kind {
-                MessageKind::Typed => tui::ACCENT,
-                MessageKind::Read => tui::GREEN,
-            });
+            let named = match kind {
+                MessageKind::Typed => config.flow_typed_color,
+                MessageKind::Read => config.flow_read_color,
+            };
+            let color = p.rgb(named.color());
             out.extend(drawn(&way, far, width, tail).into_iter().map(|(rect, alpha)| Label {
                 text: String::new(),
                 rect,
@@ -183,7 +189,7 @@ fn drawn(way: &[(f32, f32)], far: f32, width: f32, tail: f32) -> Vec<(Rect, f32)
     let ending = ((far - TRAVEL) / (1.0 - TRAVEL)).clamp(0.0, 1.0);
     // The head a little ahead of its width, so that it shows from the first frame.
     let head = (width + gone * (length - width)).min(length);
-    let tail = (tail.min(length * 0.6) * (1.0 - ending)).min(head);
+    let tail = (tail.min(length * TAIL_SHARE) * (1.0 - ending)).min(head);
     let strength = 1.0 - ending * ending;
     let mut out = Vec::new();
     // The head: as long as the mark is wide, and solid.
