@@ -48,6 +48,7 @@ A message has the session that sent it, the session that received it, and a kind
 - The way is the shortest one along the lines from one of the sender's points to one of the receiver's.
 - A short spur is added at each end: from the inside of the sender's pane to its point, and from the receiver's point to the inside of its pane. The spur is as long as six cells are wide, and a quarter of the pane where that is less.
 - When two panes face each other over a border and their points are less than a spur apart along it, the way is the two spurs alone, straight across the border between the two points. Without this the way would have a step of a few pixels along the border.
+- When the way turns on the side a pane's point is on, less than a spur from the point, the spur leaves and enters straight at the turn, not at the point. Where another border meets the side near its middle (a BSP of halves, a master with a stack of two panes below it), this keeps the way from going a few pixels along the side before it turns.
 - The way is worked out for each frame from the layout of that moment. When a border is moved while a mark is on its way, the mark follows the border.
 
 ### When nothing is shown
@@ -70,6 +71,7 @@ A message has the session that sent it, the session that received it, and a kind
 - A message asks for one frame, and while there is a mark the window asks for the next frame the way it does for a scroll's inertia ([Drawing](drawing.md)).
 - A mark's time is counted from the frame that first draws it. A window that is busy and draws late still shows it from its start.
 - The mark is rectangles drawn over the panes, as the headers and the borders are. There is no code for one platform.
+- The mark's lines are put where a mark of its width lies on whole pixels. The stretch that comes to a turn draws the turn's square and the one that leaves it begins past the square, so the rectangles neither miss each other nor overlap.
 
 ## Structure
 
