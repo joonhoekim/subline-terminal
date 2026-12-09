@@ -416,6 +416,8 @@ subline-terminal skill install ~/.claude/skills
 examples/harness/orchestrator.sh --keep
 ```
 
+![A window with the list of sessions at the left and four panes: the orchestrator's, which lists the members it started and the work it gave each, and three members stacked at its right, two done and one counting. A blue mark is on its way along the border to the last member, and a green one on its way back.](figures/harness.png)
+
 - The orchestrator's pane stays where it is and keeps the keys. A member opens in a pane for each of the first three folders of the current folder. Folders named after the command are the work in their place.
 - Each pane's header and the sidebar show the session's status: the orchestrator's step, each member's work and then its result.
 - What the orchestrator types into a member (`send`) moves along the borders to that member's pane in blue, and what it reads of it (a `wait` that reached its state, `capture`) comes back in green ([Seeing what passes between sessions](#seeing-what-passes-between-sessions)). The orchestrator rests between two commands so that the marks can be told apart.

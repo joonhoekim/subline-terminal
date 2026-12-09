@@ -75,7 +75,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 - `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them`(`crates/terminal/tests/cli.rs`)은 오케스트레이터를 테스트의 데몬에 창 없이 세션으로 띄운다. 오케스트레이터가 옆에 띄우는 멤버들은 pane 없이 돈다.
 - 모든 멤버가 끝낼 때와 하나가 error를 알릴 때의 요약과 종료 코드, 오케스트레이터가 끝나면 멤버와 결과 폴더가 남지 않는 것, 세션 밖에서는 아무것도 띄우지 않는 것을 본다.
 - Linux와 macOS에서 PATH의 첫 `bash`로 돈다. macOS의 bash 3.2로 충분하다. Windows에는 이 테스트가 없다.
-- 테스트는 창을 보지 않는다. 예제가 창에서 보이는 것(pane, 경계를 따라 움직이는 표시)을 바꾼 뒤에는 [probe](#probe) 창에서 실행해 그림을 받는다.
+- 테스트는 창을 보지 않는다. 예제가 창에서 보이는 것(pane, 경계를 따라 움직이는 표시)을 바꾼 뒤에는 [probe](#probe) 창에서 실행해 그림을 받거나, README의 그 그림을 다시 찍는다([README의 그림](#readme의-그림)).
 - shellcheck가 설치된 곳에서는 `shellcheck examples/harness/*.sh`로 스크립트를 확인한다.
 
 ## 창 테스트
@@ -140,11 +140,12 @@ echo "png $dir/look.png" | nc -U $dir/probe
 
 ## README의 그림
 
-`tools/figures.sh [NAME...]`은 README의 그림(`docs/figures/`의 `sessions`, `panes`, `commands`)을 macOS의 창에서 다시 찍는다.
+`tools/figures.sh [NAME...]`은 README의 그림(`docs/figures/`의 `sessions`, `panes`, `commands`, `harness`)을 macOS의 창에서 다시 찍는다.
 
 - 먼저 `cargo build --release`. 스크립트는 `target/release`의 프로그램을 쓴다(`BIN`으로 바꾼다). 그림은 `OUT`(기본 `docs/figures`)에 쓴다.
 - 격리한 홈, 설정, 데몬 소켓에 세션들을 만들고 [probe](#probe) 창을 열어 `png PATH`로 받는다. 그림은 창의 내용만이다.
 - PATH에 bash 5 이상, git, vim, nc가 있어야 한다.
+- `harness`는 [예제 하네스](#예제-하네스)를 실행하고, 일을 나눠 주는 동안 그림을 받는다. 멤버에 친 것과 멤버에게서 읽은 것이 함께 가는 중이도록 표시 하나에 걸리는 시간을 기본보다 길게 하고, probe의 `flow FRACTION`으로 표시의 시간을 붙잡는다.
 - 글꼴은 그 기계에서 터미널이 찾는 것이다. 타일링 창 관리자는 창의 크기를 제 것으로 바꾼다. 창 관리자가 제목으로 창을 따로 두는 규칙이 있으면 `TITLE`에 그 제목을 준다.
 
 ## 웹사이트

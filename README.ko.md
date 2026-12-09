@@ -16,6 +16,9 @@ subline-terminal은 Linux(Wayland), macOS, Windows에서 도는 터미널 에뮬
 - **세션은 창보다 오래 산다.** 데몬이 세션마다 셸, 화면, 스크롤백을 갖는다. 창을 닫으면 세션에서 떨어질 뿐이고, 창을 다시 열면 화면이 그대로다. 새 버전을 설치하면 새 데몬이 세션을 넘겨받고(핫 리스타트, Linux와 macOS), Linux에서는 로그아웃 뒤에도 세션이 산다. 재부팅하면 끝난다. [세션과 데몬](docs/design/sessions.ko.md)
 - **세션 목록과 pane.** 사이드바가 세션을 늘어놓고, 세션마다 마지막 줄들과 지금 하는 일을 보인다: busy, 사용자를 기다림, 끝냄, 실패. 키 하나로 기다리는 다음 세션에 간다. 창은 pane으로 나뉘고 pane마다 세션 하나를 보인다. prefix 키는 없다: 터미널의 키는 Ctrl+Shift에 있고 나머지는 프로그램에 간다. [사이드바](docs/design/sidebar.ko.md) · [pane](docs/design/panes.ko.md)
 - **스크립트와 에이전트가 쓰는 명령.** 세션을 만들고, 글을 보내고, 읽고, 기다리는 일을 명령 줄에서 한다: `subline-terminal new`, `send`, `exec`, `capture`, `wait`. 어느 프로그램이나 `subline-terminal status`나 escape sequence로 제 상태를 알리고, 사이드바가 그것을 보인다. Claude Code는 hook이 그 일을 하고, `subline-terminal claude`는 agent teams의 teammate를 pane에 띄운다. `subline-terminal skill install DIR`은 어느 에이전트에게나 이 명령들을 가르치는 skill을 준다. [세션의 상태](docs/design/status.ko.md) · [tmux 호환](docs/design/tmux.ko.md) · [에이전트에게 제공하는 것](docs/design/agents.ko.md)
+- **pane에서 도는 하네스.** 프로그램이 다른 프로그램들을 옆 pane에 띄우고, 거기에 치는 것과 거기서 읽는 것이 pane 사이의 경계를 따라 움직인다. [`examples/harness/`](examples/harness/README.md)는 에이전트 자리에 스크립트를 둔 오케스트레이터로, 그대로 실행해 보고 고쳐 쓸 수 있다. [세션 사이의 메시지](docs/design/flow.ko.md) · [프로그램이 옆에 띄우기](docs/design/beside.ko.md)
+
+<p align="center"><img src="docs/figures/harness.png" width="98%" alt="왼쪽에 세션 목록이 있고 pane이 넷인 창. 오케스트레이터의 pane에는 띄운 멤버와 멤버마다 맡긴 일이 적혀 있고, 그 오른쪽에 멤버 셋이 위아래로 있다. 둘은 끝냈고 하나는 일하고 있다. 파란 표시가 경계를 따라 마지막 멤버로 가고 있고, 초록 표시가 돌아오고 있다."></p>
 
 이것들 뒤의 원칙과, 원칙이 부딪칠 때 무엇이 이기는지는 [설계](docs/design.ko.md)에 있다. tmux, zellij와 무엇이 같고 다른지는 [사용 안내](docs/guide.ko.md#tmux-zellij와-견주기)에 있다.
 

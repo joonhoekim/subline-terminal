@@ -75,7 +75,7 @@ The example harness (`examples/harness/`, [its README](../examples/harness/READM
 - `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them` (`crates/terminal/tests/cli.rs`) starts the orchestrator as a session on the test's daemon, with no window. The members it starts beside it run without a pane.
 - It checks the summary and the exit code when every member finishes and when one tells an error, that the members and the folder of their results are gone when the orchestrator ends, and that the orchestrator starts nothing outside a session.
 - It runs on Linux and macOS, with the first `bash` on PATH. The bash 3.2 of macOS is enough. Windows does not have the test.
-- The test does not look at a window. After changing what the example shows in a window (the panes, the marks along the borders), run it in a [probe](#probe) window and take a picture.
+- The test does not look at a window. After changing what the example shows in a window (the panes, the marks along the borders), run it in a [probe](#probe) window and take a picture, or take the README's figure of it again ([The README's figures](#the-readmes-figures)).
 - Where shellcheck is installed, `shellcheck examples/harness/*.sh` checks the scripts.
 
 ## Window tests
@@ -140,11 +140,12 @@ echo "png $dir/look.png" | nc -U $dir/probe
 
 ## The README's figures
 
-`tools/figures.sh [NAME...]` takes the README's figures (`sessions`, `panes` and `commands` in `docs/figures/`) again in a macOS window.
+`tools/figures.sh [NAME...]` takes the README's figures (`sessions`, `panes`, `commands` and `harness` in `docs/figures/`) again in a macOS window.
 
 - First `cargo build --release`. The script uses the programs in `target/release` (`BIN` changes it). The figures are written to `OUT` (default `docs/figures`).
 - It makes the sessions on an isolated home, settings and daemon socket, opens a [probe](#probe) window and takes the picture with `png PATH`. A figure is the window's content alone.
 - bash 5 or later, git, vim and nc must be on PATH.
+- `harness` runs the [example harness](#the-example-harness) and takes the picture while it hands out the work. A mark takes longer there than by default, so that what is typed into a member and what is read of it are on their way at once, and the marks' time is held with the probe's `flow FRACTION`.
 - The font is the one the terminal finds on that machine. A tiling window manager changes the window's size to its own. When the window manager has a rule that sets a window apart by its title, give that title in `TITLE`.
 
 ## Website

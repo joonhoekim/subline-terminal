@@ -189,6 +189,25 @@ export default function Home() {
             />
           </article>
 
+          <article className="idea">
+            <div className="idea-text">
+              <h3>A harness in panes</h3>
+              <p>
+                A program starts others in the panes beside it, and what it types into them and reads of them moves
+                along the borders between the panes. <code>examples/harness/</code> is an orchestrator to run and to
+                start from, with a script in the place of an agent.
+              </p>
+              <p className="more">
+                <Link href={doc("examples/harness/README.md")}>The example harness</Link> ·{" "}
+                <Link href={design("flow")}>Messages between sessions</Link>
+              </p>
+            </div>
+            <Shot
+              name="harness"
+              alt="A window with the list of sessions at the left and four panes: an orchestrator, which lists the members it started and the work it gave each, and the three members one above another at its right, two done and one at work. A blue mark is on its way along the border to the last member, and a green one on its way back."
+            />
+          </article>
+
           <article className="idea idea-plain">
             <div className="idea-text">
               <h3>A terminal of its own</h3>

@@ -3,7 +3,8 @@
 # everything that runs: its own home, config, state and daemon socket. The window opens behind
 # the others and takes no keys ($SUBLINE_TERMINAL_PROBE); its frame is drawn off screen, so the
 # picture is the window's content alone, without the system's buttons, corners and shadow.
-#   cargo build --release && tools/figures.sh [NAME...]     NAME: sessions, panes, commands
+#   cargo build --release && tools/figures.sh [NAME...]
+#   NAME: sessions, panes, commands, harness
 # BIN: the folder of the binaries (default target/release). OUT: where the PNGs go.
 # Needs bash 5 on PATH (the prompt theme and `exec` want its shell integration), git, vim, nc.
 # The font is the one the terminal finds first; the committed figures have Noto Sans Mono.
@@ -18,7 +19,7 @@ out=${OUT:-$root/docs/figures}
 [ -x "$bin/subline-terminal" ] && [ -x "$bin/subline-terminald" ] || { echo "no binaries in $bin: cargo build --release" >&2; exit 1; }
 bash=$(command -v bash)
 [ "$("$bash" -c "echo \"\${BASH_VERSINFO[0]}\"")" -ge 5 ] || { echo "the bash on PATH is older than 5" >&2; exit 1; }
-[ $# -gt 0 ] || set -- sessions panes commands
+[ $# -gt 0 ] || set -- sessions panes commands harness
 mkdir -p "$out"
 
 t=$(mktemp -d /tmp/stf.XXXX)
@@ -286,9 +287,48 @@ TOML
     end lead worker
 }
 
+# The example harness (examples/harness/): an orchestrator and the members it started in the
+# panes beside it, while it hands out the work. What it types into the last member is on its way
+# along the border, and what it read of that member is on its way back. A mark takes longer here
+# than by default, so that both are on their way at once, and their time is held for the picture.
+harness() {
+    config <<'TOML'
+language = "en"
+size = 13
+[colors]
+theme = "tokyo-night"
+[prompt]
+theme = "ribbon"
+[sessions]
+preview_lines = 1
+[panes]
+master = 0.58
+flow_duration = 1500
+TOML
+    mkdir -p "$t/home/depot/api" "$t/home/depot/cli" "$t/home/depot/docs"
+    cp -R "$root/examples" "$t/home/depot/"
+    (
+        cd "$t/home/depot"
+        touch api/route.rs api/store.rs api/wire.rs docs/design.md docs/guide.md docs/install.md docs/testing.md
+        touch cli/args.rs cli/help.rs cli/list.rs cli/main.rs cli/send.rs cli/wait.rs
+        "$st" new -d lead >/dev/null
+    )
+    first=lead
+    ready lead
+    open attach lead
+    "$st" send lead $'examples/harness/orchestrator.sh\n'
+    until_ wrote lead 'member-3 <- '
+    [ "$(echo "flow 0.3" | nc -U "$t/probe")" = ok ] || { echo "harness: the marks are not held" >&2; exit 1; }
+    shows '"kind":"typed"' || { echo "harness: no mark on its way" >&2; exit 1; }
+    # At once, without the rest `shot` takes first: the last member is still at its work.
+    [ "$(echo "png $out/harness.png" | nc -U "$t/probe")" = ok ] || { echo "harness: no frame" >&2; exit 1; }
+    echo "$out/harness.png"
+    end lead member-1 member-2 member-3
+}
+
 for name in "$@"; do
     case $name in
-        sessions | panes | commands) "$name" ;;
+        sessions | panes | commands | harness) "$name" ;;
         *) echo "no figure named $name" >&2; exit 1 ;;
     esac
 done
