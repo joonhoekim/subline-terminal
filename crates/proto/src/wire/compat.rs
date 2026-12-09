@@ -30,7 +30,7 @@
 //! [`VERSION`]: crate::VERSION
 
 /// The first protocol whose first variants are the four above: the first published one.
-pub const BASELINE: u32 = 32;
+pub const BASELINE: u32 = 34;
 
 const _: () = assert!(BASELINE <= crate::VERSION);
 
