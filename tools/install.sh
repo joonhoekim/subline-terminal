@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds release and installs, then hot restarts a running daemon: its sessions go on in the
 # new one.
-#   Linux: into $PREFIX/bin (default ~/.local), with a desktop entry.
+#   Linux: into $PREFIX/bin (default ~/.local), with a desktop entry (tools/linux-install.sh).
+#   tools/package-linux.sh makes one to carry to other machines.
 #   macOS: subline-terminal.app into $APPS (default ~/Applications), signed by the identity
 #   $SUBLINE_TERMINAL_SIGN names (ad hoc without one), the commands linked into $PREFIX/bin
 #   (tools/macos-install-app.sh). tools/package-macos.sh makes one to carry to other Macs.
@@ -20,7 +21,6 @@
 # nothing is built (tools/install-test.sh installs a debug build into a scratch home with it).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-prefix=${PREFIX:-$HOME/.local}
 source "$root/tools/install-names.sh"
 end_sessions=no short=slt
 while [ $# -gt 0 ]; do
@@ -49,13 +49,14 @@ if [ -z "${SUBLINE_TERMINAL_BUILT:-}" ]; then
     cargo build --release --manifest-path "$root/Cargo.toml"
 fi
 
+options=()
+if [ $end_sessions = yes ]; then options+=(--end-sessions); fi
+if [ -n "$short" ]; then options+=(--short "$short"); else options+=(--no-short); fi
+
 if [ "$(uname)" = Darwin ]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     bundle "$work/subline-terminal.app" "$built"
-    options=()
-    if [ $end_sessions = yes ]; then options+=(--end-sessions); fi
-    if [ -n "$short" ]; then options+=(--short "$short"); else options+=(--no-short); fi
     "$root/tools/macos-install-app.sh" --again "$0 --end-sessions" "${options[@]}" "$work/subline-terminal.app"
     exit
 fi
@@ -73,13 +74,4 @@ case "$(uname)" in MINGW* | MSYS* | CYGWIN*)
     ;;
 esac
 
-source "$root/tools/install-daemon.sh"
-daemon_before_install "$built/subline-terminal" $end_sessions "$0 --end-sessions"
-
-data=${XDG_DATA_HOME:-$HOME/.local/share}
-install -Dm755 -t "$prefix/bin" "$built/subline-terminal" "$built/subline-terminald"
-link_short_names subline-terminal "$prefix/bin" ${names[@]+"${names[@]}"}
-install -Dm644 "$root/tools/io.github.joonhoekim.SublineTerminal.desktop" "$data/applications/io.github.joonhoekim.SublineTerminal.desktop"
-install -Dm644 "$root/tools/io.github.joonhoekim.SublineTerminal.svg" "$data/icons/hicolor/scalable/apps/io.github.joonhoekim.SublineTerminal.svg"
-daemon_after_install "$prefix/bin/subline-terminal"
-echo "installed into $prefix/bin"
+exec "$root/tools/linux-install.sh" --again "$0 --end-sessions" "${options[@]}" "$built"
