@@ -208,6 +208,10 @@ Dragging a pane by its header moves it.
 - There are three ways to open an existing session beside: [Open beside] in the sidebar's session menu (right click, long press), Ctrl+Enter while the list has the keys (`list-open-beside`), the command palette.
 - These also go where a new pane goes, as `split` does, and the new pane gets the focus.
 - If the session is already shown in this window, only the focus moves to that pane.
+- The [parent](sidebar.md#the-parent) of a session opened in a new pane is the focused pane's session. When an ancestor of that session is shown in this window, it is the topmost ancestor this window shows.
+  - The focused pane's session is the calling session, so it is the same as `run --beside`.
+  - This keeps one window's panes one group. Following the focused session alone, a session opened while a child's pane has the focus would become that child's child, and chains would form by which pane had the focus.
+- A new session made by a split has no parent.
 
 ### In one window a session has one pane
 
@@ -232,6 +236,9 @@ Dragging a pane by its header moves it.
 - When a pane is closed with `close-pane` or the header's close button, the window's context line shows "The session stays in the list. KEY ends it" for 4 seconds (KEY is the key bound to `end-session`). When no key is bound it shows the first sentence only. This is for users used to Windows Terminal, where closing a pane ends the shell too.
 - When a pane is closed by `pane-to-window` or [Clear away] there is no such hint.
 - Closing the last pane closes the window.
+- When a pane is closed by `close-pane`, the header's close button, [Take out of window] in the sidebar's session menu or `pane-to-window`, and the parent of its session is shown in this window, the parent is cleared (`Act::SetParent(None)`). The session becomes a top-level session and goes on running.
+  - That pane was the group's place in this window. In another window a session is only shown, so closing it in a window that does not show the parent does not change the group.
+  - Closing the window, [Clear away] and the panes left out when a layout is restored do not change the parent.
 
 ### A pane whose session ended
 
@@ -242,6 +249,21 @@ Dragging a pane by its header moves it.
   - When there is no such session, a new session is opened.
   - Only when the session cleared away is not in the list does the pane go to the most recently used session.
 - When the session is removed elsewhere (`kill`, [Clear away] in another window), the pane that showed it does the same as when it is cleared away: with several panes it is closed, and a single pane shows the nearest session. A single pane does so after it gets the notice that the session ended.
+
+### The list and the layout
+
+When a drag in the list changes the parent of session X ([Dragging](sidebar.md#dragging)), this window's panes follow the group.
+
+| X's pane in this window | New parent | Old parent | Pane |
+| --- | --- | --- | --- |
+| None | Shown in this window | | X opens from the new parent's pane, where the layout mode puts a new pane. The focus does not move |
+| There | Not shown in this window (top level too) | Shown in this window | X's pane closes (with no hint) |
+| Otherwise | | | As it is |
+
+- A drag puts the list in order, and does not choose a session to type in, so the focus does not move.
+- The old parent's pane is there, so closing X's pane does not close the window.
+- When there is no room to open it, the context line says why. The parent stays changed.
+- Other windows' panes stay as they are. In another window a session is only shown.
 
 ### Restoring a closed window's layout
 
@@ -556,7 +578,7 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
 
 ### The state a hot restart hands over
 
-- The batches kept, each session's `beside` and the number of the last `ticket` given are in the state the daemon hands over to the next daemon. Its format is in [Sessions and the daemon](sessions.md#the-format-of-the-state-handed-over).
+- The batches kept, each session's parent and folding, and the number of the last `ticket` given are in the state the daemon hands over to the next daemon. Its format is in [Sessions and the daemon](sessions.md#the-format-of-the-state-handed-over).
 
 ### probe
 

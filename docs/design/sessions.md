@@ -91,7 +91,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - SIGHUP is sent to the shell's process group and to the process group in front.
 - A group still there after 1 second is sent SIGKILL, and then the shell is reaped. This wait is done on another thread.
 - Ending an ended session only removes it from the list.
-- Where another session remembered the removed session as the one that started it beside, that memory is cleared too ([Starting beside](beside.md)).
+- A session whose parent is the removed session becomes a top-level session ([The sidebar's tree](sidebar.md#when-a-parent-ends)). So do the children of a session that ended by itself.
 - How a session is ended on Windows is in [Windows](windows.md).
 
 ## Where the daemon lives
@@ -148,7 +148,7 @@ Replacing the daemon with a new version would end the sessions it owns. So there
   | The name, the number, the title, the size, the folder the shell told, the exit code | Progress |
   | The times of the last output, use and notification, the time a window last saw it, the bell | The connections and the `owner` (the windows attach again) |
   | The told status and note, the told last lines ([Session status](status.md)) | The colours the window told |
-  | The pictures, the layouts the windows kept, which session was started beside which, the number of the last `ticket` given ([Starting beside](beside.md)) | |
+  | The pictures, the layouts the windows kept, the sessions' parents and folding ([The sidebar's tree](sidebar.md#the-tree)), the number of the last `ticket` given ([Starting beside](beside.md)) | |
   | The order of the list, the number for the next session | |
 
 ### The format of the state handed over

@@ -55,7 +55,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 - `-t`가 없으면 `TMUX_PANE`이다. `TMUX_PANE`도 없으면 1로 끝난다.
 - `-t`는 `%N`, `@N`, 세션 이름 `N`과 그 뒤의 `:0`(창은 하나다), `.P`(pane의 자리, `list-panes`의 순서)를 받는다. 그래서 `split-window -P`가 찍는 `N:0.P`도 받는다.
 - 창을 가리키면 그 첫 pane이다.
-- pane의 창: 리더의 창은 리더 자신이다(리더가 다른 세션 옆에 띄운 세션이어도). 다른 세션의 창은 그 세션의 `beside`이고, 없으면 제 id다.
+- pane의 창: 리더의 창은 리더 자신이다(리더가 다른 세션 옆에 띄운 세션이어도). 다른 세션의 창은 그 세션의 부모(`parent`)이고, 없으면 제 id다.
 
 ### 세션은 id로
 
@@ -108,7 +108,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 - 새 세션의 환경은 shim의 환경([새 세션에 넘기지 않는 것](#새-세션에-넘기지-않는-것)을 뺀 것)에 `-e`를 더한 것이다. 같은 이름의 변수는 `-e`의 값이 된다.
 - 자리와 모양의 플래그(`-b`, `-f`, `-h`, `-v`, `-Z`, `-I`, `-l`, `-p`)는 받고 무시한다. 방향과 크기는 배치 방식이 정한다.
-- 새 pane을 옆에 둘 세션은 `-t`가 가리키는 pane의 창(그 첫 pane)이다. teammate를 가리켜도 리더가 된다. 그래서 `beside`는 한 겹이다.
+- 새 pane을 옆에 둘 세션은 `-t`가 가리키는 pane의 창(그 첫 pane)이다. teammate를 가리켜도 리더가 된다. 그래서 teammate의 부모는 한 겹이다(사용자가 목록에서 끌어 바꾸지 않는 한).
 - `-P`면 새 pane을 `-F`의 형식(없으면 tmux처럼 `#{session_name}:#{window_index}.#{pane_index}`)으로 찍는다.
 - `-d`가 없으면 tmux처럼 새 pane이 키를 받는다(`--focus`). Claude Code는 늘 `-d`를 준다.
 - 세션 이름은 데몬이 프로그램의 파일 이름에서 정한다(다른 세션이 쓰면 `-1`, `-2`, …). 셸의 명령 줄이면 그 셸의 이름이고, `COMMAND`가 없으면 쓰이지 않는 첫 번호다.
@@ -124,7 +124,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 ### respawn-pane
 
-`respawn-pane [-k] [-t T] [-c DIR] [-e NAME=VALUE]... [-- COMMAND...]`: 그 세션의 프로그램을 끝내고, 같은 세션(id, 이름, `beside`)에서 `COMMAND`를 띄운다([프로그램 바꾸기](beside.ko.md)).
+`respawn-pane [-k] [-t T] [-c DIR] [-e NAME=VALUE]... [-- COMMAND...]`: 그 세션의 프로그램을 끝내고, 같은 세션(id, 이름, 부모)에서 `COMMAND`를 띄운다([프로그램 바꾸기](beside.ko.md)).
 
 - Claude Code는 먼저 `cat`으로 pane을 만들고, teammate 명령을 이것으로 보낸다(`/bin/sh -c '…'`이거나 낱말 하나).
 - `COMMAND`는 `split-window`와 같이 읽는다. 없으면 셸이다.
@@ -139,7 +139,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 - 창은 `-t`가 가리키는 pane의 창이다.
 - `-a`, `-s`는 받고 무시한다. 창은 하나다.
-- 창의 첫 pane(리더)이 첫 줄이고, 그다음은 그 옆에 띄운 세션들(`beside`)을 만든 순서(id의 순서)로 둔다.
+- 창의 첫 pane(리더)이 첫 줄이고, 그다음은 그 세션을 부모로 둔 세션들(`parent`)을 만든 순서(id의 순서)로 둔다.
 - 지워진 세션은 목록에 없고, 끝난 세션은 남는다(`#{pane_dead}`가 1).
 - `-F`가 없으면 `#{pane_index}: [#{pane_title}] #{pane_id}`로 찍는다.
 
@@ -215,7 +215,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 - CLI 테스트 하나(`claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux`)가 Claude Code가 teammate를 띄울 때 부르는 명령을 그 순서대로 부른다.
   - `subline-terminal claude`가 `claude`에 주는 인자, `TMUX`, `TMUX_PANE`, PATH와 링크를 본다.
-  - `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, 둘째 teammate의 `split-window`, `select-layout`, `resize-pane`, `send-keys`, `kill-pane`을 차례로 부르고, 그때마다 세션의 id·이름·`beside`와 teammate가 받은 환경을 본다.
+  - `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, 둘째 teammate의 `split-window`, `select-layout`, `resize-pane`, `send-keys`, `kill-pane`을 차례로 부르고, 그때마다 세션의 id·이름·`parent`와 teammate가 받은 환경을 본다.
   - 모르는 명령이 1로 끝나고 `terminal.log`에 남는지 본다.
 - Claude Code의 환경(`TMUX`, `TMUX_PANE`, shim의 PATH, `CLAUDECODE`)에서 부른 `run -d`와 `run --beside`의 세션이 그것을 받지 않고, 진짜 tmux의 `TMUX`는 받는지 보는 CLI 테스트가 있다.
 - `load-buffer -w -`의 글이 세션을 보이는 창에 `Notice::Clipboard`로 가고 `-w`가 없는 것은 가지 않는지 보는 CLI 테스트가 있다.

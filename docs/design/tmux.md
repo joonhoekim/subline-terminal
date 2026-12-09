@@ -55,7 +55,7 @@ When `TMUX` is set, Claude Code takes the leader itself to be inside tmux too. S
 - Without `-t` it is `TMUX_PANE`. When there is no `TMUX_PANE` either, it ends with 1.
 - `-t` takes `%N`, `@N`, a session name `N` and after it `:0` (there is one window) and `.P` (the pane's place, the order of `list-panes`). So it also takes the `N:0.P` that `split-window -P` prints.
 - When a window is named, it is that window's first pane.
-- A pane's window: the leader's window is the leader itself (also when the leader is a session started beside another session). Another session's window is that session's `beside`, and its own id when there is none.
+- A pane's window: the leader's window is the leader itself (also when the leader is a session started beside another session). Another session's window is that session's parent (`parent`), and its own id when there is none.
 
 ### Sessions by id
 
@@ -108,7 +108,7 @@ The terminal's fields asked at the start are answered with fixed values.
 
 - The new session's environment is the shim's environment (without [What a new session is not given](#what-a-new-session-is-not-given)) with `-e` added. A variable of the same name takes the value of `-e`.
 - The flags of place and shape (`-b`, `-f`, `-h`, `-v`, `-Z`, `-I`, `-l`, `-p`) are taken and ignored. The layout mode decides the direction and the size.
-- The session the new pane is put beside is the window (its first pane) of the pane `-t` names. When it names a teammate, it is still the leader. So `beside` is one level deep.
+- The session the new pane is put beside is the window (its first pane) of the pane `-t` names. When it names a teammate, it is still the leader. So a teammate's parent is one level deep (unless the user changes it by dragging in the list).
 - With `-P` it prints the new pane in the format of `-F` (without it, as tmux does, `#{session_name}:#{window_index}.#{pane_index}`).
 - Without `-d` the new pane takes the keys, as in tmux (`--focus`). Claude Code always gives `-d`.
 - The daemon decides the session's name from the program's file name (`-1`, `-2`, … when another session uses it). For a shell's command line it is that shell's name, and without `COMMAND` it is the first number not in use.
@@ -124,7 +124,7 @@ How `COMMAND` is read (the same for `respawn-pane`):
 
 ### respawn-pane
 
-`respawn-pane [-k] [-t T] [-c DIR] [-e NAME=VALUE]... [-- COMMAND...]`: it ends that session's program and starts `COMMAND` in the same session (the id, the name, `beside`) ([Changing the program](beside.md)).
+`respawn-pane [-k] [-t T] [-c DIR] [-e NAME=VALUE]... [-- COMMAND...]`: it ends that session's program and starts `COMMAND` in the same session (the id, the name, the parent) ([Changing the program](beside.md)).
 
 - Claude Code first makes the pane with `cat`, and sends the teammate's command with this (`/bin/sh -c '…'` or one word).
 - `COMMAND` is read as in `split-window`. Without it, it is the shell.
@@ -139,7 +139,7 @@ How `COMMAND` is read (the same for `respawn-pane`):
 
 - The window is the window of the pane `-t` names.
 - `-a` and `-s` are taken and ignored. There is one window.
-- The window's first pane (the leader) is the first line, and after it come the sessions started beside it (`beside`) in the order they were made (the order of the ids).
+- The window's first pane (the leader) is the first line, and after it come the sessions whose parent it is (`parent`) in the order they were made (the order of the ids).
 - A removed session is not in the list, and an ended session stays (`#{pane_dead}` is 1).
 - Without `-F` it prints as `#{pane_index}: [#{pane_title}] #{pane_id}`.
 
@@ -215,7 +215,7 @@ A new session is not given `TMUX`, `TMUX_PANE` and the PATH the shim added. This
 
 - One CLI test (`claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux`) calls the commands Claude Code calls when it starts a teammate, in that order.
   - It looks at the arguments `subline-terminal claude` gives `claude`, at `TMUX`, `TMUX_PANE`, PATH and the link.
-  - It calls `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, the second teammate's `split-window`, `select-layout`, `resize-pane`, `send-keys` and `kill-pane` in turn, and each time looks at the session's id, name and `beside` and at the environment the teammate got.
+  - It calls `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, the second teammate's `split-window`, `select-layout`, `resize-pane`, `send-keys` and `kill-pane` in turn, and each time looks at the session's id, name and `parent` and at the environment the teammate got.
   - It looks at whether an unknown command ends with 1 and is left in `terminal.log`.
 - There is a CLI test that looks at whether the sessions of `run -d` and `run --beside` called in Claude Code's environment (`TMUX`, `TMUX_PANE`, the shim's PATH, `CLAUDECODE`) do not get those, and do get a real tmux's `TMUX`.
 - There is a CLI test that looks at whether the text of `load-buffer -w -` goes to the window that shows the session as `Notice::Clipboard`, and whether text without `-w` does not.

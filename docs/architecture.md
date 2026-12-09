@@ -30,7 +30,7 @@ The design of sessions is in [Sessions and the daemon](design/sessions.md).
 
 ### Sessions and programs
 
-- A session (`Session`) holds what stays when the program changes: the number and the name, the size, the `owner`, the colours the window told, the folder the shell told, the times it was used, the session that had this one started beside it.
+- A session (`Session`) holds what stays when the program changes: the number and the name, the size, the `owner`, the colours the window told, the folder the shell told, the times it was used, the parent session and the folding.
 - A program (`Program`) is the one thing a session runs now: the terminal its output is read into (`alacritty_terminal::Term`), the clients attached by bytes (`Tap`), the pictures, the title, the told status and the last lines. When a session is given another program ([A program starting a session beside it](design/beside.md)), the `Program` is replaced by a new one.
 - Whether the program runs is its `Life`: running with a thread reading the PTY (`Running`), running but with the reading stopped for a hot restart (`Stopped`), ended (`Ended`). The thread that reads the PTY owns it, and the daemon has the channel that sends input to that thread and the PTY's number.
 - `Daemon` holds the sessions, the clients and the layouts of closed windows. A client's requests are divided by their scope (`daemon/requests/`): those about the daemon and all sessions, those about the session that client sees, those about a session named by its name or number.

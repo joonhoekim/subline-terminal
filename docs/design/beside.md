@@ -37,13 +37,13 @@ When it cannot be shown, the session stays detached, and the command writes the 
 - When the session is already shown in that window, no pane is added and the answer is that it was shown (with `--focus` the focus moves to that pane).
 - When the session of `attach --beside` is not there (also when the daemon refuses because there is no session of that name), it ends with 1.
 
-## Remembering the calling session
+## The parent
 
-- For each session started beside, the daemon remembers the calling session (`SessionInfo.beside`, which `ls --json` gives too).
-- It is kept when the session could not be shown too: that session is still the calling side's, and it can be opened in the sidebar. When the command was run outside a session or the calling session is not in the list, there is nothing to remember.
-- A request to show a session beside itself (the session to show beside is the calling session itself) is not remembered.
+- The [parent](sidebar.md#the-parent) of a session started beside becomes the calling session (`SessionInfo.parent`, `parent` in `ls --json`). Another parent it had is replaced. The sidebar draws the session under the calling session.
+- It is kept when the session could not be shown too: that session is still the calling side's, and it can be opened in the sidebar. When the command was run outside a session or the calling session is not in the list, there is nothing to keep.
+- The parent is not changed for a request to show a session beside itself (the session to show beside is the calling session itself), when the calling session is a descendant of the session to show (it would make a cycle), or when the calling session has ended.
 - `list-panes` of [tmux compatibility](tmux.md) uses it.
-- It is cleared when the calling session is removed from the list.
+- It is cleared when the calling session ends or is removed from the list ([When a parent ends](sidebar.md#when-a-parent-ends)).
 
 ## Starting a worker and waiting for it
 
@@ -72,7 +72,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 ### The notice and the answer
 
-- The daemon sets the `beside` of the session to show beside to `of`, and sends `Notice::ShowBeside { name, focus, ticket }` to the client that gets it (`name` is that session's name).
+- The daemon sets the parent of the session to show beside to `of` ([The parent](#the-parent)), and sends `Notice::ShowBeside { name, focus, ticket }` to the client that gets it (`name` is that session's name).
 - The daemon remembers the `ticket` and the CLI's connection until the answer comes.
 - The window opens a new pane from the pane that got the notice, `Attach`es, and then sends `Request::Shown { ticket, result }` on the connection that got the notice (the reason, when it could not open it).
 - The daemon passes that to the CLI (`Notice::Shown { id, result }`, where `id` is the id of the session to show beside).
@@ -87,7 +87,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 ## Changing the program
 
-The request is `Request::Session(Target, Act::Respawn { command, cwd })`. [tmux compatibility](tmux.md) names the session by its number (`Target::Id`): it is the same session when its name has changed meanwhile. The daemon starts `command` in the same session (the id, the name, `beside`, the screen's size) and ends that session's old program (its ending is not told). The screen is cleared.
+The request is `Request::Session(Target, Act::Respawn { command, cwd })`. [tmux compatibility](tmux.md) names the session by its number (`Target::Id`): it is the same session when its name has changed meanwhile. The daemon starts `command` in the same session (the id, the name, the parent, the folding, the screen's size) and ends that session's old program (its ending is not told). The screen is cleared.
 
 - When `command` is empty, it is the shell.
 - The folder is `cwd`, and without it the session's folder, and the environment is what the requesting connection told (the daemon's when there is none).

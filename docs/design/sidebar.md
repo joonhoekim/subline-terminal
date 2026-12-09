@@ -39,18 +39,19 @@ The sidebar deals with sessions only. The settings and help are pages that cover
 
 ## Moving between sessions
 
-The keys below follow the list's order and count running sessions only. The order is in [Changing the order](#changing-the-order).
+The keys below follow the list's order and count running sessions only. The order is in [The tree](#the-tree) and [Changing the order](#changing-the-order).
 
 | Name | Default key | What it does |
 | --- | --- | --- |
 | `next-session`·`previous-session` | Ctrl+Tab·Ctrl+Shift+Tab | Shows the list's next or previous session in this window. Sessions that another pane of this window shows are skipped |
-| `session-1`–`session-9` | Ctrl+1–9 (on macOS also Cmd+1–9) | Shows the nth of the running sessions in the list |
+| `session-1`–`session-9` | Ctrl+1–9 (on macOS also Cmd+1–9) | Shows the nth of the running sessions among the rows drawn |
 | `new-session` | Ctrl+Shift+T, Ctrl+Shift+\` | Makes a new session in this window |
 | `next-waiting` | Ctrl+Shift+J (on macOS also Cmd+J) | Shows a session that waits |
 | `last-session` | None (by the command palette and `[keys]`) | Shows the session shown before the current one |
 
 - `new-session`'s Ctrl+Shift+\` is VS Code's key for a new terminal. Cmd+\` on macOS is the system's key for moving between windows, so it is not used.
-- `next-waiting` searches once round the list in its order, starting after the current session. It looks for waiting, then, when there is none, for done or error, then for a bell (`!`), then for unseen output. When there is none of these it does nothing.
+- `next-session`·`previous-session` and the keys for the nth session count the rows drawn: the descendants in a folded group are not counted. The nth the eye counts is the nth.
+- `next-waiting` searches once round the list in its order, starting after the current session. It looks at the descendants in folded groups too: it is the key that goes to the sessions a folded row's summary tells of. It looks for waiting, then, when there is none, for done or error, then for a bell (`!`), then for unseen output. When there is none of these it does nothing.
 - Pressing `last-session` again comes back (it switches between two sessions). Each pane remembers its own session shown before. When that session has ended or is shown in another pane of this window, the key does nothing.
 - When another pane of this window already shows the session to go to (also for a press in the list), the session is not switched: the focus moves to that pane.
 - A window attached to a session gets that session's title at once.
@@ -82,6 +83,7 @@ The keys below follow the list's order and count running sessions only. The orde
 - A numeric name given by the daemon (`1`, `2`, …) is not shown in the first row when there is a title: the title takes its place (and the second row is the folder). Find, `attach` and the keys for the nth session still use the name and the order.
 - In the list, the spinner character at the front of a title (Braille, ◐◑, ✳ and the like) is left out. So a turning spinner alone does not make the daemon send the list again.
 - When the chosen session ends or leaves the list while the list has the keys, the session that moves up into its place (the next session, or the one just before when it was the last) becomes the chosen one. The choice does not follow the session down to the ended sessions.
+- A child session's item is indented as [The tree](#the-tree) says. Its height is the same.
 
 ## Status marks
 
@@ -100,34 +102,117 @@ What a session's status is and how it is told is in [Status](status.md). This se
 - The list is sent again when the output settles, and at most once a second while it goes on.
 - A program whose screen ends with its own input line tells its last lines itself (`say`, the Claude Code hook). The rules are in [Status](status.md).
 
+## The tree
+
+A session has at most one parent session. The list draws this relation as a tree: a child comes once, under its parent.
+
+```
+s1
+  s2      (shown as a pane in s1's window)
+  s3
+s4
+s5
+```
+
+### The parent
+
+- The daemon records each session's parent (`SessionInfo::parent`, `parent` in `ls --json`). It survives a hot restart.
+- The relation is between sessions, not the layout of a window. A session shown in two windows still comes once in the list, under its parent. In the other window it is only shown (the yellow dot).
+- The parent changes only by an explicit act. Being shown in a window does not change it.
+
+  | Act | Parent |
+  | --- | --- |
+  | `run --beside`, `attach --beside` | The calling session ([A program starting a session beside it](beside.md)) |
+  | [Open beside] in the session menu, `list-open-beside`, [Open beside] in the command palette | The focused pane's session, or the topmost of its ancestors that this window shows ([Panes](panes.md#splitting-and-opening-beside)) |
+  | Dragging in the list | Where it is dropped ([Dragging](#dragging)) |
+  | Closing a pane, [Take out of window] in the session menu | None (top level). Only when the parent is shown in this window ([Closing a pane](panes.md#closing-a-pane)) |
+
+- A new session made by a split has no parent. A split adds a session to the window: it does not open one beside a session.
+- Cycles are refused: a session cannot be made a child of itself or of its own descendant. The daemon refuses it (`Notice::Error`), and the window shows no place to drop there. When `--beside` would make a cycle, the session is only shown and the parent is not changed.
+- An ended session cannot be a parent.
+
+### When a parent ends
+
+- When a parent ends or is removed from the list, its children become top-level sessions. The children go on running.
+- An ended parent that stays in the list keeps no children. Ended sessions gather at the bottom of the list, and running children are not to follow it down there.
+- An ended child keeps its parent and comes after its running siblings in the group. When a harness's member ends, its result is still seen under the orchestrator.
+
+### The tree's order
+
+- The top-level sessions are in the order of the daemon's list, running sessions before ended ones.
+- Children come right under their parent in the order of the daemon's list, running children first. Children's children likewise.
+- There is one order, the daemon's list. Siblings come in the order they have in the daemon's list.
+
+### A child's row
+
+- A child is indented 2 cells for each level. Indentation goes to the second level, and a deeper session is drawn at the second level's place. This leaves room for names in a narrow sidebar.
+- A guide line runs from the parent's status dot column to the child's first row (`├─`, `└─` for the last child), and `│` goes on when more siblings follow.
+- A divider starts at the level of the next item. The divider under the last item of a group starts at the left end.
+- The pane mark (the vertical bar at the left end) is not indented.
+
+### Folding a group
+
+- A session with children has a mark of its number of descendants before the time on its first row: `▾N` unfolded, `▸N` folded. Pressing it folds and unfolds.
+- A folded session shows its own row only, and its descendants are not drawn.
+- At the right of a folded row's second row a summary counts the descendants' statuses: waiting `?N`, error `✕N`, done `✓N`, busy `▸N`. The symbols and colours are those of [Status marks](#status-marks). In Simple it is drawn after the name.
+- A folded row shows the marks of its hidden descendants too: the bar at the left when a pane of this window shows a hidden descendant (in the accent colour for the focused pane, a dim colour otherwise), and the mark before the time for a hidden descendant's bell or unseen output.
+- While the list has the keys, ← folds the chosen session (when there is nothing to fold, it chooses the parent). → unfolds (when it is unfolded, it chooses the first child).
+- The session menu has [Fold]·[Unfold].
+- A group is not unfolded when a session in it comes to be shown.
+- The daemon records folding for each session (`SessionInfo::folded`, `Act::Fold`). A group is the relation between sessions that the daemon records, and folding is about that group. So, like the list's order, every window shows the same, and it survives the daemon's and the window's hot restarts. Collapsing the sidebar and Simple are each window's own and do not survive a hot restart.
+- The daemon clears the folding of a session whose children have all gone. A new child later is not hidden.
+
+### While finding
+
+- While there are words looked for the list is not a tree: the matching sessions show without indentation, best match first. Sessions in folded groups are found too.
+- The order of the best match and the order of the tree cannot go together. Tab fills in the best match too.
+- While finding, ←→ do nothing.
+
 ## Changing the order
 
 - The list's order is the daemon's. A window changes it by sending `Act::Move { before }` with session numbers: the session goes before `before`, or to the very end when there is none.
 - At first it is the order the sessions were made in, and a new session goes at the very end.
-- A window moves running sessions among themselves only. The ended sessions stay together below them.
+- A window moves running sessions only. The ended sessions stay together at the bottom of the top level and of each group.
+- Moving a parent takes its descendants along. Their place is under the parent.
 - Nothing is moved while there are words looked for.
 - A window changes its own list first, without waiting for the daemon's answer.
 
-Dragging:
+### Dragging
 
-- Pressing a session shows that session at once, and dragging it more than 4px with the button held draws the session at the place under the pointer (the other sessions move aside).
-- When it is let go it stays there. Esc, another press and the window losing the focus put it back where it was.
+- Pressing a session shows that session at once, and dragging it more than 4px with the button held starts a drag. The dragged session shows as chosen, and the list stays still and marks where it would go.
+- Where it goes is decided by the part of the item the pointer is over.
+
+  | Pointer | Where it goes |
+  | --- | --- |
+  | The top quarter of an item | Before that session. The parent is that session's parent |
+  | The bottom quarter of an item | After that session. When its own children are drawn under it, as its first child; otherwise the parent is that session's parent |
+  | Between them | That session's last child |
+  | Below the last item | The end of the top level |
+
+- In Simple an item is one row, so the row's height is divided into quarters.
+- Before or after, a line in the accent colour is drawn in that gap (the row above underlined when items are one row). The line starts at the indentation of the level it goes to. As a child, the background of the session to be its parent is lit.
+- It does not go as a child of the dragged session itself, of its descendants or of an ended session. No mark shows, and when let go it stays where it was.
+- When it is let go, the window sends `Act::SetParent` when the parent changed and `Act::Move` when the place changed. `before` is the sibling right after the place it goes to (that session when it goes before it, the present first child when it goes as the first child), and none when no sibling follows (the end of the daemon's list). Only the order among siblings follows the daemon's list, so this is enough.
+- When a drag changes the parent, this window's panes follow the group too ([The list and the layout](panes.md#the-list-and-the-layout)).
+- Esc, another press and the window losing the focus call the drag off.
 - When it is dragged beyond the sessions that show, the list moves on by one item for every row the pointer moves.
 - With a finger, a long press puts up the menu, and dragging without lifting the finger closes the menu and drags the session. Dragging without a long press scrolls. Dragging with a finger does not switch the session shown.
 
-Keys:
+### Moving with keys
 
 - `move-session-up`·`move-session-down` (Ctrl+Shift+PageUp·PageDown) move a session one place at a time.
 - They move the chosen session while the list has the keys, and otherwise the focused pane's session.
+- They move only among running siblings with the same parent. At a group's end they do nothing: keys do not change the parent.
 
 ## Marking several
 
 - A marked session shows with `✓` in the status dot's place and a dark background (`PRESSED`). Pressing a session with Shift or Ctrl does not switch to it.
-- Shift+press is a range: it marks from the anchor session to the pressed session and unmarks the rest. The anchor is the session last pressed without a modifier, or the session being shown when there is none. Marking another range leaves the anchor as it is.
+- Shift+press is a range: it marks from the anchor session to the pressed session in the order of the rows drawn and unmarks the rest. The anchor is the session last pressed without a modifier, or the session being shown when there is none. Marking another range leaves the anchor as it is.
 - Ctrl+press is one at a time: it marks the pressed session or unmarks it. When none is marked, the anchor session is marked along with it. The pressed session becomes the anchor of the next range.
 - On macOS Cmd+press marks one at a time. Ctrl+press there counts as the right button in the sidebar.
 - While the list has the keys, Shift+↑↓ (PageUp·PageDown too, and Home·End when there are no words looked for) marks from the session it started on to the session moved to. Pressing them without Shift unmarks.
-- The menu of marked sessions has [End all marked] only. Marked sessions that have already ended are removed from the list.
+- Marking a folded row marks the one session of that row.
+- The menu of marked sessions has [End all marked] only. Marked sessions that have already ended are removed from the list. Ending a marked parent does not end its children: they become top-level sessions.
 - Ending from the list (`list-end`, `end-session`) asks once and then ends all the marked sessions.
 - A press without a modifier, Esc, the keys going back to the terminal and a change of the words looked for all unmark.
 - A session is opened in a new window from its menu and with the list's `list-open-window` (Shift+Enter). It is opened in a new pane of this window with the menu's [Open beside] and `list-open-beside` (Ctrl+Enter).
@@ -140,7 +225,7 @@ Keys:
 
 ## Simple
 
-- The `Simple` button at the top right of the sidebar reduces each session to one row (the status dot, the name, the badges and the time), per window. The dividers go too. It is for many sessions in a small window.
+- The `Simple` button at the top right of the sidebar reduces each session to one row (the status dot, the name, the badges and the time), per window. The dividers go too. The indentation, the guide lines and the mark of the number of descendants stay. It is for many sessions in a small window.
 - A new window starts with `sessions.simple` (default false), and when that value is changed in the settings the open windows follow.
 
 ## Buttons and menus
@@ -163,12 +248,14 @@ The session menu:
 
 - A right click opens it. A finger opens it with a long press on the session (a touch device has no right click).
 - It has [Rename]; for a running session also [End]·[Open in a new window] and (when it is not the focused pane's session) [Open beside]; for an ended session [Remove from list].
+- For a session a pane of this window shows, when there are two panes or more, it has [Take out of window]. It closes that pane as `close-pane` does ([Closing a pane](panes.md#closing-a-pane)).
+- A session with children has [Fold] or [Unfold].
 - [End] chosen from the menu does not ask again, unlike `list-end` (Ctrl+X, Delete). Opening the menu counts as the first press.
 
 ## Find
 
 - Find is fuzzy and looks at the name and the title: it matches characters that are apart, ranks first the matches whose characters are together or at the start of a word, and ranks the name before the title.
 - Each of the words looked for is matched separately, in any order.
-- When there are no words looked for, running sessions come before ended sessions, and within each it is the list's order.
+- When there are no words looked for, the list is [the tree](#the-tree). When there are, it is not a tree ([While finding](#while-finding)).
 - Tab fills the words looked for with the name of the session that matches best. Esc first deletes the words looked for, then unmarks the marked sessions, and after that gives the keys back to the terminal.
 - Making a new session or renaming one with a name that is already taken is not done: the typed name is left and the user is told ([Refused input](window.md)).
