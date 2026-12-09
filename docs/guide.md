@@ -468,7 +468,7 @@ subline-terminal skill install ~/.claude/skills
 examples/harness/orchestrator.sh --keep
 ```
 
-![A window with the list of sessions at the left and four panes: the orchestrator's, which lists the members it started and the work it gave each, and three members stacked at its right, two done and one counting. A blue mark is on its way along the border to the last member, and a green one on its way back.](figures/harness.png)
+![A window with the list of sessions at the left and four panes. The list has the three members under the orchestrator. The orchestrator's pane lists the members it started and the work it gave each, and the three members are stacked at its right, one done and two counting. A blue mark is on its way along the border to a member.](figures/harness.png)
 
 - The orchestrator's pane stays where it is and keeps the keys. A member opens in a pane for each of the first three folders of the current folder. Folders named after the command are the work in their place.
 - Each pane's header and the sidebar show the session's status: the orchestrator's step, each member's work and then its result.
