@@ -122,6 +122,10 @@ subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--
 - `--timeout` takes `20m`, `90s`, `2h`, `500ms`, or seconds as a number alone. Without it, it waits without end.
 - It uses the daemon's subscription to the list. It does not attach to the session. When the connection breaks it connects again (it passes through a hot restart).
 - A guessed status counts too. A guess that changes with time is looked at again by the command every second.
+- `wait` does not use the first rule of the [guess](#guessed-status) (idle when the shell is in front). Whatever is in front, it guesses by the other rules: busy when there was output within 3 seconds, and idle otherwise.
+  - A session whose program was started with `run` has no shell. That program is the session's program, so the shell always seems to be in front, and by the first rule the session is idle while it writes too.
+  - A program that has just started has told nothing yet. By the first rule it is idle before it is ready for text.
+  - So `wait --for idle` can wait, until there was no output for 3 seconds, for a session that `status --of` and `ls --json` have as idle.
 
 ### Counting only the statuses after a point
 
@@ -138,7 +142,7 @@ subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--
 - The command carries MARK, not the daemon. The daemon does not remember a `send`, and `wait` only reads the list.
 - The session has to be at rest when MARK is taken. When text is typed into a session at work, the done of that work comes after MARK.
 - To send to several sessions in turn, check that all are at rest, then send, and use the MARK of the first `send` alone.
-- A guessed status counts once the program has written the text it got again (the echo). A program that writes nothing is not counted.
+- A guessed status counts once the program has written the text it got again (the echo). A program that writes nothing is not counted. A guessed idle is when there was no output for 3 seconds after that.
 - `--next` takes the time `wait` was run as MARK. It is used to wait for the next done of a session that someone else gives work to.
 
 ## Claude Code hook
