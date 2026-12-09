@@ -478,6 +478,17 @@ examples/harness/orchestrator.sh --keep
 - 멤버들은 오케스트레이터의 오른쪽에 위아래로 놓인다. `transpose-panes`(command palette의 [pane 배치의 가로세로 바꾸기])는 멤버들을 오케스트레이터 아래에 옆으로 나란히 놓고, `[panes]`의 `stack = "below"`는 창을 처음 나눌 때의 배치를 그렇게 한다.
 - `HARNESS_MEMBER='PROGRAM ARGS'`는 다른 프로그램을 멤버로 띄운다. 에이전트의 명령 줄이 그 예다. 오케스트레이터가 그 프로그램에 기대하는 것은 예제의 README에 있다.
 
+### Orca와 함께
+
+[Orca](https://github.com/stablyai/orca)의 에이전트는 세션 밖에서 돌고, 세션 밖에서 되는 명령(`run -d`, `new -d`, `wait`, `capture`, `exec`, `kill`, `peers`)으로 세션을 띄운다. 세션은 사이드바에 보이고, 에이전트가 끝나거나 Orca를 꺼도 남는다([Orca와 함께 쓰기](design/orca.ko.md)).
+
+- Orca 에이전트가 띄운 세션은 그 에이전트의 Orca 식별 변수와 토큰을 받지 않는다. 세션의 `orca` 명령과 Claude Code가 그 에이전트인 척하지 않는다.
+- 레포의 `examples/orca/`에 스크립트 둘이 있다([`examples/orca/README.md`](../examples/orca/README.md)): Orca의 에이전트를 사이드바의 세션 하나로 보이는 루프, Orca가 워크스페이스를 지울 때 그 worktree의 세션을 끝내는 archive script.
+
+```sh
+subline-terminal run -d --name orca -- examples/orca/summary.sh
+```
+
 ### 다른 터미널 안에서 붙기 (VS Code 등)
 
 `attach --here NAME`은 창을 열지 않고, 명령을 친 터미널이 세션을 그리게 한다. 데몬이 세션을 지금 모습 그대로(스크롤백, 화면, 커서, 모드, 제목) 한 번 보내고, 그 뒤로는 프로그램의 출력을 그대로 흘린다. 그리기·스크롤백·선택은 바깥 터미널의 것이다. 바깥 터미널을 닫으면 떨어질 뿐 세션은 산다. 떨어지는 키는 따로 없다. 세션이 끝나면 명령도 그 종료 코드로 끝난다.

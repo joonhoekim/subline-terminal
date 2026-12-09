@@ -91,6 +91,14 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 - **Now**: text the input method commits goes another way than keys. The pages, the command palette, the sidebar that has the keys and find take that text, and the command history drops it. Selecting text with the keyboard and resizing a pane are ended by that text. While the paste question is up, while hints are up or in a pane whose session ended, those take the keys, but text the input method commits goes to the session.
 - **Documents**: [Input](design/input.md), [Keys](design/keys.md)
 
+## Orca
+
+### Which sessions the Orca archive script keeps
+
+- **Now**: [`examples/orca/archive.sh`](../examples/orca/README.md) ends every session of the worktree Orca removes. The sessions an agent left to the user (a shell handed over, a dev server in use) are ended too.
+- **Known**: a mark that tells the sessions to keep is needed. A naming rule (a suffix and the like), or keeping the sessions a window shows (`state` is `attached`), are candidates. A shell or a dev server is mostly of no use once its folder is gone.
+- **Documents**: [Working with Orca](design/orca.md#cleaning-up)
+
 ## Drawing
 
 ### Whether to share subline's scroll physics

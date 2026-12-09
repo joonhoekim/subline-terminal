@@ -91,6 +91,14 @@
 - **지금**: 입력기가 확정한 글은 키와 다른 길로 간다. 페이지, command palette, 키를 가진 사이드바, 찾기는 그 글을 받고, 명령 기록은 버린다. 키보드로 글 고르기와 pane의 크기 바꾸기는 그 글에 끝난다. 붙여넣기를 묻는 중이거나 hints가 떠 있거나 세션이 끝난 pane에서는 키는 그것들이 받지만, 입력기가 확정한 글은 세션에 간다.
 - **문서**: [입력](design/input.ko.md), [키](design/keys.ko.md)
 
+## Orca
+
+### Orca의 archive script가 남길 세션
+
+- **지금**: [`examples/orca/archive.sh`](../examples/orca/README.md)는 Orca가 지우는 worktree의 세션을 모두 끝낸다. 에이전트가 사용자에게 남긴 세션(넘겨받은 셸, 쓰는 중인 dev 서버)도 끝난다.
+- **아는 것**: 남길 세션을 가리는 표시가 필요하다. 이름 규칙(접미사 따위), 창이 보이고 있는 세션(`state`가 `attached`)은 두기 같은 것이 후보다. 폴더가 지워진 뒤의 셸과 dev 서버는 대개 쓸 수 없다.
+- **문서**: [Orca와 함께 쓰기](design/orca.ko.md#정리)
+
 ## 그리기
 
 ### subline의 스크롤 물리를 함께 쓸지

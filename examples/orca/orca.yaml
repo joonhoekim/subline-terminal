@@ -1,0 +1,5 @@
+# The part of a repository's orca.yaml that ends the subline-terminal sessions of a workspace
+# when Orca removes it. Orca asks before it runs a repository's archive script the first time.
+scripts:
+  archive: |
+    "$HOME/.local/bin/subline-terminal-orca-archive"

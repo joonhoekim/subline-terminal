@@ -49,6 +49,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | README의 그림에 보이는 것 | [README의 그림](#readme의-그림) |
 | skill이 부르는 명령이나 옵션, skill | [skill](#skill) |
 | 예제 하네스가 쓰는 명령, `examples/harness/` | [예제 하네스](#예제-하네스) |
+| Orca 예제가 쓰는 명령, `examples/orca/` | [Orca 예제](#orca-예제) |
 | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](#웹사이트) |
 
 ## 테스트가 지키는 것
@@ -77,6 +78,16 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 - Linux와 macOS에서 PATH의 첫 `bash`로 돈다. macOS의 bash 3.2로 충분하다. Windows에는 이 테스트가 없다.
 - 테스트는 창을 보지 않는다. 예제가 창에서 보이는 것(pane, 경계를 따라 움직이는 표시)을 바꾼 뒤에는 [probe](#probe) 창에서 실행해 그림을 받거나, README의 그 그림을 다시 찍는다([README의 그림](#readme의-그림)).
 - shellcheck가 설치된 곳에서는 `shellcheck examples/harness/*.sh`로 스크립트를 확인한다.
+
+## Orca 예제
+
+Orca 예제(`examples/orca/`, [그 README](../examples/orca/README.md))는 `subline-terminal`, `orca`, `jq`를 쓰는 bash 스크립트 둘이고, CLI 테스트가 실행한다. Orca는 없어도 된다.
+
+- `the_example_orca_summary_tells_whether_an_orca_agent_waits_or_works`는 `orca agent list --json` 자리에 파일을 출력하는 stub을 `ORCA_CLI_COMMAND`로 주고, 요약 루프를 테스트의 데몬에 세션으로 띄운다. 파일을 바꿀 때마다 세션의 상태와 마지막 줄들이 바뀌는 것, Orca가 답하지 않을 때와 세션 밖에서의 동작을 본다.
+- `the_example_orca_archive_script_ends_the_sessions_of_the_worktree_removed`는 두 트리에 세션을 띄우고, archive script가 `ORCA_WORKTREE_PATH`의 트리의 세션만 끝내고 언제나 0으로 끝나는 것을 본다.
+- Linux와 macOS에서 PATH의 첫 `bash`로 돈다. PATH에 `jq`가 없으면 그렇다고 찍고 건너뛴다. Windows에는 이 테스트가 없다.
+- 진짜 Orca의 JSON과 archive script의 실행은 테스트가 보지 않는다. Orca를 올린 뒤에는 요약 세션을 띄워 보고, 워크스페이스 하나를 지워 본다.
+- shellcheck가 설치된 곳에서는 `shellcheck examples/orca/*.sh`로 스크립트를 확인한다.
 
 ## 창 테스트
 

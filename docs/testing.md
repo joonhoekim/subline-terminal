@@ -49,6 +49,7 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 | What shows in the README's figures | [The README's figures](#the-readmes-figures) |
 | The commands or options the skill names, the skill | [The skill](#the-skill) |
 | The commands the example harness uses, `examples/harness/` | [The example harness](#the-example-harness) |
+| The commands the Orca examples use, `examples/orca/` | [The examples for Orca](#the-examples-for-orca) |
 | The documents (adding, moving, links), `site/` | [Website](#website) |
 
 ## What the tests keep to
@@ -77,6 +78,16 @@ The example harness (`examples/harness/`, [its README](../examples/harness/READM
 - It runs on Linux and macOS, with the first `bash` on PATH. The bash 3.2 of macOS is enough. Windows does not have the test.
 - The test does not look at a window. After changing what the example shows in a window (the panes, the marks along the borders), run it in a [probe](#probe) window and take a picture, or take the README's figure of it again ([The README's figures](#the-readmes-figures)).
 - Where shellcheck is installed, `shellcheck examples/harness/*.sh` checks the scripts.
+
+## The examples for Orca
+
+The examples for Orca (`examples/orca/`, [their README](../examples/orca/README.md)) are two bash scripts that use `subline-terminal`, `orca` and `jq`, and CLI tests run them. Orca need not be there.
+
+- `the_example_orca_summary_tells_whether_an_orca_agent_waits_or_works` gives a stub that prints a file in the place of `orca agent list --json` as `ORCA_CLI_COMMAND`, and starts the summary loop as a session of the test's daemon. It checks that the session's status and last lines change each time the file does, and what it does when Orca does not answer and outside a session.
+- `the_example_orca_archive_script_ends_the_sessions_of_the_worktree_removed` starts sessions in two trees, and checks that the archive script ends only those of the tree in `ORCA_WORKTREE_PATH` and always ends with 0.
+- They run with the first `bash` on PATH, on Linux and macOS. Without `jq` on PATH they say so and are skipped. Windows has no such tests.
+- The tests do not see the real Orca's JSON, nor Orca running the archive script. After updating Orca, start the summary session and remove a workspace.
+- Where shellcheck is installed, `shellcheck examples/orca/*.sh` checks the scripts.
 
 ## Window tests
 
