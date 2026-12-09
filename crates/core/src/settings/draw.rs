@@ -638,7 +638,8 @@ mod tests {
         }
         let below = drawn(&s);
         key(&mut s, Keysym::Up, None, Modifiers::default());
-        assert_eq!(drawn(&s)[3][..30], below[3][..30], "the chosen one a line up, the list where it was");
+        let start = |row: &str| row.chars().take(30).collect::<String>();
+        assert_eq!(start(&drawn(&s)[3]), start(&below[3]), "the chosen one a line up, the list where it was");
 
         choose(&mut s, "colors.theme");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
