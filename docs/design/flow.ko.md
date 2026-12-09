@@ -12,8 +12,8 @@
 
 | 종류 | 무엇 | 방향 |
 | --- | --- | --- |
-| 친 것(`Typed`) | `send NAME TEXT`, `exec`가 치는 한 줄, [tmux 호환](tmux.ko.md)의 `send-keys` | 명령을 부른 세션 → NAME |
-| 읽은 것(`Read`) | `capture`와 `history`가 찍은 것, `exec`가 찍은 출력, 기다린 상태에 이르러 끝난 `wait`, 출력이 잠잠해져 끝난 `send --wait` | NAME → 명령을 부른 세션 |
+| 친 것(`Typed`) | `send NAME TEXT`(`--enter`의 글과 Enter는 하나다), `exec`가 치는 한 줄, [tmux 호환](tmux.ko.md)의 `send-keys` | 명령을 부른 세션 → NAME |
+| 읽은 것(`Read`) | `capture`와 `history`가 찍은 것, `exec`가 찍은 출력, 기다린 상태에 이르러 끝난 `wait`, `status --of`가 찍은 행, 출력이 잠잠해져 끝난 `send --wait` | NAME → 명령을 부른 세션 |
 
 - 명령을 부른 세션은 그 명령의 환경에 있는 `SUBLINE_TERMINAL_ID`다.
 - 세션 밖에서 친 명령에는 보낸 세션이 없다. 메시지가 아니고, 아무것도 보이지 않는다.

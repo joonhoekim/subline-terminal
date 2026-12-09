@@ -12,8 +12,8 @@ A message has the session that sent it, the session that received it, and a kind
 
 | Kind | What | Direction |
 | --- | --- | --- |
-| Typed (`Typed`) | `send NAME TEXT`, the line `exec` types, `send-keys` of [tmux compatibility](tmux.md) | The session the command was called in → NAME |
-| Read (`Read`) | What `capture` and `history` print, the output `exec` prints, a `wait` that ends at a state waited for, a `send --wait` that ends when the output settles | NAME → the session the command was called in |
+| Typed (`Typed`) | `send NAME TEXT` (the text and the Enter of `--enter` are one), the line `exec` types, `send-keys` of [tmux compatibility](tmux.md) | The session the command was called in → NAME |
+| Read (`Read`) | What `capture` and `history` print, the output `exec` prints, a `wait` that ends at a state waited for, the lines `status --of` prints, a `send --wait` that ends when the output settles | NAME → the session the command was called in |
 
 - The session a command was called in is the `SUBLINE_TERMINAL_ID` in that command's environment.
 - A command typed outside a session has no sender. It is not a message, and nothing is shown.

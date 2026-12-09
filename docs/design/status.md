@@ -24,6 +24,11 @@ No particular agent is depended on. The ways to tell are the general commands (`
 - `status clear` clears the told status.
 - The session is known by `SUBLINE_TERMINAL_ID` (the session's number) in the environment. Without it, it is found by the name in `SUBLINE_TERMINAL_SESSION`.
 - When it is run outside a session or that session's program has ended, it prints an error and ends with 1.
+- `subline-terminal status --of NAME...` reads the status of other sessions. It is in a form a shell script reads without a JSON parser.
+  - It prints one line for each name. A line is the name, the status and the note with tabs between them (as the lines of `ls` are).
+  - The status is the one `wait` counts: the told status, without one the guessed status, and `ended` when the program has ended.
+  - When there is no note, the third field is empty. A tab or a newline in the note is printed as a space.
+  - It can be run outside a session too. When there is no session of that name, it prints an error and ends with 1.
 
 ### When the told status is cleared
 
@@ -105,17 +110,36 @@ The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a 
 ## The command that waits for a status
 
 ```
-subline-terminal wait NAME --for STATE[,STATE…] [--next] [--timeout 20m]
+subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--timeout 20m]
 ```
 
 - STATE is `busy`, `idle`, `waiting`, `done`, `error` or `ended`.
-- When the session reaches that status, it prints the status and ends with 0.
-- It ends with 2 when the time runs out, and with 1 when there is no daemon or no session.
+- When one of the sessions named reaches that status, it prints that session's line and ends with 0. The line is the one `status --of` prints (the name, the status and the note).
+- It prints the same line when there is one name. A loop that takes out the sessions that finished does not get another form for the last one.
+- When several sessions are at that status already, it prints the one named first.
+- It ends with 2 when the time runs out, and with 1 when there is no daemon or one of the sessions named is not there.
 - When the session waited for disappears from the list, it counts as `ended`.
 - `--timeout` takes `20m`, `90s`, `2h`, `500ms`, or seconds as a number alone. Without it, it waits without end.
-- `--next` counts only after the session has left its current status. It is used when sending work to a session that is already done and waiting for the next done.
 - It uses the daemon's subscription to the list. It does not attach to the session. When the connection breaks it connects again (it passes through a hot restart).
 - A guessed status counts too. A guess that changes with time is looked at again by the command every second.
+
+### Counting only the statuses after a point
+
+- `--since MARK` counts only a status reached after MARK. MARK is what `send --mark` printed: the time just before it typed the text (milliseconds since the Unix epoch).
+
+  | Status | When it counts |
+  | --- | --- |
+  | A told status | When it was told at MARK or later |
+  | A guessed status | When there was output, a bell or a notification at MARK or later |
+  | `ended` | Always |
+
+- Without it, a `wait` run after a `send` can end at once on a status the session had before it got the work (the idle it rested at, the done of the work before).
+- Watching the status change does not prevent this. A session that finished its work quickly has passed busy and is at done again before `wait` first looks. Comparing times gives the same result whenever `wait` is run, and when it is run again after its time ran out.
+- The command carries MARK, not the daemon. The daemon does not remember a `send`, and `wait` only reads the list.
+- The session has to be at rest when MARK is taken. When text is typed into a session at work, the done of that work comes after MARK.
+- To send to several sessions in turn, check that all are at rest, then send, and use the MARK of the first `send` alone.
+- A guessed status counts once the program has written the text it got again (the echo). A program that writes nothing is not counted.
+- `--next` takes the time `wait` was run as MARK. It is used to wait for the next done of a session that someone else gives work to.
 
 ## Claude Code hook
 

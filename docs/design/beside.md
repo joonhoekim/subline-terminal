@@ -47,7 +47,22 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 ## Starting a worker and waiting for it
 
-- The flow of starting a worker and waiting for it is done with the existing commands: `run --beside --name w1 -- claude`, `send`, `wait w1 --for idle,waiting,done --next`.
+- The flow of starting a worker and waiting for it is done with the commands for sessions.
+
+  | Step | Command |
+  | --- | --- |
+  | Starting it | `run --beside --name w1 -- claude` |
+  | Is it ready for work | `wait w1 --for idle,waiting` |
+  | Giving the work | `send w1 TEXT --enter --mark` (prints MARK) |
+  | Waiting for it | `wait w1 --for idle,waiting,done --since MARK` |
+
+- With several workers, `wait` is given all the names, and the one that finishes first is taken first ([The command that waits for a status](status.md#the-command-that-waits-for-a-status)).
+- `send --enter` types TEXT, and types Enter (CR) apart from it.
+  - When TEXT and CR are written at once (`send w1 $'TEXT\r'`), the program gets both in one read. A line editor that reads in raw mode (Claude Code and others) takes several characters that come at once as pasted text, and the CR in them is a newline of the text, not the Enter key.
+  - So `--enter` types TEXT, waits for the session to write (the line editor draws the text it got), and then types CR. When nothing is written, it types CR after 1 second.
+  - When the program has turned bracketed paste on, TEXT is sent as a paste. The rules are those of a paste in a window ([Input](input.md)). Text of several lines is one input too.
+  - It writes twice, and it is one [message](flow.md).
+- `send --mark` prints the time just before it types the text, and `wait --since` counts only the statuses after it ([Counting only the statuses after a point](status.md#counting-only-the-statuses-after-a-point)).
 - Have the worker write its result to a file (`capture` reads only as far as the scrollback).
 - An example is in the [Guide](../guide.md). `wait` and the status are in [Session status](status.md).
 

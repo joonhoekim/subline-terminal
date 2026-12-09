@@ -47,7 +47,22 @@
 
 ## 워커를 띄우고 기다리기
 
-- 워커를 띄우고 기다리는 흐름은 있는 명령으로 한다: `run --beside --name w1 -- claude`, `send`, `wait w1 --for idle,waiting,done --next`.
+- 워커를 띄우고 기다리는 흐름은 세션의 명령으로 한다.
+
+  | 단계 | 명령 |
+  | --- | --- |
+  | 띄우기 | `run --beside --name w1 -- claude` |
+  | 받을 준비가 되었는지 | `wait w1 --for idle,waiting` |
+  | 일을 주기 | `send w1 TEXT --enter --mark` (MARK를 찍는다) |
+  | 기다리기 | `wait w1 --for idle,waiting,done --since MARK` |
+
+- 워커가 여럿이면 `wait`에 이름을 모두 주고, 먼저 끝난 것부터 받는다([상태를 기다리는 명령](status.ko.md#상태를-기다리는-명령)).
+- `send --enter`는 TEXT를 치고, Enter(CR)를 따로 친다.
+  - TEXT와 CR을 한 번에 쓰면(`send w1 $'TEXT\r'`) 프로그램은 둘을 한 번의 읽기로 받는다. raw 모드로 읽는 줄 편집기(Claude Code 등)는 한 번에 온 여러 글자를 붙여넣은 글로 취급하고, 그 안의 CR은 Enter 키가 아니라 글의 줄바꿈이 된다.
+  - 그래서 `--enter`는 TEXT를 친 뒤 세션이 출력하기를(줄 편집기가 받은 글을 그리기를) 기다렸다가 CR을 친다. 출력이 없으면 1초 뒤에 친다.
+  - 프로그램이 bracketed paste를 켰으면 TEXT를 붙여넣기로 보낸다. 규칙은 창의 붙여넣기와 같다([입력](input.ko.md)). 여러 행인 글도 한 입력이 된다.
+  - 두 번 쓰지만 [메시지](flow.ko.md)는 하나다.
+- `send --mark`는 글을 치기 직전의 시각을 찍고, `wait --since`는 그 뒤의 상태만 센다([어느 시점 뒤의 상태만 세기](status.ko.md#어느-시점-뒤의-상태만-세기)).
 - 결과는 워커가 파일로 쓰게 한다(`capture`는 스크롤백까지만 읽는다).
 - 예시는 [사용 안내](../guide.ko.md)에 있다. `wait`와 상태는 [세션의 상태](status.ko.md)에 있다.
 

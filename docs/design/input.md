@@ -77,7 +77,7 @@ The rules of keys are in [Keys](keys.md), how scrolling and pinch zoom look on t
 
 - Control characters other than newline and tab (ESC included) are always taken out. This is because an ESC ends bracketed paste early or becomes a key that was not in the text.
 - A newline is sent as CR.
-- The `send` command and a middle click do not ask. A middle click only takes the control characters out. The text of the `send` command does not pass through a window and goes as it is.
+- The `send` command and a middle click do not ask. A middle click only takes the control characters out. The text of the `send` command does not pass through a window and goes as it is. The text of `send --enter` goes as a paste when the program has turned bracketed paste on: the control characters are taken out, a newline becomes CR, and it is put inside the brackets ([Starting a worker and waiting for it](beside.md#starting-a-worker-and-waiting-for-it)).
 
 ## Links
 
