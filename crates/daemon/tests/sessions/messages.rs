@@ -51,11 +51,12 @@ fn a_send_from_no_session_from_the_session_itself_or_into_one_ended_is_no_messag
     let (from, to) = (info_of(&list, "lead").id, info_of(&list, "worker").id);
 
     let mut cli = daemon.client();
-    cli.send(Request::named("worker", Act::Send { bytes: line("echo outside", "echo outside"), from: None }));
-    cli.send(Request::named("worker", Act::Send { bytes: line("echo own", "echo own"), from: Some(to) }));
-    cli.send(Request::named("worker", Act::Send { bytes: line("echo gone", "echo gone"), from: Some(SessionId(999)) }));
-    cli.sessions();
-    worker.until_line("gone");
+    // One line at a time: a line typed ahead of the prompt has its output printed after it.
+    for (word, from) in [("outside", None), ("own", Some(to)), ("gone", Some(SessionId(999)))] {
+        let echo = format!("echo {word}");
+        cli.send(Request::named("worker", Act::Send { bytes: line(&echo, &echo), from }));
+        worker.until_line(word);
+    }
     assert_eq!(messages(&mut worker), [], "typed, and nothing told");
 
     worker.send(Request::Input(line("exit", "exit")));
