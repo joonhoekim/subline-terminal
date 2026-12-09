@@ -61,7 +61,7 @@ impl View {
             Action::PreviousSession => self.step_session(-1),
             Action::NextWaiting => self.go_to_session(self.sidebar.list.waiting_after(&self.pane().name)),
             Action::LastSession => self.go_to_session(self.last_session()),
-            Action::GoTo(n) => self.go_to_session(self.sidebar.list.running().get(n as usize - 1).cloned()),
+            Action::GoTo(n) => self.go_to_session(self.sidebar.list.running_drawn().get(n as usize - 1).cloned()),
             Action::MoveSessionUp => self.move_session(-1),
             Action::MoveSessionDown => self.move_session(1),
             Action::RenameSession => self.rename_shown(),

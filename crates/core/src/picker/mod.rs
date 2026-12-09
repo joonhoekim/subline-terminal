@@ -5,7 +5,9 @@
 //! `simple`), and buttons for a new session, the help and the settings. While the list has the
 //! keys, typing searches and the actions are Ctrl's (^N new, ^R rename, ^X twice ends) unless
 //! `[keys]` says otherwise; a session is taken up, renamed, ended, marked to end with others
-//! (`marks`) and moved among the running ones (`reorder`). What it asks or refuses, and a name
+//! (`marks`) and moved among its siblings or under another (`reorder`). The sessions are drawn
+//! as a tree ([`crate::tree`]), a session under its parent and a group folded to its parent's
+//! row, except while a search ranks them. What it asks or refuses, and a name
 //! being typed, it says for the line along the window's bottom ([`Say`]).
 //!
 //! Over the window it is a framed page (`pages`): the settings ([`crate::settings`]) or the
@@ -23,6 +25,7 @@ use crate::lang::t;
 use crate::settings::{self, Settings};
 use crate::tui::{self, ACCENT, Canvas, DIM, GREEN, RAISED, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
 
+mod fold;
 mod marks;
 mod pages;
 mod reorder;
@@ -30,6 +33,7 @@ mod side;
 
 pub(crate) use marks::Press;
 pub(crate) use pages::Tab;
+pub(crate) use reorder::Moved;
 use reorder::Moving;
 use side::SEARCH_ROW;
 
@@ -43,6 +47,8 @@ pub(crate) enum Choice {
     Open(String),
     /// A new pane of this window shows it.
     Beside(String),
+    /// Its group folded to its row, or unfolded.
+    Fold(String, bool),
     Kill(String),
     /// These sessions: every one but this window's, or those that ended.
     KillAll(Vec<String>),
@@ -113,7 +119,7 @@ pub(crate) struct Picker {
     /// How many items it had room for.
     side_room: std::cell::Cell<usize>,
     side_focused: std::cell::Cell<bool>,
-    /// A session dragged to another place among the running ones.
+    /// A session dragged to another place in the tree.
     moving: Option<Moving>,
     /// The sessions marked in the sidebar, to end together, and their end asked once.
     marked: Vec<String>,
@@ -165,6 +171,8 @@ pub(crate) enum Hit {
     Tab(Tab),
     Settings(settings::Hit),
     Item(usize),
+    /// The count of an item's descendants, which folds and unfolds its group.
+    Fold(usize),
     New,
     Find,
     ClearEnded,
@@ -247,9 +255,22 @@ impl Picker {
         tui::query(&self.query)
     }
 
-    /// The sessions the search finds, best first; with no search, those running before those
-    /// ended, each as they were made.
+    /// The rows drawn: with no search, the tree, a folded session's descendants left out; with
+    /// one, the sessions it finds, best first, none indented.
+    pub(super) fn rows(&self) -> Vec<crate::tree::Row> {
+        if self.query.is_empty() {
+            return crate::tree::rows(&self.sessions, true);
+        }
+        self.found().into_iter().map(|index| crate::tree::Row { index, depth: 0 }).collect()
+    }
+
+    /// The sessions as their rows are drawn.
     fn items(&self) -> Vec<usize> {
+        self.rows().into_iter().map(|r| r.index).collect()
+    }
+
+    /// The sessions the search finds, best first, those running before those ended.
+    fn found(&self) -> Vec<usize> {
         let q = self.query_chars();
         let mut found: Vec<(i32, usize)> = self
             .sessions
@@ -263,16 +284,7 @@ impl Picker {
             .collect();
         let ended = |i: usize| self.sessions[i].ended.is_some();
         found.sort_by_key(|&(score, i)| (-score, ended(i), i));
-        let mut items: Vec<usize> = found.into_iter().map(|(_, i)| i).collect();
-        // The one dragged is shown where it would go.
-        if let Some(m) = &self.moving
-            && let Some(from) = items.iter().position(|&i| self.sessions[i].name == m.name)
-        {
-            let i = items.remove(from);
-            let running = items.iter().filter(|&&i| self.sessions[i].ended.is_none()).count();
-            items.insert(m.to.min(running), i);
-        }
-        items
+        found.into_iter().map(|(_, i)| i).collect()
     }
 
     /// The session chosen; none when the search finds none.
@@ -481,6 +493,8 @@ impl Picker {
                     self.mark_to(self.selected);
                 }
             }
+            Keysym::Left if self.query.is_empty() => return self.fold_or_up(),
+            Keysym::Right if self.query.is_empty() => return self.unfold_or_down(),
             Keysym::Return | Keysym::KP_Enter => return self.take(Choice::Attach),
             Keysym::Escape if !self.query.is_empty() => {
                 self.query.clear();
@@ -547,15 +561,27 @@ impl Picker {
         }
     }
 
-    /// The sessions running, in the list's order.
+    /// The sessions running, in the tree's order, those in folded groups too.
     pub(crate) fn running(&self) -> Vec<String> {
-        self.sessions.iter().filter(|s| s.ended.is_none()).map(|s| s.name.clone()).collect()
+        self.running_in(&crate::tree::rows(&self.sessions, false))
     }
 
-    /// The session that most wants looking at, from the one after `name` round the list: one
-    /// that waits, else one finished or failed, else one that rang, else one with output not seen.
+    /// The sessions running whose rows are drawn, in their order: the nth of them is the nth
+    /// the eye counts, whatever is searched for.
+    pub(crate) fn running_drawn(&self) -> Vec<String> {
+        self.running_in(&crate::tree::rows(&self.sessions, true))
+    }
+
+    fn running_in(&self, rows: &[crate::tree::Row]) -> Vec<String> {
+        rows.iter().map(|r| &self.sessions[r.index]).filter(|s| s.ended.is_none()).map(|s| s.name.clone()).collect()
+    }
+
+    /// The session that most wants looking at, from the one after `name` round the list, into
+    /// folded groups: one that waits, else one finished or failed, else one that rang, else
+    /// one with output not seen.
     pub(crate) fn waiting_after(&self, name: &str) -> Option<String> {
-        let running: Vec<&SessionInfo> = self.sessions.iter().filter(|s| s.ended.is_none()).collect();
+        let rows = crate::tree::rows(&self.sessions, false);
+        let running: Vec<&SessionInfo> = rows.iter().map(|r| &self.sessions[r.index]).filter(|s| s.ended.is_none()).collect();
         let from = running.iter().position(|s| s.name == name).map_or(0, |i| i + 1);
         let wants = |s: &SessionInfo| match crate::activity::shown(s) {
             Some((Activity::Waiting, _)) => Some(0),

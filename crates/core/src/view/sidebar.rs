@@ -43,17 +43,77 @@ impl View {
             return;
         }
         let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64;
-        self.sidebar.list.move_over(row.floor() as isize);
+        self.sidebar.list.move_over(row);
         self.changed();
     }
 
-    /// The session dragged let go: the daemon is asked to keep it there.
+    /// The session dragged let go: the daemon is asked to keep it there, and this window's
+    /// panes follow its group.
     pub(super) fn reorder_done(&mut self) {
         self.pointer.grab = None;
-        if let Some((id, before)) = self.sidebar.list.move_done() {
-            self.conns.window.send(&Request::numbered(id, Act::Move { before }));
+        if let Some(moved) = self.sidebar.list.move_done() {
+            self.ask_moved(&moved);
+            if let Some((was, now)) = moved.parent {
+                self.follow_group(moved.id, was, now);
+            }
         }
         self.changed();
+    }
+
+    /// What a session moved in the list asks of the daemon: its parent, then its place.
+    fn ask_moved(&mut self, moved: &picker::Moved) {
+        if let Some((_, parent)) = moved.parent {
+            self.conns.window.send(&Request::numbered(moved.id, Act::SetParent(parent)));
+        }
+        if let Some(before) = moved.before {
+            self.conns.window.send(&Request::numbered(moved.id, Act::Move { before }));
+        }
+    }
+
+    /// The pane of the session numbered `id` in this window.
+    fn pane_of_session(&self, id: SessionId) -> Option<PaneId> {
+        let s = self.sidebar.list.sessions.iter().find(|s| s.id == id)?;
+        self.pane_showing(&s.name)
+    }
+
+    /// Session `id` moved from under `was` to under `now` in the list: this window's panes
+    /// follow. With no pane of its own here, it opens beside its new parent's pane; with one,
+    /// it closes when its old parent is shown here and its new one is not.
+    fn follow_group(&mut self, id: SessionId, was: Option<SessionId>, now: Option<SessionId>) {
+        let Some(name) = self.sidebar.list.sessions.iter().find(|s| s.id == id).map(|s| s.name.clone()) else { return };
+        let (own, new, old) = (self.pane_showing(&name), now.and_then(|p| self.pane_of_session(p)), was.and_then(|p| self.pane_of_session(p)));
+        match (own, new, old) {
+            (None, Some(from), _) if !self.refused_narrow() => drop(self.open_pane(from, Placement::Mode, split::Shows::Attach(name), false)),
+            (Some(pane), None, Some(_)) => self.close_pane(pane, None),
+            _ => {}
+        }
+    }
+
+    /// Pane `id` closed by the user's doing: its session leaves its parent's group when this
+    /// window shows the parent, as the pane was the group's place here.
+    pub(super) fn leave_group(&mut self, id: PaneId) {
+        let Some(name) = self.panes.all.get(&id).map(|p| p.name.clone()) else { return };
+        let parent = self.sidebar.list.parent_name(&name).filter(|p| self.pane_showing(p).is_some_and(|other| other != id));
+        if parent.is_some()
+            && let Some((session, _)) = self.sidebar.list.reparent(&name, None)
+        {
+            self.conns.window.send(&Request::numbered(session, Act::SetParent(None)));
+        }
+    }
+
+    /// The parent a session opened beside the focused pane takes: the focused pane's session,
+    /// or the topmost of its ancestors that this window shows.
+    pub(super) fn group_here(&self) -> Option<String> {
+        let mut at = Some(self.pane().name.clone()).filter(|n| !n.is_empty())?;
+        let mut top = at.clone();
+        for _ in 0..self.sidebar.list.sessions.len() {
+            let Some(parent) = self.sidebar.list.parent_name(&at) else { break };
+            if self.pane_showing(&parent).is_some() {
+                top.clone_from(&parent);
+            }
+            at = parent;
+        }
+        Some(top)
     }
 
     /// The session dragged put back where it was.
@@ -71,8 +131,8 @@ impl View {
     /// places down the running ones (less than 0: up).
     pub(super) fn move_session(&mut self, by: isize) {
         let name = self.sidebar.list.chosen_name().filter(|_| self.sidebar.focused).unwrap_or_else(|| self.pane().name.clone());
-        if let Some((id, before)) = self.sidebar.list.move_by(&name, by) {
-            self.conns.window.send(&Request::numbered(id, Act::Move { before }));
+        if let Some(moved) = self.sidebar.list.move_by(&name, by) {
+            self.ask_moved(&moved);
             self.sidebar.list.side_follow();
             self.changed();
         }
@@ -325,10 +385,10 @@ impl View {
         self.cleared(id);
     }
 
-    /// The sessions running that no other pane shows, in the list's order: another by `by` from
-    /// the one shown.
+    /// The sessions running whose rows are drawn that no other pane shows, in the list's order:
+    /// another by `by` from the one shown.
     pub(super) fn step_session(&mut self, by: isize) {
-        let running: Vec<String> = self.sidebar.list.running().into_iter().filter(|n| !self.shown_beside(n)).collect();
+        let running: Vec<String> = self.sidebar.list.running_drawn().into_iter().filter(|n| !self.shown_beside(n)).collect();
         if running.is_empty() {
             return;
         }

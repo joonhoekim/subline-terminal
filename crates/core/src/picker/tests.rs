@@ -273,56 +273,198 @@ fn numbered() -> Picker {
     p
 }
 
+/// What a key or a drag asks of the daemon: session `id`'s parent changed from `was` to `now`,
+/// and its place before session `before` (`Some(None)`: the end).
+fn moved(id: u64, parent: Option<(Option<u64>, Option<u64>)>, before: Option<Option<u64>>) -> Option<Moved> {
+    let id_of = |n: Option<u64>| n.map(SessionId);
+    Some(Moved { id: SessionId(id), parent: parent.map(|(was, now)| (id_of(was), id_of(now))), before: before.map(id_of) })
+}
+
 #[test]
 fn a_session_moves_a_place_among_the_running_ones_by_a_key() {
     let mut p = numbered();
-    assert_eq!(p.move_by("build", -1), Some((SessionId(2), Some(SessionId(1)))), "before main");
+    assert_eq!(p.move_by("build", -1), moved(2, None, Some(Some(1))), "before main");
     assert_eq!(p.running(), ["build", "main", "more"], "the list is so before the daemon tells it");
     assert_eq!(p.move_by("build", -1), None, "the first stays");
-    assert_eq!(p.move_by("main", 1), Some((SessionId(1), None)), "over the ended one, to the end");
+    assert_eq!(p.move_by("main", 1), moved(1, None, Some(None)), "over the ended one, to the end");
     assert_eq!(p.running(), ["build", "more", "main"]);
     assert_eq!(p.move_by("main", 1), None, "the last stays");
     assert_eq!(p.move_by("old", -1), None, "one ended does not move");
     key(&mut p, Keysym::Up, None, false, false);
     assert_eq!(p.chosen_name().as_deref(), Some("more"), "main was chosen, and stayed so as it moved");
-    assert_eq!(p.move_by("more", 1), Some((SessionId(4), None)));
+    assert_eq!(p.move_by("more", 1), moved(4, None, Some(None)));
     assert_eq!(p.chosen_name().as_deref(), Some("more"), "the one chosen goes with it");
     typing(&mut p, "m");
     assert_eq!(p.move_by("more", -1), None, "not among what a search found");
 }
 
+/// `lead` with `a` and `b` under it and `x` under `a`, then `solo`: ids 1 to 5.
+fn grouped() -> Picker {
+    let mut p = Picker::default();
+    p.set_sessions(crate::tree::tests::listed(&["lead", "a<lead", "x<a", "b<lead", "solo"]));
+    p
+}
+
 #[test]
-fn a_session_dragged_is_shown_where_it_would_go_and_let_go_stays() {
+fn a_key_moves_a_session_among_its_siblings_and_not_out_of_its_group() {
+    let mut p = grouped();
+    assert_eq!(p.move_by("b", -1), moved(4, None, Some(Some(2))), "before a, in the group");
+    assert_eq!(p.running(), ["lead", "b", "a", "x", "solo"]);
+    assert_eq!(p.move_by("b", -1), None, "the group's first stays");
+    assert_eq!(p.move_by("x", 1), None, "an only child stays");
+    assert_eq!(p.move_by("lead", 1), moved(1, None, Some(None)), "a parent past solo, its own with it");
+    assert_eq!(p.running(), ["solo", "lead", "b", "a", "x"]);
+}
+
+#[test]
+fn a_session_dragged_goes_before_after_or_under_the_one_it_is_let_go_over() {
     let mut p = numbered();
     p.simple = true;
     let (top, _) = find(&p, "main");
+    let over = |p: &mut Picker, item: usize, part: f64| p.move_over((top + item) as f64 + part);
     assert!(!p.move_start("old") && !p.moving(), "one ended is not dragged");
     assert!(p.move_start("main"));
-    p.move_over(top as isize + 2);
+    over(&mut p, 2, 0.1);
     let lines = side(&p);
-    assert!(lines[top].contains("build") && lines[top + 1].contains("more") && lines[top + 2].contains("main"), "{lines:#?}");
-    assert!(lines[top + 3].contains("old"), "the ended stay under them: {lines:#?}");
-    p.move_over(top as isize + 9);
-    assert!(side(&p)[top + 2].contains("main"), "no further than the last running one");
-    p.move_over(-3);
-    assert!(side(&p)[top].contains("main"), "nor than the first");
-    assert_eq!(p.move_done(), None, "let go where it was");
+    assert!(lines[top].contains("main") && lines[top + 2].contains("more"), "the list stays still: {lines:#?}");
+    assert_eq!(p.move_done(), moved(1, None, Some(Some(4))), "the top quarter: before it");
+    assert_eq!(p.running(), ["build", "main", "more"]);
+
+    assert!(p.move_start("more"));
+    over(&mut p, 0, 0.5);
+    assert_eq!(p.move_done(), moved(4, Some((None, Some(2))), None), "the middle: its last child");
+    assert_eq!(p.running(), ["build", "more", "main"]);
+    assert!(p.move_start("build"));
+    over(&mut p, 1, 0.5);
+    assert_eq!(p.move_done(), None, "not under one of its own");
     assert!(p.move_start("main"));
-    p.move_over(top as isize + 1);
+    over(&mut p, 3, 0.5);
+    assert_eq!(p.move_done(), None, "not under one ended");
+
+    assert!(p.move_start("main"));
+    over(&mut p, 0, 0.9);
+    assert_eq!(
+        p.move_done(),
+        moved(1, Some((None, Some(2))), None),
+        "the bottom quarter of a parent shown open: its first child, before more in the list already"
+    );
+    assert_eq!(p.running(), ["build", "main", "more"]);
+    assert!(p.move_start("main"));
+    over(&mut p, 9, 0.5);
+    assert_eq!(p.move_done().and_then(|m| m.parent), Some((Some(SessionId(2)), None)), "under them all: the top");
+    assert!(p.move_start("main"));
+    over(&mut p, 1, 0.5);
     p.move_cancel();
-    assert_eq!(p.running(), ["main", "build", "more"], "called off");
-    assert!(p.move_start("more"));
-    p.move_over(top as isize);
-    assert_eq!(p.move_done(), Some((SessionId(4), Some(SessionId(1)))));
-    assert_eq!(p.running(), ["more", "main", "build"]);
+    assert_eq!(p.parent_name("main"), None, "called off");
+
     p.simple = false;
+    let each = p.item_rows() as f64;
     assert!(p.move_start("more"));
-    let each = p.item_rows() as isize;
-    p.move_over(top as isize + each + each - 1);
-    assert_eq!(p.move_done(), Some((SessionId(4), Some(SessionId(2)))), "a session's rows are its place, the line under it too");
+    p.move_over(top as f64 + each * 3.0 - 0.2);
+    assert_eq!(p.move_done().and_then(|m| m.parent), Some((Some(SessionId(2)), None)), "the line under main is its bottom quarter: after it, at the top");
+    assert_eq!(p.running(), ["build", "main", "more"]);
     assert!(p.move_start("build"));
     p.set_sessions(vec![SessionInfo { id: SessionId(1), ..session("main", 0, None) }]);
     assert!(!p.moving(), "the one dragged went");
+}
+
+#[test]
+fn where_a_session_dragged_would_go_is_marked() {
+    let mut p = numbered();
+    let (top, col) = find(&p, "main");
+    let each = p.item_rows();
+    assert!(p.move_start("more"));
+    p.move_over(top as f64 + each as f64 * 1.5);
+    let lit = p.side_screen(30, 20, true);
+    let at = |row: usize, col: usize| &lit.cells[row * 30 + col];
+    assert_eq!(at(top + each, col).bg, RAISED, "build, to be its parent, lit");
+    p.move_over(top as f64 + each as f64 * 1.1);
+    let lines = side(&p);
+    assert!(lines[top + each - 1].contains("━━━"), "a line over build: {lines:#?}");
+    p.simple = true;
+    p.move_over(top as f64 + 1.05);
+    let line = p.side_screen(30, 20, true);
+    assert_eq!(line.cells[top * 30 + 5].underline, Some(ACCENT), "one row each: the row over it underlined");
+}
+
+#[test]
+fn children_are_drawn_under_their_parent_indented_with_guides_and_a_count() {
+    let mut p = grouped();
+    p.simple = true;
+    let (top, _) = find(&p, "lead");
+    let lines = side(&p);
+    let rows: Vec<&str> = lines[top..top + 5].iter().map(|l| l.trim_end()).collect();
+    assert!(rows[0].starts_with(" ○ lead") && rows[0].contains("▾3"), "{rows:#?}");
+    assert!(rows[1].starts_with(" ├─○ a") && rows[1].contains("▾1"), "{rows:#?}");
+    assert!(rows[2].starts_with(" │ └─○ x") && !rows[2].contains('▾'), "{rows:#?}");
+    assert!(rows[3].starts_with(" └─○ b"), "{rows:#?}");
+    assert!(rows[4].starts_with(" ○ solo"), "{rows:#?}");
+    p.simple = false;
+    let lines = side(&p);
+    let each = p.item_rows();
+    assert!(lines[top + each - 1].starts_with(" │──") || lines[top + each - 1].starts_with(" │─"), "the line under lead from its children's depth: {lines:#?}");
+    assert!(lines[top + 4 * each - 1].starts_with("────"), "the group's last line from the left end: {lines:#?}");
+}
+
+#[test]
+fn a_group_folds_to_its_row_with_a_count_of_what_its_descendants_do() {
+    let mut p = Picker::over("x");
+    let mut list = crate::tree::tests::listed(&["lead", "a<lead", "x<a", "b<lead", "solo"]);
+    let status = |state| Some(subline_terminal_proto::Status { state, note: String::new(), since_ms: 0 });
+    (list[1].status, list[2].status, list[3].status) = (status(Activity::Waiting), status(Activity::Done), status(Activity::Waiting));
+    list[3].bell = true;
+    p.set_sessions(list);
+    key(&mut p, Keysym::Home, None, false, false);
+    assert_eq!(key(&mut p, Keysym::Left, None, false, false), Some(Choice::Fold("lead".into(), true)));
+    assert_eq!(p.running_drawn(), ["lead", "solo"], "the nth the eye counts");
+    assert_eq!(p.running(), ["lead", "a", "x", "b", "solo"]);
+    assert_eq!(p.waiting_after("solo").as_deref(), Some("a"), "into the group folded");
+    let lines = side(&p);
+    let (top, _) = find(&p, "lead");
+    assert!(lines[top].starts_with('▌') && lines[top].contains("▸3") && lines[top].contains('!'), "x's pane and b's bell on the row: {lines:#?}");
+    assert!(lines[top + 1].trim_end_matches(['│', ' ']).ends_with("?2 ✓1"), "{lines:#?}");
+    assert!(!lines.join("\n").contains(" x"), "{lines:#?}");
+    p.simple = true;
+    assert!(side(&p)[top].contains("?2 ✓1 ▸3"), "{:#?}", side(&p));
+
+    assert_eq!(key(&mut p, Keysym::Left, None, false, false), None, "folded already, and no parent");
+    assert_eq!(key(&mut p, Keysym::Right, None, false, false), Some(Choice::Fold("lead".into(), false)));
+    assert_eq!(key(&mut p, Keysym::Right, None, false, false), None);
+    assert_eq!(p.chosen_name().as_deref(), Some("a"), "unfolded, → goes to its first child");
+    key(&mut p, Keysym::Down, None, false, false);
+    assert_eq!(key(&mut p, Keysym::Left, None, false, false), None);
+    assert_eq!(p.chosen_name().as_deref(), Some("a"), "← from a child to its parent");
+
+    // Folded by its count, the one chosen inside leaves its parent chosen.
+    key(&mut p, Keysym::Down, None, false, false);
+    let (row, col) = find(&p, "▾3");
+    assert_eq!(p.side_tap(row, col, 30, 20, Press::Plain), Some(Choice::Fold("lead".into(), true)));
+    assert_eq!(p.chosen_name().as_deref(), Some("lead"));
+    assert_eq!(p.group("lead"), Some(true));
+    assert_eq!(p.group("solo"), None);
+}
+
+#[test]
+fn a_search_finds_into_folded_groups_and_draws_no_tree() {
+    let mut p = grouped();
+    p.fold("lead", true);
+    typing(&mut p, "x");
+    let lines = side(&p);
+    assert!(lines.iter().any(|l| l.starts_with(" ○ x")), "{lines:#?}");
+    assert!(!lines.iter().any(|l| l.contains('▾') || l.contains('▸')), "{lines:#?}");
+    assert_eq!(key(&mut p, Keysym::Left, None, false, false), None);
+    assert_eq!(p.query(), "x", "← and → do nothing then");
+}
+
+#[test]
+fn a_range_marked_follows_the_rows_drawn() {
+    let mut p = grouped();
+    p.fold("a", true);
+    let (row, col) = find(&p, "lead");
+    p.side_tap(row, col, 30, 20, Press::Plain);
+    let (row, col) = find(&p, "○ b");
+    p.side_tap(row, col, 30, 20, Press::Range);
+    assert_eq!(p.marked(), ["lead", "a", "b"], "x, folded under a, is not marked");
 }
 
 #[test]

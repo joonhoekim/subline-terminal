@@ -186,12 +186,20 @@ impl View {
         Ok(id)
     }
 
-    /// Session `name` in a new pane, or the keys to the pane that shows it.
+    /// Session `name` in a new pane, listed under the focused pane's session's group
+    /// ([`View::group_here`]); or the keys to the pane that shows it.
     pub(super) fn open_beside(&mut self, name: String) {
         match self.pane_showing(&name) {
             Some(id) => self.focus_pane(id),
             None if self.refused_narrow() => {}
-            None => drop(self.open_pane(self.panes.focus, Placement::Mode, Shows::Attach(name), true)),
+            None => {
+                let group = self.group_here();
+                if self.open_pane(self.panes.focus, Placement::Mode, Shows::Attach(name.clone()), true).is_ok()
+                    && let Some((id, parent)) = group.and_then(|g| self.sidebar.list.reparent(&name, Some(&g)))
+                {
+                    self.conns.window.send(&Request::numbered(id, Act::SetParent(parent)));
+                }
+            }
         }
     }
 
@@ -320,19 +328,23 @@ impl View {
         self.close_said(self.panes.focus);
     }
 
-    /// Pane `id` closed, and how to end its session said.
+    /// Pane `id` closed by the user, its session leaving its group when this window shows its
+    /// parent, and how to end its session said.
     pub(super) fn close_said(&mut self, id: PaneId) {
+        self.leave_group(id);
         let key = self.shared.config.keys.short_of(bindings::Action::EndSession);
         let said = (lang::t().pane_closed)(key.as_deref());
         self.close_pane(id, Some((said, Tone::Plain)));
     }
 
-    /// The focused pane's session in a new window, and the pane closed.
+    /// The focused pane's session in a new window, and the pane closed: it leaves its group
+    /// as a pane closed does.
     pub(super) fn pane_to_window(&mut self) {
         let name = self.pane().name.clone();
         if name.is_empty() {
             return;
         }
+        self.leave_group(self.panes.focus);
         let args = self.open_args(&name);
         self.shared.out.push(Effect::NewWindow { args, cwd: None });
         self.close_pane(self.panes.focus, None);

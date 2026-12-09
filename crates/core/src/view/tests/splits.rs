@@ -248,6 +248,44 @@ fn a_session_opened_beside_gets_a_pane_of_its_own() {
     assert_eq!((rig.view.panes.focus, rig.view.panes.all.len()), (first, 2), "shown already: the keys go there");
 }
 
+#[test]
+fn a_session_opened_beside_joins_the_group_shown_and_leaves_it_when_its_pane_closes() {
+    let mut rig = panes_rig(false);
+    rig.window(Notice::Sessions(vec![
+        proto::SessionInfo { attached: 1, ..info("s") },
+        proto::SessionInfo { id: SessionId(1), ..info("t") },
+        proto::SessionInfo { id: SessionId(2), ..info("u") },
+    ]));
+    rig.requests();
+    rig.view.choose(picker::Choice::Beside("t".into()));
+    assert_eq!(parents(&rig.requests()), [(1, Some(0))], "under the focused pane's session");
+    rig.view.choose(picker::Choice::Beside("u".into()));
+    assert_eq!(parents(&rig.requests()), [(2, Some(0))], "from t's pane: under s, the top of the group shown here");
+    assert_eq!(rig.view.sidebar.list.running(), ["s", "t", "u"]);
+    rig.view.choose(picker::Choice::Beside("s".into()));
+    assert_eq!(parents(&rig.requests()), [], "shown already: only the keys move");
+
+    let (t, u) = (rig.view.pane_showing("t").unwrap(), rig.view.pane_showing("u").unwrap());
+    rig.view.close_said(u);
+    assert_eq!(parents(&rig.requests()), [(2, None)], "u's pane closed: out of s's group");
+    rig.view.close_pane(t, None);
+    assert_eq!(parents(&rig.requests()), [], "a pane closed by no doing of the user's leaves the list");
+    assert_eq!(rig.view.sidebar.list.parent_name("t").as_deref(), Some("s"));
+}
+
+#[test]
+fn a_session_in_a_split_window_is_taken_out_from_its_menu() {
+    let mut rig = panes_rig(false);
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { id: SessionId(1), ..info("t") }]));
+    rig.view.choose(picker::Choice::Beside("t".into()));
+    rig.requests();
+    rig.view.menu_do(Some(context_menu::Item::TakeOut("t".into())));
+    assert_eq!(parents(&rig.requests()), [(1, None)]);
+    assert_eq!(rig.view.panes.all.len(), 1);
+    rig.view.menu_do(Some(context_menu::Item::Fold("s".into(), true)));
+    assert!(rig.requests().is_empty(), "no group to fold");
+}
+
 /// Session `name` asked for beside pane `from`'s session, on that pane's connection.
 fn asked_beside(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64) {
     let ticket = Ticket(ticket);

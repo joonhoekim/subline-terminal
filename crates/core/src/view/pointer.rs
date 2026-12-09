@@ -200,8 +200,9 @@ impl View {
     }
 
     /// The menu of the session at `at` in the sidebar, when there is one: renaming it, ending it
-    /// while it runs or taking it off the list once it ended, and showing it in a new window or
-    /// beside the focused pane while it runs. On one of those marked, ending them all.
+    /// while it runs or taking it off the list once it ended, showing it in a new window or
+    /// beside the focused pane while it runs, taking its pane out of a split window, and folding
+    /// its group. On one of those marked, ending them all.
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
         let Some((row, col)) = self.side_cell(at) else { return false };
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
@@ -213,13 +214,19 @@ impl View {
         }
         let mut items = vec![context_menu::Item::RenameSession(name.clone())];
         if s.ended.is_some() {
-            items.push(context_menu::Item::RemoveSession(name));
+            items.push(context_menu::Item::RemoveSession(name.clone()));
         } else {
             items.push(context_menu::Item::EndSession(name.clone()));
             items.push(context_menu::Item::OpenWindow(name.clone()));
             if name != self.pane().name {
-                items.push(context_menu::Item::OpenBeside(name));
+                items.push(context_menu::Item::OpenBeside(name.clone()));
             }
+        }
+        if self.panes.all.len() > 1 && self.pane_showing(&name).is_some() {
+            items.push(context_menu::Item::TakeOut(name.clone()));
+        }
+        if let Some(folded) = self.sidebar.list.group(&name) {
+            items.push(context_menu::Item::Fold(name, !folded));
         }
         self.menu_over(at, items);
         true
@@ -268,6 +275,16 @@ impl View {
             }
             Some(context_menu::Item::EndSession(name) | context_menu::Item::RemoveSession(name)) => self.choose(picker::Choice::Kill(name)),
             Some(context_menu::Item::OpenWindow(name)) => self.choose(picker::Choice::Open(name)),
+            Some(context_menu::Item::TakeOut(name)) => {
+                if let Some(pane) = self.pane_showing(&name) {
+                    self.close_said(pane);
+                }
+            }
+            Some(context_menu::Item::Fold(name, folded)) => {
+                if let Some(choice) = self.sidebar.list.fold(&name, folded) {
+                    self.choose(choice);
+                }
+            }
             Some(context_menu::Item::EndSessions(names)) => {
                 self.sidebar.list.unmark();
                 self.choose(picker::Choice::KillAll(names));

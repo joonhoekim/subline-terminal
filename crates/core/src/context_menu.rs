@@ -22,6 +22,10 @@ pub(crate) enum Item {
     EndSession(String),
     RemoveSession(String),
     OpenWindow(String),
+    /// The session's pane in this window closed, as `close-pane` closes it.
+    TakeOut(String),
+    /// The session's group folded to its row (true), or unfolded.
+    Fold(String, bool),
     /// The sessions marked in the sidebar ended, those already ended taken off the list.
     EndSessions(Vec<String>),
 }
@@ -45,6 +49,9 @@ impl Item {
             Item::EndSession(_) => crate::lang::t().end_session,
             Item::RemoveSession(_) => crate::lang::t().remove_session,
             Item::OpenWindow(_) => crate::lang::t().open_window,
+            Item::TakeOut(_) => crate::lang::t().take_out,
+            Item::Fold(_, true) => crate::lang::t().fold,
+            Item::Fold(_, false) => crate::lang::t().unfold,
             Item::EndSessions(_) => crate::lang::t().end_marked,
         }
     }

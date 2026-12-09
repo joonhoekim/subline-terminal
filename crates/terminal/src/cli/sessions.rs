@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use subline_terminal_core::tree;
 use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request};
 
 use super::status::duration;
@@ -15,15 +16,15 @@ pub fn list() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
         if let Notice::Sessions(sessions) = notice {
             // As a tree: a session under its parent, two spaces in for each parent above it.
-            for row in subline_terminal_core::tree::rows(&sessions, false) {
-                let s = &sessions[row.index];
+            for tree::Row { index, depth } in tree::rows(&sessions, false) {
+                let s = &sessions[index];
                 let state = match (s.ended, s.attached) {
                     (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
                     (Some(Exit { code: None }), _) => "ended".to_owned(),
                     (None, 0) => "detached".to_owned(),
                     (None, n) => format!("attached ({n})"),
                 };
-                println!("{}{}\t{state}\t{}", "  ".repeat(row.depth), s.name, s.title);
+                println!("{}{}\t{state}\t{}", "  ".repeat(depth), s.name, s.title);
             }
             break;
         }

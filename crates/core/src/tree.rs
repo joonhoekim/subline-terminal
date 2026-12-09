@@ -59,6 +59,13 @@ pub fn rows(sessions: &[SessionInfo], folding: bool) -> Vec<Row> {
     rows
 }
 
+/// The rows under `rows[at]`: its descendants drawn.
+pub(crate) fn under(rows: &[Row], at: usize) -> &[Row] {
+    let depth = rows[at].depth;
+    let end = rows[at + 1..].iter().position(|r| r.depth <= depth).map_or(rows.len(), |n| at + 1 + n);
+    &rows[at + 1..end]
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use subline_terminal_proto::{Exit, SessionId};
@@ -106,11 +113,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_folded_group_shows_its_parent_alone() {
+    fn a_folded_group_shows_its_parent_alone_and_under_finds_its_rows() {
         let mut list = listed(&["s1", "s2<s1", "s3<s2", "s4"]);
         list[0].folded = true;
         assert_eq!(drawn(&list, true), ["s1", "s4"]);
         assert_eq!(drawn(&list, false), ["s1", "  s2", "    s3", "s4"]);
+        let all = rows(&list, false);
+        assert_eq!(under(&all, 0).iter().map(|r| r.index).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(under(&all, 1).len(), 1);
+        assert!(under(&all, 3).is_empty());
     }
 
     #[test]

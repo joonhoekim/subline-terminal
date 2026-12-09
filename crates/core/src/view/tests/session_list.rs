@@ -78,19 +78,27 @@ fn three_beside() -> (Rig, impl Fn(&Rig, &str) -> (f64, f64)) {
     (rig, at)
 }
 
+/// The height of a row of the list, in surface points.
+fn row_height(rig: &Rig) -> f64 {
+    rig.view.shared.fonts.cell_height as f64 / 2.0
+}
+
 #[test]
 fn a_session_dragged_in_the_sidebar_is_moved_where_it_is_let_go() {
     let (mut rig, at) = three_beside();
-    let (from, to) = (at(&rig, "b"), at(&rig, "c"));
+    let (from, c) = (at(&rig, "b"), at(&rig, "c"));
+    // The line under c: the bottom quarter of its rows.
+    let to = (c.0, c.1 + (rig.view.sidebar.list.item_rows() as f64 - 1.0) * row_height(&rig));
     rig.pointer(from, Pointer::Press(Some(mouse::Button::Left)));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"), "pressed, it is shown");
     rig.pointer((from.0 + 1.0, from.1 + 1.0), Pointer::Motion);
     assert!(!rig.view.sidebar.list.moving(), "not for a hand that shook");
     rig.pointer(to, Pointer::Motion);
     assert!(rig.view.sidebar.list.moving());
-    assert_eq!(at(&rig, "b"), to, "shown where it would go");
+    assert_eq!(at(&rig, "b"), from, "the list stays still while it is dragged");
     rig.pointer(to, Pointer::Release(Some(mouse::Button::Left)));
-    assert_eq!(moves(&rig.requests()), [(2, None)]);
+    let asked = rig.requests();
+    assert_eq!((moves(&asked), parents(&asked)), (vec![(2, None)], vec![]));
     assert_eq!(rig.view.sidebar.list.running(), ["s", "c", "b"]);
 
     rig.pointer(at(&rig, "c"), Pointer::Press(Some(mouse::Button::Left)));
@@ -99,6 +107,33 @@ fn a_session_dragged_in_the_sidebar_is_moved_where_it_is_let_go() {
     rig.pointer(at(&rig, "s"), Pointer::Release(Some(mouse::Button::Left)));
     assert_eq!(moves(&rig.requests()), [], "Esc calls it off");
     assert_eq!(rig.view.sidebar.list.running(), ["s", "c", "b"]);
+}
+
+#[test]
+fn a_session_dragged_under_one_shown_here_opens_beside_it_and_dragged_out_closes() {
+    let (mut rig, at) = three_beside();
+    let (c, s, row, each) = (at(&rig, "c"), at(&rig, "s"), row_height(&rig), rig.view.sidebar.list.item_rows() as f64);
+    let first = rig.view.panes.focus;
+    let drag = |rig: &mut Rig, from: (f64, f64), to: (f64, f64)| {
+        rig.pointer(from, Pointer::Press(Some(mouse::Button::Left)));
+        rig.pointer(to, Pointer::Motion);
+        rig.pointer(to, Pointer::Release(Some(mouse::Button::Left)));
+    };
+    drag(&mut rig, c, (s.0, s.1 + (each / 2.0 - 0.5) * row));
+    let asked = rig.requests();
+    assert_eq!(parents(&asked), [(3, Some(1))], "the middle of s: under it");
+    assert_eq!(moves(&asked), [], "its place among s's children is its place in the list already");
+    assert_eq!(rig.view.panes.all.len(), 2, "s is shown here: c opens beside it");
+    assert_eq!(rig.view.panes.focus, first, "the keys stay");
+    assert_eq!(rig.view.pane_showing("c").map(|p| rig.view.panes.all[&p].name.clone()).as_deref(), Some("c"));
+
+    let c = at(&rig, "c");
+    drag(&mut rig, c, (s.0, s.1 - 0.3 * row));
+    let asked = rig.requests();
+    assert_eq!(parents(&asked), [(3, None)], "the top quarter of s: before it, at the top");
+    assert_eq!(moves(&asked), [(3, Some(1))]);
+    assert_eq!(rig.view.panes.all.len(), 1, "out of the group shown here: its pane closes");
+    assert_eq!(rig.view.sidebar.list.running(), ["c", "s", "b"]);
 }
 
 #[test]

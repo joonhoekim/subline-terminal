@@ -1,6 +1,10 @@
 //! The sessions as the sidebar draws them, and what a press or the wheel on it does.
 
+use std::ops::Range;
+
+use super::reorder::Mark;
 use super::*;
+use crate::tree::Row;
 
 /// The sidebar's rows under its title: the new session's button, then the search.
 const NEW_ROW: usize = 1;
@@ -21,7 +25,7 @@ fn ago(ms: u64) -> String {
 impl Picker {
     /// The rows a session takes in the sidebar: its name alone, or its name, what it is
     /// doing, its last lines and the line under them.
-    pub(super) fn item_rows(&self) -> usize {
+    pub(crate) fn item_rows(&self) -> usize {
         if self.simple { 1 } else { 3 + self.preview }
     }
 
@@ -61,6 +65,11 @@ impl Picker {
                 self.unmark();
                 self.anchor = self.chosen_name();
                 self.take(Choice::Attach)
+            }
+            Hit::Fold(k) => {
+                let s = self.sessions.get(*self.items().get(k)?)?;
+                let (name, folded) = (s.name.clone(), s.folded);
+                self.fold(&name, !folded)
             }
             Hit::Tab(Tab::Settings) => Some(Choice::Settings),
             Hit::Tab(Tab::Help) => Some(Choice::Help),
@@ -164,7 +173,8 @@ impl Picker {
 
         // At the top: a new session, of the name searched for when there is one, then the
         // search, a button until it has the keys.
-        let items = self.items();
+        let drawn = self.rows();
+        let items: Vec<usize> = drawn.iter().map(|r| r.index).collect();
         let name = self.query.trim();
         let new = format!("+ {}", if name.is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(name) });
         let new_key = match (focused, items.is_empty()) {
@@ -193,18 +203,24 @@ impl Picker {
         };
         self.side_first.set(first);
         self.side_room.set(room);
+        // The whole tree, for what a folded row hides and how many each has under it.
+        let tree = if self.query.is_empty() { crate::tree::rows(&self.sessions, false) } else { Vec::new() };
+        let landing = self.moving.as_ref().and_then(|m| m.landing).map(|l| l.mark);
         for (k, &i) in items.iter().enumerate().skip(first).take(room) {
             let r = top + each * (k - first);
             let s = &self.sessions[i];
+            let depth = drawn[k].depth;
+            let indent = 2 * depth.min(MAX_INDENT);
             let marked = self.marked.contains(&s.name);
             let chosen = match &self.moving {
                 Some(m) => m.name == s.name,
                 None => marked || (focused && k == selected),
             };
-            let bg = match (marked, chosen) {
-                (true, _) => tui::PRESSED,
-                (false, true) => SURFACE,
-                (false, false) => Color::Background,
+            let bg = match (marked, chosen, landing == Some(Mark::Onto(k))) {
+                (true, ..) => tui::PRESSED,
+                (false, true, _) => SURFACE,
+                (false, false, true) => RAISED,
+                (false, false, false) => Color::Background,
             };
             // Under all but a session in one row, the line between it and the next.
             let filled = if self.simple { each } else { each - 1 };
@@ -213,12 +229,20 @@ impl Picker {
                 c.hit(row, 0..end, Hit::Item(k));
             }
             if !self.simple {
-                c.put(r + filled, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
+                divider(&mut c, r + filled, &drawn, k);
             }
-            let here = self.current.as_ref() == Some(&s.name);
+            guides(&mut c, r..r + filled, &drawn, k, bg);
+            let below: Vec<usize> =
+                tree.iter().position(|row| row.index == i).map(|at| crate::tree::under(&tree, at).iter().map(|r| r.index).collect()).unwrap_or_default();
+            let hidden: &[usize] = if s.folded { &below } else { &[] };
+            let is_current = |n: &str| self.current.as_deref() == Some(n);
+            let here = is_current(&s.name);
             let beside = !here && self.shown.contains(&s.name);
-            if here || beside {
-                let colour = if here { ACCENT } else { DIM };
+            // A folded row bears the marks of those it hides.
+            let hidden_here = hidden.iter().any(|&h| is_current(&self.sessions[h].name));
+            let hidden_beside = hidden.iter().any(|&h| self.shown.contains(&self.sessions[h].name));
+            if here || beside || hidden_here || hidden_beside {
+                let colour = if here || hidden_here { ACCENT } else { DIM };
                 for row in r..r + filled {
                     c.put(row, 0..end, "▌", colour, bg, 0);
                 }
@@ -230,46 +254,81 @@ impl Picker {
                 (None, false, 0) => ("○", Color::Foreground),
                 (None, false, _) => ("●", YELLOW),
             };
-            c.put(r, 1..end, dot, colour, bg, 0);
+            c.put(r, 1 + indent..end, dot, colour, bg, 0);
             let when = ago(s.active_ms);
+            let rang = |s: &SessionInfo| s.bell || self.alerted.contains(&s.name);
+            let unseen = |s: &SessionInfo| s.unseen && !is_current(&s.name) && !self.shown.contains(&s.name);
+            let hid = || hidden.iter().map(|&h| &self.sessions[h]);
             // A bell, else output not seen, before the time.
-            let mark = match (s.bell || self.alerted.contains(&s.name), s.unseen && !here && !beside) {
+            let mark = match (rang(s) || hid().any(rang), unseen(s) || hid().any(unseen)) {
                 (true, _) => Some(("!", YELLOW)),
                 (false, true) => Some(("•", ACCENT)),
                 _ => None,
             };
-            // The time as a badge at the right, the mark before it.
+            // The time as a badge at the right; before it the mark, the count of those under
+            // it, and in one row what those hidden are doing.
             let badge_at = end.saturating_sub(width(&when) + 3);
-            let name_end = badge_at.saturating_sub(1 + if mark.is_some() { 2 } else { 0 }).max(4);
-            let fits = name_end < badge_at;
-            if let Some((m, colour)) = mark.filter(|_| fits) {
-                c.put(r, badge_at - 2..end, m, colour, bg, flags::BOLD);
+            let least = 4 + indent;
+            let mut right = badge_at.saturating_sub(1);
+            // In one row the summary leaves the name room for its first letters.
+            let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
+            let shown_name = if numbered { &s.title } else { &s.name };
+            let name_room = 3 + indent + width(shown_name).min(8);
+            let mut put_right = |c: &mut Canvas<Hit>, text: &str, colour: Color, what: Option<Hit>| {
+                let w = width(text);
+                if right < least + w + 1 {
+                    return false;
+                }
+                c.put(r, right - w..end, text, colour, bg, flags::BOLD);
+                if let Some(what) = what {
+                    c.hit(r, right - w..right, what);
+                }
+                right -= w + 1;
+                true
+            };
+            if let Some((m, colour)) = mark {
+                put_right(&mut c, m, colour, None);
             }
+            if !below.is_empty() {
+                let count = format!("{}{}", if s.folded { "▸" } else { "▾" }, below.len());
+                put_right(&mut c, &count, Color::Foreground, Some(Hit::Fold(k)));
+            }
+            let summary = self.summary(hidden);
+            if self.simple {
+                for (words, colour) in fitting(&summary, right.saturating_sub(name_room.max(least))).iter().rev() {
+                    let w = width(words);
+                    c.put(r, right - w..end, words, *colour, bg, flags::BOLD);
+                    right -= w + 1;
+                }
+            }
+            let name_end = right.max(least);
+            let fits = name_end < badge_at;
             let fg = match (s.ended.is_some(), here || chosen) {
                 (true, _) => DIM,
                 (false, true) => ACCENT,
                 (false, false) => Color::Foreground,
             };
             // A name the daemon gave (a number) says nothing: the title in its place.
-            let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
-            let called = if numbered { fit_title(&s.title, name_end.saturating_sub(3)) } else { fit(&s.name, name_end.saturating_sub(3)) };
-            c.put(r, 3..name_end, &called, fg, bg, if here || chosen { flags::BOLD } else { 0 });
+            let (from, room) = (3 + indent, name_end.saturating_sub(3 + indent));
+            let called = if numbered { fit_title(&s.title, room) } else { fit(&s.name, room) };
+            c.put(r, from..name_end, &called, fg, bg, if here || chosen { flags::BOLD } else { 0 });
             if fits {
                 badge(&mut c, r, badge_at, &when, Color::Foreground, if chosen { Color::Background } else { RAISED }, bg);
             }
             if self.simple {
                 continue;
             }
-            let mut col = 3;
+            // The summary of those hidden at the right of the second row.
+            let mut about_end = end.saturating_sub(1);
+            for (words, colour) in fitting(&summary, about_end.saturating_sub(from + 5)).iter().rev() {
+                let w = width(words);
+                c.put(r + 1, about_end - w..end, words, *colour, bg, flags::BOLD);
+                about_end -= w + 1;
+            }
+            let mut col = from;
             let doing = crate::activity::shown(s);
             if let Some((state, mark)) = doing {
-                let colour = match state {
-                    Activity::Waiting => YELLOW,
-                    Activity::Done => GREEN,
-                    Activity::Error => RED,
-                    Activity::Busy | Activity::Idle => ACCENT,
-                };
-                col = c.put(r + 1, col..end, mark, colour, bg, flags::BOLD) + 1;
+                col = c.put(r + 1, col..about_end, mark, state_colour(state), bg, flags::BOLD) + 1;
             }
             if let Some(p) = s.progress {
                 let colour = match p.kind {
@@ -277,17 +336,36 @@ impl Picker {
                     subline_terminal_proto::ProgressKind::Paused => YELLOW,
                     _ => ACCENT,
                 };
-                col = c.put(r + 1, col..end, &crate::activity::progress_text(p), colour, bg, flags::BOLD) + 1;
+                col = c.put(r + 1, col..about_end, &crate::activity::progress_text(p), colour, bg, flags::BOLD) + 1;
             }
             let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
             // Under a title in the name's place, or with no title, the folder.
             let folder = s.cwd.as_deref().map(tui::tilde).unwrap_or_default();
             let about = note.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
-            c.put(r + 1, col..end, &fit_title(about, end.saturating_sub(col + 1)), DIM, bg, 0);
+            c.put(r + 1, col..about_end, &fit_title(about, about_end.saturating_sub(col)), DIM, bg, 0);
             let last = &s.tail[s.tail.len().saturating_sub(self.preview)..];
             for (n, line) in last.iter().enumerate() {
-                c.put(r + 2 + n, 2..end, "▏", DIM, bg, 0);
-                c.put(r + 2 + n, 3..end, &fit(line, end.saturating_sub(4)), DIM, bg, 0);
+                c.put(r + 2 + n, 2 + indent..end, "▏", DIM, bg, 0);
+                c.put(r + 2 + n, 3 + indent..end, &fit(line, end.saturating_sub(4 + indent)), DIM, bg, 0);
+            }
+        }
+        // Where the session dragged would go, between two items.
+        if let Some(Mark::Gap { above, depth }) = landing {
+            let from = 1 + 2 * depth.min(MAX_INDENT);
+            let row = match above {
+                None => Some(SEARCH_ROW + 1),
+                Some(a) if (first..first + room).contains(&a) => Some(top + each * (a - first) + each - 1),
+                Some(_) => None,
+            };
+            match row {
+                Some(row) if self.simple && row > SEARCH_ROW + 1 => {
+                    for cell in &mut c.cells[row * cols + from..row * cols + end] {
+                        cell.flags |= flags::UNDERLINE;
+                        cell.underline = Some(ACCENT);
+                    }
+                }
+                Some(row) => drop(c.put(row, from..end, &"━".repeat(end - from), ACCENT, Color::Background, 0)),
+                None => {}
             }
         }
         // More sessions than there is room for: where the ones shown are among them all, down
@@ -325,4 +403,85 @@ fn pill(c: &mut Canvas<Hit>, row: usize, (left, right): (usize, usize), words: &
         c.put(row, right - width(key)..right, key, DIM, SURFACE, 0);
     }
     c.hit(row, left..right + 1, what);
+}
+
+/// The deepest a row is indented: deeper sessions are drawn at this depth.
+const MAX_INDENT: usize = 2;
+
+/// Whether the guide line of depth `depth` goes on below row `k`: a row at that depth comes
+/// before any shallower.
+fn continues(drawn: &[Row], k: usize, depth: usize) -> bool {
+    drawn[k + 1..].iter().find(|r| r.depth <= depth).is_some_and(|r| r.depth == depth)
+}
+
+/// The column of the guide line from a session at depth `level - 1` to its children.
+fn guide_col(level: usize) -> usize {
+    1 + 2 * (level - 1)
+}
+
+/// The guide lines down `rows`, item `k`'s: from its parent's dot to its first row, and on
+/// for the levels above that go on below it.
+fn guides(c: &mut Canvas<Hit>, rows: Range<usize>, drawn: &[Row], k: usize, bg: Color) {
+    let depth = drawn[k].depth;
+    let shown = depth.min(MAX_INDENT);
+    for level in 1..=shown {
+        let col = guide_col(level);
+        let own = level == shown;
+        let on = continues(drawn, k, if own { depth } else { level });
+        for row in rows.clone() {
+            let line = match (own && row == rows.start, on) {
+                (true, true) => "├─",
+                (true, false) => "└─",
+                (false, true) => "│",
+                (false, false) => continue,
+            };
+            c.put(row, col..col + 2, line, DIM, bg, 0);
+        }
+    }
+}
+
+/// The line under item `k` on `row`: from the depth of the item after it, the guide lines
+/// that go on through it to its left.
+fn divider(c: &mut Canvas<Hit>, row: usize, drawn: &[Row], k: usize) {
+    let end = c.cols - 1;
+    let next = drawn.get(k + 1).map_or(0, |r| r.depth.min(MAX_INDENT));
+    for level in 1..=next {
+        if level == next || continues(drawn, k, level) {
+            c.put(row, guide_col(level)..end, "│", DIM, Color::Background, 0);
+        }
+    }
+    let from = 2 * next;
+    c.put(row, from..c.cols, &format!("{}┤", "─".repeat(end - from)), DIM, Color::Background, 0);
+}
+
+/// The parts of a summary that fit in `room` cells, each with a cell after it: what waits
+/// first, so those that come last are left out.
+fn fitting(summary: &[(String, Color)], mut room: usize) -> &[(String, Color)] {
+    let n = summary.iter().take_while(|(words, _)| room.checked_sub(width(words) + 1).map(|left| room = left).is_some()).count();
+    &summary[..n]
+}
+
+/// The colour a status is drawn in.
+fn state_colour(state: Activity) -> Color {
+    match state {
+        Activity::Waiting => YELLOW,
+        Activity::Done => GREEN,
+        Activity::Error => RED,
+        Activity::Busy | Activity::Idle => ACCENT,
+    }
+}
+
+impl Picker {
+    /// What the sessions `hidden` are doing, counted: those that wait, failed, finished and
+    /// are busy, each with its mark and colour.
+    fn summary(&self, hidden: &[usize]) -> Vec<(String, Color)> {
+        [Activity::Waiting, Activity::Error, Activity::Done, Activity::Busy]
+            .into_iter()
+            .filter_map(|state| {
+                let shown = hidden.iter().filter_map(|&h| crate::activity::shown(&self.sessions[h])).filter(|(a, _)| *a == state);
+                let (n, mark) = shown.fold((0, ""), |(n, _), (_, mark)| (n + 1, mark));
+                (n > 0).then(|| (format!("{mark}{n}"), state_colour(state)))
+            })
+            .collect()
+    }
 }

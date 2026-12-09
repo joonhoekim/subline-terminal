@@ -265,6 +265,14 @@ fn moves(requests: &[Request]) -> Vec<(u64, Option<u64>)> {
         .collect()
 }
 
+/// The parents asked for: each session's id and its new parent's.
+fn parents(requests: &[Request]) -> Vec<(u64, Option<u64>)> {
+    requests
+        .iter()
+        .filter_map(|r| if let Request::Session(proto::Target::Id(id), Act::SetParent(p)) = r { Some((id.0, p.map(|p| p.0))) } else { None })
+        .collect()
+}
+
 /// The middle of a rectangle of buffer pixels, as a surface point.
 fn middle(rig: &Rig, r: Rect) -> (f64, f64) {
     let s = rig.view.shared.scale;

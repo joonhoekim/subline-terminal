@@ -224,6 +224,7 @@ impl View {
                 self.page = None;
                 self.open_beside(name);
             }
+            picker::Choice::Fold(name, folded) => self.conns.window.send(&Request::named(name, Act::Fold(folded))),
             picker::Choice::Kill(name) => self.kill(name),
             picker::Choice::KillAll(names) => {
                 for name in names {
