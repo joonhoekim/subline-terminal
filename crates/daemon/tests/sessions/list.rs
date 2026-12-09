@@ -198,3 +198,51 @@ fn the_list_tells_the_program_one_in_front_became() {
         matches!(n, Notice::Sessions(s) if s.iter().any(cat)).then_some(())
     });
 }
+
+/// The shell as the list names it when it is the program a session was started with: its
+/// command's file name, whatever its process is named (macOS's /bin/sh execs bash).
+fn is_the_shell_program(s: &proto::SessionInfo) -> bool {
+    s.program.as_deref() == Some(if cfg!(windows) { "cmd" } else { "sh" })
+}
+
+#[test]
+fn a_session_started_with_a_program_has_it_in_front_while_it_runs_and_one_started_with_the_shell_has_none() {
+    let daemon = start("started-with");
+    let _shell = attached(&daemon, "shell");
+    let mut c = daemon.client();
+    c.send(Request::New { name: Some("run".into()), size: SIZE, cwd: None, command: vec![shell_program()] });
+    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let list = c.sessions();
+    assert!(is_the_shell_program(&info_of(&list, "run")), "named from its start: {list:?}");
+    assert_eq!(info_of(&list, "shell").program, None, "a shell at its prompt");
+    c.until_text("$");
+    c.send(Request::Input(line("echo wr''ote", "echo wr^ote")));
+    c.until_text("wrote");
+    let list = c.sessions();
+    assert!(is_the_shell_program(&info_of(&list, "run")), "looked at as it wrote, and not by its process's name: {list:?}");
+    c.send(Request::Input(line("exit 3", "exit 3")));
+    c.until("the exit", |n| matches!(n, Notice::Exited(_)).then_some(()));
+    let ended = info_of(&c.sessions(), "run");
+    assert_eq!((ended.program, ended.ended.is_some()), (None, true));
+}
+
+#[cfg(unix)]
+#[test]
+fn another_program_in_front_of_the_one_a_session_was_started_with_is_named_while_it_is() {
+    let daemon = start("started-with-front");
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let mut c = daemon.client();
+    c.send(Request::New { name: Some("run".into()), size: SIZE, cwd: None, command: vec![SHELL.into()] });
+    c.until_text("$");
+    let named = |watcher: &mut Client, what: &str, is: fn(&proto::SessionInfo) -> bool| {
+        watcher.until(what, |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "run" && is(s))).then_some(()));
+    };
+    // cat writes the line back as the program in front. Its name is not always cat's (one
+    // program of many names), and never the shell's, nor the bash macOS's /bin/sh runs.
+    c.send(Request::Input(b"cat\n".to_vec()));
+    c.send(Request::Input(b"more\n".to_vec()));
+    named(&mut watcher, "cat in front", |s| s.program.as_deref().is_some_and(|p| !matches!(p, "sh" | "bash")));
+    c.send(Request::Input(vec![4]));
+    named(&mut watcher, "the program itself in front again", is_the_shell_program);
+}

@@ -9,7 +9,7 @@ use super::Daemon;
 use crate::{
     answers,
     ids::{ClientId, SessionId, Source},
-    program::{Program, alt_screen, feed, scrolled, window_size},
+    program::{Program, alt_screen, feed, named, scrolled, window_size},
     pty,
     session::Session,
     text,
@@ -27,7 +27,7 @@ impl Daemon {
         let id = SessionId(self.next);
         let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id.0, env, program)?;
         self.next += 1;
-        let program = Program::start(Source::of(id), size, pty, &self.events)?;
+        let program = Program::start(Source::of(id), size, pty, &self.events, program.and_then(named))?;
         self.sessions.push(Session::new(id, name, size, program));
         Ok(id)
     }
@@ -129,7 +129,8 @@ impl Daemon {
         let source = Source(self.next);
         self.next += 1;
         // One that cannot be read has ended: the old one is gone all the same.
-        let new = Program::start(source, size, pty, &self.events).unwrap_or_else(|_| Program::ended_with(source, size, &self.events, None));
+        let new =
+            Program::start(source, size, pty, &self.events, program.and_then(named)).unwrap_or_else(|_| Program::ended_with(source, size, &self.events, None));
         let s = self.session_mut(id).expect("looked up above");
         new.take_clients_of(&s.program);
         let old = std::mem::replace(&mut s.program, new);

@@ -26,9 +26,9 @@ pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
 }
 
 /// As [`activity`], for a command that waits for the session to come to rest: the guess is
-/// that of a program whatever is in front. A session started with a program has no shell in
-/// front of which the program would be, and one that has just started and written nothing is
-/// not at a prompt yet: neither rests until it has been quiet.
+/// that of a program whatever is in front. A shell is still in front when it has written back
+/// a command typed into it and not started it yet, and one that has just started is in front
+/// before its prompt: neither rests until it has been quiet.
 pub fn activity_waited_for(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
     told_or_guessed(s, now, true)
 }

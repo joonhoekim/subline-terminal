@@ -316,20 +316,14 @@ pub fn size_changed(fd: Fd) {
     }
 }
 
-/// The name of the program leading `group`, unless it is the shell's (`pid`).
+/// The name of the program leading `group`, another than the session's own.
 #[cfg(target_os = "linux")]
-pub fn front_of(group: i32, pid: i32) -> Option<String> {
-    if group <= 0 || group == pid {
-        return None;
-    }
+pub fn front_of(group: i32) -> Option<String> {
     std::fs::read_to_string(format!("/proc/{group}/comm")).ok().map(|n| n.trim_end().to_owned()).filter(|n| !n.is_empty())
 }
 
 #[cfg(target_os = "macos")]
-pub fn front_of(group: i32, pid: i32) -> Option<String> {
-    if group <= 0 || group == pid {
-        return None;
-    }
+pub fn front_of(group: i32) -> Option<String> {
     let mut name = [0u8; 256];
     // Safety: proc_name writes at most the size given.
     let n = unsafe { libc::proc_name(group, name.as_mut_ptr().cast(), name.len() as u32) };

@@ -5,6 +5,7 @@
 use std::{
     borrow::Cow,
     io,
+    path::Path,
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
 };
@@ -87,6 +88,10 @@ pub(crate) struct Program {
     pub(crate) title: String,
     /// Lines scrolled into the history so far (see [`scrolled`]).
     pub(crate) scrolled: u64,
+    /// The name of the command it was started with ([`named`]); none when it is the shell a
+    /// session starts by default. A shell at its prompt is no program in front, and what was
+    /// started as a program is in front itself, under this name, for as long as it runs.
+    pub(crate) started_with: Option<String>,
     pub(crate) front: Front,
     /// What it said it is doing, and the process group in front when it said it.
     pub(crate) status: Option<(Status, i32)>,
@@ -102,8 +107,17 @@ pub(crate) struct Program {
 pub(crate) struct Front {
     /// The process group; 0 before the first look.
     pub(crate) group: i32,
-    /// Its leader's name, unless that is the program itself (a shell at its prompt).
+    /// Its leader's name, unless that is the session's own process and a shell (a shell at
+    /// its prompt).
     pub(crate) name: Option<String>,
+}
+
+/// The name of a program started with `command`: the command's file name, on Windows without
+/// its extension. The process's own name is not asked for: that of a script is its
+/// interpreter's.
+pub(crate) fn named(command: &[String]) -> Option<String> {
+    let path = Path::new(command.first()?);
+    if cfg!(windows) { path.file_stem() } else { path.file_name() }.map(|n| n.to_string_lossy().into_owned())
 }
 
 /// Whether the program runs, and what the daemon holds of it while it does.
@@ -134,6 +148,7 @@ impl Program {
             kept: answers::Kept::default(),
             title: String::new(),
             scrolled: 0,
+            started_with: None,
             front: Front::default(),
             status: None,
             progress: None,
@@ -142,11 +157,19 @@ impl Program {
         }
     }
 
-    /// The program on `pty`, read into an empty terminal of `size`.
-    pub(crate) fn start(source: Source, size: Size, pty: pty::Pty, events: &Events) -> io::Result<Self> {
+    /// The program on `pty`, read into an empty terminal of `size`; `started_with` names it
+    /// unless it is the shell.
+    pub(crate) fn start(source: Source, size: Size, pty: pty::Pty, events: &Events, started_with: Option<String>) -> io::Result<Self> {
         let mut program = Self::ended_with(source, size, events, None);
+        program.started_with(started_with);
         program.read(pty, events)?;
         Ok(program)
+    }
+
+    /// It was started with a command of this name, and is in front under it from the start.
+    pub(crate) fn started_with(&mut self, name: Option<String>) {
+        self.front.name = name.clone();
+        self.started_with = name;
     }
 
     /// Starts a thread that reads `pty` into the terminal: the program runs from now on.
@@ -279,14 +302,16 @@ impl Program {
     /// Process group `group` is in front now: whether another program is than was. What the
     /// group that was said goes with it. Its leader's name is read at every look: a shell's
     /// child is in front under the shell's name until it becomes the program, and a program
-    /// may become another.
+    /// may become another. The program's own group (`pid`'s, and no group, which is all
+    /// Windows tells) is named by what it was started with: nothing when that is the shell.
     fn in_front_now(&mut self, group: i32, pid: i32) -> bool {
         let mut gone = false;
         if group != self.front.group {
             self.front.group = group;
             gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
         }
-        let name = pty::front_of(group, pid);
+        let own = group <= 0 || group == pid;
+        let name = if own { self.started_with.clone() } else { pty::front_of(group) };
         std::mem::replace(&mut self.front.name, name.clone()) != name || gone
     }
 

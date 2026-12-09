@@ -148,3 +148,15 @@ fn what_a_program_said_its_last_lines_are_goes_with_it_when_it_is_respawned() {
     respawn(&mut cli, "pane", &["sleep", "60"]);
     assert_ne!(info_of(&cli.sessions(), "pane").tail, ["said by the old one"]);
 }
+
+#[test]
+fn a_respawned_session_has_the_program_it_was_given_in_front_and_none_when_given_the_shell() {
+    let daemon = start("respawn-program");
+    let _w = attached(&daemon, "pane");
+    let mut cli = daemon.client();
+    assert_eq!(info_of(&cli.sessions(), "pane").program, None);
+    respawn(&mut cli, "pane", &["sleep", "60"]);
+    assert_eq!(info_of(&cli.sessions(), "pane").program.as_deref(), Some("sleep"), "though it writes nothing");
+    respawn(&mut cli, "pane", &[]);
+    assert_eq!(info_of(&cli.sessions(), "pane").program, None, "the shell");
+}

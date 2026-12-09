@@ -84,6 +84,9 @@ pub(crate) struct SavedProgram {
     pub said: Option<(Vec<String>, i32)>,
     pub pictures: SavedPictures,
     pub life: SavedLife,
+    /// The file name of the command it was started with, unless it is the shell: the field
+    /// after the session's folding.
+    pub started_with: Option<String>,
 }
 
 /// Whether a program runs as it goes over.
@@ -203,6 +206,7 @@ impl SavedSession {
         record.field(&program.pictures)?;
         record.field(&program.life)?;
         record.field(&self.folded)?;
+        record.field(&program.started_with)?;
         Ok(record.0)
     }
 
@@ -210,7 +214,7 @@ impl SavedSession {
         let mut fields = Fields(bytes);
         let id: u64 = fields.required("a session's id")?;
         let field = |name: &str| format!("session {id}'s {name}");
-        Ok(Self {
+        let mut session = Self {
             id,
             name: fields.required(&field("name"))?,
             size: fields.required(&field("size"))?,
@@ -228,9 +232,12 @@ impl SavedSession {
                 said: fields.required(&field("said"))?,
                 pictures: fields.required(&field("pictures"))?,
                 life: fields.required(&field("life"))?,
+                started_with: None,
             },
             folded: fields.since(&field("folded"))?,
-        })
+        };
+        session.program.started_with = fields.since(&field("started_with"))?;
+        Ok(session)
     }
 }
 
@@ -305,6 +312,7 @@ mod tests {
                 said: Some((vec!["said".into()], 12)),
                 pictures: SavedPictures::of(&pictures()),
                 life: SavedLife::Running { pid: 41, fd: 9, unsent: b"typed".to_vec() },
+                started_with: None,
             },
             folded: false,
         };
@@ -326,6 +334,7 @@ mod tests {
                 said: None,
                 pictures: SavedPictures::of(&Pictures::default()),
                 life: SavedLife::Ended(Some(2)),
+                started_with: None,
             },
             folded: false,
         };
@@ -364,9 +373,9 @@ mod tests {
     }
 
     #[test]
-    fn the_state_is_written_as_the_first_published_build_wrote_it_then_the_folding_and_reads_back() {
+    fn the_state_is_written_as_the_first_published_build_wrote_it_then_the_fields_added_and_reads_back() {
         for (session, written) in saved().sessions.iter().zip(written_sessions()) {
-            assert_eq!(session.to_bytes().unwrap(), [written, vec![0]].concat());
+            assert_eq!(session.to_bytes().unwrap(), [written, vec![0, 0]].concat(), "not folded, started with the shell");
         }
         assert_eq!(Saved::read(&saved().to_bytes().unwrap()).unwrap(), saved());
         assert_eq!(Saved::read(&WRITTEN).unwrap(), saved(), "not folded, as no session was");
@@ -394,8 +403,20 @@ mod tests {
         let mut folded = saved();
         folded.sessions[0].folded = true;
         let bytes = folded.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes.last(), Some(&1));
+        assert_eq!(bytes[written_sessions()[0].len()..], [1, 0]);
         assert_eq!(Saved::read(&folded.to_bytes().unwrap()).unwrap(), folded);
+    }
+
+    #[test]
+    fn a_session_started_with_a_program_goes_over_with_its_name_after_the_folding() {
+        let mut named = saved();
+        named.sessions[0].program.started_with = Some("top".into());
+        let bytes = named.sessions[0].to_bytes().unwrap();
+        let first = written_sessions()[0].len();
+        assert_eq!(bytes[first..], [0, 1, 3, b't', b'o', b'p']);
+        assert_eq!(Saved::read(&named.to_bytes().unwrap()).unwrap(), named);
+        assert_eq!(SavedSession::read(&bytes[..first + 1]).unwrap(), saved().sessions[0], "a build's from before the name: the shell");
+        assert!(SavedSession::read(&bytes[..bytes.len() - 1]).is_err(), "cut inside the name");
     }
 
     #[test]
@@ -434,12 +455,14 @@ mod tests {
     fn a_session_cut_short_is_an_error_that_names_it() {
         let saved = saved();
         let session = saved.sessions[0].to_bytes().unwrap();
-        // Where the folding begins: cut there, it is an earlier build's session.
-        let folding = session.len() - 1;
+        // Where the folding begins, and after it the program's name: cut at either, it is an
+        // earlier build's session.
+        let folding = session.len() - 2;
         for cut in 0..folding {
             assert!(SavedSession::read(&session[..cut]).is_err(), "cut at {cut}");
         }
         assert_eq!(SavedSession::read(&session[..folding]).unwrap(), saved.sessions[0]);
+        assert_eq!(SavedSession::read(&session[..folding + 1]).unwrap(), saved.sessions[0]);
         let err = SavedSession::read(&session[..folding - 1]).unwrap_err().to_string();
         assert!(err.starts_with("session 3's life: "), "{err}");
     }

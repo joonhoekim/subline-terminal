@@ -55,7 +55,8 @@ pub struct SessionInfo {
     pub unseen: bool,
     /// It rang while no window showed it.
     pub bell: bool,
-    /// The folder its shell is in, and the program in front of the shell while one runs.
+    /// The folder its shell is in, and the program in front: none while that is a shell at
+    /// its prompt, and the program the session was started with while that is.
     pub cwd: Option<String>,
     pub program: Option<String>,
     pub id: SessionId,

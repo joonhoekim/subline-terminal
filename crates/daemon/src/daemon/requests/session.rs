@@ -1,13 +1,14 @@
 //! Requests that give the client a session to show (a new one, or one drawn as bytes), and
 //! those about a session by its name or its number, whether the client shows it or not.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use subline_terminal_proto::{Act, MessageKind, Notice, Size, Target};
 
 use super::super::{Daemon, Feed};
 use crate::{
     ids::{ClientId, SessionId},
+    program::named,
     screen,
     sync::locked,
     text,
@@ -29,10 +30,7 @@ impl Daemon {
 
     /// A new session of `command` (none: the shell), named as asked, else after the program.
     pub(super) fn new_session(&mut self, client: ClientId, name: Option<String>, size: Size, cwd: Option<PathBuf>, command: Vec<String>) {
-        let program = command
-            .first()
-            .and_then(|p| if cfg!(windows) { Path::new(p).file_stem() } else { Path::new(p).file_name() })
-            .map(|n| n.to_string_lossy().into_owned());
+        let program = named(&command);
         let name = self.free_name(name.as_deref().or(program.as_deref()));
         self.start(client, name, size, cwd, (!command.is_empty()).then_some(&command), Feed::Screens);
     }

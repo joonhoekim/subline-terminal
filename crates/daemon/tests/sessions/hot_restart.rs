@@ -246,6 +246,21 @@ fn a_hot_restart_in_the_middle_of_a_picture_keeps_it() {
     pictures(&mut b, "the picture", |i| !i.is_empty());
 }
 
+/// The program writes nothing, so that nothing has the daemon look at who is in front: its
+/// name is the one handed over.
+#[test]
+fn a_session_started_with_a_program_has_it_in_front_after_a_hot_restart() {
+    let daemon = start("hot-restart-started-with");
+    let mut a = attached(&daemon, "shell");
+    a.send(Request::New { name: Some("run".into()), size: SIZE, cwd: None, command: vec!["sleep".into(), "60".into()] });
+    a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "run").then_some(()));
+    assert_eq!(info_of(&a.sessions(), "run").program.as_deref(), Some("sleep"));
+    hot_restart(&daemon, &mut a);
+    let list = daemon.client().sessions();
+    assert_eq!(info_of(&list, "run").program.as_deref(), Some("sleep"));
+    assert_eq!(info_of(&list, "shell").program, None);
+}
+
 #[test]
 fn after_a_hot_restart_the_program_in_front_draws_again() {
     if !has_bash() {

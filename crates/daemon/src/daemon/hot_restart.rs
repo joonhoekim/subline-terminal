@@ -105,6 +105,7 @@ impl Daemon {
                     said: program.said.clone(),
                     pictures: hot_restart::SavedPictures::of(&locked(&program.pictures)),
                     life,
+                    started_with: program.started_with.clone(),
                 },
             }
         });
@@ -138,6 +139,7 @@ impl Daemon {
             let cell = std::mem::replace(&mut *locked(&program.pictures), saved.pictures.restored()).cell;
             locked(&program.pictures).cell = cell;
             (program.title, program.status, program.said) = (saved.title, saved.status, saved.said);
+            program.started_with(saved.started_with);
             if let hot_restart::SavedLife::Running { pid, fd, unsent } = saved.life {
                 // Safety: the fd was kept open across the exec for this session alone.
                 let master = unsafe { OwnedFd::from_raw_fd(fd) };

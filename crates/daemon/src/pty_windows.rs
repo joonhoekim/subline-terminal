@@ -159,12 +159,13 @@ pub fn cwd_of(_: i32) -> Option<PathBuf> {
     None
 }
 
-/// Windows has no foreground group to ask: no program in front is named.
+/// Windows has no foreground group to ask.
 pub fn front_group(_: Fd) -> i32 {
     0
 }
 
-pub fn front_of(_: i32, _: i32) -> Option<String> {
+/// No group but the session's own is ever in front.
+pub fn front_of(_: i32) -> Option<String> {
     None
 }
 
