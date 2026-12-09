@@ -79,6 +79,7 @@ The keys below follow the list's order and count running sessions only. The orde
 - At the very bottom comes the divider from the next session. The divider belongs to no session (pressing it does nothing).
 - An item's height is the same for every session (3 + `sessions.preview_lines`).
 - The status dot is a red `✕` for an ended session, a green `●` for a session this window shows, a yellow `●` for a session another window shows, and `○` for a session no window shows. A session this window shows also has a vertical bar drawn at the left end (in the accent colour for the focused pane's session, in a dim colour for another pane's session).
+- When two neighbouring items both have a bar, the bar goes on through the divider's row between them. The bar shows the range of the sessions this window shows, so it is not broken at each item. On the divider's row the bar is dim: the accent colour is used only on the rows of the focused pane's session, so an accent bar and a dim bar join too, and the colour tells the focus. When the next item has no bar, the bar ends at the item's last row.
 - The time is the time since the last output, written short as a badge: `now`, `10min`, `3h`, `2d` (in Korean `방금`, `10분`, `3시간`, `2일`). It is drawn in one row of cells, so it is not outlined: it is a filled shape with round ends.
 - A numeric name given by the daemon (`1`, `2`, …) is not shown in the first row when there is a title: the title takes its place (and the second row is the folder). Find, `attach` and the keys for the nth session still use the name and the order.
 - In the list, the spinner character at the front of a title (Braille, ◐◑, ✳ and the like) is left out. So a turning spinner alone does not make the daemon send the list again.
@@ -147,8 +148,9 @@ s5
 ### A child's row
 
 - A child is indented 2 cells for each level. Indentation goes to the second level, and a deeper session is drawn at the second level's place. This leaves room for names in a narrow sidebar.
-- A guide line runs from the parent's status dot column to the child's first row (`├─`, `└─` for the last child), and `│` goes on when more siblings follow.
-- A divider starts at the level of the next item. The divider under the last item of a group starts at the left end.
+- A guide line runs in the parent's status dot column, from under the dot to the last child's first row, without a break. It is `│` from the parent's second row, `├─` on a child's first row (`└─` for the last child), and `│` on that child's other rows when more siblings follow.
+- A deeper session drawn at the second level's place counts as a sibling of the second level for the guide line. The guide line of the rows drawn in one column does not break between them.
+- A divider branches from the guide line of the next item (`├`). The guide lines of the levels before it go through the divider's row as `│`. The divider under the last item of a group starts at the left end.
 - The pane mark (the vertical bar at the left end) is not indented.
 
 ### Folding a group
