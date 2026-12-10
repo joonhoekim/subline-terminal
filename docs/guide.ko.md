@@ -610,7 +610,17 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
   macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
 - 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, material, 그리고 이 프로젝트가 만든 golden-tree-dark·light(숲의 초록 바탕에 금빛 글씨), paper(흰 종이), newsprint(회색 신문지). 설정 파일 옆 `colors/NAME.toml`로 더한다.
-- 색 고치기: 설정 페이지에서 색(`colors.foreground`…`colors.palette.15`)을 고치면 `[colors]`에 쓰지 않고 내 테마에 쓴다. 실어 둔 테마를 쓰고 있었으면 그 테마를 통째로 옮긴 `colors/NAME-custom.toml`을 만들어 `colors.theme`을 그것으로 바꾸고, 이미 내 테마면 그 파일을 고친다. Delete는 그 색을 바탕이 된 테마(파일의 `base`)의 색으로 되돌린다. 다른 테마로 바꾸면 고친 색이 따라오지 않는다. 손으로 `[colors]`에 적은 색(`background = "#000000"`, `palette = […]`)은 테마 위에 덮이고, 설정 페이지에서 색을 고칠 때 내 테마로 옮겨진다. 내 테마 파일을 손으로 고쳐도 열린 창이 곧 따른다.
+- OS의 밝기 모드 따르기: `colors.theme_light`·`colors.theme_dark`에 테마를 적으면 OS가 밝은 모드일 때와 어두운 모드일 때 그 테마를 쓰고, 모드가 바뀌면 열린 창이 곧 따른다. 적지 않은 쪽과 모드를 모를 때는 `colors.theme`이다. 모드를 읽는 것은 macOS와 Windows이고, Linux는 아직 읽지 않아 늘 `colors.theme`이다. 짝으로 쓸 만한 것: paper나 newsprint와 golden-tree-dark, golden-tree-light와 golden-tree-dark, catppuccin-latte와 catppuccin-mocha, solarized-light와 solarized-dark, github-light와 github-dark.
+
+  ```toml
+  [colors]
+  theme = "golden-tree-dark"   # 모드를 모를 때
+  theme_light = "paper"
+  theme_dark = "golden-tree-dark"
+  ```
+
+  설정 페이지의 색과 command palette에서 고른 테마는 지금 쓰는 테마와 그것을 정한 키에 쓴다. `[colors]`에 손으로 적은 색은 두 모드에 다 덮인다.
+- 색 고치기: 설정 페이지에서 색(`colors.foreground`…`colors.palette.15`)을 고치면 `[colors]`에 쓰지 않고 내 테마에 쓴다. 실어 둔 테마를 쓰고 있었으면 그 테마를 통째로 옮긴 `colors/NAME-custom.toml`을 만들어 그 테마를 정한 키(`colors.theme`, 또는 지금 모드의 `colors.theme_light`·`colors.theme_dark`)를 그것으로 바꾸고, 이미 내 테마면 그 파일을 고친다. Delete는 그 색을 바탕이 된 테마(파일의 `base`)의 색으로 되돌린다. 다른 테마로 바꾸면 고친 색이 따라오지 않는다. 손으로 `[colors]`에 적은 색(`background = "#000000"`, `palette = […]`)은 테마 위에 덮이고, 설정 페이지에서 색을 고칠 때 내 테마로 옮겨진다. 내 테마 파일을 손으로 고쳐도 열린 창이 곧 따른다.
 - 색을 치는 동안 색으로 읽히는 대로 창에 바로 보인다(Esc면 원래 색, 쓰지 않는다). 치는 중에 ↑↓는 밝기, ←→는 색상, PageUp·PageDown은 채도를 바꾼다. 16색은 여덟 색씩 두 줄이고, 고른 줄에서 ←→(또는 누르기)로 색을 고른다.
 - 색 테마 목록(colors.theme에서 Enter)에서 Ctrl+D는 고른 테마를 친 이름의 내 테마로 복사하고, Ctrl+R은 내 테마의 이름을 바꾸고, Ctrl+X·Delete(두 번)는 내 테마를 지운다. 쓰고 있는 테마의 이름을 바꾸면 설정 파일도 따르고, 지우면 바탕이 된 테마로 돌아간다. 실어 둔 테마는 복사만 된다.
 - 설정 페이지가 넓으면(104칸~) 왼쪽에 묶음(시작·프로그램·글자·색·창·프롬프트·언어·키)이 늘어서고 목록은 고른 묶음만 보인다. 키 묶음의 항목을 고르면 키 아래에 분류(세션·세션 목록·pane·화면과 스크롤·선택과 복사·명령 기록·줄 편집·창·설정 페이지)가 펴지고, 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 묶음으로 가고 키 묶음에서는 분류를 하나씩 거친다. 찾기는 전체에서 찾는다. 줄마다 설정의 이름이 화면의 언어로 나오고 파일의 키가 흐리게 뒤따른다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.

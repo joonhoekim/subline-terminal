@@ -86,7 +86,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 
 **그리기**
 
-- [그리기](design/drawing.ko.md): 픽셀 스크롤과 관성, 핀치 확대, 스크롤바, 줄 펴기, 글꼴, 프레임
+- [그리기](design/drawing.ko.md): 픽셀 스크롤과 관성, 핀치 확대, 스크롤바, 줄 펴기, 글꼴, 색 테마와 OS의 밝기 모드, 프레임
 - [그림](design/pictures.ko.md): kitty 그래픽 프로토콜
 
 **프로그램과 주고받기**

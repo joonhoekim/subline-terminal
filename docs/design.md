@@ -86,7 +86,7 @@ What is not there for each topic is in that topic's document.
 
 **Drawing**
 
-- [Drawing](design/drawing.md): scrolling by the pixel and inertia, pinch zoom, the scrollbar, unwrapping lines, fonts, frames
+- [Drawing](design/drawing.md): scrolling by the pixel and inertia, pinch zoom, the scrollbar, unwrapping lines, fonts, colour themes and the OS's light or dark mode, frames
 - [Pictures](design/pictures.md): the kitty graphics protocol
 
 **Talking with programs**

@@ -85,6 +85,26 @@
 
 - 선택한 글자와 찾은 곳의 글자는 글자의 제 색과 색 테마의 배경색 가운데, 그 자리의 바탕색(선택 색, 찾은 곳의 표시 색) 위에서 대비(WCAG)가 높은 쪽으로 그린다.
 
+## 색 테마와 OS의 밝기 모드
+
+- 색 테마를 정하는 키는 셋이다: `colors.theme`, `colors.theme_light`, `colors.theme_dark`.
+- OS가 밝은 모드면 `colors.theme_light`, 어두운 모드면 `colors.theme_dark`의 테마를 쓴다. 그 키가 없거나 OS의 모드를 모르면 `colors.theme`의 테마를 쓴다. 이 문서는 그렇게 고른 것을 "쓰는 테마"라 한다.
+- 둘 가운데 하나만 적어도 된다. `colors.theme = "paper"`에 `colors.theme_dark = "golden-tree-dark"`면 밝을 때 paper, 어두울 때 golden-tree-dark다. `colors.theme`만 적은 파일은 모드와 상관없이 그 테마다.
+- 모드를 따를지 정하는 스위치는 두지 않는다. 짝을 적은 것이 곧 따르겠다는 것이고, 모드를 모르는 플랫폼에서도 같은 파일이 `colors.theme`으로 돈다.
+- OS의 모드가 바뀌면 열린 창이 곧 따른다. 설정 파일이 바뀌었을 때와 같게 다시 읽고, 세션에 새 색을 알린다.
+- `[colors]`에 손으로 적은 색은 쓰는 테마가 무엇이든 그 위에 덮인다. 모드마다 색을 다르게 하려면 모드마다 내 테마를 만든다.
+- 설정 페이지의 색(`colors.foreground`…`colors.palette.15`)은 쓰는 테마의 색이다. 고치면 쓰는 테마에 쓴다. 실어 둔 테마면 `NAME-custom`을 만들고, 쓰는 테마를 정한 키(`colors.theme_dark` 따위)를 그 이름으로 바꾼다.
+- 설정 페이지에서 `colors.theme_light`·`colors.theme_dark`가 없으면 `colors.theme`의 값을 흐리게 보인다. 그 모드에서 쓰는 테마가 그것이기 때문이다. Enter는 `colors.theme`과 같은 테마 목록을 열고, Delete는 키를 지운다.
+- command palette에서 고른 테마는 쓰는 테마를 정한 키에 쓴다. 고른 테마가 곧 창에 보이게 하기 위해서다.
+- 내 테마의 이름을 바꾸거나 지우면, 그 이름을 적은 키가 셋 가운데 어느 것이든 따른다.
+- 테마 목록의 미리보기는 모드와 상관없이 고른 테마를 보인다.
+
+| 플랫폼 | 모드를 읽는 곳 | 바뀐 것을 아는 때 |
+| --- | --- | --- |
+| macOS | 앱과 뷰의 `effectiveAppearance`. Aqua와 Dark Aqua 가운데 가까운 쪽(고대비도 그 둘 가운데 하나다) | 뷰의 `viewDidChangeEffectiveAppearance` |
+| Windows | 레지스트리 `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`의 `AppsUseLightTheme`. 0이면 어두운 모드, 값이 없으면 모른다 | `WM_SETTINGCHANGE`를 받을 때마다 다시 읽는다 |
+| Linux | 읽지 않는다. 늘 모른다([미결 질문](../open-questions.ko.md#linux의-밝기-모드)) | — |
+
 ## 분수 배율
 
 - Linux에서 컴포지터가 분수 배율(`wp_fractional_scale_v1`, viewporter)을 주면 버퍼 배율 1로 그 배율의 픽셀에 그리고, viewport로 창 크기에 맞춘다.

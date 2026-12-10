@@ -85,6 +85,26 @@ It is for working in small text and seeing only the part of interest larger. It 
 
 - Selected text and the text of a match are drawn in whichever of the text's own colour and the colour theme's background has the higher contrast (WCAG) on the colour behind it at that place (the selection colour, the colour that marks a match).
 
+## Colour themes and the OS's light or dark mode
+
+- Three keys set the colour theme: `colors.theme`, `colors.theme_light` and `colors.theme_dark`.
+- When the OS is in light mode the theme of `colors.theme_light` is used, in dark mode that of `colors.theme_dark`. When that key is not there or the OS's mode is not known, the theme of `colors.theme` is used. This document calls the one so chosen "the theme in use".
+- Writing one of the two alone is enough. With `colors.theme = "paper"` and `colors.theme_dark = "golden-tree-dark"`, it is paper when light and golden-tree-dark when dark. A file that writes only `colors.theme` has that theme whatever the mode.
+- There is no switch for following the mode. Writing the pair is saying that it is followed, and on a platform that does not know the mode the same file runs with `colors.theme`.
+- When the OS's mode changes, open windows follow at once. They read the settings again as when the file changes, and tell the sessions the new colours.
+- Colours written by hand in `[colors]` go over the theme in use, whichever it is. To have different colours for each mode, make a theme of one's own for each mode.
+- The colours on the settings page (`colors.foreground`…`colors.palette.15`) are the theme in use's. Changed, they are written into the theme in use. When it is a carried theme, `NAME-custom` is made and the key that set the theme in use (`colors.theme_dark` and the like) is changed to that name.
+- On the settings page, when `colors.theme_light` or `colors.theme_dark` is not there, the value of `colors.theme` is shown dim. This is because that is the theme used in that mode. Enter opens the same list of themes as `colors.theme`, and Delete removes the key.
+- A theme chosen in the command palette is written to the key that set the theme in use. This is so that the theme chosen shows in the window at once.
+- When a theme of one's own is renamed or removed, whichever of the three keys names it follows.
+- The preview in the list of themes shows the theme chosen whatever the mode.
+
+| Platform | Where the mode is read | When a change is known |
+| --- | --- | --- |
+| macOS | The app's and the view's `effectiveAppearance`. The nearer of Aqua and Dark Aqua (high contrast is one of the two as well) | The view's `viewDidChangeEffectiveAppearance` |
+| Windows | `AppsUseLightTheme` in the registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`. 0 is dark mode; no value is not known | Read again at every `WM_SETTINGCHANGE` |
+| Linux | Not read. Always not known ([Open questions](../open-questions.md#light-or-dark-mode-on-linux)) | — |
+
 ## Fractional scale
 
 - On Linux, when the compositor gives a fractional scale (`wp_fractional_scale_v1`, viewporter), it is drawn at buffer scale 1 on the pixels of that scale and fitted to the window's size with the viewport.
