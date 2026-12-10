@@ -9,7 +9,9 @@ use std::{
 use serde_json::Value;
 use subline_terminal_proto::{self as proto, Activity};
 
-use super::status::{Note, all, last_lines, own_in, peers_told, set_own, set_said};
+use super::list::{all, own_in};
+use super::peers::peers_told;
+use super::status::{Note, last_lines, set_own, set_said};
 
 /// What a Claude Code hook event is, in the commands any program can use: `status` (`Some(None)`
 /// for `status clear`), `peers` (`Some(true)` for `--changed`), and `say` (empty for none).

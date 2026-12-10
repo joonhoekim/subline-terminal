@@ -7,8 +7,7 @@ use std::time::{Duration, Instant};
 use subline_terminal_core::{keys, tree};
 use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request};
 
-use super::status::{duration, now_ms};
-use super::{Result, acted, ask, sessions};
+use super::{Result, acted, ask, duration, now_ms, sessions};
 
 pub fn list() -> Result<()> {
     let Some(mut daemon) = super::connect_to_running()? else {
@@ -88,7 +87,7 @@ pub fn kill_tree(path: &str) -> Result<()> {
     };
     let mut daemon = super::connect()?;
     let listed = sessions(&mut daemon)?;
-    let ending: Vec<_> = listed.iter().filter(|s| super::status::tree_of(s).is_some_and(|t| real(&t.root) == root)).collect();
+    let ending: Vec<_> = listed.iter().filter(|s| super::list::tree_of(s).is_some_and(|t| real(&t.root) == root)).collect();
     for s in &ending {
         proto::write(&mut daemon, &Request::numbered(s.id, Act::Kill))?;
     }

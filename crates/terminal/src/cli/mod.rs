@@ -6,14 +6,20 @@ pub mod config;
 pub mod daemon;
 pub mod here;
 pub mod hook;
+pub mod list;
+pub mod peers;
 pub mod prompt;
 pub mod sessions;
 pub mod skill;
 pub mod status;
 #[cfg(unix)]
 pub mod tmux;
+pub mod wait;
 
-use std::path::PathBuf;
+#[cfg(test)]
+mod fixtures;
+
+use std::{path::PathBuf, time::Duration};
 
 use subline_terminal_proto::{self as proto, Notice, Request, SessionInfo, env::SessionEnv};
 
@@ -96,4 +102,25 @@ fn new_session(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<Pat
         Notice::Attached { name } => Some(name),
         _ => None,
     })
+}
+
+/// `20m`, `90s`, `2h`, or seconds alone.
+fn duration(text: &str) -> Option<Duration> {
+    if let Some(ms) = text.strip_suffix("ms") {
+        return ms.parse().ok().map(Duration::from_millis);
+    }
+    let (number, unit) = match text.strip_suffix(['s', 'm', 'h']) {
+        Some(number) => (number, text.chars().last()?),
+        None => (text, 's'),
+    };
+    let seconds = number.parse::<u64>().ok()?.checked_mul(match unit {
+        'm' => 60,
+        'h' => 3600,
+        _ => 1,
+    })?;
+    Some(Duration::from_secs(seconds))
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }

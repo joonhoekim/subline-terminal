@@ -6,7 +6,7 @@
 mod cli;
 mod platform;
 
-use cli::{beside, daemon, here, hook, sessions, status};
+use cli::{beside, daemon, here, hook, list, peers, sessions, status, wait};
 use subline_terminal_core::{
     config, prompt,
     start::{RunWords, Start, run_words},
@@ -244,14 +244,14 @@ fn main() {
         ["attach", "--here", name] => here::run(name, false),
         ["attach", "--here", "--create", name] => here::run(name, true),
         ["ls"] => sessions::list().map(done),
-        ["ls", "--json"] => status::list_json().map(done),
-        ["ls", "--watch"] => status::watch().map(done),
-        ["self"] => status::own().map(done),
+        ["ls", "--json"] => list::list_json().map(done),
+        ["ls", "--watch"] => list::watch().map(done),
+        ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),
         ["say", words @ ..] => status::say(words).map(done),
         ["board", file] => cli::board::run(file).map(done),
-        ["peers", words @ ..] => status::print_peers(words).map(done),
-        ["wait", words @ ..] => status::wait(words),
+        ["peers", words @ ..] => peers::print_peers(words).map(done),
+        ["wait", words @ ..] => wait::wait(words),
         #[cfg(unix)]
         ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]
