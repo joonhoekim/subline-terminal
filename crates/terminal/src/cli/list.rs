@@ -118,7 +118,7 @@ pub(super) fn subscribe<T>(mut each: impl FnMut(Vec<SessionInfo>) -> Option<T>) 
 /// numbers in it) by the name it was made with.
 pub(super) fn own_in(list: &[SessionInfo]) -> Option<SessionId> {
     proto::env::own_session().or_else(|| {
-        let name = std::env::var("SUBLINE_TERMINAL_SESSION").ok()?;
+        let name = std::env::var(proto::env::NAME_VAR).ok()?;
         list.iter().find(|s| s.name == name).map(|s| s.id)
     })
 }

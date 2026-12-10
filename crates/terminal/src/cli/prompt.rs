@@ -57,7 +57,7 @@ fn here(status: i32, duration_ms: Option<u64>) -> Context {
         status,
         duration_ms,
         time: local_time(),
-        session: std::env::var("SUBLINE_TERMINAL_SESSION").ok().filter(|s| !s.is_empty()),
+        session: std::env::var(subline_terminal_proto::env::NAME_VAR).ok().filter(|s| !s.is_empty()),
         host,
     }
 }
