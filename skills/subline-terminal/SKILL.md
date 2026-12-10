@@ -19,7 +19,7 @@ subline-terminal self
 
 - In a session it prints the session as one line of JSON (`id`, `name`, `cwd`, `tree`, `branch`, `activity`, `status`) and ends with 0.
 - Outside a session it ends with 1. What works there is in [Outside a session](#outside-a-session).
-- A session's programs have `SUBLINE_TERMINAL_ID` (the session's number), `SUBLINE_TERMINAL_SESSION` (its name when it was made) and `SUBLINE_TERMINAL_BIN` (the path of the command, for when it is not on PATH) in their environment.
+- A session's programs have `SUBLINE_TERMINAL_ID` (the session's number), `SUBLINE_TERMINAL_SESSION` (its name when the program started) and `SUBLINE_TERMINAL_BIN` (the path of the command, for when it is not on PATH) in their environment.
 - The commands that take a NAME work from anywhere.
 
 ## Outside a session
@@ -174,7 +174,7 @@ subline-terminal wait lovelace hopper --for done,waiting,error --timeout 60m
 ```
 
 - `run --beside` starts the member in the folder it is called in, and passes the arguments as they are: no shell in between.
-- Give the agent the session's name (Claude Code's `-n`), so a message to the member's session reaches it by the name the sidebar shows. A program in a session has that name in `SUBLINE_TERMINAL_SESSION` (the name when it was made). `ls --json` has each session's `title` too.
+- Give the agent the session's name (Claude Code's `-n`), so a message to the member's session reaches it by the name the sidebar shows. A program in a session has that name in `SUBLINE_TERMINAL_SESSION` (the name when the program started). `ls --json` has each session's `title` too.
 - A member in another permission mode than yours may stop to ask the user before it takes your messages.
 - The brief gives the goal and why, the files the member owns, what not to do (builds that share an output folder, servers, commits, other members' files), when it is done, and how to ask and to report: to your session, first line a summary, and `subline-terminal status done '<one line>'` at the end. Have it write the report to a file as well.
 - Give goals rather than steps. A member that reads the code finds what your steps got wrong.

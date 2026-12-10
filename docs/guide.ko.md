@@ -90,7 +90,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
   | `restartable` | 11 | `daemon restart`가 핫 리스타트하는 데몬 |
   | `incompatible` | 12 | 세션을 넘기지 못하는 데몬. `daemon restart`는 오류로 끝나고 `daemon restart --end-sessions`가 끝낸다 |
   | `newer` | 13 | 프로토콜이 더 새 데몬. `daemon restart`는 오류로 끝나고 데몬은 그대로다 |
-- 세션 안에는 `SUBLINE_TERMINAL_SESSION`(만들 때의 세션 이름)과 `SUBLINE_TERMINAL_ID`(세션 번호, 이름을 바꿔도 그대로)가 있다.
+- 세션 안에는 `SUBLINE_TERMINAL_SESSION`(프로그램이 시작될 때의 세션 이름)과 `SUBLINE_TERMINAL_ID`(세션 번호, 이름을 바꿔도 그대로)가 있다.
 
 ### pane
 

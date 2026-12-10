@@ -90,7 +90,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
   | `restartable` | 11 | A daemon that `daemon restart` hot restarts |
   | `incompatible` | 12 | A daemon that cannot hand its sessions over. `daemon restart` ends with an error and `daemon restart --end-sessions` ends it |
   | `newer` | 13 | A daemon with a newer protocol. `daemon restart` ends with an error and the daemon stays as it is |
-- Inside a session there are `SUBLINE_TERMINAL_SESSION` (the session's name when it was made) and `SUBLINE_TERMINAL_ID` (the session's number, the same when the name changes).
+- Inside a session there are `SUBLINE_TERMINAL_SESSION` (the session's name when its program started) and `SUBLINE_TERMINAL_ID` (the session's number, the same when the name changes).
 
 ### Panes
 
