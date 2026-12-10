@@ -174,7 +174,7 @@ impl View {
                 let keys = &self.shared.config.keys;
                 let together = |locals: [bindings::Local; 4]| {
                     let said: Vec<String> = locals.iter().filter_map(|l| keys.short_of_local(*l)).collect();
-                    (!said.is_empty()).then(|| super::split::said_together(&said))
+                    (!said.is_empty()).then(|| super::told::said_together(&said))
                 };
                 let size = together([ResizeLeft, ResizeRight, ResizeUp, ResizeDown]);
                 let moves = together([ResizeMoveLeft, ResizeMoveRight, ResizeMoveUp, ResizeMoveDown]);

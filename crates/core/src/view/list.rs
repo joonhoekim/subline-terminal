@@ -1,0 +1,132 @@
+//! The list of sessions as the panes see it: what the panes show marked in it, notifications
+//! from the panes, the list coming anew with sessions renamed or gone, and a session ended from
+//! this window.
+
+use super::*;
+
+/// What changed from one list of the sessions to the next, by `SessionId`.
+pub(super) struct ListChange {
+    /// In the old list's order, each session renamed, with its new name, or gone, with none.
+    pub(super) names: Vec<(String, Option<String>)>,
+    /// The sessions gone from the list.
+    pub(super) gone: Vec<SessionId>,
+}
+
+impl ListChange {
+    /// What changed from list `old` to list `new`.
+    fn of(old: &[proto::SessionInfo], new: &[proto::SessionInfo]) -> Self {
+        let mut change = Self { names: Vec::new(), gone: Vec::new() };
+        for was in old {
+            match new.iter().find(|s| s.id == was.id) {
+                Some(now) if now.name != was.name => change.names.push((was.name.clone(), Some(now.name.clone()))),
+                Some(_) => {}
+                None => {
+                    change.names.push((was.name.clone(), None));
+                    change.gone.push(was.id);
+                }
+            }
+        }
+        change
+    }
+}
+
+impl View {
+    /// The list marks the sessions the panes show, the focused pane's strongest, and those that
+    /// want looking at.
+    pub(super) fn sync_list(&mut self) {
+        let others: Vec<&Pane> = self.panes.tree.panes().iter().filter(|p| **p != self.panes.focus).filter_map(|p| self.panes.all.get(p)).collect();
+        self.sidebar.list.shown = others.iter().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
+        self.sidebar.list.alerted = others.iter().filter(|p| p.alerted).map(|p| p.name.clone()).collect();
+        let name = self.pane().name.clone();
+        if !name.is_empty() && name != self.seen.0 && self.pane().ended.is_none() {
+            let was = std::mem::replace(&mut self.seen.0, name.clone());
+            if !was.is_empty() {
+                self.seen.1 = Some(was);
+            }
+        }
+        if !name.is_empty() {
+            self.sidebar.list.current = Some(name);
+        }
+        if !self.sidebar.focused {
+            self.sidebar.list.choose_current();
+        }
+    }
+
+    /// A notification or the bell from pane `id`'s session: a banner while the window is not
+    /// looked at, else a badge on the pane when another has the keys.
+    pub(super) fn notify(&mut self, id: PaneId, title: String, body: String) {
+        if self.focused {
+            if id != self.panes.focus
+                && let Some(pane) = self.panes.all.get_mut(&id)
+            {
+                pane.alerted = true;
+                self.sync_list();
+                self.changed();
+            }
+            return;
+        }
+        let title = if title.is_empty() { self.panes.all.get(&id).map(|p| p.name.clone()).unwrap_or_default() } else { title };
+        self.shared.out.push(Effect::Notify { title, body });
+    }
+
+    /// Pane `id`'s session cleared away: with others, the pane closes; alone, it shows the
+    /// session used last.
+    pub(super) fn cleared(&mut self, id: PaneId) {
+        if self.panes.all.len() > 1 {
+            return self.close_pane(id, None);
+        }
+        let name = self.pane().name.clone();
+        // Another's doing: the list or settings over the window stay up.
+        let over = self.page.take();
+        self.go_recent(Some(&name));
+        if self.page.is_none() {
+            self.page = over;
+        }
+    }
+
+    /// The list came anew, `sessions`: the views left and the panes follow what changed in it,
+    /// and the list is set.
+    pub(super) fn list_came(&mut self, sessions: &[proto::SessionInfo]) {
+        let change = ListChange::of(&self.sidebar.list.sessions, sessions);
+        self.views_follow(&change);
+        self.sessions_went(&change.gone, sessions);
+    }
+
+    /// The list came anew, `sessions`, without those `gone`: the panes whose sessions went from
+    /// it by another's doing are as cleared away; a lone one whose session has not told it ended
+    /// yet waits for it to.
+    fn sessions_went(&mut self, gone: &[SessionId], sessions: &[proto::SessionInfo]) {
+        let away: Vec<PaneId> =
+            self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
+        self.ending.retain(|id| !gone.contains(id));
+        // Its place in the list as it comes: after those before it that stay.
+        let was = |name: &str| {
+            let at = self.sidebar.list.sessions.iter().position(|s| s.name == name)?;
+            let stay = self.sidebar.list.sessions[..at].iter().filter(|s| !gone.contains(&s.id)).count();
+            Some((name.to_owned(), stay))
+        };
+        let went: Vec<(String, usize)> = away.iter().filter_map(|p| was(&self.panes.all.get(p)?.name)).collect();
+        let mut kept = std::mem::take(&mut self.went);
+        kept.retain(|(name, _)| self.shows(name) && !went.iter().any(|(again, _)| again == name));
+        kept.extend(went);
+        self.went = kept;
+        self.sidebar.list.set_sessions(sessions.to_vec());
+        for id in away {
+            let alone = self.panes.all.len() == 1;
+            let Some(pane) = self.panes.all.get_mut(&id) else { continue };
+            if alone && pane.ended.is_none() {
+                pane.gone = true;
+            } else {
+                self.cleared(id);
+            }
+        }
+    }
+
+    /// Ends session `name`, as this window's own doing.
+    pub(super) fn kill(&mut self, name: String) {
+        if let Some(s) = self.sidebar.list.sessions.iter().find(|s| s.name == name) {
+            self.ending.push(s.id);
+        }
+        self.conns.window.send(&Request::named(name, Act::Kill));
+    }
+}

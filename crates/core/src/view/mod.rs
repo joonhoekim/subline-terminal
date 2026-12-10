@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod actions;
+mod arrange;
 mod conn;
 mod context;
 mod drag;
@@ -35,6 +36,7 @@ mod flow;
 mod geometry;
 mod ime;
 mod input;
+mod list;
 mod opening;
 mod overlays;
 mod pane;
@@ -52,6 +54,7 @@ mod told;
 mod topbar;
 mod touch;
 mod views;
+mod window_args;
 
 use conn::Conns;
 pub use conn::{ConnId, ConnKind, Connector, Daemon};
@@ -61,12 +64,12 @@ use flow::Flows;
 use geometry::Arrangement;
 use ime::Ime;
 use input::KeysTo;
+use list::ListChange;
 use opening::Opening;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
 use sidebar::Sidebar;
-use split::ListChange;
 use split::PaneSet;
 use split::Placement;
 use told::{TOLD_FOR, Told};
