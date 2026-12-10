@@ -12,7 +12,6 @@ use super::{
 use crate::{
     color_themes::{self, ColorTheme},
     config::{self, Kind},
-    keys::Keysym,
     lang::t,
 };
 
@@ -226,31 +225,17 @@ impl Settings {
         color_theme.set(&self.target(self.chosen()?), value.trim().to_owned());
         Some(Done::Colors(Some(color_theme)))
     }
-
-    /// The colour being typed turned by the keys: ↑↓ its lightness, ←→ its hue, the page keys
-    /// its saturation. False when the key is none of them or what is typed is no colour yet.
-    pub(super) fn shift(&mut self, sym: Keysym) -> bool {
-        let (hue, saturation, lightness) = match sym {
-            Keysym::Up => (0.0, 0.0, 0.02),
-            Keysym::Down => (0.0, 0.0, -0.02),
-            Keysym::Right => (5.0, 0.0, 0.0),
-            Keysym::Left => (-5.0, 0.0, 0.0),
-            Keysym::Page_Up => (0.0, 0.05, 0.0),
-            Keysym::Page_Down => (0.0, -0.05, 0.0),
-            _ => return false,
-        };
-        let Some(rgb) = self.editing.as_deref().filter(|_| self.tinting()).and_then(config::hex_bytes) else { return false };
-        self.editing = Some(config::hex_text(crate::palette::shifted(rgb, hue, saturation, lightness)));
-        self.line_error = None;
-        true
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::settings::tests::{choose, fresh, key, page, recolor, typing};
-    use crate::{keys::Modifiers, settings::Hit, tui::Canvas};
+    use crate::{
+        keys::{Keysym, Modifiers},
+        settings::Hit,
+        tui::Canvas,
+    };
     use subline_terminal_proto::{Color, flags};
 
     #[test]
@@ -297,49 +282,6 @@ mod tests {
             "where it goes, and the theme drawn"
         );
         fresh("dracula");
-    }
-
-    #[test]
-    fn a_colour_being_typed_shows_on_the_window_and_the_arrows_turn_it() {
-        fresh("one-dark");
-        let (mut s, path) = page("[colors]\ntheme = \"one-dark\"\n");
-        let cursor = |done: Option<Done>| match done {
-            Some(Done::Colors(Some(color_theme))) => color_theme.cursor,
-            other => panic!("{other:?}"),
-        };
-        choose(&mut s, "colors.cursor");
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Colors(Some(color_themes::load("one-dark").unwrap()))));
-        assert!(s.previewing());
-        for _ in 0..7 {
-            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
-        }
-        assert_eq!(key(&mut s, Keysym::f, Some("#"), Modifiers::default()), None, "no colour yet");
-        typing(&mut s, "ff000");
-        assert_eq!(cursor(key(&mut s, Keysym::_0, Some("0"), Modifiers::default())), "#ff0000");
-        assert_eq!(cursor(key(&mut s, Keysym::Right, None, Modifiers::default())), "#ff1500", "the hue on");
-        assert_eq!(cursor(key(&mut s, Keysym::Left, None, Modifiers::default())), "#ff0000");
-        assert_eq!(cursor(key(&mut s, Keysym::Down, None, Modifiers::default())), "#f50000", "darker");
-        assert_eq!(cursor(key(&mut s, Keysym::Page_Down, None, Modifiers::default())), "#ef0606", "greyer");
-        assert_eq!(s.line().0, "값 › #ef0606");
-        assert_eq!(s.buttons().iter().map(|b| b.1).collect::<Vec<_>>(), [t().this_one, t().stop, t().lightness, t().hue, t().saturation]);
-        assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Colors(None)), "the window's own again");
-        assert!(std::fs::read_to_string(&path).unwrap() == "[colors]\ntheme = \"one-dark\"\n" && !s.previewing(), "nothing written");
-        // A press elsewhere ends it too; Enter writes what the arrows left.
-        s.query.clear();
-        s.selected = s.entries.iter().position(|e| e.key == "colors.cursor").unwrap();
-        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
-        assert_eq!(s.act(Hit::Entry(0)), Some(Done::Colors(None)));
-        choose(&mut s, "colors.cursor");
-        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
-        key(&mut s, Keysym::Up, None, Modifiers::default());
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
-        assert_ne!(color_themes::load("one-dark-custom").unwrap().cursor, color_themes::load("one-dark").unwrap().cursor);
-        // A number being typed is no colour: the arrows are not taken.
-        choose(&mut s, "size");
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
-        assert_eq!(key(&mut s, Keysym::Up, None, Modifiers::default()), None);
-        assert_eq!(s.editing.as_deref(), Some("14"));
-        fresh("one-dark");
     }
 
     #[test]

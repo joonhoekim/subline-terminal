@@ -46,6 +46,8 @@ pub(super) enum Grab {
     /// A session dragged from the sidebar, over a surface point: to the place among the others,
     /// or onto the panes, where it is let go.
     Reorder { name: String, at: (f64, f64), by: By },
+    /// One of the bars a colour is chosen on in the settings: lightness, chroma, hue.
+    ColorBar(usize),
 }
 
 /// What a press lands on, drawn lifted while the pointer is over it or a press holds it.
@@ -475,6 +477,20 @@ impl View {
         self.changed();
     }
 
+    /// A bar of the colour being chosen in the settings dragged: its value at the column under
+    /// surface x, kept within the bar.
+    fn color_bar_drag_to(&mut self, bar: usize, x: f64) {
+        let l = self.cell_grid();
+        let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
+        let grid = self.full_grid();
+        let Some(page) = &mut self.page else { return };
+        if let Some(choice) = page.drag_bar(bar, col, grid.cols, grid.rows) {
+            self.choose(choice);
+        }
+        self.preview_kept();
+        self.changed();
+    }
+
     /// The pointer at a surface point: pressed, moved, let go or turned, with the modifiers held
     /// as it was.
     pub fn pointer(&mut self, position: (f64, f64), kind: Pointer, modifiers: Modifiers) {
@@ -531,6 +547,7 @@ impl View {
             Some(Grab::Border { .. }) => return self.border_drag_to(position),
             Some(Grab::Header(..) | Grab::Dock { .. }) => return self.dock_drag_to(position),
             Some(Grab::Session { .. } | Grab::Reorder { .. }) => return self.reorder_drag_to(position),
+            Some(Grab::ColorBar(bar)) => return self.color_bar_drag_to(bar, position.0),
             Some(Grab::Mouse(id, b)) => (Some(id), b),
             Some(Grab::Select(id)) => (Some(id), mouse::Button::None),
             None => (self.screen_under(position), mouse::Button::None),
@@ -552,7 +569,7 @@ impl View {
     fn release(&mut self, b: Option<mouse::Button>, position: (f64, f64)) {
         match self.pointer.grab {
             Some(Grab::Edge) => self.edge_done(),
-            Some(Grab::Bar(..) | Grab::Along(..)) => {
+            Some(Grab::Bar(..) | Grab::Along(..) | Grab::ColorBar(_)) => {
                 self.pointer.grab = None;
                 self.changed();
             }
@@ -688,7 +705,12 @@ impl View {
         }
         if self.page.is_some() {
             if left {
+                let bar = match self.target_at(position) {
+                    Some(Target::Picker(picker::Hit::Settings(crate::settings::Hit::Bar(bar, ..)))) => Some(bar),
+                    _ => None,
+                };
                 self.tap(position);
+                self.pointer.grab = bar.map(Grab::ColorBar);
             }
             return;
         }

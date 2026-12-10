@@ -118,6 +118,10 @@ pub(crate) enum Local {
     SettingsSessions,
     SettingsThemeCopy,
     SettingsThemeRename,
+    SettingsColorUp,
+    SettingsColorDown,
+    SettingsColorLess,
+    SettingsColorMore,
     HistoryCopy,
     HistoryCopyCommand,
     HistoryCopyBoth,
@@ -141,6 +145,8 @@ pub(crate) enum Local {
 pub(crate) enum Place {
     List,
     Settings,
+    /// While a colour is chosen on the settings page's bars.
+    Color,
     History,
     Find,
     /// While the keys size and place the panes (`resize-panes`).
@@ -158,6 +164,7 @@ impl Local {
             | Local::SettingsSessions
             | Local::SettingsThemeCopy
             | Local::SettingsThemeRename => Place::Settings,
+            Local::SettingsColorUp | Local::SettingsColorDown | Local::SettingsColorLess | Local::SettingsColorMore => Place::Color,
             Local::HistoryCopy | Local::HistoryCopyCommand | Local::HistoryCopyBoth | Local::HistoryInsert => Place::History,
             Local::FindOlder | Local::FindNewer => Place::Find,
             Local::ResizeLeft
@@ -238,7 +245,7 @@ impl Local {
     pub(crate) fn category(self) -> Category {
         match self.place() {
             Place::List => Category::List,
-            Place::Settings => Category::Settings,
+            Place::Settings | Place::Color => Category::Settings,
             Place::History => Category::History,
             Place::Find => Category::Screen,
             Place::Resize => Category::Panes,
@@ -295,6 +302,15 @@ pub(crate) const LOCALS: &[(Local, &str, &str, &[&str])] = &[
         &["Ctrl+D"],
     ),
     (Local::SettingsThemeRename, "settings-theme-rename", "In the settings' color themes: renames the theme chosen, one of your own", &["Ctrl+R"]),
+    (Local::SettingsColorUp, "settings-color-up", "While choosing a color in the settings: the bar above (lightness, chroma, hue)", &["Up"]),
+    (Local::SettingsColorDown, "settings-color-down", "While choosing a color in the settings: the bar below", &["Down"]),
+    (
+        Local::SettingsColorLess,
+        "settings-color-less",
+        "While choosing a color in the settings: moves the bar chosen a small step to the left; with Shift five steps",
+        &["Left"],
+    ),
+    (Local::SettingsColorMore, "settings-color-more", "While choosing a color in the settings: moves it to the right", &["Right"]),
     (Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", HISTORY_COPY),
     (Local::HistoryCopyCommand, "history-copy-command", "In the command history: copies the command chosen, as it was typed", &["Ctrl+Y"]),
     (Local::HistoryCopyBoth, "history-copy-both", "In the command history: copies the command chosen after a $ and its output under it", &["Ctrl+B"]),

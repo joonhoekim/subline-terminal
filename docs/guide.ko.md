@@ -234,6 +234,8 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | 설정 | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | 설정에서 세션 목록으로 |
 | 설정 | `settings-theme-copy` | Ctrl+D | 색 테마 목록에서 고른 테마를 내 테마로 복사 (이름을 친다) |
 | 설정 | `settings-theme-rename` | Ctrl+R | 색 테마 목록에서 고른 내 테마의 이름 바꾸기 |
+| 설정 | `settings-color-up`·`-down` | ↑↓ | 색 고르기에서 막대 고르기 |
+| 설정 | `settings-color-less`·`-more` | ←→ | 색 고르기에서 고른 막대 옮기기 (Shift와 함께면 크게) |
 | 명령 기록 | `history-copy` | Ctrl+C (macOS Cmd+C도) | 고른 명령의 출력 복사 |
 | 명령 기록 | `history-copy-command` | Ctrl+Y | 고른 명령의 글만 복사 |
 | 명령 기록 | `history-copy-both` | Ctrl+B | `$ 명령`과 그 아래 출력을 함께 복사 |
@@ -245,7 +247,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | pane 크기 바꾸기 | `resize-promote` | M | master와 바꾸기 |
 | pane 크기 바꾸기 | `resize-equalize` | S, = | 고르게 |
 
-↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다(pane 크기 바꾸기의 방향키는 위의 이름으로 바꾼다). PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다.
+↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다(pane 크기 바꾸기와 색 고르기의 방향키는 위의 이름으로 바꾼다). PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다.
 
 창이 좁으면(목록 + 40칸 미만, 나눈 창은 목록 + pane들이 가장 작을 때의 너비 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
 
@@ -621,7 +623,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
   설정 페이지의 색과 command palette에서 고른 테마는 지금 쓰는 테마와 그것을 정한 키에 쓴다. `[colors]`에 손으로 적은 색은 두 모드에 다 덮인다.
 - 색 고치기: 설정 페이지에서 색(`colors.foreground`…`colors.palette.15`)을 고치면 `[colors]`에 쓰지 않고 내 테마에 쓴다. 실어 둔 테마를 쓰고 있었으면 그 테마를 통째로 옮긴 `colors/NAME-custom.toml`을 만들어 그 테마를 정한 키(`colors.theme`, 또는 지금 모드의 `colors.theme_light`·`colors.theme_dark`)를 그것으로 바꾸고, 이미 내 테마면 그 파일을 고친다. Delete는 그 색을 바탕이 된 테마(파일의 `base`)의 색으로 되돌린다. 다른 테마로 바꾸면 고친 색이 따라오지 않는다. 손으로 `[colors]`에 적은 색(`background = "#000000"`, `palette = […]`)은 테마 위에 덮이고, 설정 페이지에서 색을 고칠 때 내 테마로 옮겨진다. 내 테마 파일을 손으로 고쳐도 열린 창이 곧 따른다.
-- 색을 치는 동안 색으로 읽히는 대로 창에 바로 보인다(Esc면 원래 색, 쓰지 않는다). 치는 중에 ↑↓는 밝기, ←→는 색상, PageUp·PageDown은 채도를 바꾼다. 16색은 여덟 색씩 두 줄이고, 고른 줄에서 ←→(또는 누르기)로 색을 고른다.
+- 색에서 Enter(또는 고른 색을 한 번 더 누르기)는 색 고르기를 연다. 밝기·채도·색상(OKLCH) 막대 셋이 뜨고, ↑↓로 막대를 고르고 ←→로 조금씩, Shift+←→로 크게 옮긴다. 막대를 눌러 끌어도 된다. 옆에 16진수와 배경에 대한 대비(`4.8:1`, 기준보다 낮으면 ⚠)가 보인다. sRGB에 없는 색은 채도를 줄여 넣고, 막대에서 그 자리는 `░`이다. 16진수를 지우고 쳐도 된다. 움직이는 대로 창에 바로 보인다. Enter는 쓰고, Esc는 원래 색으로 돌아간다(쓰지 않는다). 16색은 여덟 색씩 두 줄이고, 고른 줄에서 ←→(또는 누르기)로 색을 고른다.
 - 색 테마 목록(colors.theme에서 Enter)에서 Ctrl+D는 고른 테마를 친 이름의 내 테마로 복사하고, Ctrl+R은 내 테마의 이름을 바꾸고, Ctrl+X·Delete(두 번)는 내 테마를 지운다. 쓰고 있는 테마의 이름을 바꾸면 설정 파일도 따르고, 지우면 바탕이 된 테마로 돌아간다. 실어 둔 테마는 복사만 된다.
 - 설정 페이지가 넓으면(104칸~) 왼쪽에 묶음(시작·프로그램·글자·색·창·프롬프트·언어·키)이 늘어서고 목록은 고른 묶음만 보인다. 키 묶음의 항목을 고르면 키 아래에 분류(세션·세션 목록·pane·화면과 스크롤·선택과 복사·명령 기록·줄 편집·창·설정 페이지)가 펴지고, 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 묶음으로 가고 키 묶음에서는 분류를 하나씩 거친다. 찾기는 전체에서 찾는다. 줄마다 설정의 이름이 화면의 언어로 나오고 파일의 키가 흐리게 뒤따른다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.
 - 설정 페이지의 목록과 테마·글꼴 목록은 휠(트랙패드 두 손가락, 손가락 끌기)로 넘기고, 오른쪽 변의 스크롤바가 어디쯤인지 보인다. 고른 줄은 그대로 있고, 키를 누르면 고른 줄이 다시 보인다.

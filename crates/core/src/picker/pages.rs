@@ -67,6 +67,20 @@ impl Picker {
         None
     }
 
+    /// Bar `bar` of the colour being chosen in the settings dragged to column `col` of a page
+    /// of `cols` × `rows`: its cell there, or at its end nearer.
+    pub(crate) fn drag_bar(&mut self, bar: usize, col: usize, cols: u16, rows: u16) -> Option<Choice> {
+        let canvas = self.draw(cols, rows);
+        let cells: Vec<(usize, usize, usize)> = (canvas.hits.iter())
+            .filter_map(|&(_, from, _, hit)| match hit {
+                Hit::Settings(settings::Hit::Bar(b, cell, n)) if b == bar => Some((from, cell, n)),
+                _ => None,
+            })
+            .collect();
+        let &(_, cell, n) = cells.iter().min_by_key(|(from, ..)| from.abs_diff(col))?;
+        Self::settings_done(self.settings.as_mut()?.act(settings::Hit::Bar(bar, cell, n)))
+    }
+
     pub(super) fn settings_done(done: Option<settings::Done>) -> Option<Choice> {
         Some(match done? {
             settings::Done::Written => Choice::Reload,

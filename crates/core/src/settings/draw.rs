@@ -4,7 +4,7 @@
 use subline_terminal_proto::{Color, flags};
 
 use super::{
-    Entry, Group, Hit, INTEGRATION, NAMED, SWATCHES, Section, Settings,
+    Entry, Group, Hit, INTEGRATION, NAMED, SWATCHES, Section, Settings, bars,
     gallery::{Gallery, Listed},
     label,
     themes::theme_color,
@@ -79,6 +79,16 @@ impl Settings {
         if pane && let Some(e) = self.chosen() {
             self.draw_chosen(c, top, bottom, (split + 2, cols - 2), e);
         }
+        // Narrow, the bars cover the list's last rows.
+        if !pane && self.picking().is_some() && bottom > top + bars::ROWS + 1 {
+            let from = bottom - bars::ROWS - 1;
+            for r in from..bottom {
+                c.fill(r, 1..cols - 1, Color::Background);
+                c.hit(r, 1..cols - 1, H::from(Hit::Bars));
+            }
+            c.put(from, 1..cols - 1, &"─".repeat(cols - 2), DIM, Color::Background, 0);
+            self.draw_bars(c, from + 1, (2, cols - 2));
+        }
         let sessions = self.short(Local::SettingsSessions);
         let buttons = self.buttons();
         let mut keys: Vec<(&str, &str, Option<H>)> = buttons.iter().map(|(key, words, what)| (key.as_str(), *words, what.map(H::from))).collect();
@@ -100,8 +110,11 @@ impl Settings {
         }
         if self.editing.is_some() {
             let mut keys = vec![("Enter".into(), t().this_one, None), ("Esc".into(), t().stop, None)];
-            if self.tinting() {
-                keys.extend([("↑↓".into(), t().lightness, None), ("←→".into(), t().hue, None), ("PgUp PgDn".into(), t().saturation, None)]);
+            if self.picking().is_some() {
+                let two = |a: Local, b: Local| format!("{}{}", self.short(a), self.short(b));
+                let (bars, nudge) = (two(Local::SettingsColorUp, Local::SettingsColorDown), two(Local::SettingsColorLess, Local::SettingsColorMore));
+                keys.extend([(bars, t().bar, None), (format!("⇧{nudge}"), t().far, None), (nudge, t().nudge, None)]);
+                keys.retain(|(key, ..)| !key.is_empty() && key != "⇧");
             }
             return keys;
         }
@@ -356,9 +369,11 @@ impl Settings {
             (Kind::Color { .. } | Kind::Colors, Ok(theme)) => theme.default(&key).unwrap_or_default(),
             _ => self.default_of(e),
         };
-        c.put(r, x..end, &(t().default_is)(if default.is_empty() { t().automatic } else { &default }), DIM, Color::Background, 0);
-        r += 1;
-        c.put(r, x..end, &fit(&(t().values)(&range), end - x), DIM, Color::Background, 0);
+        // What is left of the column, while it lasts: a colour's bars may have taken it.
+        let lines = [(t().default_is)(if default.is_empty() { t().automatic } else { &default }), fit(&(t().values)(&range), end - x)];
+        for (row, line) in (r..bottom).zip(lines) {
+            c.put(row, x..end, &line, DIM, Color::Background, 0);
+        }
     }
 
     /// The prompt theme chosen, as it draws, and how the open sessions took it, from row `r`;
@@ -447,6 +462,9 @@ impl Settings {
     /// Where a colour changed goes (a theme of one's own, made now or there already) and the
     /// theme drawn with its colours as they are, from row `r`; the row after.
     fn draw_color<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, mut r: usize, (x, end): (usize, usize)) -> usize {
+        if self.picking().is_some() {
+            r = self.draw_bars(c, r, (x, end)) + 1;
+        }
         let theme = match &self.theme {
             Ok(theme) => theme,
             Err(why) => {

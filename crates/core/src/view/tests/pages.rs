@@ -63,3 +63,33 @@ fn the_pointer_over_the_sessions_tab_of_the_full_list_lifts_it() {
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
     assert!(rig.view.page.is_none(), "the press did what the light showed");
 }
+
+#[test]
+fn a_bar_of_the_colour_chosen_in_the_settings_follows_the_pointer_dragged_along_it() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.open_settings();
+    for c in "colors.cursor".chars() {
+        rig.key(&key(c));
+    }
+    press_key(&mut rig, Keysym::Return);
+    let grid = rig.view.full_grid();
+    let page = rig.view.page.as_ref().unwrap();
+    // The lightness bar's cells, on one row.
+    let cells: Vec<(usize, usize)> = (0..grid.rows as usize)
+        .flat_map(|r| (0..grid.cols as usize).map(move |c| (r, c)))
+        .filter(|&(r, c)| matches!(page.hit_at(r, c, grid.cols, grid.rows), Some(picker::Hit::Settings(crate::settings::Hit::Bar(0, ..)))))
+        .collect();
+    let (&(row, first), &(_, last)) = (cells.first().expect("the bars drawn"), cells.last().unwrap());
+    let l = rig.view.cell_grid();
+    let at = |col: usize| ((l.origin.0 + (col as f32 + 0.5) * l.cell.0) as f64 / 2.0, (l.origin.1 + (row as f32 + 0.5) * l.cell.1) as f64 / 2.0);
+    let before = rig.view.shared.palette.cursor;
+    rig.pointer(at(first), Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(rig.view.shared.palette.cursor, [0.0; 3], "pressed at the left end: no lightness");
+    rig.pointer(at(last + 5), Pointer::Motion);
+    assert_eq!(rig.view.shared.palette.cursor, [1.0; 3], "dragged past the right end: kept at it, white");
+    rig.pointer(at(last), Pointer::Release(Some(mouse::Button::Left)));
+    rig.pointer(at(first), Pointer::Motion);
+    assert_eq!(rig.view.shared.palette.cursor, [1.0; 3], "let go, it stays");
+    press_key(&mut rig, Keysym::Escape);
+    assert_eq!(rig.view.shared.palette.cursor, before, "Esc: the colour before");
+}

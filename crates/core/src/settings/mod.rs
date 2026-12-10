@@ -7,12 +7,15 @@
 //! typing searches. A value refused stays as typed with why beside it.
 //!
 //! A colour is the colour theme's: changed, it is written into a theme of one's own
-//! (`colors/NAME.toml`, made from the carried one in use), not into `[colors]`.
+//! (`colors/NAME.toml`, made from the carried one in use), not into `[colors]`. Enter on it opens
+//! the bars it is chosen on (`bars`), which are its value being typed too.
 //!
 //! Here are the page's entries, what is chosen on it and what its keys do. The settings file
 //! is read and written in `file`, the colour theme and its colours are changed in `themes`,
-//! the lists a value is chosen from are in `gallery`, and `draw` draws them all.
+//! the lists a value is chosen from are in `gallery`, a colour is chosen on the bars of `bars`,
+//! and `draw` draws them all.
 
+mod bars;
 mod draw;
 mod file;
 mod gallery;
@@ -23,6 +26,7 @@ use std::{cell::Cell, path::PathBuf};
 use toml_edit::{DocumentMut, Item, Value};
 
 use self::{
+    bars::Bars,
     file::read,
     gallery::{Gallery, Listed},
     themes::{Theme, theme_color},
@@ -232,6 +236,10 @@ pub(crate) enum Hit {
     ThemeRemove,
     /// The line that brings the integration into a shell opened without it, copied.
     CopyIntegration,
+    /// A cell of a colour's bars: which bar (lightness, chroma, hue), the cell, of how many.
+    Bar(usize, usize, usize),
+    /// The room the bars cover the list with, where a press does nothing.
+    Bars,
 }
 
 /// What the page asks of the window.
@@ -271,6 +279,8 @@ pub(crate) struct Settings {
     swatch: usize,
     /// A value being typed, or a key waited for.
     editing: Option<String>,
+    /// The bars a colour is chosen on, while it is being typed.
+    bars: Option<Bars>,
     recording: bool,
     /// Why the value typed (or the change) was refused, until it changes.
     line_error: Option<String>,
@@ -343,6 +353,7 @@ impl Settings {
             selected: 0,
             swatch: 0,
             editing: None,
+            bars: None,
             recording: false,
             line_error,
             gallery: None,
@@ -521,6 +532,12 @@ impl Settings {
                 self.recording = true;
                 None
             }
+            Kind::Color { .. } | Kind::Colors => {
+                let (now, _) = self.shown(e);
+                self.bars = config::hex_bytes(&now).map(Bars::of);
+                self.editing = Some(now).filter(|v| v != t().automatic).or(Some(String::new()));
+                None
+            }
             _ => {
                 self.editing = Some(self.shown(e).0).filter(|v| v != t().automatic).or(Some(String::new()));
                 None
@@ -608,6 +625,11 @@ impl Settings {
             Hit::Back => Some(Done::Close),
             Hit::Theme(_) | Hit::Preview | Hit::AllFonts | Hit::ThemeCopy | Hit::ThemeRename | Hit::ThemeRemove => None,
             Hit::CopyIntegration => Some(Done::Copy(INTEGRATION.into())),
+            Hit::Bar(bar, cell, cells) => {
+                self.press_bar(bar, cell, cells);
+                None
+            }
+            Hit::Bars => None,
         }
     }
 
@@ -651,7 +673,7 @@ impl Settings {
             }
             return None;
         }
-        if self.shift(sym) {
+        if self.bar_key(sym, m) {
             return None;
         }
         if let Some(text) = &mut self.editing {
@@ -681,6 +703,7 @@ impl Settings {
                     }
                 }
             }
+            self.follow_typed();
             return None;
         }
         let last = self.found().len().saturating_sub(1);
@@ -742,7 +765,10 @@ impl Settings {
             return self.previewed();
         }
         match &mut self.editing {
-            Some(v) => v.push_str(text),
+            Some(v) => {
+                v.push_str(text);
+                self.follow_typed();
+            }
             None => {
                 self.query.push_str(text);
                 self.selected = 0;
