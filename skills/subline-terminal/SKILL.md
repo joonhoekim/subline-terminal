@@ -203,6 +203,30 @@ subline-terminal wait hopper --for done,waiting,error --since "$mark" --timeout 
 
 - Send a slash command with `--enter`, never with `\r` in the text: it would be pasted and not submitted.
 
+### Members in git worktrees
+
+When members change code in one repository at once, give each a git worktree of its own: their edits, builds and tests stay apart, and you merge each branch when you have checked it. This is an example; the branch names, how to merge and when to remove are the project's.
+
+```sh
+for m in lovelace hopper; do
+  git worktree add -b "work-$m" ".worktrees/$m" main
+  subline-terminal run --beside --name "$m" -- claude --permission-mode acceptEdits -n "$m" \
+    "$(cat briefs/common.md "briefs/$m.md")"   # the brief says: work only in .worktrees/<name>, commit there, do not merge
+done
+subline-terminal wait lovelace hopper --for done,waiting,error --timeout 60m
+# For each member done: bring its branch onto main, check it there, then merge.
+git -C .worktrees/lovelace rebase main && (cd .worktrees/lovelace && cargo test)   # the project's own checks
+git merge --ff-only work-lovelace
+# When the member has no more work in it:
+git worktree remove .worktrees/lovelace && git branch -d work-lovelace
+```
+
+- The member starts in the folder `run --beside` is called in: name the worktree in the brief and have it work there, or call `run --beside` from inside the worktree so that the member's session belongs to that tree.
+- A folder made for worktrees goes in the project's ignore file, so that `git status` and the tools do not read it as part of the repository.
+- Members whose work does not touch the same files can share one checkout; worktrees are for work that would collide (the same files, one build folder, tests that write).
+- Merge one branch at a time, and rebase the next onto main before checking it: each was made from an older main.
+- `peers` shows the members' worktrees as other work in the same repository, and `kill --tree PATH` ends the sessions of one worktree.
+
 ### Names
 
 - A member kept for work after work gets a name that means nothing: what it does changes from one piece of work to the next, and the brief and your progress say what it does now. A session used once and ended gets a name that says what it is for.
