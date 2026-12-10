@@ -93,18 +93,17 @@ impl PointerState {
 }
 
 impl View {
-    /// A press on a context line: taken by it. A pane's line gives that pane the keys, and the
-    /// button of an ended session's clears it away.
-    fn context_press(&mut self, at: (f64, f64)) -> bool {
+    /// A press on a context line: a pane's line gives that pane the keys, and the button of an
+    /// ended session's clears it away.
+    pub(super) fn context_press(&mut self, at: (f64, f64)) {
         let lines = self.context_lines(&self.arrangement());
-        let Some(ShownLine { pane, context, labels: line }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) else { return false };
+        let Some(ShownLine { pane, context, labels: line }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) else { return };
         let dismiss = context.tone == Tone::Ended && line.get(2).is_some_and(|b| self.inside(at, b.rect));
         match *pane {
             Some(id) if dismiss => self.dismiss_pane(id),
             Some(id) => self.focus_pane(id),
             None => {}
         }
-        true
     }
 
     /// Whether a context line is shown at a surface point.
@@ -338,7 +337,7 @@ impl View {
     }
 
     /// A click on the screen: a selection by characters, words or lines as the clicks come.
-    fn click(&mut self, at: (f64, f64)) {
+    pub(super) fn click(&mut self, at: (f64, f64)) {
         let Some(cell) = self.cell_at(self.panes.focus, at) else { return };
         let now = std::time::Instant::now();
         let count = match self.pointer.last_click {
@@ -442,39 +441,6 @@ impl View {
 
     pub(super) fn open_link(&mut self, link: &links::Link) {
         self.shared.open_at(&link.target, link.place);
-    }
-
-    /// A click or a tap at a surface point: on the page, a choice.
-    pub(super) fn tap(&mut self, (x, y): (f64, f64)) {
-        if let Some(id) = self.badge_at((x, y)) {
-            self.focus_pane(id);
-            return self.go_to_bottom(id);
-        }
-        if let Some((row, col)) = self.side_cell((x, y)) {
-            return self.side_tap(row, col);
-        }
-        if self.page.is_none() {
-            if self.sidebar.focused {
-                return self.side_unfocus();
-            }
-            if self.context_press((x, y)) {
-                return;
-            }
-        }
-        let l = self.cell_grid();
-        let row = ((y * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64).floor();
-        let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
-        let (grid, shift) = (self.full_grid(), self.modifiers.shift);
-        let Some(page) = &mut self.page else { return };
-        if row < 0.0 {
-            return;
-        }
-        if let Some(choice) = page.tap(row as usize, col, grid.cols, grid.rows, shift) {
-            self.choose(choice);
-        }
-        self.page_left();
-        self.preview_kept();
-        self.changed();
     }
 
     /// A bar of the colour being chosen in the settings dragged: its value at the column under
@@ -644,118 +610,6 @@ impl View {
         }
         let lines = self.wheel_lines(vertical, discrete);
         self.scroll(id, lines, position);
-    }
-
-    /// A mouse button pressed: on what the window draws over the session first, else to the
-    /// session (as a click or a report the program asked for).
-    fn press(&mut self, b: mouse::Button, position: (f64, f64)) {
-        // One thing is held at a time: a button the program heard pressed hears it let go
-        // before another press takes the grab.
-        if let Some(Grab::Mouse(id, held)) = self.pointer.grab.take_if(|g| matches!(g, Grab::Mouse(..))) {
-            self.report(id, held, mouse::Event::Release, position);
-        }
-        self.end_layout_grab();
-        if self.pointer.menu.is_some() {
-            let item = self.menu_item_at(position);
-            self.menu_do(item);
-            return;
-        }
-        let left = b == mouse::Button::Left;
-        if left && self.bar_press(position) {
-            return;
-        }
-        if self.palette.is_some() {
-            if left {
-                self.palette_press(position);
-            }
-            return;
-        }
-        if self.pane().command_history.is_some() {
-            if left {
-                self.history_press(position);
-            }
-            return;
-        }
-        if left && self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)) {
-            return;
-        }
-        if self.page.is_none() && left && self.edge_press(position, 0) {
-            return;
-        }
-        if let Some((row, col)) = self.side_cell(position) {
-            // On macOS Ctrl and the left button are the right one.
-            let b = if cfg!(target_os = "macos") && left && self.modifiers.ctrl { mouse::Button::Right } else { b };
-            match b {
-                // A running session is held: let go, it is shown; dragged, it moves.
-                mouse::Button::Left => match self.side_running_at(position).filter(|_| self.side_press() == picker::Press::Plain) {
-                    Some(name) => self.pointer.grab = Some(Grab::Session { name, from: position, by: By::Pointer }),
-                    None => self.side_tap(row, col),
-                },
-                mouse::Button::Right => drop(self.side_menu(position)),
-                _ => {}
-            }
-            return;
-        }
-        // The first press while the list has the keys only gives them back.
-        if self.sidebar.focused && self.page.is_none() {
-            self.side_unfocus();
-            return;
-        }
-        if (left && self.border_press(position, By::Pointer)) || self.header_press(position, left) {
-            return;
-        }
-        if self.page.is_none() && left && self.context_press(position) {
-            return;
-        }
-        if self.page.is_none() && self.badge_at(position).is_some() {
-            if left {
-                self.tap(position);
-            }
-            return;
-        }
-        // A press on another pane only gives it the keys: the program there hears nothing of it.
-        if let Some(id) = self.pane_at(position).filter(|id| *id != self.panes.focus && self.page.is_none()) {
-            self.focus_pane(id);
-            return;
-        }
-        if self.page.is_some() {
-            if left {
-                let bar = match self.target_at(position) {
-                    Some(Target::Picker(picker::Hit::Settings(crate::settings::Hit::Bar(bar, ..)))) => Some(bar),
-                    _ => None,
-                };
-                self.tap(position);
-                self.pointer.grab = bar.map(Grab::ColorBar);
-            }
-            return;
-        }
-        // A link opens on Ctrl+click even where the program takes the mouse: a click with Ctrl on
-        // anything else goes to it as before.
-        if left
-            && self.modifiers.ctrl
-            && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
-            && let Some(link) = self.link_at(self.panes.focus, position)
-        {
-            return self.open_link(&link);
-        }
-        if self.report(self.panes.focus, b, mouse::Event::Press, position) {
-            self.pointer.grab = Some(Grab::Mouse(self.panes.focus, b));
-            return;
-        }
-        match b {
-            mouse::Button::Left if self.modifiers.ctrl => {
-                if let Some(link) = self.link_at(self.panes.focus, position) {
-                    self.open_link(&link);
-                }
-            }
-            mouse::Button::Left => self.click(position),
-            mouse::Button::Middle => self.paste_primary(),
-            mouse::Button::Right => {
-                let link = self.link_at(self.panes.focus, position);
-                self.show_menu(position, link);
-            }
-            _ => {}
-        }
     }
 
     /// What the wheel moved, in lines: three a notch, else its pixels in rows.

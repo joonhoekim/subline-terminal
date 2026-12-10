@@ -164,17 +164,6 @@ impl View {
         cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop
     }
 
-    /// A press on the list's right edge, or `slop` columns from it, takes it to drag.
-    pub(super) fn edge_press(&mut self, at: (f64, f64), slop: usize) -> bool {
-        let on = self.edge_at(at, slop);
-        if on {
-            self.pointer.grab = Some(Grab::Edge);
-        } else if self.pointer.grab == Some(Grab::Edge) {
-            self.pointer.grab = None;
-        }
-        on
-    }
-
     /// The edge dragged across: the list follows, the session keeps its size until let go.
     pub(super) fn edge_drag_to(&mut self, (x, _): (f64, f64)) {
         let most = 60.0_f64.min(self.side_room() as f64).max(16.0);

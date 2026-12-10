@@ -42,6 +42,7 @@ mod opening;
 mod overlays;
 mod pane;
 mod pointer;
+mod press;
 pub mod probe;
 mod resize;
 mod scrolling;

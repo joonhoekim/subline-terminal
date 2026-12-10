@@ -82,7 +82,7 @@ What is not there for each topic is in that topic's document.
 **Input**
 
 - [Keys](design/keys.md): the rules for choosing default keys, the keys of each screen, the categories of keys
-- [Input](design/input.md): mouse reporting, fingers, the trackpad, paste protection, links and file paths, hints, selecting text with the keyboard
+- [Input](design/input.md): the order a press is taken in, mouse reporting, fingers, the trackpad, paste protection, links and file paths, hints, selecting text with the keyboard
 
 **Drawing**
 

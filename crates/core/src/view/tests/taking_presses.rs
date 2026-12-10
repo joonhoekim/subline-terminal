@@ -145,3 +145,42 @@ fn a_press_on_another_panes_header_gives_it_the_keys_by_the_pointer_and_a_finger
         assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "{with:?}: its program hears nothing");
     }
 }
+
+#[test]
+fn while_the_list_has_the_keys_a_press_on_a_badge_only_gives_them_back() {
+    for with in BOTH {
+        let (mut rig, first, other, _) = split();
+        rig.view.panes.all.get_mut(&other).unwrap().unseen = true;
+        rig.view.side_focus();
+        rig.drain();
+        let a = rig.view.arrangement();
+        let on = middle(&rig, rig.view.badge(&a, other).expect("the badge shows").rect);
+        press(&mut rig, with, on);
+        assert!(!rig.view.sidebar.focused, "{with:?}: given back");
+        assert!(rig.view.panes.all[&other].unseen, "{with:?}: the badge not taken");
+        nothing_to_the_panes(&mut rig, first, with);
+    }
+}
+
+#[test]
+fn a_press_on_another_pane_keeps_the_selection_of_the_one_that_had_the_keys() {
+    for with in BOTH {
+        let (mut rig, first, other, at) = split();
+        let cell: selection::Point = (0, 0);
+        rig.view.panes.all.get_mut(&first).unwrap().selection = Some(selection::Selection::new(cell, selection::Unit::Word));
+        press(&mut rig, with, at);
+        assert_eq!(rig.view.panes.focus, other, "{with:?}");
+        assert!(rig.view.panes.all[&first].selection.is_some(), "{with:?}: kept");
+    }
+}
+
+#[test]
+fn two_taps_on_the_list_leave_a_magnified_pane_magnified() {
+    let (mut rig, at) = three_beside();
+    rig.view.pane_mut().magnified = 2.0;
+    for _ in 0..2 {
+        let on = at(&rig, "s");
+        press(&mut rig, With::Finger, on);
+    }
+    assert_eq!(rig.view.pane().magnified, 2.0);
+}

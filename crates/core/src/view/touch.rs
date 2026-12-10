@@ -102,7 +102,7 @@ impl View {
     }
 
     /// Pane `id`'s view back to not magnified.
-    fn unmagnify(&mut self, id: PaneId) {
+    pub(super) fn unmagnify(&mut self, id: PaneId) {
         if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.magnified = 1.0;
         }
@@ -128,27 +128,10 @@ impl View {
         }
         let target = self.target_at(position);
         self.set_hover(self.pointer.hover, target);
-        if self.pointer.menu.is_some() {
-            self.pointer.menu_press = Some(self.menu_item_at(position));
+        if self.finger_press(id, position) {
             return;
-        }
-        if self.bar_press(position) {
-            return;
-        }
-        if self.palette.is_some() {
-            return self.palette_press(position);
-        }
-        if self.pane().command_history.is_some() {
-            return self.history_press(position);
         }
         let pane = self.pane_under(position);
-        if (self.page.is_none() && self.edge_press(position, 1))
-            || (self.badge_at(position).is_none() && (self.bar_grab(position) || self.along_grab(position)))
-            || (!self.sidebar.focused && self.border_press(position, By::Finger))
-        {
-            self.touch.finger = Some(Finger::new(id, pane, position, true, None));
-            return;
-        }
         let hold = (self.page.is_none() && (self.side_cell(position).is_none() || self.side_session(position))).then(|| {
             self.holds += 1;
             self.shared.out.push(Effect::Hold { id, hold: self.holds, after: HOLD });
@@ -214,15 +197,8 @@ impl View {
         if self.let_go() {
             return;
         }
-        if finger.id != DRAG && self.header_at(finger.start).is_some() {
-            if !finger.moved {
-                // The first tap while the list has the keys only gives them back.
-                if self.sidebar.focused {
-                    self.side_unfocus();
-                } else {
-                    self.header_tap(finger.start);
-                }
-            }
+        // A header is held to drag its pane, not to scroll.
+        if finger.moved && finger.id != DRAG && self.header_at(finger.start).is_some() {
             return;
         }
         let on = self.finger_pane(&finger);
@@ -257,33 +233,7 @@ impl View {
             self.panes.all.get_mut(&on).expect("held above").scroller.release(t, std::time::Instant::now());
             self.changed();
         } else {
-            if self.pane_mut().selection.take().is_some() {
-                self.changed();
-            }
-            let now = std::time::Instant::now();
-            if magnified && self.touch.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {
-                self.unmagnify(on);
-                self.touch.last_tap = None;
-                return;
-            }
-            self.touch.last_tap = Some(now);
-            let free = self.page.is_none() && !self.sidebar.focused && self.side_cell(finger.start).is_none();
-            // The window's own over the panes: the badge and the context lines.
-            if free && (self.badge_at(finger.start).is_some() || self.on_context_line(finger.start)) {
-                return self.tap(finger.start);
-            }
-            // A tap on another pane only gives it the keys.
-            if let Some(id) = self.pane_at(finger.start).filter(|id| *id != self.panes.focus && free) {
-                return self.focus_pane(id);
-            }
-            if free
-                && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
-                && self.report(self.panes.focus, mouse::Button::Left, mouse::Event::Press, finger.start)
-            {
-                self.report(self.panes.focus, mouse::Button::Left, mouse::Event::Release, finger.start);
-                return;
-            }
-            self.tap(finger.start);
+            self.finger_tap(finger.start, on);
         }
     }
 

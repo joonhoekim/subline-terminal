@@ -51,9 +51,9 @@ impl View {
     }
 
     /// A press on a border: it is held to drag, or, pressed twice, its split's children made
-    /// even. False when there is none there.
-    pub(super) fn border_press(&mut self, at: (f64, f64), by: By) -> bool {
-        let Some(border) = self.border_at(at, by) else { return false };
+    /// even.
+    pub(super) fn border_press(&mut self, at: (f64, f64), by: By) {
+        let Some(border) = self.border_at(at, by) else { return };
         self.keys_away();
         let now = Instant::now();
         let twice = self
@@ -63,15 +63,13 @@ impl View {
             .is_some_and(|(then, node, after)| now.duration_since(then) < DOUBLE_PRESS && node == border.node && after == border.after);
         if twice {
             let node = border.node;
-            self.rearrange(|tree, _, room, master| tree.equalize_node(&node, room, master));
-            return true;
+            return self.rearrange(|tree, _, room, master| tree.equalize_node(&node, room, master));
         }
         let (x, y) = self.buffer_point(at);
         let line = border.line;
         let offset = if line.h > line.w { x - line.x } else { y - line.y };
         self.pointer.border_pressed = Some((now, border.node.clone(), border.after));
         self.pointer.grab = Some(Grab::Border { node: border.node, after: border.after, offset });
-        true
     }
 
     /// The border held follows the point; the panes are drawn at their new sizes, and their
@@ -110,33 +108,31 @@ impl View {
 
     /// A press on a header: its button closes the pane; elsewhere the pane takes the keys, and
     /// the left button holds the pane, to be dragged, or pressed twice shows it alone. Its
-    /// program hears nothing of it. False when there is no header there.
-    pub(super) fn header_press(&mut self, at: (f64, f64), left: bool) -> bool {
-        let Some(Header { pane, close }) = self.header_at(at) else { return false };
+    /// program hears nothing of it.
+    pub(super) fn header_press(&mut self, at: (f64, f64), left: bool) {
+        let Some(Header { pane, close }) = self.header_at(at) else { return };
         if close {
             if left {
                 self.close_said(pane);
             }
-            return true;
+            return;
         }
         self.focus_pane(pane);
         if left && !self.header_twice(pane) {
             self.pointer.grab = Some(Grab::Header(pane, at));
         }
-        true
     }
 
     /// A finger let go on a header without moving: its button closes the pane, elsewhere the
-    /// pane takes the keys, and tapped twice shows alone. False when it is not on one.
-    pub(super) fn header_tap(&mut self, at: (f64, f64)) -> bool {
-        let Some(Header { pane, close }) = self.header_at(at) else { return false };
+    /// pane takes the keys, and tapped twice shows alone.
+    pub(super) fn header_tap(&mut self, at: (f64, f64)) {
+        let Some(Header { pane, close }) = self.header_at(at) else { return };
         if close {
             self.close_said(pane);
         } else {
             self.focus_pane(pane);
             self.header_twice(pane);
         }
-        true
     }
 
     /// Pane `pane`'s header pressed: the second press soon after shows the pane alone, and is

@@ -179,9 +179,9 @@ impl Pane {
 }
 
 impl View {
-    /// A press at a surface point on a pane's bar along its bottom takes the thumb (at once to
-    /// there, off it); false when it is on none.
-    pub(super) fn along_grab(&mut self, (x, y): (f64, f64)) -> bool {
+    /// The thumb a press at a surface point on a pane's bar along its bottom takes, held where
+    /// it is pressed on it, else by its middle.
+    fn along_at(&self, (x, y): (f64, f64)) -> Option<Grab> {
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
         let on = |bar: &scrollbar::Along| {
@@ -189,14 +189,11 @@ impl View {
             by >= ty - 18.0 * s as f32 && by <= ty + th && bx >= tx && bx <= tx + tw
         };
         let a = self.arrangement();
-        let found = self.shown().into_iter().find_map(|id| {
+        let (id, (left, width)) = self.shown().into_iter().find_map(|id| {
             let pane = &self.panes.all[&id];
             pane.along_bar(&self.shared, &self.place_in(&a, id)).filter(on).map(|bar| (id, bar.thumb(pane.hscroll.px)))
-        });
-        let Some((id, (left, width))) = found else { return false };
-        self.pointer.grab = Some(Grab::Along(id, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }));
-        self.along_drag_to(x);
-        true
+        })?;
+        Some(Grab::Along(id, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }))
     }
 
     pub(super) fn along_drag_to(&mut self, x: f64) {
@@ -251,24 +248,36 @@ impl View {
         out
     }
 
-    /// A press at a surface point on a pane's scrollbar takes the thumb (at once to there, off
-    /// it); false when it is on none.
-    pub(super) fn bar_grab(&mut self, (x, y): (f64, f64)) -> bool {
+    /// The thumb a press at a surface point on a pane's scrollbar takes, held where it is
+    /// pressed on it, else by its middle.
+    fn bar_at(&self, (x, y): (f64, f64)) -> Option<Grab> {
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
         let a = self.arrangement();
-        let found = self.shown().into_iter().find_map(|id| {
+        let (id, (top, height)) = self.shown().into_iter().find_map(|id| {
             let (pane, place) = (&self.panes.all[&id], self.place_in(&a, id));
             let bar = pane.scrollbar(&self.shared, &place)?;
             let (tx, ty, th) = (bar.track.x, bar.track.y, bar.track.h);
             let on = bx >= tx - 18.0 * s as f32 && bx <= place.body.right() && by >= ty && by <= ty + th;
             on.then(|| (id, bar.thumb(pane.lines_up(&self.shared))))
-        });
-        let Some((id, (top, height))) = found else { return false };
-        let grab = if by >= top && by <= top + height { by - top } else { height / 2.0 };
-        self.pointer.grab = Some(Grab::Bar(id, grab));
-        self.bar_drag_to(y);
-        true
+        })?;
+        Some(Grab::Bar(id, if by >= top && by <= top + height { by - top } else { height / 2.0 }))
+    }
+
+    /// The thumb of a scrollbar, or of a bar along a pane's bottom, at a surface point.
+    pub(super) fn thumb_at(&self, at: (f64, f64)) -> Option<Grab> {
+        self.bar_at(at).or_else(|| self.along_at(at))
+    }
+
+    /// A press on a thumb's bar takes the thumb, and it goes at once to the point when the press
+    /// is off it.
+    pub(super) fn thumb_take(&mut self, at: (f64, f64)) {
+        self.pointer.grab = self.thumb_at(at);
+        match self.pointer.grab {
+            Some(Grab::Bar(..)) => self.bar_drag_to(at.1),
+            Some(Grab::Along(..)) => self.along_drag_to(at.0),
+            _ => {}
+        }
     }
 
     pub(super) fn bar_drag_to(&mut self, y: f64) {
@@ -290,12 +299,14 @@ impl View {
         pane.find_key(shared, &place, event, local);
     }
 
-    /// A press on the title bar: closing, or moving the window. False when it is not on it.
-    pub(super) fn bar_press(&mut self, at: (f64, f64)) -> bool {
-        let Some(bar) = self.topbar() else { return false };
-        if !self.inside(at, bar.words[0].rect) {
-            return false;
-        }
+    /// Whether a surface point is on the title bar.
+    pub(super) fn on_topbar(&self, at: (f64, f64)) -> bool {
+        self.topbar().is_some_and(|bar| self.inside(at, bar.words[0].rect))
+    }
+
+    /// A press on the title bar: a button, or moving the window.
+    pub(super) fn bar_press(&mut self, at: (f64, f64)) {
+        let Some(bar) = self.topbar() else { return };
         match bar.buttons.iter().find(|(_, l)| self.inside(at, l.rect)).map(|(b, _)| *b) {
             Some(TopButton::Sidebar) => self.toggle_expanded(),
             Some(TopButton::Split) => {
@@ -318,7 +329,6 @@ impl View {
             None if self.title_lead.is_some() || self.shared.config.decorations == config::Decorations::Client => self.shared.out.push(Effect::MoveWindow),
             None => {}
         }
-        true
     }
 
     /// Pane `id` back to its live screen.

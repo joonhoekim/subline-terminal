@@ -6,6 +6,33 @@ The design of what the mouse, fingers and the trackpad do in the terminal, and o
 
 The rules of keys are in [Keys](keys.md), how scrolling and pinch zoom look on the screen in [Drawing](drawing.md), and focus and input between panes in [Panes](panes.md).
 
+## The order a press is taken in
+
+A press of the pointer and a tap of a finger are taken by the first of the following that is at that place. The pointer and a finger follow the same order. A press at the same place is taken by the same thing, whatever presses.
+
+1. The menu: an item is done, and a press elsewhere closes the menu.
+2. The topbar
+3. The command palette: a row is done, its line keeps it, and a press elsewhere closes it.
+4. The command history: as the command palette.
+5. The thumbs of a pane's scrollbar and of its bar along the bottom, except under the new output badge.
+6. The sidebar's right edge
+7. The sidebar's sessions and buttons
+8. Anywhere else while the list has the keys: the keys are given back, and that is all.
+9. A border between panes
+10. A pane's header
+11. A context line
+12. The new output badge: its pane takes the keys and goes to its bottom.
+13. A pane without the keys: only the keys go to it. Its program does not hear the press.
+14. The settings or help page
+15. The pane with the keys: to the program when it wants the mouse, else the terminal's selection.
+
+- While a page is up, 5 to 13 are not there. The page covers the window.
+- A pointer button other than the left passes over the topbar, the thumbs, the edge, the borders and the context lines. On the command palette, the command history, the badge and a page it does nothing. The right button puts up a session's menu over a session, and the menu over the pane with the keys.
+- A finger takes 1 to 6 and 9 as it touches. An item of the menu is done when the finger lifts. A thumb, the edge and a border are held to drag.
+- The rest is decided at the place it touched, when the finger lifts without moving or holding (a tap). A long press is not a tap ([Fingers](#fingers)).
+- A finger takes from further than the pointer: the edge from a cell beside it, a border from 12px (the pointer's 4px).
+- A tap on the pane with the keys clears what is selected in it. When the program wants the mouse it is a click.
+
 ## Mouse reporting
 
 - A press, a drag, letting go and the wheel are sent to a program that wants the mouse (modes 1000, 1002 and 1003, SGR 1006 and the old format). Movement without a button is sent only to a program that turned 1003 on. Alt and Ctrl are sent along.
@@ -35,7 +62,7 @@ The rules of keys are in [Keys](keys.md), how scrolling and pinch zoom look on t
 - One finger moves the screen. Horizontal and vertical each have their own inertia and their own spring at the end.
 - Dragging past the top or bottom end scrolls the scrollback by as much as went over. When the program is full screen or wants the mouse, what went over is not passed on.
 - While lines are unwrapped, it also moves sideways by as much as went past the side end.
-- Tapping twice within 350ms returns to the original size.
+- Tapping the pane twice within 350ms returns to the original size.
 
 ## Trackpad
 
