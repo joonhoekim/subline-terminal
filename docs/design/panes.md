@@ -130,6 +130,7 @@ Even puts all the panes of the window in one line at the same size. The line has
 - Pressing it twice shows that pane alone.
 - No menu opens over a header.
 - The header's row is not part of the PTY. So when one pane becomes two, the PTY of the first pane loses one row.
+- While the sidebar shows, the terminal area begins at the line drawn down the middle of the sidebar's last cell. The line lies on the left pane's first pixels as a border between panes does, and the left pane's header and margin follow it as another pane's follow a border. So the left pane looks like the others, and nothing of a pane is drawn over the sidebar.
 
 ### Minimum size
 

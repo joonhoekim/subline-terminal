@@ -11,7 +11,8 @@ fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
         Some(Request::New { size, .. }) => *size,
         _ => panic!("{requests:?}"),
     };
-    assert_eq!(size.cols, rig.view.full_grid().cols - rig.view.shared.config.sidebar_width as u16, "less the list");
+    assert_eq!(size.cols, rig.view.grid_of(rig.view.panes.focus).cols);
+    assert!(size.cols < rig.view.full_grid().cols - rig.view.shared.config.sidebar_width as u16, "less the list and the pane's margin");
     rig.notice(Notice::Attached { name: "s".into() });
     rig.notice(Notice::Screen(screen(&["$ "], Modes::default())));
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
@@ -270,8 +271,8 @@ fn beside_the_list_long_lines_and_the_magnified_page_keep_to_the_pane() {
     let (left, width, body) = (place.text.x as f64, place.text.w as f64, place.body.x as f64);
     let (bw, _) = rig.view.buffer_size();
     let pad = (rig.view.shared.config.padding * rig.view.shared.scale as f32) as f64;
-    let side = rig.view.shared.config.sidebar_width as f64 * rig.view.shared.fonts.cell_width as f64;
-    assert_eq!((left, body), (pad + side, side), "the cells right after the list's");
+    let side = rig.view.side_end(rig.view.side_cols()) as f64;
+    assert_eq!((left, body), (side + pad, side), "the cells a margin after the list's line");
     assert_eq!(width, bw as f64 - pad - left);
     rig.view.pane_mut().unwrap = true;
     let mut long = screen(&["$ "], Modes::default());

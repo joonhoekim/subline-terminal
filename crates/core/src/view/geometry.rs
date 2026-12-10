@@ -65,10 +65,25 @@ impl View {
     pub(super) fn area(&self) -> Rect {
         let (w, h) = self.buffer_size();
         let top = self.bar_height();
-        // The sidebar's cells begin a margin in from the window's edge: the area begins a margin
-        // before they end, so that a pane's margin puts its cells right after them.
-        let left = self.side_cols() as f32 * self.shared.fonts.cell_width;
+        let left = self.side_end(self.side_cols());
         Rect { x: left, y: top, w: (w as f32 - left).max(0.0), h: (h as f32 - top).max(0.0) }
+    }
+
+    /// Where the terminal area begins beside a sidebar of `cols` cells, buffer pixels: at the
+    /// line drawn down the middle of its last cell. The line then lies on the left pane's first
+    /// pixels as a border between panes lies on the next pane's, and the pane's margin and
+    /// header follow it as they follow a border.
+    pub(super) fn side_end(&self, cols: usize) -> f32 {
+        if cols == 0 {
+            return 0.0;
+        }
+        let fonts = &self.shared.fonts;
+        let cell = (self.pad() + (cols - 1) as f32 * fonts.cell_width, 0.0, fonts.cell_width, fonts.cell_height);
+        let line = crate::boxes::shapes('│', cell).into_iter().flatten().find_map(|s| match s {
+            crate::boxes::Shape::Rect(x, ..) => Some(x),
+            crate::boxes::Shape::Tri(_) => None,
+        });
+        line.unwrap_or(cell.0 + cell.2)
     }
 
     /// What the panes share.
@@ -149,8 +164,12 @@ impl View {
     pub(super) fn side_room(&self) -> usize {
         let (cell, pad) = ((self.shared.fonts.cell_width, self.shared.fonts.cell_height), self.pad());
         let least = if self.panes.all.len() > 1 { self.panes.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
-        let (w, _) = self.buffer_size();
-        ((w as f32 - least) / cell.0 + 1e-3).floor().max(0.0) as usize
+        let room = self.buffer_size().0 as f32 - least;
+        let mut cols = ((room / cell.0 + 1e-3).floor().max(0.0)) as usize;
+        while cols > 0 && self.side_end(cols) > room + 1e-3 {
+            cols -= 1;
+        }
+        cols
     }
 
     /// Cells the list is drawn in at the left: beside the session, or over it as a drawer.
