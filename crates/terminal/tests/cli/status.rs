@@ -109,7 +109,8 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
 
     // Saying nothing, a program that rang after it wrote is taken to wait.
     hook(Some(&idb), "SessionEnd");
-    daemon.run(&["send", "b", "sh -c 'echo started; sleep 0.2; printf \"\\a\"; sleep 30'\n"]).unwrap();
+    // The `:` after the sleep keeps sh in front: a sh that is bash execs the last command.
+    daemon.run(&["send", "b", "sh -c 'echo started; sleep 0.2; printf \"\\a\"; sleep 30; :'\n"]).unwrap();
     // macOS's /bin/sh is a launcher that runs bash.
     let sh = if cfg!(target_os = "macos") { "bash" } else { "sh" };
     poll("sh waiting by its bell", || {
