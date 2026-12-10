@@ -193,7 +193,14 @@ mark=$(subline-terminal send hopper "$(cat briefs/next.md)" --enter --mark)
 subline-terminal wait hopper --for done,waiting,error --since "$mark" --timeout 60m
 ```
 
-- Leave members while the user wants them, and give them new work rather than starting new ones. Send `/compact` in place of `/clear` when the member should keep what it knows.
+- Leave members while the user wants them, and give them new work rather than starting new ones.
+- Empty the member's context before the next work, in one of two ways (Claude Code's commands; another agent CLI has its own):
+
+  | Command | When | The brief |
+  | --- | --- | --- |
+  | `/clear` | The next work is on something else, or the conversation so far would mislead it | Stands alone: the goal, the files, the rules, as for a new member. Point it at the member's earlier report if it helps |
+  | `/compact` | The next work builds on what the member has just read or done (the same files, a fix to its own work, the next step of the same plan) | Can be short: what is new. Compacting takes a while: wait for `idle` before sending |
+
 - Send a slash command with `--enter`, never with `\r` in the text: it would be pasted and not submitted.
 
 ### Names
