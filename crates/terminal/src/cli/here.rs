@@ -2,13 +2,15 @@
 //! from the bytes the daemon sends; what is typed there goes to the session. Closing that
 //! terminal leaves the session running.
 
+use super::Result;
+
 #[cfg(unix)]
-pub fn run(name: &str, create: bool) -> Result<i32, Box<dyn std::error::Error>> {
+pub fn run(name: &str, create: bool) -> Result<i32> {
     unix::run(name, create)
 }
 
 #[cfg(not(unix))]
-pub fn run(_: &str, _: bool) -> Result<i32, Box<dyn std::error::Error>> {
+pub fn run(_: &str, _: bool) -> Result<i32> {
     Err("attach --here is not here on Windows yet: open a window with attach NAME".into())
 }
 
@@ -24,6 +26,8 @@ mod unix {
     };
 
     use subline_terminal_proto::{self as proto, Notice, Request, Size, Stream};
+
+    use super::Result;
 
     /// How the terminal was before raw, put back at the end.
     static SAVED: OnceLock<libc::termios> = OnceLock::new();
@@ -90,7 +94,7 @@ mod unix {
 
     /// Attached to `name` as bytes (made in `cwd` when given and missing); its name, as it may
     /// be told another.
-    fn attach(mut stream: Stream, name: &str, cwd: Option<std::path::PathBuf>) -> Result<(Stream, String), String> {
+    fn attach(mut stream: Stream, name: &str, cwd: Option<std::path::PathBuf>) -> std::result::Result<(Stream, String), String> {
         proto::write(&mut stream, &Request::AttachBytes { name: name.to_owned(), size: size(), cwd }).map_err(|e| e.to_string())?;
         loop {
             match proto::read::<Notice>(&mut stream) {
@@ -103,7 +107,7 @@ mod unix {
         }
     }
 
-    pub fn run(name: &str, create: bool) -> Result<i32, Box<dyn std::error::Error>> {
+    pub fn run(name: &str, create: bool) -> Result<i32> {
         // Safety: isatty only looks.
         if unsafe { libc::isatty(0) } == 0 {
             return Err("attach --here wants a terminal on stdin".into());

@@ -13,7 +13,12 @@ pub mod status;
 #[cfg(unix)]
 pub mod tmux;
 
-use subline_terminal_proto::{self as proto, env::SessionEnv};
+use std::path::PathBuf;
+
+use subline_terminal_proto::{self as proto, Notice, Request, SessionInfo, env::SessionEnv};
+
+/// What a command ends with: its error is printed.
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// A connection for a command that starts no session: it tells the daemon no settings of its
 /// own.
@@ -38,7 +43,7 @@ fn read(daemon: &mut proto::Stream, of: proto::Target) {
     if let Some(by) = proto::env::own_session()
         && proto::write(daemon, &proto::Request::Session(of, proto::Act::Read { by })).is_ok()
     {
-        let _ = status::sessions(daemon);
+        let _ = sessions(daemon);
     }
 }
 
@@ -50,4 +55,45 @@ fn read_named(daemon: &mut proto::Stream, name: &str) {
 /// What the sessions a command starts take from the settings.
 fn session_env() -> SessionEnv {
     subline_terminal_core::config::Config::load().0.session_env()
+}
+
+/// What `pick` takes from the notices that answer `request`. The daemon's refusal is the error,
+/// and so is its hanging up before the answer came.
+fn ask<T>(daemon: &mut proto::Stream, request: &Request, mut pick: impl FnMut(Notice) -> Option<T>) -> Result<T> {
+    proto::write(daemon, request)?;
+    while let Some(notice) = proto::read::<Notice>(daemon)? {
+        if let Notice::Error(err) = notice {
+            return Err(err.into());
+        }
+        if let Some(t) = pick(notice) {
+            return Ok(t);
+        }
+    }
+    Err("the daemon hung up".into())
+}
+
+/// The sessions there are.
+fn sessions(daemon: &mut proto::Stream) -> Result<Vec<SessionInfo>> {
+    ask(daemon, &Request::List, |notice| match notice {
+        Notice::Sessions(list) => Some(list),
+        _ => None,
+    })
+}
+
+/// Asks the daemon for `request`, which answers nothing itself, and ends with its refusal when
+/// there is one: the list asked for after it is the answer that it was taken.
+fn acted(daemon: &mut proto::Stream, request: &Request) -> Result<()> {
+    proto::write(daemon, request)?;
+    sessions(daemon).map(drop)
+}
+
+/// A new session of `command` (a program and its arguments; none: the shell) in `cwd` and the
+/// environment the connection was told, by `name` if given, at 80 × 24 until a window shows it.
+/// Its name. The connection is attached to it when this returns.
+fn new_session(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathBuf>, command: Vec<String>) -> Result<String> {
+    let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
+    ask(daemon, &Request::New { name, size, cwd, command }, |notice| match notice {
+        Notice::Attached { name } => Some(name),
+        _ => None,
+    })
 }

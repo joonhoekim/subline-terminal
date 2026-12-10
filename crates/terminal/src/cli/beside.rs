@@ -14,7 +14,7 @@ use subline_terminal_proto::{
     layout::{PaneNode, Place, WindowLayout},
 };
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use super::Result;
 
 /// How long the window's answer is waited for.
 const WAIT: Duration = Duration::from_secs(5);
@@ -48,7 +48,7 @@ pub fn attach(name: &str, focus: bool, of: Option<&str>, place: Option<Place>) -
 /// in.
 fn beside(daemon: &mut proto::Stream, of: Option<&str>) -> Result<Option<SessionId>> {
     let Some(of) = of else { return Ok(proto::env::own_session()) };
-    let list = super::status::sessions(daemon)?;
+    let list = super::sessions(daemon)?;
     let session = list.iter().find(|s| s.name == of).ok_or_else(|| format!("no session {of}"))?;
     Ok(Some(session.id))
 }
@@ -57,17 +57,7 @@ fn beside(daemon: &mut proto::Stream, of: Option<&str>) -> Result<Option<Session
 /// environment the connection was told, by `name` if given, which the connection leaves at
 /// once: attached, it would own the session and the window's pane would not. Its name.
 pub fn start(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathBuf>, command: Option<Vec<String>>) -> Result<String> {
-    let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
-    let request = Request::New { name, size, cwd, command: command.unwrap_or_default() };
-    proto::write(daemon, &request)?;
-    let name = loop {
-        match proto::read::<Notice>(daemon)? {
-            Some(Notice::Error(err)) => return Err(err.into()),
-            Some(Notice::Attached { name }) => break name,
-            Some(_) => {}
-            None => return Err("the daemon hung up".into()),
-        }
-    };
+    let name = super::new_session(daemon, name, cwd, command.unwrap_or_default())?;
     proto::write(daemon, &Request::Detach)?;
     Ok(name)
 }
@@ -78,7 +68,7 @@ pub fn start(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathB
 pub fn show(daemon: &mut proto::Stream, of: Option<SessionId>, name: &str, focus: bool, place: Option<Place>) -> Result<std::result::Result<(), String>> {
     let Some(of) = of else {
         // Of a session there is, as the daemon would say.
-        let list = super::status::sessions(daemon)?;
+        let list = super::sessions(daemon)?;
         if !list.iter().any(|s| s.name == name) {
             return Err(format!("no session {name}").into());
         }

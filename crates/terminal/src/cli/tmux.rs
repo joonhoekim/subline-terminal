@@ -14,7 +14,7 @@ use subline_terminal_proto::{
     layout::{Place, Share, Side},
 };
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use super::Result;
 
 /// The file name this program answers to as tmux.
 pub const NAME: &str = "tmux";
@@ -486,14 +486,13 @@ fn session_env(extra: &[String]) -> Vec<Vec<u8>> {
 
 fn connect() -> Result<(proto::Stream, Vec<SessionInfo>)> {
     let mut daemon = super::connect()?;
-    let list = super::status::sessions(&mut daemon)?;
+    let list = super::sessions(&mut daemon)?;
     Ok((daemon, list))
 }
 
 /// `act` done to session `id`, and the daemon's refusal if it refused.
 fn act(daemon: &mut proto::Stream, id: SessionId, act: Act) -> Result<()> {
-    proto::write(daemon, &Request::numbered(id, act))?;
-    super::status::sessions(daemon).map(drop)
+    super::acted(daemon, &Request::numbered(id, act))
 }
 
 fn run(command: Command) -> Result<()> {
@@ -524,7 +523,7 @@ fn run(command: Command) -> Result<()> {
             let command = program(command, std::env::var_os("PATH").as_deref());
             proto::write(&mut daemon, &Request::Environment(session_env(&env)))?;
             let name = super::beside::start(&mut daemon, None, cwd, command)?;
-            let list = super::status::sessions(&mut daemon)?;
+            let list = super::sessions(&mut daemon)?;
             let session = list.iter().find(|s| s.name == name).ok_or_else(|| format!("{name} was gone at once"))?;
             let made = Pane { session, window, index: Panes { list: &list, leader }.of(window).len() };
             // Made, the teammate runs: not shown, it is in the list for a person to open.

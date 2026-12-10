@@ -9,6 +9,8 @@ use subline_terminal_proto::{
     env::SessionEnv,
 };
 
+use super::Result;
+
 /// How `daemon status` ends, by what runs: the build `daemon restart` would leave as it is.
 pub const SAME: i32 = 0;
 /// No daemon runs.
@@ -22,14 +24,14 @@ pub const INCOMPATIBLE: i32 = 12;
 pub const NEWER: i32 = 13;
 
 /// The daemon running becomes the one on disk; one is started when none runs.
-pub fn restart() -> Result<(), Box<dyn std::error::Error>> {
+pub fn restart() -> Result<()> {
     client::connect_or_start(&SessionEnv::default()).map(drop).map_err(Into::into)
 }
 
 /// Prints what runs on the daemon's socket in one line (its first word the kind, then the
 /// daemon's protocol and process as far as they are known) and returns the code to end with.
 /// The daemon is sent a hello and nothing else.
-pub fn status() -> Result<i32, Box<dyn std::error::Error>> {
+pub fn status() -> Result<i32> {
     let (line, code) = describe(&client::running()?);
     println!("{line}");
     Ok(code)
@@ -48,7 +50,7 @@ fn describe(running: &Running) -> (String, i32) {
 
 /// As [`restart`], and a daemon from before the first published protocol is ended first,
 /// its sessions with it: said on stdout when it was.
-pub fn end_sessions() -> Result<(), Box<dyn std::error::Error>> {
+pub fn end_sessions() -> Result<()> {
     if let Some(pid) = client::end_unpublished()? {
         println!("ended the subline-terminald running (pid {pid}) and its sessions");
     }

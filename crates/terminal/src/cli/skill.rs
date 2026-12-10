@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use super::Result;
+
 /// The skill's file, as the repository has it.
 pub const SKILL: &str = include_str!("../../../../skills/subline-terminal/SKILL.md");
 
@@ -24,7 +26,7 @@ fn frontmatter<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 /// Writes the skill as `DIR/subline-terminal/SKILL.md` and prints that path. A copy of this
 /// skill that is there is replaced; a folder of that name that holds anything else is left as
 /// it is, which is an error.
-pub fn install(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+pub fn install(dir: &Path) -> Result<()> {
     let folder = dir.join(NAME);
     let file = folder.join(FILE);
     match std::fs::read_to_string(&file) {

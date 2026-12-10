@@ -2,8 +2,10 @@
 
 use subline_terminal_core::config;
 
+use super::Result;
+
 /// The settings file's warnings; none is success.
-pub fn check(file: Option<std::path::PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn check(file: Option<std::path::PathBuf>) -> Result<()> {
     let path = file.unwrap_or_else(config::path);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (_, warnings) = config::Config::parse(&text);

@@ -14,7 +14,7 @@ use subline_terminal_core::{
 };
 use subline_terminal_proto::{self as proto, Act, Activity, Exit, Notice, ProgressKind, Request, SessionId, SessionInfo};
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use super::{Result, sessions};
 
 /// `real` for a file that may be gone (deleted since it was written): its folder's.
 fn real_file(p: &Path) -> PathBuf {
@@ -71,18 +71,6 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "parent": s.parent,
         "tail": s.tail,
     })
-}
-
-pub fn sessions(daemon: &mut proto::Stream) -> Result<Vec<SessionInfo>> {
-    proto::write(daemon, &Request::List)?;
-    while let Some(notice) = proto::read::<Notice>(daemon)? {
-        match notice {
-            Notice::Error(err) => return Err(err.into()),
-            Notice::Sessions(list) => return Ok(list),
-            _ => {}
-        }
-    }
-    Err("the daemon hung up".into())
 }
 
 /// No daemon is no sessions.
@@ -307,9 +295,7 @@ pub fn own() -> Result<()> {
 }
 
 fn set_status(id: SessionId, status: Option<(Activity, String)>) -> Result<()> {
-    let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::numbered(id, Act::SetStatus(status)))?;
-    sessions(&mut daemon).map(drop)
+    super::acted(&mut super::connect()?, &Request::numbered(id, Act::SetStatus(status)))
 }
 
 /// What `status` does to the note.
@@ -377,9 +363,7 @@ pub fn last_lines(text: &str) -> Vec<String> {
 
 /// The last lines session `id` has to show are `text`'s; with none, its screen's again.
 pub(super) fn set_said(id: SessionId, text: &str) -> Result<()> {
-    let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::numbered(id, Act::Say(last_lines(text))))?;
-    sessions(&mut daemon).map(drop)
+    super::acted(&mut super::connect()?, &Request::numbered(id, Act::Say(last_lines(text))))
 }
 
 /// `say [TEXT...]`: what this session last has to show, for a program whose screen does not

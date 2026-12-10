@@ -8,33 +8,29 @@ use subline_terminal_core::{keys, tree};
 use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request};
 
 use super::status::{duration, now_ms};
+use super::{Result, acted, ask, sessions};
 
-pub fn list() -> Result<(), Box<dyn std::error::Error>> {
+pub fn list() -> Result<()> {
     let Some(mut daemon) = super::connect_to_running()? else {
         return Ok(());
     };
-    proto::write(&mut daemon, &Request::List)?;
-    while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
-        if let Notice::Sessions(sessions) = notice {
-            // As a tree: a session under its parent, two spaces in for each parent above it.
-            let rows: Vec<[String; 3]> = tree::rows(&sessions, false)
-                .into_iter()
-                .map(|tree::Row { index, depth }| {
-                    let s = &sessions[index];
-                    let state = match (s.ended, s.attached) {
-                        (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
-                        (Some(Exit { code: None }), _) => "ended".to_owned(),
-                        (None, 0) => "detached".to_owned(),
-                        (None, n) => format!("attached ({n})"),
-                    };
-                    [format!("{}{}", "  ".repeat(depth), s.name), state, s.title.clone()]
-                })
-                .collect();
-            for line in table(&rows, std::io::stdout().is_terminal()) {
-                println!("{line}");
-            }
-            break;
-        }
+    let sessions = sessions(&mut daemon)?;
+    // As a tree: a session under its parent, two spaces in for each parent above it.
+    let rows: Vec<[String; 3]> = tree::rows(&sessions, false)
+        .into_iter()
+        .map(|tree::Row { index, depth }| {
+            let s = &sessions[index];
+            let state = match (s.ended, s.attached) {
+                (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
+                (Some(Exit { code: None }), _) => "ended".to_owned(),
+                (None, 0) => "detached".to_owned(),
+                (None, n) => format!("attached ({n})"),
+            };
+            [format!("{}{}", "  ".repeat(depth), s.name), state, s.title.clone()]
+        })
+        .collect();
+    for line in table(&rows, std::io::stdout().is_terminal()) {
+        println!("{line}");
     }
     Ok(())
 }
@@ -54,11 +50,11 @@ fn table(rows: &[[String; 3]], aligned: bool) -> Vec<String> {
 
 /// A new session with no window on it, at 80 × 24 until one shows it, listed under session
 /// `parent` if given, which must be running; its name is printed.
-pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Option<&str>) -> Result<()> {
     let mut daemon = proto::client::connect_or_start(&super::session_env())?;
     let parent = match parent {
         Some(parent) => {
-            let list = super::status::sessions(&mut daemon)?;
+            let list = sessions(&mut daemon)?;
             let session = list.iter().find(|s| s.name == parent).ok_or_else(|| format!("no session {parent}"))?;
             if session.ended.is_some() {
                 return Err(format!("{parent} has ended: an ended session is no parent").into());
@@ -67,50 +63,37 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Opti
         }
         None => None,
     };
-    let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
-    let cwd = std::env::current_dir().ok();
-    let request = Request::New { name, size, cwd, command: command.unwrap_or_default() };
-    proto::write(&mut daemon, &request)?;
-    while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
-        match notice {
-            Notice::Error(err) => return Err(err.into()),
-            Notice::Attached { name } => {
-                println!("{name}");
-                return match parent {
-                    // Set after it is made, as the window's drag does; a refusal is the answer.
-                    Some(parent) => {
-                        proto::write(&mut daemon, &Request::named(&name, Act::SetParent(Some(parent))))?;
-                        super::status::sessions(&mut daemon).map(drop).map_err(|e| format!("{name} is not under its parent: {e}").into())
-                    }
-                    None => Ok(()),
-                };
-            }
-            _ => {}
+    let name = super::new_session(&mut daemon, name, std::env::current_dir().ok(), command.unwrap_or_default())?;
+    println!("{name}");
+    match parent {
+        // Set after it is made, as the window's drag does; a refusal is the answer.
+        Some(parent) => {
+            acted(&mut daemon, &Request::named(&name, Act::SetParent(Some(parent)))).map_err(|e| format!("{name} is not under its parent: {e}").into())
         }
+        None => Ok(()),
     }
-    Err("the daemon hung up".into())
 }
 
-pub fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn kill(name: &str) -> Result<()> {
     act(name, Act::Kill)
 }
 
 /// Ends every session whose git work tree is the one `path` is in, as `ls --json` gives each
 /// its `tree`, and prints the name of each. Sessions are named by number, so one renamed
 /// meanwhile is still the one listed.
-pub fn kill_tree(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn kill_tree(path: &str) -> Result<()> {
     let real = subline_terminal_core::worktree::real;
     let Some(root) = subline_terminal_core::worktree::tree(&real(std::path::Path::new(path))).map(|t| real(&t.root)) else {
         return Err(format!("{path} is in no git work tree").into());
     };
     let mut daemon = super::connect()?;
-    let listed = super::status::sessions(&mut daemon)?;
+    let listed = sessions(&mut daemon)?;
     let ending: Vec<_> = listed.iter().filter(|s| super::status::tree_of(s).is_some_and(|t| real(&t.root) == root)).collect();
     for s in &ending {
         proto::write(&mut daemon, &Request::numbered(s.id, Act::Kill))?;
     }
     // The list asked for after them is the answer that they were taken.
-    super::status::sessions(&mut daemon)?;
+    sessions(&mut daemon)?;
     for s in ending {
         println!("{}", s.name);
     }
@@ -118,24 +101,13 @@ pub fn kill_tree(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Names session `name` `to`; a name another session has is refused, not numbered.
-pub fn rename(name: &str, to: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn rename(name: &str, to: &str) -> Result<()> {
     act(name, Act::Rename { to: to.to_owned(), numbered: false })
 }
 
-/// Asks the daemon for `act` on session `name`, and ends with its refusal when there is one: the
-/// list asked for after it is the answer that it was taken.
-fn act(name: &str, act: Act) -> Result<(), Box<dyn std::error::Error>> {
-    let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::named(name, act))?;
-    proto::write(&mut daemon, &Request::List)?;
-    while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
-        match notice {
-            Notice::Error(err) => return Err(err.into()),
-            Notice::Sessions(_) => break,
-            _ => {}
-        }
-    }
-    Ok(())
+/// Asks the daemon for `act` on session `name`, and ends with its refusal when there is one.
+fn act(name: &str, act: Act) -> Result<()> {
+    acted(&mut super::connect()?, &Request::named(name, act))
 }
 
 /// How long `send --enter` waits for the session to write what was typed before it types the
@@ -157,7 +129,7 @@ struct Sending {
 
 const SEND_USAGE: &str = "send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]";
 
-fn sending(text: &str, rest: &[&str]) -> Result<Sending, &'static str> {
+fn sending(text: &str, rest: &[&str]) -> std::result::Result<Sending, &'static str> {
     // `send NAME --enter` would type the flag.
     if matches!(text, "--enter" | "--mark" | "--wait" | "--timeout") {
         return Err(SEND_USAGE);
@@ -188,14 +160,13 @@ fn sending(text: &str, rest: &[&str]) -> Result<Sending, &'static str> {
 /// text goes as a paste. With `--mark`, the time before the text is typed is printed. With
 /// `--wait`, it ends when the session wrote and then wrote nothing for that long; 2 when the
 /// time ran out first.
-pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::error::Error>> {
+pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
     let Sending { enter, mark, quiet, timeout } = sending(text, rest)?;
     let timeout = timeout.unwrap_or(Duration::from_secs(60));
     let mut daemon = super::connect()?;
     // The last output's time, None once the session ended.
-    let written = |daemon: &mut proto::Stream| -> Result<Option<u64>, Box<dyn std::error::Error>> {
-        let list = ask(daemon, &Request::List, |n| if let Notice::Sessions(list) = n { Some(list) } else { None })?;
-        let s = list.into_iter().find(|s| s.name == name).ok_or_else(|| format!("no session {name} (renamed or ended)"))?;
+    let written = |daemon: &mut proto::Stream| -> Result<Option<u64>> {
+        let s = sessions(daemon)?.into_iter().find(|s| s.name == name).ok_or_else(|| format!("no session {name} (renamed or ended)"))?;
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
     let before = written(&mut daemon)?;
@@ -240,21 +211,7 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32, Box<dyn std::e
     }
 }
 
-/// What `pick` takes from the notices that answer `request`, or the daemon's error.
-fn ask<T>(daemon: &mut proto::Stream, request: &Request, mut pick: impl FnMut(Notice) -> Option<T>) -> Result<T, Box<dyn std::error::Error>> {
-    proto::write(daemon, request)?;
-    while let Some(notice) = proto::read::<Notice>(daemon)? {
-        if let Notice::Error(err) = notice {
-            return Err(err.into());
-        }
-        if let Some(t) = pick(notice) {
-            return Ok(t);
-        }
-    }
-    Err("the daemon hung up".into())
-}
-
-fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Screen, Box<dyn std::error::Error>> {
+fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Screen> {
     let request = Request::named(name, Act::Peek { offset: 0, rows });
     ask(daemon, &request, |n| match n {
         Notice::Peek { screen, .. } => Some(screen),
@@ -270,7 +227,7 @@ fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Scre
 /// One look asks for one row first to learn how many there are, as the rows past them would
 /// come as blank cells. The last lines are looked for in more rows until there are more of them
 /// than asked: the first of the rows read may begin in the middle of its line.
-pub fn capture(name: &str, options: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+pub fn capture(name: &str, options: &[&str]) -> Result<()> {
     const USAGE: &str = "capture NAME [-n LINES] [--rows]";
     let (mut last, mut by_rows) = (None, false);
     let mut words = options.iter();
@@ -311,7 +268,7 @@ pub fn capture(name: &str, options: &[&str]) -> Result<(), Box<dyn std::error::E
     Ok(())
 }
 
-fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command>, Box<dyn std::error::Error>> {
+fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command>> {
     ask(daemon, &Request::named(name, Act::History), |n| match n {
         Notice::History(h) => Some(h),
         _ => None,
@@ -320,7 +277,7 @@ fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command
 
 /// The commands typed at the session's prompts, the oldest first: how each ended, how long it
 /// ran, what it was.
-pub fn history(name: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn history(name: &str) -> Result<()> {
     let mut daemon = super::connect()?;
     for c in commands(&mut daemon, name)?.iter().rev() {
         let status = match (c.done, c.status) {
@@ -341,16 +298,12 @@ pub fn history(name: &str) -> Result<(), Box<dyn std::error::Error>> {
 /// while the last command runs: the keys would go to it. A line the shell gave no status for (it
 /// ran nothing, or the shell took its integration from an older version) is an error, not a
 /// success.
-pub fn exec(name: &str, line: &str) -> Result<i32, Box<dyn std::error::Error>> {
+pub fn exec(name: &str, line: &str) -> Result<i32> {
     if line.contains(['\n', '\r']) {
         return Err("exec takes one line".into());
     }
     let mut daemon = super::connect()?;
-    let sessions = ask(&mut daemon, &Request::List, |n| match n {
-        Notice::Sessions(s) => Some(s),
-        _ => None,
-    })?;
-    match sessions.iter().find(|s| s.name == name) {
+    match sessions(&mut daemon)?.iter().find(|s| s.name == name) {
         None => return Err(format!("no session {name}").into()),
         Some(s) if s.ended.is_some() => return Err(format!("{name} has ended").into()),
         Some(_) => {}

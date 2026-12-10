@@ -8,6 +8,8 @@ use std::time::{Duration, SystemTime};
 
 use unicode_width::UnicodeWidthChar;
 
+use super::Result;
+
 /// How often the file and the terminal's size are looked at.
 const EVERY: Duration = Duration::from_millis(250);
 
@@ -18,7 +20,7 @@ struct Seen {
     size: (u16, u16),
 }
 
-pub fn run(file: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run(file: &str) -> Result<()> {
     let path = Path::new(file);
     let mut last: Option<Seen> = None;
     loop {
