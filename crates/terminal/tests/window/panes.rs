@@ -223,10 +223,7 @@ fn root_dir(s: &serde_json::Value) -> String {
 
 #[test]
 fn set_below_the_stack_is_a_row_under_the_master_and_the_layout_turns_the_other_way_and_comes_back_closed() {
-    let Some(mut rig) = Rig::start_without_keyboard("below") else { return };
-    rig.configure("[panes]\nstack = \"below\"\n");
-    let mut win = rig.open(&["new", "below"]);
-    win.until("the prompt", Win::at_prompt);
+    let Some((mut rig, mut win)) = shell_without_keyboard("below", Some("[panes]\nstack = \"below\"\n")) else { return };
     for n in [2, 3] {
         rig.chord(&[key::CTRL, key::SHIFT, key::D]);
         win.until("another pane at its prompt", |s| pane_count(s) == n && Win::at_prompt(s));

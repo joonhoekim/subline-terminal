@@ -1,7 +1,7 @@
 //! Finding in what the session printed, and long lines shown whole to move along sideways.
 
 use super::helpers::*;
-use super::rig::{Rig, Win, key};
+use super::rig::{Win, key};
 #[test]
 fn finding_goes_to_each_match_and_esc_stops() {
     let Some((rig, win)) = shell("find") else { return };
@@ -78,9 +78,7 @@ fn finding_in_long_lines_shown_whole_goes_along_to_the_match() {
 
 #[test]
 fn a_bar_along_the_bottom_shows_where_the_view_is_along_and_drags_it() {
-    let Some(mut rig) = Rig::start_without_keyboard("alongbar") else { return };
-    let win = rig.open(&["new", "alongbar"]);
-    win.until("the prompt", Win::at_prompt);
+    let Some((rig, win)) = shell_without_keyboard("alongbar", None) else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::G]);
     rig.type_text("printf 'a%.0s' {1..600}; echo\n");
     let s = win.until("the long line", |s| s["screen_cols"].as_u64() >= Some(600) && Win::at_prompt(s));

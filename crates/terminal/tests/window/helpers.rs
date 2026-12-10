@@ -18,6 +18,18 @@ pub fn shell_anywhere(name: &str) -> Option<(Rig, Win)> {
     Some((rig, win))
 }
 
+/// As `shell`, with no on-screen keyboard to take a part of the window, and `settings` written
+/// before the window opens.
+pub fn shell_without_keyboard(name: &str, settings: Option<&str>) -> Option<(Rig, Win)> {
+    let mut rig = Rig::start_without_keyboard(name)?;
+    if let Some(settings) = settings {
+        rig.configure(settings);
+    }
+    let win = rig.open(&["new", name]);
+    win.until("the prompt", Win::at_prompt);
+    Some((rig, win))
+}
+
 pub fn f(v: &serde_json::Value) -> f64 {
     v.as_f64().unwrap()
 }

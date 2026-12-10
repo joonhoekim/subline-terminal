@@ -16,10 +16,7 @@ fn top_button(s: &serde_json::Value, name: &str) -> (f64, f64) {
 
 #[test]
 fn the_topbar_tells_the_session_folder_and_program_and_its_buttons_work() {
-    let Some(mut rig) = Rig::start_without_keyboard("top") else { return };
-    rig.configure("[window]\ntopbar = true\n");
-    let win = rig.open(&["new", "top"]);
-    win.until("the prompt", Win::at_prompt);
+    let Some((mut rig, win)) = shell_without_keyboard("top", Some("[window]\ntopbar = true\n")) else { return };
     rig.type_text("cd /\n");
     rig.type_text("sh -c 'echo started; sleep 30'\n");
     let s = win.until("the folder and the program", |s| s["topbar"][0].as_str().is_some_and(|w| w == "top · / · sh" || w == "top · / · sleep"));
@@ -36,10 +33,7 @@ fn the_topbar_tells_the_session_folder_and_program_and_its_buttons_work() {
 
 #[test]
 fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
-    let Some(mut rig) = Rig::start_without_keyboard("palette") else { return };
-    rig.configure("[window]\ntopbar = true\n");
-    let win = rig.open(&["new", "palette"]);
-    win.until("the prompt", Win::at_prompt);
+    let Some((mut rig, win)) = shell_without_keyboard("palette", Some("[window]\ntopbar = true\n")) else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::P]);
     win.until("the palette", |s| !s["palette"].is_null());
     rig.type_text("find");
@@ -65,10 +59,7 @@ fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
 
 #[test]
 fn the_command_history_tells_how_each_command_ended_and_goes_to_it() {
-    let Some(mut rig) = Rig::start_without_keyboard("history") else { return };
-    rig.configure("[window]\ntopbar = true\n");
-    let win = rig.open(&["new", "history"]);
-    win.until("the prompt", Win::at_prompt);
+    let Some((mut rig, win)) = shell_without_keyboard("history", Some("[window]\ntopbar = true\n")) else { return };
     rig.type_text("seq 1 80; false\n");
     win.until("the output", |s| Win::has_line(s, "80") && Win::at_prompt(s));
     rig.type_text("echo done\n");
