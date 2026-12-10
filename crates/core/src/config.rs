@@ -194,18 +194,25 @@ choice! {
 pub(crate) const FLOW_LOOK: [&str; 6] =
     ["panes.flow_duration", "panes.flow_width", "panes.flow_tail", "panes.flow_reads", "panes.flow_typed_color", "panes.flow_read_color"];
 
+/// The marks' look: duration, width, tail, reads, the typed and the read colours.
+type Look = (f32, f32, f32, bool, ThemeColor, ThemeColor);
+
 impl FlowPreset {
-    /// Its values put into `c`: duration, width, tail, reads, the typed and the read colours.
-    fn apply(self, c: &mut Config) {
+    /// Its look; `Default`'s is the look of `Config::default`.
+    fn look(self) -> Look {
         use ThemeColor::*;
-        let (duration, width, tail, reads, typed, read) = match self {
+        match self {
             Self::Default => (600.0, 3.0, 24.0, true, BrightBlue, BrightGreen),
             Self::Quiet => (400.0, 2.0, 12.0, false, Blue, Green),
             Self::Vivid => (900.0, 6.0, 48.0, true, BrightMagenta, BrightYellow),
             Self::Slow => (2400.0, 4.0, 40.0, true, BrightBlue, BrightGreen),
-        };
+        }
+    }
+
+    /// The preset and its look put into `c`.
+    fn apply(self, c: &mut Config) {
         c.flow_preset = self;
-        (c.flow_duration, c.flow_width, c.flow_tail, c.flow_reads, c.flow_typed_color, c.flow_read_color) = (duration, width, tail, reads, typed, read);
+        (c.flow_duration, c.flow_width, c.flow_tail, c.flow_reads, c.flow_typed_color, c.flow_read_color) = self.look();
     }
 
     /// The settings `c` with this preset's look.
@@ -217,9 +224,33 @@ impl FlowPreset {
 
     /// The preset whose look `c` has; none when it is a look of its own.
     pub(crate) fn of(c: &Config) -> Option<Self> {
-        let look = |c: &Config| (c.flow_duration, c.flow_width, c.flow_tail, c.flow_reads, c.flow_typed_color, c.flow_read_color);
-        Self::ALL.iter().copied().find(|p| look(&p.applied(c)) == look(c))
+        let look = (c.flow_duration, c.flow_width, c.flow_tail, c.flow_reads, c.flow_typed_color, c.flow_read_color);
+        Self::ALL.iter().copied().find(|p| p.look() == look)
     }
+}
+
+/// The `Kind` of a setting held in a field of `Config`, `get` and `set` reading and putting
+/// that field: `Number` (a whole one `as usize`), `Bool`, `Color`, `Text`, `Theme`,
+/// `ColorTheme`, and `Choice` of an enum made by `choice!`.
+macro_rules! field {
+    (Number $min:literal, $max:literal, $step:literal: $($f:ident).+ as usize) => {
+        Kind::Number { min: $min, max: $max, step: $step, get: |c| c.$($f).+ as f32, set: |c, v| c.$($f).+ = v as usize }
+    };
+    (Number $min:literal, $max:literal, $step:literal: $($f:ident).+) => {
+        Kind::Number { min: $min, max: $max, step: $step, get: |c| c.$($f).+, set: |c, v| c.$($f).+ = v }
+    };
+    (Bool: $($f:ident).+) => {
+        Kind::Bool { get: |c| c.$($f).+, set: |c, v| c.$($f).+ = v }
+    };
+    (Color: $($f:ident).+) => {
+        Kind::Color { get: |c| c.$($f).+, set: |c, v| c.$($f).+ = v }
+    };
+    ($kind:ident: $($f:ident).+) => {
+        Kind::$kind { get: |c| &c.$($f).+, set: |c, v| c.$($f).+ = v }
+    };
+    (Choice $t:ty: $($f:ident).+) => {
+        Kind::Choice { names: <$t>::NAMES, get: |c| c.$($f).+.name(), set: |c, name| <$t>::named(name).map(|v| c.$($f).+ = v) }
+    };
 }
 
 const fn knob(key: &'static str, kind: Kind, unit: &'static str, about: &'static str) -> Knob {
@@ -236,129 +267,124 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "The family text is drawn in (Enter on the page lists those installed, the window following the choice); others fill in what it lacks. Empty: the system's monospace (fontconfig's), else the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono",
     ),
-    knob("size", Kind::Number { min: 6.0, max: 72.0, step: 1.0, get: |c| c.size, set: |c, v| c.size = v }, "px", "The text's size, logical pixels"),
+    knob("size", field!(Number 6.0, 72.0, 1.0: size), "px", "The text's size, logical pixels"),
     knob(
         "wrap",
-        Kind::Bool { get: |c| c.wrap, set: |c, on| c.wrap = on },
+        field!(Bool: wrap),
         "",
         "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Ctrl+Shift+G switches a window)",
     ),
-    knob(
-        "line_height",
-        Kind::Number { min: 1.0, max: 2.5, step: 0.05, get: |c| c.line_height, set: |c, v| c.line_height = v },
-        "×",
-        "A row's height, times the text's size",
-    ),
+    knob("line_height", field!(Number 1.0, 2.5, 0.05: line_height), "×", "A row's height, times the text's size"),
     knob(
         "colors.theme",
-        Kind::ColorTheme { get: |c| &c.color_theme, set: |c, name| c.color_theme = name },
+        field!(ColorTheme: color_theme),
         "",
         "The colors as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn). A color changed on the page makes a theme of your own from it; colors written in [colors] go over it. The theme when the OS's light or dark mode is not known, or theme_light or theme_dark for it is not written",
     ),
     knob(
         "colors.theme_light",
-        Kind::ColorTheme { get: |c| &c.color_theme_light, set: |c, name| c.color_theme_light = name },
+        field!(ColorTheme: color_theme_light),
         "",
         "The color theme while the OS is in light mode (read on macOS and Windows), open windows following when it changes. Not written: colors.theme",
     ),
     knob(
         "colors.theme_dark",
-        Kind::ColorTheme { get: |c| &c.color_theme_dark, set: |c, name| c.color_theme_dark = name },
+        field!(ColorTheme: color_theme_dark),
         "",
         "The color theme while the OS is in dark mode (read on macOS and Windows), open windows following when it changes. Not written: colors.theme",
     ),
-    knob("colors.foreground", Kind::Color { get: |c| c.palette.foreground, set: |c, rgb| c.palette.foreground = rgb }, "", "Text"),
-    knob("colors.background", Kind::Color { get: |c| c.palette.background, set: |c, rgb| c.palette.background = rgb }, "", "Behind the text"),
-    knob("colors.cursor", Kind::Color { get: |c| c.palette.cursor, set: |c, rgb| c.palette.cursor = rgb }, "", "The cursor"),
-    knob("colors.selection", Kind::Color { get: |c| c.palette.selection, set: |c, rgb| c.palette.selection = rgb }, "", "Behind selected text"),
+    knob("colors.foreground", field!(Color: palette.foreground), "", "Text"),
+    knob("colors.background", field!(Color: palette.background), "", "Behind the text"),
+    knob("colors.cursor", field!(Color: palette.cursor), "", "The cursor"),
+    knob("colors.selection", field!(Color: palette.selection), "", "Behind selected text"),
     knob("colors.palette", Kind::Colors, "", "The 16 named colors, black to bright white; those left out keep theirs"),
     knob(
         "window.decorations",
-        Kind::Choice { names: Decorations::NAMES, get: |c| c.decorations.name(), set: |c, name| Decorations::named(name).map(|v| c.decorations = v) },
+        field!(Choice Decorations: decorations),
         "",
         "none: no title bar (the window manager closes and moves windows). client: the terminal draws a title bar with a close button, for desktops that give windows none",
     ),
     knob(
         "window.topbar",
-        Kind::Bool { get: |c| c.topbar, set: |c, on| c.topbar = on },
+        field!(Bool: topbar),
         "",
         "The bar along the top: the session's name, folder and program, with buttons for the sidebar, finding and the settings; with decorations = client it is the title bar too",
     ),
     knob(
         "window.topbar_folders",
-        Kind::Number { min: 0.0, max: 9.0, step: 1.0, get: |c| c.topbar_folders as f32, set: |c, v| c.topbar_folders = v as usize },
+        field!(Number 0.0, 9.0, 1.0: topbar_folders as usize),
         "folders",
         "How much of the session's folder the bar along the top shows: its last so many folders, or at 0 the whole path",
     ),
     knob(
         "prompt.theme",
-        Kind::Theme { get: |c| &c.prompt_theme, set: |c, name| c.prompt_theme = name },
+        field!(Theme: prompt_theme),
         "",
         "The shell's prompt (bash): shell keeps the one bash's own setup makes (starship and the like), else a theme the terminal draws (Enter on the page lists them, drawn)",
     ),
     knob(
         "start",
-        Kind::Choice { names: StartOn::NAMES, get: |c| c.start.name(), set: |c, name| StartOn::named(name).map(|v| c.start = v) },
+        field!(Choice StartOn: start),
         "",
         "What subline-terminal opens with no arguments, beside the sessions: recent, the session used last that no other window shows (a new one when there is none); new, a new session (new, attach and run say it outright)",
     ),
     knob(
         "shell",
-        Kind::Text { get: |c| &c.shell, set: |c, text| c.shell = text },
+        field!(Text: shell),
         "",
         "The program a new session runs, with its arguments (zsh -l, pwsh -NoLogo, wsl.exe ~); \"…\" or '…' keep spaces in one, a program's whole path needs none. bash and PowerShell given alone get the terminal's integration. Empty: $SHELL, else the login shell, else /bin/sh; on Windows SHELL when it is a Windows path, else pwsh, else powershell",
     ),
     knob(
         "open.url",
-        Kind::Text { get: |c| &c.open_url, set: |c, text| c.open_url = text },
+        field!(Text: open_url),
         "",
         "What opens a link (https:, mailto: and the like): a program and its arguments, the link in place of {} or after them. Empty: the desktop's (xdg-open; on macOS the default app; on Windows web and mail links only, in theirs)",
     ),
     knob(
         "open.file",
-        Kind::Text { get: |c| &c.open_file, set: |c, text| c.open_file = text },
+        field!(Text: open_file),
         "",
         "What opens a file (a full path, a file: link, a path written in the session's text, the settings file too): a program and its arguments, the path in place of {} or after them, {line} and {col} the place written after a path (code --goto {}:{line}:{col}). A folder keeps the desktop's. Empty: xdg-open; on macOS the text editor (open -t); on Windows Notepad",
     ),
     knob(
         "language",
-        Kind::Choice { names: lang::Choice::NAMES, get: |c| c.language.name(), set: |c, name| lang::Choice::named(name).map(|v| c.language = v) },
+        field!(Choice lang::Choice: language),
         "",
         "The words of the terminal's own screens: auto follows LC_ALL, LC_MESSAGES, LANG (Korean, Japanese, else English)",
     ),
     knob(
         "sessions.sidebar",
-        Kind::Bool { get: |c| c.sidebar, set: |c, on| c.sidebar = on },
+        field!(Bool: sidebar),
         "",
         "A new window opens with the sessions beside the terminal; false, with the session alone (Ctrl+Shift+B collapses and brings them back in each window)",
     ),
     knob(
         "hints.style",
-        Kind::Choice { names: hints::Style::NAMES, get: |c| c.hint_style.name(), set: |c, name| hints::Style::named(name).map(|v| c.hint_style = v) },
+        field!(Choice hints::Style: hint_style),
         "",
         "How what hints label is shown (Ctrl+Shift+E): box, a box round the label and what it picks, which is underlined; underline, underlined alone; label, the label alone",
     ),
     knob(
         "hints.color",
-        Kind::Choice { names: hints::Tint::NAMES, get: |c| c.hint_color.name(), set: |c, name| hints::Tint::named(name).map(|v| c.hint_color = v) },
+        field!(Choice hints::Tint: hint_color),
         "",
         "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
         "paste.confirm",
-        Kind::Choice { names: PasteConfirm::NAMES, get: |c| c.paste_confirm.name(), set: |c, name| PasteConfirm::named(name).map(|v| c.paste_confirm = v) },
+        field!(Choice PasteConfirm: paste_confirm),
         "",
         "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
     ),
     knob(
         "notify.command_after",
-        Kind::Number { min: 0.0, max: 3600.0, step: 5.0, get: |c| c.command_after, set: |c, v| c.command_after = v },
+        field!(Number 0.0, 3600.0, 5.0: command_after),
         "s",
         "Tells when a command of the shell ends that ran this long, while the window is not focused or shows another session (the shell marks commands with OSC 133); 0 never",
     ),
     knob(
         "shell_integration.ssh",
-        Kind::Bool { get: |c| c.ssh_integration, set: |c, on| c.ssh_integration = on },
+        field!(Bool: ssh_integration),
         "",
         "bash's integration goes along over ssh: a plain ssh HOST typed in a session starts bash there with it (prompts to jump between, the output of a command, the history), writing nothing there. ssh with a command, a forward or a RemoteCommand is as it was. For new sessions",
     ),
@@ -370,31 +396,26 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
     knob(
         "panes.stack",
-        Kind::Choice { names: Stack::NAMES, get: |c| c.tiling.stack.name(), set: |c, name| Stack::named(name).map(|v| c.tiling.stack = v) },
+        field!(Choice Stack: tiling.stack),
         "",
         "Where master-stack puts the stack when a window is first split and when a window is changed to master-stack: right, the master at the left and the stack one above another at its right; below, the master at the top and the stack side by side below it (transpose-panes turns a window's layout the other way)",
     ),
     knob(
         "panes.master",
-        Kind::Number { min: 0.2, max: 0.8, step: 0.05, get: |c| c.tiling.share, set: |c, v| c.tiling.share = v },
+        field!(Number 0.2, 0.8, 0.05: tiling.share),
         "",
         "How much the master pane takes, in master-stack, when the stack begins and when the panes are made even: of the width with the stack at its right, of the height with the stack below it",
     ),
     knob(
         "panes.even_direction",
-        Kind::Choice { names: Line::NAMES, get: |c| c.tiling.line.name(), set: |c, name| Line::named(name).map(|v| c.tiling.line = v) },
+        field!(Choice Line: tiling.line),
         "",
         "Which way even lines the panes up when a window is first split, when a window is changed to even and when the panes are retiled: auto, side by side while the terminal area is not taller than wide and one above another while it is; row, side by side; column, one above another. With auto, a line of panes turns as the terminal area's size changes once its other side is more than 10% longer, the panes' order and shares kept; a line set to row or column, and a layout whose shape was changed, stay as the window is resized",
     ),
-    knob(
-        "panes.dim",
-        Kind::Number { min: 0.0, max: 1.0, step: 0.05, get: |c| c.dim, set: |c, v| c.dim = v },
-        "",
-        "How far the panes without the keys fade toward the background; 0 not at all",
-    ),
+    knob("panes.dim", field!(Number 0.0, 1.0, 0.05: dim), "", "How far the panes without the keys fade toward the background; 0 not at all"),
     knob(
         "panes.flow",
-        Kind::Bool { get: |c| c.flow, set: |c, on| c.flow = on },
+        field!(Bool: flow),
         "",
         "What a program in one pane's session types into another's or reads of it (send, exec, capture, wait) is shown as a mark that moves along the borders from the one pane to the other",
     ),
@@ -404,69 +425,49 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "The marks' look at once: the defaults of flow_duration, flow_width, flow_tail, flow_reads, flow_typed_color and flow_read_color, which those written go over. default; quiet, only what is typed, short and thin; vivid, thick with a long tail in other colors; slow, to follow by eye",
     ),
-    knob(
-        "panes.flow_duration",
-        Kind::Number { min: 100.0, max: 10000.0, step: 50.0, get: |c| c.flow_duration, set: |c, v| c.flow_duration = v },
-        "ms",
-        "How long such a mark takes from one pane to the other",
-    ),
+    knob("panes.flow_duration", field!(Number 100.0, 10000.0, 50.0: flow_duration), "ms", "How long such a mark takes from one pane to the other"),
     knob(
         "panes.flow_reads",
-        Kind::Bool { get: |c| c.flow_reads, set: |c, on| c.flow_reads = on },
+        field!(Bool: flow_reads),
         "",
         "What a program reads of another pane's session (capture, history, exec's output, wait) is shown too, moving from that pane to the reader's; false shows only what is typed",
     ),
     knob(
         "panes.flow_typed_color",
-        Kind::Choice { names: ThemeColor::NAMES, get: |c| c.flow_typed_color.name(), set: |c, name| ThemeColor::named(name).map(|v| c.flow_typed_color = v) },
+        field!(Choice ThemeColor: flow_typed_color),
         "",
         "The color of the mark of what is typed: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
         "panes.flow_read_color",
-        Kind::Choice { names: ThemeColor::NAMES, get: |c| c.flow_read_color.name(), set: |c, name| ThemeColor::named(name).map(|v| c.flow_read_color = v) },
+        field!(Choice ThemeColor: flow_read_color),
         "",
         "The color of the mark of what is read: one of the color theme's named colors, so it follows the theme",
     ),
-    knob(
-        "panes.flow_width",
-        Kind::Number { min: 1.0, max: 12.0, step: 1.0, get: |c| c.flow_width, set: |c, v| c.flow_width = v },
-        "px",
-        "How thick the mark is, logical pixels (a border is 1)",
-    ),
+    knob("panes.flow_width", field!(Number 1.0, 12.0, 1.0: flow_width), "px", "How thick the mark is, logical pixels (a border is 1)"),
     knob(
         "panes.flow_tail",
-        Kind::Number { min: 0.0, max: 80.0, step: 2.0, get: |c| c.flow_tail, set: |c, v| c.flow_tail = v },
+        field!(Number 0.0, 80.0, 2.0: flow_tail),
         "cells",
         "How long the mark's fading tail is, cells across; on a short way it is shorter (at most 0.6 of the way); 0 the head alone",
     ),
     knob(
         "sessions.preview_lines",
-        Kind::Number { min: 0.0, max: 4.0, step: 1.0, get: |c| c.preview_lines as f32, set: |c, v| c.preview_lines = v as usize },
+        field!(Number 0.0, 4.0, 1.0: preview_lines as usize),
         "lines",
         "How many of a session's last lines the sessions beside the terminal show under it: the end of its newest command's output, or what its program says (an agent's answer); 0 shows none",
     ),
     knob(
         "sessions.simple",
-        Kind::Bool { get: |c| c.simple, set: |c, on| c.simple = on },
+        field!(Bool: simple),
         "",
         "A new window's sessions beside the terminal take one row each, the name and when it last wrote: for many sessions in a small window (Simple at the sidebar's top switches each window)",
     ),
-    knob(
-        "sessions.sidebar_width",
-        Kind::Number { min: 16.0, max: 60.0, step: 1.0, get: |c| c.sidebar_width, set: |c, v| c.sidebar_width = v },
-        "cells",
-        "The sessions beside the terminal, how wide",
-    ),
-    knob(
-        "window.padding",
-        Kind::Number { min: 0.0, max: 64.0, step: 1.0, get: |c| c.padding, set: |c, v| c.padding = v },
-        "px",
-        "The margin round the text, logical pixels",
-    ),
+    knob("sessions.sidebar_width", field!(Number 16.0, 60.0, 1.0: sidebar_width), "cells", "The sessions beside the terminal, how wide"),
+    knob("window.padding", field!(Number 0.0, 64.0, 1.0: padding), "px", "The margin round the text, logical pixels"),
     knob(
         "window.opacity",
-        Kind::Number { min: 0.1, max: 1.0, step: 0.05, get: |c| c.palette.opacity, set: |c, v| c.palette.opacity = v },
+        field!(Number 0.1, 1.0, 0.05: palette.opacity),
         "",
         "How much the background hides what is behind the window: 1 wholly, less lets it show through (where the compositor allows)",
     ),
@@ -538,6 +539,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
+        let (flow_duration, flow_width, flow_tail, flow_reads, flow_typed_color, flow_read_color) = FlowPreset::Default.look();
         Self {
             font: None,
             size: 14.0,
@@ -570,12 +572,12 @@ impl Default for Config {
             dim: 0.3,
             flow: true,
             flow_preset: FlowPreset::Default,
-            flow_duration: 600.0,
-            flow_reads: true,
-            flow_typed_color: ThemeColor::BrightBlue,
-            flow_read_color: ThemeColor::BrightGreen,
-            flow_width: 3.0,
-            flow_tail: 24.0,
+            flow_duration,
+            flow_reads,
+            flow_typed_color,
+            flow_read_color,
+            flow_width,
+            flow_tail,
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
