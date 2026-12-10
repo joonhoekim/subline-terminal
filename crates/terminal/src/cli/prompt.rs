@@ -8,6 +8,8 @@ use subline_terminal_core::{
     prompt::{self, Context},
 };
 
+use super::words::{Opt, options};
+
 #[cfg(windows)]
 fn local_time() -> String {
     // Safety: GetLocalTime fills the struct given.
@@ -65,7 +67,8 @@ fn here(status: i32, duration_ms: Option<u64>) -> Context {
 /// The PS1 of the settings' prompt.theme for `prompt --status N --duration MS`; nothing for
 /// "shell", the prompt bash has.
 pub fn ps1(args: &[&str]) -> String {
-    let arg = |name: &str| args.iter().position(|a| *a == name).and_then(|i| args.get(i + 1)).copied();
+    let asked = options(args, &[Opt::value(&["--status"]), Opt::value(&["--duration"])]);
+    let arg = |name| asked.as_ref().and_then(|o| o.value(name));
     let (config, _) = Config::load();
     let Some(theme) = prompt::theme(&config.prompt_theme) else { return String::new() };
     let status = arg("--status").and_then(|s| s.parse().ok()).unwrap_or(0);

@@ -11,7 +11,10 @@ use subline_terminal_core::{
 use subline_terminal_proto::{self as proto, Activity, SessionId, SessionInfo};
 
 use super::list::{all, own_in, to_json, tree_of};
-use super::{Result, now_ms};
+use super::{
+    Result, now_ms,
+    words::{Opt, options},
+};
 
 type Peers<'a> = (Vec<&'a SessionInfo>, Vec<(&'a SessionInfo, Tree)>);
 
@@ -120,12 +123,14 @@ pub fn peers_told(list: &[SessionInfo], here: &Path, changed: bool) -> String {
 
 /// `peers [--changed] [--json]`.
 pub fn print_peers(words: &[&str]) -> Result<()> {
+    let asked = options(words, &[Opt::flag(&["--changed"]), Opt::flag(&["--json"])]).filter(|o| o.rest.is_empty());
+    let (changed, json) = asked.map(|o| (o.has("--changed"), o.has("--json"))).ok_or("peers [--changed | --json]")?;
     let list = all()?;
     let here = std::env::current_dir()?;
-    match words {
-        [] => print!("{}", peers_told(&list, &here, false)),
-        ["--changed"] => print!("{}", peers_told(&list, &here, true)),
-        ["--json"] => {
+    match (changed, json) {
+        (false, false) => print!("{}", peers_told(&list, &here, false)),
+        (true, false) => print!("{}", peers_told(&list, &here, true)),
+        (false, true) => {
             let (same, other) = peers(&list, own_in(&list), &here);
             let value = json!({
                 "tree": tree(&here).map(|t| t.root.to_string_lossy().into_owned()),
@@ -134,7 +139,7 @@ pub fn print_peers(words: &[&str]) -> Result<()> {
             });
             println!("{value}");
         }
-        _ => return Err("peers [--changed | --json]".into()),
+        (true, true) => return Err("peers [--changed | --json]".into()),
     }
     Ok(())
 }

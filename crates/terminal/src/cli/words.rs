@@ -1,15 +1,43 @@
-//! The options of `new -d`, `attach --beside` and `layout`, read before the command is called.
+//! Reading the options of a command ([`Options::read`]: any order, a repeat warned about and
+//! skipped), and the options of `new -d`, `attach --beside` and `layout`, read before the
+//! command is called.
+
+use std::fmt::Display;
+
+pub use subline_terminal_core::options::{Opt, Options};
+
+/// The options of `spec` at the front of `words`, each one given again warned about on stderr.
+pub fn options<'a>(words: &'a [&'a str], spec: &[Opt]) -> Option<Options<'a>> {
+    let read = Options::read(words, spec)?;
+    warn_repeated(&read.repeated);
+    Some(read)
+}
+
+/// The warning that each of the options `repeated` was given again and is skipped.
+pub fn warn_repeated(repeated: &[impl Display]) {
+    for option in repeated {
+        eprintln!("subline-terminal: {option} given again: the first is kept");
+    }
+}
+
+fn named(word: &&str) -> bool {
+    !word.starts_with('-')
+}
 
 /// The words after `new -d`: `[--parent NAME] [NAME]`, in either order.
-pub fn new_words<'a>(words: &[&'a str]) -> Option<(Option<&'a str>, Option<&'a str>)> {
-    let named = |name: &&str| !name.starts_with('-');
-    match words {
-        [] => Some((None, None)),
-        [name] if named(name) => Some((None, Some(name))),
-        ["--parent", parent] => Some((Some(parent), None)),
-        ["--parent", parent, name] | [name, "--parent", parent] if named(name) => Some((Some(parent), Some(name))),
-        _ => None,
-    }
+pub fn new_words<'a>(words: &'a [&'a str]) -> Option<(Option<&'a str>, Option<&'a str>)> {
+    const SPEC: &[Opt] = &[Opt::value(&["--parent"])];
+    let (first, words) = match words {
+        [name, rest @ ..] if named(name) => (Some(*name), rest),
+        _ => (None, words),
+    };
+    let o = options(words, SPEC)?;
+    let name = match (first, o.rest) {
+        (name, []) => name,
+        (None, [name]) if named(name) => Some(*name),
+        _ => return None,
+    };
+    Some((o.value("--parent"), name))
 }
 
 /// What the words after `attach` ask when it shows a session beside.
@@ -25,32 +53,20 @@ pub struct BesideWords<'a> {
 /// The words after `attach` when it shows a session beside: `--beside`, `--focus`,
 /// `--of NAME`, `--side SIDE` and `--size SIZE` (only with a side) in any order, then the
 /// session's name.
-pub fn beside_words<'a>(mut words: &[&'a str]) -> Option<BesideWords<'a>> {
-    let (mut beside, mut asked) = (false, BesideWords::default());
-    loop {
-        match words {
-            ["--beside", rest @ ..] if !beside => (beside, words) = (true, rest),
-            ["--focus", rest @ ..] if !asked.focus => (asked.focus, words) = (true, rest),
-            ["--of", given, rest @ ..] if asked.of.is_none() => (asked.of, words) = (Some(*given), rest),
-            ["--side", given, rest @ ..] if asked.side.is_none() => (asked.side, words) = (Some(*given), rest),
-            ["--size", given, rest @ ..] if asked.size.is_none() => (asked.size, words) = (Some(*given), rest),
-            [name] if beside && !name.starts_with('-') && (asked.side.is_some() || asked.size.is_none()) => return Some(BesideWords { name, ..asked }),
-            _ => return None,
-        }
+pub fn beside_words<'a>(words: &'a [&'a str]) -> Option<BesideWords<'a>> {
+    const SPEC: &[Opt] = &[Opt::flag(&["--beside"]), Opt::flag(&["--focus"]), Opt::value(&["--of"]), Opt::value(&["--side"]), Opt::value(&["--size"])];
+    let o = options(words, SPEC)?;
+    let asked = BesideWords { focus: o.has("--focus"), of: o.value("--of"), side: o.value("--side"), size: o.value("--size"), name: "" };
+    match o.rest {
+        [name] if o.has("--beside") && named(name) && (asked.side.is_some() || asked.size.is_none()) => Some(BesideWords { name, ..asked }),
+        _ => None,
     }
 }
 
 /// The words after `layout`: `--of NAME` and `--json`, in either order.
-pub fn layout_words<'a>(mut words: &[&'a str]) -> Option<(Option<&'a str>, bool)> {
-    let (mut of, mut json) = (None, false);
-    loop {
-        match words {
-            [] => return Some((of, json)),
-            ["--of", given, rest @ ..] if of.is_none() => (of, words) = (Some(*given), rest),
-            ["--json", rest @ ..] if !json => (json, words) = (true, rest),
-            _ => return None,
-        }
-    }
+pub fn layout_words<'a>(words: &'a [&'a str]) -> Option<(Option<&'a str>, bool)> {
+    let o = options(words, &[Opt::value(&["--of"]), Opt::flag(&["--json"])])?;
+    o.rest.is_empty().then(|| (o.value("--of"), o.has("--json")))
 }
 
 #[cfg(test)]
@@ -77,5 +93,14 @@ mod tests {
         assert_eq!(layout_words(&["--json", "--of", "ws"]), Some((Some("ws"), true)));
         assert_eq!(layout_words(&["--of"]), None);
         assert_eq!(layout_words(&["ws"]), None);
+    }
+
+    #[test]
+    fn an_option_given_again_is_skipped_and_the_first_kept() {
+        assert_eq!(new_words(&["--parent", "p", "--parent", "q", "s"]), Some((Some("p"), Some("s"))));
+        assert_eq!(new_words(&["s", "--parent", "p", "--parent", "q"]), Some((Some("p"), Some("s"))));
+        let twice = BesideWords { focus: true, of: Some("a"), name: "w", ..Default::default() };
+        assert_eq!(beside_words(&["--beside", "--of", "a", "--focus", "--beside", "--of", "b", "--focus", "w"]), Some(twice));
+        assert_eq!(layout_words(&["--json", "--of", "a", "--json", "--of", "b"]), Some((Some("a"), true)));
     }
 }

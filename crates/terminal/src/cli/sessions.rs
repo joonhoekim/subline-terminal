@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 use subline_terminal_core::{keys, tree};
 use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request};
 
-use super::{Result, acted, ask, duration, now_ms, sessions};
+use super::{
+    Result, acted, ask, duration, now_ms, sessions,
+    words::{self, Opt, options},
+};
 
 pub fn list() -> Result<()> {
     let Some(mut daemon) = super::connect_to_running()? else {
@@ -133,17 +136,11 @@ fn sending(text: &str, rest: &[&str]) -> std::result::Result<Sending, &'static s
     if matches!(text, "--enter" | "--mark" | "--wait" | "--timeout") {
         return Err(SEND_USAGE);
     }
-    let mut asked = Sending::default();
-    let mut words = rest.iter().peekable();
-    while let Some(word) = words.next() {
-        match *word {
-            "--enter" => asked.enter = true,
-            "--mark" => asked.mark = true,
-            "--wait" => asked.quiet = Some(words.next_if(|w| duration(w).is_some()).and_then(|w| duration(w)).unwrap_or(Duration::from_millis(500))),
-            "--timeout" => asked.timeout = Some(words.next().and_then(|t| duration(t)).ok_or(SEND_USAGE)?),
-            _ => return Err(SEND_USAGE),
-        }
-    }
+    const SPEC: &[Opt] = &[Opt::flag(&["--enter"]), Opt::flag(&["--mark"]), Opt::maybe_value(&["--wait"]), Opt::value(&["--timeout"])];
+    let o = options(rest, SPEC).filter(|o| o.rest.is_empty()).ok_or(SEND_USAGE)?;
+    let timed = |name| o.value(name).map(|t| duration(t).ok_or(SEND_USAGE)).transpose();
+    let quiet = o.has("--wait").then(|| timed("--wait").map(|t| t.unwrap_or(Duration::from_millis(500)))).transpose()?;
+    let asked = Sending { enter: o.has("--enter"), mark: o.has("--mark"), quiet, timeout: timed("--timeout")? };
     if asked.timeout.is_some() && asked.quiet.is_none() {
         return Err(SEND_USAGE);
     }
@@ -228,18 +225,9 @@ fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Scre
 /// than asked: the first of the rows read may begin in the middle of its line.
 pub fn capture(name: &str, options: &[&str]) -> Result<()> {
     const USAGE: &str = "capture NAME [-n LINES] [--rows]";
-    let (mut last, mut by_rows) = (None, false);
-    let mut words = options.iter();
-    while let Some(word) = words.next() {
-        match *word {
-            "-n" => {
-                let n = words.next().ok_or(USAGE)?;
-                last = Some(n.parse::<usize>().map_err(|_| format!("not a number of lines: {n}"))?);
-            }
-            "--rows" => by_rows = true,
-            _ => return Err(USAGE.into()),
-        }
-    }
+    let o = words::options(options, &[Opt::value(&["-n"]), Opt::flag(&["--rows"])]).filter(|o| o.rest.is_empty()).ok_or(USAGE)?;
+    let last = o.value("-n").map(|n| n.parse::<usize>().map_err(|_| format!("not a number of lines: {n}"))).transpose()?;
+    let by_rows = o.has("--rows");
     if last == Some(0) {
         return Ok(());
     }
@@ -377,6 +365,8 @@ mod tests {
         assert_eq!(sending("text", &["--wait", "2s", "--enter"]).map(|s| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)));
         assert_eq!(sending("text", &["--timeout", "5s"]), Err(SEND_USAGE), "a time to wait at most, and no wait");
         assert_eq!(sending("text", &["--bad"]), Err(SEND_USAGE));
+        let twice = sending("text", &["--wait", "2s", "--enter", "--wait", "--enter", "--wait", "3s"]);
+        assert_eq!(twice.map(|s| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)), "the first of each kept");
         for flag in ["--enter", "--mark", "--wait", "--timeout"] {
             assert_eq!(sending(flag, &[]), Err(SEND_USAGE), "{flag} in the text's place would be typed");
         }

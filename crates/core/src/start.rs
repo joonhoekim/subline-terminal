@@ -4,7 +4,11 @@
 
 use subline_terminal_proto as proto;
 
-use crate::{choice::choice, panes};
+use crate::{
+    choice::choice,
+    options::{Opt, Options},
+    panes,
+};
 
 choice! {
     /// What a window opened with no word of what to show opens on (the settings' `start`).
@@ -106,37 +110,35 @@ pub struct RunWords {
     pub name: Option<String>,
     /// The program and its arguments.
     pub command: Vec<String>,
+    /// The options given again ([`Options::repeated`]).
+    pub repeated: Vec<String>,
 }
 
 /// The words after `run` (`[-d [--parent NAME] | --beside [--focus] [--of NAME] [--side SIDE
 /// [--size SIZE]]] [--name NAME] [--] PROGRAM [ARGS...]`, the options in any order).
-pub fn run_words(mut words: &[&str]) -> Option<RunWords> {
-    let (mut detached, mut beside, mut focus, mut name, mut of, mut parent) = (false, false, false, None, None, None);
-    let (mut side, mut size) = (None, None);
-    loop {
-        match words {
-            [word, rest @ ..] if is_detached(word) && !detached => (detached, words) = (true, rest),
-            ["--beside", rest @ ..] if !beside => (beside, words) = (true, rest),
-            ["--focus", rest @ ..] if !focus => (focus, words) = (true, rest),
-            ["--name", given, rest @ ..] if name.is_none() => (name, words) = (Some(given.to_string()), rest),
-            ["--of", given, rest @ ..] if of.is_none() => (of, words) = (Some(given.to_string()), rest),
-            ["--parent", given, rest @ ..] if parent.is_none() => (parent, words) = (Some(given.to_string()), rest),
-            ["--side", given, rest @ ..] if side.is_none() => (side, words) = (Some(given.to_string()), rest),
-            ["--size", given, rest @ ..] if size.is_none() => (size, words) = (Some(given.to_string()), rest),
-            ["--", rest @ ..] => {
-                words = rest;
-                break;
-            }
-            _ => break,
-        }
-    }
-    let command: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-    let fits = !command.is_empty()
+pub fn run_words(words: &[&str]) -> Option<RunWords> {
+    const SPEC: &[Opt] = &[
+        Opt::flag(&["-d", "--detached"]),
+        Opt::flag(&["--beside"]),
+        Opt::flag(&["--focus"]),
+        Opt::value(&["--name"]),
+        Opt::value(&["--of"]),
+        Opt::value(&["--parent"]),
+        Opt::value(&["--side"]),
+        Opt::value(&["--size"]),
+    ];
+    let o = Options::read(words, SPEC)?;
+    let owned = |name| o.value(name).map(str::to_owned);
+    let (detached, beside, focus) = (o.has("-d"), o.has("--beside"), o.has("--focus"));
+    let (of, side, size, parent) = (owned("--of"), owned("--side"), owned("--size"), owned("--parent"));
+    let fits = !o.rest.is_empty()
         && !(detached && beside)
         && (beside || (!focus && of.is_none() && side.is_none()))
         && (side.is_some() || size.is_none())
         && (detached || parent.is_none());
-    fits.then_some(RunWords { detached, beside, focus, of, side, size, parent, name, command })
+    let (name, command) = (owned("--name"), o.rest.iter().map(|w| w.to_string()).collect());
+    let repeated = o.repeated.iter().map(|w| w.to_string()).collect();
+    fits.then_some(RunWords { detached, beside, focus, of, side, size, parent, name, command, repeated })
 }
 
 #[cfg(test)]
@@ -157,7 +159,9 @@ mod tests {
         let detached = |words: &[&str]| run_words(words).map(|w| (w.detached, w.name, w.command.join(" ")));
         assert_eq!(detached(&["-d", "--name", "w1", "claude", "--resume"]), Some((true, Some("w1".into()), "claude --resume".into())));
         assert_eq!(detached(&["--name", "w1", "--detached", "--", "-d"]), Some((true, Some("w1".into()), "-d".into())));
-        assert_eq!(detached(&["-d", "-d", "x"]), Some((true, None, "-d x".into())), "the second -d is the program");
+        assert_eq!(detached(&["-d", "-d", "x"]), Some((true, None, "x".into())), "the second -d is a repeat");
+        let repeated = run_words(&["--name", "a", "-d", "--name", "b", "--", "x"]).unwrap();
+        assert_eq!((repeated.name, repeated.repeated, repeated.command), (Some("a".into()), vec!["--name".to_owned()], vec!["x".to_owned()]));
     }
 
     #[test]
@@ -173,6 +177,7 @@ mod tests {
             parent: None,
             name: name.map(str::to_owned),
             command: command.iter().map(|w| w.to_string()).collect(),
+            repeated: vec![],
         };
         assert_eq!(words(&["--beside", "--name", "w1", "--", "worker", "--focus"]), Some(beside(false, Some("w1"), &["worker", "--focus"])));
         assert_eq!(words(&["--focus", "--beside", "worker"]), Some(beside(true, None, &["worker"])));

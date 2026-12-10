@@ -10,7 +10,8 @@
 //! The rest is what the view is made of and what the commands without a window share with it:
 //! the settings file ([`config`]), the keys ([`keys`], [`bindings`]), the words in each language
 //! ([`lang`]), the shell's prompt ([`prompt`]), what a session does ([`activity`]), the words
-//! a window is opened with ([`start`]), and the sessions as a tree ([`tree`]).
+//! a window is opened with ([`start`]), the options of a command line ([`options`]), and the
+//! sessions as a tree ([`tree`]).
 
 pub mod activity;
 pub mod bindings;
@@ -19,6 +20,7 @@ pub mod keys;
 pub mod lang;
 pub mod mouse;
 pub mod opener;
+pub mod options;
 pub mod palette;
 pub mod prompt;
 pub mod scene;

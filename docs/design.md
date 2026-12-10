@@ -66,7 +66,7 @@ What is not there for each topic is in that topic's document.
 
 **Sessions and the daemon**
 
-- [Sessions and the daemon](design/sessions.md): a session's name and state, the commands that open one, where the daemon lives, hot restart
+- [Sessions and the daemon](design/sessions.md): a session's name and state, the commands that open one, a command's options, where the daemon lives, hot restart
 - [Between the daemon and the terminal](design/protocol.md): the channel that hands interpreted state over, versions, sending the screen, reading without attaching
 - [passthrough attach](design/attach-here.md): attaching inside another terminal (`attach --here`)
 

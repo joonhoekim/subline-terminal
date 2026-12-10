@@ -281,6 +281,26 @@ fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_i
     assert_eq!(said(&output(&mut daemon.cli(&["exec", "plain", "--", "ssh host"])).stdout), "<host>");
 }
 
+/// An option given again is warned about on stderr, once, and skipped: the command goes on
+/// with the first.
+#[test]
+fn an_option_given_again_is_warned_about_and_the_first_kept() {
+    let daemon = start("again");
+    #[cfg(unix)]
+    let sleep = ["sleep", "30"].as_slice();
+    #[cfg(windows)]
+    let sleep = ["ping", "-n", "30", "127.0.0.1"].as_slice();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let made = output(&mut daemon.cli(&[["run", "-d", "--name", "kept", "--name", "other", "--detached", "--"].as_slice(), sleep].concat()));
+    assert!(made.status.success());
+    assert_eq!(text(&made.stdout), "kept\n");
+    assert_eq!(text(&made.stderr), "subline-terminal: --name given again: the first is kept\nsubline-terminal: --detached given again: the first is kept\n");
+    let listed = output(&mut daemon.cli(&["ls", "--json", "--json"]));
+    assert!(listed.status.success() && text(&listed.stdout).contains("\"name\":\"kept\""), "{}", text(&listed.stdout));
+    assert_eq!(text(&listed.stderr), "subline-terminal: --json given again: the first is kept\n");
+    daemon.run(&["kill", "kept"]).unwrap();
+}
+
 #[test]
 fn detached_sessions_are_made_without_a_window() {
     let daemon = start("detached");

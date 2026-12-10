@@ -8,7 +8,7 @@ mod platform;
 
 use cli::{
     beside, daemon, here, hook, list, peers, sessions, status, wait,
-    words::{BesideWords, beside_words, layout_words, new_words},
+    words::{BesideWords, Opt, beside_words, layout_words, new_words, options, warn_repeated},
 };
 use subline_terminal_core::{
     config, prompt,
@@ -161,6 +161,12 @@ fn main() {
         },
         None => {}
     }
+    // `run` is read again below when it opens no window: warned about once, here.
+    if let ["run", rest @ ..] = words.as_slice()
+        && let Some(run) = run_words(rest)
+    {
+        warn_repeated(&run.repeated);
+    }
     if let Some(start) = Start::from_words(&words) {
         if let Err(err) = platform::run(start) {
             eprintln!("subline-terminal: {err}");
@@ -189,11 +195,17 @@ fn main() {
             Some((of, json)) => beside::layout(of, json).map(done),
             None => usage(&words),
         },
-        ["attach", "--here", name] => here::run(name, false),
-        ["attach", "--here", "--create", name] => here::run(name, true),
-        ["ls"] => sessions::list().map(done),
-        ["ls", "--json"] => list::list_json().map(done),
-        ["ls", "--watch"] => list::watch().map(done),
+        ["attach", rest @ ..] if rest.first() == Some(&"--here") => match options(rest, &[Opt::flag(&["--here"]), Opt::flag(&["--create"])]) {
+            Some(o) if o.rest.len() == 1 => here::run(o.rest[0], o.has("--create")),
+            _ => usage(&words),
+        },
+        ["ls", rest @ ..] => match options(rest, &[Opt::flag(&["--json"]), Opt::flag(&["--watch"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) if o.has("--json") && o.has("--watch") => usage(&words),
+            Some(o) if o.has("--json") => list::list_json().map(done),
+            Some(o) if o.has("--watch") => list::watch().map(done),
+            Some(_) => sessions::list().map(done),
+            None => usage(&words),
+        },
         ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),
         ["say", words @ ..] => status::say(words).map(done),
@@ -207,16 +219,22 @@ fn main() {
             hook::run();
             Ok(0)
         }
-        ["kill", "--tree", path] => sessions::kill_tree(path).map(done),
+        ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) => sessions::kill_tree(o.value("--tree").unwrap_or_default()).map(done),
+            None => usage(&words),
+        },
         ["kill", name] => sessions::kill(name).map(done),
         ["rename", name, to] => sessions::rename(name, to).map(done),
         ["send", name, text, rest @ ..] => sessions::send(name, text, rest),
         ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
         ["history", name] => sessions::history(name).map(done),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")),
-        ["daemon", "restart"] => daemon::restart().map(done),
+        ["daemon", "restart", rest @ ..] => match options(rest, &[Opt::flag(&["--end-sessions"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) if o.has("--end-sessions") => daemon::end_sessions().map(done),
+            Some(_) => daemon::restart().map(done),
+            None => usage(&words),
+        },
         ["daemon", "status"] => daemon::status(),
-        ["daemon", "restart", "--end-sessions"] => daemon::end_sessions().map(done),
         ["prompt", "--demo", names @ ..] => {
             print!("{}", prompt::demo(names));
             Ok(0)

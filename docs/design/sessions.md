@@ -61,6 +61,16 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - When the session of `--parent` is not there or has ended, no session is made and it ends with 1.
 - `--parent` is used with `-d` only. A session shown beside has the session it is beside as its parent ([A program starting a session beside it](beside.md#the-parent)).
 
+## A command's options
+
+- A command's options are written in any order. They end at `--` or at the first word that is not one of them.
+- An option given twice: the first is used. The repeat is dropped with its value, a warning (`subline-terminal: --name given again: the first is kept`) is printed on stderr, and the command goes on.
+  - A program that builds a command line by adding options to it (a script, an agent) still runs the command it first meant when it puts an option in twice. The warning shows the mistake.
+  - Two names of one option (`-d`, `--detached`) are the same option.
+- The value of an option that takes one is the next word, even when it begins with `-` (`--name -x`). The value of `send --wait` may be left out, so the next word is its value only when it does not begin with `-`.
+- A program whose name is the same as an option, such as `-d`, comes after `--` (`run -d -- -d`).
+- The commands of tmux compatibility read options as tmux does ([Reading the command line](tmux.md#reading-the-command-line)).
+
 ## A session that two windows show
 
 - Two windows can show the same session.

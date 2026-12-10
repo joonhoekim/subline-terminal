@@ -11,7 +11,10 @@ use subline_terminal_proto::{self as proto, Act, Activity, Request, SessionId, S
 
 use super::list::{all, own_id};
 use super::wait::{row, word};
-use super::{Result, now_ms, sessions};
+use super::{
+    Result, now_ms, sessions,
+    words::{Opt, options},
+};
 
 /// `real` for a file that may be gone (deleted since it was written): its folder's.
 fn real_file(p: &Path) -> PathBuf {
@@ -84,8 +87,10 @@ pub fn status(words: &[&str]) -> Result<()> {
             let state = Activity::from_word(state).ok_or_else(|| format!("not a state: {state} ({STATES})"))?;
             let note = match rest {
                 [] => Note::Keep,
-                ["--edited", file] => Note::Edited(file.to_string(), std::env::current_dir()?),
-                ["--edited", ..] => return Err("--edited takes one file".into()),
+                ["--edited", ..] => match options(rest, &[Opt::value(&["--edited"])]) {
+                    Some(o) if o.rest.is_empty() => Note::Edited(o.value("--edited").unwrap_or_default().to_owned(), std::env::current_dir()?),
+                    _ => return Err("--edited takes one file".into()),
+                },
                 note => Note::Set(note.join(" ")),
             };
             Some((state, note))

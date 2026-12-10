@@ -46,7 +46,7 @@
 | Input: the keys sent to the program, the terminal's actions and default keys, mouse reporting, scroll physics and the scrollbar, selection, hints, links and the programs that open them, find | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
 | The terminal's own screens: the list of sessions and the pages that cover the window, the settings page, help, the command palette, menus, the words of the screens | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang/` |
 | The settings file and its schema, the enums of a setting's named values | `config.rs`, `choice.rs` |
-| The rules the window and the CLI share: guessing a session's status, the order of the sessions as a tree, what a window opens with and its command line, the git work tree, the built-in prompt and its themes (`crates/core/themes/`) | `activity.rs`, `tree.rs`, `start.rs`, `worktree.rs`, `prompt.rs` |
+| The rules the window and the CLI share: guessing a session's status, the order of the sessions as a tree, what a window opens with and its command line, the git work tree, the built-in prompt and its themes (`crates/core/themes/`), reading a command line's options | `activity.rs`, `tree.rs`, `start.rs`, `options.rs`, `worktree.rs`, `prompt.rs` |
 | What the platforms' windows do alike: the thread that reads the daemon's notices, starting a program that runs apart from the window, the probe server, a window's default and minimum sizes | `window.rs`, `window/` |
 
 `crates/terminal`:

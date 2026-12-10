@@ -6,7 +6,10 @@ use subline_terminal_core::activity::activity_waited_for;
 use subline_terminal_proto::{self as proto, Activity, Exit, SessionInfo};
 
 use super::list::subscribe;
-use super::{Result, duration, now_ms};
+use super::{
+    Result, duration, now_ms,
+    words::{Opt, options},
+};
 
 /// The word for what a session does, or for that it ended.
 pub(super) fn word(activity: Option<(Activity, bool)>) -> &'static str {
@@ -57,29 +60,17 @@ fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
     const USAGE: &str = "wait NAME... --for STATE[,STATE...] [--next | --since MARK] [--timeout 20m] (states: busy, idle, waiting, done, error, ended)";
     let named = words.iter().take_while(|w| !w.starts_with("--")).count();
     let (names, rest) = words.split_at(named);
-    let (mut states, mut since, mut timeout) = (Vec::new(), None, None);
-    let mut rest = rest.iter();
-    while let Some(word) = rest.next() {
-        match *word {
-            "--next" | "--since" if since.is_some() => return Err(USAGE.into()),
-            "--next" => since = Some(now),
-            "--since" => {
-                let mark = rest.next().ok_or(USAGE)?;
-                since = Some(mark.parse().map_err(|_| format!("not a mark: {mark} (what `send --mark` printed)"))?);
-            }
-            "--for" => {
-                states = rest.next().ok_or(USAGE)?.split(',').map(str::to_owned).collect();
-                if let Some(other) = states.iter().find(|s| !WAITED_FOR.contains(&s.as_str())) {
-                    return Err(format!("not a state: {other} ({})", WAITED_FOR.join(", ")).into());
-                }
-            }
-            "--timeout" => {
-                let given = rest.next().ok_or(USAGE)?;
-                timeout = Some(duration(given).ok_or_else(|| format!("not a time: {given} (20m, 90s, 2h)"))?);
-            }
-            _ => return Err(USAGE.into()),
-        }
+    const SPEC: &[Opt] = &[Opt::flag(&["--next"]), Opt::value(&["--since"]), Opt::value(&["--for"]), Opt::value(&["--timeout"])];
+    let o = options(rest, SPEC).filter(|o| o.rest.is_empty() && !(o.has("--next") && o.has("--since"))).ok_or(USAGE)?;
+    let states: Vec<String> = o.value("--for").map(|s| s.split(',').map(str::to_owned).collect()).unwrap_or_default();
+    if let Some(other) = states.iter().find(|s| !WAITED_FOR.contains(&s.as_str())) {
+        return Err(format!("not a state: {other} ({})", WAITED_FOR.join(", ")).into());
     }
+    let since = match o.value("--since") {
+        Some(mark) => Some(mark.parse().map_err(|_| format!("not a mark: {mark} (what `send --mark` printed)"))?),
+        None => o.has("--next").then_some(now),
+    };
+    let timeout = o.value("--timeout").map(|t| duration(t).ok_or_else(|| format!("not a time: {t} (20m, 90s, 2h)"))).transpose()?;
     if states.is_empty() || names.is_empty() {
         return Err(USAGE.into());
     }
@@ -153,6 +144,8 @@ mod tests {
         assert!(asked(&["s", "--for", "done", "--since", "soon"]).unwrap_err().contains("not a mark: soon"));
         assert!(asked(&["s", "--for", "done", "--next", "--since", "3"]).is_err(), "one time to count from");
         assert!(asked(&["s", "--for", "done", "later"]).is_err(), "the names come first");
+        let twice = asked(&["s", "--for", "done", "--timeout", "1s", "--for", "idle", "--timeout", "2s", "--next", "--next"]);
+        assert_eq!(twice, Ok(("s".into(), "done".into(), Some(7), Some(Duration::from_secs(1)))), "the first of each kept");
         assert!(asked(&["s"]).is_err() && asked(&["--for", "done"]).is_err() && asked(&[]).is_err());
     }
 
