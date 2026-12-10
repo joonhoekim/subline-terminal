@@ -335,7 +335,7 @@ pub(crate) const KNOBS: &[Knob] = &[
     ),
     knob(
         "panes.flow_duration",
-        Kind::Number { min: 100.0, max: 3000.0, step: 50.0, get: |c| c.flow_duration, set: |c, v| c.flow_duration = v },
+        Kind::Number { min: 100.0, max: 10000.0, step: 50.0, get: |c| c.flow_duration, set: |c, v| c.flow_duration = v },
         "ms",
         "How long such a mark takes from one pane to the other",
     ),
@@ -828,6 +828,9 @@ mod tests {
         let (c, warnings) = Config::parse("[panes]\nflow = false\nflow_duration = 1200\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((c.flow, c.flow_duration), (false, 1200.0));
+        let (c, warnings) = Config::parse("[panes]\nflow_duration = 10000\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(c.flow_duration, 10000.0, "ten seconds at most");
         let (c, warnings) = Config::parse("[panes]\nflow = 1\nflow_duration = 20\n");
         assert_eq!((c.flow, c.flow_duration), (true, 600.0), "the defaults kept");
         let text = warnings.join("\n");
