@@ -248,7 +248,7 @@ impl View {
         match choice {
             Choice::Close => self.side_unfocus(),
             Choice::Attach(name) if name == self.pane().name => self.side_unfocus(),
-            c @ (Choice::Attach(_) | Choice::New(_) | Choice::Open(_) | Choice::Beside(_)) => {
+            c @ (Choice::Attach(_) | Choice::New(_) | Choice::Open(_) | Choice::OpenAll(_) | Choice::Beside(_)) => {
                 self.side_unfocus();
                 self.choose(c);
             }

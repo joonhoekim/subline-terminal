@@ -32,6 +32,7 @@ mod splits;
 mod stack_below;
 mod start;
 mod taking_keys;
+mod to_window;
 mod topbar;
 mod views;
 

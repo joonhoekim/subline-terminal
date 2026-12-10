@@ -30,6 +30,10 @@ pub(crate) enum Item {
     Fold(String, bool),
     /// The sessions marked in the sidebar ended, those already ended taken off the list.
     EndSessions(Vec<String>),
+    /// The sessions marked that run, in a new window in master stack in this order.
+    OpenMarked(Vec<String>),
+    /// As `OpenMarked`, and their panes in this window closed, their parents kept.
+    MoveMarked(Vec<String>),
 }
 
 impl Item {
@@ -56,6 +60,8 @@ impl Item {
             Item::Fold(_, true) => crate::lang::t().fold,
             Item::Fold(_, false) => crate::lang::t().unfold,
             Item::EndSessions(_) => crate::lang::t().end_marked,
+            Item::OpenMarked(_) => crate::lang::t().open_window,
+            Item::MoveMarked(_) => crate::lang::t().move_window,
         }
     }
 }

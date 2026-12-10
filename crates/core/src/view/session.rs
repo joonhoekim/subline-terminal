@@ -215,6 +215,12 @@ impl View {
                     self.page = None;
                 }
             }
+            picker::Choice::OpenAll(names) => {
+                self.open_window_of(&names);
+                if current.is_some() {
+                    self.page = None;
+                }
+            }
             picker::Choice::Beside(name) => {
                 self.page = None;
                 self.open_beside(name);

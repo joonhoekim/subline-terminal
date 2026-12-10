@@ -1,4 +1,4 @@
-//! The sessions marked in the sidebar, to be ended together.
+//! The sessions marked in the sidebar, to be ended together or opened in a new window.
 
 use super::*;
 
@@ -16,6 +16,15 @@ impl Picker {
     /// The sessions marked in the sidebar.
     pub(crate) fn marked(&self) -> &[String] {
         &self.marked
+    }
+
+    /// The sessions marked that still run, in the list's order: the tree's, or what the search
+    /// found while there is one.
+    pub(crate) fn marked_running(&self) -> Vec<String> {
+        let order: Vec<usize> =
+            if self.query.is_empty() { crate::tree::rows(&self.sessions, false).into_iter().map(|r| r.index).collect() } else { self.found() };
+        let sessions = order.into_iter().map(|i| &self.sessions[i]);
+        sessions.filter(|s| s.ended.is_none() && self.marked.contains(&s.name)).map(|s| s.name.clone()).collect()
     }
 
     pub(crate) fn unmark(&mut self) {

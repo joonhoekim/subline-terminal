@@ -99,6 +99,14 @@ pub(super) fn permille<T>(children: &[(f32, Node<T>)]) -> Vec<u16> {
     layout::permille(&children.iter().map(|(share, _)| f64::from(*share)).collect::<Vec<_>>())
 }
 
+/// Sessions `names`, one at least, in master stack in that order: the first the master and
+/// focused, the stack on the side and the master with the share `master` has.
+pub(crate) fn master_stack_of(names: &[String], master: Master) -> proto::SavedLayout {
+    let panes: Vec<usize> = (0..names.len()).collect();
+    let layout = Layout { mode: Mode::MasterStack, root: master_stack(&panes, master.stack.dir(), master.share) };
+    layout.to_saved(0, false, |i| names[i].clone())
+}
+
 /// `restore MODE NODE [focus N] [zoom]`: a node is `pane NAME`, or a split's `row` or `column`,
 /// the count of its children, and each child's share in permille before it. A name is always
 /// one word, whatever is in it.

@@ -356,17 +356,43 @@ impl View {
         self.close_pane(id, Some((said, Tone::Plain)));
     }
 
-    /// The focused pane's session in a new window, and the pane closed: it leaves its group
-    /// as a pane closed does.
+    /// The focused pane's session in a new window, and the pane closed: its parent stays, as the
+    /// group is only seen elsewhere.
     pub(super) fn pane_to_window(&mut self) {
         let name = self.pane().name.clone();
         if name.is_empty() {
             return;
         }
-        self.leave_group(self.panes.focus);
         let args = self.open_args(&name);
         self.shared.out.push(Effect::NewWindow { args, cwd: None });
         self.close_pane(self.panes.focus, None);
+    }
+
+    /// Sessions `names` in one new window: in master stack in that order, or one as its menu
+    /// opens it.
+    pub(super) fn open_window_of(&mut self, names: &[String]) {
+        let args = match names {
+            [] => return,
+            [one] => self.open_args(one),
+            _ => panes::write_args(&panes::master_stack_of(names, self.shared.config.master)),
+        };
+        self.shared.out.push(Effect::NewWindow { args, cwd: None });
+    }
+
+    /// Sessions `names` in one new window, and their panes in the view shown closed with their
+    /// parents kept; when they were all its panes the window goes, as with its last pane closed.
+    pub(super) fn move_to_window(&mut self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
+        self.open_window_of(names);
+        let moved: Vec<PaneId> = names.iter().filter_map(|n| self.pane_showing(n)).collect();
+        if moved.len() == self.panes.all.len() {
+            return self.leave();
+        }
+        for id in moved {
+            self.close_pane(id, None);
+        }
     }
 
     /// The layout changed by `change` (given the focused pane, the room and the master as the

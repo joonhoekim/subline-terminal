@@ -199,7 +199,7 @@ fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_
     rig.hold(Modifiers::default());
     rig.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
     let items: Vec<context_menu::Item> = rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
-    assert_eq!(items, [context_menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
+    assert_eq!(items[0], context_menu::Item::EndSessions(vec!["b".into(), "c".into()]));
     rig.view.menu_do(items.into_iter().next());
     let killed: Vec<String> =
         rig.requests().into_iter().filter_map(|r| if let Request::Session(proto::Target::Name(name), Act::Kill) = r { Some(name) } else { None }).collect();

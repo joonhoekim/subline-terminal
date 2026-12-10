@@ -160,7 +160,12 @@ pub(crate) const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     (Local::ListRename, "list-rename", "While the sessions have the keys: renames the session chosen", &["Ctrl+R"]),
     (Local::ListEnd, "list-end", "While the sessions have the keys: ends the session chosen, pressed twice; clears one that ended away", &["Ctrl+X", "Delete"]),
     (Local::ListEndOthers, "list-end-others", "While the sessions have the keys: ends every session but the window's, pressed twice", &["Ctrl+D"]),
-    (Local::ListOpenWindow, "list-open-window", "While the sessions have the keys: shows the session chosen in a new window", &["Shift+Enter"]),
+    (
+        Local::ListOpenWindow,
+        "list-open-window",
+        "While the sessions have the keys: shows the session chosen in a new window, or those marked in one",
+        &["Shift+Enter"],
+    ),
     (Local::ListOpenBeside, "list-open-beside", "While the sessions have the keys: shows the session chosen in a new pane of this window", &["Ctrl+Enter"]),
     (
         Local::SettingsDefault,

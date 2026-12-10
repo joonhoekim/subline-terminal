@@ -151,6 +151,8 @@ pub struct Words {
     pub(crate) end_session: &'static str,
     pub(crate) remove_session: &'static str,
     pub(crate) open_window: &'static str,
+    /// The sessions marked in a new window, their panes in this one closed.
+    pub(crate) move_window: &'static str,
     /// The session's pane in this window closed, the session leaving its parent's group.
     pub(crate) take_out: &'static str,
     /// A session's group folded to its row, and unfolded.
@@ -372,6 +374,7 @@ pub(crate) static KO: Words = Words {
     end_session: "종료",
     remove_session: "목록에서 제거",
     open_window: "새 창에 열기",
+    move_window: "새 창으로 옮기기",
     take_out: "창에서 빼기",
     fold: "접기",
     unfold: "펴기",
@@ -670,6 +673,7 @@ pub(crate) static EN: Words = Words {
     end_session: "End",
     remove_session: "Remove from list",
     open_window: "Open in a new window",
+    move_window: "Move to a new window",
     take_out: "Take out of window",
     fold: "Fold",
     unfold: "Unfold",
@@ -965,6 +969,7 @@ pub(crate) static JA: Words = Words {
     end_session: "終了",
     remove_session: "一覧から消す",
     open_window: "新しいウィンドウで開く",
+    move_window: "新しいウィンドウへ移す",
     take_out: "ウィンドウから外す",
     fold: "畳む",
     unfold: "広げる",

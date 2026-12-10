@@ -204,14 +204,20 @@ impl View {
     /// The menu of the session at `at` in the sidebar, when there is one: renaming it, ending it
     /// while it runs or taking it off the list once it ended, showing it in a new window or
     /// beside the focused pane while it runs, taking its pane out of a split window, and folding
-    /// its group. On one of those marked, ending them all.
+    /// its group. On one of those marked, ending them all, and opening or moving those that run
+    /// in a new window.
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
         let Some((row, col)) = self.side_cell(at) else { return false };
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
         let Some(s) = self.sidebar.list.side_session_at(row, col, cols, rows) else { return false };
         let name = s.name.clone();
         if self.sidebar.list.marked().contains(&name) {
-            self.menu_over(at, vec![context_menu::Item::EndSessions(self.sidebar.list.marked().to_vec())]);
+            let mut items = vec![context_menu::Item::EndSessions(self.sidebar.list.marked().to_vec())];
+            let running = self.sidebar.list.marked_running();
+            if !running.is_empty() {
+                items.extend([context_menu::Item::OpenMarked(running.clone()), context_menu::Item::MoveMarked(running)]);
+            }
+            self.menu_over(at, items);
             return true;
         }
         let mut items = vec![context_menu::Item::RenameSession(name.clone())];
@@ -297,6 +303,14 @@ impl View {
             Some(context_menu::Item::EndSessions(names)) => {
                 self.sidebar.list.unmark();
                 self.choose(picker::Choice::KillAll(names));
+            }
+            Some(context_menu::Item::OpenMarked(names)) => {
+                self.sidebar.list.unmark();
+                self.open_window_of(&names);
+            }
+            Some(context_menu::Item::MoveMarked(names)) => {
+                self.sidebar.list.unmark();
+                self.move_to_window(&names);
             }
             None => {}
         }

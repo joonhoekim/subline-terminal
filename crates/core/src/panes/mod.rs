@@ -14,7 +14,7 @@ mod saved;
 use arrange::arranged;
 pub(crate) use arrange::{Arranged, Border, Tile};
 pub(crate) use dock::{Dock, Zone};
-pub(crate) use saved::{read_args, write_args, write_views};
+pub(crate) use saved::{master_stack_of, read_args, write_args, write_views};
 
 /// A pane is never made smaller than this, cells, its header aside.
 pub(crate) const MIN_COLS: u16 = 20;

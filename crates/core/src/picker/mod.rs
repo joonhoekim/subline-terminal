@@ -45,6 +45,8 @@ pub(crate) enum Choice {
     Attach(String),
     /// A new window shows it.
     Open(String),
+    /// A new window shows them, in master stack in this order.
+    OpenAll(Vec<String>),
     /// A new pane of this window shows it.
     Beside(String),
     /// Its group folded to its row, or unfolded.
@@ -466,6 +468,11 @@ impl Picker {
             }
             Some(Local::ListEnd) => return self.end(),
             Some(Local::ListEndOthers) => return self.end_others(),
+            Some(Local::ListOpenWindow) if !self.marked.is_empty() => {
+                let names = self.marked_running();
+                self.unmark();
+                return (!names.is_empty()).then_some(Choice::OpenAll(names));
+            }
             Some(Local::ListOpenWindow) => return self.take(Choice::Open),
             Some(Local::ListOpenBeside) => return self.take(Choice::Beside),
             _ => {}
