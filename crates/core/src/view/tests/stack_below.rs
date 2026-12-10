@@ -39,7 +39,9 @@ fn set_below_a_split_puts_the_master_on_top_and_each_new_pane_at_the_end_of_the_
     assert!(stack.iter().all(|r| r.y == master.bottom() && r.bottom() == area.bottom()), "the stack in a row under it: {stack:?}");
     assert_eq!((stack[0].x, stack[1].x, stack[2].x, stack[2].right()), (area.x, stack[0].right(), stack[1].right(), area.right()));
     let cols = [second, third, fourth].map(|id| tile_of(&rig, id).cols);
-    assert!(cols[0] == cols[1] && cols[2] >= cols[1], "the stack shares the width evenly: {cols:?}");
+    // Each pane takes the most whole cells that end by its share, so with the font's cell width
+    // a pane may have one column fewer than another.
+    assert!(cols.iter().max().unwrap() - cols.iter().min().unwrap() <= 1, "the stack shares the width evenly: {cols:?}");
     assert!((master_share(&rig) - rig.view.shared.config.tiling.share).abs() < 1e-4, "the master's share of the height");
     let chrome = rig.view.chrome(&rig.view.arrangement());
     for id in [first, second, third, fourth] {
