@@ -409,3 +409,31 @@ fn with(rig: &mut Rig, m: Modifiers, sym: Keysym) {
 fn listened(rig: &mut Rig) -> usize {
     rig.view.effects().iter().filter(|e| matches!(e, Effect::Listen(..))).count()
 }
+
+/// Session `s` beside the list, with `b` and `c` after it, their ids 1 to 3; and the surface
+/// point of the middle of a session's first row.
+fn three_beside() -> (Rig, impl Fn(&Rig, &str) -> (f64, f64)) {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let list = [("s", 1), ("b", 0), ("c", 0)].iter().zip(1..).map(|((name, attached), id)| proto::SessionInfo {
+        id: SessionId(id),
+        attached: *attached,
+        ..info(name)
+    });
+    rig.window(Notice::Sessions(list.collect()));
+    rig.requests();
+    rig.view.effects();
+    let at = |rig: &Rig, name: &str| {
+        let side = rig.view.sidebar.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
+        let row = side.iter().position(|l| l.contains(&format!(" {name} "))).unwrap_or_else(|| panic!("{name} in {side:#?}")) as f64;
+        let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
+        let (ox, oy) = rig.view.side_origin();
+        (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch)
+    };
+    (rig, at)
+}
+
+/// The height of a row of the list, in surface points.
+fn row_height(rig: &Rig) -> f64 {
+    rig.view.shared.fonts.cell_height as f64 / 2.0
+}

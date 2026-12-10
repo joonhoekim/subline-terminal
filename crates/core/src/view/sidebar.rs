@@ -27,30 +27,42 @@ impl View {
     }
 
     /// The session held in the sidebar follows the point: once it has moved far enough it is
-    /// dragged, shown at the place it would take, and a menu over it goes.
+    /// dragged, shown at the place it would take among the others or on the panes, and a menu
+    /// over it goes.
     pub(super) fn reorder_drag_to(&mut self, at: (f64, f64)) {
         if let Some(Grab::Session { name, from, by }) = &self.pointer.grab {
             let after = by.of(REORDER_AFTER, TAP_SLOP);
             if (at.0 - from.0).hypot(at.1 - from.1) < after {
                 return;
             }
-            self.pointer.grab = self.sidebar.list.move_start(name).then_some(Grab::Reorder);
+            let (name, by) = (name.clone(), *by);
+            self.pointer.grab = self.sidebar.list.move_start(&name).then_some(Grab::Reorder { name, at, by });
             if self.pointer.grab.is_some() {
                 self.pointer.menu = None;
             }
         }
-        if self.pointer.grab != Some(Grab::Reorder) {
-            return;
+        let Some(Grab::Reorder { at: over, .. }) = &mut self.pointer.grab else { return };
+        *over = at;
+        if self.side_cell(at).is_some() {
+            let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64;
+            self.sidebar.list.move_over(row);
+        } else {
+            self.sidebar.list.move_away();
         }
-        let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64;
-        self.sidebar.list.move_over(row);
         self.changed();
     }
 
-    /// The session dragged let go: the daemon is asked to keep it there, and this window's
-    /// panes follow its group.
+    /// The session dragged let go: on the panes, dropped there; in the sidebar, the daemon is
+    /// asked to keep it at its place, and this window's panes follow its group.
     pub(super) fn reorder_done(&mut self) {
-        self.pointer.grab = None;
+        if let Some(Grab::Reorder { name, at, by }) = self.pointer.grab.take()
+            && self.side_cell(at).is_none()
+            && self.pane_at(at).is_some()
+        {
+            self.sidebar.list.move_cancel();
+            self.drop_in(name, at, by);
+            return self.changed();
+        }
         if let Some(moved) = self.sidebar.list.move_done() {
             self.ask_moved(&moved);
             if let Some((was, now)) = moved.parent {
@@ -104,7 +116,13 @@ impl View {
     /// The parent a session opened beside the focused pane takes: the focused pane's session,
     /// or the topmost of its ancestors that this window shows.
     pub(super) fn group_here(&self) -> Option<String> {
-        let mut at = Some(self.pane().name.clone()).filter(|n| !n.is_empty())?;
+        self.group_of(self.panes.focus)
+    }
+
+    /// The parent a session opened beside pane `id` takes: its session, or the topmost of its
+    /// ancestors that this window shows.
+    pub(super) fn group_of(&self, id: PaneId) -> Option<String> {
+        let mut at = Some(self.panes.all.get(&id)?.name.clone()).filter(|n| !n.is_empty())?;
         let mut top = at.clone();
         for _ in 0..self.sidebar.list.sessions.len() {
             let Some(parent) = self.sidebar.list.parent_name(&at) else { break };

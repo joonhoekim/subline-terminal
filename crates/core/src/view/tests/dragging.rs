@@ -332,3 +332,81 @@ fn a_trackpads_two_fingers_scroll_a_pane_from_its_header() {
     assert!(rig.requests_on(conns[1]).iter().any(|r| matches!(r, Request::Input(_))), "scrolled as the wheel does");
     assert_ne!(rig.view.panes.focus, first);
 }
+
+/// A session in the list pressed at `from`, dragged to `to` and let go there.
+fn drag_in(rig: &mut Rig, from: (f64, f64), to: (f64, f64)) {
+    left_press(rig, from);
+    rig.pointer(to, Pointer::Motion);
+    left_release(rig, to);
+}
+
+#[test]
+fn a_session_dragged_from_the_list_onto_a_panes_side_opens_there_in_its_group_and_takes_the_keys() {
+    let (mut rig, at) = three_beside();
+    let first = rig.view.panes.focus;
+    let body = tile_of(&rig, first).body;
+    let right = ((body.x + body.w * 0.9) as f64 / 2.0, (body.y + body.h * 0.5) as f64 / 2.0);
+    let c = at(&rig, "c");
+    left_press(&mut rig, c);
+    rig.pointer(right, Pointer::Motion);
+    let zone = rig.view.dragged_in_zone().expect("a place on the panes");
+    assert_eq!(zone.1.dock, panes::Dock::Beside(first, panes::Side::Right));
+    let cursor = rig.view.shared.palette.cursor;
+    let shown = rig.view.chrome(&rig.view.arrangement());
+    assert!(shown.iter().any(|l| l.bg == cursor && l.alpha < 1.0 && Ok(l.rect) == zone.1.place), "where it would go, over the panes");
+    assert!(rig.requests().is_empty(), "nothing asked while it is dragged");
+    left_release(&mut rig, right);
+    let asked = rig.requests();
+    assert_eq!(rig.view.panes.all.len(), 2);
+    let new = rig.view.panes.focus;
+    assert_ne!(new, first, "the new pane takes the keys");
+    assert_eq!(rig.view.panes.tree.panes(), [first, new], "at the right of the pane it was dropped on");
+    assert_eq!(attach_asked(&asked).as_deref(), Some("c"));
+    assert_eq!((parents(&asked), moves(&asked)), (vec![(3, Some(1))], vec![]), "under s, the pane's session");
+    assert!(!rig.view.sidebar.list.moving(), "no place taken in the list");
+}
+
+#[test]
+fn a_session_dropped_in_a_panes_middle_is_shown_there_and_one_shown_here_docks_its_pane() {
+    let (mut rig, at) = three_beside();
+    let first = rig.view.panes.focus;
+    let area = rig.view.area();
+    let edge = ((area.x as f64) / 2.0 + 10.0, (area.y + area.h / 2.0) as f64 / 2.0);
+    let from = at(&rig, "c");
+    drag_in(&mut rig, from, edge);
+    let c = rig.view.panes.focus;
+    assert_eq!(rig.view.panes.tree.panes(), [c, first], "along the left side");
+    assert_eq!(parents(&rig.requests()), [(3, Some(1))], "from the focused pane, along a side");
+
+    let over = middle(&rig, tile_of(&rig, first).body);
+    let from = at(&rig, "b");
+    drag_in(&mut rig, from, over);
+    assert_eq!((rig.view.panes.focus, rig.view.panes.all.len()), (first, 2), "the pane it was dropped on shows it, with the keys");
+    assert_eq!(attach_asked(&rig.requests_on(1)).as_deref(), Some("b"), "on that pane's connection");
+    assert_eq!(parents(&rig.requests()), [(2, Some(1))], "under the group of the pane it went to");
+
+    let body = tile_of(&rig, first).body;
+    let right = ((body.x + body.w * 0.9) as f64 / 2.0, (body.y + body.h * 0.5) as f64 / 2.0);
+    let from = at(&rig, "c");
+    drag_in(&mut rig, from, right);
+    let asked = rig.requests();
+    assert_eq!(rig.view.panes.tree.panes(), [first, c], "c's pane docked at the right of b's");
+    assert_eq!((attach_asked(&asked), parents(&asked)), (None, vec![]), "its session and parent as they were");
+}
+
+#[test]
+fn a_finger_drags_a_session_from_the_list_onto_the_panes() {
+    let (mut rig, at) = three_beside();
+    let first = rig.view.panes.focus;
+    let body = tile_of(&rig, first).body;
+    let below = ((body.x + body.w * 0.5) as f64 / 2.0, (body.y + body.h * 0.9) as f64 / 2.0);
+    rig.view.touch_down(1, at(&rig, "b"));
+    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
+    let (id, hold) = hold.expect("a hold asked for");
+    rig.view.hold_elapsed(id, hold);
+    rig.view.touch_motion(1, 300, below);
+    assert_eq!(rig.view.dragged_in_zone().map(|z| z.1.dock), Some(panes::Dock::Beside(first, panes::Side::Bottom)));
+    rig.view.touch_up(1, 600);
+    assert_eq!(rig.view.panes.tree.panes(), [first, rig.view.panes.focus]);
+    assert_eq!(rig.view.panes.all[&rig.view.panes.focus].name, "b");
+}

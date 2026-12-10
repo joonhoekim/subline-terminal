@@ -34,14 +34,15 @@ impl PaneSet {
     }
 }
 
-/// Where a new pane goes: where the layout's mode puts one, or at a side of the pane it is
-/// opened from.
+/// Where a new pane goes: where the layout's mode puts one, at a side of the pane it is opened
+/// from, or along a whole side of the terminal area.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Placement {
     Mode,
     Side(panes::Side),
     /// Where a program asked for a session shown beside its own.
     Beside(proto::layout::Place),
+    Edge(panes::Side),
 }
 
 /// What a new pane shows: a new session in a folder, or one there is.
@@ -56,7 +57,7 @@ const HINT_FOR: Duration = Duration::from_secs(10);
 impl View {
     /// Why the panes were left as they were, on the window's line; `small` when a pane would
     /// have been too small. The words said, if any.
-    fn refuse(&mut self, refusal: panes::Refusal, small: &'static str) -> Option<&'static str> {
+    pub(super) fn refuse(&mut self, refusal: panes::Refusal, small: &'static str) -> Option<&'static str> {
         let words = match refusal {
             panes::Refusal::TooSmall => small,
             panes::Refusal::NotMasterStack => lang::t().not_master_stack,
@@ -108,6 +109,7 @@ impl View {
             Placement::Mode => tree.add(new, from, room, master)?,
             Placement::Side(side) => tree.split(from, new, side, room)?,
             Placement::Beside(place) => tree.split_by(from, new, place.side.into(), place.size, room)?,
+            Placement::Edge(side) => tree.edge(new, side, room)?,
         }
         Ok(tree)
     }

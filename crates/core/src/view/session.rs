@@ -211,8 +211,7 @@ impl View {
             }
             picker::Choice::Attach(name) => {
                 self.page = None;
-                let to = name.clone();
-                self.show_session(Some(&to), Request::Attach { name, size });
+                self.show_here(name);
             }
             picker::Choice::Open(name) => {
                 let args = self.open_args(&name);
@@ -254,6 +253,13 @@ impl View {
             picker::Choice::Close => self.exit(),
         }
         self.set_title();
+    }
+
+    /// The focused pane shows session `name` in place of its own.
+    pub(super) fn show_here(&mut self, name: String) {
+        let size = self.grid_of(self.panes.focus);
+        let to = name.clone();
+        self.show_session(Some(&to), Request::Attach { name, size });
     }
 
     /// The focused pane shows another session, `to` (a new one: `None`), as `request` asks.

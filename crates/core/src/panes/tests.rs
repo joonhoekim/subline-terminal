@@ -673,6 +673,34 @@ fn a_drop_that_leaves_a_pane_too_small_is_refused_and_the_tree_kept() {
 }
 
 #[test]
+fn a_pane_dropped_in_from_outside_docks_as_one_dragged_and_in_a_middle_takes_that_panes_place() {
+    let one = Layout::new(Mode::MasterStack, 1);
+    let (x, y) = into(&one, 1, 0.5, 0.5);
+    let zone = one.drop_in_zone(9, (x, y), BAND, ROOM).unwrap();
+    assert_eq!(zone, Zone { dock: Dock::Swap(1), place: Ok(one.arrange(ROOM).tile(1).unwrap().rect) }, "a lone pane's middle: shown there");
+    assert_eq!(one.drop_in_zone(9, into(&one, 1, 0.9, 0.5), BAND, ROOM).map(|z| z.dock), Some(Dock::Beside(1, Side::Right)), "beside a lone pane");
+    assert_eq!(one.drop_in_zone(9, (AREA.x + 1.0, y), BAND, ROOM).map(|z| z.dock), Some(Dock::Edge(Side::Left)));
+    assert_eq!(one.drop_in_zone(9, (x, AREA.y - 1.0), BAND, ROOM), None, "outside the area");
+
+    let l = stacked(3);
+    let left = l.drop_in_zone(9, into(&l, 1, 0.1, 0.5), BAND, ROOM).unwrap();
+    let Ok(place) = left.place else { panic!("{left:?}") };
+    assert_eq!((left.dock, place.x, place.h), (Dock::Beside(1, Side::Left), AREA.x, AREA.h), "the left half of the master's place");
+    let mut beside = l.clone();
+    beside.split(1, 9, Side::Left, ROOM).unwrap();
+    assert_eq!(shape(beside.root()), "row(333:9 334:1 333:column(500:2 500:3))", "as a pane docked there");
+    let mut edge = l.clone();
+    edge.edge(9, Side::Left, ROOM).unwrap();
+    assert_eq!(shape(edge.root()), "row(333:9 445:1 222:column(500:2 500:3))", "a third along the side, as a pane docked there");
+
+    let small = Room { area: Rect { x: 0.0, y: 0.0, w: 500.0, h: 600.0 }, ..ROOM };
+    let two = Layout::with_root(Mode::Bsp, split(Dir::Row, vec![(0.5, pane(1)), (0.5, pane(2))]));
+    let r = two.arrange(small).tile(1).unwrap().rect;
+    let zone = two.drop_in_zone(9, (r.x + r.w * 0.9, r.y + r.h * 0.5), BAND, small).unwrap();
+    assert_eq!(zone.place, Err(Refusal::TooSmall), "12 columns each");
+}
+
+#[test]
 fn a_border_moves_its_two_childrens_shares_to_the_nearest_cell() {
     let mut l = Layout::with_root(Mode::Bsp, split(Dir::Row, (1..=3).map(|p| (1.0 / 3.0, pane(p))).collect()));
     let three = rect(&l.arrange(ROOM), 3);

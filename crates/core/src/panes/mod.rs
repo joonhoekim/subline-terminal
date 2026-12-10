@@ -13,9 +13,7 @@ mod saved;
 
 use arrange::arranged;
 pub(crate) use arrange::{Arranged, Border, Tile};
-#[cfg(test)]
-pub(crate) use dock::Dock;
-pub(crate) use dock::Zone;
+pub(crate) use dock::{Dock, Zone};
 pub(crate) use saved::{read_args, write_args};
 
 /// A pane is never made smaller than this, cells, its header aside.

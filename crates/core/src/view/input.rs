@@ -92,7 +92,7 @@ impl View {
         if self.pointer.menu.take().is_some() {
             self.changed();
         }
-        if matches!(self.pointer.grab, Some(Grab::Dock { .. } | Grab::Reorder)) && event.keysym == Keysym::Escape {
+        if matches!(self.pointer.grab, Some(Grab::Dock { .. } | Grab::Reorder { .. })) && event.keysym == Keysym::Escape {
             return self.end_layout_grab();
         }
         let to = self.keys_to();

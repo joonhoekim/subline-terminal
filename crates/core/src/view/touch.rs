@@ -220,7 +220,7 @@ impl View {
             Some(Grab::Border { .. }) => return self.border_done(),
             Some(Grab::Dock { .. }) => return self.dock_done(),
             Some(Grab::Session { .. }) => return self.pointer.grab = None,
-            Some(Grab::Reorder) => return self.reorder_done(),
+            Some(Grab::Reorder { .. }) => return self.reorder_done(),
             _ => {}
         }
         if finger.id != DRAG && self.header_at(finger.start).is_some() {
@@ -312,7 +312,7 @@ impl View {
                 Some(Grab::Along(..)) => return self.along_drag_to(position.0),
                 Some(Grab::Border { .. }) => return self.border_drag_to(position),
                 Some(Grab::Dock { .. }) => return self.dock_drag_to(position),
-                Some(Grab::Session { .. } | Grab::Reorder) => return self.reorder_drag_to(position),
+                Some(Grab::Session { .. } | Grab::Reorder { .. }) => return self.reorder_drag_to(position),
                 _ => {}
             }
         }
@@ -428,7 +428,7 @@ impl View {
             match self.pointer.grab {
                 Some(Grab::Border { .. }) => self.border_done(),
                 Some(Grab::Dock { .. }) => self.dock_cancel(),
-                Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
+                Some(Grab::Session { .. } | Grab::Reorder { .. }) => self.reorder_cancel(),
                 _ => {}
             }
         }
@@ -488,7 +488,7 @@ impl View {
             Some(Grab::Bar(..)) => self.pointer.grab = None,
             Some(Grab::Border { .. }) => self.border_done(),
             Some(Grab::Dock { .. }) => self.dock_cancel(),
-            Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
+            Some(Grab::Session { .. } | Grab::Reorder { .. }) => self.reorder_cancel(),
             _ => {}
         }
         self.touch.finger = None;

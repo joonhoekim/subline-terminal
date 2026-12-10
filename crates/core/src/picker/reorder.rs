@@ -217,6 +217,13 @@ impl Picker {
         self.sessions[p].ended.is_none()
     }
 
+    /// The one dragged is off the sidebar: it would go nowhere in the list.
+    pub(crate) fn move_away(&mut self) {
+        if let Some(m) = &mut self.moving {
+            (m.row, m.landing) = (None, None);
+        }
+    }
+
     /// The one dragged goes back where it was.
     pub(crate) fn move_cancel(&mut self) {
         self.moving = None;

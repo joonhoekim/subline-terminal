@@ -23,8 +23,11 @@ fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
     let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
     let (ox, oy) = rig.view.side_origin();
     let row = side.iter().position(|l| l.contains("other")).unwrap() as f64;
-    rig.pointer((ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch), Pointer::Press(Some(mouse::Button::Left)));
-    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"));
+    let at = (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch);
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    assert_eq!(attach_asked(&rig.requests()), None, "not on the press");
+    rig.pointer((at.0 + 1.0, at.1), Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"), "let go without a drag");
     assert!(!rig.view.sidebar.focused, "the keys back to the session");
 }
 
@@ -55,34 +58,6 @@ fn the_list_with_the_keys_finds_looks_at_what_it_chooses_and_takes_it_up() {
     assert!(rig.inputs().is_empty());
 }
 
-/// Session `s` beside the list, with `b` and `c` after it, their ids 1 to 3; and the surface
-/// point of the middle of a session's first row.
-fn three_beside() -> (Rig, impl Fn(&Rig, &str) -> (f64, f64)) {
-    let mut rig = Rig::sided(Start::New(None));
-    rig.attached(&["$ "], Modes::default());
-    let list = [("s", 1), ("b", 0), ("c", 0)].iter().zip(1..).map(|((name, attached), id)| proto::SessionInfo {
-        id: SessionId(id),
-        attached: *attached,
-        ..info(name)
-    });
-    rig.window(Notice::Sessions(list.collect()));
-    rig.requests();
-    rig.view.effects();
-    let at = |rig: &Rig, name: &str| {
-        let side = rig.view.sidebar.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
-        let row = side.iter().position(|l| l.contains(&format!(" {name} "))).unwrap_or_else(|| panic!("{name} in {side:#?}")) as f64;
-        let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
-        let (ox, oy) = rig.view.side_origin();
-        (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch)
-    };
-    (rig, at)
-}
-
-/// The height of a row of the list, in surface points.
-fn row_height(rig: &Rig) -> f64 {
-    rig.view.shared.fonts.cell_height as f64 / 2.0
-}
-
 #[test]
 fn a_session_dragged_in_the_sidebar_is_moved_where_it_is_let_go() {
     let (mut rig, at) = three_beside();
@@ -90,7 +65,6 @@ fn a_session_dragged_in_the_sidebar_is_moved_where_it_is_let_go() {
     // The line under c: the bottom quarter of its rows.
     let to = (c.0, c.1 + (rig.view.sidebar.list.item_rows() as f64 - 1.0) * row_height(&rig));
     rig.pointer(from, Pointer::Press(Some(mouse::Button::Left)));
-    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("b"), "pressed, it is shown");
     rig.pointer((from.0 + 1.0, from.1 + 1.0), Pointer::Motion);
     assert!(!rig.view.sidebar.list.moving(), "not for a hand that shook");
     rig.pointer(to, Pointer::Motion);
@@ -99,6 +73,7 @@ fn a_session_dragged_in_the_sidebar_is_moved_where_it_is_let_go() {
     rig.pointer(to, Pointer::Release(Some(mouse::Button::Left)));
     let asked = rig.requests();
     assert_eq!((moves(&asked), parents(&asked)), (vec![(2, None)], vec![]));
+    assert_eq!(attach_asked(&asked), None, "dragged, it is not shown");
     assert_eq!(rig.view.sidebar.list.running(), ["s", "c", "b"]);
 
     rig.pointer(at(&rig, "c"), Pointer::Press(Some(mouse::Button::Left)));

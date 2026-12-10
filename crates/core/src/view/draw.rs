@@ -53,8 +53,11 @@ impl View {
     /// them, those without the keys dimmed, the marks of what passes between them, and where a
     /// pane dragged would dock.
     pub(super) fn chrome(&self, a: &Arrangement) -> Vec<Label> {
-        if a.tiles.tiles.len() < 2 || self.page.is_some() {
+        if self.page.is_some() {
             return Vec::new();
+        }
+        if a.tiles.tiles.len() < 2 {
+            return self.dock_label().into_iter().collect();
         }
         let p = &self.shared.palette;
         let patch = |rect: Rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };

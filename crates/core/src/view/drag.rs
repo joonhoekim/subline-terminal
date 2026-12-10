@@ -1,5 +1,5 @@
-//! The panes' borders dragged, their headers pressed, and a pane dragged by its header to dock
-//! elsewhere.
+//! The panes' borders dragged, their headers pressed, a pane dragged by its header to dock
+//! elsewhere, and a session dragged from the list dropped on the panes.
 
 use std::time::Instant;
 
@@ -194,6 +194,62 @@ impl View {
         self.panes.tree.drop_zone(pane, self.buffer_point(at), band as f32, self.room())
     }
 
+    /// Where the session dragged from the list would go if it were let go now: the pane that
+    /// shows it here docked, or a new pane (standing as the next pane's id) put in, or the pane
+    /// whose middle it is over showing it. None off the panes, and while the window is narrow.
+    pub(super) fn dragged_in_zone(&self) -> Option<(Option<PaneId>, panes::Zone<PaneId>)> {
+        let Some(Grab::Reorder { name, at, by }) = &self.pointer.grab else { return None };
+        self.drop_in_zone(name, *at, *by)
+    }
+
+    /// Where session `name` dragged from the list would go if `by` let it go at `at`, as
+    /// `dragged_in_zone` says.
+    fn drop_in_zone(&self, name: &str, at: (f64, f64), by: By) -> Option<(Option<PaneId>, panes::Zone<PaneId>)> {
+        if self.page.is_some() || self.side_cell(at).is_some() || self.narrow() {
+            return None;
+        }
+        let band = by.of(EDGE_BAND, EDGE_BAND_FINGER) * self.shared.scale;
+        let (point, room) = (self.buffer_point(at), self.room());
+        match self.pane_showing(name) {
+            Some(own) => Some((Some(own), self.panes.tree.drop_zone(own, point, band as f32, room)?)),
+            None => Some((None, self.panes.tree.drop_in_zone(PaneId(self.panes.next), point, band as f32, room)?)),
+        }
+    }
+
+    /// Session `name` dragged from the list let go at `at` on the panes: shown here already, its
+    /// pane docks there; else it opens in a new pane there, or the pane whose middle it is over
+    /// shows it, and it takes the keys. Its parent is as Open beside gives it, from the pane it
+    /// is dropped on (along a side, the focused one).
+    pub(super) fn drop_in(&mut self, name: String, at: (f64, f64), by: By) {
+        if self.refused_narrow() {
+            return;
+        }
+        let Some((own, zone)) = self.drop_in_zone(&name, at, by) else { return };
+        if let Some(pane) = own {
+            return self.rearrange(|tree, _, room, _| tree.dock(pane, zone.dock, room));
+        }
+        if let Err(refusal) = zone.place {
+            self.refuse(refusal, lang::t().no_room_kept);
+            return;
+        }
+        let group = match zone.dock {
+            panes::Dock::Beside(over, _) | panes::Dock::Swap(over) => self.group_of(over),
+            panes::Dock::Edge(_) => self.group_here(),
+        };
+        let shown = match zone.dock {
+            panes::Dock::Swap(over) => {
+                self.focus_pane(over);
+                self.show_here(name.clone());
+                true
+            }
+            panes::Dock::Beside(over, side) => self.open_pane(over, Placement::Side(side), split::Shows::Attach(name.clone()), true).is_ok(),
+            panes::Dock::Edge(side) => self.open_pane(self.panes.focus, Placement::Edge(side), split::Shows::Attach(name.clone()), true).is_ok(),
+        };
+        if shown && let Some((id, parent)) = group.and_then(|g| self.sidebar.list.reparent(&name, Some(g.as_str()))) {
+            self.conns.window.send(&Request::numbered(id, Act::SetParent(parent)));
+        }
+    }
+
     /// The pane dragged let go: docked where it is over, its session, connection and the keys
     /// as they were, the panes whose grids changed resized. Where it cannot keep every pane big
     /// enough, the window's line says so; elsewhere nothing changes.
@@ -212,7 +268,7 @@ impl View {
         match self.pointer.grab {
             Some(Grab::Border { .. }) => self.border_done(),
             Some(Grab::Header(..) | Grab::Dock { .. }) => self.dock_cancel(),
-            Some(Grab::Session { .. } | Grab::Reorder) => self.reorder_cancel(),
+            Some(Grab::Session { .. } | Grab::Reorder { .. }) => self.reorder_cancel(),
             _ => {}
         }
     }
@@ -223,9 +279,10 @@ impl View {
         self.changed();
     }
 
-    /// Where the pane dragged would dock, over the panes.
+    /// Where the pane, or the session from the list, dragged would go, over the panes.
     pub(super) fn dock_label(&self) -> Option<Label> {
-        let rect = self.dock_zone()?.place.ok()?;
+        let zone = self.dock_zone().or_else(|| self.dragged_in_zone().map(|(_, z)| z))?;
+        let rect = zone.place.ok()?;
         let p = &self.shared.palette;
         Some(Label { text: String::new(), rect, bg: p.cursor, fg: p.cursor, bold: false, alpha: 0.3 })
     }

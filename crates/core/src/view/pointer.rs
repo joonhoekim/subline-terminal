@@ -40,10 +40,12 @@ pub(super) enum Grab {
     Header(PaneId, (f64, f64)),
     /// A pane dragged by its header, over a surface point, to dock where it is let go.
     Dock { pane: PaneId, at: (f64, f64), by: By },
-    /// A running session pressed in the sidebar where, not yet moved far enough to drag it.
+    /// A running session pressed in the sidebar where, not yet moved far enough to drag it:
+    /// let go there, it is shown.
     Session { name: String, from: (f64, f64), by: By },
-    /// A session dragged in the sidebar, to the place among the others where it is let go.
-    Reorder,
+    /// A session dragged from the sidebar, over a surface point: to the place among the others,
+    /// or onto the panes, where it is let go.
+    Reorder { name: String, at: (f64, f64), by: By },
 }
 
 /// What a press lands on, drawn lifted while the pointer is over it or a press holds it.
@@ -507,7 +509,7 @@ impl View {
             Some(Grab::Along(..)) => return self.along_drag_to(position.0),
             Some(Grab::Border { .. }) => return self.border_drag_to(position),
             Some(Grab::Header(..) | Grab::Dock { .. }) => return self.dock_drag_to(position),
-            Some(Grab::Session { .. } | Grab::Reorder) => return self.reorder_drag_to(position),
+            Some(Grab::Session { .. } | Grab::Reorder { .. }) => return self.reorder_drag_to(position),
             Some(Grab::Mouse(id, b)) => (Some(id), b),
             Some(Grab::Select(id)) => (Some(id), mouse::Button::None),
             None => (self.screen_under(position), mouse::Button::None),
@@ -534,8 +536,15 @@ impl View {
                 self.changed();
             }
             Some(Grab::Border { .. }) => self.border_done(),
-            Some(Grab::Header(..) | Grab::Session { .. }) => self.pointer.grab = None,
-            Some(Grab::Reorder) => self.reorder_done(),
+            Some(Grab::Header(..)) => self.pointer.grab = None,
+            Some(Grab::Session { from, by: By::Pointer, .. }) => {
+                self.pointer.grab = None;
+                if let Some((row, col)) = self.side_cell(from) {
+                    self.side_tap(row, col);
+                }
+            }
+            Some(Grab::Session { .. }) => self.pointer.grab = None,
+            Some(Grab::Reorder { .. }) => self.reorder_done(),
             Some(Grab::Dock { .. }) => self.dock_done(),
             Some(Grab::Mouse(id, held)) if b == Some(held) => {
                 self.pointer.grab = None;
@@ -624,14 +633,11 @@ impl View {
             // On macOS Ctrl and the left button are the right one.
             let b = if cfg!(target_os = "macos") && left && self.modifiers.ctrl { mouse::Button::Right } else { b };
             match b {
-                mouse::Button::Left => {
-                    // Shown at once, and held: dragged, it moves among the others.
-                    let name = self.side_running_at(position).filter(|_| self.side_press() == picker::Press::Plain);
-                    self.side_tap(row, col);
-                    // Not when showing it moved the list under the pointer.
-                    let held = name.filter(|name| self.side_running_at(position).as_ref() == Some(name));
-                    self.pointer.grab = held.map(|name| Grab::Session { name, from: position, by: By::Pointer });
-                }
+                // A running session is held: let go, it is shown; dragged, it moves.
+                mouse::Button::Left => match self.side_running_at(position).filter(|_| self.side_press() == picker::Press::Plain) {
+                    Some(name) => self.pointer.grab = Some(Grab::Session { name, from: position, by: By::Pointer }),
+                    None => self.side_tap(row, col),
+                },
                 mouse::Button::Right => drop(self.side_menu(position)),
                 _ => {}
             }
