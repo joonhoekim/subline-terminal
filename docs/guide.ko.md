@@ -114,7 +114,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
 - 휠과 손가락의 스크롤, 핀치는 그 아래의 pane이 받는다(포커스는 그대로).
 - pane 사이의 경계를 끌면 크기가 바뀌고, 두 번 누르면 고르게 된다.
-- `resize-panes`(Ctrl+Shift+S) 동안은 pane의 문맥 줄에 키가 보인다. ←→는 포커스된 pane의 오른쪽 경계(없으면 왼쪽)를 4칸씩, ↑↓는 아래 경계(없으면 위)를 2행씩 옮긴다. Shift와 함께면 네 배다. Ctrl+방향키는 그쪽의 pane과 자리를 바꾸고, `m`은 master와 바꾸고, `=`나 `s`는 고르게 한다(Ctrl+Shift+S 다음 S로 고르게 하고 방향키로 다듬는다). Esc·Enter로 끝내고, 다른 키(한글 입력 포함)도 끝내며 프로그램에는 가지 않는다. 다른 pane·사이드바·palette로 키가 가거나 창이 포커스를 잃어도 끝난다. macOS는 Ctrl+방향키를 Spaces·Mission Control이 쓰므로, 시스템 설정에서 풀지 않았다면 command palette의 `move-pane-*`를 쓴다. 세션의 크기는 마지막 키에서 0.1초 뒤에 바뀐다.
+- `resize-panes`(Ctrl+Shift+S) 동안은 pane의 문맥 줄에 키가 보인다. ←→는 포커스된 pane의 오른쪽 경계(없으면 왼쪽)를 4칸씩, ↑↓는 아래 경계(없으면 위)를 2행씩 옮긴다. Shift와 함께면 네 배다. Ctrl+방향키는 그쪽의 pane과 자리를 바꾸고, `m`은 master와 바꾸고, `s`나 `=`는 고르게 한다(Ctrl+Shift+S 다음 S로 고르게 하고 방향키로 다듬는다). 이 키들은 `[keys]`의 `resize-…`로 바꾼다(아래 표). Esc·Enter로 끝내고, 다른 키(한글 입력 포함)도 끝내며 프로그램에는 가지 않는다. 다른 pane·사이드바·palette로 키가 가거나 창이 포커스를 잃어도 끝난다. macOS는 Ctrl+방향키를 Spaces·Mission Control이 쓰므로, 시스템 설정에서 풀지 않았다면 `resize-move-…`에 다른 키를 주거나 command palette의 `move-pane-*`를 쓴다. 세션의 크기는 마지막 키에서 0.1초 뒤에 바뀐다.
 - 한 pane만 보기(Ctrl+Shift+Enter, pane 헤더를 두 번 누르기, 메뉴의 [한 pane만 보기]): 포커스된 pane이 헤더 없이 터미널 영역 전체를 차지하고, 상단바에 `pane 2/3만`처럼 보인다. 가려진 pane의 세션은 크기가 그대로다. 포커스를 옮기거나 나누거나 배치를 바꾸면 먼저 풀린다. 핫 리스타트 뒤에도 그대로다.
 - pane 헤더를 누르면 포커스만 옮긴다. 오른쪽 끝의 ✕는 그 pane을 닫는다. 헤더를 끌면(손가락은 길게 누른 뒤) pane을 옮긴다: 다른 pane의 변에 놓으면 그 pane과 반씩 나누고, 가운데에 놓으면 둘이 자리를 바꾸고, 터미널 영역의 가장자리에 놓으면 그 변 전체에서 1/3을 받는다. pane들이 가장 작은 크기를 지킬 수 없는 자리면 옮기지 않고 창의 문맥 줄에 말한다. Esc로 그만둔다.
 - 사이드바의 세션을 터미널 영역으로 끌어 놓으면(손가락은 길게 누른 뒤) pane에 연다. 놓일 곳은 pane 헤더를 끌 때와 같고, pane의 가운데에 놓으면 그 pane이 그 세션을 보인다. 놓은 세션은 그 pane의 묶음에 들어간다. 이미 이 창에 보이는 세션이면 그 pane을 옮긴다. 그래서 목록의 세션은 누를 때가 아니라 끌지 않고 뗄 때 보인다.
@@ -217,7 +217,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - 세션을 오른쪽 버튼으로 누르면(손가락은 길게) 메뉴가 나온다: 이름 바꾸기, 종료, 새 창에 열기, 옆에 열기(포커스된 pane의 세션에는 없다), 창에서 빼기(pane이 둘 이상인 창에서 그 세션의 pane이 있을 때), 접기·펴기(자식이 있을 때). 끝난 세션의 메뉴는 이름 바꾸기와 목록에서 제거다.
 - 목록에서 ^D는 한 번 묻고, 한 번 더 누르면 이 창의 pane들이 보이는 세션 말고 모두 끝낸다.
 
-목록·설정·명령 기록·찾기가 키를 가진 동안의 키도 `[keys]`에서 바꾸고 끈다. 화면의 안내는 지금 걸린 키를 보인다.
+목록·설정·명령 기록·찾기·pane 크기 바꾸기가 키를 가진 동안의 키도 `[keys]`에서 바꾸고 끈다. 화면의 안내는 지금 걸린 키를 보인다.
 
 | 화면 | `[keys]`의 이름 | 기본값 | 하는 일 |
 | --- | --- | --- | --- |
@@ -240,8 +240,12 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | 명령 기록 | `history-insert` | Ctrl+Enter | 고른 명령을 프롬프트에 넣는다(실행하지 않는다). 셸이 foreground일 때만 |
 | 찾기 | `find-older` | Enter | 앞의(더 오래된) 찾은 곳으로 |
 | 찾기 | `find-newer` | Shift+Enter | 뒤의 찾은 곳으로 |
+| pane 크기 바꾸기 | `resize-left`·`-right`·`-up`·`-down` | ←→↑↓ | 포커스된 pane의 경계 옮기기 (Shift와 함께면 네 배) |
+| pane 크기 바꾸기 | `resize-move-left`·`-right`·`-up`·`-down` | Ctrl+←→↑↓ | 그쪽의 pane과 자리 바꾸기 |
+| pane 크기 바꾸기 | `resize-promote` | M | master와 바꾸기 |
+| pane 크기 바꾸기 | `resize-equalize` | S, = | 고르게 |
 
-↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다. PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다.
+↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다(pane 크기 바꾸기의 방향키는 위의 이름으로 바꾼다). PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다.
 
 창이 좁으면(목록 + 40칸 미만, 나눈 창은 목록 + pane들이 가장 작을 때의 너비 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
 

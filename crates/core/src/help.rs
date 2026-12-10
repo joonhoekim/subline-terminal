@@ -2,7 +2,7 @@
 
 use subline_terminal_proto::{Color, flags};
 
-use crate::bindings::{Action, Category, Keymap};
+use crate::bindings::{Action, Category, Keymap, Local};
 use crate::lang::t;
 use crate::tui::{ACCENT, Canvas, DIM, fit, more_marks, width, wrap};
 
@@ -36,6 +36,7 @@ const OFTEN: &[Action] = {
         PromotePane,
         ZoomPane,
         ResizePanes,
+        EqualizePanes,
         ClosePane,
         Find,
         Hints,
@@ -82,7 +83,7 @@ fn section(keymap: &Keymap, heading: &'static str, actions: &[Action]) -> Vec<Li
     let keys: Vec<Line> = actions
         .iter()
         .filter_map(|&a| {
-            let key = keymap.short_of(a)?;
+            let key = keymap.short_of(a).or_else(|| inside_resizing(keymap, a))?;
             // The first of the nine stands for them all.
             let key = if a == Action::GoTo(1) { format!("{key}…9") } else { key };
             Some(Line::Key(key, (t().action)(a)))
@@ -92,6 +93,15 @@ fn section(keymap: &Keymap, heading: &'static str, actions: &[Action]) -> Vec<Li
         return Vec::new();
     }
     [Line::Heading(heading), Line::Blank].into_iter().chain(keys).chain([Line::Blank]).collect()
+}
+
+/// The keys of `equalize-panes`, when it has none of its own, as `resize-panes`'s and then its
+/// `resize-equalize`.
+fn inside_resizing(keymap: &Keymap, a: Action) -> Option<String> {
+    if a != Action::EqualizePanes {
+        return None;
+    }
+    Some(format!("{} {}", keymap.short_of(Action::ResizePanes)?, keymap.short_of_local(Local::ResizeEqualize)?))
 }
 
 /// A column of the page is this many cells wide or more: narrower, the headings come one
@@ -193,6 +203,21 @@ mod tests {
         let (page, _) = text(&keymap, 100, 60, 0);
         assert!(page.iter().any(|l| l.contains("F1") && l.contains("도움말")), "{}", page.join("\n"));
         assert!(!page.join("\n").contains("새 창"), "{}", page.join("\n"));
+    }
+
+    #[test]
+    fn making_the_panes_even_is_told_as_the_keys_inside_resize_panes_until_it_has_its_own() {
+        let mut keymap = Keymap::default();
+        let even = |keymap: &Keymap| text(keymap, 100, 80, 0).0.into_iter().find(|l| l.contains("pane 크기 고르게"));
+        let inside = format!("{} S", keymap.short_of(Action::ResizePanes).unwrap());
+        assert!(even(&keymap).is_some_and(|l| l.contains(&inside)), "{:?}", even(&keymap));
+        keymap.set_local(Local::ResizeEqualize, vec![Combo::parse("E").unwrap()]);
+        assert!(even(&keymap).is_some_and(|l| l.contains(&format!("{} E", keymap.short_of(Action::ResizePanes).unwrap()))));
+        keymap.set(Action::EqualizePanes, vec![Combo::parse("F7").unwrap()]);
+        assert!(even(&keymap).is_some_and(|l| l.contains("F7") && !l.contains(" E")), "its own key");
+        keymap.set(Action::EqualizePanes, vec![]);
+        keymap.set(Action::ResizePanes, vec![]);
+        assert_eq!(even(&keymap), None, "no key to tell");
     }
 
     #[test]

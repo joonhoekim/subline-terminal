@@ -114,10 +114,12 @@ impl View {
         self.changed();
     }
 
-    /// A key while the keys size and place the panes: an arrow moves the focused pane's border,
-    /// Ctrl and an arrow swaps it with the pane there, `m` with the master, `=` or `s` makes the
-    /// panes even. Any other key ends it, and the program does not hear it.
+    /// A key while the keys size and place the panes, one of `[keys]`' `resize-…`: a border
+    /// moved, the focused pane swapped with the pane there or the master, the panes made even.
+    /// Pressed with Shift and not bound with it, a key does what it does without, a border four
+    /// times as far. Any other key ends it, and the program does not hear it.
     pub(super) fn resize_key(&mut self, event: &Key) {
+        use bindings::{Local, Place};
         use panes::Side;
         if event.keysym.is_modifier_key() {
             return;
@@ -126,21 +128,20 @@ impl View {
             return self.stop_resizing();
         }
         let m = self.modifiers;
-        let plain = !m.ctrl && !m.alt && !m.logo;
-        let side = match event.keysym {
-            Keysym::Left => Some(Side::Left),
-            Keysym::Right => Some(Side::Right),
-            Keysym::Up => Some(Side::Top),
-            Keysym::Down => Some(Side::Bottom),
-            _ => None,
-        };
-        match side {
-            Some(side) if m.ctrl && !m.alt && !m.logo => self.move_pane(side),
-            Some(side) if plain => self.resize_toward(side, if m.shift { SHIFTED } else { 1.0 }),
-            None if plain && event.keysym == Keysym::m => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
-            None if plain && matches!(event.keysym, Keysym::equal | Keysym::s | Keysym::S) => {
-                self.rearrange(|tree, _, room, master| tree.equalize(room, master))
-            }
+        let keys = &self.shared.config.keys;
+        let bound = keys.local(Place::Resize, event.keysym, &m).map(|l| (l, 1.0));
+        let unshifted = || keys.local(Place::Resize, event.keysym, &Modifiers { shift: false, ..m }).map(|l| (l, SHIFTED));
+        match bound.or_else(|| m.shift.then(unshifted).flatten()) {
+            Some((Local::ResizeLeft, times)) => self.resize_toward(Side::Left, times),
+            Some((Local::ResizeRight, times)) => self.resize_toward(Side::Right, times),
+            Some((Local::ResizeUp, times)) => self.resize_toward(Side::Top, times),
+            Some((Local::ResizeDown, times)) => self.resize_toward(Side::Bottom, times),
+            Some((Local::ResizeMoveLeft, _)) => self.move_pane(Side::Left),
+            Some((Local::ResizeMoveRight, _)) => self.move_pane(Side::Right),
+            Some((Local::ResizeMoveUp, _)) => self.move_pane(Side::Top),
+            Some((Local::ResizeMoveDown, _)) => self.move_pane(Side::Bottom),
+            Some((Local::ResizePromote, _)) => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
+            Some((Local::ResizeEqualize, _)) => self.rearrange(|tree, _, room, master| tree.equalize(room, master)),
             _ => {
                 self.stop_resizing();
                 self.resize.ended_by = Some(event.keysym);

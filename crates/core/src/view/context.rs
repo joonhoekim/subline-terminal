@@ -169,7 +169,26 @@ impl View {
                 Context { words, right, tone: Tone::Alarm, caret: None }
             }
             Line::Select => Context { words: t.select_bar.into(), right: t.select_keys.into(), tone: Tone::Look, caret: None },
-            Line::Resize => Context { words: t.resize_bar.into(), right: t.resize_keys.into(), tone: Tone::Look, caret: None },
+            Line::Resize => {
+                use bindings::Local::*;
+                let keys = &self.shared.config.keys;
+                let together = |locals: [bindings::Local; 4]| {
+                    let said: Vec<String> = locals.iter().filter_map(|l| keys.short_of_local(*l)).collect();
+                    (!said.is_empty()).then(|| super::split::said_together(&said))
+                };
+                let size = together([ResizeLeft, ResizeRight, ResizeUp, ResizeDown]);
+                let moves = together([ResizeMoveLeft, ResizeMoveRight, ResizeMoveUp, ResizeMoveDown]);
+                let (master, even) = (keys.short_of_local(ResizePromote), keys.short_of_local(ResizeEqualize));
+                let right = lang::hints(&[
+                    (size.as_deref(), t.resize_size),
+                    (size.as_ref().map(|_| "⇧"), t.resize_faster),
+                    (moves.as_deref(), t.resize_move),
+                    (master.as_deref(), t.resize_master),
+                    (even.as_deref(), t.resize_even),
+                    (Some("Esc"), t.resize_end),
+                ]);
+                Context { words: t.resize_bar.into(), right, tone: Tone::Look, caret: None }
+            }
             Line::Hints => plain(t.hints_bar.into(), lang::hints(&[(Some("Esc"), t.cancel)])),
             Line::Palette => {
                 let query = self.palette.as_ref().map_or("", |c| c.query.as_str());

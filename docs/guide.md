@@ -114,7 +114,7 @@ One window is split into several panes to see sessions side by side. Each pane s
 - Pressing or tapping another pane only moves the focus (it does not go to the program). Text being composed goes into the pane it was typed in before the focus moves.
 - Scrolling with the wheel and with fingers, and the pinch, are taken by the pane under them (the focus stays).
 - Dragging the border between panes changes their sizes, and pressing it twice makes them even.
-- During `resize-panes` (Ctrl+Shift+S) the pane's context line shows the keys. ←→ move the focused pane's right border (the left one when there is none) by 4 cells, and ↑↓ its bottom border (the top one when there is none) by 2 rows. With Shift it is four times that. Ctrl+arrow keys swap places with the pane on that side, `m` swaps with the master, and `=` or `s` makes them even (Ctrl+Shift+S and then S evens them, and the arrows adjust from there). Esc and Enter end it, and any other key (Hangul input included) ends it too and does not go to the program. It also ends when the keys go to another pane, the sidebar or the palette, or when the window loses the focus. On macOS Spaces and Mission Control use Ctrl+arrow keys, so unless they are freed in System Settings, use `move-pane-*` in the command palette. The session's size changes 0.1 seconds after the last key.
+- During `resize-panes` (Ctrl+Shift+S) the pane's context line shows the keys. ←→ move the focused pane's right border (the left one when there is none) by 4 cells, and ↑↓ its bottom border (the top one when there is none) by 2 rows. With Shift it is four times that. Ctrl+arrow keys swap places with the pane on that side, `m` swaps with the master, and `s` or `=` makes them even (Ctrl+Shift+S and then S evens them, and the arrows adjust from there). These keys are changed by the `resize-…` names in `[keys]` (the table below). Esc and Enter end it, and any other key (Hangul input included) ends it too and does not go to the program. It also ends when the keys go to another pane, the sidebar or the palette, or when the window loses the focus. On macOS Spaces and Mission Control use Ctrl+arrow keys, so unless they are freed in System Settings, give `resize-move-…` other keys or use `move-pane-*` in the command palette. The session's size changes 0.1 seconds after the last key.
 - Showing one pane alone (Ctrl+Shift+Enter, pressing the pane's header twice, [Pane alone] in the menu): the focused pane takes the whole terminal area without a header, and the topbar shows it, as `pane 2 of 3 alone`. The sessions of the hidden panes keep their size. Moving the focus, splitting or changing the layout undoes it first. It stays after a hot restart.
 - Pressing a pane's header only moves the focus. The ✕ at its right end closes that pane. Dragging the header (with a finger, after a long press) moves the pane: dropped on a side of another pane the two share that pane's place half and half, dropped on its centre the two swap places, and dropped on an edge of the terminal area it gets 1/3 of the area along that whole side. Where the panes could not keep their minimum size it is not moved, and the window's context line says so. Esc stops it.
 - Dragging a session of the sidebar into the terminal area (with a finger, after a long press) opens it in a pane. Where it goes is as when dragging a pane's header, and dropped on a pane's centre that pane shows the session. The session dropped joins that pane's group. When this window already shows the session, its pane is moved. That is why a session in the list shows when it is let go without dragging, not when it is pressed.
@@ -217,7 +217,7 @@ On macOS and Linux, when Claude Code is started in a session with `subline-termi
 - Pressing a session with the right button (with a finger, a long press) brings up a menu: Rename, End, Open in a new window, Open beside (not there for the focused pane's session), Take out of window (when the session has a pane in a window of two or more panes), Fold or Unfold (when it has children). The menu of an ended session is Rename and Remove from list.
 - In the list ^D asks once, and when pressed once more ends every session but those this window's panes show.
 
-The keys that work while the list, the settings, the command history or find has the keys are also changed and turned off in `[keys]`. The hints on the screen show the keys bound now.
+The keys that work while the list, the settings, the command history, find or resizing panes has the keys are also changed and turned off in `[keys]`. The hints on the screen show the keys bound now.
 
 | Screen | Name in `[keys]` | Default | What it does |
 | --- | --- | --- | --- |
@@ -240,8 +240,12 @@ The keys that work while the list, the settings, the command history or find has
 | Command history | `history-insert` | Ctrl+Enter | Puts the chosen command into the prompt (does not run it). Only while the shell is in the foreground |
 | Find | `find-older` | Enter | To the match before (the older one) |
 | Find | `find-newer` | Shift+Enter | To the match after |
+| Resizing panes | `resize-left`, `-right`, `-up`, `-down` | ←→↑↓ | Moving the focused pane's border (with Shift four times as far) |
+| Resizing panes | `resize-move-left`, `-right`, `-up`, `-down` | Ctrl+←→↑↓ | Swapping places with the pane on that side |
+| Resizing panes | `resize-promote` | M | Swapping with the master |
+| Resizing panes | `resize-equalize` | S, = | Making them even |
 
-↑↓, PageUp and PageDown, Home and End, Enter, Esc, Backspace and Tab are the same on every screen and cannot be changed. PageUp and PageDown move a list (sessions, settings, themes and fonts, help) by one screen.
+↑↓, PageUp and PageDown, Home and End, Enter, Esc, Backspace and Tab are the same on every screen and cannot be changed (the arrows of resizing panes are changed by the names above). PageUp and PageDown move a list (sessions, settings, themes and fonts, help) by one screen.
 
 When the window is narrow (less than the list + 40 cells, and for a split window less than the list + the width the panes need at their smallest) the sidebar collapses by itself. To have new windows open with it collapsed, `sessions.sidebar = false`.
 

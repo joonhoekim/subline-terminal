@@ -560,8 +560,8 @@ impl View {
 }
 
 /// Keys said in a short line: one with the modifiers of the key before it by its key alone,
-/// arrows run together (`^⇧←→↑↓ ] [ M`).
-fn said_together(keys: &[String]) -> String {
+/// arrows run together (`^⇧←→↑↓ ] [ M`, `←→↑↓`).
+pub(super) fn said_together(keys: &[String]) -> String {
     fn split(k: &str) -> Option<(&str, char)> {
         k.char_indices().last().map(|(i, c)| (&k[..i], c))
     }
@@ -571,7 +571,7 @@ fn said_together(keys: &[String]) -> String {
     let mut before: Option<(&str, char)> = None;
     for key in keys {
         match (split(key), before) {
-            (Some((prefix, c)), Some((was, last))) if prefix == was && modifiers(prefix) => {
+            (Some((prefix, c)), Some((was, last))) if prefix == was && (modifiers(prefix) || (prefix.is_empty() && arrow(c) && arrow(last))) => {
                 if !(arrow(c) && arrow(last)) {
                     out.push(' ');
                 }
@@ -612,5 +612,6 @@ mod tests {
         assert_eq!(said_together(&keys(&["^⇧←", "^⇧→", "^⇧↑", "^⇧↓", "^⇧]", "^⇧[", "^⇧M", "^⇧S", "^⇧⏎"])), "^⇧←→↑↓ ] [ M S ⏎");
         assert_eq!(said_together(&keys(&["^⇧←", "⌘→", "⌘M"])), "^⇧← ⌘→ M", "rebound apart");
         assert_eq!(said_together(&keys(&["F5", "F6"])), "F5 F6", "no modifiers to share");
+        assert_eq!(said_together(&keys(&["←", "→", "↑", "↓", "M"])), "←→↑↓ M", "arrows alone run together too");
     }
 }

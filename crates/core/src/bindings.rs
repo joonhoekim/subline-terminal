@@ -124,6 +124,16 @@ pub(crate) enum Local {
     HistoryInsert,
     FindOlder,
     FindNewer,
+    ResizeLeft,
+    ResizeRight,
+    ResizeUp,
+    ResizeDown,
+    ResizeMoveLeft,
+    ResizeMoveRight,
+    ResizeMoveUp,
+    ResizeMoveDown,
+    ResizePromote,
+    ResizeEqualize,
 }
 
 /// The screen a [`Local`] key is of.
@@ -133,6 +143,8 @@ pub(crate) enum Place {
     Settings,
     History,
     Find,
+    /// While the keys size and place the panes (`resize-panes`).
+    Resize,
 }
 
 impl Local {
@@ -148,6 +160,16 @@ impl Local {
             | Local::SettingsThemeRename => Place::Settings,
             Local::HistoryCopy | Local::HistoryCopyCommand | Local::HistoryCopyBoth | Local::HistoryInsert => Place::History,
             Local::FindOlder | Local::FindNewer => Place::Find,
+            Local::ResizeLeft
+            | Local::ResizeRight
+            | Local::ResizeUp
+            | Local::ResizeDown
+            | Local::ResizeMoveLeft
+            | Local::ResizeMoveRight
+            | Local::ResizeMoveUp
+            | Local::ResizeMoveDown
+            | Local::ResizePromote
+            | Local::ResizeEqualize => Place::Resize,
         }
     }
 }
@@ -219,6 +241,7 @@ impl Local {
             Place::Settings => Category::Settings,
             Place::History => Category::History,
             Place::Find => Category::Screen,
+            Place::Resize => Category::Panes,
         }
     }
 }
@@ -283,6 +306,36 @@ pub(crate) const LOCALS: &[(Local, &str, &str, &[&str])] = &[
     ),
     (Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
     (Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
+    (
+        Local::ResizeLeft,
+        "resize-left",
+        "While resizing the panes: moves the focused pane's right border, or its left one when it has none, to the left; with Shift four times as far",
+        &["Left"],
+    ),
+    (Local::ResizeRight, "resize-right", "While resizing the panes: moves that border to the right", &["Right"]),
+    (
+        Local::ResizeUp,
+        "resize-up",
+        "While resizing the panes: moves the focused pane's bottom border, or its top one when it has none, up; with Shift four times as far",
+        &["Up"],
+    ),
+    (Local::ResizeDown, "resize-down", "While resizing the panes: moves that border down", &["Down"]),
+    (
+        Local::ResizeMoveLeft,
+        "resize-move-left",
+        "While resizing the panes: swaps the focused pane with the pane at the left, as move-pane-left",
+        &["Ctrl+Left"],
+    ),
+    (Local::ResizeMoveRight, "resize-move-right", "While resizing the panes: swaps it with the pane at the right", &["Ctrl+Right"]),
+    (Local::ResizeMoveUp, "resize-move-up", "While resizing the panes: swaps it with the pane above", &["Ctrl+Up"]),
+    (Local::ResizeMoveDown, "resize-move-down", "While resizing the panes: swaps it with the pane below", &["Ctrl+Down"]),
+    (Local::ResizePromote, "resize-promote", "While resizing the panes: swaps the focused pane and the master, as promote-pane", &["M"]),
+    (
+        Local::ResizeEqualize,
+        "resize-equalize",
+        "While resizing the panes: makes them even, as equalize-panes (S, the letter of resize-panes's key, evens them and the arrows adjust from there)",
+        &["S", "="],
+    ),
 ];
 
 const SPLIT: &str = "Opens a new pane on a new session in the focused pane's folder: at the end of the stack in master-stack, the focused pane halved along its longer side in bsp";
@@ -301,7 +354,7 @@ const MOVE_PANE_LEFT: &str = "Swaps the focused pane with the pane at the left, 
 const MOVE_PANE_RIGHT: &str = "Swaps the focused pane with the pane at the right (in a split window)";
 const MOVE_PANE_UP: &str = "Swaps the focused pane with the pane above (in a split window)";
 const MOVE_PANE_DOWN: &str = "Swaps the focused pane with the pane below (in a split window)";
-const RESIZE_PANES: &str = "Sizes and places the panes with the keys: the arrows move the focused pane's border, with Shift four times as far; Ctrl+arrows swap it with the pane there, m with the master, = or s makes the panes even; Esc or Enter ends, and any other key ends without being typed (in a split window)";
+const RESIZE_PANES: &str = "Sizes and places the panes with the keys named resize-…: by default the arrows move the focused pane's border, with Shift four times as far; Ctrl+arrows swap it with the pane there, M with the master, S or = makes the panes even; Esc or Enter ends, and any other key ends without being typed (in a split window)";
 const ZOOM_PANE: &str = "Shows the focused pane alone over the terminal area, or every pane again (in a split window)";
 const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
 const RETILE_PANES: &str =
@@ -885,8 +938,9 @@ mod tests {
         }
         crate::lang::set(crate::lang::Lang::Ko);
         assert_eq!(
-            ["find", "find-older", "history", "history-copy", "list-new", "settings-off", "line-start"].map(Category::of),
-            [Category::Screen, Category::Screen, Category::History, Category::History, Category::List, Category::Settings, Category::Line].map(Some),
+            ["find", "find-older", "history", "history-copy", "list-new", "settings-off", "line-start", "resize-equalize"].map(Category::of),
+            [Category::Screen, Category::Screen, Category::History, Category::History, Category::List, Category::Settings, Category::Line, Category::Panes]
+                .map(Some),
             "a screen's keys go with what opens it"
         );
     }
@@ -910,6 +964,12 @@ mod tests {
         assert_eq!(k.local(Place::History, Keysym::x, &ctrl), None);
         assert_eq!(k.action(Keysym::x, &ctrl), None, "in the session it is the program's");
         assert_eq!(k.local(Place::Find, Keysym::KP_Enter, &mods(false, true)), Some(Local::FindNewer), "the keypad's Enter too");
+        let none = Modifiers::default();
+        assert_eq!(k.local(Place::Resize, Keysym::s, &none), Some(Local::ResizeEqualize));
+        assert_eq!(k.local(Place::Resize, Keysym::equal, &none), Some(Local::ResizeEqualize));
+        assert_eq!(k.local(Place::Resize, Keysym::Left, &ctrl), Some(Local::ResizeMoveLeft));
+        assert_eq!(k.local(Place::Resize, Keysym::Left, &none), Some(Local::ResizeLeft));
+        assert_eq!(k.short_of_local(Local::ResizeEqualize).as_deref(), Some("S"), "the letter of resize-panes's key first");
         assert_eq!(k.short_of_local(Local::ListEnd).as_deref(), Some("^X"));
         assert_eq!(k.short_of_local(Local::SettingsDefault).as_deref(), Some("Del"));
         assert_eq!(k.short_of_local(Local::FindNewer).as_deref(), Some("⇧⏎"));

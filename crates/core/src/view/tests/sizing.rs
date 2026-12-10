@@ -192,6 +192,54 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
 }
 
+#[test]
+fn the_keys_inside_resize_panes_are_the_settings_and_shift_makes_a_border_go_four_times_as_far() {
+    use bindings::{Combo, Local};
+    let (mut rig, [first, second, third], _) = three_panes();
+    rig.view.focus_pane(second);
+    let t = lang::t();
+    start_resizing(&mut rig);
+    let right = rig.view.context().unwrap().right;
+    assert_eq!(
+        right,
+        format!(
+            "←→↑↓ {} · ⇧ {} · ^←→↑↓ {} · M {} · S {} · Esc {}",
+            t.resize_size, t.resize_faster, t.resize_move, t.resize_master, t.resize_even, t.resize_end
+        )
+    );
+    press_key(&mut rig, Keysym::Escape);
+
+    let keys = &mut rig.view.shared.config.keys;
+    keys.set_local(Local::ResizeLeft, vec![Combo::parse("H").unwrap()]);
+    keys.set_local(Local::ResizeMoveLeft, vec![Combo::parse("Ctrl+H").unwrap()]);
+    keys.set_local(Local::ResizeEqualize, vec![Combo::parse("E").unwrap()]);
+    keys.set_local(Local::ResizePromote, vec![]);
+    start_resizing(&mut rig);
+    let right = rig.view.context().unwrap().right;
+    assert!(right.starts_with(&format!("H →↑↓ {}", t.resize_size)) && right.contains("^H →↑↓") && right.contains(&format!("E {}", t.resize_even)), "{right}");
+    assert!(!right.contains(t.resize_master), "one turned off is left out: {right}");
+    let cols = |rig: &Rig| tile_of(rig, first).cols;
+    let c = cols(&rig);
+    rig.key(&key('h'));
+    assert_eq!(cols(&rig), c - 4, "h moves the border");
+    with(&mut rig, Modifiers { shift: true, ..Modifiers::default() }, Keysym::H);
+    assert_eq!(cols(&rig), c - 4 - 16, "with Shift four times as far");
+    with(&mut rig, Modifiers { ctrl: true, ..Modifiers::default() }, Keysym::h);
+    assert_eq!(rig.view.panes.tree.panes(), [second, first, third], "Ctrl+H moves the pane");
+    rig.key(&key('e'));
+    let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
+    assert!((children[0].0 - rig.view.shared.config.master.share).abs() < 1e-4, "E makes them even");
+    assert!(rig.view.resize.on);
+    rig.key(&key('m'));
+    assert!(!rig.view.resize.on, "m turned off ends it as any other key");
+    assert_eq!(rig.view.panes.tree.panes(), [second, first, third]);
+
+    start_resizing(&mut rig);
+    press_key(&mut rig, Keysym::Left);
+    assert!(!rig.view.resize.on, "the arrow left is not resize-left's any more");
+    assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "and is not typed");
+}
+
 fn start_resizing(rig: &mut Rig) {
     rig.hold(ctrl_shift());
     rig.key(&key('S'));
