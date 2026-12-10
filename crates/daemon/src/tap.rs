@@ -9,7 +9,7 @@ use subline_terminal_proto::Notice;
 use crate::ids::ClientId;
 
 /// The start of the hyperlink [`crate::scan`] puts on a prompt.
-const MARK: &[u8] = b"\x1b]8;id=prompt;subline-terminal:prompt";
+const MARK: &[u8] = crate::scan::MARK_START;
 
 /// Takes the prompts' marks out of a stream, bytes cut anywhere.
 #[derive(Default)]

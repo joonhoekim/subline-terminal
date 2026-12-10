@@ -13,8 +13,24 @@ use subline_terminal_proto::{Activity, Progress, ProgressKind};
 /// An OSC longer than this is not one of ours and is let through.
 const LONGEST: usize = 4096;
 
+/// The hyperlink a prompt's cells carry, as a literal for [`MARK_START`] to be built from.
+macro_rules! prompt {
+    () => {
+        "subline-terminal:prompt"
+    };
+}
+
+/// What opens a prompt's mark, before its hyperlink.
+macro_rules! mark_open {
+    () => {
+        "\x1b]8;id=prompt;"
+    };
+}
+
 /// The hyperlink a prompt's cells carry.
-pub const PROMPT: &str = "subline-terminal:prompt";
+pub const PROMPT: &str = prompt!();
+/// The start of every prompt's mark the scan writes, up to its hyperlink's parameters.
+pub const MARK_START: &[u8] = concat!(mark_open!(), prompt!()).as_bytes();
 const PROMPT_END: &[u8] = b"\x1b]8;;\x1b\\";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,6 +157,11 @@ impl Mark {
         parts.extend(self.n.map(|n| format!("n={n}")));
         if parts.is_empty() { PROMPT.to_owned() } else { format!("{PROMPT}?{}", parts.join("&")) }
     }
+
+    /// The escape that opens this mark on the cells written after it.
+    pub fn open(&self) -> String {
+        format!(concat!(mark_open!(), "{}\x1b\\"), self.uri())
+    }
 }
 
 /// A link's mark when it is a prompt's.
@@ -186,7 +207,7 @@ impl Scan {
                 && !matches!(b, b'\r' | b'\n')
                 && let Some(mark) = self.pending.take()
             {
-                out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", mark.uri()).as_bytes());
+                out.extend_from_slice(mark.open().as_bytes());
                 self.prompt = true;
             }
             match (self.state, b) {
@@ -343,7 +364,7 @@ impl Scan {
                     self.ran = None;
                 } else if rest.starts_with('B') && (self.in_prompt && self.broke || was_typing) {
                     let mark = Mark { typed: true, at: Some(self.col), ..Mark::default() };
-                    out.extend_from_slice(format!("\x1b]8;id=prompt;{}\x1b\\", mark.uri()).as_bytes());
+                    out.extend_from_slice(mark.open().as_bytes());
                     self.typing = true;
                 }
                 (self.in_prompt, self.broke) = (open, false);
