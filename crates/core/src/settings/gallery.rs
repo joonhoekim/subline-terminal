@@ -6,7 +6,7 @@ use toml_edit::Value;
 use super::{Done, Settings, Turned};
 use crate::{
     bindings::{Local, Place},
-    config::Kind,
+    config::{Config, FlowPreset, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::{self, t},
     tui::{self, fuzzy},
@@ -58,6 +58,8 @@ impl Listed {
         match self {
             // The languages' list shows each in its own words.
             Self::Choice(names) if names == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
+            // The marks' presets each with its look.
+            Self::Choice(names) if names == FlowPreset::NAMES => FlowPreset::named(name).map(preset_card).unwrap_or_default(),
             Self::Choice(_) => (String::new(), Vec::new()),
             Self::Fonts => {
                 let about = match crate::font::installed().iter().find(|f| f.name == name) {
@@ -85,6 +87,15 @@ impl Listed {
             },
         }
     }
+}
+
+/// A preset of the marks' look as its card tells it: the time, width and tail, then the
+/// colours of what is typed and (when shown) what is read.
+fn preset_card(preset: FlowPreset) -> (String, Vec<String>) {
+    let c = preset.applied(&Config::default());
+    let about = format!("{} ms · {} px · {} cells", c.flow_duration, c.flow_width, c.flow_tail);
+    let colors = if c.flow_reads { format!("{} · {}", c.flow_typed_color.name(), c.flow_read_color.name()) } else { c.flow_typed_color.name().to_owned() };
+    (about, vec![colors])
 }
 
 /// The fonts' list: the one the settings leave it to first, then the families installed, of one

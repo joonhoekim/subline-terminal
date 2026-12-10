@@ -354,7 +354,7 @@ impl Settings {
         }
         let default = match (e.kind, &self.theme) {
             (Kind::Color { .. } | Kind::Colors, Ok(theme)) => theme.default(&key).unwrap_or_default(),
-            _ => e.default.clone(),
+            _ => self.default_of(e),
         };
         c.put(r, x..end, &(t().default_is)(if default.is_empty() { t().automatic } else { &default }), DIM, Color::Background, 0);
         r += 1;

@@ -175,6 +175,53 @@ choice! {
     }
 }
 
+choice! {
+    /// A named look of the marks of messages between panes: the defaults of the keys of
+    /// `FLOW_LOOK`, which those keys written in the file go over.
+    pub(crate) enum FlowPreset {
+        #[default]
+        Default = "default",
+        /// Only what is typed, short and thin.
+        Quiet = "quiet",
+        /// Thick, a long tail, in other colours.
+        Vivid = "vivid",
+        /// Slow enough to follow by eye.
+        Slow = "slow",
+    }
+}
+
+/// The keys whose defaults a preset of the marks' look sets.
+pub(crate) const FLOW_LOOK: [&str; 6] =
+    ["panes.flow_duration", "panes.flow_width", "panes.flow_tail", "panes.flow_reads", "panes.flow_typed_color", "panes.flow_read_color"];
+
+impl FlowPreset {
+    /// Its values put into `c`: duration, width, tail, reads, the typed and the read colours.
+    fn apply(self, c: &mut Config) {
+        use ThemeColor::*;
+        let (duration, width, tail, reads, typed, read) = match self {
+            Self::Default => (600.0, 3.0, 24.0, true, BrightBlue, BrightGreen),
+            Self::Quiet => (400.0, 2.0, 12.0, false, Blue, Green),
+            Self::Vivid => (900.0, 6.0, 48.0, true, BrightMagenta, BrightYellow),
+            Self::Slow => (2400.0, 4.0, 40.0, true, BrightBlue, BrightGreen),
+        };
+        c.flow_preset = self;
+        (c.flow_duration, c.flow_width, c.flow_tail, c.flow_reads, c.flow_typed_color, c.flow_read_color) = (duration, width, tail, reads, typed, read);
+    }
+
+    /// The settings `c` with this preset's look.
+    pub(crate) fn applied(self, c: &Config) -> Config {
+        let mut c = c.clone();
+        self.apply(&mut c);
+        c
+    }
+
+    /// The preset whose look `c` has; none when it is a look of its own.
+    pub(crate) fn of(c: &Config) -> Option<Self> {
+        let look = |c: &Config| (c.flow_duration, c.flow_width, c.flow_tail, c.flow_reads, c.flow_typed_color, c.flow_read_color);
+        Self::ALL.iter().copied().find(|p| look(&p.applied(c)) == look(c))
+    }
+}
+
 const fn knob(key: &'static str, kind: Kind, unit: &'static str, about: &'static str) -> Knob {
     Knob { key, about, kind, unit }
 }
@@ -334,6 +381,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "What a program in one pane's session types into another's or reads of it (send, exec, capture, wait) is shown as a mark that moves along the borders from the one pane to the other",
     ),
     knob(
+        "panes.flow_preset",
+        Kind::Choice { names: FlowPreset::NAMES, get: |c| c.flow_preset.name(), set: |c, name| FlowPreset::named(name).map(|p| p.apply(c)) },
+        "",
+        "The marks' look at once: the defaults of flow_duration, flow_width, flow_tail, flow_reads, flow_typed_color and flow_read_color, which those written go over. default; quiet, only what is typed, short and thin; vivid, thick with a long tail in other colors; slow, to follow by eye",
+    ),
+    knob(
         "panes.flow_duration",
         Kind::Number { min: 100.0, max: 10000.0, step: 50.0, get: |c| c.flow_duration, set: |c, v| c.flow_duration = v },
         "ms",
@@ -441,6 +494,8 @@ pub struct Config {
     pub(crate) dim: f32,
     /// What passes between two panes' sessions is shown moving along the borders.
     pub(crate) flow: bool,
+    /// The preset the file names, whose look the keys of the look written go over.
+    pub(crate) flow_preset: FlowPreset,
     /// Milliseconds such a mark takes.
     pub(crate) flow_duration: f32,
     /// What is read is shown too, not only what is typed.
@@ -488,6 +543,7 @@ impl Default for Config {
             master: Master { share: 0.667, stack: Stack::Right },
             dim: 0.3,
             flow: true,
+            flow_preset: FlowPreset::Default,
             flow_duration: 600.0,
             flow_reads: true,
             flow_typed_color: ThemeColor::BrightBlue,
@@ -620,8 +676,9 @@ impl Config {
                 (key, value) => seen.push((key.to_owned(), value.clone())),
             }
         }
-        // The colour theme first: the colours of [colors] go over it.
-        seen.sort_by_key(|(key, _)| key != "colors.theme");
+        // The colour theme and the marks' preset first: the keys whose defaults they set go over
+        // them.
+        seen.sort_by_key(|(key, _)| !matches!(key.as_str(), "colors.theme" | "panes.flow_preset"));
         for (key, value) in seen {
             let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
                 warnings.push(format!("{key}: no such setting"));
@@ -878,6 +935,37 @@ mod tests {
     }
 
     #[test]
+    fn a_preset_sets_the_marks_look_and_the_keys_written_go_over_it_in_any_order() {
+        let look = |c: &Config| (c.flow_duration, c.flow_width, c.flow_tail, c.flow_reads, c.flow_typed_color, c.flow_read_color);
+        let d = Config::default();
+        assert_eq!((d.flow_preset, FlowPreset::of(&d)), (FlowPreset::Default, Some(FlowPreset::Default)), "the defaults are the default preset's");
+        let (c, warnings) = Config::parse("[panes]\nflow_preset = \"vivid\"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(look(&c), (900.0, 6.0, 48.0, true, ThemeColor::BrightMagenta, ThemeColor::BrightYellow));
+        assert_eq!(FlowPreset::of(&c), Some(FlowPreset::Vivid));
+        let (c, warnings) = Config::parse("[panes]\nflow_preset = \"quiet\"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(look(&c), (400.0, 2.0, 12.0, false, ThemeColor::Blue, ThemeColor::Green));
+        let (c, warnings) = Config::parse("[panes]\nflow_width = 5\nflow_preset = \"slow\"\n");
+        assert!(warnings.is_empty(), "together, no warning: {warnings:?}");
+        assert_eq!((c.flow_duration, c.flow_width, c.flow_preset), (2400.0, 5.0, FlowPreset::Slow), "the key written goes over, whatever the order");
+        assert_eq!(FlowPreset::of(&c), None, "a look of its own");
+        let (c, warnings) = Config::parse("[panes]\nflow_preset = \"loud\"\nflow_tail = 30\n");
+        assert_eq!(warnings, ["panes.flow_preset: \"loud\" is not one of default, quiet, vivid, slow"]);
+        assert_eq!((c.flow_preset, c.flow_duration, c.flow_tail), (FlowPreset::Default, 600.0, 30.0));
+        let names: Vec<&str> = FlowPreset::ALL.iter().map(|p| p.name()).collect();
+        for (i, p) in FlowPreset::ALL.iter().enumerate() {
+            let c = p.applied(&d);
+            assert_eq!(FlowPreset::of(&c), Some(*p), "{}", names[i]);
+            for knob in KNOBS.iter().filter(|k| FLOW_LOOK.contains(&k.key)) {
+                let (back, warnings) = Config::parse(&written(knob.key, &knob.value(&c).unwrap()));
+                assert!(warnings.is_empty(), "{}'s {}: {warnings:?}", names[i], knob.key);
+                assert_eq!(knob.value(&back), knob.value(&c), "{}'s {} in its range", names[i], knob.key);
+            }
+        }
+    }
+
+    #[test]
     fn the_schema_lists_the_settings_of_the_table_and_the_actions_each_once() {
         let s = schema();
         let listed: Vec<&str> = s.lines().skip(2).map(|row| row.split('`').nth(1).expect("a key")).collect();
@@ -905,9 +993,13 @@ mod tests {
                 let (c, warnings) = Config::parse(&written(knob.key, &value));
                 assert!(warnings.is_empty(), "{} = {value}: {warnings:?}", knob.key);
                 assert_eq!(knob.value(&c), Some(value.clone()), "{}", knob.key);
-                // A colour theme is its colours too.
+                // A colour theme is its colours too, and a preset its look.
                 let theme = matches!(knob.kind, Kind::ColorTheme { .. });
-                for other in KNOBS.iter().filter(|other| other.key != knob.key && !(theme && other.key.starts_with("colors."))) {
+                let preset = knob.key == "panes.flow_preset";
+                for other in KNOBS
+                    .iter()
+                    .filter(|other| other.key != knob.key && !(theme && other.key.starts_with("colors.")) && !(preset && FLOW_LOOK.contains(&other.key)))
+                {
                     assert_eq!(other.value(&c), other.value(&defaults), "{} with {} = {value}", other.key, knob.key);
                 }
             }
@@ -969,6 +1061,7 @@ mod tests {
         agree(hints::Style::ALL, hints::Style::NAMES, hints::Style::name, hints::Style::named);
         agree(hints::Tint::ALL, hints::Tint::NAMES, hints::Tint::name, hints::Tint::named);
         agree(ThemeColor::ALL, ThemeColor::NAMES, ThemeColor::name, ThemeColor::named);
+        agree(FlowPreset::ALL, FlowPreset::NAMES, FlowPreset::name, FlowPreset::named);
         agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
         agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
         agree(Stack::ALL, Stack::NAMES, Stack::name, Stack::named);

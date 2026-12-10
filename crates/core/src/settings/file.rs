@@ -87,6 +87,12 @@ impl Settings {
         }
         let mut doc = self.doc.clone();
         put(&mut doc, key, value);
+        // A preset chosen is the look as it is, the keys that would go over it taken out.
+        if key == super::FLOW_PRESET {
+            for look in config::FLOW_LOOK {
+                put(&mut doc, look, None);
+            }
+        }
         self.store(doc, key)?;
         if key == "prompt.theme" {
             self.redrawn = None;

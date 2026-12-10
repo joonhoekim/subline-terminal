@@ -30,7 +30,7 @@ use self::{
 use crate::{
     bindings::{self, Category, Local, Place, combo_text},
     color_themes::ColorTheme,
-    config::{self, Kind},
+    config::{self, FlowPreset, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
     tui::{self, fuzzy, width},
@@ -254,6 +254,9 @@ pub(crate) enum Done {
     Font(Option<String>),
 }
 
+/// The marks' preset, which the page shows as the look the file makes.
+const FLOW_PRESET: &str = "panes.flow_preset";
+
 /// What brings the integration into a bash opened without it.
 const INTEGRATION: &str = "eval \"$(subline-terminal shell-integration bash)\"";
 
@@ -389,6 +392,12 @@ impl Settings {
         if theme_color(&e.key) {
             return self.color(&self.target(e));
         }
+        // The preset whose look the file makes, or none's.
+        if e.key == FLOW_PRESET {
+            let preset = FlowPreset::of(&self.config());
+            let set = [FLOW_PRESET].iter().chain(config::FLOW_LOOK.iter()).any(|key| self.item(key).is_some());
+            return (preset.map_or(t().custom, FlowPreset::name).to_owned(), set);
+        }
         let text = |v: &Value| match v {
             Value::String(s) => s.value().clone(),
             Value::Array(a) => {
@@ -403,9 +412,26 @@ impl Settings {
         match self.item(&e.key).as_ref().and_then(Item::as_value) {
             Some(v) => (text(v), true),
             None => {
-                let v: Option<Value> = e.default.parse().ok();
+                let v: Option<Value> = self.default_of(e).parse().ok();
                 (v.as_ref().map_or_else(|| t().automatic.to_owned(), text), false)
             }
+        }
+    }
+
+    /// The settings as the file has them now.
+    fn config(&self) -> config::Config {
+        config::Config::parse(&self.doc.to_string()).0
+    }
+
+    /// What `e` is when the file does not have it, as the file writes it: of the marks' look,
+    /// the preset's the file chose.
+    fn default_of(&self, e: &Entry) -> String {
+        match config::KNOBS.iter().find(|k| k.key == e.key) {
+            Some(knob) if config::FLOW_LOOK.contains(&knob.key) => {
+                let preset = self.config().flow_preset.applied(&config::Config::default());
+                knob.value(&preset).map(|v| v.to_string()).unwrap_or_default()
+            }
+            _ => e.default.clone(),
         }
     }
 
@@ -877,14 +903,23 @@ mod tests {
         let flow: Vec<&str> = s.entries.iter().filter(|e| e.key.starts_with("panes.flow")).map(|e| e.key.as_str()).collect();
         assert_eq!(
             flow,
-            ["panes.flow", "panes.flow_duration", "panes.flow_reads", "panes.flow_typed_color", "panes.flow_read_color", "panes.flow_width", "panes.flow_tail"],
+            [
+                "panes.flow",
+                "panes.flow_preset",
+                "panes.flow_duration",
+                "panes.flow_reads",
+                "panes.flow_typed_color",
+                "panes.flow_read_color",
+                "panes.flow_width",
+                "panes.flow_tail"
+            ],
             "together, in this order"
         );
         let at = |s: &Settings, key: &str| s.entries.iter().position(|e| e.key == key).unwrap();
-        assert_eq!(at(&s, "panes.flow_tail") - at(&s, "panes.flow"), 6, "one after another");
+        assert_eq!(at(&s, "panes.flow_tail") - at(&s, "panes.flow"), 7, "one after another");
         assert!(s.entries.iter().filter(|e| e.key.starts_with("panes.flow")).all(|e| e.group == Group::Window));
         let defaults: Vec<&str> = s.entries.iter().filter(|e| e.key.starts_with("panes.flow_")).map(|e| e.default.as_str()).collect();
-        assert_eq!(defaults, ["600", "true", "\"bright-blue\"", "\"bright-green\"", "3", "24"]);
+        assert_eq!(defaults, ["\"default\"", "600", "true", "\"bright-blue\"", "\"bright-green\"", "3", "24"]);
 
         choose(&mut s, "panes.flow_typed_color");
         key(&mut s, Keysym::Right, None, Modifiers::default());
@@ -892,6 +927,47 @@ mod tests {
         choose(&mut s, "panes.flow_width");
         key(&mut s, Keysym::Right, None, Modifiers::default());
         assert!(std::fs::read_to_string(&path).unwrap().contains("flow_width = 4"));
+    }
+
+    #[test]
+    fn a_preset_of_the_marks_look_writes_itself_alone_and_reads_as_custom_when_a_value_is_no_presets() {
+        let (mut s, path) = page("[panes]\nflow_width = 9\nflow_tail = 30\nflow = true\n");
+        let shown = |s: &Settings, key: &str| s.shown(s.entries.iter().find(|e| e.key == key).unwrap());
+        assert_eq!(shown(&s, FLOW_PRESET), (t().custom.to_owned(), true), "a look of its own");
+
+        // Chosen from its list: the preset written, the keys of the look taken out.
+        choose(&mut s, FLOW_PRESET);
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        typing(&mut s, "vivid");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("flow_preset = \"vivid\"") && text.contains("flow = true"), "{text}");
+        assert!(!text.contains("flow_width") && !text.contains("flow_tail"), "{text}");
+        assert_eq!(shown(&s, FLOW_PRESET), ("vivid".to_owned(), true));
+        assert_eq!(shown(&s, "panes.flow_width"), ("6".to_owned(), false), "the preset's, dim");
+        assert_eq!(shown(&s, "panes.flow_typed_color"), ("bright-magenta".to_owned(), false));
+
+        // One of its values changed: custom; another preset's values: that preset.
+        choose(&mut s, "panes.flow_width");
+        key(&mut s, Keysym::Right, None, Modifiers::default());
+        assert_eq!(shown(&s, "panes.flow_width"), ("7".to_owned(), true), "a step from the preset's");
+        assert_eq!(shown(&s, FLOW_PRESET).0, t().custom);
+        std::fs::write(&path, "[panes]\nflow_duration = 2400\nflow_width = 4\nflow_tail = 40\n").unwrap();
+        s.reread();
+        assert_eq!(shown(&s, FLOW_PRESET), ("slow".to_owned(), true), "the values make it, the preset unnamed");
+
+        // Delete: the default preset, the keys of the look out too.
+        choose(&mut s, FLOW_PRESET);
+        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("flow"));
+        assert_eq!(shown(&s, FLOW_PRESET), ("default".to_owned(), false));
+
+        // ←→ step through the presets from custom too.
+        std::fs::write(&path, "[panes]\nflow_width = 11\n").unwrap();
+        choose(&mut s, FLOW_PRESET);
+        key(&mut s, Keysym::Right, None, Modifiers::default());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("flow_preset = \"quiet\"") && !text.contains("flow_width"), "{text}");
     }
 
     #[test]
