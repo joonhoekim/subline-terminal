@@ -52,7 +52,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |
 | 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
 | 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
-| 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] NAME` |
+| 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` |
 | Claude Code의 teammate를 옆의 pane에 (macOS, Linux, 아래 "Claude Code의 agent teams") | `subline-terminal claude [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목. 터미널에서는 열을 맞추고, 파이프로 받으면 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
@@ -138,6 +138,7 @@ dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 �
 세션 안의 프로그램은 제 옆의 pane에 다른 세션을 띄울 수 있다. 워커를 띄워 일을 나눠 맡기는 프로그램을 위한 것이다.
 
 - `run --beside [--name NAME] -- PROGRAM`은 새 세션에서 PROGRAM을 띄우고, 이 명령을 부른 세션을 보이는 창에 그 세션을 pane으로 연다(배치가 새 pane을 두는 자리에). `attach --beside NAME`은 있는 세션을 그렇게 연다(없는 세션이면 오류로 끝난다).
+- `--side right|left|below|above`는 배치 방식과 상관없이 부른 세션의 pane을 그 방향으로 나눠 연다. `--size`는 새 pane의 몫이다: `30%`, 칸 수 `80c`(`right`, `left`), 행 수 `12r`(`below`, `above`). 없으면 반이다. 자리가 모자라면 다른 곳에 열지 않는다([자리](design/beside.ko.md#자리)).
 - 키는 부른 쪽 pane에 그대로 있다. 사용자가 직접 칠 때처럼 새 pane으로 옮기려면 `--focus`. 한 pane만 보던 창은 모든 pane을 다시 보인다.
 - 창이 pane을 열었다고 답하면(5초까지 기다린다) 세션 이름을 찍는다. 띄우지 못하면(부른 세션을 보이는 창이 없다, 자리가 모자라다, 답이 없다) 이유를 stderr에 쓰고 이름을 찍고 0으로 끝난다. 세션은 목록에 남아 사이드바에서 열 수 있다.
 - 옆에 띄운 세션은 사이드바에서 부른 세션 아래에 보인다(`ls --json`의 `parent`, 부른 세션의 id). 부른 세션이 끝나면 맨 위로 나온다([사이드바의 트리](#사이드바의-트리)).
@@ -145,8 +146,9 @@ dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 �
 - 창 없이 만드는 세션(`new -d`, `run -d`)은 `--parent NAME`으로 NAME의 세션 아래에 둔다. 그 세션이 없거나 끝났으면 만들지 않고 1로 끝난다.
 
 ```sh
-# 세션 밖에서: 창에 보이는 ws 옆에 dev 서버를, ws 아래에 테스트를
+# 세션 밖에서: 창에 보이는 ws 옆에 dev 서버를, ws의 pane 아래 12행에 로그를, ws 아래(목록)에 테스트를
 subline-terminal run --beside --of ws --name ws-dev -- npm run dev
+subline-terminal run --beside --of ws --side below --size 12r --name ws-log -- tail -f log/dev.log
 subline-terminal run -d --parent ws --name ws-test -- cargo test
 ```
 

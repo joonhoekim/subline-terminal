@@ -101,6 +101,17 @@ impl Side {
     }
 }
 
+impl From<layout::Side> for Side {
+    fn from(side: layout::Side) -> Self {
+        match side {
+            layout::Side::Right => Self::Right,
+            layout::Side::Left => Self::Left,
+            layout::Side::Below => Self::Bottom,
+            layout::Side::Above => Self::Top,
+        }
+    }
+}
+
 /// Why a change to the layout was not made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -180,8 +191,41 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// `new` at `side` of `at`, the two halving its place.
     pub(crate) fn split(&mut self, at: T, new: T, side: Side, room: Room) -> Result<(), Refusal> {
+        self.split_by(at, new, side, None, room)
+    }
+
+    /// `new` at `side` of `at`, taking `share` of its place: a percent of its length, or so many
+    /// cells along the split inside the new pane's margins and header; half when none.
+    pub(crate) fn split_by(&mut self, at: T, new: T, side: Side, share: Option<layout::Share>, room: Room) -> Result<(), Refusal> {
         self.holds(at)?;
-        self.change(room, |root| root.split(at, new, side))
+        let part = match share {
+            None => 0.5,
+            Some(layout::Share::Percent(p)) => f32::from(p) / 100.0,
+            Some(layout::Share::Cells(n)) => {
+                // The least part that gives `new` its cells, as the tree rounds them.
+                let cells = |part: f32| {
+                    let mut root = self.root.clone();
+                    root.split(at, new, side, part);
+                    root.normalise();
+                    let tile = arranged(&root, room).tile(new).copied();
+                    tile.map_or(0, |t| if side.split().0 == Dir::Row { t.cols } else { t.rows })
+                };
+                let (mut short, mut enough) = (0.0, 0.999);
+                if cells(enough) < n {
+                    return Err(Refusal::TooSmall);
+                }
+                for _ in 0..24 {
+                    let mid = (short + enough) / 2.0;
+                    if cells(mid) >= n {
+                        enough = mid;
+                    } else {
+                        short = mid;
+                    }
+                }
+                enough
+            }
+        };
+        self.change(room, |root| root.split(at, new, side, part))
     }
 
     /// Takes `pane` out, its siblings sharing its length in proportion to theirs; false when it
@@ -392,11 +436,13 @@ impl<T: Copy + PartialEq> Node<T> {
         }
     }
 
-    fn split(&mut self, at: T, new: T, side: Side) {
+    /// The leaf `at` split for `new` at `side`, `new` taking `part` of it.
+    fn split(&mut self, at: T, new: T, side: Side, part: f32) {
         let Some(leaf) = self.leaf_mut(at) else { return };
         let (dir, after) = side.split();
-        let (one, two) = if after { (at, new) } else { (new, at) };
-        *leaf = Self::Split { dir, children: vec![(0.5, Self::Pane(one)), (0.5, Self::Pane(two))] };
+        let (at, new) = ((1.0 - part, Self::Pane(at)), (part, Self::Pane(new)));
+        let children = if after { vec![at, new] } else { vec![new, at] };
+        *leaf = Self::Split { dir, children };
     }
 
     fn leaf_mut(&mut self, pane: T) -> Option<&mut Self> {

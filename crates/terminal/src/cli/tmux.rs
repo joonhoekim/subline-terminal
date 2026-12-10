@@ -493,7 +493,7 @@ fn run(command: Command) -> Result<()> {
             let session = list.iter().find(|s| s.name == name).ok_or_else(|| format!("{name} was gone at once"))?;
             let made = Pane { session, window, index: Panes { list: &list, leader }.of(window).len() };
             // Made, the teammate runs: not shown, it is in the list for a person to open.
-            match super::beside::show(&mut daemon, Some(window), &name, focus) {
+            match super::beside::show(&mut daemon, Some(window), &name, focus, None) {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => eprintln!("subline-terminal: {name} is not shown beside session {window}: {why}"),
                 Err(err) => eprintln!("subline-terminal: {name} is not shown beside session {window}: {err}"),

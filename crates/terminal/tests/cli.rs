@@ -723,6 +723,18 @@ fn a_program_outside_the_sessions_names_the_parent_and_the_session_beside() {
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("no session nope"), "{out:?}");
     assert!(!names().contains(&"never".to_owned()), "nothing is made beside no session");
     assert!(daemon.run(&["attach", "--beside", "--of", "nope", "other"]).unwrap_err().contains("no session nope"));
+
+    // A side and a size are read before anything is made.
+    let out =
+        output(&mut daemon.cli(&[["run", "--beside", "--of", "ws", "--side", "below", "--size", "12c", "--name", "never", "--"].as_slice(), sleep].concat()));
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("--size 12c is columns"), "{out:?}");
+    let out = output(&mut daemon.cli(&[["run", "--beside", "--of", "ws", "--side", "up", "--name", "never", "--"].as_slice(), sleep].concat()));
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("no side up"), "{out:?}");
+    assert!(!names().contains(&"never".to_owned()), "nothing is made where it cannot go");
+    assert!(daemon.run(&["attach", "--beside", "--of", "ws", "--side", "left", "--size", "0%", "other"]).unwrap_err().contains("no size 0%"));
+    let out =
+        output(&mut daemon.cli(&[["run", "--beside", "--of", "ws", "--side", "right", "--size", "30%", "--name", "ws-log", "--"].as_slice(), sleep].concat()));
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stderr).contains("ws-log is not shown beside ws"), "{out:?}");
 }
 
 /// `subline-terminal ARGS` with no daemon to talk to: its output, or its error when it failed.

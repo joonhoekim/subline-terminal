@@ -382,7 +382,7 @@ fn a_sessions_parent_its_folding_and_the_tickets_go_over_a_hot_restart() {
     b.send(Request::Attach { name: "lead".into(), size: SIZE });
     b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     let mut cli = daemon.client();
-    cli.send(Request::named("worker", Act::ShowBeside { of: lead, focus: false }));
+    cli.send(Request::named("worker", Act::ShowBeside { of: lead, focus: false, place: None }));
     let (_, _, after) = told_to_show(&mut b);
     assert!(after > before, "{after:?} after {before:?}");
     // The window come back answers what it was told before: no answer to this one.

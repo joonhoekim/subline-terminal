@@ -7,29 +7,35 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Act, Notice, Request, SessionId};
+use subline_terminal_proto::{self as proto, Act, Notice, Request, SessionId, layout::Place};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// How long the window's answer is waited for.
 const WAIT: Duration = Duration::from_secs(5);
 
-/// A new session of `command`, by `name` if given, shown beside this one or session `of`; its
-/// name is printed.
-pub fn run(name: Option<String>, command: Vec<String>, focus: bool, of: Option<&str>) -> Result<()> {
+/// The place `--side` and `--size` ask for, read before anything is made: none without a side.
+pub fn place(side: Option<&str>, size: Option<&str>) -> Result<Option<Place>> {
+    Ok(side.map(|side| Place::read(side, size)).transpose()?)
+}
+
+/// A new session of `command`, by `name` if given, shown beside this one or session `of` (at
+/// `place` when given); its name is printed.
+pub fn run(name: Option<String>, command: Vec<String>, focus: bool, of: Option<&str>, place: Option<Place>) -> Result<()> {
     // Its environment is this program's, as a program it starts would have.
     let mut daemon = proto::client::connect_or_start(&super::session_env())?;
     let beside = beside(&mut daemon, of)?;
     let name = start(&mut daemon, name, std::env::current_dir().ok(), Some(command))?;
-    let shown = show(&mut daemon, beside, &name, focus)?;
+    let shown = show(&mut daemon, beside, &name, focus, place)?;
     report(&name, of, shown)
 }
 
-/// Session `name` shown beside this one or session `of`; its name is printed.
-pub fn attach(name: &str, focus: bool, of: Option<&str>) -> Result<()> {
+/// Session `name` shown beside this one or session `of` (at `place` when given); its name is
+/// printed.
+pub fn attach(name: &str, focus: bool, of: Option<&str>, place: Option<Place>) -> Result<()> {
     let mut daemon = super::connect()?;
     let beside = beside(&mut daemon, of)?;
-    let shown = show(&mut daemon, beside, name, focus)?;
+    let shown = show(&mut daemon, beside, name, focus, place)?;
     report(name, of, shown)
 }
 
@@ -61,10 +67,10 @@ pub fn start(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathB
     Ok(name)
 }
 
-/// Asks for session `name` beside session `of` (the one this runs in) and waits for the
-/// window's answer: shown, or why not. Not shown, it stays in the list all the same: that is no
-/// failure.
-pub fn show(daemon: &mut proto::Stream, of: Option<SessionId>, name: &str, focus: bool) -> Result<std::result::Result<(), String>> {
+/// Asks for session `name` beside session `of` (the one this runs in), at `place` when given,
+/// and waits for the window's answer: shown, or why not. Not shown, it stays in the list all the
+/// same: that is no failure.
+pub fn show(daemon: &mut proto::Stream, of: Option<SessionId>, name: &str, focus: bool, place: Option<Place>) -> Result<std::result::Result<(), String>> {
     let Some(of) = of else {
         // Of a session there is, as the daemon would say.
         let list = super::status::sessions(daemon)?;
@@ -73,7 +79,7 @@ pub fn show(daemon: &mut proto::Stream, of: Option<SessionId>, name: &str, focus
         }
         return Ok(Err(format!("not run in a subline-terminal session (no ${})", proto::env::ID_VAR)));
     };
-    proto::write(daemon, &Request::named(name, Act::ShowBeside { of, focus }))?;
+    proto::write(daemon, &Request::named(name, Act::ShowBeside { of, focus, place }))?;
     let until = Instant::now() + WAIT;
     let late = || Ok(Err("no window answered in time".to_owned()));
     loop {

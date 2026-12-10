@@ -288,9 +288,57 @@ fn a_session_in_a_split_window_is_taken_out_from_its_menu() {
 
 /// Session `name` asked for beside pane `from`'s session, on that pane's connection.
 fn asked_beside(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64) {
+    asked_at(rig, from, name, focus, ticket, None);
+}
+
+/// Session `name` asked for beside pane `from`'s session at `place`.
+fn asked_at(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64, place: Option<proto::layout::Place>) {
     let ticket = Ticket(ticket);
     let conn = rig.view.panes.all[&from].conn.id();
-    rig.view.notice(conn, Notice::ShowBeside { name: name.into(), focus, ticket });
+    rig.view.notice(conn, Notice::ShowBeside { name: name.into(), focus, ticket, place });
+}
+
+#[test]
+fn a_session_asked_for_at_a_side_splits_the_pane_asked_from_whatever_the_mode() {
+    use proto::layout::{Place, Share, Side};
+    let place = |side, size| Some(Place { side, size });
+    for mode in [panes::Mode::MasterStack, panes::Mode::Bsp] {
+        let mut config = alone();
+        config.layout = mode;
+        let mut rig = panes_in(Rig::with(Start::New(None), config), false);
+        rig.view.set_size((2000, 1200));
+        let first = rig.view.panes.focus;
+        split_by_key(&mut rig, "t");
+        let second = rig.view.panes.focus;
+        rig.view.focus_pane(first);
+        rig.requests();
+
+        // At the master's right: the master halved as asked, not a pane at the stack's end.
+        asked_at(&mut rig, first, "w", false, 1, place(Side::Right, Some(Share::Percent(30))));
+        assert_eq!(rig.requests_on(1).last(), Some(&Request::Shown { ticket: Ticket(1), result: Ok(()) }), "{mode:?}");
+        let w = rig.view.pane_showing("w").unwrap();
+        assert_eq!(rig.view.panes.tree.panes(), [first, w, second], "{mode:?}");
+        assert_eq!(rig.view.panes.focus, first, "{mode:?}: the keys stay");
+        let a = rig.view.arranged();
+        let (one, new) = (a.tile(first).unwrap().rect.w, a.tile(w).unwrap().rect.w);
+        assert!((new / (one + new) - 0.3).abs() < 0.02, "{mode:?}: {new} of {}", one + new);
+
+        // Above, so many rows; to the left of the second, half.
+        asked_at(&mut rig, first, "x", false, 2, place(Side::Above, Some(Share::Cells(6))));
+        let x = rig.view.pane_showing("x").unwrap();
+        assert_eq!(rig.view.grid_of(x).rows, 6, "{mode:?}");
+        asked_at(&mut rig, second, "y", false, 3, place(Side::Left, None));
+        let y = rig.view.pane_showing("y").unwrap();
+        assert_eq!(rig.view.panes.tree.panes(), [x, first, w, y, second], "{mode:?}");
+
+        // No room: not opened, and nowhere else either.
+        let panes = rig.view.panes.tree.panes();
+        rig.requests();
+        asked_at(&mut rig, first, "z", false, 4, place(Side::Below, Some(Share::Cells(500))));
+        let refused = rig.requests_on(1);
+        assert!(matches!(refused.last(), Some(Request::Shown { ticket: Ticket(4), result: Err(_) })), "{mode:?}: {refused:?}");
+        assert_eq!(rig.view.panes.tree.panes(), panes, "{mode:?}");
+    }
 }
 
 #[test]

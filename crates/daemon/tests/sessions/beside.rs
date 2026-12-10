@@ -62,9 +62,9 @@ fn with_no_window_showing_the_session_asking_the_answer_is_no_at_once() {
     let (_, result) = shown(&mut cli);
     assert_eq!(result, Err("no window shows lead".into()));
     assert_eq!(info_of(&cli.sessions(), "worker").parent, Some(id), "beside it all the same");
-    cli.send(Request::named("worker", Act::ShowBeside { of: SessionId(999), focus: true }));
+    cli.send(Request::named("worker", Act::ShowBeside { of: SessionId(999), focus: true, place: None }));
     assert!(shown(&mut cli).1.is_err(), "asked from no session");
-    cli.send(Request::named("nope", Act::ShowBeside { of: id, focus: true }));
+    cli.send(Request::named("nope", Act::ShowBeside { of: id, focus: true, place: None }));
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
 }
 
@@ -94,9 +94,29 @@ fn a_window_gone_before_it_answers_is_an_answer_of_no_and_an_answer_not_the_told
     window.send(Request::Shown { ticket, result: Ok(()) });
     assert_eq!(shown(&mut cli).1, Ok(()), "the told one's");
 
-    cli.send(Request::named("worker", Act::ShowBeside { of: lead, focus: false }));
+    cli.send(Request::named("worker", Act::ShowBeside { of: lead, focus: false, place: None }));
     let (_, _, again) = told_to_show(&mut window);
     assert!(again > ticket);
     drop(window);
     assert_eq!(shown(&mut cli).1, Err("the window closed before it answered".into()));
+}
+
+#[test]
+fn the_place_asked_for_goes_to_the_window_as_it_was_given() {
+    use subline_terminal_proto::layout::{Place, Share, Side};
+
+    let daemon = start("beside-place");
+    let mut window = attached(&daemon, "lead");
+    let lead = info_of(&window.sessions(), "lead").id;
+    let mut cli = run_beside(&daemon, lead, "worker");
+    let (_, _, ticket) = told_to_show(&mut window);
+    window.send(Request::Shown { ticket, result: Ok(()) });
+    assert_eq!(shown(&mut cli).1, Ok(()));
+    let place = Place { side: Side::Above, size: Some(Share::Cells(12)) };
+    cli.send(Request::named("worker", Act::ShowBeside { of: lead, focus: true, place: Some(place) }));
+    let told = window.until("told where", |n| match n {
+        Notice::ShowBeside { name, focus, place, .. } => Some((name.clone(), *focus, *place)),
+        _ => None,
+    });
+    assert_eq!(told, ("worker".into(), true, Some(place)));
 }

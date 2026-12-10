@@ -85,6 +85,11 @@ pub struct RunWords {
     pub beside: bool,
     pub focus: bool,
     pub of: Option<String>,
+    /// The side of that session's pane to split for it (`--side`), and the new pane's share of
+    /// it (`--size`, only with a side); beside only. The words as given
+    /// ([`proto::layout::Place::read`] reads them).
+    pub side: Option<String>,
+    pub size: Option<String>,
     /// Listed under this session; detached only.
     pub parent: Option<String>,
     pub name: Option<String>,
@@ -92,10 +97,11 @@ pub struct RunWords {
     pub command: Vec<String>,
 }
 
-/// The words after `run` (`[-d [--parent NAME] | --beside [--focus] [--of NAME]] [--name NAME]
-/// [--] PROGRAM [ARGS...]`, the options in any order).
+/// The words after `run` (`[-d [--parent NAME] | --beside [--focus] [--of NAME] [--side SIDE
+/// [--size SIZE]]] [--name NAME] [--] PROGRAM [ARGS...]`, the options in any order).
 pub fn run_words(mut words: &[&str]) -> Option<RunWords> {
     let (mut detached, mut beside, mut focus, mut name, mut of, mut parent) = (false, false, false, None, None, None);
+    let (mut side, mut size) = (None, None);
     loop {
         match words {
             [word, rest @ ..] if is_detached(word) && !detached => (detached, words) = (true, rest),
@@ -104,6 +110,8 @@ pub fn run_words(mut words: &[&str]) -> Option<RunWords> {
             ["--name", given, rest @ ..] if name.is_none() => (name, words) = (Some(given.to_string()), rest),
             ["--of", given, rest @ ..] if of.is_none() => (of, words) = (Some(given.to_string()), rest),
             ["--parent", given, rest @ ..] if parent.is_none() => (parent, words) = (Some(given.to_string()), rest),
+            ["--side", given, rest @ ..] if side.is_none() => (side, words) = (Some(given.to_string()), rest),
+            ["--size", given, rest @ ..] if size.is_none() => (size, words) = (Some(given.to_string()), rest),
             ["--", rest @ ..] => {
                 words = rest;
                 break;
@@ -112,8 +120,12 @@ pub fn run_words(mut words: &[&str]) -> Option<RunWords> {
         }
     }
     let command: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-    let fits = !command.is_empty() && !(detached && beside) && (beside || (!focus && of.is_none())) && (detached || parent.is_none());
-    fits.then_some(RunWords { detached, beside, focus, of, parent, name, command })
+    let fits = !command.is_empty()
+        && !(detached && beside)
+        && (beside || (!focus && of.is_none() && side.is_none()))
+        && (side.is_some() || size.is_none())
+        && (detached || parent.is_none());
+    fits.then_some(RunWords { detached, beside, focus, of, side, size, parent, name, command })
 }
 
 #[cfg(test)]
@@ -145,6 +157,8 @@ mod tests {
             beside: true,
             focus,
             of: None,
+            side: None,
+            size: None,
             parent: None,
             name: name.map(str::to_owned),
             command: command.iter().map(|w| w.to_string()).collect(),
@@ -154,6 +168,18 @@ mod tests {
         assert_eq!(words(&["--focus", "worker"]), None, "--focus only beside");
         assert_eq!(words(&["--beside", "-d", "worker"]), None, "beside or detached");
         assert_eq!(Start::from_words(&["run", "--beside", "worker"]), None, "not a window's");
+    }
+
+    #[test]
+    fn run_beside_takes_a_side_and_a_size_only_with_it() {
+        let place = |w: &[&str]| run_words(w).map(|w| (w.side, w.size, w.command.join(" ")));
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(place(&["--beside", "--size", "30%", "--side", "right", "pnpm", "dev"]), Some((some("right"), some("30%"), "pnpm dev".into())));
+        assert_eq!(place(&["--side", "below", "--beside", "--", "x", "--size", "1r"]), Some((some("below"), None, "x --size 1r".into())));
+        assert_eq!(place(&["--beside", "--size", "30%", "x"]), None, "--size only with --side");
+        assert_eq!(place(&["--side", "right", "x"]), None, "--side only beside");
+        assert_eq!(place(&["-d", "--side", "right", "x"]), None);
+        assert_eq!(Start::from_words(&["run", "--side", "right", "x"]), None, "not a window's");
     }
 
     #[test]

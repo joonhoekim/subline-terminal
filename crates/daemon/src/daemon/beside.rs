@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use subline_terminal_proto::Notice;
+use subline_terminal_proto::{Notice, layout::Place};
 
 use super::{Daemon, Feed};
 use crate::ids::{ClientId, SessionId, Ticket};
@@ -52,7 +52,7 @@ impl Daemon {
     /// Session `id` to be shown beside session `of`, as `by` asks: it is listed under `of`
     /// from now on when it can be, and the window chosen is told; with none, `by` is told why
     /// at once.
-    pub(super) fn show_beside(&mut self, by: ClientId, of: SessionId, id: SessionId, focus: bool) {
+    pub(super) fn show_beside(&mut self, by: ClientId, of: SessionId, id: SessionId, focus: bool, place: Option<Place>) {
         let Some(name) = self.session(id).map(|s| s.name.clone()) else { return };
         let Some(caller) = self.session(of).map(|s| s.name.clone()) else {
             return self.reply(by, Notice::Shown { id, result: Err(format!("no session {of} to show {name} beside")) });
@@ -64,7 +64,7 @@ impl Daemon {
             return self.reply(by, Notice::Shown { id, result: Err(format!("no window shows {caller}")) });
         };
         let ticket = self.waiting.ask(Asked { by, window, id });
-        self.reply(window, Notice::ShowBeside { name, focus, ticket });
+        self.reply(window, Notice::ShowBeside { name, focus, ticket, place });
     }
 
     /// The one window's pane to show a session beside session `of`: the one that owns `of`

@@ -103,7 +103,7 @@ impl Daemon {
                 }
             }
             Act::Move { before } => self.move_in_list(client, id, before),
-            Act::ShowBeside { of, focus } => self.show_beside(client, of, id, focus),
+            Act::ShowBeside { of, focus, place } => self.show_beside(client, of, id, focus, place),
             Act::SetParent(parent) => match self.set_parent(id, parent) {
                 Ok(true) => self.list_changed(),
                 Ok(false) => {}

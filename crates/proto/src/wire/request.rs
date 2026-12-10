@@ -4,7 +4,7 @@ use std::{fmt, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Activity, Colors, SavedLayout, SessionId, Size, Ticket};
+use super::{Activity, Colors, SavedLayout, SessionId, Size, Ticket, layout::Place};
 #[cfg(doc)]
 use super::{ImageRef, Notice, SessionInfo};
 
@@ -175,12 +175,13 @@ pub enum Act {
     /// Moved in the list to just before session `before`, or to its end: the order every list
     /// and the keys that go by it follow.
     Move { before: Option<SessionId> },
-    /// Shown in a pane beside session `of` in a window that shows `of`, taking the keys when
+    /// Shown in a pane beside session `of` in a window that shows `of` (at `place`, the pane of
+    /// `of` split for it, when given, else where the window puts a new pane), taking the keys when
     /// `focus`: the daemon tells one window's pane ([`Notice::ShowBeside`]) and hands its
     /// answer on ([`Notice::Shown`]). The session's parent is `of` from now on
     /// ([`SessionInfo::parent`]), shown or not, unless that would make a cycle or `of` has
     /// ended. The client that asks need not show a session.
-    ShowBeside { of: SessionId, focus: bool },
+    ShowBeside { of: SessionId, focus: bool, place: Option<Place> },
     /// A program that runs in session `by` was handed something of this session by the command
     /// it called: its screen, its commands, a command's output, or that it came to what the
     /// command waited for. The windows that show `by` are told ([`Notice::Message`]). The daemon

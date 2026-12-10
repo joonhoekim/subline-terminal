@@ -118,7 +118,7 @@ impl View {
             Notice::Cwd(cwd) => self.cwd_came(id, cwd),
             Notice::Notify { title, body } => self.notify(id, title, body),
             Notice::Bell => self.notify(id, String::new(), lang::t().bell.into()),
-            Notice::ShowBeside { name, focus, ticket } => self.show_beside(id, name, focus, ticket),
+            Notice::ShowBeside { name, focus, ticket, place } => self.show_beside(id, name, focus, ticket, place),
             Notice::Message { from, kind } => self.message(id, &from, kind),
             notice => {
                 let place = self.place_of(id);

@@ -30,10 +30,14 @@ Sessions
   new -d [--parent NAME] [NAME]               a new session without a window; prints its name
   run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]
                                               as run, without a window; prints its name
-  run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]
+  run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM
+      [ARGS...]
                                               as run, in a pane beside the session it is typed in,
-                                              or beside session NAME with --of
-  attach --beside [--focus] [--of NAME] NAME  a session in a pane beside the one it is typed in
+                                              or beside session NAME with --of; --side right, left,
+                                              below or above splits that pane, --size N%, Nc or Nr
+                                              is the new pane's share
+  attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME
+                                              a session in a pane beside the one it is typed in
   attach --here [--create] NAME               a session in the terminal it is typed in
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
   ls [--json | --watch]                       the sessions, each under its parent
@@ -146,16 +150,29 @@ fn new_words<'a>(words: &[&'a str]) -> Option<(Option<&'a str>, Option<&'a str>)
     }
 }
 
-/// The words after `attach` when it shows a session beside: `--beside`, `--focus` and
-/// `--of NAME` in any order, then the session's name. The keys, the session beside and the name.
-fn beside_words<'a>(mut words: &[&'a str]) -> Option<(bool, Option<&'a str>, &'a str)> {
-    let (mut beside, mut focus, mut of) = (false, false, None);
+/// What the words after `attach` ask when it shows a session beside.
+#[derive(Debug, Default, PartialEq)]
+struct BesideWords<'a> {
+    focus: bool,
+    of: Option<&'a str>,
+    side: Option<&'a str>,
+    size: Option<&'a str>,
+    name: &'a str,
+}
+
+/// The words after `attach` when it shows a session beside: `--beside`, `--focus`,
+/// `--of NAME`, `--side SIDE` and `--size SIZE` (only with a side) in any order, then the
+/// session's name.
+fn beside_words<'a>(mut words: &[&'a str]) -> Option<BesideWords<'a>> {
+    let (mut beside, mut asked) = (false, BesideWords::default());
     loop {
         match words {
             ["--beside", rest @ ..] if !beside => (beside, words) = (true, rest),
-            ["--focus", rest @ ..] if !focus => (focus, words) = (true, rest),
-            ["--of", given, rest @ ..] if of.is_none() => (of, words) = (Some(*given), rest),
-            [name] if beside && !name.starts_with('-') => return Some((focus, of, name)),
+            ["--focus", rest @ ..] if !asked.focus => (asked.focus, words) = (true, rest),
+            ["--of", given, rest @ ..] if asked.of.is_none() => (asked.of, words) = (Some(*given), rest),
+            ["--side", given, rest @ ..] if asked.side.is_none() => (asked.side, words) = (Some(*given), rest),
+            ["--size", given, rest @ ..] if asked.size.is_none() => (asked.size, words) = (Some(*given), rest),
+            [name] if beside && !name.starts_with('-') && (asked.side.is_some() || asked.size.is_none()) => return Some(BesideWords { name, ..asked }),
             _ => return None,
         }
     }
@@ -191,12 +208,14 @@ fn main() {
         },
         // Without -d or --beside, it is a window's.
         ["run", rest @ ..] => match run_words(rest) {
-            Some(RunWords { beside: true, focus, of, name, command, .. }) => beside::run(name, command, focus, of.as_deref()),
+            Some(RunWords { beside: true, focus, of, side, size, name, command, .. }) => {
+                beside::place(side.as_deref(), size.as_deref()).and_then(|place| beside::run(name, command, focus, of.as_deref(), place))
+            }
             Some(RunWords { detached: true, parent, name, command, .. }) => sessions::detached(name, Some(command), parent.as_deref()),
             _ => usage(&words),
         },
         ["attach", rest @ ..] if rest.contains(&"--beside") => match beside_words(rest) {
-            Some((focus, of, name)) => beside::attach(name, focus, of),
+            Some(BesideWords { focus, of, side, size, name }) => beside::place(side, size).and_then(|place| beside::attach(name, focus, of, place)),
             None => usage(&words),
         },
         ["attach", "--here", name] => here::run(name, false).map(|code| std::process::exit(code)),
@@ -319,8 +338,10 @@ mod tests {
         assert_eq!(new_words(&["s", "--parent", "p"]), Some((Some("p"), Some("s"))));
         assert_eq!(new_words(&["--parent"]), None, "no session named --parent");
         assert_eq!(new_words(&["--parent", "p", "--x"]), None);
-        assert_eq!(beside_words(&["--beside", "w"]), Some((false, None, "w")));
-        assert_eq!(beside_words(&["--focus", "--of", "ws", "--beside", "w"]), Some((true, Some("ws"), "w")));
+        assert_eq!(beside_words(&["--beside", "w"]), Some(BesideWords { name: "w", ..Default::default() }));
+        let all = BesideWords { focus: true, of: Some("ws"), side: Some("left"), size: Some("40c"), name: "w" };
+        assert_eq!(beside_words(&["--size", "40c", "--focus", "--of", "ws", "--beside", "--side", "left", "w"]), Some(all));
+        assert_eq!(beside_words(&["--beside", "--size", "40c", "w"]), None, "no side");
         assert_eq!(beside_words(&["--beside", "--of", "ws"]), None, "no name");
         assert_eq!(beside_words(&["--of", "ws", "w"]), None, "not beside");
         assert_eq!(beside_words(&["--beside", "w", "x"]), None);

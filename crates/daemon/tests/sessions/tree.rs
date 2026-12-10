@@ -94,7 +94,7 @@ fn shown_beside_its_own_descendant_a_session_keeps_its_parent() {
     assert_eq!(info_of(&cli.sessions(), "worker").parent, Some(id));
 
     // The worker calls the lead beside it: the lead is shown, and not listed under it.
-    cli.send(Request::numbered(id, Act::ShowBeside { of: worker, focus: false }));
+    cli.send(Request::numbered(id, Act::ShowBeside { of: worker, focus: false, place: None }));
     assert_eq!(shown(&mut cli).1, Err("no window shows worker".into()));
     let list = cli.sessions();
     assert_eq!((info_of(&list, "lead").parent, info_of(&list, "worker").parent), (None, Some(id)));
@@ -102,7 +102,7 @@ fn shown_beside_its_own_descendant_a_session_keeps_its_parent() {
     // Called beside another, it moves there.
     let mut other = attached(&daemon, "other");
     let other_id = info_of(&other.sessions(), "other").id;
-    cli.send(Request::numbered(worker, Act::ShowBeside { of: other_id, focus: false }));
+    cli.send(Request::numbered(worker, Act::ShowBeside { of: other_id, focus: false, place: None }));
     told_to_show(&mut other);
     assert_eq!(info_of(&cli.sessions(), "worker").parent, Some(other_id));
 }

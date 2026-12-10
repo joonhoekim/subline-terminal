@@ -52,7 +52,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Attaching inside the current terminal (VS Code and others) | `subline-terminal attach --here [--create] NAME` |
 | A session that runs a program in place of a shell (without `--name` the name is the program's file name) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
 | Making a session only, without a window (prints the name) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
-| Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] NAME` |
+| Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` |
 | Claude Code's teammates in the panes beside it (macOS, Linux, "Claude Code's agent teams" below) | `subline-terminal claude [ARGS...]` |
 | The list of sessions (the name, the state and the title: lined up on a terminal, separated by tabs when piped) | `subline-terminal ls` |
 | The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
@@ -138,6 +138,7 @@ dim = 0.3                 # dims the panes that are not focused, 0 leaves them a
 A program in a session can start another session in the pane beside its own. It is for programs that start workers and share work out to them.
 
 - `run --beside [--name NAME] -- PROGRAM` starts PROGRAM in a new session, and opens that session as a pane in the window that shows the session this command was run in (where the layout puts a new pane). `attach --beside NAME` opens an existing session in the same way (it ends with an error when there is no such session).
+- `--side right|left|below|above` opens it by splitting the calling session's pane in that direction, whatever the layout mode. `--size` is the new pane's share: `30%`, a number of columns `80c` (`right`, `left`), a number of rows `12r` (`below`, `above`). Without it, it is half. When there is no room, it is not opened elsewhere ([Place](design/beside.md#place)).
 - The keys stay in the calling pane. To move them to the new pane, as when the user types the command by hand, give `--focus`. A window that showed one pane alone shows every pane again.
 - When the window answers that it opened the pane (it waits up to 5 seconds), the session's name is printed. When it cannot be opened beside (no window shows the calling session, there is no room, there is no answer), the reason is written to stderr, the name is printed and it ends with 0. The session stays in the list and can be opened in the sidebar.
 - A session started beside shows in the sidebar under the calling session (`parent` in `ls --json`, the calling session's id). When the calling session ends, it comes out to the top ([The sidebar's tree](#the-sidebars-tree)).
@@ -145,8 +146,9 @@ A program in a session can start another session in the pane beside its own. It 
 - A session made without a window (`new -d`, `run -d`) is put under the session NAME with `--parent NAME`. When there is no such session or it has ended, nothing is made and it ends with 1.
 
 ```sh
-# Outside the sessions: a dev server beside ws, which a window shows, and the tests under ws
+# Outside the sessions: a dev server beside ws, which a window shows, its log in 12 rows below ws's pane, and the tests under ws (in the list)
 subline-terminal run --beside --of ws --name ws-dev -- npm run dev
+subline-terminal run --beside --of ws --side below --size 12r --name ws-log -- tail -f log/dev.log
 subline-terminal run -d --parent ws --name ws-test -- cargo test
 ```
 

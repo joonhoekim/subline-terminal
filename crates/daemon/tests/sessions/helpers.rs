@@ -412,7 +412,7 @@ pub fn run_beside(daemon: &Daemon, of: SessionId, name: &str) -> Client {
     cli.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None, command: vec![shell_program()] });
     cli.until("made", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     cli.send(Request::Detach);
-    cli.send(Request::named(name, Act::ShowBeside { of, focus: false }));
+    cli.send(Request::named(name, Act::ShowBeside { of, focus: false, place: None }));
     cli
 }
 
@@ -427,7 +427,7 @@ pub fn shell_program() -> String {
 /// What `c` is told to show beside a session of its window: the name, whether to focus it, the ticket.
 pub fn told_to_show(c: &mut Client) -> (String, bool, Ticket) {
     c.until("told to show a session beside", |n| match n {
-        Notice::ShowBeside { name, focus, ticket } => Some((name.clone(), *focus, *ticket)),
+        Notice::ShowBeside { name, focus, ticket, .. } => Some((name.clone(), *focus, *ticket)),
         _ => None,
     })
 }

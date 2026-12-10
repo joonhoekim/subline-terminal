@@ -88,7 +88,7 @@ impl<T: Copy + PartialEq> Node<T> {
         }
         root.normalise();
         match dock {
-            Dock::Beside(other, side) => root.split(other, pane, side),
+            Dock::Beside(other, side) => root.split(other, pane, side, 0.5),
             Dock::Edge(side) => {
                 let (dir, after) = side.split();
                 let rest = std::mem::replace(&mut root, Self::Pane(pane));

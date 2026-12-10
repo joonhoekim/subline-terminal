@@ -40,6 +40,8 @@ impl PaneSet {
 pub(super) enum Placement {
     Mode,
     Side(panes::Side),
+    /// Where a program asked for a session shown beside its own.
+    Beside(proto::layout::Place),
 }
 
 /// What a new pane shows: a new session in a folder, or one there is.
@@ -105,6 +107,7 @@ impl View {
         match placement {
             Placement::Mode => tree.add(new, from, room, master)?,
             Placement::Side(side) => tree.split(from, new, side, room)?,
+            Placement::Beside(place) => tree.split_by(from, new, place.side.into(), place.size, room)?,
         }
         Ok(tree)
     }
@@ -203,11 +206,12 @@ impl View {
         }
     }
 
-    /// A program in pane `from`'s session asked for session `name` beside it: a new pane where
-    /// the mode puts one from `from`, taking the keys only when `focus`; shown already, the keys
-    /// go there when `focus`. Either way a pane zoomed shows the others again. Answered on
-    /// `from`'s connection with `ticket`, with why not.
-    pub(super) fn show_beside(&mut self, from: PaneId, name: String, focus: bool, ticket: Ticket) {
+    /// A program in pane `from`'s session asked for session `name` beside it: a new pane at
+    /// `place` of `from` when given, else where the mode puts one from `from`, taking the keys
+    /// only when `focus`; shown already, the keys go there when `focus`. Either way a pane
+    /// zoomed shows the others again. Answered on `from`'s connection with `ticket`, with why
+    /// not.
+    pub(super) fn show_beside(&mut self, from: PaneId, name: String, focus: bool, ticket: Ticket, place: Option<proto::layout::Place>) {
         let result = match self.pane_showing(&name) {
             Some(id) => {
                 if focus {
@@ -222,7 +226,7 @@ impl View {
                 Ok(())
             }
             None if self.refused_narrow() => Err(lang::t().narrow.to_owned()),
-            None => self.open_pane(from, Placement::Mode, Shows::Attach(name), focus).map(drop),
+            None => self.open_pane(from, place.map_or(Placement::Mode, Placement::Beside), Shows::Attach(name), focus).map(drop),
         };
         if let Some(pane) = self.panes.all.get_mut(&from) {
             pane.send(Request::Shown { ticket, result });

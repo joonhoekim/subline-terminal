@@ -17,7 +17,7 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
     w.until_text("the-old-one");
     let lead = info_of(&a.sessions(), "lead").id;
     let mut cli = daemon.client();
-    cli.send(Request::named("pane", Act::ShowBeside { of: lead, focus: false }));
+    cli.send(Request::named("pane", Act::ShowBeside { of: lead, focus: false, place: None }));
     let (_, _, ticket) = told_to_show(&mut a);
     a.send(Request::Shown { ticket, result: Ok(()) });
     assert_eq!(shown(&mut cli).1, Ok(()));

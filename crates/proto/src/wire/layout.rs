@@ -79,6 +79,85 @@ pub struct SavedLayout {
     pub zoom: bool,
 }
 
+/// The side of a pane a new pane is put at when that pane is split for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Side {
+    Right,
+    Left,
+    Below,
+    Above,
+}
+
+impl Side {
+    pub const ALL: [Self; 4] = [Self::Right, Self::Left, Self::Below, Self::Above];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Right => "right",
+            Self::Left => "left",
+            Self::Below => "below",
+            Self::Above => "above",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
+    /// The split that puts a pane at this side: a `row` for right and left, a `column` for
+    /// below and above.
+    pub fn dir(self) -> Dir {
+        match self {
+            Self::Right | Self::Left => Dir::Row,
+            Self::Below | Self::Above => Dir::Column,
+        }
+    }
+}
+
+/// The new pane's share of the pane split for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Share {
+    /// Percent of the split pane's length, 1 to 99.
+    Percent(u8),
+    /// Cells along the split: columns at the right or left, rows below or above; the new pane's
+    /// header and margins come on top.
+    Cells(u16),
+}
+
+/// Where a session shown beside another goes: at `side` of the other's pane, which is split
+/// for it, taking `size` of it (half when none).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub side: Side,
+    pub size: Option<Share>,
+}
+
+impl Place {
+    /// The place `--side SIDE [--size SIZE]` asks for: SIZE is `N%`, `Nc` (columns, at the right
+    /// or left) or `Nr` (rows, below or above). Why not, when a word cannot be read or the unit
+    /// is not of the side's split.
+    pub fn read(side: &str, size: Option<&str>) -> Result<Self, String> {
+        let side = Side::named(side).ok_or_else(|| format!("no side {side}: right, left, below or above"))?;
+        let Some(size) = size else { return Ok(Self { side, size: None }) };
+        let bad = || format!("no size {size}: N% (1 to 99), Nc (columns) or Nr (rows)");
+        let unit_at = size.char_indices().last().map_or(0, |(at, _)| at);
+        let (number, unit) = size.split_at(unit_at);
+        let share = match unit {
+            "%" => Share::Percent(number.parse().ok().filter(|n| (1..=99).contains(n)).ok_or_else(bad)?),
+            "c" | "r" => {
+                let n: u16 = number.parse().ok().filter(|n| *n > 0).ok_or_else(bad)?;
+                let (dir, what, sides) = if unit == "c" { (Dir::Row, "columns", "right or left") } else { (Dir::Column, "rows", "below or above") };
+                if side.dir() != dir {
+                    return Err(format!("--size {size} is {what}, for --side {sides}, not {}", side.name()));
+                }
+                Share::Cells(n)
+            }
+            _ => return Err(bad()),
+        };
+        Ok(Self { side, size: Some(share) })
+    }
+}
+
 impl SavedLayout {
     /// Each pane's session, in front order.
     pub fn names(&self) -> Vec<&str> {
@@ -284,6 +363,21 @@ mod tests {
                 format!("{}({})", dir.name(), inner.join(" "))
             }
         }
+    }
+
+    #[test]
+    fn a_place_reads_its_side_and_a_size_whose_unit_is_of_the_sides_split() {
+        let place = |side, size| Place::read(side, size);
+        assert_eq!(place("right", None), Ok(Place { side: Side::Right, size: None }));
+        assert_eq!(place("below", Some("25%")), Ok(Place { side: Side::Below, size: Some(Share::Percent(25)) }));
+        assert_eq!(place("above", Some("12r")), Ok(Place { side: Side::Above, size: Some(Share::Cells(12)) }));
+        assert_eq!(place("left", Some("40c")), Ok(Place { side: Side::Left, size: Some(Share::Cells(40)) }));
+        assert_eq!(place("below", Some("12c")), Err("--size 12c is columns, for --side right or left, not below".into()));
+        assert_eq!(place("right", Some("9r")), Err("--size 9r is rows, for --side below or above, not right".into()));
+        for size in ["0%", "100%", "0c", "12", "r", "", "-3r", "1.5%", "12x"] {
+            assert!(place("right", Some(size)).is_err(), "{size}");
+        }
+        assert!(place("up", None).is_err());
     }
 
     /// `a` the master beside a stack of `rest`.

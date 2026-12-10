@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
 use super::{Act, Request};
-use super::{Exit, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket};
+use super::{Exit, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket, layout::Place};
 
 /// What the daemon tells a client. The first two are the same in every version
 /// ([`crate::compat`]); the rest are, in this order, about the daemon and its sessions, and
@@ -58,9 +58,9 @@ pub enum Notice {
     /// The program asked for a desktop notification (OSC 9, 777, 99).
     Notify { title: String, body: String },
     /// To the pane that shows the session an [`Act::ShowBeside`] is beside: session `name` to
-    /// be shown in a pane beside it, taking the keys when `focus`; answered with
-    /// [`Request::Shown`] and `ticket`.
-    ShowBeside { name: String, focus: bool, ticket: Ticket },
+    /// be shown in a pane beside it (at `place`, its pane split for it, when given), taking the
+    /// keys when `focus`; answered with [`Request::Shown`] and `ticket`.
+    ShowBeside { name: String, focus: bool, ticket: Ticket, place: Option<Place> },
     /// What [`Request::Find`] found, the newest first.
     Found(Vec<Match>),
     /// The prompts' lines, the newest first: the answer to [`Request::Prompts`].
