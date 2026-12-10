@@ -138,7 +138,7 @@ fn the_palette_changes_a_window_to_even_and_lines_its_panes_up() {
         .collect();
     assert!(rig.view.panes.tree.master().is_some());
     rig.view.open_palette();
-    rig.view.palette.as_mut().unwrap().typed(&(lang::t().layout_named)(lang::t().even));
+    rig.view.palette.as_mut().unwrap().typed(&(lang::t().layout_named)((lang::t().mode)(panes::Mode::Even)));
     rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
     assert_eq!((rig.view.panes.tree.mode(), root_dir(&rig)), (panes::Mode::Even, Some(panes::Dir::Row)));
     assert_eq!(rig.view.panes.tree.panes(), panes, "in front order");

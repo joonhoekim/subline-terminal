@@ -53,10 +53,9 @@ impl Commands {
             side: keymap.short_of(b.action).unwrap_or_default(),
             also: b.name,
         });
-        let layouts = [(crate::panes::Mode::MasterStack, "master stack"), (crate::panes::Mode::Bsp, "BSP"), (crate::panes::Mode::Even, t().even)];
-        let layouts = layouts.into_iter().map(|(mode, name)| Item {
+        let layouts = crate::panes::Mode::ALL.into_iter().map(|mode| Item {
             entry: Entry::Layout(mode),
-            words: (t().layout_named)(name),
+            words: (t().layout_named)((t().mode)(mode)),
             side: t().kind_layout.into(),
             also: mode.name(),
         });

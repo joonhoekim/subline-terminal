@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use crate::{bindings::Action, choice::choice};
+use crate::{bindings::Action, choice::choice, panes::Mode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lang {
@@ -100,8 +100,8 @@ pub struct Words {
     /// The first split: these keys are the panes' now.
     pub(crate) split_hint: fn(&str) -> String,
     pub(crate) layout_named: fn(&str) -> String,
-    /// The layout mode that puts all the panes in one line at the same size.
-    pub(crate) even: &'static str,
+    /// A layout mode's name, as the command palette lists it.
+    pub(crate) mode: fn(Mode) -> &'static str,
     pub(crate) kind_layout: &'static str,
     /// While the keys size and place the panes: what it is, and what its keys do, after them.
     pub(crate) resize_bar: &'static str,
@@ -350,7 +350,11 @@ pub(crate) static KO: Words = Words {
     },
     split_hint: |keys| format!("나눈 창에서는 {keys}가 pane의 키다 · [keys]에서 바꿀 수 있다"),
     layout_named: |mode| format!("배치: {mode}"),
-    even: "균등 분할",
+    mode: |m| match m {
+        Mode::MasterStack => "master stack",
+        Mode::Bsp => "BSP",
+        Mode::Even => "균등 분할",
+    },
     kind_layout: "배치",
     resize_bar: "pane 크기와 위치",
     resize_size: "크기",
@@ -668,7 +672,11 @@ pub(crate) static EN: Words = Words {
     },
     split_hint: |keys| format!("In a split window {keys} are the panes' keys · [keys] changes them"),
     layout_named: |mode| format!("Layout: {mode}"),
-    even: "even",
+    mode: |m| match m {
+        Mode::MasterStack => "master stack",
+        Mode::Bsp => "BSP",
+        Mode::Even => "even",
+    },
     kind_layout: "Layout",
     resize_bar: "Pane sizes and places",
     resize_size: "size",
@@ -989,7 +997,11 @@ pub(crate) static JA: Words = Words {
     },
     split_hint: |keys| format!("分割したウィンドウでは {keys} がペインのキー · [keys] で変えられる"),
     layout_named: |mode| format!("配置: {mode}"),
-    even: "均等分割",
+    mode: |m| match m {
+        Mode::MasterStack => "master stack",
+        Mode::Bsp => "BSP",
+        Mode::Even => "均等分割",
+    },
     kind_layout: "配置",
     resize_bar: "ペインのサイズと位置",
     resize_size: "サイズ",
