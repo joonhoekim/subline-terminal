@@ -75,7 +75,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [세션 목록: 사이드바](design/sidebar.ko.md): 목록의 모양, 미리보기, 마지막 줄들, 순서 바꾸기, 여럿 고르기
 - [터미널 둘레](design/window.ko.md): 상단바, 문맥 줄, 명령 기록, 설정과 도움말 페이지, command palette
 - [창 안의 분할](design/panes.ko.md): pane, 배치 방식, docking, 창과 데몬의 연결
-- [프로그램이 옆에 띄우기](design/beside.ko.md): 세션 안의 프로그램이 제 옆 pane에 세션을 띄우기
+- [프로그램이 옆에 띄우기](design/beside.ko.md): 세션 안의 프로그램이 제 옆 pane에 세션을 띄우기, 창의 배치 읽기
 - [tmux 호환](design/tmux.ko.md): Claude Code의 agent teams를 pane에(`subline-terminal claude`)
 - [세션 사이의 메시지](design/flow.ko.md): 한 pane의 세션이 다른 pane의 세션에 치거나 거기서 읽은 것을 경계를 따라 움직이는 표시로 보이기
 

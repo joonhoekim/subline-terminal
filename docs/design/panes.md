@@ -502,7 +502,7 @@ There is one connection to the daemon for the window and one for each pane.
 
 Why one for each pane:
 
-- In the daemon one client shows one session (the scroll position, the size, the environment, `own()` and `leave()` of `Client`). This model fits one pane as it is. So a connection for each pane adds nothing to the protocol or the daemon. The only things in the protocol because of splitting are keeping layouts, starting beside and changing the program (`respawn-pane`).
+- In the daemon one client shows one session (the scroll position, the size, the environment, `own()` and `leave()` of `Client`). This model fits one pane as it is. So a connection for each pane adds nothing to the protocol or the daemon. The only things in the protocol because of splitting are keeping layouts, starting beside, reading the layout and changing the program (`respawn-pane`).
 - Several panes are not carried on one connection. That would need the daemon's `Client` to be divided by view, and a pane attached to every request and notice about the attached session.
 
 The window's connection:
@@ -513,8 +513,8 @@ The window's connection:
 A pane's connection:
 
 - Each time a connection is opened it tells that window's session environment (the environment the window was given, when there is one, and the shell that window's settings decide) with `Environment`, and then sends `New` (which runs a program when one is given) or `Attach`, and `Colors` and `Unwrap`.
-- After that it sends everything about the attached session: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, the scrollback's `Peek` (`Request::Session`), `Shown` that answers the notice to start beside, `Detach` when the pane is closed.
-- It gets every notice of the attached session. The notice to start beside (`Notice::ShowBeside`) comes on this connection too. So the window knows which pane to start it beside.
+- After that it sends everything about the attached session: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, the scrollback's `Peek` (`Request::Session`), `Shown` that answers the notice to start beside, `Layout` that answers the notice that asks for the layout, `Detach` when the pane is closed.
+- It gets every notice of the attached session. The notice to start beside (`Notice::ShowBeside`) and the notice that asks for the layout (`Notice::TellLayout`) come on this connection too. So the window knows which pane to start it beside.
 - A refusal (`Notice::Error`) comes on that connection too, so there is no guessing where it arose.
 - With two panes or more, when a refusal comes for a pane that has not received its first screen, that pane is closed and the window's context line shows the reason.
 - With one pane, when a refusal comes before the first screen, the window's context line shows the reason and the window is closed. A refusal that comes while the list has the keys or while a page is up is shown in that list, and the window is not closed.

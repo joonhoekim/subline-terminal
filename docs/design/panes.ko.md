@@ -502,7 +502,7 @@ pane `view/pane.rs`의 `Pane`: 세션 하나를 보이는 데 필요한 것을 �
 
 왜 pane마다 하나인가:
 
-- 데몬에서는 클라이언트 하나가 세션 하나를 본다(`Client`의 스크롤 위치, 크기, 환경, `own()`, `leave()`). 이 모델이 pane 하나와 그대로 맞는다. 그래서 연결을 pane마다 두는 데에는 프로토콜과 데몬에 더할 것이 없다. 분할 때문에 프로토콜에 있는 것은 배치 맡기기, 옆에 띄우기, 프로그램 바꾸기(`respawn-pane`)뿐이다.
+- 데몬에서는 클라이언트 하나가 세션 하나를 본다(`Client`의 스크롤 위치, 크기, 환경, `own()`, `leave()`). 이 모델이 pane 하나와 그대로 맞는다. 그래서 연결을 pane마다 두는 데에는 프로토콜과 데몬에 더할 것이 없다. 분할 때문에 프로토콜에 있는 것은 배치 맡기기, 옆에 띄우기, 배치 읽기, 프로그램 바꾸기(`respawn-pane`)뿐이다.
 - 연결 하나에 pane 여럿을 싣지 않는다. 그러려면 데몬의 `Client`를 보기마다 나누고, 붙은 세션에 대한 요청과 알림마다 pane을 붙여야 한다.
 
 창의 연결:
@@ -513,8 +513,8 @@ pane `view/pane.rs`의 `Pane`: 세션 하나를 보이는 데 필요한 것을 �
 pane의 연결:
 
 - 연결을 열 때마다 그 창의 세션 환경(창이 받은 환경이 있으면 그것, 그 창의 설정이 정한 셸)을 `Environment`로 알리고, 그다음 `New`(프로그램을 주면 그것을 돌린다)나 `Attach`와 `Colors`·`Unwrap`을 보낸다.
-- 그 뒤로 붙은 세션에 대한 것을 모두 보낸다: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, 스크롤백의 `Peek`(`Request::Session`), 옆에 띄우라는 알림의 답 `Shown`, pane을 닫을 때의 `Detach`.
-- 붙은 세션의 알림을 모두 받는다. 옆에 띄우라는 알림(`Notice::ShowBeside`)도 이 연결로 온다. 그래서 어느 pane 옆인지 안다.
+- 그 뒤로 붙은 세션에 대한 것을 모두 보낸다: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, 스크롤백의 `Peek`(`Request::Session`), 옆에 띄우라는 알림의 답 `Shown`, 배치를 묻는 알림의 답 `Layout`, pane을 닫을 때의 `Detach`.
+- 붙은 세션의 알림을 모두 받는다. 옆에 띄우라는 알림(`Notice::ShowBeside`)과 배치를 묻는 알림(`Notice::TellLayout`)도 이 연결로 온다. 그래서 어느 pane 옆인지 안다.
 - 거절(`Notice::Error`)도 그 연결로 오니 어디서 났는지 짐작하지 않는다.
 - pane이 둘 이상일 때 첫 화면을 받기 전인 pane에 거절이 오면 그 pane을 닫고 창의 문맥 줄에 이유를 보인다.
 - pane이 하나일 때 첫 화면 전에 거절이 오면 창의 문맥 줄에 이유를 보이고 창을 닫는다. 목록이 키를 가진 동안이나 페이지가 떠 있는 동안에 온 거절은 그 목록에 보이고, 창은 닫지 않는다.

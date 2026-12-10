@@ -4,6 +4,8 @@
 
 A program in a session can have another session shown as a [pane](panes.md) in the window that shows the session it runs in. An agent uses it to start a worker beside itself and give it work. By default the focus does not move, so that what was being typed on the side that starts it is not interrupted.
 
+Where the pane started went is checked with [Reading the layout](#reading-the-layout).
+
 The request that changes only the program in the same session (`Respawn`) is described here too. `respawn-pane` of [tmux compatibility](tmux.md) uses it.
 
 ## Commands
@@ -65,6 +67,29 @@ When it cannot be shown, the session stays detached, and the command writes the 
 - `list-panes` of [tmux compatibility](tmux.md) uses it.
 - It is cleared when the calling session ends or is removed from the list ([When a parent ends](sidebar.md#when-a-parent-ends)).
 
+## Reading the layout
+
+`subline-terminal layout [--of NAME] [--json]` prints the tree of panes of the window that shows the calling session. An agent uses it to check where the pane it started went, without asking the user.
+
+- The window is chosen as for showing beside ([Which window](#which-window)). `--of` is the same too.
+- What it prints is the window's layout mode (`master-stack`, `bsp`) and the tree.
+  - A split node: its direction (`row` lays out side by side, `column` stacks one above another) and each child's ratio.
+  - A pane: the session's name, the size (columns × rows), and whether it has the focus.
+  - The size is that pane's terminal (PTY) size.
+- The output for people is an indented tree. One node to a line; children are indented two spaces and begin with their ratio (a percentage).
+
+  ```
+  master-stack
+  row
+    66.7% lead 120x40 focused
+    33.3% column
+      50.0% w1 59x19
+      50.0% w2 59x19
+  ```
+
+- `--json` is a JSON object on one line: `{"mode":"master-stack","root":NODE}`. A split node is `{"split":"row","ratios":[0.667,0.333],"children":[NODE,...]}`, a pane `{"session":"lead","cols":120,"rows":40,"focused":true}`.
+- When it was called outside a session without `--of`, no window shows that session (it is detached, or only `attach --here` shows it), the session of `--of` is not there, or the window does not answer within 5 seconds, it writes the reason to stderr and ends with 1.
+
 ## Starting a worker and waiting for it
 
 - The flow of starting a worker and waiting for it is done with the commands for sessions.
@@ -121,6 +146,14 @@ When it cannot be shown, the session stays detached, and the command writes the 
 - A `ticket` sent by a connection that did not get the notice is dropped too.
 - The number of the `ticket` is carried in the state handed over and goes on after a hot restart, so a `ticket` from before a hot restart does not collide with one after it.
 - The CLI counts the 5 seconds. The daemon has nothing that wakes by time.
+
+### Asking for the layout and the answer
+
+- The CLI of `layout` does not attach to a session and sends `Request::Session(Target, Act::Layout)`. `Target` is the name of `--of` (`Target::Name`), and without it the calling session's id (`Target::Id`). When there is no such session, the daemon refuses with `Notice::Error`.
+- The daemon chooses one pane of a window that shows that session as for showing beside ([The daemon choosing the client that gets it](#the-daemon-choosing-the-client-that-gets-it)), and sends `Notice::TellLayout { ticket }` on its connection. When there is nothing to choose, it answers the CLI at once with `Notice::Layout(Err(reason))`.
+- The window sends `Request::Layout { ticket, result }` on that connection. `result` is `WindowLayout { mode, root }`, and the tree's nodes are `PaneNode` (a split node with its direction and each child's ratio in permille, a pane with the session's name, columns, rows and focus).
+- The daemon passes that to the CLI (`Notice::Layout(result)`).
+- The rules for when no answer comes and the number of the `ticket` are those of showing beside ([When no answer comes](#when-no-answer-comes)): the two go on with the same numbers. When the window is dropped before it answers, the daemon answers with a refusal at once.
 
 ## Changing the program
 

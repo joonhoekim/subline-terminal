@@ -75,7 +75,7 @@ What is not there for each topic is in that topic's document.
 - [The list of sessions: the sidebar](design/sidebar.md): the list's shape, the preview, the last lines, changing the order, marking several
 - [Around the terminal](design/window.md): the topbar, the context lines, the command history, the settings and help pages, the command palette
 - [Panes inside a window](design/panes.md): panes, the layout modes, docking, the window's connections to the daemon
-- [A program starting a session beside it](design/beside.md): a program in a session starting a session in the pane beside its own
+- [A program starting a session beside it](design/beside.md): a program in a session starting a session in the pane beside its own, reading the window's layout
 - [tmux compatibility](design/tmux.md): the agent teams of Claude Code in panes (`subline-terminal claude`)
 - [Messages between sessions](design/flow.md): what one pane's session types into another's or reads of it, shown moving along the borders
 
