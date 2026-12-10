@@ -180,6 +180,7 @@ subline-terminal wait lovelace hopper --for done,waiting,error --timeout 60m
 - Give goals rather than steps. A member that reads the code finds what your steps got wrong.
 - Members ask only what they cannot find out: the user's intent, and where their work meets another member's. They go on with the rest while they wait, and do not ask the user: you gather the user's questions and ask once. Answer members soon, and tell every member an answer more than one needs.
 - Pass on what one member found that another's work depends on.
+- Show your progress beside you: write it to a file, and `subline-terminal board FILE` draws it again whenever it changes (`run --beside --side below --size 20% -- subline-terminal board progress.md`). Keep `status` for the one-line summary.
 - Check the whole yourself when all are done. A server for that goes under you in the sidebar: `run -d --parent` with your session's name (`self` prints it), and `kill` it after.
 
 ### Give a member its next work

@@ -1,6 +1,7 @@
 //! The commands that open no window: they ask the daemon, print, and end.
 
 pub mod beside;
+pub mod board;
 pub mod config;
 pub mod daemon;
 pub mod here;

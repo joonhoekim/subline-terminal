@@ -57,6 +57,8 @@ Sessions
                                               waits for the first of the sessions to come to a
                                               state; prints its name, state and note
   status --of NAME...                         what sessions do: name, state and note on a line each
+  board FILE                                  draws FILE, again whenever it changes: a progress
+                                              board for a pane
 
 The session a command runs in
   self                                        the session, as JSON
@@ -247,6 +249,7 @@ fn main() {
         ["self"] => status::own(),
         ["status", words @ ..] => status::status(words),
         ["say", words @ ..] => status::say(words),
+        ["board", file] => cli::board::run(file),
         ["peers", words @ ..] => status::print_peers(words),
         ["wait", words @ ..] => status::wait(words).map(|code| std::process::exit(code)),
         #[cfg(unix)]

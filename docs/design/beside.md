@@ -111,6 +111,16 @@ When it cannot be shown, the session stays detached, and the command writes the 
 - Have the worker write its result to a file (`capture` reads only as far as the scrollback).
 - An example is in the [Guide](../guide.md). `wait` and the status are in [Session status](status.md).
 
+## A progress board
+
+- `board FILE` draws FILE's text from the top of the terminal, and draws it again when the file or the terminal's size changes. A program that gives work to several workers writes its progress to the file and shows it in a pane beside it (`run --beside --side below --size 20% -- subline-terminal board progress.md`).
+- It looks at the file's size and modification time and the terminal's size every 250 ms, and reads the file only when they changed.
+- It draws in one write: to the top, each row written and the rest of it and what is under it cleared, inside a synchronized update (`?2026`) so that no half-drawn screen shows. A loop that clears the screen first and then writes (`clear; cat`) flickers.
+- Rows are cut at the width and not wrapped. Wrapped, the number of rows could not be known before, and the board could not be drawn from the top again. When there are more lines than rows, the last row tells how many are left out.
+- Control characters are dropped, so that the file's text cannot change the terminal's modes. A tab is spaces to the next multiple of 4.
+- When the file is not there it shows "(not written yet: FILE)" and waits. The reason comes first so that it shows when a long path is cut in a narrow pane.
+- It is not drawn in the sidebar. The sidebar's last lines are 4 at most, too few for a board. `status` and `say` give the one-line summary.
+
 ## Structure
 
 ### The CLI's connection
