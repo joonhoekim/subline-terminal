@@ -110,10 +110,3 @@ fn ctrl_click_and_holding_open_links() {
 fn menu_words(s: &serde_json::Value) -> Vec<String> {
     s["menu"].as_array().map(|m| m.iter().map(|i| i[0].as_str().unwrap().to_owned()).collect()).unwrap_or_default()
 }
-
-/// The middle of a menu item, logical pixels.
-fn menu_item(s: &serde_json::Value, words: &str) -> (f64, f64) {
-    let item = s["menu"].as_array().unwrap().iter().find(|i| i[0] == words).unwrap_or_else(|| panic!("no {words:?} in {:?}", s["menu"]));
-    let r: Vec<f64> = item[1].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
-}

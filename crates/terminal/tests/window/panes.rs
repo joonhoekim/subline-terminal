@@ -5,9 +5,6 @@ use subline_terminal_testkit::reinstall;
 
 use super::helpers::*;
 use super::rig::{self, Rig, Win, key};
-fn pane_names(s: &serde_json::Value) -> Vec<String> {
-    s["panes"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect()
-}
 
 #[test]
 fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {

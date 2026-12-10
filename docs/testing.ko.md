@@ -96,6 +96,7 @@ Orca 예제(`examples/orca/`, [그 README](../examples/orca/README.md))는 `subl
 - 창 테스트는 [subline](https://github.com/joonhoekim/subline)이 있어야 돈다. 하네스는 subline을 `$SUBLINE`, PATH의 `subline` 순으로 찾는다. 없으면 한 번 `window tests SKIPPED: …`로 시작하는 문단을 stderr에 찍고(왜 건너뛰는지와 `$SUBLINE`을 주면 돈다는 것), 테스트마다 아무것도 하지 않고 통과한다.
 - 테스트마다 격리한 headless subline(`--gpu`)을 띄우고, 거기에 데몬과 창을 띄운다. 홈, 설정, 런타임 폴더, 데몬 소켓이 모두 테스트의 것이다.
 - 키, 포인터, 터치는 subline의 IPC로 넣는다. 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다.
+- 오른쪽 버튼(`Rig::right_click`)은 subline이 있어도 probe로 넣는다([probe](#probe)).
 - 한 번에 하나씩 돈다. GPU 컴포지터 여럿이 함께 돌면 시간이 뜻을 잃는다.
 - 테스트의 subline은 `keyboard.input_method = "external"`로 띄운다. 기본인 내장 한글 입력은 영문 키를 조합한다.
 - 터치 재생은 이벤트를 한꺼번에 보낸다. 그래서 스크롤의 속도는 Wayland 이벤트의 시각으로 측정한다.

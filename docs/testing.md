@@ -96,6 +96,7 @@ The tests are in `crates/terminal/tests/window/`, one file for each topic, and t
 - The window tests need [subline](https://github.com/joonhoekim/subline) to run. The harness looks for subline in `$SUBLINE`, then as `subline` on PATH. When there is none it prints to stderr, once, a paragraph that begins `window tests SKIPPED: …` (why they are skipped, and that they run when `$SUBLINE` is given), and each test passes without doing anything.
 - Each test starts an isolated headless subline (`--gpu`), and starts a daemon and opens a window in it. The home, the settings, the runtime folder and the daemon's socket are all the test's own.
 - Keys, the pointer and touch are put in through subline's IPC. The window's state is read through the `$SUBLINE_TERMINAL_PROBE` socket.
+- The right button (`Rig::right_click`) is put in through the probe ([probe](#probe)), with subline too.
 - They run one at a time. When several GPU compositors run together, times lose their meaning.
 - The test's subline is started with `keyboard.input_method = "external"`. The built-in Hangul input, which is the default, composes the Latin keys.
 - Replaying touch sends the events all at once. So the speed of a scroll is measured by the times of the Wayland events.

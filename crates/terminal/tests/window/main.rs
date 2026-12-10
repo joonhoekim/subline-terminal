@@ -20,3 +20,4 @@ mod scroll;
 mod selection;
 mod session;
 mod settings;
+mod sidebar;
