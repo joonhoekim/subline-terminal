@@ -128,7 +128,7 @@ When the window gets narrow, it is reduced in this order.
 - The focused pane is not dimmed even while the sidebar has the keys.
 - The topbar and the window's title show the session of the focused pane.
 - The sidebar marks every session shown in this window, and marks the session of the focused pane most strongly.
-- The topbar's buttons (find, command history) act on the focused pane. The topbar has a split button (`split`).
+- The topbar's buttons (find, command history) act on the focused pane. The topbar has a split button (`split`), and with two panes or more a button for resizing them (`resize-panes`) ([The topbar](window.md#the-topbar)).
 
 ### The hint at the first split
 
