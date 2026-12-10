@@ -14,7 +14,7 @@ An agent that runs in a session uses the commands every program uses ([Session s
   - which status to tell when (`waiting` when it cannot go on without the user);
   - that `peers` shows the other sessions working in the same tree, and that telling a status is what makes a session show there;
   - which command fits which work: `run --beside` for what the user should see, `run -d` for the background, `exec` for a shell's line, `send` and `wait` for a program that is not at a prompt;
-  - how to keep other agents as members in panes beside it: the brief, the session's name matched to the agent's own, giving the next work (two ways to empty the conversation), an example of a git worktree for each member, naming, other cases. Members are not ended while the user wants them, and are given new work;
+  - how to keep other agents as members in panes beside it: the brief, the session's name matched to the agent's own, giving the next work (two ways to empty the conversation), the convention that a message between sessions begins with its sender's name, an example of a git worktree for each member, naming, other cases. Members are not ended while the user wants them, and are given new work;
   - the rules: it does not type into or end a session it did not start, and it prefers an exit code to reading a screen;
   - the exit codes.
 - The skill adds no behaviour. Everything in it is a command, so an agent without the skill that reads `subline-terminal help` can do the same.
