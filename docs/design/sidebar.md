@@ -234,9 +234,11 @@ s5
 
 - [View in a new window] opens the marked sessions in one new window. This window's panes stay. This is for seeing sessions that work together, such as an orchestrator and its members, large in another window.
 - [Move to a new window] opens them the same way and closes their panes in this window's view shown. There is no hint that they closed. When none of the marked sessions is shown in this window, it is the same as [View in a new window].
-- The new window has the marked sessions in master stack in the list's order: the first is the master and takes the focus, and the others are the stack in that order. The list's order is the order of the rows drawn, or the order found while there are words looked for.
-- The new window is in master stack even when the setting `panes.layout` is `bsp`. This is so that the order marked shows in the layout. The stack's place and the master's share are the settings' own.
-- The new window opens with the `restore` arguments a hot restart hands a layout on with ([The hot restart's arguments](panes.md#the-hot-restarts-arguments)). When one session is left, it is the same as [View in a new window] in a session's menu.
+- The new window has the marked sessions in [even](panes.md#the-direction-of-even) in the list's order: they are in one line at the same size, and the first session is at the line's start (the left end or the top) and takes the focus. The list's order is the order of the rows drawn, or the order found while there are words looked for.
+- The new window is in even whatever the setting `panes.layout` is. This is so that sessions that work together are seen side by side at the same size, and the order marked shows in the layout. The new window's layout mode stays even after that.
+- The line's direction is the setting `panes.even_direction`'s. With `auto` it is the longer side of the new window's terminal area.
+- The new window opens with the `restore` arguments a hot restart hands a layout on with, and `retile` at their end. This window does not know the new window's size, so the new window lays the line out again at its own size once its panes have opened ([The hot restart's arguments](panes.md#the-hot-restarts-arguments)).
+- When one session is left, it is the same as [View in a new window] in a session's menu: a window of one pane, in the layout mode of the setting `panes.layout`.
 - Ended sessions are left out. When all marked sessions have ended, the two items are not in the menu.
 - A session another window shows is opened too. Both windows then show it ([Sessions](sessions.md)).
 - Moving does not change the sessions' parents. The list's tree stays as it is ([Closing a pane](panes.md#closing-a-pane)).

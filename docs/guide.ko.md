@@ -125,16 +125,18 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - 다른 곳에서 목록에서 지운 세션의 pane은 닫힌다(pane이 하나면 목록에서 그 세션에 가장 가까운, 다른 창이 보이지 않는 세션을 보인다. 없으면 새 세션이다).
 - 창이 핫 리스타트하면 pane과 배치를 그대로 연다. 그사이 없어진 세션의 pane은 빠진다.
 - pane이 둘 이상인 창을 닫으면 그 배치(배치 방식, 모양, 비율, 세션, 포커스, 한 pane만 보기)를 데몬이 맡는다. `start = "recent"`로 여는 창(`subline-terminal`)은 가장 최근에 닫은 배치를 되살린다. 열 때마다 닫은 창이 최근 것부터 하나씩 돌아오고, 다 돌아오면 최근 세션을 연다. 그사이 이름을 바꾼 세션은 바뀐 이름으로, 지운 세션과 다른 창이 보이는 세션은 그 pane을 닫은 것처럼 빠진다. macOS에서 Cmd+Q로 앱을 끝내면 모든 창(pane이 하나인 창도)의 배치를 한꺼번에 맡기고, 다음에 앱을 열면 그 창들이 연 순서대로 다시 열린다. 데몬이 끝나거나 재부팅하면 맡긴 배치는 사라진다(최근 8번까지).
-- 배치는 command palette의 [배치: master stack], [배치: BSP]로 바꾼다.
+- 배치는 command palette의 [배치: master stack], [배치: BSP], [배치: 균등 분할]로 바꾼다.
 - master stack은 큰 pane(master) 하나와 그 옆에 한 줄로 늘어선 pane들(stack)이다. stack은 master의 오른쪽에 위아래로 쌓이거나(`stack = "right"`), master가 위에서 너비 전체를 차지하고 그 아래에 가로로 늘어선다(`stack = "below"`). 새 pane은 stack의 끝에 들어간다.
+- 균등 분할은 모든 pane을 한 줄에 같은 크기로 둔다. 새 pane은 줄의 끝에 들어가고, pane을 더하거나 닫으면 다시 같은 크기가 된다. 줄은 `even_direction`이 `auto`면 터미널 영역의 긴 쪽으로 늘어선다. 방향은 창을 처음 나눌 때와 `retile-panes` 때 정하고, 창의 크기를 바꿔도 그대로다. 사이드바에서 고른 세션들의 [새 창에서 보기]와 [새 창으로 옮기기]는 새 창을 균등 분할로 연다.
 - `transpose-panes`(command palette의 [pane 배치의 가로세로 바꾸기])는 그 창의 배치를 가로세로로 바꾼다: 오른쪽의 stack이 아래로, 아래의 stack이 오른쪽으로 간다. 크기의 비율은 그대로다. `stack` 설정은 창을 처음 나눌 때와 배치를 master stack으로 바꿀 때의 위치이고, 나뉜 창은 바꾼 대로 둔다.
 - 설정은 `[panes]`에:
 
 ```toml
 [panes]
-layout = "master-stack"   # 또는 "bsp": 포커스된 pane을 긴 쪽으로 반 나눈다
+layout = "master-stack"   # 또는 "bsp": 포커스된 pane을 긴 쪽으로 반 나눈다, "even": 모든 pane을 한 줄에 같은 크기로
 stack = "right"           # 또는 "below": master를 위에, stack을 그 아래에 가로로
 master = 0.667            # master stack에서 master의 크기(stack이 오른쪽이면 너비, 아래면 높이)
+even_direction = "auto"   # 또는 "row"(가로로), "column"(위아래로): 균등 분할의 줄 방향
 dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 그대로
 ```
 

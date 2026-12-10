@@ -125,16 +125,18 @@ One window is split into several panes to see sessions side by side. Each pane s
 - The pane of a session removed from the list elsewhere closes (with one pane, it shows the session nearest to that one in the list that no other window shows. When there is none, a new session).
 - When a window hot restarts, it opens its panes and layout as they were. The panes of sessions gone in the meantime are left out.
 - When a window with two or more panes is closed, its layout (the layout mode, the shape, the ratios, the sessions, the focus, showing one pane alone) is kept with the daemon. A window opened with `start = "recent"` (`subline-terminal`) restores the layout closed most recently. Each time such a window is opened one closed window comes back, the most recent first, and when all are back it opens the most recent session. A session renamed in the meantime comes with its new name, and a session removed or shown by another window is left out as if its pane had been closed. On macOS, ending the app with Cmd+Q keeps the layouts of all windows (those with one pane too) with the daemon at once, and when the app is opened next those windows open again in the order they were opened. The layouts kept (those of the 8 most recent closings at most) are lost when the daemon ends or at a reboot.
-- The layout is changed with [Layout: master stack] and [Layout: BSP] in the command palette.
+- The layout is changed with [Layout: master stack], [Layout: BSP] and [Layout: even] in the command palette.
 - Master stack is one large pane (the master) and the panes in one line beside it (the stack). The stack is one above another at the master's right (`stack = "right"`), or the master takes the whole width at the top and the stack is side by side below it (`stack = "below"`). A new pane goes at the end of the stack.
+- Even puts all the panes in one line at the same size. A new pane goes at the end of the line, and adding or closing a pane makes them the same size again. With `even_direction = "auto"` the line runs along the longer side of the terminal area. The direction is decided when a window is first split and at `retile-panes`, and stays when the window is resized. [View in a new window] and [Move to a new window] of the sessions marked in the sidebar open the new window in even.
 - `transpose-panes` ([Turn the layout the other way] in the command palette) turns that window's layout the other way: the stack at the right goes below, and the stack below goes to the right. The ratios of the sizes stay. The `stack` setting is where the stack is when a window is first split and when the layout is changed to master stack, and a split window stays as it was turned.
 - The settings are in `[panes]`:
 
 ```toml
 [panes]
-layout = "master-stack"   # or "bsp": splits the focused pane in half along its longer side
+layout = "master-stack"   # or "bsp": splits the focused pane in half along its longer side, "even": all the panes in one line at the same size
 stack = "right"           # or "below": the master at the top, the stack side by side below it
 master = 0.667            # the master's size in master stack (the width with the stack at the right, the height with it below)
+even_direction = "auto"   # or "row" (side by side), "column" (one above another): the direction of even's line
 dim = 0.3                 # dims the panes that are not focused, 0 leaves them as they are
 ```
 

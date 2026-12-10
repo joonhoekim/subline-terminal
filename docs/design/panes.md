@@ -6,7 +6,7 @@ The terminal area at the right of the sidebar (the rectangle without the topbar 
 
 Placing several windows side by side (layout, size, focus) is the work of each platform's window manager (tiling window managers such as subline, rift-grid and subline-windows). Panes inside a window do not replace it.
 
-- The layout mode is master stack by default, and BSP can be chosen. Master stack has the stack at the master's right or below it. In either, dragging a border changes the sizes freely, and a pane can be dragged and dropped at another place (docking).
+- The layout mode is master stack by default, and BSP and even can be chosen. Master stack has the stack at the master's right or below it. Even puts all the panes in one line at the same size. In any of them, dragging a border changes the sizes freely, and a pane can be dragged and dropped at another place (docking).
 - A program in a session can start a session beside its own: [A program starting a session beside it](beside.md).
 - `subline-terminal claude` makes the agent teams of Claude Code start their teammates in these panes in place of tmux: [tmux compatibility](tmux.md).
 
@@ -17,7 +17,8 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 - Front order is the order of the panes as the tree is walked from the left and the top.
 - In master stack the large pane is called the master, and the panes in one line beside it the stack. The stack is one above another at the master's right, or side by side below the master ([Where the stack is](#where-the-stack-is)).
 - The tree is in master stack's shape when the root is a split node, has two children, and its first child is a pane.
-- Only when the layout mode is master stack and the tree is in this shape is that pane the master and the second child (a pane, or a split node of the other direction than the root) the stack. BSP has no master, whatever the tree's shape.
+- Only when the layout mode is master stack and the tree is in this shape is that pane the master and the second child (a pane, or a split node of the other direction than the root) the stack. BSP and even have no master, whatever the tree's shape.
+- In even the root's children are called the line. The line is side by side (`row`) or one above another (`column`) ([The direction of even](#the-direction-of-even)).
 
 ## Shape
 
@@ -33,12 +34,13 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 
 ### Layout modes
 
-- Each window has one layout mode: master stack (the default) or BSP.
-- The layout mode decides two things: where a new pane goes, and the shape when the panes are laid out again (`retile-panes`).
-- Dragging to resize, docking, splitting in a given direction, closing and focus do not depend on the layout mode.
-- A new window's layout mode is decided by the setting `panes.layout` (`master-stack`, `bsp`).
-- [Layout: master stack] and [Layout: BSP] in the command palette change that window's layout mode.
+- Each window has one layout mode: master stack (the default), BSP or even.
+- The layout mode decides two things: where a new pane goes, and the shape when the panes are laid out again (`retile-panes`). How the panes left share the length when one closes has exceptions in master stack and even too ([Closing](#closing)).
+- Dragging to resize, docking, splitting in a given direction and focus do not depend on the layout mode.
+- A new window's layout mode is decided by the setting `panes.layout` (`master-stack`, `bsp`, `even`). The exception is a window opened by [Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window).
+- [Layout: master stack], [Layout: BSP] and [Layout: even] in the command palette change that window's layout mode.
   - Changing to master stack lays the panes out again in that shape. The stack is where the setting `panes.stack` says.
+  - Changing to even lays the panes out again in front order in one line at the same size. [The direction of even](#the-direction-of-even) decides the line's direction.
   - Changing to BSP leaves the tree as it is.
 
 ### Where the stack is
@@ -63,6 +65,30 @@ In master stack the stack is in one of two places.
   - It does not depend on the layout mode or on the tree's shape. It is done in BSP too, and to a tree that is not in master stack's shape.
 - When docking changes the direction of the root (a `row` root dropped on along the top or the bottom side of the area, a `column` root along the left or the right side), the place of the stack follows that direction.
 
+### The direction of even
+
+Even puts all the panes of the window in one line at the same size. The line has two directions.
+
+```
+ Side by side (row)         One above another (column)
+
+                                  a
+   a  |  b  |  c           ---------------
+                                  b
+                           ---------------
+                                  c
+```
+
+- The setting `panes.even_direction` decides the line's direction: `auto` (the default), `row` (side by side), `column` (one above another).
+- `auto` follows the longer side of the terminal area. When the width is not less than the height it is `row`, and otherwise `column`.
+  - It compares pixels. A cell is taller than it is wide, so comparing cells would count a tall area as wide.
+- The setting is looked at three times: when a pane is added to a window of one pane, when the layout mode is changed to even, and at `retile-panes`.
+- The line's direction in a split window is the direction of the root. No value is kept apart from the tree (as with where the stack is). So the line of a split window stays as it is when the window's size or the setting changes.
+  - Were `auto` looked at at every change of the window's size, the panes would turn from a line side by side to one above another where the width and the height become the same while the window is dragged smaller. The panes the user has not touched would move, so it is looked at only when the user adds a pane or lays the panes out again.
+  - `retile-panes` fits the line to the window's new shape.
+- `transpose-panes` turns the line the other way. A pane added after it goes at the end of the line as turned.
+- When docking changes the direction of the root, the line's direction follows it.
+
 ### Where a new pane goes
 
 - In master stack a new pane goes at the end of the stack (the bottom of a stack at the right, the right end of a stack below), and the children of the stack node share its length evenly.
@@ -70,6 +96,9 @@ In master stack the stack is in one of two places.
   - When there is one pane, that pane and the new pane are joined in the direction of `panes.stack` (`right` is a `row`, `below` a `column`), and the first pane gets the master's ratio.
   - The master's ratio is the setting `panes.master` (default 0.667, 0.2–0.8). It is a ratio of the width when the stack is at the right, and of the height when it is below.
 - In BSP a new pane goes where the focused pane is split in half along its longer side. When the pane has more than twice as many columns as rows the new pane goes to the right, and otherwise below.
+- In even a new pane goes at the end of the line (the right end of a line side by side, the bottom of a line one above another), and the root's children share its length evenly.
+  - When the root is a split node (a line, or no longer a line after docking or splitting in a given direction), the pane is added at its end. A split node among the root's children takes one share, and the ratios inside it stay as they are.
+  - When there is one pane, that pane and the new pane are joined in [the direction of even](#the-direction-of-even).
 - Splitting in a given direction halves one pane in that direction (right, left, below, above) whatever the layout mode, and puts the new pane on that side. The new pane's share is half.
   - The keys (`split-right`, `split-left`, `split-down`, `split-up`) split the focused pane in their direction.
   - `--side` of [starting beside](beside.md#place) takes all four directions, and `--size` sets the new pane's share.
@@ -77,7 +106,9 @@ In master stack the stack is in one of two places.
 ### Closing
 
 - The leaf is taken out, and the remaining siblings share its ratio in proportion to their own.
-- There is one exception: when the master is closed, the first pane of the stack goes to the master's place and takes over the master's ratio unchanged.
+- There are two exceptions.
+  - In master stack, when the master is closed, the first pane of the stack goes to the master's place and takes over the master's ratio unchanged.
+  - In even the remaining siblings share the length evenly. Closing a pane of the line leaves all the other panes at the same size.
 
 ### Borders and padding
 
@@ -103,10 +134,10 @@ In master stack the stack is in one of two places.
 ### Minimum size
 
 - A pane does not get smaller than 20 cells × 5 rows, not counting the header.
-- A split, an added pane, a drop, `retile-panes`, `equalize-panes`, `transpose-panes` or a change to master stack that would make some pane smaller than that is not done. The window's context line shows the reason instead.
+- A split, an added pane, a drop, `retile-panes`, `equalize-panes`, `transpose-panes` or a change to master stack or even that would make some pane smaller than that is not done. The window's context line shows the reason instead.
 - A pane already smaller than that because the window shrank does not stop what is done elsewhere, as long as it does not get smaller.
 - Dragging a border stops there.
-- When a new pane cannot be added for lack of room (as when the stack of master stack overflows), the pane is not added and the window's context line says so.
+- When a new pane cannot be added for lack of room (as when the stack of master stack or the line of even overflows), the pane is not added and the window's context line says so.
   - If a new session was to be opened, it shows "No room: not opened" and no session is made.
   - If an existing session was to be opened beside, it shows "No room: not opened. The session is in the list".
   - Folding the stack's older panes down to their one-row headers to make room is not done ([Open questions](../open-questions.md)).
@@ -186,7 +217,7 @@ The keys during it have names in `[keys]` ([The keys of each screen](keys.md#the
 ### Making even and laying out again
 
 - `equalize-panes`: makes the children's ratios even in every node. When there is a master, the master's ratio at the root is `panes.master`.
-- `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. The stack stays where it is (it follows the direction of the root). In BSP it is the same as `equalize-panes`.
+- `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. The stack stays where it is (it follows the direction of the root). In even all the panes go in front order in one line at the same size. The line's direction is the setting's (with `auto`, the longer side of the terminal area at that time, [The direction of even](#the-direction-of-even)). In BSP it is the same as `equalize-panes`.
 - `transpose-panes`: turns the layout the other way ([Where the stack is](#where-the-stack-is)).
 
 ### docking
@@ -472,7 +503,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 
 | Name | Linux and Windows | Added on macOS | What it does |
 | --- | --- | --- | --- |
-| `split` | Ctrl+Shift+D | | Opens a new pane: in master stack at the end of the stack, in BSP by splitting the focused pane along its longer side |
+| `split` | Ctrl+Shift+D | | Opens a new pane: in master stack at the end of the stack, in BSP by splitting the focused pane along its longer side, in even at the end of the line |
 | `split-right`, `split-down` | None | ⌘D, ⌘⇧D | Splits the focused pane in half in that direction, whatever the layout mode |
 | `split-left`, `split-up` | None | None (iTerm2 and Ghostty have no conventional key) | The same to the left and above |
 | `focus-left`, `-right`, `-up`, `-down` | Ctrl+Shift+←→↑↓ | | Moves the focus in a direction. Left of the leftmost pane is the sidebar's list (when it shows) |
@@ -619,8 +650,8 @@ The frame of each pane, the order in which the three backends draw the panes, th
 
 ### The format of a layout
 
-- The format of a layout is the protocol's `SavedLayout` alone: the layout mode, the tree (a split node's direction and each child's ratio in thousandths, a leaf's session name), the number of the focused pane, showing one pane alone.
-- Where the stack is, is the direction of the root, so it is not a part of the format.
+- The format of a layout is the protocol's `SavedLayout` alone: the layout mode (`master-stack`, `bsp`, `even`), the tree (a split node's direction and each child's ratio in thousandths, a leaf's session name), the number of the focused pane, showing one pane alone.
+- Where the stack is and the direction of even's line are the direction of the root, so they are not a part of the format.
 - The tree of the `panes` module converts to and from it, and the hot restart's list of arguments writes and reads it too.
 
 ### Keeping layouts
@@ -639,18 +670,26 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
   - A split node is its direction, the number of children, and for each child its ratio in thousandths and the child.
   - `focus N` is the pane's number in front order, from 0. When it is 0 it is not written.
   - A window with the stack below is `restore master-stack column 2 667 pane NAME 333 row 2 500 pane NAME 500 pane NAME`.
+  - Even's line side by side is `restore even row 2 500 pane NAME 500 pane NAME`.
 - `SUBLINE_TERMINAL_REOPEN` on macOS holds each window's list of arguments as a JSON array. It does not break when a session's name has a tab or a newline.
 - When restoring, the panes of sessions that are gone are taken out, and when none is left the window opens as `last` does.
 - With one pane that shows no session it is `last`.
 - With one pane and the layout mode the same as the settings' it is `attach NAME`.
 - When the name starts with `--` or the layout mode differs from the settings', it is written with the layout mode, as `restore bsp pane NAME`.
 - The [views left](#a-view-for-each-tree) are written after the view shown's arguments, the one left most recently first, each as `view` and its layout: `restore master-stack pane a view bsp row 2 500 pane b 500 pane c focus 1`. When there are views left it is written as `restore` even with one pane.
+- `retile` at the end of the arguments makes the window restored lay the panes out again in its own terminal area as `retile-panes` does, once the list of sessions has come and the panes have opened: `restore even row 2 500 pane a 500 pane b retile`.
+  - [Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window) uses it. The window that opens the new window does not know its size, so the new window decides the direction of `auto` by its own size.
+  - When there is no room to lay them out again, the tree of the arguments stays.
+  - A hot restart does not use it. It restores the layout as the user left it.
 - Arguments without `view` are read as they are. In a hot restart the window that reads the arguments is of the new version, and the window that wrote them may be of an earlier one.
 - The views left are kept once the list of sessions comes, without the panes of the sessions that are gone.
 
 ### The state a hot restart hands over
 
 - The batches kept, each session's parent and folding, and the number of the last `ticket` given are in the state the daemon hands over to the next daemon. Its format is in [Sessions and the daemon](sessions.md#the-format-of-the-state-handed-over).
+- Of the layouts of the batches kept, those in even are written in the batches' field with the layout mode `bsp`, and a field added after the state's last field says where in the batches they are.
+  - A field of the format does not change what it is written as. A new layout mode written in the batches' field would leave a daemon of an earlier build, which does not know even, reading nothing of the state.
+  - A daemon of an earlier build reads those layouts as BSP. The tree is the same.
 
 ### probe
 
@@ -668,7 +707,7 @@ The following are not there. When one is needed it is decided separately.
 
 - Tabs inside a pane.
 - Floating panes.
-- Layout files, and preset layouts beyond the two modes.
+- Layout files, and preset layouts beyond the three modes.
 - Typing into several panes at once.
 - Dragging out of the window to make a new window.
 - Moving a pane between windows.

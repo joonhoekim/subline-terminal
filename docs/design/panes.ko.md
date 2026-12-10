@@ -6,7 +6,7 @@
 
 창 여럿을 나란히 놓는 일(배치, 크기, 포커스)은 각 플랫폼의 창 관리자(subline, rift-grid, subline-windows 같은 타일링 창 관리자)의 일이다. 창 안의 분할은 그것을 대신하지 않는다.
 
-- 배치 방식은 master stack이 기본이고 BSP를 고를 수 있다. master stack은 stack을 master의 오른쪽에 두거나 아래에 둔다. 어느 쪽이든 경계를 끌어 크기를 자유롭게 바꾸고, pane을 끌어 다른 위치에 드롭한다(docking).
+- 배치 방식은 master stack이 기본이고 BSP와 균등 분할을 고를 수 있다. master stack은 stack을 master의 오른쪽에 두거나 아래에 둔다. 균등 분할은 모든 pane을 한 줄에 같은 크기로 둔다. 어느 쪽이든 경계를 끌어 크기를 자유롭게 바꾸고, pane을 끌어 다른 위치에 드롭한다(docking).
 - 세션 안의 프로그램은 제 옆에 세션을 띄울 수 있다: [프로그램이 옆에 띄우기](beside.ko.md).
 - Claude Code의 agent teams가 tmux 대신 이 pane에 teammate를 띄우게 하는 `subline-terminal claude`가 있다: [tmux 호환](tmux.ko.md).
 
@@ -17,7 +17,8 @@
 - 앞 순서는 트리를 왼쪽·위부터 도는 pane의 순서다.
 - master stack에서 큰 pane을 master, 그 옆에 한 줄로 늘어선 pane들을 stack이라고 부른다. stack은 master의 오른쪽에 위아래로 쌓이거나, master의 아래에 가로로 늘어선다([stack의 위치](#stack의-위치)).
 - 트리가 master stack 모양이라는 것은 루트가 분할 노드이고 자식이 둘이며 첫 자식이 pane이라는 뜻이다.
-- 배치 방식이 master stack이고 트리가 이 모양일 때만 그 pane이 master, 둘째 자식(pane이거나 루트와 방향이 다른 분할 노드)이 stack이다. BSP에는 트리의 모양과 상관없이 master가 없다.
+- 배치 방식이 master stack이고 트리가 이 모양일 때만 그 pane이 master, 둘째 자식(pane이거나 루트와 방향이 다른 분할 노드)이 stack이다. BSP와 균등 분할에는 트리의 모양과 상관없이 master가 없다.
+- 균등 분할에서 루트의 자식들을 줄이라고 부른다. 줄은 가로로 늘어서거나(`row`) 위아래로 쌓인다(`column`)([균등 분할의 방향](#균등-분할의-방향)).
 
 ## 모양
 
@@ -33,12 +34,13 @@
 
 ### 배치 방식
 
-- 배치 방식은 창마다 하나다: master stack(기본)과 BSP.
-- 배치 방식이 정하는 것은 둘이다: 새 pane이 들어갈 위치, 그리고 다시 배치할 때의 모양(`retile-panes`).
-- 끌어 조절하기, docking, 방향을 정한 나누기, 닫기, 포커스는 배치 방식과 상관없다.
-- 새 창의 배치 방식은 설정 `panes.layout`(`master-stack`, `bsp`)이 정한다.
-- command palette의 [배치: master stack]·[배치: BSP]는 그 창의 배치 방식을 바꾼다.
+- 배치 방식은 창마다 하나다: master stack(기본), BSP, 균등 분할.
+- 배치 방식이 정하는 것은 둘이다: 새 pane이 들어갈 위치, 그리고 다시 배치할 때의 모양(`retile-panes`). 닫을 때 남은 pane이 나눠 갖는 길이에도 master stack과 균등 분할의 예외가 있다([닫기](#닫기)).
+- 끌어 조절하기, docking, 방향을 정한 나누기, 포커스는 배치 방식과 상관없다.
+- 새 창의 배치 방식은 설정 `panes.layout`(`master-stack`, `bsp`, `even`)이 정한다. 예외는 [고른 세션을 새 창에](sidebar.ko.md#고른-세션을-새-창에) 연 창이다.
+- command palette의 [배치: master stack]·[배치: BSP]·[배치: 균등 분할]은 그 창의 배치 방식을 바꾼다.
   - master stack으로 바꾸면 pane들을 그 모양으로 다시 배치한다. stack의 위치는 설정 `panes.stack`의 것이다.
+  - 균등 분할로 바꾸면 pane들을 앞 순서로 한 줄에 같은 크기로 다시 배치한다. 줄의 방향은 [균등 분할의 방향](#균등-분할의-방향)이 정한다.
   - BSP로 바꾸면 트리를 그대로 둔다.
 
 ### stack의 위치
@@ -63,6 +65,30 @@ master stack에서 stack의 위치는 둘이다.
   - 배치 방식과 트리의 모양을 가리지 않는다. BSP에서도, master stack 모양이 아닌 트리에서도 한다.
 - docking으로 루트의 방향이 바뀌면(영역의 위나 아래 변에 드롭한 `row` 루트, 왼쪽이나 오른쪽 변에 드롭한 `column` 루트) stack의 위치도 그 방향을 따른다.
 
+### 균등 분할의 방향
+
+균등 분할은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향은 둘이다.
+
+```
+ 가로 (row)                 세로 (column)
+
+                                  a
+   a  |  b  |  c           ---------------
+                                  b
+                           ---------------
+                                  c
+```
+
+- 설정 `panes.even_direction`이 줄의 방향을 정한다: `auto`(기본), `row`(가로로 늘어놓는다), `column`(위아래로 쌓는다).
+- `auto`는 터미널 영역의 긴 쪽을 따른다. 너비가 높이보다 작지 않으면 `row`, 작으면 `column`이다.
+  - 픽셀로 비교한다. 칸은 높이가 너비보다 커서, 칸 수로 비교하면 세로로 긴 영역도 가로로 길게 센다.
+- 설정을 보는 때는 셋이다: pane이 하나인 창에 pane을 더할 때, 배치 방식을 균등 분할로 바꿀 때, `retile-panes`.
+- 나뉜 창의 줄 방향은 루트의 방향이다. 따로 두는 값이 없다(stack의 위치와 같다). 그래서 창의 크기나 설정이 바뀌어도 나뉜 창의 줄은 그대로다.
+  - 창의 크기가 바뀔 때마다 `auto`를 보면, 창을 끌어 줄이는 동안 너비와 높이가 같아지는 곳에서 pane들이 가로 줄에서 세로 줄로 바뀐다. 사용자가 손대지 않은 pane들의 자리가 바뀌므로, 사용자가 pane을 더하거나 다시 배치할 때만 본다.
+  - 바뀐 창의 모양에 줄을 맞추려면 `retile-panes`를 쓴다.
+- `transpose-panes`는 줄을 가로세로로 바꾼다. 그 뒤에 더하는 pane은 바뀐 줄의 끝에 들어간다.
+- docking으로 루트의 방향이 바뀌면 줄의 방향도 그 방향을 따른다.
+
 ### 새 pane의 위치
 
 - master stack에서 새 pane의 위치는 stack의 끝(오른쪽의 stack은 맨 아래, 아래의 stack은 맨 오른쪽)이고, stack 노드의 자식들은 그 길이를 고르게 나눈다.
@@ -70,6 +96,9 @@ master stack에서 stack의 위치는 둘이다.
   - pane이 하나면 그 pane과 새 pane을 `panes.stack`의 방향으로 묶고(`right`는 `row`, `below`는 `column`), 원래 pane이 master의 비율을 받는다.
   - master의 비율은 설정 `panes.master`(기본 0.667, 0.2~0.8)다. stack이 오른쪽이면 너비의 비율이고, 아래면 높이의 비율이다.
 - BSP에서 새 pane의 위치는 포커스된 pane을 긴 쪽으로 반씩 나눈 곳이다. 열 수가 행 수의 두 배를 넘으면 오른쪽, 아니면 아래다.
+- 균등 분할에서 새 pane의 위치는 줄의 끝(가로 줄은 맨 오른쪽, 세로 줄은 맨 아래)이고, 루트의 자식들이 길이를 고르게 나눈다.
+  - 루트가 분할 노드면(줄이든, docking이나 방향을 정한 나누기로 줄이 아니게 되었든) 그 끝에 더한다. 루트의 자식인 분할 노드는 한 몫을 받고, 그 안의 비율은 그대로다.
+  - pane이 하나면 그 pane과 새 pane을 [균등 분할의 방향](#균등-분할의-방향)으로 묶는다.
 - 방향을 정한 나누기는 배치 방식과 상관없이 한 pane을 그 방향(오른쪽, 왼쪽, 아래, 위)으로 나누고 새 pane을 그쪽에 둔다. 몫은 반이다.
   - 키(`split-right`, `split-left`, `split-down`, `split-up`)는 포커스된 pane을 그 방향으로 나눈다.
   - [옆에 띄우기](beside.ko.md#자리)의 `--side`는 네 방향을 모두 쓰고, `--size`로 새 pane의 몫을 정한다.
@@ -77,7 +106,9 @@ master stack에서 stack의 위치는 둘이다.
 ### 닫기
 
 - 리프를 빼고, 남은 형제들이 뺀 비율을 제 비율에 따라 나눠 갖는다.
-- 예외는 하나다: master를 닫으면 stack의 첫 pane이 master 위치로 가고 master의 비율을 그대로 받는다.
+- 예외는 둘이다.
+  - master stack에서 master를 닫으면 stack의 첫 pane이 master 위치로 가고 master의 비율을 그대로 받는다.
+  - 균등 분할에서는 남은 형제들이 길이를 고르게 나눈다. 줄에서 닫으면 남은 pane들이 모두 같은 크기가 된다.
 
 ### 경계와 여백
 
@@ -103,10 +134,10 @@ master stack에서 stack의 위치는 둘이다.
 ### 최소 크기
 
 - pane은 헤더를 빼고 20칸 × 5행보다 작아지지 않는다.
-- 어느 pane을 그보다 작게 만들 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, `transpose-panes`, master stack으로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다.
+- 어느 pane을 그보다 작게 만들 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, `transpose-panes`, master stack이나 균등 분할로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다.
 - 창이 줄어 이미 그보다 작은 pane은 더 작아지지 않는 한 다른 곳의 동작을 막지 않는다.
 - 경계 끌기는 거기서 멈춘다.
-- 자리가 모자라 새 pane을 더하지 못하면(master stack의 stack이 넘칠 때가 그렇다) 그 pane을 더하지 않고 창의 문맥 줄에 알린다.
+- 자리가 모자라 새 pane을 더하지 못하면(master stack의 stack이나 균등 분할의 줄이 넘칠 때가 그렇다) 그 pane을 더하지 않고 창의 문맥 줄에 알린다.
   - 새 세션을 열려던 것이면 "자리가 모자라 열지 않았다"를 보이고, 세션을 만들지 않는다.
   - 있는 세션을 옆에 열려던 것이면 "자리가 모자라 열지 않았다. 세션은 목록에 있다"를 보인다.
   - stack의 오래된 pane을 헤더 한 행으로 접어 자리를 만드는 일은 하지 않는다([미결 질문](../open-questions.ko.md)).
@@ -186,7 +217,7 @@ master stack에서 stack의 위치는 둘이다.
 ### 고르게 하기와 다시 배치
 
 - `equalize-panes`: 노드마다 자식의 비율을 고르게 한다. master가 있으면 루트에서 master의 비율은 `panes.master`다.
-- `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. stack의 위치는 그대로다(루트의 방향을 따른다). BSP는 `equalize-panes`와 같다.
+- `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. stack의 위치는 그대로다(루트의 방향을 따른다). 균등 분할은 모든 pane을 앞 순서로 한 줄에 같은 크기로 둔다. 줄의 방향은 설정의 것이다(`auto`면 그때 터미널 영역의 긴 쪽, [균등 분할의 방향](#균등-분할의-방향)). BSP는 `equalize-panes`와 같다.
 - `transpose-panes`: 배치를 가로세로로 바꾼다([stack의 위치](#stack의-위치)).
 
 ### docking
@@ -472,7 +503,7 @@ master stack에서 stack의 위치는 둘이다.
 
 | 이름 | Linux·Windows | macOS에 더하는 것 | 하는 일 |
 | --- | --- | --- | --- |
-| `split` | Ctrl+Shift+D | | 새 pane을 연다: master stack은 stack의 끝, BSP는 포커스된 pane을 긴 쪽으로 |
+| `split` | Ctrl+Shift+D | | 새 pane을 연다: master stack은 stack의 끝, BSP는 포커스된 pane을 긴 쪽으로, 균등 분할은 줄의 끝 |
 | `split-right`, `split-down` | 없음 | ⌘D, ⌘⇧D | 배치 방식과 상관없이 포커스된 pane을 그 방향으로 반씩 나눈다 |
 | `split-left`, `split-up` | 없음 | 없음(iTerm2·Ghostty에 관례인 키가 없다) | 같은 것을 왼쪽과 위로 |
 | `focus-left`·`-right`·`-up`·`-down` | Ctrl+Shift+←→↑↓ | | 방향으로 포커스를 옮긴다. 맨 왼쪽 pane의 왼쪽은 사이드바의 목록이다(보일 때) |
@@ -619,8 +650,8 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
 
 ### 배치의 형식
 
-- 배치의 형식은 프로토콜의 `SavedLayout` 하나다: 배치 방식, 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기.
-- stack의 위치는 루트의 방향이므로 따로 들어가지 않는다.
+- 배치의 형식은 프로토콜의 `SavedLayout` 하나다: 배치 방식(`master-stack`, `bsp`, `even`), 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기.
+- stack의 위치와 균등 분할의 줄 방향은 루트의 방향이므로 따로 들어가지 않는다.
 - `panes` 모듈의 트리가 이것과 오가고, 핫 리스타트의 인자 목록도 이것을 쓰고 읽는다.
 
 ### 배치 맡기기
@@ -639,18 +670,26 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
   - 분할 노드는 방향, 자식 수, 그리고 자식마다 천분율 비율과 그 자식이다.
   - `focus N`은 앞 순서의 pane 번호로 0부터다. 0이면 쓰지 않는다.
   - stack이 아래인 창은 `restore master-stack column 2 667 pane 이름 333 row 2 500 pane 이름 500 pane 이름`이다.
+  - 균등 분할의 가로 줄은 `restore even row 2 500 pane 이름 500 pane 이름`이다.
 - macOS의 `SUBLINE_TERMINAL_REOPEN`은 창마다의 인자 목록을 JSON 배열로 담는다. 세션 이름에 탭이나 줄바꿈이 있어도 깨지지 않는다.
 - 되살릴 때 없는 세션의 pane은 빼고, 하나도 남지 않으면 `last`처럼 연다.
 - pane이 하나고 세션을 보이지 않으면 `last`다.
 - pane이 하나고 배치 방식이 설정의 것과 같으면 `attach 이름`이다.
 - 이름이 `--`로 시작하거나 배치 방식이 설정과 다르면 `restore bsp pane 이름`처럼 배치 방식과 함께 쓴다.
 - [떠난 뷰](#트리마다-뷰)는 보이는 뷰의 인자 뒤에, 가장 최근에 떠난 것부터 뷰마다 `view`와 그 배치로 쓴다: `restore master-stack pane a view bsp row 2 500 pane b 500 pane c focus 1`. 떠난 뷰가 있으면 pane이 하나여도 `restore`로 쓴다.
+- 인자 끝의 `retile`은 되살린 창이 세션 목록을 받아 pane을 연 뒤 제 터미널 영역에서 `retile-panes`처럼 다시 배치하게 한다: `restore even row 2 500 pane a 500 pane b retile`.
+  - [고른 세션을 새 창에](sidebar.ko.md#고른-세션을-새-창에)가 쓴다. 새 창을 여는 창은 새 창의 크기를 모르므로, `auto`의 방향은 새 창이 제 크기로 정한다.
+  - 자리가 모자라 다시 배치하지 못하면 인자의 트리 그대로 둔다.
+  - 핫 리스타트는 쓰지 않는다. 사용자가 둔 배치를 그대로 되살린다.
 - `view`가 없는 인자도 그대로 읽는다. 핫 리스타트에서 인자를 읽는 것은 새 버전의 창이고, 쓴 것은 앞 버전의 창일 수 있기 때문이다.
 - 떠난 뷰는 세션 목록을 받은 뒤 없는 세션의 pane을 빼고 둔다.
 
 ### 핫 리스타트로 넘기는 상태
 
 - 맡은 묶음, 세션마다의 부모와 접힘, 마지막으로 준 `ticket`의 번호는 데몬이 다음 데몬에 넘기는 상태에 든다. 그 형식은 [세션과 데몬](sessions.ko.md#넘기는-상태의-형식)에 있다.
+- 맡은 묶음의 배치 가운데 균등 분할인 것은 묶음의 필드에 배치 방식을 `bsp`로 쓰고, 상태의 마지막 필드 뒤에 더한 필드에 그 배치들이 묶음의 어디에 있는지를 쓴다.
+  - 형식의 필드는 쓰는 형식을 바꾸지 않는다. 묶음의 필드에 새 배치 방식을 쓰면, 균등 분할을 모르는 앞 빌드의 데몬이 그 상태를 하나도 읽지 못한다.
+  - 앞 빌드의 데몬은 그 배치를 BSP로 읽는다. 트리는 그대로다.
 
 ### probe
 
@@ -668,7 +707,7 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
 
 - pane 안의 탭.
 - 떠 있는 pane.
-- 배치 파일과 두 방식 밖의 미리 정한 배치.
+- 배치 파일과 세 방식 밖의 미리 정한 배치.
 - 여러 pane에 같이 입력하기.
 - 창 밖으로 끌어 새 창 만들기.
 - 창 사이로 pane 옮기기.

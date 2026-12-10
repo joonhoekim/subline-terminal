@@ -29,7 +29,7 @@ The request that changes only the program in the same session (`Respawn`) is des
 ## Place
 
 - Without `--side` the window adds a pane where a new pane goes. In BSP it splits the reference pane. Where a new pane goes is in [Panes inside a window](panes.md#where-a-new-pane-goes).
-- With `--side right|left|below|above` the window splits the reference pane in that direction and puts the new pane on that side. The result is the same whatever the layout mode (master stack, BSP): it is [splitting in a given direction](panes.md#where-a-new-pane-goes).
+- With `--side right|left|below|above` the window splits the reference pane in that direction and puts the new pane on that side. The result is the same whatever the layout mode (master stack, BSP, even): it is [splitting in a given direction](panes.md#where-a-new-pane-goes).
   - When the reference pane is the master, that pane is split too. No new column comes between the master and the stack.
 - `--size` is the share the new pane gets of the split. Without it, it is half.
 
@@ -72,7 +72,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 `subline-terminal layout [--of NAME] [--json]` prints the tree of panes of the window that shows the calling session. An agent uses it to check where the pane it started went, without asking the user.
 
 - The window is chosen as for showing beside ([Which window](#which-window)). `--of` is the same too.
-- What it prints is the window's layout mode (`master-stack`, `bsp`) and the tree.
+- What it prints is the window's layout mode (`master-stack`, `bsp`, `even`) and the tree.
   - A split node: its direction (`row` lays out side by side, `column` stacks one above another) and each child's ratio.
   - A pane: the session's name, the size (columns × rows), and whether it has the focus.
   - The size is that pane's terminal (PTY) size.

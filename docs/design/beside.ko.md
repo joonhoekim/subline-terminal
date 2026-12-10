@@ -29,7 +29,7 @@
 ## 자리
 
 - `--side`가 없으면 창은 새 pane의 위치에 pane을 더한다. BSP면 기준 pane을 나눈다. 새 pane의 위치는 [창 안의 분할](panes.ko.md#새-pane의-위치)에 있다.
-- `--side right|left|below|above`가 있으면 창은 기준 pane을 그 방향으로 나누고, 새 pane을 그쪽에 둔다. 배치 방식(master stack, BSP)과 상관없이 같은 결과다: [방향을 정한 나누기](panes.ko.md#새-pane의-위치)다.
+- `--side right|left|below|above`가 있으면 창은 기준 pane을 그 방향으로 나누고, 새 pane을 그쪽에 둔다. 배치 방식(master stack, BSP, 균등 분할)과 상관없이 같은 결과다: [방향을 정한 나누기](panes.ko.md#새-pane의-위치)다.
   - 기준 pane이 master여도 그 pane이 나뉜다. master와 stack 사이에 새 열이 생기지 않는다.
 - `--size`는 나눌 때 새 pane이 받는 몫이다. 없으면 반이다.
 
@@ -72,7 +72,7 @@
 `subline-terminal layout [--of NAME] [--json]`은 부른 세션을 보이는 창의 pane 트리를 찍는다. 띄운 pane이 어디에 놓였는지 에이전트가 사용자에게 묻지 않고 확인하는 데 쓴다.
 
 - 창은 옆에 띄우기와 같이 고른다([어느 창인가](#어느-창인가)). `--of`도 같다.
-- 찍는 것은 창의 배치 방식(`master-stack`, `bsp`)과 트리다.
+- 찍는 것은 창의 배치 방식(`master-stack`, `bsp`, `even`)과 트리다.
   - 분할 노드: 방향(`row`는 가로로 늘어놓는다, `column`은 위아래로 쌓는다)과 자식마다 비율.
   - pane: 세션 이름, 크기(칸 × 행), 포커스를 가졌는지.
   - 크기는 그 pane의 터미널(PTY) 크기다.
