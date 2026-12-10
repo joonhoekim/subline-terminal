@@ -147,6 +147,7 @@ What is done to the chosen command (the names in `[keys]`, the default keys):
 - The Keys group of the settings lists every key and changes them. It is divided into the same categories as help.
 - Help is scrolled with ↑↓·PageUp·PageDown·Space·Home·End and the wheel, and closed with Esc. A finger and the trackpad scroll it too.
 - While the settings or help page is up, the wheel does not scroll the session under it.
+- Enter on a colour opens [choosing a colour](drawing.md#choosing-a-colour).
 
 The settings page's groups:
 

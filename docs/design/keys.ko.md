@@ -41,6 +41,7 @@
 | | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | 설정이나 도움말 페이지를 나가 세션 목록으로 간다 |
 | | `settings-theme-copy` | Ctrl+D | 고른 테마에서 사용자의 테마를 만든다 |
 | | `settings-theme-rename` | Ctrl+R | 사용자가 만든 테마의 이름을 바꾼다 |
+| | `settings-color-up`·`-down`, `settings-color-less`·`-more` | ↑↓, ←→ | [색 고르기](drawing.ko.md#색-고르기)에서 막대를 고르고 값을 옮긴다(Shift와 함께면 큰 걸음) |
 | 명령 기록 | `history-copy` | Ctrl+C(macOS는 Cmd+C도) | 고른 명령의 출력을 복사한다 |
 | | `history-copy-command` | Ctrl+Y | 명령의 글만 복사한다 |
 | | `history-copy-both` | Ctrl+B | `$ 명령`과 출력을 함께 복사한다 |
@@ -75,7 +76,7 @@
 
 ## 하드코딩한 키
 
-- 목록을 오가고 줄을 고치는 키는 `[keys]`에 이름이 없다: ↑↓, ←→(설정의 값 바꾸기, 세션 목록의 묶음 접기), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, 도움말 페이지의 Space. 어느 화면에서나 같은 키라 이름을 주지 않았다.
+- 목록을 오가고 줄을 고치는 키는 `[keys]`에 이름이 없다: ↑↓, ←→(설정의 값 바꾸기, 세션 목록의 묶음 접기. 색 고르기의 방향키는 위의 이름으로 바꾼다), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, 도움말 페이지의 Space. 어느 화면에서나 같은 키라 이름을 주지 않았다.
 - 한 동작이 키를 가진 동안의 키도 이름이 없다: 붙여넣기 물음의 Enter, hints의 라벨 글자, 키보드로 글 고르기의 키([입력](input.ko.md)), 끝난 세션을 치우는 Enter, pane이나 사이드바의 세션을 끌어 옮기는 것을 그만두는 Esc.
 - 테마 목록에서 찾는 말이 비었을 때의 P(미리보기)와 글꼴 목록에서 찾는 말이 비었을 때의 A(모든 글꼴)도 하드코딩이다. 글자라서 자판과 입력기를 따른다. 두벌식 한글 자판의 같은 자리 글자(ㅔ, ㅁ)도 받는다.
 

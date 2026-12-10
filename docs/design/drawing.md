@@ -105,6 +105,56 @@ It is for working in small text and seeing only the part of interest larger. It 
 | Windows | `AppsUseLightTheme` in the registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`. 0 is dark mode; no value is not known | Read again at every `WM_SETTINGCHANGE` |
 | Linux | Not read. Always not known ([Open questions](../open-questions.md#light-or-dark-mode-on-linux)) | — |
 
+## Choosing a colour
+
+On the settings page, Enter on a colour (`colors.foreground`, `colors.background`, `colors.cursor`, `colors.selection`, the 16 colours), or a press on the chosen colour once more, opens choosing a colour. It is for refining a theme a little at a time.
+
+- Choosing a colour is also the line where that colour is typed. The line shows `Value › #rrggbb`, and deleting and typing the hex value is as it is without the picker. Once what is typed reads as a colour, the bars move to that colour.
+- There are three bars: lightness (L), chroma (C) and hue (H). They are OKLCH's values. OKLCH is a colour space made so that the same distance looks like about the same difference to the eye, so a step looks alike from any colour. In HSL the same step looks very different in yellow and in blue.
+- The terminal converts between OKLab or OKLCH and sRGB itself.
+
+| Bar | Range | One step of ←→ | With Shift |
+| --- | --- | --- | --- |
+| Lightness | 0 to 1 | 0.01 | 0.05 |
+| Chroma | 0 to 0.33 (the deepest colours of sRGB are about 0.32) | 0.005 | 0.025 |
+| Hue | 0 to 360° (round) | 2° | 10° |
+
+The bars:
+
+- ↑↓ choose a bar, and ←→ move the chosen bar's value.
+- A bar is a strip that colours its range cell by cell. A cell's colour is the colour with the other two values as they are now. The cell of the present value has a `┃` mark.
+- Pressing a cell of a bar with the pointer gives that value, and dragging while pressed follows. With a finger only pressing works.
+
+Colours outside sRGB:
+
+- OKLCH's three values make colours sRGB does not have too. Such a colour is brought into sRGB by reducing its chroma at the same lightness and hue. Lightness and hue are what the eye sees first.
+- The cells of a bar outside sRGB are drawn with `░`. Where the reducing begins shows.
+- The picker keeps the three values chosen. While the lightness moves the chroma may be reduced, and where it can be brought back it returns to the chroma chosen. While it is reduced, the value actually used shows beside the chroma's (`→ 0.120`).
+- A grey (chroma 0) has no hue. When the colour typed is a grey, the hue keeps its value before.
+
+What shows beside the bars:
+
+- The present colour's hex value.
+- The contrast (WCAG, `4.8:1`) against the background. For the background itself, against the foreground.
+- When the contrast is under its threshold, a yellow `⚠` is put beside it. It is 4.5 for the foreground and the background (WCAG's normal text), and 3 for the cursor and the 16 colours (WCAG's large text and what is not text). The 16 colours are used for emphasis, so 3 is used.
+- The selection has no threshold. The text over it is drawn in whichever has the higher contrast ([The contrast of selected text and matches](#the-contrast-of-selected-text-and-matches)).
+
+Keeping and putting back:
+
+- While a value moves, the whole window and the page show the colour. Nothing is written to the file.
+- Enter keeps the colour. It is written the same way as a colour typed ([Colour themes and the OS's light or dark mode](#colour-themes-and-the-oss-light-or-dark-mode): the theme in use, `NAME-custom` when it is a carried theme, and the key that set that theme).
+- Esc, and pressing another entry, go back to the colour before it was opened.
+
+Keys:
+
+- ↑↓←→ are `settings-color-up`, `settings-color-down`, `settings-color-less` and `settings-color-more` in `[keys]`, keys of the settings page in the Keys group of the settings.
+- A key pressed with Shift, when no key is bound with Shift that way, does what the key without Shift does by a big step. It is the same rule as resizing panes.
+- Enter, Esc and Backspace cannot be changed ([Keys](keys.md#the-keys-of-each-screen)).
+
+Where:
+
+- On a wide page (72 cells or more) it is drawn in the chosen entry's column at the right; on a narrow one over the bottom rows of the list.
+
 ## Fractional scale
 
 - On Linux, when the compositor gives a fractional scale (`wp_fractional_scale_v1`, viewporter), it is drawn at buffer scale 1 on the pixels of that scale and fitted to the window's size with the viewport.

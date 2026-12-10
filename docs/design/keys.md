@@ -41,6 +41,7 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | Leaves the settings or help page for the list of sessions |
 | | `settings-theme-copy` | Ctrl+D | Makes a theme of the user's own from the chosen theme |
 | | `settings-theme-rename` | Ctrl+R | Renames a theme the user made |
+| | `settings-color-up`, `-down`, `settings-color-less`, `-more` | ↑↓, ←→ | In [choosing a colour](drawing.md#choosing-a-colour), choose a bar and move its value (with Shift a big step) |
 | The command history | `history-copy` | Ctrl+C (on macOS also Cmd+C) | Copies the output of the chosen command |
 | | `history-copy-command` | Ctrl+Y | Copies the command's text only |
 | | `history-copy-both` | Ctrl+B | Copies `$ command` and the output together |
@@ -75,7 +76,7 @@ The help page and the Keys group of the settings page show the keys divided into
 
 ## Hardcoded keys
 
-- The keys that move through a list and edit a line have no name in `[keys]`: ↑↓, ←→ (changing a value in the settings, folding a group in the list of sessions), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, Space on the help page. They are the same keys on every screen, so they were given no name.
+- The keys that move through a list and edit a line have no name in `[keys]`: ↑↓, ←→ (changing a value in the settings, folding a group in the list of sessions; the arrows of choosing a colour are changed by the names above), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, Space on the help page. They are the same keys on every screen, so they were given no name.
 - The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), Enter that clears an ended session away, Esc that gives up dragging a pane or a session in the sidebar.
 - P (the preview) when no words are looked for in the list of themes, and A (all fonts) when no words are looked for in the list of fonts, are hardcoded too. They are characters, so they follow the keyboard layout and the input method. The characters at the same places on the two-set Hangul keyboard layout (ㅔ, ㅁ) are taken too.
 
