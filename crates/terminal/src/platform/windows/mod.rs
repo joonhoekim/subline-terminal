@@ -555,7 +555,8 @@ fn key_message(msg: &MSG) -> bool {
     let extended = flags & (1 << 24) != 0;
     let repeat = flags & (1 << 30) != 0;
     let m = modifiers();
-    let raw = |vk: u16| keyboard::key(vk, extended, scan, layout_char(vk, scan, &m), &m); // Safety: the message as GetMessage gave it.
+    let raw = |vk: u16| keyboard::key(vk, extended, scan, layout_char(vk, scan, &m), &m);
+    // Safety: the message as GetMessage gave it.
     let translate = || unsafe { TranslateMessage(msg) };
     if matches!(msg.message, WM_KEYUP | WM_SYSKEYUP) {
         if vk == VK_PROCESSKEY {
