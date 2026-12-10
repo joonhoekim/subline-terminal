@@ -72,6 +72,9 @@ pub fn is_run_var(name: &str) -> bool {
 /// A session's [`crate::SessionInfo::id`], in its programs' environment.
 pub const ID_VAR: &str = "SUBLINE_TERMINAL_ID";
 
+/// A session's name as it was when its program started, in the program's environment.
+pub const NAME_VAR: &str = "SUBLINE_TERMINAL_SESSION";
+
 /// The session this process runs in, by its environment.
 pub fn own_session() -> Option<SessionId> {
     std::env::var(ID_VAR).ok()?.parse().ok()

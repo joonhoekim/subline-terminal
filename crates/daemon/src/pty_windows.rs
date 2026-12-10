@@ -78,7 +78,7 @@ impl Pty {
         }
         // The client's own folder as MSYS gave it (`C:/x`), which bash would keep.
         vars.retain(|(k, _)| !k.eq_ignore_ascii_case("PWD"));
-        set(&mut vars, "SUBLINE_TERMINAL_SESSION", name.into());
+        set(&mut vars, subline_terminal_proto::env::NAME_VAR, name.into());
         set(&mut vars, subline_terminal_proto::env::ID_VAR, id.to_string().into());
         set(&mut vars, "TERM", "xterm-256color".into());
         set(&mut vars, "COLORTERM", "truecolor".into());

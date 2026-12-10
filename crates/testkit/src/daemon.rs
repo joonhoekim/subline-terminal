@@ -90,8 +90,8 @@ impl Daemon {
             .env("XDG_CONFIG_HOME", &self.dir)
             .env("SUBLINE_TERMINALD", &self.program)
             .env("SHELL", shell())
-            .env_remove("SUBLINE_TERMINAL_ID")
-            .env_remove("SUBLINE_TERMINAL_SESSION");
+            .env_remove(proto::env::ID_VAR)
+            .env_remove(proto::env::NAME_VAR);
         command
     }
 

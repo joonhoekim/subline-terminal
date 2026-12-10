@@ -144,7 +144,7 @@ impl Pty {
         if let Some(bin) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("subline-terminal"))).filter(|b| b.is_file()) {
             command.env("SUBLINE_TERMINAL_BIN", bin);
         }
-        command.env("SUBLINE_TERMINAL_SESSION", name).env(subline_terminal_proto::env::ID_VAR, id.to_string());
+        command.env(subline_terminal_proto::env::NAME_VAR, name).env(subline_terminal_proto::env::ID_VAR, id.to_string());
         command
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
