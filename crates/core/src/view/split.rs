@@ -319,9 +319,7 @@ impl View {
             self.commit_preedit();
         }
         let order = self.panes.tree.panes();
-        let mut pane = self.panes.all.remove(&id).expect("held above");
-        pane.send(Request::Detach);
-        pane.conn.close();
+        self.drop_pane(id);
         self.tree_mut().close(id);
         self.panes.recent.retain(|p| *p != id);
         if id == self.panes.focus {
@@ -332,17 +330,26 @@ impl View {
             self.panes.zoomed = false;
             self.resize.off();
         }
-        self.pointer.pane_closed(id);
-        self.touch.pane_closed(id);
-        if self.paste_to.is_some_and(|(p, _)| p == id) {
-            self.paste_to = None;
-        }
         self.sync_list();
         self.fit();
         if let Some((words, tone)) = said {
             self.tell(words, tone, TOLD_FOR);
         }
         self.changed();
+    }
+
+    /// Pane `id` let go of, as its pane closes: taken from the window's panes, the window leaving
+    /// its session (`Detach`) and closing its connection, and no grab, finger or paste left
+    /// aimed at it. The tree, the focus and `recent` are left to the caller.
+    pub(super) fn drop_pane(&mut self, id: PaneId) {
+        let Some(mut pane) = self.panes.all.remove(&id) else { return };
+        pane.send(Request::Detach);
+        pane.conn.close();
+        self.pointer.pane_closed(id);
+        self.touch.pane_closed(id);
+        if self.paste_to.is_some_and(|(p, _)| p == id) {
+            self.paste_to = None;
+        }
     }
 
     /// `close-pane`: the focused pane closed, and how to end its session said.

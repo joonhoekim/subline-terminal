@@ -96,14 +96,7 @@ impl View {
         let focus = self.panes.focus;
         let others: Vec<PaneId> = self.panes.all.keys().copied().filter(|id| *id != focus).collect();
         for id in others {
-            let mut pane = self.panes.all.remove(&id).expect("listed above");
-            pane.send(Request::Detach);
-            pane.conn.close();
-            self.pointer.pane_closed(id);
-            self.touch.pane_closed(id);
-            if self.paste_to.is_some_and(|(p, _)| p == id) {
-                self.paste_to = None;
-            }
+            self.drop_pane(id);
         }
         self.panes.tree = panes::Layout::new(self.shared.config.layout, focus);
         (self.panes.recent, self.panes.zoomed) = (vec![focus], false);
