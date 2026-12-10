@@ -84,7 +84,7 @@ For each use:
 - The agent that started a session ends it (the skill's rule). A session stays when the agent ends or when Orca's worker closes. That is also why a session is used.
 - A session the user is to keep (a shell handed over, a dev server in use) is not ended by the agent. The agent tells the user the names of the sessions it left.
 - Orca does not know the sessions. When Orca removes a workspace (`worktree rm`, the cleanup rules), the sessions left run on in a folder that is gone.
-- Orca's archive script ends them. An archive script is a shell command in the repository's `orca.yaml` (`scripts.archive`) or in Orca's settings for the repository, which Orca runs in the worktree before it removes the workspace. [`examples/orca/archive.sh`](../../examples/orca/README.md) is that script: it ends every session whose `tree` in `ls --json` is that worktree.
+- Orca's archive script ends them. An archive script is a shell command in the repository's `orca.yaml` (`scripts.archive`) or in Orca's settings for the repository, which Orca runs in the worktree before it removes the workspace. [`examples/orca/archive.sh`](../../examples/orca/README.md) is that script: with `kill --tree` it ends every session whose `tree` in `ls --json` is that worktree.
 - The sessions the user kept are ended too. How to tell the sessions to keep is not decided ([Open questions](../open-questions.md#which-sessions-the-orca-archive-script-keeps)).
 - The archive script always ends with 0. Orca does not remove a workspace whose archive script failed.
 

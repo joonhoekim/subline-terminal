@@ -25,7 +25,7 @@ fn real_file(p: &Path) -> PathBuf {
     }
 }
 
-fn tree_of(s: &SessionInfo) -> Option<Tree> {
+pub(super) fn tree_of(s: &SessionInfo) -> Option<Tree> {
     s.cwd.as_deref().and_then(|c| tree(Path::new(c)))
 }
 

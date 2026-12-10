@@ -652,6 +652,32 @@ fn detached_sessions_are_made_without_a_window() {
     assert!(!daemon.run(&["ls"]).unwrap().contains("keep-1\tdetached"));
 }
 
+/// `kill --tree` ends the sessions of the work tree a path is in, from anywhere in it, and
+/// leaves the others; a path in no work tree is refused.
+#[test]
+fn kill_tree_ends_the_sessions_of_one_work_tree() {
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("kill-tree");
+    let repo = daemon.dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    for (name, dir) in [("in", repo.clone()), ("deeper", repo.join("src")), ("out", daemon.dir.clone())] {
+        let made = output(daemon.cli(&["new", "-d", name]).current_dir(dir).env("SHELL", bash()).env("HOME", &daemon.dir));
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    }
+    assert_eq!(listed(&daemon, "deeper")["tree"], repo.canonicalize().unwrap().to_string_lossy().as_ref());
+    let ended = daemon.run(&["kill", "--tree", repo.join("src").to_str().unwrap()]).unwrap();
+    let mut ended: Vec<&str> = ended.lines().collect();
+    ended.sort();
+    assert_eq!(ended, ["deeper", "in"]);
+    let names: Vec<String> = daemon.run(&["ls"]).unwrap().lines().map(|l| l.split('\t').next().unwrap().trim().to_owned()).collect();
+    assert_eq!(names, ["out"], "the session outside the tree is left");
+    assert_eq!(daemon.run(&["kill", "--tree", repo.to_str().unwrap()]), Ok(String::new()), "none left there");
+    assert!(daemon.run(&["kill", "--tree", daemon.dir.to_str().unwrap()]).unwrap_err().contains("no git work tree"));
+}
+
 /// `rename` keeps the session (its number) under the new name, and a name another session has is
 /// refused rather than numbered.
 #[test]
@@ -1432,7 +1458,7 @@ fn the_example_orca_summary_tells_whether_an_orca_agent_waits_or_works() {
 #[cfg(unix)]
 #[test]
 fn the_example_orca_archive_script_ends_the_sessions_of_the_worktree_removed() {
-    if !has_bash() || !has_jq() {
+    if !has_bash() {
         return;
     }
     let daemon = start("orca-archive");

@@ -44,6 +44,8 @@ Sessions
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
   ls [--json | --watch]                       the sessions, each under its parent
   kill NAME                                   ends a session
+  kill --tree PATH                            ends the sessions of the git work tree PATH is in;
+                                              prints their names
   rename NAME NEW                             names a session NEW; a name taken is refused
   send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]
                                               types TEXT into a session; --enter types Enter after
@@ -255,6 +257,7 @@ fn main() {
             hook::run();
             Ok(())
         }
+        ["kill", "--tree", path] => sessions::kill_tree(path),
         ["kill", name] => sessions::kill(name),
         ["rename", name, to] => sessions::rename(name, to),
         ["send", name, text, rest @ ..] => sessions::send(name, text, rest).map(|code| {

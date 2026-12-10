@@ -95,6 +95,28 @@ pub fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     act(name, Act::Kill)
 }
 
+/// Ends every session whose git work tree is the one `path` is in, as `ls --json` gives each
+/// its `tree`, and prints the name of each. Sessions are named by number, so one renamed
+/// meanwhile is still the one listed.
+pub fn kill_tree(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let real = subline_terminal_core::worktree::real;
+    let Some(root) = subline_terminal_core::worktree::tree(&real(std::path::Path::new(path))).map(|t| real(&t.root)) else {
+        return Err(format!("{path} is in no git work tree").into());
+    };
+    let mut daemon = super::connect()?;
+    let listed = super::status::sessions(&mut daemon)?;
+    let ending: Vec<_> = listed.iter().filter(|s| super::status::tree_of(s).is_some_and(|t| real(&t.root) == root)).collect();
+    for s in &ending {
+        proto::write(&mut daemon, &Request::numbered(s.id, Act::Kill))?;
+    }
+    // The list asked for after them is the answer that they were taken.
+    super::status::sessions(&mut daemon)?;
+    for s in ending {
+        println!("{}", s.name);
+    }
+    Ok(())
+}
+
 /// Names session `name` `to`; a name another session has is refused, not numbered.
 pub fn rename(name: &str, to: &str) -> Result<(), Box<dyn std::error::Error>> {
     act(name, Act::Rename { to: to.to_owned(), numbered: false })

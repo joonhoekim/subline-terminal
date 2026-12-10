@@ -84,7 +84,7 @@ Orca 에이전트는 세션 밖에서 돈다: 환경에 `SUBLINE_TERMINAL_ID`가
 - 세션은 그것을 띄운 에이전트가 끝낸다(skill의 규칙). 에이전트가 끝나거나 Orca의 worker가 닫혀도 세션은 남는다. 그것이 세션을 쓰는 이유이기도 하다.
 - 사용자가 남겨 둘 세션(넘겨받은 셸, 쓰는 중인 dev 서버)은 에이전트가 끝내지 않는다. 에이전트는 남긴 세션의 이름을 사용자에게 알린다.
 - Orca는 세션을 모른다. Orca가 워크스페이스를 지우면(`worktree rm`, 정리 규칙) 남은 세션은 지워진 폴더에서 계속 돈다.
-- 그 세션을 끝내는 일은 Orca의 archive script가 한다. archive script는 레포의 `orca.yaml`(`scripts.archive`)이나 Orca의 레포 설정에 두는 셸 명령이고, Orca가 워크스페이스를 지우기 전에 그 worktree에서 돌린다. [`examples/orca/archive.sh`](../../examples/orca/README.md)가 그 스크립트다: `ls --json`의 `tree`가 그 worktree인 세션을 모두 끝낸다.
+- 그 세션을 끝내는 일은 Orca의 archive script가 한다. archive script는 레포의 `orca.yaml`(`scripts.archive`)이나 Orca의 레포 설정에 두는 셸 명령이고, Orca가 워크스페이스를 지우기 전에 그 worktree에서 돌린다. [`examples/orca/archive.sh`](../../examples/orca/README.md)가 그 스크립트다: `kill --tree`로 `ls --json`의 `tree`가 그 worktree인 세션을 모두 끝낸다.
 - 사용자가 남긴 세션도 함께 끝난다. 남길 세션을 가리는 방법은 정하지 않았다([미결 질문](../open-questions.ko.md#orca의-archive-script가-남길-세션)).
 - archive script는 늘 0으로 끝난다. Orca는 archive script가 실패한 워크스페이스를 지우지 않는다.
 

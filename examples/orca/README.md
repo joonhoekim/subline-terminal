@@ -8,7 +8,7 @@ Two scripts for using subline-terminal beside [Orca](https://github.com/stablyai
 | [`archive.sh`](archive.sh) | Orca's archive script: when Orca removes a workspace, it ends the sessions that work in its worktree |
 | [`orca.yaml`](orca.yaml) | The part of a repository's `orca.yaml` that runs `archive.sh` |
 
-Both are bash, and run with the bash 3.2 of macOS. They read JSON with `jq`.
+Both are bash, and run with the bash 3.2 of macOS. `summary.sh` reads JSON with `jq`.
 
 ## The summary in the sidebar
 
@@ -47,4 +47,4 @@ An agent ends the sessions it started, and leaves those the user keeps. When Orc
 
 - Orca runs it in the worktree before it removes it, with the worktree in `ORCA_WORKTREE_PATH`. It ends every session whose git work tree (`tree` in `subline-terminal ls --json`) is that worktree, a session started in a folder under it too, and prints the name of each.
 - It ends the sessions the user kept as well: a shell handed over, a dev server in use. Which sessions to keep is not decided ([Open questions](../../docs/open-questions.md#which-sessions-the-orca-archive-script-keeps)).
-- It always ends with 0. Orca does not remove a workspace whose archive script failed, and a missing `subline-terminal`, `jq` or daemon is no reason to keep one. It does not start a daemon.
+- It always ends with 0. Orca does not remove a workspace whose archive script failed, and a missing `subline-terminal` or daemon is no reason to keep one. It does not start a daemon.
