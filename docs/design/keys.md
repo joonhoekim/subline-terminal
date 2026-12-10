@@ -32,7 +32,7 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | | `list-rename` | Ctrl+R | Renames the chosen session |
 | | `list-end` | Ctrl+X, Delete | Ends the chosen session (pressed twice). An ended session is cleared away. When there are marked sessions it ends those |
 | | `list-end-others` | Ctrl+D | Ends all sessions but the ones this window shows (pressed twice) |
-| | `list-open-window` | Shift+Enter | Shows the chosen session in a new window |
+| | `list-open-window` | Shift+Enter | Shows the chosen session in a new window. When there are marked sessions it shows those in one new window |
 | | `list-open-beside` | Ctrl+Enter | Shows the chosen session in a new pane of this window |
 | Settings | `settings-default` | Delete | Restores the default. In the list of colour themes it deletes a theme the user made (pressed twice) |
 | | `settings-off` | Ctrl+X | Turns the chosen key off. In the list of colour themes it deletes a theme the user made (pressed twice) |

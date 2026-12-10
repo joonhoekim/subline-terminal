@@ -132,6 +132,7 @@ s5
   | Dragging in the list | Where it is dropped ([Dragging](#dragging)) |
   | Dragging from the list into the terminal area | As [Open beside], but from the pane it is dropped on ([Dropping from the list](panes.md#dropping-from-the-list)) |
   | Closing a pane, [Take out of window] in the session menu | None (top level). Only when the parent is shown in this window ([Closing a pane](panes.md#closing-a-pane)) |
+  | `pane-to-window`, [Move to a new window] in the menu of marked sessions | Not changed ([Closing a pane](panes.md#closing-a-pane)) |
 
 - A new session made by a split has a parent too. The window keeps a view for each tree ([A view for each tree](panes.md#a-view-for-each-tree)), and this makes one view's panes one tree in the list as well. Without a parent, the session split would come apart at the top level of the list and not show as that view's.
 - The window tells the parent of a session split with `Act::SetParent` once the daemon has made it (once the window has its name).
@@ -222,10 +223,26 @@ s5
 - On macOS Cmd+press marks one at a time. Ctrl+press there counts as the right button in the sidebar.
 - While the list has the keys, Shift+↑↓ (PageUp·PageDown too, and Home·End when there are no words looked for) marks from the session it started on to the session moved to. Pressing them without Shift unmarks.
 - Marking a folded row marks the one session of that row.
-- The menu of marked sessions has [End all marked] only. Marked sessions that have already ended are removed from the list. Ending a marked parent does not end its children: they become top-level sessions.
+- The menu of marked sessions has [End all marked], [Open in a new window] and [Move to a new window]. The two that open a new window are in [Marked sessions in a new window](#marked-sessions-in-a-new-window).
+- [End all marked] removes from the list the marked sessions that have already ended. Ending a marked parent does not end its children: they become top-level sessions.
 - Ending from the list (`list-end`, `end-session`) asks once and then ends all the marked sessions.
 - A press without a modifier, Esc, the keys going back to the terminal and a change of the words looked for all unmark.
-- A session is opened in a new window from its menu and with the list's `list-open-window` (Shift+Enter). It is opened in a new pane of this window with the menu's [Open beside] and `list-open-beside` (Ctrl+Enter).
+- A session is opened in a new window from its menu and with the list's `list-open-window` (Shift+Enter). When sessions are marked, `list-open-window` opens all of them in one new window, as [Open in a new window] does. This is so that the menu and the key do the same.
+- A session is opened in a new pane of this window with the menu's [Open beside] and `list-open-beside` (Ctrl+Enter).
+
+### Marked sessions in a new window
+
+- [Open in a new window] opens the marked sessions in one new window. This window's panes stay. This is for seeing sessions that work together, such as an orchestrator and its members, large in another window.
+- [Move to a new window] opens them the same way and closes their panes in this window's view shown. There is no hint that they closed. When none of the marked sessions is shown in this window, it is the same as [Open in a new window].
+- The new window has the marked sessions in master stack in the list's order: the first is the master and takes the focus, and the others are the stack in that order. The list's order is the order of the rows drawn, or the order found while there are words looked for.
+- The new window is in master stack even when the setting `panes.layout` is `bsp`. This is so that the order marked shows in the layout. The stack's place and the master's share are the settings' own.
+- The new window opens with the `restore` arguments a hot restart hands a layout on with ([The hot restart's arguments](panes.md#the-hot-restarts-arguments)). When one session is left, it is the same as [Open in a new window] in a session's menu.
+- Ended sessions are left out. When all marked sessions have ended, the two items are not in the menu.
+- A session another window shows is opened too. Both windows then show it ([Sessions](sessions.md)).
+- Moving does not change the sessions' parents. The list's tree stays as it is ([Closing a pane](panes.md#closing-a-pane)).
+- When every pane of this window shows a marked session, moving closes this window. It is the same as closing the last pane, so the views left go with it ([Open questions](../open-questions.md#closing-the-last-pane-of-the-view-shown)).
+- Moving does not close the panes of the views left ([Open questions](../open-questions.md#a-view-left-with-the-pane-of-a-session-another-window-shows)).
+- Both items unmark.
 
 ## Scrolling
 

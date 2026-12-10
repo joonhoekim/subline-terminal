@@ -292,11 +292,12 @@ Views left and changes to the sessions:
 
 - Closing a pane detaches from its session (the session lives on). It means the same as closing a window.
 - When a pane is closed with `close-pane` or the header's close button, the window's context line shows "The session stays in the list. KEY ends it" for 4 seconds (KEY is the key bound to `end-session`). When no key is bound it shows the first sentence only. This is for users used to Windows Terminal, where closing a pane ends the shell too.
-- When a pane is closed by `pane-to-window` or [Clear away] there is no such hint.
+- When a pane is closed by `pane-to-window`, [Move to a new window] of the marked sessions ([Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window)) or [Clear away] there is no such hint.
 - Closing the last pane closes the window.
-- When a pane is closed by `close-pane`, the header's close button, [Take out of window] in the sidebar's session menu or `pane-to-window`, and the parent of its session is shown in this window, the parent is cleared (`Act::SetParent(None)`). The session becomes a top-level session and goes on running.
+- When a pane is closed by `close-pane`, the header's close button, or [Take out of window] in the sidebar's session menu, and the parent of its session is shown in this window, the parent is cleared (`Act::SetParent(None)`). The session becomes a top-level session and goes on running.
   - That pane was the group's place in this window. In another window a session is only shown, so closing it in a window that does not show the parent does not change the group.
   - Closing the window, [Clear away] and the panes left out when a layout is restored do not change the parent.
+  - `pane-to-window` and [Move to a new window] do not change the parent either. Moving a session to another window is seeing its group elsewhere, not leaving the group.
 
 ### A pane whose session ended
 

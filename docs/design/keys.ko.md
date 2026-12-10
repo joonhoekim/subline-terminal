@@ -32,7 +32,7 @@
 | | `list-rename` | Ctrl+R | 고른 세션의 이름을 바꾼다 |
 | | `list-end` | Ctrl+X, Delete | 고른 세션을 끝낸다(두 번 누른다). 끝난 세션은 치운다. 표시한 세션이 있으면 그것들을 끝낸다 |
 | | `list-end-others` | Ctrl+D | 이 창이 보이는 세션 말고 모두 끝낸다(두 번 누른다) |
-| | `list-open-window` | Shift+Enter | 고른 세션을 새 창에 보인다 |
+| | `list-open-window` | Shift+Enter | 고른 세션을 새 창에 보인다. 표시한 세션이 있으면 그것들을 새 창 하나에 보인다 |
 | | `list-open-beside` | Ctrl+Enter | 고른 세션을 이 창의 새 pane에 보인다 |
 | 설정 | `settings-default` | Delete | 기본값으로 되돌린다. 색 테마 목록에서는 사용자가 만든 테마를 지운다(두 번 누른다) |
 | | `settings-off` | Ctrl+X | 고른 키를 끈다. 색 테마 목록에서는 사용자가 만든 테마를 지운다(두 번 누른다) |

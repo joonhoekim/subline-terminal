@@ -117,15 +117,15 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 
 ### Closing the last pane of the view shown
 
-- **Now**: the window closes and the views left go with it. Only the view shown is handed to the daemon, and not when it has one pane.
+- **Now**: the window closes and the views left go with it. Only the view shown is handed to the daemon, and not when it has one pane. It is the same when [Move to a new window] of the marked sessions closes all the panes of the view shown.
 - **Known**: going to the most recent view left, when there is one, is a candidate.
 - **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
 
 ### A view left with the pane of a session another window shows
 
-- **Now**: coming back to a view left attaches the pane of a session another window shows too. Both windows show the session, and the PTY size follows the one that typed or took the focus last.
+- **Now**: coming back to a view left attaches the pane of a session another window shows too. Both windows show the session, and the PTY size follows the one that typed or took the focus last. `pane-to-window` and [Move to a new window] close the panes of the view shown only, so the pane of a session moved stays in the views left too.
 - **Known**: restoring a closed window's layout takes out the panes of sessions another window shows. Taking them out here too, or going to that window, are candidates.
-- **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
+- **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree), [The list of sessions](design/sidebar.md#marked-sessions-in-a-new-window)
 
 ## Orca
 
