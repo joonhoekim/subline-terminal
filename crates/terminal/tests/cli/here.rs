@@ -24,12 +24,14 @@ impl Here {
         let (master, slave) = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
         let mut command = daemon.cli(args);
         command.current_dir(&daemon.dir).stdin(slave.try_clone().unwrap()).stdout(slave.try_clone().unwrap()).stderr(slave);
-        // Safety: setsid and TIOCSCTTY only, between fork and exec: the PTY becomes its
-        // terminal, which tells it a new size.
+        // Safety: setsid, TIOCSCTTY and signal only, between fork and exec: the PTY becomes its
+        // terminal, which tells it a new size, and a hang-up ends it as a terminal's program
+        // even when the tests run with it ignored (under nohup).
         unsafe {
             command.pre_exec(|| {
                 libc::setsid();
                 libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+                libc::signal(libc::SIGHUP, libc::SIG_DFL);
                 Ok(())
             });
         }
