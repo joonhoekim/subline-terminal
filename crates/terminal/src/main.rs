@@ -222,98 +222,103 @@ fn main() {
     }
     let result = match words.as_slice() {
         ["new", "-d" | "--detached", rest @ ..] => match new_words(rest) {
-            Some((parent, name)) => sessions::detached(name.map(str::to_owned), None, parent),
+            Some((parent, name)) => sessions::detached(name.map(str::to_owned), None, parent).map(done),
             None => usage(&words),
         },
         // Without -d or --beside, it is a window's.
         ["run", rest @ ..] => match run_words(rest) {
             Some(RunWords { beside: true, focus, of, side, size, name, command, .. }) => {
-                beside::place(side.as_deref(), size.as_deref()).and_then(|place| beside::run(name, command, focus, of.as_deref(), place))
+                beside::place(side.as_deref(), size.as_deref()).and_then(|place| beside::run(name, command, focus, of.as_deref(), place)).map(done)
             }
-            Some(RunWords { detached: true, parent, name, command, .. }) => sessions::detached(name, Some(command), parent.as_deref()),
+            Some(RunWords { detached: true, parent, name, command, .. }) => sessions::detached(name, Some(command), parent.as_deref()).map(done),
             _ => usage(&words),
         },
         ["attach", rest @ ..] if rest.contains(&"--beside") => match beside_words(rest) {
-            Some(BesideWords { focus, of, side, size, name }) => beside::place(side, size).and_then(|place| beside::attach(name, focus, of, place)),
+            Some(BesideWords { focus, of, side, size, name }) => beside::place(side, size).and_then(|place| beside::attach(name, focus, of, place)).map(done),
             None => usage(&words),
         },
         ["layout", rest @ ..] => match layout_words(rest) {
-            Some((of, json)) => beside::layout(of, json),
+            Some((of, json)) => beside::layout(of, json).map(done),
             None => usage(&words),
         },
-        ["attach", "--here", name] => here::run(name, false).map(|code| std::process::exit(code)),
-        ["attach", "--here", "--create", name] => here::run(name, true).map(|code| std::process::exit(code)),
-        ["ls"] => sessions::list(),
-        ["ls", "--json"] => status::list_json(),
-        ["ls", "--watch"] => status::watch(),
-        ["self"] => status::own(),
-        ["status", words @ ..] => status::status(words),
-        ["say", words @ ..] => status::say(words),
-        ["board", file] => cli::board::run(file),
-        ["peers", words @ ..] => status::print_peers(words),
-        ["wait", words @ ..] => status::wait(words).map(|code| std::process::exit(code)),
+        ["attach", "--here", name] => here::run(name, false),
+        ["attach", "--here", "--create", name] => here::run(name, true),
+        ["ls"] => sessions::list().map(done),
+        ["ls", "--json"] => status::list_json().map(done),
+        ["ls", "--watch"] => status::watch().map(done),
+        ["self"] => status::own().map(done),
+        ["status", words @ ..] => status::status(words).map(done),
+        ["say", words @ ..] => status::say(words).map(done),
+        ["board", file] => cli::board::run(file).map(done),
+        ["peers", words @ ..] => status::print_peers(words).map(done),
+        ["wait", words @ ..] => status::wait(words),
         #[cfg(unix)]
-        ["claude", args @ ..] => cli::tmux::claude(args),
+        ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]
         ["claude", ..] => Err("subline-terminal claude is for macOS and Linux: on Windows, run claude in a session and its teammates in-process".into()),
         ["hook", "claude"] => {
             hook::run();
-            Ok(())
+            Ok(0)
         }
-        ["kill", "--tree", path] => sessions::kill_tree(path),
-        ["kill", name] => sessions::kill(name),
-        ["rename", name, to] => sessions::rename(name, to),
-        ["send", name, text, rest @ ..] => sessions::send(name, text, rest).map(|code| {
-            if code != 0 {
-                std::process::exit(code)
-            }
-        }),
-        ["capture", name, options @ ..] => sessions::capture(name, options),
-        ["history", name] => sessions::history(name),
-        ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")).map(|code| std::process::exit(code)),
-        ["daemon", "restart"] => daemon::restart(),
-        ["daemon", "status"] => daemon::status().map(|code| std::process::exit(code)),
-        ["daemon", "restart", "--end-sessions"] => daemon::end_sessions(),
+        ["kill", "--tree", path] => sessions::kill_tree(path).map(done),
+        ["kill", name] => sessions::kill(name).map(done),
+        ["rename", name, to] => sessions::rename(name, to).map(done),
+        ["send", name, text, rest @ ..] => sessions::send(name, text, rest),
+        ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
+        ["history", name] => sessions::history(name).map(done),
+        ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")),
+        ["daemon", "restart"] => daemon::restart().map(done),
+        ["daemon", "status"] => daemon::status(),
+        ["daemon", "restart", "--end-sessions"] => daemon::end_sessions().map(done),
         ["prompt", "--demo", names @ ..] => {
             print!("{}", prompt::demo(names));
-            Ok(())
+            Ok(0)
         }
         ["prompt", rest @ ..] => {
             print!("{}", cli::prompt::ps1(rest));
-            Ok(())
+            Ok(0)
         }
         ["shell-integration", "bash"] => {
             print!("{}", proto::shell_integration::BASH);
-            Ok(())
+            Ok(0)
         }
         ["shell-integration", "ssh"] => {
             print!("{}", proto::shell_integration::ssh_command());
-            Ok(())
+            Ok(0)
         }
         ["shell-integration", "powershell"] => {
             print!("{}", proto::shell_integration::POWERSHELL);
-            Ok(())
+            Ok(0)
         }
         ["skill"] => {
             print!("{}", cli::skill::SKILL);
-            Ok(())
+            Ok(0)
         }
-        ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)),
+        ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
         ["config", "schema"] => {
             print!("{}", config::schema());
-            Ok(())
+            Ok(0)
         }
-        ["config", "check", rest @ ..] if rest.len() <= 1 => cli::config::check(rest.first().map(std::path::PathBuf::from)),
+        ["config", "check", rest @ ..] if rest.len() <= 1 => cli::config::check(rest.first().map(std::path::PathBuf::from)).map(done),
         ["--version" | "-V"] => {
             println!("{}", daemon::version());
-            Ok(())
+            Ok(0)
         }
         _ => usage(&words),
     };
-    if let Err(err) = result {
-        eprintln!("subline-terminal: {err}");
-        std::process::exit(1);
+    match result {
+        Ok(0) => {}
+        Ok(code) => std::process::exit(code),
+        Err(err) => {
+            eprintln!("subline-terminal: {err}");
+            std::process::exit(1);
+        }
     }
+}
+
+/// The code a command that has none of its own ends with.
+fn done((): ()) -> i32 {
+    0
 }
 
 #[cfg(test)]
@@ -329,8 +334,7 @@ mod tests {
     /// the start of its slice pattern that are no options.
     fn dispatched() -> Vec<Vec<String>> {
         let source = include_str!("main.rs");
-        let body =
-            &source[source.find("let result = match words.as_slice()").expect("the dispatch")..source.find("if let Err(err) = result").expect("its end")];
+        let body = &source[source.find("let result = match words.as_slice()").expect("the dispatch")..source.find("match result {").expect("its end")];
         let mut arms = Vec::new();
         for line in body.lines().map(str::trim).filter(|l| l.starts_with('[')) {
             let pattern = line.split("=>").next().unwrap();
