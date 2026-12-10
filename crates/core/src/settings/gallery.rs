@@ -9,7 +9,7 @@ use crate::{
     config::{Config, FlowPreset, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::{self, t},
-    tui::{self, fuzzy},
+    tui::{self, Edit, fuzzy},
 };
 
 /// What a list is of.
@@ -233,17 +233,10 @@ impl Settings {
         let g = self.gallery.as_mut()?;
         g.turned.follows = true;
         if let Some(naming) = &mut g.naming {
-            match event.keysym {
-                Keysym::Return | Keysym::KP_Enter => return self.named(),
-                Keysym::Escape => g.naming = None,
-                Keysym::BackSpace => {
-                    naming.typed.pop();
-                }
-                _ => {
-                    if let Some(t) = keys::line_text(event, m) {
-                        naming.typed.push_str(t);
-                    }
-                }
+            match tui::edit_line(&mut naming.typed, event, m) {
+                Edit::Commit => return self.named(),
+                Edit::Cancel => g.naming = None,
+                Edit::Changed | Edit::Ignored => {}
             }
             self.line_error = None;
             return None;

@@ -23,7 +23,7 @@ use crate::bindings::{Keymap, Local, Place};
 use crate::keys::{self, Key, Keysym, Modifiers};
 use crate::lang::t;
 use crate::settings::{self, Settings};
-use crate::tui::{self, ACCENT, Canvas, DIM, GREEN, RAISED, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
+use crate::tui::{self, ACCENT, Canvas, DIM, Edit, GREEN, RAISED, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
 
 mod fold;
 mod marks;
@@ -425,8 +425,8 @@ impl Picker {
             return None;
         }
         if let Some((from, text)) = &mut self.renaming {
-            match event.keysym {
-                Keysym::Return | Keysym::KP_Enter => {
+            match tui::edit_line(text, event, m) {
+                Edit::Commit => {
                     let (from, to) = (from.clone(), text.trim().to_owned());
                     if to == from {
                         self.renaming = None;
@@ -447,20 +447,12 @@ impl Picker {
                     self.sent_rename = Some((from.clone(), to.clone()));
                     return Some(Choice::Rename { from, to });
                 }
-                Keysym::Escape => {
+                Edit::Cancel => {
                     self.renaming = None;
                     self.line_error = None;
                 }
-                Keysym::BackSpace => {
-                    text.pop();
-                    self.line_error = None;
-                }
-                _ => {
-                    if let Some(t) = keys::line_text(event, m) {
-                        text.push_str(t);
-                        self.line_error = None;
-                    }
-                }
+                Edit::Changed => self.line_error = None,
+                Edit::Ignored => {}
             }
             return None;
         }

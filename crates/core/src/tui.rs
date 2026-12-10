@@ -6,6 +6,8 @@ use std::ops::Range;
 use subline_terminal_proto::{Cell, Color, flags};
 use unicode_width::UnicodeWidthChar;
 
+use crate::keys::{self, Key, Keysym, Modifiers};
+
 pub(crate) const ACCENT: Color = Color::Indexed(12);
 pub(crate) const DIM: Color = Color::Indexed(8);
 /// Behind what is chosen: not a colour of the palette (the window makes it from the background
@@ -273,6 +275,39 @@ pub(crate) fn page_of(room: usize) -> usize {
     room.saturating_sub(1).max(1)
 }
 
+/// What a key did to a line being typed (a name, a value).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Edit {
+    /// Enter: the line is to be taken.
+    Commit,
+    /// Esc: the line is to be dropped.
+    Cancel,
+    /// Backspace took a character off, or the key typed text.
+    Changed,
+    /// A key that does nothing to the line.
+    Ignored,
+}
+
+/// `event` done to `text`, a line being typed: Backspace takes the last character off, a key
+/// that types text adds it; Enter and Esc are the caller's to do.
+pub(crate) fn edit_line(text: &mut String, event: &Key, m: &Modifiers) -> Edit {
+    match event.keysym {
+        Keysym::Return | Keysym::KP_Enter => Edit::Commit,
+        Keysym::Escape => Edit::Cancel,
+        Keysym::BackSpace => {
+            text.pop();
+            Edit::Changed
+        }
+        _ => match keys::line_text(event, m) {
+            Some(typed) => {
+                text.push_str(typed);
+                Edit::Changed
+            }
+            None => Edit::Ignored,
+        },
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn a_lifted_hit_covers_its_cells_and_a_ribbon_keeps_its_shape() {
@@ -435,4 +470,21 @@ fn text_wraps_at_spaces_and_a_word_longer_than_a_line_where_the_line_ends() {
     assert_eq!(wrap("one two three", 7), ["one two", "three"]);
     assert_eq!(wrap("a 가나다라마 b", 6), ["a", "가나다", "라마 b"]);
     assert_eq!(wrap("", 5), [""]);
+}
+
+#[cfg(test)]
+#[test]
+fn a_line_takes_what_is_typed_and_backspace_and_leaves_enter_and_esc_to_the_caller() {
+    let key = |keysym, utf8: &str| Key { keysym, utf8: (!utf8.is_empty()).then(|| utf8.to_owned()) };
+    let none = Modifiers::default();
+    let mut text = String::from("ab");
+    assert_eq!(edit_line(&mut text, &key(Keysym::c, "c"), &none), Edit::Changed);
+    assert_eq!(edit_line(&mut text, &key(Keysym::BackSpace, "\u{8}"), &none), Edit::Changed);
+    assert_eq!(edit_line(&mut text, &key(Keysym::BackSpace, ""), &none), Edit::Changed);
+    assert_eq!(text, "a");
+    assert_eq!(edit_line(&mut text, &key(Keysym::c, "c"), &Modifiers { ctrl: true, ..none }), Edit::Ignored, "a shortcut");
+    assert_eq!(edit_line(&mut text, &key(Keysym::Left, ""), &none), Edit::Ignored);
+    assert_eq!(edit_line(&mut text, &key(Keysym::KP_Enter, "\r"), &none), Edit::Commit);
+    assert_eq!(edit_line(&mut text, &key(Keysym::Escape, "\u{1b}"), &none), Edit::Cancel);
+    assert_eq!(text, "a", "Enter and Esc leave the line as it is");
 }

@@ -37,7 +37,7 @@ use crate::{
     config::{self, FlowPreset, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
-    tui::{self, fuzzy, width},
+    tui::{self, Edit, fuzzy, width},
 };
 
 /// One line of the page: a setting (`colors.palette` as two, eight colours each), or an
@@ -675,8 +675,8 @@ impl Settings {
             return None;
         }
         if let Some(text) = &mut self.editing {
-            match sym {
-                Keysym::Return | Keysym::KP_Enter => {
+            match tui::edit_line(text, event, m) {
+                Edit::Commit => {
                     let text = text.clone();
                     let e = self.chosen()?;
                     let (key, value) = (self.target(e), self.typed_value(e, &text));
@@ -686,20 +686,12 @@ impl Settings {
                     }
                     return done;
                 }
-                Keysym::Escape => {
+                Edit::Cancel => {
                     self.editing = None;
                     self.line_error = None;
                 }
-                Keysym::BackSpace => {
-                    text.pop();
-                    self.line_error = None;
-                }
-                _ => {
-                    if let Some(t) = keys::line_text(event, m) {
-                        text.push_str(t);
-                        self.line_error = None;
-                    }
-                }
+                Edit::Changed => self.line_error = None,
+                Edit::Ignored => {}
             }
             self.follow_typed();
             return None;
