@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use subline_terminal_core::activity::activity_waited_for;
-use subline_terminal_proto::{self as proto, Activity, Exit, Notice, Request, SessionInfo};
+use subline_terminal_proto::{self as proto, Activity, Exit, SessionInfo};
 
+use super::list::subscribe;
 use super::{Result, duration, now_ms};
 
 /// The word for what a session does, or for that it ended.
@@ -94,19 +95,10 @@ pub fn wait(words: &[&str]) -> Result<i32> {
     let until = timeout.map(|t| std::time::Instant::now() + t);
     let (lists, heard) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        while let Some(mut daemon) = (0..50).find_map(|_| super::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
-            if proto::write(&mut daemon, &Request::Subscribe).is_err() {
-                continue;
-            }
-            while let Ok(Some(notice)) = proto::read::<Notice>(&mut daemon) {
-                if let Notice::Sessions(list) = notice
-                    && lists.send(Some(list)).is_err()
-                {
-                    return;
-                }
-            }
+        // Until the wait is over and no longer hears.
+        if subscribe(|list| lists.send(Some(list)).err()).is_none() {
+            let _ = lists.send(None);
         }
-        let _ = lists.send(None);
     });
     let mut known: Vec<Option<SessionInfo>> = vec![None; names.len()];
     loop {

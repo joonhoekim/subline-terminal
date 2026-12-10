@@ -83,20 +83,35 @@ pub fn list_json() -> Result<()> {
 pub fn watch() -> Result<()> {
     let mut last = String::new();
     let mut out = std::io::stdout();
-    loop {
-        let mut daemon = (0..50).find_map(|_| super::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).ok_or("no daemon")?;
-        proto::write(&mut daemon, &Request::Subscribe)?;
+    let failed = subscribe(|list| {
+        let line = Value::Array(list.iter().map(to_json).collect()).to_string();
+        if line == last {
+            return None;
+        }
+        let written = writeln!(out, "{line}").and_then(|()| out.flush());
+        last = line;
+        written.err()
+    });
+    Err(failed.map_or_else(|| "no daemon".into(), Into::into))
+}
+
+/// Gives `each` every list of the sessions the daemon sends a subscriber, until it returns
+/// something, which this returns. When the connection ends (a hot restart) it connects again,
+/// trying for up to 5 s; `None` once no daemon answers.
+pub(super) fn subscribe<T>(mut each: impl FnMut(Vec<SessionInfo>) -> Option<T>) -> Option<T> {
+    while let Some(mut daemon) = (0..50).find_map(|_| super::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
+        if proto::write(&mut daemon, &Request::Subscribe).is_err() {
+            continue;
+        }
         while let Ok(Some(notice)) = proto::read::<Notice>(&mut daemon) {
-            if let Notice::Sessions(list) = notice {
-                let line = Value::Array(list.iter().map(to_json).collect()).to_string();
-                if line != last {
-                    writeln!(out, "{line}")?;
-                    out.flush()?;
-                    last = line;
-                }
+            if let Notice::Sessions(list) = notice
+                && let Some(t) = each(list)
+            {
+                return Some(t);
             }
         }
     }
+    None
 }
 
 /// The session this process runs in: by its number, else (a session made before there were
