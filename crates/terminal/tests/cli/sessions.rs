@@ -7,9 +7,9 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use subline_terminal_proto::{Act, Request};
-use subline_terminal_testkit::{bash, has_bash, output, wait};
 #[cfg(unix)]
-use subline_terminal_testkit::{daemon::Daemon, poll};
+use subline_terminal_testkit::{bash, daemon::Daemon, poll};
+use subline_terminal_testkit::{has_bash, output, wait};
 
 use crate::helpers::{Cli, listed, start};
 #[cfg(unix)]
@@ -22,8 +22,7 @@ fn exec_runs_a_line_in_a_session_and_ends_as_it_did() {
         return;
     }
     let daemon = start("exec");
-    let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
-    assert!(made.status.success());
+    daemon.bash_session("s", None);
     let exec = |line: &str| {
         let out = output(&mut daemon.cli(&["exec", "s", "--", line]));
         assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -117,8 +116,7 @@ fn send_waits_for_what_a_program_writes_to_settle() {
         return;
     }
     let daemon = start("send-wait");
-    let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
-    assert!(made.status.success());
+    daemon.bash_session("s", None);
     daemon.run(&["send", "s", "sh -c 'echo a; sleep 0.3; echo done-$((1+1))'\n", "--wait", "1s"]).unwrap();
     assert!(daemon.run(&["capture", "s"]).unwrap().contains("\ndone-2"), "all of it, the pause in it waited out");
     // Output that does not stop: the time runs out. It is one job that ends itself when it is
@@ -279,8 +277,7 @@ fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_i
     assert!(there.starts_with("command -v bash") && there.contains("bash --rcfile <(echo ") && there.ends_with("exec \"${SHELL:-sh}\" -l"), "{there}");
     // Without the setting ssh is not wrapped.
     std::fs::remove_file(daemon.dir.join("subline-terminal/config.toml")).unwrap();
-    let made = output(daemon.cli(&["new", "-d", "plain"]).env("SHELL", bash()).env("HOME", &daemon.dir));
-    assert!(made.status.success());
+    daemon.bash_session("plain", None);
     assert_eq!(said(&output(&mut daemon.cli(&["exec", "plain", "--", "ssh host"])).stdout), "<host>");
 }
 
@@ -320,8 +317,7 @@ fn kill_tree_ends_the_sessions_of_one_work_tree() {
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(repo.join("src")).unwrap();
     for (name, dir) in [("in", repo.clone()), ("deeper", repo.join("src")), ("out", daemon.dir.clone())] {
-        let made = output(daemon.cli(&["new", "-d", name]).current_dir(dir).env("SHELL", bash()).env("HOME", &daemon.dir));
-        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        daemon.bash_session(name, Some(&dir));
     }
     assert_eq!(listed(&daemon, "deeper")["tree"], repo.canonicalize().unwrap().to_string_lossy().as_ref());
     let ended = daemon.run(&["kill", "--tree", repo.join("src").to_str().unwrap()]).unwrap();
@@ -380,8 +376,7 @@ fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_bet
     }
     let daemon = start("messages");
     for name in ["lead", "w"] {
-        let made = output(daemon.cli(&["new", "-d", name]).env("SHELL", bash()).env("HOME", &daemon.dir));
-        assert!(made.status.success());
+        daemon.bash_session(name, None);
     }
     let lead = listed(&daemon, "lead")["id"].as_u64().unwrap().to_string();
     let shows = |name: &str| {

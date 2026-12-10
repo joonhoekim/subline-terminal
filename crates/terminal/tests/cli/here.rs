@@ -7,14 +7,12 @@ use subline_terminal_testkit::{daemon::Daemon, output, poll, reinstall, wait};
 use crate::helpers::{Cli, start};
 
 /// `subline-terminal ARGS` in a PTY of the test's own, as the program a terminal runs.
-#[cfg(unix)]
 struct Here {
     child: Child,
     master: std::fs::File,
     out: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
 }
 
-#[cfg(unix)]
 impl Here {
     fn start(daemon: &Daemon, args: &[&str], cols: u16, rows: u16) -> Self {
         use std::os::{fd::FromRawFd, unix::process::CommandExt};
@@ -79,7 +77,6 @@ impl Here {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     let daemon = start("here");

@@ -8,15 +8,12 @@ use crate::helpers::{Cli, Tmux, listed, start};
 
 /// What a program in a new session prints of what `subline-terminal claude` gives Claude Code
 /// alone, then it waits.
-#[cfg(unix)]
 const TELLS: &str = "echo started-$((6*7)) TMUX=${TMUX-none} PANE=${TMUX_PANE-none} SHIM=$(echo \"$PATH\" | grep -c tmux-shim) CC=${CLAUDECODE-none} EP=${CLAUDE_CODE_ENTRYPOINT-none}; exec cat";
 
-#[cfg(unix)]
 const NOTHING_GIVEN: &str = "started-42 TMUX=none PANE=none SHIM=0 CC=none EP=none";
 
 /// Claude Code 2.1.335's calls as it starts a teammate beside the leader, then names it, and
 /// what else it calls of tmux. The leader was itself shown beside another session.
-#[cfg(unix)]
 #[test]
 fn claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux() {
     use std::os::unix::fs::PermissionsExt;
@@ -110,7 +107,6 @@ fn claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux() {
 
 /// Claude Code's own programs (its shell tool) have what `subline-terminal claude` gave it: the
 /// sessions they start with the CLI do not.
-#[cfg(unix)]
 #[test]
 fn sessions_started_from_claude_codes_programs_are_not_in_its_tmux() {
     let daemon = start("tmux-env");
@@ -140,7 +136,6 @@ fn sessions_started_from_claude_codes_programs_are_not_in_its_tmux() {
 /// `split-window -t %MATE -v -l 8`, as Claude Code starts a second teammate: the window that
 /// shows the first is told to split its pane below, 8 rows, and the new one is still the
 /// leader's.
-#[cfg(unix)]
 #[test]
 fn tmux_splits_the_pane_it_names_in_the_direction_and_size_it_gives() {
     use subline_terminal_proto::{
@@ -176,7 +171,6 @@ fn tmux_splits_the_pane_it_names_in_the_direction_and_size_it_gives() {
 
 /// `load-buffer -w -`, as Claude Code copies: the text goes to the window that shows the
 /// leader. Without `-w` it is tmux's buffer alone, which there is none of.
-#[cfg(unix)]
 #[test]
 fn what_tmux_is_given_to_load_goes_to_the_clipboard_of_the_window_showing_the_session() {
     use std::io::Write;

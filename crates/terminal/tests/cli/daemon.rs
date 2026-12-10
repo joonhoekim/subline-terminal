@@ -11,7 +11,7 @@ use subline_terminal_testkit::{daemon::shell, remove, scratch};
 #[cfg(unix)]
 use subline_terminal_testkit::{reinstall, wait};
 
-use crate::helpers::{Cli, daemon_program, start};
+use crate::helpers::{Cli, daemon_program, start, terminal};
 
 /// The daemon a client starts holds nothing of the client's: a shell reading the client's output
 /// through a pipe sees it end with the client.
@@ -22,7 +22,7 @@ fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
     let built = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).with_file_name("subline-terminald.exe");
     let program = dir.join("subline-terminald.exe");
     std::fs::copy(&built, &program).unwrap();
-    let mut client = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
+    let mut client = terminal()
         .args(["new", "-d", "piped"])
         .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
         .env("XDG_CONFIG_HOME", &dir)
@@ -40,11 +40,7 @@ fn a_daemon_started_leaves_the_output_of_its_client_to_end() {
     });
     let text = read.recv_timeout(Duration::from_secs(20));
     let _ = client.wait();
-    let _ = Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
-        .args(["kill", "piped"])
-        .env("SUBLINE_TERMINAL_SOCKET", dir.join("sock"))
-        .env("XDG_CONFIG_HOME", &dir)
-        .output();
+    let _ = terminal().args(["kill", "piped"]).env("SUBLINE_TERMINAL_SOCKET", dir.join("sock")).env("XDG_CONFIG_HOME", &dir).output();
     let stop = format!(
         "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq '{}' | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
         program.display()
@@ -67,7 +63,7 @@ fn a_daemon_from_before_the_first_published_protocol_is_named_with_how_to_end_it
     let (asked, was_asked) = std::sync::mpsc::channel();
     std::thread::spawn(move || stub_daemon::serve(listener, stub_daemon::UNPUBLISHED, |request| asked.send(request).unwrap()));
     let run = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
+        let mut command = terminal();
         command.args(args).env("SUBLINE_TERMINAL_SOCKET", &socket).env("SUBLINE_TERMINALD", daemon_program());
         output(&mut command)
     };
@@ -104,7 +100,7 @@ fn daemon_status_tells_what_runs_and_changes_nothing() {
     };
 
     let nowhere = subline_terminal_testkit::Scratch::new("cli-check-none");
-    let mut none = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
+    let mut none = terminal();
     none.args(["daemon", "status"]).env("SUBLINE_TERMINAL_SOCKET", nowhere.join("sock")).env("SUBLINE_TERMINALD", daemon_program());
     assert_eq!(checked(&mut none), (Some(10), "none\n".into(), String::new()));
     assert!(!nowhere.join("sock").exists(), "no daemon was started to ask");
@@ -148,7 +144,7 @@ fn daemon_restart_end_sessions_ends_a_daemon_from_before_the_first_published_pro
     let mut old = Command::new(stub_daemon::program(Path::new(env!("CARGO_BIN_EXE_subline-terminal")))).arg(&socket).spawn().unwrap();
     wait("the old daemon's socket", || socket.exists().then_some(()));
     let run = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
+        let mut command = terminal();
         command.args(args).env("SUBLINE_TERMINAL_SOCKET", &socket).env("SUBLINE_TERMINALD", daemon_program()).env("XDG_CONFIG_HOME", &*dir).env("HOME", &*dir);
         let out = output(&mut command);
         (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())

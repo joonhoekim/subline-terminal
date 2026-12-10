@@ -1,11 +1,10 @@
 //! What the sessions say they do and how others read it: `status`, `say`, `self`, `peers`,
 //! `ls --json` and `wait`.
 
-use subline_terminal_testkit::{bash, daemon::Daemon, has_bash, output, poll, wait};
+use subline_terminal_testkit::{daemon::Daemon, has_bash, output, poll, wait};
 
 use crate::helpers::{Cli, listed, start};
 
-#[cfg(unix)]
 #[test]
 fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     if !has_bash() {
@@ -18,8 +17,7 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(repo.join("src")).unwrap();
     for name in ["a", "b"] {
-        let made = output(daemon.cli(&["new", "-d", name]).current_dir(&repo).env("SHELL", bash()).env("HOME", &daemon.dir));
-        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        daemon.bash_session(name, Some(&repo));
     }
     let (a, b) = (listed(&daemon, "a"), listed(&daemon, "b"));
     let id = |s: &serde_json::Value| s["id"].as_u64().unwrap().to_string();
@@ -129,15 +127,13 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     });
 }
 
-#[cfg(unix)]
 #[test]
 fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
     if !has_bash() {
         return;
     }
     let daemon = start("wait");
-    let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
-    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    daemon.bash_session("s", None);
     let id = listed(&daemon, "s")["id"].as_u64().unwrap().to_string();
     let says = |state: &str| assert!(output(daemon.cli(&["status", state]).env("SUBLINE_TERMINAL_ID", &id)).status.success());
     let ended = |args: &[&str]| {
@@ -167,7 +163,6 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
 /// the program in front all the same, under its command's name (the stub is a script, whose
 /// process has its interpreter's): an agent's name is one at work for `peers`, and what it
 /// does is guessed from what it writes.
-#[cfg(unix)]
 #[test]
 fn a_session_started_with_a_program_is_listed_with_it_and_guessed_by_what_it_writes() {
     use std::os::unix::fs::PermissionsExt;
@@ -217,7 +212,6 @@ fn a_session_started_with_a_program_is_listed_with_it_and_guessed_by_what_it_wri
 /// A program for a session that stands in for an agent: it tells `idle`, and for each line it
 /// reads tells `done` with the line as its note, without a `busy` between that a waiter could
 /// see. It prints nothing but the terminal's echo of what is typed.
-#[cfg(unix)]
 fn worker(daemon: &Daemon, name: &str) {
     let script = r#""$SUBLINE_TERMINAL_BIN" status idle; while read -r work; do "$SUBLINE_TERMINAL_BIN" status done "did $work"; done"#;
     let made = output(&mut daemon.cli(&["run", "-d", "--name", name, "--", "sh", "-c", script]));
@@ -228,7 +222,6 @@ fn worker(daemon: &Daemon, name: &str) {
 
 /// Work given with `send --mark` and waited for with `wait --since` is the work waited for,
 /// however long after it finished the wait begins and whatever the session finished before.
-#[cfg(unix)]
 #[test]
 fn a_wait_from_the_mark_of_a_send_ends_at_what_the_session_came_to_after_it() {
     let daemon = start("since");
@@ -264,7 +257,6 @@ fn a_wait_from_the_mark_of_a_send_ends_at_what_the_session_came_to_after_it() {
 
 /// `wait` with several names ends at the first that comes to a state, and `status --of` prints
 /// the same lines without waiting.
-#[cfg(unix)]
 #[test]
 fn a_wait_for_several_sessions_prints_the_first_to_come_to_a_state() {
     let daemon = start("several");

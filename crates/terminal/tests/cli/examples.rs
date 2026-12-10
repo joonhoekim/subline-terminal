@@ -9,7 +9,6 @@ use crate::helpers::{Cli, listed, start};
 /// The example harness (`examples/harness/`) run in a session without a window, with the member
 /// of its folder: its members are started, given their work, waited for and ended, and its
 /// summary and exit code say how they ended.
-#[cfg(unix)]
 #[test]
 fn the_example_harness_gives_its_members_work_reads_their_results_and_ends_them() {
     if !has_bash() {
@@ -80,7 +79,6 @@ fn the_example_harness_gives_its_members_work_reads_their_results_and_ends_them(
 
 /// Whether `jq` is on PATH, which the Orca examples read JSON with; says that their tests are
 /// skipped without it.
-#[cfg(unix)]
 fn has_jq() -> bool {
     let found = Command::new("jq").arg("--version").output().is_ok_and(|o| o.status.success());
     if !found {
@@ -89,7 +87,6 @@ fn has_jq() -> bool {
     found
 }
 
-#[cfg(unix)]
 #[test]
 fn the_example_orca_summary_tells_whether_an_orca_agent_waits_or_works() {
     if !has_bash() || !has_jq() {
@@ -137,7 +134,6 @@ fn the_example_orca_summary_tells_whether_an_orca_agent_waits_or_works() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("run it in a subline-terminal session"), "{out:?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_example_orca_archive_script_ends_the_sessions_of_the_worktree_removed() {
     if !has_bash() {

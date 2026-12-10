@@ -1,12 +1,12 @@
 //! `skill`: the skill printed and installed.
 
-use std::process::Command;
-
 use subline_terminal_testkit::output;
+
+use crate::helpers::terminal;
 
 /// `subline-terminal ARGS` with no daemon to talk to: its output, or its error when it failed.
 fn alone(args: &[&str]) -> Result<String, String> {
-    let out = output(Command::new(env!("CARGO_BIN_EXE_subline-terminal")).args(args));
+    let out = output(terminal().args(args));
     let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
     if out.status.success() { Ok(text(out.stdout)) } else { Err(text(out.stderr)) }
 }

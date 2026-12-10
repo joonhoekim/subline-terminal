@@ -8,7 +8,7 @@ use std::{
 
 #[cfg(unix)]
 use subline_terminal_testkit::poll;
-use subline_terminal_testkit::{daemon::Daemon, output};
+use subline_terminal_testkit::{bash, daemon::Daemon, output};
 
 /// The daemon built beside the terminal under test, built now when only the terminal was.
 pub fn daemon_program() -> PathBuf {
@@ -41,6 +41,10 @@ pub trait Cli {
 
     /// `subline-terminal ARGS` run in the daemon's folder: its output, or its error when it failed.
     fn run(&self, args: &[&str]) -> Result<String, String>;
+
+    /// A session `name` with no window, its shell bash with the prompt [`start`] gives it, made
+    /// from `cwd` when given.
+    fn bash_session(&self, name: &str, cwd: Option<&Path>);
 }
 
 impl Cli for Daemon {
@@ -53,6 +57,20 @@ impl Cli for Daemon {
         let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
         if out.status.success() { Ok(text(out.stdout)) } else { Err(text(out.stderr)) }
     }
+
+    fn bash_session(&self, name: &str, cwd: Option<&Path>) {
+        let mut command = self.cli(&["new", "-d", name]);
+        if let Some(cwd) = cwd {
+            command.current_dir(cwd);
+        }
+        let made = output(command.env("SHELL", bash()).env("HOME", &self.dir));
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    }
+}
+
+/// The terminal under test, with no daemon of a test's own.
+pub fn terminal() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_subline-terminal"))
 }
 
 /// `ls --json`'s session `name`.
