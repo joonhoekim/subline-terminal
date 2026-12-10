@@ -104,6 +104,12 @@ pub struct Scan {
     params: Vec<u8>,
     /// kitty's title waiting for its body.
     title: Option<String>,
+    prompts: Prompts,
+}
+
+/// The shell's prompts (OSC 133), marked in the stream as they go by.
+#[derive(Default)]
+struct Prompts {
     /// A prompt's mark is open: the shell's next mark or line ends it. Not a carriage return:
     /// readline writes one into a prompt wider than the terminal, where its row ends.
     prompt: bool,
@@ -125,7 +131,7 @@ pub struct Scan {
     /// How the last command ended and how long it ran, for the next prompt's mark.
     ended: Option<(Option<i32>, Option<u64>)>,
     /// Prompts marked so far.
-    prompts: u64,
+    marked: u64,
 }
 
 /// What a prompt's mark says: whether its shell draws it again on the terminal's key, how the
@@ -188,42 +194,106 @@ pub fn mark(uri: &str) -> Option<Mark> {
     Some(mark)
 }
 
+impl Prompts {
+    /// Byte `b` of plain output, outside escapes, is going on into `out`: a mark waiting for the
+    /// prompt's first character is opened before it, and a line break closes the mark open.
+    fn ground(&mut self, b: u8, out: &mut Vec<u8>) {
+        if b == b'\n' && self.in_prompt && self.pending.is_none() {
+            self.broke = true;
+        }
+        self.column(b);
+        if !matches!(b, b'\r' | b'\n')
+            && let Some(mark) = self.pending.take()
+        {
+            out.extend_from_slice(mark.open().as_bytes());
+            self.prompt = true;
+        }
+        if b == b'\n' && self.prompt {
+            self.prompt = false;
+            out.extend_from_slice(PROMPT_END);
+        } else if b == b'\n' && self.typing {
+            self.typing = false;
+            out.extend_from_slice(PROMPT_END);
+        }
+    }
+
+    /// A prompt mark (OSC 133) ended, `held` the whole escape: what was open is closed before it,
+    /// and what it begins is marked after it.
+    fn osc133(&mut self, rest: &str, mut held: Vec<u8>, out: &mut Vec<u8>, found: &mut impl FnMut(Found)) {
+        let open = rest.starts_with('A');
+        if self.prompt || self.typing {
+            out.extend_from_slice(PROMPT_END);
+        }
+        // readline draws only a prompt's last line again (bind -x, a resize): B comes alone.
+        let was_typing = std::mem::take(&mut self.typing);
+        self.pending = None;
+        // The terminal lets it go by; a client drawing the bytes in a terminal of its own
+        // may know it.
+        out.append(&mut held);
+        if rest.starts_with('C') {
+            self.ran = Some(std::time::Instant::now());
+        }
+        if rest.starts_with('D') {
+            let status = rest.split(';').nth(1).and_then(|s| s.parse().ok());
+            let ms = self.ran.take().map(|t| t.elapsed().as_millis() as u64);
+            self.ended = Some((status, ms));
+            if let Some(ms) = ms {
+                found(Found::Ended(status, ms));
+            }
+        }
+        if open {
+            let (status, ms) = self.ended.take().unwrap_or_default();
+            self.marked += 1;
+            self.pending = Some(Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.marked), ..Mark::default() });
+            self.ran = None;
+        } else if rest.starts_with('B') && (self.in_prompt && self.broke || was_typing) {
+            let mark = Mark { typed: true, at: Some(self.col), ..Mark::default() };
+            out.extend_from_slice(mark.open().as_bytes());
+            self.typing = true;
+        }
+        (self.in_prompt, self.broke) = (open, false);
+        self.prompt = false;
+    }
+
+    /// The column after byte `b` of plain output: tabs, backspaces and the widths of characters,
+    /// not cursor movements, which no prompt's last line uses.
+    fn column(&mut self, b: u8) {
+        match b {
+            b'\r' | b'\n' => (self.col, self.partial) = (0, Vec::new()),
+            0x08 => self.col = self.col.saturating_sub(1),
+            b'\t' => self.col = (self.col / 8 + 1) * 8,
+            0x00..=0x1f | 0x7f => {}
+            _ => {
+                self.partial.push(b);
+                match std::str::from_utf8(&self.partial) {
+                    Ok(s) => {
+                        self.col += s.chars().map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)).sum::<usize>();
+                        self.partial.clear();
+                    }
+                    Err(e) if e.error_len().is_some() || self.partial.len() >= 4 => self.partial.clear(),
+                    Err(_) => {}
+                }
+            }
+        }
+    }
+}
+
 impl Scan {
     /// Between escapes and characters: nothing begun is waiting for the rest of it.
     pub fn quiet(&self) -> bool {
-        self.state == State::Ground && self.held.is_empty() && self.partial.is_empty()
+        self.state == State::Ground && self.held.is_empty() && self.prompts.partial.is_empty()
     }
 
     /// Reads output on into `out`, the stream the terminal is to see, telling what was found.
     pub fn feed(&mut self, bytes: &[u8], out: &mut Vec<u8>, found: &mut impl FnMut(Found)) {
         for &b in bytes {
-            if self.state == State::Ground && b == b'\n' && self.in_prompt && self.pending.is_none() {
-                self.broke = true;
-            }
             if self.state == State::Ground {
-                self.column(b);
-            }
-            if self.state == State::Ground
-                && !matches!(b, b'\r' | b'\n')
-                && let Some(mark) = self.pending.take()
-            {
-                out.extend_from_slice(mark.open().as_bytes());
-                self.prompt = true;
+                self.prompts.ground(b, out);
             }
             match (self.state, b) {
                 (State::Ground, 0x1b) => {
                     self.held.push(b);
                     self.state = State::Esc;
-                }
-                (State::Ground, b'\n') if self.prompt => {
-                    self.prompt = false;
-                    out.extend_from_slice(PROMPT_END);
-                    out.push(b);
-                }
-                (State::Ground, b'\n') if self.typing => {
-                    self.typing = false;
-                    out.extend_from_slice(PROMPT_END);
-                    out.push(b);
                 }
                 (State::Ground, _) => out.push(b),
                 (State::Esc, b']') => {
@@ -334,71 +404,19 @@ impl Scan {
         self.state = State::Ground;
         let text = String::from_utf8_lossy(&self.held[2..body_end]).into_owned();
         let mut held = std::mem::take(&mut self.held);
-        match text.split_once(';').map_or((text.as_str(), ""), |(c, r)| (c, r)) {
-            ("133", rest) => {
-                let open = rest.starts_with('A');
-                if self.prompt || self.typing {
-                    out.extend_from_slice(PROMPT_END);
-                }
-                // readline draws only a prompt's last line again (bind -x, a resize): B comes alone.
-                let was_typing = std::mem::take(&mut self.typing);
-                self.pending = None;
-                // The terminal lets it go by; a client drawing the bytes in a terminal of its own
-                // may know it.
-                out.append(&mut held);
-                if rest.starts_with('C') {
-                    self.ran = Some(std::time::Instant::now());
-                }
-                if rest.starts_with('D') {
-                    let status = rest.split(';').nth(1).and_then(|s| s.parse().ok());
-                    let ms = self.ran.take().map(|t| t.elapsed().as_millis() as u64);
-                    self.ended = Some((status, ms));
-                    if let Some(ms) = ms {
-                        found(Found::Ended(status, ms));
-                    }
-                }
-                if open {
-                    let (status, ms) = self.ended.take().unwrap_or_default();
-                    self.prompts += 1;
-                    self.pending = Some(Mark { redo: rest.split(';').any(|p| p == "redo"), status, ms, n: Some(self.prompts), ..Mark::default() });
-                    self.ran = None;
-                } else if rest.starts_with('B') && (self.in_prompt && self.broke || was_typing) {
-                    let mark = Mark { typed: true, at: Some(self.col), ..Mark::default() };
-                    out.extend_from_slice(mark.open().as_bytes());
-                    self.typing = true;
-                }
-                (self.in_prompt, self.broke) = (open, false);
-                self.prompt = false;
-            }
-            ("7", rest) => {
-                if let Some(path) = cwd(rest) {
-                    found(Found::Cwd(path));
-                }
-                out.append(&mut held);
-            }
-            ("7501", "?") => {
-                found(Found::Ask(Ask::Status));
-                out.append(&mut held);
-            }
-            ("7501", rest) => {
-                if let Some(told) = told(rest) {
-                    found(Found::Told(told));
-                }
-                out.append(&mut held);
-            }
-            ("9", rest) if rest == "4" || rest.starts_with("4;") => {
-                found(Found::Progress(progress(rest)));
-                out.append(&mut held);
-            }
-            _ => {
-                if let Some((title, body)) = self.notification(&text) {
-                    found(Found::Notify(title, body));
-                }
-                out.append(&mut held);
-            }
+        let what = match text.split_once(';').map_or((text.as_str(), ""), |(c, r)| (c, r)) {
+            ("133", rest) => return self.prompts.osc133(rest, held, out, found),
+            ("7", rest) => cwd(rest).map(Found::Cwd),
+            ("7501", "?") => Some(Found::Ask(Ask::Status)),
+            ("7501", rest) => told(rest).map(Found::Told),
+            ("9", rest) if rest == "4" || rest.starts_with("4;") => Some(Found::Progress(progress(rest))),
+            _ => self.notification(&text).map(|(title, body)| Found::Notify(title, body)),
+        };
+        if let Some(what) = what {
+            found(what);
         }
+        out.append(&mut held);
     }
-
     /// A control sequence ended with `last`, its parameters in `params`.
     fn control(&mut self, last: u8, found: &mut impl FnMut(Found)) {
         let Ok(params) = std::str::from_utf8(&self.params) else { return };
@@ -423,28 +441,6 @@ impl Scan {
             found(Found::Ask(Ask::Caps(names.to_owned())));
         } else if let Some(setting) = text.strip_prefix("$q") {
             found(Found::Ask(Ask::Setting(setting.to_owned())));
-        }
-    }
-
-    /// The column after byte `b` of plain output: tabs, backspaces and the widths of characters,
-    /// not cursor movements, which no prompt's last line uses.
-    fn column(&mut self, b: u8) {
-        match b {
-            b'\r' | b'\n' => (self.col, self.partial) = (0, Vec::new()),
-            0x08 => self.col = self.col.saturating_sub(1),
-            b'\t' => self.col = (self.col / 8 + 1) * 8,
-            0x00..=0x1f | 0x7f => {}
-            _ => {
-                self.partial.push(b);
-                match std::str::from_utf8(&self.partial) {
-                    Ok(s) => {
-                        self.col += s.chars().map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)).sum::<usize>();
-                        self.partial.clear();
-                    }
-                    Err(e) if e.error_len().is_some() || self.partial.len() >= 4 => self.partial.clear(),
-                    Err(_) => {}
-                }
-            }
         }
     }
 
