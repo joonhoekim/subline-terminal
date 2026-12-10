@@ -44,7 +44,7 @@
 | 프레임을 정점으로 만들기, 글자 아틀라스 | `scene/` |
 | 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`crates/core/colors/`), 터미널의 화면을 칸에 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
 | 입력: 프로그램에 보내는 키, 터미널의 동작과 기본 키, 마우스 보고, 스크롤 물리와 스크롤바, 선택, hints, 링크와 여는 프로그램, 찾기 | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
-| 터미널의 화면: 세션 목록과 창을 덮는 페이지, 설정 페이지, 도움말, command palette, 메뉴, 화면의 말 | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang.rs` |
+| 터미널의 화면: 세션 목록과 창을 덮는 페이지, 설정 페이지, 도움말, command palette, 메뉴, 화면의 말 | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang/` |
 | 설정 파일과 스키마, 설정의 이름 붙은 값의 enum | `config.rs`, `choice.rs` |
 | 창과 CLI가 함께 쓰는 규칙: 세션의 상태를 짐작하기, 세션을 트리로 늘어놓는 순서, 창이 무엇으로 열리는지와 그 명령 줄, git 작업 트리, 내장 프롬프트와 그 테마(`crates/core/themes/`) | `activity.rs`, `tree.rs`, `start.rs`, `worktree.rs`, `prompt.rs` |
 | 플랫폼의 창들이 똑같이 하는 일: 데몬의 알림을 읽는 스레드, 창과 따로 도는 프로그램 띄우기, probe 서버, 창의 기본 크기와 최소 크기 | `window.rs`, `window/` |
@@ -127,7 +127,7 @@
 - 용어를 억지로 번역하지 않는다. 그 분야 개발자들이 실제로 쓰는 말을 쓴다: 정착된 음차(빌드, 테스트, 버전, 캐시)나 원어 그대로(build, variant, hook, pane). "build 한다"나 "빌드한다"라고 쓰면 된다. "짓는다"는 아무도 쓰지 않는 억지 번역이다. 같은 이유로 "시험"(테스트), "판"(버전), "깐다"(설치한다), "박는다"(하드코딩한다), "갈아타기"(핫 리스타트)를 쓰지 않는다. "낸다", "내놓는다"도 쓰지 않는다: 하는 일에 맞게 만든다, 출력한다, 돌려준다, 제공한다, 띄운다라고 쓴다. "잰다"는 측정한다라고 쓴다.
 - 불필요한 비유를 하지 않는다. 일어나는 일을 그대로 쓴다.
 - 프로그램을 쓰는 이는 사용자, 이 레포에서 일하는 이는 개발자다. 세션의 PTY 크기를 정하는 클라이언트는 코드의 이름대로 `owner`다. "사람", "주인"이라 쓰지 않는다.
-- 영어로 쓰는 글(영어 문서, 커밋 메시지, 코드 주석)은 현재형 평서문으로 짧게 쓴다. 철자는 영국식이다(colour, behaviour, normalise). 설정 키와 UI의 문구처럼 프로그램에 있는 말은 그 철자 그대로 쓴다(`colors.theme`). 용어는 코드의 이름과 UI의 영어 문구(`crates/core/src/lang.rs`)를 따른다.
+- 영어로 쓰는 글(영어 문서, 커밋 메시지, 코드 주석)은 현재형 평서문으로 짧게 쓴다. 철자는 영국식이다(colour, behaviour, normalise). 설정 키와 UI의 문구처럼 프로그램에 있는 말은 그 철자 그대로 쓴다(`colors.theme`). 용어는 코드의 이름과 UI의 영어 문구(`crates/core/src/lang/en.rs`)를 따른다.
 
 ## 문서를 쓸 때
 

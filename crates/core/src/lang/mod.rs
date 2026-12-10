@@ -1,0 +1,342 @@
+//! The words of the terminal's own screens, in each language it speaks (`language`: auto from
+//! `LC_ALL`, `LC_MESSAGES`, `LANG`; or ko, en, ja). One table a language, so a word missing in
+//! one does not build.
+
+use std::cell::Cell;
+
+use crate::{bindings::Action, choice::choice, panes::Mode};
+
+mod en;
+mod ja;
+mod ko;
+
+use self::{en::EN, ja::JA, ko::KO};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lang {
+    Ko,
+    En,
+    Ja,
+}
+
+thread_local! {
+    static NOW: Cell<Lang> = const { Cell::new(Lang::Ko) };
+}
+
+choice! {
+    /// The settings' `language`: one the screens speak, or the environment's.
+    pub(crate) enum Choice {
+        /// As `LC_ALL`, `LC_MESSAGES`, `LANG` say, the first of them set.
+        #[default]
+        Auto = "auto",
+        Ko = "ko",
+        En = "en",
+        Ja = "ja",
+    }
+}
+
+/// The language the screens speak with the settings' `language` as it is.
+pub(crate) fn resolve(setting: Choice) -> Lang {
+    match setting {
+        Choice::Ko => Lang::Ko,
+        Choice::En => Lang::En,
+        Choice::Ja => Lang::Ja,
+        Choice::Auto => from_env(["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).as_deref()),
+    }
+}
+
+fn from_env(locale: Option<&str>) -> Lang {
+    match locale.map(|l| l.get(..2).unwrap_or(l)) {
+        Some("ko") => Lang::Ko,
+        Some("ja") => Lang::Ja,
+        _ => Lang::En,
+    }
+}
+
+pub(crate) fn set(lang: Lang) {
+    NOW.with(|n| n.set(lang));
+}
+
+pub fn t() -> &'static Words {
+    words(NOW.with(Cell::get))
+}
+
+/// Keys and what each does as a line of hints; a key that is not bound is left out.
+pub(crate) fn hints(keys: &[(Option<&str>, &str)]) -> String {
+    let said: Vec<String> = keys.iter().filter_map(|(key, does)| key.map(|k| format!("{k} {does}"))).collect();
+    said.join(" · ")
+}
+
+pub struct Words {
+    // The window.
+    pub(crate) new_output: &'static str,
+    pub(crate) picker_title: &'static str,
+    pub(crate) bell: &'static str,
+    pub(crate) find_none: &'static str,
+    pub(crate) find_label: fn(&str, &str) -> String,
+    pub(crate) find_older: &'static str,
+    pub(crate) find_newer: &'static str,
+    pub(crate) close: &'static str,
+    pub(crate) open_link: &'static str,
+    pub(crate) copy: &'static str,
+    pub(crate) paste: &'static str,
+    pub(crate) new_window: &'static str,
+
+    // The panes.
+    pub(crate) split: &'static str,
+    pub(crate) split_right: &'static str,
+    pub(crate) split_down: &'static str,
+    pub(crate) promote: &'static str,
+    pub(crate) close_pane: &'static str,
+    pub(crate) open_beside: &'static str,
+    /// The session menu's item that shows the session in the focused pane.
+    pub(crate) show_here: &'static str,
+    /// A session to go to is shown in another window, which was not brought to the front.
+    pub(crate) shown_elsewhere: &'static str,
+    /// Why a pane was not opened, or the panes not changed.
+    pub(crate) no_room: &'static str,
+    pub(crate) no_room_kept: &'static str,
+    /// Not opened: the pane to open it beside is no longer there.
+    pub(crate) beside_gone: &'static str,
+    pub(crate) too_small: &'static str,
+    pub(crate) not_master_stack: &'static str,
+    pub(crate) pane_failed: fn(&str) -> String,
+    /// A pane closed: its session stays, ended by this key.
+    pub(crate) pane_closed: fn(Option<&str>) -> String,
+    /// The first split: these keys are the panes' now.
+    pub(crate) split_hint: fn(&str) -> String,
+    pub(crate) layout_named: fn(&str) -> String,
+    /// A layout mode's name, as the command palette lists it.
+    pub(crate) mode: fn(Mode) -> &'static str,
+    pub(crate) kind_layout: &'static str,
+    /// While the keys size and place the panes: what it is, and what its keys do, after them.
+    pub(crate) resize_bar: &'static str,
+    pub(crate) resize_size: &'static str,
+    pub(crate) resize_faster: &'static str,
+    pub(crate) resize_move: &'static str,
+    pub(crate) resize_master: &'static str,
+    pub(crate) resize_even: &'static str,
+    pub(crate) resize_end: &'static str,
+    /// Why the panes were not changed while the window is too narrow for them.
+    pub(crate) narrow: &'static str,
+    /// The menu's item that shows the pane alone, and the one that shows every pane again.
+    pub(crate) zoom: &'static str,
+    pub(crate) unzoom: &'static str,
+    /// The topbar while one pane is shown alone: which, of how many.
+    pub(crate) alone_mark: fn(usize, usize) -> String,
+
+    // The sessions.
+    pub(crate) tab_sessions: &'static str,
+    pub(crate) tab_settings: &'static str,
+    pub tab_help: &'static str,
+    /// The help page: what the terminal is, what is said under its keys, and its scrolling as
+    /// the keys' row names it.
+    pub(crate) help_about: &'static [&'static str],
+    /// The categories keys are listed under, on the help page and in the settings' keys.
+    pub(crate) keys_sessions: &'static str,
+    pub(crate) keys_list: &'static str,
+    pub(crate) keys_panes: &'static str,
+    pub(crate) keys_screen: &'static str,
+    pub(crate) keys_selection: &'static str,
+    pub(crate) keys_history: &'static str,
+    pub(crate) keys_line: &'static str,
+    pub(crate) keys_window: &'static str,
+    pub(crate) keys_settings: &'static str,
+    pub(crate) help_more: &'static [&'static str],
+    pub(crate) scroll: &'static str,
+    /// The menu bar's titles, where the platform keeps one.
+    pub menu_file: &'static str,
+    pub menu_edit: &'static str,
+    pub menu_view: &'static str,
+    pub menu_window: &'static str,
+    pub(crate) taken: &'static str,
+    pub(crate) name_empty: &'static str,
+    pub(crate) just_now: &'static str,
+    pub(crate) minutes: fn(u64) -> String,
+    pub(crate) hours: fn(u64) -> String,
+    pub(crate) days: fn(u64) -> String,
+    pub(crate) new_name: &'static str,
+    pub(crate) search: &'static str,
+    pub(crate) end_others: fn(usize) -> String,
+    pub(crate) end_all: fn(usize) -> String,
+    pub(crate) end_others_hint: fn(&str) -> String,
+    pub(crate) new_session: &'static str,
+    pub(crate) new_session_named: fn(&str) -> String,
+    /// The sidebar's button that gives its search the keys.
+    pub(crate) side_find: &'static str,
+    pub(crate) side_simple: &'static str,
+    pub(crate) clear_ended: &'static str,
+    pub(crate) rename_session: &'static str,
+    pub(crate) end_session: &'static str,
+    pub(crate) remove_session: &'static str,
+    pub(crate) open_window: &'static str,
+    /// The sessions marked in a new window, their panes in this one closed.
+    pub(crate) move_window: &'static str,
+    /// The session's pane in this window closed, the session leaving its parent's group.
+    pub(crate) take_out: &'static str,
+    /// A session's group folded to its row, and unfolded.
+    pub(crate) fold: &'static str,
+    pub(crate) unfold: &'static str,
+    pub(crate) end_marked: &'static str,
+    pub(crate) end_marked_sure: fn(usize) -> String,
+    pub(crate) to_terminal: &'static str,
+    pub(crate) side_new: &'static str,
+    pub(crate) side_name: &'static str,
+    pub(crate) side_end: &'static str,
+    pub(crate) browse_bar: fn(&str) -> String,
+    pub(crate) ended_bar: fn(Option<i32>) -> String,
+    pub(crate) dismiss: &'static str,
+    pub(crate) sure: &'static str,
+    pub(crate) back: &'static str,
+    pub(crate) choose: &'static str,
+    pub(crate) sessions: &'static str,
+
+    // The settings.
+    pub(crate) group_text: &'static str,
+    /// What Tab goes to on the settings' page: the next group.
+    pub(crate) section: &'static str,
+    pub(crate) group_colors: &'static str,
+    pub(crate) group_window: &'static str,
+    pub(crate) group_prompt: &'static str,
+    pub(crate) group_keys: &'static str,
+    pub(crate) group_language: &'static str,
+    pub(crate) group_start: &'static str,
+    pub(crate) group_programs: &'static str,
+    pub(crate) shell_card: &'static str,
+    pub(crate) shell_about: &'static str,
+    pub(crate) off: &'static str,
+    pub(crate) automatic: &'static str,
+    /// A look of the marks of messages that is no preset's.
+    pub(crate) custom: &'static str,
+    pub(crate) color_theme_search: &'static str,
+    pub(crate) font_search: &'static str,
+    /// The fonts' first: the family the system gives, when the settings name none.
+    pub(crate) font_default: &'static str,
+    pub(crate) font_not_mono: &'static str,
+    pub(crate) no_font: &'static str,
+    pub(crate) fonts_all: &'static str,
+    pub(crate) fonts_mono: &'static str,
+    pub(crate) theme_search: &'static str,
+    pub(crate) press_key: &'static str,
+    pub(crate) value: &'static str,
+    pub(crate) now: fn(&str) -> String,
+    pub(crate) file: fn(&str) -> String,
+    pub(crate) on_off: &'static str,
+    pub(crate) keys_range: &'static str,
+    pub(crate) text_range: &'static str,
+    pub(crate) applies_soon: &'static str,
+    pub(crate) applied_now: fn(usize) -> String,
+    pub(crate) applied_next: fn(usize, &str) -> String,
+    pub(crate) without: fn(usize, &str) -> String,
+    pub(crate) without_hint: &'static str,
+    pub(crate) that_line: &'static str,
+    pub(crate) over: fn(usize) -> String,
+    pub(crate) makes_theme: fn(&str, &str) -> String,
+    pub(crate) own_theme: fn(&str, &str) -> String,
+    pub(crate) no_base: &'static str,
+    pub(crate) remove: &'static str,
+    pub(crate) carried_theme: &'static str,
+    /// Why the settings file is not written: its line of this number is not TOML.
+    pub(crate) file_not_toml: fn(usize) -> String,
+    pub(crate) lightness: &'static str,
+    pub(crate) hue: &'static str,
+    pub(crate) chroma: &'static str,
+    /// Of choosing a colour: the contrast against the background, its word.
+    pub(crate) contrast: &'static str,
+    /// Of choosing a colour's keys: choosing a bar, moving it, moving it far.
+    pub(crate) bar: &'static str,
+    pub(crate) nudge: &'static str,
+    pub(crate) far: &'static str,
+    pub(crate) default_is: fn(&str) -> String,
+    pub(crate) values: fn(&str) -> String,
+    pub(crate) see_all: &'static str,
+    pub(crate) previous: &'static str,
+    pub(crate) next: &'static str,
+    pub(crate) less: &'static str,
+    pub(crate) more: &'static str,
+    pub(crate) type_in: &'static str,
+    pub(crate) switch: &'static str,
+    pub(crate) record: &'static str,
+    pub(crate) turn_off: &'static str,
+    pub(crate) mend: &'static str,
+    pub(crate) default_short: &'static str,
+    pub(crate) now_mark: &'static str,
+    pub(crate) no_theme: &'static str,
+    pub(crate) this_one: &'static str,
+    pub(crate) stop: &'static str,
+    pub(crate) preview: &'static str,
+    pub(crate) preview_on: &'static str,
+    pub(crate) preview_off: &'static str,
+    pub(crate) auto_lang: &'static str,
+    pub(crate) palette_label: &'static str,
+    pub(crate) palette_keys: &'static str,
+    pub(crate) kind_session: &'static str,
+    pub(crate) kind_setting: &'static str,
+    pub(crate) kind_theme: &'static str,
+    pub(crate) history_title: fn(usize) -> String,
+    /// Asked before text of that many lines is pasted.
+    pub(crate) paste_ask: fn(usize) -> String,
+    pub(crate) cancel: &'static str,
+    /// While labels are over the screen's links: what typing one does.
+    pub(crate) hints_bar: &'static str,
+    /// While selecting with the keys.
+    pub(crate) select_bar: &'static str,
+    pub(crate) select_keys: &'static str,
+
+    pub(crate) go: &'static str,
+    pub(crate) copy_output: &'static str,
+    /// The history with nothing in it: why, as the shell may not mark its commands.
+    pub(crate) history_empty: &'static str,
+    pub(crate) running: &'static str,
+    /// The daemon went and the window is connecting to it again.
+    pub(crate) reconnecting: &'static str,
+    /// A setting's name on the settings' page, by its key; empty for one without.
+    pub(crate) setting: fn(&str) -> &'static str,
+    /// What an action does, as the command palette lists it.
+    pub action: fn(Action) -> &'static str,
+}
+
+/// A value of `language` in the settings' list: what it is, and words of the screens in it.
+pub(crate) fn card(value: Choice) -> (String, Vec<String>) {
+    let (name, words) = match (value, resolve(value)) {
+        (Choice::Auto, lang) => (format!("{} → {}", t().auto_lang, native(lang)), words(lang)),
+        (_, lang) => (native(lang).to_owned(), words(lang)),
+    };
+    let sample = format!("{} · {} · {} · {} · {}", words.tab_sessions.trim(), words.tab_settings.trim(), words.copy, words.paste, words.new_window);
+    (name, vec![sample])
+}
+
+fn native(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Ko => "한국어",
+        Lang::En => "English",
+        Lang::Ja => "日本語",
+    }
+}
+
+fn words(lang: Lang) -> &'static Words {
+    match lang {
+        Lang::Ko => &KO,
+        Lang::En => &EN,
+        Lang::Ja => &JA,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_environment_picks_the_language_and_settings_override_it() {
+        assert_eq!(from_env(Some("ko_KR.UTF-8")), Lang::Ko);
+        assert_eq!(from_env(Some("ja_JP.UTF-8")), Lang::Ja);
+        assert_eq!(from_env(Some("en_US.UTF-8")), Lang::En);
+        assert_eq!(from_env(Some("C")), Lang::En);
+        assert_eq!(from_env(None), Lang::En);
+        assert_eq!(resolve(Choice::Ja), Lang::Ja);
+        set(Lang::En);
+        assert_eq!(t().copy, "Copy");
+        set(Lang::Ko);
+        assert_eq!(t().copy, "복사");
+    }
+}

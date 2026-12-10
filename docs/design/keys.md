@@ -72,7 +72,7 @@ The help page and the Keys group of the settings page show the keys divided into
 
 - Every action and every key of a screen is in one category only. An action added does not build until its category is given, and a test checks that each name of `[keys]` has one category.
 - A screen's keys are in the category of the action that opens that screen. The keys of find are in Screen and scrolling, with `find`.
-- The categories and their names are in one place (`bindings.rs` and `lang.rs`), and help and the settings share them. Help shows only the keys used often of them.
+- The categories and their names are in one place (`bindings.rs` and `lang/`), and help and the settings share them. Help shows only the keys used often of them.
 
 ## Hardcoded keys
 

@@ -198,7 +198,7 @@ How the settings page writes to the file:
 
 ## The words of the screens
 
-- The words of the screens are in the table for each language in `lang.rs` (한국어, English, 日本語).
+- The words of the screens are in the table for each language in `lang/` (한국어, English, 日本語).
 - The table is a struct, so the build fails when a language lacks even one entry.
 - `language` chooses the language. The default `auto` follows the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that has a value. A value that starts with `ko` is Korean, one that starts with `ja` is Japanese, and anything else, or none of the three set, is English.
 - The settings' descriptions (the schema) and the words of the CLI are in English. The warnings about the settings file and the daemon's reasons for refusing are in English too.

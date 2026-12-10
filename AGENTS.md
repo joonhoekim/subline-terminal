@@ -44,7 +44,7 @@
 | Making a frame into vertices, the glyph atlas | `scene/` |
 | Text and drawing: fonts, the characters the terminal draws itself, pictures, colours and colour themes (`crates/core/colors/`), drawing the terminal's own screens in cells | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
 | Input: the keys sent to the program, the terminal's actions and default keys, mouse reporting, scroll physics and the scrollbar, selection, hints, links and the programs that open them, find | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
-| The terminal's own screens: the list of sessions and the pages that cover the window, the settings page, help, the command palette, menus, the words of the screens | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang.rs` |
+| The terminal's own screens: the list of sessions and the pages that cover the window, the settings page, help, the command palette, menus, the words of the screens | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang/` |
 | The settings file and its schema, the enums of a setting's named values | `config.rs`, `choice.rs` |
 | The rules the window and the CLI share: guessing a session's status, the order of the sessions as a tree, what a window opens with and its command line, the git work tree, the built-in prompt and its themes (`crates/core/themes/`) | `activity.rs`, `tree.rs`, `start.rs`, `worktree.rs`, `prompt.rs` |
 | What the platforms' windows do alike: the thread that reads the daemon's notices, starting a program that runs apart from the window, the probe server, a window's default and minimum sizes | `window.rs`, `window/` |
@@ -127,7 +127,7 @@ They apply to the documents, commit messages, code comments and the words of the
 - Terms are not translated into Korean by force. Use the words that developers of the field use: a settled transliteration (빌드, 테스트, 버전, 캐시) or the original word (build, variant, hook, pane). "build 한다" or "빌드한다" is what to write. "짓는다" is a forced translation that nobody uses. For the same reason "시험" (테스트), "판" (버전), "깐다" (설치한다), "박는다" (하드코딩한다) and "갈아타기" (핫 리스타트) are not used. Nor are "낸다" and "내놓는다": write what is done, 만든다, 출력한다, 돌려준다, 제공한다 or 띄운다. "잰다" is written 측정한다.
 - No needless metaphors. Say what happens as it is.
 - Whoever uses the program is the user (사용자), and whoever works in this repository is the developer (개발자). The client that sets a session's PTY size is `owner`, as the code names it. "사람" and "주인" are not used.
-- What is written in English (the English documents, commit messages, code comments) is written in short statements in the present tense. The spelling is British (colour, behaviour, normalise). Words that are in the program, such as setting keys and the words of the UI, keep their own spelling (`colors.theme`). The terms follow the names in the code and the UI's English words (`crates/core/src/lang.rs`).
+- What is written in English (the English documents, commit messages, code comments) is written in short statements in the present tense. The spelling is British (colour, behaviour, normalise). Words that are in the program, such as setting keys and the words of the UI, keep their own spelling (`colors.theme`). The terms follow the names in the code and the UI's English words (`crates/core/src/lang/en.rs`).
 
 ## Writing documents
 
