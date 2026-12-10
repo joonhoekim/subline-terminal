@@ -109,12 +109,26 @@ Orca 예제(`examples/orca/`, [그 README](../examples/orca/README.md))는 `subl
 
 `$SUBLINE_TERMINAL_PROBE`에 소켓 경로를 주고 창을 열면 창이 그 소켓에서 듣는다. 연결마다 한 줄로 답하고 닫는다. 연결에 `state` 한 줄을 쓰면 창의 상태를 JSON 한 줄로 바로 답한다. 아무것도 쓰지 않은 연결에는 0.1초를 기다린 뒤 상태를 답한다. 상태에는 pane마다의 세션·사각형·행과 열·스크롤, 포커스, 배치의 트리, 사이드바의 상태가 들어 있다.
 
+입력은 모든 플랫폼에서 한 줄로 넣는다. 입력은 창 시스템을 거치지 않고 view로 가고, `ok`로 답한다. 줄이 틀렸으면 무엇이 틀렸는지 답한다:
+
+| 줄 | 넣는 것 |
+| --- | --- |
+| `key COMBO` | 키 하나를 눌렀다 뗀다. `[keys]`가 쓰는 대로 쓴다: `ctrl+shift+d`, `cmd+,`, `enter`, `shift+pageup` |
+| `type TEXT` | JSON 문자열인 TEXT의 글자마다 키로 친다. `\n`은 Enter다 |
+| `pointer move X Y [MODIFIERS]` | 포인터를 창의 한 점으로 옮긴다. 창의 왼쪽 위를 기준으로 한 논리 픽셀이다 |
+| `pointer press X Y [BUTTON] [MODIFIERS]`, `pointer release …` | 그 자리에서 버튼을 누르거나 뗀다. BUTTON은 `left`(주지 않으면), `middle`, `right`다. MODIFIERS는 `cmd`, `ctrl+shift`처럼 누른 채다 |
+
 macOS와 Windows에서는:
 
 - probe를 준 창은 다른 창 뒤에 뜨고 키보드를 가져가지 않는다.
 - 연결에 `png PATH`를 먼저 쓰면 프레임을 화면 밖에서 그려 그 파일에 쓰고 `ok`로 답한다. 화면 기록 권한이 필요 없다. 그리지 못하면 이유를 답한다. Linux의 창은 PNG를 그리지 않는다([스크린샷](#스크린샷)).
 - `flow FRACTION`(0~1)을 쓰면 pane 사이를 가는 표시([세션 사이의 메시지](design/flow.ko.md))의 시간을 멈추고, 표시마다 그만큼 간 자리에 그리고 `ok`로 답한다. 그 뒤 `png PATH`로 도중의 그림을 찍는다. `flow off`는 시간을 다시 가게 한다. 표시는 상태의 `flows`에 있다. Linux의 창도 이 한 줄을 받는다.
 - macOS와 Windows의 창은 창 테스트 대신 이 방법으로 본다. 창의 동작은 core 테스트가 덮는다.
+
+창이 모두 한 프로세스인 macOS에서는:
+
+- 첫 창을 연 프로세스의 probe가 가장 새 창의 것으로 답한다. 나중에 여는 창(다른 `subline-terminal`, 새 창)은 그 프로세스에 넘어가고 자기 probe에서 듣지 않는다.
+- probe를 준 앱은 Dock과 앱 전환기에 없고, 다른 창이 보이는 세션으로 갈 때 그 창을 앞으로 가져오지 않는다.
 
 격리한 데몬에 probe 창을 여는 법:
 

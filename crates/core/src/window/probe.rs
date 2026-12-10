@@ -5,6 +5,14 @@
 //! between panes, each drawn that far along its way, for a picture of them on their way; `flow
 //! off` lets it go on. A connection that writes nothing is answered with the state once a tenth
 //! of a second passed, so one that wants it soon writes a line, `state`.
+//!
+//! Input goes past the window system, straight to the view, and is answered `ok`: `key COMBO`
+//! presses and lets go a key written as `[keys]` writes it (`ctrl+shift+d`, `enter`); `type
+//! TEXT`, TEXT a JSON string, types each character as a key; `pointer move|press|release X Y
+//! [left|middle|right] [MODIFIERS]` moves the pointer to a point of the window, logical pixels,
+//! or presses or lets go a button there (the left one unless named), with modifiers such as `cmd`
+//! or `ctrl+shift` held. A window without the keyboard takes them alike: a test needs no
+//! permission to post events and takes nothing from the windows in front.
 
 use std::{
     ffi::OsStr,
@@ -16,7 +24,12 @@ use std::{
 
 use subline_terminal_proto as proto;
 
-use crate::view::View;
+use crate::{
+    bindings::Combo,
+    keys::{Key, Keysym, Modifiers},
+    mouse::Button,
+    view::{Pointer, View},
+};
 
 const ENV: &str = "SUBLINE_TERMINAL_PROBE";
 
@@ -35,6 +48,17 @@ enum Ask {
     Png(String),
     /// The marks' time held with each that far along, or let go on.
     Flow(Option<f32>),
+    /// A key pressed and let go with the modifiers it names.
+    Key(Combo),
+    /// Each character typed as a key.
+    Type(String),
+    /// The pointer moved to a point of the window, or a button pressed (true) or let go there,
+    /// with modifiers held.
+    Pointer {
+        at: (f64, f64),
+        button: Option<(Button, bool)>,
+        modifiers: Modifiers,
+    },
     /// A line that asks for nothing there is, and why.
     Unknown(String),
 }
@@ -49,8 +73,64 @@ impl Ask {
                 Ok(far) if (0.0..=1.0).contains(&far) => Self::Flow(Some(far)),
                 _ => Self::Unknown(format!("flow takes off or how far along, 0 to 1: {far}")),
             },
+            Some(("key", combo)) => Combo::parse(combo).map_or_else(Self::Unknown, Self::Key),
+            Some(("type", text)) => serde_json::from_str(text).map_or_else(|e| Self::Unknown(format!("type takes a JSON string: {e}")), Self::Type),
+            Some(("pointer", words)) => Self::pointer(words).unwrap_or_else(Self::Unknown),
             _ => Self::State,
         }
+    }
+
+    /// `move|press|release X Y [BUTTON] [MODIFIERS]`.
+    fn pointer(words: &str) -> Result<Self, String> {
+        let usage = || format!("pointer takes move, press or release, X and Y, then a button and modifiers: {words}");
+        let mut each = words.split_whitespace();
+        let kind = each.next();
+        let mut number = || each.next().and_then(|v| v.parse::<f64>().ok()).ok_or_else(usage);
+        let at = (number()?, number()?);
+        let mut button = Button::Left;
+        let mut modifiers = Modifiers::default();
+        for word in each {
+            match word {
+                "left" => button = Button::Left,
+                "middle" => button = Button::Middle,
+                "right" => button = Button::Right,
+                held => {
+                    let combo = Combo::parse(&format!("{held}+a")).map_err(|_| usage())?;
+                    modifiers = Modifiers { ctrl: combo.ctrl, shift: combo.shift, alt: combo.alt, logo: combo.logo, ..modifiers };
+                }
+            }
+        }
+        let button = match kind {
+            Some("move") => None,
+            Some("press") => Some((button, true)),
+            Some("release") => Some((button, false)),
+            _ => return Err(usage()),
+        };
+        Ok(Self::Pointer { at, button, modifiers })
+    }
+}
+
+/// The key a combination presses, as a window gives it to the view: the character Shift makes of
+/// it on a US keyboard, and the control character Ctrl makes of that.
+fn key_of(combo: &Combo) -> (Key, Modifiers) {
+    let modifiers = Modifiers { ctrl: combo.ctrl, shift: combo.shift, alt: combo.alt, logo: combo.logo, ..Default::default() };
+    let Some(plain) = combo.key.key_char().filter(|c| !c.is_control()) else {
+        return (Key { keysym: combo.key, utf8: None }, modifiers);
+    };
+    let c = combo.shifted().unwrap_or(if combo.shift { plain.to_ascii_uppercase() } else { plain });
+    let utf8 = match c.to_ascii_uppercase() {
+        u @ '@'..='_' if combo.ctrl => ((u as u8) & 0x1f) as char,
+        _ => c,
+    };
+    (Key { keysym: Keysym::from_char(c), utf8: Some(utf8.to_string()) }, modifiers)
+}
+
+/// A character typed as its key: a line's end is Enter.
+fn typed(c: char) -> Key {
+    match c {
+        '\n' | '\r' => Key { keysym: Keysym::Return, utf8: Some("\r".to_owned()) },
+        '\t' => Key { keysym: Keysym::Tab, utf8: Some("\t".to_owned()) },
+        c => Key { keysym: Keysym::from_char(c), utf8: Some(c.to_string()) },
     }
 }
 
@@ -110,6 +190,28 @@ impl Asked {
                 view.hold_flows(*far);
                 "ok".to_owned()
             }
+            Ask::Key(combo) => {
+                let (key, modifiers) = key_of(combo);
+                view.key(&key, modifiers);
+                view.key_release(&key, modifiers);
+                "ok".to_owned()
+            }
+            Ask::Type(text) => {
+                for key in text.chars().map(typed) {
+                    view.key(&key, Modifiers::default());
+                    view.key_release(&key, Modifiers::default());
+                }
+                "ok".to_owned()
+            }
+            Ask::Pointer { at, button, modifiers } => {
+                let kind = match *button {
+                    None => Pointer::Motion,
+                    Some((b, true)) => Pointer::Press(Some(b)),
+                    Some((b, false)) => Pointer::Release(Some(b)),
+                };
+                view.pointer(*at, kind, *modifiers);
+                "ok".to_owned()
+            }
             Ask::Unknown(why) => why.clone(),
             Ask::State => {
                 let mut state = view.probe_state();
@@ -146,4 +248,29 @@ fn a_line_asks_for_the_state_a_picture_or_the_marks_time_held() {
     assert_eq!(Ask::read("flow 0.5\n"), Ask::Flow(Some(0.5)));
     assert_eq!(Ask::read("flow off\n"), Ask::Flow(None));
     assert!(matches!(Ask::read("flow 2\n"), Ask::Unknown(why) if why.contains("0 to 1")));
+}
+
+#[cfg(test)]
+#[test]
+fn a_line_puts_in_a_key_text_or_the_pointer() {
+    let key = |line: &str| match Ask::read(line) {
+        Ask::Key(combo) => key_of(&combo),
+        other => panic!("{other:?}"),
+    };
+    let (d, m) = key("key ctrl+shift+d\n");
+    assert_eq!((d, m.ctrl, m.shift), (Key { keysym: Keysym::D, utf8: Some("\u{4}".into()) }, true, true));
+    assert_eq!(key("key shift+/").0, Key { keysym: Keysym::question, utf8: Some("?".into()) });
+    assert_eq!(key("key enter").0, Key { keysym: Keysym::Return, utf8: None });
+    assert_eq!(key("key cmd+,").1, Modifiers { logo: true, ..Default::default() });
+    assert!(matches!(Ask::read("key ctrl+nothing"), Ask::Unknown(_)));
+    assert_eq!(Ask::read("type \"echo hi\\n\"\n"), Ask::Type("echo hi\n".into()));
+    assert!(matches!(Ask::read("type echo"), Ask::Unknown(_)));
+    assert_eq!(typed('\n'), Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    let cmd = Modifiers { logo: true, ..Default::default() };
+    assert_eq!(Ask::read("pointer press 10 20.5 cmd"), Ask::Pointer { at: (10.0, 20.5), button: Some((Button::Left, true)), modifiers: cmd });
+    let right = Ask::read("pointer release 1 2 right");
+    assert_eq!(right, Ask::Pointer { at: (1.0, 2.0), button: Some((Button::Right, false)), modifiers: Modifiers::default() });
+    assert_eq!(Ask::read("pointer move 3 4"), Ask::Pointer { at: (3.0, 4.0), button: None, modifiers: Modifiers::default() });
+    assert!(matches!(Ask::read("pointer jump 1 2"), Ask::Unknown(_)));
+    assert!(matches!(Ask::read("pointer move 1"), Ask::Unknown(_)));
 }

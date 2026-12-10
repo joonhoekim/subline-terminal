@@ -109,12 +109,26 @@ The tests are in `crates/terminal/tests/window/`, one file for each topic, and t
 
 When a window is opened with a socket path in `$SUBLINE_TERMINAL_PROBE`, the window listens on that socket. It answers each connection with one line and closes it. When the one line `state` is written to a connection, it answers at once with the window's state as one line of JSON. A connection that nothing is written to gets the state after a wait of 0.1 seconds. The state holds each pane's session, rectangle, rows and columns and scroll, the focus, the layout's tree and the sidebar's state.
 
+Input is put in with a line, on every platform. It goes to the view past the window system and is answered `ok`, or with what was wrong with the line:
+
+| Line | What it puts in |
+| --- | --- |
+| `key COMBO` | A key pressed and let go, written as `[keys]` writes it: `ctrl+shift+d`, `cmd+,`, `enter`, `shift+pageup` |
+| `type TEXT` | TEXT, a JSON string, each character typed as a key. `\n` is Enter |
+| `pointer move X Y [MODIFIERS]` | The pointer moved to a point of the window, logical pixels from its top left |
+| `pointer press X Y [BUTTON] [MODIFIERS]`, `pointer release …` | A button pressed or let go there. BUTTON is `left` (when not given), `middle` or `right`. MODIFIERS are held, as `cmd` or `ctrl+shift` |
+
 On macOS and Windows:
 
 - A window given a probe opens behind the other windows and does not take the keyboard.
 - When `png PATH` is written to a connection first, it draws the frame off screen, writes it to that file and answers `ok`. This needs no screen recording permission. When it cannot draw, it answers with the reason. The Linux window does not draw a PNG ([Screenshots](#screenshots)).
 - When `flow FRACTION` (0 to 1) is written, it holds the time of the marks that pass between panes ([Messages between sessions](design/flow.md)), draws each that far along its way and answers `ok`: a picture of a mark on its way is taken with `png PATH` after it. `flow off` lets the time go on. The marks are `flows` in the state. The Linux window takes this line too.
 - The macOS and Windows windows are checked this way in place of window tests. The window's behaviour is covered by the core tests.
+
+On macOS, where the windows are one process:
+
+- The probe of the process that opened the first window answers for the newest window. A window opened later (another `subline-terminal`, a new window) hands itself to that process and does not listen on its own probe.
+- An app given a probe is not in the Dock nor the app switcher, and does not bring a window to the front when it goes to a session another window shows.
 
 Opening a probe window on an isolated daemon:
 

@@ -277,9 +277,11 @@ impl App {
         }
     }
 
-    /// Window `id` in front, the app too.
+    /// Window `id` in front, the app too; a probed app stays behind.
     fn bring(&mut self, id: u64) {
-        if let Some(w) = self.windows.get(&id) {
+        if let Some(w) = self.windows.get(&id)
+            && !probe::probed()
+        {
             w.ns.makeKeyAndOrderFront(None);
             #[allow(deprecated)]
             NSApplication::sharedApplication(self.mtm).activateIgnoringOtherApps(true);
@@ -717,7 +719,8 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     unsafe { defaults.registerDefaults(&NSDictionary::from_slices(&[&*key], &[&*off as &objc2::runtime::AnyObject])) };
 
     let ns_app = NSApplication::sharedApplication(mtm);
-    ns_app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    // A probed app is a test's: not in the Dock nor the app switcher.
+    ns_app.setActivationPolicy(if probe::probed() { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular });
     let delegate = AppDelegate::new(mtm);
     ns_app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     menu_bar::build(mtm, &subline_terminal_core::bindings::Keymap::default());
@@ -751,7 +754,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     }
     probe::serve(|asked| {
         DispatchQueue::main().exec_async(move || {
-            app(move |app| match app.windows.values_mut().next() {
+            app(move |app| match app.windows.values_mut().next_back() {
                 Some(w) => w.answer(asked),
                 None => asked.refuse("no window"),
             })
