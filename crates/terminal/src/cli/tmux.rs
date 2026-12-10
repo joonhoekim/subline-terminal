@@ -490,6 +490,13 @@ fn connect() -> Result<(proto::Stream, Vec<SessionInfo>)> {
     Ok((daemon, list))
 }
 
+/// A connection, and the session of the pane `target` names (the leader's when none).
+fn connect_to(target: Option<Target>, leader: Option<SessionId>) -> Result<(proto::Stream, SessionId)> {
+    let (daemon, list) = connect()?;
+    let id = Panes { list: &list, leader }.pane(target)?.session.id;
+    Ok((daemon, id))
+}
+
 /// `act` done to session `id`, and the daemon's refusal if it refused.
 fn act(daemon: &mut proto::Stream, id: SessionId, act: Act) -> Result<()> {
     super::acted(daemon, &Request::numbered(id, act))
@@ -543,26 +550,22 @@ fn run(command: Command) -> Result<()> {
             }
         }
         Command::Respawn { target, cwd, env, command } => {
-            let (mut daemon, list) = connect()?;
-            let id = Panes { list: &list, leader }.pane(target)?.session.id;
+            let (mut daemon, id) = connect_to(target, leader)?;
             proto::write(&mut daemon, &Request::Environment(session_env(&env)))?;
             let command = program(command, std::env::var_os("PATH").as_deref()).unwrap_or_default();
             act(&mut daemon, id, Act::Respawn { command, cwd })?;
         }
         Command::SendKeys { target, literal, keys } => {
-            let (mut daemon, list) = connect()?;
-            let id = Panes { list: &list, leader }.pane(target)?.session.id;
+            let (mut daemon, id) = connect_to(target, leader)?;
             let bytes = keys.iter().flat_map(|k| if literal { k.as_bytes().to_vec() } else { key(k) }).collect();
             act(&mut daemon, id, Act::Send { bytes, from: proto::env::own_session() })?;
         }
         Command::KillPane { target } => {
-            let (mut daemon, list) = connect()?;
-            let id = Panes { list: &list, leader }.pane(target)?.session.id;
+            let (mut daemon, id) = connect_to(target, leader)?;
             act(&mut daemon, id, Act::Kill)?;
         }
         Command::Title { target, title } => {
-            let (mut daemon, list) = connect()?;
-            let id = Panes { list: &list, leader }.pane(target)?.session.id;
+            let (mut daemon, id) = connect_to(target, leader)?;
             if let Some(to) = title.filter(|t| !t.trim().is_empty()) {
                 act(&mut daemon, id, Act::Rename { to, numbered: true })?;
             }
@@ -574,8 +577,7 @@ fn run(command: Command) -> Result<()> {
                 file => bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?,
             }
             if clipboard {
-                let (mut daemon, list) = connect()?;
-                let id = Panes { list: &list, leader }.pane(None)?.session.id;
+                let (mut daemon, id) = connect_to(None, leader)?;
                 act(&mut daemon, id, Act::Clipboard(String::from_utf8_lossy(&bytes).into_owned()))?;
             }
         }
