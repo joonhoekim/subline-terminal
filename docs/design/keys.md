@@ -24,7 +24,7 @@ The default of each key is in the document of its feature: sessions in [Sidebar]
 
 ## The keys of each screen
 
-The keys that run only while one of the terminal's own screens (the list of sessions, the settings, the command history, find) has the keys also have names in `[keys]`.
+The keys that run only while one of the terminal's own screens (the list of sessions, the settings, the command history, find, resizing panes) has the keys also have names in `[keys]`.
 
 | Screen | Name | Default key | What it does |
 | --- | --- | --- | --- |
@@ -47,8 +47,9 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | | `history-insert` | Ctrl+Enter | Puts the command at the prompt (does not run it) |
 | Find | `find-older` | Enter | Goes to the match before (the older one) |
 | | `find-newer` | Shift+Enter | Goes to the match after (the newer one) |
+| Resizing panes | `resize-left`, `-right`, `-up`, `-down`, `resize-move-…`, `resize-promote`, `resize-equalize` | ←→↑↓, Ctrl+←→↑↓, M, S and = | [Changing size and place with keys](panes.md#changing-size-and-place-with-keys) |
 
-- The hints on the screens (the list's line of keys, the settings' buttons, the lines of find and the command history) show the keys bound now, and leave out the keys turned off.
+- The hints on the screens (the list's line of keys, the settings' buttons, the lines of find, the command history and resizing panes) show the keys bound now, and leave out the keys turned off.
 - The translations hold only the words of these hints: the keys are taken from the keymap and joined to them.
 - What the command history's keys do is in [Around the terminal](window.md).
 
@@ -60,7 +61,7 @@ The help page and the Keys group of the settings page show the keys divided into
 | --- | --- |
 | Sessions | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
 | Session list | The keys of the list of sessions (`list-…`) |
-| Panes | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
+| Panes | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes` and the keys inside it (`resize-…`), `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
 | Screen and scrolling | `scroll-…`, `toggle-wrap`, `clear-history`, `find` and the keys of find (`find-older`, `find-newer`), `hints`, `open-scrollback` |
 | Selection and copy | `copy`, `paste`, `select-all`, `select-mode` |
 | Command history | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, the keys of the command history (`history-…`) |
@@ -75,7 +76,7 @@ The help page and the Keys group of the settings page show the keys divided into
 ## Hardcoded keys
 
 - The keys that move through a list and edit a line have no name in `[keys]`: ↑↓, ←→ (changing a value in the settings, folding a group in the list of sessions), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, Space on the help page. They are the same keys on every screen, so they were given no name.
-- The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), the arrow keys, `m`, `=` and `s` during `resize-panes` ([Panes](panes.md)), Enter that clears an ended session away, Esc that gives up dragging a pane or a session in the sidebar.
+- The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), Enter that clears an ended session away, Esc that gives up dragging a pane or a session in the sidebar.
 - P (the preview) when no words are looked for in the list of themes, and A (all fonts) when no words are looked for in the list of fonts, are hardcoded too. They are characters, so they follow the keyboard layout and the input method. The characters at the same places on the two-set Hangul keyboard layout (ㅔ, ㅁ) are taken too.
 
 ## The order keys are taken in

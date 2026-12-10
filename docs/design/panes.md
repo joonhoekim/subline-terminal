@@ -166,8 +166,17 @@ When the window gets narrow, it is reduced in this order.
 
 `resize-panes` starts it.
 
-- → and ← move the focused pane's right border (the left border when there is none), ↑ and ↓ its bottom border (the top border when there is none), in that direction, by 4 cells or 2 rows at a time. With Shift it is four times as far.
-- Ctrl+arrow keys are `move-pane-*`, `m` is `promote-pane`, `=` and `s` are `equalize-panes`. `s` is the letter of the key that starts it (Ctrl+Shift+S), so that key and then S make the panes even, and the arrow keys then adjust them. S with Shift still held is the same.
+The keys during it have names in `[keys]` ([The keys of each screen](keys.md#the-keys-of-each-screen)).
+
+| Name | Default key | What it does |
+| --- | --- | --- |
+| `resize-left`, `-right`, `-up`, `-down` | ←→↑↓ | → and ← move the focused pane's right border (the left border when there is none), ↑ and ↓ its bottom border (the top border when there is none), in that direction, by 4 cells or 2 rows at a time |
+| `resize-move-left`, `-right`, `-up`, `-down` | Ctrl+←→↑↓ | `move-pane-*` |
+| `resize-promote` | M | `promote-pane` |
+| `resize-equalize` | S, = | `equalize-panes` |
+
+- S is the letter of the key that starts it (Ctrl+Shift+S), so that key and then S make the panes even, and the arrow keys then adjust them.
+- One of these keys pressed with Shift added is the same as pressed without Shift, unless a key with that Shift is bound of its own. A key that moves a border then moves it four times as far. So S pressed with the Shift of Ctrl+Shift+S still held makes the panes even too.
 - Esc and Enter end it. Any other key ends it and does not go to the program (nor does that key's release).
 - Text the input method composes or commits ends it too and is dropped. Text being composed when it starts is first committed to that pane.
 - It also ends when the keys go elsewhere: when the focus goes to another pane, when the window loses the focus, when the sidebar, the command palette or the settings page takes the keys, when dragging a border or docking starts.
@@ -469,7 +478,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 | `focus-left`, `-right`, `-up`, `-down` | Ctrl+Shift+←→↑↓ | | Moves the focus in a direction. Left of the leftmost pane is the sidebar's list (when it shows) |
 | `next-pane`, `previous-pane` | Ctrl+Shift+], Ctrl+Shift+[ | ⌘], ⌘[ | Moves the focus in order |
 | `promote-pane` | Ctrl+Shift+M | | Changes places with the master |
-| `move-pane-left`, `-right`, `-up`, `-down` | None (Ctrl+arrow keys inside `resize-panes`) | | Changes places with the pane in that direction |
+| `move-pane-left`, `-right`, `-up`, `-down` | None (Ctrl+arrow keys inside `resize-panes`, `resize-move-…`) | | Changes places with the pane in that direction |
 | `resize-panes` | Ctrl+Shift+S | | Changing size and place with keys ([Size and place](#size-and-place)) |
 | `equalize-panes`, `retile-panes` | None | | Making even, laying out again in the layout mode's shape |
 | `transpose-panes` | None | | Turns the layout the other way. In master stack the stack goes from the right to below, and from below to the right |
@@ -502,7 +511,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 - Ctrl+Shift+←→↑↓ is used by PowerShell's PSReadLine and by micro for selection. WezTerm uses these keys for pane focus too.
 - Ctrl+Shift+Enter is used by PSReadLine (Windows mode) to insert a line below, and by kitty for a new window (a split).
 - Ctrl+Shift+M is mark mode in Windows Terminal.
-- macOS uses Ctrl+arrow keys for Spaces and Mission Control by default. So the Ctrl+arrow keys inside `resize-panes` (`move-pane-*`) do not reach the window unless the user frees those keys in System Settings. In that case `move-pane-*` in the command palette is used.
+- macOS uses Ctrl+arrow keys for Spaces and Mission Control by default. So the Ctrl+arrow keys inside `resize-panes` (`resize-move-…`) do not reach the window unless the user frees those keys in System Settings. In that case `resize-move-…` is given other keys in `[keys]`, or `move-pane-*` in the command palette is used.
 - That the colliding keys are the panes' keys in a split window is told by the hint at the first split ([The hint at the first split](#the-hint-at-the-first-split)).
 - Ctrl+Shift+[ ] are the key positions of the US layout. On a layout with other characters at those positions (German and the like), change them in `[keys]` or use the arrow keys.
 

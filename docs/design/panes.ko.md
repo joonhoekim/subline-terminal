@@ -166,8 +166,17 @@ master stack에서 stack의 위치는 둘이다.
 
 `resize-panes`가 시작한다.
 
-- →·←는 포커스된 pane의 오른쪽 경계(없으면 왼쪽 경계)를, ↑·↓는 아래 경계(없으면 위 경계)를 그 방향으로 4칸·2행씩 옮긴다. Shift와 함께면 네 배다.
-- Ctrl+방향키는 `move-pane-*`, `m`은 `promote-pane`, `=`와 `s`는 `equalize-panes`다. `s`는 시작하는 키(Ctrl+Shift+S)와 같은 글자라서, 그 키를 누른 뒤 S로 고르게 하고 방향키로 다듬는다. Shift를 떼지 않은 S도 같다.
+그동안의 키는 `[keys]`에 이름이 있다([화면마다의 키](keys.ko.md#화면마다의-키)).
+
+| 이름 | 기본 키 | 하는 일 |
+| --- | --- | --- |
+| `resize-left`·`-right`·`-up`·`-down` | ←→↑↓ | →·←는 포커스된 pane의 오른쪽 경계(없으면 왼쪽 경계)를, ↑·↓는 아래 경계(없으면 위 경계)를 그 방향으로 4칸·2행씩 옮긴다 |
+| `resize-move-left`·`-right`·`-up`·`-down` | Ctrl+←→↑↓ | `move-pane-*` |
+| `resize-promote` | M | `promote-pane` |
+| `resize-equalize` | S, = | `equalize-panes` |
+
+- S는 시작하는 키(Ctrl+Shift+S)와 같은 글자라서, 그 키를 누른 뒤 S로 고르게 하고 방향키로 다듬는다.
+- 이 키들에 Shift를 더해 누르면, Shift와 함께 걸린 키가 따로 없는 한 Shift 없이 누른 것과 같다. 경계를 옮기는 키는 그때 네 배를 옮긴다. 그래서 Ctrl+Shift+S의 Shift를 떼지 않고 누른 S도 고르게 한다.
 - Esc·Enter는 끝낸다. 다른 키는 끝내고 프로그램에 가지 않는다(그 키를 놓은 것도).
 - 입력기가 조합하거나 확정한 글도 끝내고 버린다. 들어갈 때 조합하던 글은 먼저 그 pane에 확정한다.
 - 키가 다른 곳으로 가도 끝난다: 포커스가 다른 pane으로 갈 때, 창이 포커스를 잃을 때, 사이드바·command palette·설정 페이지가 키를 가져갈 때, 경계 끌기나 docking을 시작할 때.
@@ -469,7 +478,7 @@ master stack에서 stack의 위치는 둘이다.
 | `focus-left`·`-right`·`-up`·`-down` | Ctrl+Shift+←→↑↓ | | 방향으로 포커스를 옮긴다. 맨 왼쪽 pane의 왼쪽은 사이드바의 목록이다(보일 때) |
 | `next-pane`, `previous-pane` | Ctrl+Shift+], Ctrl+Shift+[ | ⌘], ⌘[ | 순서로 포커스를 옮긴다 |
 | `promote-pane` | Ctrl+Shift+M | | master와 위치를 바꾼다 |
-| `move-pane-left`·`-right`·`-up`·`-down` | 없음(`resize-panes` 안에서 Ctrl+방향키) | | 그 방향의 pane과 위치를 바꾼다 |
+| `move-pane-left`·`-right`·`-up`·`-down` | 없음(`resize-panes` 안에서 Ctrl+방향키, `resize-move-…`) | | 그 방향의 pane과 위치를 바꾼다 |
 | `resize-panes` | Ctrl+Shift+S | | 키로 크기와 위치 바꾸기([크기와 위치](#크기와-위치)) |
 | `equalize-panes`, `retile-panes` | 없음 | | 고르게, 배치 방식의 모양으로 다시 배치 |
 | `transpose-panes` | 없음 | | 배치를 가로세로로 바꾼다. master stack은 stack이 오른쪽에서 아래로, 아래에서 오른쪽으로 간다 |
@@ -502,7 +511,7 @@ master stack에서 stack의 위치는 둘이다.
 - Ctrl+Shift+←→↑↓는 PowerShell의 PSReadLine과 micro가 선택에 쓴다. WezTerm도 이 키를 pane 포커스에 쓴다.
 - Ctrl+Shift+Enter는 PSReadLine(Windows 모드)이 아래에 줄 넣기에 쓰고, kitty는 새 창(분할)에 쓴다.
 - Ctrl+Shift+M은 Windows Terminal에서 mark mode다.
-- macOS는 Ctrl+방향키를 기본으로 Spaces와 Mission Control에 쓴다. 그래서 `resize-panes` 안의 Ctrl+방향키(`move-pane-*`)는 사용자가 시스템 설정에서 그 키를 풀지 않으면 창에 오지 않는다. 그때는 command palette의 `move-pane-*`를 쓴다.
+- macOS는 Ctrl+방향키를 기본으로 Spaces와 Mission Control에 쓴다. 그래서 `resize-panes` 안의 Ctrl+방향키(`resize-move-…`)는 사용자가 시스템 설정에서 그 키를 풀지 않으면 창에 오지 않는다. 그때는 `[keys]`에서 `resize-move-…`에 다른 키를 주거나 command palette의 `move-pane-*`를 쓴다.
 - 겹치는 키가 나눈 창에서는 pane의 키라는 것은 처음 나눌 때의 안내가 알린다([처음 나눌 때의 안내](#처음-나눌-때의-안내)).
 - Ctrl+Shift+[ ]는 US 배열의 키 자리다. 그 자리에 다른 글자가 있는 배열(독일어 따위)에서는 `[keys]`로 바꾸거나 방향 키를 쓴다.
 

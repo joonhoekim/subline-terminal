@@ -24,7 +24,7 @@
 
 ## 화면마다의 키
 
-터미널의 화면(세션 목록, 설정, 명령 기록, 찾기)이 키를 가진 동안에만 도는 키도 `[keys]`에 이름이 있다.
+터미널의 화면(세션 목록, 설정, 명령 기록, 찾기, pane 크기 바꾸기)이 키를 가진 동안에만 도는 키도 `[keys]`에 이름이 있다.
 
 | 화면 | 이름 | 기본 키 | 하는 일 |
 | --- | --- | --- | --- |
@@ -47,8 +47,9 @@
 | | `history-insert` | Ctrl+Enter | 명령을 프롬프트에 넣는다(실행하지 않는다) |
 | 찾기 | `find-older` | Enter | 앞의(더 오래된) 찾은 곳으로 간다 |
 | | `find-newer` | Shift+Enter | 뒤의(더 새) 찾은 곳으로 간다 |
+| pane 크기 바꾸기 | `resize-left`·`-right`·`-up`·`-down`, `resize-move-…`, `resize-promote`, `resize-equalize` | ←→↑↓, Ctrl+←→↑↓, M, S·= | [키로 크기와 위치 바꾸기](panes.ko.md#키로-크기와-위치-바꾸기) |
 
-- 화면의 안내(목록의 키 줄, 설정의 단추, 찾기·명령 기록의 줄)는 지금 걸린 키를 보이고, 꺼 둔 키는 빼고 보인다.
+- 화면의 안내(목록의 키 줄, 설정의 단추, 찾기·명령 기록·pane 크기 바꾸기의 줄)는 지금 걸린 키를 보이고, 꺼 둔 키는 빼고 보인다.
 - 화면의 안내 문구는 낱말만 번역에 두고 키는 keymap에서 가져와 잇는다.
 - 명령 기록의 키가 하는 일은 [터미널 둘레](window.ko.md)에 있다.
 
@@ -60,7 +61,7 @@
 | --- | --- |
 | 세션 | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
 | 세션 목록 | 세션 목록의 키(`list-…`) |
-| pane | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
+| pane | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`와 그 안의 키(`resize-…`), `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
 | 화면과 스크롤 | `scroll-…`, `toggle-wrap`, `clear-history`, `find`과 찾기의 키(`find-older`, `find-newer`), `hints`, `open-scrollback` |
 | 선택과 복사 | `copy`, `paste`, `select-all`, `select-mode` |
 | 명령 기록 | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, 명령 기록의 키(`history-…`) |
@@ -75,7 +76,7 @@
 ## 하드코딩한 키
 
 - 목록을 오가고 줄을 고치는 키는 `[keys]`에 이름이 없다: ↑↓, ←→(설정의 값 바꾸기, 세션 목록의 묶음 접기), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, 도움말 페이지의 Space. 어느 화면에서나 같은 키라 이름을 주지 않았다.
-- 한 동작이 키를 가진 동안의 키도 이름이 없다: 붙여넣기 물음의 Enter, hints의 라벨 글자, 키보드로 글 고르기의 키([입력](input.ko.md)), `resize-panes` 동안의 방향키·`m`·`=`·`s`([pane](panes.ko.md)), 끝난 세션을 치우는 Enter, pane이나 사이드바의 세션을 끌어 옮기는 것을 그만두는 Esc.
+- 한 동작이 키를 가진 동안의 키도 이름이 없다: 붙여넣기 물음의 Enter, hints의 라벨 글자, 키보드로 글 고르기의 키([입력](input.ko.md)), 끝난 세션을 치우는 Enter, pane이나 사이드바의 세션을 끌어 옮기는 것을 그만두는 Esc.
 - 테마 목록에서 찾는 말이 비었을 때의 P(미리보기)와 글꼴 목록에서 찾는 말이 비었을 때의 A(모든 글꼴)도 하드코딩이다. 글자라서 자판과 입력기를 따른다. 두벌식 한글 자판의 같은 자리 글자(ㅔ, ㅁ)도 받는다.
 
 ## 키를 받는 순서
