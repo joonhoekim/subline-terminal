@@ -652,6 +652,22 @@ fn detached_sessions_are_made_without_a_window() {
     assert!(!daemon.run(&["ls"]).unwrap().contains("keep-1\tdetached"));
 }
 
+/// `rename` keeps the session (its number) under the new name, and a name another session has is
+/// refused rather than numbered.
+#[test]
+fn rename_names_a_session_and_refuses_a_name_taken() {
+    let daemon = start("rename");
+    for name in ["a", "b"] {
+        daemon.run(&["new", "-d", name]).unwrap();
+    }
+    let id = listed(&daemon, "a")["id"].clone();
+    assert_eq!(daemon.run(&["rename", "a", "knuth"]), Ok(String::new()));
+    assert_eq!(listed(&daemon, "knuth")["id"], id, "the same session");
+    assert!(daemon.run(&["rename", "knuth", "b"]).unwrap_err().contains("taken"));
+    assert!(daemon.run(&["rename", "nothing", "c"]).unwrap_err().contains("nothing"));
+    assert!(daemon.run(&["ls"]).unwrap().lines().any(|l| l.starts_with("knuth\t")), "still knuth");
+}
+
 #[test]
 fn ls_prints_a_session_under_its_parent_and_the_json_names_the_parent() {
     let daemon = start("ls-tree");

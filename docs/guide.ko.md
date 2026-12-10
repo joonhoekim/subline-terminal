@@ -61,6 +61,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션들 가운데 하나가 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... --for STATE[,STATE…] [--next \| --since MARK] [--timeout 20m]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
+| 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
 | 세션에 글 보내기 (`--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |

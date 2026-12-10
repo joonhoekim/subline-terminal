@@ -1,4 +1,4 @@
-//! The commands on sessions that need no window: `ls`, `new -d`, `run -d`, `kill`, `send`,
+//! The commands on sessions that need no window: `ls`, `new -d`, `run -d`, `kill`, `rename`, `send`,
 //! `capture`, `history` and `exec`.
 
 use std::io::IsTerminal;
@@ -92,8 +92,19 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Opti
 }
 
 pub fn kill(name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    act(name, Act::Kill)
+}
+
+/// Names session `name` `to`; a name another session has is refused, not numbered.
+pub fn rename(name: &str, to: &str) -> Result<(), Box<dyn std::error::Error>> {
+    act(name, Act::Rename { to: to.to_owned(), numbered: false })
+}
+
+/// Asks the daemon for `act` on session `name`, and ends with its refusal when there is one: the
+/// list asked for after it is the answer that it was taken.
+fn act(name: &str, act: Act) -> Result<(), Box<dyn std::error::Error>> {
     let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::named(name, Act::Kill))?;
+    proto::write(&mut daemon, &Request::named(name, act))?;
     proto::write(&mut daemon, &Request::List)?;
     while let Some(notice) = proto::read::<Notice>(&mut daemon)? {
         match notice {

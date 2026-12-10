@@ -38,6 +38,7 @@ Sessions
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
   ls [--json | --watch]                       the sessions, each under its parent
   kill NAME                                   ends a session
+  rename NAME NEW                             names a session NEW; a name taken is refused
   send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]
                                               types TEXT into a session; --enter types Enter after
                                               it, --mark prints the time for wait --since
@@ -217,6 +218,7 @@ fn main() {
             Ok(())
         }
         ["kill", name] => sessions::kill(name),
+        ["rename", name, to] => sessions::rename(name, to),
         ["send", name, text, rest @ ..] => sessions::send(name, text, rest).map(|code| {
             if code != 0 {
                 std::process::exit(code)

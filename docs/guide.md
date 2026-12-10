@@ -61,6 +61,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
 | Waiting for one of several sessions to come to a status | `subline-terminal wait NAME... --for STATE[,STATE…] [--next \| --since MARK] [--timeout 20m]` |
 | Ending a session | `subline-terminal kill NAME` |
+| Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
 | Sending text to a session (with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
