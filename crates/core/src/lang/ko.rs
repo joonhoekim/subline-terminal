@@ -1,7 +1,7 @@
 //! The words of the screens in Korean.
 
 use super::Words;
-use crate::{bindings::Action, panes::Mode};
+use crate::bindings::Action;
 
 pub(crate) static KO: Words = Words {
     new_output: "새 출력 ↓",
@@ -37,11 +37,6 @@ pub(crate) static KO: Words = Words {
     },
     split_hint: |keys| format!("나눈 창에서는 {keys}가 pane의 키다 · [keys]에서 바꿀 수 있다"),
     layout_named: |mode| format!("배치: {mode}"),
-    mode: |m| match m {
-        Mode::MasterStack => "master stack",
-        Mode::Bsp => "BSP",
-        Mode::Even => "균등 분할",
-    },
     kind_layout: "배치",
     resize_bar: "pane 크기와 위치",
     resize_size: "크기",
@@ -225,7 +220,7 @@ pub(crate) static KO: Words = Words {
         "panes.layout" => "pane 배치",
         "panes.stack" => "stack의 위치",
         "panes.master" => "master pane의 크기",
-        "panes.even_direction" => "균등 분할의 방향",
+        "panes.even_direction" => "even의 방향",
         "panes.dim" => "다른 pane 흐리게",
         "panes.flow" => "세션 사이의 메시지 보이기",
         "panes.flow_preset" => "메시지 표시의 모양",

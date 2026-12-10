@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use crate::{bindings::Action, choice::choice, panes::Mode};
+use crate::{bindings::Action, choice::choice};
 
 mod en;
 mod ja;
@@ -106,8 +106,6 @@ pub struct Words {
     /// The first split: these keys are the panes' now.
     pub(crate) split_hint: fn(&str) -> String,
     pub(crate) layout_named: fn(&str) -> String,
-    /// A layout mode's name, as the command palette lists it.
-    pub(crate) mode: fn(Mode) -> &'static str,
     pub(crate) kind_layout: &'static str,
     /// While the keys size and place the panes: what it is, and what its keys do, after them.
     pub(crate) resize_bar: &'static str,

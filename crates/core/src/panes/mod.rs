@@ -17,6 +17,15 @@ pub(crate) use dock::{Dock, Zone};
 pub(crate) use saved::{RETILE, even_of, read_args, write_args, write_views};
 
 /// A pane is never made smaller than this, cells, its header aside.
+/// A mode's name on the screens. The names are terms, the same in every language.
+pub(crate) fn title(mode: Mode) -> &'static str {
+    match mode {
+        Mode::MasterStack => "master stack",
+        Mode::Bsp => "BSP",
+        Mode::Even => "even",
+    }
+}
+
 pub(crate) const MIN_COLS: u16 = 20;
 pub(crate) const MIN_ROWS: u16 = 5;
 

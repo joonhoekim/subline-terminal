@@ -29,7 +29,7 @@
 ## 자리
 
 - `--side`가 없으면 창은 새 pane의 위치에 pane을 더한다. BSP면 기준 pane을 나눈다. 새 pane의 위치는 [창 안의 분할](panes.ko.md#새-pane의-위치)에 있다.
-- `--side right|left|below|above`가 있으면 창은 기준 pane을 그 방향으로 나누고, 새 pane을 그쪽에 둔다. 배치 방식(master stack, BSP, 균등 분할)과 상관없이 같은 결과다: [방향을 정한 나누기](panes.ko.md#새-pane의-위치)다.
+- `--side right|left|below|above`가 있으면 창은 기준 pane을 그 방향으로 나누고, 새 pane을 그쪽에 둔다. 배치 방식(master stack, BSP, even)과 상관없이 같은 결과다: [방향을 정한 나누기](panes.ko.md#새-pane의-위치)다.
   - 기준 pane이 master여도 그 pane이 나뉜다. master와 stack 사이에 새 열이 생기지 않는다.
 - `--size`는 나눌 때 새 pane이 받는 몫이다. 없으면 반이다.
 

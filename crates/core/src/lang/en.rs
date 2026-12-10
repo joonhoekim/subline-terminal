@@ -1,7 +1,7 @@
 //! The words of the screens in English.
 
 use super::Words;
-use crate::{bindings::Action, panes::Mode};
+use crate::bindings::Action;
 
 pub(crate) static EN: Words = Words {
     new_output: "New output ↓",
@@ -37,11 +37,6 @@ pub(crate) static EN: Words = Words {
     },
     split_hint: |keys| format!("In a split window {keys} are the panes' keys · [keys] changes them"),
     layout_named: |mode| format!("Layout: {mode}"),
-    mode: |m| match m {
-        Mode::MasterStack => "master stack",
-        Mode::Bsp => "BSP",
-        Mode::Even => "even",
-    },
     kind_layout: "Layout",
     resize_bar: "Pane sizes and places",
     resize_size: "size",

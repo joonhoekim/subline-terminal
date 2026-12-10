@@ -1,7 +1,7 @@
 //! The words of the screens in Japanese.
 
 use super::Words;
-use crate::{bindings::Action, panes::Mode};
+use crate::bindings::Action;
 
 pub(crate) static JA: Words = Words {
     new_output: "新しい出力 ↓",
@@ -37,11 +37,6 @@ pub(crate) static JA: Words = Words {
     },
     split_hint: |keys| format!("分割したウィンドウでは {keys} がペインのキー · [keys] で変えられる"),
     layout_named: |mode| format!("配置: {mode}"),
-    mode: |m| match m {
-        Mode::MasterStack => "master stack",
-        Mode::Bsp => "BSP",
-        Mode::Even => "均等分割",
-    },
     kind_layout: "配置",
     resize_bar: "ペインのサイズと位置",
     resize_size: "サイズ",
@@ -225,7 +220,7 @@ pub(crate) static JA: Words = Words {
         "panes.layout" => "pane の配置",
         "panes.stack" => "stack の位置",
         "panes.master" => "master pane の大きさ",
-        "panes.even_direction" => "均等分割の向き",
+        "panes.even_direction" => "even の向き",
         "panes.dim" => "他の pane を薄く",
         "panes.flow" => "セッション間のメッセージを表示",
         "panes.flow_preset" => "メッセージの印の見た目",

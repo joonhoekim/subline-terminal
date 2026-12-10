@@ -35,6 +35,7 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 ### Layout modes
 
 - Each window has one layout mode: master stack (the default), BSP or even.
+- The layout modes' names are terms. The screens write master stack, BSP and even in every language.
 - The layout mode decides two things: where a new pane goes, and the shape when the panes are laid out again (`retile-panes`). How the panes left share the length when one closes has exceptions in master stack and even too ([Closing](#closing)).
 - Dragging to resize, docking, splitting in a given direction and focus do not depend on the layout mode.
 - A new window's layout mode is decided by the setting `panes.layout` (`master-stack`, `bsp`, `even`). The exception is a window opened by [Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window).
