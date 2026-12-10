@@ -71,7 +71,7 @@ master stack에서 stack의 위치는 둘이다.
   - master의 비율은 설정 `panes.master`(기본 0.667, 0.2~0.8)다. stack이 오른쪽이면 너비의 비율이고, 아래면 높이의 비율이다.
 - BSP에서 새 pane의 위치는 포커스된 pane을 긴 쪽으로 반씩 나눈 곳이다. 열 수가 행 수의 두 배를 넘으면 오른쪽, 아니면 아래다.
 - 방향을 정한 나누기는 배치 방식과 상관없이 한 pane을 그 방향(오른쪽, 왼쪽, 아래, 위)으로 나누고 새 pane을 그쪽에 둔다. 몫은 반이다.
-  - 키(`split-right`, `split-down`)는 포커스된 pane을 오른쪽과 아래로만 나눈다.
+  - 키(`split-right`, `split-left`, `split-down`, `split-up`)는 포커스된 pane을 그 방향으로 나눈다.
   - [옆에 띄우기](beside.ko.md#자리)의 `--side`는 네 방향을 모두 쓰고, `--size`로 새 pane의 몫을 정한다.
 
 ### 닫기
@@ -465,6 +465,7 @@ master stack에서 stack의 위치는 둘이다.
 | --- | --- | --- | --- |
 | `split` | Ctrl+Shift+D | | 새 pane을 연다: master stack은 stack의 끝, BSP는 포커스된 pane을 긴 쪽으로 |
 | `split-right`, `split-down` | 없음 | ⌘D, ⌘⇧D | 배치 방식과 상관없이 포커스된 pane을 그 방향으로 반씩 나눈다 |
+| `split-left`, `split-up` | 없음 | 없음(iTerm2·Ghostty에 관례인 키가 없다) | 같은 것을 왼쪽과 위로 |
 | `focus-left`·`-right`·`-up`·`-down` | Ctrl+Shift+←→↑↓ | | 방향으로 포커스를 옮긴다. 맨 왼쪽 pane의 왼쪽은 사이드바의 목록이다(보일 때) |
 | `next-pane`, `previous-pane` | Ctrl+Shift+], Ctrl+Shift+[ | ⌘], ⌘[ | 순서로 포커스를 옮긴다 |
 | `promote-pane` | Ctrl+Shift+M | | master와 위치를 바꾼다 |

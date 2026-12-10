@@ -128,7 +128,7 @@ s5
   | --- | --- |
   | `run --beside`, `attach --beside` | 부른 세션, `--of`가 있으면 그 세션([프로그램이 옆에 띄우기](beside.ko.md)) |
   | `new -d --parent NAME`, `run -d --parent NAME` | NAME의 세션([세션과 데몬](sessions.ko.md#창-없이-만들기)) |
-  | 세션 메뉴의 [옆에 열기], `list-open-beside`, command palette의 [옆에 열기], 나누기(`split`, `split-right`, `split-down`, 메뉴의 나누기) | 포커스된 pane의 세션, 또는 그 세션의 조상 가운데 이 창에 보이는 가장 위의 것([pane](panes.ko.md#나누기와-옆에-열기)) |
+  | 세션 메뉴의 [옆에 열기], `list-open-beside`, command palette의 [옆에 열기], 나누기(`split`, `split-…`, 메뉴의 나누기) | 포커스된 pane의 세션, 또는 그 세션의 조상 가운데 이 창에 보이는 가장 위의 것([pane](panes.ko.md#나누기와-옆에-열기)) |
   | 목록에서 끌기 | 놓은 곳([끌기](#끌기)) |
   | 목록에서 터미널 영역으로 끌기 | [옆에 열기]와 같다. 다만 기준은 놓은 pane이다([목록에서 끌어 놓기](panes.ko.md#목록에서-끌어-놓기)) |
   | pane 닫기, 세션 메뉴의 [창에서 빼기] | 없음(맨 위). 부모가 이 창에 보일 때만이다([pane 닫기](panes.ko.md#pane-닫기)) |

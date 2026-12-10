@@ -128,7 +128,7 @@ s5
   | --- | --- |
   | `run --beside`, `attach --beside` | The calling session, or the session of `--of` ([A program starting a session beside it](beside.md)) |
   | `new -d --parent NAME`, `run -d --parent NAME` | The session NAME ([Sessions and the daemon](sessions.md#making-one-without-a-window)) |
-  | [Open beside] in the session menu, `list-open-beside`, [Open beside] in the command palette, splitting (`split`, `split-right`, `split-down`, splitting in the menu) | The focused pane's session, or the topmost of its ancestors that this window shows ([Panes](panes.md#splitting-and-opening-beside)) |
+  | [Open beside] in the session menu, `list-open-beside`, [Open beside] in the command palette, splitting (`split`, `split-…`, splitting in the menu) | The focused pane's session, or the topmost of its ancestors that this window shows ([Panes](panes.md#splitting-and-opening-beside)) |
   | Dragging in the list | Where it is dropped ([Dragging](#dragging)) |
   | Dragging from the list into the terminal area | As [Open beside], but from the pane it is dropped on ([Dropping from the list](panes.md#dropping-from-the-list)) |
   | Closing a pane, [Take out of window] in the session menu | None (top level). Only when the parent is shown in this window ([Closing a pane](panes.md#closing-a-pane)) |

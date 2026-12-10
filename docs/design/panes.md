@@ -71,7 +71,7 @@ In master stack the stack is in one of two places.
   - The master's ratio is the setting `panes.master` (default 0.667, 0.2–0.8). It is a ratio of the width when the stack is at the right, and of the height when it is below.
 - In BSP a new pane goes where the focused pane is split in half along its longer side. When the pane has more than twice as many columns as rows the new pane goes to the right, and otherwise below.
 - Splitting in a given direction halves one pane in that direction (right, left, below, above) whatever the layout mode, and puts the new pane on that side. The new pane's share is half.
-  - The keys (`split-right`, `split-down`) split the focused pane to the right and below only.
+  - The keys (`split-right`, `split-left`, `split-down`, `split-up`) split the focused pane in their direction.
   - `--side` of [starting beside](beside.md#place) takes all four directions, and `--size` sets the new pane's share.
 
 ### Closing
@@ -465,6 +465,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 | --- | --- | --- | --- |
 | `split` | Ctrl+Shift+D | | Opens a new pane: in master stack at the end of the stack, in BSP by splitting the focused pane along its longer side |
 | `split-right`, `split-down` | None | ⌘D, ⌘⇧D | Splits the focused pane in half in that direction, whatever the layout mode |
+| `split-left`, `split-up` | None | None (iTerm2 and Ghostty have no conventional key) | The same to the left and above |
 | `focus-left`, `-right`, `-up`, `-down` | Ctrl+Shift+←→↑↓ | | Moves the focus in a direction. Left of the leftmost pane is the sidebar's list (when it shows) |
 | `next-pane`, `previous-pane` | Ctrl+Shift+], Ctrl+Shift+[ | ⌘], ⌘[ | Moves the focus in order |
 | `promote-pane` | Ctrl+Shift+M | | Changes places with the master |
