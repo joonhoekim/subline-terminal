@@ -151,6 +151,7 @@ When the window gets narrow, it is reduced in this order.
 - When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
 - While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
 - During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, dropping from the list, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
+- The exception is `retile-panes` in even. It is done when the line laid out again along the terminal area now fits the area. Showing again, in a line one above another, the panes of a window grown too narrow for its line side by side is what `retile-panes` does in even ([The direction of even](#the-direction-of-even)).
 
 ### The mark of focus
 
