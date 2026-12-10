@@ -3,7 +3,7 @@
 
 use subline_terminal_proto::{Cell, Color, Screen, flags};
 
-use crate::{choice::choice, links::Spot};
+use crate::{choice::choice, links::Spot, palette::ThemeColor};
 
 /// The letters of the labels, the keys the fingers rest on.
 const LETTERS: &[char] = &['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
@@ -53,16 +53,9 @@ choice! {
 }
 
 impl Tint {
-    /// The named colour, as cells have it.
+    /// The named colour, as cells have it: the theme's colour of the same name.
     pub(crate) fn color(self) -> Color {
-        Color::Indexed(match self {
-            Self::Red => 1,
-            Self::Green => 2,
-            Self::Yellow => 3,
-            Self::Blue => 4,
-            Self::Magenta => 5,
-            Self::Cyan => 6,
-        })
+        ThemeColor::named(self.name()).unwrap_or_default().color()
     }
 }
 

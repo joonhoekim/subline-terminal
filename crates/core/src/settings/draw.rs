@@ -4,9 +4,9 @@
 use subline_terminal_proto::{Color, flags};
 
 use super::{
-    Entry, Group, Hit, INTEGRATION, NAMED, SWATCHES, Section, Settings, bars,
+    Entry, Group, Hit, INTEGRATION, SWATCHES, Section, Settings, bars,
     gallery::{Gallery, Listed},
-    label,
+    label, named,
     themes::theme_color,
 };
 use crate::{
@@ -333,7 +333,7 @@ impl Settings {
             Kind::Colors => {
                 let (value, _) = self.color(&key);
                 let col = c.put(r, x..end, "██", hex(&value).unwrap_or(DIM), Color::Background, 0);
-                c.put(r, col + 1..end, &format!("{} {value}", NAMED[e.from + self.swatch]), Color::Foreground, Color::Background, flags::BOLD);
+                c.put(r, col + 1..end, &format!("{} {value}", named(e.from + self.swatch)), Color::Foreground, Color::Background, flags::BOLD);
                 r += 2;
                 &e.about
             }

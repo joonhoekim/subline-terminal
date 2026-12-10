@@ -37,6 +37,7 @@ use crate::{
     config::{self, FlowPreset, Kind},
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
+    palette::ThemeColor,
     tui::{self, Edit, fuzzy, width},
 };
 
@@ -58,24 +59,10 @@ struct Entry {
 /// The colours on one of the palette's lines.
 const SWATCHES: usize = 8;
 
-const NAMED: [&str; 16] = [
-    "black",
-    "red",
-    "green",
-    "yellow",
-    "blue",
-    "magenta",
-    "cyan",
-    "white",
-    "bright black",
-    "bright red",
-    "bright green",
-    "bright yellow",
-    "bright blue",
-    "bright magenta",
-    "bright cyan",
-    "bright white",
-];
+/// The name of the palette's colour `i` as the page shows it: `bright red`.
+fn named(i: usize) -> String {
+    ThemeColor::NAMES[i].replace('-', " ")
+}
 
 /// A group of the page's entries, in the page's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -176,10 +163,10 @@ fn entries() -> Vec<Entry> {
     let mut out = Vec::new();
     for k in config::KNOBS {
         if matches!(k.kind, Kind::Colors) {
-            for from in (0..NAMED.len()).step_by(SWATCHES) {
+            for from in (0..ThemeColor::NAMES.len()).step_by(SWATCHES) {
                 out.push(Entry {
                     key: format!("colors.palette.{from}-{}", from + SWATCHES - 1),
-                    about: format!("The named colors {}", NAMED[from..from + SWATCHES].join(", ")),
+                    about: format!("The named colors {}", (from..from + SWATCHES).map(named).collect::<Vec<_>>().join(", ")),
                     kind: Kind::Colors,
                     default: String::new(),
                     unit: "",
