@@ -11,19 +11,35 @@ use objc2::{
     runtime::{AnyObject, Sel},
     sel,
 };
-use objc2_app_kit::{NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase,
+    NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView,
+};
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObjectProtocol, NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSUInteger,
 };
 use objc2_metal::MTLPixelFormat;
 use objc2_quartz_core::CAMetalLayer;
 use subline_terminal_core::{
+    config::Appearance,
     keys::{Key, Keysym, Modifiers},
     mouse,
     view::{Pointer, PointerShape},
 };
 
 use super::keyboard;
+
+/// The OS's mode `appearance` stands for: the nearer of Aqua and Dark Aqua, so that the high
+/// contrast and vibrant appearances count as one of the two.
+pub fn mode_of(appearance: &NSAppearance) -> Appearance {
+    // Safety: AppKit's constant names, there from macOS 10.14 on.
+    let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    match appearance.bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[aqua, dark])) {
+        Some(name) if &*name == dark => Appearance::Dark,
+        Some(_) => Appearance::Light,
+        None => Appearance::Unknown,
+    }
+}
 
 /// What the input method did while it had a key.
 #[derive(Default)]
@@ -105,6 +121,12 @@ define_class!(
                 app.layer_size();
                 app.view.set_size(logical);
             });
+        }
+
+        #[unsafe(method(viewDidChangeEffectiveAppearance))]
+        fn appearance_changed(&self) {
+            let mode = mode_of(&self.effectiveAppearance());
+            self.on_window(move |app| app.view.set_appearance(mode));
         }
 
         #[unsafe(method(viewDidChangeBackingProperties))]
