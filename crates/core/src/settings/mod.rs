@@ -28,7 +28,7 @@ use self::{
     themes::{Theme, theme_color},
 };
 use crate::{
-    bindings::{self, Local, Place, combo_text},
+    bindings::{self, Category, Local, Place, combo_text},
     color_themes::ColorTheme,
     config::{self, Kind},
     keys::{self, Key, Keysym, Modifiers},
@@ -45,6 +45,8 @@ struct Entry {
     default: String,
     unit: &'static str,
     group: Group,
+    /// A key's category.
+    category: Option<Category>,
     /// Of the palette's lines, the first of its eight colours.
     from: usize,
 }
@@ -116,6 +118,47 @@ impl Group {
     }
 }
 
+/// What the list at the left has a line for, in the page's order: a group, or a category of
+/// the keys under the Keys group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Section {
+    Group(Group),
+    Keys(Category),
+}
+
+impl Section {
+    /// Where Tab goes, in order: the groups, the keys' categories in place of Keys.
+    fn all() -> impl Iterator<Item = Self> {
+        Group::ALL.into_iter().flat_map(|g| match g {
+            Group::Keys => Category::ALL.map(Self::Keys).to_vec(),
+            g => vec![Self::Group(g)],
+        })
+    }
+
+    /// `e` is listed in it.
+    fn holds(self, e: &Entry) -> bool {
+        match self {
+            Self::Group(g) => e.group == g,
+            Self::Keys(c) => e.category == Some(c),
+        }
+    }
+
+    /// Its heading in a list that has no groups beside it.
+    fn heading(self) -> String {
+        match self {
+            Self::Group(g) => g.name().to_owned(),
+            Self::Keys(c) => format!("{} › {}", t().group_keys, c.name()),
+        }
+    }
+}
+
+impl Entry {
+    /// The line of the list at the left it is under: a key's category, else its group.
+    fn section(&self) -> Section {
+        self.category.map_or(Section::Group(self.group), Section::Keys)
+    }
+}
+
 /// What an entry is called in the screens' language: a setting's name, or what a key's action
 /// does. Empty for one without (a screen's own key).
 fn label(key: &str) -> &'static str {
@@ -137,6 +180,7 @@ fn entries() -> Vec<Entry> {
                     default: String::new(),
                     unit: "",
                     group: Group::Colors,
+                    category: None,
                     from,
                 });
             }
@@ -149,14 +193,16 @@ fn entries() -> Vec<Entry> {
             default: k.default(),
             unit: k.unit,
             group: Group::of(k.key),
+            category: None,
             from: 0,
         });
     }
     for (name, about, keys) in bindings::listed() {
         let default = format!("[{}]", keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "));
-        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: Group::Keys, from: 0 });
+        let category = Category::of(name);
+        out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: Group::Keys, category, from: 0 });
     }
-    out.sort_by_key(|e| e.group);
+    out.sort_by_key(|e| (e.group, e.category));
     out
 }
 
@@ -164,8 +210,8 @@ fn entries() -> Vec<Entry> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Hit {
     Entry(usize),
-    /// A group of the list at the left.
-    Group(Group),
+    /// A line of the list at the left.
+    Section(Section),
     /// A colour of a palette's line: the entry, and which of its eight.
     Swatch(usize, usize),
     Less,
@@ -363,18 +409,20 @@ impl Settings {
         }
     }
 
-    /// The first entry of `group` chosen, out of a search.
-    fn go_to_group(&mut self, group: Group) {
+    /// The first entry of `section` chosen, out of a search.
+    fn go_to(&mut self, section: Section) {
         self.query.clear();
-        self.selected = self.found().iter().position(|&i| self.entries[i].group == group).unwrap_or(0);
+        self.selected = self.found().iter().position(|&i| section.holds(&self.entries[i])).unwrap_or(0);
         (self.editing, self.recording, self.line_error) = (None, false, None);
         self.turned.follows = true;
     }
 
-    /// Tab: the group after the chosen entry's (`by` less than 0: before), round.
-    fn group_step(&mut self, by: i32) {
-        let now = self.chosen().map_or(0, |e| e.group as i32);
-        self.go_to_group(Group::ALL[(now + by).rem_euclid(Group::ALL.len() as i32) as usize]);
+    /// Tab: the group or the keys' category after the chosen entry's (`by` less than 0:
+    /// before), round.
+    fn section_step(&mut self, by: i32) {
+        let all: Vec<Section> = Section::all().collect();
+        let now = self.chosen().and_then(|e| all.iter().position(|s| *s == e.section())).unwrap_or(0) as i32;
+        self.go_to(all[(now + by).rem_euclid(all.len() as i32) as usize]);
     }
 
     /// ←→: a number by a step, a choice to the next, a switch flipped.
@@ -506,8 +554,8 @@ impl Settings {
                 self.line_error = None;
                 None
             }
-            Hit::Group(g) => {
-                self.go_to_group(g);
+            Hit::Section(section) => {
+                self.go_to(section);
                 None
             }
             Hit::Less => self.nudge(-1),
@@ -601,7 +649,7 @@ impl Settings {
             _ => {}
         }
         match sym {
-            Keysym::Tab | Keysym::ISO_Left_Tab if !m.ctrl && !m.alt => self.group_step(if m.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }),
+            Keysym::Tab | Keysym::ISO_Left_Tab if !m.ctrl && !m.alt => self.section_step(if m.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }),
             Keysym::Up => self.selected = self.selected.saturating_sub(1),
             Keysym::Down => self.selected = (self.selected + 1).min(last),
             Keysym::Page_Up => self.selected = self.selected.saturating_sub(crate::tui::page_of(self.turned.room.get())),
@@ -854,5 +902,9 @@ mod tests {
         }
         assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("keys.")).count(), bindings::listed().count());
         assert_eq!(s.entries.iter().filter(|e| e.key.starts_with("colors.palette.")).count(), 2, "eight colours a line");
+        for e in &s.entries {
+            assert_eq!(Section::all().filter(|section| section.holds(e)).count(), 1, "{} under one line at the left", e.key);
+            assert_eq!(e.category.is_some(), e.group == Group::Keys, "{}: a key, and a key alone, has a category", e.key);
+        }
     }
 }

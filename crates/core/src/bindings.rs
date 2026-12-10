@@ -150,6 +150,78 @@ impl Local {
     }
 }
 
+/// What keys are listed under, on the help page and in the settings' keys, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Category {
+    Sessions,
+    List,
+    Panes,
+    Screen,
+    Selection,
+    History,
+    Line,
+    Window,
+    Settings,
+}
+
+impl Category {
+    pub(crate) const ALL: [Self; 9] =
+        [Self::Sessions, Self::List, Self::Panes, Self::Screen, Self::Selection, Self::History, Self::Line, Self::Window, Self::Settings];
+
+    /// What it is called in the screens' language.
+    pub(crate) fn name(self) -> &'static str {
+        let t = crate::lang::t();
+        match self {
+            Self::Sessions => t.keys_sessions,
+            Self::List => t.keys_list,
+            Self::Panes => t.keys_panes,
+            Self::Screen => t.keys_screen,
+            Self::Selection => t.keys_selection,
+            Self::History => t.keys_history,
+            Self::Line => t.keys_line,
+            Self::Window => t.keys_window,
+            Self::Settings => t.keys_settings,
+        }
+    }
+
+    /// The category of the key named `name` in `[keys]`.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        let action = ACTIONS.iter().find(|(_, n, ..)| *n == name).map(|(a, ..)| a.category());
+        action.or_else(|| LOCALS.iter().find(|(_, n, ..)| *n == name).map(|(l, ..)| l.category()))
+    }
+}
+
+impl Action {
+    pub(crate) fn category(self) -> Category {
+        use Action::*;
+        match self {
+            NewSession | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
+            | MoveSessionDown | Sidebar => Category::Sessions,
+            Split | SplitRight | SplitDown | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane | MovePaneLeft
+            | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | TransposePanes | ZoomPane | ClosePane | PaneToWindow => {
+                Category::Panes
+            }
+            ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback => Category::Screen,
+            Copy | Paste | SelectAll | SelectMode => Category::Selection,
+            History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
+            LineStart | LineEnd | WordBack | WordForward | DeleteToLineStart | DeleteToLineEnd | DeleteWordForward => Category::Line,
+            NewWindow | CloseWindow | FontBigger | FontSmaller | FontReset | Palette | OpenConfig | Help => Category::Window,
+        }
+    }
+}
+
+impl Local {
+    /// A screen's keys are in the category of what opens the screen.
+    pub(crate) fn category(self) -> Category {
+        match self.place() {
+            Place::List => Category::List,
+            Place::Settings => Category::Settings,
+            Place::History => Category::History,
+            Place::Find => Category::Screen,
+        }
+    }
+}
+
 const HISTORY_COPY: &[&str] = if cfg!(target_os = "macos") { &["Ctrl+C", "Cmd+C"] } else { &["Ctrl+C"] };
 
 /// Each screen's key by its name in `[keys]`, what it does, and its keys unless the file says.
@@ -785,6 +857,31 @@ mod tests {
         assert_eq!(Combo::parse("F5").unwrap().key, Keysym::F5);
         assert!(Combo::parse("Hyper+C").is_err());
         assert!(Combo::parse("Ctrl+Nope").is_err());
+    }
+
+    #[test]
+    fn every_key_is_in_one_category_and_every_category_has_keys_and_a_name() {
+        let names: Vec<&str> = listed().map(|(name, ..)| name).collect();
+        for (i, name) in names.iter().enumerate() {
+            assert!(!names[..i].contains(name), "{name} twice: it would have two categories");
+            assert!(Category::of(name).is_some(), "{name}");
+        }
+        assert_eq!(Category::of("no-such-key"), None);
+        assert!(Category::ALL.is_sorted() && Category::ALL.windows(2).all(|w| w[0] != w[1]), "in their order, each once");
+        for lang in [crate::lang::Lang::Ko, crate::lang::Lang::En, crate::lang::Lang::Ja] {
+            crate::lang::set(lang);
+            let called: Vec<&str> = Category::ALL.iter().map(|c| c.name()).collect();
+            for (i, c) in Category::ALL.into_iter().enumerate() {
+                assert!(names.iter().any(|name| Category::of(name) == Some(c)), "{c:?} has no key");
+                assert!(!called[i].is_empty() && !called[..i].contains(&called[i]), "{c:?} in {lang:?}");
+            }
+        }
+        crate::lang::set(crate::lang::Lang::Ko);
+        assert_eq!(
+            ["find", "find-older", "history", "history-copy", "list-new", "settings-off", "line-start"].map(Category::of),
+            [Category::Screen, Category::Screen, Category::History, Category::History, Category::List, Category::Settings, Category::Line].map(Some),
+            "a screen's keys go with what opens it"
+        );
     }
 
     #[test]

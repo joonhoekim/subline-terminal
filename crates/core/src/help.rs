@@ -2,38 +2,70 @@
 
 use subline_terminal_proto::{Color, flags};
 
-use crate::bindings::{Action, Keymap};
+use crate::bindings::{Action, Category, Keymap};
 use crate::lang::t;
 use crate::tui::{ACCENT, Canvas, DIM, fit, more_marks, width, wrap};
 
-/// The keys the page tells of under each heading; one turned off is left out.
-fn sections() -> [(&'static str, &'static [Action]); 4] {
+/// The keys the page tells of, under their categories in this order; one turned off is left
+/// out.
+const OFTEN: &[Action] = {
     use Action::*;
-    [
-        (
-            t().help_sessions,
-            &[
-                NewSession,
-                Sessions,
-                NextSession,
-                PreviousSession,
-                GoTo(1),
-                LastSession,
-                NextWaiting,
-                RenameSession,
-                EndSession,
-                MoveSessionUp,
-                MoveSessionDown,
-                Sidebar,
-            ],
-        ),
-        (t().help_panes, &[Split, SplitRight, SplitDown, FocusLeft, FocusRight, FocusUp, FocusDown, NextPane, PromotePane, ZoomPane, ResizePanes, ClosePane]),
-        (
-            t().help_screen,
-            &[Find, History, PreviousCommand, NextCommand, CopyOutput, OpenOutput, Hints, SelectMode, ToggleWrap, ScrollPageUp, ScrollPageDown, ClearHistory],
-        ),
-        (t().help_window, &[Copy, Paste, Palette, OpenConfig, Help, NewWindow, FontBigger, FontSmaller, FontReset]),
+    &[
+        NewSession,
+        Sessions,
+        NextSession,
+        PreviousSession,
+        GoTo(1),
+        LastSession,
+        NextWaiting,
+        RenameSession,
+        EndSession,
+        MoveSessionUp,
+        MoveSessionDown,
+        Sidebar,
+        Split,
+        SplitRight,
+        SplitDown,
+        FocusLeft,
+        FocusRight,
+        FocusUp,
+        FocusDown,
+        NextPane,
+        PromotePane,
+        ZoomPane,
+        ResizePanes,
+        ClosePane,
+        Find,
+        Hints,
+        ToggleWrap,
+        ScrollPageUp,
+        ScrollPageDown,
+        ClearHistory,
+        Copy,
+        Paste,
+        SelectMode,
+        History,
+        PreviousCommand,
+        NextCommand,
+        CopyOutput,
+        OpenOutput,
+        Palette,
+        OpenConfig,
+        Help,
+        NewWindow,
+        FontBigger,
+        FontSmaller,
+        FontReset,
     ]
+};
+
+/// Each category's heading and the keys of `OFTEN` in it; one with none is left out.
+fn sections() -> Vec<(&'static str, Vec<Action>)> {
+    Category::ALL
+        .into_iter()
+        .map(|c| (c.name(), OFTEN.iter().copied().filter(|a| a.category() == c).collect::<Vec<_>>()))
+        .filter(|(_, actions)| !actions.is_empty())
+        .collect()
 }
 
 enum Line {
@@ -73,7 +105,7 @@ fn rows(keymap: &Keymap, (left, right): (usize, usize)) -> Vec<Vec<(usize, usize
     let mut out = words(t().help_about);
     out.push(whole(Line::Blank));
 
-    let sections: Vec<Vec<Line>> = sections().into_iter().map(|(heading, actions)| section(keymap, heading, actions)).filter(|s| !s.is_empty()).collect();
+    let sections: Vec<Vec<Line>> = sections().into_iter().map(|(heading, actions)| section(keymap, heading, &actions)).filter(|s| !s.is_empty()).collect();
     let count = (room / COLUMN).clamp(1, 2);
     let total: usize = sections.iter().map(Vec::len).sum();
     let mut columns: Vec<Vec<Line>> = (0..count).map(|_| Vec::new()).collect();
@@ -166,9 +198,9 @@ mod tests {
         let keymap = Keymap::default();
         let (wide, most) = text(&keymap, 100, 60, 0);
         assert_eq!(most, 0, "all in sight");
-        assert!(wide.iter().any(|l| l.contains("세션") && l.contains("화면과 기록")), "headings side by side: {}", wide.join("\n"));
+        assert!(wide.iter().any(|l| l.contains("세션") && l.contains("선택과 복사")), "headings side by side: {}", wide.join("\n"));
         let (narrow, _) = text(&keymap, 50, 200, 0);
-        assert!(!narrow.iter().any(|l| l.contains("세션") && l.contains("화면과 기록")), "one under another: {}", narrow.join("\n"));
+        assert!(!narrow.iter().any(|l| l.contains("세션") && l.contains("선택과 복사")), "one under another: {}", narrow.join("\n"));
         let (short, most) = text(&keymap, 100, 12, 0);
         assert!(most > 0 && short[10].contains("↓ +"), "{}", short.join("\n"));
         let (end, _) = text(&keymap, 100, 12, usize::MAX);

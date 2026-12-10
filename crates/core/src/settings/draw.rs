@@ -4,13 +4,13 @@
 use subline_terminal_proto::{Color, flags};
 
 use super::{
-    Entry, Group, Hit, INTEGRATION, NAMED, SWATCHES, Settings,
+    Entry, Group, Hit, INTEGRATION, NAMED, SWATCHES, Section, Settings,
     gallery::{Gallery, Listed},
     label,
     themes::theme_color,
 };
 use crate::{
-    bindings::Local,
+    bindings::{Category, Local},
     color_themes,
     config::{self, Kind},
     lang::t,
@@ -24,15 +24,29 @@ const RAIL_COLS: usize = 104;
 /// The page is this many cells wide or more: the chosen entry is told about beside the list.
 const PANE_COLS: usize = 72;
 
+/// The list at the left's width: its longest line, and room for the marks and a count.
+fn rail_width() -> usize {
+    let groups = Group::ALL.iter().map(|g| width(g.name()) + if *g == Group::Keys { width(FOLDED) } else { 0 });
+    let categories = Category::ALL.iter().map(|c| width(c.name()) + INDENT);
+    groups.chain(categories).max().unwrap_or(0) + 8
+}
+
 fn hex(text: &str) -> Option<Color> {
     config::hex_bytes(text).map(|[r, g, b]| Color::Rgb(r, g, b))
 }
 
+/// The keys' categories under the Keys group are set in this far.
+const INDENT: usize = 2;
+
+/// Folded and unfolded, as the Keys group shows it.
+const FOLDED: &str = " ▸";
+const OPEN: &str = " ▾";
+
 /// A line of the entries' list.
 #[derive(Clone, Copy, PartialEq)]
 enum Line {
-    /// A group's name, before its entries.
-    Heading(Group),
+    /// A group's (or a keys' category's) name, before its entries.
+    Heading(Section),
     /// An entry, into those found.
     Entry(usize),
 }
@@ -44,7 +58,7 @@ impl Settings {
         let bottom = rows - 2;
         let pane = cols >= PANE_COLS;
         // The groups' column ends at `rail` (0: none), the list at `split`.
-        let rail = if cols >= RAIL_COLS { Group::ALL.iter().map(|g| width(g.name())).max().unwrap_or(0) + 8 } else { 0 };
+        let rail = if cols >= RAIL_COLS { rail_width() } else { 0 };
         let split = if pane { rail + ((cols - rail) * 11 / 20).max(30) } else { cols - 1 };
         self.draw_line(c);
         if let Some(g) = &self.gallery {
@@ -153,11 +167,11 @@ impl Settings {
     fn draw_entries<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, (top, bottom): (usize, usize), (x, end): (usize, usize), grouped: bool) {
         let found = self.found();
         let selected = self.selected.min(found.len().saturating_sub(1));
-        let only = self.chosen().map(|e| e.group).filter(|_| grouped && self.query.is_empty());
+        let only = self.chosen().map(Entry::section).filter(|_| grouped && self.query.is_empty());
         let mut lines: Vec<Line> = Vec::new();
         let mut last = None;
         for (k, &i) in found.iter().enumerate() {
-            let g = self.entries[i].group;
+            let g = self.entries[i].section();
             if only.is_some_and(|only| only != g) {
                 continue;
             }
@@ -187,8 +201,8 @@ impl Settings {
             let r = top + n - first;
             let k = match *line {
                 Line::Entry(k) => k,
-                Line::Heading(group) => {
-                    c.put(r, x + 1..end, &format!("── {} ", group.name()), DIM, Color::Background, flags::BOLD);
+                Line::Heading(section) => {
+                    c.put(r, x + 1..end, &format!("── {} ", section.heading()), DIM, Color::Background, flags::BOLD);
                     continue;
                 }
             };
@@ -248,30 +262,45 @@ impl Settings {
         scrollbar(c, end - 1, (top, bottom), (first, room, lines.len()));
     }
 
-    /// The groups down the page's left, in the columns before `end`: the chosen entry's marked,
-    /// each with how many entries it has (of those found, while searching); a press goes to
-    /// its first.
+    /// The groups down the page's left, in the columns before `end`, the Keys group unfolded
+    /// into its categories while one of its entries is chosen: the chosen entry's marked, each
+    /// with how many entries it has (of those found, while searching); a press goes to its
+    /// first.
     fn draw_groups<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, bottom: usize, end: usize) {
         let found = self.found();
-        let now = self.chosen().map(|e| e.group);
-        for (n, group) in Group::ALL.into_iter().enumerate().take(bottom - top) {
+        let now = self.chosen().map(Entry::section);
+        let open = self.chosen().is_some_and(|e| e.group == Group::Keys);
+        let mut lines: Vec<(Section, usize)> = Vec::new();
+        for group in Group::ALL {
+            lines.push((Section::Group(group), 0));
+            if group == Group::Keys && open {
+                lines.extend(Category::ALL.map(|c| (Section::Keys(c), INDENT)));
+            }
+        }
+        for (n, (section, indent)) in lines.into_iter().enumerate().take(bottom - top) {
             let r = top + n;
-            let chosen = now == Some(group);
-            let count = found.iter().filter(|&&i| self.entries[i].group == group).count();
+            // Keys unfolded is a heading over the category chosen.
+            let (chosen, heading) = (now == Some(section), section == Section::Group(Group::Keys) && open);
+            let count = found.iter().filter(|&&i| section.holds(&self.entries[i])).count();
             let bg = if chosen { SURFACE } else { Color::Background };
             c.fill(r, 1..end, bg);
             if chosen {
                 c.put(r, 1..end, "▌", ACCENT, bg, 0);
             }
-            let fg = match (chosen, count) {
+            let fg = match (chosen || heading, count) {
                 (true, _) => ACCENT,
                 (false, 0) => DIM,
                 (false, _) => Color::Foreground,
             };
-            c.put(r, 3..end, group.name(), fg, bg, if chosen { flags::BOLD } else { 0 });
+            let name = match section {
+                Section::Group(Group::Keys) => format!("{}{}", Group::Keys.name(), if open { OPEN } else { FOLDED }),
+                Section::Group(g) => g.name().to_owned(),
+                Section::Keys(c) => c.name().to_owned(),
+            };
+            c.put(r, 3 + indent..end, &name, fg, bg, if chosen || heading { flags::BOLD } else { 0 });
             let count = count.to_string();
             c.put(r, end.saturating_sub(width(&count) + 1)..end, &count, DIM, bg, 0);
-            c.hit(r, 1..end, H::from(Hit::Group(group)));
+            c.hit(r, 1..end, H::from(Hit::Section(section)));
         }
     }
 
@@ -557,6 +586,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bindings;
     use crate::keys::{Keysym, Modifiers};
     use crate::settings::tests::{choose, key, page, typing};
 
@@ -693,8 +723,8 @@ mod tests {
         );
         assert!(!wide.iter().any(|r| r.contains("── ") || r.contains("line_height")), "the chosen group's entries alone: {wide:#?}");
         assert!(wide[3].contains(" 1 │"), "how many it has: {:?}", wide[3]);
-        assert_eq!(c.at(6, 4), Some(Hit::Group(Group::Colors)));
-        assert_eq!(s.act(Hit::Group(Group::Colors)), None);
+        assert_eq!(c.at(6, 4), Some(Hit::Section(Section::Group(Group::Colors))));
+        assert_eq!(s.act(Hit::Section(Section::Group(Group::Colors))), None);
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
         let (colors, _) = drawn(&s, 130);
         assert!(colors[6].contains(&format!("▌ {}", t().group_colors)) && colors.iter().any(|r| r.contains("colors.selection")), "{colors:#?}");
@@ -711,11 +741,75 @@ mod tests {
         for _ in 0..4 {
             key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
         }
-        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Keys), "round");
+        assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::Settings)), "round, to the keys' last category");
         // A search lists what it finds whole, and the groups count it.
         typing(&mut s, "sidebar");
         let (found, _) = drawn(&s, 130);
         assert!(found.iter().any(|r| r.contains("sessions.sidebar_width")) && found.iter().any(|r| r.contains("keys.sidebar")), "{found:#?}");
         assert!(found[3].contains(t().group_start) && found[3].contains(" 0 │"), "none of the start's: {:?}", found[3]);
+    }
+
+    #[test]
+    fn the_keys_group_unfolds_into_its_categories_while_a_key_is_chosen() {
+        let (mut s, _) = page("");
+        let drawn = |s: &Settings| {
+            let mut c = Canvas::<Hit>::new(130, 30);
+            s.draw(&mut c, 3);
+            let rows: Vec<String> = c.cells.chunks(130).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
+            (rows, c)
+        };
+        let keys_row = 3 + Group::ALL.len() - 1;
+        let (folded, _) = drawn(&s);
+        assert!(folded[keys_row].contains(&format!("{} ▸", t().group_keys)), "{:?}", folded[keys_row]);
+        assert!(!folded.iter().any(|r| r.contains(Category::Panes.name())), "folded: {folded:#?}");
+        let all = bindings::listed().count().to_string();
+        assert!(folded[keys_row].contains(&format!(" {all} │")), "every key counted: {:?}", folded[keys_row]);
+
+        // A press on Keys goes to the first category's first key, and the categories unfold.
+        assert_eq!(s.act(Hit::Section(Section::Group(Group::Keys))), None);
+        assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::Sessions)));
+        let (open, c) = drawn(&s);
+        assert!(open[keys_row].contains(&format!("{} ▾", t().group_keys)), "{:?}", open[keys_row]);
+        for (n, category) in Category::ALL.into_iter().enumerate() {
+            let r = keys_row + 1 + n;
+            assert!(open[r].contains(&format!("   {}", category.name())), "indented under Keys: {:?}", open[r]);
+            assert_eq!(c.at(r, 6), Some(Hit::Section(Section::Keys(category))));
+        }
+        assert!(open[keys_row + 1].contains(&format!("▌   {}", t().keys_sessions)), "the chosen one marked: {:?}", open[keys_row + 1]);
+        assert!(open.iter().any(|r| r.contains("keys.new-session")) && !open.iter().any(|r| r.contains("keys.split")), "its category's keys alone: {open:#?}");
+
+        // Tab goes through the categories, and on from the last to the first group.
+        key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
+        assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::List)));
+        assert_eq!(s.act(Hit::Section(Section::Keys(Category::Line))), None);
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("keys.line-start"));
+        key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
+        key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
+        assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::Settings)));
+        key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Start), "round");
+        let (folded, _) = drawn(&s);
+        assert!(!folded.iter().any(|r| r.contains(Category::Panes.name())), "folded again: {folded:#?}");
+
+        // Down goes on from one category into the next.
+        s.act(Hit::Section(Section::Keys(Category::Selection)));
+        let first = s.selected;
+        let count = s.entries.iter().filter(|e| e.category == Some(Category::Selection)).count();
+        for _ in 0..count {
+            key(&mut s, Keysym::Down, None, Modifiers::default());
+        }
+        assert_eq!((s.selected - first, s.chosen().map(Entry::section)), (count, Some(Section::Keys(Category::History))));
+
+        // A narrow page heads each category.
+        let mut c = Canvas::<Hit>::new(100, 30);
+        s.draw(&mut c, 3);
+        let narrow: Vec<String> = c.cells.chunks(100).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
+        assert!(narrow.iter().any(|r| r.contains(&format!("── {} › {}", t().group_keys, t().keys_history))), "{narrow:#?}");
+
+        // Find looks through every category, the counts beside them.
+        typing(&mut s, "copy");
+        let (found, _) = drawn(&s);
+        assert!(found.iter().any(|r| r.contains("keys.copy")) && found.iter().any(|r| r.contains("keys.history-copy")), "{found:#?}");
+        assert!(!found.iter().any(|r| r.contains("── ")), "no headings: {found:#?}");
     }
 }
