@@ -64,8 +64,9 @@ fn the_pointer_over_the_sessions_tab_of_the_full_list_lifts_it() {
     assert!(rig.view.page.is_none(), "the press did what the light showed");
 }
 
-#[test]
-fn a_bar_of_the_colour_chosen_in_the_settings_follows_the_pointer_dragged_along_it() {
+/// The settings open on choosing `colors.cursor` beside the list: the surface point of the
+/// middle of a column of the lightness bar, and its first and last columns.
+fn lightness_bar() -> (Rig, impl Fn(usize) -> (f64, f64), usize, usize) {
     let mut rig = beside_sidebar(&[]);
     rig.view.open_settings();
     for c in "colors.cursor".chars() {
@@ -81,7 +82,13 @@ fn a_bar_of_the_colour_chosen_in_the_settings_follows_the_pointer_dragged_along_
         .collect();
     let (&(row, first), &(_, last)) = (cells.first().expect("the bars drawn"), cells.last().unwrap());
     let l = rig.view.cell_grid();
-    let at = |col: usize| ((l.origin.0 + (col as f32 + 0.5) * l.cell.0) as f64 / 2.0, (l.origin.1 + (row as f32 + 0.5) * l.cell.1) as f64 / 2.0);
+    let at = move |col: usize| ((l.origin.0 + (col as f32 + 0.5) * l.cell.0) as f64 / 2.0, (l.origin.1 + (row as f32 + 0.5) * l.cell.1) as f64 / 2.0);
+    (rig, at, first, last)
+}
+
+#[test]
+fn a_bar_of_the_colour_chosen_in_the_settings_follows_the_pointer_dragged_along_it() {
+    let (mut rig, at, first, last) = lightness_bar();
     let before = rig.view.shared.palette.cursor;
     rig.pointer(at(first), Pointer::Press(Some(mouse::Button::Left)));
     assert_eq!(rig.view.shared.palette.cursor, [0.0; 3], "pressed at the left end: no lightness");
@@ -92,4 +99,20 @@ fn a_bar_of_the_colour_chosen_in_the_settings_follows_the_pointer_dragged_along_
     assert_eq!(rig.view.shared.palette.cursor, [1.0; 3], "let go, it stays");
     press_key(&mut rig, Keysym::Escape);
     assert_eq!(rig.view.shared.palette.cursor, before, "Esc: the colour before");
+}
+
+#[test]
+fn a_bar_of_the_colour_chosen_in_the_settings_follows_a_finger_dragged_along_it() {
+    let (mut rig, at, first, last) = lightness_bar();
+    rig.view.touch_down(1, at(first));
+    assert_eq!(rig.view.shared.palette.cursor, [0.0; 3], "touched at the left end: no lightness");
+    let (x, y) = at(last + 5);
+    rig.view.touch_motion(1, 10, (x, y + 40.0));
+    assert_eq!(rig.view.shared.palette.cursor, [1.0; 3], "dragged past the right end: kept at it, white");
+    rig.view.touch_up(1, 20);
+    assert!(rig.view.pointer.grab.is_none(), "let go");
+    rig.view.touch_down(1, at(last));
+    rig.view.touch_cancel();
+    assert!(rig.view.pointer.grab.is_none(), "taken by the compositor: let go");
+    assert_eq!(rig.view.shared.palette.cursor, [1.0; 3]);
 }

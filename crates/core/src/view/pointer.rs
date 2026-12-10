@@ -445,7 +445,7 @@ impl View {
 
     /// A bar of the colour being chosen in the settings dragged: its value at the column under
     /// surface x, kept within the bar.
-    fn color_bar_drag_to(&mut self, bar: usize, x: f64) {
+    pub(super) fn color_bar_drag_to(&mut self, bar: usize, x: f64) {
         let l = self.cell_grid();
         let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
         let grid = self.full_grid();
@@ -534,10 +534,6 @@ impl View {
     /// A button let go: what it held is done with.
     fn release(&mut self, b: Option<mouse::Button>, position: (f64, f64)) {
         match self.pointer.grab {
-            Some(Grab::ColorBar(_)) => {
-                self.pointer.grab = None;
-                self.changed();
-            }
             Some(Grab::Header(..)) => self.pointer.grab = None,
             Some(Grab::Session { from, by: By::Pointer, .. }) => {
                 self.pointer.grab = None;
@@ -565,12 +561,13 @@ impl View {
         }
     }
 
-    /// A grab of the layout or the list let go of, by the pointer or a finger: what was dragged
-    /// is dropped where it is. False when the grab is none of those.
+    /// A grab of the layout, the list or a colour bar of the settings let go of, by the pointer
+    /// or a finger: what was dragged is dropped where it is. False when the grab is none of
+    /// those.
     pub(super) fn let_go(&mut self) -> bool {
         match self.pointer.grab {
             Some(Grab::Edge) => self.edge_done(),
-            Some(Grab::Bar(..) | Grab::Along(..)) => {
+            Some(Grab::Bar(..) | Grab::Along(..) | Grab::ColorBar(_)) => {
                 self.pointer.grab = None;
                 self.changed();
             }

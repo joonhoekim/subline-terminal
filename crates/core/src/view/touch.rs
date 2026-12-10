@@ -254,6 +254,7 @@ impl View {
                 Some(Grab::Border { .. }) => return self.border_drag_to(position),
                 Some(Grab::Dock { .. }) => return self.dock_drag_to(position),
                 Some(Grab::Session { .. } | Grab::Reorder { .. }) => return self.reorder_drag_to(position),
+                Some(Grab::ColorBar(bar)) => return self.color_bar_drag_to(bar, position.0),
                 _ => {}
             }
         }
@@ -368,6 +369,7 @@ impl View {
         if self.touch.finger.take().is_some() {
             match self.pointer.grab {
                 Some(Grab::Border { .. }) => self.border_done(),
+                Some(Grab::ColorBar(_)) => self.pointer.grab = None,
                 Some(Grab::Dock { .. }) => self.dock_cancel(),
                 Some(Grab::Session { .. } | Grab::Reorder { .. }) => self.reorder_cancel(),
                 _ => {}

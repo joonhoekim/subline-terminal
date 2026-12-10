@@ -123,7 +123,7 @@ The bars:
 
 - ↑↓ choose a bar, and ←→ move the chosen bar's value.
 - A bar is a strip that colours its range cell by cell. A cell's colour is the colour with the other two values as they are now. The cell of the present value has a `┃` mark.
-- Pressing a cell of a bar with the pointer gives that value, and dragging while pressed follows. With a finger only pressing works.
+- Pressing a cell of a bar with the pointer or a finger gives that value, and dragging while pressed follows. A finger takes the bar as it touches it, so a drag begun on a bar does not scroll the page.
 
 Colours outside sRGB:
 

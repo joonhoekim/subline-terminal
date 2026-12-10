@@ -116,10 +116,7 @@ impl View {
             PressTo::Badge(id) if left => self.badge_tap(id),
             PressTo::OtherPane(id) => self.focus_pane(id),
             PressTo::Page if left => {
-                let bar = match self.target_at(position) {
-                    Some(Target::Picker(picker::Hit::Settings(crate::settings::Hit::Bar(bar, ..)))) => Some(bar),
-                    _ => None,
-                };
+                let bar = self.color_bar_at(position);
                 self.page_tap(position);
                 self.pointer.grab = bar.map(Grab::ColorBar);
             }
@@ -163,24 +160,27 @@ impl View {
 
     /// A finger went down at a surface point and takes at once what it takes as it goes down:
     /// the menu's item (done when it lifts), the topbar, the palette and the history, and a
-    /// thumb, the list's edge or a border to drag. False when what it went down on waits for it
-    /// to lift or hold.
+    /// thumb, the list's edge, a border or a colour bar of the settings to drag. False when what
+    /// it went down on waits for it to lift or hold.
     pub(super) fn finger_press(&mut self, id: i32, position: (f64, f64)) -> bool {
-        match self.press_to(position, By::Finger, true) {
+        let to = self.press_to(position, By::Finger, true);
+        match to {
             PressTo::Menu => self.pointer.menu_press = Some(self.menu_item_at(position)),
             PressTo::TopBar => self.bar_press(position),
             PressTo::Palette => self.palette_press(position),
             PressTo::History => self.history_press(position),
-            to @ (PressTo::ScrollBar | PressTo::Edge | PressTo::Border) => {
-                match to {
-                    PressTo::ScrollBar => self.thumb_take(position),
-                    PressTo::Edge => self.pointer.grab = Some(Grab::Edge),
-                    _ => self.border_press(position, By::Finger),
-                }
-                let pane = self.pane_under(position);
-                self.touch.finger = Some(touch::Finger::new(id, pane, position, true, None));
+            PressTo::ScrollBar => self.thumb_take(position),
+            PressTo::Edge => self.pointer.grab = Some(Grab::Edge),
+            PressTo::Border => self.border_press(position, By::Finger),
+            PressTo::Page if let Some(bar) = self.color_bar_at(position) => {
+                self.page_tap(position);
+                self.pointer.grab = Some(Grab::ColorBar(bar));
             }
             _ => return false,
+        }
+        if matches!(to, PressTo::ScrollBar | PressTo::Edge | PressTo::Border | PressTo::Page) {
+            let pane = self.pane_under(position);
+            self.touch.finger = Some(touch::Finger::new(id, pane, position, true, None));
         }
         true
     }
@@ -224,6 +224,14 @@ impl View {
     fn badge_tap(&mut self, id: PaneId) {
         self.focus_pane(id);
         self.go_to_bottom(id);
+    }
+
+    /// The bar of the colour being chosen in the settings at a surface point.
+    fn color_bar_at(&self, at: (f64, f64)) -> Option<usize> {
+        match self.target_at(at) {
+            Some(Target::Picker(picker::Hit::Settings(crate::settings::Hit::Bar(bar, ..)))) => Some(bar),
+            _ => None,
+        }
     }
 
     /// A press on the page over the window: a choice.

@@ -28,7 +28,7 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 
 - While a page is up, 5 to 13 are not there. The page covers the window.
 - A pointer button other than the left passes over the topbar, the thumbs, the edge, the borders and the context lines. On the command palette, the command history, the badge and a page it does nothing. The right button puts up a session's menu over a session, and the menu over the pane with the keys.
-- A finger takes 1 to 6 and 9 as it touches. An item of the menu is done when the finger lifts. A thumb, the edge and a border are held to drag.
+- A finger takes 1 to 6, 9 and a [colour bar](drawing.md#choosing-a-colour) of the settings page as it touches. An item of the menu is done when the finger lifts. A thumb, the edge, a border and a colour bar are held to drag.
 - The rest is decided at the place it touched, when the finger lifts without moving or holding (a tap). A long press is not a tap ([Fingers](#fingers)).
 - A finger takes from further than the pointer: the edge from a cell beside it, a border from 12px (the pointer's 4px).
 - A tap on the pane with the keys clears what is selected in it. When the program wants the mouse it is a click.
