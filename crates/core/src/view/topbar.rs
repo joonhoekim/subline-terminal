@@ -12,6 +12,7 @@ pub(super) struct Topbar {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum TopButton {
     Sidebar,
+    Resize,
     Split,
     History,
     Find,
@@ -23,6 +24,7 @@ impl TopButton {
     fn icon(self) -> char {
         match self {
             Self::Sidebar => crate::boxes::SIDEBAR,
+            Self::Resize => crate::boxes::RESIZE,
             Self::Split => crate::boxes::SPLIT,
             Self::History => crate::boxes::HISTORY,
             Self::Find => crate::boxes::FIND,
@@ -35,6 +37,7 @@ impl TopButton {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Sidebar => "sidebar",
+            Self::Resize => "resize",
             Self::Split => "split",
             Self::History => "history",
             Self::Find => "find",
@@ -46,6 +49,7 @@ impl TopButton {
     fn action(self) -> bindings::Action {
         match self {
             Self::Sidebar => bindings::Action::Sidebar,
+            Self::Resize => bindings::Action::ResizePanes,
             Self::Split => bindings::Action::Split,
             Self::History => bindings::Action::History,
             Self::Find => bindings::Action::Find,
@@ -77,7 +81,9 @@ impl View {
         };
         let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
-        let mut right = vec![TopButton::Split, TopButton::History, TopButton::Find, TopButton::More];
+        // Resizing comes and goes with the second pane: at the group's left end, the others stay.
+        let resize = (self.panes.all.len() > 1).then_some(TopButton::Resize);
+        let mut right: Vec<TopButton> = resize.into_iter().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::More]).collect();
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }

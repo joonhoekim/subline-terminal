@@ -299,6 +299,9 @@ impl View {
             Some(TopButton::Split) => {
                 self.perform(bindings::Action::Split);
             }
+            Some(TopButton::Resize) => {
+                self.perform(bindings::Action::ResizePanes);
+            }
             Some(TopButton::Find) => {
                 self.perform(bindings::Action::Find);
             }

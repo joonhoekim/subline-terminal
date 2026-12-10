@@ -117,3 +117,38 @@ fn a_press_on_a_topbar_button_looks_pressed_until_let_go_or_left() {
     rig.view.touch_cancel();
     assert_eq!(rig.view.pointer.pressed, None);
 }
+
+#[test]
+fn a_split_window_has_a_button_left_of_the_split_button_that_starts_resizing_the_panes() {
+    let mut rig = panes_in(Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() }), false);
+    let buttons = |rig: &Rig| rig.view.topbar().unwrap().buttons.into_iter().map(|(b, l)| (b, l.rect)).collect::<Vec<_>>();
+    let one = buttons(&rig);
+    assert!(!one.iter().any(|(b, _)| *b == TopButton::Resize), "one pane: nothing to resize");
+    split_by_key(&mut rig, "t");
+    let two = buttons(&rig);
+    let at = |list: &[(TopButton, Rect)], which| list.iter().find(|(b, _)| *b == which).unwrap().1;
+    for which in [TopButton::Split, TopButton::History, TopButton::Find, TopButton::More] {
+        assert_eq!(at(&two, which), at(&one, which), "{which:?} stays where it was");
+    }
+    let resize = at(&two, TopButton::Resize);
+    assert_eq!(resize.x + resize.w, at(&two, TopButton::Split).x, "at the split button's left");
+    let words = rig.view.topbar().unwrap().words;
+    assert!(words[2].rect.x + words[2].rect.w <= resize.x, "the words end before it");
+
+    rig.pointer(middle(&rig, resize), Pointer::Motion);
+    let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
+    rig.view.hold_elapsed(id, hold);
+    let key = rig.view.shared.config.keys.short_of(bindings::Action::ResizePanes).unwrap();
+    assert_eq!(rig.view.tip_label().unwrap().text, format!("{}  {key}", (lang::t().action)(bindings::Action::ResizePanes)));
+
+    rig.requests();
+    let on = middle(&rig, resize);
+    left_press(&mut rig, on);
+    left_release(&mut rig, on);
+    assert!(rig.view.resize.on, "pressed, the keys size the panes as Ctrl+Shift+S has them");
+    let focus = rig.view.panes.focus;
+    let cols = tile_of(&rig, focus).cols;
+    press_key(&mut rig, Keysym::Left);
+    assert_ne!(tile_of(&rig, focus).cols, cols, "the arrows move the border");
+    assert!(rig.inputs().is_empty(), "nothing typed");
+}

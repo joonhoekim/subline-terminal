@@ -247,6 +247,7 @@ pub(crate) const FIND: char = '\u{10fff2}';
 pub(crate) const PALETTE: char = '\u{10fff3}';
 pub(crate) const CLOSE: char = '\u{10fff4}';
 pub(crate) const SPLIT: char = '\u{10fff5}';
+pub(crate) const RESIZE: char = '\u{10fff6}';
 
 /// A stroke of an icon, in the icon's box from 0 to 1.
 enum Stroke {
@@ -269,6 +270,16 @@ pub(crate) fn icon(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Sh
         PALETTE => &[Line((0.08, 0.22), (0.42, 0.5)), Line((0.42, 0.5), (0.08, 0.78)), Line((0.56, 0.84), (0.96, 0.84))],
         CLOSE => &[Line((0.12, 0.12), (0.88, 0.88)), Line((0.88, 0.12), (0.12, 0.88))],
         SPLIT => &[Frame((0.0, 0.1), (1.0, 0.9), 0.14), Line((0.5, 0.1), (0.5, 0.9))],
+        // A border between two panes, an arrow out to either side of it.
+        RESIZE => &[
+            Line((0.5, 0.1), (0.5, 0.9)),
+            Line((0.0, 0.5), (0.34, 0.5)),
+            Line((0.0, 0.5), (0.16, 0.34)),
+            Line((0.0, 0.5), (0.16, 0.66)),
+            Line((0.66, 0.5), (1.0, 0.5)),
+            Line((1.0, 0.5), (0.84, 0.34)),
+            Line((1.0, 0.5), (0.84, 0.66)),
+        ],
         _ => return None,
     };
     let side = w.min(h);
@@ -409,7 +420,7 @@ mod tests {
     fn icons_stay_in_their_button_and_are_only_icons() {
         for side in [30.0, 45.0, 60.0] {
             let button = (100.0, 4.0, side, side);
-            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE, SPLIT] {
+            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE, SPLIT, RESIZE] {
                 let s = icon(c, button).unwrap();
                 assert!(!s.is_empty());
                 let b = bounds(&s);
