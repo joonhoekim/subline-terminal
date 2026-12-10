@@ -3,7 +3,7 @@
 
 use subline_terminal_proto::{Color, Colors};
 
-use crate::config::choice;
+use crate::choice::choice;
 
 pub type Rgb = [f32; 3];
 

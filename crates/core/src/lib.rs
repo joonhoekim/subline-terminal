@@ -29,6 +29,7 @@ pub mod window;
 pub mod worktree;
 
 mod boxes;
+mod choice;
 mod color_themes;
 mod command_palette;
 mod context_menu;

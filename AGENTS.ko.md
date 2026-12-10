@@ -45,7 +45,7 @@
 | 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`crates/core/colors/`), 터미널의 화면을 칸에 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
 | 입력: 프로그램에 보내는 키, 터미널의 동작과 기본 키, 마우스 보고, 스크롤 물리와 스크롤바, 선택, hints, 링크와 여는 프로그램, 찾기 | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
 | 터미널의 화면: 세션 목록과 창을 덮는 페이지, 설정 페이지, 도움말, command palette, 메뉴, 화면의 말 | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `context_menu.rs`, `lang.rs` |
-| 설정 파일과 스키마 | `config.rs` |
+| 설정 파일과 스키마, 설정의 이름 붙은 값의 enum | `config.rs`, `choice.rs` |
 | 창과 CLI가 함께 쓰는 규칙: 세션의 상태를 짐작하기, 세션을 트리로 늘어놓는 순서, 창이 무엇으로 열리는지와 그 명령 줄, git 작업 트리, 내장 프롬프트와 그 테마(`crates/core/themes/`) | `activity.rs`, `tree.rs`, `start.rs`, `worktree.rs`, `prompt.rs` |
 | 플랫폼의 창들이 똑같이 하는 일: 데몬의 알림을 읽는 스레드, 창과 따로 도는 프로그램 띄우기, probe 서버, 창의 기본 크기와 최소 크기 | `window.rs`, `window/` |
 

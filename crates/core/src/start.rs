@@ -4,7 +4,7 @@
 
 use subline_terminal_proto as proto;
 
-use crate::{config::choice, panes};
+use crate::{choice::choice, panes};
 
 choice! {
     /// What a window opened with no word of what to show opens on (the settings' `start`).

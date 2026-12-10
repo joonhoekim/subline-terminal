@@ -52,7 +52,7 @@ pub(crate) struct Room {
     pub(crate) pad: f32,
 }
 
-crate::config::choice! {
+crate::choice::choice! {
     /// Where master stack has the stack, from the master.
     pub(crate) enum Stack {
         /// One above another at the master's right.
@@ -73,7 +73,7 @@ impl Stack {
     }
 }
 
-crate::config::choice! {
+crate::choice::choice! {
     /// The direction of even's line.
     pub(crate) enum Line {
         /// Along the terminal area's longer side, in pixels: side by side unless it is taller

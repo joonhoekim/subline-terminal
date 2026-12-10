@@ -3,7 +3,7 @@
 
 use subline_terminal_proto::{Cell, Color, Screen, flags};
 
-use crate::{config::choice, links::Spot};
+use crate::{choice::choice, links::Spot};
 
 /// The letters of the labels, the keys the fingers rest on.
 const LETTERS: &[char] = &['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];

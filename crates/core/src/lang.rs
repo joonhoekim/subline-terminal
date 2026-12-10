@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use crate::{bindings::Action, config::choice};
+use crate::{bindings::Action, choice::choice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lang {
