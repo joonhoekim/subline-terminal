@@ -470,6 +470,51 @@ fn retiling_in_even_lines_all_the_panes_up_along_the_longer_side_now() {
     assert_eq!(l.root().dir(), Some(Dir::Column), "left as it was");
 }
 
+/// `ROOM` with an area `w` × `h`.
+fn sized(w: f32, h: f32) -> Room {
+    Room { area: Rect { w, h, ..AREA }, ..ROOM }
+}
+
+#[test]
+fn an_auto_line_follows_the_area_past_the_margin_and_keeps_its_order_and_shares() {
+    let mut l = Layout::with_root(Mode::Even, split(Dir::Row, vec![(0.5, pane(1)), (0.3, pane(2)), (0.2, pane(3))]));
+    assert!(!l.follow(ROOM, MASTER), "wide: as it is");
+    assert!(!l.follow(sized(700.0, 770.0), MASTER), "taller by 10%: inside the margin");
+    assert!(!l.follow(sized(700.0, 600.0), MASTER));
+    assert!(l.follow(sized(700.0, 771.0), MASTER), "taller by more than 10%");
+    assert_eq!(shape(l.root()), "column(500:1 300:2 200:3)", "the order and shares kept");
+    assert!(!l.follow(sized(1100.0, 1000.0), MASTER), "wider by 10%: inside the margin");
+    assert!(!l.follow(TALL, MASTER), "tall: as it is");
+    assert!(!l.follow(sized(771.0, 700.0), MASTER), "wider by more than 10%, but a fifth of 771 pixels is less than twenty columns");
+    assert!(l.follow(sized(1100.0, 700.0), MASTER), "wider by more than 10%");
+    assert_eq!(shape(l.root()), "row(500:1 300:2 200:3)");
+}
+
+#[test]
+fn only_an_auto_line_that_fits_turned_follows_the_area() {
+    let row = split(Dir::Row, vec![(0.5, pane(1)), (0.5, pane(2))]);
+    for line in [Line::Row, Line::Column] {
+        let mut l = Layout::with_root(Mode::Even, row.clone());
+        assert!(!l.follow(TALL, Tiling { line, ..MASTER }), "{line:?} as set");
+    }
+    let mut l = Layout::with_root(Mode::Bsp, row.clone());
+    assert!(!l.follow(TALL, MASTER), "BSP has no line");
+    let nested = split(Dir::Row, vec![(0.5, pane(1)), (0.5, split(Dir::Column, vec![(0.5, pane(2)), (0.5, pane(3))]))]);
+    let mut l = Layout::with_root(Mode::Even, nested.clone());
+    assert!(!l.follow(TALL, MASTER), "a shape the user changed");
+    assert_eq!(l.root(), &nested);
+    let mut l = Layout::new(Mode::Even, 1);
+    assert!(!l.follow(TALL, MASTER), "one pane: no line");
+    // Ten one above another need ten rows of 5 and a header, 1200 pixels: more than 1100.
+    let ten = split(Dir::Column, (1..=10).map(|p| (0.1, pane(p))).collect());
+    let mut l = Layout::with_root(Mode::Even, ten.clone());
+    assert!(!l.follow(sized(1100.0, 300.0), MASTER), "the turned line does not fit: as it is");
+    assert_eq!(l.root(), &ten);
+    // Side by side they need ten times 208 pixels.
+    assert!(l.follow(sized(2100.0, 300.0), MASTER));
+    assert_eq!(l.root().dir(), Some(Dir::Row));
+}
+
 #[test]
 fn changing_to_even_lines_the_panes_up_as_set_unless_they_do_not_fit() {
     let mut l = stacked(3);

@@ -16,12 +16,15 @@ pub(super) struct PaneSet {
     pub(super) zoomed: bool,
     /// The number the next pane takes.
     pub(super) next: u32,
+    /// The terminal area's size, buffer pixels, when even's line last followed it (`follow_area`):
+    /// none for a tree not yet looked at.
+    pub(super) seen: Option<(f32, f32)>,
 }
 
 impl PaneSet {
     /// One pane, `id`, with the keys.
     pub(super) fn new(id: PaneId, pane: Pane, mode: panes::Mode) -> Self {
-        Self { all: HashMap::from([(id, pane)]), tree: panes::Layout::new(mode, id), focus: id, recent: vec![id], zoomed: false, next: id.0 + 1 }
+        Self { all: HashMap::from([(id, pane)]), tree: panes::Layout::new(mode, id), focus: id, recent: vec![id], zoomed: false, next: id.0 + 1, seen: None }
     }
 
     /// The pane that has the keys.
@@ -397,6 +400,22 @@ impl View {
         }
         for id in moved {
             self.close_pane(id, None);
+        }
+    }
+
+    /// Even's `auto` line turned to follow the terminal area, when the area's size changed since
+    /// it was last looked at (`panes::Layout::follow`).
+    pub(super) fn follow_area(&mut self) {
+        let room = self.room();
+        let size = Some((room.area.w, room.area.h));
+        if self.panes.seen == size {
+            return;
+        }
+        self.panes.seen = size;
+        let mut tree = self.panes.tree.clone();
+        if tree.follow(room, self.shared.config.tiling) {
+            *self.tree_mut() = tree;
+            self.changed();
         }
     }
 

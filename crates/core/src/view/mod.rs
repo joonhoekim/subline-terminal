@@ -485,12 +485,14 @@ impl View {
         SessionEnv { given: self.env.clone(), ..self.shared.config.session_env() }
     }
 
-    /// Each pane's session told the size its pane has now, unless a page covers the panes; at
-    /// the first size, the window opens on what it was started with instead.
+    /// Each pane's session told the size its pane has now, unless a page covers the panes, even's
+    /// `auto` line first turned to follow the terminal area's size; at the first size, the window
+    /// opens on what it was started with instead.
     pub(crate) fn fit(&mut self) {
         if self.begin() {
             return;
         }
+        self.follow_area();
         if self.page.is_none() {
             for (id, tile) in self.arranged().tiles {
                 let size = self.grid_in(&tile);

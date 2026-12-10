@@ -20,6 +20,11 @@ pub(crate) use saved::{RETILE, even_of, read_args, write_args, write_views};
 pub(crate) const MIN_COLS: u16 = 20;
 pub(crate) const MIN_ROWS: u16 = 5;
 
+/// How many times the side even's `auto` line runs along the terminal area's other side must
+/// be for the line to turn as the area's size changes: a margin, so that a window near square
+/// does not turn its line back and forth as it is dragged.
+const TURN_PAST: f32 = 1.1;
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Node<T> {
     Pane(T),
@@ -72,7 +77,7 @@ crate::config::choice! {
     /// The direction of even's line.
     pub(crate) enum Line {
         /// Along the terminal area's longer side, in pixels: side by side unless it is taller
-        /// than wide.
+        /// than wide. A line of panes turns as the area's size changes (`Layout::follow`).
         #[default]
         Auto = "auto",
         /// Side by side.
@@ -102,7 +107,7 @@ pub(crate) struct Tiling {
     /// master stack.
     pub(crate) stack: Stack,
     /// The direction of even's line: a window's first split in even, the panes changed to
-    /// even, and retiling in even.
+    /// even, retiling in even, and, `auto`, a line following the terminal area's size.
     pub(crate) line: Line,
 }
 
@@ -346,6 +351,33 @@ impl<T: Copy + PartialEq> Layout<T> {
         }
         self.mode = mode;
         Ok(())
+    }
+
+    /// Even's line, while `tiling` has it `auto`, turned to the other direction when the area's
+    /// side across it is more than `TURN_PAST` times the side along it, the panes' front order
+    /// and shares kept. Only a tree that is a line (a split of panes only) turns, and not when
+    /// the line turned would not fit the area. True when it turned.
+    pub(crate) fn follow(&mut self, room: Room, tiling: Tiling) -> bool {
+        if self.mode != Mode::Even || tiling.line != Line::Auto {
+            return false;
+        }
+        let Node::Split { dir, children } = &self.root else { return false };
+        if !children.iter().all(|(_, c)| matches!(c, Node::Pane(_))) {
+            return false;
+        }
+        let (along, across) = match dir {
+            Dir::Row => (room.area.w, room.area.h),
+            Dir::Column => (room.area.h, room.area.w),
+        };
+        if across <= along * TURN_PAST {
+            return false;
+        }
+        let mut turned = self.clone();
+        if turned.transpose(room).is_err() || !turned.fits(room) {
+            return false;
+        }
+        *self = turned;
+        true
     }
 
     /// All the panes in front order in one split along `dir`, evenly.

@@ -133,8 +133,8 @@ impl View {
 
     /// The panes `saved` had, of the sessions still there: the first in the window's focused
     /// pane, alone in the tree, the others each with a connection of its own; laid out again in
-    /// their mode's shape at the window's size when `retile`, unless there is no room for it.
-    /// False, and nothing done, when none is left.
+    /// their mode's shape at the window's size when `retile`, unless there is no room for it,
+    /// and even's `auto` line turned to follow the window's size. False, and nothing done, when none is left.
     pub(super) fn restore(&mut self, saved: proto::SavedLayout, retile: bool) -> bool {
         let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
         let (first, mut next) = (self.panes.focus, self.panes.next);
@@ -168,6 +168,8 @@ impl View {
             let (room, tiling) = (self.room(), self.shared.config.tiling);
             let _ = self.tree_mut().retile(room, tiling);
         }
+        self.panes.seen = None;
+        self.follow_area();
         self.panes.focus = if self.panes.all.contains_key(&restored.focus) { restored.focus } else { first };
         self.panes.zoomed = restored.zoom && self.panes.focus == restored.focus;
         self.panes.recent = vec![self.panes.focus];

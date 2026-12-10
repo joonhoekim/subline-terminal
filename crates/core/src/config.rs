@@ -384,7 +384,7 @@ pub(crate) const KNOBS: &[Knob] = &[
         "panes.even_direction",
         Kind::Choice { names: Line::NAMES, get: |c| c.tiling.line.name(), set: |c, name| Line::named(name).map(|v| c.tiling.line = v) },
         "",
-        "Which way even lines the panes up when a window is first split, when a window is changed to even and when the panes are retiled: auto, side by side while the terminal area is not taller than wide and one above another while it is; row, side by side; column, one above another. A split window keeps its line as the window is resized",
+        "Which way even lines the panes up when a window is first split, when a window is changed to even and when the panes are retiled: auto, side by side while the terminal area is not taller than wide and one above another while it is; row, side by side; column, one above another. With auto, a line of panes turns as the terminal area's size changes once its other side is more than 10% longer, the panes' order and shares kept; a line set to row or column, and a layout whose shape was changed, stay as the window is resized",
     ),
     knob(
         "panes.dim",
