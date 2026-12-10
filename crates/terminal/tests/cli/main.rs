@@ -5,7 +5,6 @@
 mod helpers;
 
 mod beside;
-mod board;
 mod daemon;
 #[cfg(unix)]
 mod examples;

@@ -59,7 +59,6 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 다른 세션의 상태와 메모 (이름, 상태, 메모를 탭으로 나눠) | `subline-terminal status --of NAME...` |
-| 파일을 진행판으로 보이기 (바뀌면 다시 그린다, pane에 띄운다) | `subline-terminal board FILE` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션들 가운데 하나가 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... --for STATE[,STATE…] [--next \| --since MARK] [--timeout 20m]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |

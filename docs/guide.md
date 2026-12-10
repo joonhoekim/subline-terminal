@@ -59,7 +59,6 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
-| A file shown as a progress board (drawn again when it changes; for a pane) | `subline-terminal board FILE` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
 | Waiting for one of several sessions to come to a status | `subline-terminal wait NAME... --for STATE[,STATE…] [--next \| --since MARK] [--timeout 20m]` |
 | Ending a session | `subline-terminal kill NAME` |
