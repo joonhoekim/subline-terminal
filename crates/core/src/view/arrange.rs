@@ -40,9 +40,7 @@ impl View {
             let mut lined = self.panes.tree.clone();
             if lined.retile(room, tiling).is_ok() && lined.fits(room) {
                 *self.tree_mut() = lined;
-                self.panes.zoomed = false;
-                self.resized();
-                return self.changed();
+                return self.rearranged();
             }
         }
         self.rearrange(|tree, _, room, tiling| tree.retile(room, tiling));
@@ -57,14 +55,17 @@ impl View {
         }
         let (focus, room, tiling) = (self.panes.focus, self.room(), self.shared.config.tiling);
         match change(self.tree_mut(), focus, room, tiling) {
-            Ok(()) => {
-                self.panes.zoomed = false;
-                self.resized();
-                self.changed();
-            }
+            Ok(()) => self.rearranged(),
             Err(refusal) => {
                 self.refuse(refusal, lang::t().too_small);
             }
         }
+    }
+    /// The layout changed as a whole: a pane zoomed shows the others again, and every pane is
+    /// resized.
+    fn rearranged(&mut self) {
+        self.panes.zoomed = false;
+        self.resized();
+        self.changed();
     }
 }
