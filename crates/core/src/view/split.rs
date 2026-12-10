@@ -57,6 +57,32 @@ pub(super) enum Shows {
 /// How long the first split's hint stays.
 const HINT_FOR: Duration = Duration::from_secs(10);
 
+/// What changed from one list of the sessions to the next, by `SessionId`.
+pub(super) struct ListChange {
+    /// In the old list's order, each session renamed, with its new name, or gone, with none.
+    pub(super) names: Vec<(String, Option<String>)>,
+    /// The sessions gone from the list.
+    pub(super) gone: Vec<SessionId>,
+}
+
+impl ListChange {
+    /// What changed from list `old` to list `new`.
+    fn of(old: &[proto::SessionInfo], new: &[proto::SessionInfo]) -> Self {
+        let mut change = Self { names: Vec::new(), gone: Vec::new() };
+        for was in old {
+            match new.iter().find(|s| s.id == was.id) {
+                Some(now) if now.name != was.name => change.names.push((was.name.clone(), Some(now.name.clone()))),
+                Some(_) => {}
+                None => {
+                    change.names.push((was.name.clone(), None));
+                    change.gone.push(was.id);
+                }
+            }
+        }
+        change
+    }
+}
+
 impl View {
     /// Why the panes were left as they were, on the window's line; `small` when a pane would
     /// have been too small. The words said, if any.
@@ -515,10 +541,18 @@ impl View {
         }
     }
 
-    /// The list came anew: the panes whose sessions went from it by another's doing are as
-    /// cleared away; a lone one whose session has not told it ended yet waits for it to.
-    pub(super) fn sessions_went(&mut self, sessions: &[proto::SessionInfo]) {
-        let gone: Vec<SessionId> = self.sidebar.list.sessions.iter().map(|s| s.id).filter(|id| !sessions.iter().any(|s| s.id == *id)).collect();
+    /// The list came anew, `sessions`: the views left and the panes follow what changed in it,
+    /// and the list is set.
+    pub(super) fn list_came(&mut self, sessions: &[proto::SessionInfo]) {
+        let change = ListChange::of(&self.sidebar.list.sessions, sessions);
+        self.views_follow(&change);
+        self.sessions_went(&change.gone, sessions);
+    }
+
+    /// The list came anew, `sessions`, without those `gone`: the panes whose sessions went from
+    /// it by another's doing are as cleared away; a lone one whose session has not told it ended
+    /// yet waits for it to.
+    fn sessions_went(&mut self, gone: &[SessionId], sessions: &[proto::SessionInfo]) {
         let away: Vec<PaneId> =
             self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
         self.ending.retain(|id| !gone.contains(id));

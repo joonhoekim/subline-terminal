@@ -40,8 +40,7 @@ impl View {
     fn window_notice(&mut self, notice: Notice) {
         match notice {
             Notice::Sessions(sessions) => {
-                self.views_follow(&sessions);
-                self.sessions_went(&sessions);
+                self.list_came(&sessions);
                 if !self.sidebar.focused {
                     self.sidebar.list.choose_current();
                 }

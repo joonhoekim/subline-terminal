@@ -66,6 +66,7 @@ use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
 use sidebar::Sidebar;
+use split::ListChange;
 use split::PaneSet;
 use split::Placement;
 use told::{TOLD_FOR, Told};

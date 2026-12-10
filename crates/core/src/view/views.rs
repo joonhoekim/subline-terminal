@@ -112,14 +112,13 @@ impl View {
         self.views.retain_mut(|v| v.retain(|n| there.iter().any(|t| t == n)));
     }
 
-    /// The list came anew: in the views left a session renamed takes its new name, and one taken
-    /// off the list its pane out, a view with none left going.
-    pub(super) fn views_follow(&mut self, sessions: &[proto::SessionInfo]) {
-        for old in &self.sidebar.list.sessions {
-            match sessions.iter().find(|s| s.id == old.id) {
-                Some(new) if new.name != old.name => self.views.iter_mut().for_each(|v| v.rename(&old.name, &new.name)),
-                Some(_) => {}
-                None => self.views.retain_mut(|v| v.retain(|n| n != old.name)),
+    /// The list changed, as `change` says: in the views left a session renamed takes its new
+    /// name, and one taken off the list its pane out, a view with none left going.
+    pub(super) fn views_follow(&mut self, change: &ListChange) {
+        for (old, new) in &change.names {
+            match new {
+                Some(new) => self.views.iter_mut().for_each(|v| v.rename(old, new)),
+                None => self.views.retain_mut(|v| v.retain(|n| n != old)),
             }
         }
     }
