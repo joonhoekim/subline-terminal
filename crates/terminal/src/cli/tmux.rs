@@ -9,7 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use subline_terminal_proto::{self as proto, Act, Request, SessionId, SessionInfo};
+use subline_terminal_proto::{
+    self as proto, Act, Request, SessionId, SessionInfo,
+    layout::{Place, Share, Side},
+};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -66,6 +69,8 @@ enum Command {
         env: Vec<String>,
         print: Option<String>,
         command: Vec<String>,
+        /// Where `-h` or `-v` put it, with `-b`, `-l` and `-p`; none without either.
+        place: Option<Place>,
     },
     Respawn {
         target: Option<Target>,
@@ -164,6 +169,35 @@ impl<'a> Options<'a> {
             .collect()
     }
 
+    /// The place `split-window`'s flags ask for: `-h` at the right and `-v` below (the last of
+    /// the two given), at the left or above with `-b`; `-l N` columns or rows along it, `-l N%`
+    /// or `-p N` percent. None without `-h` or `-v`: the layout mode places it.
+    fn place(&self) -> std::result::Result<Option<Place>, String> {
+        let across = self.given.iter().rev().find_map(|(c, _)| match c {
+            'h' => Some(true),
+            'v' => Some(false),
+            _ => None,
+        });
+        let Some(across) = across else { return Ok(None) };
+        let side = match (across, self.has('b')) {
+            (true, false) => Side::Right,
+            (true, true) => Side::Left,
+            (false, false) => Side::Below,
+            (false, true) => Side::Above,
+        };
+        let bad = |v: &str| format!("bad size: {v}");
+        let percent = |v: &str| v.parse::<u8>().ok().filter(|p| (1..=99).contains(p)).map(Share::Percent).ok_or_else(|| bad(v));
+        let size = match (self.value('l'), self.value('p')) {
+            (Some(l), _) => Some(match l.strip_suffix('%') {
+                Some(p) => percent(p)?,
+                None => l.parse::<u16>().ok().filter(|n| *n > 0).map(Share::Cells).ok_or_else(|| bad(l))?,
+            }),
+            (None, Some(p)) => Some(percent(p)?),
+            (None, None) => None,
+        };
+        Ok(Some(Place { side, size }))
+    }
+
     fn none_left(&self) -> std::result::Result<(), String> {
         if self.rest.is_empty() { Ok(()) } else { Err(format!("too many arguments: {}", self.rest.join(" "))) }
     }
@@ -243,7 +277,7 @@ fn parse(words: &[String]) -> std::result::Result<Command, String> {
             let o = Options::read(words, "bdfhvIPZ", "tlpceF")?;
             let print = o.has('P').then(|| o.value('F').unwrap_or(SPLIT_FORMAT).to_owned());
             let cwd = o.value('c').map(PathBuf::from);
-            Command::Split { target: o.target()?, focus: !o.has('d'), cwd, env: o.env()?, print, command: o.rest.to_vec() }
+            Command::Split { target: o.target()?, focus: !o.has('d'), cwd, env: o.env()?, print, command: o.rest.to_vec(), place: o.place()? }
         }
         "respawn-pane" => {
             let o = Options::read(words, "k", "tce")?;
@@ -481,10 +515,11 @@ fn run(command: Command) -> Result<()> {
                 println!("{}", fill(&format, |v| pane.var(v)));
             }
         }
-        Command::Split { target, focus, cwd, env, print, command } => {
+        Command::Split { target, focus, cwd, env, print, command, place } => {
             let (mut daemon, list) = connect()?;
-            // Beside the window's first pane whichever pane is named: one level of panes.
-            let window = Panes { list: &list, leader }.pane(target)?.window;
+            // From the pane named, under the window's first pane: one level of panes.
+            let pane = Panes { list: &list, leader }.pane(target)?;
+            let (at, window) = (pane.session.id, pane.window);
             let cwd = cwd.or_else(|| std::env::current_dir().ok());
             let command = program(command, std::env::var_os("PATH").as_deref());
             proto::write(&mut daemon, &Request::Environment(session_env(&env)))?;
@@ -493,10 +528,16 @@ fn run(command: Command) -> Result<()> {
             let session = list.iter().find(|s| s.name == name).ok_or_else(|| format!("{name} was gone at once"))?;
             let made = Pane { session, window, index: Panes { list: &list, leader }.of(window).len() };
             // Made, the teammate runs: not shown, it is in the list for a person to open.
-            match super::beside::show(&mut daemon, Some(window), &name, focus, None) {
+            match super::beside::show(&mut daemon, Some(at), &name, focus, place) {
                 Ok(Ok(())) => {}
-                Ok(Err(why)) => eprintln!("subline-terminal: {name} is not shown beside session {window}: {why}"),
-                Err(err) => eprintln!("subline-terminal: {name} is not shown beside session {window}: {err}"),
+                Ok(Err(why)) => eprintln!("subline-terminal: {name} is not shown beside session {at}: {why}"),
+                Err(err) => eprintln!("subline-terminal: {name} is not shown beside session {at}: {err}"),
+            }
+            // Shown beside a teammate, it was listed under that one.
+            if at != window
+                && let Err(err) = act(&mut daemon, session.id, Act::SetParent(Some(window)))
+            {
+                eprintln!("subline-terminal: {name} is not listed under session {window}: {err}");
             }
             if let Some(format) = print {
                 println!("{}", fill(&format, |v| made.var(v)));
@@ -631,9 +672,10 @@ mod tests {
         parse(&words(line)).unwrap_or_else(|e| panic!("{line}: {e}"))
     }
 
-    fn split(target: Option<Target>, command: &[&str]) -> Command {
+    fn split(target: Option<Target>, command: &[&str], side: Side, size: Option<Share>) -> Command {
         let command = command.iter().map(|w| w.to_string()).collect();
-        Command::Split { target, focus: false, cwd: None, env: vec![], print: Some("#{pane_id}".into()), command }
+        let place = Some(Place { side, size });
+        Command::Split { target, focus: false, cwd: None, env: vec![], print: Some("#{pane_id}".into()), command, place }
     }
 
     fn respawn(target: Target, command: &[&str]) -> Command {
@@ -660,8 +702,10 @@ mod tests {
             parsed("-S X list-panes -t @3 -F '#{pane_id}'"),
             Command::ListPanes { target: Some(Target::Window(SessionId(3))), format: "#{pane_id}".into() }
         );
-        assert_eq!(parsed("-S X split-window -d -t %3 -h -l 70% -P -F '#{pane_id}' -- cat"), split(Some(Target::Pane(SessionId(3))), &["cat"]));
-        assert_eq!(parsed("-S X split-window -d -t %5 -v -P -F '#{pane_id}' -- cat"), split(Some(Target::Pane(SessionId(5))), &["cat"]));
+        let first = split(Some(Target::Pane(SessionId(3))), &["cat"], Side::Right, Some(Share::Percent(70)));
+        assert_eq!(parsed("-S X split-window -d -t %3 -h -l 70% -P -F '#{pane_id}' -- cat"), first);
+        let second = split(Some(Target::Pane(SessionId(5))), &["cat"], Side::Below, None);
+        assert_eq!(parsed("-S X split-window -d -t %5 -v -P -F '#{pane_id}' -- cat"), second);
         for set in [
             "-S X set-option -p -t %5 window-style bg=default,fg=blue",
             "-S X set-option -p -t %5 pane-border-style fg=blue",
@@ -690,6 +734,26 @@ mod tests {
     }
 
     #[test]
+    fn split_windows_direction_and_size_are_a_side_and_a_share() {
+        let place = |line: &str| match parse(&words(line)) {
+            Ok(Command::Split { place, .. }) => Ok(place),
+            Ok(other) => panic!("{other:?}"),
+            Err(e) => Err(e),
+        };
+        let at = |side, size| Ok(Some(Place { side, size }));
+        assert_eq!(place("split-window -bh"), at(Side::Left, None));
+        assert_eq!(place("split-window -b -v -p 25"), at(Side::Above, Some(Share::Percent(25))));
+        assert_eq!(place("split-window -h -l 40"), at(Side::Right, Some(Share::Cells(40))));
+        assert_eq!(place("split-window -v -l 12"), at(Side::Below, Some(Share::Cells(12))));
+        assert_eq!(place("split-window -v -l 30% -p 10"), at(Side::Below, Some(Share::Percent(30))), "-l before -p");
+        assert_eq!(place("split-window -h -v"), at(Side::Below, None), "the last of the two");
+        assert_eq!(place("split-window -b -l 30 -p 5"), Ok(None), "no direction: the layout mode's");
+        for bad in ["-h -l 0", "-h -l x", "-v -p 100", "-v -l 0%", "-h -l -3"] {
+            assert!(place(&format!("split-window {bad}")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn other_command_lines_are_read_as_tmux_reads_them() {
         let made = Command::Split {
             target: Some(Target::Window(SessionId(3))),
@@ -698,9 +762,11 @@ mod tests {
             env: vec!["A=1".into(), "B=x=y".into()],
             print: Some(SPLIT_FORMAT.into()),
             command: vec!["vim".into(), "a".into()],
+            place: None,
         };
         assert_eq!(parsed("-SX splitw -bdfIZP -c/w -eA=1 -e B=x=y -t3: vim a"), made, "flags together, values attached, short names");
-        assert_eq!(parsed("split-window -h"), Command::Split { target: None, focus: true, cwd: None, env: vec![], print: None, command: vec![] });
+        let right = Some(Place { side: Side::Right, size: None });
+        assert_eq!(parsed("split-window -h"), Command::Split { target: None, focus: true, cwd: None, env: vec![], print: None, command: vec![], place: right });
         let again = Command::Respawn { target: Some(Target::Pane(SessionId(4))), cwd: Some("/w".into()), env: vec!["A=1".into()], command: vec![] };
         assert_eq!(parsed("respawnp -k -c /w -e A=1 -t %4"), again);
         let keys = |literal, keys: &[&str]| Command::SendKeys {

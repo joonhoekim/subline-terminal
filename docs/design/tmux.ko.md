@@ -237,6 +237,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, 둘째 teammate의 `split-window`, `select-layout`, `resize-pane`, `send-keys`, `kill-pane`을 차례로 부르고, 그때마다 세션의 id·이름·`parent`와 teammate가 받은 환경을 본다.
   - 모르는 명령이 1로 끝나고 `terminal.log`에 남는지 본다.
 - Claude Code의 환경(`TMUX`, `TMUX_PANE`, shim의 PATH, `CLAUDECODE`)에서 부른 `run -d`와 `run --beside`의 세션이 그것을 받지 않고, 진짜 tmux의 `TMUX`는 받는지 보는 CLI 테스트가 있다.
+- `split-window -t <teammate> -v -l 8`이 그 teammate를 보이는 창에 아래 8행으로 알려지고, 새 세션의 부모는 리더인지 보는 CLI 테스트가 있다.
 - `load-buffer -w -`의 글이 세션을 보이는 창에 `Notice::Clipboard`로 가고 `-w`가 없는 것은 가지 않는지 보는 CLI 테스트가 있다.
 - 명령 줄 읽기, `split-window`의 방향과 크기, `-t`의 형식, pane의 순서, 형식 채우기, 키 이름, `COMMAND` 읽기는 `crates/terminal/src/cli/tmux.rs`의 단위 테스트가 본다.
 - Windows의 tmux 호환은 두지 않는다([창 안의 분할](panes.ko.md)).

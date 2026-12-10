@@ -1095,6 +1095,43 @@ fn sessions_started_from_claude_codes_programs_are_not_in_its_tmux() {
     poll("a real tmux's", || screen("r").contains(real).then_some(()).ok_or_else(|| screen("r")));
 }
 
+/// `split-window -t %MATE -v -l 8`, as Claude Code starts a second teammate: the window that
+/// shows the first is told to split its pane below, 8 rows, and the new one is still the
+/// leader's.
+#[cfg(unix)]
+#[test]
+fn tmux_splits_the_pane_it_names_in_the_direction_and_size_it_gives() {
+    use subline_terminal_proto::{
+        Notice, Request, Size,
+        layout::{Place, Share, Side},
+    };
+
+    let daemon = start("tmux-place");
+    daemon.run(&["new", "-d", "lead"]).unwrap();
+    daemon.run(&["new", "-d", "--parent", "lead", "mate"]).unwrap();
+    let (lead, mate) = (listed(&daemon, "lead")["id"].as_u64().unwrap(), listed(&daemon, "mate")["id"].as_u64().unwrap());
+    let link = daemon.dir.join("tmux");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_subline-terminal"), &link).unwrap();
+    let mut window = daemon.client();
+    window.send(Request::Attach { name: "mate".into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+    window.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let tmux = Tmux { daemon: &daemon, link, env: vec![("TMUX_PANE".into(), format!("%{lead}"))], lead };
+    let split = ["-S", "X", "split-window", "-d", "-t", &format!("%{mate}"), "-v", "-l", "8", "-P", "-F", "#{pane_id}", "--", "cat"];
+    let child = tmux.command(&split).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let (ticket, place) = window.until("told where", |n| match n {
+        Notice::ShowBeside { ticket, place, .. } => Some((*ticket, *place)),
+        _ => None,
+    });
+    assert_eq!(place, Some(Place { side: Side::Below, size: Some(Share::Cells(8)) }));
+    window.send(Request::Shown { ticket, result: Ok(()) });
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let made = listed(&daemon, "cat");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), format!("%{}", made["id"]));
+    assert_eq!(made["parent"].as_u64(), Some(lead), "the leader's, not the teammate's beside which it is");
+    assert!(tmux.run(&["split-window", "-h", "-l", "0", "--", "cat"]).unwrap_err().contains("bad size: 0"));
+}
+
 /// `load-buffer -w -`, as Claude Code copies: the text goes to the window that shows the
 /// leader. Without `-w` it is tmux's buffer alone, which there is none of.
 #[cfg(unix)]

@@ -237,6 +237,7 @@ A new session is not given `TMUX`, `TMUX_PANE` and the PATH the shim added. This
   - It calls `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, the second teammate's `split-window`, `select-layout`, `resize-pane`, `send-keys` and `kill-pane` in turn, and each time looks at the session's id, name and `parent` and at the environment the teammate got.
   - It looks at whether an unknown command ends with 1 and is left in `terminal.log`.
 - There is a CLI test that looks at whether the sessions of `run -d` and `run --beside` called in Claude Code's environment (`TMUX`, `TMUX_PANE`, the shim's PATH, `CLAUDECODE`) do not get those, and do get a real tmux's `TMUX`.
+- There is a CLI test that looks at whether `split-window -t <teammate> -v -l 8` tells the window that shows that teammate to put it below, 8 rows, and whether the new session's parent is the leader.
 - There is a CLI test that looks at whether the text of `load-buffer -w -` goes to the window that shows the session as `Notice::Clipboard`, and whether text without `-w` does not.
 - Reading the command line, the direction and size of `split-window`, the forms of `-t`, the order of panes, filling the format, key names and reading `COMMAND` are looked at by the unit tests of `crates/terminal/src/cli/tmux.rs`.
 - There is no tmux compatibility on Windows ([Panes inside a window](panes.md)).
