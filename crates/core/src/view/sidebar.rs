@@ -385,10 +385,15 @@ impl View {
             after.iter().find(free).or_else(|| before.iter().rev().find(free))
         });
         let recent = near.or_else(|| sessions.iter().filter(free).max_by_key(|s| s.used_ms)).map(|s| s.name.clone());
-        self.choose(match recent {
-            Some(name) => picker::Choice::Attach(name),
-            None => picker::Choice::New(None),
-        });
+        self.page = None;
+        match recent {
+            Some(name) => self.show_here(name),
+            None => {
+                let (size, cwd) = (self.grid_of(self.panes.focus), self.cwd());
+                self.show_session(Request::New { name: None, size, cwd, command: Vec::new() });
+            }
+        }
+        self.set_title();
     }
 
     /// The focused pane's session, ended, cleared away: the pane closes, or alone shows another.
@@ -403,10 +408,10 @@ impl View {
         self.cleared(id);
     }
 
-    /// The sessions running whose rows are drawn that no other pane shows, in the list's order:
-    /// another by `by` from the one shown.
+    /// The sessions running whose rows are drawn, in the list's order: goes to another by `by`
+    /// from the one shown.
     pub(super) fn step_session(&mut self, by: isize) {
-        let running: Vec<String> = self.sidebar.list.running_drawn().into_iter().filter(|n| !self.shown_beside(n)).collect();
+        let running: Vec<String> = self.sidebar.list.running_drawn();
         if running.is_empty() {
             return;
         }

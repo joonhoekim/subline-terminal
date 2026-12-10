@@ -33,6 +33,7 @@ mod stack_below;
 mod start;
 mod taking_keys;
 mod topbar;
+mod views;
 
 struct Rig {
     view: View,

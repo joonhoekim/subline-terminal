@@ -223,6 +223,9 @@ impl View {
             if name != self.pane().name {
                 items.push(context_menu::Item::OpenBeside(name.clone()));
             }
+            if self.pane_showing(&name).is_none() {
+                items.push(context_menu::Item::ShowHere(name.clone()));
+            }
         }
         if self.panes.all.len() > 1 && self.pane_showing(&name).is_some() {
             items.push(context_menu::Item::TakeOut(name.clone()));
@@ -271,6 +274,10 @@ impl View {
             Some(context_menu::Item::Zoom | context_menu::Item::Unzoom) => self.toggle_zoom(),
             Some(context_menu::Item::ClosePane) => self.close_focused(),
             Some(context_menu::Item::OpenBeside(name)) => self.open_beside(name),
+            Some(context_menu::Item::ShowHere(name)) => {
+                self.show_here(name);
+                self.set_title();
+            }
             Some(context_menu::Item::RenameSession(name)) => {
                 self.side_focus();
                 self.sidebar.list.rename(&name);

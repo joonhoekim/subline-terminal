@@ -192,6 +192,9 @@ impl App {
                     f.viewport.set_destination(lw as i32, lh as i32);
                 }
             }
+            // Another process's window: Wayland brings it to the front only with a token of a
+            // press in it.
+            Effect::Raise(_) => self.view.shown_elsewhere(),
             Effect::Hold { id, hold, after } => {
                 let _ = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, app: &mut App| {
                     app.view.hold_elapsed(id, hold);

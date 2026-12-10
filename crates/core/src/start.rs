@@ -32,8 +32,9 @@ pub enum Start {
         name: Option<String>,
         command: Vec<String>,
     },
-    /// Panes as a window had them before a hot restart (`panes::write_args`).
-    Restore(proto::SavedLayout),
+    /// Panes as a window had them before a hot restart (`panes::write_views`): the view shown,
+    /// and the views it had left, the latest first.
+    Restore(proto::SavedLayout, Vec<proto::SavedLayout>),
 }
 
 impl Start {
@@ -49,7 +50,10 @@ impl Start {
                 RunWords { detached: false, beside: false, name, command, .. } => Self::Run { name, command },
                 _ => return None,
             },
-            ["restore", ..] => Self::Restore(panes::read_args(words)?),
+            ["restore", ..] => {
+                let (shown, left) = panes::read_args(words)?;
+                Self::Restore(shown, left)
+            }
             _ => return None,
         })
     }
@@ -67,7 +71,7 @@ impl Start {
                 let name = name.iter().flat_map(|name| ["--name".to_owned(), name.clone()]);
                 ["run".to_owned()].into_iter().chain(name).chain(["--".to_owned()]).chain(command.iter().cloned()).collect()
             }
-            Self::Restore(layout) => panes::write_args(layout),
+            Self::Restore(shown, left) => panes::write_views(shown, left),
         }
     }
 }
@@ -201,7 +205,52 @@ mod tests {
         let args = panes::write_args(&saved);
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         assert_eq!(words, ["restore", "bsp", "pane", "--x"]);
-        assert_eq!(Start::from_words(&words), Some(Start::Restore(saved)));
+        assert_eq!(Start::from_words(&words), Some(Start::Restore(saved.clone(), vec![])));
         assert_eq!(Start::from_words(&["restore", "bsp", "pane"]), None, "no name");
+    }
+
+    #[test]
+    fn restore_reads_the_views_left_after_the_one_shown_and_a_session_named_view() {
+        let pane = |name: &str| proto::layout::SavedNode::Pane(name.into());
+        let shown = proto::SavedLayout { mode: panes::Mode::MasterStack, root: pane("view"), focus: 0, zoom: true };
+        let split = proto::layout::SavedNode::Split { dir: panes::Dir::Row, children: vec![(500, pane("b")), (500, pane("view"))] };
+        let left = vec![proto::SavedLayout { mode: panes::Mode::Bsp, root: split, focus: 1, zoom: false }, shown.clone()];
+        let start = Start::Restore(shown.clone(), left.clone());
+        let words = start.words();
+        assert_eq!(
+            words,
+            [
+                "restore",
+                "master-stack",
+                "pane",
+                "view",
+                "zoom",
+                "view",
+                "bsp",
+                "row",
+                "2",
+                "500",
+                "pane",
+                "b",
+                "500",
+                "pane",
+                "view",
+                "focus",
+                "1",
+                "view",
+                "master-stack",
+                "pane",
+                "view",
+                "zoom"
+            ]
+        );
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        assert_eq!(Start::from_words(&words), Some(start));
+        assert_eq!(Start::from_words(&["restore", "bsp", "pane", "a", "view"]), None, "a view with no layout");
+        assert_eq!(
+            Start::from_words(&["restore", "bsp", "pane", "a", "focus", "0", "zoom"]),
+            Some(Start::Restore(proto::SavedLayout { mode: panes::Mode::Bsp, root: pane("a"), focus: 0, zoom: true }, vec![])),
+            "as an earlier window wrote it"
+        );
     }
 }

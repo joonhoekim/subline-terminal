@@ -21,8 +21,9 @@ pub(super) enum Opening {
 pub(super) enum Then {
     /// Shows the session used last that no window shows, else a new one.
     Last,
-    /// Shows the panes of a layout whose sessions are still there (`Start::Restore`).
-    Restore(proto::SavedLayout),
+    /// Shows the panes of a layout whose sessions are still there, and keeps the views it had
+    /// left (`Start::Restore`).
+    Restore(proto::SavedLayout, Vec<proto::SavedLayout>),
 }
 
 impl Opening {
@@ -57,7 +58,7 @@ impl View {
             (Start::Chosen, StartOn::New) => (Some(Request::New { name: None, size, cwd, command: Vec::new() }), Opening::Open),
             (Start::Attach(name), _) => (Some(Request::Attach { name, size }), Opening::Open),
             (Start::Run { name, command }, _) => (Some(Request::New { name, size, cwd, command }), Opening::Open),
-            (Start::Restore(saved), _) => (None, Opening::AwaitingSessions(Then::Restore(saved))),
+            (Start::Restore(saved, left), _) => (None, Opening::AwaitingSessions(Then::Restore(saved, left))),
         };
         self.opening = next;
         let overlaid = self.page.is_some();
@@ -75,7 +76,12 @@ impl View {
     pub(super) fn sessions_known(&mut self) {
         match std::mem::replace(&mut self.opening, Opening::Open) {
             Opening::AwaitingSessions(Then::Last) => self.go_recent(None),
-            Opening::AwaitingSessions(Then::Restore(saved)) => self.restore(saved),
+            Opening::AwaitingSessions(Then::Restore(saved, left)) => {
+                if !self.restore(saved) {
+                    self.go_recent(None);
+                }
+                self.keep_views(left);
+            }
             other => self.opening = other,
         }
     }
@@ -120,13 +126,15 @@ impl View {
         for other in left {
             self.shared.out.push(Effect::NewWindow { args: panes::write_args(&other), cwd: None });
         }
-        self.restore(first);
+        if !self.restore(first) {
+            self.go_recent(None);
+        }
     }
 
-    /// The panes `saved` had, of the sessions still there: the first in the window's first
-    /// pane, the others each with a connection of its own. With none left, the session to show
-    /// is chosen as `last` chooses it.
-    fn restore(&mut self, saved: proto::SavedLayout) {
+    /// The panes `saved` had, of the sessions still there: the first in the window's focused
+    /// pane, alone in the tree, the others each with a connection of its own. False, and nothing
+    /// done, when none is left.
+    pub(super) fn restore(&mut self, saved: proto::SavedLayout) -> bool {
         let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
         let (first, mut next) = (self.panes.focus, self.panes.next);
         let mut kept: Vec<(PaneId, String)> = Vec::new();
@@ -142,7 +150,7 @@ impl View {
                 id
             })
         });
-        let Some(restored) = restored else { return self.go_recent(None) };
+        let Some(restored) = restored else { return false };
         self.panes.next = next;
         *self.tree_mut() = restored.layout;
         let env = self.session_env();
@@ -166,6 +174,9 @@ impl View {
             let size = self.grid_of(id);
             let (window_focused, focused) = (self.focused, id == self.panes.focus);
             let pane = self.panes.all.get_mut(&id).expect("held above");
+            if pane.name != name {
+                pane.switched();
+            }
             pane.name.clone_from(&name);
             pane.send(Request::Attach { name, size });
             pane.attached_prefs(&self.shared, overlaid);
@@ -177,6 +188,8 @@ impl View {
         }
         self.sync_list();
         self.set_title();
+        self.fit();
         self.changed();
+        true
     }
 }

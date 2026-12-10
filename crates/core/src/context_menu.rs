@@ -18,6 +18,8 @@ pub(crate) enum Item {
     Unzoom,
     ClosePane,
     OpenBeside(String),
+    /// The session in the focused pane, the view as it is.
+    ShowHere(String),
     RenameSession(String),
     EndSession(String),
     RemoveSession(String),
@@ -45,6 +47,7 @@ impl Item {
             Item::Unzoom => crate::lang::t().unzoom,
             Item::ClosePane => crate::lang::t().close_pane,
             Item::OpenBeside(_) => crate::lang::t().open_beside,
+            Item::ShowHere(_) => crate::lang::t().show_here,
             Item::RenameSession(_) => crate::lang::t().rename_session,
             Item::EndSession(_) => crate::lang::t().end_session,
             Item::RemoveSession(_) => crate::lang::t().remove_session,

@@ -83,6 +83,10 @@ pub struct Words {
     pub(crate) promote: &'static str,
     pub(crate) close_pane: &'static str,
     pub(crate) open_beside: &'static str,
+    /// The session menu's item that shows the session in the focused pane.
+    pub(crate) show_here: &'static str,
+    /// A session to go to is shown in another window, which was not brought to the front.
+    pub(crate) shown_elsewhere: &'static str,
     /// Why a pane was not opened, or the panes not changed.
     pub(crate) no_room: &'static str,
     pub(crate) no_room_kept: &'static str,
@@ -309,6 +313,8 @@ pub(crate) static KO: Words = Words {
     promote: "master로",
     close_pane: "pane 닫기",
     open_beside: "옆에 열기",
+    show_here: "여기에 보이기",
+    shown_elsewhere: "다른 창에 보인다",
     no_room: "자리가 모자라 열지 않았다",
     no_room_kept: "자리가 모자라 열지 않았다. 세션은 목록에 있다",
     beside_gone: "옆에 열 pane이 없다. 세션은 목록에 있다",
@@ -602,6 +608,8 @@ pub(crate) static EN: Words = Words {
     promote: "To master",
     close_pane: "Close pane",
     open_beside: "Open beside",
+    show_here: "Show here",
+    shown_elsewhere: "Shown in another window",
     no_room: "No room: not opened",
     no_room_kept: "No room: not opened. The session is in the list",
     beside_gone: "The pane to open it beside is gone. The session is in the list",
@@ -898,6 +906,8 @@ pub(crate) static JA: Words = Words {
     promote: "masterへ",
     close_pane: "ペインを閉じる",
     open_beside: "横に開く",
+    show_here: "ここに表示",
+    shown_elsewhere: "別のウィンドウに表示中",
     no_room: "場所が足りず開かなかった",
     no_room_kept: "場所が足りず開かなかった。セッションは一覧にある",
     beside_gone: "隣に開くpaneがない。セッションは一覧にある",

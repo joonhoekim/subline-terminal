@@ -61,8 +61,9 @@ pub(super) struct CommandHistory {
 pub(super) struct Pane {
     pub(super) conn: Conn,
     pub(super) name: String,
-    /// The session this pane showed before the one it shows.
-    pub(super) last: Option<String>,
+    /// The parent its session takes once the daemon has made it and told its name: the group
+    /// of the pane it was split from.
+    pub(super) parent_to: Option<proto::SessionId>,
     pub(super) title: String,
     pub(super) screen: Option<Screen>,
     /// The pictures of the session shown that its screens named.
@@ -138,7 +139,7 @@ impl Pane {
         Self {
             conn,
             name: String::new(),
-            last: None,
+            parent_to: None,
             title: String::new(),
             screen: None,
             pictures: picture::Pictures::default(),
@@ -210,14 +211,6 @@ impl Pane {
     pub(super) fn send_colors(&mut self, shared: &Shared, overlaid: bool) {
         if !overlaid {
             self.send(Request::Colors(shared.palette.colors()));
-        }
-    }
-
-    /// The session shown is left for `to` (a new one: `None`): the one to go back to.
-    pub(super) fn leaving(&mut self, to: Option<&str>) {
-        // One that ended is no session to go back to: the one before it stays.
-        if !self.name.is_empty() && self.ended.is_none() && to != Some(self.name.as_str()) {
-            self.last = Some(self.name.clone());
         }
     }
 

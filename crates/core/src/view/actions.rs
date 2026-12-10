@@ -158,18 +158,16 @@ impl View {
 
 /// The sessions: another shown here, the one shown renamed or ended.
 impl View {
-    /// Session `name` shown in the focused pane, when there is one.
+    /// Goes to session `name`, when there is one, as pressing it in the list does.
     fn go_to_session(&mut self, name: Option<String>) {
         if let Some(name) = name {
             self.choose(picker::Choice::Attach(name));
         }
     }
 
-    /// The session the focused pane showed before, when it still runs and no other pane shows
-    /// it.
+    /// The session that had the focus before the focused pane's, when it still runs.
     fn last_session(&self) -> Option<String> {
-        let pane = self.pane();
-        pane.last.clone().filter(|n| *n != pane.name && self.sidebar.list.running().contains(n) && !self.shown_beside(n))
+        self.seen.1.clone().filter(|n| *n != self.pane().name && self.sidebar.list.running().contains(n))
     }
 
     /// The list takes the keys to type the shown session's new name.

@@ -473,7 +473,7 @@ fn handed_on_and_back_the_layout_is_the_same() {
     let below = stacked_as(BELOW, 4);
     let args = write_args(&below.to_saved(2, false, named));
     assert_eq!(args.join(" "), "restore master-stack column 2 667 pane s1 333 row 3 333 pane s2 334 pane s3 333 pane s4 focus 1");
-    let read = read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
+    let read = read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()).unwrap().0;
     let back = Layout::from_saved(&read, |name| name[1..].parse().ok()).unwrap();
     assert_eq!((shape(back.layout.root()), back.layout.master(), back.focus), (shape(below.root()), Some(1), 2), "the stack below as the tree has it");
 }
@@ -519,14 +519,14 @@ fn a_layout_is_written_as_arguments_and_read_back_whatever_its_names() {
     let saved = l.to_saved(4, true, |p| names[p as usize].to_owned());
     let args = write_args(&saved);
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    assert_eq!(read_args(&words).as_ref(), Some(&saved));
+    assert_eq!(read_args(&words).map(|r| r.0).as_ref(), Some(&saved));
     let unzoomed = proto::SavedLayout { focus: 0, zoom: false, ..saved };
     let plain = write_args(&unzoomed);
     assert_eq!(plain, args[..args.len() - 3], "focus 0 and no zoom left unwritten");
-    assert_eq!(read_args(&plain.iter().map(String::as_str).collect::<Vec<_>>()), Some(unzoomed));
+    assert_eq!(read_args(&plain.iter().map(String::as_str).collect::<Vec<_>>()).map(|r| r.0), Some(unzoomed));
 
     let example = "restore master-stack row 2 667 pane A 333 column 2 500 pane B 500 pane C focus 2 zoom";
-    let read = read_args(&example.split(' ').collect::<Vec<_>>()).unwrap();
+    let read = read_args(&example.split(' ').collect::<Vec<_>>()).unwrap().0;
     assert_eq!((read.mode, read.focus, read.zoom), (Mode::MasterStack, 2, true));
     assert_eq!(write_args(&read).join(" "), example);
     let back = Layout::from_saved(&read, |n| Some(n.as_bytes()[0] as u32)).unwrap();
@@ -798,7 +798,7 @@ fn the_border_nearest_a_point_within_reach_is_found() {
 
 #[test]
 fn restoring_shows_a_session_once_and_gives_a_share_of_none_some_room() {
-    let saved = read_args(&["restore", "bsp", "row", "3", "0", "pane", "a", "500", "pane", "b", "500", "pane", "a", "focus", "2", "zoom"]).unwrap();
+    let saved = read_args(&["restore", "bsp", "row", "3", "0", "pane", "a", "500", "pane", "b", "500", "pane", "a", "focus", "2", "zoom"]).unwrap().0;
     let mut next = 0;
     let restored = Layout::from_saved(&saved, |_| {
         next += 1;

@@ -103,15 +103,30 @@ pub(super) fn permille<T>(children: &[(f32, Node<T>)]) -> Vec<u16> {
 /// the count of its children, and each child's share in permille before it. A name is always
 /// one word, whatever is in it.
 pub(crate) fn write_args(saved: &proto::SavedLayout) -> Vec<String> {
-    let mut out = vec!["restore".to_owned(), saved.mode.name().to_owned()];
-    write_node(&saved.root, &mut out);
+    write_views(saved, &[])
+}
+
+/// `write_args`' words for the layout shown, each layout of `left` after them as `view MODE NODE
+/// [focus N] [zoom]`.
+pub(crate) fn write_views(shown: &proto::SavedLayout, left: &[proto::SavedLayout]) -> Vec<String> {
+    let mut out = vec!["restore".to_owned()];
+    write_layout(shown, &mut out);
+    for view in left {
+        out.push("view".to_owned());
+        write_layout(view, &mut out);
+    }
+    out
+}
+
+fn write_layout(saved: &proto::SavedLayout, out: &mut Vec<String>) {
+    out.push(saved.mode.name().to_owned());
+    write_node(&saved.root, out);
     if saved.focus != 0 {
         out.extend(["focus".to_owned(), saved.focus.to_string()]);
     }
     if saved.zoom {
         out.push("zoom".to_owned());
     }
-    out
 }
 
 fn write_node(node: &layout::SavedNode, out: &mut Vec<String>) {
@@ -127,21 +142,34 @@ fn write_node(node: &layout::SavedNode, out: &mut Vec<String>) {
     }
 }
 
-/// What `write_args` wrote; none when the words are not all of one layout.
-pub(crate) fn read_args(words: &[&str]) -> Option<proto::SavedLayout> {
-    let ["restore", mode, rest @ ..] = words else { return None };
+/// What `write_views` wrote: the layout shown and the views left, which words written before
+/// there were views have none of; none when the words are not all of them.
+pub(crate) fn read_args(words: &[&str]) -> Option<(proto::SavedLayout, Vec<proto::SavedLayout>)> {
+    let ["restore", rest @ ..] = words else { return None };
+    let (shown, mut rest) = read_layout(rest)?;
+    let mut left = Vec::new();
+    while let ["view", more @ ..] = rest {
+        let (view, more) = read_layout(more)?;
+        left.push(view);
+        rest = more;
+    }
+    rest.is_empty().then_some((shown, left))
+}
+
+/// A layout's `MODE NODE [focus N] [zoom]`, and the words after it.
+fn read_layout<'a, 'w>(words: &'a [&'w str]) -> Option<(proto::SavedLayout, &'a [&'w str])> {
+    let [mode, rest @ ..] = words else { return None };
     let mode = Mode::named(mode)?;
     let (root, rest) = read_node(rest)?;
     let (focus, rest) = match rest {
         ["focus", n, rest @ ..] => (n.parse().ok()?, rest),
         _ => (0, rest),
     };
-    let zoom = match rest {
-        [] => false,
-        ["zoom"] => true,
-        _ => return None,
+    let (zoom, rest) = match rest {
+        ["zoom", rest @ ..] => (true, rest),
+        _ => (false, rest),
     };
-    Some(proto::SavedLayout { mode, root, focus, zoom })
+    Some((proto::SavedLayout { mode, root, focus, zoom }, rest))
 }
 
 fn read_node<'a, 'w>(words: &'a [&'w str]) -> Option<(layout::SavedNode, &'a [&'w str])> {

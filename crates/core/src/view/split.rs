@@ -72,11 +72,6 @@ impl View {
         self.panes.all.iter().find(|(_, p)| p.name == name).map(|(id, _)| *id)
     }
 
-    /// Another pane than the focused one shows session `name`.
-    pub(super) fn shown_beside(&self, name: &str) -> bool {
-        self.pane_showing(name).is_some_and(|id| id != self.panes.focus)
-    }
-
     /// The pane under a surface point.
     pub(super) fn pane_at(&self, (x, y): (f64, f64)) -> Option<PaneId> {
         let s = self.shared.scale;
@@ -139,7 +134,12 @@ impl View {
             CwdFor::NewWindow => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd }),
             CwdFor::Split(placement) => {
                 let cwd = cwd.or_else(|| self.cwd());
-                let _ = self.open_pane(id, placement, Shows::New(cwd), true);
+                let parent = self.group_of(id).and_then(|g| self.sidebar.list.sessions.iter().find(|s| s.name == g).map(|s| s.id));
+                if let Ok(new) = self.open_pane(id, placement, Shows::New(cwd), true)
+                    && let Some(pane) = self.panes.all.get_mut(&new)
+                {
+                    pane.parent_to = parent;
+                }
             }
         }
     }
@@ -396,6 +396,12 @@ impl View {
         self.sidebar.list.shown = others.iter().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
         self.sidebar.list.alerted = others.iter().filter(|p| p.alerted).map(|p| p.name.clone()).collect();
         let name = self.pane().name.clone();
+        if !name.is_empty() && name != self.seen.0 && self.pane().ended.is_none() {
+            let was = std::mem::replace(&mut self.seen.0, name.clone());
+            if !was.is_empty() {
+                self.seen.1 = Some(was);
+            }
+        }
         if !name.is_empty() {
             self.sidebar.list.current = Some(name);
         }
@@ -483,9 +489,13 @@ impl View {
         vec!["attach".to_owned(), name.to_owned()]
     }
 
-    /// What `subline-terminal` is given to show this window again: its panes, the session of one
-    /// as `attach` does when the layout's mode is the settings' own, or `last` when it shows none.
+    /// What `subline-terminal` is given to show this window again: its panes and the views it
+    /// left, the session of one as `attach` does when the layout's mode is the settings' own and
+    /// it left none, or `last` when it shows none.
     pub fn reopen_args(&self) -> Vec<String> {
+        if let Some(args) = self.views_args() {
+            return args;
+        }
         let order = self.panes.tree.panes();
         match order.as_slice() {
             [one] if self.panes.all[one].name.is_empty() => vec!["last".to_owned()],

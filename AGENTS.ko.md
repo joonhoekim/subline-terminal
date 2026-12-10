@@ -39,7 +39,7 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 창 하나의 상태(`View`): pane, 데몬과의 연결, 사이드바, 키·포인터·손가락, 스크롤, 덮는 패널, 문맥 줄, pane 사이를 오가는 것의 표시, probe가 읽는 값. core 테스트는 주제마다 파일 하나로 `view/tests/`에 있다 | `view/` |
+| 창 하나의 상태(`View`): pane, 트리마다 기억하는 뷰, 데몬과의 연결, 사이드바, 키·포인터·손가락, 스크롤, 덮는 패널, 문맥 줄, pane 사이를 오가는 것의 표시, probe가 읽는 값. core 테스트는 주제마다 파일 하나로 `view/tests/`에 있다 | `view/` |
 | pane의 배치: 배치 방식과 트리, 사각형 셈, 한 pane에서 다른 pane까지 경계를 따라가는 길, docking, 넘기고 보관하는 배치의 형식. `view/`를 모른다 | `panes/`, `rect.rs` |
 | 프레임을 정점으로 만들기, 글자 아틀라스 | `scene/` |
 | 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`crates/core/colors/`), 터미널의 화면을 칸에 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |

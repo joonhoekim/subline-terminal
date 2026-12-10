@@ -12,7 +12,7 @@ fn three_panes_handed_on_come_back_as_they_were() {
     let args = rig.view.reopen_args();
     assert_eq!(args[0], "restore");
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let Some(start @ Start::Restore(_)) = Start::from_words(&words) else { panic!("{args:?}") };
+    let Some(start @ Start::Restore(..)) = Start::from_words(&words) else { panic!("{args:?}") };
     let mut back = Rig::new(start);
     back.view.set_size((800, 400));
     assert_eq!(attach_asked(&back.requests()), None, "not before the list comes");

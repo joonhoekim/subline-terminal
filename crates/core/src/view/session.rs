@@ -40,6 +40,7 @@ impl View {
     fn window_notice(&mut self, notice: Notice) {
         match notice {
             Notice::Sessions(sessions) => {
+                self.views_follow(&sessions);
                 self.sessions_went(&sessions);
                 if !self.sidebar.focused {
                     self.sidebar.list.choose_current();
@@ -90,6 +91,9 @@ impl View {
                     self.sidebar.browse = None;
                 }
                 if let Some(pane) = self.panes.all.get_mut(&id) {
+                    if let Some(parent) = pane.parent_to.take() {
+                        self.conns.window.send(&Request::named(name.clone(), Act::SetParent(Some(parent))));
+                    }
                     (pane.ended, pane.gone, pane.name) = (None, false, name);
                 }
                 self.sync_list();
@@ -106,6 +110,10 @@ impl View {
             Notice::Exited(exit) => {
                 let pane = self.panes.all.get_mut(&id).expect("held above");
                 pane.ended = Some(exit);
+                // One that ended is no session to go back to: the one before it stays.
+                if pane.name == self.seen.0 {
+                    self.seen.0.clear();
+                }
                 if pane.gone {
                     return self.cleared(id);
                 }
@@ -194,25 +202,12 @@ impl View {
     }
 
     pub(super) fn choose(&mut self, choice: picker::Choice) {
-        let size = self.grid_of(self.panes.focus);
-        let cwd = self.cwd();
         let current = self.page.as_ref().and_then(|p| p.current.clone());
         match choice {
-            picker::Choice::New(name) => {
-                self.page = None;
-                self.show_session(None, Request::New { name, size, cwd, command: Vec::new() });
-            }
+            picker::Choice::New(name) => self.new_view(name),
             // The list over the session shown, its own chosen: back to it as it was.
             picker::Choice::Attach(name) if current.as_ref() == Some(&name) => self.page = None,
-            // Another pane shows it: the keys go there.
-            picker::Choice::Attach(name) if self.shown_beside(&name) => {
-                self.page = None;
-                self.open_beside(name);
-            }
-            picker::Choice::Attach(name) => {
-                self.page = None;
-                self.show_here(name);
-            }
+            picker::Choice::Attach(name) => self.go_to(name),
             picker::Choice::Open(name) => {
                 let args = self.open_args(&name);
                 self.shared.out.push(Effect::NewWindow { args, cwd: None });
@@ -258,18 +253,16 @@ impl View {
     /// The focused pane shows session `name` in place of its own.
     pub(super) fn show_here(&mut self, name: String) {
         let size = self.grid_of(self.panes.focus);
-        let to = name.clone();
-        self.show_session(Some(&to), Request::Attach { name, size });
+        self.show_session(Request::Attach { name, size });
     }
 
-    /// The focused pane shows another session, `to` (a new one: `None`), as `request` asks.
-    fn show_session(&mut self, to: Option<&str>, request: Request) {
+    /// The focused pane shows another session, as `request` asks.
+    pub(super) fn show_session(&mut self, request: Request) {
         let size = match &request {
             Request::New { size, .. } | Request::Attach { size, .. } => Some(*size),
             _ => None,
         };
         let (pane, shared) = self.parts();
-        pane.leaving(to);
         pane.switched();
         pane.send(request);
         pane.attached_prefs(shared, false);

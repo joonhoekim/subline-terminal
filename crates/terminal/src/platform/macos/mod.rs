@@ -206,6 +206,21 @@ impl App {
                 return;
             }
             Effect::Become(exe, args) => return self.become_(id, exe, args),
+            Effect::Raise(name) => {
+                let there = self.windows.iter_mut().find_map(|(other, w)| (*other != id && w.view.reveal(&name)).then_some(*other));
+                match there {
+                    Some(other) => {
+                        self.bring(other);
+                        self.apply(other);
+                    }
+                    None => {
+                        if let Some(w) = self.windows.get_mut(&id) {
+                            w.view.shown_elsewhere();
+                        }
+                    }
+                }
+                return;
+            }
             _ => {}
         }
         let Some(w) = self.windows.get_mut(&id) else { return };
@@ -258,7 +273,7 @@ impl App {
                     w.view.hold_elapsed(finger, hold);
                 }
             }),
-            Effect::Primary(_) | Effect::NewWindow { .. } | Effect::Become(..) => {}
+            Effect::Primary(_) | Effect::NewWindow { .. } | Effect::Become(..) | Effect::Raise(_) => {}
         }
     }
 

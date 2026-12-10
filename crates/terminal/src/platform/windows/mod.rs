@@ -226,6 +226,8 @@ impl App {
                 // Safety: one of the system's cursors.
                 unsafe { SetCursor(cursor(shape)) };
             }
+            // Another process's window, which Windows keeps from taking the foreground from this one.
+            Effect::Raise(_) => self.view.shown_elsewhere(),
             Effect::Hold { id, hold, after } => {
                 let timer = HOLDS + self.next_hold;
                 self.next_hold = (self.next_hold + 1) % 1024;

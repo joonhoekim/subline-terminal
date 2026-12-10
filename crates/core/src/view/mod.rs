@@ -51,6 +51,7 @@ mod tests;
 mod told;
 mod topbar;
 mod touch;
+mod views;
 
 use conn::Conns;
 pub use conn::{ConnId, ConnKind, Connector, Daemon};
@@ -239,6 +240,10 @@ pub struct View {
     env: Option<Vec<Vec<u8>>>,
     /// What passes between the panes' sessions, on its way along the borders.
     flows: Flows,
+    /// The views left, one for each tree, the latest first: their layouts, the panes detached.
+    views: Vec<proto::SavedLayout>,
+    /// The focused pane's session, and the one that had the focus before it (`last-session`).
+    seen: (String, Option<String>),
 }
 
 impl View {
@@ -301,6 +306,8 @@ impl View {
             cwd: None,
             env: None,
             flows: Flows::default(),
+            views: Vec::new(),
+            seen: (String::new(), None),
         })
     }
 
