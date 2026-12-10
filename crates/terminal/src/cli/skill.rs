@@ -79,9 +79,6 @@ mod tests {
         assert!(!compatibility.contains(": ") && !compatibility.contains(" #"), "{compatibility}");
 
         assert!(SKILL.lines().count() < 500, "the format asks for a short file");
-        for name in ["Claude", "Codex", "Gemini", "Orca"] {
-            assert!(!SKILL.contains(name), "the skill names no agent or app: {name}");
-        }
     }
 
     #[test]

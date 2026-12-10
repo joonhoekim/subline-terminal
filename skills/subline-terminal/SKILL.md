@@ -1,6 +1,6 @@
 ---
 name: subline-terminal
-description: Use the subline-terminal CLI from inside one of its sessions, or from outside them to run programs in sessions the user can open. Tell the user what you are doing (status, say), notice the other agents that work in the same git work tree (peers), and run programs in other sessions (run --beside, run -d, wait, capture, exec, send). Use it when the environment has SUBLINE_TERMINAL_ID, or when the user speaks of subline-terminal, its sessions, its panes or its sidebar.
+description: Use the subline-terminal CLI from inside one of its sessions, or from outside them to run programs in sessions the user can open. Tell the user what you are doing (status, say), notice the other agents that work in the same git work tree (peers), run programs in other sessions (run --beside, run -d, wait, capture, exec, send), and run other agents as members in panes the user watches. Use it when the environment has SUBLINE_TERMINAL_ID, when the user speaks of subline-terminal, its sessions, its panes or its sidebar, or when the user asks for several agents, members, workers, bots or an orchestration the user can see.
 license: GPL-3.0-or-later
 compatibility: Needs the subline-terminal command, and for most of it a program that runs inside a subline-terminal session.
 ---
@@ -89,7 +89,7 @@ subline-terminal ls --json
 - `peers --changed` prints only the sessions that are not at rest, and only when they differ from what `peers` gave this session last. Call it before each new piece of work.
 - A session shows in `peers` when it told a status. Telling yours is how the others notice you.
 - When a peer edits the files you are about to edit, tell the user before you go on.
-- `ls --json` has every session: `id`, `name`, `state` (`attached`, `detached`, `ended`), `exit_code`, `cwd`, `program`, `tree`, `branch`, `activity`, `status`, `tail`, `parent` (the id of the session the sidebar shows it under: the one it was started beside, or given with `--parent`).
+- `ls --json` has every session: `id`, `name`, `state` (`attached`, `detached`, `ended`), `exit_code`, `cwd`, `program`, `tree`, `branch`, `activity`, `status`, `tail`, `title` (the title its program set: an agent's session title), `parent` (the id of the session the sidebar shows it under: the one it was started beside, or given with `--parent`).
 
 ## Run things in other sessions
 
@@ -149,11 +149,69 @@ subline-terminal wait worker --for idle,waiting,done,error,ended --since "$mark"
 - `wait --next` counts from when the wait began. Use it for a session someone else gives work to.
 - Read the line with `IFS=$'\t' read -r name state note`.
 
+## Members: other agents in panes
+
+When the user asks for several agents (members, workers, bots, an orchestration) and wants to see them, start each as an interactive agent in its own pane beside you: the user watches each conversation and can step in. An agent's own subagents run out of sight, and a pane only for your progress shows none of their conversations.
+
+The examples are for Claude Code. Another agent CLI takes its own flags in their place.
+
+- For Claude Code's own agent teams, `subline-terminal claude` starts Claude Code with its teammates in panes beside it. Use it when the user asks for agent teams; use members when you lead the work yourself.
+
+### Give members their work
+
+```sh
+# 0. Edit the files several members would share (shared components, indexes, settings) yourself first.
+# 1. Write a brief for each member, and start each in the same permission mode as yours.
+for m in lovelace hopper; do
+  subline-terminal run --beside --name "$m" -- claude --permission-mode acceptEdits -n "$m" "$(cat briefs/common.md "briefs/$m.md")"
+done
+# 2. Take the first to finish, then the rest.
+subline-terminal wait lovelace hopper --for done,waiting,error --timeout 60m
+```
+
+- `run --beside` starts the member in the folder it is called in, and passes the arguments as they are: no shell in between.
+- Give the agent the session's name (Claude Code's `-n`), so a message to the member's session reaches it by the name the sidebar shows. A program in a session has that name in `SUBLINE_TERMINAL_SESSION` (the name when it was made). `ls --json` has each session's `title` too.
+- A member in another permission mode than yours may stop to ask the user before it takes your messages.
+- The brief gives the goal and why, the files the member owns, what not to do (builds that share an output folder, servers, commits, other members' files), when it is done, and how to ask and to report: to your session, first line a summary, and `subline-terminal status done '<one line>'` at the end. Have it write the report to a file as well.
+- Give goals rather than steps. A member that reads the code finds what your steps got wrong.
+- Members ask only what they cannot find out: the user's intent, and where their work meets another member's. They go on with the rest while they wait, and do not ask the user: you gather the user's questions and ask once. Answer members soon, and tell every member an answer more than one needs.
+- Pass on what one member found that another's work depends on.
+- Check the whole yourself when all are done. A server for that goes under you in the sidebar: `run -d --parent` with your session's name (`self` prints it), and `kill` it after.
+
+### Give a member its next work
+
+```sh
+subline-terminal wait hopper --for idle,done,waiting --timeout 5m
+subline-terminal send hopper '/clear' --enter
+subline-terminal wait hopper --for idle --timeout 1m
+mark=$(subline-terminal send hopper "$(cat briefs/next.md)" --enter --mark)
+subline-terminal wait hopper --for done,waiting,error --since "$mark" --timeout 60m
+```
+
+- Leave members while the user wants them, and give them new work rather than starting new ones. Send `/compact` in place of `/clear` when the member should keep what it knows.
+- Send a slash command with `--enter`, never with `\r` in the text: it would be pasted and not submitted.
+
+### Names
+
+- A member kept for work after work gets a name that means nothing: what it does changes from one piece of work to the next, and the brief and your progress say what it does now. A session used once and ended gets a name that says what it is for.
+- Names from a list are easy to tell apart and to remember: scientists (`lovelace`, `hopper`, `knuth`, `noether`), or `bot1`, `bot2`. Names are shared by every session; use the name `run` prints.
+- `subline-terminal rename NAME NEW` renames a session and keeps what runs in it. The agent's own session name is apart (Claude Code's `-n`): rename that too if messages are sent by it.
+
+### More ways to use members
+
+| Case | How |
+| --- | --- |
+| A pair: writer and reviewer | For changes that cost much when wrong. When the writer is done, give the reviewer the diff only: "read the diff, send me the problems, change nothing". Pass the review on to the writer yourself, so the review is not led by the writer's reasons |
+| A watcher (tests, builds, logs) | A program alone runs under you with `run -d --parent`, and you read it with `capture NAME -n 40` when needed. An agent member when the failures should be read and summed up |
+| Rival drafts | When there are two ways and no telling which is better beforehand: a git worktree for each member and the same brief. Compare the two and let the user choose. `peers` shows them as other work in the same repository |
+| A resident expert | Have one member read a large document or a strange code base once, and send it questions without `/clear`. It saves your own context |
+| Handing over | When your conversation grows long: write the decisions and what is left to a file, start a member that reads it, and tell the user which pane to go on in |
+
 ## Rules
 
 - Do not type into (`send`, `exec`) or end (`kill`) a session you did not start, unless the user asks. The user and you typing into one session mixes the text.
 - Read another session (`capture`, `history`) only when the work needs it.
-- Give the sessions you start a name that says what they are for, and `kill` them when you are finished.
+- Give the sessions you start a name, and `kill` them when you are finished. Agents kept as members are the exception: leave them while the user wants them ([Members](#members-other-agents-in-panes)).
 - Prefer `exec` and its exit code, or a file the program writes, to reading a screen with `capture`.
 - Leave the daemon and the settings alone (`daemon restart`, the settings file) unless the user asks.
 
