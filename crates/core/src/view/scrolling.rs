@@ -106,15 +106,20 @@ impl Pane {
         shared.changed();
     }
 
-    /// The prompts came: to the one above the view's top, or below it.
+    /// The prompts came: to the one above the view's top, or below it, once for each press
+    /// made while they were asked for.
     pub(super) fn jump_to_prompt(&mut self, shared: &mut Shared, place: &Place, prompts: Vec<usize>) {
-        let (Some(up), Some(screen)) = (self.pending_jump.take(), &self.screen) else { return };
-        let top = self.offset + (screen.rows - screen.above) as usize - 1;
-        let target = if up { prompts.iter().copied().filter(|&l| l > top).min() } else { prompts.iter().copied().filter(|&l| l < top).max() };
-        match target {
-            Some(line) => self.show_line(shared, place, line, true),
-            None if !up => self.go_to_bottom(shared, place),
-            None => {}
+        let steps = std::mem::take(&mut self.pending_jump);
+        for _ in 0..steps.unsigned_abs() {
+            let Some(screen) = &self.screen else { return };
+            let top = self.offset + (screen.rows - screen.above) as usize - 1;
+            let up = steps < 0;
+            let target = if up { prompts.iter().copied().filter(|&l| l > top).min() } else { prompts.iter().copied().filter(|&l| l < top).max() };
+            match target {
+                Some(line) => self.show_line(shared, place, line, true),
+                None if !up => return self.go_to_bottom(shared, place),
+                None => return,
+            }
         }
     }
 

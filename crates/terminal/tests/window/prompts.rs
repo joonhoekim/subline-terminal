@@ -53,11 +53,10 @@ fn prompts_marked_by_the_shell_to_jump_between_and_copy_an_output() {
     win.until("the one above", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == "$ echo out-a; echo out-b");
     rig.chord(&[key::CTRL, key::SHIFT, key::Z]);
     win.until("and above", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == "$ seq 1 80");
+    // Two presses, two prompts, however soon the window hears where they are.
     rig.chord(&[key::CTRL, key::SHIFT, key::X]);
     rig.chord(&[key::CTRL, key::SHIFT, key::X]);
-    win.until("down again", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == "$ echo out-a; echo out-b");
-    rig.chord(&[key::CTRL, key::SHIFT, key::X]);
-    win.until("and down", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == first);
+    win.until("two down", |s| s["offset"] == s["shown_offset"] && Win::lines(s)[0] == first);
     rig.chord(&[key::CTRL, key::SHIFT, key::X]);
     win.until("at the bottom", |s| s["offset"] == 0);
 }

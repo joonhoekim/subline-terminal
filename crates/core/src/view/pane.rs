@@ -80,8 +80,9 @@ pub(super) struct Pane {
     pub(super) prompt_lines: Vec<usize>,
     /// When the scrollbar goes away.
     pub(super) bar_until: Option<Instant>,
-    /// A jump to a prompt waiting for the daemon's prompts: up, or down.
-    pub(super) pending_jump: Option<bool>,
+    /// The jumps to a prompt waiting for the daemon's prompts: how many prompts up (below 0)
+    /// or down, each press one more.
+    pub(super) pending_jump: isize,
     /// Long lines shown whole (the daemon joins what it wrapped), and how far along the view is,
     /// buffer pixels; the cursor followed sideways after typing.
     pub(super) unwrap: bool,
@@ -150,7 +151,7 @@ impl Pane {
             scroller: scroll::Scroller::default(),
             prompt_lines: Vec::new(),
             bar_until: None,
-            pending_jump: None,
+            pending_jump: 0,
             unwrap,
             hscroll: scroll::Scroller::default(),
             follow_cursor: false,

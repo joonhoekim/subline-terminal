@@ -196,7 +196,7 @@ impl View {
     /// they are.
     fn jump_to_command(&mut self, back: bool) {
         let pane = self.pane_mut();
-        pane.pending_jump = Some(back);
+        pane.pending_jump += if back { -1 } else { 1 };
         pane.send(Request::Prompts);
     }
 

@@ -184,3 +184,35 @@ fn a_held_arrow_moves_through_the_palette_and_types_nothing() {
     assert_eq!(commands.selected, 3);
     assert!(rig.inputs().is_empty());
 }
+
+#[test]
+fn each_press_to_a_prompt_moves_one_prompt_however_soon_the_prompts_come() {
+    let mut rig = Rig::new(Start::New(None));
+    let mut screen = screen(&["line"; 10], Modes::default());
+    screen.history = 100;
+    rig.notice(Notice::Attached { name: "s".into() });
+    rig.notice(Notice::Screen(screen));
+    rig.drain();
+    let prompts = || Notice::Prompts(vec![30, 60, 90]);
+    let top = |rig: &Rig| rig.view.pane().offset + 9;
+    rig.hold(ctrl_shift());
+    rig.key(&key('Z'));
+    rig.key(&key('Z'));
+    assert_eq!(rig.requests().iter().filter(|r| matches!(r, Request::Prompts)).count(), 2, "each press asks");
+    rig.notice(prompts());
+    assert_eq!(top(&rig), 60, "two prompts up as the first answer comes");
+    rig.notice(prompts());
+    assert_eq!(top(&rig), 60, "the second answer moves no further");
+    rig.key(&key('Z'));
+    rig.notice(prompts());
+    assert_eq!(top(&rig), 90, "one press, one prompt");
+    rig.key(&key('X'));
+    rig.key(&key('X'));
+    rig.key(&key('X'));
+    rig.notice(prompts());
+    assert_eq!(rig.view.pane().offset, 0, "down past the last prompt is the bottom");
+    rig.key(&key('Z'));
+    rig.key(&key('X'));
+    rig.notice(prompts());
+    assert_eq!(rig.view.pane().offset, 0, "up and down again is where it was");
+}
