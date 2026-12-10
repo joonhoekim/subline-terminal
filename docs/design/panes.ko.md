@@ -167,7 +167,7 @@ master stack에서 stack의 위치는 둘이다.
 `resize-panes`가 시작한다.
 
 - →·←는 포커스된 pane의 오른쪽 경계(없으면 왼쪽 경계)를, ↑·↓는 아래 경계(없으면 위 경계)를 그 방향으로 4칸·2행씩 옮긴다. Shift와 함께면 네 배다.
-- Ctrl+방향키는 `move-pane-*`, `m`은 `promote-pane`, `=`는 `equalize-panes`다.
+- Ctrl+방향키는 `move-pane-*`, `m`은 `promote-pane`, `=`와 `s`는 `equalize-panes`다. `s`는 시작하는 키(Ctrl+Shift+S)와 같은 글자라서, 그 키를 누른 뒤 S로 고르게 하고 방향키로 다듬는다. Shift를 떼지 않은 S도 같다.
 - Esc·Enter는 끝낸다. 다른 키는 끝내고 프로그램에 가지 않는다(그 키를 놓은 것도).
 - 입력기가 조합하거나 확정한 글도 끝내고 버린다. 들어갈 때 조합하던 글은 먼저 그 pane에 확정한다.
 - 키가 다른 곳으로 가도 끝난다: 포커스가 다른 pane으로 갈 때, 창이 포커스를 잃을 때, 사이드바·command palette·설정 페이지가 키를 가져갈 때, 경계 끌기나 docking을 시작할 때.

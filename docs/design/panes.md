@@ -167,7 +167,7 @@ When the window gets narrow, it is reduced in this order.
 `resize-panes` starts it.
 
 - → and ← move the focused pane's right border (the left border when there is none), ↑ and ↓ its bottom border (the top border when there is none), in that direction, by 4 cells or 2 rows at a time. With Shift it is four times as far.
-- Ctrl+arrow keys are `move-pane-*`, `m` is `promote-pane`, `=` is `equalize-panes`.
+- Ctrl+arrow keys are `move-pane-*`, `m` is `promote-pane`, `=` and `s` are `equalize-panes`. `s` is the letter of the key that starts it (Ctrl+Shift+S), so that key and then S make the panes even, and the arrow keys then adjust them. S with Shift still held is the same.
 - Esc and Enter end it. Any other key ends it and does not go to the program (nor does that key's release).
 - Text the input method composes or commits ends it too and is dropped. Text being composed when it starts is first committed to that pane.
 - It also ends when the keys go elsewhere: when the focus goes to another pane, when the window loses the focus, when the sidebar, the command palette or the settings page takes the keys, when dragging a border or docking starts.
