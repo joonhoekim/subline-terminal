@@ -271,6 +271,8 @@ const INTEGRATION: &str = "eval \"$(subline-terminal shell-integration bash)\"";
 pub(crate) struct Settings {
     path: PathBuf,
     doc: DocumentMut,
+    /// The settings `doc` makes, read when it changes.
+    config: config::Config,
     entries: Vec<Entry>,
     query: String,
     /// Into the entries found.
@@ -347,6 +349,7 @@ impl Settings {
             path,
             theme: Theme::of(&doc, appearance),
             appearance,
+            config: config::Config::parse(&doc.to_string()).0,
             doc,
             entries: entries(),
             query: String::new(),
@@ -420,7 +423,7 @@ impl Settings {
         }
         // The preset whose look the file makes, or none's.
         if e.key == FLOW_PRESET {
-            let preset = FlowPreset::of(&self.config());
+            let preset = FlowPreset::of(&self.config);
             let set = [FLOW_PRESET].iter().chain(config::FLOW_LOOK.iter()).any(|key| self.item(key).is_some());
             return (preset.map_or(t().custom, FlowPreset::name).to_owned(), set);
         }
@@ -444,17 +447,12 @@ impl Settings {
         }
     }
 
-    /// The settings as the file has them now.
-    fn config(&self) -> config::Config {
-        config::Config::parse(&self.doc.to_string()).0
-    }
-
     /// What `e` is when the file does not have it, as the file writes it: of the marks' look,
     /// the preset's the file chose.
     fn default_of(&self, e: &Entry) -> String {
         match config::KNOBS.iter().find(|k| k.key == e.key) {
             Some(knob) if config::FLOW_LOOK.contains(&knob.key) => {
-                let preset = self.config().flow_preset.applied(&config::Config::default());
+                let preset = self.config.flow_preset.applied(&config::Config::default());
                 knob.value(&preset).map(|v| v.to_string()).unwrap_or_default()
             }
             _ => e.default.clone(),

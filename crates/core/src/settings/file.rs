@@ -67,8 +67,8 @@ impl Settings {
     pub(super) fn reread(&mut self) -> Option<()> {
         match read(&self.path) {
             Ok(doc) => {
-                self.theme = Theme::of(&doc, self.appearance);
-                self.doc = doc;
+                let config = config::Config::parse(&doc.to_string()).0;
+                self.hold(doc, config);
                 Some(())
             }
             Err(why) => {
@@ -105,7 +105,7 @@ impl Settings {
     /// written when what it has at `key` is taken; else why not is said.
     pub(super) fn store(&mut self, doc: DocumentMut, key: &str) -> Option<()> {
         let text = doc.to_string();
-        let (_, warnings) = config::Config::parse(&text);
+        let (config, warnings) = config::Config::parse(&text);
         if let Some(w) = warnings.iter().find(|w| w.starts_with(&format!("{key}:"))) {
             self.line_error = Some(w.split_once(": ").map_or(w.as_str(), |(_, why)| why).to_owned());
             return None;
@@ -118,10 +118,16 @@ impl Settings {
             self.line_error = Some(err.to_string());
             return None;
         }
-        self.theme = Theme::of(&doc, self.appearance);
-        self.doc = doc;
+        self.hold(doc, config);
         self.line_error = None;
         Some(())
+    }
+
+    /// `doc` as what the file has, `config` the settings it makes.
+    fn hold(&mut self, doc: DocumentMut, config: config::Config) {
+        self.theme = Theme::of(&doc, self.appearance);
+        self.doc = doc;
+        self.config = config;
     }
 
     /// `key` written to the settings file as `value`, or why it was not.
