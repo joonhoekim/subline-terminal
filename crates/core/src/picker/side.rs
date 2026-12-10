@@ -135,61 +135,11 @@ impl Picker {
         for r in 0..rows {
             c.put(r, end..cols, "│", DIM, Color::Background, 0);
         }
-        let col = c.put(0, 1..end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
-        let count = format!(" · {}", self.sessions.len());
-        if col + width(&count) < end {
-            c.put(0, col..end, &count, DIM, Color::Background, 0);
-        }
-        let simple = t().side_simple;
-        let at = end.saturating_sub(2 + width(simple) + 1);
-        if at > col + width(&count) {
-            let (fg, fill) = if self.simple { (Color::Background, ACCENT) } else { (Color::Foreground, SURFACE) };
-            badge(&mut c, 0, at, simple, fg, fill, Color::Background);
-            c.hit(0, at..end - 1, Hit::Simple);
-        }
-        // At the bottom: help over the settings, always in sight, and clearing the ended
-        // sessions beside the settings when there are, or above both when it does not fit.
-        let (left, right) = (1, end.saturating_sub(2).max(3));
-        let last = rows - 1;
-        let settings = format!("⚙ {}", t().tab_settings.trim());
-        let help = format!("? {}", t().tab_help.trim());
-        let ended = self.sessions.iter().filter(|s| s.ended.is_some()).count();
-        let clear = (ended > 0).then(|| format!("✕ {} {ended}", t().clear_ended));
-        let beside = clear.as_ref().is_some_and(|w| pill_width(&settings, None) + 1 + pill_width(w, None) <= right + 1 - left);
-        let (settings_right, bottom_rows) = match &clear {
-            Some(words) if beside => {
-                let at = right + 1 - pill_width(words, None);
-                pill(&mut c, last, (at, right), words, None, Hit::ClearEnded);
-                (at - 2, 2)
-            }
-            Some(words) => {
-                pill(&mut c, last - 2, (left, right), words, None, Hit::ClearEnded);
-                (right, 3)
-            }
-            None => (right, 2),
-        };
-        pill(&mut c, last - 1, (left, right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
-        pill(&mut c, last, (left, settings_right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
-
-        // At the top: a new session, of the name searched for when there is one, then the
-        // search, a button until it has the keys.
+        self.side_title(&mut c, end, focused);
+        let bottom_rows = self.side_footer(&mut c, end);
         let drawn = self.rows();
         let items: Vec<usize> = drawn.iter().map(|r| r.index).collect();
-        let name = self.query.trim();
-        let new = format!("+ {}", if name.is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(name) });
-        let new_key = match (focused, items.is_empty()) {
-            (true, true) => Some("⏎".to_owned()),
-            (true, false) => self.keymap.short_of_local(Local::ListNew),
-            (false, _) => self.keys.new.clone(),
-        };
-        pill(&mut c, NEW_ROW, (left, right), &fit(&new, right.saturating_sub(left + 1)), new_key.as_deref(), Hit::New);
-        if focused || !self.query.is_empty() {
-            let col = c.put(SEARCH_ROW, 1..end, t().search, ACCENT, Color::Background, flags::BOLD);
-            c.put(SEARCH_ROW, col..end, &self.query, Color::Foreground, Color::Background, 0);
-        } else {
-            pill(&mut c, SEARCH_ROW, (left, right), t().side_find, self.keys.find.as_deref(), Hit::Find);
-        }
-        c.put(SEARCH_ROW + 1, 0..cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
+        self.side_header(&mut c, end, focused, items.is_empty());
         let selected = self.selected.min(items.len().saturating_sub(1));
         let (top, bottom) = (SEARCH_ROW + 2, rows.saturating_sub(bottom_rows).max(SEARCH_ROW + 3));
         let each = self.item_rows();
@@ -203,181 +153,336 @@ impl Picker {
         };
         self.side_first.set(first);
         self.side_room.set(room);
-        // The whole tree, for what a folded row hides and how many each has under it.
-        let tree = if self.query.is_empty() { crate::tree::rows(&self.sessions, false) } else { Vec::new() };
-        let landing = self.moving.as_ref().and_then(|m| m.landing).map(|l| l.mark);
-        let under = |i: usize| -> Vec<usize> {
-            tree.iter().position(|row| row.index == i).map(|at| crate::tree::under(&tree, at).iter().map(|r| r.index).collect()).unwrap_or_default()
+        let list = SideList {
+            // The whole tree, for what a folded row hides and how many each has under it.
+            tree: if self.query.is_empty() { crate::tree::rows(&self.sessions, false) } else { Vec::new() },
+            drawn,
+            items,
+            focused,
+            selected,
+            landing: self.moving.as_ref().and_then(|m| m.landing).map(|l| l.mark),
+            each,
+            end,
         };
-        for (k, &i) in items.iter().enumerate().skip(first).take(room) {
-            let r = top + each * (k - first);
-            let s = &self.sessions[i];
-            let depth = drawn[k].depth;
-            let indent = 2 * depth.min(MAX_INDENT);
-            let marked = self.marked.contains(&s.name);
-            let chosen = match &self.moving {
-                Some(m) => m.name == s.name,
-                None => marked || (focused && k == selected),
-            };
-            let bg = match (marked, chosen, landing == Some(Mark::Onto(k))) {
-                (true, ..) => tui::PRESSED,
-                (false, true, _) => SURFACE,
-                (false, false, true) => RAISED,
-                (false, false, false) => Color::Background,
-            };
-            // Under all but a session in one row, the line between it and the next.
-            let filled = if self.simple { each } else { each - 1 };
-            for row in r..r + filled {
-                c.fill(row, 0..end, bg);
-                c.hit(row, 0..end, Hit::Item(k));
-            }
-            guides(&mut c, r..r + filled, &drawn, k, bg);
-            let below = under(i);
-            let hidden: &[usize] = if s.folded { &below } else { &[] };
-            let is_current = |n: &str| self.current.as_deref() == Some(n);
-            let here = is_current(&s.name);
-            let beside = !here && self.shown.contains(&s.name);
-            let bar = self.bar(i, hidden);
-            if let Some(colour) = bar {
-                for row in r..r + filled {
-                    c.put(row, 0..end, "▌", colour, bg, 0);
-                }
-            }
-            if !self.simple {
-                // The bar goes on through the line to an item that has one too.
-                let joined = bar.is_some()
-                    && items.get(k + 1).is_some_and(|&next| {
-                        let below = if self.sessions[next].folded { under(next) } else { Vec::new() };
-                        self.bar(next, &below).is_some()
-                    });
-                divider(&mut c, r + filled, &drawn, k, joined);
-            }
-            let (dot, colour) = match (s.ended, here || beside, s.attached) {
-                _ if marked => ("✓", ACCENT),
-                (Some(_), ..) => ("✕", RED),
-                (None, true, _) => ("●", GREEN),
-                (None, false, 0) => ("○", Color::Foreground),
-                (None, false, _) => ("●", YELLOW),
-            };
-            c.put(r, 1 + indent..end, dot, colour, bg, 0);
-            let when = ago(s.active_ms);
-            let rang = |s: &SessionInfo| s.bell || self.alerted.contains(&s.name);
-            let unseen = |s: &SessionInfo| s.unseen && !is_current(&s.name) && !self.shown.contains(&s.name);
-            let hid = || hidden.iter().map(|&h| &self.sessions[h]);
-            // A bell, else output not seen, before the time.
-            let mark = match (rang(s) || hid().any(rang), unseen(s) || hid().any(unseen)) {
-                (true, _) => Some(("!", YELLOW)),
-                (false, true) => Some(("•", ACCENT)),
-                _ => None,
-            };
-            // The time as a badge at the right; before it the mark, the count of those under
-            // it, and in one row what those hidden are doing.
-            let badge_at = end.saturating_sub(width(&when) + 3);
-            let least = 4 + indent;
-            let mut right = badge_at.saturating_sub(1);
-            // In one row the summary leaves the name room for its first letters.
-            let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
-            let shown_name = if numbered { &s.title } else { &s.name };
-            let name_room = 3 + indent + width(shown_name).min(8);
-            let mut put_right = |c: &mut Canvas<Hit>, text: &str, colour: Color, what: Option<Hit>| {
-                let w = width(text);
-                if right < least + w + 1 {
-                    return false;
-                }
-                c.put(r, right - w..end, text, colour, bg, flags::BOLD);
-                if let Some(what) = what {
-                    c.hit(r, right - w..right, what);
-                }
-                right -= w + 1;
-                true
-            };
-            if let Some((m, colour)) = mark {
-                put_right(&mut c, m, colour, None);
-            }
-            if !below.is_empty() {
-                let count = format!("{}{}", if s.folded { "▸" } else { "▾" }, below.len());
-                put_right(&mut c, &count, Color::Foreground, Some(Hit::Fold(k)));
-            }
-            let summary = self.summary(hidden);
-            if self.simple {
-                for (words, colour) in fitting(&summary, right.saturating_sub(name_room.max(least))).iter().rev() {
-                    let w = width(words);
-                    c.put(r, right - w..end, words, *colour, bg, flags::BOLD);
-                    right -= w + 1;
-                }
-            }
-            let name_end = right.max(least);
-            let fits = name_end < badge_at;
-            let fg = match (s.ended.is_some(), here || chosen) {
-                (true, _) => DIM,
-                (false, true) => ACCENT,
-                (false, false) => Color::Foreground,
-            };
-            // A name the daemon gave (a number) says nothing: the title in its place.
-            let (from, room) = (3 + indent, name_end.saturating_sub(3 + indent));
-            let called = if numbered { fit_title(&s.title, room) } else { fit(&s.name, room) };
-            c.put(r, from..name_end, &called, fg, bg, if here || chosen { flags::BOLD } else { 0 });
-            if fits {
-                badge(&mut c, r, badge_at, &when, Color::Foreground, if chosen { Color::Background } else { RAISED }, bg);
-            }
-            if self.simple {
-                continue;
-            }
-            // The summary of those hidden at the right of the second row.
-            let mut about_end = end.saturating_sub(1);
-            for (words, colour) in fitting(&summary, about_end.saturating_sub(from + 5)).iter().rev() {
-                let w = width(words);
-                c.put(r + 1, about_end - w..end, words, *colour, bg, flags::BOLD);
-                about_end -= w + 1;
-            }
-            let mut col = from;
-            let doing = crate::activity::shown(s);
-            if let Some((state, mark)) = doing {
-                col = c.put(r + 1, col..about_end, mark, state_colour(state), bg, flags::BOLD) + 1;
-            }
-            if let Some(p) = s.progress {
-                let colour = match p.kind {
-                    subline_terminal_proto::ProgressKind::Error => RED,
-                    subline_terminal_proto::ProgressKind::Paused => YELLOW,
-                    _ => ACCENT,
-                };
-                col = c.put(r + 1, col..about_end, &crate::activity::progress_text(p), colour, bg, flags::BOLD) + 1;
-            }
-            let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
-            // Under a title in the name's place, or with no title, the folder.
-            let folder = s.cwd.as_deref().map(tui::tilde).unwrap_or_default();
-            let about = note.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
-            c.put(r + 1, col..about_end, &fit_title(about, about_end.saturating_sub(col)), DIM, bg, 0);
-            let last = &s.tail[s.tail.len().saturating_sub(self.preview)..];
-            for (n, line) in last.iter().enumerate() {
-                c.put(r + 2 + n, 2 + indent..end, "▏", DIM, bg, 0);
-                c.put(r + 2 + n, 3 + indent..end, &fit(line, end.saturating_sub(4 + indent)), DIM, bg, 0);
-            }
+        for k in (first..list.items.len()).take(room) {
+            self.side_row(&mut c, &list, k, top + each * (k - first));
         }
-        // Where the session dragged would go, between two items.
-        if let Some(Mark::Gap { above, depth }) = landing {
-            let from = 1 + 2 * depth.min(MAX_INDENT);
+        if let Some(Mark::Gap { above, depth }) = list.landing {
             let row = match above {
                 None => Some(SEARCH_ROW + 1),
                 Some(a) if (first..first + room).contains(&a) => Some(top + each * (a - first) + each - 1),
                 Some(_) => None,
             };
-            match row {
-                Some(row) if self.simple && row > SEARCH_ROW + 1 => {
-                    for cell in &mut c.cells[row * cols + from..row * cols + end] {
-                        cell.flags |= flags::UNDERLINE;
-                        cell.underline = Some(ACCENT);
-                    }
-                }
-                Some(row) => drop(c.put(row, from..end, &"━".repeat(end - from), ACCENT, Color::Background, 0)),
-                None => {}
+            if let Some(row) = row {
+                self.drop_mark(&mut c, row, depth, end);
             }
         }
         // More sessions than there is room for: where the ones shown are among them all, down
         // the list's edge.
-        tui::scrollbar(&mut c, end, (top, bottom), (first, room, items.len()));
+        tui::scrollbar(&mut c, end, (top, bottom), (first, room, list.items.len()));
         c
     }
+
+    /// The sidebar's first row: its title, the count of the sessions, and Simple at the right.
+    fn side_title(&self, c: &mut Canvas<Hit>, end: usize, focused: bool) {
+        let col = c.put(0, 1..end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
+        let count = format!(" · {}", self.sessions.len());
+        if col + width(&count) < end {
+            c.put(0, col..end, &count, DIM, Color::Background, 0);
+        }
+        let simple = t().side_simple;
+        let at = end.saturating_sub(2 + width(simple) + 1);
+        if at > col + width(&count) {
+            let (fg, fill) = if self.simple { (Color::Background, ACCENT) } else { (Color::Foreground, SURFACE) };
+            badge(c, 0, at, simple, fg, fill, Color::Background);
+            c.hit(0, at..end - 1, Hit::Simple);
+        }
+    }
+
+    /// At the bottom: help over the settings, always in sight, and clearing the ended sessions
+    /// beside the settings when there are, or above both when it does not fit. The rows they
+    /// take.
+    fn side_footer(&self, c: &mut Canvas<Hit>, end: usize) -> usize {
+        let (left, right) = (1, end.saturating_sub(2).max(3));
+        let last = c.rows - 1;
+        let settings = format!("⚙ {}", t().tab_settings.trim());
+        let help = format!("? {}", t().tab_help.trim());
+        let ended = self.sessions.iter().filter(|s| s.ended.is_some()).count();
+        let clear = (ended > 0).then(|| format!("✕ {} {ended}", t().clear_ended));
+        let beside = clear.as_ref().is_some_and(|w| pill_width(&settings, None) + 1 + pill_width(w, None) <= right + 1 - left);
+        let (settings_right, bottom_rows) = match &clear {
+            Some(words) if beside => {
+                let at = right + 1 - pill_width(words, None);
+                pill(c, last, (at, right), words, None, Hit::ClearEnded);
+                (at - 2, 2)
+            }
+            Some(words) => {
+                pill(c, last - 2, (left, right), words, None, Hit::ClearEnded);
+                (right, 3)
+            }
+            None => (right, 2),
+        };
+        pill(c, last - 1, (left, right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
+        pill(c, last, (left, settings_right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
+        bottom_rows
+    }
+
+    /// At the top: a new session, of the name searched for when there is one, then the search,
+    /// a button until it has the keys, and the line under them.
+    fn side_header(&self, c: &mut Canvas<Hit>, end: usize, focused: bool, none: bool) {
+        let (left, right) = (1, end.saturating_sub(2).max(3));
+        let name = self.query.trim();
+        let new = format!("+ {}", if name.is_empty() { t().new_session.to_owned() } else { (t().new_session_named)(name) });
+        let new_key = match (focused, none) {
+            (true, true) => Some("⏎".to_owned()),
+            (true, false) => self.keymap.short_of_local(Local::ListNew),
+            (false, _) => self.keys.new.clone(),
+        };
+        pill(c, NEW_ROW, (left, right), &fit(&new, right.saturating_sub(left + 1)), new_key.as_deref(), Hit::New);
+        if focused || !self.query.is_empty() {
+            let col = c.put(SEARCH_ROW, 1..end, t().search, ACCENT, Color::Background, flags::BOLD);
+            c.put(SEARCH_ROW, col..end, &self.query, Color::Foreground, Color::Background, 0);
+        } else {
+            pill(c, SEARCH_ROW, (left, right), t().side_find, self.keys.find.as_deref(), Hit::Find);
+        }
+        c.put(SEARCH_ROW + 1, 0..c.cols, &format!("{}┤", "─".repeat(end)), DIM, Color::Background, 0);
+    }
+
+    /// Item `k` of the list from row `r`: its background, the bar of a session shown, the line
+    /// under it, its first row and the rows under that.
+    fn side_row(&self, c: &mut Canvas<Hit>, list: &SideList, k: usize, r: usize) {
+        let (end, each) = (list.end, list.each);
+        let i = list.items[k];
+        let s = &self.sessions[i];
+        let marked = self.marked.contains(&s.name);
+        let chosen = match &self.moving {
+            Some(m) => m.name == s.name,
+            None => marked || (list.focused && k == list.selected),
+        };
+        let bg = match (marked, chosen, list.landing == Some(Mark::Onto(k))) {
+            (true, ..) => tui::PRESSED,
+            (false, true, _) => SURFACE,
+            (false, false, true) => RAISED,
+            (false, false, false) => Color::Background,
+        };
+        // Under all but a session in one row, the line between it and the next.
+        let filled = if self.simple { each } else { each - 1 };
+        for row in r..r + filled {
+            c.fill(row, 0..end, bg);
+            c.hit(row, 0..end, Hit::Item(k));
+        }
+        guides(c, r..r + filled, &list.drawn, k, bg);
+        let below = list.under(i);
+        let hidden: &[usize] = if s.folded { &below } else { &[] };
+        let bar = self.bar(i, hidden);
+        if let Some(colour) = bar {
+            for row in r..r + filled {
+                c.put(row, 0..end, "▌", colour, bg, 0);
+            }
+        }
+        if !self.simple {
+            // The bar goes on through the line to an item that has one too.
+            let joined = bar.is_some()
+                && list.items.get(k + 1).is_some_and(|&next| {
+                    let below = if self.sessions[next].folded { list.under(next) } else { Vec::new() };
+                    self.bar(next, &below).is_some()
+                });
+            divider(c, r + filled, &list.drawn, k, joined);
+        }
+        let indent = 2 * list.drawn[k].depth.min(MAX_INDENT);
+        // A name the daemon gave (a number) says nothing: the title in its place.
+        let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
+        let row = SideRow { k, r, s, indent, bg, marked, chosen, numbered, below: below.len(), hidden, summary: self.summary(hidden) };
+        let from = self.side_row_first(c, list, &row);
+        if !self.simple {
+            self.side_row_under(c, list, &row, from);
+        }
+    }
+
+    /// An item's first row: its dot, its name or title, and at the right its time as a badge,
+    /// before it a bell or output not seen, the count of those under it, and in one row what
+    /// those hidden are doing. The column the name begins at.
+    fn side_row_first(&self, c: &mut Canvas<Hit>, list: &SideList, row: &SideRow) -> usize {
+        let SideRow { k, r, s, indent, bg, marked, chosen, numbered, .. } = *row;
+        let end = list.end;
+        let here = self.is_current(&s.name);
+        let beside = !here && self.shown.contains(&s.name);
+        let (dot, colour) = match (s.ended, here || beside, s.attached) {
+            _ if marked => ("✓", ACCENT),
+            (Some(_), ..) => ("✕", RED),
+            (None, true, _) => ("●", GREEN),
+            (None, false, 0) => ("○", Color::Foreground),
+            (None, false, _) => ("●", YELLOW),
+        };
+        c.put(r, 1 + indent..end, dot, colour, bg, 0);
+        let when = ago(s.active_ms);
+        let hid = || row.hidden.iter().map(|&h| &self.sessions[h]);
+        // A bell, else output not seen, before the time.
+        let mark = match (self.rang(s) || hid().any(|h| self.rang(h)), self.unseen(s) || hid().any(|h| self.unseen(h))) {
+            (true, _) => Some(("!", YELLOW)),
+            (false, true) => Some(("•", ACCENT)),
+            _ => None,
+        };
+        let badge_at = end.saturating_sub(width(&when) + 3);
+        let least = 4 + indent;
+        let mut right = badge_at.saturating_sub(1);
+        // In one row the summary leaves the name room for its first letters.
+        let shown_name = if numbered { &s.title } else { &s.name };
+        let name_room = 3 + indent + width(shown_name).min(8);
+        let mut put_right = |c: &mut Canvas<Hit>, text: &str, colour: Color, what: Option<Hit>| {
+            let w = width(text);
+            if right < least + w + 1 {
+                return false;
+            }
+            c.put(r, right - w..end, text, colour, bg, flags::BOLD);
+            if let Some(what) = what {
+                c.hit(r, right - w..right, what);
+            }
+            right -= w + 1;
+            true
+        };
+        if let Some((m, colour)) = mark {
+            put_right(c, m, colour, None);
+        }
+        if row.below > 0 {
+            let count = format!("{}{}", if s.folded { "▸" } else { "▾" }, row.below);
+            put_right(c, &count, Color::Foreground, Some(Hit::Fold(k)));
+        }
+        if self.simple {
+            for (words, colour) in fitting(&row.summary, right.saturating_sub(name_room.max(least))).iter().rev() {
+                let w = width(words);
+                c.put(r, right - w..end, words, *colour, bg, flags::BOLD);
+                right -= w + 1;
+            }
+        }
+        let name_end = right.max(least);
+        let fits = name_end < badge_at;
+        let fg = match (s.ended.is_some(), here || chosen) {
+            (true, _) => DIM,
+            (false, true) => ACCENT,
+            (false, false) => Color::Foreground,
+        };
+        let (from, room) = (3 + indent, name_end.saturating_sub(3 + indent));
+        let called = if numbered { fit_title(&s.title, room) } else { fit(&s.name, room) };
+        c.put(r, from..name_end, &called, fg, bg, if here || chosen { flags::BOLD } else { 0 });
+        if fits {
+            badge(c, r, badge_at, &when, Color::Foreground, if chosen { Color::Background } else { RAISED }, bg);
+        }
+        from
+    }
+
+    /// The rows under an item's first, from column `from`: what it is doing, its progress, the
+    /// note its program gave or its folder or title, at the right the summary of those hidden;
+    /// then its last lines.
+    fn side_row_under(&self, c: &mut Canvas<Hit>, list: &SideList, row: &SideRow, from: usize) {
+        let SideRow { r, s, indent, bg, numbered, .. } = *row;
+        let end = list.end;
+        let mut about_end = end.saturating_sub(1);
+        for (words, colour) in fitting(&row.summary, about_end.saturating_sub(from + 5)).iter().rev() {
+            let w = width(words);
+            c.put(r + 1, about_end - w..end, words, *colour, bg, flags::BOLD);
+            about_end -= w + 1;
+        }
+        let mut col = from;
+        let doing = crate::activity::shown(s);
+        if let Some((state, mark)) = doing {
+            col = c.put(r + 1, col..about_end, mark, state_colour(state), bg, flags::BOLD) + 1;
+        }
+        if let Some(p) = s.progress {
+            let colour = match p.kind {
+                subline_terminal_proto::ProgressKind::Error => RED,
+                subline_terminal_proto::ProgressKind::Paused => YELLOW,
+                _ => ACCENT,
+            };
+            col = c.put(r + 1, col..about_end, &crate::activity::progress_text(p), colour, bg, flags::BOLD) + 1;
+        }
+        let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
+        // Under a title in the name's place, or with no title, the folder.
+        let folder = s.cwd.as_deref().map(tui::tilde).unwrap_or_default();
+        let about = note.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
+        c.put(r + 1, col..about_end, &fit_title(about, about_end.saturating_sub(col)), DIM, bg, 0);
+        let last = &s.tail[s.tail.len().saturating_sub(self.preview)..];
+        for (n, line) in last.iter().enumerate() {
+            c.put(r + 2 + n, 2 + indent..end, "▏", DIM, bg, 0);
+            c.put(r + 2 + n, 3 + indent..end, &fit(line, end.saturating_sub(4 + indent)), DIM, bg, 0);
+        }
+    }
+
+    /// Where the session dragged would go, between two items: on `row`, from the column of
+    /// `depth`.
+    fn drop_mark(&self, c: &mut Canvas<Hit>, row: usize, depth: usize, end: usize) {
+        let from = 1 + 2 * depth.min(MAX_INDENT);
+        if self.simple && row > SEARCH_ROW + 1 {
+            let cols = c.cols;
+            for cell in &mut c.cells[row * cols + from..row * cols + end] {
+                cell.flags |= flags::UNDERLINE;
+                cell.underline = Some(ACCENT);
+            }
+        } else {
+            c.put(row, from..end, &"━".repeat(end - from), ACCENT, Color::Background, 0);
+        }
+    }
+
+    /// Whether the window shows session `name` in its focused pane.
+    fn is_current(&self, name: &str) -> bool {
+        self.current.as_deref() == Some(name)
+    }
+
+    /// Whether session `s` rang, or its program told of something.
+    fn rang(&self, s: &SessionInfo) -> bool {
+        s.bell || self.alerted.contains(&s.name)
+    }
+
+    /// Whether session `s` has output not seen, shown nowhere in the window.
+    fn unseen(&self, s: &SessionInfo) -> bool {
+        s.unseen && !self.is_current(&s.name) && !self.shown.contains(&s.name)
+    }
+}
+
+/// What the rows of the sidebar's list share as they are drawn.
+struct SideList {
+    /// The rows of the tree drawn, and the session of each.
+    drawn: Vec<Row>,
+    items: Vec<usize>,
+    /// The whole tree, for what a folded row hides and how many each has under it; empty
+    /// while searching.
+    tree: Vec<Row>,
+    focused: bool,
+    selected: usize,
+    /// Where the session dragged would go.
+    landing: Option<Mark>,
+    /// The rows an item takes.
+    each: usize,
+    /// The column of the sidebar's edge.
+    end: usize,
+}
+
+impl SideList {
+    /// The sessions under session `i` in the whole tree.
+    fn under(&self, i: usize) -> Vec<usize> {
+        let tree = &self.tree;
+        tree.iter().position(|row| row.index == i).map(|at| crate::tree::under(tree, at).iter().map(|r| r.index).collect()).unwrap_or_default()
+    }
+}
+
+/// One item of the sidebar's list as it is drawn.
+struct SideRow<'a> {
+    /// Its place in the list, and its first row.
+    k: usize,
+    r: usize,
+    s: &'a SessionInfo,
+    indent: usize,
+    bg: Color,
+    marked: bool,
+    chosen: bool,
+    /// Its name is a number the daemon gave: its title is shown in its place.
+    numbered: bool,
+    /// How many are under it in the tree.
+    below: usize,
+    /// Those under it while it is folded.
+    hidden: &'a [usize],
+    /// What those hidden are doing.
+    summary: Vec<(String, Color)>,
 }
 
 /// A pill button's cells: its round ends, its words and its key a cell apart.
