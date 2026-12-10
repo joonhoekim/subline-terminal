@@ -366,6 +366,7 @@ impl View {
         self.side_unfocus();
         let mut page = picker::Picker::over(&self.pane().name);
         page.set_keymap(&self.shared.config.keys);
+        page.set_appearance(self.shared.config.appearance);
         page.show(tab);
         self.page = Some(page);
         self.set_title();

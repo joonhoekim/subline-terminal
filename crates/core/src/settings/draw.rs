@@ -729,7 +729,7 @@ mod tests {
         let (colors, _) = drawn(&s, 130);
         assert!(colors[6].contains(&format!("▌ {}", t().group_colors)) && colors.iter().any(|r| r.contains("colors.selection")), "{colors:#?}");
         // Down goes on into the next group; Tab to a group's first, round.
-        for _ in 0..7 {
+        for _ in 0..9 {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
         assert_eq!(s.chosen().map(|e| e.group), Some(Group::Window));

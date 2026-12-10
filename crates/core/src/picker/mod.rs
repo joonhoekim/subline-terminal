@@ -137,6 +137,8 @@ pub(crate) struct Picker {
     pub(crate) simple: bool,
     /// The list's and the settings' own keys.
     keymap: Keymap,
+    /// The OS's mode, which chooses the colour theme the settings' colours are of.
+    appearance: crate::config::Appearance,
     /// What the pointer is over, and whether it is held pressed: drawn lifted.
     pub(crate) lit: Option<(Hit, bool)>,
 }
@@ -199,6 +201,14 @@ impl Picker {
         self.keymap = keymap.clone();
         if let Some(page) = &mut self.settings {
             page.keymap = keymap.clone();
+        }
+    }
+
+    /// The OS's mode from now on.
+    pub(crate) fn set_appearance(&mut self, appearance: crate::config::Appearance) {
+        self.appearance = appearance;
+        if let Some(page) = &mut self.settings {
+            page.set_appearance(appearance);
         }
     }
 

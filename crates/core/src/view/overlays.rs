@@ -308,7 +308,8 @@ impl View {
                         }
                     }
                     Entry::Theme(name) => {
-                        self.shared.write_setting("colors.theme", name.as_str());
+                        let key = self.shared.config.theme_key();
+                        self.shared.write_setting(key, name.as_str());
                     }
                 }
             }

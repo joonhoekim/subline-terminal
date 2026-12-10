@@ -274,7 +274,7 @@ impl View {
         let pane = Pane::new(conn, !shared.config.wrap);
         let mode = shared.config.layout;
         Ok(Self {
-            config_stamp: color_themes::stamp(&shared.config.color_theme),
+            config_stamp: color_themes::stamp(shared.config.theme_in_use()),
             shared,
             conns,
             panes: PaneSet::new(focus, pane, mode),

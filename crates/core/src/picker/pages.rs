@@ -17,7 +17,7 @@ impl Picker {
     /// Shows a page; the settings as the file has them now.
     pub(crate) fn show(&mut self, tab: Tab) {
         if tab == Tab::Settings {
-            let mut page = Settings::load();
+            let mut page = Settings::load(self.appearance);
             page.keymap = self.keymap.clone();
             self.settings = Some(page);
         }

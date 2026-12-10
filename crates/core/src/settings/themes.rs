@@ -18,7 +18,12 @@ use crate::{
 
 /// A colour of the colour theme's, by its key in `[colors]`.
 pub(super) fn theme_color(key: &str) -> bool {
-    key.starts_with("colors.") && key != "colors.theme"
+    key.starts_with("colors.") && !config::THEME_KEYS.contains(&key)
+}
+
+/// The name the file has at one of `config::THEME_KEYS`.
+fn named<'a>(doc: &'a DocumentMut, key: &str) -> Option<&'a str> {
+    doc.get("colors")?.get(key.trim_start_matches("colors."))?.as_str()
 }
 
 /// What a settings file has in `[colors]` over the theme: the page moves them into the theme.
@@ -27,6 +32,8 @@ const OVER: [&str; 5] = ["colors.foreground", "colors.background", "colors.curso
 /// The colour theme in use, as the page shows and changes its colours.
 pub(super) struct Theme {
     pub(super) name: String,
+    /// Of `config::THEME_KEYS`, the one that names it.
+    pub(super) key: &'static str,
     /// With the colours the file has in `[colors]` over it.
     pub(super) color_theme: ColorTheme,
     /// The carried theme it is or was made from: what a colour goes back to.
@@ -34,9 +41,11 @@ pub(super) struct Theme {
 }
 
 impl Theme {
-    pub(super) fn of(doc: &DocumentMut) -> Result<Self, String> {
+    /// The theme in use in the OS's mode `appearance`, as the file `doc` names it.
+    pub(super) fn of(doc: &DocumentMut, appearance: config::Appearance) -> Result<Self, String> {
         let colors = doc.get("colors");
-        let name = colors.and_then(|c| c.get("theme")).and_then(Item::as_str).unwrap_or(color_themes::DEFAULT).to_owned();
+        let key = appearance.theme_key(|key| named(doc, key).is_some_and(|n| color_themes::load(n).is_ok()));
+        let name = named(doc, key).unwrap_or(color_themes::DEFAULT).to_owned();
         let mut color_theme = color_themes::load(&name)?;
         let base = if color_themes::carried(&name) { Some(color_theme.clone()) } else { color_theme.base.as_deref().and_then(|b| color_themes::load(b).ok()) };
         let mut over = |key: String, value: Option<&str>| {
@@ -51,7 +60,7 @@ impl Theme {
                 None => over(key.to_owned(), item.and_then(Item::as_str)),
             }
         }
-        Ok(Self { name, color_theme, base })
+        Ok(Self { name, key, color_theme, base })
     }
 
     /// What the colour at `key` goes back to.
@@ -100,14 +109,14 @@ impl Settings {
         if !(carried && theme.base.as_ref().is_some_and(|base| color_theme.same_colors(base))) {
             let name = if carried { color_themes::free_name(&theme.name) } else { theme.name.clone() };
             if carried {
-                put(&mut doc, "colors.theme", Some(Value::from(name.as_str())));
+                put(&mut doc, theme.key, Some(Value::from(name.as_str())));
             }
             if let Err(err) = color_themes::write(&name, &color_theme.made_from(&theme.name)) {
                 self.line_error = Some(err.to_string());
                 return None;
             }
         }
-        self.store(doc, "colors.theme")?;
+        self.store(doc, theme.key)?;
         Some(Done::Written)
     }
 
@@ -181,18 +190,20 @@ impl Settings {
     }
 
     /// The settings file after the theme `name` got another name or went (`kept`: it is still
-    /// there, copied): when it was the one in use, the file names `now` (none: the default).
-    /// A theme is renamed or removed only after [`Self::reread`], so the file is known to name
-    /// it or not.
+    /// there, copied): each key that named it names `now` (none: taken out, so `colors.theme`
+    /// is the default). A theme is renamed or removed only after [`Self::reread`], so the file
+    /// is known to name it or not.
     fn theme_gone(&mut self, name: &str, kept: bool, now: Option<&str>) -> Option<Done> {
-        let used = self.doc.get("colors").and_then(|c| c.get("theme")).and_then(Item::as_str) == Some(name);
-        if kept || !used {
-            self.theme = Theme::of(&self.doc);
+        let keys: Vec<&str> = config::THEME_KEYS.into_iter().filter(|key| named(&self.doc, key) == Some(name)).collect();
+        if kept || keys.is_empty() {
+            self.theme = Theme::of(&self.doc, self.appearance);
             return None;
         }
         let mut doc = self.doc.clone();
-        put(&mut doc, "colors.theme", now.map(Value::from));
-        self.store(doc, "colors.theme")?;
+        for key in &keys {
+            put(&mut doc, key, now.map(Value::from));
+        }
+        self.store(doc, keys[0])?;
         Some(Done::Written)
     }
 
@@ -420,5 +431,33 @@ mod tests {
         assert_eq!(color_themes::load("by-hand").unwrap().cursor, "#123456");
         assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"by-hand\""));
         std::fs::remove_file(color_themes::dir().join("by-hand.toml")).unwrap();
+    }
+
+    #[test]
+    fn the_colours_are_the_theme_of_the_os_mode_and_its_key_names_the_theme_made() {
+        fresh("nord");
+        let nord = color_themes::load("nord").unwrap();
+        let (mut s, path) = page("[colors]\ntheme = \"paper\"\ntheme_dark = \"nord\"\n");
+        choose(&mut s, "colors.theme_light");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("paper".to_owned(), false), "not written: colors.theme's, dim");
+        choose(&mut s, "colors.cursor");
+        assert_eq!(s.shown(s.chosen().unwrap()).0, color_themes::load("paper").unwrap().cursor, "not known: colors.theme's colours");
+        s.set_appearance(config::Appearance::Dark);
+        assert_eq!(s.shown(s.chosen().unwrap()).0, nord.cursor, "dark: theme_dark's");
+
+        assert_eq!(recolor(&mut s, "colors.cursor", "#00ff00"), Some(Done::Written));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("theme = \"paper\"") && text.contains("theme_dark = \"nord-custom\""), "{text}");
+        assert_eq!(color_themes::load("nord-custom").unwrap().cursor, "#00ff00");
+
+        // Removed, every key that named it goes back to the theme it was made from.
+        std::fs::write(&path, "[colors]\ntheme = \"nord-custom\"\ntheme_dark = \"nord-custom\"\n").unwrap();
+        choose(&mut s, "colors.theme_dark");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("nord-custom"));
+        s.act(Hit::ThemeRemove);
+        assert_eq!(s.act(Hit::ThemeRemove), Some(Done::Written));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors]\ntheme = \"nord\"\ntheme_dark = \"nord\"\n");
+        fresh("nord");
     }
 }

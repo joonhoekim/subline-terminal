@@ -280,8 +280,10 @@ pub(crate) struct Settings {
     pub(crate) redrawn: Option<subline_terminal_proto::Redrawn>,
     /// The page's own keys.
     pub(crate) keymap: bindings::Keymap,
-    /// The colour theme the file names, or why there is none.
+    /// The colour theme in use, or why there is none.
     theme: Result<Theme, String>,
+    /// The OS's mode, which chooses the colour theme in use.
+    appearance: config::Appearance,
     turned: Turned,
     /// What the wheel turned short of a whole line.
     wheel: f64,
@@ -312,21 +314,29 @@ impl Turned {
 }
 
 impl Settings {
-    /// The settings file as it is now (none: an empty one, made when first written).
-    pub(crate) fn load() -> Self {
-        Self::open(config::path())
+    /// The settings file as it is now (none: an empty one, made when first written), its
+    /// colours those of the theme of the OS's `appearance`.
+    pub(crate) fn load(appearance: config::Appearance) -> Self {
+        Self::open(config::path(), appearance)
+    }
+
+    /// The OS's mode from now on, and the colours of its theme.
+    pub(crate) fn set_appearance(&mut self, appearance: config::Appearance) {
+        self.appearance = appearance;
+        self.theme = Theme::of(&self.doc, appearance);
     }
 
     /// The file at `path`. One that cannot be read as settings shows as an empty one, with why
     /// said: it is not written while it stays so.
-    fn open(path: PathBuf) -> Self {
+    fn open(path: PathBuf, appearance: config::Appearance) -> Self {
         let (doc, line_error) = match read(&path) {
             Ok(doc) => (doc, None),
             Err(why) => (DocumentMut::default(), Some(why)),
         };
         Self {
             path,
-            theme: Theme::of(&doc),
+            theme: Theme::of(&doc, appearance),
+            appearance,
             doc,
             entries: entries(),
             query: String::new(),
@@ -391,6 +401,11 @@ impl Settings {
     fn shown(&self, e: &Entry) -> (String, bool) {
         if theme_color(&e.key) {
             return self.color(&self.target(e));
+        }
+        // The theme of one mode, not written, is the one for any.
+        if config::THEME_KEYS[1..].contains(&e.key.as_str()) && self.item(&e.key).is_none() {
+            let any = self.item(config::THEME_KEYS[0]).and_then(|i| i.as_str().map(str::to_owned));
+            return (any.unwrap_or_else(|| crate::color_themes::DEFAULT.into()), false);
         }
         // The preset whose look the file makes, or none's.
         if e.key == FLOW_PRESET {
@@ -786,7 +801,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, text).unwrap();
         }
-        (Settings::open(path.clone()), path)
+        (Settings::open(path.clone(), config::Appearance::Unknown), path)
     }
 
     pub(super) fn choose(s: &mut Settings, wanted: &str) {

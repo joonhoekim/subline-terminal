@@ -328,7 +328,7 @@ impl App {
     /// `env` (the program's own when not given).
     fn open(&mut self, start: Start, cwd: Option<PathBuf>, env: Option<Vec<Vec<u8>>>) -> Result<(), Box<dyn std::error::Error>> {
         let mtm = self.mtm;
-        let config = config::Config::for_window();
+        let config = config::Config::for_window(config::Appearance::Unknown);
         menu_bar::build(mtm, &config.keys);
 
         let id = self.next;

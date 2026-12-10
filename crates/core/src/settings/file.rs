@@ -67,7 +67,7 @@ impl Settings {
     pub(super) fn reread(&mut self) -> Option<()> {
         match read(&self.path) {
             Ok(doc) => {
-                self.theme = Theme::of(&doc);
+                self.theme = Theme::of(&doc, self.appearance);
                 self.doc = doc;
                 Some(())
             }
@@ -118,7 +118,7 @@ impl Settings {
             self.line_error = Some(err.to_string());
             return None;
         }
-        self.theme = Theme::of(&doc);
+        self.theme = Theme::of(&doc, self.appearance);
         self.doc = doc;
         self.line_error = None;
         Some(())
@@ -126,7 +126,7 @@ impl Settings {
 
     /// `key` written to the settings file as `value`, or why it was not.
     pub(crate) fn write(key: &str, value: Value) -> Result<(), String> {
-        let mut page = Self::load();
+        let mut page = Self::load(config::Appearance::Unknown);
         match page.set(key, Some(value)) {
             Some(_) => Ok(()),
             None => Err(page.line_error.unwrap_or_default()),

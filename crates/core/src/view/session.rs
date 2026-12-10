@@ -424,17 +424,31 @@ impl View {
         self.changed();
     }
 
+    /// The OS's light or dark mode, as the window reads it now: the colours are its colour
+    /// theme's from here on, at once when it changed.
+    pub fn set_appearance(&mut self, appearance: config::Appearance) {
+        if appearance == self.shared.config.appearance {
+            return;
+        }
+        self.shared.config.appearance = appearance;
+        if let Some(page) = &mut self.page {
+            page.set_appearance(appearance);
+        }
+        self.config_stamp.clear();
+        self.reload();
+    }
+
     /// The settings file changed, or the colour theme of one's own it names: what they say now,
     /// at once.
     pub(super) fn reload(&mut self) {
         // Taken before the files are read, with the theme they named last: a theme newly named
         // is read once more at the next look.
-        let stamp = color_themes::stamp(&self.shared.config.color_theme);
+        let stamp = color_themes::stamp(self.shared.config.theme_in_use());
         if stamp == self.config_stamp {
             return;
         }
         self.config_stamp = stamp;
-        let (mut config, warnings) = config::Config::load();
+        let (mut config, warnings) = config::Config::load_in(self.shared.config.appearance);
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", config::path().display());
         }

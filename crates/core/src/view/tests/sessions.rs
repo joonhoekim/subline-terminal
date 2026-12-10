@@ -283,3 +283,38 @@ fn a_name_the_daemon_refuses_comes_back_to_the_line_as_typed() {
     rig.window(Notice::Error("the name \"taken2\" is taken or empty".into()));
     assert!(words(&rig).starts_with(&format!("{}taken2", lang::t().new_name)), "the daemon refused it: back as typed: {}", words(&rig));
 }
+
+#[test]
+fn the_colours_follow_the_os_mode_at_once_and_a_theme_from_the_palette_goes_to_the_modes_key() {
+    std::fs::write(config::path(), "[colors]\ntheme = \"paper\"\ntheme_dark = \"golden-tree-dark\"\n").unwrap();
+    let paper = config::hex("#fbfaf7").unwrap();
+    let golden = config::hex("#13271b").unwrap();
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.effects();
+    rig.requests();
+    let told = |rig: &mut Rig| -> (Vec<Rgb>, usize) {
+        let frames = rig.view.effects().iter().filter_map(|e| if let Effect::Colors { background, .. } = e { Some(*background) } else { None }).collect();
+        let sessions = rig.requests().iter().filter(|r| matches!(r, Request::Colors(_))).count();
+        (frames, sessions)
+    };
+    for (appearance, background) in [(config::Appearance::Dark, golden), (config::Appearance::Light, paper)] {
+        rig.view.set_appearance(appearance);
+        assert_eq!(rig.view.shared.palette.background, background, "{appearance:?}");
+        assert_eq!(told(&mut rig), (vec![background], 1), "{appearance:?}: the frame and the session told");
+    }
+    rig.view.set_appearance(config::Appearance::Unknown);
+    assert_eq!(rig.view.shared.palette.background, paper, "not known: colors.theme");
+    rig.view.set_appearance(config::Appearance::Dark);
+    told(&mut rig);
+    rig.view.set_appearance(config::Appearance::Dark);
+    assert_eq!(told(&mut rig), (vec![], 0), "the same mode again changes nothing");
+
+    rig.view.open_palette();
+    for c in "nord".chars() {
+        rig.key(&key(c));
+    }
+    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    let text = std::fs::read_to_string(config::path()).unwrap();
+    assert!(text.contains("theme = \"paper\"") && text.contains("theme_dark = \"nord\""), "{text}");
+}

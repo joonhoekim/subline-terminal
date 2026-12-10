@@ -253,7 +253,19 @@ pub(crate) const KNOBS: &[Knob] = &[
         "colors.theme",
         Kind::ColorTheme { get: |c| &c.color_theme, set: |c, name| c.color_theme = name },
         "",
-        "The colors as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn). A color changed on the page makes a theme of your own from it; colors written in [colors] go over it",
+        "The colors as a whole, a theme carried or colors/NAME.toml beside this file (Enter on the page lists them, drawn). A color changed on the page makes a theme of your own from it; colors written in [colors] go over it. The theme when the OS's light or dark mode is not known, or theme_light or theme_dark for it is not written",
+    ),
+    knob(
+        "colors.theme_light",
+        Kind::ColorTheme { get: |c| &c.color_theme_light, set: |c, name| c.color_theme_light = name },
+        "",
+        "The color theme while the OS is in light mode (read on macOS and Windows), open windows following when it changes. Not written: colors.theme",
+    ),
+    knob(
+        "colors.theme_dark",
+        Kind::ColorTheme { get: |c| &c.color_theme_dark, set: |c, name| c.color_theme_dark = name },
+        "",
+        "The color theme while the OS is in dark mode (read on macOS and Windows), open windows following when it changes. Not written: colors.theme",
     ),
     knob("colors.foreground", Kind::Color { get: |c| c.palette.foreground, set: |c, rgb| c.palette.foreground = rgb }, "", "Text"),
     knob("colors.background", Kind::Color { get: |c| c.palette.background, set: |c, rgb| c.palette.background = rgb }, "", "Behind the text"),
@@ -468,6 +480,11 @@ pub struct Config {
     pub(crate) wrap: bool,
     pub prompt_theme: String,
     pub(crate) color_theme: String,
+    /// The themes for the OS's light and dark modes; empty: `color_theme`.
+    pub(crate) color_theme_light: String,
+    pub(crate) color_theme_dark: String,
+    /// The OS's mode the colours were chosen for.
+    pub(crate) appearance: Appearance,
     pub(crate) language: lang::Choice,
     pub(crate) start: StartOn,
     pub(crate) paste_confirm: PasteConfirm,
@@ -526,6 +543,9 @@ impl Default for Config {
             wrap: true,
             prompt_theme: "shell".into(),
             color_theme: crate::color_themes::DEFAULT.into(),
+            color_theme_light: String::new(),
+            color_theme_dark: String::new(),
+            appearance: Appearance::Unknown,
             language: lang::Choice::Auto,
             start: StartOn::Recent,
             paste_confirm: PasteConfirm::Unbracketed,
@@ -553,6 +573,31 @@ impl Default for Config {
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
+        }
+    }
+}
+
+/// The OS's light or dark mode, as the window reads it: it chooses between `colors.theme_light`
+/// and `colors.theme_dark`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Appearance {
+    #[default]
+    Unknown,
+    Light,
+    Dark,
+}
+
+/// The keys that name a colour theme: the one for any mode, then those for each.
+pub(crate) const THEME_KEYS: [&str; 3] = ["colors.theme", "colors.theme_light", "colors.theme_dark"];
+
+impl Appearance {
+    /// The key whose colour theme is used in this mode: its own when `written` says it is
+    /// written, else `colors.theme`.
+    pub(crate) fn theme_key(self, written: impl Fn(&str) -> bool) -> &'static str {
+        match self {
+            Self::Light if written(THEME_KEYS[1]) => THEME_KEYS[1],
+            Self::Dark if written(THEME_KEYS[2]) => THEME_KEYS[2],
+            _ => THEME_KEYS[0],
         }
     }
 }
@@ -627,10 +672,10 @@ impl Config {
         SessionEnv { shell: self.shell.clone(), ssh: self.ssh_integration, given: None }
     }
 
-    /// The settings a window starts with: the file's warnings go to stderr, and the words are
-    /// in the settings' language from here on.
-    pub fn for_window() -> Self {
-        let (config, warnings) = Self::load();
+    /// The settings a window starts with, its colours those of the OS's `appearance`: the
+    /// file's warnings go to stderr, and the words are in the settings' language from here on.
+    pub fn for_window(appearance: Appearance) -> Self {
+        let (config, warnings) = Self::load_in(appearance);
         for w in &warnings {
             eprintln!("subline-terminal: {}: {w}", path().display());
         }
@@ -640,14 +685,38 @@ impl Config {
 
     /// The file's settings and its warnings; no file is the defaults.
     pub fn load() -> (Self, Vec<String>) {
+        Self::load_in(Appearance::Unknown)
+    }
+
+    /// As [`Self::load`], the colours those of the OS's `appearance`.
+    pub(crate) fn load_in(appearance: Appearance) -> (Self, Vec<String>) {
         match std::fs::read_to_string(path()) {
-            Ok(text) => Self::parse(&text),
-            Err(_) => (Self::default(), Vec::new()),
+            Ok(text) => Self::parse_in(&text, appearance),
+            Err(_) => (Self { appearance, ..Self::default() }, Vec::new()),
         }
     }
 
     pub fn parse(text: &str) -> (Self, Vec<String>) {
-        let mut config = Self::default();
+        Self::parse_in(text, Appearance::Unknown)
+    }
+
+    /// The key whose colour theme is in use.
+    pub(crate) fn theme_key(&self) -> &'static str {
+        self.appearance.theme_key(|key| KNOBS.iter().find(|k| k.key == key).is_some_and(|k| k.value(self).is_some()))
+    }
+
+    /// The colour theme in use: the one for the OS's mode, else `colors.theme`.
+    pub(crate) fn theme_in_use(&self) -> &str {
+        match self.theme_key() {
+            "colors.theme_light" => &self.color_theme_light,
+            "colors.theme_dark" => &self.color_theme_dark,
+            _ => &self.color_theme,
+        }
+    }
+
+    /// The text of a settings file read with the colours of the OS's `appearance`.
+    pub(crate) fn parse_in(text: &str, appearance: Appearance) -> (Self, Vec<String>) {
+        let mut config = Self { appearance, ..Self::default() };
         let mut warnings = Vec::new();
         let table = match text.parse::<toml::Table>() {
             Ok(table) => table,
@@ -676,10 +745,16 @@ impl Config {
                 (key, value) => seen.push((key.to_owned(), value.clone())),
             }
         }
-        // The colour theme and the marks' preset first: the keys whose defaults they set go over
-        // them.
-        seen.sort_by_key(|(key, _)| !matches!(key.as_str(), "colors.theme" | "panes.flow_preset"));
+        // The colour themes and the marks' preset first: the keys whose defaults they set go over
+        // them. The palette is the theme in use's once all three are read.
+        let theme = |key: &str| THEME_KEYS.contains(&key);
+        seen.sort_by_key(|(key, _)| (!theme(key), key != "panes.flow_preset"));
+        let mut painted = !seen.iter().any(|(key, _)| theme(key));
         for (key, value) in seen {
+            if !painted && !theme(&key) {
+                painted = true;
+                config.paint();
+            }
             let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
                 warnings.push(format!("{key}: no such setting"));
                 continue;
@@ -688,7 +763,20 @@ impl Config {
                 warnings.push(format!("{key}: {err}"));
             }
         }
+        if !painted {
+            config.paint();
+        }
         (config, warnings)
+    }
+
+    /// The palette the theme in use's, at the opacity it has. A theme gone since it was read
+    /// leaves the palette as it is.
+    fn paint(&mut self) {
+        if let Ok(palette) = crate::color_themes::load(self.theme_in_use()).and_then(|t| t.palette_of()) {
+            let opacity = self.palette.opacity;
+            self.palette = palette;
+            self.palette.opacity = opacity;
+        }
     }
 
     /// `value`, as the file has it at `knob`'s key, put in when it is of the knob's kind; else
@@ -723,9 +811,7 @@ impl Config {
                 set(self, s.clone());
             }
             (Kind::ColorTheme { set, .. }, Value::String(s)) => {
-                let opacity = self.palette.opacity;
-                self.palette = crate::color_themes::load(s)?.palette_of()?;
-                self.palette.opacity = opacity;
+                crate::color_themes::load(s)?;
                 set(self, s.clone());
             }
             (kind, value) => return Err(format!("{value} is not {}", kind_text(kind))),
@@ -804,6 +890,36 @@ mod tests {
         assert_eq!(c.palette.opacity, 0.5);
         let (_, warnings) = Config::parse("[colors]\ntheme = \"nope\"\n");
         assert!(warnings[0].starts_with("colors.theme: no color theme"), "{warnings:?}");
+    }
+
+    #[test]
+    fn the_theme_in_use_is_the_one_for_the_os_mode_else_colors_theme() {
+        let paper = || hex("#fbfaf7").unwrap();
+        let golden = || hex("#13271b").unwrap();
+        let pair = "[colors]\ntheme = \"paper\"\ntheme_dark = \"golden-tree-dark\"\n";
+        for (appearance, background, key) in
+            [(Appearance::Unknown, paper(), "colors.theme"), (Appearance::Light, paper(), "colors.theme"), (Appearance::Dark, golden(), "colors.theme_dark")]
+        {
+            let (c, warnings) = Config::parse_in(pair, appearance);
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!((c.palette.background, c.theme_key()), (background, key), "{appearance:?}");
+        }
+        let (c, _) = Config::parse_in("[colors]\ntheme_light = \"paper\"\ntheme_dark = \"golden-tree-dark\"\n", Appearance::Unknown);
+        assert_eq!(c.palette.background, Palette::default().background, "not known: colors.theme, its default");
+        let (c, _) = Config::parse_in("[colors]\ntheme_light = \"paper\"\n", Appearance::Dark);
+        assert_eq!((c.theme_in_use(), c.palette.background), (crate::color_themes::DEFAULT, Palette::default().background), "the other mode's alone");
+
+        let over = "[window]\nopacity = 0.5\n[colors]\nbackground = \"#000000\"\ntheme_light = \"paper\"\ntheme_dark = \"golden-tree-dark\"\n";
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let (c, _) = Config::parse_in(over, appearance);
+            assert_eq!((c.palette.background, c.palette.opacity), ([0.0, 0.0, 0.0], 0.5), "[colors] over either");
+        }
+        let (c, _) = Config::parse_in(over, Appearance::Light);
+        assert_eq!(c.palette.foreground, hex("#2b2b29").unwrap(), "paper's text under it");
+
+        let (c, warnings) = Config::parse_in("[colors]\ntheme = \"paper\"\ntheme_dark = \"nope\"\n", Appearance::Dark);
+        assert!(warnings.len() == 1 && warnings[0].starts_with("colors.theme_dark: no color theme"), "{warnings:?}");
+        assert_eq!((c.theme_key(), c.palette.background), ("colors.theme", paper()), "a theme that is not there is not written");
     }
 
     #[test]
