@@ -12,10 +12,10 @@ This document says what to check each change with, and how to use the tools. The
 | Daemon | `cargo test -p subline-terminald --test sessions` (`crates/daemon/tests/sessions/`, one file for each topic) | Linux, macOS, Windows | Starts a real daemon on the test's socket, makes sessions, looks at them, detaches and attaches again. Hot restart is checked here too (`hot_restart::`, Linux and macOS) |
 | CLI | `cargo test -p subline-terminal --test cli` (`crates/terminal/tests/cli.rs`) | Linux, macOS, Windows | Makes, reads and ends sessions from the command line, with no window. tmux compatibility is checked here too |
 | core | `cargo test -p subline-terminal-core` (`crates/core/src/view/tests/`, one file for each topic) | Linux, macOS, Windows | Puts input into a `View` with no window, and looks at what the window is given to do (`Effect`) and at the requests sent to the daemon. A pair of sockets is in the daemon's place |
-| Window | `cargo test -p subline-terminal --test window` (`crates/terminal/tests/window/`, one file for each topic) | Linux, where [subline](https://github.com/joonhoekim/subline) is | Opens a real window in a headless subline and operates it with real input ([Window tests](#window-tests)) |
+| Window | `cargo test -p subline-terminal --test window` (`crates/terminal/tests/window/`, one file for each topic) | Linux, where [subline](https://github.com/joonhoekim/subline) is; on macOS those that need only the probe | Opens a real window in a headless subline and operates it with real input. On macOS it opens the AppKit window and puts the input in through the probe ([Window tests](#window-tests)) |
 | probe window | A window given `$SUBLINE_TERMINAL_PROBE` | macOS, Windows | Opens the window behind the others, reads its state and takes a picture ([probe](#probe)) |
 
-`cargo test` runs the unit, daemon, CLI, core and window tests, all of them. The window tests are skipped when subline is not there.
+`cargo test` runs the unit, daemon, CLI, core and window tests, all of them. The window tests are skipped when subline is not there, except on macOS those that need only the probe.
 
 To run one topic only, give the module name in front of the tests' names. For example: `cargo test -p subline-terminald --test sessions hot_restart::`, `cargo test -p subline-terminal --test window panes::`.
 
@@ -38,7 +38,7 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 | The `pub` of `crates/core` | `python3 tools/core-surface.py`: it fails when there is a `pub` item that `crates/terminal` does not use |
 | Code the platforms share | All three targets with [`tools/clippy.sh`](#clippy) |
 | The Linux window, behaviour seen in a window | [Window tests](#window-tests) |
-| The macOS and Windows windows | The state and the picture of a [probe](#probe) window |
+| The macOS and Windows windows | The state and the picture of a [probe](#probe) window; on macOS, the [window tests](#window-tests) that run there too |
 | The protocol, the state a hot restart hands over | [Hot restart from an earlier version](#hot-restart-from-an-earlier-version) |
 | Drawing | [Screenshots](#screenshots) |
 | The path large output takes | [Throughput](#throughput) |
@@ -105,6 +105,16 @@ The tests are in `crates/terminal/tests/window/`, one file for each topic, and t
 - `RIG_LOG=subline=debug` keeps subline's log.
 - The shell's `SUBLINE_SOCKET` points at the subline session in use. Tests and tools always override it when they call `subline msg`.
 
+On macOS, where there is no subline:
+
+- The tests that start their rig with `Rig::anywhere` (`helpers::shell_anywhere`) run. They need only keys, typed text and the pointer's left and right buttons. Which tests these are is in the code.
+- The harness opens the AppKit window with a probe and puts the input in through it ([probe](#probe)). The window stays behind the others and is not in the Dock. The input goes to the view past AppKit, so no Accessibility or screen recording permission is asked and the user's windows keep the keyboard.
+- What AppKit does with an event before the view (the input method, the keys AppKit takes first, the menu bar) is not checked this way. That is [Keys on macOS](#keys-on-macos).
+- The other tests need what only subline gives: touch, the wheel, the compositor's windows and their focus, screenshots, the clipboard. They print once to stderr a paragraph that begins `window tests that need subline SKIPPED: …` and pass without doing anything.
+- A test that presses the platform's modifier for a shortcut presses `key::LOGO` (Cmd) on macOS, where the core's keys use Cmd, and `key::CTRL` elsewhere.
+- `RIG_SHOTS=FOLDER` leaves the pictures the probe's `png` draws.
+- The processes a test started are found by `ps -E` (there is no `/proc`) by the rig's `XDG_RUNTIME_DIR`, and ended.
+
 ## probe
 
 When a window is opened with a socket path in `$SUBLINE_TERMINAL_PROBE`, the window listens on that socket. It answers each connection with one line and closes it. When the one line `state` is written to a connection, it answers at once with the window's state as one line of JSON. A connection that nothing is written to gets the state after a wait of 0.1 seconds. The state holds each pane's session, rectangle, rows and columns and scroll, the focus, the layout's tree and the sidebar's state.
@@ -123,7 +133,7 @@ On macOS and Windows:
 - A window given a probe opens behind the other windows and does not take the keyboard.
 - When `png PATH` is written to a connection first, it draws the frame off screen, writes it to that file and answers `ok`. This needs no screen recording permission. When it cannot draw, it answers with the reason. The Linux window does not draw a PNG ([Screenshots](#screenshots)).
 - When `flow FRACTION` (0 to 1) is written, it holds the time of the marks that pass between panes ([Messages between sessions](design/flow.md)), draws each that far along its way and answers `ok`: a picture of a mark on its way is taken with `png PATH` after it. `flow off` lets the time go on. The marks are `flows` in the state. The Linux window takes this line too.
-- The macOS and Windows windows are checked this way in place of window tests. The window's behaviour is covered by the core tests.
+- The macOS and Windows windows are checked this way in place of window tests. The window's behaviour is covered by the core tests. On macOS the window tests that need only the probe run too ([Window tests](#window-tests)).
 
 On macOS, where the windows are one process:
 

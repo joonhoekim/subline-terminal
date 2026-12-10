@@ -11,7 +11,7 @@ fn pane_names(s: &serde_json::Value) -> Vec<String> {
 
 #[test]
 fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
-    let Some((rig, win)) = shell("split") else { return };
+    let Some((rig, win)) = shell_anywhere("split") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::D]);
     let s = win.until("two panes, the new one at its prompt", |s| s["panes"].as_array().unwrap().len() == 2 && s["focus"] == 1 && Win::at_prompt(s));
     let new = pane_names(&s)[1].clone();
@@ -24,7 +24,8 @@ fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
     let s = win.until("typed in the first pane", |s| Win::has_line(s, "on-the-left"));
     assert!(!Win::has_line(&s, "on-the-right"), "each its own session");
     let ls = rig.cli(&["ls"]);
-    assert!(ls.lines().any(|l| l.starts_with(&format!("{new}\t"))), "{ls}");
+    // Under the session it was split from.
+    assert!(ls.lines().any(|l| l.trim_start().starts_with(&format!("{new}\t"))), "{ls}");
     // Closing a pane leaves its session.
     rig.chord(&[key::CTRL, key::SHIFT, key::W]);
     win.until("one pane", |s| s["panes"].as_array().unwrap().len() == 1);
@@ -33,7 +34,7 @@ fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
 
 #[test]
 fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_shell() {
-    let Some((rig, win)) = shell("lead") else { return };
+    let Some((rig, win)) = shell_anywhere("lead") else { return };
     rig.type_text("echo \"<$(subline-terminal run --beside --name worker -- sh)>\"\n");
     let s = win.until("the worker's pane, the keys left", |s| pane_names(s) == ["lead", "worker"] && s["focus"] == 0 && Win::at_prompt(s));
     assert!(Win::has_line(&s, "<worker>"), "the name printed once the window answered");
@@ -49,7 +50,7 @@ fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_
 
 #[test]
 fn run_beside_at_a_side_splits_the_shells_pane_and_layout_tells_where_it_went() {
-    let Some((rig, win)) = shell("lead") else { return };
+    let Some((rig, win)) = shell_anywhere("lead") else { return };
     rig.type_text("subline-terminal run --beside --side above --size 6r --name log -- sh\n");
     let s = win.until("the log's pane above, the keys left", |s| pane_names(s) == ["log", "lead"] && s["focus"] == 1 && Win::at_prompt(s));
     assert_eq!(s["panes"][0]["rows"], 6, "{s}");

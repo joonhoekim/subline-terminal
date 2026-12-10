@@ -12,10 +12,10 @@
 | 데몬 | `cargo test -p subline-terminald --test sessions`(`crates/daemon/tests/sessions/`, 주제마다 파일 하나) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다(`hot_restart::`, Linux와 macOS) |
 | CLI | `cargo test -p subline-terminal --test cli`(`crates/terminal/tests/cli.rs`) | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
 | core | `cargo test -p subline-terminal-core`(`crates/core/src/view/tests/`, 주제마다 파일 하나) | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
-| 창 | `cargo test -p subline-terminal --test window`(`crates/terminal/tests/window/`, 주제마다 파일 하나) | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다([창 테스트](#창-테스트)) |
+| 창 | `cargo test -p subline-terminal --test window`(`crates/terminal/tests/window/`, 주제마다 파일 하나) | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳. macOS에서는 probe만 쓰는 것 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다. macOS에서는 AppKit 창을 띄우고 입력을 probe로 넣는다([창 테스트](#창-테스트)) |
 | probe 창 | `$SUBLINE_TERMINAL_PROBE`를 준 창 | macOS, Windows | 창을 뒤에 띄워 상태를 읽고 그림을 받는다([probe](#probe)) |
 
-`cargo test`는 단위, 데몬, CLI, core, 창 테스트를 모두 돈다. 창 테스트는 subline이 없으면 건너뛴다.
+`cargo test`는 단위, 데몬, CLI, core, 창 테스트를 모두 돈다. 창 테스트는 subline이 없으면 건너뛴다. 단 macOS에서 probe만 쓰는 것은 돈다.
 
 한 주제만 돌리려면 테스트 이름 앞의 모듈 이름을 준다. 예: `cargo test -p subline-terminald --test sessions hot_restart::`, `cargo test -p subline-terminal --test window panes::`.
 
@@ -38,7 +38,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 | `crates/core`의 `pub` | `python3 tools/core-surface.py`: `crates/terminal`이 쓰지 않는 `pub` 항목이 있으면 실패한다 |
 | 플랫폼이 함께 쓰는 코드 | [`tools/clippy.sh`](#clippy)로 세 타깃 모두 |
 | Linux의 창, 창에서 보이는 동작 | [창 테스트](#창-테스트) |
-| macOS·Windows의 창 | [probe](#probe) 창의 상태와 그림 |
+| macOS·Windows의 창 | [probe](#probe) 창의 상태와 그림. macOS에서는 거기서도 도는 [창 테스트](#창-테스트)도 |
 | 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트](#이전-버전에서-핫-리스타트) |
 | 그리기 | [스크린샷](#스크린샷) |
 | 큰 출력이 지나는 경로 | [처리량](#처리량) |
@@ -105,6 +105,16 @@ Orca 예제(`examples/orca/`, [그 README](../examples/orca/README.md))는 `subl
 - `RIG_LOG=subline=debug`로 subline의 로그를 남긴다.
 - 셸의 `SUBLINE_SOCKET`은 쓰고 있는 subline 세션을 가리킨다. 테스트와 도구에서 `subline msg`를 부를 때는 늘 덮어쓴다.
 
+subline이 없는 macOS에서는:
+
+- rig를 `Rig::anywhere`(`helpers::shell_anywhere`)로 시작하는 테스트가 돈다. 키, 입력한 글자, 포인터의 왼쪽과 오른쪽 버튼만 쓰는 테스트다. 어느 테스트인지는 코드에 있다.
+- 하네스는 AppKit 창을 probe와 함께 띄우고 입력을 probe로 넣는다([probe](#probe)). 창은 다른 창 뒤에 있고 Dock에 없다. 입력은 AppKit을 거치지 않고 view로 가므로 손쉬운 사용·화면 기록 권한을 묻지 않고, 사용자의 창이 키보드를 그대로 가진다.
+- AppKit이 view보다 먼저 이벤트에 하는 일(입력기, AppKit이 먼저 받는 키, 메뉴 막대)은 이 방법으로 보지 않는다. 그것은 [macOS의 키](#macos의-키)다.
+- 나머지 테스트는 subline만 주는 것을 쓴다: 터치, 휠, 컴포지터의 창과 그 포커스, 스크린샷, 클립보드. 이 테스트들은 `window tests that need subline SKIPPED: …`로 시작하는 문단을 stderr에 한 번 찍고 아무것도 하지 않고 통과한다.
+- 단축키에 플랫폼의 modifier를 누르는 테스트는 core의 키가 Cmd를 쓰는 macOS에서 `key::LOGO`(Cmd)를, 다른 곳에서 `key::CTRL`을 누른다.
+- `RIG_SHOTS=폴더`를 주면 probe의 `png`가 그린 그림을 남긴다.
+- 테스트가 띄운 프로세스는 rig의 `XDG_RUNTIME_DIR`로 `ps -E`에서 찾아(`/proc`이 없다) 끝낸다.
+
 ## probe
 
 `$SUBLINE_TERMINAL_PROBE`에 소켓 경로를 주고 창을 열면 창이 그 소켓에서 듣는다. 연결마다 한 줄로 답하고 닫는다. 연결에 `state` 한 줄을 쓰면 창의 상태를 JSON 한 줄로 바로 답한다. 아무것도 쓰지 않은 연결에는 0.1초를 기다린 뒤 상태를 답한다. 상태에는 pane마다의 세션·사각형·행과 열·스크롤, 포커스, 배치의 트리, 사이드바의 상태가 들어 있다.
@@ -123,7 +133,7 @@ macOS와 Windows에서는:
 - probe를 준 창은 다른 창 뒤에 뜨고 키보드를 가져가지 않는다.
 - 연결에 `png PATH`를 먼저 쓰면 프레임을 화면 밖에서 그려 그 파일에 쓰고 `ok`로 답한다. 화면 기록 권한이 필요 없다. 그리지 못하면 이유를 답한다. Linux의 창은 PNG를 그리지 않는다([스크린샷](#스크린샷)).
 - `flow FRACTION`(0~1)을 쓰면 pane 사이를 가는 표시([세션 사이의 메시지](design/flow.ko.md))의 시간을 멈추고, 표시마다 그만큼 간 자리에 그리고 `ok`로 답한다. 그 뒤 `png PATH`로 도중의 그림을 찍는다. `flow off`는 시간을 다시 가게 한다. 표시는 상태의 `flows`에 있다. Linux의 창도 이 한 줄을 받는다.
-- macOS와 Windows의 창은 창 테스트 대신 이 방법으로 본다. 창의 동작은 core 테스트가 덮는다.
+- macOS와 Windows의 창은 창 테스트 대신 이 방법으로 본다. 창의 동작은 core 테스트가 덮는다. macOS에서는 probe만 쓰는 창 테스트도 돈다([창 테스트](#창-테스트)).
 
 창이 모두 한 프로세스인 macOS에서는:
 

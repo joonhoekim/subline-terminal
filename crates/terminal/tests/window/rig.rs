@@ -1,10 +1,16 @@
 //! Windows in a headless subline of their own (`--gpu`), driven by its input over IPC and read
 //! back through the window's probe socket. Without subline (`$SUBLINE`, else `subline` on
 //! PATH) the tests are skipped.
+//!
+//! On macOS, where there is no subline, a test that starts its rig with `Rig::anywhere` opens
+//! the AppKit window behind the others and puts its keys and pointer in through the probe; the
+//! tests that need subline (touch, the wheel, the compositor's windows, screenshots, the
+//! clipboard) are skipped.
 
 #![allow(dead_code)]
 
 use std::{
+    cell::Cell,
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
@@ -28,8 +34,14 @@ const NO_TOPBAR: &str = "window.topbar = false\n";
 
 pub struct Rig {
     pub dir: PathBuf,
-    subline: Child,
+    /// The headless subline; none where the input goes through the probe.
+    subline: Option<Child>,
     ipc: PathBuf,
+    /// The latest window's probe, and with input through the probe, the modifiers held and
+    /// where the pointer is in the window.
+    probe: PathBuf,
+    held: Cell<Held>,
+    at: Cell<(f64, f64)>,
     /// The touch trace's clock, microseconds, going on from one replay to the next.
     touch_us: u64,
     windows: usize,
@@ -43,6 +55,22 @@ pub struct Rig {
 pub struct Win {
     pub probe: PathBuf,
     pub child: Child,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Held {
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    logo: bool,
+}
+
+impl Held {
+    /// As the probe reads modifiers: `ctrl+shift`, empty for none.
+    fn words(self) -> String {
+        let on = [(self.ctrl, "ctrl"), (self.shift, "shift"), (self.alt, "alt"), (self.logo, "cmd")];
+        on.iter().filter(|(on, _)| *on).map(|(_, w)| *w).collect::<Vec<_>>().join("+")
+    }
 }
 
 /// `$SUBLINE`, else subline on PATH, as tools/shot.sh finds it.
@@ -59,14 +87,21 @@ fn subline() -> Option<PathBuf> {
 fn say_skipped() {
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
-        let why = match std::env::var_os("SUBLINE") {
-            Some(path) => format!("$SUBLINE ({}) is not a file", Path::new(&path).display()),
-            None => "$SUBLINE is not set and there is no subline on PATH".to_owned(),
+        let said = if cfg!(target_os = "macos") {
+            "\nwindow tests that need subline SKIPPED: they put touch, the wheel or the compositor's own input in through a \
+             headless subline compositor, which runs on Linux. The tests below that need it are reported ok without having \
+             run; those that need only the window's probe run.\n\n"
+                .to_owned()
+        } else {
+            let why = match std::env::var_os("SUBLINE") {
+                Some(path) => format!("$SUBLINE ({}) is not a file", Path::new(&path).display()),
+                None => "$SUBLINE is not set and there is no subline on PATH".to_owned(),
+            };
+            format!(
+                "\nwindow tests SKIPPED: they open windows in a headless subline compositor, and {why}. \
+                 Set $SUBLINE to its binary to run them; the tests below are reported ok without having run.\n\n"
+            )
         };
-        let said = format!(
-            "\nwindow tests SKIPPED: they open windows in a headless subline compositor, and {why}. \
-             Set $SUBLINE to its binary to run them; the tests below are reported ok without having run.\n\n"
-        );
         let _ = std::io::stderr().write_all(said.as_bytes());
     });
 }
@@ -98,17 +133,23 @@ impl Rig {
         Self::start_full(name, size, scale, "")
     }
 
+    /// For a test that needs only what the probe offers (keys, typing, the pointer's left and
+    /// right buttons): in subline where there is one, else on macOS the window itself with its
+    /// input through the probe. None, with a word, elsewhere.
+    pub fn anywhere(name: &str) -> Option<Self> {
+        if subline().is_none() && cfg!(target_os = "macos") {
+            return Some(Self::prepare(name, (0, 0), 1.0));
+        }
+        Self::start(name)
+    }
+
     fn start_full(name: &str, size: (u32, u32), scale: f64, subline_config: &str) -> Option<Self> {
         let Some(subline) = subline() else {
             say_skipped();
             return None;
         };
-        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = PathBuf::from(format!("/tmp/stw-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        for d in ["home", "cfg", "state", "data", "bin"] {
-            std::fs::create_dir_all(dir.join(d)).unwrap();
-        }
+        let mut rig = Self::prepare(name, size, scale);
+        let dir = rig.dir.clone();
         // Keys as typed: subline's own Hangul composition stays out of it.
         std::fs::create_dir_all(dir.join("cfg/subline")).unwrap();
         std::fs::write(
@@ -116,7 +157,39 @@ impl Rig {
             format!("{subline_config}[keyboard]\ninput_method = \"external\"\nrepeat_delay_ms = 2000\n[tutorial]\noffer = false\n"),
         )
         .unwrap();
-        std::fs::write(dir.join("home/.bashrc"), "PS1='$ '\nunset PROMPT_COMMAND\n").unwrap();
+        let log = std::fs::File::create(dir.join("subline.log")).unwrap();
+        let child = rig
+            .command(&subline)
+            .arg(format!("--headless={}x{}@{scale}", size.0, size.1))
+            .arg("--gpu")
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        rig.subline = Some(child);
+        rig.ipc = wait("subline's socket", || {
+            std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+                let n = p.file_name().unwrap().to_string_lossy();
+                n.starts_with("subline.wayland-1.") && n.ends_with(".sock")
+            })
+        });
+        wait("subline's answer", || rig.try_ipc(json!("version")).ok());
+        Some(rig)
+    }
+
+    /// The rig's own folder, home, settings and programs, one rig at a time.
+    fn prepare(name: &str, size: (u32, u32), scale: f64) -> Self {
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = PathBuf::from(format!("/tmp/stw-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["home", "cfg", "state", "data", "bin"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        // The rig's programs first again: a login shell's profile (macOS's path_helper,
+        // nix-darwin's) may set PATH anew.
+        std::fs::write(dir.join("home/.bashrc"), format!("PS1='$ '\nunset PROMPT_COMMAND\nPATH='{}':\"$PATH\"\n", dir.join("bin").display())).unwrap();
+        // The login shell macOS starts reads this one.
+        std::fs::write(dir.join("home/.bash_profile"), ". ~/.bashrc\n").unwrap();
         std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
         // Beside it, as an install has them: the daemon's bash asks it for the prompt.
         std::fs::copy(env!("CARGO_BIN_EXE_subline-terminal"), dir.join("bin/subline-terminal")).unwrap();
@@ -129,33 +202,41 @@ impl Rig {
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
         std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}{NO_TOPBAR}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n"))
             .unwrap();
-        let mut rig = Rig {
-            dir: dir.clone(),
-            subline: Command::new("true").spawn().unwrap(),
+        Rig {
+            dir,
+            subline: None,
             ipc: PathBuf::new(),
+            probe: PathBuf::new(),
+            held: Cell::default(),
+            at: Cell::default(),
             touch_us: 1_000_000,
             windows: 0,
             origin: (0.0, 0.0),
             display: (size.0 as f64 / scale, size.1 as f64 / scale),
             _one: one,
-        };
-        let log = std::fs::File::create(dir.join("subline.log")).unwrap();
-        rig.subline = rig
-            .command(&subline)
-            .arg(format!("--headless={}x{}@{scale}", size.0, size.1))
-            .arg("--gpu")
-            .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .spawn()
-            .unwrap();
-        rig.ipc = wait("subline's socket", || {
-            std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| {
-                let n = p.file_name().unwrap().to_string_lossy();
-                n.starts_with("subline.wayland-1.") && n.ends_with(".sock")
-            })
-        });
-        wait("subline's answer", || rig.try_ipc(json!("version")).ok());
-        Some(rig)
+        }
+    }
+
+    /// Whether the input goes through the latest window's probe rather than subline.
+    pub fn through_probe(&self) -> bool {
+        self.subline.is_none()
+    }
+
+    /// A line to the latest window's probe, answered `ok`.
+    fn probe_say(&self, line: &str) {
+        let mut stream = UnixStream::connect(&self.probe).unwrap_or_else(|e| panic!("the probe {}: {e}", self.probe.display()));
+        stream.set_read_timeout(Some(WITHIN)).unwrap();
+        stream.write_all(format!("{line}\n").as_bytes()).unwrap();
+        let mut answer = String::new();
+        BufReader::new(stream).read_line(&mut answer).unwrap();
+        assert_eq!(answer.trim_end(), "ok", "the probe, to {line:?}");
+    }
+
+    /// The pointer's input at `at` through the probe: `move`, `press` or `release`, a button,
+    /// with the modifiers held.
+    fn probe_pointer(&self, kind: &str, at: (f64, f64), button: &str) {
+        self.at.set(at);
+        self.probe_say(&format!("pointer {kind} {} {} {button} {}", at.0, at.1, self.held.get().words()));
     }
 
     /// A command that runs inside the rig, and only sees it.
@@ -186,6 +267,8 @@ impl Rig {
         if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
             c.env("LD_LIBRARY_PATH", path);
         }
+        // macOS's bash says otherwise, over the screen the tests read, that zsh is the default.
+        c.env("BASH_SILENCE_DEPRECATION_WARNING", "1");
         c
     }
 
@@ -227,13 +310,21 @@ impl Rig {
     /// A window of another build of the terminal.
     pub fn open_with(&mut self, program: &Path, args: &[&str]) -> Win {
         self.windows += 1;
-        let probe = self.dir.join(format!("probe-{}.sock", self.windows));
+        // The macOS app's windows are one process, which answers on the first window's probe
+        // for the newest window.
+        let probe = match (self.through_probe(), self.probe.as_os_str().is_empty()) {
+            (true, false) => self.probe.clone(),
+            _ => self.dir.join(format!("probe-{}.sock", self.windows)),
+        };
         let log = std::fs::File::create(self.dir.join(format!("window-{}.log", self.windows))).unwrap();
         let child = self.command(program).args(args).env("SUBLINE_TERMINAL_PROBE", &probe).stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap();
         let win = Win { probe, child };
         win.until("a frame", |s| s["frames"].as_u64() > Some(0));
-        wait("the window focused", || self.window().map(|_| ()));
-        self.locate(&win);
+        self.probe = win.probe.clone();
+        if !self.through_probe() {
+            wait("the window focused", || self.window().map(|_| ()));
+            self.locate(&win);
+        }
         win
     }
 
@@ -272,6 +363,7 @@ impl Rig {
     }
 
     pub fn ipc(&self, request: Value) -> Value {
+        assert!(!self.through_probe(), "{request} needs subline: start the rig with Rig::start");
         let reply = self.try_ipc(request.clone()).unwrap();
         match reply.get("Ok") {
             Some(v) => v.clone(),
@@ -302,7 +394,24 @@ impl Rig {
     }
 
     pub fn key(&self, code: u32, pressed: bool) {
-        self.ipc(json!({ "key": { "code": code, "pressed": pressed } }));
+        if !self.through_probe() {
+            self.ipc(json!({ "key": { "code": code, "pressed": pressed } }));
+            return;
+        }
+        let mut held = self.held.get();
+        match code {
+            key::CTRL => held.ctrl = pressed,
+            key::SHIFT => held.shift = pressed,
+            key::ALT => held.alt = pressed,
+            key::LOGO => held.logo = pressed,
+            _ if pressed => {
+                let name = key_name(code).unwrap_or_else(|| panic!("no name for key {code}"));
+                let mods = held.words();
+                self.probe_say(&if mods.is_empty() { format!("key {name}") } else { format!("key {mods}+{name}") });
+            }
+            _ => {}
+        }
+        self.held.set(held);
     }
 
     /// Presses the keys in order and lets them go the other way round.
@@ -316,6 +425,10 @@ impl Rig {
     }
 
     pub fn type_text(&self, text: &str) {
+        if self.through_probe() {
+            self.probe_say(&format!("type {}", json!(text)));
+            return;
+        }
         for ch in text.chars() {
             let (code, shift) = keycode(ch).unwrap_or_else(|| panic!("no key types {ch:?}"));
             if shift {
@@ -328,6 +441,9 @@ impl Rig {
 
     /// Moves the pointer onto a point of the latest window.
     pub fn point(&self, at: (f64, f64)) {
+        if self.through_probe() {
+            return self.probe_pointer("move", at, "left");
+        }
         self.pointer_to(self.on_display(at));
     }
 
@@ -338,7 +454,25 @@ impl Rig {
     }
 
     pub fn button(&self, pressed: bool) {
+        if self.through_probe() {
+            return self.probe_pointer(if pressed { "press" } else { "release" }, self.at.get(), "left");
+        }
         self.ipc(json!({ "pointer-button": { "pressed": pressed } }));
+    }
+
+    /// A press and let go of the left button at a point of the latest window.
+    pub fn click(&self, at: (f64, f64)) {
+        self.point(at);
+        self.button(true);
+        self.button(false);
+    }
+
+    /// A press and let go of the right button at a point of the latest window, through its
+    /// probe whatever puts in the rest.
+    pub fn right_click(&self, at: (f64, f64)) {
+        self.probe_pointer("move", at, "right");
+        self.probe_pointer("press", at, "right");
+        self.probe_pointer("release", at, "right");
     }
 
     /// The wheel, logical pixels down.
@@ -423,6 +557,9 @@ impl Rig {
     /// A screenshot kept in `$RIG_SHOTS`, when it is set, to look at by eye.
     pub fn shot(&self, name: &str) {
         if let Some(dir) = std::env::var_os("RIG_SHOTS") {
+            if self.through_probe() {
+                return self.probe_say(&format!("png {}", Path::new(&dir).join(format!("{name}.png")).display()));
+            }
             self.settle();
             // A frame or two for what the probe already says to be drawn.
             std::thread::sleep(Duration::from_millis(150));
@@ -451,10 +588,33 @@ impl Rig {
 
     /// Processes that run inside the rig.
     fn inside(&self) -> Vec<i32> {
+        if cfg!(target_os = "macos") {
+            return self.inside_by_ps().into_iter().map(|(pid, _)| pid).collect();
+        }
         processes_with("XDG_RUNTIME_DIR", &self.dir)
     }
 
+    /// Processes inside the rig and their programs, as macOS's `ps -E` tells them with their
+    /// environment (there is no /proc).
+    fn inside_by_ps(&self) -> Vec<(i32, String)> {
+        let wanted = format!("XDG_RUNTIME_DIR={}", self.dir.display());
+        let me = std::process::id() as i32;
+        let Ok(out) = Command::new("ps").args(["-E", "-ax", "-o", "pid=,command="]).output() else { return Vec::new() };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|line| line.split_whitespace().any(|w| w == wanted))
+            .filter_map(|line| {
+                let mut words = line.split_whitespace();
+                let pid = words.next()?.parse::<i32>().ok().filter(|pid| *pid != me)?;
+                Some((pid, words.next()?.to_owned()))
+            })
+            .collect()
+    }
+
     pub fn daemon_pid(&self) -> Option<i32> {
+        if cfg!(target_os = "macos") {
+            return self.inside_by_ps().into_iter().find(|(_, program)| program.ends_with("subline-terminald")).map(|(pid, _)| pid);
+        }
         self.inside().into_iter().find(|pid| {
             std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.split(|&b| b == 0).next().is_some_and(|a| a.ends_with(b"subline-terminald")))
         })
@@ -464,11 +624,13 @@ impl Rig {
 impl Drop for Rig {
     fn drop(&mut self) {
         for pid in self.inside() {
-            // Safety: kill takes a pid and a signal; the pids are those inside this rig's own compositor.
+            // Safety: kill takes a pid and a signal; the pids are those that run inside this rig.
             unsafe { libc_kill(pid, 9) };
         }
-        let _ = self.subline.kill();
-        let _ = self.subline.wait();
+        if let Some(subline) = &mut self.subline {
+            let _ = subline.kill();
+            let _ = subline.wait();
+        }
         if !std::thread::panicking() {
             let _ = std::fs::remove_dir_all(&self.dir);
         } else {
@@ -577,12 +739,42 @@ pub mod key {
     pub const DOWN: u32 = 108;
     pub const PAGEDOWN: u32 = 109;
     pub const INSERT: u32 = 110;
+    /// Super; Cmd on a Mac.
+    pub const LOGO: u32 = 125;
+}
+
+/// The rows of a US layout: each row's keys plain and with Shift, and its first key's code.
+const ROWS: [(&str, &str, u32); 4] =
+    [("1234567890-=", "!@#$%^&*()_+", 2), ("qwertyuiop[]", "QWERTYUIOP{}", 16), ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30), ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43)];
+
+/// A key's name as the probe's `key` takes it, as `[keys]` writes it.
+fn key_name(code: u32) -> Option<String> {
+    let named = [
+        (key::ESC, "escape"),
+        (key::BACKSPACE, "backspace"),
+        (key::TAB, "tab"),
+        (key::ENTER, "enter"),
+        (57, "space"),
+        (key::MINUS, "minus"),
+        (key::COMMA, "comma"),
+        (key::HOME, "home"),
+        (key::END, "end"),
+        (key::UP, "up"),
+        (key::DOWN, "down"),
+        (key::LEFT, "left"),
+        (key::RIGHT, "right"),
+        (key::PAGEUP, "pageup"),
+        (key::PAGEDOWN, "pagedown"),
+        (key::INSERT, "insert"),
+    ];
+    if let Some((_, name)) = named.iter().find(|(c, _)| *c == code) {
+        return Some((*name).to_owned());
+    }
+    ROWS.iter().find_map(|(plain, _, first)| plain.chars().nth(code.checked_sub(*first)? as usize).map(String::from))
 }
 
 /// The key that types `ch` on a US layout, and whether with Shift.
 pub fn keycode(ch: char) -> Option<(u32, bool)> {
-    const ROWS: [(&str, &str, u32); 4] =
-        [("1234567890-=", "!@#$%^&*()_+", 2), ("qwertyuiop[]", "QWERTYUIOP{}", 16), ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30), ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43)];
     match ch {
         ' ' => return Some((57, false)),
         '\n' => return Some((key::ENTER, false)),

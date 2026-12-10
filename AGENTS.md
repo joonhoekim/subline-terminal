@@ -93,7 +93,7 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
   | The `pub` of `crates/core` | `python3 tools/core-surface.py` |
   | Code the platforms share (`crates/core`, `proto`, `daemon`, `cli/` of `crates/terminal`) | All three targets with [`tools/clippy.sh`](docs/testing.md#clippy) |
   | The Linux window (`platform/linux/`), behaviour seen in a window | [The window tests](docs/testing.md#window-tests) (`cargo test -p subline-terminal --test window`; they need a headless subline and print that they are skipped without one) |
-  | The macOS and Windows windows | Take a picture with `png PATH` in [a probe window](docs/testing.md#probe) and look at it |
+  | The macOS and Windows windows | Take a picture with `png PATH` in [a probe window](docs/testing.md#probe) and look at it; on macOS also the window tests, of which those that need only the probe run there |
   | The protocol, the state a hot restart hands over | [The test of a hot restart from an earlier version](docs/testing.md#hot-restart-from-an-earlier-version) |
   | Drawing (text, prompt themes, layout) | A screenshot with [`tools/shot.sh`](docs/testing.md#screenshots) |
   | The path large output takes (reading the PTY, interpreting, sending the screen) | [`tools/bench.sh`](docs/testing.md#throughput) |

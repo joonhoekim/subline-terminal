@@ -10,6 +10,14 @@ pub fn shell(name: &str) -> Option<(Rig, Win)> {
     Some((rig, win))
 }
 
+/// As `shell`, for a test that needs only what the probe offers: it runs on macOS too.
+pub fn shell_anywhere(name: &str) -> Option<(Rig, Win)> {
+    let mut rig = Rig::anywhere(name)?;
+    let win = rig.open(&["new", name]);
+    win.until("the prompt", Win::at_prompt);
+    Some((rig, win))
+}
+
 pub fn f(v: &serde_json::Value) -> f64 {
     v.as_f64().unwrap()
 }

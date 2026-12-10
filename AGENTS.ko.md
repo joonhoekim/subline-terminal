@@ -93,7 +93,7 @@
   | `crates/core`의 `pub` | `python3 tools/core-surface.py` |
   | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`, `crates/terminal`의 `cli/`) | [`tools/clippy.sh`](docs/testing.ko.md#clippy)로 세 타깃 모두 |
   | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.ko.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돌고 없으면 건너뛴다고 찍는다) |
-  | macOS·Windows의 창 | [probe 창](docs/testing.ko.md#probe)에서 `png PATH`로 그림을 받아 본다 |
+  | macOS·Windows의 창 | [probe 창](docs/testing.ko.md#probe)에서 `png PATH`로 그림을 받아 본다. macOS에서는 창 테스트도 돌린다. probe만 쓰는 테스트가 거기서 돈다 |
   | 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.ko.md#이전-버전에서-핫-리스타트) |
   | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.ko.md#스크린샷)로 스크린샷 |
   | 큰 출력이 지나는 경로(PTY 읽기, 해석, 화면 보내기) | [`tools/bench.sh`](docs/testing.ko.md#처리량) |

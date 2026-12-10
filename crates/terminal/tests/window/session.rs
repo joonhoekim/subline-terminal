@@ -5,7 +5,7 @@ use super::helpers::*;
 use super::rig::{self, Rig, Win, key};
 #[test]
 fn typed_text_reaches_the_session_and_shows() {
-    let Some((rig, win)) = shell("typed") else { return };
+    let Some((rig, win)) = shell_anywhere("typed") else { return };
     rig.type_text("echo 'hi there'\n");
     let s = win.until("the echo", |s| Win::has_line(s, "hi there"));
     assert_eq!(s["name"], "typed");
