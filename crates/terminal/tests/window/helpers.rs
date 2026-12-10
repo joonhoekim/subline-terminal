@@ -81,3 +81,9 @@ pub fn side_row(s: &serde_json::Value, name: &str) -> Option<(f64, f64)> {
 pub fn picker_rows(s: &serde_json::Value) -> Vec<String> {
     s["picker"].as_array().map(|r| r.iter().map(|v| v.as_str().unwrap().to_owned()).collect()).unwrap_or_default()
 }
+
+/// Whether the settings page is open: its Text group is listed, in the column of groups beside
+/// the entries or, when the page is narrow, as a heading over them.
+pub fn settings_page(s: &serde_json::Value) -> bool {
+    picker_rows(s).iter().any(|r| r.contains("글자"))
+}

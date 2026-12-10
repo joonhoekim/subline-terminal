@@ -8,7 +8,7 @@ fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
     rig.type_text("echo kept");
     win.until("typed", |s| Win::lines(s).iter().any(|l| l == "$ echo kept"));
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
-    win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    win.until("the settings page", settings_page);
     rig.type_text("prompt.theme");
     rig.chord(&[key::RIGHT]);
     win.until("told", |s| picker_rows(s).iter().any(|r| r.contains("세션 1개에 바로 적용")));

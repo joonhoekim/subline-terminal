@@ -42,7 +42,7 @@ fn a_colour_theme_from_its_list_colours_the_window_at_once() {
     rig.type_text("printf '\\e[31mred\\e[0m \\e[34mblue\\e[0m\\n'\n");
     win.until("the colours", |s| Win::has_line(s, "red blue"));
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
-    win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    win.until("the settings page", settings_page);
     rig.type_text("colors.theme");
     rig.chord(&[key::ENTER]);
     win.until("the colour themes", |s| picker_rows(s).iter().any(|r| r.contains("색 테마 찾기")));
@@ -72,7 +72,7 @@ fn a_font_from_its_list_is_the_windows_as_it_is_chosen() {
     let Some((rig, win)) = shell("font") else { return };
     let own = win.state().unwrap()["font"].as_str().unwrap().to_owned();
     rig.chord(&[key::CTRL, key::SHIFT, key::COMMA]);
-    win.until("the settings page", |s| picker_rows(s).iter().any(|r| r.contains("── 글자")));
+    win.until("the settings page", settings_page);
     rig.type_text("font");
     rig.chord(&[key::ENTER]);
     let listed = win.until("the fonts", |s| picker_rows(s).iter().any(|r| r.contains("글꼴 찾기")));
