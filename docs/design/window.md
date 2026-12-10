@@ -142,10 +142,22 @@ What is done to the chosen command (the names in `[keys]`, the default keys):
 - The settings and help are pages that cover the whole window. The tabs are [Sessions]·[Settings]·[Help], and [Sessions] closes the page and gives the sidebar the keys.
 - The settings page is opened with `open-config` (Ctrl+Shift+,, on macOS also Cmd+,), the command palette and [⚙ Settings] at the very bottom of the sidebar.
 - Help is opened with `help` (Ctrl+Shift+/, on macOS also Cmd+Shift+/), the command palette and the sidebar's [? Help].
-- Help says what this terminal is in two paragraphs, and below them shows the keys used often, grouped as Sessions, Panes, Screen and history, and Window, with the keys of the current keymap. Keys that are turned off are left out. When the window is wide there are two columns. At the very bottom come two sentences that say where keys are changed and tell of the command palette.
-- The Keys item of the settings lists every key and changes them.
+- Help says what this terminal is in two paragraphs, and below them shows the keys used often, grouped by [the categories of keys](keys.md#the-categories-of-keys), with the keys of the current keymap. A category with no key used often and keys that are turned off are left out. When the window is wide there are two columns. At the very bottom come two sentences that say where keys are changed and tell of the command palette.
+- The Keys group of the settings lists every key and changes them. It is divided into the same categories as help.
 - Help is scrolled with ↑↓·PageUp·PageDown·Space·Home·End and the wheel, and closed with Esc. A finger and the trackpad scroll it too.
 - While the settings or help page is up, the wheel does not scroll the session under it.
+
+The settings page's groups:
+
+- The settings are divided into groups (Start, Programs, Text, Colors, Window, Prompt, Language, Keys), and the Keys group is divided once more into [the categories of keys](keys.md#the-categories-of-keys). There are more than 100 keys, too many to choose from in one list without find.
+- When the page is wide (104 cells or more), the groups are lined up at the left and the list in the middle shows only the group of the chosen entry. In the Keys group it shows only the chosen entry's category.
+- The Keys group is unfolded only while one of its entries is chosen: its categories are lined up under Keys, indented, and the `▸` beside Keys becomes `▾`. When another group is chosen it is folded again and Keys is one line. There is no key or button of its own to fold and unfold it: it follows the chosen entry.
+- Each line has on its right how many entries it has. While searching, it is how many were found.
+- Tab and Shift+Tab go to the next and the previous group, and in the Keys group they go through its categories one by one. After the last category comes the first group, and before the first group the last category.
+- Pressing a group or a category goes to its first entry. Pressing Keys goes to the first entry of the first category.
+- ↑↓ do not stop at the end of a group or a category: they go on into the entries of the next.
+- Find looks through every group and category, and shows what it finds as one list without headings.
+- When the page is narrow there is no list at the left, and the list in the middle has a heading for each group. The Keys group has one for each category, as `Keys › Sessions`.
 
 How the settings page writes to the file:
 

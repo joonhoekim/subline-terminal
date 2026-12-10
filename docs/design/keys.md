@@ -2,7 +2,7 @@
 
 [← Design](../design.md) · [한국어](keys.ko.md)
 
-Every key the terminal uses itself, except the [hardcoded keys](#hardcoded-keys), has a name in `[keys]`, and the user can change it or turn it off. This document gives the rules for choosing default keys, the keys of each screen, the keys hardcoded without a name, what takes a key, and how the terminal's keys run while another screen has the keys.
+Every key the terminal uses itself, except the [hardcoded keys](#hardcoded-keys), has a name in `[keys]`, and the user can change it or turn it off. This document gives the rules for choosing default keys, the keys of each screen, the categories of keys, the keys hardcoded without a name, what takes a key, and how the terminal's keys run while another screen has the keys.
 
 The default of each key is in the document of its feature: sessions in [Sidebar](sidebar.md), splitting in [Panes](panes.md), the ⌘ keys of macOS in [macOS](macos.md), the rest in [Around the terminal](window.md) and [Input](input.md). The Keys item of the settings page lists every key and changes them ([Guide](../guide.md)).
 
@@ -51,6 +51,26 @@ The keys that run only while one of the terminal's own screens (the list of sess
 - The hints on the screens (the list's line of keys, the settings' buttons, the lines of find and the command history) show the keys bound now, and leave out the keys turned off.
 - The translations hold only the words of these hints: the keys are taken from the keymap and joined to them.
 - What the command history's keys do is in [Around the terminal](window.md).
+
+## The categories of keys
+
+The help page and the Keys group of the settings page show the keys divided into the same categories ([Around the terminal](window.md#the-settings-and-help-pages)).
+
+| Category | Keys |
+| --- | --- |
+| Sessions | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
+| Session list | The keys of the list of sessions (`list-…`) |
+| Panes | `split`, `split-right`, `split-down`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
+| Screen and scrolling | `scroll-…`, `toggle-wrap`, `clear-history`, `find` and the keys of find (`find-older`, `find-newer`), `hints`, `open-scrollback` |
+| Selection and copy | `copy`, `paste`, `select-all`, `select-mode` |
+| Command history | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, the keys of the command history (`history-…`) |
+| Line editing | Those that send the shell a key that edits the line (`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
+| Window | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `open-config`, `help` |
+| Settings page | The keys of the settings (`settings-…`) |
+
+- Every action and every key of a screen is in one category only. An action added does not build until its category is given, and a test checks that each name of `[keys]` has one category.
+- A screen's keys are in the category of the action that opens that screen. The keys of find are in Screen and scrolling, with `find`.
+- The categories and their names are in one place (`bindings.rs` and `lang.rs`), and help and the settings share them. Help shows only the keys used often of them.
 
 ## Hardcoded keys
 

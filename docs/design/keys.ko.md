@@ -2,7 +2,7 @@
 
 [← 설계](../design.ko.md) · [English](keys.md)
 
-터미널이 스스로 쓰는 키는 [하드코딩한 키](#하드코딩한-키)를 빼고 모두 `[keys]`에 이름이 있고, 사용자가 바꾸거나 끌 수 있다. 여기에는 기본 키를 고르는 규칙, 화면마다의 키, 이름 없이 하드코딩한 키, 키를 누가 받는지, 다른 화면이 키를 가진 동안 터미널의 키가 어떻게 도는지를 적는다.
+터미널이 스스로 쓰는 키는 [하드코딩한 키](#하드코딩한-키)를 빼고 모두 `[keys]`에 이름이 있고, 사용자가 바꾸거나 끌 수 있다. 여기에는 기본 키를 고르는 규칙, 화면마다의 키, 키의 분류, 이름 없이 하드코딩한 키, 키를 누가 받는지, 다른 화면이 키를 가진 동안 터미널의 키가 어떻게 도는지를 적는다.
 
 키마다의 기본값은 그 기능의 문서에 있다: 세션은 [사이드바](sidebar.ko.md), 분할은 [pane](panes.ko.md), macOS의 ⌘ 키는 [macOS](macos.ko.md), 그 밖은 [터미널 둘레](window.ko.md)와 [입력](input.ko.md). 모든 키의 목록과 바꾸기는 설정 페이지의 키 항목이 맡는다([사용 안내](../guide.ko.md)).
 
@@ -51,6 +51,26 @@
 - 화면의 안내(목록의 키 줄, 설정의 단추, 찾기·명령 기록의 줄)는 지금 걸린 키를 보이고, 꺼 둔 키는 빼고 보인다.
 - 화면의 안내 문구는 낱말만 번역에 두고 키는 keymap에서 가져와 잇는다.
 - 명령 기록의 키가 하는 일은 [터미널 둘레](window.ko.md)에 있다.
+
+## 키의 분류
+
+도움말 페이지와 설정 페이지의 키 묶음은 키를 같은 분류로 나누어 보인다([터미널 둘레](window.ko.md#설정과-도움말-페이지)).
+
+| 분류 | 키 |
+| --- | --- |
+| 세션 | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
+| 세션 목록 | 세션 목록의 키(`list-…`) |
+| pane | `split`, `split-right`, `split-down`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
+| 화면과 스크롤 | `scroll-…`, `toggle-wrap`, `clear-history`, `find`과 찾기의 키(`find-older`, `find-newer`), `hints`, `open-scrollback` |
+| 선택과 복사 | `copy`, `paste`, `select-all`, `select-mode` |
+| 명령 기록 | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, 명령 기록의 키(`history-…`) |
+| 줄 편집 | 셸에 줄 편집 키를 보내는 것(`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
+| 창 | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `open-config`, `help` |
+| 설정 페이지 | 설정의 키(`settings-…`) |
+
+- 모든 동작과 화면마다의 키는 분류 하나에만 든다. 동작을 더하면 분류를 정하기 전에는 빌드되지 않고, 테스트가 `[keys]`의 이름마다 분류가 하나인지 본다.
+- 화면마다의 키는 그 화면을 여는 동작과 같은 분류다. 찾기의 키는 `find`와 같이 화면과 스크롤에 든다.
+- 분류와 그 이름은 한 곳(`bindings.rs`와 `lang.rs`)에 있고, 도움말과 설정이 같이 쓴다. 도움말은 그 가운데 자주 쓰는 키만 보인다.
 
 ## 하드코딩한 키
 
