@@ -1,0 +1,289 @@
+//! What the sessions say they do and how others read it: `status`, `say`, `self`, `peers`,
+//! `ls --json` and `wait`.
+
+use subline_terminal_testkit::{bash, daemon::Daemon, has_bash, output, poll, wait};
+
+use crate::helpers::{Cli, listed, start};
+
+#[cfg(unix)]
+#[test]
+fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
+    if !has_bash() {
+        return;
+    }
+    use std::io::{BufRead, Write};
+
+    let daemon = start("status");
+    let repo = daemon.dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    for name in ["a", "b"] {
+        let made = output(daemon.cli(&["new", "-d", name]).current_dir(&repo).env("SHELL", bash()).env("HOME", &daemon.dir));
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    }
+    let (a, b) = (listed(&daemon, "a"), listed(&daemon, "b"));
+    let id = |s: &serde_json::Value| s["id"].as_u64().unwrap().to_string();
+    let (ida, idb) = (id(&a), id(&b));
+    assert_ne!(ida, idb);
+    assert_eq!(a["tree"], repo.canonicalize().unwrap().to_string_lossy().as_ref());
+    assert_eq!((a["at_work"].clone(), a["status"].clone()), (false.into(), serde_json::Value::Null));
+    let echoed = output(&mut daemon.cli(&["exec", "a", "--", "echo $SUBLINE_TERMINAL_ID"]));
+    assert_eq!(String::from_utf8_lossy(&echoed.stdout).trim(), ida, "the session's number in it");
+
+    let as_session = |id: &str, args: &[&str]| {
+        let out = output(daemon.cli(args).current_dir(repo.join("src")).env("SUBLINE_TERMINAL_ID", id));
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
+    };
+    let mut watch = daemon.cli(&["ls", "--watch"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut lines = std::io::BufReader::new(watch.stdout.take().unwrap()).lines();
+    assert!(lines.next().unwrap().unwrap().contains("\"name\":\"a\""));
+
+    as_session(&ida, &["status", "busy", "refactoring", "auth"]).unwrap();
+    let a = listed(&daemon, "a");
+    assert_eq!((a["status"]["state"].as_str(), a["status"]["note"].as_str(), a["at_work"].as_bool()), (Some("busy"), Some("refactoring auth"), Some(true)));
+    let seen = lines.find(|l| l.as_ref().unwrap().contains("refactoring auth"));
+    assert!(seen.is_some(), "the watch saw it");
+    let _ = watch.kill();
+    let _ = watch.wait();
+
+    let peers = as_session(&idb, &["peers"]).unwrap();
+    assert!(peers.contains("this git working tree") && peers.contains(&format!("a [id {ida}], busy for")) && peers.contains("(refactoring auth)"), "{peers}");
+    assert_eq!(as_session(&ida, &["peers"]).unwrap(), "", "not itself");
+    let outside = output(daemon.cli(&["peers"]).current_dir(repo.join("src")));
+    assert!(String::from_utf8_lossy(&outside.stdout).contains(&format!("a [id {ida}], busy for")), "outside a session, by the folder: {outside:?}");
+    let own = as_session(&idb, &["self"]).unwrap();
+    assert!(own.contains("\"name\":\"b\""), "{own}");
+    let by_name = output(daemon.cli(&["self"]).env("SUBLINE_TERMINAL_SESSION", "a"));
+    assert!(String::from_utf8_lossy(&by_name.stdout).contains(&format!("\"id\":{ida}")), "a session older than its number, by its name");
+    assert!(daemon.run(&["self"]).unwrap_err().contains("not in a subline-terminal session"));
+    assert!(as_session("999", &["status", "idle"]).unwrap_err().contains("no session numbered 999"));
+    assert!(as_session(&ida, &["status", "sleepy"]).unwrap_err().contains("not a state"));
+
+    // Claude Code's hooks: the other sessions at work into the prompt's context, its own status told.
+    let hook_with = |id: Option<&str>, event: &str, more: &str| {
+        let mut command = daemon.cli(&["hook", "claude"]);
+        // As the Claude Code of a session's terminal: the tests may run under another one.
+        command.env_remove("CLAUDE_CODE_ENTRYPOINT");
+        command.current_dir(&repo).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        if let Some(id) = id {
+            command.env("SUBLINE_TERMINAL_ID", id);
+        }
+        let mut child = command.spawn().unwrap();
+        let event = format!("{{\"hook_event_name\":\"{event}\",\"cwd\":{:?}{more}}}", repo.to_string_lossy());
+        // Outside a session the hook ends without reading the event: its pipe may be closed by now.
+        match child.stdin.take().unwrap().write_all(event.as_bytes()) {
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => panic!("{e}"),
+            _ => {}
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let hook = |id: Option<&str>, event: &str| hook_with(id, event, "");
+    let told = hook(Some(&idb), "SessionStart");
+    assert!(told.starts_with("Other subline-terminal sessions work in this git working tree") && told.contains(&format!("a [id {ida}]")), "{told}");
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "idle");
+    assert_eq!(hook(Some(&idb), "UserPromptSubmit"), "", "told once, until it changes");
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "busy");
+    as_session(&ida, &["status", "idle"]).unwrap();
+    assert_eq!(hook(Some(&idb), "UserPromptSubmit"), "", "a resting one is not told at each prompt");
+    assert!(hook(Some(&idb), "SessionStart").contains(&format!("a [id {ida}], idle for")), "but when it starts");
+    let edit = format!(",\"tool_name\":\"Edit\",\"tool_input\":{{\"file_path\":{:?}}}", repo.join("src/x.rs").to_string_lossy());
+    assert_eq!(hook_with(Some(&ida), "PostToolUse", &edit), "");
+    assert_eq!(listed(&daemon, "a")["status"]["note"], "edited src/x.rs");
+    let told = hook(Some(&idb), "UserPromptSubmit");
+    assert!(told.contains(&format!("a [id {ida}], busy for")) && told.contains("(edited src/x.rs)"), "{told}");
+    assert_eq!(hook(Some(&idb), "Stop"), "");
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "idle");
+
+    // The same without Claude Code: any program's hooks can say as much.
+    as_session(&idb, &["status", "busy", "--edited", "y.rs"]).unwrap();
+    assert_eq!(listed(&daemon, "b")["status"]["note"], "edited src/y.rs", "from the tree, where it was said");
+    as_session(&idb, &["status", "idle"]).unwrap();
+    assert_eq!(listed(&daemon, "b")["status"]["note"], "edited src/y.rs", "the note stays without one");
+    as_session(&ida, &["status", "busy", "again"]).unwrap();
+    assert!(as_session(&idb, &["peers", "--changed"]).unwrap().contains("(again)"));
+    assert_eq!(as_session(&idb, &["peers", "--changed"]).unwrap(), "", "told already");
+    assert_eq!(hook(None, "UserPromptSubmit"), "", "outside a session, nothing");
+    hook(Some(&idb), "SessionEnd");
+    assert_eq!(listed(&daemon, "b")["status"], serde_json::Value::Null);
+
+    // Saying nothing, a program that rang after it wrote is taken to wait.
+    hook(Some(&idb), "SessionEnd");
+    daemon.run(&["send", "b", "sh -c 'echo started; sleep 0.2; printf \"\\a\"; sleep 30'\n"]).unwrap();
+    // macOS's /bin/sh is a launcher that runs bash.
+    let sh = if cfg!(target_os = "macos") { "bash" } else { "sh" };
+    poll("sh waiting by its bell", || {
+        let b = listed(&daemon, "b");
+        if b["program"] == sh && b["activity"] == "waiting" && b["activity_told"] == false { Ok(()) } else { Err(b.to_string()) }
+    });
+
+    // The status goes with the program in front when it was told.
+    as_session(&idb, &["status", "waiting"]).unwrap();
+    assert_eq!(listed(&daemon, "b")["status"]["state"], "waiting");
+    daemon.run(&["send", "b", "\u{3}"]).unwrap();
+    poll("the status gone with sh", || {
+        let b = listed(&daemon, "b");
+        if b["status"].is_null() && b["program"].is_null() { Ok(()) } else { Err(b.to_string()) }
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("wait");
+    let made = output(daemon.cli(&["new", "-d", "s"]).env("SHELL", bash()).env("HOME", &daemon.dir));
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let id = listed(&daemon, "s")["id"].as_u64().unwrap().to_string();
+    let says = |state: &str| assert!(output(daemon.cli(&["status", state]).env("SUBLINE_TERMINAL_ID", &id)).status.success());
+    let ended = |args: &[&str]| {
+        let out = output(&mut daemon.cli(args));
+        (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
+    };
+    assert_eq!(ended(&["wait", "s", "--for", "idle,ended"]), ("s\tidle\t\n".into(), Some(0)), "the shell at its prompt");
+    assert_eq!(ended(&["wait", "s", "--for", "waiting", "--timeout", "1"]), (String::new(), Some(2)));
+    says("done");
+    assert_eq!(ended(&["wait", "s", "--for", "done", "--next", "--timeout", "1"]), (String::new(), Some(2)), "not the done it was at already");
+    let mut waiting = daemon.cli(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    // When the waiter began cannot be seen: the session is told done again until the waiter
+    // has seen one told since.
+    wait("the waiter to end", || {
+        says("done");
+        waiting.try_wait().unwrap()
+    });
+    let out = waiting.wait_with_output().unwrap();
+    assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.status.code()), ("s\tdone\t\n", Some(0)), "the done told after the wait began");
+    assert!(daemon.run(&["wait", "nothing", "--for", "done"]).unwrap_err().contains("no session nothing"));
+    assert!(daemon.run(&["wait", "s", "nothing", "--for", "done"]).unwrap_err().contains("no session nothing"), "one of those named");
+    daemon.run(&["kill", "s"]).unwrap();
+    assert_eq!(ended(&["wait", "s", "--for", "ended"]).1, Some(1), "a session that is gone was never seen");
+}
+
+/// A program started with `run` is the session's own process, with no shell behind it. It is
+/// the program in front all the same, under its command's name (the stub is a script, whose
+/// process has its interpreter's): an agent's name is one at work for `peers`, and what it
+/// does is guessed from what it writes.
+#[cfg(unix)]
+#[test]
+fn a_session_started_with_a_program_is_listed_with_it_and_guessed_by_what_it_writes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let daemon = start("run-program");
+    let repo = daemon.dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let bin = daemon.dir.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    // Quiet until it is given a line, then writing without rest.
+    std::fs::write(bin.join("codex"), "#!/bin/sh\nread -r work\nwhile :; do echo working; sleep 0.2; done\n").unwrap();
+    std::fs::set_permissions(bin.join("codex"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let in_repo = |args: &[&str]| {
+        let out = output(daemon.cli(args).current_dir(&repo).env("PATH", &path));
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    in_repo(&["new", "-d", "lead"]);
+    assert_eq!(in_repo(&["run", "-d", "--", "codex"]), "codex\n");
+    assert_eq!(in_repo(&["run", "-d", "--name", "napper", "--", "sleep", "60"]), "napper\n");
+
+    let (agent, lead, napper) = (listed(&daemon, "codex"), listed(&daemon, "lead"), listed(&daemon, "napper"));
+    assert_eq!((agent["program"].as_str(), agent["at_work"].as_bool()), (Some("codex"), Some(true)), "before it has written anything");
+    assert_eq!((napper["program"].as_str(), napper["at_work"].as_bool()), (Some("sleep"), Some(false)), "no agent");
+    assert_eq!((lead["program"].as_str(), lead["at_work"].as_bool()), (None, Some(false)), "a shell");
+    let peers = output(daemon.cli(&["peers"]).current_dir(&repo).env("SUBLINE_TERMINAL_ID", lead["id"].to_string()));
+    let peers = String::from_utf8_lossy(&peers.stdout).into_owned();
+    assert!(peers.contains(&format!("codex [id {}] codex, ", agent["id"])), "{peers}");
+    assert!(!peers.contains("napper"), "{peers}");
+
+    let guessed = |name: &str, state: &str| {
+        wait(&format!("{name} guessed {state}"), || {
+            let s = listed(&daemon, name);
+            (s["activity"] == state && s["activity_told"] == false).then_some(())
+        });
+    };
+    guessed("codex", "idle");
+    guessed("napper", "idle");
+    daemon.run(&["send", "codex", "go\n"]).unwrap();
+    guessed("codex", "busy");
+    assert_eq!(daemon.run(&["status", "--of", "codex", "napper"]).unwrap(), "codex\tbusy\t\nnapper\tidle\t\n");
+    assert_eq!(daemon.run(&["wait", "codex", "--for", "busy,idle"]).unwrap(), "codex\tbusy\t\n", "as the list has it");
+    assert_eq!(listed(&daemon, "codex")["program"], "codex", "not its process's name, a shell's");
+}
+
+/// A program for a session that stands in for an agent: it tells `idle`, and for each line it
+/// reads tells `done` with the line as its note, without a `busy` between that a waiter could
+/// see. It prints nothing but the terminal's echo of what is typed.
+#[cfg(unix)]
+fn worker(daemon: &Daemon, name: &str) {
+    let script = r#""$SUBLINE_TERMINAL_BIN" status idle; while read -r work; do "$SUBLINE_TERMINAL_BIN" status done "did $work"; done"#;
+    let made = output(&mut daemon.cli(&["run", "-d", "--name", name, "--", "sh", "-c", script]));
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    // The idle it told, not the one guessed of a program that has written nothing yet.
+    wait("the worker to tell that it rests", || listed(daemon, name)["activity_told"].as_bool().filter(|told| *told));
+}
+
+/// Work given with `send --mark` and waited for with `wait --since` is the work waited for,
+/// however long after it finished the wait begins and whatever the session finished before.
+#[cfg(unix)]
+#[test]
+fn a_wait_from_the_mark_of_a_send_ends_at_what_the_session_came_to_after_it() {
+    let daemon = start("since");
+    worker(&daemon, "w");
+    let given = |work: &str| daemon.run(&["send", "w", work, "--enter", "--mark"]).unwrap().trim().to_owned();
+    let noted = || daemon.run(&["status", "--of", "w"]).unwrap();
+    let since = |mark: &str, time: &str| {
+        let out = output(&mut daemon.cli(&["wait", "w", "--for", "idle,done,error", "--since", mark, "--timeout", time]));
+        (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
+    };
+
+    let first = given("one");
+    poll("the first work done", || if noted() == "w\tdone\tdid one\n" { Ok(()) } else { Err(noted()) });
+    // The session finished before this wait began, and no busy was there to see.
+    assert_eq!(since(&first, "10"), ("w\tdone\tdid one\n".into(), Some(0)));
+
+    // A mark taken later, as a second send's would be: the done there is of the work before.
+    let later = daemon.run(&["send", "w", "", "--mark"]).unwrap().trim().to_owned();
+    assert_eq!(since(&later, "1"), (String::new(), Some(2)), "nothing was done since");
+    let second = given("two");
+    assert!(second.parse::<u64>().unwrap() >= later.parse::<u64>().unwrap(), "a mark is a time: {later} then {second}");
+    assert_eq!(since(&second, "10"), ("w\tdone\tdid two\n".into(), Some(0)), "the done of the second work, not of the first");
+    assert_eq!(since(&first, "10").0, "w\tdone\tdid two\n", "and asked again from an earlier mark, what it is at now");
+
+    // An ended session does nothing more: it counts whenever it ended.
+    daemon.run(&["send", "w", "\u{4}"]).unwrap();
+    daemon.run(&["wait", "w", "--for", "ended", "--timeout", "10"]).unwrap();
+    let mark = (second.parse::<u64>().unwrap() + 600_000).to_string();
+    assert_eq!(since(&mark, "1").1, Some(2), "ended was not asked for");
+    let out = daemon.run(&["wait", "w", "--for", "done,ended", "--since", &mark, "--timeout", "10"]).unwrap();
+    assert_eq!(out, "w\tended\t\n");
+}
+
+/// `wait` with several names ends at the first that comes to a state, and `status --of` prints
+/// the same lines without waiting.
+#[cfg(unix)]
+#[test]
+fn a_wait_for_several_sessions_prints_the_first_to_come_to_a_state() {
+    let daemon = start("several");
+    for name in ["a", "b", "c d"] {
+        worker(&daemon, name);
+    }
+    assert_eq!(daemon.run(&["status", "--of", "a", "c d"]).unwrap(), "a\tidle\t\nc d\tidle\t\n", "a line each, in the order named");
+    assert!(daemon.run(&["status", "--of", "a", "nothing"]).unwrap_err().contains("no session nothing"));
+    assert!(daemon.run(&["status", "--of"]).unwrap_err().contains("status --of NAME..."));
+
+    let all = ["wait", "a", "b", "c d", "--for", "done,ended", "--timeout", "10"];
+    assert_eq!(output(&mut daemon.cli(&[&all[..6], &["--timeout", "1"]].concat())).status.code(), Some(2), "none is done");
+    let mark = daemon.run(&["send", "b", "second", "--enter", "--mark"]).unwrap();
+    assert_eq!(daemon.run(&all).unwrap(), "b\tdone\tdid second\n", "the one that finished, not the one named first");
+    daemon.run(&["send", "c d", "third", "--enter"]).unwrap();
+    let rest = ["wait", "a", "c d", "--for", "done,ended", "--since", mark.trim(), "--timeout", "10"];
+    assert_eq!(daemon.run(&rest).unwrap(), "c d\tdone\tdid third\n", "a name with a space is one field");
+    // Both are done: the one named first.
+    assert_eq!(daemon.run(&all).unwrap(), "b\tdone\tdid second\n");
+    daemon.run(&["kill", "a"]).unwrap();
+    assert!(daemon.run(&["wait", "a", "b", "--for", "ended"]).unwrap_err().contains("no session a"), "one that is gone was never seen");
+}

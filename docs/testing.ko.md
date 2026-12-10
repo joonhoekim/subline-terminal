@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 단위 | `cargo test`, 모듈의 `#[cfg(test)]`. core의 것만 돌리려면 `cargo test -p subline-terminal-core` | Linux, macOS, Windows | 창과 데몬 없이 되는 계산: 키의 바이트, 배치의 트리, 설정 읽기, 링크 찾기, tmux 명령 읽기 |
 | 데몬 | `cargo test -p subline-terminald --test sessions`(`crates/daemon/tests/sessions/`, 주제마다 파일 하나) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다(`hot_restart::`, Linux와 macOS) |
-| CLI | `cargo test -p subline-terminal --test cli`(`crates/terminal/tests/cli.rs`) | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
+| CLI | `cargo test -p subline-terminal --test cli`(`crates/terminal/tests/cli/`, 명령이나 명령 묶음마다 파일 하나) | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
 | core | `cargo test -p subline-terminal-core`(`crates/core/src/view/tests/`, 주제마다 파일 하나) | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
 | 창 | `cargo test -p subline-terminal --test window`(`crates/terminal/tests/window/`, 주제마다 파일 하나) | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳. macOS에서는 probe만 쓰는 것 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다. macOS에서는 AppKit 창을 띄우고 입력을 probe로 넣는다([창 테스트](#창-테스트)) |
 | probe 창 | `$SUBLINE_TERMINAL_PROBE`를 준 창 | macOS, Windows | 창을 뒤에 띄워 상태를 읽고 그림을 받는다([probe](#probe)) |
@@ -73,7 +73,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 
 예제 하네스(`examples/harness/`, [그 README](../examples/harness/README.md))는 명령을 쓰는 bash 스크립트 둘이고, CLI 테스트가 실행한다.
 
-- `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them`(`crates/terminal/tests/cli.rs`)은 오케스트레이터를 테스트의 데몬에 창 없이 세션으로 띄운다. 오케스트레이터가 옆에 띄우는 멤버들은 pane 없이 돈다.
+- `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them`(`crates/terminal/tests/cli/examples.rs`)은 오케스트레이터를 테스트의 데몬에 창 없이 세션으로 띄운다. 오케스트레이터가 옆에 띄우는 멤버들은 pane 없이 돈다.
 - 모든 멤버가 끝낼 때와 하나가 error를 알릴 때의 요약과 종료 코드, 오케스트레이터가 끝나면 멤버와 결과 폴더가 남지 않는 것, 세션 밖에서는 아무것도 띄우지 않는 것을 본다.
 - Linux와 macOS에서 PATH의 첫 `bash`로 돈다. macOS의 bash 3.2로 충분하다. Windows에는 이 테스트가 없다.
 - 테스트는 창을 보지 않는다. 예제가 창에서 보이는 것(pane, 경계를 따라 움직이는 표시)을 바꾼 뒤에는 [probe](#probe) 창에서 실행해 그림을 받거나, README의 그 그림을 다시 찍는다([README의 그림](#readme의-그림)).

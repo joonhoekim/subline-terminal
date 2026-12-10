@@ -10,7 +10,7 @@ This document says what to check each change with, and how to use the tools. The
 | --- | --- | --- | --- |
 | Unit | `cargo test`, the modules' `#[cfg(test)]`. To run the core's only, `cargo test -p subline-terminal-core` | Linux, macOS, Windows | Computation that needs no window and no daemon: a key's bytes, the layout's tree, reading the settings, finding links, reading tmux commands |
 | Daemon | `cargo test -p subline-terminald --test sessions` (`crates/daemon/tests/sessions/`, one file for each topic) | Linux, macOS, Windows | Starts a real daemon on the test's socket, makes sessions, looks at them, detaches and attaches again. Hot restart is checked here too (`hot_restart::`, Linux and macOS) |
-| CLI | `cargo test -p subline-terminal --test cli` (`crates/terminal/tests/cli.rs`) | Linux, macOS, Windows | Makes, reads and ends sessions from the command line, with no window. tmux compatibility is checked here too |
+| CLI | `cargo test -p subline-terminal --test cli` (`crates/terminal/tests/cli/`, a file for each command or group of commands) | Linux, macOS, Windows | Makes, reads and ends sessions from the command line, with no window. tmux compatibility is checked here too |
 | core | `cargo test -p subline-terminal-core` (`crates/core/src/view/tests/`, one file for each topic) | Linux, macOS, Windows | Puts input into a `View` with no window, and looks at what the window is given to do (`Effect`) and at the requests sent to the daemon. A pair of sockets is in the daemon's place |
 | Window | `cargo test -p subline-terminal --test window` (`crates/terminal/tests/window/`, one file for each topic) | Linux, where [subline](https://github.com/joonhoekim/subline) is; on macOS those that need only the probe | Opens a real window in a headless subline and operates it with real input. On macOS it opens the AppKit window and puts the input in through the probe ([Window tests](#window-tests)) |
 | probe window | A window given `$SUBLINE_TERMINAL_PROBE` | macOS, Windows | Opens the window behind the others, reads its state and takes a picture ([probe](#probe)) |
@@ -73,7 +73,7 @@ The skill for agents (`skills/subline-terminal/SKILL.md`, [What an agent is give
 
 The example harness (`examples/harness/`, [its README](../examples/harness/README.md)) is two bash scripts that use the commands, and a CLI test runs them.
 
-- `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them` (`crates/terminal/tests/cli.rs`) starts the orchestrator as a session on the test's daemon, with no window. The members it starts beside it run without a pane.
+- `the_example_harness_gives_its_members_work_reads_their_results_and_ends_them` (`crates/terminal/tests/cli/examples.rs`) starts the orchestrator as a session on the test's daemon, with no window. The members it starts beside it run without a pane.
 - It checks the summary and the exit code when every member finishes and when one tells an error, that the members and the folder of their results are gone when the orchestrator ends, and that the orchestrator starts nothing outside a session.
 - It runs on Linux and macOS, with the first `bash` on PATH. The bash 3.2 of macOS is enough. Windows does not have the test.
 - The test does not look at a window. After changing what the example shows in a window (the panes, the marks along the borders), run it in a [probe](#probe) window and take a picture, or take the README's figure of it again ([The README's figures](#the-readmes-figures)).

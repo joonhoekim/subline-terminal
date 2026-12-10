@@ -57,7 +57,7 @@
 | Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |
-| CLI 테스트, 창 테스트(주제마다 파일 하나)와 그 하네스(`rig.rs`) | `tests/cli.rs`, `tests/window/` |
+| CLI 테스트와 창 테스트(주제마다 파일 하나), 창 테스트의 하네스(`rig.rs`) | `tests/cli/`, `tests/window/` |
 
 `site/`는 크레이트가 아니다. 레포의 Markdown을 웹사이트로 그린다([`site/README.md`](site/README.md)).
 

@@ -57,7 +57,7 @@
 | The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | The Win32 window, Direct3D 11, IMM32, the clipboard, the precision touchpad | `platform/windows/` |
-| The CLI tests, the window tests (one file for each topic) and their harness (`rig.rs`) | `tests/cli.rs`, `tests/window/` |
+| The CLI tests and the window tests (one file for each topic), the window tests' harness (`rig.rs`) | `tests/cli/`, `tests/window/` |
 
 `site/` is not a crate. It renders the repository's Markdown as a website ([`site/README.md`](site/README.md)).
 
