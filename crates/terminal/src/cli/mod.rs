@@ -15,6 +15,7 @@ pub mod status;
 #[cfg(unix)]
 pub mod tmux;
 pub mod wait;
+pub mod words;
 
 #[cfg(test)]
 mod fixtures;
