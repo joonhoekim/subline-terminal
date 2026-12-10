@@ -27,7 +27,7 @@ use subline_terminal_core::{
 use subline_terminal_proto::Notice;
 use windows_sys::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
             Gdi::{InvalidateRect, ScreenToClient, ValidateRect},
@@ -36,6 +36,7 @@ use windows_sys::{
             Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx},
             LibraryLoader::GetModuleHandleW,
             Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
+            Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
             Threading::CREATE_NO_WINDOW,
         },
         UI::{
@@ -664,6 +665,12 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
             }
             Some(0)
         }
+        // Every top-level window is told when a setting of the system changes; the apps' mode is
+        // one ("ImmersiveColorSet"), and reading it again is cheaper than telling which.
+        WM_SETTINGCHANGE => {
+            with_app(|app| app.view.set_appearance(appearance()));
+            None
+        }
         WM_SETFOCUS => with_app(|app| app.view.focus(true)).map(|()| 0),
         WM_KILLFOCUS => with_app(|app| app.view.focus(false)).map(|()| 0),
         WM_CHAR | WM_SYSCHAR => with_app(|app| app.typed(wparam as u16, lparam as usize & (1 << 30) != 0)).map(|()| 0),
@@ -805,8 +812,32 @@ fn create_window() -> Result<(HWND, u32), Box<dyn std::error::Error>> {
     }
 }
 
+/// The OS's light or dark mode for apps: `AppsUseLightTheme` in the user's personalisation,
+/// 0 for dark. Not there (before Windows 10's dark mode): not known.
+fn appearance() -> config::Appearance {
+    let mut light = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // Safety: the names end in NUL, and the value is a DWORD, which `light` has room for.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut light).cast(),
+            &mut size,
+        )
+    };
+    match (read, light) {
+        (ERROR_SUCCESS, 0) => config::Appearance::Dark,
+        (ERROR_SUCCESS, _) => config::Appearance::Light,
+        _ => config::Appearance::Unknown,
+    }
+}
+
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
-    let config = config::Config::for_window(config::Appearance::Unknown);
+    let config = config::Config::for_window(appearance());
     // Safety: before any window; a manifest that set it already makes this fail, harmlessly.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let (hwnd, dpi) = create_window()?;
