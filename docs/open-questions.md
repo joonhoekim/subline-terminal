@@ -97,6 +97,36 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 - **Now**: text the input method commits goes another way than keys. The pages, the command palette, the sidebar that has the keys and find take that text, and the command history drops it. Selecting text with the keyboard and resizing a pane are ended by that text. While the paste question is up, while hints are up or in a pane whose session ended, those take the keys, but text the input method commits goes to the session.
 - **Documents**: [Input](design/input.md), [Keys](design/keys.md)
 
+### Bringing another process's window to the front
+
+- **Now**: when another window shows a session of the same tree, macOS brings that window of the same process to the front. On Linux and Windows, and on macOS when that window is another process's, this window's context line shows "Shown in another window" and nothing changes.
+- **Known**: bringing another process's window needs telling that window through the daemon (a request and a notice added to the protocol). Wayland needs the activation token of the window pressed passed on (xdg-activation), and on Windows the process pressed must allow it with `AllowSetForegroundWindow`.
+- **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
+
+### Several views left of one tree
+
+- **Now**: when a parent's change makes two views left belong to one tree, going to a session of that tree goes to the view left most recently. The other view stays as it is.
+- **Known**: joining the two views, or moving the panes of views left along with the tree when a parent changes, are candidates.
+- **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
+
+### `next-session` stopping at a session not opened
+
+- **Now**: `next-session`·`previous-session` count from the current session. When the next session of the same tree is not opened for want of room, the focus stays, so pressing again stops at the same session.
+- **Known**: skipping the sessions not opened, or the window remembering the place counted, are candidates.
+- **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
+
+### Closing the last pane of the view shown
+
+- **Now**: the window closes and the views left go with it. Only the view shown is handed to the daemon, and not when it has one pane.
+- **Known**: going to the most recent view left, when there is one, is a candidate.
+- **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
+
+### A view left with the pane of a session another window shows
+
+- **Now**: coming back to a view left attaches the pane of a session another window shows too. Both windows show the session, and the PTY size follows the one that typed or took the focus last.
+- **Known**: restoring a closed window's layout takes out the panes of sessions another window shows. Taking them out here too, or going to that window, are candidates.
+- **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
+
 ## Orca
 
 ### Which sessions the Orca archive script keeps

@@ -117,7 +117,7 @@ One window is split into several panes to see sessions side by side. Each pane s
 - Dragging a session of the sidebar into the terminal area (with a finger, after a long press) opens it in a pane. Where it goes is as when dragging a pane's header, and dropped on a pane's centre that pane shows the session. The session dropped joins that pane's group. When this window already shows the session, its pane is moved. That is why a session in the list shows when it is let go without dragging, not when it is pressed.
 - When there is no room to split (20 cells × 5 rows for each pane) nothing is opened, and the window's context line says so.
 - When the window gets narrow, first the sidebar collapses (when the width the panes need at their smallest is not left), and when the panes still do not fit only the focused pane shows (as when showing one pane alone). Meanwhile the focus keys change which pane shows, and splitting, [Open beside], moving, resizing, showing one pane alone and changing the layout are not done, with the reason said in the window's context line. It goes back when the window gets wider.
-- The sidebar marks the sessions that the window's panes show. Choosing such a session moves the focus to that pane. Ctrl+Tab and choosing the most recent session skip those sessions. [Open beside] in the sidebar's session menu and in the command palette, and Ctrl+Enter in the list (`list-open-beside`), open that session in a new pane.
+- The sidebar marks the sessions that the window's panes show. Choosing such a session moves the focus to that pane. Choosing the most recent session skips those sessions. [Open beside] in the sidebar's session menu and in the command palette, and Ctrl+Enter in the list (`list-open-beside`), open that session in a new pane.
 - When a bell or a notification comes in a pane that is not focused, that pane's header gets a `!`. When the window has no focus, a notification is shown.
 - The pane of a session removed from the list elsewhere closes (with one pane, it shows the session nearest to that one in the list that no other window shows. When there is none, a new session).
 - When a window hot restarts, it opens its panes and layout as they were. The panes of sessions gone in the meantime are left out.
@@ -190,8 +190,8 @@ On macOS and Linux, when Claude Code is started in a session with `subline-termi
 | --- | --- |
 | Ctrl+Shift+L (on macOS also Cmd+L) | The list takes the keys: find, choose with ↑↓ with a preview, switch with Enter, go back to the terminal with Esc |
 | Ctrl+Shift+B | Collapsing the sidebar and bringing it back (for each window) |
-| Ctrl+Tab, Ctrl+Shift+Tab | The next and the previous session in this window (Ctrl+PageDown and PageUp go to the program) |
-| Ctrl+Shift+T, Ctrl+Shift+` | A new session in this window (in the folder the window was opened in) |
+| Ctrl+Tab, Ctrl+Shift+Tab | To the next and the previous session (the views for each tree below. Ctrl+PageDown and PageUp go to the program) |
+| Ctrl+Shift+T, Ctrl+Shift+` | A new view of a new session alone (in the folder the window was opened in) |
 | Ctrl+Shift+N (on macOS also Cmd+N) | A new window with a new session (in the current session's folder) |
 | Ctrl+Shift+R | Renaming the current session |
 | Ctrl+Shift+Q | Ending the current session: it asks once, and ends it when pressed once more. The window stays. On an ended session it clears it away |
@@ -246,7 +246,8 @@ When the window is narrow (less than the list + 40 cells, and for a split window
 
 A session started beside shows once, under the session that started it. The daemon remembers parents and children, so every window draws the same tree, and `ls` too prints a child under its parent, two spaces in (the rules in detail are in [The tree](design/sidebar.md#the-tree)).
 
-- What becomes the parent: the session that called `run --beside` or `attach --beside` (the session of `--of` when it is given), the session of `--parent` for `new -d` and `run -d`, and, for [Open beside] in the menu, the focused pane's session (or, when this window shows its ancestors, the topmost of them). A session split with [New pane] has no parent.
+- What becomes the parent: the session that called `run --beside` or `attach --beside` (the session of `--of` when it is given), the session of `--parent` for `new -d` and `run -d`, and, for [Open beside] in the menu, the focused pane's session (or, when this window shows its ancestors, the topmost of them). So too for a session split with [New pane] and one dragged from the list onto the panes (from the pane split or dropped on).
+- The window remembers a view (a layout of panes) for each tree. Pressing a session in the list, or going with Ctrl+Tab, Ctrl+1–9 or Ctrl+Shift+J: when a pane of this view shows it, to that pane; in the same tree, to a new pane of this view (when another window shows it, to that window: only macOS brings that window to the front, and elsewhere the context line says so); in another tree, to that tree's view (with none, to that session alone). The panes of a view left detach from their sessions and keep only the layout, and attach again on coming back. To show the session in the current pane, use [Show here] in the session menu.
 - Dragging changes it: dropped on the top quarter of a session's row it goes before it, on the bottom quarter after it, and in the middle it becomes that session's last child. A line or the row's background shows where it would go.
 - The window follows: dragged under a session shown in this window, it opens in a pane beside it; dragged out of a group shown in this window, its pane closes. Closing a pane (`close-pane`, the header, [Take out of window] in the menu) or moving it to a new window takes its session out of its group when the parent shows in this window. Other windows stay as they are.
 - When a parent ends, its children come out to the top. Ending a parent does not end its children.

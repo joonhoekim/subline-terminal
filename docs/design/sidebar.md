@@ -2,13 +2,13 @@
 
 [← Design](../design.md) · [한국어](sidebar.ko.md)
 
-The list of sessions is the sidebar at the left of the window. A window uses this list to switch the session it shows (as a tab manager does). The right shows one session in each [pane](panes.md). There is no row of tabs. The sidebar does the same work.
+The list of sessions is the sidebar at the left of the window. A window uses this list to switch the session it shows (as a tab manager does). The window remembers a layout of panes for each [tree](#the-tree), and going to a session of another tree switches to that tree's layout ([A view for each tree](panes.md#a-view-for-each-tree)). The right shows one session in each [pane](panes.md). There is no row of tabs. The sidebar does the same work.
 
 The sidebar deals with sessions only. The settings and help are pages that cover the whole window ([Around the terminal](window.md)), and the sidebar has only the buttons that open those pages.
 
 ## Shape
 
-- The list of sessions is at the left and the attached session at the right. Pressing a session in the list switches the right to that session, and the list stays up.
+- The list of sessions is at the left and the attached session at the right. Pressing a session in the list goes to that session on the right ([A view for each tree](panes.md#a-view-for-each-tree)), and the list stays up.
 - The top row is the title and the number of sessions (`Sessions · N`, ended sessions count too), with the `Simple` button (`간단히` on the Korean screens) at the right end. Below it come the new session button, the find line, the sessions, and at the very bottom the help and settings buttons ([Buttons and menus](#buttons-and-menus)).
 - The width is `sessions.sidebar_width` (16–60 cells, default 28). Dragging the list's right side changes it, and the width is written to the settings when the side is let go. During the drag the session keeps its size, and when the side is let go the session takes the room that is left.
 
@@ -33,7 +33,7 @@ The sidebar deals with sessions only. The settings and help are pages that cover
 
 - While the list has the keys, choosing with ↑↓ shows that session in the place of the focused pane.
 - The window only looks at the session and does not attach (`Act::Peek`). It does not change the session's size: it cuts the screen to the pane's size.
-- Enter or a press switches to that session, and Esc goes back to the session that was there.
+- Enter or a press goes to that session ([A view for each tree](panes.md#a-view-for-each-tree)), and Esc goes back to the session that was there.
 - No input goes to the previewed screen.
 - A session that a pane of this window shows is not previewed. When it is the session of a pane other than the focused one, an outline is drawn round that pane.
 
@@ -43,16 +43,18 @@ The keys below follow the list's order and count running sessions only. The orde
 
 | Name | Default key | What it does |
 | --- | --- | --- |
-| `next-session`·`previous-session` | Ctrl+Tab·Ctrl+Shift+Tab | Shows the list's next or previous session in this window. Sessions that another pane of this window shows are skipped |
-| `session-1`–`session-9` | Ctrl+1–9 (on macOS also Cmd+1–9) | Shows the nth of the running sessions among the rows drawn |
-| `new-session` | Ctrl+Shift+T, Ctrl+Shift+\` | Makes a new session in this window |
-| `next-waiting` | Ctrl+Shift+J (on macOS also Cmd+J) | Shows a session that waits |
-| `last-session` | None (by the command palette and `[keys]`) | Shows the session shown before the current one |
+| `next-session`·`previous-session` | Ctrl+Tab·Ctrl+Shift+Tab | Goes to the list's next or previous session |
+| `session-1`–`session-9` | Ctrl+1–9 (on macOS also Cmd+1–9) | Goes to the nth of the running sessions among the rows drawn |
+| `new-session` | Ctrl+Shift+T, Ctrl+Shift+\` | Switches to a new view of a new session alone |
+| `next-waiting` | Ctrl+Shift+J (on macOS also Cmd+J) | Goes to a session that waits |
+| `last-session` | None (by the command palette and `[keys]`) | Goes to the session that had the focus before the current one |
+
+- Going to a session follows the rule of [A view for each tree](panes.md#a-view-for-each-tree): when a pane of the view shown shows it, the focus moves to that pane; in the same tree, it opens in a new pane of the view shown (or, when another window shows it, goes to that window); in another tree, the window switches to that tree's view.
 
 - `new-session`'s Ctrl+Shift+\` is VS Code's key for a new terminal. Cmd+\` on macOS is the system's key for moving between windows, so it is not used.
 - `next-session`·`previous-session` and the keys for the nth session count the rows drawn: the descendants in a folded group are not counted. The nth the eye counts is the nth.
 - `next-waiting` searches once round the list in its order, starting after the current session. It looks at the descendants in folded groups too: it is the key that goes to the sessions a folded row's summary tells of. It looks for waiting, then, when there is none, for done or error, then for a bell (`!`), then for unseen output. When there is none of these it does nothing.
-- Pressing `last-session` again comes back (it switches between two sessions). Each pane remembers its own session shown before. When that session has ended or is shown in another pane of this window, the key does nothing.
+- Pressing `last-session` again comes back (it switches between two sessions). The window remembers one session that had the focus before. It changes as the focus moves between panes and as the view changes. When that session has ended, the key does nothing.
 - When another pane of this window already shows the session to go to (also for a press in the list), the session is not switched: the focus moves to that pane.
 - A window attached to a session gets that session's title at once.
 
@@ -126,12 +128,13 @@ s5
   | --- | --- |
   | `run --beside`, `attach --beside` | The calling session, or the session of `--of` ([A program starting a session beside it](beside.md)) |
   | `new -d --parent NAME`, `run -d --parent NAME` | The session NAME ([Sessions and the daemon](sessions.md#making-one-without-a-window)) |
-  | [Open beside] in the session menu, `list-open-beside`, [Open beside] in the command palette | The focused pane's session, or the topmost of its ancestors that this window shows ([Panes](panes.md#splitting-and-opening-beside)) |
+  | [Open beside] in the session menu, `list-open-beside`, [Open beside] in the command palette, splitting (`split`, `split-right`, `split-down`, splitting in the menu) | The focused pane's session, or the topmost of its ancestors that this window shows ([Panes](panes.md#splitting-and-opening-beside)) |
   | Dragging in the list | Where it is dropped ([Dragging](#dragging)) |
   | Dragging from the list into the terminal area | As [Open beside], but from the pane it is dropped on ([Dropping from the list](panes.md#dropping-from-the-list)) |
   | Closing a pane, [Take out of window] in the session menu | None (top level). Only when the parent is shown in this window ([Closing a pane](panes.md#closing-a-pane)) |
 
-- A new session made by a split has no parent. A split adds a session to the window: it does not open one beside a session.
+- A new session made by a split has a parent too. The window keeps a view for each tree ([A view for each tree](panes.md#a-view-for-each-tree)), and this makes one view's panes one tree in the list as well. Without a parent, the session split would come apart at the top level of the list and not show as that view's.
+- The window tells the parent of a session split with `Act::SetParent` once the daemon has made it (once the window has its name).
 - Cycles are refused: a session cannot be made a child of itself or of its own descendant. The daemon refuses it (`Notice::Error`), and the window shows no place to drop there. When `--beside` would make a cycle, the session is only shown and the parent is not changed.
 - An ended session cannot be a parent.
 
@@ -255,6 +258,7 @@ The session menu:
 
 - A right click opens it. A finger opens it with a long press on the session (a touch device has no right click).
 - It has [Rename]; for a running session also [End]·[Open in a new window] and (when it is not the focused pane's session) [Open beside]; for an ended session [Remove from list].
+- A running session that no pane of this window shows has [Show here]. The focused pane shows that session, and the view does not change ([A view for each tree](panes.md#a-view-for-each-tree)).
 - For a session a pane of this window shows, when there are two panes or more, it has [Take out of window]. It closes that pane as `close-pane` does ([Closing a pane](panes.md#closing-a-pane)).
 - A session with children has [Fold] or [Unfold].
 - [End] chosen from the menu does not ask again, unlike `list-end` (Ctrl+X, Delete). Opening the menu counts as the first press.

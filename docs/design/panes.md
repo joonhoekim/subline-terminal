@@ -228,7 +228,7 @@ Dragging a session of the [sidebar](sidebar.md#dragging) into the terminal area 
 - The [parent](sidebar.md#the-parent) of a session opened in a new pane is the focused pane's session. When an ancestor of that session is shown in this window, it is the topmost ancestor this window shows.
   - The focused pane's session is the calling session, so it is the same as `run --beside`.
   - This keeps one window's panes one group. Following the focused session alone, a session opened while a child's pane has the focus would become that child's child, and chains would form by which pane had the focus.
-- A new session made by a split has no parent.
+- A new session made by a split takes its parent by this rule too: the split pane's session, or the topmost of its ancestors that this window shows. This makes one view's panes one tree ([A view for each tree](#a-view-for-each-tree)).
 
 ### In one window a session has one pane
 
@@ -236,16 +236,57 @@ Dragging a session of the [sidebar](sidebar.md#dragging) into the terminal area 
 - Different windows can show the same session ([Sessions](sessions.md)).
 - Choosing a session shown in another pane of this window, in the sidebar, with Ctrl+1–9 or with `next-waiting`, moves the focus to that pane.
 - The command palette does not list the sessions shown in this window.
-- `next-session` and `previous-session` skip the sessions shown in other panes.
 - Choosing the most recent session (`start = recent`) and choosing the session to go to after [Clear away] leave out the sessions shown in this window.
 - The list's `list-end-others` (ending all but this window's) keeps every session shown in a pane of this window.
 
 ### What the focused pane takes
 
-- A row of the sidebar is a session. Pressing it makes the focused pane show that session.
-- The actions done "here" are taken by the focused pane: the next, the previous and the nth session, to a session that waits, a new session (Ctrl+Shift+T, which changes that pane's session), renaming, ending the session.
-- `last-session` is remembered per pane.
+- A row of the sidebar is a session. Pressing it goes to that session ([A view for each tree](#a-view-for-each-tree)).
+- The actions done "here" are taken by the focused pane: [Show here] in the session menu, renaming, ending the session.
+- `last-session` is remembered per window: the session that had the focus before the current one.
 - The preview (↑↓ in the list) is shown in the focused pane. A session shown in a pane of this window is not previewed, and when it is another pane's, an outline is drawn round that pane.
+
+### A view for each tree
+
+The window remembers one view for each [tree](sidebar.md#the-tree). A view is panes and their layout. One view is shown, and the others are views left.
+
+- The sessions of one tree are one piece of work (an orchestrator and its members, a server and its tests). This keeps those sessions on one screen, and brings the layout back after going to other work.
+- A view belongs to the trees of the sessions its panes show. A tree is named by its top session. Nothing else keys a view, so when a parent changes, the tree the view belongs to changes with it.
+
+Going to a session:
+
+- Pressing a session in the list and Enter, a session in the command palette, `next-session`·`previous-session`, `session-1`–`session-9`, `next-waiting` and `last-session` go to a session by this rule.
+
+  | The session to go to | What is done |
+  | --- | --- |
+  | A pane of the view shown shows it | The focus moves to that pane |
+  | It is in the same tree as the session of a pane of the view shown, and another window shows it | That window is brought to the front, and the focus moves to that session's pane there. When it cannot be brought, this window's context line shows "Shown in another window" and nothing changes |
+  | It is in the same tree as the session of a pane of the view shown | It opens in a new pane of the view shown. The place is [where a new pane goes](#where-a-new-pane-goes), and the new pane takes the focus. When there is not enough room it is not opened, and the window's context line shows why |
+  | Another tree, which has a view left | The window switches to that view, and the focus moves to that session's pane. When that view has no pane of that session, it is done as in the two rows above |
+  | Another tree, with no view left | The window switches to a new view of one pane showing that session alone. Its layout mode is the setting `panes.layout`'s |
+
+- Whether another window shows a session is known from the list's `attached`. An outer terminal attached with `attach --here` counts as another window too.
+- Another window is brought to the front only on macOS, where the windows are one process. When that window is not this process's (`attach --here`, another process's window), it could not be brought. Linux and Windows do not bring it ([Open questions](../open-questions.md#bringing-another-processs-window-to-the-front)).
+- When a tree has several views left (a parent's change makes this), it goes to the one left most recently ([Open questions](../open-questions.md#several-views-left-of-one-tree)).
+- `next-session`·`previous-session` count from the current session. At a session that could not be opened for want of room they do not get past it ([Open questions](../open-questions.md#next-session-stopping-at-a-session-not-opened)).
+- `new-session` (Ctrl+Shift+T), the list's new session button and `list-new` switch to a new view of a new session alone.
+- [Show here] in the session menu makes the focused pane show that session, without changing the view.
+- Splitting, opening beside, dropping from the list and a program starting a session beside add a pane to the view shown and do not change the view.
+
+Views left:
+
+- When a view is left, its panes detach from their sessions (`Detach`) and only the layout is kept: the layout mode, the tree, the ratios, the sessions' names, the focus and showing one pane alone. The format is `SavedLayout`, as for a closed window's layout.
+- Coming back to a view opens a connection for each pane, which attaches to its session again.
+- The views left are each window's, in memory only. When the window closes it hands the daemon the view shown alone ([Restoring a closed window's layout](#restoring-a-closed-windows-layout)). A window's hot restart hands over the views left too ([The hot restart's arguments](#the-hot-restarts-arguments)).
+- Closing the last pane of the view shown closes the window, and the views left go with it ([Open questions](../open-questions.md#closing-the-last-pane-of-the-view-shown)).
+
+Views left and changes to the sessions:
+
+- A session renamed has its new name in the views left too.
+- The pane of a session taken off the list (`kill`, [Clear away], [Remove from list]) is taken out of the views left. The rule is `SavedLayout::retain`, as for a closed window's layout, and a view with no pane left is dropped.
+- The pane of a session that ended but is not taken off stays.
+- When a parent changes (dragging in the list, closing a pane, `--parent`, another window), the panes of the views left stay as they are. Only the tree the view belongs to changes. The rules of [The list and the layout](#the-list-and-the-layout) apply to the view shown alone.
+- The pane of a session another window shows stays in a view left too, and attaches again on coming back. Both windows show the session ([Open questions](../open-questions.md#a-view-left-with-the-pane-of-a-session-another-window-shows)).
 
 ### Closing a pane
 
@@ -395,7 +436,7 @@ There are two context lines.
 
 - The pane's is put up at the bottom of that pane. When one pane has several to show, the one that comes first in this order shows: the paste question, selecting text with the keyboard, resizing panes (in the focused pane only), hints, the command history, find, ended.
 - The window's is put up at the bottom of the terminal area, at its width. When there are several, the one that comes first in this order shows: the command palette, the list's refusal, question and renaming, what the window tells for a moment, the preview, the list's key hints.
-- What the window tells for a moment is the message about refused input, the hint on closing a pane, the hint at the first split, the reason a split, a drop, starting beside or a change of layout was not done, the message that it is connecting to the daemon again, and the reason a file or the settings could not be written.
+- What the window tells for a moment is the message about refused input, the hint on closing a pane, the hint at the first split, the reason a split, a drop, starting beside, opening a session in the view or a change of layout was not done, that the session to go to is shown in another window, the message that it is connecting to the daemon again, and the reason a file or the settings could not be written.
 - Where the window's line and a pane's line overlap, only one of the two shows. That order is in [Around the terminal](window.md).
 - The order in which the context lines show is decided separately from the order keys are taken in, so when two are up together the line that shows may not be the line of what takes the keys.
 - While the settings or help page is up, no line is put up.
@@ -491,7 +532,7 @@ The window, `View`: holds the rest. The methods of `Pane` take `&mut Shared`. So
 - `Shared` (the fonts, the settings, the palette, the scale, what the window must do (`out`), whether to draw again, what the window tells for a moment).
 - `PaneSet` (the `Layout`, `HashMap<PaneId, Pane>`, the focus, the order in which panes last had the focus, showing one pane alone).
 - `Conns` (the window's connection, what opens connections, the deadline for connecting again).
-- The window's: the sidebar (`list`, not collapsed, covering, having the keys), the preview (`browse`: it follows the list's cursor and is drawn in the focused pane's rectangle), the settings and help pages, the command palette, the menu, the tooltip.
+- The window's: the views left (`views`: `SavedLayout`s in the order they were left), the session that had the focus before the current one, the sidebar (`list`, not collapsed, covering, having the keys), the preview (`browse`: it follows the list's cursor and is drawn in the focused pane's rectangle), the settings and help pages, the command palette, the menu, the tooltip.
 - Input's: the fingers and the pinch (with the pane they began in), the pointer's position and the last press, the text being composed and the input method's cursor, the cursor's blinking, the window's focus.
 - The rest: the text size, the folder and the environment, the program file, whether to end.
 
@@ -592,6 +633,9 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
 - With one pane that shows no session it is `last`.
 - With one pane and the layout mode the same as the settings' it is `attach NAME`.
 - When the name starts with `--` or the layout mode differs from the settings', it is written with the layout mode, as `restore bsp pane NAME`.
+- The [views left](#a-view-for-each-tree) are written after the view shown's arguments, the one left most recently first, each as `view` and its layout: `restore master-stack pane a view bsp row 2 500 pane b 500 pane c focus 1`. When there are views left it is written as `restore` even with one pane.
+- Arguments without `view` are read as they are. In a hot restart the window that reads the arguments is of the new version, and the window that wrote them may be of an earlier one.
+- The views left are kept once the list of sessions comes, without the panes of the sessions that are gone.
 
 ### The state a hot restart hands over
 
