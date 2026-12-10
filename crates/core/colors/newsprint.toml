@@ -1,0 +1,23 @@
+about = "Newsprint: soft black ink printed on grey newsprint"
+background = "#e3e0d8"
+foreground = "#262522"
+cursor = "#262522"
+selection = "#cbc7bc"
+palette = [
+    "#262522",
+    "#9a3029",
+    "#376b33",
+    "#7a5c0e",
+    "#29527f",
+    "#773b71",
+    "#25666a",
+    "#c9c5ba",
+    "#67645d",
+    "#b13c33",
+    "#41803b",
+    "#8f6f12",
+    "#335f93",
+    "#8c4685",
+    "#2d7a7f",
+    "#f0ede6",
+]

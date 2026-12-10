@@ -1,0 +1,23 @@
+about = "Golden tree light: dark golden text on a middle forest green"
+background = "#8fb97c"
+foreground = "#4f3c00"
+cursor = "#3b2c00"
+selection = "#c2dcb0"
+palette = [
+    "#2a2410",
+    "#7a1f12",
+    "#1f4a14",
+    "#5a4300",
+    "#173f66",
+    "#5e1f4f",
+    "#0f4a44",
+    "#d9e8c8",
+    "#3f5636",
+    "#8f2a1a",
+    "#255a18",
+    "#6e5200",
+    "#1d4f7d",
+    "#702660",
+    "#155a52",
+    "#eef5e2",
+]

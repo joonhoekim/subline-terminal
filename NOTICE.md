@@ -49,6 +49,8 @@ The themes in `crates/core/colors` are built into the program. Each holds a back
 | `github-dark`, `github-light` | From [kitty-themes](https://github.com/kovidgoyal/kitty-themes) `themes/GitHub_Dark.conf`, `themes/GitHub_Light.conf`, which name GitHub as the author and MIT as the license. The light theme's selection is from [alacritty-theme](https://github.com/alacritty/alacritty-theme) `themes/github_light.toml`. | MIT, Apache-2.0 (alacritty-theme) |
 | `material` | From [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes) `kitty/Material Darker.conf`. The palette is the Darker variant of Material Theme by Mattia Astorino, whose repository (`material-theme/vsc-material-theme`) was under Apache-2.0 while it was public; the red is that of its earlier versions. | Apache-2.0 (Material Theme), MIT (the collection) |
 
+`golden-tree-dark`, `golden-tree-light`, `paper` and `newsprint` are subline-terminal's own and take no values from another project.
+
 ## Projects that informed the design
 
 subline-terminal's design looked at these projects for ideas and for how others solved the same problems. Apart from what is listed under Derived material, no code was taken from them.

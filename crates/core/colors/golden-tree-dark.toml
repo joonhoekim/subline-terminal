@@ -1,0 +1,23 @@
+about = "Golden tree dark: bright golden text on deep forest green"
+background = "#13271b"
+foreground = "#f3d872"
+cursor = "#ffe066"
+selection = "#2b4a33"
+palette = [
+    "#1e3a28",
+    "#e8775c",
+    "#93c96d",
+    "#efc23f",
+    "#79b4c8",
+    "#d593b9",
+    "#72c7a6",
+    "#e6dcb4",
+    "#5e7c63",
+    "#ff9475",
+    "#b0e38b",
+    "#ffe07a",
+    "#96cde0",
+    "#eaaed2",
+    "#93e1c3",
+    "#fff5d6",
+]

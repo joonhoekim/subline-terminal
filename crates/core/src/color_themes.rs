@@ -36,6 +36,10 @@ pub(crate) const COLOR_THEMES: &[(&str, &str)] = &[
     ("github-dark", include_str!("../colors/github-dark.toml")),
     ("github-light", include_str!("../colors/github-light.toml")),
     ("material", include_str!("../colors/material.toml")),
+    ("golden-tree-dark", include_str!("../colors/golden-tree-dark.toml")),
+    ("golden-tree-light", include_str!("../colors/golden-tree-light.toml")),
+    ("paper", include_str!("../colors/paper.toml")),
+    ("newsprint", include_str!("../colors/newsprint.toml")),
 ];
 
 pub(crate) const DEFAULT: &str = "catppuccin-mocha";
