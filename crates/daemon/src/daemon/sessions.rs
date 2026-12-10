@@ -25,11 +25,27 @@ impl Daemon {
         program: Option<&[String]>,
     ) -> io::Result<SessionId> {
         let id = SessionId(self.next);
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id.0, env, program)?;
-        self.next += 1;
+        let pty = self.start_pty(id, &name, size, cwd.as_deref(), env, program)?;
         let program = Program::start(Source::of(id), size, pty, &self.events, program.and_then(named))?;
         self.sessions.push(Session::new(id, name, size, program));
         Ok(id)
+    }
+
+    /// A PTY running `program` (else the shell) for session `id` called `name`. It takes the
+    /// next number, which the program on it tells its events with (a new session's is its
+    /// own); one that could not be started takes none.
+    fn start_pty(
+        &mut self,
+        id: SessionId,
+        name: &str,
+        size: Size,
+        cwd: Option<&std::path::Path>,
+        env: Option<&[(std::ffi::OsString, std::ffi::OsString)]>,
+        program: Option<&[String]>,
+    ) -> io::Result<pty::Pty> {
+        let pty = pty::Pty::spawn(window_size(size), cwd, name, id.0, env, program)?;
+        self.next += 1;
+        Ok(pty)
     }
 
     /// Session `id` takes `size`, and its program is told in band if it asked to be (2048).
@@ -120,12 +136,11 @@ impl Daemon {
     /// showing it start over on. What the old program still tells comes with its own source
     /// and is dropped ([`Daemon::event`]).
     pub(super) fn respawn(&mut self, client: ClientId, id: SessionId, program: Option<&[String]>, cwd: Option<std::path::PathBuf>) -> io::Result<()> {
-        let env = self.clients.get(&client).and_then(|c| c.env.clone());
+        let env = self.env_of(client);
         let Some(s) = self.session(id) else { return Ok(()) };
         let (name, size, cwd) = (s.name.clone(), s.size, cwd.or_else(|| s.folder()));
-        let pty = pty::Pty::spawn(window_size(size), cwd.as_deref(), &name, id.0, env.as_deref(), program)?;
         let source = Source(self.next);
-        self.next += 1;
+        let pty = self.start_pty(id, &name, size, cwd.as_deref(), env.as_deref(), program)?;
         // One that cannot be read has ended: the old one is gone all the same.
         let new =
             Program::start(source, size, pty, &self.events, program.and_then(named)).unwrap_or_else(|_| Program::ended_with(source, size, &self.events, None));

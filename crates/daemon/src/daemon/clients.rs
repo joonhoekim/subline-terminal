@@ -169,6 +169,11 @@ impl Daemon {
         read(&term, lines)
     }
 
+    /// The environment `client` told, for the programs it starts.
+    pub(super) fn env_of(&self, client: ClientId) -> Option<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
+        self.clients.get(&client).and_then(|c| c.env.clone())
+    }
+
     /// `client` used session `id`: it owns it, and the session takes its size.
     pub(super) fn own(&mut self, client: ClientId, id: SessionId) {
         let size = self.clients.get(&client).and_then(|c| c.size);

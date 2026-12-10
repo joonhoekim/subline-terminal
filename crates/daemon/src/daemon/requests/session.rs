@@ -18,13 +18,10 @@ impl Daemon {
     /// A new session of `program` (else the shell) in the client's environment, which it then
     /// shows.
     fn start(&mut self, client: ClientId, name: String, size: Size, cwd: Option<PathBuf>, program: Option<&[String]>, feed: Feed) {
-        let env = self.clients.get(&client).and_then(|c| c.env.clone());
+        let env = self.env_of(client);
         match self.spawn(name, size, cwd, env.as_deref(), program) {
             Ok(id) => self.attach(client, id, size, feed),
-            Err(err) => {
-                let what = program.map_or("a shell", |p| p[0].as_str());
-                self.reply(client, Notice::Error(format!("could not start {what}: {err}")));
-            }
+            Err(err) => self.reply(client, Notice::Error(format!("could not start {}: {err}", what(program)))),
         }
     }
 
@@ -172,11 +169,15 @@ impl Daemon {
     fn respawn_for(&mut self, client: ClientId, id: SessionId, command: &[String], cwd: Option<PathBuf>) {
         let program = (!command.is_empty()).then_some(command);
         if let Err(err) = self.respawn(client, id, program, cwd) {
-            let what = program.map_or("a shell", |p| p[0].as_str());
             let name = self.session(id).map(|s| s.name.clone()).unwrap_or_default();
-            self.reply(client, Notice::Error(format!("could not start {what} in {name}: {err}")));
+            self.reply(client, Notice::Error(format!("could not start {} in {name}: {err}", what(program))));
         }
     }
+}
+
+/// What a program that could not start is called: its command, else the shell.
+fn what(program: Option<&[String]>) -> &str {
+    program.map_or("a shell", |p| p[0].as_str())
 }
 
 /// Whether `name` is `to`, or `to` made free (`to-1`, `to-2`, …): renamed to `to` again, it stays.
