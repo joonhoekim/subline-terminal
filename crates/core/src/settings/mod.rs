@@ -683,7 +683,7 @@ impl Settings {
             self.follow_typed();
             return None;
         }
-        let last = self.found().len().saturating_sub(1);
+        let found = self.found().len();
         match self.keymap.local(Place::Settings, sym, m) {
             Some(Local::SettingsDefault) => return self.default(),
             Some(Local::SettingsOff) => return self.off(),
@@ -691,10 +691,9 @@ impl Settings {
         }
         match sym {
             Keysym::Tab | Keysym::ISO_Left_Tab if !m.ctrl && !m.alt => self.section_step(if m.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }),
-            Keysym::Up => self.selected = self.selected.saturating_sub(1),
-            Keysym::Down => self.selected = (self.selected + 1).min(last),
-            Keysym::Page_Up => self.selected = self.selected.saturating_sub(crate::tui::page_of(self.turned.room.get())),
-            Keysym::Page_Down => self.selected = (self.selected + crate::tui::page_of(self.turned.room.get())).min(last),
+            Keysym::Up | Keysym::Down | Keysym::Page_Up | Keysym::Page_Down => {
+                self.selected = tui::moved(sym, self.selected, found, tui::page_of(self.turned.room.get())).unwrap_or(self.selected);
+            }
             Keysym::Left => return self.nudge(-1),
             Keysym::Right => return self.nudge(1),
             Keysym::Return | Keysym::KP_Enter => return self.edit(),
@@ -811,6 +810,22 @@ mod tests {
         s.query.clear();
         typing(s, wanted);
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some(wanted));
+    }
+
+    #[test]
+    fn up_and_down_go_round_the_settings_found_and_the_page_keys_stop_at_their_ends() {
+        let (mut s, _) = page("");
+        typing(&mut s, "window");
+        let n = s.found().len();
+        assert!(n > 2, "{n}");
+        let mut at = |sym| {
+            key(&mut s, sym, None, Modifiers::default());
+            s.selected
+        };
+        assert_eq!(at(Keysym::Up), n - 1, "above the first, the last");
+        assert_eq!(at(Keysym::Page_Down), n - 1);
+        assert_eq!(at(Keysym::Down), 0, "below the last, the first");
+        assert_eq!(at(Keysym::Page_Up), 0);
     }
 
     #[test]

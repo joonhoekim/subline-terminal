@@ -77,6 +77,7 @@ The help page and the Keys group of the settings page show the keys divided into
 ## Hardcoded keys
 
 - The keys that move through a list and edit a line have no name in `[keys]`: ↑↓, ←→ (changing a value in the settings, folding a group in the list of sessions; the arrows of choosing a colour are changed by the names above), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, Space on the help page. They are the same keys on every screen, so they were given no name.
+- In a list (the list of sessions, the settings page, the lists of themes and fonts, the command palette, the command history) ↑↓ go round from one end to the other. PageUp·PageDown and Home·End stop at the ends.
 - The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), Enter that clears an ended session away, Esc that gives up dragging a pane or a session in the sidebar.
 - P (the preview) when no words are looked for in the list of themes, and A (all fonts) when no words are looked for in the list of fonts, are hardcoded too. They are characters, so they follow the keyboard layout and the input method. The characters at the same places on the two-set Hangul keyboard layout (ㅔ, ㅁ) are taken too.
 

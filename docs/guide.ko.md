@@ -249,7 +249,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | pane 크기 바꾸기 | `resize-promote` | M | master와 바꾸기 |
 | pane 크기 바꾸기 | `resize-equalize` | S, = | 고르게 |
 
-↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다(pane 크기 바꾸기와 색 고르기의 방향키는 위의 이름으로 바꾼다). PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다.
+↑↓, PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab은 어느 화면에서나 같고 바꾸지 못한다(pane 크기 바꾸기와 색 고르기의 방향키는 위의 이름으로 바꾼다). PageUp·PageDown은 목록(세션, 설정, 테마와 글꼴, 도움말)을 한 화면씩 옮긴다. 목록의 끝에서 ↑↓는 반대쪽 끝으로 넘어가고, PageUp·PageDown과 Home·End는 멈춘다.
 
 창이 좁으면(목록 + 40칸 미만, 나눈 창은 목록 + pane들이 가장 작을 때의 너비 미만) 사이드바가 저절로 접힌다. 새 창이 접힌 채 열리게 하려면 `sessions.sidebar = false`.
 

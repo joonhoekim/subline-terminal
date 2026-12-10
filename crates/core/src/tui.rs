@@ -275,6 +275,31 @@ pub(crate) fn page_of(room: usize) -> usize {
     room.saturating_sub(1).max(1)
 }
 
+/// The row after `selected` (`down`) or before it in a list of `len` rows, going round from one
+/// end to the other; `selected` past the end counts as the last.
+pub(crate) fn step(selected: usize, len: usize, down: bool) -> usize {
+    let at = selected.min(len.saturating_sub(1));
+    match len {
+        0 => 0,
+        _ if down => (at + 1) % len,
+        _ => (at + len - 1) % len,
+    }
+}
+
+/// Where a list's choice goes on `sym`: Up and Down a row, round at the ends ([`step`]);
+/// PageUp and PageDown `page` rows, stopping at the ends. None for another key.
+pub(crate) fn moved(sym: Keysym, selected: usize, len: usize, page: usize) -> Option<usize> {
+    let last = len.saturating_sub(1);
+    let at = selected.min(last);
+    Some(match sym {
+        Keysym::Up => step(at, len, false),
+        Keysym::Down => step(at, len, true),
+        Keysym::Page_Up => at.saturating_sub(page),
+        Keysym::Page_Down => (at + page).min(last),
+        _ => return None,
+    })
+}
+
 /// What a key did to a line being typed (a name, a value).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Edit {
@@ -470,6 +495,20 @@ fn text_wraps_at_spaces_and_a_word_longer_than_a_line_where_the_line_ends() {
     assert_eq!(wrap("one two three", 7), ["one two", "three"]);
     assert_eq!(wrap("a 가나다라마 b", 6), ["a", "가나다", "라마 b"]);
     assert_eq!(wrap("", 5), [""]);
+}
+
+#[cfg(test)]
+#[test]
+fn up_and_down_go_round_the_ends_and_a_page_stops_at_them() {
+    let at = |sym, selected| (moved(sym, selected, 5, 3), moved(sym, selected, 0, 3));
+    assert_eq!(at(Keysym::Up, 0), (Some(4), Some(0)), "Up from the first to the last");
+    assert_eq!(at(Keysym::Down, 4), (Some(0), Some(0)), "Down from the last to the first");
+    assert_eq!(at(Keysym::Down, 9), (Some(0), Some(0)), "past the end is the last");
+    assert_eq!((at(Keysym::Up, 2).0, at(Keysym::Down, 2).0), (Some(1), Some(3)));
+    assert_eq!((at(Keysym::Page_Up, 1).0, at(Keysym::Page_Down, 3).0), (Some(0), Some(4)), "a page stops");
+    assert_eq!((at(Keysym::Page_Up, 4).0, at(Keysym::Page_Down, 0).0), (Some(1), Some(3)));
+    assert_eq!(at(Keysym::Home, 2), (None, None), "not a key of the list's");
+    assert_eq!((step(0, 5, false), step(4, 5, true), step(0, 0, true)), (4, 0, 0));
 }
 
 #[cfg(test)]

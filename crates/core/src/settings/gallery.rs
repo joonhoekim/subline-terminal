@@ -241,7 +241,7 @@ impl Settings {
             self.line_error = None;
             return None;
         }
-        let last = g.found().len().saturating_sub(1);
+        let found = g.found().len();
         let text = keys::search_text(event, m).unwrap_or("");
         let local = self.keymap.local(Place::Settings, event.keysym, m);
         if g.what == Listed::Colors {
@@ -259,10 +259,11 @@ impl Settings {
             return self.toggle_all();
         }
         match event.keysym {
-            Keysym::Up | Keysym::Left => g.selected = g.selected.min(last).saturating_sub(1),
-            Keysym::Down | Keysym::Right => g.selected = (g.selected + 1).min(last),
-            Keysym::Page_Up => g.selected = g.selected.min(last).saturating_sub(crate::tui::page_of(g.turned.room.get())),
-            Keysym::Page_Down => g.selected = (g.selected + crate::tui::page_of(g.turned.room.get())).min(last),
+            Keysym::Up | Keysym::Left => g.selected = crate::tui::step(g.selected, found, false),
+            Keysym::Down | Keysym::Right => g.selected = crate::tui::step(g.selected, found, true),
+            sym @ (Keysym::Page_Up | Keysym::Page_Down) => {
+                g.selected = crate::tui::moved(sym, g.selected, found, crate::tui::page_of(g.turned.room.get())).unwrap_or(g.selected);
+            }
             Keysym::Return | Keysym::KP_Enter => return self.pick(),
             Keysym::Escape if !g.query.is_empty() => {
                 g.query.clear();
@@ -291,6 +292,25 @@ mod tests {
     use crate::settings::tests::{choose, key, page, typing};
     use crate::{settings::Hit, tui::Canvas};
     use subline_terminal_proto::Color;
+
+    #[test]
+    fn up_and_down_and_left_and_right_go_round_the_themes_and_the_page_keys_stop_at_their_ends() {
+        let (mut s, _) = page("");
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        s.gallery.as_mut().unwrap().selected = 0;
+        let n = s.gallery.as_ref().unwrap().found().len();
+        let mut at = |sym| {
+            key(&mut s, sym, None, Modifiers::default());
+            s.gallery.as_ref().unwrap().selected
+        };
+        assert_eq!(at(Keysym::Up), n - 1, "above the first, the last");
+        assert_eq!(at(Keysym::Page_Down), n - 1);
+        assert_eq!(at(Keysym::Right), 0, "after the last, the first");
+        assert_eq!(at(Keysym::Left), n - 1);
+        assert_eq!(at(Keysym::Down), 0);
+        assert_eq!(at(Keysym::Page_Up), 0);
+    }
 
     #[test]
     fn enter_on_the_theme_lists_them_drawn_and_one_is_chosen_from_the_list() {

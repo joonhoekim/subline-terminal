@@ -101,8 +101,8 @@ impl Commands {
             }
             Keysym::Escape => return Some(Done::Close),
             Keysym::Return | Keysym::KP_Enter => return self.chosen().map(Done::Run),
-            Keysym::Up if n > 0 => self.selected = (self.selected + n - 1) % n,
-            Keysym::Down | Keysym::Tab if n > 0 => self.selected = (self.selected + 1) % n,
+            Keysym::Up => self.selected = crate::tui::step(self.selected, n, false),
+            Keysym::Down | Keysym::Tab => self.selected = crate::tui::step(self.selected, n, true),
             Keysym::BackSpace => {
                 self.query.pop();
                 self.selected = 0;

@@ -249,7 +249,7 @@ The keys that work while the list, the settings, the command history, find or re
 | Resizing panes | `resize-promote` | M | Swapping with the master |
 | Resizing panes | `resize-equalize` | S, = | Making them even |
 
-↑↓, PageUp and PageDown, Home and End, Enter, Esc, Backspace and Tab are the same on every screen and cannot be changed (the arrows of resizing panes and of choosing a colour are changed by the names above). PageUp and PageDown move a list (sessions, settings, themes and fonts, help) by one screen.
+↑↓, PageUp and PageDown, Home and End, Enter, Esc, Backspace and Tab are the same on every screen and cannot be changed (the arrows of resizing panes and of choosing a colour are changed by the names above). PageUp and PageDown move a list (sessions, settings, themes and fonts, help) by one screen. At the end of a list ↑↓ go round to the other end, and PageUp, PageDown, Home and End stop.
 
 When the window is narrow (less than the list + 40 cells, and for a split window less than the list + the width the panes need at their smallest) the sidebar collapses by itself. To have new windows open with it collapsed, `sessions.sidebar = false`.
 

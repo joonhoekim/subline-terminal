@@ -178,7 +178,7 @@ How the settings page writes to the file:
 - A setting appears by its key's name. Choosing it opens the settings page with that name already looked for.
 - Choosing a theme writes it to `colors.theme` ([the same way the settings page writes](#the-settings-and-help-pages)).
 - Each of the words looked for is matched separately, in any order (find in the list and in the settings does the same).
-- ↑↓ go round from one end of the matches to the other, and Tab is the same as ↓. Enter does the chosen one. Pressing a row does it too.
+- Tab is the same as ↓ ([The lists' keys](keys.md#hardcoded-keys)). Enter does the chosen one. Pressing a row does it too.
 - Esc first deletes the text typed, and then closes. Pressing `palette` again closes it too. A press anywhere that is not a row or the context line closes it.
 
 ## Pointer feedback

@@ -255,6 +255,22 @@ fn simple_shows_each_session_in_a_row_and_its_button_switches_it() {
 }
 
 #[test]
+fn up_and_down_go_round_the_list_and_the_page_keys_stop_at_its_ends() {
+    let mut p = Picker::default();
+    p.set_sessions(["a", "b", "c"].map(|n| session(n, 0, None)).to_vec());
+    let mut chosen = |sym| {
+        key(&mut p, sym, None, false, false);
+        p.chosen_name().unwrap()
+    };
+    assert_eq!(chosen(Keysym::Up), "c", "above the first, the last");
+    assert_eq!(chosen(Keysym::Down), "a", "below the last, the first");
+    assert_eq!(chosen(Keysym::Page_Up), "a");
+    assert_eq!(chosen(Keysym::End), "c");
+    assert_eq!(chosen(Keysym::Page_Down), "c");
+    assert_eq!(chosen(Keysym::Home), "a");
+}
+
+#[test]
 fn the_one_chosen_ending_or_going_leaves_the_next_chosen() {
     let names = ["a", "b", "c", "d"];
     let all = |ended: &str| names.iter().map(|n| session(n, 0, (*n == ended).then_some(Exit { code: None }))).collect::<Vec<_>>();
@@ -605,6 +621,9 @@ fn shift_marks_a_range_and_ctrl_one_more_to_end_together() {
     assert_eq!(p.marked(), ["build", "more"], "Shift and an arrow, from the one chosen");
     key(&mut p, Keysym::Up, None, false, true);
     assert_eq!(p.marked(), ["main", "build", "more"]);
+    key(&mut p, Keysym::Up, None, false, true);
+    assert_eq!(p.marked(), ["main", "build", "more"]);
+    assert_eq!(p.chosen_name().as_deref(), Some("main"), "marking stops at the first");
     key(&mut p, Keysym::Down, None, false, false);
     assert!(p.marked().is_empty(), "an arrow alone takes them off");
     press(&mut p, 1, Press::Toggle);

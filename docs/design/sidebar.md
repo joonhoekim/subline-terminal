@@ -221,7 +221,7 @@ s5
 - Shift+press is a range: it marks from the anchor session to the pressed session in the order of the rows drawn and unmarks the rest. The anchor is the session last pressed without a modifier, or the session being shown when there is none. Marking another range leaves the anchor as it is.
 - Ctrl+press is one at a time: it marks the pressed session or unmarks it. When none is marked, the anchor session is marked along with it. The pressed session becomes the anchor of the next range.
 - On macOS Cmd+press marks one at a time. Ctrl+press there counts as the right button in the sidebar.
-- While the list has the keys, Shift+↑↓ (PageUp·PageDown too, and Home·End when there are no words looked for) marks from the session it started on to the session moved to. Pressing them without Shift unmarks.
+- While the list has the keys, Shift+↑↓ (PageUp·PageDown too, and Home·End when there are no words looked for) marks from the session it started on to the session moved to. Shift+↑↓ stop at the ends of the list instead of going round to the other end, which would mark every session between. Pressing them without Shift unmarks.
 - Marking a folded row marks the one session of that row.
 - The menu of marked sessions has [End all marked], [View in a new window] and [Move to a new window]. The two that open a new window are in [Marked sessions in a new window](#marked-sessions-in-a-new-window).
 - [End all marked] removes from the list the marked sessions that have already ended. Ending a marked parent does not end its children: they become top-level sessions.

@@ -66,8 +66,8 @@ impl View {
                 self.perform(action);
             }
             // The newest is lowest: Up goes to older ones.
-            (Keysym::Up, _) if n > 0 => h.selected = (h.selected + 1).min(n - 1),
-            (Keysym::Down, _) => h.selected = h.selected.saturating_sub(1),
+            (Keysym::Up, _) => h.selected = crate::tui::step(h.selected, n, true),
+            (Keysym::Down, _) => h.selected = crate::tui::step(h.selected, n, false),
             _ if local == Some(Local::HistoryInsert) => self.history_insert(),
             (Keysym::Return | Keysym::KP_Enter, _) => self.history_go(None),
             (_, Some(Action::OpenOutput)) => self.history_output(None, OutputTo::File),

@@ -124,6 +124,24 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
 }
 
 #[test]
+fn up_and_down_go_round_the_command_history() {
+    let mut rig = Rig::with(Start::New(None), alone());
+    rig.attached(&["$ "], Modes::default());
+    let command = |line, text: &str| proto::Command { line, text: text.into(), status: Some(0), ms: Some(5), done: true, n: None };
+    rig.view.open_history();
+    rig.notice(Notice::History(vec![command(2, "make"), command(5, "cargo test"), command(9, "ls")]));
+    rig.drain();
+    let selected = |rig: &Rig| rig.view.pane().command_history.as_ref().map(|h| h.selected);
+    assert_eq!(selected(&rig), Some(0), "the newest");
+    press_key(&mut rig, Keysym::Down);
+    assert_eq!(selected(&rig), Some(2), "below the newest, the oldest");
+    press_key(&mut rig, Keysym::Up);
+    assert_eq!(selected(&rig), Some(0), "above the oldest, the newest");
+    press_key(&mut rig, Keysym::Up);
+    assert_eq!(selected(&rig), Some(1));
+}
+
+#[test]
 fn an_empty_history_says_why_once_the_daemon_has_answered() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());

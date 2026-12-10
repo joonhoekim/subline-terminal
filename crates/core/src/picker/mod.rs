@@ -489,13 +489,13 @@ impl Picker {
             Keysym::Home | Keysym::End if !self.query.is_empty() => {}
             Keysym::Up | Keysym::Down | Keysym::Page_Up | Keysym::Page_Down | Keysym::Home | Keysym::End => {
                 let from = self.chosen_name();
+                // Marking stops at the ends: going round would mark every session between.
                 self.selected = match sym {
-                    Keysym::Up => self.selected.saturating_sub(1),
-                    Keysym::Down => (self.selected + 1).min(last),
-                    Keysym::Page_Up => self.selected.saturating_sub(crate::tui::page_of(self.side_room.get())),
-                    Keysym::Page_Down => (self.selected + crate::tui::page_of(self.side_room.get())).min(last),
+                    Keysym::Up if m.shift => self.selected.saturating_sub(1),
+                    Keysym::Down if m.shift => (self.selected + 1).min(last),
                     Keysym::Home => 0,
-                    _ => last,
+                    Keysym::End => last,
+                    _ => crate::tui::moved(sym, self.selected, self.items().len(), crate::tui::page_of(self.side_room.get())).unwrap_or(self.selected),
                 };
                 if !m.shift {
                     self.unmark();
