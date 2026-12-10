@@ -76,6 +76,9 @@ fn the_marked_sessions_moved_to_a_new_window_leave_this_one_for_it() {
     rig.key(MARK, true);
     rig.click(side_row(&s, &first).unwrap());
     rig.key(MARK, false);
+    // The click comes through the compositor and the right button through the probe: the
+    // right button waits until the click has given the list the keys.
+    win.until("the click on the list", |s| s["side_focus"] == true);
     rig.right_click(side_row(&s, &first).unwrap());
     let s = win.until("the menu of the marked", |s| !s["menu"].is_null());
     rig.shot("marked-menu");
