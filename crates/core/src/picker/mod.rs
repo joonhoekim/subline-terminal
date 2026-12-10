@@ -259,6 +259,11 @@ impl Picker {
         }
     }
 
+    /// Session `name`, as the list has it.
+    pub(crate) fn by_name(&self, name: &str) -> Option<&SessionInfo> {
+        self.sessions.iter().find(|s| s.name == name)
+    }
+
     fn taken(&self, name: &str) -> bool {
         self.sessions.iter().any(|s| s.name == name)
     }

@@ -518,7 +518,7 @@ impl View {
     /// Pane `id`'s session as the list has it.
     fn info_of(&self, id: PaneId) -> Option<&proto::SessionInfo> {
         let name = &self.panes.all[&id].name;
-        self.sidebar.list.sessions.iter().find(|s| s.name == *name)
+        self.sidebar.list.by_name(name)
     }
 
     /// Something shown changed: a frame is wanted.

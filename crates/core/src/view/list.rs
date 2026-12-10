@@ -124,7 +124,7 @@ impl View {
 
     /// Ends session `name`, as this window's own doing.
     pub(super) fn kill(&mut self, name: String) {
-        if let Some(s) = self.sidebar.list.sessions.iter().find(|s| s.name == name) {
+        if let Some(s) = self.sidebar.list.by_name(&name) {
             self.ending.push(s.id);
         }
         self.conns.window.send(&Request::named(name, Act::Kill));

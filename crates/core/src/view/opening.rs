@@ -110,7 +110,7 @@ impl View {
         let mut claimed: Vec<String> = Vec::new();
         let mut left = Vec::new();
         for mut layout in batch {
-            let free = |name: &str| !claimed.iter().any(|n| n == name) && self.sidebar.list.sessions.iter().any(|s| s.name == name && s.attached == 0);
+            let free = |name: &str| !claimed.iter().any(|n| n == name) && self.sidebar.list.by_name(name).is_some_and(|s| s.attached == 0);
             if layout.retain(free) {
                 claimed.extend(layout.names().into_iter().map(str::to_owned));
                 left.push(layout);

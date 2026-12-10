@@ -122,7 +122,7 @@ impl View {
             CwdFor::NewWindow => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd }),
             CwdFor::Split(placement) => {
                 let cwd = cwd.or_else(|| self.cwd());
-                let parent = self.group_of(id).and_then(|g| self.sidebar.list.sessions.iter().find(|s| s.name == g).map(|s| s.id));
+                let parent = self.group_of(id).and_then(|g| self.sidebar.list.by_name(&g).map(|s| s.id));
                 if let Ok(new) = self.open_pane(id, placement, Shows::New(cwd), true)
                     && let Some(pane) = self.panes.all.get_mut(&new)
                 {

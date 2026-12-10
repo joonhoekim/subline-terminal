@@ -51,7 +51,7 @@ impl View {
     /// one; shown in another window, that window is brought to the front instead, or this one
     /// says so.
     fn open_in_view(&mut self, name: String) {
-        if self.sidebar.list.sessions.iter().any(|s| s.name == name && s.attached > 0) {
+        if self.sidebar.list.by_name(&name).is_some_and(|s| s.attached > 0) {
             return self.shared.out.push(Effect::Raise(name));
         }
         if !self.refused_narrow() {
