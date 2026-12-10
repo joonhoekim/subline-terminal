@@ -4,6 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
+#[cfg(unix)]
+use crate::{hot_restart::SavedSession, ids::Source, program::Events};
 use crate::{
     ids::{ClientId, SessionId},
     program::Program,
@@ -110,6 +112,40 @@ impl Session {
         self.size = size;
         self.program.resize(size);
         true
+    }
+}
+
+#[cfg(unix)]
+impl Session {
+    /// What a new daemon is handed of it.
+    pub(crate) fn saved(&mut self) -> SavedSession {
+        SavedSession {
+            id: self.id.0,
+            name: self.name.clone(),
+            size: self.size,
+            parent: self.parent.map(|of| of.0),
+            folded: self.folded,
+            cwd: self.cwd.clone(),
+            active_ms: self.active_ms,
+            used_ms: self.used_ms,
+            seen_ms: self.seen_ms,
+            notified_ms: self.notified_ms,
+            bell: self.bell,
+            program: self.program.saved(),
+        }
+    }
+
+    /// The session an older daemon handed over, its program telling its events to `events`.
+    /// Every field is taken by name, so that one added to [`SavedSession`] is not forgotten.
+    pub(crate) fn taken_over(saved: SavedSession, events: &Events) -> Self {
+        let SavedSession { id, name, size, parent, cwd, active_ms, used_ms, seen_ms, notified_ms, bell, program, folded } = saved;
+        let id = SessionId(id);
+        let program = Program::taken_over(Source::of(id), size, events, program);
+        let mut session = Self::new(id, name, size, program);
+        (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (active_ms, used_ms, seen_ms, notified_ms);
+        (session.bell, session.parent, session.folded, session.cwd) = (bell, parent.map(SessionId), folded, cwd);
+        session.look_at_tail();
+        session
     }
 }
 

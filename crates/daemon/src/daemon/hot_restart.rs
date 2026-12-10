@@ -3,7 +3,6 @@
 
 use std::{
     collections::HashSet,
-    os::fd::{FromRawFd, OwnedFd},
     sync::mpsc,
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -14,13 +13,12 @@ use subline_terminal_proto::{Exit, Notice};
 
 use super::{Daemon, beside};
 use crate::{
-    answers, dump, hot_restart,
-    ids::{ClientId, SessionId, Source, Ticket},
+    hot_restart,
+    ids::{ClientId, SessionId, Ticket},
     layouts::KeptLayouts,
-    program::{Ev, Message, Program, feed},
-    pty, scan,
+    program::{Ev, Message},
+    scan,
     session::Session,
-    sync::locked,
 };
 
 impl Daemon {
@@ -80,36 +78,8 @@ impl Daemon {
     /// What the new daemon is handed: every session as it stands, with what was typed or
     /// answered and not taken by its program yet.
     fn saved(&mut self) -> hot_restart::Saved {
-        let sessions = self.sessions.iter_mut().map(|s| {
-            let life = match s.program.process() {
-                Some((pid, fd)) => hot_restart::SavedLife::Running { pid, fd, unsent: s.program.unsent().to_vec() },
-                None => hot_restart::SavedLife::Ended(s.program.ended().and_then(|exit| exit.code)),
-            };
-            let program = &s.program;
-            hot_restart::SavedSession {
-                id: s.id.0,
-                name: s.name.clone(),
-                size: s.size,
-                parent: s.parent.map(|of| of.0),
-                folded: s.folded,
-                cwd: s.cwd.clone(),
-                active_ms: s.active_ms,
-                used_ms: s.used_ms,
-                seen_ms: s.seen_ms,
-                notified_ms: s.notified_ms,
-                bell: s.bell,
-                program: hot_restart::SavedProgram {
-                    title: program.title.clone(),
-                    dump: program.dump(&program.term.lock(), dump::For::Daemon),
-                    status: program.status.clone(),
-                    said: program.said.clone(),
-                    pictures: hot_restart::SavedPictures::of(&locked(&program.pictures)),
-                    life,
-                    started_with: program.started_with.clone(),
-                },
-            }
-        });
-        hot_restart::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions: sessions.collect() }
+        let sessions = self.sessions.iter_mut().map(Session::saved).collect();
+        hot_restart::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions }
     }
 
     /// Still here: the PTYs are read again. One that cannot be stays stopped, its PTY open.
@@ -127,36 +97,7 @@ impl Daemon {
         self.layouts = KeptLayouts::from_saved(saved.layouts);
         self.waiting = beside::Waiting::after(Ticket(saved.tickets));
         for v in saved.sessions {
-            let (id, saved) = (SessionId(v.id), v.program);
-            let ended = match saved.life {
-                hot_restart::SavedLife::Ended(code) => code,
-                // Ended, how unknown, unless its PTY is read again below.
-                hot_restart::SavedLife::Running { .. } => None,
-            };
-            let mut program = Program::ended_with(Source::of(id), v.size, &self.events, ended);
-            feed(&mut program.term.lock(), &saved.dump);
-            program.kept = answers::Kept::in_dump(&saved.dump);
-            let cell = std::mem::replace(&mut *locked(&program.pictures), saved.pictures.restored()).cell;
-            locked(&program.pictures).cell = cell;
-            (program.title, program.status, program.said) = (saved.title, saved.status, saved.said);
-            program.started_with(saved.started_with);
-            if let hot_restart::SavedLife::Running { pid, fd, unsent } = saved.life {
-                // Safety: the fd was kept open across the exec for this session alone.
-                let master = unsafe { OwnedFd::from_raw_fd(fd) };
-                // Reaped by the daemon before, which did not say so: the fd is let go.
-                if !pty::reaped(pid) && pty::Pty::adopt(master, pid).and_then(|pty| program.read(pty, &self.events)).is_ok() {
-                    // A full-screen program draws again: the dump is not all it set.
-                    pty::size_changed(fd);
-                    if !unsent.is_empty() {
-                        program.write(unsent);
-                    }
-                }
-            }
-            let mut session = Session::new(id, v.name, v.size, program);
-            (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (v.active_ms, v.used_ms, v.seen_ms, v.notified_ms);
-            (session.bell, session.parent, session.folded, session.cwd) = (v.bell, v.parent.map(SessionId), v.folded, v.cwd);
-            session.look_at_tail();
-            self.sessions.push(session);
+            self.sessions.push(Session::taken_over(v, &self.events));
         }
         self.tidy_tree();
     }

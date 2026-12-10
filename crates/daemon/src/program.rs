@@ -21,6 +21,8 @@ use alacritty_terminal::{
 };
 use subline_terminal_proto::{self as proto, Size, Status};
 
+#[cfg(unix)]
+use crate::hot_restart::{SavedLife, SavedPictures, SavedProgram};
 use crate::{
     answers, dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
@@ -349,6 +351,57 @@ impl Program {
 
 #[cfg(unix)]
 impl Program {
+    /// What a new daemon is handed of it: its terminal written out, and while it runs its PTY
+    /// and what was typed or answered and not taken yet.
+    pub(crate) fn saved(&mut self) -> SavedProgram {
+        let life = match self.process() {
+            Some((pid, fd)) => SavedLife::Running { pid, fd, unsent: self.unsent().to_vec() },
+            None => SavedLife::Ended(self.ended().and_then(|exit| exit.code)),
+        };
+        SavedProgram {
+            title: self.title.clone(),
+            dump: self.dump(&self.term.lock(), dump::For::Daemon),
+            status: self.status.clone(),
+            said: self.said.clone(),
+            pictures: SavedPictures::of(&locked(&self.pictures)),
+            life,
+            started_with: self.started_with.clone(),
+        }
+    }
+
+    /// The program an older daemon handed over, in a terminal of `size` that tells its events
+    /// as `source`: its PTY read again while it runs, else ended.
+    pub(crate) fn taken_over(source: Source, size: Size, events: &Events, saved: SavedProgram) -> Self {
+        use std::os::fd::{FromRawFd, OwnedFd};
+
+        let SavedProgram { title, dump, status, said, pictures, life, started_with } = saved;
+        let ended = match life {
+            SavedLife::Ended(code) => code,
+            // Ended, how unknown, unless its PTY is read again below.
+            SavedLife::Running { .. } => None,
+        };
+        let mut program = Self::ended_with(source, size, events, ended);
+        feed(&mut program.term.lock(), &dump);
+        program.kept = answers::Kept::in_dump(&dump);
+        let cell = std::mem::replace(&mut *locked(&program.pictures), pictures.restored()).cell;
+        locked(&program.pictures).cell = cell;
+        (program.title, program.status, program.said) = (title, status, said);
+        program.started_with(started_with);
+        if let SavedLife::Running { pid, fd, unsent } = life {
+            // Safety: the fd was kept open across the exec for this session alone.
+            let master = unsafe { OwnedFd::from_raw_fd(fd) };
+            // Reaped by the daemon before, which did not say so: the fd is let go.
+            if !pty::reaped(pid) && pty::Pty::adopt(master, pid).and_then(|pty| program.read(pty, events)).is_ok() {
+                // A full-screen program draws again: the dump is not all it set.
+                pty::size_changed(fd);
+                if !unsent.is_empty() {
+                    program.write(unsent);
+                }
+            }
+        }
+        program
+    }
+
     /// Its reader, told to shut down before, is waited for and kept, stopped, with the PTY it
     /// owns. False when the reader was lost: nothing holds the PTY, and the program has ended
     /// as far as the daemon can tell.
