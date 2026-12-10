@@ -93,6 +93,19 @@ pub(super) struct Client {
     pub(super) used_ms: u64,
 }
 
+impl Client {
+    /// It shows session `id`.
+    pub(super) fn shows(&self, id: SessionId) -> bool {
+        self.session == Some(id)
+    }
+
+    /// It draws its session's bytes in a terminal of its own, which answers the program and
+    /// tells what the bytes tell.
+    pub(super) fn draws_bytes(&self) -> bool {
+        self.feed == Feed::Bytes
+    }
+}
+
 impl Daemon {
     /// A client connected, whose notices go to `out`.
     pub(crate) fn connect(&mut self, client: ClientId, out: mpsc::Sender<Notice>) {
@@ -179,7 +192,7 @@ impl Daemon {
         if let Some(s) = self.session_mut(id) {
             locked(&s.program.tap).leave(client);
         }
-        let other = self.clients.iter().find(|(k, c)| **k != client && c.session == Some(id)).map(|(k, c)| (*k, c.size));
+        let other = self.viewers(id).find(|(k, _)| *k != client).map(|(k, c)| (k, c.size));
         let mut size = None;
         if let Some(s) = self.session_mut(id) {
             s.used_ms = now_ms();
@@ -198,7 +211,7 @@ impl Daemon {
     /// Session `id` has the keys while a client showing it (but `leaving`) has them: its
     /// program hears when that changes, if it asked to (mode 1004).
     pub(super) fn refocus(&mut self, id: SessionId, leaving: Option<ClientId>) {
-        let focused = self.clients.iter().any(|(k, c)| Some(*k) != leaving && c.session == Some(id) && c.focused);
+        let focused = self.viewers(id).any(|(k, c)| Some(k) != leaving && c.focused);
         let Some(s) = self.session_mut(id).filter(|s| s.focused != focused) else { return };
         s.focused = focused;
         if s.program.running() && s.program.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
@@ -209,10 +222,8 @@ impl Daemon {
 
     /// The other windows showing session `id` see its new size even when nothing redraws.
     pub(super) fn show_others(&mut self, client: ClientId, id: SessionId) {
-        let others: Vec<ClientId> = self.clients.iter().filter(|(k, c)| **k != client && c.session == Some(id)).map(|(k, _)| *k).collect();
-        for k in others {
-            self.show(k);
-        }
+        let others = self.viewers(id).map(|(k, _)| k).filter(|k| *k != client).collect();
+        self.show_each(others);
     }
 
     /// The client shows session `id` from now on; fed its bytes, all of it as it is now and

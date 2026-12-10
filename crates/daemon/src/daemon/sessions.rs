@@ -82,13 +82,11 @@ impl Daemon {
     /// The windows showing session `id` start over on what its terminal has now: the place
     /// each looked at is no longer there.
     fn show_from_the_bottom(&mut self, id: SessionId) {
-        let shown: Vec<ClientId> = self.clients.iter().filter(|(_, c)| c.session == Some(id)).map(|(&k, _)| k).collect();
-        for client in shown {
-            if let Some(c) = self.clients.get_mut(&client) {
-                c.view.follow();
-            }
-            self.show(client);
+        for c in self.clients.values_mut().filter(|c| c.shows(id)) {
+            c.view.follow();
         }
+        let shown = self.viewers(id).map(|(k, _)| k).collect();
+        self.show_each(shown);
     }
 
     /// The program of a session that is no more, or that has another: ended, and waited out
@@ -111,7 +109,7 @@ impl Daemon {
         if running {
             self.tell_attached(id, Notice::Exited(Exit { code: None }));
         }
-        for c in self.clients.values_mut().filter(|c| c.session == Some(id)) {
+        for c in self.clients.values_mut().filter(|c| c.shows(id)) {
             c.session = None;
         }
     }

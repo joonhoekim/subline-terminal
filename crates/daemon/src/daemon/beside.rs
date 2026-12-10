@@ -8,7 +8,7 @@ use subline_terminal_proto::{
     layout::{Place, WindowLayout},
 };
 
-use super::{Daemon, Feed};
+use super::Daemon;
 use crate::ids::{ClientId, SessionId, Ticket};
 
 /// The windows told and not answered yet, by ticket. Tickets go on from the last an older self
@@ -104,9 +104,8 @@ impl Daemon {
     /// when it is a window's, else of the windows' panes showing it the one typed into or given
     /// the keys last. A client drawing `of` in a terminal of its own has no panes.
     fn beside_window(&self, of: SessionId) -> Option<ClientId> {
-        let showing = |k: &ClientId| self.clients.get(k).is_some_and(|c| c.session == Some(of) && c.feed != Feed::Bytes);
-        let owner = self.session(of).and_then(|s| s.owner).filter(showing);
-        owner.or_else(|| self.clients.iter().filter(|(k, _)| showing(k)).max_by_key(|(k, c)| (c.used_ms, **k)).map(|(k, _)| *k))
+        let owner = self.owner_client(of).filter(|(_, c)| !c.draws_bytes()).map(|(k, _)| k);
+        owner.or_else(|| self.viewers(of).filter(|(_, c)| !c.draws_bytes()).max_by_key(|(k, c)| (c.used_ms, *k)).map(|(k, _)| k))
     }
 
     /// The window's pane `window` answered `ticket` as shown: handed on to the client that

@@ -73,10 +73,8 @@ impl Daemon {
 
     /// The clients showing the sessions in `changed` are sent their screens.
     pub(crate) fn show_changed(&mut self, changed: &HashSet<SessionId>) {
-        let shown: Vec<ClientId> = self.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| changed.contains(&s))).map(|(id, _)| *id).collect();
-        for client in shown {
-            self.show(client);
-        }
+        let shown = self.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| changed.contains(&s))).map(|(k, _)| *k).collect();
+        self.show_each(shown);
         for s in self.sessions.iter_mut().filter(|s| changed.contains(&s.id)) {
             self.stale |= s.look_at_tail() && s.program.said.is_none();
         }
@@ -115,7 +113,25 @@ impl Daemon {
     }
 
     fn attached(&self, id: SessionId) -> u32 {
-        self.clients.values().filter(|c| c.session == Some(id)).count() as u32
+        self.viewers(id).count() as u32
+    }
+
+    /// The clients showing session `id`.
+    fn viewers(&self, id: SessionId) -> impl Iterator<Item = (ClientId, &Client)> {
+        self.clients.iter().filter(move |(_, c)| c.shows(id)).map(|(k, c)| (*k, c))
+    }
+
+    /// The client that owns session `id`, while it still shows it.
+    fn owner_client(&self, id: SessionId) -> Option<(ClientId, &Client)> {
+        let owner = self.session(id)?.owner?;
+        self.clients.get(&owner).filter(|c| c.shows(id)).map(|c| (owner, c))
+    }
+
+    /// Each of `clients` is sent its screen.
+    fn show_each(&mut self, clients: Vec<ClientId>) {
+        for client in clients {
+            self.show(client);
+        }
     }
 
     fn list(&self) -> Vec<SessionInfo> {
@@ -143,7 +159,7 @@ impl Daemon {
     /// do not tell.
     fn tell_attached(&self, id: SessionId, notice: Notice) {
         let told = !matches!(notice, Notice::Attached { .. } | Notice::Exited(_));
-        for c in self.clients.values().filter(|c| c.session == Some(id) && !(c.feed == Feed::Bytes && told)) {
+        for (_, c) in self.viewers(id).filter(|(_, c)| !(c.draws_bytes() && told)) {
             let _ = c.out.send(notice.clone());
         }
     }
@@ -151,10 +167,9 @@ impl Daemon {
     /// To the window that owns the session, else to every window showing it; nowhere when a
     /// client drawing it as bytes owns it (its terminal had the bytes).
     fn tell_owner(&self, id: SessionId, notice: Notice) {
-        let owner = self.session(id).and_then(|s| s.owner);
-        match owner.and_then(|o| self.clients.get(&o)).filter(|c| c.session == Some(id)) {
-            Some(c) if c.feed == Feed::Bytes => {}
-            Some(c) => drop(c.out.send(notice)),
+        match self.owner_client(id) {
+            Some((_, c)) if c.draws_bytes() => {}
+            Some((_, c)) => drop(c.out.send(notice)),
             None => self.tell_attached(id, notice),
         }
     }
@@ -162,8 +177,7 @@ impl Daemon {
     /// Whether this daemon answers the program's questions for session `id`: not while a
     /// client drawing it as bytes owns it, whose terminal answers them itself.
     fn answers(&self, id: SessionId) -> bool {
-        let owner = self.session(id).and_then(|s| s.owner);
-        !owner.and_then(|o| self.clients.get(&o)).is_some_and(|c| c.feed == Feed::Bytes && c.session == Some(id))
+        !self.owner_client(id).is_some_and(|(_, c)| c.draws_bytes())
     }
     /// The sessions to the clients that subscribed.
     fn list_changed(&mut self) {
