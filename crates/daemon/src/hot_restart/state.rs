@@ -301,7 +301,6 @@ impl Fields<'_> {
     /// did not have it yet. This is how a field added after the first published build is
     /// read; fields added together are read as one, a tuple, so that the first without the
     /// second is an error.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn since<T: DeserializeOwned + Default>(&mut self, name: &str) -> io::Result<T> {
         if self.0.is_empty() { Ok(T::default()) } else { self.required(name) }
     }
