@@ -102,9 +102,9 @@ fn a_split_child_has_every_cell_it_was_given_with_a_margin_floats_do_not_hold() 
     assert_eq!(two.cols, three.cols, "the column's width is counted once");
 }
 
-const MASTER: Master = Master { share: 0.667, stack: Stack::Right };
+const MASTER: Tiling = Tiling { share: 0.667, stack: Stack::Right, line: Line::Auto };
 /// The stack below the master.
-const BELOW: Master = Master { stack: Stack::Below, ..MASTER };
+const BELOW: Tiling = Tiling { stack: Stack::Below, ..MASTER };
 
 fn pane(p: u32) -> Node<u32> {
     Node::Pane(p)
@@ -127,7 +127,7 @@ fn stacked(count: u32) -> Layout<u32> {
 }
 
 /// Panes 1 to `count` added one after another in master stack, as `master` has it.
-fn stacked_as(master: Master, count: u32) -> Layout<u32> {
+fn stacked_as(master: Tiling, count: u32) -> Layout<u32> {
     let mut l = Layout::new(Mode::MasterStack, 1);
     for p in 2..=count {
         l.add(p, 1, ROOM, master).unwrap();
@@ -389,10 +389,110 @@ fn retiling_keeps_the_stack_where_the_root_has_it_and_a_change_to_master_stack_p
     assert_eq!(shape(l.root()), "row(667:1 333:2)", "from BSP: as set, not as the root was");
     let wide = Room { area: Rect { w: 2400.0, h: 380.0, ..AREA }, ..ROOM };
     let mut l = Layout::with_root(Mode::Bsp, split(Dir::Row, (1..=4).map(|p| (0.25, pane(p))).collect()));
-    assert_eq!(l.set_mode(Mode::MasterStack, wide, Master { share: 0.5, ..MASTER }), Err(Refusal::TooSmall), "a stack of three in 380 pixels");
+    assert_eq!(l.set_mode(Mode::MasterStack, wide, Tiling { share: 0.5, ..MASTER }), Err(Refusal::TooSmall), "a stack of three in 380 pixels");
     assert_eq!(l.mode(), Mode::Bsp);
-    l.set_mode(Mode::MasterStack, wide, Master { share: 0.5, ..BELOW }).unwrap();
+    l.set_mode(Mode::MasterStack, wide, Tiling { share: 0.5, ..BELOW }).unwrap();
     assert_eq!(shape(l.root()), "column(500:1 500:row(333:2 334:3 333:4))", "below there is room");
+}
+
+/// A terminal area taller than wide.
+const TALL: Room = Room { area: Rect { x: 0.0, y: 0.0, w: 500.0, h: 900.0 }, ..ROOM };
+
+#[test]
+fn auto_lines_the_panes_up_along_the_longer_side_in_pixels() {
+    assert_eq!(Line::Auto.dir(AREA), Dir::Row);
+    assert_eq!(Line::Auto.dir(TALL.area), Dir::Column);
+    assert_eq!(Line::Auto.dir(Rect { w: 600.0, h: 600.0, ..AREA }), Dir::Row, "a square: side by side");
+    let cells_wide = Rect { w: 640.0, h: 700.0, ..AREA };
+    assert!(cells_wide.w / CELL.0 > cells_wide.h / CELL.1, "more columns than rows");
+    assert_eq!(Line::Auto.dir(cells_wide), Dir::Column, "yet taller than wide");
+    assert_eq!((Line::Row.dir(TALL.area), Line::Column.dir(AREA)), (Dir::Row, Dir::Column), "as set, whatever the area");
+}
+
+#[test]
+fn even_puts_each_new_pane_at_the_end_of_the_line_and_evens_it() {
+    let mut l = Layout::new(Mode::Even, 1);
+    l.add(2, 1, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "row(500:1 500:2)", "a wide area: side by side");
+    l.add(3, 1, ROOM, MASTER).unwrap();
+    l.add(4, 2, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "row(250:1 250:2 250:3 250:4)", "at the end whatever is focused, all even");
+    assert_eq!((l.master(), l.panes()), (None, vec![1, 2, 3, 4]), "no master");
+    assert_eq!(l.add(5, 1, ROOM, MASTER), Err(Refusal::TooSmall), "five in 1003 pixels have less than twenty columns each");
+    assert_eq!(l.panes(), [1, 2, 3, 4], "left as it was");
+
+    let mut l = Layout::new(Mode::Even, 1);
+    l.add(2, 1, TALL, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(500:1 500:2)", "a tall area: one above another");
+    l.add(3, 1, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(333:1 334:2 333:3)", "a line begun keeps its direction in another area");
+    let mut l = Layout::new(Mode::Even, 1);
+    l.add(2, 1, ROOM, Tiling { line: Line::Column, ..MASTER }).unwrap();
+    assert_eq!(shape(l.root()), "column(500:1 500:2)", "as set");
+}
+
+#[test]
+fn out_of_its_line_even_still_adds_at_the_end_of_the_root() {
+    let docked = split(Dir::Row, vec![(0.6, pane(1)), (0.4, split(Dir::Column, vec![(0.3, pane(2)), (0.7, pane(3))]))]);
+    let mut l = Layout::with_root(Mode::Even, docked);
+    l.add(4, 2, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "row(333:1 334:column(300:2 700:3) 333:4)", "the inner split one share, its own kept");
+}
+
+#[test]
+fn closing_in_even_evens_what_is_left() {
+    let mut l = Layout::with_root(Mode::Even, split(Dir::Row, vec![(0.5, pane(1)), (0.3, pane(2)), (0.2, pane(3))]));
+    assert!(l.close(1));
+    assert_eq!(shape(l.root()), "row(500:2 500:3)", "not in proportion, and the first is no master");
+    let mut l = Layout::with_root(Mode::Bsp, split(Dir::Row, vec![(0.5, pane(1)), (0.3, pane(2)), (0.2, pane(3))]));
+    assert!(l.close(1));
+    assert_eq!(shape(l.root()), "row(600:2 400:3)", "BSP: in proportion");
+}
+
+#[test]
+fn retiling_in_even_lines_all_the_panes_up_along_the_longer_side_now() {
+    let mut l = Layout::new(Mode::Even, 1);
+    for p in 2..=3 {
+        l.add(p, 1, ROOM, MASTER).unwrap();
+    }
+    l.transpose(ROOM).unwrap();
+    assert_eq!(shape(l.root()), "column(333:1 334:2 333:3)");
+    l.add(4, 1, ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(250:1 250:2 250:3 250:4)", "turned: the new pane at the end of the column");
+    l.retile(ROOM, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "row(250:1 250:2 250:3 250:4)", "retiled: along the wide area again");
+    l.split(2, 5, Side::Bottom, ROOM).unwrap();
+    l.retile(TALL, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(200:1 200:2 200:5 200:3 200:4)", "the split pane's new one in front order, along the tall area");
+    l.equalize(ROOM, MASTER).unwrap();
+    assert_eq!(l.root().dir(), Some(Dir::Column), "making even keeps the direction");
+    assert_eq!(l.retile(ROOM, Tiling { line: Line::Row, ..MASTER }), Err(Refusal::TooSmall), "five side by side do not fit");
+    assert_eq!(l.root().dir(), Some(Dir::Column), "left as it was");
+}
+
+#[test]
+fn changing_to_even_lines_the_panes_up_as_set_unless_they_do_not_fit() {
+    let mut l = stacked(3);
+    l.set_mode(Mode::Even, ROOM, MASTER).unwrap();
+    assert_eq!((l.mode(), shape(l.root())), (Mode::Even, "row(333:1 334:2 333:3)".to_owned()));
+    let mut l = stacked(5);
+    assert_eq!(l.set_mode(Mode::Even, ROOM, MASTER), Err(Refusal::TooSmall), "five side by side");
+    assert_eq!(l.mode(), Mode::MasterStack);
+    l.set_mode(Mode::Even, TALL, MASTER).unwrap();
+    assert_eq!(shape(l.root()), "column(200:1 200:2 200:3 200:4 200:5)", "one above another in a tall area with room");
+}
+
+#[test]
+fn a_new_window_of_sessions_in_even_is_written_to_be_laid_out_again() {
+    let names: Vec<String> = ["a", "b", "c"].map(str::to_owned).to_vec();
+    let saved = even_of(&names, Dir::Column);
+    let mut args = write_args(&saved);
+    assert_eq!(args.join(" "), "restore even column 3 333 pane a 334 pane b 333 pane c");
+    assert_eq!(read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()), Some((saved.clone(), vec![], false)));
+    args.push(RETILE.to_owned());
+    assert_eq!(read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()), Some((saved, vec![], true)));
+    assert_eq!(read_args(&["restore", "even", "pane", "a", "retile", "view", "bsp", "pane", "b"]), None, "retile after the views");
+    assert_eq!(read_args(&["restore", "even", "pane", "retile"]).map(|r| r.0.names().join(",")), Some("retile".to_owned()), "a session named retile");
 }
 
 #[test]

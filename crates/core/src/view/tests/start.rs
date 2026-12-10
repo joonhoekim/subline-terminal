@@ -216,7 +216,7 @@ fn a_window_opened_as_recent_with_nothing_kept_and_no_session_starts_one_and_tak
 
 #[test]
 fn a_window_restored_with_no_session_left_at_all_starts_one_and_restores_once() {
-    let mut rig = Rig::new(Start::Restore(row_of(&["a", "b"]), vec![]));
+    let mut rig = Rig::new(Start::Restore(row_of(&["a", "b"]), vec![], false));
     rig.view.set_size((800, 400));
     assert_eq!(rig.requests_on(0), [Request::Subscribe]);
     assert!(!asks_for_a_session(&rig.requests()), "nothing of the panes before the sessions are known");
@@ -253,7 +253,7 @@ fn a_daemon_lost_while_the_window_waits_to_start_is_asked_again_for_what_it_had_
     let again: Vec<String> = (1..3).filter_map(|i| attach_asked(&recent.requests_on(at + i))).collect();
     assert_eq!(again.len(), 2, "each pane's session again: {again:?}");
 
-    let mut restore = Rig::new(Start::Restore(row_of(&["a", "b"]), vec![]));
+    let mut restore = Rig::new(Start::Restore(row_of(&["a", "b"]), vec![], false));
     restore.view.set_size((800, 400));
     let at = daemon_back(&mut restore);
     assert_eq!(restore.requests_on(at), [Request::Subscribe]);

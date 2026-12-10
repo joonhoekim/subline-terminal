@@ -66,7 +66,7 @@ fn words(line: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_marked_open_in_one_new_window_in_master_stack_in_the_lists_order() {
+fn the_marked_open_in_one_new_window_in_even_in_the_lists_order() {
     let mut rig = tree();
     mark(&mut rig, "c");
     mark(&mut rig, "b");
@@ -82,8 +82,8 @@ fn the_marked_open_in_one_new_window_in_master_stack_in_the_lists_order() {
         ]
     );
     rig.view.menu_do(Some(context_menu::Item::OpenMarked(in_order)));
-    let stack = words("restore master-stack row 2 667 pane s 333 column 2 500 pane b 500 pane c");
-    assert_eq!(windows_opened(&mut rig), [stack], "s the master and focused, b and c the stack");
+    let line = words("restore even row 3 333 pane s 334 pane b 333 pane c retile");
+    assert_eq!(windows_opened(&mut rig), [line], "s first and focused, side by side in this wide window, laid out again there");
     assert!(rig.view.sidebar.list.marked().is_empty(), "unmarked");
     assert_eq!(rig.view.panes.all.len(), 1, "this window as it was");
     let asked = rig.requests();
@@ -97,7 +97,7 @@ fn the_marked_open_in_one_new_window_in_master_stack_in_the_lists_order() {
     rig.hold(Modifiers::default());
     assert_eq!(
         windows_opened(&mut rig),
-        [words("restore master-stack row 2 667 pane b 333 pane c")],
+        [words("restore even row 2 500 pane b 500 pane c retile")],
         "list-open-window: the marked (b the anchor now), in one window"
     );
     assert!(rig.view.sidebar.list.marked().is_empty());
@@ -131,7 +131,7 @@ fn moving_closes_their_panes_here_and_keeps_their_parents() {
     let c = opened(&mut rig, "c");
     let c_conn = rig.daemon.borrow().len() - 1;
     rig.view.menu_do(Some(context_menu::Item::MoveMarked(vec!["c".into(), "x".into()])));
-    assert_eq!(windows_opened(&mut rig), [words("restore master-stack row 2 667 pane c 333 pane x")]);
+    assert_eq!(windows_opened(&mut rig), [words("restore even row 2 500 pane c 500 pane x retile")]);
     assert!(!rig.view.panes.all.contains_key(&c) && rig.view.panes.all.contains_key(&b), "c's pane closed, b's kept");
     assert!(rig.requests_on(c_conn).contains(&Request::Detach));
     assert_eq!(parents(&rig.requests()), [], "c stays under s");
@@ -139,7 +139,7 @@ fn moving_closes_their_panes_here_and_keeps_their_parents() {
     assert!(!rig.view.exited());
 
     rig.view.menu_do(Some(context_menu::Item::MoveMarked(vec!["s".into(), "b".into()])));
-    assert_eq!(windows_opened(&mut rig), [words("restore master-stack row 2 667 pane s 333 pane b")]);
+    assert_eq!(windows_opened(&mut rig), [words("restore even row 2 500 pane s 500 pane b retile")]);
     assert!(rig.view.exited(), "all its panes moved: the window goes");
     let asked = rig.requests();
     assert_eq!(parents(&asked), []);

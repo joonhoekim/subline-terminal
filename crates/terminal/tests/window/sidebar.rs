@@ -81,7 +81,15 @@ fn the_marked_sessions_moved_to_a_new_window_leave_this_one_for_it() {
     rig.shot("marked-menu");
     rig.click(menu_item(&s, "새 창으로 옮기기"));
     let s = win.until("the new window", |s| pane_names(s) == [first.clone(), second.clone()]);
-    assert_eq!((s["layout"]["mode"].as_str(), &s["focus"]), (Some("master-stack"), &serde_json::json!(0)), "{}", s["layout"]);
+    rig.shot("moved");
+    assert_eq!((s["layout"]["mode"].as_str(), &s["focus"]), (Some("even"), &serde_json::json!(0)), "{}", s["layout"]);
+    let rect = |pane: usize| -> Vec<f64> { s["panes"][pane]["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+    let (a, b) = (rect(0), rect(1));
+    let (wide, tall) = (b[0] + b[2] - a[0], b[1] + b[3] - a[1]);
+    let side_by_side = wide >= tall;
+    assert_eq!(s["layout"]["tree"]["dir"], if side_by_side { "row" } else { "column" }, "along the longer side of {wide}×{tall}: {}", s["layout"]);
+    let shares: Vec<f64> = s["layout"]["tree"]["children"].as_array().unwrap().iter().map(|c| c[0].as_f64().unwrap()).collect();
+    assert_eq!(shares, [0.5, 0.5], "the same size");
     rig::wait("this window with stay alone", || {
         let printed: serde_json::Value = serde_json::from_str(&rig.cli(&["layout", "--of", "stay", "--json"])).ok()?;
         (printed["root"]["session"] == "stay").then_some(())

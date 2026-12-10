@@ -21,9 +21,9 @@ pub(super) enum Opening {
 pub(super) enum Then {
     /// Shows the session used last that no window shows, else a new one.
     Last,
-    /// Shows the panes of a layout whose sessions are still there, and keeps the views it had
-    /// left (`Start::Restore`).
-    Restore(proto::SavedLayout, Vec<proto::SavedLayout>),
+    /// Shows the panes of a layout whose sessions are still there, laid out again at the
+    /// window's size when asked, and keeps the views it had left (`Start::Restore`).
+    Restore(proto::SavedLayout, Vec<proto::SavedLayout>, bool),
 }
 
 impl Opening {
@@ -58,7 +58,7 @@ impl View {
             (Start::Chosen, StartOn::New) => (Some(Request::New { name: None, size, cwd, command: Vec::new() }), Opening::Open),
             (Start::Attach(name), _) => (Some(Request::Attach { name, size }), Opening::Open),
             (Start::Run { name, command }, _) => (Some(Request::New { name, size, cwd, command }), Opening::Open),
-            (Start::Restore(saved, left), _) => (None, Opening::AwaitingSessions(Then::Restore(saved, left))),
+            (Start::Restore(saved, left, retile), _) => (None, Opening::AwaitingSessions(Then::Restore(saved, left, retile))),
         };
         self.opening = next;
         let overlaid = self.page.is_some();
@@ -76,8 +76,8 @@ impl View {
     pub(super) fn sessions_known(&mut self) {
         match std::mem::replace(&mut self.opening, Opening::Open) {
             Opening::AwaitingSessions(Then::Last) => self.go_recent(None),
-            Opening::AwaitingSessions(Then::Restore(saved, left)) => {
-                if !self.restore(saved) {
+            Opening::AwaitingSessions(Then::Restore(saved, left, retile)) => {
+                if !self.restore(saved, retile) {
                     self.go_recent(None);
                 }
                 self.keep_views(left);
@@ -126,15 +126,16 @@ impl View {
         for other in left {
             self.shared.out.push(Effect::NewWindow { args: panes::write_args(&other), cwd: None });
         }
-        if !self.restore(first) {
+        if !self.restore(first, false) {
             self.go_recent(None);
         }
     }
 
     /// The panes `saved` had, of the sessions still there: the first in the window's focused
-    /// pane, alone in the tree, the others each with a connection of its own. False, and nothing
-    /// done, when none is left.
-    pub(super) fn restore(&mut self, saved: proto::SavedLayout) -> bool {
+    /// pane, alone in the tree, the others each with a connection of its own; laid out again in
+    /// their mode's shape at the window's size when `retile`, unless there is no room for it.
+    /// False, and nothing done, when none is left.
+    pub(super) fn restore(&mut self, saved: proto::SavedLayout, retile: bool) -> bool {
         let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
         let (first, mut next) = (self.panes.focus, self.panes.next);
         let mut kept: Vec<(PaneId, String)> = Vec::new();
@@ -162,6 +163,10 @@ impl View {
                     self.tree_mut().close(*id);
                 }
             }
+        }
+        if retile {
+            let (room, tiling) = (self.room(), self.shared.config.tiling);
+            let _ = self.tree_mut().retile(room, tiling);
         }
         self.panes.focus = if self.panes.all.contains_key(&restored.focus) { restored.focus } else { first };
         self.panes.zoomed = restored.zoom && self.panes.focus == restored.focus;

@@ -37,7 +37,7 @@ impl View {
         let saved = left.map(|i| self.views.remove(i));
         self.leave_view();
         if let Some(saved) = saved
-            && self.restore(saved)
+            && self.restore(saved, false)
         {
             return match self.pane_showing(&name) {
                 Some(id) => self.focus_pane(id),

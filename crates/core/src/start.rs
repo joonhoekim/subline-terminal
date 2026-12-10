@@ -33,8 +33,9 @@ pub enum Start {
         command: Vec<String>,
     },
     /// Panes as a window had them before a hot restart (`panes::write_views`): the view shown,
-    /// and the views it had left, the latest first.
-    Restore(proto::SavedLayout, Vec<proto::SavedLayout>),
+    /// and the views it had left, the latest first; laid out again at the window's size when
+    /// the last is true (`panes::RETILE`).
+    Restore(proto::SavedLayout, Vec<proto::SavedLayout>, bool),
 }
 
 impl Start {
@@ -51,8 +52,8 @@ impl Start {
                 _ => return None,
             },
             ["restore", ..] => {
-                let (shown, left) = panes::read_args(words)?;
-                Self::Restore(shown, left)
+                let (shown, left, retile) = panes::read_args(words)?;
+                Self::Restore(shown, left, retile)
             }
             _ => return None,
         })
@@ -71,7 +72,13 @@ impl Start {
                 let name = name.iter().flat_map(|name| ["--name".to_owned(), name.clone()]);
                 ["run".to_owned()].into_iter().chain(name).chain(["--".to_owned()]).chain(command.iter().cloned()).collect()
             }
-            Self::Restore(shown, left) => panes::write_views(shown, left),
+            Self::Restore(shown, left, retile) => {
+                let mut words = panes::write_views(shown, left);
+                if *retile {
+                    words.push(panes::RETILE.to_owned());
+                }
+                words
+            }
         }
     }
 }
@@ -205,7 +212,7 @@ mod tests {
         let args = panes::write_args(&saved);
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         assert_eq!(words, ["restore", "bsp", "pane", "--x"]);
-        assert_eq!(Start::from_words(&words), Some(Start::Restore(saved.clone(), vec![])));
+        assert_eq!(Start::from_words(&words), Some(Start::Restore(saved.clone(), vec![], false)));
         assert_eq!(Start::from_words(&["restore", "bsp", "pane"]), None, "no name");
     }
 
@@ -215,7 +222,7 @@ mod tests {
         let shown = proto::SavedLayout { mode: panes::Mode::MasterStack, root: pane("view"), focus: 0, zoom: true };
         let split = proto::layout::SavedNode::Split { dir: panes::Dir::Row, children: vec![(500, pane("b")), (500, pane("view"))] };
         let left = vec![proto::SavedLayout { mode: panes::Mode::Bsp, root: split, focus: 1, zoom: false }, shown.clone()];
-        let start = Start::Restore(shown.clone(), left.clone());
+        let start = Start::Restore(shown.clone(), left.clone(), false);
         let words = start.words();
         assert_eq!(
             words,
@@ -249,7 +256,7 @@ mod tests {
         assert_eq!(Start::from_words(&["restore", "bsp", "pane", "a", "view"]), None, "a view with no layout");
         assert_eq!(
             Start::from_words(&["restore", "bsp", "pane", "a", "focus", "0", "zoom"]),
-            Some(Start::Restore(proto::SavedLayout { mode: panes::Mode::Bsp, root: pane("a"), focus: 0, zoom: true }, vec![])),
+            Some(Start::Restore(proto::SavedLayout { mode: panes::Mode::Bsp, root: pane("a"), focus: 0, zoom: true }, vec![], false)),
             "as an earlier window wrote it"
         );
     }

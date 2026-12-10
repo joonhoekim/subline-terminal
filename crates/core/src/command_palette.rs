@@ -53,7 +53,8 @@ impl Commands {
             side: keymap.short_of(*a).unwrap_or_default(),
             also: name,
         });
-        let layouts = [(crate::panes::Mode::MasterStack, "master stack"), (crate::panes::Mode::Bsp, "BSP")].into_iter().map(|(mode, name)| Item {
+        let layouts = [(crate::panes::Mode::MasterStack, "master stack"), (crate::panes::Mode::Bsp, "BSP"), (crate::panes::Mode::Even, t().even)];
+        let layouts = layouts.into_iter().map(|(mode, name)| Item {
             entry: Entry::Layout(mode),
             words: (t().layout_named)(name),
             side: t().kind_layout.into(),
@@ -151,6 +152,7 @@ mod tests {
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Session("build".into())));
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Beside("build".into())), "or beside");
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Layout(crate::panes::Mode::Bsp)));
+        assert!(all.iter().any(|(i, _)| i.entry == Entry::Layout(crate::panes::Mode::Even) && i.also == "even"));
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Setting("window.topbar")));
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Theme("nord".into())));
         c.typed("찾기");

@@ -467,11 +467,12 @@ fn a_session_ended_elsewhere_takes_its_pane_alone_whatever_the_layout_and_its_pl
         ("the stack at the right", panes::Mode::MasterStack, panes::Stack::Right),
         ("the stack below", panes::Mode::MasterStack, panes::Stack::Below),
         ("bsp", panes::Mode::Bsp, panes::Stack::Right),
+        ("even", panes::Mode::Even, panes::Stack::Right),
     ];
     for (layout, mode, stack) in layouts {
         for (gone, parented, told_first) in [(0, false, false), (1, false, true), (1, true, false), (2, true, true), (2, false, false)] {
             let mut config = alone();
-            (config.layout, config.master.stack) = (mode, stack);
+            (config.layout, config.tiling.stack) = (mode, stack);
             let why = format!("{layout}, pane {gone} ended, under a parent: {parented}, told it ended first: {told_first}");
             let mut rig = panes_in(Rig::with(Start::New(None), config), false);
             let first = rig.view.panes.focus;

@@ -161,13 +161,13 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     assert_eq!(rig.view.panes.tree.panes(), [first, second, third], "m: the master with the stack's first");
     rig.key(&key('='));
     let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
-    assert!((children[0].0 - rig.view.shared.config.master.share).abs() < 1e-4, "=: even again");
+    assert!((children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4, "=: even again");
     assert!(rig.view.resize.on);
     assert!(rig.requests().iter().all(|r| !matches!(r, Request::Resize(_))), "still waiting");
 
     press_key(&mut rig, Keysym::Right);
     let even = |rig: &Rig| match rig.view.panes.tree.root() {
-        panes::Node::Split { children, .. } => (children[0].0 - rig.view.shared.config.master.share).abs() < 1e-4,
+        panes::Node::Split { children, .. } => (children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4,
         _ => false,
     };
     assert!(!even(&rig));
@@ -228,7 +228,7 @@ fn the_keys_inside_resize_panes_are_the_settings_and_shift_makes_a_border_go_fou
     assert_eq!(rig.view.panes.tree.panes(), [second, first, third], "Ctrl+H moves the pane");
     rig.key(&key('e'));
     let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
-    assert!((children[0].0 - rig.view.shared.config.master.share).abs() < 1e-4, "E makes them even");
+    assert!((children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4, "E makes them even");
     assert!(rig.view.resize.on);
     rig.key(&key('m'));
     assert!(!rig.view.resize.on, "m turned off ends it as any other key");

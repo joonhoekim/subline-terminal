@@ -14,7 +14,7 @@ mod saved;
 use arrange::arranged;
 pub(crate) use arrange::{Arranged, Border, Tile};
 pub(crate) use dock::{Dock, Zone};
-pub(crate) use saved::{master_stack_of, read_args, write_args, write_views};
+pub(crate) use saved::{RETILE, even_of, read_args, write_args, write_views};
 
 /// A pane is never made smaller than this, cells, its header aside.
 pub(crate) const MIN_COLS: u16 = 20;
@@ -68,14 +68,42 @@ impl Stack {
     }
 }
 
-/// The master as the settings have it.
+crate::config::choice! {
+    /// The direction of even's line.
+    pub(crate) enum Line {
+        /// Along the terminal area's longer side, in pixels: side by side unless it is taller
+        /// than wide.
+        #[default]
+        Auto = "auto",
+        /// Side by side.
+        Row = "row",
+        /// One above another.
+        Column = "column",
+    }
+}
+
+impl Line {
+    /// The split of the line in `area`.
+    pub(crate) fn dir(self, area: Rect) -> Dir {
+        match self {
+            Self::Auto if area.w < area.h => Dir::Column,
+            Self::Auto | Self::Row => Dir::Row,
+            Self::Column => Dir::Column,
+        }
+    }
+}
+
+/// How the settings shape the panes, while the tree does not say.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Master {
-    /// Its share of the root split.
+pub(crate) struct Tiling {
+    /// The master's share of the root split.
     pub(crate) share: f32,
-    /// Where the stack goes while the tree does not say: a window's first split, and the panes
-    /// changed to master stack.
+    /// Where the stack goes: a window's first split in master stack, and the panes changed to
+    /// master stack.
     pub(crate) stack: Stack,
+    /// The direction of even's line: a window's first split in even, the panes changed to
+    /// even, and retiling in even.
+    pub(crate) line: Line,
 }
 
 /// A side of a pane, or the way toward it.
@@ -171,12 +199,14 @@ impl<T: Copy + PartialEq> Layout<T> {
         order[(at + by) % order.len()]
     }
 
-    /// `new` where the mode puts a new pane: at the end of the stack (as `master` says when the
-    /// stack begins), or halving `focus` along its longer side.
-    pub(crate) fn add(&mut self, new: T, focus: T, room: Room, master: Master) -> Result<(), Refusal> {
+    /// `new` where the mode puts a new pane: at the end of the stack (as `tiling` says when the
+    /// stack begins), halving `focus` along its longer side, or at the end of the line, the
+    /// root's children even (along the line `tiling` has when the line begins).
+    pub(crate) fn add(&mut self, new: T, focus: T, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         self.holds(focus)?;
         match self.mode {
-            Mode::MasterStack => self.change(room, |root| root.push_on_stack(new, master)),
+            Mode::MasterStack => self.change(room, |root| root.push_on_stack(new, tiling)),
+            Mode::Even => self.change(room, |root| root.push_on_line(new, tiling.line.dir(room.area))),
             Mode::Bsp => {
                 let side = match self.arrange(room).tile(focus) {
                     Some(t) if u32::from(t.cols) > 2 * u32::from(t.rows) => Side::Right,
@@ -227,18 +257,18 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// Takes `pane` out, its siblings sharing its length in proportion to theirs; false when it
-    /// is the only pane, or not one. The master is the exception: the stack's first pane takes
-    /// its place and its share.
+    /// is the only pane, or not one. The exceptions: the stack's first pane takes the master's
+    /// place and its share, and in even the siblings share the length evenly.
     pub(crate) fn close(&mut self, pane: T) -> bool {
         if matches!(self.root, Node::Pane(_)) {
             return false;
         }
         if self.master() == Some(pane) {
             let heir = self.root.stack_first();
-            self.root.remove(heir);
+            self.root.remove(heir, false);
             self.root.normalise();
             self.root.swap(pane, heir);
-        } else if self.root.remove(pane) {
+        } else if self.root.remove(pane, self.mode == Mode::Even) {
             self.root.normalise();
         } else {
             return false;
@@ -266,52 +296,62 @@ impl<T: Copy + PartialEq> Layout<T> {
         if self.panes().contains(&pane) { Ok(()) } else { Err(Refusal::NoPane) }
     }
 
-    /// Every split's children even; when there is a master, its share is `master`'s.
-    pub(crate) fn equalize(&mut self, room: Room, master: Master) -> Result<(), Refusal> {
+    /// Every split's children even; when there is a master, its share is `tiling`'s.
+    pub(crate) fn equalize(&mut self, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         let shaped = self.master().is_some();
         self.change(room, |root| {
             root.even_all();
             if shaped {
-                root.set_master_share(master.share);
+                root.set_master_share(tiling.share);
             }
         })
     }
 
     /// The children of the split at `node` (as `Border::node` says) even; the root's, when there
-    /// is a master, the master's share `master`'s.
-    pub(crate) fn equalize_node(&mut self, node: &[usize], room: Room, master: Master) -> Result<(), Refusal> {
+    /// is a master, the master's share `tiling`'s.
+    pub(crate) fn equalize_node(&mut self, node: &[usize], room: Room, tiling: Tiling) -> Result<(), Refusal> {
         let shaped = node.is_empty() && self.master().is_some();
         self.change(room, |root| {
             if let Some(Node::Split { children, .. }) = root.at_mut(node) {
                 even(children);
             }
             if shaped {
-                root.set_master_share(master.share);
+                root.set_master_share(tiling.share);
             }
         })
     }
 
     /// The panes in their mode's shape. Master stack: the first in front order the master
-    /// (`master` its share), the others the stack in that order, on the side the root split has
-    /// it now. BSP: as `equalize`.
-    pub(crate) fn retile(&mut self, room: Room, master: Master) -> Result<(), Refusal> {
+    /// (`tiling` its share), the others the stack in that order, on the side the root split has
+    /// it now. Even: all in front order in one even line along `tiling`'s line in the room now.
+    /// BSP: as `equalize`.
+    pub(crate) fn retile(&mut self, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         match self.mode {
             Mode::MasterStack => {
-                let dir = self.root.dir().unwrap_or(master.stack.dir());
-                self.stacked(dir, room, master.share)
+                let dir = self.root.dir().unwrap_or(tiling.stack.dir());
+                self.stacked(dir, room, tiling.share)
             }
-            Mode::Bsp => self.equalize(room, master),
+            Mode::Even => self.lined(tiling.line.dir(room.area), room),
+            Mode::Bsp => self.equalize(room, tiling),
         }
     }
 
-    /// Master stack lays the panes out in its shape with the stack where `master` has it, and
-    /// is refused when they do not fit it; BSP keeps the tree.
-    pub(crate) fn set_mode(&mut self, mode: Mode, room: Room, master: Master) -> Result<(), Refusal> {
-        if mode == Mode::MasterStack {
-            self.stacked(master.stack.dir(), room, master.share)?;
+    /// Master stack and even lay the panes out in their shape as `tiling` has it, and are
+    /// refused when they do not fit it; BSP keeps the tree.
+    pub(crate) fn set_mode(&mut self, mode: Mode, room: Room, tiling: Tiling) -> Result<(), Refusal> {
+        match mode {
+            Mode::MasterStack => self.stacked(tiling.stack.dir(), room, tiling.share)?,
+            Mode::Even => self.lined(tiling.line.dir(room.area), room)?,
+            Mode::Bsp => {}
         }
         self.mode = mode;
         Ok(())
+    }
+
+    /// All the panes in front order in one split along `dir`, evenly.
+    fn lined(&mut self, dir: Dir, room: Room) -> Result<(), Refusal> {
+        let panes = self.panes();
+        self.change(room, |root| *root = line(&panes, dir))
     }
 
     /// The first pane in front order and the others in a split along `dir`, the first with
@@ -407,11 +447,11 @@ impl<T: Copy + PartialEq> Node<T> {
     }
 
     /// At the end of the root split's last child, a split across the root whose children share
-    /// its length evenly; a pane alone is the master, and `new` the stack where `master` has it.
-    fn push_on_stack(&mut self, new: T, master: Master) {
+    /// its length evenly; a pane alone is the master, and `new` the stack where `tiling` has it.
+    fn push_on_stack(&mut self, new: T, tiling: Tiling) {
         let Self::Split { dir, children } = self else {
             let old = std::mem::replace(self, Self::Pane(new));
-            *self = Self::Split { dir: master.stack.dir(), children: vec![(master.share, old), (1.0 - master.share, Self::Pane(new))] };
+            *self = Self::Split { dir: tiling.stack.dir(), children: vec![(tiling.share, old), (1.0 - tiling.share, Self::Pane(new))] };
             return;
         };
         let (_, last) = children.last_mut().expect("a split has children");
@@ -423,6 +463,21 @@ impl<T: Copy + PartialEq> Node<T> {
             Self::Pane(_) => {
                 let old = std::mem::replace(last, Self::Pane(new));
                 *last = Self::Split { dir: dir.across(), children: vec![(0.5, old), (0.5, Self::Pane(new))] };
+            }
+        }
+    }
+
+    /// At the end of the root split, its children even; a pane alone and `new` in a split along
+    /// `dir`.
+    fn push_on_line(&mut self, new: T, dir: Dir) {
+        match self {
+            Self::Split { children, .. } => {
+                children.push((0.0, Self::Pane(new)));
+                even(children);
+            }
+            Self::Pane(_) => {
+                let old = std::mem::replace(self, Self::Pane(new));
+                *self = Self::Split { dir, children: vec![(0.5, old), (0.5, Self::Pane(new))] };
             }
         }
     }
@@ -451,14 +506,18 @@ impl<T: Copy + PartialEq> Node<T> {
         }
     }
 
-    /// Takes the leaf `pane` out of its split, leaving the tree to be put in normal form.
-    fn remove(&mut self, pane: T) -> bool {
+    /// Takes the leaf `pane` out of its split, its siblings even when `evenly`, leaving the tree
+    /// to be put in normal form.
+    fn remove(&mut self, pane: T, evenly: bool) -> bool {
         let Self::Split { children, .. } = self else { return false };
         if let Some(at) = children.iter().position(|(_, c)| matches!(c, Self::Pane(p) if *p == pane)) {
             children.remove(at);
+            if evenly && !children.is_empty() {
+                even(children);
+            }
             return true;
         }
-        children.iter_mut().any(|(_, c)| c.remove(pane))
+        children.iter_mut().any(|(_, c)| c.remove(pane, evenly))
     }
 
     fn swap(&mut self, a: T, b: T) {
@@ -527,6 +586,15 @@ impl<T> layout::Tree for Node<T> {
 fn even<T>(children: &mut [(f32, Node<T>)]) {
     let share = 1.0 / children.len() as f32;
     children.iter_mut().for_each(|(s, _)| *s = share);
+}
+
+/// `panes` in a split along `dir`, evenly.
+fn line<T: Copy>(panes: &[T], dir: Dir) -> Node<T> {
+    match panes {
+        [] => unreachable!("a layout has a pane"),
+        [one] => Node::Pane(*one),
+        _ => Node::Split { dir, children: panes.iter().map(|p| (1.0 / panes.len() as f32, Node::Pane(*p))).collect() },
+    }
 }
 
 /// The first of `panes` the master with `share` of a split along `dir`, the others the stack

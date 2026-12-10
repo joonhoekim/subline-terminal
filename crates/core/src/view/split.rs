@@ -99,9 +99,9 @@ impl View {
     /// The tree with pane `new` opened from `from` as `placement` says, or why it cannot be.
     fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
         let mut tree = self.panes.tree.clone();
-        let (room, master) = (self.room(), self.shared.config.master);
+        let (room, tiling) = (self.room(), self.shared.config.tiling);
         match placement {
-            Placement::Mode => tree.add(new, from, room, master)?,
+            Placement::Mode => tree.add(new, from, room, tiling)?,
             Placement::Side(side) => tree.split(from, new, side, room)?,
             Placement::Beside(place) => tree.split_by(from, new, place.side.into(), place.size, room)?,
             Placement::Edge(side) => tree.edge(new, side, room)?,
@@ -368,13 +368,18 @@ impl View {
         self.close_pane(self.panes.focus, None);
     }
 
-    /// Sessions `names` in one new window: in master stack in that order, or one as its menu
-    /// opens it.
+    /// Sessions `names` in one new window: in even in that order, laid out again at the new
+    /// window's size, or one as its menu opens it.
     pub(super) fn open_window_of(&mut self, names: &[String]) {
         let args = match names {
             [] => return,
             [one] => self.open_args(one),
-            _ => panes::write_args(&panes::master_stack_of(names, self.shared.config.master)),
+            _ => {
+                let dir = self.shared.config.tiling.line.dir(self.room().area);
+                let mut args = panes::write_args(&panes::even_of(names, dir));
+                args.push(panes::RETILE.to_owned());
+                args
+            }
         };
         self.shared.out.push(Effect::NewWindow { args, cwd: None });
     }
@@ -395,15 +400,31 @@ impl View {
         }
     }
 
-    /// The layout changed by `change` (given the focused pane, the room and the master as the
+    /// `retile-panes`: the panes in their mode's shape. In even also while the window is narrow,
+    /// when the line laid out along the terminal area now fits it.
+    pub(super) fn retile(&mut self) {
+        let (room, tiling) = (self.room(), self.shared.config.tiling);
+        if self.panes.tree.mode() == panes::Mode::Even && self.narrow() {
+            let mut lined = self.panes.tree.clone();
+            if lined.retile(room, tiling).is_ok() && lined.fits(room) {
+                *self.tree_mut() = lined;
+                self.panes.zoomed = false;
+                self.resized();
+                return self.changed();
+            }
+        }
+        self.rearrange(|tree, _, room, tiling| tree.retile(room, tiling));
+    }
+
+    /// The layout changed by `change` (given the focused pane, the room and the tiling as the
     /// settings have it), every pane shown again and resized; or why not, said. Not while the
     /// window is narrow.
-    pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, panes::Master) -> Result<(), panes::Refusal>) {
+    pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, panes::Tiling) -> Result<(), panes::Refusal>) {
         if self.refused_narrow() {
             return;
         }
-        let (focus, room, master) = (self.panes.focus, self.room(), self.shared.config.master);
-        match change(self.tree_mut(), focus, room, master) {
+        let (focus, room, tiling) = (self.panes.focus, self.room(), self.shared.config.tiling);
+        match change(self.tree_mut(), focus, room, tiling) {
             Ok(()) => {
                 self.panes.zoomed = false;
                 self.resized();

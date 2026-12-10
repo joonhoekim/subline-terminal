@@ -99,11 +99,10 @@ pub(super) fn permille<T>(children: &[(f32, Node<T>)]) -> Vec<u16> {
     layout::permille(&children.iter().map(|(share, _)| f64::from(*share)).collect::<Vec<_>>())
 }
 
-/// Sessions `names`, one at least, in master stack in that order: the first the master and
-/// focused, the stack on the side and the master with the share `master` has.
-pub(crate) fn master_stack_of(names: &[String], master: Master) -> proto::SavedLayout {
+/// Sessions `names`, one at least, in even in that order along `dir`, the first focused.
+pub(crate) fn even_of(names: &[String], dir: Dir) -> proto::SavedLayout {
     let panes: Vec<usize> = (0..names.len()).collect();
-    let layout = Layout { mode: Mode::MasterStack, root: master_stack(&panes, master.stack.dir(), master.share) };
+    let layout = Layout { mode: Mode::Even, root: line(&panes, dir) };
     layout.to_saved(0, false, |i| names[i].clone())
 }
 
@@ -150,9 +149,14 @@ fn write_node(node: &layout::SavedNode, out: &mut Vec<String>) {
     }
 }
 
+/// The word after a window's layouts that has the window lay its panes out again at its own
+/// size once they are open, as `retile-panes` does.
+pub(crate) const RETILE: &str = "retile";
+
 /// What `write_views` wrote: the layout shown and the views left, which words written before
-/// there were views have none of; none when the words are not all of them.
-pub(crate) fn read_args(words: &[&str]) -> Option<(proto::SavedLayout, Vec<proto::SavedLayout>)> {
+/// there were views have none of, and whether `RETILE` follows them; none when the words are
+/// not all of them.
+pub(crate) fn read_args(words: &[&str]) -> Option<(proto::SavedLayout, Vec<proto::SavedLayout>, bool)> {
     let ["restore", rest @ ..] = words else { return None };
     let (shown, mut rest) = read_layout(rest)?;
     let mut left = Vec::new();
@@ -161,7 +165,11 @@ pub(crate) fn read_args(words: &[&str]) -> Option<(proto::SavedLayout, Vec<proto
         left.push(view);
         rest = more;
     }
-    rest.is_empty().then_some((shown, left))
+    match rest {
+        [] => Some((shown, left, false)),
+        [word] if *word == RETILE => Some((shown, left, true)),
+        _ => None,
+    }
 }
 
 /// A layout's `MODE NODE [focus N] [zoom]`, and the words after it.

@@ -134,7 +134,7 @@ fn a_border_dragged_resizes_its_two_panes_when_let_go_and_pressed_twice_evens_th
         left_release(&mut rig, at);
     }
     let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
-    assert!((children[0].0 - rig.view.shared.config.master.share).abs() < 1e-4, "the master's share again: {children:?}");
+    assert!((children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4, "the master's share again: {children:?}");
     assert_eq!(tile_of(&rig, first).cols, cols);
 }
 

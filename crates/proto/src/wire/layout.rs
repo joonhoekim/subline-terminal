@@ -12,15 +12,18 @@ pub enum Mode {
     MasterStack,
     /// The focused pane halved along its longer side.
     Bsp,
+    /// All the panes in one line, side by side or one above another, at the same size.
+    Even,
 }
 
 impl Mode {
-    pub const ALL: [Self; 2] = [Self::MasterStack, Self::Bsp];
+    pub const ALL: [Self; 3] = [Self::MasterStack, Self::Bsp, Self::Even];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::MasterStack => "master-stack",
             Self::Bsp => "bsp",
+            Self::Even => "even",
         }
     }
 
@@ -190,7 +193,8 @@ impl SavedLayout {
 
     /// Only the panes `keep` keeps, asked in front order once each; the others taken out as
     /// closing a pane takes it out. Its siblings share its length in proportion to theirs, except
-    /// for the master in master stack, whose place and share go to the stack's first pane. The
+    /// for the master in master stack, whose place and share go to the stack's first pane, and
+    /// in even, where the siblings share it evenly. The
     /// focus taken out goes to the nearest pane kept in front order (the earlier of two as near),
     /// and zoom ends. False when no pane is kept, the layout left as it was.
     pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) -> bool {
@@ -212,11 +216,11 @@ impl SavedLayout {
             && matches!(&self.root, SavedNode::Split { children, .. } if children.len() == 2 && matches!(children[0].1, SavedNode::Pane(_)));
         if master && at == 0 {
             let heir = self.names()[1].to_owned();
-            self.root.take(1);
+            self.root.take(1, false);
             normalise(&mut self.root);
             self.root.set(0, heir);
         } else {
-            self.root.take(at);
+            self.root.take(at, self.mode == Mode::Even);
             normalise(&mut self.root);
         }
     }
@@ -245,9 +249,9 @@ impl SavedNode {
         }
     }
 
-    /// The leaf at `at` in front order out of its split, leaving the tree to be put in normal
-    /// form.
-    fn take(&mut self, mut at: usize) {
+    /// The leaf at `at` in front order out of its split, its siblings even when `even`, leaving
+    /// the tree to be put in normal form.
+    fn take(&mut self, mut at: usize, even: bool) {
         let Self::Split { children, .. } = self else { return };
         for i in 0..children.len() {
             let count = children[i].1.count();
@@ -255,9 +259,13 @@ impl SavedNode {
                 at -= count;
             } else if let SavedNode::Pane(_) = children[i].1 {
                 children.remove(i);
+                if even {
+                    let shares = permille(&vec![1.0; children.len()]);
+                    children.iter_mut().zip(shares).for_each(|((s, _), share)| *s = share);
+                }
                 return;
             } else {
-                return children[i].1.take(at);
+                return children[i].1.take(at, even);
             }
         }
     }
@@ -429,6 +437,15 @@ mod tests {
         let mut l = SavedLayout { mode: Mode::Bsp, root, focus: 0, zoom: false };
         assert!(l.retain(|n| n != "a"));
         assert_eq!(shape(&l.root), "row(333:b 333:c 333:d)", "BSP has no master");
+    }
+
+    #[test]
+    fn in_even_the_panes_left_share_the_length_evenly() {
+        let row = SavedNode::Split { dir: Dir::Row, children: vec![(500, pane("a")), (300, pane("b")), (200, pane("c"))] };
+        let mut l = SavedLayout { mode: Mode::Even, root: row, focus: 0, zoom: false };
+        assert!(l.retain(|n| n != "a"));
+        assert_eq!(shape(&l.root), "row(500:b 500:c)", "not in proportion, and no master");
+        assert_eq!(Mode::named("even"), Some(Mode::Even));
     }
 
     #[test]

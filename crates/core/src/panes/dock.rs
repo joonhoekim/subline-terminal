@@ -109,7 +109,7 @@ impl<T: Copy + PartialEq> Node<T> {
             root.swap(pane, other);
             return root;
         }
-        if !root.remove(pane) {
+        if !root.remove(pane, false) {
             // Alone, or not in the tree: there is nowhere else to put it.
             return root;
         }

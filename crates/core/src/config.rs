@@ -29,7 +29,7 @@ use crate::{
     bindings::{self, Combo, Keymap},
     hints, lang,
     palette::{Palette, Rgb, ThemeColor},
-    panes::{Master, Mode, Stack},
+    panes::{Line, Mode, Stack, Tiling},
     start::StartOn,
 };
 
@@ -227,7 +227,7 @@ const fn knob(key: &'static str, kind: Kind, unit: &'static str, about: &'static
 }
 
 /// The names of `panes::Mode::ALL`.
-const LAYOUTS: &[&str] = &["master-stack", "bsp"];
+const LAYOUTS: &[&str] = &["master-stack", "bsp", "even"];
 
 pub(crate) const KNOBS: &[Knob] = &[
     knob(
@@ -366,19 +366,25 @@ pub(crate) const KNOBS: &[Knob] = &[
         "panes.layout",
         Kind::Choice { names: LAYOUTS, get: |c| c.layout.name(), set: |c, name| Mode::named(name).map(|v| c.layout = v) },
         "",
-        "Where a new window puts a new pane, and the shape retiling gives the panes: master-stack, a big pane (the master) and the others in a line beside it (the stack); bsp, the focused pane halved along its longer side",
+        "Where a new window puts a new pane, and the shape retiling gives the panes: master-stack, a big pane (the master) and the others in a line beside it (the stack); bsp, the focused pane halved along its longer side; even, all the panes in one line at the same size",
     ),
     knob(
         "panes.stack",
-        Kind::Choice { names: Stack::NAMES, get: |c| c.master.stack.name(), set: |c, name| Stack::named(name).map(|v| c.master.stack = v) },
+        Kind::Choice { names: Stack::NAMES, get: |c| c.tiling.stack.name(), set: |c, name| Stack::named(name).map(|v| c.tiling.stack = v) },
         "",
         "Where master-stack puts the stack when a window is first split and when a window is changed to master-stack: right, the master at the left and the stack one above another at its right; below, the master at the top and the stack side by side below it (transpose-panes turns a window's layout the other way)",
     ),
     knob(
         "panes.master",
-        Kind::Number { min: 0.2, max: 0.8, step: 0.05, get: |c| c.master.share, set: |c, v| c.master.share = v },
+        Kind::Number { min: 0.2, max: 0.8, step: 0.05, get: |c| c.tiling.share, set: |c, v| c.tiling.share = v },
         "",
         "How much the master pane takes, in master-stack, when the stack begins and when the panes are made even: of the width with the stack at its right, of the height with the stack below it",
+    ),
+    knob(
+        "panes.even_direction",
+        Kind::Choice { names: Line::NAMES, get: |c| c.tiling.line.name(), set: |c, name| Line::named(name).map(|v| c.tiling.line = v) },
+        "",
+        "Which way even lines the panes up when a window is first split, when a window is changed to even and when the panes are retiled: auto, side by side while the terminal area is not taller than wide and one above another while it is; row, side by side; column, one above another. A split window keeps its line as the window is resized",
     ),
     knob(
         "panes.dim",
@@ -505,8 +511,8 @@ pub struct Config {
     pub(crate) command_after: f32,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
     pub(crate) layout: Mode,
-    /// The master pane's share, and where the stack begins.
-    pub(crate) master: Master,
+    /// The master pane's share, where the stack begins, and the direction of even's line.
+    pub(crate) tiling: Tiling,
     /// How far the panes without the keys fade toward the background, 0 to 1.
     pub(crate) dim: f32,
     /// What passes between two panes' sessions is shown moving along the borders.
@@ -560,7 +566,7 @@ impl Default for Config {
             command_after: 30.0,
             ssh_integration: false,
             layout: Mode::MasterStack,
-            master: Master { share: 0.667, stack: Stack::Right },
+            tiling: Tiling { share: 0.667, stack: Stack::Right, line: Line::Auto },
             dim: 0.3,
             flow: true,
             flow_preset: FlowPreset::Default,
@@ -981,17 +987,23 @@ mod tests {
     #[test]
     fn panes_are_laid_out_as_set_within_their_ranges() {
         let c = Config::default();
-        let as_set = Master { share: 0.667, stack: Stack::Right };
-        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, as_set, 0.3));
+        let as_set = Tiling { share: 0.667, stack: Stack::Right, line: Line::Auto };
+        assert_eq!((c.layout, c.tiling, c.dim), (Mode::MasterStack, as_set, 0.3));
         let (c, warnings) = Config::parse("[panes]\nlayout = \"bsp\"\nstack = \"below\"\nmaster = 0.5\ndim = 0\n");
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!((c.layout, c.master, c.dim), (Mode::Bsp, Master { share: 0.5, stack: Stack::Below }, 0.0));
+        assert_eq!((c.layout, c.tiling, c.dim), (Mode::Bsp, Tiling { share: 0.5, stack: Stack::Below, line: Line::Auto }, 0.0));
         let (c, warnings) = Config::parse("[panes]\nlayout = \"tabs\"\nstack = \"left\"\nmaster = 0.9\ndim = 1.5\n");
-        assert_eq!((c.layout, c.master, c.dim), (Mode::MasterStack, as_set, 0.3), "the defaults kept");
+        assert_eq!((c.layout, c.tiling, c.dim), (Mode::MasterStack, as_set, 0.3), "the defaults kept");
         let text = warnings.join("\n");
         for key in ["panes.layout:", "panes.stack:", "panes.master:", "panes.dim:"] {
             assert!(text.contains(key), "{key} in {text}");
         }
+        let (c, warnings) = Config::parse("[panes]\nlayout = \"even\"\neven_direction = \"column\"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((c.layout, c.tiling.line), (Mode::Even, Line::Column));
+        let (c, warnings) = Config::parse("[panes]\neven_direction = \"diagonal\"\n");
+        assert_eq!(c.tiling.line, Line::Auto, "the default kept");
+        assert!(warnings.join("\n").contains("panes.even_direction:"), "{warnings:?}");
     }
 
     #[test]
@@ -1181,6 +1193,7 @@ mod tests {
         agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
         agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
         agree(Stack::ALL, Stack::NAMES, Stack::name, Stack::named);
+        agree(Line::ALL, Line::NAMES, Line::name, Line::named);
     }
 
     #[test]

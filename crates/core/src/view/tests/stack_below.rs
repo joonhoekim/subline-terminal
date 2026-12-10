@@ -6,7 +6,7 @@ use super::*;
 /// A window whose settings put the stack below the master.
 fn below_rig(hint: bool) -> Rig {
     let mut config = alone();
-    config.master.stack = panes::Stack::Below;
+    config.tiling.stack = panes::Stack::Below;
     panes_in(Rig::with(Start::New(None), config), hint)
 }
 
@@ -53,7 +53,7 @@ fn set_below_a_split_puts_the_master_on_top_and_each_new_pane_at_the_end_of_the_
     assert_eq!((stack[0].x, stack[1].x, stack[2].x, stack[2].right()), (area.x, stack[0].right(), stack[1].right(), area.right()));
     let cols = [second, third, fourth].map(|id| tile_of(&rig, id).cols);
     assert!(cols[0] == cols[1] && cols[2] >= cols[1], "the stack shares the width evenly: {cols:?}");
-    assert!((master_share(&rig) - rig.view.shared.config.master.share).abs() < 1e-4, "the master's share of the height");
+    assert!((master_share(&rig) - rig.view.shared.config.tiling.share).abs() < 1e-4, "the master's share of the height");
     let chrome = rig.view.chrome(&rig.view.arrangement());
     for id in [first, second, third, fourth] {
         let header = tile_of(&rig, id).header.unwrap();
@@ -124,7 +124,7 @@ fn below_resizing_moves_the_masters_height_and_the_stacks_widths() {
     rig.key(&key('m'));
     assert_eq!(rig.view.panes.tree.panes(), [second, third, first], "m: with the master");
     rig.key(&key('='));
-    assert!((master_share(&rig) - rig.view.shared.config.master.share).abs() < 1e-4, "=: the master's share of the height again");
+    assert!((master_share(&rig) - rig.view.shared.config.tiling.share).abs() < 1e-4, "=: the master's share of the height again");
     assert_eq!(rows(&rig)[1], r[0], "the master as tall as it was");
     press_key(&mut rig, Keysym::Escape);
     assert!(!rig.view.resize.on);
@@ -153,7 +153,7 @@ fn below_the_border_under_the_master_is_dragged_from_above_the_stacks_headers_an
         left_press(&mut rig, at);
         left_release(&mut rig, at);
     }
-    assert!((master_share(&rig) - rig.view.shared.config.master.share).abs() < 1e-4, "the master's share again");
+    assert!((master_share(&rig) - rig.view.shared.config.tiling.share).abs() < 1e-4, "the master's share again");
     assert_eq!(tile_of(&rig, first).rows, rows);
 }
 
@@ -192,7 +192,7 @@ fn laying_out_again_keeps_the_way_a_window_was_turned_and_the_setting_decides_on
     rig.view.perform(bindings::Action::MovePaneLeft);
     rig.view.perform(bindings::Action::RetilePanes);
     assert_eq!((root_dir(&rig), rig.view.panes.tree.panes()), (panes::Dir::Column, vec![first, third, second]), "turned by hand: kept");
-    rig.view.shared.config.master.stack = panes::Stack::Below;
+    rig.view.shared.config.tiling.stack = panes::Stack::Below;
     rig.view.perform(bindings::Action::TransposePanes);
     rig.view.perform(bindings::Action::RetilePanes);
     assert_eq!(root_dir(&rig), panes::Dir::Row, "the setting does not turn a split window");
@@ -208,7 +208,7 @@ fn transposing_is_a_key_of_split_windows_and_is_refused_where_a_pane_would_be_to
     assert!(bindings::Action::TransposePanes.of_panes());
     let (mut rig, ..) = three_below();
     split_by_key(&mut rig, "v");
-    rig.view.shared.config.master.share = 0.5;
+    rig.view.shared.config.tiling.share = 0.5;
     rig.view.perform(bindings::Action::EqualizePanes);
     let before = rig.view.panes.tree.panes();
     let fonts = &rig.view.shared.fonts;
