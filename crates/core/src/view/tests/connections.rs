@@ -84,8 +84,7 @@ fn notices_are_of_the_connection_they_came_on() {
 fn daemon_gone(more: usize) -> Rig {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.requests();
-    rig.view.effects();
+    rig.drain();
     rig.takes.set(Some(rig.daemon.borrow().len() + more));
     rig.view.conn_ended(rig.view.conns.window.id());
     rig

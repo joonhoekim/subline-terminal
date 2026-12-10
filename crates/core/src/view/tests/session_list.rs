@@ -117,8 +117,7 @@ fn a_finger_held_on_a_session_gets_its_menu_and_dragged_on_moves_it() {
     let (mut rig, at) = three_beside();
     let (from, to) = (at(&rig, "c"), at(&rig, "s"));
     rig.view.touch_down(1, from);
-    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
-    let (id, hold) = hold.expect("a hold asked for");
+    let (id, hold) = hold_asked(&mut rig).expect("a hold asked for");
     rig.view.hold_elapsed(id, hold);
     assert!(rig.view.pointer.menu.is_some(), "its menu");
     rig.view.touch_motion(1, 300, to);
@@ -128,8 +127,7 @@ fn a_finger_held_on_a_session_gets_its_menu_and_dragged_on_moves_it() {
     assert_eq!(attach_asked(&rig.requests()), None, "not shown for that");
 
     rig.view.touch_down(1, from);
-    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
-    let (id, hold) = hold.expect("a hold asked for");
+    let (id, hold) = hold_asked(&mut rig).expect("a hold asked for");
     rig.view.hold_elapsed(id, hold);
     rig.view.touch_up(1, 600);
     assert!(rig.view.pointer.menu.is_some() && !rig.view.sidebar.list.moving(), "let go without moving, the menu stays");
@@ -387,12 +385,9 @@ fn the_pointer_over_a_session_of_the_list_lifts_both_its_rows() {
 
 /// Logical point of the `text` in the sidebar, as drawn without the keys.
 fn on_side(rig: &mut Rig, text: &str) -> (f64, f64) {
-    let side = rig.view.sidebar.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
-    let row = side.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {side:#?}"));
+    let (side, row) = (side_text(rig), side_row(rig, text));
     let col = unicode_width::UnicodeWidthStr::width(&side[row][..side[row].find(text).unwrap()]) as f64;
-    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
-    let (ox, oy) = rig.view.side_origin();
-    (ox as f64 / 2.0 + (col + 0.5) * cw, oy as f64 / 2.0 + (row as f64 + 0.5) * ch)
+    side_point(rig, row, col + 0.5)
 }
 
 fn menu_words(rig: &Rig) -> Vec<&'static str> {
@@ -427,8 +422,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     let mut rig = beside_sidebar(&["build"]);
     let at = on_side(&mut rig, "build");
     rig.view.touch_down(1, at);
-    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
-    let (id, hold) = hold.expect("a hold asked for on a session");
+    let (id, hold) = hold_asked(&mut rig).expect("a hold asked for on a session");
     rig.view.hold_elapsed(id, hold);
     rig.view.touch_up(1, 600);
     assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside, t.show_here]);

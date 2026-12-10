@@ -13,20 +13,7 @@ fn below_rig(hint: bool) -> Rig {
 /// A window of a master and a stack of two below it, each on a connection of its own: the panes
 /// in front order, and the places of their connections.
 fn three_below() -> (Rig, [PaneId; 3], [usize; 3]) {
-    let mut rig = below_rig(false);
-    let first = rig.view.panes.focus;
-    let two = split_by_key(&mut rig, "t");
-    let second = rig.view.panes.focus;
-    let three = split_by_key(&mut rig, "u");
-    let third = rig.view.panes.focus;
-    rig.requests();
-    rig.view.effects();
-    (rig, [first, second, third], [1, two, three])
-}
-
-fn root_dir(rig: &Rig) -> panes::Dir {
-    let panes::Node::Split { dir, .. } = rig.view.panes.tree.root() else { panic!("a split") };
-    *dir
+    three_panes_in(below_rig(false))
 }
 
 fn master_share(rig: &Rig) -> f32 {
@@ -99,7 +86,7 @@ fn below_closing_the_master_promotes_the_stacks_first_and_promote_swaps_with_it(
     assert_eq!(rig.view.panes.tree.panes(), [third, second, first], "up: with the master");
     let share = master_share(&rig);
     rig.view.close_pane(third, None);
-    assert_eq!((rig.view.panes.tree.master(), root_dir(&rig)), (Some(second), panes::Dir::Column), "the stack's first in the master's place");
+    assert_eq!((rig.view.panes.tree.master(), root_dir(&rig)), (Some(second), Some(panes::Dir::Column)), "the stack's first in the master's place");
     assert_eq!(master_share(&rig), share, "with its share");
     let (top, under) = (tile_of(&rig, second).rect, tile_of(&rig, first).rect);
     assert_eq!((top.w, under.y), (rig.view.area().w, top.bottom()));
@@ -160,12 +147,12 @@ fn below_the_border_under_the_master_is_dragged_from_above_the_stacks_headers_an
 #[test]
 fn transposing_turns_the_layout_the_other_way_and_back_and_every_pane_is_resized() {
     let (mut rig, [first, second, third], conns) = three_panes();
-    assert_eq!(root_dir(&rig), panes::Dir::Row);
+    assert_eq!(root_dir(&rig), Some(panes::Dir::Row));
     with(&mut rig, ctrl_shift(), Keysym::Return);
     assert!(rig.view.panes.zoomed);
     rig.requests();
     rig.view.perform(bindings::Action::TransposePanes);
-    assert_eq!(root_dir(&rig), panes::Dir::Column);
+    assert_eq!(root_dir(&rig), Some(panes::Dir::Column));
     assert!(!rig.view.panes.zoomed, "every pane shown again");
     assert_eq!((rig.view.panes.tree.master(), rig.view.panes.tree.panes()), (Some(first), vec![first, second, third]));
     let (master, left, right) = (tile_of(&rig, first).rect, tile_of(&rig, second).rect, tile_of(&rig, third).rect);
@@ -180,9 +167,9 @@ fn transposing_turns_the_layout_the_other_way_and_back_and_every_pane_is_resized
     assert_eq!(rig.view.panes.tree.panes(), [first, second, third, fourth]);
     rig.view.close_pane(fourth, None);
     rig.view.perform(bindings::Action::TransposePanes);
-    assert_eq!(root_dir(&rig), panes::Dir::Row, "and back");
+    assert_eq!(root_dir(&rig), Some(panes::Dir::Row), "and back");
     rig.view.perform(bindings::Action::RetilePanes);
-    assert_eq!(root_dir(&rig), panes::Dir::Row);
+    assert_eq!(root_dir(&rig), Some(panes::Dir::Row));
 }
 
 #[test]
@@ -191,16 +178,16 @@ fn laying_out_again_keeps_the_way_a_window_was_turned_and_the_setting_decides_on
     rig.view.perform(bindings::Action::TransposePanes);
     rig.view.perform(bindings::Action::MovePaneLeft);
     rig.view.perform(bindings::Action::RetilePanes);
-    assert_eq!((root_dir(&rig), rig.view.panes.tree.panes()), (panes::Dir::Column, vec![first, third, second]), "turned by hand: kept");
+    assert_eq!((root_dir(&rig), rig.view.panes.tree.panes()), (Some(panes::Dir::Column), vec![first, third, second]), "turned by hand: kept");
     rig.view.shared.config.tiling.stack = panes::Stack::Below;
     rig.view.perform(bindings::Action::TransposePanes);
     rig.view.perform(bindings::Action::RetilePanes);
-    assert_eq!(root_dir(&rig), panes::Dir::Row, "the setting does not turn a split window");
+    assert_eq!(root_dir(&rig), Some(panes::Dir::Row), "the setting does not turn a split window");
     rig.view.close_pane(second, None);
     rig.view.close_pane(third, None);
     assert_eq!(rig.view.panes.tree.panes(), [first]);
     split_by_key(&mut rig, "w");
-    assert_eq!(root_dir(&rig), panes::Dir::Column, "one pane again: its next split as set");
+    assert_eq!(root_dir(&rig), Some(panes::Dir::Column), "one pane again: its next split as set");
 }
 
 #[test]
@@ -221,7 +208,7 @@ fn transposing_is_a_key_of_split_windows_and_is_refused_where_a_pane_would_be_to
     rig.view.shared.told = None;
     rig.view.perform(bindings::Action::TransposePanes);
     assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().too_small));
-    assert_eq!((root_dir(&rig), rig.view.panes.tree.panes()), (panes::Dir::Column, before));
+    assert_eq!((root_dir(&rig), rig.view.panes.tree.panes()), (Some(panes::Dir::Column), before));
     assert!(rig.requests().is_empty(), "nothing resized");
 }
 
@@ -239,7 +226,7 @@ fn below_a_window_too_narrow_for_the_stacks_row_shows_the_focused_pane_alone() {
     rig.view.shared.told = None;
     rig.view.perform(bindings::Action::TransposePanes);
     assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().narrow), "not turned while narrow");
-    assert_eq!(root_dir(&rig), panes::Dir::Column);
+    assert_eq!(root_dir(&rig), Some(panes::Dir::Column));
 }
 
 #[test]
@@ -259,7 +246,7 @@ fn below_the_layout_handed_on_and_kept_comes_back_with_the_stack_below() {
     back.window(sessions(&["a", "b", "c"]));
     let order = back.view.panes.tree.panes();
     assert_eq!(order.iter().map(|p| back.view.panes.all[p].name.clone()).collect::<Vec<_>>(), ["a", "b", "c"]);
-    assert_eq!((root_dir(&back), back.view.panes.tree.master()), (panes::Dir::Column, Some(order[0])));
+    assert_eq!((root_dir(&back), back.view.panes.tree.master()), (Some(panes::Dir::Column), Some(order[0])));
     assert_eq!(back.view.reopen_args(), args);
 
     let mut gone = Rig::new(Start::from_words(&words).unwrap());
@@ -267,7 +254,11 @@ fn below_the_layout_handed_on_and_kept_comes_back_with_the_stack_below() {
     gone.window(sessions(&["b", "c"]));
     let order = gone.view.panes.tree.panes();
     assert_eq!(order.iter().map(|p| gone.view.panes.all[p].name.clone()).collect::<Vec<_>>(), ["b", "c"]);
-    assert_eq!((root_dir(&gone), gone.view.panes.tree.master()), (panes::Dir::Column, Some(order[0])), "the master's session gone: the stack's first on top");
+    assert_eq!(
+        (root_dir(&gone), gone.view.panes.tree.master()),
+        (Some(panes::Dir::Column), Some(order[0])),
+        "the master's session gone: the stack's first on top"
+    );
 
     let handed_on = rig.view.handed_on();
     rig.requests();

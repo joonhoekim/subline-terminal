@@ -10,8 +10,7 @@ fn a_held_finger_selects_the_word_and_letting_go_offers_it() {
     let layout = rig.view.cell_grid();
     let at = (layout.origin.0 as f64 / 2.0 + 7.5 * cw, layout.origin.1 as f64 / 2.0 + 0.5 * ch);
     rig.view.touch_down(1, at);
-    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
-    let (id, hold) = hold.expect("a hold asked for");
+    let (id, hold) = hold_asked(&mut rig).expect("a hold asked for");
     rig.view.hold_elapsed(id, hold);
     rig.view.touch_up(1, 600);
     let effects = rig.view.effects();
@@ -24,7 +23,7 @@ fn a_hold_after_the_finger_moved_or_went_selects_nothing() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello world"], Modes::default());
     rig.view.touch_down(1, (40.0, 40.0));
-    let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
+    let (id, hold) = hold_asked(&mut rig).unwrap();
     rig.view.touch_motion(1, 10, (40.0, 120.0));
     rig.view.hold_elapsed(id, hold);
     assert!(rig.view.pane().selection.is_none());

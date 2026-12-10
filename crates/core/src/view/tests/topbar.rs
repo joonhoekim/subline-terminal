@@ -75,7 +75,7 @@ fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_doe
 
     // At the window's edge it stays inside.
     rig.pointer(middle(&rig, more), Pointer::Motion);
-    let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
+    let (id, hold) = hold_asked(&mut rig).unwrap();
     rig.view.hold_elapsed(id, hold - 1);
     assert!(rig.view.tip_label().is_none(), "an older rest is not this one's");
     rig.view.hold_elapsed(id, hold);
@@ -136,7 +136,7 @@ fn a_split_window_has_a_button_left_of_the_split_button_that_starts_resizing_the
     assert!(words[2].rect.x + words[2].rect.w <= resize.x, "the words end before it");
 
     rig.pointer(middle(&rig, resize), Pointer::Motion);
-    let Some(Effect::Hold { id, hold, .. }) = rig.view.effects().into_iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!() };
+    let (id, hold) = hold_asked(&mut rig).unwrap();
     rig.view.hold_elapsed(id, hold);
     let key = rig.view.shared.config.keys.short_of(bindings::Action::ResizePanes).unwrap();
     assert_eq!(rig.view.tip_label().unwrap().text, format!("{}  {key}", (lang::t().action)(bindings::Action::ResizePanes)));

@@ -136,10 +136,6 @@ fn asks_for_a_session(requests: &[Request]) -> bool {
     requests.iter().any(|r| matches!(r, Request::New { .. } | Request::Attach { .. } | Request::TakeLayouts))
 }
 
-fn windows_opened(rig: &mut Rig) -> usize {
-    rig.view.effects().iter().filter(|e| matches!(e, Effect::NewWindow { .. })).count()
-}
-
 /// The daemon went and another answers: where the window's new connection is among those opened,
 /// its first pane's right after.
 fn daemon_back(rig: &mut Rig) -> usize {
@@ -170,7 +166,7 @@ fn a_session_named_is_asked_for_at_the_first_size_whatever_the_daemon_has() {
         rig.window(Notice::Sessions(vec![info("free"), info("other")]));
         rig.window(Notice::Layouts(vec![row_of(&["free", "other"])]));
         assert!(!asks_for_a_session(&rig.requests()), "{said}");
-        assert_eq!((rig.view.panes.all.len(), windows_opened(&mut rig)), (1, 0), "{said}");
+        assert_eq!((rig.view.panes.all.len(), windows_opened(&mut rig).len()), (1, 0), "{said}");
     }
 }
 
@@ -191,7 +187,7 @@ fn a_window_on_the_session_used_last_takes_no_layout_and_with_no_session_at_all_
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("a"));
     rig.window(Notice::Layouts(vec![row_of(&["a", "b"])]));
     assert!(!asks_for_a_session(&rig.requests()), "nor after them");
-    assert_eq!((rig.view.panes.all.len(), windows_opened(&mut rig)), (1, 0));
+    assert_eq!((rig.view.panes.all.len(), windows_opened(&mut rig).len()), (1, 0));
 }
 
 #[test]
@@ -203,7 +199,7 @@ fn a_window_opened_as_recent_with_nothing_kept_and_no_session_starts_one_and_tak
     rig.window(Notice::Sessions(listed(&["a", "b"])));
     rig.window(Notice::Layouts(vec![row_of(&["a", "b"])]));
     assert!(!asks_for_a_session(&rig.requests()), "the layouts were answered once");
-    assert_eq!((rig.view.panes.all.len(), windows_opened(&mut rig)), (1, 0));
+    assert_eq!((rig.view.panes.all.len(), windows_opened(&mut rig).len()), (1, 0));
 
     let mut back = recent(vec![info("a"), info("b")], vec![row_of(&["a", "b"])]);
     assert_eq!(names_of(&back), ["a", "b"]);
@@ -211,7 +207,7 @@ fn a_window_opened_as_recent_with_nothing_kept_and_no_session_starts_one_and_tak
     back.window(Notice::Layouts(vec![row_of(&["b", "a"])]));
     back.window(Notice::Sessions(listed(&["a", "b", "c"])));
     assert!(!asks_for_a_session(&back.requests()), "nor is another layout taken, or a session picked");
-    assert_eq!((names_of(&back), windows_opened(&mut back)), (vec!["a".to_owned(), "b".to_owned()], 0));
+    assert_eq!((names_of(&back), windows_opened(&mut back).len()), (vec!["a".to_owned(), "b".to_owned()], 0));
 }
 
 #[test]

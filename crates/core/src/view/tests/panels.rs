@@ -64,8 +64,7 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
         rig.hold(Modifiers::default());
         rig.view.open_history();
         rig.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
-        rig.requests();
-        rig.view.effects();
+        rig.drain();
         rig.hold(ctrl);
     };
     open(&mut rig);

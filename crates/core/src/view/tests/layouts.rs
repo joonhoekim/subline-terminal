@@ -68,8 +68,7 @@ fn windows_closing_together_keep_every_layout_in_their_order_of_one_pane_too() {
     closing.notice(Notice::Attached { name: "d".into() });
     closing.view.close();
     for rig in [&mut one, &mut closing, &mut split] {
-        rig.requests();
-        rig.view.effects();
+        rig.drain();
     }
     View::close_together([&mut one.view, &mut closing.view, &mut split.view]);
     let batch = kept(&one.requests_on(0));

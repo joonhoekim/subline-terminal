@@ -396,8 +396,7 @@ fn a_session_asked_for_beside_a_pane_goes_at_the_stacks_end_and_the_keys_stay() 
     let second = rig.view.panes.focus;
     with(&mut rig, ctrl_shift(), Keysym::Return);
     assert!(rig.view.panes.zoomed);
-    rig.requests();
-    rig.view.effects();
+    rig.drain();
 
     asked_beside(&mut rig, first, "w", false, 7);
     let new = *rig.view.panes.tree.panes().last().unwrap();
@@ -486,8 +485,7 @@ fn a_session_ended_elsewhere_takes_its_pane_alone_whatever_the_layout_and_its_pl
             let all: Vec<proto::SessionInfo> =
                 (0..3).map(|i| proto::SessionInfo { attached: 1, id: SessionId(i as u64), parent: parent(i), ..info(names[i]) }).collect();
             rig.window(Notice::Sessions(all.clone()));
-            rig.requests();
-            rig.view.effects();
+            rig.drain();
 
             if told_first {
                 let conn = rig.view.panes.all[&panes[gone]].conn.id();

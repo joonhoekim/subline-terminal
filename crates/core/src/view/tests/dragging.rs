@@ -206,7 +206,7 @@ fn a_finger_held_on_a_header_drags_the_pane_to_dock() {
     let (mut rig, [first, second, third], _) = three_panes();
     let on = on_header(&rig, second, 0.3);
     rig.view.touch_down(0, on);
-    let (id, hold) = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None }).unwrap();
+    let (id, hold) = hold_asked(&mut rig).unwrap();
     rig.view.touch_motion(0, 10, (on.0 + 3.0, on.1));
     assert!(rig.view.dock_zone().is_none(), "not before the hold");
     rig.view.hold_elapsed(id, hold);
@@ -260,7 +260,7 @@ fn a_finger_on_the_close_button_of_a_pane_below_a_border_closes_it() {
     let on = on_header(&rig, first, 0.3);
     rig.view.effects();
     rig.view.touch_down(0, on);
-    let (id, hold) = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None }).unwrap();
+    let (id, hold) = hold_asked(&mut rig).unwrap();
     rig.view.hold_elapsed(id, hold);
     assert!(
         matches!(rig.view.pointer.grab, Some(Grab::Dock { pane, .. }) if pane == first),
@@ -401,8 +401,7 @@ fn a_finger_drags_a_session_from_the_list_onto_the_panes() {
     let body = tile_of(&rig, first).body;
     let below = ((body.x + body.w * 0.5) as f64 / 2.0, (body.y + body.h * 0.9) as f64 / 2.0);
     rig.view.touch_down(1, at(&rig, "b"));
-    let hold = rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None });
-    let (id, hold) = hold.expect("a hold asked for");
+    let (id, hold) = hold_asked(&mut rig).expect("a hold asked for");
     rig.view.hold_elapsed(id, hold);
     rig.view.touch_motion(1, 300, below);
     assert_eq!(rig.view.dragged_in_zone().map(|z| z.1.dock), Some(panes::Dock::Beside(first, panes::Side::Bottom)));

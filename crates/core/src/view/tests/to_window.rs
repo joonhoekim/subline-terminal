@@ -3,25 +3,11 @@
 
 use super::*;
 
-/// Session `s` (id 1) beside the list, `b` (2) and `c` (3) under it, and `x` (4) alone; `ended`
-/// those of them whose program ended.
-fn tree_list(ended: &[&str]) -> Vec<proto::SessionInfo> {
-    let s = |name: &str, id: u64, parent: Option<u64>| proto::SessionInfo {
-        id: SessionId(id),
-        parent: parent.map(SessionId),
-        attached: u32::from(name == "s"),
-        ended: ended.contains(&name).then_some(Exit { code: Some(0) }),
-        ..info(name)
-    };
-    vec![s("s", 1, None), s("b", 2, Some(1)), s("c", 3, Some(1)), s("x", 4, None)]
-}
-
 /// The first split's hint taken as shown.
 fn tree() -> Rig {
     let mut rig = panes_in(Rig::sided(Start::New(None)), false);
-    rig.window(Notice::Sessions(tree_list(&[])));
-    rig.requests();
-    rig.view.effects();
+    rig.window(Notice::Sessions(tree_list("b", 0, &[])));
+    rig.drain();
     rig
 }
 
@@ -29,18 +15,13 @@ fn tree() -> Rig {
 fn opened(rig: &mut Rig, name: &str) -> PaneId {
     rig.view.choose(picker::Choice::Attach(name.into()));
     rig.notice(Notice::Attached { name: name.into() });
-    rig.requests();
-    rig.view.effects();
+    rig.drain();
     rig.view.pane_showing(name).expect("a pane")
 }
 
 /// The surface point of the middle of a session's first row in the list.
 fn row_of(rig: &Rig, name: &str) -> (f64, f64) {
-    let side = rig.view.sidebar.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
-    let row = side.iter().position(|l| l.contains(&format!(" {name} "))).unwrap_or_else(|| panic!("{name} in {side:#?}")) as f64;
-    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
-    let (ox, oy) = rig.view.side_origin();
-    (ox as f64 / 2.0 + 6.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch)
+    side_point(rig, side_row(rig, &format!(" {name} ")), 6.5)
 }
 
 /// Session `name` marked beside those marked, as Ctrl (on macOS Cmd) and a press mark it.
@@ -55,10 +36,6 @@ fn mark(rig: &mut Rig, name: &str) {
 fn menu_on(rig: &mut Rig, name: &str) -> Vec<context_menu::Item> {
     rig.pointer(row_of(rig, name), Pointer::Press(Some(mouse::Button::Right)));
     rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect()
-}
-
-fn windows_opened(rig: &mut Rig) -> Vec<Vec<String>> {
-    rig.view.effects().into_iter().filter_map(|e| if let Effect::NewWindow { args, .. } = e { Some(args) } else { None }).collect()
 }
 
 fn words(line: &str) -> Vec<String> {
@@ -110,17 +87,17 @@ fn the_marked_that_ended_are_left_out_and_with_none_running_there_is_no_window_t
     mark(&mut rig, "c");
     mark(&mut rig, "s");
     assert_eq!(rig.view.sidebar.list.marked(), ["b", "c"]);
-    rig.window(Notice::Sessions(tree_list(&["c"])));
+    rig.window(Notice::Sessions(tree_list("b", 0, &["c"])));
     let items = menu_on(&mut rig, "b");
     assert_eq!(&items[1..], [context_menu::Item::OpenMarked(vec!["b".into()]), context_menu::Item::MoveMarked(vec!["b".into()])]);
     rig.view.menu_do(Some(items[1].clone()));
     assert_eq!(windows_opened(&mut rig), [words("attach b")], "one left: as its own menu opens it");
 
-    rig.window(Notice::Sessions(tree_list(&[])));
+    rig.window(Notice::Sessions(tree_list("b", 0, &[])));
     mark(&mut rig, "b");
     mark(&mut rig, "c");
     mark(&mut rig, "s");
-    rig.window(Notice::Sessions(tree_list(&["b", "c"])));
+    rig.window(Notice::Sessions(tree_list("b", 0, &["b", "c"])));
     assert_eq!(menu_on(&mut rig, "b"), [context_menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
 }
 

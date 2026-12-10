@@ -8,20 +8,9 @@ use super::*;
 fn tree(b_attached: u32) -> Rig {
     let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.window(Notice::Sessions(tree_list(b_attached, "b")));
-    rig.requests();
-    rig.view.effects();
+    rig.window(Notice::Sessions(tree_list("b", b_attached, &[])));
+    rig.drain();
     rig
-}
-
-fn tree_list(b_attached: u32, b: &str) -> Vec<proto::SessionInfo> {
-    let s = |name: &str, id: u64, parent: Option<u64>, attached: u32| proto::SessionInfo {
-        id: SessionId(id),
-        parent: parent.map(SessionId),
-        attached,
-        ..info(name)
-    };
-    vec![s("s", 1, None, 1), s(b, 2, Some(1), b_attached), s("c", 3, Some(1), 0), s("x", 4, None, 0)]
 }
 
 /// The place of the connection the focused pane has, in the order opened.
@@ -114,9 +103,9 @@ fn the_views_left_follow_a_rename_and_lose_the_sessions_taken_off() {
     rig.view.choose(picker::Choice::Attach("x".into()));
     rig.notice(Notice::Attached { name: "x".into() });
     assert_eq!(names(&rig), [["s", "b"]]);
-    rig.window(Notice::Sessions(tree_list(0, "b2")));
+    rig.window(Notice::Sessions(tree_list("b2", 0, &[])));
     assert_eq!(names(&rig), [["s", "b2"]], "renamed");
-    let mut list = tree_list(0, "b2");
+    let mut list = tree_list("b2", 0, &[]);
     list.retain(|s| s.name != "b2");
     rig.window(Notice::Sessions(list.clone()));
     assert_eq!(names(&rig), [["s"]], "taken off");
@@ -137,7 +126,7 @@ fn a_hot_restart_hands_on_the_views_left() {
 
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut again = Rig::sided(Start::from_words(&words).unwrap());
-    let mut list = tree_list(0, "b");
+    let mut list = tree_list("b", 0, &[]);
     list.retain(|s| s.name != "b");
     again.window(Notice::Sessions(list));
     assert_eq!(attach_asked(&again.requests()).as_deref(), Some("x"));

@@ -145,6 +145,12 @@ impl Rig {
         (0..opened).flat_map(|i| self.requests_on(i)).collect()
     }
 
+    /// What the window asked of the daemon and of the platform so far, dropped.
+    fn drain(&mut self) {
+        self.requests();
+        self.view.effects();
+    }
+
     fn inputs(&mut self) -> Vec<Vec<u8>> {
         self.requests().into_iter().filter_map(|r| if let Request::Input(bytes) = r { Some(bytes) } else { None }).collect()
     }
@@ -171,8 +177,7 @@ impl Rig {
         self.view.set_size((800, 400));
         self.notice(Notice::Attached { name: "s".into() });
         self.notice(Notice::Screen(screen(rows, modes)));
-        self.requests();
-        self.view.effects();
+        self.drain();
     }
 }
 
@@ -248,8 +253,7 @@ fn beside_sidebar(names: &[&str]) -> Rig {
     let mut all = vec![proto::SessionInfo { attached: 1, ..info("s") }];
     all.extend(names.iter().map(|n| info(n)));
     rig.window(Notice::Sessions(all));
-    rig.requests();
-    rig.view.effects();
+    rig.drain();
     rig
 }
 
@@ -306,8 +310,7 @@ impl Rig {
         );
         view.notice(heard, Notice::Attached { name: name.into() });
         view.notice(heard, Notice::Screen(screen(rows, Modes::default())));
-        self.requests();
-        self.view.effects();
+        self.drain();
         id
     }
 }
@@ -361,14 +364,18 @@ fn kept(requests: &[Request]) -> Vec<proto::SavedLayout> {
 /// A window of three panes in master stack, each on a connection of its own: the panes in front
 /// order, and the places of their connections.
 fn three_panes() -> (Rig, [PaneId; 3], [usize; 3]) {
-    let mut rig = panes_rig(false);
+    three_panes_in(panes_rig(false))
+}
+
+/// `rig` split twice by the key, each new pane on a connection of its own: the panes in front
+/// order, and the places of their connections.
+fn three_panes_in(mut rig: Rig) -> (Rig, [PaneId; 3], [usize; 3]) {
     let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
     let second = rig.view.panes.focus;
     let three = split_by_key(&mut rig, "u");
     let third = rig.view.panes.focus;
-    rig.requests();
-    rig.view.effects();
+    rig.drain();
     (rig, [first, second, third], [1, two, three])
 }
 
@@ -424,19 +431,61 @@ fn three_beside() -> (Rig, impl Fn(&Rig, &str) -> (f64, f64)) {
         ..info(name)
     });
     rig.window(Notice::Sessions(list.collect()));
-    rig.requests();
-    rig.view.effects();
-    let at = |rig: &Rig, name: &str| {
-        let side = rig.view.sidebar.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text();
-        let row = side.iter().position(|l| l.contains(&format!(" {name} "))).unwrap_or_else(|| panic!("{name} in {side:#?}")) as f64;
-        let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
-        let (ox, oy) = rig.view.side_origin();
-        (ox as f64 / 2.0 + 4.5 * cw, oy as f64 / 2.0 + (row + 0.5) * ch)
-    };
+    rig.drain();
+    let at = |rig: &Rig, name: &str| side_point(rig, side_row(rig, &format!(" {name} ")), 4.5);
     (rig, at)
 }
 
 /// The height of a row of the list, in surface points.
 fn row_height(rig: &Rig) -> f64 {
     rig.view.shared.fonts.cell_height as f64 / 2.0
+}
+
+/// The hold the window asked for last looked at, if any: its id and number.
+fn hold_asked(rig: &mut Rig) -> Option<(i32, u64)> {
+    rig.view.effects().into_iter().find_map(|e| if let Effect::Hold { id, hold, .. } = e { Some((id, hold)) } else { None })
+}
+
+/// Session `s` (id 1) beside the list, `b` (2) and `c` (3) under it, and `x` (4) alone; `b` named
+/// `b` and attached `b_attached` times, and `ended` those of them whose program ended.
+fn tree_list(b: &str, b_attached: u32, ended: &[&str]) -> Vec<proto::SessionInfo> {
+    let s = |name: &str, id: u64, parent: Option<u64>, attached: u32| proto::SessionInfo {
+        id: SessionId(id),
+        parent: parent.map(SessionId),
+        attached,
+        ended: ended.contains(&name).then_some(Exit { code: Some(0) }),
+        ..info(name)
+    };
+    vec![s("s", 1, None, 1), s(b, 2, Some(1), b_attached), s("c", 3, Some(1), 0), s("x", 4, None, 0)]
+}
+
+fn windows_opened(rig: &mut Rig) -> Vec<Vec<String>> {
+    rig.view.effects().into_iter().filter_map(|e| if let Effect::NewWindow { args, .. } = e { Some(args) } else { None }).collect()
+}
+
+/// The list beside the panes as drawn, without the keys: a line for each row.
+fn side_text(rig: &Rig) -> Vec<String> {
+    rig.view.sidebar.list.side_screen(rig.view.side_shown() as u16, rig.view.full_grid().rows, false).text()
+}
+
+/// The row of the list beside the panes that shows `text`.
+fn side_row(rig: &Rig, text: &str) -> usize {
+    let side = side_text(rig);
+    side.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {side:#?}"))
+}
+
+/// The surface point at column `col` (a fraction of cells) of the list's row `row`, its middle
+/// down.
+fn side_point(rig: &Rig, row: usize, col: f64) -> (f64, f64) {
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
+    let (ox, oy) = rig.view.side_origin();
+    (ox as f64 / 2.0 + col * cw, oy as f64 / 2.0 + (row as f64 + 0.5) * ch)
+}
+
+/// Which way the layout's root splits, none when one pane is the whole of it.
+fn root_dir(rig: &Rig) -> Option<panes::Dir> {
+    match rig.view.panes.tree.root() {
+        panes::Node::Split { dir, .. } => Some(*dir),
+        panes::Node::Pane(_) => None,
+    }
 }

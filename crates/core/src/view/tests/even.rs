@@ -12,13 +12,6 @@ fn even_rig(line: panes::Line) -> Rig {
     panes_in(Rig::with(Start::New(None), config), false)
 }
 
-fn root_dir(rig: &Rig) -> Option<panes::Dir> {
-    match rig.view.panes.tree.root() {
-        panes::Node::Split { dir, .. } => Some(*dir),
-        panes::Node::Pane(_) => None,
-    }
-}
-
 /// The root's shares, which are the line's in even.
 fn shares(rig: &Rig) -> Vec<f32> {
     let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
