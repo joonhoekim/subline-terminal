@@ -26,6 +26,8 @@ const OFTEN: &[Action] = {
         Split,
         SplitRight,
         SplitDown,
+        SplitLeft,
+        SplitUp,
         FocusLeft,
         FocusRight,
         FocusUp,

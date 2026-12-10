@@ -110,6 +110,33 @@ fn a_split_starts_a_new_session_in_the_focused_ones_folder_on_a_connection_of_it
 }
 
 #[test]
+fn split_left_and_split_up_put_the_new_pane_on_that_side_whatever_the_mode() {
+    for mode in [panes::Mode::MasterStack, panes::Mode::Bsp] {
+        let mut config = alone();
+        config.layout = mode;
+        let mut rig = panes_in(Rig::with(Start::New(None), config), false);
+        rig.view.set_size((2000, 1200));
+        let first = rig.view.panes.focus;
+        let split = |rig: &mut Rig, action, name: &str| {
+            rig.view.perform(action);
+            rig.notice(Notice::Cwd(Some(std::env::temp_dir())));
+            rig.notice(Notice::Attached { name: name.into() });
+            rig.view.panes.focus
+        };
+        let left = split(&mut rig, bindings::Action::SplitLeft, "t");
+        assert_eq!(rig.view.panes.tree.panes(), [left, first], "{mode:?}");
+        let a = rig.view.arranged();
+        let (l, f) = (a.tile(left).unwrap().rect, a.tile(first).unwrap().rect);
+        assert!(l.x < f.x && l.y == f.y && (l.w - f.w).abs() <= rig.view.shared.fonts.cell_width * 2.0, "{mode:?}: halved, at the left: {l:?} {f:?}");
+        let up = split(&mut rig, bindings::Action::SplitUp, "u");
+        assert_eq!(rig.view.panes.tree.panes(), [up, left, first], "{mode:?}");
+        let a = rig.view.arranged();
+        let (u, l) = (a.tile(up).unwrap().rect, a.tile(left).unwrap().rect);
+        assert!(u.y < l.y && u.x == l.x && u.w == l.w, "{mode:?}: above the pane split: {u:?} {l:?}");
+    }
+}
+
+#[test]
 fn a_split_without_room_says_so_and_opens_nothing() {
     let mut rig = panes_rig(false);
     rig.view.set_size((120, 400));

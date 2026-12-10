@@ -100,6 +100,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | --- | --- | --- |
 | Ctrl+Shift+D | `split` | 새 pane, 새 세션(지금 세션의 폴더에서). 자리는 배치(`panes.layout`)가 정한다 |
 | (없음, macOS Cmd+D·Cmd+Shift+D) | `split-right`, `split-down` | 오른쪽·아래에 나누기 |
+| (없음) | `split-left`, `split-up` | 왼쪽·위에 나누기 |
 | Ctrl+Shift+←→↑↓ | `focus-left` 등 | 그쪽의 pane으로. 여럿이면 마지막에 포커스를 가졌던 것. 맨 왼쪽 pane에서 ←는 사이드바의 세션 목록으로, 목록에서 ↑↓는 세션 고르기, →는 pane으로 |
 | Ctrl+Shift+] · [ (macOS Cmd+] · [도) | `next-pane`, `previous-pane` | 다음·이전 pane |
 | Ctrl+Shift+M | `promote-pane` | 포커스된 pane을 master 자리로 (master stack에서) |

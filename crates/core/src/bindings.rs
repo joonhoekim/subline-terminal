@@ -51,6 +51,8 @@ pub enum Action {
     Split,
     SplitRight,
     SplitDown,
+    SplitLeft,
+    SplitUp,
     FocusLeft,
     FocusRight,
     FocusUp,
@@ -197,10 +199,9 @@ impl Action {
         match self {
             NewSession | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
             | MoveSessionDown | Sidebar => Category::Sessions,
-            Split | SplitRight | SplitDown | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane | MovePaneLeft
-            | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | TransposePanes | ZoomPane | ClosePane | PaneToWindow => {
-                Category::Panes
-            }
+            Split | SplitRight | SplitDown | SplitLeft | SplitUp | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane
+            | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | TransposePanes | ZoomPane | ClosePane
+            | PaneToWindow => Category::Panes,
             ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback => Category::Screen,
             Copy | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
@@ -287,6 +288,8 @@ pub(crate) const LOCALS: &[(Local, &str, &str, &[&str])] = &[
 const SPLIT: &str = "Opens a new pane on a new session in the focused pane's folder: at the end of the stack in master-stack, the focused pane halved along its longer side in bsp";
 const SPLIT_RIGHT: &str = "Halves the focused pane, a new pane on a new session at its right, whatever the layout";
 const SPLIT_DOWN: &str = "Halves the focused pane, a new pane on a new session below it, whatever the layout";
+const SPLIT_LEFT: &str = "Halves the focused pane, a new pane on a new session at its left, whatever the layout";
+const SPLIT_UP: &str = "Halves the focused pane, a new pane on a new session above it, whatever the layout";
 const FOCUS_LEFT: &str = "The keys to the pane at the left, the one that had them last of those there; from the leftmost, to the sessions beside it (in a split window, or with the sessions shown)";
 const FOCUS_RIGHT: &str = "The keys to the pane at the right (in a split window); from the sessions, back to the panes";
 const FOCUS_UP: &str = "The keys to the pane above (in a split window); in the sessions, the one above chosen";
@@ -393,6 +396,8 @@ pub(crate) const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
     (Action::SplitRight, "split-right", SPLIT_RIGHT, &[]),
     (Action::SplitDown, "split-down", SPLIT_DOWN, &[]),
+    (Action::SplitLeft, "split-left", SPLIT_LEFT, &[]),
+    (Action::SplitUp, "split-up", SPLIT_UP, &[]),
     (Action::FocusLeft, "focus-left", FOCUS_LEFT, &["Ctrl+Shift+Left"]),
     (Action::FocusRight, "focus-right", FOCUS_RIGHT, &["Ctrl+Shift+Right"]),
     (Action::FocusUp, "focus-up", FOCUS_UP, &["Ctrl+Shift+Up"]),
@@ -518,6 +523,8 @@ pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
     (Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
     (Action::SplitRight, "split-right", SPLIT_RIGHT, &["Cmd+D"]),
     (Action::SplitDown, "split-down", SPLIT_DOWN, &["Cmd+Shift+D"]),
+    (Action::SplitLeft, "split-left", SPLIT_LEFT, &[]),
+    (Action::SplitUp, "split-up", SPLIT_UP, &[]),
     (Action::FocusLeft, "focus-left", FOCUS_LEFT, &["Ctrl+Shift+Left"]),
     (Action::FocusRight, "focus-right", FOCUS_RIGHT, &["Ctrl+Shift+Right"]),
     (Action::FocusUp, "focus-up", FOCUS_UP, &["Ctrl+Shift+Up"]),

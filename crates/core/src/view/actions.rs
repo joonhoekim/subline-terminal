@@ -35,6 +35,8 @@ impl View {
             Action::Split => self.split(Placement::Mode),
             Action::SplitRight => self.split(Placement::Side(Side::Right)),
             Action::SplitDown => self.split(Placement::Side(Side::Bottom)),
+            Action::SplitLeft => self.split(Placement::Side(Side::Left)),
+            Action::SplitUp => self.split(Placement::Side(Side::Top)),
             Action::FocusLeft => self.focus_toward(Side::Left),
             Action::FocusRight => self.focus_toward(Side::Right),
             Action::FocusUp => self.focus_toward(Side::Top),

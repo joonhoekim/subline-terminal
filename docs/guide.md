@@ -100,6 +100,7 @@ One window is split into several panes to see sessions side by side. Each pane s
 | --- | --- | --- |
 | Ctrl+Shift+D | `split` | A new pane with a new session (in the current session's folder). The layout (`panes.layout`) decides where |
 | (none, on macOS Cmd+D and Cmd+Shift+D) | `split-right`, `split-down` | Splitting right and down |
+| (none) | `split-left`, `split-up` | Splitting left and up |
 | Ctrl+Shift+←→↑↓ | `focus-left` and so on | To the pane on that side. When there are several, the one that had the focus last. In the leftmost pane ← goes to the sidebar's list of sessions, in the list ↑↓ choose a session and → goes to the pane |
 | Ctrl+Shift+] · [ (on macOS also Cmd+] · [) | `next-pane`, `previous-pane` | The next and the previous pane |
 | Ctrl+Shift+M | `promote-pane` | The focused pane to the master's place (in master stack) |
