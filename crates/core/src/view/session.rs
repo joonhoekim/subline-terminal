@@ -322,9 +322,9 @@ impl View {
             self.changed();
         }
         self.ask_again();
-        let overlaid = self.page.is_some();
+        let (overlaid, a) = (self.page.is_some(), self.arranged());
         for (id, conn) in ids.into_iter().zip(conns) {
-            let size = self.grid_of(id);
+            let size = self.grid_in(a.tile(id).expect("every pane is in the layout"));
             let Some(pane) = self.panes.all.get_mut(&id) else { continue };
             pane.connected(conn, size, &self.shared, overlaid);
             if id == self.panes.focus && !pane.name.is_empty() {

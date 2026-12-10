@@ -188,9 +188,10 @@ impl View {
             let (tx, ty, tw, th) = bar.track.tuple();
             by >= ty - 18.0 * s as f32 && by <= ty + th && bx >= tx && bx <= tx + tw
         };
+        let a = self.arrangement();
         let found = self.shown().into_iter().find_map(|id| {
             let pane = &self.panes.all[&id];
-            pane.along_bar(&self.shared, &self.place_of(id)).filter(on).map(|bar| (id, bar.thumb(pane.hscroll.px)))
+            pane.along_bar(&self.shared, &self.place_in(&a, id)).filter(on).map(|bar| (id, bar.thumb(pane.hscroll.px)))
         });
         let Some((id, (left, width))) = found else { return false };
         self.pointer.grab = Some(Grab::Along(id, if bx >= left && bx <= left + width { bx - left } else { width / 2.0 }));
@@ -255,8 +256,9 @@ impl View {
     pub(super) fn bar_grab(&mut self, (x, y): (f64, f64)) -> bool {
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
+        let a = self.arrangement();
         let found = self.shown().into_iter().find_map(|id| {
-            let (pane, place) = (&self.panes.all[&id], self.place_of(id));
+            let (pane, place) = (&self.panes.all[&id], self.place_in(&a, id));
             let bar = pane.scrollbar(&self.shared, &place)?;
             let (tx, ty, th) = (bar.track.x, bar.track.y, bar.track.h);
             let on = bx >= tx - 18.0 * s as f32 && bx <= place.body.right() && by >= ty && by <= ty + th;

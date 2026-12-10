@@ -407,8 +407,9 @@ impl View {
     /// Moves what moves by itself (the scrollers sliding on, the page settling, the marks of
     /// what passes between panes) on to `now`; true when a frame is wanted.
     pub fn animate(&mut self, now: std::time::Instant) -> bool {
+        let a = self.arrangement();
         for id in self.panes.tree.panes() {
-            let place = self.place_of(id);
+            let place = self.place_in(&a, id);
             if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.animate(&mut self.shared, &place, now);
             }
@@ -426,8 +427,9 @@ impl View {
         self.reload();
         self.ask_browse();
         self.told_lapsed();
+        let a = self.arrangement();
         for id in self.panes.tree.panes() {
-            let place = self.place_of(id);
+            let place = self.place_in(&a, id);
             if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.tick(&mut self.shared, &place);
             }

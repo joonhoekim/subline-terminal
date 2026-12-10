@@ -226,8 +226,9 @@ impl View {
     /// A client asked, through pane `from`'s connection, for this window's panes: answered there
     /// with `ticket`.
     pub(super) fn tell_layout(&mut self, from: PaneId, ticket: Ticket) {
+        let a = self.arranged();
         let layout = self.panes.tree.to_window(|p| {
-            let size = self.grid_of(p);
+            let size = self.grid_in(a.tile(p).expect("every pane is in the layout"));
             let session = self.panes.all.get(&p).map(|pane| pane.name.clone()).unwrap_or_default();
             proto::layout::PaneNode::Pane { session, cols: size.cols, rows: size.rows, focused: p == self.panes.focus }
         });
