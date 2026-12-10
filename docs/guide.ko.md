@@ -345,7 +345,7 @@ subline-terminal status --of worker            # 초록
 - `history`, `send --wait`, `subline-terminal claude`의 `send-keys`도 같은 방식으로 보인다.
 - pane 하나만 보이는 동안, 그리고 두 세션 중 하나가 창의 pane에 없을 때는 보이지 않는다.
 - `panes.flow = false`로 끄고, `panes.flow_duration`이 표시 하나에 걸리는 시간이다(밀리초, 100~10000, 기본 600).
-- 모양은 아래 키로 바꾼다. 설정 페이지에서는 창 묶음에 있다.
+- 모양은 묶음 `panes.flow_preset`(`default`·`quiet`·`vivid`·`slow`)으로 한 번에 고르고, 아래 키로 하나씩 바꾼다. 따로 쓴 키가 묶음의 값 위에 덮인다. 묶음마다의 값은 [세션 사이의 메시지](design/flow.ko.md#모양의-묶음)에 있다. 설정 페이지에서는 창 묶음에 있고, 묶음을 고르면 아래 키들을 파일에서 뺀다.
 
   | 키 | 무엇 | 기본 |
   | --- | --- | --- |

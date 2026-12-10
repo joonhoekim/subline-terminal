@@ -345,7 +345,7 @@ subline-terminal status --of worker            # green
 - `history`, `send --wait` and the `send-keys` of `subline-terminal claude` show the same way.
 - Nothing is shown while one pane is shown alone, or when one of the two sessions is not in a pane of the window.
 - `panes.flow = false` turns it off, and `panes.flow_duration` is how long a mark takes (milliseconds, 100 to 10000, default 600).
-- Its look is set with the keys below. On the settings page they are in the Window group.
+- Its look is chosen at once with the preset `panes.flow_preset` (`default`, `quiet`, `vivid`, `slow`) and changed one by one with the keys below. A key written goes over the preset's value. Each preset's values are in [Messages between sessions](design/flow.md#presets-of-the-look). On the settings page they are in the Window group, and choosing a preset takes the keys below out of the file.
 
   | Key | What | Default |
   | --- | --- | --- |

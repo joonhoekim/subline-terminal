@@ -40,6 +40,24 @@ A message has the session that sent it, the session that received it, and a kind
 - The mark takes none of the terminal's cells and changes no pane's size.
 - A system setting that asks for less motion is not read. What turns the mark off is `panes.flow`.
 
+### Presets of the look
+
+The six keys that set the mark's look (`panes.flow_duration`, `panes.flow_width`, `panes.flow_tail`, `panes.flow_reads`, `panes.flow_typed_color`, `panes.flow_read_color`) are chosen at once as a named preset (`panes.flow_preset`).
+
+| Preset | Time | Width | Tail | Reads | Typed colour | Read colour |
+| --- | --- | --- | --- | --- | --- | --- |
+| `default` | 600ms | 3 | 24 cells | shown | `bright-blue` | `bright-green` |
+| `quiet` | 400ms | 2 | 12 cells | not shown | `blue` | `green` |
+| `vivid` | 900ms | 6 | 48 cells | shown | `bright-magenta` | `bright-yellow` |
+| `slow` | 2400ms | 4 | 40 cells | shown | `bright-blue` | `bright-green` |
+
+- `quiet` shows only what is typed, short and thin. It makes the marks less noticeable when many workers make them often. `vivid` is thick, with a long tail, in other colours of the theme. `slow` is for following a mark by eye or for recording the screen.
+- A preset sets the defaults of the six keys. A key written in the file goes over it, whatever the order in the file. So the settings file always holds the values as they are, and `config check` does not warn of a preset and keys written together. It warns only of a preset's name it does not know.
+- `panes.flow` (on and off) is not in a preset.
+- Choosing a preset on the settings page writes `panes.flow_preset` and takes the six keys out of the file, so the chosen preset's values show as they are. Putting the preset back to its default (Delete) takes the six keys out too.
+- In the preset's place the settings page shows the name of the preset whose values are the six values now. When they differ from every preset it is "custom". Changing one of the six keys makes it so. "custom" is not a value written to the file.
+- On the settings page the defaults of the six keys (the values shown dimmed when the file does not have them) are the values of the preset the file chose.
+
 ### The way
 
 - The way is worked out from the panes' rectangles and the borders' lines. The layout mode and the shape of the tree are not looked at.
