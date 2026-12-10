@@ -16,7 +16,7 @@ The sidebar deals with sessions only. The settings and help are pages that cover
 
 - Two places hold the keys for a long time: the terminal (the default) and the list.
 - Pressing the list or `sessions` (Ctrl+Shift+L, on macOS also Cmd+L) gives the list the keys. Pressing Esc or pressing the terminal gives the terminal the keys.
-- Pressing a running session in the list without a modifier shows that session, and the keys go back to the terminal. The new session button does the same.
+- Pressing a running session in the list without a modifier and letting go without dragging shows that session, and the keys go back to the terminal. The new session button acts on the press.
 - While the list has the keys, the terminal's block cursor is a hollow box, the list shows a highlight, and the [context line](window.md) shows the list's key hints (while another session is previewed, that place shows the previewed session's name). The input method's place is then the list's find line.
 - When the terminal is pressed while the list has the keys, that first press only takes the keys and does not go to the program. In a program that uses the mouse, one press is lost.
 - The terminal's keys that run while the list has the keys are in [Keys](keys.md).
@@ -128,6 +128,7 @@ s5
   | `new -d --parent NAME`, `run -d --parent NAME` | The session NAME ([Sessions and the daemon](sessions.md#making-one-without-a-window)) |
   | [Open beside] in the session menu, `list-open-beside`, [Open beside] in the command palette | The focused pane's session, or the topmost of its ancestors that this window shows ([Panes](panes.md#splitting-and-opening-beside)) |
   | Dragging in the list | Where it is dropped ([Dragging](#dragging)) |
+  | Dragging from the list into the terminal area | As [Open beside], but from the pane it is dropped on ([Dropping from the list](panes.md#dropping-from-the-list)) |
   | Closing a pane, [Take out of window] in the session menu | None (top level). Only when the parent is shown in this window ([Closing a pane](panes.md#closing-a-pane)) |
 
 - A new session made by a split has no parent. A split adds a session to the window: it does not open one beside a session.
@@ -183,7 +184,9 @@ s5
 
 ### Dragging
 
-- Pressing a session shows that session at once, and dragging it more than 4px with the button held starts a drag. The dragged session shows as chosen, and the list stays still and marks where it would go.
+- Pressing a session and letting go without dragging shows that session. Dragging it more than 4px with the button held starts a drag, and the session is not shown. Were it shown on the press, every drag would switch the window to the session dragged.
+- The dragged session shows as chosen, and the list stays still and marks where it would go.
+- Dragged into the terminal area, it is dropped on the panes. Where it goes and what it does are in [Dropping from the list](panes.md#dropping-from-the-list). The rules below are for dropping in the list.
 - Where it goes is decided by the part of the item the pointer is over.
 
   | Pointer | Where it goes |
@@ -200,7 +203,7 @@ s5
 - When a drag changes the parent, this window's panes follow the group too ([The list and the layout](panes.md#the-list-and-the-layout)).
 - Esc, another press and the window losing the focus call the drag off.
 - When it is dragged beyond the sessions that show, the list moves on by one item for every row the pointer moves.
-- With a finger, a long press puts up the menu, and dragging without lifting the finger closes the menu and drags the session. Dragging without a long press scrolls. Dragging with a finger does not switch the session shown.
+- With a finger, a long press puts up the menu, and dragging without lifting the finger closes the menu and drags the session. Dragging without a long press scrolls. A session dragged with a finger can be dropped in the terminal area too.
 
 ### Moving with keys
 

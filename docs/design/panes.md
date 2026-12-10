@@ -119,7 +119,7 @@ When the window gets narrow, it is reduced in this order.
 - If that is still not enough (the terminal area is smaller than the tree's minimum width or height), only the focused pane shows. It looks the same as showing one pane alone, and the topbar marks it. The PTYs of the hidden panes stay as they are.
 - When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
 - While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
-- During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
+- During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, dropping from the list, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
 
 ### The mark of focus
 
@@ -194,6 +194,20 @@ Dragging a pane by its header moves it.
 - Letting go over the dragged pane itself, or where the tree's shape would not change, does nothing.
 - Letting go anywhere else (the sidebar, the topbar, outside the window) or pressing Esc gives it up.
 - Moving a pane leaves its session, connection and focus as they are. Only the panes whose size changed send `Resize`.
+
+### Dropping from the list
+
+Dragging a session of the [sidebar](sidebar.md#dragging) into the terminal area drops it on the panes.
+
+- Where it goes is decided by the same rules as docking and shown by the same translucent rectangle. Dropped on the band along an edge of the terminal area, it gets 1/3 of the whole of that side; over a pane, it halves that pane on the side of the triangle the pointer is in. It can be dropped when there is one pane too.
+- Dropped in the centre of a pane (within the middle 1/2 of its width and height), that pane shows the session dragged. The session that pane showed stays in the list.
+- A place where the result would make a pane smaller than the minimum size is not shown.
+- The pane of the session dropped takes the focus, as with [Open beside](#splitting-and-opening-beside).
+- When this window already shows the session, its pane is docked. Neither the session nor its parent changes.
+- The [parent](sidebar.md#the-parent) of the session dropped follows the rule of Open beside, from the pane it is dropped on: that pane's session, or the topmost of its ancestors that this window shows. Dropped on the band along an edge, it goes from the focused pane. When that would make a cycle, the parent is not changed.
+  - Putting a session beside a pane puts it in that pane's group. So after the drop the list shows it in that group too.
+- Let go outside the terminal area, it is a drag within the list: over the sidebar it moves to that place in the list, and elsewhere (the topbar, outside the window) it is given up. Esc gives it up too.
+- While the window is narrow and only the focused pane shows, it is not dropped and the window's context line shows why.
 
 ### Moving with keys
 
@@ -483,7 +497,7 @@ The window, `View`: holds the rest. The methods of `Pane` take `&mut Shared`. So
 
 There is one drag state (`grab: Option<Grab>`).
 
-- Everything that is dragged while pressed is kept here: the scrollbar, the unwrap bar, the sidebar's edge, a pane's border, a press on a header and docking (the dragged pane and the place of the drop), the selection, a mouse button sent to the program, changing the order of sessions in the sidebar.
+- Everything that is dragged while pressed is kept here: the scrollbar, the unwrap bar, the sidebar's edge, a pane's border, a press on a header and docking (the dragged pane and the place of the drop), the selection, a mouse button sent to the program, changing the order of sessions in the sidebar and dragging one into the terminal area.
 - What is a pane's has its `PaneId`.
 
 Paste:
@@ -601,7 +615,6 @@ The following are not there. When one is needed it is decided separately.
 - Floating panes.
 - Layout files, and preset layouts beyond the two modes.
 - Typing into several panes at once.
-- Dragging a session from the sidebar and dropping it into a pane.
 - Dragging out of the window to make a new window.
 - Moving a pane between windows.
 - tmux compatibility on Windows.
