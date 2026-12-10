@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use subline_terminal_proto::{Act, MessageKind, Notice, Size, Target};
+use subline_terminal_proto::{Act, Activity, MessageKind, Notice, Size, Target};
 
 use super::super::{Daemon, Feed};
 use crate::{
@@ -60,58 +60,87 @@ impl Daemon {
         let running = self.session(id).is_some_and(|s| s.program.running());
         match act {
             Act::Send { .. } | Act::SetStatus(_) | Act::Say(_) if !running => self.reply(client, Notice::Error(format!("session {target} has ended"))),
-            Act::Send { bytes, from } => {
-                if let Some(s) = self.session(id) {
-                    s.program.write(bytes);
-                }
-                if let Some(from) = from {
-                    self.passed(from, id, MessageKind::Typed);
-                }
-            }
+            Act::Send { bytes, from } => self.send_to(id, bytes, from),
             Act::Read { by } => self.passed(id, by, MessageKind::Read),
-            Act::SetStatus(status) => {
-                if let Some(s) = self.session_mut(id) {
-                    s.program.tell(status);
-                }
-                self.list_changed();
-            }
-            Act::Say(lines) => {
-                if let Some(s) = self.session_mut(id) {
-                    s.program.say(lines);
-                }
-                self.list_changed();
-            }
-            Act::Kill => {
-                self.kill(id);
-                self.list_changed();
-            }
+            Act::SetStatus(status) => self.set_status(id, status),
+            Act::Say(lines) => self.say(id, lines),
+            Act::Kill => self.kill_listed(id),
             Act::Rename { to, numbered } => self.rename_to(client, id, to.trim(), numbered),
             Act::Respawn { command, cwd } => self.respawn_for(client, id, &command, cwd),
             Act::Clipboard(text) => self.tell_owner(id, Notice::Clipboard(text)),
             Act::Peek { offset, rows } => self.peek(client, id, offset, rows.max(1) as usize),
-            Act::History => {
-                if let Some(s) = self.session(id) {
-                    self.reply(client, Notice::History(text::history(&s.program.term.lock(), text::Lines::Rows)));
-                }
-            }
-            Act::CommandOutput { below } => {
-                if let Some(s) = self.session(id) {
-                    self.reply(client, Notice::CommandOutput(text::output_of(&s.program.term.lock(), below)));
-                }
-            }
+            Act::History => self.history_of(client, id),
+            Act::CommandOutput { below } => self.output_of(client, id, below),
             Act::Move { before } => self.move_in_list(client, id, before),
             Act::ShowBeside { of, focus, place } => self.show_beside(client, of, id, focus, place),
-            Act::SetParent(parent) => match self.set_parent(id, parent) {
-                Ok(true) => self.list_changed(),
-                Ok(false) => {}
-                Err(why) => self.reply(client, Notice::Error(format!("session {target} cannot be listed there: {why}"))),
-            },
+            Act::SetParent(parent) => self.list_under(client, id, &target, parent),
             Act::Layout => self.ask_layout(client, id),
-            Act::Fold(folded) => {
-                if self.fold(id, folded) {
-                    self.list_changed();
-                }
-            }
+            Act::Fold(folded) => self.fold_listed(id, folded),
+        }
+    }
+
+    /// Bytes for session `id`'s program to read, as if typed; typed from session `from`, the
+    /// windows showing `id` are told.
+    fn send_to(&mut self, id: SessionId, bytes: Vec<u8>, from: Option<SessionId>) {
+        if let Some(s) = self.session(id) {
+            s.program.write(bytes);
+        }
+        if let Some(from) = from {
+            self.passed(from, id, MessageKind::Typed);
+        }
+    }
+
+    /// What session `id`'s program says it is doing, in the list.
+    fn set_status(&mut self, id: SessionId, status: Option<(Activity, String)>) {
+        if let Some(s) = self.session_mut(id) {
+            s.program.tell(status);
+        }
+        self.list_changed();
+    }
+
+    /// The last lines session `id`'s program says it has to show, in the list.
+    fn say(&mut self, id: SessionId, lines: Vec<String>) {
+        if let Some(s) = self.session_mut(id) {
+            s.program.say(lines);
+        }
+        self.list_changed();
+    }
+
+    /// Session `id` ended and gone from the list.
+    fn kill_listed(&mut self, id: SessionId) {
+        self.kill(id);
+        self.list_changed();
+    }
+
+    /// The commands typed at session `id`'s prompts, to `client`.
+    fn history_of(&self, client: ClientId, id: SessionId) {
+        if let Some(s) = self.session(id) {
+            self.reply(client, Notice::History(text::history(&s.program.term.lock(), text::Lines::Rows)));
+        }
+    }
+
+    /// The output of the command whose prompt is row `below` up from the bottom of session `id`,
+    /// to `client`.
+    fn output_of(&self, client: ClientId, id: SessionId, below: usize) {
+        if let Some(s) = self.session(id) {
+            self.reply(client, Notice::CommandOutput(text::output_of(&s.program.term.lock(), below)));
+        }
+    }
+
+    /// Session `id` (`target`, as asked) listed under `parent`, else at the top; `client` is
+    /// told why when it cannot be.
+    fn list_under(&mut self, client: ClientId, id: SessionId, target: &Target, parent: Option<SessionId>) {
+        match self.set_parent(id, parent) {
+            Ok(true) => self.list_changed(),
+            Ok(false) => {}
+            Err(why) => self.reply(client, Notice::Error(format!("session {target} cannot be listed there: {why}"))),
+        }
+    }
+
+    /// Session `id`'s descendants hidden in the lists, or shown.
+    fn fold_listed(&mut self, id: SessionId, folded: bool) {
+        if self.fold(id, folded) {
+            self.list_changed();
         }
     }
 
