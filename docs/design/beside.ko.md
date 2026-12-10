@@ -8,21 +8,38 @@
 
 ## 명령
 
-- `subline-terminal run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]`는 새 세션을 연다. 그리고 부른 프로그램이 도는 세션(`SUBLINE_TERMINAL_ID`, 아래에서 "부른 세션")을 보이는 창에 그 세션을 pane으로 보인다.
-- `attach --beside [--focus] [--of NAME] NAME`은 있는 세션을 그렇게 보인다. 데몬이 없으면 띄우지 않고 오류로 끝난다.
+- `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`는 새 세션을 연다. 그리고 부른 프로그램이 도는 세션(`SUBLINE_TERMINAL_ID`, 아래에서 "부른 세션")을 보이는 창에 그 세션을 pane으로 보인다.
+- `attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME`은 있는 세션을 그렇게 보인다. 데몬이 없으면 띄우지 않고 오류로 끝난다.
 - `--of NAME`이 있으면 그 이름의 세션이 부른 세션이다. 세션 안에서 불러도 `--of`의 세션이 이긴다: 기준이 되는 세션을 정하는 규칙이 하나다.
 - `--of`는 세션 밖의 프로그램(다른 앱의 에이전트, 스크립트)이 사용자가 창에 보이는 세션 옆에 세션을 띄우는 데 쓴다. 세션 밖에는 `SUBLINE_TERMINAL_ID`가 없다.
 - `--of`의 세션이 없으면 아무것도 만들지 않고 1로 끝난다. `run --beside`는 세션을 만들기 전에 본다.
 - `run --beside`의 세션은 명령을 친 폴더에서 뜨고, 이름은 `run`과 같이 정한다([세션과 데몬](sessions.ko.md)).
 - 둘 다 창이 pane을 열었는지 답을 받은 뒤(5초까지 기다린다) 세션 이름을 찍고 끝난다.
 - 답이 없거나 그 사이 데몬이 핫 리스타트하면 그 이유를 stderr에 쓰고, 이름을 찍고 0으로 끝난다.
-- `--beside`는 `-d`와 함께 쓰지 않고, `--focus`와 `--of`는 `--beside`와만 쓴다.
+- `--beside`는 `-d`와 함께 쓰지 않고, `--focus`, `--of`, `--side`는 `--beside`와만, `--size`는 `--side`와만 쓴다.
 
 ## 어느 창인가
 
 - 부른 세션의 PTY 크기를 정하는 창의 pane(데몬의 `owner`)이다.
 - 그 pane이 없으면(owner가 `attach --here`이거나 없다) 부른 세션을 보이는 창의 pane 가운데 가장 최근에 입력했거나 포커스를 받은 것이다.
-- 데몬이 그 pane의 연결에 알리면, 창은 새 pane의 위치에 pane을 더한다. BSP면 그 pane을 나눈다. 새 pane의 위치는 [창 안의 분할](panes.ko.md)에 있다.
+- 데몬은 그 pane의 연결에 알린다. 그 pane이 아래 [자리](#자리)의 기준 pane이다.
+
+## 자리
+
+- `--side`가 없으면 창은 새 pane의 위치에 pane을 더한다. BSP면 기준 pane을 나눈다. 새 pane의 위치는 [창 안의 분할](panes.ko.md#새-pane의-위치)에 있다.
+- `--side right|left|below|above`가 있으면 창은 기준 pane을 그 방향으로 나누고, 새 pane을 그쪽에 둔다. 배치 방식(master stack, BSP)과 상관없이 같은 결과다: [방향을 정한 나누기](panes.ko.md#새-pane의-위치)다.
+  - 기준 pane이 master여도 그 pane이 나뉜다. master와 stack 사이에 새 열이 생기지 않는다.
+- `--size`는 나눌 때 새 pane이 받는 몫이다. 없으면 반이다.
+
+  | 값 | 뜻 | 쓰는 방향 |
+  | --- | --- | --- |
+  | `N%` | 기준 pane의 길이의 N퍼센트(1~99) | 모두 |
+  | `Nc` | N칸 | `right`, `left` |
+  | `Nr` | N행 | `below`, `above` |
+
+  - 칸과 행은 새 pane의 터미널 크기다. 헤더와 여백은 따로 더한다.
+  - 방향과 맞지 않는 단위(`--side below --size 12c`)나 읽지 못한 값이면 아무것도 만들지 않고 1로 끝난다.
+- 나눈 결과가 어느 pane을 [최소 크기](panes.ko.md#최소-크기)보다 작게 만들면 열지 않는다. 다른 자리로 넘기지 않는다: 연 자리가 요청과 다르면 부른 쪽이 그것을 알 수 없기 때문이다.
 
 ## 포커스
 
@@ -35,7 +52,7 @@
 띄우지 못할 때 세션은 떨어진 채 남고, 명령은 이유를 stderr에 쓰고 0으로 끝난다.
 
 - 부른 세션을 보이는 창이 없는 경우: 세션이 떨어져 있거나, 세션 밖에서 불렀거나, 부른 세션을 `attach --here`만 보이고 있다. 부른 세션이 목록에 없을 때도 같다.
-- 창에 자리가 모자란 경우: 창의 문맥 줄에도 보인다.
+- 창에 자리가 모자란 경우(`--side`의 자리도 같다): 창의 문맥 줄에도 보인다.
 - 창이 새 pane의 연결을 열지 못한 경우: 창의 문맥 줄에도 보인다.
 - 이미 그 창에 보이는 세션이면 pane을 더하지 않고 보였다고 답한다(`--focus`면 그 pane으로 포커스를 옮긴다).
 - `attach --beside`의 세션이 없으면(그 이름의 세션이 없다는 데몬의 거절도) 1로 끝난다.
@@ -77,7 +94,8 @@
 - `run --beside`는 `Request::New`(`command`에 프로그램을 준다)로 세션을 만든 뒤 바로 `Detach`한다. 붙은 채면 그 연결이 owner가 되고 크기를 80 × 24로 바꾸기 때문이다.
 - `run --beside`의 연결은 열 때 제 환경과 설정의 셸을 알린다([세션과 데몬](sessions.ko.md)). 부른 프로그램이 띄우는 것이므로 그 프로그램의 환경과 폴더에서 돈다.
 - `attach --beside`는 `Attach`를 쓰지 않는다.
-- 그다음 옆에 보일 세션을 이름으로 가리켜 `Request::Session(Target::Name(name), Act::ShowBeside { of, focus })`를 보낸다(`of`는 부른 세션의 id).
+- 그다음 옆에 보일 세션을 이름으로 가리켜 `Request::Session(Target::Name(name), Act::ShowBeside { of, focus, place })`를 보낸다(`of`는 부른 세션의 id).
+- `place`는 `--side`와 `--size`다(`Place { side, size }`, `--side`가 없으면 없다). `size`는 퍼센트(`Share::Percent`)이거나 나누는 방향의 칸·행 수(`Share::Cells`)다. 단위가 방향과 맞는지는 CLI가 보내기 전에 본다.
 - `--of NAME`이면 CLI가 목록(`Request::List`)에서 그 이름의 세션을 찾아 그 id를 `of`로 보낸다. 데몬은 `of`가 어디서 왔는지 보지 않는다.
 - `--of`도 `SUBLINE_TERMINAL_ID`도 없으면(세션 밖) CLI가 `Act::ShowBeside`를 보내지 않고 그 이유로 띄우지 못한 것이 된다. 그때 세션이 있는지는 목록(`Request::List`)으로 본다.
 
@@ -91,7 +109,7 @@
 
 ### 알림과 답
 
-- 옆에 보일 세션의 부모를 `of`로 두고([부모](#부모)), 받은 클라이언트에 `Notice::ShowBeside { name, focus, ticket }`을 보낸다(`name`은 그 세션의 이름).
+- 옆에 보일 세션의 부모를 `of`로 두고([부모](#부모)), 받은 클라이언트에 `Notice::ShowBeside { name, focus, ticket, place }`를 보낸다(`name`은 그 세션의 이름, `place`는 받은 그대로).
 - 데몬은 `ticket`과 CLI의 연결을 답이 올 때까지 기억한다.
 - 창은 그 알림을 받은 pane을 기준으로 새 pane을 열고 `Attach`한 뒤, 알림을 받은 연결로 `Request::Shown { ticket, result }`를 보낸다(못 열었으면 그 이유).
 - 데몬은 그것을 CLI에 넘긴다(`Notice::Shown { id, result }`, `id`는 옆에 보일 세션의 id).

@@ -70,6 +70,9 @@ In master stack the stack is in one of two places.
   - When there is one pane, that pane and the new pane are joined in the direction of `panes.stack` (`right` is a `row`, `below` a `column`), and the first pane gets the master's ratio.
   - The master's ratio is the setting `panes.master` (default 0.667, 0.2–0.8). It is a ratio of the width when the stack is at the right, and of the height when it is below.
 - In BSP a new pane goes where the focused pane is split in half along its longer side. When the pane has more than twice as many columns as rows the new pane goes to the right, and otherwise below.
+- Splitting in a given direction halves one pane in that direction (right, left, below, above) whatever the layout mode, and puts the new pane on that side. The new pane's share is half.
+  - The keys (`split-right`, `split-down`) split the focused pane to the right and below only.
+  - `--side` of [starting beside](beside.md#place) takes all four directions, and `--size` sets the new pane's share.
 
 ### Closing
 
@@ -454,7 +457,7 @@ In the window's core (`crates/core`) three things deal with splitting: the layou
 
 The layout, the `panes` module (`crates/core/src/panes/`): the layout mode and the tree (`Layout<PaneId>`). It knows nothing of `View`. The unit tests look at this alone. What it does:
 
-- Adding at the place of a new pane, splitting in a given direction, closing (with the master's promotion), keeping the tree's form.
+- Adding at the place of a new pane, splitting in a given direction (four directions, the new pane's share a ratio or a number of columns or rows), closing (with the master's promotion), keeping the tree's form.
 - Drops (which side of which pane, the centre, which side of the area) and changing places, `promote`.
 - Moving a border (dragging and keys), making even, laying out again, turning the layout the other way. The minimum size checks of these.
 - Choosing the neighbour (order of recent use), going round in front order.

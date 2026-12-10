@@ -8,21 +8,38 @@ The request that changes only the program in the same session (`Respawn`) is des
 
 ## Commands
 
-- `subline-terminal run --beside [--focus] [--of NAME] [--name NAME] [--] PROGRAM [ARGS...]` opens a new session. Then it shows that session as a pane in the window that shows the session the calling program runs in (`SUBLINE_TERMINAL_ID`, "the calling session" below).
-- `attach --beside [--focus] [--of NAME] NAME` shows an existing session in the same way. When there is no daemon, it does not start one and ends with an error.
+- `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]` opens a new session. Then it shows that session as a pane in the window that shows the session the calling program runs in (`SUBLINE_TERMINAL_ID`, "the calling session" below).
+- `attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` shows an existing session in the same way. When there is no daemon, it does not start one and ends with an error.
 - With `--of NAME`, the session of that name is the calling session. Called inside a session too, the session of `--of` wins: there is one rule for which session it goes beside.
 - `--of` is for a program outside the sessions (an agent of another app, a script) to show a session beside one the user has in a window. Outside a session there is no `SUBLINE_TERMINAL_ID`.
 - When there is no session of `--of`, nothing is made and it ends with 1. `run --beside` looks before it makes the session.
 - The session of `run --beside` starts in the folder the command was run in, and its name is decided as `run`'s is ([Sessions and the daemon](sessions.md)).
 - Both print the session's name and end after they get the answer whether the window opened the pane (they wait up to 5 seconds).
 - When there is no answer or the daemon is hot restarted meanwhile, they write the reason to stderr, print the name and end with 0.
-- `--beside` is not used with `-d`, and `--focus` and `--of` are used with `--beside` only.
+- `--beside` is not used with `-d`, `--focus`, `--of` and `--side` are used with `--beside` only, and `--size` with `--side` only.
 
 ## Which window
 
 - It is the pane of a window that sets the calling session's PTY size (the daemon's `owner`).
 - When there is no such pane (the owner is an `attach --here`, or there is none), it is, of the windows' panes that show the calling session, the one that most recently gave input or took the focus.
-- When the daemon tells that pane's connection, the window adds a pane where a new pane goes. In BSP it splits that pane. Where a new pane goes is in [Panes inside a window](panes.md).
+- The daemon tells that pane's connection. That pane is the reference pane of [Place](#place) below.
+
+## Place
+
+- Without `--side` the window adds a pane where a new pane goes. In BSP it splits the reference pane. Where a new pane goes is in [Panes inside a window](panes.md#where-a-new-pane-goes).
+- With `--side right|left|below|above` the window splits the reference pane in that direction and puts the new pane on that side. The result is the same whatever the layout mode (master stack, BSP): it is [splitting in a given direction](panes.md#where-a-new-pane-goes).
+  - When the reference pane is the master, that pane is split too. No new column comes between the master and the stack.
+- `--size` is the share the new pane gets of the split. Without it, it is half.
+
+  | Value | Meaning | Sides |
+  | --- | --- | --- |
+  | `N%` | N percent of the reference pane's length (1–99) | All |
+  | `Nc` | N columns | `right`, `left` |
+  | `Nr` | N rows | `below`, `above` |
+
+  - The columns and rows are the new pane's terminal size. The header and the margins are added to them.
+  - A unit that does not match the side (`--side below --size 12c`) or a value that cannot be read makes nothing and ends with 1.
+- When the split would make a pane smaller than the [minimum size](panes.md#minimum-size), it is not opened. It is not moved to another place: the calling side could not know that the place opened differs from the one asked for.
 
 ## Focus
 
@@ -35,7 +52,7 @@ The request that changes only the program in the same session (`Respawn`) is des
 When it cannot be shown, the session stays detached, and the command writes the reason to stderr and ends with 0.
 
 - No window shows the calling session: the session is detached, the command was run outside a session, or only an `attach --here` shows the calling session. It is the same when the calling session is not in the list.
-- The window has no room: the window's context line shows it too.
+- The window has no room (the place of `--side` too): the window's context line shows it too.
 - The window could not open the new pane's connection: the window's context line shows it too.
 - When the session is already shown in that window, no pane is added and the answer is that it was shown (with `--focus` the focus moves to that pane).
 - When the session of `attach --beside` is not there (also when the daemon refuses because there is no session of that name), it ends with 1.
@@ -77,7 +94,8 @@ When it cannot be shown, the session stays detached, and the command writes the 
 - `run --beside` makes the session with `Request::New` (the program is given in `command`) and then `Detach`es at once. If it stayed attached, that connection would become the owner and change the size to 80 × 24.
 - The connection of `run --beside` tells its environment and the settings' shell when it opens ([Sessions and the daemon](sessions.md)). The calling program starts it, so it runs in that program's environment and folder.
 - `attach --beside` does not use `Attach`.
-- Then it names the session to show beside by its name and sends `Request::Session(Target::Name(name), Act::ShowBeside { of, focus })` (`of` is the calling session's id).
+- Then it names the session to show beside by its name and sends `Request::Session(Target::Name(name), Act::ShowBeside { of, focus, place })` (`of` is the calling session's id).
+- `place` is `--side` and `--size` (`Place { side, size }`, none without `--side`). `size` is a percentage (`Share::Percent`) or a number of columns or rows along the split (`Share::Cells`). The CLI checks that the unit matches the side before it sends it.
 - With `--of NAME`, the CLI finds the session of that name in the list (`Request::List`) and sends its id as `of`. The daemon does not look at where `of` came from.
 - When there is neither `--of` nor `SUBLINE_TERMINAL_ID` (outside a session), the CLI does not send `Act::ShowBeside`, and the session counts as not shown for that reason. Whether the session is there is then seen from the list (`Request::List`).
 
@@ -91,7 +109,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 ### The notice and the answer
 
-- The daemon sets the parent of the session to show beside to `of` ([The parent](#the-parent)), and sends `Notice::ShowBeside { name, focus, ticket }` to the client that gets it (`name` is that session's name).
+- The daemon sets the parent of the session to show beside to `of` ([The parent](#the-parent)), and sends `Notice::ShowBeside { name, focus, ticket, place }` to the client that gets it (`name` is that session's name, `place` as it was given).
 - The daemon remembers the `ticket` and the CLI's connection until the answer comes.
 - The window opens a new pane from the pane that got the notice, `Attach`es, and then sends `Request::Shown { ticket, result }` on the connection that got the notice (the reason, when it could not open it).
 - The daemon passes that to the CLI (`Notice::Shown { id, result }`, where `id` is the id of the session to show beside).
