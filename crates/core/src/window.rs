@@ -9,11 +9,15 @@ pub const DEFAULT_SIZE: (u32, u32) = (900, 560);
 /// The smallest a window is made, logical pixels.
 pub const MIN_SIZE: (u32, u32) = (200, 120);
 
-use std::{io, process::Command};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use subline_terminal_proto::{self as proto, Notice};
 
-use crate::view::ConnId;
+use crate::view::{ConnId, View};
 
 /// Reads the daemon's notices on connection `link` on a thread of its own (`Effect::Listen`).
 /// Each goes to `deliver`, then `None` once the connection closed or the daemon went; `deliver`
@@ -36,13 +40,30 @@ pub fn spawn_detached(command: &mut Command) -> io::Result<()> {
 }
 
 /// Runs the program a setting names for a link or a file (`Effect::Run`): `words` are the
-/// program and its arguments. What kept it from starting is given in words for the window's
-/// line (`View::failed`).
-pub fn open_with(setting: &str, words: &[String]) -> Result<(), String> {
+/// program and its arguments. What kept it from starting is said on `view`'s line.
+pub fn open_with(view: &mut View, setting: &str, words: &[String]) {
+    if let Err(why) = started(setting, words) {
+        view.failed(why);
+    }
+}
+
+/// As [`open_with`]: what kept the program from starting, in words.
+fn started(setting: &str, words: &[String]) -> Result<(), String> {
     let Some((program, args)) = words.split_first() else { return Ok(()) };
     // Windows' own search finds .exe alone: `code` is code.cmd.
     let found = proto::program::which(std::path::Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| program.into());
     spawn_detached(Command::new(found).args(args)).map_err(|err| format!("{setting}: {program}: {err}"))
+}
+
+/// The command that opens a new window of `program` (this one) on `args` (`Effect::NewWindow`),
+/// in `cwd` when given; the platform adds what its system needs and starts it apart.
+pub fn new_window(program: &Path, args: Vec<String>, cwd: Option<PathBuf>) -> Command {
+    let mut new = Command::new(program);
+    new.args(args);
+    if let Some(cwd) = cwd {
+        new.current_dir(cwd);
+    }
+    new
 }
 
 /// `terminal.log` beside the socket, to append to: where a client says what no terminal shows
@@ -78,11 +99,11 @@ mod tests {
 
     #[test]
     fn what_kept_a_settings_program_from_starting_is_said_with_the_setting_and_the_program() {
-        let said = open_with("open.file", &["/no/such/editor".into(), "/a.rs".into()]).unwrap_err();
+        let said = started("open.file", &["/no/such/editor".into(), "/a.rs".into()]).unwrap_err();
         assert!(said.starts_with("open.file: /no/such/editor: "), "{said}");
-        assert_eq!(open_with("open.file", &[]), Ok(()), "no program named, nothing to run");
+        assert_eq!(started("open.file", &[]), Ok(()), "no program named, nothing to run");
         #[cfg(unix)]
-        assert_eq!(open_with("open.url", &["true".into(), "https://x.org".into()]), Ok(()), "found on the PATH");
+        assert_eq!(started("open.url", &["true".into(), "https://x.org".into()]), Ok(()), "found on the PATH");
     }
 
     #[cfg(unix)]

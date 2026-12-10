@@ -44,7 +44,7 @@ impl View {
     }
 
     /// Something asked for could not be done: why is said on the window's line, and in the log.
-    pub fn failed(&mut self, why: String) {
+    pub(crate) fn failed(&mut self, why: String) {
         self.shared.failed(why);
     }
 

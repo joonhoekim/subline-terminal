@@ -22,7 +22,7 @@ use subline_terminal_core::{
     palette::Rgb,
     start::Start,
     view::{self, Abilities, Effect, Kept, Pointer, Primary, View},
-    window::{DEFAULT_SIZE, MIN_SIZE, listen, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, new_window, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use windows_sys::{
@@ -169,11 +169,7 @@ impl App {
                 }
             }
             Effect::Open(target) => open(target),
-            Effect::Run { setting, words } => {
-                if let Err(why) = open_with(setting, &words) {
-                    self.view.failed(why);
-                }
-            }
+            Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
             Effect::Notify { .. } => self.flash(),
             Effect::ImeCursor((x, y, w, h)) => {
                 let s = |v: i32| (v as f64 * self.scale).round() as i32;
@@ -194,14 +190,7 @@ impl App {
             Effect::Colors { background, foreground } => self.frame((background, foreground)),
             // The system's title bar stays above a topbar.
             Effect::Topbar(_) => {}
-            Effect::NewWindow { args, cwd } => {
-                let mut new = std::process::Command::new(self.view.program());
-                new.args(args).creation_flags(CREATE_NO_WINDOW);
-                if let Some(cwd) = cwd {
-                    new.current_dir(cwd);
-                }
-                drop(spawn_detached(&mut new));
-            }
+            Effect::NewWindow { args, cwd } => drop(spawn_detached(new_window(self.view.program(), args, cwd).creation_flags(CREATE_NO_WINDOW))),
             Effect::Become(exe, args) => match std::process::Command::new(&exe).args(&args).creation_flags(CREATE_NO_WINDOW).spawn() {
                 Ok(_) => std::process::exit(0),
                 Err(err) => {

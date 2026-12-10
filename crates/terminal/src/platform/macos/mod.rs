@@ -241,11 +241,7 @@ impl App {
                 }
             }
             Effect::Open(target) => open(&target),
-            Effect::Run { setting, words } => {
-                if let Err(why) = open_with(setting, &words) {
-                    w.view.failed(why);
-                }
-            }
+            Effect::Run { setting, words } => open_with(&mut w.view, setting, &words),
             Effect::Notify { title, body } => notify::post(&title, &body, id),
             Effect::ImeCursor(rect) => w.content.set_cursor(rect),
             Effect::DiscardComposing => w.content.discard_composing(),

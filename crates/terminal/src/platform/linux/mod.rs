@@ -38,7 +38,7 @@ use subline_terminal_core::{
     mouse,
     start::Start,
     view::{self, Effect, Pointer, View},
-    window::{DEFAULT_SIZE, MIN_SIZE, listen, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, new_window, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use wayland_client::{
@@ -139,11 +139,7 @@ impl App {
             Effect::Paste(view::PasteSource::Clipboard) => self.paste_clipboard(),
             Effect::Paste(view::PasteSource::Primary) => self.paste_primary(),
             Effect::Open(target) => drop(spawn_detached(std::process::Command::new("xdg-open").arg(target))),
-            Effect::Run { setting, words } => {
-                if let Err(why) = open_with(setting, &words) {
-                    self.view.failed(why);
-                }
-            }
+            Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
             Effect::Notify { title, body } => {
                 drop(spawn_detached(std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body])));
             }
@@ -157,14 +153,7 @@ impl App {
             Effect::Close => self.closed = true,
             // The compositor's title bar is its own, and a topbar is drawn inside the window.
             Effect::Colors { .. } | Effect::Topbar(_) => {}
-            Effect::NewWindow { args, cwd } => {
-                let mut new = std::process::Command::new(self.view.program());
-                new.args(args);
-                if let Some(cwd) = cwd {
-                    new.current_dir(cwd);
-                }
-                drop(spawn_detached(&mut new));
-            }
+            Effect::NewWindow { args, cwd } => drop(spawn_detached(&mut new_window(self.view.program(), args, cwd))),
             Effect::Become(exe, args) => {
                 use std::os::unix::process::CommandExt;
                 let err = std::process::Command::new(&exe).args(args).exec();
