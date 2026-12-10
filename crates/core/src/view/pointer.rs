@@ -568,12 +568,10 @@ impl View {
     /// A button let go: what it held is done with.
     fn release(&mut self, b: Option<mouse::Button>, position: (f64, f64)) {
         match self.pointer.grab {
-            Some(Grab::Edge) => self.edge_done(),
-            Some(Grab::Bar(..) | Grab::Along(..) | Grab::ColorBar(_)) => {
+            Some(Grab::ColorBar(_)) => {
                 self.pointer.grab = None;
                 self.changed();
             }
-            Some(Grab::Border { .. }) => self.border_done(),
             Some(Grab::Header(..)) => self.pointer.grab = None,
             Some(Grab::Session { from, by: By::Pointer, .. }) => {
                 self.pointer.grab = None;
@@ -581,9 +579,6 @@ impl View {
                     self.side_tap(row, col);
                 }
             }
-            Some(Grab::Session { .. }) => self.pointer.grab = None,
-            Some(Grab::Reorder { .. }) => self.reorder_done(),
-            Some(Grab::Dock { .. }) => self.dock_done(),
             Some(Grab::Mouse(id, held)) if b == Some(held) => {
                 self.pointer.grab = None;
                 self.report(id, held, mouse::Event::Release, position);
@@ -598,8 +593,28 @@ impl View {
                     pane.selected(&mut self.shared);
                 }
             }
-            _ => {}
+            _ => {
+                self.let_go();
+            }
         }
+    }
+
+    /// A grab of the layout or the list let go of, by the pointer or a finger: what was dragged
+    /// is dropped where it is. False when the grab is none of those.
+    pub(super) fn let_go(&mut self) -> bool {
+        match self.pointer.grab {
+            Some(Grab::Edge) => self.edge_done(),
+            Some(Grab::Bar(..) | Grab::Along(..)) => {
+                self.pointer.grab = None;
+                self.changed();
+            }
+            Some(Grab::Border { .. }) => self.border_done(),
+            Some(Grab::Dock { .. }) => self.dock_done(),
+            Some(Grab::Session { .. }) => self.pointer.grab = None,
+            Some(Grab::Reorder { .. }) => self.reorder_done(),
+            _ => return false,
+        }
+        true
     }
 
     /// The wheel turned: the list under the pointer, else the pane under it, which keeps the

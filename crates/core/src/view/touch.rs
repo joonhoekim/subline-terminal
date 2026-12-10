@@ -211,17 +211,8 @@ impl View {
             return self.menu_do(press);
         }
         let Some(finger) = self.touch.finger.take_if(|f| f.id == id) else { return };
-        match self.pointer.grab {
-            Some(Grab::Edge) => return self.edge_done(),
-            Some(Grab::Bar(..) | Grab::Along(..)) => {
-                self.pointer.grab = None;
-                return self.changed();
-            }
-            Some(Grab::Border { .. }) => return self.border_done(),
-            Some(Grab::Dock { .. }) => return self.dock_done(),
-            Some(Grab::Session { .. }) => return self.pointer.grab = None,
-            Some(Grab::Reorder { .. }) => return self.reorder_done(),
-            _ => {}
+        if self.let_go() {
+            return;
         }
         if finger.id != DRAG && self.header_at(finger.start).is_some() {
             if !finger.moved {
