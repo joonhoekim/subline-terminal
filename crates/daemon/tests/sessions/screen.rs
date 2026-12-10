@@ -221,8 +221,9 @@ fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::ClearHistory);
+    // Windows' console may draw its screen blank before it draws the cursor's line again.
     a.until("cleared", |n| match n {
-        Notice::Screen(s) if s.history == 0 => Some(()),
+        Notice::Screen(s) if s.history == 0 && s.text().first().is_some_and(|l| !l.is_empty()) => Some(()),
         _ => None,
     });
     let text = a.screen.as_ref().unwrap().text();
