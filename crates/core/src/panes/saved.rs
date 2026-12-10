@@ -1,5 +1,5 @@
-//! A layout as it is handed on and kept (`proto::SavedLayout`), and as the words of a command
-//! line (`restore MODE NODE …`).
+//! A layout as it is handed on and kept (`proto::SavedLayout`), as the words of a command line
+//! (`restore MODE NODE …`), and as a client that asks for it sees it (`layout::WindowLayout`).
 
 use super::*;
 
@@ -43,6 +43,11 @@ impl<T: Copy + PartialEq> Layout<T> {
     fn map<U>(self, f: impl Fn(T) -> U) -> Layout<U> {
         Layout { mode: self.mode, root: self.root.map(&f) }
     }
+
+    /// The layout as a client that asked sees it, each pane as `pane` tells it.
+    pub(crate) fn to_window(&self, pane: impl Fn(T) -> layout::PaneNode) -> layout::WindowLayout {
+        layout::WindowLayout { mode: self.mode, root: self.root.to_window(&pane) }
+    }
 }
 
 impl<T: Copy + PartialEq> Node<T> {
@@ -52,6 +57,16 @@ impl<T: Copy + PartialEq> Node<T> {
             Self::Split { dir, children } => layout::SavedNode::Split {
                 dir: *dir,
                 children: permille(children).into_iter().zip(children).map(|(p, (_, c))| (p, c.to_saved(name))).collect(),
+            },
+        }
+    }
+
+    fn to_window(&self, pane: &impl Fn(T) -> layout::PaneNode) -> layout::PaneNode {
+        match self {
+            Self::Pane(p) => pane(*p),
+            Self::Split { dir, children } => layout::PaneNode::Split {
+                dir: *dir,
+                children: permille(children).into_iter().zip(children).map(|(p, (_, c))| (p, c.to_window(pane))).collect(),
             },
         }
     }

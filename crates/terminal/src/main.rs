@@ -30,8 +30,8 @@ Sessions
   new -d [--parent NAME] [NAME]               a new session without a window; prints its name
   run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]
                                               as run, without a window; prints its name
-  run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM
-      [ARGS...]
+  run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME]
+      [--] PROGRAM [ARGS...]
                                               as run, in a pane beside the session it is typed in,
                                               or beside session NAME with --of; --side right, left,
                                               below or above splits that pane, --size N%, Nc or Nr
@@ -39,6 +39,8 @@ Sessions
   attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME
                                               a session in a pane beside the one it is typed in
   attach --here [--create] NAME               a session in the terminal it is typed in
+  layout [--of NAME] [--json]                 the panes of the window that shows the session it
+                                              is typed in, or session NAME, as a tree
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
   ls [--json | --watch]                       the sessions, each under its parent
   kill NAME                                   ends a session
@@ -178,6 +180,19 @@ fn beside_words<'a>(mut words: &[&'a str]) -> Option<BesideWords<'a>> {
     }
 }
 
+/// The words after `layout`: `--of NAME` and `--json`, in either order.
+fn layout_words<'a>(mut words: &[&'a str]) -> Option<(Option<&'a str>, bool)> {
+    let (mut of, mut json) = (None, false);
+    loop {
+        match words {
+            [] => return Some((of, json)),
+            ["--of", given, rest @ ..] if of.is_none() => (of, words) = (Some(*given), rest),
+            ["--json", rest @ ..] if !json => (json, words) = (true, rest),
+            _ => return None,
+        }
+    }
+}
+
 fn main() {
     #[cfg(unix)]
     if cli::tmux::called_as_tmux(std::env::args_os().next().as_deref()) {
@@ -216,6 +231,10 @@ fn main() {
         },
         ["attach", rest @ ..] if rest.contains(&"--beside") => match beside_words(rest) {
             Some(BesideWords { focus, of, side, size, name }) => beside::place(side, size).and_then(|place| beside::attach(name, focus, of, place)),
+            None => usage(&words),
+        },
+        ["layout", rest @ ..] => match layout_words(rest) {
+            Some((of, json)) => beside::layout(of, json),
             None => usage(&words),
         },
         ["attach", "--here", name] => here::run(name, false).map(|code| std::process::exit(code)),
@@ -345,6 +364,10 @@ mod tests {
         assert_eq!(beside_words(&["--beside", "--of", "ws"]), None, "no name");
         assert_eq!(beside_words(&["--of", "ws", "w"]), None, "not beside");
         assert_eq!(beside_words(&["--beside", "w", "x"]), None);
+        assert_eq!(layout_words(&[]), Some((None, false)));
+        assert_eq!(layout_words(&["--json", "--of", "ws"]), Some((Some("ws"), true)));
+        assert_eq!(layout_words(&["--of"]), None);
+        assert_eq!(layout_words(&["ws"]), None);
     }
 
     #[test]

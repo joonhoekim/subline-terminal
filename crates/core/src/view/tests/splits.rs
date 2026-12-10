@@ -299,6 +299,26 @@ fn asked_at(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64, p
 }
 
 #[test]
+fn the_windows_panes_asked_for_are_told_on_the_pane_asked_through() {
+    use proto::layout::{Dir, PaneNode, WindowLayout};
+    let mut rig = panes_rig(false);
+    let first = rig.view.panes.focus;
+    let two = split_by_key(&mut rig, "t");
+    let second = rig.view.panes.focus;
+    rig.requests();
+    let conn = rig.view.panes.all[&second].conn.id();
+    rig.view.notice(conn, Notice::TellLayout { ticket: Ticket(3) });
+    let pane = |id: PaneId, session: &str| {
+        let size = rig.view.grid_of(id);
+        PaneNode::Pane { session: session.into(), cols: size.cols, rows: size.rows, focused: id == second }
+    };
+    let root = PaneNode::Split { dir: Dir::Row, children: vec![(667, pane(first, "s")), (333, pane(second, "t"))] };
+    let layout = WindowLayout { mode: panes::Mode::MasterStack, root };
+    assert_eq!(rig.requests_on(two), [Request::Layout { ticket: Ticket(3), result: Ok(layout) }]);
+    assert!(rig.requests_on(1).is_empty(), "answered on the pane asked through alone");
+}
+
+#[test]
 fn a_session_asked_for_at_a_side_splits_the_pane_asked_from_whatever_the_mode() {
     use proto::layout::{Place, Share, Side};
     let place = |side, size| Some(Place { side, size });

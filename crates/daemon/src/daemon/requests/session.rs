@@ -109,6 +109,7 @@ impl Daemon {
                 Ok(false) => {}
                 Err(why) => self.reply(client, Notice::Error(format!("session {target} cannot be listed there: {why}"))),
             },
+            Act::Layout => self.ask_layout(client, id),
             Act::Fold(folded) => {
                 if self.fold(id, folded) {
                     self.list_changed();

@@ -158,6 +158,23 @@ impl Place {
     }
 }
 
+/// A window's panes as they are now, for a client that asked ([`crate::Act::Layout`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowLayout {
+    pub mode: Mode,
+    pub root: PaneNode,
+}
+
+/// A window's tree of panes as it is now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PaneNode {
+    /// A pane: the name of the session it shows (empty while it shows none yet), its terminal's
+    /// size, and whether it has the window's keys.
+    Pane { session: String, cols: u16, rows: u16, focused: bool },
+    /// Each child with its share of the split's length, permille.
+    Split { dir: Dir, children: Vec<(u16, PaneNode)> },
+}
+
 impl SavedLayout {
     /// Each pane's session, in front order.
     pub fn names(&self) -> Vec<&str> {

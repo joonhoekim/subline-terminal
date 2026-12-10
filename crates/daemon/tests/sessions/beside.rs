@@ -120,3 +120,46 @@ fn the_place_asked_for_goes_to_the_window_as_it_was_given() {
     });
     assert_eq!(told, ("worker".into(), true, Some(place)));
 }
+
+#[test]
+fn a_windows_layout_is_asked_of_the_pane_beside_would_choose_and_its_answer_goes_to_who_asked() {
+    use subline_terminal_proto::layout::{Dir, Mode, PaneNode, WindowLayout};
+
+    let daemon = start("beside-layout");
+    let mut window = attached(&daemon, "lead");
+    let lead = info_of(&window.sessions(), "lead").id;
+    let mut cli = daemon.client();
+    let laid = |c: &mut Client| {
+        c.until("the layout", |n| match n {
+            Notice::Layout(result) => Some(result.clone()),
+            _ => None,
+        })
+    };
+    let told = |c: &mut Client| {
+        c.until("asked for the layout", |n| match n {
+            Notice::TellLayout { ticket } => Some(*ticket),
+            _ => None,
+        })
+    };
+
+    cli.send(Request::numbered(lead, Act::Layout));
+    let ticket = told(&mut window);
+    // An answer of the other kind to that ticket is not this one's.
+    window.send(Request::Shown { ticket, result: Ok(()) });
+    let pane = |session: &str, focused| PaneNode::Pane { session: session.into(), cols: 40, rows: 24, focused };
+    let root = PaneNode::Split { dir: Dir::Row, children: vec![(500, pane("lead", true)), (500, pane("w", false))] };
+    let layout = WindowLayout { mode: Mode::Bsp, root };
+    window.send(Request::Layout { ticket, result: Ok(layout.clone()) });
+    assert_eq!(laid(&mut cli), Ok(layout));
+    assert!(!cli.notices.iter().any(|n| matches!(n, Notice::Shown { .. })));
+
+    cli.send(Request::named("lead", Act::Layout));
+    let again = told(&mut window);
+    assert!(again > ticket);
+    drop(window);
+    assert_eq!(laid(&mut cli), Err("the window closed before it answered".into()));
+    cli.send(Request::named("lead", Act::Layout));
+    assert_eq!(laid(&mut cli), Err("no window shows lead".into()));
+    cli.send(Request::named("nope", Act::Layout));
+    cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
+}

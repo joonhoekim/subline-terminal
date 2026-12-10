@@ -27,6 +27,7 @@ impl Daemon {
             Request::KeepLayouts(batch) => self.keep_layouts(batch),
             Request::TakeLayouts => self.take_layouts(client),
             Request::Shown { ticket, result } => self.shown(client, ticket, result),
+            Request::Layout { ticket, result } => self.laid_out(client, ticket, result),
 
             Request::New { name, size, cwd, command } => self.new_session(client, name, size, cwd, command),
             Request::Attach { name, size } => match self.by_name(&name) {

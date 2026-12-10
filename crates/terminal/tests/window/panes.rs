@@ -47,6 +47,21 @@ fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_
     assert_eq!(worker["parent"], id("lead"), "{ls}");
 }
 
+#[test]
+fn run_beside_at_a_side_splits_the_shells_pane_and_layout_tells_where_it_went() {
+    let Some((rig, win)) = shell("lead") else { return };
+    rig.type_text("subline-terminal run --beside --side above --size 6r --name log -- sh\n");
+    let s = win.until("the log's pane above, the keys left", |s| pane_names(s) == ["log", "lead"] && s["focus"] == 1 && Win::at_prompt(s));
+    assert_eq!(s["panes"][0]["rows"], 6, "{s}");
+    let path = rig.dir.join("layout.json");
+    rig.type_text(&format!("subline-terminal layout --json > '{}'\n", path.display()));
+    let printed: serde_json::Value = rig::wait("the layout", || serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok());
+    assert_eq!(printed["root"]["split"], "column", "{printed}");
+    assert_eq!(printed["root"]["children"][0]["session"], "log");
+    assert_eq!(printed["root"]["children"][0]["rows"], 6);
+    assert_eq!(printed["root"]["children"][1]["focused"], true);
+}
+
 /// `subline-terminal claude` in the window's shell, with a claude that starts a teammate as
 /// Claude Code 2.1.335 does: the teammate opens in a pane beside it and the keys stay.
 #[test]

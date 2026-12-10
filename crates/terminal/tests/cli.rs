@@ -737,6 +737,54 @@ fn a_program_outside_the_sessions_names_the_parent_and_the_session_beside() {
     assert!(out.status.success() && String::from_utf8_lossy(&out.stderr).contains("ws-log is not shown beside ws"), "{out:?}");
 }
 
+/// `layout` asks the window that shows the session for its panes and prints them; with no
+/// window, or no session to ask about, it fails.
+#[test]
+fn layout_prints_the_panes_of_the_window_that_shows_the_session() {
+    use subline_terminal_proto::{
+        Notice, Size,
+        layout::{Dir, Mode, PaneNode, WindowLayout},
+    };
+
+    let daemon = start("layout");
+    daemon.run(&["new", "-d", "ws"]).unwrap();
+    let ws = listed(&daemon, "ws")["id"].as_u64().unwrap();
+    assert!(daemon.run(&["layout"]).unwrap_err().contains("not run in a subline-terminal session"));
+    assert!(daemon.run(&["layout", "--of", "nope"]).unwrap_err().contains("no session nope"));
+    assert!(daemon.run(&["layout", "--json", "--of", "ws"]).unwrap_err().contains("no window shows ws"));
+
+    let mut window = daemon.client();
+    window.send(Request::Attach { name: "ws".into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+    window.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let pane = |session: &str, cols, focused| PaneNode::Pane { session: session.into(), cols, rows: 24, focused };
+    let root = PaneNode::Split { dir: Dir::Row, children: vec![(700, pane("ws", 80, true)), (300, pane("ws-dev", 33, false))] };
+    let layout = WindowLayout { mode: Mode::MasterStack, root };
+    let ask = |args: &[&str], in_ws: bool| {
+        let mut command = daemon.cli(args);
+        if in_ws {
+            command.env("SUBLINE_TERMINAL_ID", ws.to_string());
+        }
+        command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()
+    };
+    let answer = |window: &mut subline_terminal_testkit::daemon::Client| {
+        let ticket = window.until("asked", |n| if let Notice::TellLayout { ticket } = n { Some(*ticket) } else { None });
+        window.send(Request::Layout { ticket, result: Ok(layout.clone()) });
+    };
+
+    let json = ask(&["layout", "--json"], true);
+    answer(&mut window);
+    let out = json.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let printed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(printed["mode"], "master-stack");
+    assert_eq!(printed["root"]["ratios"], serde_json::json!([0.7, 0.3]));
+    assert_eq!(printed["root"]["children"][1], serde_json::json!({ "session": "ws-dev", "cols": 33, "rows": 24, "focused": false }));
+    let lines = ask(&["layout", "--of", "ws"], false);
+    answer(&mut window);
+    let out = lines.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "master-stack\nrow\n  70.0% ws 80x24 focused\n  30.0% ws-dev 33x24\n", "{out:?}");
+}
+
 /// `subline-terminal ARGS` with no daemon to talk to: its output, or its error when it failed.
 fn alone(args: &[&str]) -> Result<String, String> {
     let out = output(Command::new(env!("CARGO_BIN_EXE_subline-terminal")).args(args));

@@ -4,7 +4,10 @@ use std::{fmt, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Activity, Colors, SavedLayout, SessionId, Size, Ticket, layout::Place};
+use super::{
+    Activity, Colors, SavedLayout, SessionId, Size, Ticket,
+    layout::{Place, WindowLayout},
+};
 #[cfg(doc)]
 use super::{ImageRef, Notice, SessionInfo};
 
@@ -98,6 +101,9 @@ pub enum Request {
     /// `act` done to a session, whether this connection shows it or not. Refused with
     /// [`Notice::Error`] when there is no such session.
     Session(Target, Act),
+    /// A window's answer to [`Notice::TellLayout`] `ticket`, on the connection it came on: its
+    /// panes, or why not.
+    Layout { ticket: Ticket, result: Result<WindowLayout, String> },
 }
 
 impl Request {
@@ -192,6 +198,10 @@ pub enum Act {
     SetParent(Option<SessionId>),
     /// Its descendants hidden in the lists (true) or drawn under it again.
     Fold(bool),
+    /// The panes of the window that shows it, as [`Act::ShowBeside`] chooses that window: the
+    /// daemon tells one window's pane ([`Notice::TellLayout`]) and hands its answer on
+    /// ([`Notice::Layout`]). The client that asks need not show a session.
+    Layout,
 }
 
 #[cfg(test)]

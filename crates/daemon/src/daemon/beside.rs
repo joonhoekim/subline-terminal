@@ -1,9 +1,12 @@
-//! A session shown beside another: one window's pane is told, and its answer handed on to the
-//! client that asked.
+//! A session shown beside another, and a window's layout asked for: one window's pane is told,
+//! and its answer handed on to the client that asked.
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use subline_terminal_proto::{Notice, layout::Place};
+use subline_terminal_proto::{
+    Notice,
+    layout::{Place, WindowLayout},
+};
 
 use super::{Daemon, Feed};
 use crate::ids::{ClientId, SessionId, Ticket};
@@ -42,10 +45,29 @@ impl Waiting {
 }
 
 struct Asked {
-    /// The client that asked, the window's pane told, and the session to show.
+    /// The client that asked, the window's pane told, and what it was told.
     by: ClientId,
     window: ClientId,
-    id: SessionId,
+    what: Asking,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Asking {
+    /// Session `id` shown beside.
+    Show(SessionId),
+    /// The window's panes.
+    Layout,
+}
+
+impl Asking {
+    /// What the client that asked is told when the window goes before it answers.
+    fn unanswered(self) -> Notice {
+        let why = "the window closed before it answered".to_owned();
+        match self {
+            Self::Show(id) => Notice::Shown { id, result: Err(why) },
+            Self::Layout => Notice::Layout(Err(why)),
+        }
+    }
 }
 
 impl Daemon {
@@ -63,8 +85,19 @@ impl Daemon {
         let Some(window) = self.beside_window(of) else {
             return self.reply(by, Notice::Shown { id, result: Err(format!("no window shows {caller}")) });
         };
-        let ticket = self.waiting.ask(Asked { by, window, id });
+        let ticket = self.waiting.ask(Asked { by, window, what: Asking::Show(id) });
         self.reply(window, Notice::ShowBeside { name, focus, ticket, place });
+    }
+
+    /// The panes of the window that shows session `of`, as `by` asks: the window chosen as to
+    /// show a session beside `of` is told; with none, `by` is told why at once.
+    pub(super) fn ask_layout(&mut self, by: ClientId, of: SessionId) {
+        let Some(name) = self.session(of).map(|s| s.name.clone()) else { return };
+        let Some(window) = self.beside_window(of) else {
+            return self.reply(by, Notice::Layout(Err(format!("no window shows {name}"))));
+        };
+        let ticket = self.waiting.ask(Asked { by, window, what: Asking::Layout });
+        self.reply(window, Notice::TellLayout { ticket });
     }
 
     /// The one window's pane to show a session beside session `of`: the one that owns `of`
@@ -76,14 +109,28 @@ impl Daemon {
         owner.or_else(|| self.clients.iter().filter(|(k, _)| showing(k)).max_by_key(|(k, c)| (c.used_ms, **k)).map(|(k, _)| *k))
     }
 
-    /// The window's pane `window` answered `ticket`: handed on to the client that asked, if
-    /// it is still there. A ticket not this pane's (or from before a hot restart) is dropped.
+    /// The window's pane `window` answered `ticket` as shown: handed on to the client that
+    /// asked, if it is still there.
     pub(super) fn shown(&mut self, window: ClientId, ticket: Ticket, result: Result<(), String>) {
-        let Entry::Occupied(asked) = self.waiting.asked.entry(ticket) else { return };
-        if asked.get().window == window {
-            let asked = asked.remove();
-            self.reply(asked.by, Notice::Shown { id: asked.id, result });
+        if let Some(Asked { by, what: Asking::Show(id), .. }) = self.answered(window, ticket, |w| matches!(w, Asking::Show(_))) {
+            self.reply(by, Notice::Shown { id, result });
         }
+    }
+
+    /// The window's pane `window` answered `ticket` with its panes: handed on to the client
+    /// that asked, if it is still there.
+    pub(super) fn laid_out(&mut self, window: ClientId, ticket: Ticket, result: Result<WindowLayout, String>) {
+        if let Some(asked) = self.answered(window, ticket, |w| w == Asking::Layout) {
+            self.reply(asked.by, Notice::Layout(result));
+        }
+    }
+
+    /// What `ticket` asked, no longer waited for, when `window` was told it and `kind` takes
+    /// it. A ticket not this pane's or not of this kind (or from before a hot restart) is
+    /// dropped.
+    fn answered(&mut self, window: ClientId, ticket: Ticket, kind: impl Fn(Asking) -> bool) -> Option<Asked> {
+        let Entry::Occupied(asked) = self.waiting.asked.entry(ticket) else { return None };
+        (asked.get().window == window && kind(asked.get().what)).then(|| asked.remove())
     }
 
     /// `client` went: what it was asked to show is answered as not shown, and what it asked is
@@ -93,7 +140,7 @@ impl Daemon {
         for ticket in gone {
             let asked = self.waiting.asked.remove(&ticket).expect("listed above");
             if asked.window == client {
-                self.reply(asked.by, Notice::Shown { id: asked.id, result: Err("the window closed before it answered".into()) });
+                self.reply(asked.by, asked.what.unanswered());
             }
         }
     }

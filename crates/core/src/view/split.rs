@@ -233,6 +233,19 @@ impl View {
         }
     }
 
+    /// A client asked, through pane `from`'s connection, for this window's panes: answered there
+    /// with `ticket`.
+    pub(super) fn tell_layout(&mut self, from: PaneId, ticket: Ticket) {
+        let layout = self.panes.tree.to_window(|p| {
+            let size = self.grid_of(p);
+            let session = self.panes.all.get(&p).map(|pane| pane.name.clone()).unwrap_or_default();
+            proto::layout::PaneNode::Pane { session, cols: size.cols, rows: size.rows, focused: p == self.panes.focus }
+        });
+        if let Some(pane) = self.panes.all.get_mut(&from) {
+            pane.send(Request::Layout { ticket, result: Ok(layout) });
+        }
+    }
+
     /// The keys to pane `id`: what was being composed goes to the pane it was typed in, and what
     /// held the other's keys for a moment (a paste asked about, labels, selecting with the keys,
     /// sizing the panes) is called off. A pane zoomed shows the others again; while the window

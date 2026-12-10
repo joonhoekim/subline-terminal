@@ -98,6 +98,9 @@ Every command that starts a session prints the session's name. Use the name prin
 ```sh
 # Something the user should see: in a pane beside this session.
 name=$(subline-terminal run --beside --name server -- npm run dev)
+# At a side of this session's pane, with a share of it; then where the panes are.
+name=$(subline-terminal run --beside --side below --size 12r --name log -- tail -f dev.log)
+subline-terminal layout --json
 
 # Work in the background: no window.
 name=$(subline-terminal run -d --name tests -- cargo test)
@@ -107,6 +110,7 @@ subline-terminal kill "$name"
 ```
 
 - `run --beside` leaves the keys with you. When the pane cannot be shown it says why on stderr, still prints the name and ends with 0: the session runs, and the user can open it from the sidebar.
+- `--side right|left|below|above` splits this session's pane that way; `--size` is the new pane's share (`30%`, columns `80c` at the right or left, rows `12r` below or above). Without room nothing opens elsewhere. `layout --json` prints the window's tree of panes: each split's direction and ratios, each pane's session, size and focus.
 - `wait NAME... --for STATE[,STATE...]` waits for the first of the sessions named to come to a state, prints its line and ends with 0. The line is the name, the state and the note, with tabs between them. The states are `busy`, `idle`, `waiting`, `done`, `error` and `ended`.
 - `status --of NAME...` prints the same line for each session named, without waiting.
 - A program that tells no status is `idle` for `wait` once it has written nothing for 3 seconds, and `busy` until then.

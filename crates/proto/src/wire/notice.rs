@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
 use super::{Act, Request};
-use super::{Exit, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket, layout::Place};
+use super::{
+    Exit, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
+    layout::{Place, WindowLayout},
+};
 
 /// What the daemon tells a client. The first two are the same in every version
 /// ([`crate::compat`]); the rest are, in this order, about the daemon and its sessions, and
@@ -83,6 +86,12 @@ pub enum Notice {
     /// what a program in `from` typed into it ([`Act::Send`]), or what a program in it read of
     /// `from` ([`Act::Read`]). A window that shows both draws it going from one to the other.
     Message { from: String, kind: MessageKind },
+    /// To a pane of the window that shows the session an [`Act::Layout`] asks about: the
+    /// window's panes asked for, answered with [`Request::Layout`] and `ticket`.
+    TellLayout { ticket: Ticket },
+    /// The answer to [`Act::Layout`]: the window's panes, or why not (no window shows the
+    /// session, the window gone before it answered).
+    Layout(Result<WindowLayout, String>),
 }
 
 /// What passed from one session to another ([`Notice::Message`]).
