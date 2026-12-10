@@ -73,35 +73,23 @@ impl Daemon {
     }
 
     pub(super) fn find(&self, client: ClientId, query: &str) {
-        let lines = self.counts(client);
-        let found = self.current_session(client).map(|s| text::find(&s.program.term.lock(), query, lines));
-        self.reply(client, Notice::Found(found.unwrap_or_default()));
+        self.reply(client, Notice::Found(self.read_term(client, |t, lines| text::find(t, query, lines))));
     }
 
     pub(super) fn history(&self, client: ClientId) {
-        let lines = self.counts(client);
-        let found = self.current_session(client).map(|s| text::history(&s.program.term.lock(), lines));
-        self.reply(client, Notice::History(found.unwrap_or_default()));
+        self.reply(client, Notice::History(self.read_term(client, text::history)));
     }
 
     pub(super) fn prompts(&self, client: ClientId) {
-        let lines = self.counts(client);
-        let found = self.current_session(client).map(|s| text::prompts(&s.program.term.lock(), lines));
-        self.reply(client, Notice::Prompts(found.unwrap_or_default()));
+        self.reply(client, Notice::Prompts(self.read_term(client, text::prompts)));
     }
 
     pub(super) fn text_rows(&self, client: ClientId, top: usize, bottom: usize) {
-        let rows = self.current_session(client).map(|s| text::rows(&s.program.term.lock(), top, bottom));
-        self.reply(client, Notice::TextRows(rows.unwrap_or_default()));
+        self.reply(client, Notice::TextRows(self.read_term(client, |t, _| text::rows(t, top, bottom))));
     }
 
     pub(super) fn command_output(&self, client: ClientId, below: usize) {
-        let lines = self.counts(client);
-        let text = self.current_session(client).map(|s| {
-            let term = s.program.term.lock();
-            text::command_output(&term, text::row_below(&term, below, lines))
-        });
-        self.reply(client, Notice::CommandOutput(text.unwrap_or_default()));
+        self.reply(client, Notice::CommandOutput(self.read_term(client, |t, lines| text::command_output(t, text::row_below(t, below, lines)))));
     }
 
     /// A picture's pixels; an empty picture when the session has none of that id.

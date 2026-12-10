@@ -2,14 +2,14 @@
 
 use std::sync::mpsc;
 
-use alacritty_terminal::{grid::Dimensions, term::TermMode};
+use alacritty_terminal::{Term, grid::Dimensions, term::TermMode};
 use subline_terminal_proto::{Notice, Size};
 
 use super::Daemon;
 use crate::{
     dump,
     ids::{ClientId, SessionId},
-    program::{alt_screen, scrolled},
+    program::{Proxy, alt_screen, scrolled},
     screen,
     session::now_ms,
     sync::locked,
@@ -158,14 +158,15 @@ impl Daemon {
         let _ = c.out.send(Notice::Screen(screen));
     }
 
-    /// How the client counts lines: joined when it unwrapped them, outside a full-screen program.
-    pub(super) fn counts(&self, client: ClientId) -> text::Lines {
-        let unwrapped = self.clients.get(&client).is_some_and(|c| c.view.unwrapped);
-        let session = self.clients.get(&client).and_then(|c| c.session).and_then(|id| self.session(id));
-        match session {
-            Some(s) if unwrapped && !alt_screen(&s.program.term.lock()) => text::Lines::Joined,
-            _ => text::Lines::Rows,
-        }
+    /// What `read` reads from the terminal of the client's session, the default when it shows
+    /// none. It is given how the client counts lines: joined when it unwrapped them, outside a
+    /// full-screen program.
+    pub(super) fn read_term<R: Default>(&self, client: ClientId, read: impl FnOnce(&Term<Proxy>, text::Lines) -> R) -> R {
+        let Some(c) = self.clients.get(&client) else { return R::default() };
+        let Some(s) = c.session.and_then(|id| self.session(id)) else { return R::default() };
+        let term = s.program.term.lock();
+        let lines = if c.view.unwrapped && !alt_screen(&term) { text::Lines::Joined } else { text::Lines::Rows };
+        read(&term, lines)
     }
 
     /// `client` used session `id`: it owns it, and the session takes its size.
