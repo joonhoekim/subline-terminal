@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod actions;
+mod appearance;
 mod arrange;
 mod conn;
 mod context;
