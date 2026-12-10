@@ -47,11 +47,11 @@ pub(crate) struct Commands {
 
 impl Commands {
     pub(crate) fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>) -> Self {
-        let actions = bindings::ACTIONS.iter().filter(|(a, ..)| !matches!(a, Action::GoTo(_) | Action::Palette)).map(|(a, name, ..)| Item {
-            entry: Entry::Action(*a),
-            words: (t().action)(*a).to_owned(),
-            side: keymap.short_of(*a).unwrap_or_default(),
-            also: name,
+        let actions = bindings::ACTIONS.iter().filter(|b| !matches!(b.action, Action::GoTo(_) | Action::Palette)).map(|b| Item {
+            entry: Entry::Action(b.action),
+            words: (t().action)(b.action).to_owned(),
+            side: keymap.short_of(b.action).unwrap_or_default(),
+            also: b.name,
         });
         let layouts = [(crate::panes::Mode::MasterStack, "master stack"), (crate::panes::Mode::Bsp, "BSP"), (crate::panes::Mode::Even, t().even)];
         let layouts = layouts.into_iter().map(|(mode, name)| Item {

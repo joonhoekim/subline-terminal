@@ -167,7 +167,7 @@ impl Entry {
 /// does. Empty for one without (a screen's own key).
 fn label(key: &str) -> &'static str {
     match key.strip_prefix("keys.") {
-        Some(name) => bindings::ACTIONS.iter().find(|(_, n, ..)| *n == name).map_or("", |(action, ..)| (t().action)(*action)),
+        Some(name) => bindings::ACTIONS.iter().find(|b| b.name == name).map_or("", |b| (t().action)(b.action)),
         None => (t().setting)(key),
     }
 }

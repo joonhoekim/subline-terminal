@@ -733,8 +733,8 @@ impl Config {
             match (key.as_str(), value) {
                 ("keys", Value::Table(keys)) => {
                     for (name, value) in keys {
-                        let action = bindings::ACTIONS.iter().find(|(_, n, ..)| n == name).map(|(a, ..)| *a);
-                        let local = bindings::LOCALS.iter().find(|(_, n, ..)| n == name).map(|(l, ..)| *l);
+                        let action = bindings::ACTIONS.iter().find(|b| b.name == name).map(|b| b.action);
+                        let local = bindings::LOCALS.iter().find(|b| b.name == name).map(|b| b.action);
                         match (action, local, combos(value)) {
                             (None, None, _) => warnings.push(format!("keys.{name}: no such action")),
                             (_, _, Err(err)) => warnings.push(format!("keys.{name}: {err}")),
@@ -949,7 +949,7 @@ mod tests {
         assert_eq!(c.size, 14.0);
         assert_eq!(c.decorations, Decorations::None);
         assert_eq!(c.palette.cursor, Palette::default().cursor);
-        let copy = Combo::parse(bindings::ACTIONS[0].3[0]).unwrap();
+        let copy = Combo::parse(bindings::ACTIONS[0].keys().next().unwrap()).unwrap();
         let held = Modifiers { ctrl: copy.ctrl, shift: copy.shift, alt: copy.alt, logo: copy.logo, ..Default::default() };
         assert_eq!(c.keys.action(copy.key, &held), Some(bindings::Action::Copy), "the default kept");
         let text = warnings.join("\n");

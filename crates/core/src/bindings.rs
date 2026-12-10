@@ -217,8 +217,8 @@ impl Category {
 
     /// The category of the key named `name` in `[keys]`.
     pub(crate) fn of(name: &str) -> Option<Self> {
-        let action = ACTIONS.iter().find(|(_, n, ..)| *n == name).map(|(a, ..)| a.category());
-        action.or_else(|| LOCALS.iter().find(|(_, n, ..)| *n == name).map(|(l, ..)| l.category()))
+        let action = ACTIONS.iter().find(|b| b.name == name).map(|b| b.action.category());
+        action.or_else(|| LOCALS.iter().find(|b| b.name == name).map(|b| b.action.category()))
     }
 }
 
@@ -253,100 +253,141 @@ impl Local {
     }
 }
 
-const HISTORY_COPY: &[&str] = if cfg!(target_os = "macos") { &["Ctrl+C", "Cmd+C"] } else { &["Ctrl+C"] };
+/// A key in `[keys]`: what it does, its name there, what the screens say it does, and its keys
+/// unless the file says.
+#[derive(Debug, Clone, Copy)]
+pub struct Binding<T> {
+    pub action: T,
+    pub(crate) name: &'static str,
+    pub(crate) about: &'static str,
+    keys: &'static [&'static str],
+    /// The keys with Cmd that macOS has beside `keys`, as its apps have them.
+    cmd: &'static [&'static str],
+}
+
+impl<T: Copy> Binding<T> {
+    const fn new(action: T, name: &'static str, about: &'static str, keys: &'static [&'static str]) -> Self {
+        Self { action, name, about, keys, cmd: &[] }
+    }
+
+    const fn cmd(self, cmd: &'static [&'static str]) -> Self {
+        Self { cmd, ..self }
+    }
+
+    /// Its keys unless the file says: on macOS those with Cmd after the others.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &'static str> + use<T> {
+        let cmd = if cfg!(target_os = "macos") { self.cmd } else { &[] };
+        self.keys.iter().chain(cmd).copied()
+    }
+}
 
 /// Each screen's key by its name in `[keys]`, what it does, and its keys unless the file says.
 /// The keys that move about a list and edit its line (the arrows, Enter, Esc, Backspace, Tab)
 /// are not here: they are the same on every screen.
-pub(crate) const LOCALS: &[(Local, &str, &str, &[&str])] = &[
-    (Local::ListNew, "list-new", "While the sessions have the keys: starts a new session, named as what is searched", &["Ctrl+N"]),
-    (Local::ListRename, "list-rename", "While the sessions have the keys: renames the session chosen", &["Ctrl+R"]),
-    (Local::ListEnd, "list-end", "While the sessions have the keys: ends the session chosen, pressed twice; clears one that ended away", &["Ctrl+X", "Delete"]),
-    (Local::ListEndOthers, "list-end-others", "While the sessions have the keys: ends every session but the window's, pressed twice", &["Ctrl+D"]),
-    (
+pub(crate) const LOCALS: &[Binding<Local>] = &[
+    Binding::new(Local::ListNew, "list-new", "While the sessions have the keys: starts a new session, named as what is searched", &["Ctrl+N"]),
+    Binding::new(Local::ListRename, "list-rename", "While the sessions have the keys: renames the session chosen", &["Ctrl+R"]),
+    Binding::new(
+        Local::ListEnd,
+        "list-end",
+        "While the sessions have the keys: ends the session chosen, pressed twice; clears one that ended away",
+        &["Ctrl+X", "Delete"],
+    ),
+    Binding::new(Local::ListEndOthers, "list-end-others", "While the sessions have the keys: ends every session but the window's, pressed twice", &["Ctrl+D"]),
+    Binding::new(
         Local::ListOpenWindow,
         "list-open-window",
         "While the sessions have the keys: shows the session chosen in a new window, or those marked in one",
         &["Shift+Enter"],
     ),
-    (Local::ListOpenBeside, "list-open-beside", "While the sessions have the keys: shows the session chosen in a new pane of this window", &["Ctrl+Enter"]),
-    (
+    Binding::new(
+        Local::ListOpenBeside,
+        "list-open-beside",
+        "While the sessions have the keys: shows the session chosen in a new pane of this window",
+        &["Ctrl+Enter"],
+    ),
+    Binding::new(
         Local::SettingsDefault,
         "settings-default",
         "In the settings: puts the default back; in their color themes, removes the theme chosen, one of your own, pressed twice",
         &["Delete"],
     ),
-    (
+    Binding::new(
         Local::SettingsOff,
         "settings-off",
         "In the settings: turns the key chosen off; in their color themes, removes the theme chosen, one of your own, pressed twice",
         &["Ctrl+X"],
     ),
-    (
+    Binding::new(
         Local::SettingsPreview,
         "settings-preview",
         "In the settings' color themes: the window following the choice, or not (P does the same while nothing is searched)",
         &["Ctrl+P"],
     ),
-    (
+    Binding::new(
         Local::SettingsAllFonts,
         "settings-all-fonts",
         "In the settings' fonts: every family, or those of one width (A does the same while nothing is searched)",
         &["Ctrl+A"],
     ),
-    (Local::SettingsSessions, "settings-sessions", "In the settings: leaves them for the sessions", &["Ctrl+Tab", "Ctrl+PageUp", "Ctrl+PageDown"]),
-    (
+    Binding::new(Local::SettingsSessions, "settings-sessions", "In the settings: leaves them for the sessions", &["Ctrl+Tab", "Ctrl+PageUp", "Ctrl+PageDown"]),
+    Binding::new(
         Local::SettingsThemeCopy,
         "settings-theme-copy",
         "In the settings' color themes: makes a theme of your own from the one chosen, under a name typed",
         &["Ctrl+D"],
     ),
-    (Local::SettingsThemeRename, "settings-theme-rename", "In the settings' color themes: renames the theme chosen, one of your own", &["Ctrl+R"]),
-    (Local::SettingsColorUp, "settings-color-up", "While choosing a color in the settings: the bar above (lightness, chroma, hue)", &["Up"]),
-    (Local::SettingsColorDown, "settings-color-down", "While choosing a color in the settings: the bar below", &["Down"]),
-    (
+    Binding::new(Local::SettingsThemeRename, "settings-theme-rename", "In the settings' color themes: renames the theme chosen, one of your own", &["Ctrl+R"]),
+    Binding::new(Local::SettingsColorUp, "settings-color-up", "While choosing a color in the settings: the bar above (lightness, chroma, hue)", &["Up"]),
+    Binding::new(Local::SettingsColorDown, "settings-color-down", "While choosing a color in the settings: the bar below", &["Down"]),
+    Binding::new(
         Local::SettingsColorLess,
         "settings-color-less",
         "While choosing a color in the settings: moves the bar chosen a small step to the left; with Shift five steps",
         &["Left"],
     ),
-    (Local::SettingsColorMore, "settings-color-more", "While choosing a color in the settings: moves it to the right", &["Right"]),
-    (Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", HISTORY_COPY),
-    (Local::HistoryCopyCommand, "history-copy-command", "In the command history: copies the command chosen, as it was typed", &["Ctrl+Y"]),
-    (Local::HistoryCopyBoth, "history-copy-both", "In the command history: copies the command chosen after a $ and its output under it", &["Ctrl+B"]),
-    (
+    Binding::new(Local::SettingsColorMore, "settings-color-more", "While choosing a color in the settings: moves it to the right", &["Right"]),
+    Binding::new(Local::HistoryCopy, "history-copy", "In the command history: copies the output of the command chosen", &["Ctrl+C"]).cmd(&["Cmd+C"]),
+    Binding::new(Local::HistoryCopyCommand, "history-copy-command", "In the command history: copies the command chosen, as it was typed", &["Ctrl+Y"]),
+    Binding::new(
+        Local::HistoryCopyBoth,
+        "history-copy-both",
+        "In the command history: copies the command chosen after a $ and its output under it",
+        &["Ctrl+B"],
+    ),
+    Binding::new(
         Local::HistoryInsert,
         "history-insert",
         "In the command history: types the command chosen at the prompt without running it (while the shell is in front)",
         &["Ctrl+Enter"],
     ),
-    (Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
-    (Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
-    (
+    Binding::new(Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
+    Binding::new(Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
+    Binding::new(
         Local::ResizeLeft,
         "resize-left",
         "While resizing the panes: moves the focused pane's right border, or its left one when it has none, to the left; with Shift four times as far",
         &["Left"],
     ),
-    (Local::ResizeRight, "resize-right", "While resizing the panes: moves that border to the right", &["Right"]),
-    (
+    Binding::new(Local::ResizeRight, "resize-right", "While resizing the panes: moves that border to the right", &["Right"]),
+    Binding::new(
         Local::ResizeUp,
         "resize-up",
         "While resizing the panes: moves the focused pane's bottom border, or its top one when it has none, up; with Shift four times as far",
         &["Up"],
     ),
-    (Local::ResizeDown, "resize-down", "While resizing the panes: moves that border down", &["Down"]),
-    (
+    Binding::new(Local::ResizeDown, "resize-down", "While resizing the panes: moves that border down", &["Down"]),
+    Binding::new(
         Local::ResizeMoveLeft,
         "resize-move-left",
         "While resizing the panes: swaps the focused pane with the pane at the left, as move-pane-left",
         &["Ctrl+Left"],
     ),
-    (Local::ResizeMoveRight, "resize-move-right", "While resizing the panes: swaps it with the pane at the right", &["Ctrl+Right"]),
-    (Local::ResizeMoveUp, "resize-move-up", "While resizing the panes: swaps it with the pane above", &["Ctrl+Up"]),
-    (Local::ResizeMoveDown, "resize-move-down", "While resizing the panes: swaps it with the pane below", &["Ctrl+Down"]),
-    (Local::ResizePromote, "resize-promote", "While resizing the panes: swaps the focused pane and the master, as promote-pane", &["M"]),
-    (
+    Binding::new(Local::ResizeMoveRight, "resize-move-right", "While resizing the panes: swaps it with the pane at the right", &["Ctrl+Right"]),
+    Binding::new(Local::ResizeMoveUp, "resize-move-up", "While resizing the panes: swaps it with the pane above", &["Ctrl+Up"]),
+    Binding::new(Local::ResizeMoveDown, "resize-move-down", "While resizing the panes: swaps it with the pane below", &["Ctrl+Down"]),
+    Binding::new(Local::ResizePromote, "resize-promote", "While resizing the panes: swaps the focused pane and the master, as promote-pane", &["M"]),
+    Binding::new(
         Local::ResizeEqualize,
         "resize-equalize",
         "While resizing the panes: makes them even, as equalize-panes (S, the letter of resize-panes's key, evens them and the arrows adjust from there)",
@@ -382,253 +423,96 @@ const MOVE_SESSION_DOWN: &str = "Moves it a place down";
 const HELP: &str = "Shows what the terminal is and its keys over the window";
 const PANE_TO_WINDOW: &str = "Shows the focused pane's session in a new window and closes the pane";
 
-/// Each action's name in `[keys]`, what it does, and its keys unless the file says.
-#[cfg(not(target_os = "macos"))]
-pub(crate) const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
-    (Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert"]),
-    (Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert"]),
-    (Action::FontBigger, "font-bigger", "Makes the text bigger", &["Ctrl+=", "Ctrl++", "Ctrl+Shift+="]),
-    (Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Ctrl+-", "Ctrl+Shift+-"]),
-    (Action::FontReset, "font-reset", "Puts the text size back to the settings' size", &["Ctrl+0", "Ctrl+Shift+0"]),
-    (Action::NewWindow, "new-window", "Opens a window on a new session", &["Ctrl+Shift+N"]),
-    (
-        Action::Sessions,
-        "sessions",
-        "Gives the sessions beside the terminal the keys, to find and choose one (over the session when they are collapsed); Esc gives them back",
-        &["Ctrl+Shift+L"],
-    ),
-    (Action::CloseWindow, "close-window", "Closes the window; its sessions go on", &[]),
-    (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
-    (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
-    (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
-    (Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home"]),
-    (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
-    (Action::LineStart, "line-start", "Sends the program Home: the start of the line in a shell", &[]),
-    (Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &[]),
-    (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &[]),
-    (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &[]),
-    (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &[]),
-    (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &[]),
-    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
-    (Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &["Ctrl+Shift+K"]),
-    (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]),
-    (Action::OpenConfig, "open-config", "Shows the settings over the window, changed in place", &["Ctrl+Shift+,"]),
-    (Action::Help, "help", HELP, &["Ctrl+Shift+/"]),
-    (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F"]),
-    (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
-    (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
-    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Ctrl+Shift+G"]),
-    (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
-    (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
-    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
-    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
-    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
-    (Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a color theme by typing, and does it", &["Ctrl+Shift+P"]),
-    (
-        Action::History,
-        "history",
-        "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)",
-        &["Ctrl+Shift+H"],
-    ),
-    (
-        Action::EndSession,
-        "end-session",
-        "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
-        &["Ctrl+Shift+Q"],
-    ),
-    (
-        Action::NextWaiting,
-        "next-waiting",
-        "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
-        &["Ctrl+Shift+J"],
-    ),
-    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &[]),
-    (
-        Action::OpenOutput,
-        "open-output",
-        "Opens the output of the last command shown in open.file's program, written to a file (in the command history, the output of the command chosen)",
-        &["Ctrl+Shift+O"],
-    ),
-    (Action::OpenScrollback, "open-scrollback", "Opens the whole history and the screen in open.file's program, written to a file", &[]),
-    (
-        Action::Hints,
-        "hints",
-        "Labels every link, path of a file and git hash on the screen with a letter or two: typing them opens the link or file and copies the hash, with Shift copies whichever; any other key stops",
-        &["Ctrl+Shift+E"],
-    ),
-    (
-        Action::SelectMode,
-        "select-mode",
-        "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends",
-        &["Ctrl+Shift+Space"],
-    ),
-    (Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
-    (Action::SplitRight, "split-right", SPLIT_RIGHT, &[]),
-    (Action::SplitDown, "split-down", SPLIT_DOWN, &[]),
-    (Action::SplitLeft, "split-left", SPLIT_LEFT, &[]),
-    (Action::SplitUp, "split-up", SPLIT_UP, &[]),
-    (Action::FocusLeft, "focus-left", FOCUS_LEFT, &["Ctrl+Shift+Left"]),
-    (Action::FocusRight, "focus-right", FOCUS_RIGHT, &["Ctrl+Shift+Right"]),
-    (Action::FocusUp, "focus-up", FOCUS_UP, &["Ctrl+Shift+Up"]),
-    (Action::FocusDown, "focus-down", FOCUS_DOWN, &["Ctrl+Shift+Down"]),
-    (Action::NextPane, "next-pane", NEXT_PANE, &["Ctrl+Shift+]"]),
-    (Action::PreviousPane, "previous-pane", PREVIOUS_PANE, &["Ctrl+Shift+["]),
-    (Action::PromotePane, "promote-pane", PROMOTE_PANE, &["Ctrl+Shift+M"]),
-    (Action::MovePaneLeft, "move-pane-left", MOVE_PANE_LEFT, &[]),
-    (Action::MovePaneRight, "move-pane-right", MOVE_PANE_RIGHT, &[]),
-    (Action::MovePaneUp, "move-pane-up", MOVE_PANE_UP, &[]),
-    (Action::MovePaneDown, "move-pane-down", MOVE_PANE_DOWN, &[]),
-    (Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
-    (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
-    (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
-    (Action::TransposePanes, "transpose-panes", TRANSPOSE_PANES, &[]),
-    (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter"]),
-    (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W"]),
-    (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
-    (Action::MoveSessionUp, "move-session-up", MOVE_SESSION_UP, &["Ctrl+Shift+PageUp"]),
-    (Action::MoveSessionDown, "move-session-down", MOVE_SESSION_DOWN, &["Ctrl+Shift+PageDown"]),
-    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]),
-    (Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]),
-    (Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]),
-    (Action::GoTo(4), "session-4", "The fourth", &["Ctrl+4"]),
-    (Action::GoTo(5), "session-5", "The fifth", &["Ctrl+5"]),
-    (Action::GoTo(6), "session-6", "The sixth", &["Ctrl+6"]),
-    (Action::GoTo(7), "session-7", "The seventh", &["Ctrl+7"]),
-    (Action::GoTo(8), "session-8", "The eighth", &["Ctrl+8"]),
-    (Action::GoTo(9), "session-9", "The ninth", &["Ctrl+9"]),
-];
-
-/// Each action's name in `[keys]`, what it does, and its keys unless the file says: on macOS
-/// Linux's, and Cmd's as its apps have them beside those.
+/// Each action's name in `[keys]`, what it does, and its keys unless the file says. The menu bar
+/// tags its items by the place of their row.
 #[cfg(target_os = "macos")]
-pub const ACTIONS: &[(Action, &str, &str, &[&str])] = &[
-    (Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert", "Cmd+C"]),
-    (Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert", "Cmd+V"]),
-    (Action::FontBigger, "font-bigger", "Makes the text bigger", &["Ctrl+=", "Ctrl++", "Ctrl+Shift+=", "Cmd+=", "Cmd++", "Cmd+Shift+="]),
-    (Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Ctrl+-", "Ctrl+Shift+-", "Cmd+-"]),
-    (Action::FontReset, "font-reset", "Puts the text size back to the settings' size", &["Ctrl+0", "Ctrl+Shift+0", "Cmd+0"]),
-    (Action::NewWindow, "new-window", "Opens a window on a new session", &["Ctrl+Shift+N", "Cmd+N"]),
-    (
-        Action::Sessions,
-        "sessions",
-        "Gives the sessions beside the terminal the keys, to find and choose one (over the session when they are collapsed); Esc gives them back",
-        &["Ctrl+Shift+L", "Cmd+L"],
-    ),
-    (Action::CloseWindow, "close-window", "Closes the window; its sessions go on", &[]),
-    (Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
-    (Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
-    (Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
-    (Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home"]),
-    (Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
-    (Action::LineStart, "line-start", "Sends the program Home: the start of the line in a shell", &["Cmd+Left"]),
-    (Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &["Cmd+Right"]),
-    (Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &[]),
-    (Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &[]),
-    (Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &["Cmd+Backspace"]),
-    (Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &["Cmd+Delete"]),
-    (Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
-    (
-        Action::ClearHistory,
-        "clear-history",
-        "Clears the history and the screen above the prompt (a full-screen program's screen stays)",
-        &["Ctrl+Shift+K", "Cmd+K"],
-    ),
-    (Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A", "Cmd+A"]),
-    (Action::OpenConfig, "open-config", "Shows the settings over the window, changed in place", &["Ctrl+Shift+,", "Cmd+,"]),
-    (Action::Help, "help", HELP, &["Ctrl+Shift+/", "Cmd+Shift+/"]),
-    (Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F", "Cmd+F"]),
-    (Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
-    (Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
-    (Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Ctrl+Shift+G"]),
-    (Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
-    (Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
-    (Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
-    (Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
-    (Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
-    (
-        Action::Palette,
-        "palette",
-        "Finds what the terminal does, a session, a setting or a color theme by typing, and does it",
-        &["Ctrl+Shift+P", "Cmd+Shift+P"],
-    ),
-    (
-        Action::History,
-        "history",
-        "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)",
-        &["Ctrl+Shift+H", "Cmd+Shift+H"],
-    ),
-    (
-        Action::EndSession,
-        "end-session",
-        "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away",
-        &["Ctrl+Shift+Q"],
-    ),
-    (
-        Action::NextWaiting,
-        "next-waiting",
-        "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen",
-        &["Ctrl+Shift+J", "Cmd+J"],
-    ),
-    (Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &[]),
-    (
-        Action::OpenOutput,
-        "open-output",
-        "Opens the output of the last command shown in open.file's program, written to a file (in the command history, the output of the command chosen)",
-        &["Ctrl+Shift+O"],
-    ),
-    (Action::OpenScrollback, "open-scrollback", "Opens the whole history and the screen in open.file's program, written to a file", &[]),
-    (
-        Action::Hints,
-        "hints",
-        "Labels every link, path of a file and git hash on the screen with a letter or two: typing them opens the link or file and copies the hash, with Shift copies whichever; any other key stops",
-        &["Ctrl+Shift+E", "Cmd+Shift+E"],
-    ),
-    (
-        Action::SelectMode,
-        "select-mode",
-        "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends",
-        &["Ctrl+Shift+Space"],
-    ),
-    (Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
-    (Action::SplitRight, "split-right", SPLIT_RIGHT, &["Cmd+D"]),
-    (Action::SplitDown, "split-down", SPLIT_DOWN, &["Cmd+Shift+D"]),
-    (Action::SplitLeft, "split-left", SPLIT_LEFT, &[]),
-    (Action::SplitUp, "split-up", SPLIT_UP, &[]),
-    (Action::FocusLeft, "focus-left", FOCUS_LEFT, &["Ctrl+Shift+Left"]),
-    (Action::FocusRight, "focus-right", FOCUS_RIGHT, &["Ctrl+Shift+Right"]),
-    (Action::FocusUp, "focus-up", FOCUS_UP, &["Ctrl+Shift+Up"]),
-    (Action::FocusDown, "focus-down", FOCUS_DOWN, &["Ctrl+Shift+Down"]),
-    (Action::NextPane, "next-pane", NEXT_PANE, &["Ctrl+Shift+]", "Cmd+]"]),
-    (Action::PreviousPane, "previous-pane", PREVIOUS_PANE, &["Ctrl+Shift+[", "Cmd+["]),
-    (Action::PromotePane, "promote-pane", PROMOTE_PANE, &["Ctrl+Shift+M"]),
-    (Action::MovePaneLeft, "move-pane-left", MOVE_PANE_LEFT, &[]),
-    (Action::MovePaneRight, "move-pane-right", MOVE_PANE_RIGHT, &[]),
-    (Action::MovePaneUp, "move-pane-up", MOVE_PANE_UP, &[]),
-    (Action::MovePaneDown, "move-pane-down", MOVE_PANE_DOWN, &[]),
-    (Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
-    (Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
-    (Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
-    (Action::TransposePanes, "transpose-panes", TRANSPOSE_PANES, &[]),
-    (Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter", "Cmd+Shift+Enter"]),
-    (Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W", "Cmd+W"]),
-    (Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
-    (Action::MoveSessionUp, "move-session-up", MOVE_SESSION_UP, &["Ctrl+Shift+PageUp"]),
-    (Action::MoveSessionDown, "move-session-down", MOVE_SESSION_DOWN, &["Ctrl+Shift+PageDown"]),
-    (Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1", "Cmd+1"]),
-    (Action::GoTo(2), "session-2", "The second", &["Ctrl+2", "Cmd+2"]),
-    (Action::GoTo(3), "session-3", "The third", &["Ctrl+3", "Cmd+3"]),
-    (Action::GoTo(4), "session-4", "The fourth", &["Ctrl+4", "Cmd+4"]),
-    (Action::GoTo(5), "session-5", "The fifth", &["Ctrl+5", "Cmd+5"]),
-    (Action::GoTo(6), "session-6", "The sixth", &["Ctrl+6", "Cmd+6"]),
-    (Action::GoTo(7), "session-7", "The seventh", &["Ctrl+7", "Cmd+7"]),
-    (Action::GoTo(8), "session-8", "The eighth", &["Ctrl+8", "Cmd+8"]),
-    (Action::GoTo(9), "session-9", "The ninth", &["Ctrl+9", "Cmd+9"]),
+pub const ACTIONS: &[Binding<Action>] = ROWS;
+#[cfg(not(target_os = "macos"))]
+pub(crate) const ACTIONS: &[Binding<Action>] = ROWS;
+
+const ROWS: &[Binding<Action>] = &[
+    Binding::new(Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert"]).cmd(&["Cmd+C"]),
+    Binding::new(Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert"]).cmd(&["Cmd+V"]),
+    Binding::new(Action::FontBigger, "font-bigger", "Makes the text bigger", &["Ctrl+=", "Ctrl++", "Ctrl+Shift+="]).cmd(&["Cmd+=", "Cmd++", "Cmd+Shift+="]),
+    Binding::new(Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Ctrl+-", "Ctrl+Shift+-"]).cmd(&["Cmd+-"]),
+    Binding::new(Action::FontReset, "font-reset", "Puts the text size back to the settings' size", &["Ctrl+0", "Ctrl+Shift+0"]).cmd(&["Cmd+0"]),
+    Binding::new(Action::NewWindow, "new-window", "Opens a window on a new session", &["Ctrl+Shift+N"]).cmd(&["Cmd+N"]),
+    Binding::new(Action::Sessions, "sessions", "Gives the sessions beside the terminal the keys, to find and choose one (over the session when they are collapsed); Esc gives them back", &["Ctrl+Shift+L"]).cmd(&["Cmd+L"]),
+    Binding::new(Action::CloseWindow, "close-window", "Closes the window; its sessions go on", &[]),
+    Binding::new(Action::RenameSession, "rename-session", "Renames the session shown", &["Ctrl+Shift+R"]),
+    Binding::new(Action::ScrollPageUp, "scroll-page-up", "Scrolls back a screen (a full-screen program gets the key)", &["Shift+PageUp"]),
+    Binding::new(Action::ScrollPageDown, "scroll-page-down", "Scrolls on a screen (a full-screen program gets the key)", &["Shift+PageDown"]),
+    Binding::new(Action::ScrollTop, "scroll-top", "Scrolls back to the first line kept (a full-screen program gets the key)", &["Shift+Home"]),
+    Binding::new(Action::ScrollBottom, "scroll-bottom", "Scrolls down to the live screen (a full-screen program gets the key)", &["Shift+End"]),
+    Binding::new(Action::LineStart, "line-start", "Sends the program Home: the start of the line in a shell", &[]).cmd(&["Cmd+Left"]),
+    Binding::new(Action::LineEnd, "line-end", "Sends the program End: the end of the line in a shell", &[]).cmd(&["Cmd+Right"]),
+    Binding::new(Action::WordBack, "word-back", "Sends the program Alt+B: a word back in a shell", &[]),
+    Binding::new(Action::WordForward, "word-forward", "Sends the program Alt+F: a word on in a shell", &[]),
+    Binding::new(Action::DeleteToLineStart, "delete-to-line-start", "Sends the program Ctrl+U: deletes back to the start of the line in a shell", &[]).cmd(&["Cmd+Backspace"]),
+    Binding::new(Action::DeleteToLineEnd, "delete-to-line-end", "Sends the program Ctrl+K: deletes on to the end of the line in a shell", &[]).cmd(&["Cmd+Delete"]),
+    Binding::new(Action::DeleteWordForward, "delete-word-forward", "Sends the program Alt+D: deletes the word after the cursor in a shell", &[]),
+    Binding::new(Action::ClearHistory, "clear-history", "Clears the history and the screen above the prompt (a full-screen program's screen stays)", &["Ctrl+Shift+K"]).cmd(&["Cmd+K"]),
+    Binding::new(Action::SelectAll, "select-all", "Selects the whole screen", &["Ctrl+Shift+A"]).cmd(&["Cmd+A"]),
+    Binding::new(Action::OpenConfig, "open-config", "Shows the settings over the window, changed in place", &["Ctrl+Shift+,"]).cmd(&["Cmd+,"]),
+    Binding::new(Action::Help, "help", HELP, &["Ctrl+Shift+/"]).cmd(&["Cmd+Shift+/"]),
+    Binding::new(Action::Find, "find", "Finds text in the history; Esc stops (find-older and find-newer go between what is found)", &["Ctrl+Shift+F"]).cmd(&["Cmd+F"]),
+    Binding::new(Action::PreviousCommand, "previous-command", "Scrolls back to the prompt above (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Z"]),
+    Binding::new(Action::NextCommand, "next-command", "Scrolls on to the prompt below", &["Ctrl+Shift+X"]),
+    Binding::new(Action::ToggleWrap, "toggle-wrap", "Shows long lines whole, to move along sideways, or wrapped again (the program sees no change)", &["Ctrl+Shift+G"]),
+    Binding::new(Action::CopyOutput, "copy-output", "Copies the output of the last command shown (the shell marks prompts with OSC 133)", &["Ctrl+Shift+Y"]),
+    Binding::new(Action::Sidebar, "sidebar", "Collapses the sessions beside the terminal, the session shown alone, or brings them back", &["Ctrl+Shift+B"]),
+    Binding::new(Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
+    Binding::new(Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
+    Binding::new(Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
+    Binding::new(Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a color theme by typing, and does it", &["Ctrl+Shift+P"]).cmd(&["Cmd+Shift+P"]),
+    Binding::new(Action::History, "history", "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)", &["Ctrl+Shift+H"]).cmd(&["Cmd+Shift+H"]),
+    Binding::new(Action::EndSession, "end-session", "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away", &["Ctrl+Shift+Q"]),
+    Binding::new(Action::NextWaiting, "next-waiting", "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen", &["Ctrl+Shift+J"]).cmd(&["Cmd+J"]),
+    Binding::new(Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &[]),
+    Binding::new(Action::OpenOutput, "open-output", "Opens the output of the last command shown in open.file's program, written to a file (in the command history, the output of the command chosen)", &["Ctrl+Shift+O"]),
+    Binding::new(Action::OpenScrollback, "open-scrollback", "Opens the whole history and the screen in open.file's program, written to a file", &[]),
+    Binding::new(Action::Hints, "hints", "Labels every link, path of a file and git hash on the screen with a letter or two: typing them opens the link or file and copies the hash, with Shift copies whichever; any other key stops", &["Ctrl+Shift+E"]).cmd(&["Cmd+Shift+E"]),
+    Binding::new(Action::SelectMode, "select-mode", "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends", &["Ctrl+Shift+Space"]),
+    Binding::new(Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
+    Binding::new(Action::SplitRight, "split-right", SPLIT_RIGHT, &[]).cmd(&["Cmd+D"]),
+    Binding::new(Action::SplitDown, "split-down", SPLIT_DOWN, &[]).cmd(&["Cmd+Shift+D"]),
+    Binding::new(Action::SplitLeft, "split-left", SPLIT_LEFT, &[]),
+    Binding::new(Action::SplitUp, "split-up", SPLIT_UP, &[]),
+    Binding::new(Action::FocusLeft, "focus-left", FOCUS_LEFT, &["Ctrl+Shift+Left"]),
+    Binding::new(Action::FocusRight, "focus-right", FOCUS_RIGHT, &["Ctrl+Shift+Right"]),
+    Binding::new(Action::FocusUp, "focus-up", FOCUS_UP, &["Ctrl+Shift+Up"]),
+    Binding::new(Action::FocusDown, "focus-down", FOCUS_DOWN, &["Ctrl+Shift+Down"]),
+    Binding::new(Action::NextPane, "next-pane", NEXT_PANE, &["Ctrl+Shift+]"]).cmd(&["Cmd+]"]),
+    Binding::new(Action::PreviousPane, "previous-pane", PREVIOUS_PANE, &["Ctrl+Shift+["]).cmd(&["Cmd+["]),
+    Binding::new(Action::PromotePane, "promote-pane", PROMOTE_PANE, &["Ctrl+Shift+M"]),
+    Binding::new(Action::MovePaneLeft, "move-pane-left", MOVE_PANE_LEFT, &[]),
+    Binding::new(Action::MovePaneRight, "move-pane-right", MOVE_PANE_RIGHT, &[]),
+    Binding::new(Action::MovePaneUp, "move-pane-up", MOVE_PANE_UP, &[]),
+    Binding::new(Action::MovePaneDown, "move-pane-down", MOVE_PANE_DOWN, &[]),
+    Binding::new(Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
+    Binding::new(Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
+    Binding::new(Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    Binding::new(Action::TransposePanes, "transpose-panes", TRANSPOSE_PANES, &[]),
+    Binding::new(Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter"]).cmd(&["Cmd+Shift+Enter"]),
+    Binding::new(Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W"]).cmd(&["Cmd+W"]),
+    Binding::new(Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
+    Binding::new(Action::MoveSessionUp, "move-session-up", MOVE_SESSION_UP, &["Ctrl+Shift+PageUp"]),
+    Binding::new(Action::MoveSessionDown, "move-session-down", MOVE_SESSION_DOWN, &["Ctrl+Shift+PageDown"]),
+    Binding::new(Action::GoTo(1), "session-1", "Shows the list's first running session here", &["Ctrl+1"]).cmd(&["Cmd+1"]),
+    Binding::new(Action::GoTo(2), "session-2", "The second", &["Ctrl+2"]).cmd(&["Cmd+2"]),
+    Binding::new(Action::GoTo(3), "session-3", "The third", &["Ctrl+3"]).cmd(&["Cmd+3"]),
+    Binding::new(Action::GoTo(4), "session-4", "The fourth", &["Ctrl+4"]).cmd(&["Cmd+4"]),
+    Binding::new(Action::GoTo(5), "session-5", "The fifth", &["Ctrl+5"]).cmd(&["Cmd+5"]),
+    Binding::new(Action::GoTo(6), "session-6", "The sixth", &["Ctrl+6"]).cmd(&["Cmd+6"]),
+    Binding::new(Action::GoTo(7), "session-7", "The seventh", &["Ctrl+7"]).cmd(&["Cmd+7"]),
+    Binding::new(Action::GoTo(8), "session-8", "The eighth", &["Ctrl+8"]).cmd(&["Cmd+8"]),
+    Binding::new(Action::GoTo(9), "session-9", "The ninth", &["Ctrl+9"]).cmd(&["Cmd+9"]),
 ];
 
 /// Every name in `[keys]`, what it does and its default keys: the actions, then the screens'.
-pub(crate) fn listed() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
-    let actions = ACTIONS.iter().map(|&(_, name, about, keys)| (name, about, keys));
-    actions.chain(LOCALS.iter().map(|&(_, name, about, keys)| (name, about, keys)))
+pub(crate) fn listed() -> impl Iterator<Item = (&'static str, &'static str, Vec<&'static str>)> {
+    let actions = ACTIONS.iter().map(|b| (b.name, b.about, b.keys().collect()));
+    actions.chain(LOCALS.iter().map(|b| (b.name, b.about, b.keys().collect())))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -802,8 +686,8 @@ pub struct Keymap {
     locals: Vec<(Combo, Local)>,
 }
 
-fn defaults<T: Copy>(table: &[(T, &str, &str, &[&str])]) -> Vec<(Combo, T)> {
-    table.iter().flat_map(|(what, _, _, keys)| keys.iter().map(move |k| (Combo::parse(k).expect("a default key"), *what))).collect()
+fn defaults<T: Copy>(table: &[Binding<T>]) -> Vec<(Combo, T)> {
+    table.iter().flat_map(|b| b.keys().map(move |k| (Combo::parse(k).expect("a default key"), b.action))).collect()
 }
 
 /// `what`'s keys from now on, before any default that has them too; none turns it off.
@@ -994,9 +878,9 @@ mod tests {
         assert_eq!(k.local(Place::List, Keysym::Delete, &Modifiers::default()), None, "the list replaces the defaults");
         assert_eq!(k.local(Place::List, Keysym::k, &Modifiers { alt: true, ..Default::default() }), Some(Local::ListEnd));
         assert_eq!(k.local(Place::Settings, Keysym::x, &ctrl), Some(Local::SettingsOff));
-        for (i, (_, name, ..)) in LOCALS.iter().enumerate() {
-            assert!(!ACTIONS.iter().any(|(_, n, ..)| n == name), "{name} is one name in [keys]");
-            assert!(!LOCALS[..i].iter().any(|(_, n, ..)| n == name), "{name} twice");
+        for (i, Binding { name, .. }) in LOCALS.iter().enumerate() {
+            assert!(!ACTIONS.iter().any(|b| b.name == *name), "{name} is one name in [keys]");
+            assert!(!LOCALS[..i].iter().any(|b| b.name == *name), "{name} twice");
         }
     }
 

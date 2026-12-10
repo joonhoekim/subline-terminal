@@ -33,7 +33,7 @@ pub fn chosen(mtm: MainThreadMarker, item: &NSMenuItem) -> Option<Action> {
         LEFT_TO_VIEW.set(true);
         return None;
     }
-    ACTIONS.get(usize::try_from(item.tag()).ok()?).map(|a| a.0)
+    ACTIONS.get(usize::try_from(item.tag()).ok()?).map(|b| b.action)
 }
 
 /// A combination as a menu item's key: its character and the modifiers held with it. Shift and
@@ -79,7 +79,7 @@ impl Builder<'_> {
     /// An item that does `action`, with the key the keymap has for it with Cmd.
     fn action(&self, action: Action) -> Retained<NSMenuItem> {
         let item = self.item((t().action)(action), Some(sel!(menuAction:)), "");
-        item.setTag(ACTIONS.iter().position(|a| a.0 == action).map_or(-1, |i| i as isize));
+        item.setTag(ACTIONS.iter().position(|b| b.action == action).map_or(-1, |i| i as isize));
         if let Some((key, flags)) = self.keymap.combos(action).find(|c| c.logo).and_then(equivalent) {
             item.setKeyEquivalent(&NSString::from_str(&key));
             item.setKeyEquivalentModifierMask(flags);
