@@ -1,0 +1,23 @@
+about = "Newsprint dark: warm grey ink on charcoal newsprint"
+background = "#2b2a27"
+foreground = "#dcd8ce"
+cursor = "#dcd8ce"
+selection = "#474540"
+palette = [
+    "#383733",
+    "#d27d72",
+    "#8db582",
+    "#cdb06d",
+    "#86a5cc",
+    "#c08dba",
+    "#7fb4b5",
+    "#c9c4b9",
+    "#8f8b82",
+    "#e0937f",
+    "#a2c895",
+    "#dcc27f",
+    "#9cb8dc",
+    "#d0a2ca",
+    "#95c8c9",
+    "#efebe3",
+]

@@ -695,7 +695,10 @@ mod tests {
         assert!(cards[3].contains("catppuccin-mocha") && thumb(&cards) == Some(3), "{cards:#?}");
         s.scroll(8.0);
         let turned = drawn(&s);
-        assert!(turned[3].contains("catppuccin-frappe") && thumb(&turned) > Some(3), "two cards on: {turned:#?}");
+        assert!(turned[3].contains("catppuccin-frappe"), "two cards on: {turned:#?}");
+        // How far two cards move the bar's thumb depends on how many themes there are.
+        s.scroll(5000.0);
+        assert!(thumb(&drawn(&s)) > Some(3), "the thumb at the end is lower");
         assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("catppuccin-mocha"));
         assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), None);
         assert!(drawn(&s).iter().any(|r| r.contains('▌') && r.contains("catppuccin-macchiato")));

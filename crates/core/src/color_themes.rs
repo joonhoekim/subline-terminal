@@ -40,6 +40,8 @@ pub(crate) const COLOR_THEMES: &[(&str, &str)] = &[
     ("golden-tree-light", include_str!("../colors/golden-tree-light.toml")),
     ("paper", include_str!("../colors/paper.toml")),
     ("newsprint", include_str!("../colors/newsprint.toml")),
+    ("paper-dark", include_str!("../colors/paper-dark.toml")),
+    ("newsprint-dark", include_str!("../colors/newsprint-dark.toml")),
 ];
 
 pub(crate) const DEFAULT: &str = "catppuccin-mocha";

@@ -1,0 +1,23 @@
+about = "Paper dark: soft ivory ink on warm black paper"
+background = "#1d1c1a"
+foreground = "#e8e4da"
+cursor = "#e8e4da"
+selection = "#3b3934"
+palette = [
+    "#2c2b28",
+    "#d9786d",
+    "#8fbb82",
+    "#d4b46a",
+    "#85a8d4",
+    "#c78dc0",
+    "#7dbabb",
+    "#cfcabf",
+    "#8a867d",
+    "#e8907f",
+    "#a6cf97",
+    "#e3c77f",
+    "#9dbce3",
+    "#d7a4d0",
+    "#95cecf",
+    "#f4f1ea",
+]

@@ -611,7 +611,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
   ```
 
   macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
-- 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, material, 그리고 이 프로젝트가 만든 golden-tree-dark·light(숲의 초록 바탕에 금빛 글씨), paper(흰 종이), newsprint(회색 신문지). 설정 파일 옆 `colors/NAME.toml`로 더한다.
+- 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, material, 그리고 이 프로젝트가 만든 golden-tree-dark·light(숲의 초록 바탕에 금빛 글씨), paper·paper-dark(흰 종이, 검은 종이), newsprint·newsprint-dark(회색 신문지, 숯빛 신문지). 설정 파일 옆 `colors/NAME.toml`로 더한다.
 - OS의 밝기 모드 따르기: `colors.theme_light`·`colors.theme_dark`에 테마를 적으면 OS가 밝은 모드일 때와 어두운 모드일 때 그 테마를 쓰고, 모드가 바뀌면 열린 창이 곧 따른다. 적지 않은 쪽과 모드를 모를 때는 `colors.theme`이다. 모드를 읽는 것은 macOS와 Windows이고, Linux는 아직 읽지 않아 늘 `colors.theme`이다. 짝으로 쓸 만한 것: paper나 newsprint와 golden-tree-dark, golden-tree-light와 golden-tree-dark, catppuccin-latte와 catppuccin-mocha, solarized-light와 solarized-dark, github-light와 github-dark.
 
   ```toml
