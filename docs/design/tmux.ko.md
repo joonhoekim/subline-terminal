@@ -60,7 +60,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 ### 세션은 id로
 
 - shim은 대상을 세션 id로 정하고, 바꾸는 요청도 id로 보낸다: `Request::Session(Target::Id(id), act)`.
-- shim이 쓰는 `Act`는 `Respawn { command, cwd }`·`Send`·`Kill`·`Rename { to, numbered }`·`Clipboard`다.
+- shim이 쓰는 `Act`는 `Respawn { command, cwd }`·`Send`·`Kill`·`Rename { to, numbered }`·`Clipboard`·`SetParent`다.
 - 그래서 teammate 둘을 한꺼번에 띄우는 동안 다른 세션의 이름이 바뀌거나 옛 이름을 다른 세션이 가져도 엉뚱한 세션을 건드리지 않는다.
 - shim은 `Rename`을 `numbered`로 보낸다: 데몬이 다른 세션이 쓰지 않는 이름(`to`, `to-1`, …)을 한 번에 고르고, 이미 그 이름들 가운데 하나면 그대로 둔다.
 - 그 id의 세션이 없으면 데몬이 거절하고 shim은 1로 끝난다.
@@ -107,13 +107,32 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 `split-window [-bdfhvIPZ] [-l N] [-p N] [-t T] [-c DIR] [-e NAME=VALUE]... [-F FORMAT] [-- COMMAND...]`: `run --beside`다(`COMMAND`가 없으면 셸).
 
 - 새 세션의 환경은 shim의 환경([새 세션에 넘기지 않는 것](#새-세션에-넘기지-않는-것)을 뺀 것)에 `-e`를 더한 것이다. 같은 이름의 변수는 `-e`의 값이 된다.
-- 자리와 모양의 플래그(`-b`, `-f`, `-h`, `-v`, `-Z`, `-I`, `-l`, `-p`)는 받고 무시한다. 방향과 크기는 배치 방식이 정한다.
-- 새 pane을 옆에 둘 세션은 `-t`가 가리키는 pane의 창(그 첫 pane)이다. teammate를 가리켜도 리더가 된다. 그래서 teammate의 부모는 한 겹이다(사용자가 목록에서 끌어 바꾸지 않는 한).
+- 새 pane은 `-t`가 가리키는 pane을 기준으로 연다(창을 가리키면 그 첫 pane). 방향과 크기는 `run --beside`의 `--side`와 `--size`로 옮긴다([자리](beside.ko.md#자리)).
+
+  | 플래그 | 옮긴 것 |
+  | --- | --- |
+  | `-h` | `--side right`, `-b`와 함께면 `left` |
+  | `-v` | `--side below`, `-b`와 함께면 `above` |
+  | `-l N` | `--size`: `-h`면 N칸, `-v`면 N행 |
+  | `-l N%`, `-p N` | `--size N%` |
+
+  - `-l`과 `-p`를 함께 주면 `-l`이다.
+  - `-h`도 `-v`도 없으면 `-b`, `-l`, `-p`는 무시하고, 새 pane의 위치는 배치 방식이 정한다. tmux는 이때 `-v`로 나누지만, 방향을 주지 않은 호출은 배치 방식에 맡긴다.
+  - `-h`와 `-v`를 함께 주면 마지막 것이다.
+  - 읽지 못한 크기(숫자가 아니다, 0, 100% 이상)는 1로 끝나고 세션을 만들지 않는다.
+  - `-f`, `-Z`, `-I`는 받고 무시한다.
+- 새 세션의 부모는 `-t`가 가리키는 pane의 창(그 첫 pane)이다. teammate를 가리켜도 리더가 된다. 그래서 teammate의 부모는 한 겹이다(사용자가 목록에서 끌어 바꾸지 않는 한).
+  - 기준 pane이 그 창의 첫 pane이 아니면, 옆에 띄운 뒤 `Act::SetParent`로 부모를 창의 첫 pane으로 되돌린다. 옆에 띄우기는 기준 세션을 부모로 두기 때문이다.
+- Claude Code가 teammate를 띄우는 호출은 이렇게 된다.
+  - 첫 teammate는 `-t <리더> -h -l 70%`다: 리더의 pane을 오른쪽으로 나누고 새 pane이 70%를 받는다.
+  - 둘째는 `-t <첫 teammate> -v`다: 첫 teammate의 pane을 위아래로 반씩 나눈다.
+  - 그래서 리더가 왼쪽, teammate들이 오른쪽에 위아래로 쌓인다. 자리가 모자라면 띄우지 않고 이유를 stderr에 쓴다(teammate는 돈다).
+  - 그 뒤의 `select-layout main-vertical`과 `resize-pane -x 30%`는 아무것도 하지 않는다([아무것도 하지 않는 명령](#아무것도-하지-않는-명령)). 그래서 셋째부터는 나뉜 pane이 다시 고르게 되지 않는다. 고르게 할지는 [미결 질문](../open-questions.ko.md#tmux-호환에서-select-layout)이다.
 - `-P`면 새 pane을 `-F`의 형식(없으면 tmux처럼 `#{session_name}:#{window_index}.#{pane_index}`)으로 찍는다.
 - `-d`가 없으면 tmux처럼 새 pane이 키를 받는다(`--focus`). Claude Code는 늘 `-d`를 준다.
 - 세션 이름은 데몬이 프로그램의 파일 이름에서 정한다(다른 세션이 쓰면 `-1`, `-2`, …). 셸의 명령 줄이면 그 셸의 이름이고, `COMMAND`가 없으면 쓰이지 않는 첫 번호다.
 - 폴더는 `-c`, 없으면 shim의 폴더다.
-- 세션을 만든 연결에서 `beside`(`run --beside`의 `start`·`show`)를 그대로 쓴다. 띄우지 못한 이유는 stderr에 쓴다.
+- 세션을 만든 연결에서 `beside`(`run --beside`의 `place`·`start`·`show`)를 그대로 쓴다. 띄우지 못한 이유는 stderr에 쓴다.
 - 세션이 생겼으면 창에 보이지 못했어도 그 id를 찍고 0으로 끝난다(teammate는 돌고, 사이드바에서 볼 수 있다). `-t`의 pane이 없거나 세션을 만들지 못했을 때만 1이다.
 
 `COMMAND`를 읽는 법(`respawn-pane`도 같다):
@@ -219,5 +238,5 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - 모르는 명령이 1로 끝나고 `terminal.log`에 남는지 본다.
 - Claude Code의 환경(`TMUX`, `TMUX_PANE`, shim의 PATH, `CLAUDECODE`)에서 부른 `run -d`와 `run --beside`의 세션이 그것을 받지 않고, 진짜 tmux의 `TMUX`는 받는지 보는 CLI 테스트가 있다.
 - `load-buffer -w -`의 글이 세션을 보이는 창에 `Notice::Clipboard`로 가고 `-w`가 없는 것은 가지 않는지 보는 CLI 테스트가 있다.
-- 명령 줄 읽기, `-t`의 형식, pane의 순서, 형식 채우기, 키 이름, `COMMAND` 읽기는 `crates/terminal/src/cli/tmux.rs`의 단위 테스트가 본다.
+- 명령 줄 읽기, `split-window`의 방향과 크기, `-t`의 형식, pane의 순서, 형식 채우기, 키 이름, `COMMAND` 읽기는 `crates/terminal/src/cli/tmux.rs`의 단위 테스트가 본다.
 - Windows의 tmux 호환은 두지 않는다([창 안의 분할](panes.ko.md)).

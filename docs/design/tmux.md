@@ -60,7 +60,7 @@ When `TMUX` is set, Claude Code takes the leader itself to be inside tmux too. S
 ### Sessions by id
 
 - The shim resolves its target to a session id, and sends the requests that change something by id too: `Request::Session(Target::Id(id), act)`.
-- The `Act`s the shim uses are `Respawn { command, cwd }`, `Send`, `Kill`, `Rename { to, numbered }` and `Clipboard`.
+- The `Act`s the shim uses are `Respawn { command, cwd }`, `Send`, `Kill`, `Rename { to, numbered }`, `Clipboard` and `SetParent`.
 - So while two teammates are started at once, it does not touch the wrong session when another session's name changes or another session takes an old name.
 - The shim sends `Rename` with `numbered`: the daemon chooses in one step a name no other session uses (`to`, `to-1`, …), and leaves the name alone when it is already one of those.
 - When there is no session of that id, the daemon refuses and the shim ends with 1.
@@ -107,13 +107,32 @@ The terminal's fields asked at the start are answered with fixed values.
 `split-window [-bdfhvIPZ] [-l N] [-p N] [-t T] [-c DIR] [-e NAME=VALUE]... [-F FORMAT] [-- COMMAND...]`: it is `run --beside` (the shell when there is no `COMMAND`).
 
 - The new session's environment is the shim's environment (without [What a new session is not given](#what-a-new-session-is-not-given)) with `-e` added. A variable of the same name takes the value of `-e`.
-- The flags of place and shape (`-b`, `-f`, `-h`, `-v`, `-Z`, `-I`, `-l`, `-p`) are taken and ignored. The layout mode decides the direction and the size.
-- The session the new pane is put beside is the window (its first pane) of the pane `-t` names. When it names a teammate, it is still the leader. So a teammate's parent is one level deep (unless the user changes it by dragging in the list).
+- The new pane opens from the pane `-t` names (when it names a window, its first pane). The direction and the size become `--side` and `--size` of `run --beside` ([Place](beside.md#place)).
+
+  | Flag | What it becomes |
+  | --- | --- |
+  | `-h` | `--side right`, `left` with `-b` |
+  | `-v` | `--side below`, `above` with `-b` |
+  | `-l N` | `--size`: N columns with `-h`, N rows with `-v` |
+  | `-l N%`, `-p N` | `--size N%` |
+
+  - When `-l` and `-p` are both given, it is `-l`.
+  - Without `-h` or `-v`, `-b`, `-l` and `-p` are ignored, and the layout mode decides where the new pane goes. tmux splits with `-v` then, but a call that gives no direction is left to the layout mode.
+  - When `-h` and `-v` are both given, it is the last one.
+  - A size that cannot be read (not a number, 0, 100% or more) ends with 1 and makes no session.
+  - `-f`, `-Z` and `-I` are taken and ignored.
+- The new session's parent is the window (its first pane) of the pane `-t` names. When it names a teammate, it is still the leader. So a teammate's parent is one level deep (unless the user changes it by dragging in the list).
+  - When the reference pane is not the window's first pane, after showing it beside, `Act::SetParent` sets the parent back to the window's first pane. Showing beside makes the reference session the parent.
+- The calls with which Claude Code starts teammates come to this.
+  - The first teammate is `-t <leader> -h -l 70%`: the leader's pane is split to the right and the new pane gets 70%.
+  - The second is `-t <first teammate> -v`: the first teammate's pane is halved, one above the other.
+  - So the leader is at the left and the teammates are stacked at the right. When there is no room, it is not shown and the reason is written to stderr (the teammate runs).
+  - The `select-layout main-vertical` and `resize-pane -x 30%` after it do nothing ([Commands that do nothing](#commands-that-do-nothing)). So from the third on, the panes split are not made even again. Whether to make them even is in [Open questions](../open-questions.md#select-layout-in-tmux-compatibility).
 - With `-P` it prints the new pane in the format of `-F` (without it, as tmux does, `#{session_name}:#{window_index}.#{pane_index}`).
 - Without `-d` the new pane takes the keys, as in tmux (`--focus`). Claude Code always gives `-d`.
 - The daemon decides the session's name from the program's file name (`-1`, `-2`, … when another session uses it). For a shell's command line it is that shell's name, and without `COMMAND` it is the first number not in use.
 - The folder is `-c`, and without it the shim's folder.
-- It uses `beside` (the `start` and `show` of `run --beside`) as it is, on the connection that made the session. The reason it could not be shown is written to stderr.
+- It uses `beside` (the `place`, `start` and `show` of `run --beside`) as it is, on the connection that made the session. The reason it could not be shown is written to stderr.
 - When the session was made, it prints that id and ends with 0 even when the window could not show it (the teammate runs, and can be seen in the sidebar). It ends with 1 only when the pane of `-t` is not there or the session could not be made.
 
 How `COMMAND` is read (the same for `respawn-pane`):
@@ -219,5 +238,5 @@ A new session is not given `TMUX`, `TMUX_PANE` and the PATH the shim added. This
   - It looks at whether an unknown command ends with 1 and is left in `terminal.log`.
 - There is a CLI test that looks at whether the sessions of `run -d` and `run --beside` called in Claude Code's environment (`TMUX`, `TMUX_PANE`, the shim's PATH, `CLAUDECODE`) do not get those, and do get a real tmux's `TMUX`.
 - There is a CLI test that looks at whether the text of `load-buffer -w -` goes to the window that shows the session as `Notice::Clipboard`, and whether text without `-w` does not.
-- Reading the command line, the forms of `-t`, the order of panes, filling the format, key names and reading `COMMAND` are looked at by the unit tests of `crates/terminal/src/cli/tmux.rs`.
+- Reading the command line, the direction and size of `split-window`, the forms of `-t`, the order of panes, filling the format, key names and reading `COMMAND` are looked at by the unit tests of `crates/terminal/src/cli/tmux.rs`.
 - There is no tmux compatibility on Windows ([Panes inside a window](panes.md)).

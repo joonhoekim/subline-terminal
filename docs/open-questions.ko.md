@@ -62,6 +62,12 @@
 - **아는 것**: passthrough를 받아 주면 그림을 그릴 수 있다.
 - **문서**: [tmux 호환](design/tmux.ko.md)
 
+### tmux 호환에서 select-layout
+
+- **지금**: `select-layout`은 아무것도 하지 않는다. Claude Code는 teammate를 띄울 때마다 `select-layout main-vertical`을 부르지만, 셋째 teammate부터는 앞 teammate의 pane을 반으로 나눈 그대로다(오른쪽 열이 1/2, 1/4, 1/4).
+- **아는 것**: tmux는 `main-vertical`로 오른쪽 열의 pane들을 고르게 한다. 리더의 창에서 그 열을 고르게(`equalize-panes`처럼) 하는 것이 후보다. 사용자가 바꾼 배치를 shim이 바꾸게 된다는 것이 걸린다.
+- **문서**: [tmux 호환](design/tmux.ko.md)
+
 ### 설정 페이지와 세션 목록이 한 타입에 있는 것
 
 - **지금**: 창을 덮는 페이지(세션, 설정, 도움말의 탭)와 사이드바의 세션 목록이 코드에서 한 타입(`Picker`)이다.

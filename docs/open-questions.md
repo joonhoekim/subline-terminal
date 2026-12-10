@@ -62,6 +62,12 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 - **Known**: accepting the passthrough would let it draw pictures.
 - **Documents**: [tmux compatibility](design/tmux.md)
 
+### select-layout in tmux compatibility
+
+- **Now**: `select-layout` does nothing. Claude Code calls `select-layout main-vertical` each time it starts a teammate, but from the third teammate on, the pane of the teammate before is left halved (the right column is 1/2, 1/4, 1/4).
+- **Known**: tmux makes the panes of the right column even with `main-vertical`. Making that column even in the leader's window (as `equalize-panes` does) is a candidate. What stands in the way is that the shim would then change a layout the user changed.
+- **Documents**: [tmux compatibility](design/tmux.md)
+
 ### The settings page and the list of sessions being one type
 
 - **Now**: the pages that cover the window (the sessions, settings and help tabs) and the sidebar's list of sessions are one type in the code (`Picker`).
