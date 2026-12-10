@@ -115,6 +115,21 @@ fn the_views_left_follow_a_rename_and_lose_the_sessions_taken_off() {
 }
 
 #[test]
+fn a_session_renamed_to_the_name_of_one_taken_off_keeps_its_pane_in_the_views_left() {
+    let mut rig = tree(0);
+    rig.view.choose(picker::Choice::Attach("b".into()));
+    rig.notice(Notice::Attached { name: "b".into() });
+    rig.view.choose(picker::Choice::Attach("x".into()));
+    rig.notice(Notice::Attached { name: "x".into() });
+    assert_eq!(names(&rig), [["s", "b"]]);
+    // `b` is before `c` in the list it was: `c` goes and `b` takes its name in one list.
+    let mut list = tree_list("c", 0, &[]);
+    list.retain(|s| s.id != SessionId(3));
+    rig.window(Notice::Sessions(list));
+    assert_eq!(names(&rig), [["s", "c"]], "renamed, not taken off with the one gone");
+}
+
+#[test]
 fn a_hot_restart_hands_on_the_views_left() {
     let mut rig = tree(0);
     rig.view.choose(picker::Choice::Attach("b".into()));

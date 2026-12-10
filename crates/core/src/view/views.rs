@@ -112,14 +112,15 @@ impl View {
         self.views.retain_mut(|v| v.retain(|n| there.iter().any(|t| t == n)));
     }
 
-    /// The list changed, as `change` says: in the views left a session renamed takes its new
-    /// name, and one taken off the list its pane out, a view with none left going.
+    /// The list changed, as `change` says: in the views left a session taken off the list has
+    /// its pane out, a view with none left going, and then a session renamed takes its new name,
+    /// so one that takes the name of a session gone keeps its pane.
     pub(super) fn views_follow(&mut self, change: &ListChange) {
-        for (old, new) in &change.names {
-            match new {
-                Some(new) => self.views.iter_mut().for_each(|v| v.rename(old, new)),
-                None => self.views.retain_mut(|v| v.retain(|n| n != old)),
-            }
+        for old in &change.gone_names {
+            self.views.retain_mut(|v| v.retain(|n| n != old));
+        }
+        for (old, new) in &change.renamed {
+            self.views.iter_mut().for_each(|v| v.rename(old, new));
         }
     }
 

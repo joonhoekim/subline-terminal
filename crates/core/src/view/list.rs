@@ -6,23 +6,25 @@ use super::*;
 
 /// What changed from one list of the sessions to the next, by `SessionId`.
 pub(super) struct ListChange {
-    /// In the old list's order, each session renamed, with its new name, or gone, with none.
-    pub(super) names: Vec<(String, Option<String>)>,
+    /// The sessions renamed: the name each had, and its new one.
+    pub(super) renamed: Vec<(String, String)>,
     /// The sessions gone from the list.
     pub(super) gone: Vec<SessionId>,
+    /// The names the sessions gone had.
+    pub(super) gone_names: Vec<String>,
 }
 
 impl ListChange {
     /// What changed from list `old` to list `new`.
     fn of(old: &[proto::SessionInfo], new: &[proto::SessionInfo]) -> Self {
-        let mut change = Self { names: Vec::new(), gone: Vec::new() };
+        let mut change = Self { renamed: Vec::new(), gone: Vec::new(), gone_names: Vec::new() };
         for was in old {
             match new.iter().find(|s| s.id == was.id) {
-                Some(now) if now.name != was.name => change.names.push((was.name.clone(), Some(now.name.clone()))),
+                Some(now) if now.name != was.name => change.renamed.push((was.name.clone(), now.name.clone())),
                 Some(_) => {}
                 None => {
-                    change.names.push((was.name.clone(), None));
                     change.gone.push(was.id);
+                    change.gone_names.push(was.name.clone());
                 }
             }
         }
