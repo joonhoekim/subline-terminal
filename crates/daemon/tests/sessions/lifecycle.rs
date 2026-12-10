@@ -18,11 +18,9 @@ fn names_stay_unique_and_sessions_end() {
     let daemon = start("names");
     let mut a = daemon.client();
     for _ in 0..2 {
-        a.send(Request::New { name: Some("x".into()), size: SIZE, cwd: None, command: Vec::new() });
-        a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+        make(&mut a, Some("x"), Vec::new());
     }
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, None, Vec::new());
     let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["x", "x-1", "1"]);
 
@@ -65,7 +63,7 @@ fn an_ended_program_leaves_the_mouse_to_the_window() {
     let daemon = start("ended-mouse");
     let mut a = daemon.client();
     let command = ["sh", "-c", "printf '\\033[?1002h\\033[?1006h\\033[?2004hgone'; exit 0"].map(String::from).to_vec();
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command });
+    a.send(new_session(None, command));
     a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(0) })).then_some(()));
     a.send(Request::Attach { name: "sh".into(), size: SIZE });
     let modes = a.until("the screen", |n| match n {
@@ -103,8 +101,7 @@ fn a_daemon_sleeps_while_a_program_lives_on_with_its_terminal_closed_and_reads_i
         closed.display(),
         open.display()
     );
-    a.send(Request::New { name: Some("c".into()), size: SIZE, cwd: None, command: ["sh".into(), "-c".into(), script].to_vec() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("c"), ["sh".into(), "-c".into(), script].to_vec());
     wait("the terminal closed", || closed.exists().then_some(()));
     // As above, the time to count in is slept.
     let before = woken(daemon.child.id());
@@ -145,7 +142,7 @@ fn a_session_runs_a_program_of_its_own_named_after_it() {
         vec![system("cmd.exe").display().to_string(), "/c".into(), "ping -n 30 127.0.0.1 >nul".into()],
         "cmd",
     );
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: command.clone() });
+    a.send(new_session(None, command.clone()));
     a.until("attached", |n| matches!(n, Notice::Attached { name } if name == named).then_some(()));
     let (mut shown, mut exited) = (false, false);
     a.until("the output and the exit", |n| {
@@ -154,9 +151,9 @@ fn a_session_runs_a_program_of_its_own_named_after_it() {
         (shown && exited).then_some(())
     });
 
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: sleep });
+    a.send(new_session(None, sleep));
     a.until("attached", |n| matches!(n, Notice::Attached { name } if *name == format!("{named}-1")).then_some(()));
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: vec!["/nowhere/at-all".into()] });
+    a.send(new_session(None, vec!["/nowhere/at-all".into()]));
     a.until("the error", |n| matches!(n, Notice::Error(e) if e.contains("at-all")).then_some(()));
     let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, [named.to_owned(), format!("{named}-1")], "a program that did not start leaves no session");
@@ -221,7 +218,7 @@ fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
     let mut a = proto::client::connect_or_start(&SessionEnv::default()).expect("the newer one");
     assert_eq!(build(), proto::program::stamp(&newer), "the older one ended for it");
 
-    proto::write(&mut a, &Request::New { name: Some("busy".into()), size: SIZE, cwd: None, command: Vec::new() }).unwrap();
+    proto::write(&mut a, &new_session(Some("busy"), Vec::new())).unwrap();
     while !matches!(proto::read::<Notice>(&mut a).unwrap(), Some(Notice::Attached { .. })) {}
     // Safety: as above.
     unsafe { std::env::set_var("SUBLINE_TERMINALD", env!("CARGO_BIN_EXE_subline-terminald")) };
@@ -238,7 +235,7 @@ fn a_program_that_ends_with_input_unread_is_seen_to_end() {
     let daemon = start("unread");
     let mut a = daemon.client();
     let command = ["sh", "-c", "stty raw -echo; echo rdy; sleep 0.6; exit 3"].map(String::from).to_vec();
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command });
+    a.send(new_session(None, command));
     a.until_text("rdy");
     a.send(Request::Input(vec![b'q'; 60000]));
     a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
@@ -252,7 +249,7 @@ fn a_program_in_the_shells_own_group_that_ignores_the_hang_up_ends_too() {
     let pid_file = daemon.dir.join("pid");
     // The program tells its pid once it ignores the hang-up, and is sleep from then on.
     let script = format!("(trap '' HUP; exec sh -c 'echo $$ > {}; exec sleep 30') & wait", pid_file.display());
-    a.send(Request::New { name: Some("r".into()), size: SIZE, cwd: None, command: ["sh".into(), "-c".into(), script].to_vec() });
+    a.send(new_session(Some("r"), ["sh".into(), "-c".into(), script].to_vec()));
     let pid = wait("the program's pid", || std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse::<i32>().ok()));
     a.send(Request::named("r", Act::Kill));
     let alive = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();

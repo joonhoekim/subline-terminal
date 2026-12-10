@@ -22,8 +22,7 @@ fn the_prompt_after_a_killed_program_turns_off_what_it_left_on() {
     let daemon = start("left-on");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
-    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("b"), Vec::new());
     a.until_text("$");
     a.send(Request::Input(b"printf '\\033[?1002h\\033[?1006h\\033[>1u'; sleep 30\n".to_vec()));
     a.until("the modes on", |n| matches!(n, Notice::Screen(s) if s.modes.mouse && s.modes.kitty != 0).then_some(()));
@@ -50,14 +49,12 @@ fn a_session_takes_the_environment_of_the_client_that_starts_it() {
         ("%FROM_DAEMON%", "%FROM_CLIENT%"),
     );
     a.send(Request::Environment(env.iter().map(|v| v.clone().into_bytes()).collect()));
-    a.send(Request::New { name: Some("told".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("told"), Vec::new());
     a.send(Request::Input(line("echo \"<$FROM_DAEMON|$FROM_CLIENT|$TERM_PROGRAM>\"", "echo \"<%FROM_DAEMON%|%FROM_CLIENT%|%TERM_PROGRAM%>\"")));
     a.until_text(&format!("<{}|mine|subline-terminal>", unset.0));
     // A client that tells none: the daemon's own.
     let mut b = daemon.client();
-    b.send(Request::New { name: Some("untold".into()), size: SIZE, cwd: None, command: Vec::new() });
-    b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut b, Some("untold"), Vec::new());
     b.send(Request::Input(line("echo \"<$FROM_DAEMON|$FROM_CLIENT>\"", "echo \"<%FROM_DAEMON%|%FROM_CLIENT%>\"")));
     b.until_text(&format!("<leaked|{}>", unset.1));
 }
@@ -87,8 +84,7 @@ fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() 
     env.push(b"MARK=told".to_vec());
     env.push(format!("{}={shell}", proto::env::SHELL_VAR).into_bytes());
     a.send(Request::Environment(env));
-    a.send(Request::New { name: Some("chosen".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("chosen"), Vec::new());
     a.until_text("chosen-shell");
     a.send(Request::Input(line(typed, typed)));
     a.until_text(&format!("<{unset}|told>"));
@@ -98,7 +94,7 @@ fn a_session_runs_the_shell_the_clients_settings_ask_for_and_not_the_variable() 
         a.until_text("</bin/sh>");
     }
     // A program of its own comes before it.
-    a.send(Request::New { name: Some("own".into()), size: SIZE, cwd: None, command: own });
+    a.send(new_session(Some("own"), own));
     a.until_text("own-program");
 }
 
@@ -110,8 +106,7 @@ fn on_macos_bash_reads_what_a_login_bash_reads() {
     std::fs::write(daemon.dir.join(".bashrc"), "export FROM_BASHRC=bashrc\n").unwrap();
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
-    a.send(Request::New { name: Some("login".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("login"), Vec::new());
     // ~/.bash_profile, as Terminal's login bash; ~/.bashrc only when that reads it; then the
     // terminal's part.
     a.send(Request::Input(b"echo \"<$FROM_PROFILE|$FROM_BASHRC|$(type -t __st_prompt)>\"\n".to_vec()));
@@ -247,8 +242,7 @@ fn a_session_does_not_take_over_the_run_of_the_claude_code_it_was_started_from()
     let mut vars: Vec<&str> = run.iter().map(String::as_str).collect();
     vars.push("CLAUDE_CODE_USE_BEDROCK=1");
     a.send(Request::Environment(bash_env(&daemon, &vars)));
-    a.send(Request::New { name: Some("c".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("c"), Vec::new());
     let taken: String = proto::env::RUN_VARS.iter().map(|v| format!("${{{v}}}")).collect();
     a.send(Request::Input(format!("echo \"<{taken}|$CLAUDE_CODE_USE_BEDROCK>\"\n").into_bytes()));
     a.until_text("<|1>");
@@ -274,8 +268,7 @@ fn a_session_does_not_take_over_the_orca_agent_it_was_started_from() {
     let settings = ["ORCA_STRUCTURED_SESSION", "ORCA_CLI_COMMAND", "ORCA_USER_DATA_PATH", "ORCA_ENVIRONMENT"];
     let vars: Vec<String> = identity.iter().chain(&settings).map(|v| format!("{v}=1")).collect();
     a.send(Request::Environment(bash_env(&daemon, &vars.iter().map(String::as_str).collect::<Vec<_>>())));
-    a.send(Request::New { name: Some("o".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("o"), Vec::new());
     let read = |names: &[&str]| names.iter().map(|v| format!("${{{v}}}")).collect::<String>();
     a.send(Request::Input(format!("echo \"<{}|{}>\"\n", read(&identity), read(&settings)).into_bytes()));
     a.until_text("<|1111>");
@@ -287,15 +280,13 @@ fn on_macos_a_session_has_a_utf8_locale_and_not_the_apps_variables() {
     let daemon = start("locale");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &["__CFBundleIdentifier=io.example.app", "XPC_SERVICE_NAME=application.io.example", "XPC_FLAGS=0x0"])));
-    a.send(Request::New { name: Some("locale".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("locale"), Vec::new());
     a.send(Request::Input(b"echo \"<${LANG##*.}|$__CFBundleIdentifier|$XPC_SERVICE_NAME|$XPC_FLAGS>\"\n".to_vec()));
     a.until_text("<UTF-8|||>");
     // A locale the client has stays.
     let mut b = daemon.client();
     b.send(Request::Environment(bash_env(&daemon, &["LANG=C"])));
-    b.send(Request::New { name: Some("c".into()), size: SIZE, cwd: None, command: Vec::new() });
-    b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut b, Some("c"), Vec::new());
     b.send(Request::Input(b"echo \"<$LANG>\"\n".to_vec()));
     b.until_text("<C>");
 }

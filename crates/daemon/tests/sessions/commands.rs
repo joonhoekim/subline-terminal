@@ -17,8 +17,7 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
     let daemon = start("ended");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
-    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("b"), Vec::new());
     a.send(Request::Input(b"true\nsleep 1.5; false\n".to_vec()));
     let (command, status, ms) = a.until("the end of the long one", |n| match n {
         Notice::CommandEnded { name, command, status, ms } if name == "b" => Some((command.clone(), *status, *ms)),
@@ -43,8 +42,7 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
     let daemon = start("history-of");
     let mut a = daemon.client();
     a.send(Request::Environment(bash_env(&daemon, &[])));
-    a.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("b"), Vec::new());
     a.send(Request::Detach);
     // Answered after the detach on the same connection: the daemon has it.
     a.sessions();

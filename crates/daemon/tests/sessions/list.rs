@@ -210,8 +210,7 @@ fn a_session_started_with_a_program_has_it_in_front_while_it_runs_and_one_starte
     let daemon = start("started-with");
     let _shell = attached(&daemon, "shell");
     let mut c = daemon.client();
-    c.send(Request::New { name: Some("run".into()), size: SIZE, cwd: None, command: vec![shell_program()] });
-    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut c, Some("run"), vec![shell_program()]);
     let list = c.sessions();
     assert!(is_the_shell_program(&info_of(&list, "run")), "named from its start: {list:?}");
     assert_eq!(info_of(&list, "shell").program, None, "a shell at its prompt");
@@ -233,7 +232,7 @@ fn another_program_in_front_of_the_one_a_session_was_started_with_is_named_while
     let mut watcher = daemon.client();
     watcher.send(Request::Subscribe);
     let mut c = daemon.client();
-    c.send(Request::New { name: Some("run".into()), size: SIZE, cwd: None, command: vec![SHELL.into()] });
+    c.send(new_session(Some("run"), vec![SHELL.into()]));
     c.until_text("$");
     let named = |watcher: &mut Client, what: &str, is: fn(&proto::SessionInfo) -> bool| {
         watcher.until(what, |n| matches!(n, Notice::Sessions(s) if s.iter().any(|s| s.name == "run" && is(s))).then_some(()));

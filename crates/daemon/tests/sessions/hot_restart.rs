@@ -17,7 +17,7 @@ use super::helpers::*;
 fn a_hot_restart_keeps_the_sessions_running() {
     let daemon = start("hot-restart");
     let mut a = daemon.client();
-    a.send(Request::New { name: Some("keep".into()), size: SIZE, cwd: None, command: Vec::new() });
+    a.send(new_session(Some("keep"), Vec::new()));
     a.send(Request::Input(b"echo before-$$\n".to_vec()));
     // The output's line, not the command's.
     let pid_line = a.until("the echo", |n| match n {
@@ -100,8 +100,7 @@ fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
     assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut b = daemon.client();
     let command = ["sh".into(), "-c".into(), format!("read x < {}; exit 3", fifo.display())].to_vec();
-    b.send(Request::New { name: Some("b".into()), size: SIZE, cwd: None, command });
-    b.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut b, Some("b"), command);
     let mut go = reader_of(&fifo);
     a.send(Request::HotRestart { program: to });
     // Nothing tells that the daemon has begun to wait for the escape: it does not answer
@@ -252,7 +251,7 @@ fn a_hot_restart_in_the_middle_of_a_picture_keeps_it() {
 fn a_session_started_with_a_program_has_it_in_front_after_a_hot_restart() {
     let daemon = start("hot-restart-started-with");
     let mut a = attached(&daemon, "shell");
-    a.send(Request::New { name: Some("run".into()), size: SIZE, cwd: None, command: vec!["sleep".into(), "60".into()] });
+    a.send(new_session(Some("run"), vec!["sleep".into(), "60".into()]));
     a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "run").then_some(()));
     assert_eq!(info_of(&a.sessions(), "run").program.as_deref(), Some("sleep"));
     hot_restart(&daemon, &mut a);
@@ -299,9 +298,9 @@ fn kept_layouts_go_over_a_hot_restart() {
     a.send(Request::KeepLayouts(vec![layout(&["b", "a"], 0)]));
     hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
-    assert_eq!(b.take_layouts(), [layout(&["b", "a"], 0)]);
-    assert_eq!(b.take_layouts(), [layout(&["a", "b"], 1)]);
-    assert!(b.take_layouts().is_empty());
+    assert_eq!(take_layouts(&mut b), [layout(&["b", "a"], 0)]);
+    assert_eq!(take_layouts(&mut b), [layout(&["a", "b"], 1)]);
+    assert!(take_layouts(&mut b).is_empty());
 }
 
 /// A daemon of an earlier build (`$OLD_BUILD`: the folder with its subline-terminald) hands its
@@ -316,19 +315,18 @@ fn an_older_daemon_hot_restarts_into_this_one_with_no_layouts_kept_and_nothing_b
     let daemon = start_program("layouts-older", &old.join("subline-terminald"));
     let mut a = daemon.client_of_any_version();
     // Requests every protocol has, in the same places.
-    a.send(Request::New { name: Some("kept".into()), size: SIZE, cwd: None, command: Vec::new() });
-    a.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut a, Some("kept"), Vec::new());
     a.send(Request::Input(b"echo from-the-old-$((6*7))\n".to_vec()));
     a.until_text("from-the-old-42");
     hot_restart(&daemon, &mut a);
     let mut b = daemon.client();
     let list = b.sessions();
     assert_eq!(list.iter().map(|s| (s.name.as_str(), s.parent)).collect::<Vec<_>>(), [("kept", None)]);
-    assert!(b.take_layouts().is_empty());
+    assert!(take_layouts(&mut b).is_empty());
     b.send(Request::Attach { name: "kept".into(), size: SIZE });
     b.until_text("from-the-old-42");
     b.send(Request::KeepLayouts(vec![layout(&["kept", "kept"], 0)]));
-    assert_eq!(b.take_layouts().len(), 1);
+    assert_eq!(take_layouts(&mut b).len(), 1);
 }
 
 #[test]

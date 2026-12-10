@@ -112,11 +112,22 @@ pub fn cols() -> Vec<u8> {
     line("tput cols", "powershell -NoProfile -Command [Console]::WindowWidth")
 }
 
+/// A session of [`SIZE`] in the daemon's folder: `name`, else numbered, running `command`, else
+/// the shell.
+pub fn new_session(name: Option<&str>, command: Vec<String>) -> Request {
+    Request::New { name: name.map(str::to_owned), size: SIZE, cwd: None, command }
+}
+
+/// [`new_session`] made by `c`, which is attached to it once this returns.
+pub fn make(c: &mut Client, name: Option<&str>, command: Vec<String>) {
+    c.send(new_session(name, command));
+    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+}
+
 /// A shell attached as `name`, at its prompt.
 pub fn attached(daemon: &Daemon, name: &str) -> Client {
     let mut c = daemon.client();
-    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None, command: Vec::new() });
-    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut c, Some(name), Vec::new());
     c.until_text("$");
     c
 }
@@ -124,7 +135,7 @@ pub fn attached(daemon: &Daemon, name: &str) -> Client {
 /// Sessions `names` made by `c`, the last attached.
 pub fn made(c: &mut Client, names: &[&str]) {
     for name in names {
-        c.send(Request::New { name: Some(name.to_string()), size: SIZE, cwd: None, command: Vec::new() });
+        c.send(new_session(Some(name), Vec::new()));
         c.until("attached", |n| matches!(n, Notice::Attached { name: made } if made == name).then_some(()));
     }
 }
@@ -202,8 +213,7 @@ pub fn bash_session(daemon: &Daemon, bash: &str, rc: &str, name: &str, prompt: &
     let env = [format!("HOME={}", daemon.dir.display()), format!("SHELL={bash}"), format!("PATH={path}")];
     let mut c = daemon.client();
     c.send(Request::Environment(env.into_iter().map(String::into_bytes).collect()));
-    c.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None, command: Vec::new() });
-    c.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut c, Some(name), Vec::new());
     c.until_text(prompt);
     c
 }
@@ -302,20 +312,14 @@ pub fn layout(names: &[&str], focus: u32) -> proto::SavedLayout {
     proto::SavedLayout { mode: Mode::MasterStack, root: SavedNode::Split { dir: Dir::Row, children }, focus, zoom: false }
 }
 
-/// The layouts the daemon kept, taken by a client.
-pub trait TakeLayouts {
-    /// The newest batch kept and not taken yet; none when all were taken.
-    fn take_layouts(&mut self) -> Vec<proto::SavedLayout>;
-}
-
-impl TakeLayouts for Client {
-    fn take_layouts(&mut self) -> Vec<proto::SavedLayout> {
-        self.send(Request::TakeLayouts);
-        self.until("the layouts", |n| match n {
-            Notice::Layouts(batch) => Some(batch.clone()),
-            _ => None,
-        })
-    }
+/// The newest batch of layouts the daemon kept and not taken yet, taken by `c`; none when all
+/// were taken.
+pub fn take_layouts(c: &mut Client) -> Vec<proto::SavedLayout> {
+    c.send(Request::TakeLayouts);
+    c.until("the layouts", |n| match n {
+        Notice::Layouts(batch) => Some(batch.clone()),
+        _ => None,
+    })
 }
 
 /// A terminal of the test's own that draws what a client attached as bytes is sent.
@@ -409,7 +413,7 @@ pub fn picture(c: &mut Client, id: u32) -> (u32, u32, u32, Vec<u8>) {
 /// then shown beside `of`.
 pub fn run_beside(daemon: &Daemon, of: SessionId, name: &str) -> Client {
     let mut cli = daemon.client();
-    cli.send(Request::New { name: Some(name.into()), size: SIZE, cwd: None, command: vec![shell_program()] });
+    cli.send(new_session(Some(name), vec![shell_program()]));
     cli.until("made", |n| matches!(n, Notice::Attached { .. }).then_some(()));
     cli.send(Request::Detach);
     cli.send(Request::named(name, Act::ShowBeside { of, focus: false, place: None }));

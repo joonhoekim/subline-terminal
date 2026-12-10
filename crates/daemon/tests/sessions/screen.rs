@@ -13,7 +13,7 @@ use super::helpers::*;
 fn a_client_scrolls_through_history_on_its_own() {
     let daemon = start("scroll");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
+    a.send(new_session(None, Vec::new()));
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::Scroll { offset: 60, above: 0 });
@@ -30,7 +30,7 @@ fn a_client_scrolls_through_history_on_its_own() {
 fn a_view_back_in_the_history_stays_while_output_comes() {
     let daemon = start("still");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
+    a.send(new_session(None, Vec::new()));
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::Scroll { offset: 60, above: 1 });
@@ -194,7 +194,7 @@ fn a_line_longer_than_a_narrow_session_is_read_as_one_line_and_a_row_filled_to_i
 fn clearing_the_history_keeps_the_prompt_at_the_top() {
     let daemon = start("clear");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
+    a.send(new_session(None, Vec::new()));
     a.send(Request::Input(b"for i in $(seq 1 100); do echo line-$i; done; printf '\\033]133;A\\007kept\\n'\n".to_vec()));
     a.until("history", |n| match n {
         Notice::Screen(s) if s.history > 0 && s.text().iter().any(|l| l == "kept") => Some(()),
@@ -217,7 +217,7 @@ fn clearing_the_history_keeps_the_prompt_at_the_top() {
 fn without_a_prompt_clearing_the_history_keeps_the_cursors_line() {
     let daemon = start("clear-plain");
     let mut a = daemon.client();
-    a.send(Request::New { name: None, size: SIZE, cwd: None, command: Vec::new() });
+    a.send(new_session(None, Vec::new()));
     a.send(Request::Input(hundred()));
     a.until_text("line-100");
     a.send(Request::ClearHistory);

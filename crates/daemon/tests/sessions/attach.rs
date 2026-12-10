@@ -10,7 +10,7 @@ use super::helpers::*;
 fn a_session_outlives_its_window_and_shows_the_same_screen_again() {
     let daemon = start("outlive");
     let mut a = daemon.client();
-    a.send(Request::New { name: Some("work".into()), size: SIZE, cwd: None, command: Vec::new() });
+    a.send(new_session(Some("work"), Vec::new()));
     a.until("attached", |n| matches!(n, Notice::Attached { name } if name == "work").then_some(()));
     a.send(Request::Input(line("echo hello-$((6*7))", "echo hello-4^2")));
     a.until_text("hello-42");
@@ -86,8 +86,7 @@ fn the_window_that_used_a_session_last_has_its_size() {
 fn a_window_sees_the_size_another_gave_its_session_though_the_program_draws_nothing() {
     let daemon = start("resized");
     let mut owner = daemon.client();
-    owner.send(Request::New { name: Some("s".into()), size: SIZE, cwd: None, command: vec!["sleep".into(), "30".into()] });
-    owner.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    make(&mut owner, Some("s"), vec!["sleep".into(), "30".into()]);
     let mut other = daemon.client();
     other.send(Request::Attach { name: "s".into(), size: SIZE });
     other.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));

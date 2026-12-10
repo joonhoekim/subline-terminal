@@ -14,9 +14,9 @@ fn layouts_kept_are_taken_once_by_one_window_the_newest_first() {
     // Kept by the time the list comes.
     a.sessions();
     let mut b = daemon.client();
-    assert_eq!(b.take_layouts(), [layout(&["c", "a"], 0), layout(&["b", "c"], 0)], "the newest batch, as it was kept");
-    assert_eq!(a.take_layouts(), [layout(&["a", "b"], 1)], "the one before, to another window");
-    assert!(b.take_layouts().is_empty(), "each taken once");
+    assert_eq!(take_layouts(&mut b), [layout(&["c", "a"], 0), layout(&["b", "c"], 0)], "the newest batch, as it was kept");
+    assert_eq!(take_layouts(&mut a), [layout(&["a", "b"], 1)], "the one before, to another window");
+    assert!(take_layouts(&mut b).is_empty(), "each taken once");
 }
 
 #[test]
@@ -28,9 +28,9 @@ fn kept_layouts_follow_sessions_renamed_and_removed() {
     a.send(Request::KeepLayouts(vec![layout(&["c", "b"], 0)]));
     a.send(Request::named("a", Act::Rename { to: "renamed".into(), numbered: false }));
     a.send(Request::named("c", Act::Kill));
-    let batch = a.take_layouts();
+    let batch = take_layouts(&mut a);
     assert_eq!(batch.iter().map(proto::SavedLayout::names).collect::<Vec<_>>(), [["b"]], "c's pane gone");
-    let batch = a.take_layouts();
+    let batch = take_layouts(&mut a);
     assert_eq!(
         batch.iter().map(proto::SavedLayout::names).collect::<Vec<_>>(),
         [vec!["renamed", "b"], vec!["b"]],
@@ -40,5 +40,5 @@ fn kept_layouts_follow_sessions_renamed_and_removed() {
     a.send(Request::KeepLayouts(vec![layout(&["renamed", "b"], 0)]));
     a.send(Request::named("renamed", Act::Kill));
     a.send(Request::named("b", Act::Kill));
-    assert!(a.take_layouts().is_empty(), "a batch left without panes goes");
+    assert!(take_layouts(&mut a).is_empty(), "a batch left without panes goes");
 }
