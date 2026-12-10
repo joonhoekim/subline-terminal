@@ -115,8 +115,8 @@ impl View {
     }
 
     /// A key while the keys size and place the panes: an arrow moves the focused pane's border,
-    /// Ctrl and an arrow swaps it with the pane there, `m` with the master, `=` makes the panes
-    /// even. Any other key ends it, and the program does not hear it.
+    /// Ctrl and an arrow swaps it with the pane there, `m` with the master, `=` or `s` makes the
+    /// panes even. Any other key ends it, and the program does not hear it.
     pub(super) fn resize_key(&mut self, event: &Key) {
         use panes::Side;
         if event.keysym.is_modifier_key() {
@@ -138,7 +138,9 @@ impl View {
             Some(side) if m.ctrl && !m.alt && !m.logo => self.move_pane(side),
             Some(side) if plain => self.resize_toward(side, if m.shift { SHIFTED } else { 1.0 }),
             None if plain && event.keysym == Keysym::m => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
-            None if plain && event.keysym == Keysym::equal => self.rearrange(|tree, _, room, master| tree.equalize(room, master)),
+            None if plain && matches!(event.keysym, Keysym::equal | Keysym::s | Keysym::S) => {
+                self.rearrange(|tree, _, room, master| tree.equalize(room, master))
+            }
             _ => {
                 self.stop_resizing();
                 self.resize.ended_by = Some(event.keysym);

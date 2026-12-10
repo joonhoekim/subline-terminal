@@ -301,7 +301,7 @@ const MOVE_PANE_LEFT: &str = "Swaps the focused pane with the pane at the left, 
 const MOVE_PANE_RIGHT: &str = "Swaps the focused pane with the pane at the right (in a split window)";
 const MOVE_PANE_UP: &str = "Swaps the focused pane with the pane above (in a split window)";
 const MOVE_PANE_DOWN: &str = "Swaps the focused pane with the pane below (in a split window)";
-const RESIZE_PANES: &str = "Sizes and places the panes with the keys: the arrows move the focused pane's border, with Shift four times as far; Ctrl+arrows swap it with the pane there, m with the master, = makes the panes even; Esc or Enter ends, and any other key ends without being typed (in a split window)";
+const RESIZE_PANES: &str = "Sizes and places the panes with the keys: the arrows move the focused pane's border, with Shift four times as far; Ctrl+arrows swap it with the pane there, m with the master, = or s makes the panes even; Esc or Enter ends, and any other key ends without being typed (in a split window)";
 const ZOOM_PANE: &str = "Shows the focused pane alone over the terminal area, or every pane again (in a split window)";
 const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
 const RETILE_PANES: &str =

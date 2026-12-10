@@ -165,6 +165,18 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     assert!(rig.view.resize.on);
     assert!(rig.requests().iter().all(|r| !matches!(r, Request::Resize(_))), "still waiting");
 
+    press_key(&mut rig, Keysym::Right);
+    let even = |rig: &Rig| match rig.view.panes.tree.root() {
+        panes::Node::Split { children, .. } => (children[0].0 - rig.view.shared.config.master.share).abs() < 1e-4,
+        _ => false,
+    };
+    assert!(!even(&rig));
+    rig.key(&key('s'));
+    assert!(even(&rig) && rig.view.resize.on, "s, the letter of the key that started it, evens them too");
+    press_key(&mut rig, Keysym::Right);
+    with(&mut rig, Modifiers { shift: true, ..Modifiers::default() }, Keysym::S);
+    assert!(even(&rig) && rig.view.resize.on, "with Shift still held");
+
     rig.key(&key('x'));
     assert!(!rig.view.resize.on, "another key ends it");
     assert!(rig.view.context().is_none());
