@@ -82,12 +82,28 @@ Even puts all the panes of the window in one line at the same size. The line has
 - The setting `panes.even_direction` decides the line's direction: `auto` (the default), `row` (side by side), `column` (one above another).
 - `auto` follows the longer side of the terminal area. When the width is not less than the height it is `row`, and otherwise `column`.
   - It compares pixels. A cell is taller than it is wide, so comparing cells would count a tall area as wide.
-- The setting is looked at three times: when a pane is added to a window of one pane, when the layout mode is changed to even, and at `retile-panes`.
-- The line's direction in a split window is the direction of the root. No value is kept apart from the tree (as with where the stack is). So the line of a split window stays as it is when the window's size or the setting changes.
-  - Were `auto` looked at at every change of the window's size, the panes would turn from a line side by side to one above another where the width and the height become the same while the window is dragged smaller. The panes the user has not touched would move, so it is looked at only when the user adds a pane or lays the panes out again.
-  - `retile-panes` fits the line to the window's new shape.
+- The setting is looked at four times: when a pane is added to a window of one pane, when the layout mode is changed to even, at `retile-panes`, and, with `auto`, when the terminal area's size changes ([The line turning with the size](#the-line-turning-with-the-size)).
+- The line's direction in a split window is the direction of the root. No value is kept apart from the tree (as with where the stack is). So the layouts handed on or kept gain no value for the line's direction.
+- In a window set to `row` or `column`, the line of a split window stays as it is when the window's size changes. `retile-panes` fits the line to the window's new shape.
 - `transpose-panes` turns the line the other way. A pane added after it goes at the end of the line as turned.
 - When docking changes the direction of the root, the line's direction follows it.
+
+#### The line turning with the size
+
+The line of `auto` changes its direction with the terminal area's size. A tiling window manager may first draw a window wide and then move it to a tall tile. Were the line to keep its first direction, the panes side by side would grow narrow, and in the end only the focused pane would show ([Narrow windows](#narrow-windows)).
+
+- When the terminal area's size changes and the side the line does not run along is longer by more than 10%, the line turns to the other direction.
+  - A line side by side becomes one above another when the height is more than 1.1 times the width. A line one above another becomes one side by side when the width is more than 1.1 times the height. It compares pixels.
+  - Between the two the line stays. The margin keeps the line from turning back and forth while a window near square is dragged to another size.
+- It is decided at every size the window reports. No timer waits for the end. With the margin, the line turns at most once while the window is dragged, and at the size it ends at it follows that size's longer side.
+- Turning keeps the panes' front order and their shares (as `transpose-panes` does). A border dragged by hand stays where it was in proportion.
+- Only a tree that is a line turns: the root is a split whose children are all panes. With one pane there is no line to turn.
+  - A tree whose shape the user changed by docking or a directed split is left alone. `retile-panes` makes it a line again.
+- A line set to `row` or `column` does not turn.
+- When the line turned would not fit the area (a pane would be smaller than [the minimum size](#minimum-size)), it does not turn.
+- It is looked at only when the area's size changes. Besides the window's size, folding or unfolding the sidebar and the font size change the area's size.
+  - A line that `transpose-panes` set against the area's longer side stays until the area's size next changes. To keep a direction always, use `row` or `column`.
+  - When a [view](#a-view-for-each-tree) is restored, or a window restores its layout after a hot restart, the line follows the area's size then.
 
 ### Where a new pane goes
 
@@ -152,7 +168,9 @@ When the window gets narrow, it is reduced in this order.
 - When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
 - While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
 - During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, dropping from the list, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
-- The exception is `retile-panes` in even. It is done when the line laid out again along the terminal area now fits the area. Showing again, in a line one above another, the panes of a window grown too narrow for its line side by side is what `retile-panes` does in even ([The direction of even](#the-direction-of-even)).
+- The exception is `retile-panes` in even. It is done when the line laid out again along the terminal area now fits the area. Showing again, in one line that fits the area, the panes of a window grown narrow is what `retile-panes` does in even ([The direction of even](#the-direction-of-even)).
+  - The line of `auto` [turns with the size](#the-line-turning-with-the-size), so this exception is used for layouts that do not turn: a tree whose shape the user changed (whatever the setting), and a line that did not turn because the area is near square, inside the 10% margin.
+  - It is not used for a line set to `row` or `column` itself. The line laid out again runs the same way, so it does not fit the area either.
 
 ### The mark of focus
 
