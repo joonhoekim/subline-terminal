@@ -15,7 +15,7 @@ pub(super) struct Following {
 
 impl View {
     /// The pane left open when the others fold: the master, else the focused one.
-    pub(super) fn main_pane(&self) -> PaneId {
+    fn main_pane(&self) -> PaneId {
         self.panes.tree.master().unwrap_or(self.panes.focus)
     }
 
@@ -201,9 +201,8 @@ impl View {
             tree.iter().filter(|(id, _, shown)| *shown && !following.known.iter().any(|(k, _)| k == id)).map(|(id, name, _)| (*id, name.clone())).collect();
         let here = tree.iter().any(|(_, name, _)| self.shows(name)) || left.iter().any(|id| self.listed_pane(*id).is_some());
         self.following = Some(following);
-        for pane in left.into_iter().filter_map(|id| self.listed_pane(id)).collect::<Vec<_>>() {
-            self.close_pane(pane, None);
-        }
+        let left: Vec<PaneId> = left.into_iter().filter_map(|id| self.listed_pane(id)).collect();
+        self.close_panes(&left, None);
         for (id, name) in came.into_iter().filter(|_| here) {
             if let Some(following) = &mut self.following {
                 following.known.push((id, name.clone()));

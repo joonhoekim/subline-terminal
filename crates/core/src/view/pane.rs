@@ -66,6 +66,8 @@ pub(super) struct Pane {
     pub(super) parent_to: Option<proto::SessionId>,
     /// What its session is to the panes' arrangement.
     pub(super) part: Part,
+    /// The sessions asked for (`New`, `Attach`) that the daemon has yet to show or refuse.
+    pub(super) awaited: usize,
     pub(super) title: String,
     pub(super) screen: Option<Screen>,
     /// The pictures of the session shown that its screens named.
@@ -144,6 +146,7 @@ impl Pane {
             name: String::new(),
             parent_to: None,
             part: Part::default(),
+            awaited: 0,
             title: String::new(),
             screen: None,
             pictures: picture::Pictures::default(),
@@ -185,6 +188,9 @@ impl Pane {
     }
 
     pub(super) fn send(&mut self, request: Request) {
+        if matches!(request, Request::New { .. } | Request::Attach { .. }) {
+            self.awaited += 1;
+        }
         self.conn.send(&request);
     }
 
@@ -236,6 +242,7 @@ impl Pane {
         self.conn = conn;
         // What was asked of the daemon gone is not answered.
         self.cwd_for.clear();
+        self.awaited = 0;
         self.pictures = picture::Pictures::default();
         self.sent = Some(size);
         self.offset = 0;

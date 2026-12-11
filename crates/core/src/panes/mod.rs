@@ -367,17 +367,18 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// The panes in their mode's shape. Master stack: the first in front order the master
     /// (`tiling` its share), the others the stack in that order, on the side the root split has
-    /// it now; auto too, which `arrange_by_role` lays out where the panes' roles are known. Even:
-    /// all in front order in one even line along `tiling`'s line in the room now. BSP: as
-    /// `equalize`.
+    /// it now. Even: all in front order in one even line along `tiling`'s line in the room now.
+    /// BSP: as `equalize`. Auto: left as they are, as `arrange_by_role`, which is told the
+    /// panes' roles, lays them out.
     pub(crate) fn retile(&mut self, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         match self.mode {
-            Mode::MasterStack | Mode::Auto => {
+            Mode::MasterStack => {
                 let dir = self.root.dir().unwrap_or(tiling.stack.dir());
                 self.stacked(dir, room, tiling.share)
             }
             Mode::Even => self.lined(tiling.line.dir(room.area), room),
             Mode::Bsp => self.equalize(room, tiling),
+            Mode::Auto => Ok(()),
         }
     }
 
@@ -502,11 +503,19 @@ impl<T: Copy + PartialEq> Node<T> {
 
     fn master(&self, mode: Mode) -> Option<T> {
         match self {
-            Self::Split { children, .. } if mode.has_master_of(children.len()) => match children[0].1 {
+            Self::Split { children, .. } if mode.has_master_of(children.len()) => self.first_child(),
+            _ => None,
+        }
+    }
+
+    /// The pane that is the first child of the split this is, if a pane is.
+    pub(crate) fn first_child(&self) -> Option<T> {
+        match self {
+            Self::Split { children, .. } => match children[0].1 {
                 Self::Pane(pane) => Some(pane),
                 Self::Split { .. } => None,
             },
-            _ => None,
+            Self::Pane(_) => None,
         }
     }
 

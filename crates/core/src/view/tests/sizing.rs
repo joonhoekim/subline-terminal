@@ -44,7 +44,7 @@ fn a_pane_zoomed_is_the_only_one_resized_and_unzoomed_the_sizes_come_back() {
 
 #[test]
 fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_panes_screen_alone() {
-    let mut rig = panes_in(Rig::sided(Start::New(None)), false);
+    let mut rig = panes_in(Rig::with(Start::New(None), config::Config { sidebar: true, ..master_stack() }), false);
     let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
     let second = rig.view.panes.focus;

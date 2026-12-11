@@ -54,6 +54,13 @@ pub(super) enum Placement {
     Edge(panes::Side),
 }
 
+impl Placement {
+    /// Whether the pane goes where the mode puts it.
+    fn is_modes(self) -> bool {
+        matches!(self, Self::Mode | Self::Cramped)
+    }
+}
+
 /// What a new pane shows: a new session in a folder, or one there is.
 pub(super) enum Shows {
     New(Option<PathBuf>),
@@ -102,14 +109,13 @@ impl View {
         let mut tree = self.panes.tree.clone();
         let (room, tiling) = (self.room(), self.shared.config.tiling);
         let enough = panes::Room { area: Rect { w: room.area.w * 100.0, h: room.area.h * 100.0, ..room.area }, ..room };
-        if self.arranges_itself() && matches!(placement, Placement::Mode | Placement::Cramped) {
+        if self.arranges_itself() && placement.is_modes() {
             let mut arranged = tree.clone();
             arranged.add(new, from, enough, tiling)?;
             if self.panes.fold_new {
                 arranged.fold(&[new]);
             }
-            let main = arranged.panes()[0];
-            if arranged.arrange_by_role(main, |p| if p == new { agent } else { self.is_agent(p) }, room).is_ok() {
+            if let Ok(arranged) = self.by_parts(arranged, self.main_kept(), Some((new, agent))) {
                 return Ok(arranged);
             }
         }
@@ -167,12 +173,11 @@ impl View {
     pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, shows: Shows, focus: bool) -> Result<PaneId, String> {
         let id = PaneId(self.panes.next);
         let small = if matches!(shows, Shows::Attach(_)) { lang::t().no_room_kept } else { lang::t().no_room };
-        let by_mode = matches!(placement, Placement::Mode | Placement::Cramped);
         let part = match &shows {
             Shows::New(_) => Part::Other,
-            Shows::Attach(name) => self.part_of(name).unwrap_or(if by_mode { Part::Awaited } else { Part::Unlisted }),
+            Shows::Attach(name) => self.part_of(name).unwrap_or(if placement.is_modes() { Part::Awaited } else { Part::Unlisted }),
         };
-        let tree = match self.layout_with(from, id, placement, matches!(part, Part::Agent | Part::Awaited)) {
+        let tree = match self.layout_with(from, id, placement, part.is_agent()) {
             Ok(tree) => tree,
             Err(refusal) => return Err(self.refuse(refusal, small).unwrap_or(lang::t().beside_gone).to_owned()),
         };
@@ -331,28 +336,40 @@ impl View {
         }
     }
 
-    /// Pane `id` closed, its session going on: the window leaves it (`Detach`) and closes its
-    /// connection, the others share its room, and the one that had the keys last takes them; a
-    /// pane shown alone shows the others again. Only the panes left are resized, once.
-    /// `said` goes on the window's line. The last pane closes the window.
+    /// Pane `id` closed, as `close_panes`.
     pub(super) fn close_pane(&mut self, id: PaneId, said: Option<(String, Tone)>) {
-        if !self.panes.all.contains_key(&id) {
+        self.close_panes(&[id], said);
+    }
+
+    /// Panes `ids` closed, their sessions going on: the window leaves them (`Detach`) and closes
+    /// their connections, the others share their room, and the one that had the keys last takes
+    /// them; a pane shown alone shows the others again. Only the panes left are resized, once.
+    /// `said` goes on the window's line. The last pane closes the window.
+    pub(super) fn close_panes(&mut self, ids: &[PaneId], said: Option<(String, Tone)>) {
+        let held = self.panes.all.len();
+        for id in ids {
+            if !self.panes.all.contains_key(id) {
+                continue;
+            }
+            if self.panes.all.len() == 1 {
+                return self.close();
+            }
+            if *id == self.panes.focus {
+                self.commit_preedit();
+            }
+            let order = self.panes.tree.panes();
+            self.drop_pane(*id);
+            self.tree_mut().close(*id);
+            self.panes.recent.retain(|p| p != id);
+            self.keep_one_open();
+            if *id == self.panes.focus {
+                let mut left = self.panes.recent.iter().chain(&order).copied().filter(|p| self.panes.all.contains_key(p));
+                let to = left.clone().find(|p| !ids.contains(p)).or_else(|| left.next()).expect("another pane");
+                self.move_focus(to);
+            }
+        }
+        if self.panes.all.len() == held {
             return;
-        }
-        if self.panes.all.len() == 1 {
-            return self.close();
-        }
-        if id == self.panes.focus {
-            self.commit_preedit();
-        }
-        let order = self.panes.tree.panes();
-        self.drop_pane(id);
-        self.tree_mut().close(id);
-        self.panes.recent.retain(|p| *p != id);
-        self.keep_one_open();
-        if id == self.panes.focus {
-            let to = self.panes.recent.iter().chain(&order).copied().find(|p| self.panes.all.contains_key(p)).expect("another pane");
-            self.move_focus(to);
         }
         if self.panes.all.len() == 1 {
             (self.panes.zoomed, self.panes.fold_new) = (false, false);

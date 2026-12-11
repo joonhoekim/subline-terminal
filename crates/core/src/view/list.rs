@@ -90,19 +90,32 @@ impl View {
     }
 
     /// The list came anew, `sessions`: the views left and the panes follow what changed in it,
-    /// and the list is set.
+    /// and the list is set. The panes whose sessions went from it by another's doing are as
+    /// cleared away; a lone one whose session has not told it ended yet waits for it to.
     pub(super) fn list_came(&mut self, sessions: &[proto::SessionInfo]) {
         let change = ListChange::of(&self.sidebar.list.sessions, sessions);
         self.views_follow(&change);
-        self.sessions_went(&change.gone, sessions);
-        self.parts_listed();
+        let mut away = self.sessions_went(&change.gone, sessions);
+        let moved = self.parts_listed();
+        let last = if away.len() == self.panes.all.len() { away.pop() } else { None };
+        if !away.is_empty() {
+            self.close_panes(&away, None);
+        } else if moved {
+            self.arrange_itself();
+            self.resized();
+        }
+        if let Some(id) = last {
+            match self.panes.all.get_mut(&id) {
+                Some(pane) if pane.ended.is_none() => pane.gone = true,
+                _ => self.cleared(id),
+            }
+        }
         self.follow_tree();
     }
 
-    /// The list came anew, `sessions`, without those `gone`: the panes whose sessions went from
-    /// it by another's doing are as cleared away; a lone one whose session has not told it ended
-    /// yet waits for it to.
-    fn sessions_went(&mut self, gone: &[SessionId], sessions: &[proto::SessionInfo]) {
+    /// The list set to `sessions`, without those `gone`: the panes whose sessions went from it
+    /// by another's doing.
+    fn sessions_went(&mut self, gone: &[SessionId], sessions: &[proto::SessionInfo]) -> Vec<PaneId> {
         let away: Vec<PaneId> =
             self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
         self.ending.retain(|id| !gone.contains(id));
@@ -118,15 +131,7 @@ impl View {
         kept.extend(went);
         self.went = kept;
         self.sidebar.list.set_sessions(sessions.to_vec());
-        for id in away {
-            let alone = self.panes.all.len() == 1;
-            let Some(pane) = self.panes.all.get_mut(&id) else { continue };
-            if alone && pane.ended.is_none() {
-                pane.gone = true;
-            } else {
-                self.cleared(id);
-            }
-        }
+        away
     }
 
     /// Ends session `name`, as this window's own doing.

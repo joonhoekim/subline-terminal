@@ -130,27 +130,47 @@ Auto places a window's panes by what their sessions do. In a window with several
 - With no agent besides the main pane, the rest go in the grid and there is no strip.
 - The grid is columns side by side, with the panes one above another inside each. It is not divided into rows because of [folded panes](#folded-panes). Of panes one above another a folded one leaves its header only, but of panes side by side it leaves an empty place 16 columns wide.
 - The panes fill the columns from the left in front order. When they do not divide evenly, the later columns have one more.
-- The main pane is 1.25 wide to each column's 1. With two columns the main pane has 38.5%.
+- The settings `panes.master` and `panes.stack` do not shape this layout.
 - The main pane is the first child, as in master stack's shape, so it is the master. `fold-panes` and `promote-pane` work as they do there.
 - When the terminal area is taller than it is wide in pixels, the shape is turned the other way: the main pane takes the whole width at the top, and the others are below it.
 - Arranging folds and opens no pane. A folded pane counts at the size of its header.
-- The focus does not move. Arranging a window that is arranged already changes nothing. With one pane there is nothing to do.
+- The focus does not move. Arranging a window that is arranged already changes nothing, unless it was [narrow](#narrow-windows). With one pane there is nothing to do.
 
-#### The number of columns
+#### The sizes and the number of columns
 
-- The candidates are from one column to a column for each pane. Those that keep every open pane at [the minimum size](#minimum-size) are left.
-- Each candidate is judged by how near its smallest open pane is to 80 columns × 24 rows: for each open pane the lesser of columns/80 and rows/24 (1 when over 1), and the least of them is the candidate's score. The highest score is chosen, and of equal ones the one with fewer columns.
+With several panes, each is to be readable for its purpose. The main pane is read closely and typed into, an agent is glanced at and sometimes talked to, and of the strip only the last few lines are looked at. So each role has its own goal.
+
+| Role | Goal |
+| --- | --- |
+| Main | 80 columns × 24 rows |
+| A pane of the grid | 40 columns × 18 rows |
+| A pane of the strip | [The minimum size](#minimum-size) |
+
+The main pane's width:
+
+- It is 1.25 to each column's 1.
+- When that is less than 80 columns, it is widened towards 80 as far as leaves each column of the grid 36. The main pane is typed into, so its 80 columns come first, and in a pane that is glanced at narrow text wraps but stays on the screen.
+- When the main pane is at the top, its height is decided in the same way: 1.25 to each row of the grid's 1, raised towards 24 rows as far as leaves each row of the grid 12.
+
+The number of columns:
+
+- The candidates are from one column to a column for each pane. Those that keep every open pane at the minimum size are left.
+- For each open pane outside the strip, its columns and its rows are taken as parts of its goal, and the lesser is used (1 when over 1). The smallest pane's value is the candidate's score, and the highest score is chosen.
+- Of equal scores, a grid without gaps is chosen: one with as many panes in every column, in two rows or more and two columns or more (two panes one above another, or one alone, count too). Of those, the one whose smallest open pane outside the strip is nearest to 80 columns × 24 rows, and then the one with fewer columns. Going by 80 × 24 keeps a tall window from stacking its agents low and wide.
 - When no candidate with a strip is left, it is chosen from those that put the rest in the grid too.
-- For example, at 237 columns × 55 rows with four agents and one of the rest there are two columns.
+
+For example, at 237 columns × 55 rows with a strip, four agents are in two columns (the main pane has 90 columns, an agent 72 × 20), and eight in four columns (the main pane has 80 columns, an agent 38 × 20).
 
 #### The main pane
 
 | When it arranges | The main pane |
 | --- | --- |
-| Asked to (`arrange-panes`, `layout --arrange`, changing the layout mode to auto) | The pane whose session is the ancestor of the most other panes' sessions. With no such session the master, and with none the focused pane |
-| [By itself](#arranging-by-itself) | The first pane in front order |
+| Asked to (`arrange-panes`, `layout --arrange`, changing the layout mode to auto) | The pane whose session is the ancestor of the most other panes' sessions. With no such session, in any layout mode, the root's first child when that is a pane (the master, where there is one), and else the focused pane |
+| [By itself](#arranging-by-itself) | The master. With none, the pane whose session is the ancestor of the most other panes' sessions, and with no such session the first pane in front order |
 
-- Arranging by itself leaves the main pane where it is. This is so that a pane the user put there with `promote-pane` or docking is not pushed out each time another pane opens or closes.
+- Arranging by itself leaves the master where it is. This is so that a pane the user put there with `promote-pane` or docking is not pushed out each time another pane opens or closes.
+- A pane opened in the main pane's place (at its left in a wide window, above it in a tall one) becomes the main pane, as one docked there does.
+- With no master (as when the main pane is split above in a wide window), the sessions' parents are looked at before front order. By front order alone a pane opened elsewhere than in the main pane's place would become the main one, and the main one would go into the grid or the strip.
 
 #### Arranging by itself
 
@@ -158,11 +178,11 @@ With the setting `panes.auto_arrange` on (the default), a window in auto arrange
 
 - When a pane opens in the place the layout mode gives it, and when a pane closes.
 - When a pane becomes an agent. Which program a session runs is known a little after it starts.
-  - A pane that became an agent is one while it is open. It does not move when its program ends.
+  - A pane that became an agent is one until it shows another session. It does not move when its program ends or its session is renamed.
 
 It does not arrange them:
 
-- When the place was chosen: a split in a given direction, `--side`, docking. It is the place the user chose.
+- When the place was chosen: a split in a given direction, `--side`, docking. It is a place that was chosen. The pane stays there until the panes are next arranged by themselves: when a pane opens in the place the layout mode gives it, a pane closes, or a pane (that one too) becomes an agent.
 - When the window's size changes.
 
 When it is off, a new pane goes [where master stack puts it](#where-a-new-pane-goes), and the panes are arranged only when asked.
@@ -231,9 +251,10 @@ When the window gets narrow, it is reduced in this order.
 - When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
 - While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
 - During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, dropping from the list, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
-- The exception is `retile-panes` in even. It is done when the line laid out again along the terminal area now fits the area. Showing again, in one line that fits the area, the panes of a window grown narrow is what `retile-panes` does in even ([The direction of even](#the-direction-of-even)).
+- `retile-panes` in even is an exception. It is done when the line laid out again along the terminal area now fits the area. Showing again, in one line that fits the area, the panes of a window grown narrow is what `retile-panes` does in even ([The direction of even](#the-direction-of-even)).
   - The line of `auto` [turns with the size](#the-line-turning-with-the-size), so this exception is used for layouts that do not turn: a tree whose shape the user changed (whatever the setting), and a line that did not turn because the area is near square, inside the 10% margin.
   - It is not used for a line set to `row` or `column` itself. The line laid out again runs the same way, so it does not fit the area either.
+- Arranging in [the layout of auto](#the-layout-of-auto) when asked to (`arrange-panes`, `layout --arrange`, `retile-panes` in auto, changing to auto) is an exception too. It is done when the panes as arranged fit the area, and otherwise the reason is shown and it is not done. This is because a layout with another number of columns may fit a narrow window.
 
 #### Titles in a small window
 
@@ -344,6 +365,7 @@ The keys during it have names in `[keys]` ([The keys of each screen](keys.md#the
 ### Making even and laying out again
 
 - `equalize-panes`: makes the children's ratios even in every node. When there is a master, the master's ratio at the root is `panes.master`.
+  - It does the same in auto: the master gets `panes.master`, and the grid and the strip become the same size. The next arrangement puts the layout of auto back.
 - `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. The stack stays where it is (it follows the direction of the root). In even all the panes go in front order in one line at the same size. The line's direction is the setting's (with `auto`, the longer side of the terminal area at that time, [The direction of even](#the-direction-of-even)). In BSP it is the same as `equalize-panes`, and in auto as `arrange-panes`.
 - `arrange-panes`: arranges the panes once in [the layout of auto](#the-layout-of-auto). It works in any layout mode and leaves the mode as it is.
 - `transpose-panes`: turns the layout the other way ([Where the stack is](#where-the-stack-is)).
@@ -815,8 +837,9 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
   - When there is no room to lay them out again, the tree of the arguments stays.
   - A hot restart does not use it. It restores the layout as the user left it.
 - Folded panes are written after their view's layout as `fold COUNT NAME…`, and a window that folds its new panes adds `fold-new`: `restore master-stack row 2 667 pane a 333 pane b fold 1 b fold-new`.
+- The panes of agents are written after the words of the folded panes as `agents COUNT NAME…`: `restore auto row 2 385 pane a 615 column 2 500 pane b 500 pane c agents 2 b c`. An agent whose program ended [is one](#arranging-by-itself) in the window restored too.
 - `follow NAME` at the very end makes the window [follow](#viewing-the-other-panes-in-a-new-window) that session's tree. Names after it are the sessions not to open again: `restore even row 2 500 pane b 500 pane c retile follow a`.
-- Arguments without `view`, `fold` or `follow` are read as they are. In a hot restart the window that reads the arguments is of the new version, and the window that wrote them may be of an earlier one.
+- Arguments without `view`, `fold`, `agents` or `follow` are read as they are. In a hot restart the window that reads the arguments is of the new version, and the window that wrote them may be of an earlier one.
 - The views left are kept once the list of sessions comes, without the panes of the sessions that are gone.
 
 ### The state a hot restart hands over

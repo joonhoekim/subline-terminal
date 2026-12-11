@@ -183,16 +183,20 @@ fn set_not_to_the_panes_are_arranged_only_when_asked() {
     for (name, ..) in list {
         beside(&mut rig, name);
     }
-    let stacked = rig.view.panes.tree.clone();
+    let mut stacked = rig.view.panes.tree.clone();
     let names: Vec<String> = stacked.panes().iter().map(|p| rig.view.panes.all[p].name.clone()).collect();
     assert_eq!(names, ["s", "log", "a", "b"], "at the end of the stack each");
+    // Closed, where arranging would put the log in a strip.
+    let b = rig.view.pane_showing("b").unwrap();
+    rig.view.close_pane(b, None);
+    stacked.close(b);
+    assert_eq!(rig.view.panes.tree.root(), stacked.root(), "one closed");
+    beside(&mut rig, "b");
+    let stacked = rig.view.panes.tree.clone();
     listed(&mut rig, &[("log", 2, Some(1), CLAUDE), list[1], list[2]]);
     assert_eq!(rig.view.panes.tree.root(), stacked.root());
     rig.view.perform(bindings::Action::ArrangePanes);
     assert_eq!(places(&rig), "s | log a b");
-    let a = rig.view.pane_showing("a").unwrap();
-    rig.view.close_pane(a, None);
-    assert_eq!(rig.view.panes.tree.mode(), panes::Mode::Auto);
 }
 
 #[test]
@@ -331,4 +335,253 @@ fn the_agents_handed_on_go_by_their_sessions_names() {
     assert_eq!(kept.agents, ["a2", "b"]);
     assert!(kept.retain(|name| name != "b"));
     assert_eq!(kept.agents, ["a2"]);
+}
+
+#[test]
+fn asked_the_main_one_has_the_most_others_under_it_at_any_depth() {
+    let mut rig = asked_only();
+    // Looked at a step up alone, the worker, which comes first, has as many under it.
+    listed(&mut rig, &[("worker", 3, Some(2), CLAUDE), ("grand", 4, Some(3), CLAUDE), ("lead", 2, None, CLAUDE)]);
+    for name in ["worker", "grand", "lead"] {
+        beside(&mut rig, name);
+    }
+    rig.view.perform(bindings::Action::ArrangePanes);
+    assert_eq!(rig.view.pane_showing("lead"), Some(rig.view.panes.tree.panes()[0]), "{}", places(&rig));
+}
+
+#[test]
+fn arranged_again_in_master_stack_nothing_changes_whichever_pane_has_the_keys() {
+    let mut rig = wide(Rig::with(Start::New(None), master_stack()));
+    let list = ["a", "b", "c", "d"].map(|name| (name, name.as_bytes()[0].into(), None, CLAUDE));
+    listed(&mut rig, &list);
+    let panes = list.map(|(name, ..)| beside(&mut rig, name));
+    rig.view.focus_pane(panes[2]);
+    rig.view.perform(bindings::Action::ArrangePanes);
+    assert_eq!(places(&rig), "s | a b c d");
+    let root = rig.view.panes.tree.root().clone();
+    assert!(matches!(&root, panes::Node::Split { children, .. } if children.len() > 2), "no master by master stack's shape");
+    rig.view.perform(bindings::Action::ArrangePanes);
+    assert_eq!(rig.view.panes.tree.root(), &root);
+}
+
+/// `s` with agents `a` and `b`, and `b`'s pane; `log` in the list too.
+fn two_agents() -> (Rig, PaneId) {
+    let mut rig = auto_rig();
+    listed(&mut rig, &TWO);
+    beside(&mut rig, "a");
+    let b = beside(&mut rig, "b");
+    (rig, b)
+}
+
+type Listed = (&'static str, u64, Option<u64>, Option<&'static str>);
+const LOG: Listed = ("log", 9, Some(1), None);
+const TWO: [Listed; 3] = [("a", 2, Some(1), CLAUDE), ("b", 3, Some(1), CLAUDE), LOG];
+
+/// `notice` on pane `id`'s connection.
+fn told(rig: &mut Rig, id: PaneId, notice: Notice) {
+    let conn = rig.view.panes.all[&id].conn.id();
+    rig.view.notice(conn, notice);
+}
+
+#[test]
+fn an_agent_renamed_or_started_again_after_its_program_ended_stays_one() {
+    for name in ["b2", "b"] {
+        let (mut rig, b) = two_agents();
+        listed(&mut rig, &[TWO[0], ("b", 3, Some(1), None), LOG]);
+        told(&mut rig, b, Notice::Attached { name: name.into() });
+        listed(&mut rig, &[TWO[0], (name, 3, Some(1), None), LOG]);
+        beside(&mut rig, "log");
+        assert_eq!(places(&rig), format!("s | a {name} / log"));
+    }
+}
+
+#[test]
+fn an_agent_renamed_stays_one_as_a_pane_opens_before_the_list_has_its_name() {
+    let (mut rig, b) = two_agents();
+    told(&mut rig, b, Notice::Attached { name: "b2".into() });
+    beside(&mut rig, "log");
+    assert_eq!(places(&rig), "s | a b2 / log");
+    listed(&mut rig, &[TWO[0], ("b2", 3, Some(1), CLAUDE), LOG]);
+    assert_eq!(places(&rig), "s | a b2 / log");
+}
+
+#[test]
+fn a_pane_switched_is_what_its_new_session_is_whatever_the_list_says_of_its_old_one_meanwhile() {
+    let web = ("web", 8, Some(1), None);
+    let list = [TWO[0], TWO[1], LOG, web];
+    let (mut rig, b) = two_agents();
+    listed(&mut rig, &list);
+    rig.view.focus_pane(b);
+    rig.view.show_here("log".into());
+    listed(&mut rig, &list);
+    told(&mut rig, b, Notice::Attached { name: "log".into() });
+    beside(&mut rig, "web");
+    assert_eq!(places(&rig), "s | a / log web");
+
+    // Refused: the agent it shows still.
+    let (mut rig, b) = two_agents();
+    listed(&mut rig, &list);
+    told(&mut rig, b, Notice::Screen(screen(&["$ "], Modes::default())));
+    rig.view.focus_pane(b);
+    rig.view.show_here("gone".into());
+    told(&mut rig, b, Notice::Error("no session gone".into()));
+    beside(&mut rig, "web");
+    assert_eq!(places(&rig), "s | a b / web");
+    // And a shell still, in which an agent may start.
+    let pane = rig.view.pane_showing("web").unwrap();
+    told(&mut rig, pane, Notice::Screen(screen(&["$ "], Modes::default())));
+    rig.view.focus_pane(pane);
+    rig.view.show_here("gone".into());
+    told(&mut rig, pane, Notice::Error("no session gone".into()));
+    listed(&mut rig, &[TWO[0], TWO[1], LOG, ("web", 8, Some(1), CLAUDE)]);
+    assert_eq!(places(&rig), "s | a b web");
+}
+
+#[test]
+fn a_pane_split_off_above_the_main_one_does_not_become_the_main_one() {
+    use proto::layout::{Place, Side};
+    let mut rig = auto_rig();
+    listed(&mut rig, &TWO);
+    beside(&mut rig, "a");
+    let first = rig.view.panes.focus;
+    rig.view.show_beside(first, "log".into(), false, Ticket(1), Some(Place { side: Side::Above, size: None }));
+    let log = rig.view.pane_showing("log").unwrap();
+    assert_eq!(rig.view.panes.tree.panes()[0], log);
+    rig.view.focus_pane(log);
+    beside(&mut rig, "b");
+    assert_eq!(places(&rig), "s | a b / log");
+}
+
+#[test]
+fn a_list_with_several_changes_arranges_the_panes_once() {
+    let list = [TWO[0], TWO[1], ("t", 4, Some(1), None), ("c", 5, Some(1), CLAUDE)];
+    let mut rig = auto_rig();
+    listed(&mut rig, &list);
+    for (name, ..) in list {
+        beside(&mut rig, name);
+    }
+    assert_eq!(places(&rig), "s | a b c / t");
+    let a = 2;
+    assert_eq!(attach_asked(&rig.requests_on(a)).as_deref(), Some("a"));
+    rig.requests();
+    // Two gone, and the shell has come to show an agent.
+    listed(&mut rig, &[list[0], ("t", 4, Some(1), CLAUDE)]);
+    assert_eq!(places(&rig), "s | a t");
+    assert_eq!(sizes(&mut rig, a), [rig.view.grid_of(rig.view.pane_showing("a").unwrap())]);
+}
+
+#[test]
+fn arranging_is_done_in_a_window_grown_narrow_when_the_panes_fit_it_arranged() {
+    let mut rig = auto_rig();
+    rig.view.set_size((2400, 300));
+    listed(&mut rig, &TWO);
+    beside(&mut rig, "a");
+    beside(&mut rig, "b");
+    let columns = |rig: &Rig| matches!(rig.view.panes.tree.root(), panes::Node::Split { children, .. } if children.len() == 3);
+    assert!(columns(&rig), "two columns");
+    for how in 0..3 {
+        let before = rig.view.panes.tree.clone();
+        rig.view.set_size((480, 400));
+        assert!(rig.view.narrow());
+        rig.requests();
+        match how {
+            0 => drop(rig.view.perform(bindings::Action::ArrangePanes)),
+            1 => drop(rig.view.perform(bindings::Action::RetilePanes)),
+            _ => {
+                let first = rig.view.panes.tree.panes()[0];
+                told(&mut rig, first, Notice::Arrange { ticket: Ticket(5) });
+                assert!(matches!(rig.requests_on(1).last(), Some(Request::Layout { ticket: Ticket(5), result: Ok(_) })));
+            }
+        }
+        assert!(!columns(&rig) && !rig.view.narrow(), "one column: {how}");
+        rig.view.panes.tree = before;
+    }
+    // Not where they do not fit whatever the columns.
+    rig.view.set_size((120, 400));
+    let before = rig.view.panes.tree.root().clone();
+    rig.view.shared.told = None;
+    rig.view.perform(bindings::Action::ArrangePanes);
+    assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().narrow));
+    assert_eq!(rig.view.panes.tree.root(), &before);
+}
+
+#[test]
+fn a_layout_in_auto_restored_to_be_laid_out_again_is_arranged() {
+    let words = "restore auto row 3 333 pane log 333 pane s 334 pane a retile";
+    let words: Vec<&str> = words.split(' ').collect();
+    let mut rig = Rig::new(Start::from_words(&words).expect("read"));
+    rig.view.set_size((2400, 1200));
+    listed(&mut rig, &TWO);
+    assert_eq!(places(&rig), "s | a / log");
+}
+
+/// `two_agents` with a third, `c`, and `web` in the list too.
+const MORE: [Listed; 5] = [TWO[0], TWO[1], LOG, ("c", 7, Some(1), CLAUDE), ("web", 8, Some(1), None)];
+
+#[test]
+fn a_pane_switched_again_before_the_first_is_answered_is_what_the_last_session_is() {
+    let refused = || Notice::Error("no session".into());
+    let shown = |name: &str| Notice::Attached { name: name.into() };
+    for first in [shown("c"), refused()] {
+        let (mut rig, b) = two_agents();
+        listed(&mut rig, &MORE);
+        told(&mut rig, b, Notice::Screen(screen(&["$ "], Modes::default())));
+        rig.view.focus_pane(b);
+        rig.view.show_here("c".into());
+        rig.view.show_here("log".into());
+        told(&mut rig, b, first);
+        listed(&mut rig, &MORE);
+        told(&mut rig, b, shown("log"));
+        beside(&mut rig, "web");
+        assert_eq!(places(&rig), "s | a / log web");
+    }
+}
+
+#[test]
+fn a_switch_the_daemon_gone_did_not_answer_leaves_the_pane_to_what_the_list_says() {
+    let (mut rig, _) = two_agents();
+    listed(&mut rig, &MORE);
+    let log = beside(&mut rig, "log");
+    rig.view.focus_pane(log);
+    rig.view.show_here("c".into());
+    rig.view.show_here("web".into());
+    rig.view.reconnect();
+    told(&mut rig, log, Notice::Attached { name: "log".into() });
+    listed(&mut rig, &MORE);
+    assert_eq!(places(&rig), "s | a b / log");
+    listed(&mut rig, &[MORE[0], MORE[1], ("log", 9, Some(1), CLAUDE), MORE[3], MORE[4]]);
+    assert_eq!(places(&rig), "s | a b log");
+}
+
+#[test]
+fn with_no_master_closing_a_pane_leaves_the_first_the_main_one_wherever_the_keys_are() {
+    use proto::layout::{Place, Side};
+    for keys in ["a", "s", "log"] {
+        let mut rig = auto_rig();
+        listed(&mut rig, &[("a", 2, None, CLAUDE), ("b", 3, None, CLAUDE), ("log", 9, None, None)]);
+        beside(&mut rig, "a");
+        let b = beside(&mut rig, "b");
+        let first = rig.view.panes.tree.panes()[0];
+        rig.view.show_beside(first, "log".into(), false, Ticket(1), Some(Place { side: Side::Above, size: None }));
+        assert_eq!(rig.view.panes.tree.master(), None);
+        rig.view.focus_pane(rig.view.pane_showing(keys).unwrap());
+        rig.view.close_pane(b, None);
+        assert_eq!(places(&rig), "log | a / s", "the keys in {keys}");
+    }
+}
+
+#[test]
+fn the_keys_pass_over_the_panes_that_close_together() {
+    let (mut rig, b) = two_agents();
+    listed(&mut rig, &MORE);
+    let a = rig.view.pane_showing("a").unwrap();
+    let c = beside(&mut rig, "c");
+    for id in [a, b, c] {
+        rig.view.focus_pane(id);
+    }
+    rig.view.focus(true);
+    rig.requests();
+    rig.view.close_panes(&[c, b], None);
+    assert_eq!(rig.view.panes.focus, a);
+    assert!(!rig.requests_on(3).contains(&Request::Focus(true)), "b, which closes too, is not given them");
 }

@@ -41,9 +41,7 @@ impl View {
         if moved.len() == self.panes.all.len() {
             return self.leave();
         }
-        for id in moved {
-            self.close_pane(id, None);
-        }
+        self.close_panes(&moved, None);
     }
 
     /// What `subline-terminal` is given to show session `name` in a window of its own.

@@ -170,30 +170,38 @@ impl View {
                 }
             }
         }
-        if retile {
-            let (room, tiling) = (self.room(), self.shared.config.tiling);
-            let _ = self.tree_mut().retile(room, tiling);
-        }
-        self.panes.seen = None;
-        self.follow_area();
         self.panes.focus = if self.panes.all.contains_key(&restored.focus) { restored.focus } else { first };
         self.panes.zoomed = restored.zoom && self.panes.focus == restored.focus;
         self.panes.recent = vec![self.panes.focus];
         self.panes.tree.wake(self.panes.focus);
-        let overlaid = self.page.is_some();
-        for (id, name) in kept {
-            if !self.panes.all.contains_key(&id) {
-                continue;
-            }
-            let size = self.grid_of(id);
-            let (window_focused, focused) = (self.focused, id == self.panes.focus);
-            let part = if saved.agents.contains(&name) { Part::Agent } else { self.part_of(&name).unwrap_or_default() };
-            let pane = self.panes.all.get_mut(&id).expect("held above");
-            if pane.name != name {
+        kept.retain(|(id, _)| self.panes.all.contains_key(id));
+        for (id, name) in &kept {
+            let part = if saved.agents.contains(name) { Part::Agent } else { self.part_of(name).unwrap_or_default() };
+            let pane = self.panes.all.get_mut(id).expect("held above");
+            if pane.name != *name {
                 pane.switched();
             }
-            pane.name.clone_from(&name);
+            pane.name.clone_from(name);
             pane.part = part;
+        }
+        if retile {
+            let mut tree = self.panes.tree.clone();
+            let (room, tiling) = (self.room(), self.shared.config.tiling);
+            let laid = match tree.mode() {
+                panes::Mode::Auto => self.by_parts(tree, self.main_by_tree(), None),
+                _ => tree.retile(room, tiling).map(|()| tree),
+            };
+            if let Ok(tree) = laid {
+                *self.tree_mut() = tree;
+            }
+        }
+        self.panes.seen = None;
+        self.follow_area();
+        let overlaid = self.page.is_some();
+        for (id, name) in kept {
+            let size = self.grid_of(id);
+            let (window_focused, focused) = (self.focused, id == self.panes.focus);
+            let pane = self.panes.all.get_mut(&id).expect("held above");
             pane.send(Request::Attach { name, size });
             pane.attached_prefs(&self.shared, overlaid);
             pane.sent = Some(size);

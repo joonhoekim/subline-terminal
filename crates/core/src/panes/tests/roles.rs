@@ -1,6 +1,6 @@
 //! The panes arranged by what each is for (`Layout::arrange_by_role`).
 
-use super::*;
+use super::{super::roles::without_gaps, *};
 
 /// The room of an area of so many cells.
 fn cells(cols: u16, rows: u16) -> Room {
@@ -75,27 +75,84 @@ fn with_no_agent_but_the_main_one_the_rest_are_the_grid() {
 fn uneven_columns_have_the_panes_over_at_the_end() {
     let room = cells(WIDE.0, WIDE.1);
     assert_eq!(shape(by_role(4, &[2, 3, 4], room).root()), "row(385:1 307:2 308:column(500:3 500:4))");
-    assert_eq!(shape(by_role(6, &[2, 3, 4, 5, 6], room).root()), "row(294:1 235:2 236:column(500:3 500:4) 235:column(500:5 500:6))");
+    assert_eq!(shape(by_role(6, &[2, 3, 4, 5, 6], room).root()), "row(341:1 220:2 219:column(500:3 500:4) 220:column(500:5 500:6))");
+}
+
+/// The grid of panes 2 to `agents` + 1, beside or under pane 1: how many are in each column, from
+/// the left, and the cells of the main one and of the smallest of the grid.
+fn grid(agents: u32, strip: bool, room: Room) -> (Vec<usize>, (u16, u16), (u16, u16)) {
+    let names: Vec<u32> = (2..=agents + 1).collect();
+    let l = by_role(agents + 1 + u32::from(strip), &names, room);
+    let a = l.arrange(room);
+    let mut columns: Vec<(f32, usize)> = Vec::new();
+    for x in names.iter().map(|p| a.tile(*p).unwrap().rect.x) {
+        match columns.iter_mut().find(|(at, _)| *at == x) {
+            Some((_, count)) => *count += 1,
+            None => columns.push((x, 1)),
+        }
+    }
+    if strip {
+        let low = a.tile(agents + 2).unwrap().rect;
+        assert!((low.bottom() - room.area.bottom()).abs() < 1.0 && low.h < room.area.h * 0.25, "a strip: {low:?}");
+    }
+    let sizes = names.iter().map(|p| grid_of(&l, *p, room));
+    let least = sizes.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1))).unwrap();
+    (columns.into_iter().map(|(_, count)| count).collect(), grid_of(&l, 1, room), least)
 }
 
 #[test]
-fn the_columns_are_as_many_as_bring_the_worst_pane_nearest_80_by_24_and_the_fewest_as_good() {
-    // Wide enough for four in a row, each as big as need be.
-    let l = by_role(5, &[2, 3, 4, 5], cells(500, 30));
-    assert_eq!(shape(l.root()), "row(238:1 191:2 190:3 191:4 190:5)");
-    // As good one above another: the fewest columns.
-    let l = by_role(3, &[2, 3], cells(600, 120));
-    assert_eq!(shape(l.root()), "row(556:1 444:column(500:2 500:3))");
+fn four_agents_over_a_strip_are_two_by_two_with_the_main_one_at_its_share() {
+    assert_eq!(grid(4, true, cells(237, 55)), (vec![2, 2], (90, 53), (72, 20)));
+    assert_eq!(grid(4, true, cells(237, 50)), (vec![2, 2], (90, 48), (72, 18)), "the least rows that are enough");
+    assert_eq!(grid(4, true, cells(237, 49)).0, [1, 1, 1, 1], "under them: side by side");
+}
+
+#[test]
+fn eight_agents_are_two_rows_of_four_with_the_main_one_held_at_80_columns() {
+    let room = cells(237, 55);
+    assert_eq!(grid(8, false, room), (vec![2, 2, 2, 2], (80, 53), (38, 26)));
+    assert_eq!(grid(8, true, room), (vec![2, 2, 2, 2], (80, 53), (38, 20)));
+}
+
+#[test]
+fn the_main_one_grows_to_80_columns_only_as_far_as_the_grids_keep_36() {
+    assert_eq!(grid(2, false, cells(120, 40)), (vec![2], (80, 38), (38, 18)), "more than its share");
+    assert_eq!(grid(6, true, cells(160, 45)), (vec![2, 2, 2], (48, 43), (36, 16)), "what three columns of 36 leave");
+}
+
+#[test]
+fn of_arrangements_enough_for_their_purpose_one_without_gaps_is_taken_then_the_roomier() {
+    let room = cells(400, 100);
+    assert_eq!(grid(4, true, room), (vec![2, 2], (153, 98), (122, 38)), "not one column of 177 by 18");
+    assert_eq!(grid(5, false, room), (vec![2, 3], (153, 98), (122, 31)), "nor one of five, 177 by 18");
+    // Three columns would be as good but for their being 2, 3 and 3.
+    assert_eq!(grid(8, false, cells(280, 70)), (vec![2, 2, 2, 2], (80, 68), (49, 33)));
+    // Two side by side would be roomier: one row is no grid.
+    assert_eq!(grid(2, true, cells(237, 55)), (vec![2], (130, 53), (105, 20)));
+}
+
+#[test]
+fn a_grid_without_gaps_is_every_column_as_long_and_neither_one_row_nor_one_column_of_three() {
+    let without = |panes: usize| (1..=panes).filter(|c| without_gaps(panes, *c)).collect::<Vec<_>>();
+    assert_eq!([1, 2, 3, 4, 8].map(without), [vec![1], vec![1], vec![], vec![2], vec![2, 4]]);
+}
+
+#[test]
+fn a_small_window_has_as_many_columns_as_leave_each_pane_its_least() {
+    let room = cells(80, 24);
+    assert_eq!(grid(4, false, room), (vec![2, 2], (29, 22), (24, 10)));
+    let mut l = auto(8);
+    assert_eq!(l.arrange_by_role(1, |_| true, room), Err(Refusal::TooSmall));
 }
 
 #[test]
 fn a_folded_pane_counts_as_the_header_it_is() {
     let room = cells(120, 40);
-    assert_eq!(shape(by_role(5, &[2, 3, 4, 5], room).root()), "row(385:1 307:column(500:2 500:3) 308:column(500:4 500:5))", "all open: two columns");
+    assert_eq!(shape(by_role(5, &[2, 3, 4, 5], room).root()), "row(387:1 306:column(500:2 500:3) 307:column(500:4 500:5))", "all open: two columns");
     let mut l = auto(5);
     l.fold(&[2, 3, 4]);
     again(&mut l, 1, &[2, 3, 4, 5], room);
-    assert_eq!(shape(l.root()), "row(556:1 444:column(250:2 250:3 250:4 250:5))", "one has the column but for the headers");
+    assert_eq!(shape(l.root()), "row(673:1 327:column(250:2 250:3 250:4 250:5))", "one has the column but for the headers");
     assert_eq!(l.folded(), [2, 3, 4], "none opened");
     // Small only where it is folded.
     let small = cells(60, 20);
@@ -117,6 +174,9 @@ fn in_an_area_taller_than_wide_the_main_one_is_at_the_top_and_the_strip_at_the_b
     let l = by_role(6, &[2, 3, 4, 5], room);
     assert_eq!(shape(l.root()), "column(308:1 492:row(500:column(500:2 500:3) 500:column(500:4 500:5)) 200:6)");
     assert_eq!(l.master(), Some(1));
+    // It grows to 24 rows while each row of the grid keeps 12.
+    assert_eq!(grid(4, false, cells(75, 60)), (vec![2, 2], (74, 24), (36, 15)));
+    assert_eq!(grid(5, false, cells(75, 60)), (vec![2, 3], (74, 18), (36, 12)));
 }
 
 #[test]
@@ -124,7 +184,7 @@ fn without_room_for_the_strip_the_rest_are_in_the_grid() {
     // A fifth of the height is less than the strip's panes take.
     let room = cells(120, 26);
     let l = by_role(3, &[2], room);
-    assert_eq!(shape(l.root()), "row(556:1 444:column(500:2 500:3))");
+    assert_eq!(shape(l.root()), "row(673:1 327:column(500:2 500:3))");
     let l = by_role(4, &[4], room);
     assert_eq!(l.panes(), [1, 4, 2, 3], "after the agents");
 }

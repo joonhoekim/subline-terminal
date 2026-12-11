@@ -93,14 +93,9 @@ impl View {
                     if let Some(parent) = pane.parent_to.take() {
                         self.conns.window.send(&Request::named(name.clone(), Act::SetParent(Some(parent))));
                     }
-                    // Another session than the one the pane showed. A pane that showed an agent
-                    // has its place among them already.
-                    if !pane.name.is_empty() && pane.name != name {
-                        pane.part = if pane.part == Part::Agent { Part::Unlisted } else { Part::Other };
-                    }
                     (pane.ended, pane.gone, pane.name) = (None, false, name);
                 }
-                self.parts_listed();
+                self.session_answered(id);
                 self.sync_list();
                 self.set_title();
             }
@@ -126,7 +121,10 @@ impl View {
             }
             // A pane whose session never came (gone, or a name taken) closes, and says why.
             Notice::Error(err) if self.panes.all.len() > 1 && self.panes.all[&id].screen.is_none() => self.close_pane(id, Some((err, Tone::Alarm))),
-            Notice::Error(err) => self.refused(err, id),
+            Notice::Error(err) => {
+                self.session_answered(id);
+                self.refused(err, id);
+            }
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::Cwd(cwd) => self.cwd_came(id, cwd),
             Notice::Notify { title, body } => self.notify(id, title, body),
@@ -244,6 +242,7 @@ impl View {
         };
         let (pane, shared) = self.parts();
         pane.switched();
+        pane.part = Part::Switching { agent: pane.part.is_agent() };
         pane.send(request);
         pane.attached_prefs(shared, false);
         pane.sent = size;

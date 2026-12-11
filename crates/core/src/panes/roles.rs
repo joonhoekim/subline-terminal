@@ -4,16 +4,24 @@
 
 use super::*;
 
-/// The main pane's width to a column of the grid's 1; in an area taller than wide, its height to
-/// a row's.
-const MAIN: f32 = 1.25;
+/// The main pane's length to a column of the grid's 1, or in an area taller than wide to a row's:
+/// it is the one worked in.
+const MAIN_SHARE: f32 = 1.25;
 
-/// The strip's part of the height.
+/// The strip's part of the height: enough for its panes' last lines.
 const STRIP: f32 = 0.2;
 
-/// The size at which a pane of the main one and the grid is big enough: none is taken as better
-/// for being larger.
-const ENOUGH: (f32, f32) = (80.0, 24.0);
+/// The columns and rows that are enough for the main pane, which is read closely and typed in:
+/// code and diffs are written for 80 columns.
+const MAIN_GOAL: (u16, u16) = (80, 24);
+
+/// Those enough for a pane of the grid, which is glanced at: an agent's input box and a question
+/// it asks fit in the rows, with the end of its last answer above them.
+const GRID_GOAL: (u16, u16) = (40, 18);
+
+/// Those the main pane leaves each column, or row, of the grid as it grows to `MAIN_GOAL`: a
+/// little under the grid's goal, as 80 columns are worth that.
+const GRID_KEEP: (u16, u16) = (36, 12);
 
 impl<T: Copy + PartialEq> Layout<T> {
     /// `main` at the left over the whole height, the panes `agent` names in a grid at its right,
@@ -33,59 +41,101 @@ impl<T: Copy + PartialEq> Layout<T> {
         Ok(())
     }
 
-    /// The tree with the number of columns in the grid whose worst pane is nearest `ENOUGH`, the
-    /// fewest of those as good; none when no number leaves every pane room.
+    /// The tree with the number of columns in the grid that ranks highest (`Rank`), the fewest of
+    /// those as high; none when no number leaves every open pane room.
     fn best(&self, main: T, grid: &[T], strip: &[T], room: Room) -> Option<Node<T>> {
         let shut = self.shut();
-        let mut best: Option<(f32, Node<T>)> = None;
+        let mut best: Option<(Rank, Node<T>)> = None;
         for columns in 1..=grid.len() {
-            let mut root = tree(main, grid, strip, columns, room.area);
+            let mut root = tree(main, grid, strip, columns, room);
             root.normalise();
-            if let Some(worth) = worth(&arranged(&root, &shut, room), strip)
-                && best.as_ref().is_none_or(|(most, _)| worth > *most)
+            let rank = Rank::of(&arranged(&root, &shut, room), main, strip, without_gaps(grid.len(), columns));
+            if let Some(rank) = rank
+                && best.as_ref().is_none_or(|(most, _)| rank > *most)
             {
-                best = Some((worth, root));
+                best = Some((rank, root));
             }
         }
         best.map(|(_, root)| root)
     }
 }
 
-/// How near the worst open pane comes to `ENOUGH`, at most 1; none when an open pane is smaller
-/// than `MIN_COLS` × `MIN_ROWS`. The strip is low by design, and only has to leave its panes
-/// that.
-fn worth<T: Copy + PartialEq>(a: &Arranged<T>, strip: &[T]) -> Option<f32> {
-    let mut worst = 1.0_f32;
-    for (pane, t) in a.tiles.iter().filter(|(_, t)| !t.folded) {
-        if t.cols < MIN_COLS || t.rows < MIN_ROWS {
-            return None;
+/// How good an arrangement is, what counts most first.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+struct Rank {
+    /// How near the worst pane is to what is enough for its purpose.
+    purpose: f32,
+    /// The grid has no gaps.
+    even: bool,
+    /// How near the worst pane is to what is enough for the main one: of arrangements that are
+    /// enough, the roomier.
+    roomy: f32,
+}
+
+impl Rank {
+    /// None when an open pane is smaller than `MIN_COLS` × `MIN_ROWS`, which is all the panes of
+    /// the strip have to be: it is low by design.
+    fn of<T: Copy + PartialEq>(a: &Arranged<T>, main: T, strip: &[T], even: bool) -> Option<Self> {
+        let mut rank = Self { purpose: 1.0, even, roomy: 1.0 };
+        for (pane, t) in a.tiles.iter().filter(|(_, t)| !t.folded) {
+            if t.cols < MIN_COLS || t.rows < MIN_ROWS {
+                return None;
+            }
+            if !strip.contains(pane) {
+                let goal = if *pane == main { MAIN_GOAL } else { GRID_GOAL };
+                rank.purpose = rank.purpose.min(nearness(t, goal));
+                rank.roomy = rank.roomy.min(nearness(t, MAIN_GOAL));
+            }
         }
-        if !strip.contains(pane) {
-            worst = worst.min(f32::from(t.cols) / ENOUGH.0).min(f32::from(t.rows) / ENOUGH.1);
-        }
+        Some(rank)
     }
-    Some(worst)
+}
+
+/// The least of what part of the columns and of the rows of `goal` a pane has, at most 1: being
+/// larger than enough is no better.
+fn nearness(t: &Tile, goal: (u16, u16)) -> f32 {
+    let part = |have: u16, goal: u16| f32::from(have) / f32::from(goal);
+    part(t.cols, goal.0).min(part(t.rows, goal.1)).min(1.0)
+}
+
+/// Whether so many `panes` fill so many `columns` with no pane longer than another, as a grid: one
+/// row of several makes panes tall and narrow, and one column of three or more low and wide.
+pub(super) fn without_gaps(panes: usize, columns: usize) -> bool {
+    panes.is_multiple_of(columns) && (panes <= 2 && columns == 1 || columns > 1 && panes > columns)
+}
+
+/// The main pane's length of `length` pixels, beside `parts` columns, or above so many rows, of
+/// the grid: `MAIN_SHARE` of it, and more up to `goal` cells as long as each part keeps `keep`.
+/// A cell is `unit` long, and a pane `over` longer than its cells.
+fn main_length(length: f32, parts: usize, (goal, keep): (u16, u16), (unit, over): (f32, f32)) -> f32 {
+    let parts = parts as f32;
+    let of_cells = |cells: u16| f32::from(cells) * unit + over;
+    let share = length * MAIN_SHARE / (MAIN_SHARE + parts);
+    let hold = of_cells(goal).min(length - parts * of_cells(keep));
+    share.max(hold)
 }
 
 /// The tree of `main`, `grid` in so many `columns` and `strip`, to be put in normal form. The
 /// grid is a row of columns, so that a folded pane leaves the others of its column its room.
-fn tree<T: Copy>(main: T, grid: &[T], strip: &[T], columns: usize, area: Rect) -> Node<T> {
+fn tree<T: Copy>(main: T, grid: &[T], strip: &[T], columns: usize, room: Room) -> Node<T> {
+    let Room { area, cell, pad } = room;
     let rows = grid.len().div_ceil(columns);
     let parts = columns_of(grid, columns).into_iter().map(|part| line(part, Dir::Column)).collect();
     let (main, grid) = (Node::Pane(main), evenly(parts, Dir::Row));
     let strip = (!strip.is_empty()).then(|| line(strip, Dir::Row));
     if area.w < area.h {
-        let mut children = vec![(MAIN, main), (rows as f32, grid)];
-        if let Some(strip) = strip {
-            children.push(((MAIN + rows as f32) * STRIP / (1.0 - STRIP), strip));
-        }
+        let above = if strip.is_some() { area.h * (1.0 - STRIP) } else { area.h };
+        let length = main_length(above, rows, (MAIN_GOAL.1, GRID_KEEP.1), (cell.1, 2.0 * pad + cell.1));
+        let mut children = vec![(length, main), (above - length, grid)];
+        children.extend(strip.map(|strip| (area.h - above, strip)));
         return Node::Split { dir: Dir::Column, children };
     }
+    let length = main_length(area.w, columns, (MAIN_GOAL.0, GRID_KEEP.0), (cell.0, 2.0 * pad));
     let right = match strip {
         Some(strip) => Node::Split { dir: Dir::Column, children: vec![(1.0 - STRIP, grid), (STRIP, strip)] },
         None => grid,
     };
-    Node::Split { dir: Dir::Row, children: vec![(MAIN, main), (columns as f32, right)] }
+    Node::Split { dir: Dir::Row, children: vec![(length, main), (area.w - length, right)] }
 }
 
 /// `panes` in order in so many `columns`, the later ones a pane longer when uneven.

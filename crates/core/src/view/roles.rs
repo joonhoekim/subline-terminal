@@ -17,6 +17,18 @@ pub(super) enum Part {
     Other,
     /// An agent's, as long as the pane shows it: a pane does not move as its program ends.
     Agent,
+    /// Its pane is to show another session, not attached yet; whether the pane's place is among
+    /// the agents until then.
+    Switching {
+        agent: bool,
+    },
+}
+
+impl Part {
+    /// Whether its pane goes among the agents.
+    pub(super) fn is_agent(self) -> bool {
+        matches!(self, Self::Agent | Self::Awaited | Self::Switching { agent: true })
+    }
 }
 
 impl View {
@@ -28,7 +40,7 @@ impl View {
 
     /// Whether pane `id` goes among the agents.
     pub(super) fn is_agent(&self, id: PaneId) -> bool {
-        self.panes.all.get(&id).is_some_and(|p| matches!(p.part, Part::Agent | Part::Awaited))
+        self.panes.all.get(&id).is_some_and(|p| p.part.is_agent())
     }
 
     /// Whether the panes arrange themselves.
@@ -36,38 +48,73 @@ impl View {
         self.shared.config.auto_arrange && self.panes.tree.mode() == panes::Mode::Auto
     }
 
-    /// The list came anew: each pane's part as it tells, and the panes arranged again when one
-    /// came to show an agent, or was taken as one and is none.
-    pub(super) fn parts_listed(&mut self) {
+    /// Each pane's part as the list tells it: whether the panes are to be arranged again, one
+    /// having come to show an agent, or having been taken as one and being none.
+    pub(super) fn parts_listed(&mut self) -> bool {
         let mut moved = false;
         for id in self.panes.tree.panes() {
             let Some(pane) = self.panes.all.get(&id) else { continue };
-            let Some(now) = self.part_of(&pane.name).filter(|now| pane.part != Part::Agent && *now != pane.part) else { continue };
+            if matches!(pane.part, Part::Agent | Part::Switching { .. }) {
+                continue;
+            }
+            let Some(now) = self.part_of(&pane.name).filter(|now| *now != pane.part) else { continue };
             moved |= matches!((pane.part, now), (Part::Other, Part::Agent) | (Part::Awaited, Part::Other));
             if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.part = now;
             }
         }
-        if moved && self.arrange_itself() {
+        moved
+    }
+
+    /// The daemon showed pane `id` a session it asked for, or refused it. After the last of
+    /// those a pane that was to switch asked for, its part is as the list tells it; one that
+    /// showed an agent has its place among them already.
+    pub(super) fn session_answered(&mut self, id: PaneId) {
+        let Some(pane) = self.panes.all.get_mut(&id) else { return };
+        pane.awaited = pane.awaited.saturating_sub(1);
+        if pane.awaited > 0 {
+            return;
+        }
+        let Part::Switching { agent } = pane.part else { return };
+        pane.part = if agent { Part::Unlisted } else { Part::Other };
+        if self.parts_listed() {
+            self.arrange_itself();
             self.resized();
         }
     }
 
-    /// In mode auto, unless the settings say not to, the panes arranged by what they show, the
-    /// first in front order the main one: true when that changed the layout, whose panes are to
-    /// be resized. Where they do not fit they are left as they are. A pane zoomed stays so.
-    pub(super) fn arrange_itself(&mut self) -> bool {
+    /// `tree` with its panes arranged by what they show, `main` the main one; `new`, a pane the
+    /// window does not have yet, an agent's or not.
+    pub(super) fn by_parts(&self, mut tree: panes::Layout<PaneId>, main: PaneId, new: Option<(PaneId, bool)>) -> Result<panes::Layout<PaneId>, panes::Refusal> {
+        let agent = |id| match new {
+            Some((new, agent)) if new == id => agent,
+            _ => self.is_agent(id),
+        };
+        tree.arrange_by_role(main, agent, self.room())?;
+        Ok(tree)
+    }
+
+    /// The main pane as the panes arrange themselves: the master, which the user may have put
+    /// there; with none, the pane with the most sessions under it, else the first in front
+    /// order, wherever the keys are.
+    pub(super) fn main_kept(&self) -> PaneId {
+        self.panes.tree.master().unwrap_or_else(|| self.most_under(self.panes.tree.panes()[0]))
+    }
+
+    /// In mode auto, unless the settings say not to, the panes arranged by what they show; the
+    /// caller resizes them. Where they do not fit they are left as they are. A pane zoomed stays
+    /// so.
+    pub(super) fn arrange_itself(&mut self) {
         if !self.arranges_itself() {
-            return false;
+            return;
         }
-        let mut tree = self.panes.tree.clone();
-        let main = tree.panes()[0];
-        if tree.arrange_by_role(main, |p| self.is_agent(p), self.room()).is_err() || tree.root() == self.panes.tree.root() {
-            return false;
+        match self.by_parts(self.panes.tree.clone(), self.main_kept(), None) {
+            Ok(tree) if tree.root() != self.panes.tree.root() => {
+                *self.tree_mut() = tree;
+                self.changed();
+            }
+            _ => {}
         }
-        *self.tree_mut() = tree;
-        self.changed();
-        true
     }
 
     /// `arrange-panes`: the panes arranged by what they show, in any mode; or why not, said.
@@ -82,21 +129,27 @@ impl View {
 
     /// The panes arranged and the layout's mode `mode`.
     fn arrange_in(&mut self, mode: panes::Mode) -> Result<(), &'static str> {
-        let main = self.main_by_tree();
-        let agents: Vec<PaneId> = self.panes.tree.panes().into_iter().filter(|p| self.is_agent(*p)).collect();
-        self.try_rearrange(|tree, _, room, tiling| {
-            tree.arrange_by_role(main, |p| agents.contains(&p), room)?;
-            if tree.mode() == mode { Ok(()) } else { tree.set_mode(mode, room, tiling) }
-        })
+        let arranged = self.by_parts(self.panes.tree.clone(), self.main_by_tree(), None).and_then(|mut tree| {
+            if tree.mode() != mode {
+                tree.set_mode(mode, self.room(), self.shared.config.tiling)?;
+            }
+            Ok(tree)
+        });
+        self.lay_out(arranged)
     }
 
-    /// The pane whose session has the most of the other panes' under it in the list, the master
-    /// or else the focused pane, of those with as many; with none under any, that one.
-    fn main_by_tree(&self) -> PaneId {
+    /// The main pane when the panes are asked to be arranged: the one with the most sessions
+    /// under it, else the one that is the root's first child, else the focused one.
+    pub(super) fn main_by_tree(&self) -> PaneId {
+        self.most_under(self.panes.tree.root().first_child().unwrap_or(self.panes.focus))
+    }
+
+    /// The pane whose session has the most of the other panes' under it in the list; `or` when
+    /// none has more than its own.
+    fn most_under(&self, or: PaneId) -> PaneId {
         let order = self.panes.tree.panes();
         let under = |id: PaneId| order.iter().filter(|other| **other != id && self.is_under(**other, id)).count();
-        let mut main = self.main_pane();
-        let mut most = under(main);
+        let (mut main, mut most) = (or, under(or));
         for id in &order {
             let count = under(*id);
             if count > most {

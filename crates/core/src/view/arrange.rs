@@ -32,48 +32,51 @@ impl View {
         }
     }
 
-    /// `retile-panes`: the panes in their mode's shape, in auto arranged. In even also while the window is narrow,
-    /// when the line laid out along the terminal area now fits it.
+    /// `retile-panes`: the panes in their mode's shape, in auto arranged.
     pub(super) fn retile(&mut self) {
-        if self.panes.tree.mode() == panes::Mode::Auto {
-            let _ = self.arrange();
-            return;
-        }
-        let (room, tiling) = (self.room(), self.shared.config.tiling);
-        if self.panes.tree.mode() == panes::Mode::Even && self.narrow() {
-            let mut lined = self.panes.tree.clone();
-            if lined.retile(room, tiling).is_ok() && lined.fits(room) {
-                *self.tree_mut() = lined;
-                return self.rearranged();
+        match self.panes.tree.mode() {
+            panes::Mode::Auto => drop(self.arrange()),
+            panes::Mode::Even => {
+                let mut tree = self.panes.tree.clone();
+                let lined = tree.retile(self.room(), self.shared.config.tiling).map(|()| tree);
+                let _ = self.lay_out(lined);
             }
+            panes::Mode::MasterStack | panes::Mode::Bsp => self.rearrange(|tree, _, room, tiling| tree.retile(room, tiling)),
         }
-        self.rearrange(|tree, _, room, tiling| tree.retile(room, tiling));
     }
 
-    /// The layout changed by `change` (given the focused pane, the room and the tiling as the
-    /// settings have it), every pane shown again and resized; or why not, said. Not while the
-    /// window is narrow.
-    pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, panes::Tiling) -> Result<(), panes::Refusal>) {
-        let _ = self.try_rearrange(change);
-    }
-
-    /// As `rearrange`, and why not also given.
-    pub(super) fn try_rearrange(
-        &mut self,
-        change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, panes::Tiling) -> Result<(), panes::Refusal>,
-    ) -> Result<(), &'static str> {
-        if self.refused_narrow() {
+    /// The layout laid out anew, every pane shown again and resized; or why not, said and given.
+    /// Also while the window is narrow, when `laid` fits it.
+    pub(super) fn lay_out(&mut self, laid: Result<panes::Layout<PaneId>, panes::Refusal>) -> Result<(), &'static str> {
+        let room = self.room();
+        if !laid.as_ref().is_ok_and(|tree| tree.fits(room)) && self.refused_narrow() {
             return Err(lang::t().narrow);
         }
-        let (focus, room, tiling) = (self.panes.focus, self.room(), self.shared.config.tiling);
-        match change(self.tree_mut(), focus, room, tiling) {
-            Ok(()) => {
+        match laid {
+            Ok(tree) => {
+                *self.tree_mut() = tree;
                 self.rearranged();
                 Ok(())
             }
             Err(refusal) => {
                 let too_small = lang::t().too_small;
                 Err(self.refuse(refusal, too_small).unwrap_or(too_small))
+            }
+        }
+    }
+
+    /// The layout changed by `change` (given the focused pane, the room and the tiling as the
+    /// settings have it), every pane shown again and resized; or why not, said. Not while the
+    /// window is narrow.
+    pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut panes::Layout<PaneId>, PaneId, panes::Room, panes::Tiling) -> Result<(), panes::Refusal>) {
+        if self.refused_narrow() {
+            return;
+        }
+        let (focus, room, tiling) = (self.panes.focus, self.room(), self.shared.config.tiling);
+        match change(self.tree_mut(), focus, room, tiling) {
+            Ok(()) => self.rearranged(),
+            Err(refusal) => {
+                self.refuse(refusal, lang::t().too_small);
             }
         }
     }
