@@ -139,7 +139,7 @@ They apply to the documents, commit messages, code comments and the words of the
 - One rule to a paragraph. Use subheadings, lists and tables in place of long paragraphs.
 - One thing is written in one document only, and linked from elsewhere.
 - What is not decided is kept in [Open questions](docs/open-questions.md) with the behaviour "Now" and what is "Known", and the text links to that document. No other labels (settled, provisional) are used: what is written is the current behaviour, and a number is a setting.
-- What is to be done and ideas are kept in the [Roadmap](docs/roadmap.md) only.
+- What is to be done and ideas are kept in the [Roadmap](docs/roadmap.md) only. What is learnt by using the program goes there when the program should change, and into `skills/subline-terminal/` when it is how an agent should work and holds for any user. No document only collects experiences.
 - The design is one document for each topic in `docs/design/`. A new document goes into the map in [Design](docs/design.md).
 - Of the setting keys, write only those the decision hangs on. The source for every key's description, kind and default is `subline-terminal config schema`.
 - How to use it is in the [Guide](docs/guide.md), installing in [Install](docs/install.md), the ways and tools of verification in [Testing](docs/testing.md). A design document says what is done and why.

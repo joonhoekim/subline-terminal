@@ -28,6 +28,8 @@ subline-terminal layout --arrange   # you large at the left, the members in a gr
 A brief has:
 
 - The goal and why, rather than steps, and when it is done.
+- For an examination, the few questions its answer hangs on. It measures only what would change the decision, and reports anything else it finds.
+- That you lead and it is a member: it does its part itself, and starts no members of its own.
 - The files the member owns, and what not to do: commits, servers, builds that share a folder, other members' files.
 - That messages beginning with a name and a colon (`lead: …`) come from other sessions. What the user types does not begin so.
 - How to ask: your session's name, only for what it cannot find out, and not the user. It goes on with the rest meanwhile.
@@ -35,11 +37,15 @@ A brief has:
 
 ## Wait for them
 
-```sh
-subline-terminal wait NAME1 NAME2 --timeout 60m
-```
+Choose what to wait for:
 
-Run it in the background with your own tool for that: you are called when it ends, and can talk to the user meanwhile. Then, by the state it prints:
+| Wait | Suits | Ends when |
+| --- | --- | --- |
+| `wait NAME1 NAME2` | Work you can hand on as each finishes | One stops, for whatever reason |
+| `wait NAME1 NAME2 --all` | Nothing to do until all are in | All are at rest, or one needs you |
+| `wait NAME1 NAME2 --for waiting,error,ended` | Members that send you a line when done | One needs you; one that stops without a line is not noticed |
+
+Add `--timeout 60m`, and after a `send` `--since "$mark"`: the first one's mark, when you sent to several. Run it in the background with your own tool for that: you are called when it ends, and can talk to the user meanwhile. Then, by the state it prints:
 
 | State | Do |
 | --- | --- |
@@ -47,7 +53,7 @@ Run it in the background with your own tool for that: you are called when it end
 | `waiting` | [Answer it](#answer-a-member-that-waits). |
 | `error`, `ended` | Look with `capture`, and start it on again or tell the user. |
 
-Take the member out of the names when its work is finished, and wait again for the rest. On exit code 2 look at them with `status --of`.
+To wait again, leave out the members whose work is finished. On exit code 2 look at them with `status --of`.
 
 ## Answer a member that waits
 
@@ -56,9 +62,10 @@ A member that is `waiting` stands at a permission or a question. Answer it for t
 ```sh
 subline-terminal config get agents.answers   # agent: you answer. user: leave it to the user, and say which member waits
 subline-terminal capture NAME1 -n 40         # what it asks, and the answers it offers
-subline-terminal send NAME1 $'\r'            # the key its screen asks for: here Enter, the answer marked
+mark=$(subline-terminal send NAME1 $'\r' --mark)   # the key its screen asks for: here Enter, the answer marked
 ```
 
+- A member given a permission stays `waiting` until that tool ends. Wait for it alone, with `--since "$mark"`, and for the others apart.
 - Read what is asked before every answer: the next one may be another. Answer only members you started.
 - Accept what the work you gave it needs, this once rather than from now on.
 - Refuse what goes against your instructions or the brief, and say what to do instead.
@@ -71,10 +78,13 @@ Give members new work rather than starting new ones. Send `/clear` first when th
 ```sh
 subline-terminal send NAME1 '/clear' --enter
 subline-terminal wait NAME1 --timeout 2m
-mark=$(subline-terminal send NAME1 "$(cat briefs/next.md)" --enter --mark)
+mark=$(subline-terminal send NAME1 "Read $PWD/briefs/next.md and do it." --enter --mark)
 subline-terminal wait NAME1 --for any --since "$mark" --timeout 20s   # 2: not taken. Look with capture before sending again
 subline-terminal wait NAME1 --since "$mark" --timeout 60m
 ```
+
+- Given a brief's path, a member can read it again, after `/compact` or when you have changed it. Give a short one as text.
+- When the user changes what is asked, write it in a file and send each member the full path, to a busy one too, but not to one that is `waiting`. A busy one reads it at a later step, and the `done` that follows may be of the work before: look at the report.
 
 ## Keep the work apart
 
@@ -82,6 +92,7 @@ subline-terminal wait NAME1 --since "$mark" --timeout 60m
 - Members that change the same files, or build in one folder, get a git worktree each: start the member from inside it (`cd .worktrees/NAME1`), and tell it to commit there and not to merge. Merge one branch at a time, checked after it is rebased.
 - A server runs one tree's code, with what is uncommitted there. Say in the brief whose it is. Start the one you judge by yourself.
 - Pass on what one member found that another's work depends on, and gather their questions to the user into one.
-- For a review, give another member the diff only, and tell it to change nothing.
+- For a review, give another member only the diff and what was asked, and tell it to change nothing. Decide which findings hold, and say which are not to be fixed. Divide the fixes so that each file has one owner, or make a small one yourself.
+- When a choice is open, you can have several members examine it without reading each other's reports. Read them all, look for what is wrong in each, and decide.
 
 Report with `subline-terminal status busy '2 of 4 members done'`. When all are done, check the whole yourself.

@@ -28,6 +28,8 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 They are not decided, and are not implemented before they are.
 
+Showing a session as busy as soon as another agent has answered its permission request. It stays `waiting` until that tool ends, as [the Claude Code hook](design/status.md#claude-code-hook) tells busy only after it.
+
 Starting another program (a browser and so on) inside subline-terminal and giving its inside (the DOM and so on) to an agent. The directions looked at:
 
 - The terminal holding a window: the terminal's cells cannot hold a GUI window. Drawing a picture in the cells only shows the screen: there is no input and no DOM.
