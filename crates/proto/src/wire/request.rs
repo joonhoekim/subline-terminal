@@ -101,7 +101,7 @@ pub enum Request {
     /// `act` done to a session, whether this connection shows it or not. Refused with
     /// [`Notice::Error`] when there is no such session.
     Session(Target, Act),
-    /// A window's answer to [`Notice::TellLayout`] `ticket`, on the connection it came on: its
+    /// A window's answer to [`Notice::TellLayout`] or [`Notice::Arrange`] `ticket`, on the connection it came on: its
     /// panes, or why not.
     Layout { ticket: Ticket, result: Result<WindowLayout, String> },
 }
@@ -209,6 +209,10 @@ pub enum Act {
     Hold { unless_draft: bool },
     /// The end of an [`Act::Hold`]: what waited goes to the program.
     Release,
+    /// The panes of the window that shows it, chosen as [`Act::Layout`] chooses it, arranged by
+    /// what their sessions are: the daemon tells one window's pane ([`Notice::Arrange`]) and hands
+    /// its answer on ([`Notice::Layout`]).
+    Arrange,
 }
 
 #[cfg(test)]

@@ -154,7 +154,7 @@ mod tests {
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Layout(crate::panes::Mode::Even) && i.also == "even"));
         let words = |mode| all.iter().find(|(i, _)| i.entry == Entry::Layout(mode)).map(|(i, _)| i.words.clone());
         let modes = crate::panes::Mode::ALL.map(words);
-        assert_eq!(modes, [Some("배치: master stack".into()), Some("배치: BSP".into()), Some("배치: even".into())], "the modes' names are terms, in English");
+        assert_eq!(modes, [Some("배치: master stack".into()), Some("배치: BSP".into()), Some("배치: even".into()), Some("배치: auto".into())], "the modes' names are terms, in English");
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Setting("window.topbar")));
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Theme("nord".into())));
         c.typed("찾기");

@@ -76,7 +76,8 @@ impl Daemon {
             Act::Move { before } => self.move_in_list(client, id, before),
             Act::ShowBeside { of, focus, place } => self.show_beside(client, of, id, focus, place),
             Act::SetParent(parent) => self.list_under(client, id, &target, parent),
-            Act::Layout => self.ask_layout(client, id),
+            Act::Layout => self.ask_layout(client, id, |ticket| Notice::TellLayout { ticket }),
+            Act::Arrange => self.ask_layout(client, id, |ticket| Notice::Arrange { ticket }),
             Act::Fold(folded) => self.fold_listed(id, folded),
             Act::Hold { unless_draft } => self.hold(client, id, unless_draft),
             Act::Release => {

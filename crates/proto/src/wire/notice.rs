@@ -95,6 +95,10 @@ pub enum Notice {
     /// The answer to [`Act::Hold`]: whether it was taken, and whether the user has typed text
     /// into the session that is not sent, as far as the keys tell.
     Held { taken: bool, draft: bool },
+    /// To a pane of the window that shows the session an [`Act::Arrange`] is of: the window's
+    /// panes to be arranged by what their sessions are, answered with [`Request::Layout`] and
+    /// `ticket`, the panes as they are then or why they were left as they were.
+    Arrange { ticket: Ticket },
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

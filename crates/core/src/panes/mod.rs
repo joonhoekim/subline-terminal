@@ -24,6 +24,7 @@ pub(crate) fn title(mode: Mode) -> &'static str {
         Mode::MasterStack => "master stack",
         Mode::Bsp => "BSP",
         Mode::Even => "even",
+        Mode::Auto => "auto",
     }
 }
 
@@ -218,7 +219,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// is a pane. The second is the stack, at the master's right in a `row` and below it in a
     /// `column`. BSP has none, whatever the tree's shape.
     pub(crate) fn master(&self) -> Option<T> {
-        (self.mode == Mode::MasterStack).then(|| self.root.master()).flatten()
+        self.mode.has_master().then(|| self.root.master()).flatten()
     }
 
     /// The pane after `pane` in front order, round to the first.
@@ -243,7 +244,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     pub(crate) fn add(&mut self, new: T, focus: T, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         self.holds(focus)?;
         match self.mode {
-            Mode::MasterStack => self.change(room, |root| root.push_on_stack(new, tiling)),
+            Mode::MasterStack | Mode::Auto => self.change(room, |root| root.push_on_stack(new, tiling)),
             Mode::Even => self.change(room, |root| root.push_on_line(new, tiling.line.dir(room.area))),
             Mode::Bsp => {
                 let side = match self.arrange(room).tile(focus) {
@@ -369,7 +370,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// BSP: as `equalize`.
     pub(crate) fn retile(&mut self, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         match self.mode {
-            Mode::MasterStack => {
+            Mode::MasterStack | Mode::Auto => {
                 let dir = self.root.dir().unwrap_or(tiling.stack.dir());
                 self.stacked(dir, room, tiling.share)
             }
@@ -382,7 +383,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// refused when they do not fit it; BSP keeps the tree.
     pub(crate) fn set_mode(&mut self, mode: Mode, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         match mode {
-            Mode::MasterStack => self.stacked(tiling.stack.dir(), room, tiling.share)?,
+            Mode::MasterStack | Mode::Auto => self.stacked(tiling.stack.dir(), room, tiling.share)?,
             Mode::Even => self.lined(tiling.line.dir(room.area), room)?,
             Mode::Bsp => {}
         }

@@ -90,14 +90,15 @@ impl Daemon {
     }
 
     /// The panes of the window that shows session `of`, as `by` asks: the window chosen as to
-    /// show a session beside `of` is told; with none, `by` is told why at once.
-    pub(super) fn ask_layout(&mut self, by: ClientId, of: SessionId) {
+    /// show a session beside `of` is told what `told` makes (to tell them, or arrange them
+    /// first); with none, `by` is told why at once.
+    pub(super) fn ask_layout(&mut self, by: ClientId, of: SessionId, told: fn(Ticket) -> Notice) {
         let Some(name) = self.session(of).map(|s| s.name.clone()) else { return };
         let Some(window) = self.beside_window(of) else {
             return self.reply(by, Notice::Layout(Err(format!("no window shows {name}"))));
         };
         let ticket = self.waiting.ask(Asked { by, window, what: Asking::Layout });
-        self.reply(window, Notice::TellLayout { ticket });
+        self.reply(window, told(ticket));
     }
 
     /// The one window's pane to show a session beside session `of`: the one that owns `of`

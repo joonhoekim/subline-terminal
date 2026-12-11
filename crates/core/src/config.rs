@@ -251,7 +251,7 @@ const fn knob(key: &'static str, kind: Kind, unit: &'static str, about: &'static
 }
 
 /// The names of `panes::Mode::ALL`.
-const LAYOUTS: &[&str] = &["master-stack", "bsp", "even"];
+const LAYOUTS: &[&str] = &["master-stack", "bsp", "even", "auto"];
 
 pub(crate) const KNOBS: &[Knob] = &[
     knob(

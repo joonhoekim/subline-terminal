@@ -14,21 +14,30 @@ pub enum Mode {
     Bsp,
     /// All the panes in one line, side by side or one above another, at the same size.
     Even,
+    /// By what their sessions are: the main one big as the master, the other agents in a grid
+    /// beside it, and what is neither in a low strip under the grid.
+    Auto,
 }
 
 impl Mode {
-    pub const ALL: [Self; 3] = [Self::MasterStack, Self::Bsp, Self::Even];
+    pub const ALL: [Self; 4] = [Self::MasterStack, Self::Bsp, Self::Even, Self::Auto];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::MasterStack => "master-stack",
             Self::Bsp => "bsp",
             Self::Even => "even",
+            Self::Auto => "auto",
         }
     }
 
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// Whether the first pane of a root split of two is the master.
+    pub fn has_master(self) -> bool {
+        matches!(self, Self::MasterStack | Self::Auto)
     }
 }
 
@@ -193,7 +202,7 @@ impl SavedLayout {
 
     /// Only the panes `keep` keeps, asked in front order once each; the others taken out as
     /// closing a pane takes it out. Its siblings share its length in proportion to theirs, except
-    /// for the master in master stack, whose place and share go to the stack's first pane, and
+    /// for the master where the mode has one, whose place and share go to the stack's first pane, and
     /// in even, where the siblings share it evenly. The
     /// focus taken out goes to the nearest pane kept in front order (the earlier of two as near),
     /// and zoom ends. False when no pane is kept, the layout left as it was.
@@ -212,7 +221,7 @@ impl SavedLayout {
 
     /// Takes out the pane at `at` in front order, the tree left in normal form; not the only one.
     fn close(&mut self, at: usize) {
-        let master = self.mode == Mode::MasterStack
+        let master = self.mode.has_master()
             && matches!(&self.root, SavedNode::Split { children, .. } if children.len() == 2 && matches!(children[0].1, SavedNode::Pane(_)));
         if master && at == 0 {
             let heir = self.names()[1].to_owned();

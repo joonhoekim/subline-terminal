@@ -29,4 +29,4 @@ pub use session::{Activity, Exit, Progress, ProgressKind, SessionId, SessionInfo
 
 /// Bumped whenever a message changes: a client and a daemon of other versions say no more to
 /// each other than [`compat`] has.
-pub const VERSION: u32 = 38;
+pub const VERSION: u32 = 39;
