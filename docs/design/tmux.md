@@ -127,7 +127,7 @@ The terminal's fields asked at the start are answered with fixed values.
   - The first teammate is `-t <leader> -h -l 70%`: the leader's pane is split to the right and the new pane gets 70%.
   - The second is `-t <first teammate> -v`: the first teammate's pane is halved, one above the other.
   - So the leader is at the left and the teammates are stacked at the right. When there is no room, it is not shown and the reason is written to stderr (the teammate runs).
-  - The `select-layout main-vertical` and `resize-pane -x 30%` after it do nothing ([Commands that do nothing](#commands-that-do-nothing)). So from the third on, the panes split are not made even again. Whether to make them even is in [Open questions](../open-questions.md#select-layout-in-tmux-compatibility).
+  - The `select-layout main-vertical` and `resize-pane -x 30%` after it do nothing ([Commands that do nothing](#commands-that-do-nothing)). So from the third on, unless the layout mode is auto, the panes split are not made even again. Whether to make them even is in [Open questions](../open-questions.md#select-layout-in-tmux-compatibility).
 - With `-P` it prints the new pane in the format of `-F` (without it, as tmux does, `#{session_name}:#{window_index}.#{pane_index}`).
 - Without `-d` the new pane takes the keys, as in tmux (`--focus`). Claude Code always gives `-d`.
 - The daemon decides the session's name from the program's file name (`-1`, `-2`, … when another session uses it). For a shell's command line it is that shell's name, and without `COMMAND` it is the first number not in use.

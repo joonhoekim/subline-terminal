@@ -127,7 +127,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
   - 첫 teammate는 `-t <리더> -h -l 70%`다: 리더의 pane을 오른쪽으로 나누고 새 pane이 70%를 받는다.
   - 둘째는 `-t <첫 teammate> -v`다: 첫 teammate의 pane을 위아래로 반씩 나눈다.
   - 그래서 리더가 왼쪽, teammate들이 오른쪽에 위아래로 쌓인다. 자리가 모자라면 띄우지 않고 이유를 stderr에 쓴다(teammate는 돈다).
-  - 그 뒤의 `select-layout main-vertical`과 `resize-pane -x 30%`는 아무것도 하지 않는다([아무것도 하지 않는 명령](#아무것도-하지-않는-명령)). 그래서 셋째부터는 나뉜 pane이 다시 고르게 되지 않는다. 고르게 할지는 [미결 질문](../open-questions.ko.md#tmux-호환에서-select-layout)이다.
+  - 그 뒤의 `select-layout main-vertical`과 `resize-pane -x 30%`는 아무것도 하지 않는다([아무것도 하지 않는 명령](#아무것도-하지-않는-명령)). 그래서 배치 방식이 auto가 아니면 셋째부터는 나뉜 pane이 다시 고르게 되지 않는다. 고르게 할지는 [미결 질문](../open-questions.ko.md#tmux-호환에서-select-layout)이다.
 - `-P`면 새 pane을 `-F`의 형식(없으면 tmux처럼 `#{session_name}:#{window_index}.#{pane_index}`)으로 찍는다.
 - `-d`가 없으면 tmux처럼 새 pane이 키를 받는다(`--focus`). Claude Code는 늘 `-d`를 준다.
 - 세션 이름은 데몬이 프로그램의 파일 이름에서 정한다(다른 세션이 쓰면 `-1`, `-2`, …). 셸의 명령 줄이면 그 셸의 이름이고, `COMMAND`가 없으면 쓰이지 않는 첫 번호다.

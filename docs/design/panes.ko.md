@@ -6,7 +6,7 @@
 
 창 여럿을 나란히 놓는 일(배치, 크기, 포커스)은 각 플랫폼의 창 관리자(subline, rift-grid, subline-windows 같은 타일링 창 관리자)의 일이다. 창 안의 분할은 그것을 대신하지 않는다.
 
-- 배치 방식은 master stack이 기본이고 BSP와 even을 고를 수 있다. master stack은 stack을 master의 오른쪽에 두거나 아래에 둔다. even은 모든 pane을 한 줄에 같은 크기로 둔다. 어느 쪽이든 경계를 끌어 크기를 자유롭게 바꾸고, pane을 끌어 다른 위치에 드롭한다(docking).
+- 배치 방식은 auto가 기본이고 master stack, BSP, even을 고를 수 있다. auto는 세션이 하는 일에 따라 큰 pane 하나, 에이전트들의 격자, 나머지의 낮은 띠로 둔다. master stack은 stack을 master의 오른쪽에 두거나 아래에 둔다. even은 모든 pane을 한 줄에 같은 크기로 둔다. 어느 쪽이든 경계를 끌어 크기를 자유롭게 바꾸고, pane을 끌어 다른 위치에 드롭한다(docking).
 - 세션 안의 프로그램은 제 옆에 세션을 띄울 수 있다: [프로그램이 옆에 띄우기](beside.ko.md).
 - Claude Code의 agent teams가 tmux 대신 이 pane에 teammate를 띄우게 하는 `subline-terminal claude`가 있다: [tmux 호환](tmux.ko.md).
 
@@ -17,7 +17,9 @@
 - 앞 순서는 트리를 왼쪽·위부터 도는 pane의 순서다.
 - master stack에서 큰 pane을 master, 그 옆에 한 줄로 늘어선 pane들을 stack이라고 부른다. stack은 master의 오른쪽에 위아래로 쌓이거나, master의 아래에 가로로 늘어선다([stack의 위치](#stack의-위치)).
 - 트리가 master stack 모양이라는 것은 루트가 분할 노드이고 자식이 둘이며 첫 자식이 pane이라는 뜻이다.
-- 배치 방식이 master stack이고 트리가 이 모양일 때만 그 pane이 master, 둘째 자식(pane이거나 루트와 방향이 다른 분할 노드)이 stack이다. BSP와 even에는 트리의 모양과 상관없이 master가 없다.
+- 배치 방식이 master stack이고 트리가 이 모양일 때 그 pane이 master, 둘째 자식(pane이거나 루트와 방향이 다른 분할 노드)이 stack이다.
+- auto에서는 루트의 자식이 셋 이상이어도 첫 자식이 pane이면 그것이 master이고, 나머지 자식이 stack이다. 띠가 없는 격자의 열들은 루트와 같은 방향이라 루트의 자식이 되기 때문이다.
+- BSP와 even에는 트리의 모양과 상관없이 master가 없다.
 - even에서 루트의 자식들을 줄이라고 부른다. 줄은 가로로 늘어서거나(`row`) 위아래로 쌓인다(`column`)([even의 방향](#even의-방향)).
 
 ## 모양
@@ -34,15 +36,16 @@
 
 ### 배치 방식
 
-- 배치 방식은 창마다 하나다: master stack(기본), BSP, even.
-- 배치 방식의 이름은 용어다. 화면은 어느 언어로든 master stack, BSP, even이라고 쓴다.
-- 배치 방식이 정하는 것은 둘이다: 새 pane이 들어갈 위치, 그리고 다시 배치할 때의 모양(`retile-panes`). 닫을 때 남은 pane이 나눠 갖는 길이에도 master stack과 even의 예외가 있다([닫기](#닫기)).
+- 배치 방식은 창마다 하나다: auto(기본), master stack, BSP, even.
+- 배치 방식의 이름은 용어다. 화면은 어느 언어로든 master stack, BSP, even, auto라고 쓴다.
+- 배치 방식이 정하는 것은 둘이다: 새 pane이 들어갈 위치, 그리고 다시 배치할 때의 모양(`retile-panes`). 닫을 때 남은 pane이 나눠 갖는 길이에도 master stack, auto, even의 예외가 있다([닫기](#닫기)).
 - 끌어 조절하기, docking, 방향을 정한 나누기, 포커스는 배치 방식과 상관없다.
-- 새 창의 배치 방식은 설정 `panes.layout`(`master-stack`, `bsp`, `even`)이 정한다. 예외는 [고른 세션을 새 창에](sidebar.ko.md#고른-세션을-새-창에) 연 창이다.
-- command palette의 [배치: master stack]·[배치: BSP]·[배치: even]은 그 창의 배치 방식을 바꾼다.
+- 새 창의 배치 방식은 설정 `panes.layout`(`auto`, `master-stack`, `bsp`, `even`)이 정한다. 예외는 [고른 세션을 새 창에](sidebar.ko.md#고른-세션을-새-창에) 연 창이다.
+- command palette의 [배치: master stack]·[배치: BSP]·[배치: even]·[배치: auto]는 그 창의 배치 방식을 바꾼다.
   - master stack으로 바꾸면 pane들을 그 모양으로 다시 배치한다. stack의 위치는 설정 `panes.stack`의 것이다.
   - even으로 바꾸면 pane들을 앞 순서로 한 줄에 같은 크기로 다시 배치한다. 줄의 방향은 [even의 방향](#even의-방향)이 정한다.
   - BSP로 바꾸면 트리를 그대로 둔다.
+  - auto로 바꾸면 pane들을 [auto의 배치](#auto의-배치)로 다시 배치한다.
 
 ### stack의 위치
 
@@ -106,12 +109,71 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
   - `transpose-panes`로 영역의 긴 쪽과 다르게 놓은 줄은 다음에 영역의 크기가 바뀔 때까지 그대로다. 방향을 늘 정해 두려면 `row`나 `column`을 쓴다.
   - [뷰](#트리마다-뷰)를 되살리거나 핫 리스타트한 창이 배치를 되살리면, 그때 영역의 크기를 따른다.
 
+### auto의 배치
+
+auto는 창의 pane을 그 세션이 하는 일에 따라 둔다. 에이전트 여럿을 띄운 창에서 이야기하는 세션을 크게 두고, 에이전트들을 읽을 수 있는 크기로 보이고, 지켜보기만 하는 것에는 적은 자리를 주려는 것이다.
+
+```
+         |  에이전트  |  에이전트
+         |------------|-----------
+  메인   |  에이전트  |  에이전트
+         |------------------------
+         |   나머지   |   나머지
+```
+
+| 역할 | pane | 자리 |
+| --- | --- | --- |
+| 메인 | [메인 pane](#메인-pane) | 왼쪽, 높이 전체 |
+| 에이전트 | 세션이 상태를 알렸거나, 에이전트로 알려진 프로그램(`claude`, `codex` 등)을 돈다 | 오른쪽의 격자 |
+| 나머지 | 그 밖의 것(dev 서버, 로그, 셸) | 격자 아래의 띠에 옆으로 나란히. 높이의 20%쯤이다 |
+
+- 메인 말고 에이전트가 없으면 나머지가 격자에 들어가고 띠가 없다.
+- 격자는 옆으로 늘어선 열들이고, pane은 열 안에서 위아래로 쌓인다. 행으로 나누지 않는 것은 [접힌 pane](#접힌-pane) 때문이다. 위아래로 쌓인 pane은 접히면 헤더만 남지만, 옆으로 늘어선 pane은 접혀도 16칸 너비의 빈 자리가 남는다.
+- pane은 앞 순서로 왼쪽 열부터 채운다. 고르게 나뉘지 않으면 뒤의 열들이 하나씩 더 갖는다.
+- 너비는 열 하나가 1일 때 메인이 1.25다. 열이 둘이면 메인이 38.5%다.
+- 메인이 첫 자식인 master stack과 같은 모양이라서 메인이 곧 master다. `fold-panes`와 `promote-pane`이 그대로 쓰인다.
+- 터미널 영역이 픽셀로 너비보다 높으면 가로세로를 바꾼 모양이다: 메인이 위에서 너비 전체를 차지하고, 나머지는 그 아래에 놓인다.
+- 배치하면서 pane을 접거나 펴지 않는다. 접힌 pane은 헤더의 크기로 셈한다.
+- 포커스는 옮기지 않는다. 이미 배치된 창을 다시 배치해도 바뀌는 것이 없다. pane이 하나면 할 일이 없다.
+
+#### 열의 수
+
+- 후보는 열이 하나인 것부터 pane마다 열 하나인 것까지다. 열린 pane이 모두 [최소 크기](#최소-크기)를 지키는 후보만 남긴다.
+- 후보마다 가장 작은 열린 pane이 80칸 × 24행에 얼마나 가까운지를 본다: 열린 pane마다 칸/80과 행/24 가운데 작은 것(1을 넘으면 1)이고, 그 가운데 가장 작은 것이 후보의 점수다. 점수가 가장 높은 후보를 고르고, 같으면 열이 적은 쪽이다.
+- 띠를 둔 후보가 하나도 남지 않으면 나머지도 격자에 넣은 후보에서 고른다.
+- 예: 237칸 × 55행에 에이전트가 넷, 나머지가 하나면 열이 둘이다.
+
+#### 메인 pane
+
+| 배치하는 때 | 메인 pane |
+| --- | --- |
+| 시켰을 때(`arrange-panes`, `layout --arrange`, 배치 방식을 auto로 바꾸기) | 다른 pane들의 세션을 가장 많이 자손으로 둔 세션의 pane. 그런 세션이 없으면 master, 그것도 없으면 포커스된 pane |
+| [저절로 배치할 때](#저절로-배치하기) | 앞 순서의 첫 pane |
+
+- 저절로 배치할 때는 메인이 제자리에 있다. 사용자가 `promote-pane`이나 docking으로 메인 자리에 둔 pane이, 다른 pane이 열리고 닫힐 때마다 밀려나지 않게 하려는 것이다.
+
+#### 저절로 배치하기
+
+설정 `panes.auto_arrange`(기본 켬)가 켜져 있으면 배치 방식이 auto인 창은 이때 저절로 배치한다.
+
+- 배치 방식이 정하는 자리에 pane이 열릴 때, 그리고 pane이 닫힐 때.
+- pane이 에이전트가 될 때. 세션이 어느 프로그램을 도는지는 시작하고 조금 뒤에 알려진다.
+  - 에이전트가 된 pane은 열려 있는 동안 에이전트다. 프로그램이 끝나도 자리를 옮기지 않는다.
+
+이때는 배치하지 않는다.
+
+- 자리를 정해 연 때: 방향을 정한 나누기, `--side`, docking. 사용자가 고른 자리이기 때문이다.
+- 창의 크기가 바뀔 때.
+
+끄면 새 pane은 [master stack이 두는 자리](#새-pane의-위치)에 들어가고, 시켰을 때만 배치한다.
+
 ### 새 pane의 위치
 
 - master stack에서 새 pane의 위치는 stack의 끝(오른쪽의 stack은 맨 아래, 아래의 stack은 맨 오른쪽)이고, stack 노드의 자식들은 그 길이를 고르게 나눈다.
   - 루트가 분할 노드면(master stack 모양이든, docking으로 자식이 셋 이상이 되었든) 그 마지막 자식에 더한다. 그것이 pane이면 그 pane과 새 pane을 루트와 다른 방향의 분할 노드로 묶고, 분할 노드면 그 끝에 더한다.
   - pane이 하나면 그 pane과 새 pane을 `panes.stack`의 방향으로 묶고(`right`는 `row`, `below`는 `column`), 원래 pane이 master의 비율을 받는다.
   - master의 비율은 설정 `panes.master`(기본 0.667, 0.2~0.8)다. stack이 오른쪽이면 너비의 비율이고, 아래면 높이의 비율이다.
+- auto에서 새 pane의 위치는 master stack과 같다. 그 뒤에 [저절로 배치](#저절로-배치하기)하면 그 배치의 자리로 간다.
 - BSP에서 새 pane의 위치는 포커스된 pane을 긴 쪽으로 반씩 나눈 곳이다. 열 수가 행 수의 두 배를 넘으면 오른쪽, 아니면 아래다.
 - even에서 새 pane의 위치는 줄의 끝(가로 줄은 맨 오른쪽, 세로 줄은 맨 아래)이고, 루트의 자식들이 길이를 고르게 나눈다.
   - 루트가 분할 노드면(줄이든, docking이나 방향을 정한 나누기로 줄이 아니게 되었든) 그 끝에 더한다. 루트의 자식인 분할 노드는 한 몫을 받고, 그 안의 비율은 그대로다.
@@ -124,7 +186,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 
 - 리프를 빼고, 남은 형제들이 뺀 비율을 제 비율에 따라 나눠 갖는다.
 - 예외는 둘이다.
-  - master stack에서 master를 닫으면 stack의 첫 pane이 master 위치로 가고 master의 비율을 그대로 받는다.
+  - master stack과 auto에서 master를 닫으면 stack의 첫 pane이 master 위치로 가고 master의 비율을 그대로 받는다.
   - even에서는 남은 형제들이 길이를 고르게 나눈다. 줄에서 닫으면 남은 pane들이 모두 같은 크기가 된다.
 
 ### 경계와 여백
@@ -152,7 +214,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 ### 최소 크기
 
 - pane은 헤더를 빼고 20칸 × 5행보다 작아지지 않는다.
-- 어느 pane을 그보다 작게 만들 나누기, 더하기, 드롭, `retile-panes`, `equalize-panes`, `transpose-panes`, master stack이나 even으로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다.
+- 어느 pane을 그보다 작게 만들 나누기, 더하기, 드롭, `retile-panes`, `arrange-panes`, `equalize-panes`, `transpose-panes`, master stack이나 even, auto로 바꾸기는 하지 않는다. 대신 창의 문맥 줄에 이유를 보인다.
 - 창이 줄어 이미 그보다 작은 pane은 더 작아지지 않는 한 다른 곳의 동작을 막지 않는다.
 - 경계 끌기와 `resize-panes`의 방향키는 헤더가 보이는 크기(16칸 × 2행)까지 줄이고, 그보다 더 끌면 그 pane을 [접는다](#접힌-pane). 손으로 정하는 크기라서 여는 크기보다 작아도 된다.
 - 자리가 모자라 새 pane을 더하지 못하면(master stack의 stack이나 even의 줄이 넘칠 때가 그렇다) 그 pane을 더하지 않고 창의 문맥 줄에 알린다.
@@ -168,7 +230,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 - 그래도 모자라면(터미널 영역이 트리의 최소 너비나 높이보다 작다) 포커스된 pane만 화면을 보이고, 위에 모든 pane의 헤더를 [제목으로](#작은-창의-제목) 늘어놓는다. 설정 `panes.small`이 `alone`이거나 제목을 둘 자리도 모자라면 제목 없이 한 pane만 보기와 같은 모습이고, 상단바에 표시한다. 가려진 pane의 PTY는 그대로다.
 - 넓어지면 되돌린다. 글자 크기를 키울 때도 같다. 비율은 바뀌지 않는다.
 - 좁아서 포커스된 pane만 보이는 동안 포커스·순서 키는 보이는 pane을 바꾼다.
-- 그동안 나누기, 옮기기(`move-pane-*`, `promote-pane`), 옆에 띄우기, 목록에서 끌어 놓기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, 배치 방식 바꾸기는 창의 문맥 줄에 이유를 보이고 하지 않는다.
+- 그동안 나누기, 옮기기(`move-pane-*`, `promote-pane`), 옆에 띄우기, 목록에서 끌어 놓기, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, 배치 방식 바꾸기는 창의 문맥 줄에 이유를 보이고 하지 않는다.
 - 예외는 even의 `retile-panes`다. 지금 터미널 영역의 방향으로 다시 늘어선 줄이 영역에 들면 한다. 좁아진 창의 pane들을 영역에 드는 한 줄로 다시 보이게 하는 것이 even에서 `retile-panes`가 하는 일이기 때문이다([even의 방향](#even의-방향)).
   - `auto`의 줄은 [크기를 따라 돌므로](#크기를-따라-도는-줄) 이 예외가 쓰이는 것은 돌지 않는 배치다: 사용자가 모양을 바꾼 트리(설정이 무엇이든), 그리고 영역이 정사각형에 가까워 10%의 여유 안에서 돌지 않은 줄이다.
   - `row`나 `column`으로 정한 줄 그 자체에는 쓰이지 않는다. 다시 늘어선 줄도 같은 방향이라 영역에 들지 않기 때문이다.
@@ -209,7 +271,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 - 보이는 pane을 닫아도 풀린다. 남은 pane들이 한 번 크기를 받고, 닫는 pane은 받지 않는다.
 - 가려진 pane을 닫으면(다른 곳에서 지운 세션) 그대로 본다. pane이 하나만 남으면 풀린다.
 - `resize-panes`는 시작할 때 푼다.
-- 배치를 바꾸는 것(`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, `transpose-panes`, 배치 방식 바꾸기)은 바꾼 뒤에 풀린다. 바꾸지 못하면(최소 크기, master stack 모양이 아님) 한 pane만 보기는 그대로이고 창의 문맥 줄에 이유를 보인다. 한 pane만 보는 중이라는 이유로 거절하는 동작은 없다.
+- 배치를 바꾸는 것(`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, 배치 방식 바꾸기)은 바꾼 뒤에 풀린다. 바꾸지 못하면(최소 크기, master stack 모양이 아님) 한 pane만 보기는 그대로이고 창의 문맥 줄에 이유를 보인다. 한 pane만 보는 중이라는 이유로 거절하는 동작은 없다.
 
 ### 접힌 pane
 
@@ -282,7 +344,8 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 ### 고르게 하기와 다시 배치
 
 - `equalize-panes`: 노드마다 자식의 비율을 고르게 한다. master가 있으면 루트에서 master의 비율은 `panes.master`다.
-- `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. stack의 위치는 그대로다(루트의 방향을 따른다). even은 모든 pane을 앞 순서로 한 줄에 같은 크기로 둔다. 줄의 방향은 설정의 것이다(`auto`면 그때 터미널 영역의 긴 쪽, [even의 방향](#even의-방향)). BSP는 `equalize-panes`와 같다.
+- `retile-panes`: 배치 방식의 모양으로 다시 배치한다. master stack은 앞 순서의 첫 pane이 master이고, 나머지가 그 순서대로 stack이다. stack의 위치는 그대로다(루트의 방향을 따른다). even은 모든 pane을 앞 순서로 한 줄에 같은 크기로 둔다. 줄의 방향은 설정의 것이다(`auto`면 그때 터미널 영역의 긴 쪽, [even의 방향](#even의-방향)). BSP는 `equalize-panes`와, auto는 `arrange-panes`와 같다.
+- `arrange-panes`: [auto의 배치](#auto의-배치)로 한 번 배치한다. 어느 배치 방식에서나 쓰고, 배치 방식은 그대로다.
 - `transpose-panes`: 배치를 가로세로로 바꾼다([stack의 위치](#stack의-위치)).
 
 ### docking
@@ -469,7 +532,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 - 앞 배치가 가져간 세션의 pane은 뒤 배치에서 뺀다.
 - 남는 pane이 없는 배치는 넘어가고 다음 배치를 본다. 묶음에 남는 것이 없으면 그 묶음은 버리고 다음 묶음을 꺼낸다.
 - 핫 리스타트로 되살릴 때 없는 세션의 pane을 빼는 것도 이 규칙이다.
-- pane을 빼는 규칙은 `SavedLayout::retain` 하나이고, 데몬과 창이 함께 쓴다. master의 승격은 배치 방식이 master stack일 때만 한다.
+- pane을 빼는 규칙은 `SavedLayout::retain` 하나이고, 데몬과 창이 함께 쓴다. master의 승격은 배치 방식이 master stack이나 auto일 때만 한다.
 
 핫 리스타트:
 
@@ -569,7 +632,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 
 | 이름 | Linux·Windows | macOS에 더하는 것 | 하는 일 |
 | --- | --- | --- | --- |
-| `split` | Ctrl+Shift+D | | 새 pane을 연다: master stack은 stack의 끝, BSP는 포커스된 pane을 긴 쪽으로, even은 줄의 끝 |
+| `split` | Ctrl+Shift+D | | 새 pane을 연다: auto와 master stack은 stack의 끝(auto는 그 뒤에 배치한다), BSP는 포커스된 pane을 긴 쪽으로, even은 줄의 끝 |
 | `split-right`, `split-down` | 없음 | ⌘D, ⌘⇧D | 배치 방식과 상관없이 포커스된 pane을 그 방향으로 반씩 나눈다 |
 | `split-left`, `split-up` | 없음 | 없음(iTerm2·Ghostty에 관례인 키가 없다) | 같은 것을 왼쪽과 위로 |
 | `focus-left`·`-right`·`-up`·`-down` | Ctrl+Shift+←→↑↓ | | 방향으로 포커스를 옮긴다. 맨 왼쪽 pane의 왼쪽은 사이드바의 목록이다(보일 때) |
@@ -578,6 +641,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 | `move-pane-left`·`-right`·`-up`·`-down` | 없음(`resize-panes` 안에서 Ctrl+방향키, `resize-move-…`) | | 그 방향의 pane과 위치를 바꾼다 |
 | `resize-panes` | Ctrl+Shift+S | | 키로 크기와 위치 바꾸기([크기와 위치](#크기와-위치)) |
 | `equalize-panes`, `retile-panes` | 없음 | | 고르게, 배치 방식의 모양으로 다시 배치 |
+| `arrange-panes` | 없음 | | [auto의 배치](#auto의-배치)로 한 번 배치한다 |
 | `transpose-panes` | 없음 | | 배치를 가로세로로 바꾼다. master stack은 stack이 오른쪽에서 아래로, 아래에서 오른쪽으로 간다 |
 | `zoom-pane` | Ctrl+Shift+Enter | ⌘⇧Enter | 한 pane만 보거나 되돌린다 |
 | `fold-pane` | 없음 | | 포커스된 pane을 [접거나](#접힌-pane) 펴 둔다 |
@@ -591,7 +655,7 @@ even은 창의 모든 pane을 한 줄에 같은 크기로 둔다. 줄의 방향�
 
 ### pane이 하나일 때
 
-- pane 사이의 키(`focus-*`, `next-pane`·`previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `fold-pane`, `fold-panes`, `view-panes`)는 pane이 둘 이상일 때만 터미널이 가져간다. 나누지 않은 창에서는 그대로 프로그램에 간다.
+- pane 사이의 키(`focus-*`, `next-pane`·`previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `fold-pane`, `fold-panes`, `view-panes`)는 pane이 둘 이상일 때만 터미널이 가져간다. 나누지 않은 창에서는 그대로 프로그램에 간다.
 - 예외: pane이 하나여도 갈 곳이 있으면 터미널이 가져간다.
   - 사이드바가 펴져 있는 동안 `focus-left`: 맨 왼쪽 pane에서 목록에 키를 준다.
   - 목록이 키를 가진 동안 `focus-left`·`-right`·`-up`·`-down`: `focus-up`·`-down`은 ↑↓처럼 세션을 고르고, `focus-right`는 키를 pane에 돌려준다([포커스와 입력](#포커스와-입력)).
@@ -679,8 +743,8 @@ pane `view/pane.rs`의 `Pane`: 세션 하나를 보이는 데 필요한 것을 �
 pane의 연결:
 
 - 연결을 열 때마다 그 창의 세션 환경(창이 받은 환경이 있으면 그것, 그 창의 설정이 정한 셸)을 `Environment`로 알리고, 그다음 `New`(프로그램을 주면 그것을 돌린다)나 `Attach`와 `Colors`·`Unwrap`을 보낸다.
-- 그 뒤로 붙은 세션에 대한 것을 모두 보낸다: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, 스크롤백의 `Peek`(`Request::Session`), 옆에 띄우라는 알림의 답 `Shown`, 배치를 묻는 알림의 답 `Layout`, pane을 닫을 때의 `Detach`.
-- 붙은 세션의 알림을 모두 받는다. 옆에 띄우라는 알림(`Notice::ShowBeside`)과 배치를 묻는 알림(`Notice::TellLayout`)도 이 연결로 온다. 그래서 어느 pane 옆인지 안다.
+- 그 뒤로 붙은 세션에 대한 것을 모두 보낸다: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, 스크롤백의 `Peek`(`Request::Session`), 옆에 띄우라는 알림의 답 `Shown`, 배치를 묻거나 배치하라는 알림의 답 `Layout`, pane을 닫을 때의 `Detach`.
+- 붙은 세션의 알림을 모두 받는다. 옆에 띄우라는 알림(`Notice::ShowBeside`)과 배치를 묻는 알림(`Notice::TellLayout`), 배치하라는 알림(`Notice::Arrange`)도 이 연결로 온다. 그래서 어느 pane 옆인지 안다.
 - 거절(`Notice::Error`)도 그 연결로 오니 어디서 났는지 짐작하지 않는다.
 - pane이 둘 이상일 때 첫 화면을 받기 전인 pane에 거절이 오면 그 pane을 닫고 창의 문맥 줄에 이유를 보인다.
 - pane이 하나일 때 첫 화면 전에 거절이 오면 창의 문맥 줄에 이유를 보이고 창을 닫는다. 목록이 키를 가진 동안이나 페이지가 떠 있는 동안에 온 거절은 그 목록에 보이고, 창은 닫지 않는다.
@@ -719,7 +783,7 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
 
 ### 배치의 형식
 
-- 배치의 형식은 프로토콜의 `SavedLayout` 하나다: 배치 방식(`master-stack`, `bsp`, `even`), 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기.
+- 배치의 형식은 프로토콜의 `SavedLayout` 하나다: 배치 방식(`master-stack`, `bsp`, `even`, `auto`), 트리(분할 노드의 방향과 자식마다 천분율 비율, 리프의 세션 이름), 포커스된 pane의 번호, 한 pane만 보기.
 - stack의 위치와 even의 줄 방향은 루트의 방향이므로 따로 들어가지 않는다.
 - `panes` 모듈의 트리가 이것과 오가고, 핫 리스타트의 인자 목록도 이것을 쓰고 읽는다.
 
@@ -758,9 +822,9 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
 ### 핫 리스타트로 넘기는 상태
 
 - 맡은 묶음, 세션마다의 부모와 접힘, 마지막으로 준 `ticket`의 번호는 데몬이 다음 데몬에 넘기는 상태에 든다. 그 형식은 [세션과 데몬](sessions.ko.md#넘기는-상태의-형식)에 있다.
-- 맡은 묶음의 배치 가운데 even인 것은 묶음의 필드에 배치 방식을 `bsp`로 쓰고, 상태의 마지막 필드 뒤에 더한 필드에 그 배치들이 묶음의 어디에 있는지를 쓴다.
-  - 형식의 필드는 쓰는 형식을 바꾸지 않는다. 묶음의 필드에 새 배치 방식을 쓰면, even을 모르는 앞 빌드의 데몬이 그 상태를 하나도 읽지 못한다.
-  - 앞 빌드의 데몬은 그 배치를 BSP로 읽는다. 트리는 그대로다.
+- 맡은 묶음의 배치 가운데 even인 것은 묶음의 필드에 배치 방식을 `bsp`로, auto인 것은 `master-stack`으로 쓴다. 그리고 상태의 끝에 더한 필드 둘(even의 것, 그 뒤에 auto의 것)에 그 배치들이 묶음의 어디에 있는지를 쓴다.
+  - 형식의 필드는 쓰는 형식을 바꾸지 않는다. 묶음의 필드에 새 배치 방식을 쓰면, 그것을 모르는 앞 빌드의 데몬이 그 상태를 하나도 읽지 못한다.
+  - 앞 빌드의 데몬은 그 배치를 BSP나 master stack으로 읽는다. 트리는 그대로다.
 
 ### probe
 
@@ -778,7 +842,7 @@ pane마다의 프레임, 세 백엔드가 pane을 그리는 순서, 그림의 �
 
 - pane 안의 탭.
 - 떠 있는 pane.
-- 배치 파일과 세 방식 밖의 미리 정한 배치.
+- 배치 파일과 네 방식 밖의 미리 정한 배치.
 - 여러 pane에 같이 입력하기.
 - 창 밖으로 끌어 새 창 만들기.
 - 창 사이로 pane 옮기기.

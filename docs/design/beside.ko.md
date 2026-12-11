@@ -28,8 +28,8 @@
 
 ## 자리
 
-- `--side`가 없으면 창은 새 pane의 위치에 pane을 더한다. BSP면 기준 pane을 나눈다. 새 pane의 위치는 [창 안의 분할](panes.ko.md#새-pane의-위치)에 있다.
-- `--side right|left|below|above`가 있으면 창은 기준 pane을 그 방향으로 나누고, 새 pane을 그쪽에 둔다. 배치 방식(master stack, BSP, even)과 상관없이 같은 결과다: [방향을 정한 나누기](panes.ko.md#새-pane의-위치)다.
+- `--side`가 없으면 창은 새 pane의 위치에 pane을 더한다. BSP면 기준 pane을 나눈다. auto면 더한 뒤에 pane들을 [저절로 배치](panes.ko.md#저절로-배치하기)한다. 새 pane의 위치는 [창 안의 분할](panes.ko.md#새-pane의-위치)에 있다.
+- `--side right|left|below|above`가 있으면 창은 기준 pane을 그 방향으로 나누고, 새 pane을 그쪽에 둔다. 배치 방식(auto, master stack, BSP, even)과 상관없이 같은 결과다: [방향을 정한 나누기](panes.ko.md#새-pane의-위치)다.
   - 기준 pane이 master여도 그 pane이 나뉜다. master와 stack 사이에 새 열이 생기지 않는다.
 - `--size`는 나눌 때 새 pane이 받는 몫이다. 없으면 반이다.
 
@@ -69,10 +69,10 @@
 
 ## 배치 읽기
 
-`subline-terminal layout [--of NAME] [--json]`은 부른 세션을 보이는 창의 pane 트리를 찍는다. 띄운 pane이 어디에 놓였는지 에이전트가 사용자에게 묻지 않고 확인하는 데 쓴다.
+`subline-terminal layout [--arrange] [--of NAME] [--json]`은 부른 세션을 보이는 창의 pane 트리를 찍는다. 띄운 pane이 어디에 놓였는지 에이전트가 사용자에게 묻지 않고 확인하는 데 쓴다.
 
 - 창은 옆에 띄우기와 같이 고른다([어느 창인가](#어느-창인가)). `--of`도 같다.
-- 찍는 것은 창의 배치 방식(`master-stack`, `bsp`, `even`)과 트리다.
+- 찍는 것은 창의 배치 방식(`auto`, `master-stack`, `bsp`, `even`)과 트리다.
   - 분할 노드: 방향(`row`는 가로로 늘어놓는다, `column`은 위아래로 쌓는다)과 자식마다 비율.
   - pane: 세션 이름, 크기(칸 × 행), 포커스를 가졌는지.
   - 크기는 그 pane의 터미널(PTY) 크기다.
@@ -89,6 +89,13 @@
 
 - `--json`은 한 줄의 JSON 객체다: `{"mode":"master-stack","root":NODE}`. 분할 노드는 `{"split":"row","ratios":[0.667,0.333],"children":[NODE,...]}`, pane은 `{"session":"lead","cols":120,"rows":40,"focused":true}`이다.
 - 세션 밖에서 `--of` 없이 불렀거나, 그 세션을 보이는 창이 없거나(떨어져 있다, `attach --here`만 보인다), `--of`의 세션이 없거나, 창이 5초 안에 답하지 않으면 이유를 stderr에 쓰고 1로 끝난다.
+
+### 배치하게 하기
+
+`--arrange`는 창이 pane들을 [auto의 배치](panes.ko.md#auto의-배치)로 배치하게 하고, 그 결과를 찍는다. pane 여럿을 띄운 프로그램이 다 띄운 뒤에 한 번 부르는 데 쓴다.
+
+- `arrange-panes`와 같다: 창의 배치 방식과 포커스는 그대로이고, pane이 하나면 할 일이 없다.
+- 창이 배치하지 못하면(자리가 모자라다) 이유를 stderr에 쓰고 1로 끝난다.
 
 ## 워커를 띄우고 기다리기
 
@@ -152,6 +159,7 @@
 
 - `layout`의 CLI는 세션에 붙지 않고 `Request::Session(Target, Act::Layout)`을 보낸다. `Target`은 `--of`면 그 이름(`Target::Name`), 아니면 부른 세션의 id(`Target::Id`)다. 그 세션이 없으면 데몬이 `Notice::Error`로 거절한다.
 - 데몬은 옆에 띄우기와 같이 그 세션을 보이는 창의 pane 하나를 고르고([데몬이 받을 클라이언트를 고르기](#데몬이-받을-클라이언트를-고르기)), 그 연결에 `Notice::TellLayout { ticket }`을 보낸다. 고를 것이 없으면 CLI에 바로 `Notice::Layout(Err(이유))`로 답한다.
+- `--arrange`면 `Act::Layout` 대신 `Act::Arrange`를, `Notice::TellLayout` 대신 `Notice::Arrange { ticket }`을 보낸다. 창은 배치한 뒤에 같은 답을 보낸다.
 - 창은 그 연결로 `Request::Layout { ticket, result }`를 보낸다. `result`는 `WindowLayout { mode, root }`이고, 트리의 노드는 `PaneNode`(분할 노드는 방향과 자식마다 천분율 비율, pane은 세션 이름, 칸, 행, 포커스)다.
 - 데몬은 그것을 CLI에 넘긴다(`Notice::Layout(result)`).
 - 답이 오지 않을 때의 규칙과 `ticket`의 번호는 옆에 띄우기와 같다([답이 오지 않을 때](#답이-오지-않을-때)): 둘은 같은 번호를 이어 쓴다. 창이 답하기 전에 끊기면 데몬이 바로 거절로 답한다.

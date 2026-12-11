@@ -53,7 +53,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
 | 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
 | 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` |
-| 지금 세션을 보이는 창의 pane 배치 (아래 "프로그램이 옆에 띄우기") | `subline-terminal layout [--of NAME] [--json]` |
+| 지금 세션을 보이는 창의 pane 배치 (아래 "프로그램이 옆에 띄우기") | `subline-terminal layout [--arrange] [--of NAME] [--json]` |
 | Claude Code의 teammate를 옆의 pane에 (macOS, Linux, 아래 "Claude Code의 agent teams") | `subline-terminal claude [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목. 터미널에서는 열을 맞추고, 파이프로 받으면 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
@@ -103,7 +103,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | (없음) | `split-left`, `split-up` | 왼쪽·위에 나누기 |
 | Ctrl+Shift+←→↑↓ | `focus-left` 등 | 그쪽의 pane으로. 여럿이면 마지막에 포커스를 가졌던 것. 맨 왼쪽 pane에서 ←는 사이드바의 세션 목록으로, 목록에서 ↑↓는 세션 고르기, →는 pane으로 |
 | Ctrl+Shift+] · [ (macOS Cmd+] · [도) | `next-pane`, `previous-pane` | 다음·이전 pane |
-| Ctrl+Shift+M | `promote-pane` | 포커스된 pane을 master 자리로 (master stack에서) |
+| Ctrl+Shift+M | `promote-pane` | 포커스된 pane을 master 자리로 (auto와 master stack에서) |
 | Ctrl+Shift+S | `resize-panes` | 키로 크기와 위치 바꾸기(아래) |
 | Ctrl+Shift+Enter (macOS Cmd+Shift+Enter도) | `zoom-pane` | 포커스된 pane만 터미널 영역 전체에 보이기, 다시 누르면 되돌리기 |
 | Ctrl+Shift+\\ | `fold-panes` | 메인 pane(master, 없으면 포커스된 pane)만 남기고 모두 제목 줄로 접기, 다시 누르면 모두 펴기. 상단바 오른쪽의 접기 단추도 같다 |
@@ -111,7 +111,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | (없음) | `fold-pane` | 포커스된 pane을 접거나 펴 두기 |
 | (없음) | `move-pane-left` 등 | 그쪽의 pane과 자리 바꾸기 |
 | Ctrl+Shift+W (macOS Cmd+W도) | `close-pane` | pane 닫기. 세션은 목록에 남는다. 마지막 pane이면 창이 닫힌다 |
-| (없음) | `equalize-panes`, `retile-panes`, `transpose-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, 배치를 가로세로로 바꾸기, pane의 세션을 새 창으로, 창 닫기 |
+| (없음) | `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, 세션이 하는 일에 따라 배치(아래의 auto), 배치를 가로세로로 바꾸기, pane의 세션을 새 창으로, 창 닫기 |
 
 - pane의 키(←→↑↓, ] [, M, S, Enter, \\, I)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 사이드바가 보이는 동안은 pane이 하나여도 ←를 터미널이 가지고(목록으로 간다), 목록이 키를 가진 동안은 ↑↓→도 가진다. 그 밖에는 프로그램에 간다. 다른 키로도 옮기려면 `[keys]`의 `focus-left`·`focus-right`·`focus-up`·`focus-down`에 준다. 처음 나눌 때 창의 문맥 줄이 그 키들을 한 번 알려 준다.
 - 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
@@ -130,7 +130,10 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - 다른 곳에서 목록에서 지운 세션의 pane은 닫힌다(pane이 하나면 목록에서 그 세션에 가장 가까운, 다른 창이 보이지 않는 세션을 보인다. 없으면 새 세션이다).
 - 창이 핫 리스타트하면 pane과 배치를 그대로 연다. 그사이 없어진 세션의 pane은 빠진다.
 - pane이 둘 이상인 창을 닫으면 그 배치(배치 방식, 모양, 비율, 세션, 포커스, 한 pane만 보기)를 데몬이 맡는다. `start = "recent"`로 여는 창(`subline-terminal`)은 가장 최근에 닫은 배치를 되살린다. 열 때마다 닫은 창이 최근 것부터 하나씩 돌아오고, 다 돌아오면 최근 세션을 연다. 그사이 이름을 바꾼 세션은 바뀐 이름으로, 지운 세션과 다른 창이 보이는 세션은 그 pane을 닫은 것처럼 빠진다. macOS에서 Cmd+Q로 앱을 끝내면 모든 창(pane이 하나인 창도)의 배치를 한꺼번에 맡기고, 다음에 앱을 열면 그 창들이 연 순서대로 다시 열린다. 데몬이 끝나거나 재부팅하면 맡긴 배치는 사라진다(최근 8번까지).
-- 배치는 command palette의 [배치: master stack], [배치: BSP], [배치: even]으로 바꾼다.
+- 배치는 command palette의 [배치: auto], [배치: master stack], [배치: BSP], [배치: even]으로 바꾼다. 기본은 auto다.
+- auto는 세션이 하는 일에 따라 pane을 둔다: 메인 세션이 왼쪽에서 높이 전체를 차지하고, 에이전트(Claude Code 등, `subline-terminal status`로 상태를 알린 세션)들이 그 오른쪽에 격자로, 나머지(dev 서버, 로그, 셸)가 격자 아래의 낮은 띠에 놓인다. 격자의 열은 pane들이 80×24에 가깝게 보이는 수로 정해진다. 터미널 영역이 세로로 길면 메인이 위로 간다.
+  - pane을 열고 닫을 때와 pane의 세션이 에이전트가 될 때 저절로 배치한다. 메인은 그대로이고, 다른 pane을 메인으로 하려면 `promote-pane`을 쓴다. 방향을 정해 나누거나 헤더를 끌어 옮긴 때와 창 크기를 바꿀 때는 배치하지 않는다. `auto_arrange = false`면 저절로 배치하지 않는다.
+  - `arrange-panes`는 어느 배치에서나 한 번 이렇게 배치한다. 이때 메인은 다른 pane들의 세션을 띄운 세션이다. 프로그램은 `subline-terminal layout --arrange`로 한다.
 - master stack은 큰 pane(master) 하나와 그 옆에 한 줄로 늘어선 pane들(stack)이다. stack은 master의 오른쪽에 위아래로 쌓이거나(`stack = "right"`), master가 위에서 너비 전체를 차지하고 그 아래에 가로로 늘어선다(`stack = "below"`). 새 pane은 stack의 끝에 들어간다.
 - even은 모든 pane을 한 줄에 같은 크기로 둔다. 새 pane은 줄의 끝에 들어가고, pane을 더하거나 닫으면 다시 같은 크기가 된다. 줄은 `even_direction`이 `auto`면 터미널 영역의 긴 쪽으로 늘어선다. `auto`의 줄은 창의 크기를 따라 돈다: 다른 쪽이 10% 넘게 길어지면 그쪽으로 늘어서고, pane의 순서와 비율은 그대로다. `row`·`column`으로 정한 줄과 docking이나 방향을 정한 나누기로 모양을 바꾼 배치는 창의 크기를 바꿔도 그대로이고, `retile-panes`로 다시 맞춘다. 사이드바에서 고른 세션들의 [새 창에서 보기]와 [새 창으로 옮기기]는 새 창을 even으로 연다.
 - `transpose-panes`(command palette의 [pane 배치의 가로세로 바꾸기])는 그 창의 배치를 가로세로로 바꾼다: 오른쪽의 stack이 아래로, 아래의 stack이 오른쪽으로 간다. 크기의 비율은 그대로다. `stack` 설정은 창을 처음 나눌 때와 배치를 master stack으로 바꿀 때의 위치이고, 나뉜 창은 바꾼 대로 둔다.
@@ -138,7 +141,8 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 
 ```toml
 [panes]
-layout = "master-stack"   # 또는 "bsp": 포커스된 pane을 긴 쪽으로 반 나눈다, "even": 모든 pane을 한 줄에 같은 크기로
+layout = "auto"           # 세션이 하는 일에 따라, 또는 "master-stack", "bsp": 포커스된 pane을 긴 쪽으로 반 나눈다, "even": 모든 pane을 한 줄에 같은 크기로
+auto_arrange = true       # auto에서 pane을 열고 닫을 때 저절로 배치한다
 stack = "right"           # 또는 "below": master를 위에, stack을 그 아래에 가로로
 master = 0.667            # master stack에서 master의 크기(stack이 오른쪽이면 너비, 아래면 높이)
 even_direction = "auto"   # 또는 "row"(가로로), "column"(위아래로): even의 줄 방향
@@ -153,7 +157,7 @@ fold_viewed = true        # 목록에서 새 창에 연 세션의 pane을 이 �
 
 - `run --beside [--name NAME] -- PROGRAM`은 새 세션에서 PROGRAM을 띄우고, 이 명령을 부른 세션을 보이는 창에 그 세션을 pane으로 연다(배치가 새 pane을 두는 자리에). `attach --beside NAME`은 있는 세션을 그렇게 연다(없는 세션이면 오류로 끝난다).
 - `--side right|left|below|above`는 배치 방식과 상관없이 부른 세션의 pane을 그 방향으로 나눠 연다. `--size`는 새 pane의 몫이다: `30%`, 칸 수 `80c`(`right`, `left`), 행 수 `12r`(`below`, `above`). 없으면 반이다. 자리가 모자라면 다른 곳에 열지 않는다([자리](design/beside.ko.md#자리)).
-- `layout [--of NAME] [--json]`은 부른 세션(`--of`면 그 세션)을 보이는 창의 pane 트리를 찍는다: 배치 방식, 분할의 방향(`row`, `column`)과 비율, pane마다 세션 이름, 칸x행, 포커스. 띄운 pane이 어디에 놓였는지 확인하는 데 쓴다. 보이는 창이 없으면 1로 끝난다.
+- `layout [--arrange] [--of NAME] [--json]`은 부른 세션(`--of`면 그 세션)을 보이는 창의 pane 트리를 찍는다: 배치 방식, 분할의 방향(`row`, `column`)과 비율, pane마다 세션 이름, 칸x행, 포커스. 띄운 pane이 어디에 놓였는지 확인하는 데 쓴다. 보이는 창이 없으면 1로 끝난다. `--arrange`는 먼저 창이 pane들을 `arrange-panes`처럼 배치하게 한다. 여럿을 띄운 뒤에 한 번 부르면 된다.
 - 키는 부른 쪽 pane에 그대로 있다. 사용자가 직접 칠 때처럼 새 pane으로 옮기려면 `--focus`. 한 pane만 보던 창은 모든 pane을 다시 보인다.
 - 창이 pane을 열었다고 답하면(5초까지 기다린다) 세션 이름을 찍는다. 띄우지 못하면(부른 세션을 보이는 창이 없다, 자리가 모자라다, 답이 없다) 이유를 stderr에 쓰고 이름을 찍고 0으로 끝난다. 세션은 목록에 남아 사이드바에서 열 수 있다.
 - 옆에 띄운 세션은 사이드바에서 부른 세션 아래에 보인다(`ls --json`의 `parent`, 부른 세션의 id). 부른 세션이 끝나면 맨 위로 나온다([사이드바의 트리](#사이드바의-트리)).
@@ -285,7 +289,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(핀치 확대. 열 × 행은 그대로).
 
-선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
 
 스크롤: Shift+PageUp·PageDown은 한 화면씩, Shift+Home·End는 맨 위·맨 아래로 간다(전체 화면 프로그램에서는 프로그램에 간다). 위를 보는 동안 출력이 오면 오른쪽 아래에 "새 출력 ↓"이 뜬다. 스크롤하는 동안 오른쪽 가장자리에 스크롤바가 보이고(프롬프트와 찾은 곳에 눈금), 끌 수 있다.
 
@@ -515,7 +519,7 @@ examples/harness/orchestrator.sh --keep
 - 오케스트레이터가 멤버에 치는 것(`send`)은 파랑으로 경계를 따라 그 멤버의 pane으로 가고, 멤버에게서 읽는 것(기다린 상태에 닿은 `wait`, `capture`)은 초록으로 돌아온다([세션 사이에 오가는 것 보기](#세션-사이에-오가는-것-보기)). 표시를 하나씩 구별해 볼 수 있도록 오케스트레이터는 명령 사이에 잠깐 쉰다.
 - 멤버는 다른 세션과 같은 세션이다. `--keep`을 주면 오케스트레이터가 끝나도 멤버가 남는다: 멤버의 pane을 누르고 폴더 이름을 치면 그 일을 한다. `--keep`이 없으면 오케스트레이터가 멤버를 끝내고 pane이 닫힌다.
 - 경계를 끌면 pane이 넓어지고, Ctrl+Shift+S로 키로 크기를 바꾼다([pane](#pane)).
-- 멤버들은 오케스트레이터의 오른쪽에 위아래로 놓인다. `transpose-panes`(command palette의 [pane 배치의 가로세로 바꾸기])는 멤버들을 오케스트레이터 아래에 옆으로 나란히 놓고, `[panes]`의 `stack = "below"`는 창을 처음 나눌 때의 배치를 그렇게 한다.
+- 배치가 auto면 멤버들은 오케스트레이터의 오른쪽에 격자로, master stack이면 위아래로 놓인다. `transpose-panes`(command palette의 [pane 배치의 가로세로 바꾸기])는 멤버들을 오케스트레이터 아래에 옆으로 나란히 놓고, `[panes]`의 `stack = "below"`는 master stack인 창을 처음 나눌 때의 배치를 그렇게 한다.
 - `HARNESS_MEMBER='PROGRAM ARGS'`는 다른 프로그램을 멤버로 띄운다. 에이전트의 명령 줄이 그 예다. 오케스트레이터가 그 프로그램에 기대하는 것은 예제의 README에 있다.
 
 ### Orca와 함께

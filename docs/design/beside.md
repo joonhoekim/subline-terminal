@@ -28,8 +28,8 @@ The request that changes only the program in the same session (`Respawn`) is des
 
 ## Place
 
-- Without `--side` the window adds a pane where a new pane goes. In BSP it splits the reference pane. Where a new pane goes is in [Panes inside a window](panes.md#where-a-new-pane-goes).
-- With `--side right|left|below|above` the window splits the reference pane in that direction and puts the new pane on that side. The result is the same whatever the layout mode (master stack, BSP, even): it is [splitting in a given direction](panes.md#where-a-new-pane-goes).
+- Without `--side` the window adds a pane where a new pane goes. In BSP it splits the reference pane. In auto it then [arranges the panes by itself](panes.md#arranging-by-itself). Where a new pane goes is in [Panes inside a window](panes.md#where-a-new-pane-goes).
+- With `--side right|left|below|above` the window splits the reference pane in that direction and puts the new pane on that side. The result is the same whatever the layout mode (auto, master stack, BSP, even): it is [splitting in a given direction](panes.md#where-a-new-pane-goes).
   - When the reference pane is the master, that pane is split too. No new column comes between the master and the stack.
 - `--size` is the share the new pane gets of the split. Without it, it is half.
 
@@ -69,10 +69,10 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 ## Reading the layout
 
-`subline-terminal layout [--of NAME] [--json]` prints the tree of panes of the window that shows the calling session. An agent uses it to check where the pane it started went, without asking the user.
+`subline-terminal layout [--arrange] [--of NAME] [--json]` prints the tree of panes of the window that shows the calling session. An agent uses it to check where the pane it started went, without asking the user.
 
 - The window is chosen as for showing beside ([Which window](#which-window)). `--of` is the same too.
-- What it prints is the window's layout mode (`master-stack`, `bsp`, `even`) and the tree.
+- What it prints is the window's layout mode (`auto`, `master-stack`, `bsp`, `even`) and the tree.
   - A split node: its direction (`row` lays out side by side, `column` stacks one above another) and each child's ratio.
   - A pane: the session's name, the size (columns × rows), and whether it has the focus.
   - The size is that pane's terminal (PTY) size.
@@ -89,6 +89,13 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 - `--json` is a JSON object on one line: `{"mode":"master-stack","root":NODE}`. A split node is `{"split":"row","ratios":[0.667,0.333],"children":[NODE,...]}`, a pane `{"session":"lead","cols":120,"rows":40,"focused":true}`.
 - When it was called outside a session without `--of`, no window shows that session (it is detached, or only `attach --here` shows it), the session of `--of` is not there, or the window does not answer within 5 seconds, it writes the reason to stderr and ends with 1.
+
+### Having the panes arranged
+
+`--arrange` has the window arrange its panes in [the layout of auto](panes.md#the-layout-of-auto), and prints the result. A program that starts several panes uses it once, when all of them are up.
+
+- It is the same as `arrange-panes`: the window's layout mode and the focus stay, and with one pane there is nothing to do.
+- When the window cannot arrange them (there is no room), it writes the reason to stderr and ends with 1.
 
 ## Starting a worker and waiting for it
 
@@ -152,6 +159,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 - The CLI of `layout` does not attach to a session and sends `Request::Session(Target, Act::Layout)`. `Target` is the name of `--of` (`Target::Name`), and without it the calling session's id (`Target::Id`). When there is no such session, the daemon refuses with `Notice::Error`.
 - The daemon chooses one pane of a window that shows that session as for showing beside ([The daemon choosing the client that gets it](#the-daemon-choosing-the-client-that-gets-it)), and sends `Notice::TellLayout { ticket }` on its connection. When there is nothing to choose, it answers the CLI at once with `Notice::Layout(Err(reason))`.
+- With `--arrange` it is `Act::Arrange` in place of `Act::Layout`, and `Notice::Arrange { ticket }` in place of `Notice::TellLayout`. The window sends the same answer once it has arranged its panes.
 - The window sends `Request::Layout { ticket, result }` on that connection. `result` is `WindowLayout { mode, root }`, and the tree's nodes are `PaneNode` (a split node with its direction and each child's ratio in permille, a pane with the session's name, columns, rows and focus).
 - The daemon passes that to the CLI (`Notice::Layout(result)`).
 - The rules for when no answer comes and the number of the `ticket` are those of showing beside ([When no answer comes](#when-no-answer-comes)): the two go on with the same numbers. When the window is dropped before it answers, the daemon answers with a refusal at once.

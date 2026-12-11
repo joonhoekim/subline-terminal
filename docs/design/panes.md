@@ -6,7 +6,7 @@ The terminal area at the right of the sidebar (the rectangle without the topbar 
 
 Placing several windows side by side (layout, size, focus) is the work of each platform's window manager (tiling window managers such as subline, rift-grid and subline-windows). Panes inside a window do not replace it.
 
-- The layout mode is master stack by default, and BSP and even can be chosen. Master stack has the stack at the master's right or below it. Even puts all the panes in one line at the same size. In any of them, dragging a border changes the sizes freely, and a pane can be dragged and dropped at another place (docking).
+- The layout mode is auto by default, and master stack, BSP and even can be chosen. Auto places the panes by what their sessions do: one large pane, the agents in a grid, the rest in a low strip. Master stack has the stack at the master's right or below it. Even puts all the panes in one line at the same size. In any of them, dragging a border changes the sizes freely, and a pane can be dragged and dropped at another place (docking).
 - A program in a session can start a session beside its own: [A program starting a session beside it](beside.md).
 - `subline-terminal claude` makes the agent teams of Claude Code start their teammates in these panes in place of tmux: [tmux compatibility](tmux.md).
 
@@ -17,7 +17,9 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 - Front order is the order of the panes as the tree is walked from the left and the top.
 - In master stack the large pane is called the master, and the panes in one line beside it the stack. The stack is one above another at the master's right, or side by side below the master ([Where the stack is](#where-the-stack-is)).
 - The tree is in master stack's shape when the root is a split node, has two children, and its first child is a pane.
-- Only when the layout mode is master stack and the tree is in this shape is that pane the master and the second child (a pane, or a split node of the other direction than the root) the stack. BSP and even have no master, whatever the tree's shape.
+- When the layout mode is master stack and the tree is in this shape, that pane is the master and the second child (a pane, or a split node of the other direction than the root) the stack.
+- In auto the root's first child is the master when it is a pane, with three children or more too, and the other children are the stack. This is because the columns of a grid without a strip run the same way as the root, and so become the root's children.
+- BSP and even have no master, whatever the tree's shape.
 - In even the root's children are called the line. The line is side by side (`row`) or one above another (`column`) ([The direction of even](#the-direction-of-even)).
 
 ## Shape
@@ -34,15 +36,16 @@ Placing several windows side by side (layout, size, focus) is the work of each p
 
 ### Layout modes
 
-- Each window has one layout mode: master stack (the default), BSP or even.
-- The layout modes' names are terms. The screens write master stack, BSP and even in every language.
-- The layout mode decides two things: where a new pane goes, and the shape when the panes are laid out again (`retile-panes`). How the panes left share the length when one closes has exceptions in master stack and even too ([Closing](#closing)).
+- Each window has one layout mode: auto (the default), master stack, BSP or even.
+- The layout modes' names are terms. The screens write master stack, BSP, even and auto in every language.
+- The layout mode decides two things: where a new pane goes, and the shape when the panes are laid out again (`retile-panes`). How the panes left share the length when one closes has exceptions in master stack, auto and even too ([Closing](#closing)).
 - Dragging to resize, docking, splitting in a given direction and focus do not depend on the layout mode.
-- A new window's layout mode is decided by the setting `panes.layout` (`master-stack`, `bsp`, `even`). The exception is a window opened by [Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window).
-- [Layout: master stack], [Layout: BSP] and [Layout: even] in the command palette change that window's layout mode.
+- A new window's layout mode is decided by the setting `panes.layout` (`auto`, `master-stack`, `bsp`, `even`). The exception is a window opened by [Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window).
+- [Layout: master stack], [Layout: BSP], [Layout: even] and [Layout: auto] in the command palette change that window's layout mode.
   - Changing to master stack lays the panes out again in that shape. The stack is where the setting `panes.stack` says.
   - Changing to even lays the panes out again in front order in one line at the same size. [The direction of even](#the-direction-of-even) decides the line's direction.
   - Changing to BSP leaves the tree as it is.
+  - Changing to auto lays the panes out again in [the layout of auto](#the-layout-of-auto).
 
 ### Where the stack is
 
@@ -106,12 +109,71 @@ The line of `auto` changes its direction with the terminal area's size. A tiling
   - A line that `transpose-panes` set against the area's longer side stays until the area's size next changes. To keep a direction always, use `row` or `column`.
   - When a [view](#a-view-for-each-tree) is restored, or a window restores its layout after a hot restart, the line follows the area's size then.
 
+### The layout of auto
+
+Auto places a window's panes by what their sessions do. In a window with several agents, this keeps the session the user talks to large, shows the agents at a size that can be read, and gives little room to what is only watched.
+
+```
+         |   agent    |   agent
+         |------------|-----------
+  main   |   agent    |   agent
+         |------------------------
+         |    rest    |    rest
+```
+
+| Role | The pane | Place |
+| --- | --- | --- |
+| Main | [The main pane](#the-main-pane) | At the left, the full height |
+| Agent | Its session told a status, or runs a program known as an agent (`claude`, `codex` and the like) | The grid at the right |
+| Rest | Any other (a dev server, a log, a shell) | Side by side in the strip under the grid, about 20% of the height |
+
+- With no agent besides the main pane, the rest go in the grid and there is no strip.
+- The grid is columns side by side, with the panes one above another inside each. It is not divided into rows because of [folded panes](#folded-panes). Of panes one above another a folded one leaves its header only, but of panes side by side it leaves an empty place 16 columns wide.
+- The panes fill the columns from the left in front order. When they do not divide evenly, the later columns have one more.
+- The main pane is 1.25 wide to each column's 1. With two columns the main pane has 38.5%.
+- The main pane is the first child, as in master stack's shape, so it is the master. `fold-panes` and `promote-pane` work as they do there.
+- When the terminal area is taller than it is wide in pixels, the shape is turned the other way: the main pane takes the whole width at the top, and the others are below it.
+- Arranging folds and opens no pane. A folded pane counts at the size of its header.
+- The focus does not move. Arranging a window that is arranged already changes nothing. With one pane there is nothing to do.
+
+#### The number of columns
+
+- The candidates are from one column to a column for each pane. Those that keep every open pane at [the minimum size](#minimum-size) are left.
+- Each candidate is judged by how near its smallest open pane is to 80 columns × 24 rows: for each open pane the lesser of columns/80 and rows/24 (1 when over 1), and the least of them is the candidate's score. The highest score is chosen, and of equal ones the one with fewer columns.
+- When no candidate with a strip is left, it is chosen from those that put the rest in the grid too.
+- For example, at 237 columns × 55 rows with four agents and one of the rest there are two columns.
+
+#### The main pane
+
+| When it arranges | The main pane |
+| --- | --- |
+| Asked to (`arrange-panes`, `layout --arrange`, changing the layout mode to auto) | The pane whose session is the ancestor of the most other panes' sessions. With no such session the master, and with none the focused pane |
+| [By itself](#arranging-by-itself) | The first pane in front order |
+
+- Arranging by itself leaves the main pane where it is. This is so that a pane the user put there with `promote-pane` or docking is not pushed out each time another pane opens or closes.
+
+#### Arranging by itself
+
+With the setting `panes.auto_arrange` on (the default), a window in auto arranges its panes by itself:
+
+- When a pane opens in the place the layout mode gives it, and when a pane closes.
+- When a pane becomes an agent. Which program a session runs is known a little after it starts.
+  - A pane that became an agent is one while it is open. It does not move when its program ends.
+
+It does not arrange them:
+
+- When the place was chosen: a split in a given direction, `--side`, docking. It is the place the user chose.
+- When the window's size changes.
+
+When it is off, a new pane goes [where master stack puts it](#where-a-new-pane-goes), and the panes are arranged only when asked.
+
 ### Where a new pane goes
 
 - In master stack a new pane goes at the end of the stack (the bottom of a stack at the right, the right end of a stack below), and the children of the stack node share its length evenly.
   - When the root is a split node (whether it is in master stack's shape or docking gave it three children or more), the pane is added to its last child. If that is a pane, that pane and the new pane are joined in a split node of the other direction than the root, and if it is a split node, the pane is added at its end.
   - When there is one pane, that pane and the new pane are joined in the direction of `panes.stack` (`right` is a `row`, `below` a `column`), and the first pane gets the master's ratio.
   - The master's ratio is the setting `panes.master` (default 0.667, 0.2–0.8). It is a ratio of the width when the stack is at the right, and of the height when it is below.
+- In auto a new pane goes where it does in master stack. When the window then [arranges its panes by itself](#arranging-by-itself), it goes to its place there.
 - In BSP a new pane goes where the focused pane is split in half along its longer side. When the pane has more than twice as many columns as rows the new pane goes to the right, and otherwise below.
 - In even a new pane goes at the end of the line (the right end of a line side by side, the bottom of a line one above another), and the root's children share its length evenly.
   - When the root is a split node (a line, or no longer a line after docking or splitting in a given direction), the pane is added at its end. A split node among the root's children takes one share, and the ratios inside it stay as they are.
@@ -124,7 +186,7 @@ The line of `auto` changes its direction with the terminal area's size. A tiling
 
 - The leaf is taken out, and the remaining siblings share its ratio in proportion to their own.
 - There are two exceptions.
-  - In master stack, when the master is closed, the first pane of the stack goes to the master's place and takes over the master's ratio unchanged.
+  - In master stack and auto, when the master is closed, the first pane of the stack goes to the master's place and takes over the master's ratio unchanged.
   - In even the remaining siblings share the length evenly. Closing a pane of the line leaves all the other panes at the same size.
 
 ### Borders and padding
@@ -152,7 +214,7 @@ The line of `auto` changes its direction with the terminal area's size. A tiling
 ### Minimum size
 
 - A pane does not get smaller than 20 cells × 5 rows, not counting the header.
-- A split, an added pane, a drop, `retile-panes`, `equalize-panes`, `transpose-panes` or a change to master stack or even that would make some pane smaller than that is not done. The window's context line shows the reason instead.
+- A split, an added pane, a drop, `retile-panes`, `arrange-panes`, `equalize-panes`, `transpose-panes` or a change to master stack, even or auto that would make some pane smaller than that is not done. The window's context line shows the reason instead.
 - A pane already smaller than that because the window shrank does not stop what is done elsewhere, as long as it does not get smaller.
 - Dragging a border and the arrow keys of `resize-panes` make a pane as small as shows its header (16 columns × 2 rows), and dragging it further [folds](#folded-panes) the pane. The size is set by hand, so it may be smaller than a pane opens at.
 - When a new pane cannot be added for lack of room (as when the stack of master stack or the line of even overflows), the pane is not added and the window's context line says so.
@@ -168,7 +230,7 @@ When the window gets narrow, it is reduced in this order.
 - If that is still not enough (the terminal area is smaller than the tree's minimum width or height), only the focused pane shows its screen, under the headers of all the panes as [titles](#titles-in-a-small-window). When the setting `panes.small` is `alone`, or there is no room for the titles either, there are none: it looks the same as showing one pane alone, and the topbar marks it. The PTYs of the hidden panes stay as they are.
 - When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
 - While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
-- During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, dropping from the list, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
+- During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, dropping from the list, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
 - The exception is `retile-panes` in even. It is done when the line laid out again along the terminal area now fits the area. Showing again, in one line that fits the area, the panes of a window grown narrow is what `retile-panes` does in even ([The direction of even](#the-direction-of-even)).
   - The line of `auto` [turns with the size](#the-line-turning-with-the-size), so this exception is used for layouts that do not turn: a tree whose shape the user changed (whatever the setting), and a line that did not turn because the area is near square, inside the 10% margin.
   - It is not used for a line set to `row` or `column` itself. The line laid out again runs the same way, so it does not fit the area either.
@@ -209,7 +271,7 @@ This is so that the status of the other panes is seen, and each is one press awa
 - Closing the pane that shows turns it off too. The remaining panes are given their sizes once, and the pane being closed is not.
 - When a hidden pane is closed (its session was removed elsewhere) it stays on. When one pane is left it is turned off.
 - `resize-panes` turns it off when it starts.
-- What changes the layout (`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, `transpose-panes`, changing the layout mode) turns it off after the change. When the change cannot be made (the minimum size, not in master stack's shape), showing one pane alone stays on and the window's context line shows the reason. No action is refused because one pane shows alone.
+- What changes the layout (`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, changing the layout mode) turns it off after the change. When the change cannot be made (the minimum size, not in master stack's shape), showing one pane alone stays on and the window's context line shows the reason. No action is refused because one pane shows alone.
 
 ### Folded panes
 
@@ -282,7 +344,8 @@ The keys during it have names in `[keys]` ([The keys of each screen](keys.md#the
 ### Making even and laying out again
 
 - `equalize-panes`: makes the children's ratios even in every node. When there is a master, the master's ratio at the root is `panes.master`.
-- `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. The stack stays where it is (it follows the direction of the root). In even all the panes go in front order in one line at the same size. The line's direction is the setting's (with `auto`, the longer side of the terminal area at that time, [The direction of even](#the-direction-of-even)). In BSP it is the same as `equalize-panes`.
+- `retile-panes`: lays the panes out again in the layout mode's shape. In master stack the first pane in front order is the master, and the rest are the stack in that order. The stack stays where it is (it follows the direction of the root). In even all the panes go in front order in one line at the same size. The line's direction is the setting's (with `auto`, the longer side of the terminal area at that time, [The direction of even](#the-direction-of-even)). In BSP it is the same as `equalize-panes`, and in auto as `arrange-panes`.
+- `arrange-panes`: arranges the panes once in [the layout of auto](#the-layout-of-auto). It works in any layout mode and leaves the mode as it is.
 - `transpose-panes`: turns the layout the other way ([Where the stack is](#where-the-stack-is)).
 
 ### docking
@@ -469,7 +532,7 @@ Taking panes out when restoring:
 - The panes of sessions that an earlier layout took are taken out of a later layout.
 - A layout with no pane left is passed over and the next layout is looked at. When nothing is left in a batch, that batch is dropped and the next batch is taken.
 - Taking out the panes of sessions that are gone when restoring after a hot restart follows this rule too.
-- There is one rule for taking panes out, `SavedLayout::retain`, and the daemon and the window share it. The master is promoted only when the layout mode is master stack.
+- There is one rule for taking panes out, `SavedLayout::retain`, and the daemon and the window share it. The master is promoted only when the layout mode is master stack or auto.
 
 Hot restart:
 
@@ -569,7 +632,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 
 | Name | Linux and Windows | Added on macOS | What it does |
 | --- | --- | --- | --- |
-| `split` | Ctrl+Shift+D | | Opens a new pane: in master stack at the end of the stack, in BSP by splitting the focused pane along its longer side, in even at the end of the line |
+| `split` | Ctrl+Shift+D | | Opens a new pane: in auto and master stack at the end of the stack (auto arranges after that), in BSP by splitting the focused pane along its longer side, in even at the end of the line |
 | `split-right`, `split-down` | None | ⌘D, ⌘⇧D | Splits the focused pane in half in that direction, whatever the layout mode |
 | `split-left`, `split-up` | None | None (iTerm2 and Ghostty have no conventional key) | The same to the left and above |
 | `focus-left`, `-right`, `-up`, `-down` | Ctrl+Shift+←→↑↓ | | Moves the focus in a direction. Left of the leftmost pane is the sidebar's list (when it shows) |
@@ -578,6 +641,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 | `move-pane-left`, `-right`, `-up`, `-down` | None (Ctrl+arrow keys inside `resize-panes`, `resize-move-…`) | | Changes places with the pane in that direction |
 | `resize-panes` | Ctrl+Shift+S | | Changing size and place with keys ([Size and place](#size-and-place)) |
 | `equalize-panes`, `retile-panes` | None | | Making even, laying out again in the layout mode's shape |
+| `arrange-panes` | None | | Arranges the panes once in [the layout of auto](#the-layout-of-auto) |
 | `transpose-panes` | None | | Turns the layout the other way. In master stack the stack goes from the right to below, and from below to the right |
 | `zoom-pane` | Ctrl+Shift+Enter | ⌘⇧Enter | Shows one pane alone, or shows every pane again |
 | `fold-pane` | None | | [Folds](#folded-panes) the focused pane, or keeps it open |
@@ -591,7 +655,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 
 ### When there is one pane
 
-- The keys that work between panes (`focus-*`, `next-pane` and `previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `fold-pane`, `fold-panes`, `view-panes`) are taken by the terminal only when there are two panes or more. In a window that is not split they go to the program as they are.
+- The keys that work between panes (`focus-*`, `next-pane` and `previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `fold-pane`, `fold-panes`, `view-panes`) are taken by the terminal only when there are two panes or more. In a window that is not split they go to the program as they are.
 - The exception: with one pane the terminal still takes them when there is somewhere to go.
   - `focus-left` while the sidebar is not collapsed: from the leftmost pane it gives the keys to the list.
   - `focus-left`, `-right`, `-up`, `-down` while the list has the keys: `focus-up` and `-down` choose a session as ↑↓ do, and `focus-right` gives the keys back to the pane ([Focus and input](#focus-and-input)).
@@ -679,8 +743,8 @@ The window's connection:
 A pane's connection:
 
 - Each time a connection is opened it tells that window's session environment (the environment the window was given, when there is one, and the shell that window's settings decide) with `Environment`, and then sends `New` (which runs a program when one is given) or `Attach`, and `Colors` and `Unwrap`.
-- After that it sends everything about the attached session: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, the scrollback's `Peek` (`Request::Session`), `Shown` that answers the notice to start beside, `Layout` that answers the notice that asks for the layout, `Detach` when the pane is closed.
-- It gets every notice of the attached session. The notice to start beside (`Notice::ShowBeside`) and the notice that asks for the layout (`Notice::TellLayout`) come on this connection too. So the window knows which pane to start it beside.
+- After that it sends everything about the attached session: `Input`, `Resize`, `Scroll`, `Find`, `Prompts`, `History`, `CommandOutput`, `TextRows`, `Image`, `Cwd`, `ClearHistory`, `Focus`, the scrollback's `Peek` (`Request::Session`), `Shown` that answers the notice to start beside, `Layout` that answers the notice that asks for the layout or to arrange the panes, `Detach` when the pane is closed.
+- It gets every notice of the attached session. The notice to start beside (`Notice::ShowBeside`), the notice that asks for the layout (`Notice::TellLayout`) and the notice to arrange the panes (`Notice::Arrange`) come on this connection too. So the window knows which pane to start it beside.
 - A refusal (`Notice::Error`) comes on that connection too, so there is no guessing where it arose.
 - With two panes or more, when a refusal comes for a pane that has not received its first screen, that pane is closed and the window's context line shows the reason.
 - With one pane, when a refusal comes before the first screen, the window's context line shows the reason and the window is closed. A refusal that comes while the list has the keys or while a page is up is shown in that list, and the window is not closed.
@@ -719,7 +783,7 @@ The frame of each pane, the order in which the three backends draw the panes, th
 
 ### The format of a layout
 
-- The format of a layout is the protocol's `SavedLayout` alone: the layout mode (`master-stack`, `bsp`, `even`), the tree (a split node's direction and each child's ratio in thousandths, a leaf's session name), the number of the focused pane, showing one pane alone.
+- The format of a layout is the protocol's `SavedLayout` alone: the layout mode (`master-stack`, `bsp`, `even`, `auto`), the tree (a split node's direction and each child's ratio in thousandths, a leaf's session name), the number of the focused pane, showing one pane alone.
 - Where the stack is and the direction of even's line are the direction of the root, so they are not a part of the format.
 - The tree of the `panes` module converts to and from it, and the hot restart's list of arguments writes and reads it too.
 
@@ -758,9 +822,9 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
 ### The state a hot restart hands over
 
 - The batches kept, each session's parent and folding, and the number of the last `ticket` given are in the state the daemon hands over to the next daemon. Its format is in [Sessions and the daemon](sessions.md#the-format-of-the-state-handed-over).
-- Of the layouts of the batches kept, those in even are written in the batches' field with the layout mode `bsp`, and a field added after the state's last field says where in the batches they are.
-  - A field of the format does not change what it is written as. A new layout mode written in the batches' field would leave a daemon of an earlier build, which does not know even, reading nothing of the state.
-  - A daemon of an earlier build reads those layouts as BSP. The tree is the same.
+- Of the layouts of the batches kept, those in even are written in the batches' field with the layout mode `bsp`, and those in auto with `master-stack`. Two fields added at the state's end (even's, and after it auto's) say where in the batches they are.
+  - A field of the format does not change what it is written as. A new layout mode written in the batches' field would leave a daemon of an earlier build, which does not know it, reading nothing of the state.
+  - A daemon of an earlier build reads those layouts as BSP or master stack. The tree is the same.
 
 ### probe
 
@@ -778,7 +842,7 @@ The following are not there. When one is needed it is decided separately.
 
 - Tabs inside a pane.
 - Floating panes.
-- Layout files, and preset layouts beyond the three modes.
+- Layout files, and preset layouts beyond the four modes.
 - Typing into several panes at once.
 - Dragging out of the window to make a new window.
 - Moving a pane between windows.

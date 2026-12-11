@@ -64,7 +64,7 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 
 ### select-layout in tmux compatibility
 
-- **Now**: `select-layout` does nothing. Claude Code calls `select-layout main-vertical` each time it starts a teammate, but from the third teammate on, the pane of the teammate before is left halved (the right column is 1/2, 1/4, 1/4).
+- **Now**: `select-layout` does nothing. Claude Code calls `select-layout main-vertical` each time it starts a teammate, but from the third teammate on, the pane of the teammate before is left halved (the right column is 1/2, 1/4, 1/4). In the layout mode auto they do not stay so, as the window [arranges its panes by itself](design/panes.md#arranging-by-itself) when a teammate is known as an agent.
 - **Known**: tmux makes the panes of the right column even with `main-vertical`. Making that column even in the leader's window (as `equalize-panes` does) is a candidate. What stands in the way is that the shim would then change a layout the user changed.
 - **Documents**: [tmux compatibility](design/tmux.md)
 
