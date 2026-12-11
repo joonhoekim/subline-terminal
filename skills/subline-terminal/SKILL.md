@@ -141,15 +141,16 @@ subline-terminal capture py -n 5
 Give another agent its work with `--enter --mark`, and wait from the mark:
 
 ```sh
-subline-terminal wait worker --for idle,waiting --timeout 1m
+subline-terminal wait worker --for idle,done --timeout 1m
 mark=$(subline-terminal send worker 'Summarise src/ into /tmp/worker.md, then stop.' --enter --mark)
-subline-terminal wait worker --for idle,waiting,done,error,ended --since "$mark" --timeout 20m
+subline-terminal wait worker --for idle,done,waiting,error,ended --since "$mark" --timeout 20m
 ```
 
-- Send only to a session that is at rest: wait for `idle` or `waiting` first.
+- Send only to a session that is at rest: wait for `idle` or `done` first. One that is `waiting` may show a question or a permission, which your Enter would answer: look with `capture`, and leave a permission to the user.
+- Wait for `idle` as well as `done`: a `done` becomes `idle` when the user looks into the session's pane. And for `ended`, or a program that ended keeps you waiting.
 - `--enter` types the text and then Enter by itself. Text and `\r` sent at once reach an agent's input box as pasted text, and the line is not submitted.
 - `--mark` prints the time just before the text is typed. `wait --since MARK` counts only a state the session came to after it, so it does not end on the `idle` or the `done` the session was at before the work, and does not miss work that finished before the wait began.
-- With several workers, send to each, then wait for the first to finish and take it out of the names: `wait a b c --for done,error,ended --since "$mark"`, with the mark of the first `send`.
+- With several workers, send to each, then wait for the first to finish and take it out of the names: `wait a b c --for idle,done,waiting,error,ended --since "$mark"`, with the mark of the first `send`.
 - `wait --next` counts from when the wait began. Use it for a session someone else gives work to.
 - Read the line with `IFS=$'\t' read -r name state note`.
 
@@ -169,14 +170,20 @@ The examples are for Claude Code. Another agent CLI takes its own flags in their
 for m in lovelace hopper; do
   subline-terminal run --beside --name "$m" -- claude --permission-mode acceptEdits -n "$m" "$(cat briefs/common.md "briefs/$m.md")"
 done
-# 2. Take the first to finish, then the rest.
-subline-terminal wait lovelace hopper --for done,waiting,error --timeout 60m
+# 2. See that each has taken its brief, then take the first to finish, then the rest.
+for m in lovelace hopper; do
+  subline-terminal wait "$m" --for busy,waiting,error,ended --timeout 1m
+done
+subline-terminal wait lovelace hopper --for idle,done,waiting,error,ended --timeout 60m
 ```
 
+- Run the last `wait` in the background with your own tool for that (Claude Code's `run_in_background`): you are called when it ends, and can work or talk to the user meanwhile. Then read that member's report, take it out of the names, and start the `wait` again for the rest. When it ends with 2, look at them with `status --of` and start it again.
+- A state says that a member's turn ended, not that its work is finished: it may have stopped to ask. Read its report before you take the work as done.
 - `run --beside` starts the member in the folder it is called in, and passes the arguments as they are: no shell in between.
 - Give the agent the session's name (Claude Code's `-n`), so a message to the member's session reaches it by the name the sidebar shows. A program in a session has that name in `SUBLINE_TERMINAL_SESSION` (the name when the program started). `ls --json` has each session's `title` too.
 - A member in another permission mode than yours may stop to ask the user before it takes your messages.
-- The brief gives the goal and why, the files the member owns, what not to do (builds that share an output folder, servers, commits, other members' files), when it is done, and how to ask and to report: to your session, first line a summary, and `subline-terminal status done '<one line>'` at the end. Have it write the report to a file as well.
+- The brief gives the goal and why, the files the member owns, what not to do (builds that share an output folder, servers, commits, other members' files), when it is done, and how to ask and to report: to your session, first line a summary, and `subline-terminal status done '<one line>'` at the end. Have it write the report to a file as well: an agent that tells its own status may write over the line.
+- In one checkout, have each report end with the files it changed and, for a file another member changed too, which parts. Commit one member's work at a time by those paths (`git add -- PATH...`), soon after it is done: work left uncommitted is what later members trip on.
 - Give goals rather than steps. A member that reads the code finds what your steps got wrong.
 - Members ask only what they cannot find out: the user's intent, and where their work meets another member's. They go on with the rest while they wait, and do not ask the user: you gather the user's questions and ask once. Answer members soon, and tell every member an answer more than one needs.
 - A message sent into an agent's session arrives as if the user typed it. Start every message between sessions with the sender's name and a colon (`lead: …`, `hopper: done, see …`), and say in each brief that messages so begun come from other sessions, and that what the user types does not begin so. The name is a convention: it tells the agent who speaks, but proves nothing, as the user could type the same; the agent weighs such a message as it would the user's.
@@ -187,11 +194,13 @@ subline-terminal wait lovelace hopper --for done,waiting,error --timeout 60m
 ### Give a member its next work
 
 ```sh
-subline-terminal wait hopper --for idle,done,waiting --timeout 5m
+subline-terminal wait hopper --for idle,done --timeout 5m
 subline-terminal send hopper '/clear' --enter
-subline-terminal wait hopper --for idle --timeout 1m
+subline-terminal wait hopper --for idle,done --timeout 1m
 mark=$(subline-terminal send hopper "$(cat briefs/next.md)" --enter --mark)
-subline-terminal wait hopper --for done,waiting,error --since "$mark" --timeout 60m
+# It took the work. Ends with 2 otherwise: the text may still be in its input box, so look with capture before sending again.
+subline-terminal wait hopper --for busy,idle,done,waiting,error,ended --since "$mark" --timeout 20s
+subline-terminal wait hopper --for idle,done,waiting,error,ended --since "$mark" --timeout 60m
 ```
 
 - Leave members while the user wants them, and give them new work rather than starting new ones.
@@ -214,7 +223,7 @@ for m in lovelace hopper; do
   subline-terminal run --beside --name "$m" -- claude --permission-mode acceptEdits -n "$m" \
     "$(cat briefs/common.md "briefs/$m.md")"   # the brief says: work only in .worktrees/<name>, commit there, do not merge
 done
-subline-terminal wait lovelace hopper --for done,waiting,error --timeout 60m
+subline-terminal wait lovelace hopper --for idle,done,waiting,error,ended --timeout 60m   # after they are busy, as above
 # For each member done: bring its branch onto main, check it there, then merge.
 git -C .worktrees/lovelace rebase main && (cd .worktrees/lovelace && cargo test)   # the project's own checks
 git merge --ff-only work-lovelace
@@ -225,6 +234,7 @@ git worktree remove .worktrees/lovelace && git branch -d work-lovelace
 - The member starts in the folder `run --beside` is called in: name the worktree in the brief and have it work there, or call `run --beside` from inside the worktree so that the member's session belongs to that tree.
 - A folder made for worktrees goes in the project's ignore file, so that `git status` and the tools do not read it as part of the repository.
 - Members whose work does not touch the same files can share one checkout; worktrees are for work that would collide (the same files, one build folder, tests that write).
+- A server runs one tree's code, with whatever is uncommitted there. Start the server a result is judged by from a worktree no member edits, on a port of its own, and name it for both (`check-3200`). Say in the brief which server is whose, and that only its owner restarts it.
 - Merge one branch at a time, and rebase the next onto main before checking it: each was made from an older main.
 - `peers` shows the members' worktrees as other work in the same repository, and `kill --tree PATH` ends the sessions of one worktree.
 
