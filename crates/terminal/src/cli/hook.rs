@@ -38,7 +38,7 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
     let status = |state, note| Some(Some((state, note)));
     let (status, peers) = match input["hook_event_name"].as_str().unwrap_or_default() {
         "SessionStart" => (status(Activity::Idle, Note::Set(String::new())), Some(false)),
-        "UserPromptSubmit" => (status(Activity::Busy, Note::Keep), Some(true)),
+        "UserPromptSubmit" => (status(Activity::Busy, Note::Set(String::new())), Some(true)),
         "PreToolUse" if input["tool_name"].as_str().is_some_and(|t| ASKING.contains(&t)) => (status(Activity::Waiting, Note::Keep), None),
         // The question or the plan failed: it works on, unless the person stopped it (no Stop
         // comes then).
@@ -118,7 +118,7 @@ mod tests {
         );
         assert_eq!(
             event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })),
-            Hook { status: status(Activity::Busy, Note::Keep), peers: Some(true), say: Some("› x\n".into()) }
+            Hook { status: status(Activity::Busy, Note::Set(String::new())), peers: Some(true), say: Some("› x\n".into()) }
         );
         assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Idle, Note::Keep), peers: None, say: None });
         let stopped = event(json!({ "hook_event_name": "Stop", "last_assistant_message": "Done.\n\n- a\n- b\n" }));

@@ -12,7 +12,7 @@
   - `waiting`은 사용자를 기다리는 것이다(권한, 질문).
   - `done`은 끝났고 사용자가 아직 보지 않은 것, `error`는 오류로 멈췄고 아직 보지 않은 것이다.
 - 상태에는 메모가 붙는다.
-- 알리는 길은 `status` 명령과 OSC 7501 둘이고, 같은 자리에 쓴다. 나중에 온 것이 이긴다. idle만은 done과 error를 덮지 않는다([done과 error](#done과-error)).
+- 알리는 길은 `status` 명령과 OSC 7501 둘이고, 같은 자리에 쓴다. 나중에 온 것이 이긴다. 다만 idle은 done과 error를 덮지 않고([done과 error](#done과-error)), `status` 명령의 메모는 OSC 7501의 메모보다 [오래 남는다](#명령의-메모).
 - 알린 상태는 [알린 프로그램이 앞에서 물러나면](#알린-상태가-지워질-때) 지워진다.
 - 알린 상태와 메모(적어 둔 프로세스 그룹과 함께), 벨·알림의 시각(짐작에 쓰는 것)은 핫 리스타트에 넘긴다. 진행률은 넘기지 않는다([세션과 데몬](sessions.ko.md)).
 
@@ -29,6 +29,17 @@
   - 상태는 `wait`가 세는 것이다: 알린 상태, 없으면 짐작한 상태, 프로그램이 끝났으면 `ended`.
   - 메모가 없으면 셋째 칸은 비어 있다. 메모 안의 탭과 줄바꿈은 공백으로 찍는다.
   - 세션 밖에서도 부를 수 있다. 그런 이름의 세션이 없으면 오류를 찍고 1로 끝난다.
+
+### 명령의 메모
+
+`status` 명령으로 알린 메모는 프로그램의 OSC 7501 보고가 덮지 않고, 프로그램이 다음 일을 시작할 때까지 남는다. 에이전트가 남긴 한 줄(`status done '세 파일을 고침'`)을, 같은 에이전트가 스스로 하는 보고가 곧바로 지우지 않게 한다.
+
+- 다음 일은 메모를 알린 뒤 프로그램이 idle·done·error를 보고했다가 다시 busy를 보고하는 것이다. 메모를 알린 턴이 끝나기까지의 busy는 같은 일이다.
+- 상태는 보고대로 바뀐다. 메모만 남는다.
+- waiting 보고에 메모가 있으면 기다리는 동안 그것을 보인다. 사용자가 답할 것이기 때문이다.
+- 보고에 있던 메모를 `status` 명령이 그대로 다시 쓰면(메모를 주지 않은 `status busy`) 명령의 메모로 세지 않는다.
+- 빈 메모(`status busy ''`)를 알리면 다시 보고의 메모를 보인다. 상태를 지울 때도 같다.
+- 핫 리스타트 뒤에는 보이던 메모가 남지만, 다음 보고가 덮는다.
 
 ### 알린 상태가 지워질 때
 
@@ -76,7 +87,7 @@
   | `clear` | 알린 상태를 지운다 |
 
 - `msg`는 메모다(base64를 푼다. 끝의 `=`는 없어도 된다).
-- 보고는 메모를 통째로 바꾼다. `msg`가 없으면 비운다.
+- 보고는 메모를 통째로 바꾼다. `msg`가 없으면 비운다. [`status` 명령의 메모](#명령의-메모)가 남아 있는 동안은 그것을 보인다.
 - `progress`는 세션의 진행률이다(OSC 9;4와 같은 자리, [프로그램이 기대하는 것](programs.ko.md)). `working`·`blocked` 보고의 0~100만 읽는다. `progress`가 없는 보고는 있던 진행률을 그대로 둔다.
 - 같은 키가 여러 번 오면 마지막 것을 읽는다.
 - `app`과 `title`은 읽지 않는다.
@@ -156,7 +167,7 @@ subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--
   | 이벤트 | 상태 |
   | --- | --- |
   | SessionStart | idle, 메모를 비운다 |
-  | UserPromptSubmit | busy |
+  | UserPromptSubmit | busy, 메모를 비운다 |
   | PostToolUse | busy. Edit·MultiEdit·Write·NotebookEdit가 받은 파일은 메모에 둔다(최근 셋) |
   | PreToolUse(AskUserQuestion·ExitPlanMode) | waiting |
   | Notification(`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, 종류 없음) | waiting |

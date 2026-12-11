@@ -228,7 +228,7 @@ impl Daemon {
 
     fn told(&mut self, id: SessionId, told: scan::Told) {
         let Some(s) = self.session_mut(id) else { return };
-        s.program.tell(told.state.map(|state| (state, told.note)));
+        s.program.report(told.state.map(|state| (state, told.note)));
         if let Some(percent) = told.progress {
             s.program.progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent });
         }

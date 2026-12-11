@@ -12,7 +12,7 @@ No particular agent is depended on. The ways to tell are the general commands (`
   - `waiting` is waiting for the user (a permission, a question).
   - `done` is finished and not yet seen by the user, `error` is stopped by an error and not yet seen.
 - A status has a note with it.
-- There are two ways to tell, the `status` command and OSC 7501, and they write to the same place. The one that came later wins. Only idle does not overwrite done and error ([done and error](#done-and-error)).
+- There are two ways to tell, the `status` command and OSC 7501, and they write to the same place. The one that came later wins. But idle does not overwrite done and error ([done and error](#done-and-error)), and the note of the `status` command [stays longer](#the-commands-note) than that of OSC 7501.
 - The told status is cleared [when the program that told it leaves the front](#when-the-told-status-is-cleared).
 - The told status and the note (with the process group that was written down), and the times of the bell and notifications (those used for guessing), are handed over to a hot restart. Progress is not handed over ([Sessions and the daemon](sessions.md)).
 
@@ -29,6 +29,17 @@ No particular agent is depended on. The ways to tell are the general commands (`
   - The status is the one `wait` counts: the told status, without one the guessed status, and `ended` when the program has ended.
   - When there is no note, the third field is empty. A tab or a newline in the note is printed as a space.
   - It can be run outside a session too. When there is no session of that name, it prints an error and ends with 1.
+
+### The command's note
+
+A note told with the `status` command is not overwritten by the program's OSC 7501 reports, and stays until the program starts on its next work. This keeps the line an agent leaves (`status done 'fixed three files'`) from being wiped at once by what the same agent reports by itself.
+
+- The next work is when the program, after the note was told, reports idle, done or error and then busy again. A busy until the end of the turn the note was told in is the same work.
+- The status changes as reported. Only the note stays.
+- When a waiting report has a note, that shows while it waits, as it is for the user to answer.
+- When the `status` command writes back a note that was in a report (`status busy` given no note), it does not count as the command's.
+- Telling an empty note (`status busy ''`) shows the reports' notes again. So does clearing the status.
+- After a hot restart the note that showed stays, but the next report overwrites it.
 
 ### When the told status is cleared
 
@@ -76,7 +87,7 @@ When the program does not tell, the status is guessed from what the terminal saw
   | `clear` | Clears the told status |
 
 - `msg` is the note (base64 is decoded. The `=` at the end may be missing).
-- A report replaces the whole note. Without `msg` it is emptied.
+- A report replaces the whole note. Without `msg` it is emptied. While [the `status` command's note](#the-commands-note) stays, that shows.
 - `progress` is the session's progress (the same place as OSC 9;4, [What programs expect](programs.md)). Only 0–100 in a `working` or `blocked` report is read. A report without `progress` leaves the progress that was there as it is.
 - When the same key comes several times, the last is read.
 - `app` and `title` are not read.
@@ -156,7 +167,7 @@ subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--
   | Event | Status |
   | --- | --- |
   | SessionStart | idle, and the note is emptied |
-  | UserPromptSubmit | busy |
+  | UserPromptSubmit | busy, the note emptied |
   | PostToolUse | busy. The files that Edit, MultiEdit, Write and NotebookEdit were given are put in the note (the last three) |
   | PreToolUse (AskUserQuestion, ExitPlanMode) | waiting |
   | Notification (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, no kind) | waiting |

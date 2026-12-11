@@ -4,6 +4,7 @@
 
 use std::{
     borrow::Cow,
+    collections::VecDeque,
     io,
     path::Path,
     sync::{Arc, Mutex, mpsc},
@@ -97,11 +98,60 @@ pub(crate) struct Program {
     pub(crate) front: Front,
     /// What it said it is doing, and the process group in front when it said it.
     pub(crate) status: Option<(Status, i32)>,
+    notes: Notes,
     /// How far it says it has come (OSC 9;4).
     pub(crate) progress: Option<proto::Progress>,
     /// The last lines it said it has to show, and the process group in front when it said them.
     pub(crate) said: Option<(Vec<String>, i32)>,
     pub(crate) life: Life,
+}
+
+/// Where the note of a program's status comes from: the `status` command's goes over what the
+/// program reports by itself (OSC 7501).
+#[derive(Default)]
+struct Notes {
+    /// The command's, until the program starts on something new.
+    told: Option<String>,
+    /// The program came to rest since then: busy again, it is on something new.
+    rested: bool,
+    /// The program's own, the latest last: one that comes back by the command (which keeps the
+    /// note it finds when it is given none) is still the program's.
+    reported: VecDeque<String>,
+}
+
+/// How many of a program's own notes are known again.
+const REPORTED: usize = 8;
+
+impl Notes {
+    /// The command told `note`.
+    fn tell(&mut self, note: &str) {
+        if note.is_empty() {
+            self.told = None;
+        } else if self.told.as_deref() != Some(note) && !self.reported.iter().any(|n| n == note) {
+            (self.told, self.rested) = (Some(note.to_owned()), false);
+        }
+    }
+
+    /// The program reported `state` with `note`: the note that shows.
+    fn report(&mut self, state: proto::Activity, note: String) -> String {
+        use proto::Activity::*;
+        match state {
+            Busy if self.rested => self.told = None,
+            Busy | Waiting => {}
+            Idle | Done | Error => self.rested = true,
+        }
+        if !note.is_empty() && self.reported.back() != Some(&note) {
+            self.reported.push_back(note.clone());
+            if self.reported.len() > REPORTED {
+                self.reported.pop_front();
+            }
+        }
+        // What it waits for is for the user to see.
+        if state == Waiting && !note.is_empty() {
+            return note;
+        }
+        self.told.clone().unwrap_or(note)
+    }
 }
 
 /// Who is in front on the program's PTY, as last looked.
@@ -153,6 +203,7 @@ impl Program {
             started_with: None,
             front: Front::default(),
             status: None,
+            notes: Notes::default(),
             progress: None,
             said: None,
             life: Life::Ended(code),
@@ -240,7 +291,7 @@ impl Program {
     pub(crate) fn exited(&mut self, code: Option<i32>) {
         self.life = Life::Ended(code);
         feed(&mut self.term.lock(), b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1004l\x1b[?2004l");
-        (self.status, self.progress) = (None, None);
+        (self.status, self.progress, self.notes) = (None, None, Notes::default());
     }
 
     /// Ends it for good, its PTY hung up; the thread that waits the program out, when one does.
@@ -310,17 +361,39 @@ impl Program {
         let mut gone = false;
         if group != self.front.group {
             self.front.group = group;
-            gone = self.status.take_if(|(_, g)| *g != group).is_some() | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
+            let status_gone = self.status.take_if(|(_, g)| *g != group).is_some();
+            if self.status.is_none() {
+                self.notes = Notes::default();
+            }
+            gone = status_gone | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
         }
         let own = group <= 0 || group == pid;
         let name = if own { self.started_with.clone() } else { pty::front_of(group) };
         std::mem::replace(&mut self.front.name, name.clone()) != name || gone
     }
 
-    /// What it says it is doing (OSC 7501 or the `status` command); `None` clears it. Saying
-    /// idle leaves done and error: those go once the session is used.
+    /// What the `status` command says it is doing; `None` clears it.
     pub(crate) fn tell(&mut self, status: Option<(proto::Activity, String)>) {
         self.look_in_front();
+        match &status {
+            Some((_, note)) => self.notes.tell(note),
+            None => self.notes = Notes::default(),
+        }
+        self.set_status(status);
+    }
+
+    /// What it reports by itself that it is doing (OSC 7501); `None` clears it.
+    pub(crate) fn report(&mut self, status: Option<(proto::Activity, String)>) {
+        self.look_in_front();
+        if status.is_none() {
+            self.notes = Notes::default();
+        }
+        let status = status.map(|(state, note)| (state, self.notes.report(state, note)));
+        self.set_status(status);
+    }
+
+    /// Saying idle leaves done and error: those go once the session is used.
+    fn set_status(&mut self, status: Option<(proto::Activity, String)>) {
         let finished = self.status.as_ref().is_some_and(|(s, _)| matches!(s.state, proto::Activity::Done | proto::Activity::Error));
         if finished && matches!(status, Some((proto::Activity::Idle, _))) {
             return;
@@ -505,10 +578,42 @@ mod tests {
         let done = |group| Some((Status { state: Activity::Done, note: "old".into(), since_ms: 0 }, group));
         p.in_front_now(7, 1);
         p.status = done(7);
-        p.tell(Some((Activity::Idle, "new".into())));
+        p.report(Some((Activity::Idle, "new".into())));
         assert_eq!(p.status.as_ref().map(|(st, _)| st.state), Some(Activity::Done), "its own idle leaves its done");
         assert!(p.in_front_now(9, 1), "what the one that left said went");
-        p.tell(Some((Activity::Idle, "new".into())));
+        p.report(Some((Activity::Idle, "new".into())));
         assert_eq!(p.status.map(|(st, _)| (st.state, st.note)), Some((Activity::Idle, "new".into())));
+    }
+
+    #[test]
+    fn the_status_commands_note_stays_over_the_programs_reports_until_it_starts_on_something_new() {
+        use Activity::*;
+        let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
+        let mut p = Program::ended_with(Source(1), size, &mpsc::channel().0, None);
+        let tell = |p: &mut Program, state, note: &str| p.tell(Some((state, note.into())));
+        let report = |p: &mut Program, state, note: &str| {
+            p.report(Some((state, note.into())));
+            p.status.as_ref().map(|(st, _)| (st.state, st.note.clone())).unwrap()
+        };
+        let is = |state, note: &str| (state, note.to_owned());
+        assert_eq!(report(&mut p, Busy, "Running a"), is(Busy, "Running a"));
+        tell(&mut p, Done, "3 files changed");
+        // The turn it was told in goes on to its end.
+        assert_eq!(report(&mut p, Busy, "Running b"), is(Busy, "3 files changed"));
+        assert_eq!(report(&mut p, Waiting, "permission"), is(Waiting, "permission"), "what it waits for shows");
+        assert_eq!(report(&mut p, Busy, ""), is(Busy, "3 files changed"));
+        assert_eq!(report(&mut p, Done, ""), is(Done, "3 files changed"));
+        assert_eq!(report(&mut p, Idle, ""), is(Done, "3 files changed"));
+        assert_eq!(report(&mut p, Busy, "Running c"), is(Busy, "Running c"), "its next work");
+        // A hook keeps the note it finds, which the program may have changed since.
+        assert_eq!(report(&mut p, Busy, "Running d"), is(Busy, "Running d"));
+        tell(&mut p, Busy, "Running c");
+        assert_eq!(report(&mut p, Busy, "Running e"), is(Busy, "Running e"), "its own note is not the command's");
+        tell(&mut p, Busy, "2 of 4");
+        tell(&mut p, Busy, "");
+        assert_eq!(report(&mut p, Busy, "Running f"), is(Busy, "Running f"), "an empty one takes it back");
+        tell(&mut p, Busy, "2 of 4");
+        p.report(None);
+        assert_eq!(report(&mut p, Busy, "Running g"), is(Busy, "Running g"), "cleared");
     }
 }
