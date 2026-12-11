@@ -234,6 +234,110 @@ fn send_types_enter_apart_from_the_text_for_a_line_editor_that_takes_a_burst_as_
     assert_eq!(shown, "ready\ngot silently\n", "nothing was echoed, and the line was taken");
 }
 
+/// The user typing into a session that `send --enter` is called on: what the user typed stays.
+#[cfg(unix)]
+#[test]
+fn send_types_its_text_apart_from_what_the_user_has_typed() {
+    use std::os::unix::fs::PermissionsExt;
+    use subline_terminal_proto::{Act, Activity, Notice, Request, Size};
+
+    let daemon = start("drafts");
+    let shows = |name: &str, line: &str| {
+        poll(line, || {
+            let shown = daemon.run(&["capture", name]).unwrap();
+            if shown.lines().any(|l| l == line) { Ok(()) } else { Err(shown) }
+        })
+    };
+    let typing = |name: &str, text: &str| {
+        let mut user = daemon.client();
+        user.send(Request::Attach { name: name.into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+        user.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+        user.send(Request::Input(text.into()));
+        user.sessions();
+        user
+    };
+
+    // A program that puts its text aside, by the name it goes by.
+    let parks = r#"#!/bin/sh
+stty raw -echo
+cr=$(printf '\r'); stash=$(printf '\023')
+line= aside=
+printf 'ready\r\n'
+while chunk=$(dd bs=4096 count=1 2>/dev/null; echo .); do
+    chunk=${chunk%.}
+    case $chunk in
+        "$stash") aside=$line; line=; printf 'put aside\r\n' ;;
+        "$cr") printf 'ran %s\r\n' "$line"; line=$aside; aside=; printf 'has %s\r\n' "$line" ;;
+        '') exit ;;
+        *) line=$line$chunk; printf 'has %s\r\n' "$line" ;;
+    esac
+done
+"#;
+    let program = daemon.dir.join("claude");
+    std::fs::write(&program, parks).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(output(&mut daemon.cli(&["run", "-d", "--name", "agent", "--", program.to_str().unwrap()])).status.success());
+    shows("agent", "ready");
+    daemon.run(&["send", "agent", "alone", "--enter"]).unwrap();
+    shows("agent", "ran alone");
+    assert!(!daemon.run(&["capture", "agent"]).unwrap().contains("put aside"), "nothing was typed");
+    let _user = typing("agent", "mine");
+    shows("agent", "has mine");
+    for text in ["first", "second"] {
+        daemon.run(&["send", "agent", text, "--enter"]).unwrap();
+        shows("agent", &format!("ran {text}"));
+    }
+    poll("the draft back each time", || {
+        let shown = daemon.run(&["capture", "agent"]).unwrap();
+        if shown.trim_end().ends_with("has mine") { Ok(()) } else { Err(shown) }
+    });
+
+    // Any other: waited for, unless told not to.
+    line_editor(&daemon, "other", false);
+    let mut user = typing("other", "draft");
+    shows("other", "has draft");
+    let mut sending = daemon.cli(&["send", "other", "message", "--enter"]).spawn().unwrap();
+    daemon.run(&["send", "other", "-now", "--enter", "--now"]).unwrap();
+    shows("other", "ran draft-now");
+    assert!(sending.wait().unwrap().success(), "the draft is gone, and the message goes");
+    shows("other", "ran message");
+
+    // Come to wait for an answer while a message waits for the draft, it is not given the message
+    // for one. The status may come before the message is waiting, which is then an answer: again.
+    let mut tries = 0;
+    poll("a message that is no answer", || {
+        tries += 1;
+        let text = format!("unread{tries}.");
+        user.send(Request::Input(b"held".to_vec()));
+        user.sessions();
+        let sending = daemon.cli(&["send", "other", &text, "--enter"]).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50 * tries));
+        user.send(Request::named("other", Act::SetStatus(Some((Activity::Waiting, String::new())))));
+        user.send(Request::Input(b"\r".to_vec()));
+        let sent = sending.wait_with_output().unwrap();
+        user.send(Request::named("other", Act::SetStatus(None)));
+        user.sessions();
+        let why = String::from_utf8_lossy(&sent.stderr);
+        if sent.status.success() {
+            return Err("it was typed".to_owned());
+        }
+        assert!(why.contains("came to wait for an answer"), "{why}");
+        assert!(!daemon.run(&["capture", "other"]).unwrap().contains(&text), "nothing was typed");
+        Ok(())
+    });
+
+    user.send(Request::Input(b"again".to_vec()));
+    poll("the user's text", || {
+        let shown = daemon.run(&["capture", "other"]).unwrap();
+        if shown.trim_end().ends_with("again") { Ok(()) } else { Err(shown) }
+    });
+    let folder = daemon.dir.join("subline-terminal");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("config.toml"), "[agents]\ndrafts = \"ignore\"\n").unwrap();
+    daemon.run(&["send", "other", "-set", "--enter"]).unwrap();
+    shows("other", "ran again-set");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_plain_ssh_takes_the_integration_along_when_the_settings_ask_and_any_other_is_as_it_was() {

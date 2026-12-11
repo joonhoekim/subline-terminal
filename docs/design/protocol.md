@@ -75,6 +75,7 @@ A command that reads without attaching to the session changes neither the number
 - `exec` recognises the command it typed by the prompt's number (`n=` of the prompt mark). When the scrollback is full old prompts leave it, so they cannot be told by counting.
 - `exec` works only with the prompt marks of shell integration ([Shell integration](shell-integration.md)). When the text typed does not show as a new prompt's command within 5 seconds, it ends with an error.
 - It does not type when the session has ended, when a full-screen program is up, or when the previous command is still running.
+- `send --enter` holds the session with `Act::Hold`, types the text and the Enter with `Act::Send` and lets go with `Act::Release`. What another connection types into the session meanwhile goes to the program in order when it is let go. A connection that ends lets go, and a hold not let go ends at the first input after 3 seconds. The daemon answers with `Notice::Held` whether the session is held and whether the user has a draft in it ([What an agent is given](agents.md#text-the-user-is-typing)).
 - When the command's output is longer than the scrollback and its prompt leaves the scrollback, how it ended cannot be known, and it ends with an error.
 
 ## Messages between sessions

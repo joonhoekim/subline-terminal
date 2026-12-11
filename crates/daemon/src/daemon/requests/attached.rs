@@ -13,8 +13,8 @@ impl Daemon {
         }
         let Some(id) = self.current(client) else { return };
         self.own(client, id);
-        if let Some(s) = self.session(id) {
-            s.program.write(bytes);
+        if let Some(s) = self.session_mut(id) {
+            s.typed(client, bytes, true);
         }
     }
 

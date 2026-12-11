@@ -4,6 +4,7 @@
 
 mod answers;
 mod daemon;
+mod draft;
 mod dump;
 mod event_loop;
 #[cfg(unix)]

@@ -121,6 +121,8 @@ const ECHO_WITHIN: Duration = Duration::from_secs(1);
 struct Sending {
     /// Enter is typed after the text, apart from it.
     enter: bool,
+    /// Text the user typed and did not send is not heeded.
+    now: bool,
     /// The time before the text is typed is printed, for `wait --since`.
     mark: bool,
     /// It waits until the session wrote and then wrote nothing for this long.
@@ -129,19 +131,19 @@ struct Sending {
     timeout: Option<Duration>,
 }
 
-const SEND_USAGE: &str = "send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]";
+const SEND_USAGE: &str = "send NAME TEXT [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]";
 
 fn sending(text: &str, rest: &[&str]) -> std::result::Result<Sending, &'static str> {
     // `send NAME --enter` would type the flag.
-    if matches!(text, "--enter" | "--mark" | "--wait" | "--timeout") {
+    if matches!(text, "--enter" | "--now" | "--mark" | "--wait" | "--timeout") {
         return Err(SEND_USAGE);
     }
-    const SPEC: &[Opt] = &[Opt::flag(&["--enter"]), Opt::flag(&["--mark"]), Opt::maybe_value(&["--wait"]), Opt::value(&["--timeout"])];
+    const SPEC: &[Opt] = &[Opt::flag(&["--enter"]), Opt::flag(&["--now"]), Opt::flag(&["--mark"]), Opt::maybe_value(&["--wait"]), Opt::value(&["--timeout"])];
     let o = options(rest, SPEC).filter(|o| o.rest.is_empty()).ok_or(SEND_USAGE)?;
     let timed = |name| o.value(name).map(|t| duration(t).ok_or(SEND_USAGE)).transpose();
     let quiet = o.has("--wait").then(|| timed("--wait").map(|t| t.unwrap_or(Duration::from_millis(500)))).transpose()?;
-    let asked = Sending { enter: o.has("--enter"), mark: o.has("--mark"), quiet, timeout: timed("--timeout")? };
-    if asked.timeout.is_some() && asked.quiet.is_none() {
+    let asked = Sending { enter: o.has("--enter"), now: o.has("--now"), mark: o.has("--mark"), quiet, timeout: timed("--timeout")? };
+    if (asked.timeout.is_some() && asked.quiet.is_none()) || (asked.now && !asked.enter) {
         return Err(SEND_USAGE);
     }
     Ok(asked)
@@ -160,7 +162,7 @@ fn sending(text: &str, rest: &[&str]) -> std::result::Result<Sending, &'static s
 /// From a session it types nothing into another that told it waits, when the settings leave the
 /// answer to the user (`agents.answers`).
 pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
-    let Sending { enter, mark, quiet, timeout } = sending(text, rest)?;
+    let Sending { enter, now: heedless, mark, quiet, timeout } = sending(text, rest)?;
     let timeout = timeout.unwrap_or(Duration::from_secs(60));
     let mut daemon = super::connect()?;
     // The last output's time, None once the session ended.
@@ -168,9 +170,11 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
         let s = sessions(daemon)?.into_iter().find(|s| s.name == name).ok_or_else(|| format!("no session {name} (renamed or ended)"))?;
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
+    let told_waiting = |s: &SessionInfo| s.ended.is_none() && s.status.as_ref().is_some_and(|told| told.state == Activity::Waiting);
+    let there = sessions(&mut daemon)?;
+    let answers = there.iter().any(|s| s.name == name && told_waiting(s));
     if let Some(own) = proto::env::own_session() {
-        let told_waiting = |s: &SessionInfo| s.ended.is_none() && s.status.as_ref().is_some_and(|told| told.state == Activity::Waiting);
-        let waits = sessions(&mut daemon)?.iter().any(|s| s.name == name && s.id != own && told_waiting(s));
+        let waits = answers && !there.iter().any(|s| s.name == name && s.id == own);
         if waits && Config::load().0.user_answers() {
             return Err(format!("{name} waits for an answer, which is the user's to give (agents.answers = \"user\")").into());
         }
@@ -180,6 +184,30 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
         true => keys::bracketed(&keys::pasted(text)),
         false => text.as_bytes().to_vec(),
     };
+    // The text and its Enter go in with nothing of others between them.
+    let held = enter && before.is_some();
+    if held {
+        let s = sessions(&mut daemon)?.into_iter().find(|s| s.name == name);
+        // What a session waits for is an answer, which no draft is in the way of.
+        let keeps = !heedless && !answers && Config::load().0.keeps_drafts();
+        let parks = s.is_some_and(|s| s.program.as_deref() == Some(proto::PARKS_DRAFTS));
+        let draft = hold(&mut daemon, name, keeps && !parks)?;
+        // Asked meanwhile, it would take the Enter as the answer to what nobody read.
+        if !answers && sessions(&mut daemon)?.iter().any(|s| s.name == name && told_waiting(s)) {
+            return Err(format!("{name} came to wait for an answer: nothing is typed").into());
+        }
+        if draft && keeps && parks {
+            let seen = written(&mut daemon)?;
+            proto::write(&mut daemon, &Request::named(name, Act::Send { bytes: b"\x13".to_vec(), from: None }))?;
+            let parked = Instant::now();
+            // At least this long, as what a program at work draws is no sign that it read the key.
+            std::thread::sleep(APART);
+            while parked.elapsed() < ECHO_WITHIN / 2 && written(&mut daemon)? == seen {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+    let before = if held { written(&mut daemon)? } else { before };
     let since = now_ms();
     proto::write(&mut daemon, &Request::named(name, Act::Send { bytes, from: proto::env::own_session() }))?;
     let mut now = written(&mut daemon)?;
@@ -191,6 +219,9 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
         }
         // No sender: the text was the message, and this is its end.
         proto::write(&mut daemon, &Request::named(name, Act::Send { bytes: b"\r".to_vec(), from: None }))?;
+        // What the user typed meanwhile is not read with the Enter, as pasted text.
+        std::thread::sleep(APART);
+        proto::write(&mut daemon, &Request::named(name, Act::Release))?;
         now = written(&mut daemon)?;
     }
     if mark {
@@ -214,6 +245,34 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
         }
         std::thread::sleep(Duration::from_millis(50));
         now = written(&mut daemon)?;
+    }
+}
+
+/// How long two keys are apart that a program is to read as two.
+const APART: Duration = Duration::from_millis(50);
+
+/// How long `send --enter` waits for the user to be done with a draft.
+const DRAFT_WITHIN: Duration = Duration::from_secs(60);
+
+/// Holds session `name` for this connection, waiting for another's hold to end and with
+/// `unless_draft` for the user's draft to be gone. Whether there is a draft.
+fn hold(daemon: &mut proto::Stream, name: &str, unless_draft: bool) -> Result<bool> {
+    let asked = Instant::now();
+    loop {
+        let (taken, draft) = ask(daemon, &Request::named(name, Act::Hold { unless_draft }), |n| match n {
+            Notice::Held { taken, draft } => Some((taken, draft)),
+            _ => None,
+        })?;
+        if taken {
+            return Ok(draft);
+        }
+        if asked.elapsed() >= DRAFT_WITHIN {
+            if !draft {
+                return Err(format!("{name} is being typed into: nothing is typed").into());
+            }
+            return Err(format!("{name} has text the user typed and did not send: nothing is typed (--now types it all the same)").into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -370,10 +429,11 @@ mod tests {
         assert_eq!(sending("text", &[]), Ok(Sending::default()));
         assert_eq!(
             sending("text", &["--enter", "--mark", "--wait", "--timeout", "5s"]),
-            Ok(Sending { enter: true, mark: true, quiet: Some(Duration::from_millis(500)), timeout: Some(Duration::from_secs(5)) })
+            Ok(Sending { enter: true, now: false, mark: true, quiet: Some(Duration::from_millis(500)), timeout: Some(Duration::from_secs(5)) })
         );
         assert_eq!(sending("text", &["--wait", "2s", "--enter"]).map(|s| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)));
         assert_eq!(sending("text", &["--timeout", "5s"]), Err(SEND_USAGE), "a time to wait at most, and no wait");
+        assert_eq!(sending("text", &["--now"]), Err(SEND_USAGE), "it goes with --enter");
         assert_eq!(sending("text", &["--bad"]), Err(SEND_USAGE));
         let twice = sending("text", &["--wait", "2s", "--enter", "--wait", "--enter", "--wait", "3s"]);
         assert_eq!(twice.map(|s| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)), "the first of each kept");

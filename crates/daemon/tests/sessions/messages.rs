@@ -3,6 +3,8 @@
 
 use subline_terminal_proto::{Act, MessageKind, Notice, Request, SessionId};
 
+use subline_terminal_testkit::wait;
+
 use super::helpers::*;
 
 /// The messages `c` was told of so far, after all the daemon did before: who from, and the kind.
@@ -93,4 +95,87 @@ fn what_a_program_in_one_session_read_of_another_is_told_to_the_windows_that_sho
     assert_eq!(messages(&mut worker), []);
     cli.send(Request::named("nope", Act::Read { by }));
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
+}
+
+/// `Act::Hold` asked of session "s" by `c`: whether it was taken, and whether there is a draft.
+fn hold(c: &mut Client, unless_draft: bool) -> (bool, bool) {
+    c.send(Request::named("s", Act::Hold { unless_draft }));
+    c.until("the hold", |n| match n {
+        Notice::Held { taken, draft } => Some((*taken, *draft)),
+        _ => None,
+    })
+}
+
+#[test]
+fn what_others_type_waits_while_a_client_holds_the_session() {
+    let daemon = start("hold");
+    let mut user = attached(&daemon, "s");
+    let (mut one, mut two) = (daemon.client(), daemon.client());
+
+    assert_eq!(hold(&mut one, false), (true, false));
+    assert_eq!(hold(&mut two, false), (false, false), "another holds it");
+    user.send(Request::Input(line("echo theirs", "echo theirs")));
+    user.sessions();
+    one.send(Request::named("s", Act::Send { bytes: line("echo ours", "echo ours"), from: None }));
+    user.until_line("ours");
+    let screen = user.screen.as_ref().unwrap().text().join("\n");
+    assert!(!screen.contains("theirs"), "not before the hold ends: {screen}");
+    one.send(Request::named("s", Act::Release));
+    user.until_line("theirs");
+
+    assert_eq!(hold(&mut one, false), (true, false));
+    two.send(Request::named("s", Act::Release));
+    assert_eq!(hold(&mut two, false), (false, false), "only the one that holds it ends it");
+    user.send(Request::Input(line("echo later", "echo later")));
+    drop(one);
+    user.until_line("later");
+    wait("the hold of a connection gone to end", || hold(&mut two, false).0.then_some(()));
+    // One that is not let go ends by itself.
+    user.send(Request::Input(line("echo first", "echo first")));
+    wait("the hold to run out", || hold(&mut user, false).0.then_some(()));
+    user.until_line("first");
+}
+
+#[test]
+fn a_hold_is_not_taken_over_the_users_draft_when_it_is_asked_not_to() {
+    let daemon = start("draft");
+    let mut user = attached(&daemon, "s");
+    let mut one = daemon.client();
+    user.send(Request::Input(b"echo unse".to_vec()));
+    user.sessions();
+    assert_eq!(hold(&mut one, true), (false, true));
+    one.send(Request::named("s", Act::Send { bytes: b"nt".to_vec(), from: None }));
+    assert_eq!(hold(&mut one, false), (true, true), "unless it does not mind");
+    one.send(Request::named("s", Act::Release));
+    user.send(Request::Input(b"\r".to_vec()));
+    user.until_line("unsent");
+    assert_eq!(hold(&mut one, true), (true, false), "it was sent");
+}
+
+#[cfg(unix)]
+#[test]
+fn keys_that_answer_a_question_or_drive_a_full_screen_program_are_no_draft() {
+    use subline_terminal_proto::Activity;
+
+    let daemon = start("no-draft");
+    let mut user = attached(&daemon, "s");
+    let mut one = daemon.client();
+    let status = |c: &mut Client, state| {
+        c.send(Request::named("s", Act::SetStatus(state)));
+        c.sessions();
+    };
+    status(&mut one, Some((Activity::Waiting, String::new())));
+    user.send(Request::Input(b"y".to_vec()));
+    user.sessions();
+    assert_eq!(hold(&mut one, true), (true, false), "an answer");
+    one.send(Request::named("s", Act::Release));
+    status(&mut one, None);
+    user.send(Request::Input(b"\x15".to_vec()));
+
+    // The text is in pieces, so that the line typed is not taken for what it prints.
+    user.send(Request::Input(line("printf '\\033[?1049hfu%s\\n' ll; read _; printf '\\033[?1049l'", "x")));
+    user.until_text("full");
+    user.send(Request::Input(b"j".to_vec()));
+    user.sessions();
+    assert_eq!(hold(&mut one, true), (true, false), "a full-screen program's key");
 }

@@ -202,6 +202,13 @@ pub enum Act {
     /// daemon tells one window's pane ([`Notice::TellLayout`]) and hands its answer on
     /// ([`Notice::Layout`]). The client that asks need not show a session.
     Layout,
+    /// What others type into it waits, for a few seconds at most, until this connection says
+    /// [`Act::Release`] or ends: what this one types in between is not mixed with theirs. Not
+    /// taken while another connection holds it, nor with `unless_draft` while the user has typed
+    /// text that is not sent. Answered with [`Notice::Held`]; refused when the program has ended.
+    Hold { unless_draft: bool },
+    /// The end of an [`Act::Hold`]: what waited goes to the program.
+    Release,
 }
 
 #[cfg(test)]
@@ -223,7 +230,16 @@ mod tests {
     }
 
     #[test]
-    fn a_parent_set_and_a_fold_are_the_last_acts() {
+    fn a_hold_and_a_release_are_the_last_acts() {
+        let hold = Request::numbered(SessionId(7), Act::Hold { unless_draft: true });
+        let bytes = [27, 1, 7, 16, 1];
+        assert_eq!(postcard::to_stdvec(&hold).unwrap(), bytes);
+        assert_eq!(postcard::from_bytes::<Request>(&bytes).unwrap(), hold);
+        assert_eq!(postcard::to_stdvec(&Request::numbered(SessionId(7), Act::Release)).unwrap(), [27, 1, 7, 17]);
+    }
+
+    #[test]
+    fn a_parent_set_and_a_fold_come_before_them() {
         let parent = Request::numbered(SessionId(7), Act::SetParent(Some(SessionId(3))));
         let bytes = [27, 1, 7, 13, 1, 3];
         assert_eq!(postcard::to_stdvec(&parent).unwrap(), bytes);

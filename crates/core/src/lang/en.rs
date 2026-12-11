@@ -224,6 +224,7 @@ pub(crate) static EN: Words = Words {
         "notify.command_after" => "Tell when a command ends",
         "shell_integration.ssh" => "Shell integration over ssh",
         "agents.answers" => "Who answers waiting agents",
+        "agents.drafts" => "Keep your unsent text",
         "panes.layout" => "Pane layout",
         "panes.stack" => "Where the stack is",
         "panes.master" => "Master pane's size",

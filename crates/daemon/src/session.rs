@@ -1,6 +1,6 @@
 //! A session: what stays the same whatever program runs in it, and the program it has now.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
@@ -44,7 +44,20 @@ pub(crate) struct Session {
     pub(crate) bell: bool,
     /// The last lines of what its terminal shows ([`text::tail`]), as last looked.
     pub(crate) tail: Vec<String>,
+    /// What others type waits while a client types.
+    pub(crate) hold: Option<Hold>,
     pub(crate) program: Program,
+}
+
+/// How long a hold lasts whose client does not end it.
+const HELD: Duration = Duration::from_secs(3);
+
+/// A client's hold on what is typed into a session ([`proto::Act::Hold`]).
+pub(crate) struct Hold {
+    by: ClientId,
+    since: Instant,
+    /// What others typed since, and whether the user did.
+    kept: Vec<(Vec<u8>, bool)>,
 }
 
 impl Session {
@@ -66,7 +79,45 @@ impl Session {
             notified_ms: 0,
             bell: false,
             tail: Vec::new(),
+            hold: None,
             program,
+        }
+    }
+
+    /// `bytes` from `client` for the program, as typed by the `user` or by a program: kept while
+    /// another client holds the session.
+    pub(crate) fn typed(&mut self, client: ClientId, bytes: Vec<u8>, user: bool) {
+        match &mut self.hold {
+            Some(hold) if hold.by != client && hold.since.elapsed() < HELD => hold.kept.push((bytes, user)),
+            Some(hold) if hold.by != client => {
+                self.let_go();
+                self.program.typed(bytes, user);
+            }
+            _ => self.program.typed(bytes, user),
+        }
+    }
+
+    /// Held by `client`, unless another holds it.
+    pub(crate) fn held(&mut self, client: ClientId) -> bool {
+        if self.hold.as_ref().is_some_and(|hold| hold.by != client && hold.since.elapsed() < HELD) {
+            return false;
+        }
+        self.let_go();
+        self.hold = Some(Hold { by: client, since: Instant::now(), kept: Vec::new() });
+        true
+    }
+
+    /// The hold of `client` ends, if it has one.
+    pub(crate) fn released(&mut self, client: ClientId) {
+        if self.hold.as_ref().is_some_and(|hold| hold.by == client) {
+            self.let_go();
+        }
+    }
+
+    /// Whoever's hold ends, and what waited goes to the program.
+    pub(crate) fn let_go(&mut self) {
+        for (bytes, user) in self.hold.take().into_iter().flat_map(|hold| hold.kept) {
+            self.program.typed(bytes, user);
         }
     }
 

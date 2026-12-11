@@ -340,6 +340,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - When the text and the Enter are sent at once (`$'…\r'`), such a program takes both as pasted text: the Enter becomes a newline of the text, and the input is not submitted.
 - `--enter` waits for the program to draw the text it got, and then types Enter. When the program draws nothing, it types Enter after 1 second.
 - When the program has turned bracketed paste on, the text goes as a paste (the control characters are taken out, and a newline is a newline within the text). Text of several lines is one input too.
+- Text you have typed into that session and not sent is not mixed with it. In Claude Code the text is put aside for a moment and brought back; with another program `send` waits until you send or clear it (a minute at most). With `--now`, or `agents.drafts = "ignore"` in the settings, it types at once ([What an agent is given](design/agents.md#text-the-user-is-typing)).
 
 With `--mark`, it prints the time just before the text is typed (milliseconds since the Unix epoch). It is given to `wait --since` ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
 
@@ -594,6 +595,7 @@ topbar_folders = 2        # only the last two folders in the topbar (…/git/sub
 
 [agents]
 answers = "agent"         # when a session an agent started waits at a permission or a question: the agent that started it answers, or "user": the user does
+drafts = "keep"           # send leaves the text being typed as it is, or "ignore": types after it
 
 [keys]
 new-window = "Ctrl+N"

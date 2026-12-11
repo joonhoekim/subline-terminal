@@ -20,6 +20,25 @@ When an agent that another agent started (a member) stops at a permission or a q
 - With `user`, `send` looks only at a status the program told. A waiting guessed from a bell may be no question, and does not stop it.
 - A `send` called outside a session, or to its own session, is not stopped. `user` keeps an agent from a mistake; it is no security boundary that holds in a program of the same user.
 
+## Text the user is typing
+
+`send --enter` leaves alone the text the user has typed into the session and not sent (the draft). Text typed after a draft would be submitted with it as one message.
+
+- The daemon guesses from the keys that come from windows whether there is a draft. It counts the characters, starts from 0 at Enter, Ctrl+C and Ctrl+U, and takes one off at Backspace. A newline within a paste is no Enter. It forgets them when another program comes in front.
+- Characters typed while the session is `waiting`, and those typed into a full-screen program, are not counted (Claude Code's are, on a full screen too). They answer a question or move the screen, and are no text to send.
+- It does not know of a draft the keys do not show, such as one recalled from the history, nor of one typed before a hot restart. In a program answered by one key without Enter it may take that key for a draft.
+- When there is a draft:
+
+  | Program | What is done |
+  | --- | --- |
+  | Claude Code (`claude`) | Ctrl+S is typed first, which puts the draft aside. Claude Code brings it back once the next text is submitted |
+  | Any other | `send` waits until the draft is gone. After 60 seconds it types nothing and ends with 1 |
+
+- Ctrl+S is typed only when there seems to be a draft. In an empty input box it may bring out a text put aside before.
+- From when the text begins to be typed until the Enter, what comes to the session from elsewhere (the user's keys, another `send`) is kept by the daemon and goes in after ([Between the daemon and the terminal](protocol.md#reading-without-attaching)).
+- Into a session that told `waiting` it types without heeding the draft. What the session waits for is an answer, and the question is over the input box. When the session comes to `waiting` while `send` waits for the draft, it types nothing and ends with 1: its Enter would answer a question nobody read.
+- `agents.drafts = "ignore"` and `send --enter --now` do not heed the draft.
+
 ## The skill
 
 - `skills/subline-terminal/SKILL.md` in the repository is a skill in the Agent Skills format: a folder named as the skill, with a `SKILL.md` that begins with a frontmatter (`name`, `description`) and goes on in Markdown.

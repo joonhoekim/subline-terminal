@@ -340,6 +340,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - 글과 Enter를 한 번에 보내면(`$'…\r'`) 그런 프로그램은 둘을 붙여넣은 글로 받아, Enter가 글의 줄바꿈이 되고 입력이 제출되지 않는다.
 - `--enter`는 프로그램이 받은 글을 그리기를 기다렸다가 Enter를 친다. 프로그램이 아무것도 그리지 않으면 1초 뒤에 친다.
 - 프로그램이 bracketed paste를 켰으면 글은 붙여넣기로 간다(제어 문자를 빼고, 줄바꿈은 글 안의 줄바꿈이 된다). 여러 행인 글도 한 입력이다.
+- 그 세션에 입력하고 아직 보내지 않은 글이 있으면 섞지 않는다. Claude Code에서는 그 글을 잠시 치워 두었다가 되돌려 놓고, 다른 프로그램에서는 그 글을 보내거나 지울 때까지(최대 1분) 기다린다. `--now`를 붙이거나 설정에서 `agents.drafts = "ignore"`로 하면 바로 친다([에이전트에게 제공하는 것](design/agents.ko.md#사용자가-입력하던-글)).
 
 `--mark`를 붙이면 글을 치기 직전의 시각(Unix epoch부터의 밀리초)을 찍는다. `wait --since`에 준다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
 
@@ -594,6 +595,7 @@ topbar_folders = 2        # 상단바의 폴더를 마지막 두 개만(…/git/
 
 [agents]
 answers = "agent"         # 에이전트가 띄운 세션이 권한·질문을 기다릴 때: 띄운 에이전트가 대신 답한다, 또는 "user": 사용자가 답한다
+drafts = "keep"           # send가 입력하던 글을 그대로 둔다, 또는 "ignore": 그 뒤에 이어서 친다
 
 [keys]
 new-window = "Ctrl+N"

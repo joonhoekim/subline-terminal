@@ -331,7 +331,20 @@ pub fn front_of(group: i32) -> Option<String> {
     let mut name = [0u8; 256];
     // Safety: proc_name writes at most the size given.
     let n = unsafe { libc::proc_name(group, name.as_mut_ptr().cast(), name.len() as u32) };
-    Some(String::from_utf8_lossy(&name[..n.max(0) as usize]).into_owned()).filter(|n| !n.is_empty())
+    let name = Some(String::from_utf8_lossy(&name[..n.max(0) as usize]).into_owned()).filter(|n| !n.is_empty());
+    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // Safety: proc_pidpath writes at most the size given.
+    let n = unsafe { libc::proc_pidpath(group, path.as_mut_ptr().cast(), path.len() as u32) };
+    let path = String::from_utf8_lossy(&path[..n.max(0) as usize]);
+    of_versions(std::path::Path::new(&*path)).or(name)
+}
+
+/// The name of a program kept as `NAME/versions/VERSION` and run through a link: macOS names
+/// the process after the file, which is its version (Claude Code's).
+#[cfg(target_os = "macos")]
+fn of_versions(path: &std::path::Path) -> Option<String> {
+    let versions = path.parent().filter(|p| p.file_name().is_some_and(|n| n == "versions"))?;
+    Some(versions.parent()?.file_name()?.to_string_lossy().into_owned())
 }
 
 /// A PTY's master, which tells who is in front.
@@ -483,6 +496,15 @@ mod tests {
         assert!(!super::reaped(pid), "its status not taken");
         child.wait().unwrap();
         assert!(super::reaped(pid));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_program_kept_by_its_versions_goes_by_its_own_name() {
+        let of = |path: &str| super::of_versions(std::path::Path::new(path));
+        assert_eq!(of("/home/.local/share/claude/versions/2.1.345").as_deref(), Some("claude"));
+        assert_eq!(of("/home/.pyenv/versions/3.12/bin/python"), None);
+        assert_eq!(of("/bin/cat"), None);
     }
 
     #[test]

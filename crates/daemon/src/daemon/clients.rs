@@ -116,6 +116,9 @@ impl Daemon {
 
     pub(crate) fn disconnect(&mut self, client: ClientId) {
         self.unanswered(client);
+        for s in &mut self.sessions {
+            s.released(client);
+        }
         self.leave(client);
         self.clients.remove(&client);
         self.list_changed();

@@ -97,6 +97,7 @@ subline-terminal wait worker --since "$mark" --timeout 20m
 ```
 
 - Give an agent its text with `--enter`, which types Enter by itself after it. A `\r` in the text would be pasted.
+- Text the user is typing there stays as it is: `send --enter` puts it aside, or waits for it up to a minute and then ends with 1. Do not use `--now` unless the user asks.
 - `--mark` prints the time before the text is typed, and `wait --since` counts only states come to after it: not the rest the session was at before.
 - Wait until the session is at rest before you send. At one that is `waiting`, your Enter would answer what it asks: read it first with `capture`.
 

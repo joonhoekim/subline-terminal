@@ -221,6 +221,7 @@ pub(crate) static KO: Words = Words {
         "notify.command_after" => "명령이 끝나면 알리기",
         "shell_integration.ssh" => "ssh에 셸 연동",
         "agents.answers" => "기다리는 에이전트에 답하기",
+        "agents.drafts" => "보내지 않은 글 지키기",
         "panes.layout" => "pane 배치",
         "panes.stack" => "stack의 위치",
         "panes.master" => "master pane의 크기",

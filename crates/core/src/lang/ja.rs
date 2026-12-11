@@ -221,6 +221,7 @@ pub(crate) static JA: Words = Words {
         "notify.command_after" => "コマンド終了の通知",
         "shell_integration.ssh" => "ssh にシェル統合",
         "agents.answers" => "待つエージェントに答える",
+        "agents.drafts" => "送っていない文を守る",
         "panes.layout" => "pane の配置",
         "panes.stack" => "stack の位置",
         "panes.master" => "master pane の大きさ",

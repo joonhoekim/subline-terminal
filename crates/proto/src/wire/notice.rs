@@ -92,6 +92,9 @@ pub enum Notice {
     /// The answer to [`Act::Layout`]: the window's panes, or why not (no window shows the
     /// session, the window gone before it answered).
     Layout(Result<WindowLayout, String>),
+    /// The answer to [`Act::Hold`]: whether it was taken, and whether the user has typed text
+    /// into the session that is not sent, as far as the keys tell.
+    Held { taken: bool, draft: bool },
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

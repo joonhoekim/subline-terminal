@@ -22,6 +22,10 @@ pub mod program;
 pub mod shell_integration;
 mod wire;
 
+/// The program that puts the text in its input box aside at Ctrl+S and brings it back once
+/// the next text is sent: Claude Code, by its program's name.
+pub const PARKS_DRAFTS: &str = "claude";
+
 pub use wire::{
     Act, Activity, Cell, Color, Colors, Command, Cursor, CursorShape, Exit, IMAGE_CELL, ImageRef, Listener, Match, MessageKind, Modes, Notice, Progress,
     ProgressKind, RESET, Redrawn, Request, Rgb, Rows, SavedLayout, Screen, SessionId, SessionInfo, Size, Status, Stream, TAIL_LINES, Target, Ticket, VERSION,

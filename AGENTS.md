@@ -27,7 +27,7 @@
 
 | What it does | Where |
 | --- | --- |
-| A session (what stays when the program changes) and its program (the PTY's process, the terminal its output is read into), starting a shell, the locks on what the threads share | `session.rs`, `program.rs`, `shell.rs`, `ids.rs`, `sync.rs` |
+| A session (what stays when the program changes) and its program (the PTY's process, the terminal its output is read into, the text typed and not sent), starting a shell, the locks on what the threads share | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `ids.rs`, `sync.rs` |
 | The PTY, the loop that reads the PTY into `alacritty_terminal::Term` | `pty.rs`, on Windows `pty_windows.rs`, `event_loop.rs` |
 | Recognising in the output what the parser drops (notifications, status, prompts), the answers to queries, pictures | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | Cutting the screen, reading lines as text (prompts, the command history, the last lines), a client attached by bytes | `screen.rs`, `text.rs`, `tap.rs` |

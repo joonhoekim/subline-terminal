@@ -50,9 +50,10 @@ Sessions
   kill --tree PATH                            ends the sessions of the git work tree PATH is in;
                                               prints their names
   rename NAME NEW                             names a session NEW; a name taken is refused
-  send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]
+  send NAME TEXT [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]
                                               types TEXT into a session; --enter types Enter after
-                                              it, --mark prints the time for wait --since
+                                              it, --mark prints the time for wait --since,
+                                              --now does not heed what the user is typing
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
@@ -450,7 +451,7 @@ mod tests {
         let new = command_usage("new").unwrap();
         assert_eq!(new.lines().count(), 2, "{new}");
         let send = command_usage("send").unwrap();
-        assert!(send.lines().count() == 3 && send.contains("types TEXT into a session"), "the lines it goes on in: {send}");
+        assert!(send.lines().count() == 4 && send.contains("types TEXT into a session"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);

@@ -36,6 +36,9 @@ impl Daemon {
 
     /// Becomes `program`, which takes every session over; tells `client` if it could not.
     fn hot_restart(&mut self, program: &std::path::Path, client: ClientId, events: &mpsc::Receiver<Message>, dirty: &mut HashSet<SessionId>) {
+        for s in &mut self.sessions {
+            s.let_go();
+        }
         self.stop_readers();
         self.take_in_what_is_owed(events, dirty);
         let err = hot_restart::exec(program, self.saved(), self.listener);

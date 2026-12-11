@@ -59,8 +59,10 @@ impl Daemon {
         };
         let running = self.session(id).is_some_and(|s| s.program.running());
         match act {
-            Act::Send { .. } | Act::SetStatus(_) | Act::Say(_) if !running => self.reply(client, Notice::Error(format!("session {target} has ended"))),
-            Act::Send { bytes, from } => self.send_to(id, bytes, from),
+            Act::Send { .. } | Act::Hold { .. } | Act::SetStatus(_) | Act::Say(_) if !running => {
+                self.reply(client, Notice::Error(format!("session {target} has ended")))
+            }
+            Act::Send { bytes, from } => self.send_to(client, id, bytes, from),
             Act::Read { by } => self.passed(id, by, MessageKind::Read),
             Act::SetStatus(status) => self.set_status(id, status),
             Act::Say(lines) => self.say(id, lines),
@@ -76,18 +78,32 @@ impl Daemon {
             Act::SetParent(parent) => self.list_under(client, id, &target, parent),
             Act::Layout => self.ask_layout(client, id),
             Act::Fold(folded) => self.fold_listed(id, folded),
+            Act::Hold { unless_draft } => self.hold(client, id, unless_draft),
+            Act::Release => {
+                if let Some(s) = self.session_mut(id) {
+                    s.released(client);
+                }
+            }
         }
     }
 
     /// Bytes for session `id`'s program to read, as if typed; typed from session `from`, the
     /// windows showing `id` are told.
-    fn send_to(&mut self, id: SessionId, bytes: Vec<u8>, from: Option<SessionId>) {
-        if let Some(s) = self.session(id) {
-            s.program.write(bytes);
+    fn send_to(&mut self, client: ClientId, id: SessionId, bytes: Vec<u8>, from: Option<SessionId>) {
+        if let Some(s) = self.session_mut(id) {
+            s.typed(client, bytes, false);
         }
         if let Some(from) = from {
             self.passed(from, id, MessageKind::Typed);
         }
+    }
+
+    /// Session `id` held by `client`, and told whether it is.
+    fn hold(&mut self, client: ClientId, id: SessionId, unless_draft: bool) {
+        let Some(s) = self.session_mut(id) else { return };
+        let draft = s.program.draft.any();
+        let taken = !(unless_draft && draft) && s.held(client);
+        self.reply(client, Notice::Held { taken, draft });
     }
 
     /// What session `id`'s program says it is doing, in the list.

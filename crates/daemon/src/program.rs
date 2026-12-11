@@ -25,7 +25,9 @@ use subline_terminal_proto::{self as proto, Size, Status};
 #[cfg(unix)]
 use crate::hot_restart::{SavedLife, SavedPictures, SavedProgram};
 use crate::{
-    answers, dump,
+    answers,
+    draft::Draft,
+    dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     ids::Source,
     pictures::Pictures,
@@ -103,6 +105,8 @@ pub(crate) struct Program {
     pub(crate) progress: Option<proto::Progress>,
     /// The last lines it said it has to show, and the process group in front when it said them.
     pub(crate) said: Option<(Vec<String>, i32)>,
+    /// What the user typed into it and has not sent.
+    pub(crate) draft: Draft,
     pub(crate) life: Life,
 }
 
@@ -206,6 +210,7 @@ impl Program {
             notes: Notes::default(),
             progress: None,
             said: None,
+            draft: Draft::default(),
             life: Life::Ended(code),
         }
     }
@@ -286,6 +291,17 @@ impl Program {
         }
     }
 
+    /// As [`Self::write`], what the `user` typed, or a program did for it. A key the user
+    /// answers a question with is no text of a message, nor are the keys of a full-screen
+    /// program.
+    pub(crate) fn typed(&mut self, bytes: Vec<u8>, user: bool) {
+        let parks = self.front.name.as_deref() == Some(proto::PARKS_DRAFTS);
+        let asks = self.status.as_ref().is_some_and(|(s, _)| s.state == proto::Activity::Waiting);
+        let text = user && !asks && (parks || !alt_screen(&self.term.lock()));
+        self.draft.typed(&bytes, text, parks);
+        self.write(bytes);
+    }
+
     /// It ended with `code`: what it said it was doing goes, and the mouse is left to the
     /// window, whose clicks and drags select on what stays.
     pub(crate) fn exited(&mut self, code: Option<i32>) {
@@ -360,7 +376,10 @@ impl Program {
     fn in_front_now(&mut self, group: i32, pid: i32) -> bool {
         let mut gone = false;
         if group != self.front.group {
-            self.front.group = group;
+            // Another program, and not the first look at the one there is.
+            if std::mem::replace(&mut self.front.group, group) != 0 {
+                self.draft = Draft::default();
+            }
             let status_gone = self.status.take_if(|(_, g)| *g != group).is_some();
             if self.status.is_none() {
                 self.notes = Notes::default();

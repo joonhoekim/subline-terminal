@@ -173,6 +173,16 @@ choice! {
     }
 }
 
+choice! {
+    /// What `send --enter` does about text the user typed into a session and did not send.
+    pub(crate) enum Drafts {
+        /// The text stays the user's: put aside, or waited for.
+        #[default]
+        Keep = "keep",
+        Ignore = "ignore",
+    }
+}
+
 /// The keys whose defaults a preset of the marks' look sets.
 pub(crate) const FLOW_LOOK: [&str; 6] =
     ["panes.flow_duration", "panes.flow_width", "panes.flow_tail", "panes.flow_reads", "panes.flow_typed_color", "panes.flow_read_color"];
@@ -465,6 +475,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "Who answers the permission or the question a session waits at that an agent started: agent, the agent that started it, which reads what is asked and answers for the user; user, the user, and send from another session types nothing into a session that told it waits",
     ),
+    knob(
+        "agents.drafts",
+        field!(Choice Drafts: drafts),
+        "",
+        "What send --enter does about text the user has typed into a session and not sent: keep, Claude Code puts it aside and brings it back, and with another program send waits until it is sent or cleared, a minute at most; ignore, the message is typed after it and sent with it",
+    ),
     knob("window.padding", field!(Number 0.0, 64.0, 1.0: padding), "px", "The margin round the text, logical pixels"),
     knob(
         "window.opacity",
@@ -539,6 +555,7 @@ pub struct Config {
     pub(crate) open_url: String,
     pub(crate) open_file: String,
     pub(crate) answers: Answers,
+    pub(crate) drafts: Drafts,
 }
 
 impl Default for Config {
@@ -588,6 +605,7 @@ impl Default for Config {
             open_url: String::new(),
             open_file: String::new(),
             answers: Answers::Agent,
+            drafts: Drafts::Keep,
         }
     }
 }
@@ -743,6 +761,11 @@ impl Config {
     /// What a session an agent started waits at is left to the user.
     pub fn user_answers(&self) -> bool {
         self.answers == Answers::User
+    }
+
+    /// `send --enter` leaves the user's draft as it was.
+    pub fn keeps_drafts(&self) -> bool {
+        self.drafts == Drafts::Keep
     }
 
     /// The text of a settings file read with the colours of the OS's `appearance`.
