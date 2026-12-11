@@ -169,10 +169,12 @@ impl Saved {
         let mut record = Record::default();
         record.field(&self.next)?;
         record.field(&self.tickets)?;
-        let (layouts, even) = without_even(&self.layouts);
+        let (layouts, even) = written_as(&self.layouts, Mode::Even, Mode::Bsp);
+        let (layouts, auto) = written_as(&layouts, Mode::Auto, Mode::MasterStack);
         record.field(&layouts)?;
         record.field(&self.sessions.iter().map(SavedSession::to_bytes).collect::<io::Result<Vec<_>>>()?)?;
         record.field(&even)?;
+        record.field(&auto)?;
         Ok(record.0)
     }
 
@@ -184,20 +186,22 @@ impl Saved {
         let mut layouts: Vec<Vec<SavedLayout>> = fields.required("layouts")?;
         let sessions: Vec<Vec<u8>> = fields.required("sessions")?;
         let sessions = sessions.iter().map(|bytes| SavedSession::read(bytes)).collect::<io::Result<_>>()?;
-        let even: Vec<(u32, u32)> = fields.since("even")?;
-        for (batch, at) in even {
-            if let Some(layout) = layouts.get_mut(batch as usize).and_then(|b| b.get_mut(at as usize)) {
-                layout.mode = Mode::Even;
+        for (name, mode) in [("even", Mode::Even), ("auto", Mode::Auto)] {
+            let places: Vec<(u32, u32)> = fields.since(name)?;
+            for (batch, at) in places {
+                if let Some(layout) = layouts.get_mut(batch as usize).and_then(|b| b.get_mut(at as usize)) {
+                    layout.mode = mode;
+                }
             }
         }
         Ok(Self { next, tickets, layouts, sessions })
     }
 }
 
-/// `layouts` with those in even as BSP, which the field of the batches is written with since
-/// the first published build; and where those were, each its batch and its place in it.
-fn without_even(layouts: &[Vec<SavedLayout>]) -> (Vec<Vec<SavedLayout>>, Vec<(u32, u32)>) {
-    let mut even = Vec::new();
+/// `layouts` with those in `mode`, which the builds before it cannot read, as the first
+/// published build's `known`; and where those were, each its batch and its place in it.
+fn written_as(layouts: &[Vec<SavedLayout>], mode: Mode, known: Mode) -> (Vec<Vec<SavedLayout>>, Vec<(u32, u32)>) {
+    let mut places = Vec::new();
     let layouts = layouts
         .iter()
         .enumerate()
@@ -207,16 +211,16 @@ fn without_even(layouts: &[Vec<SavedLayout>]) -> (Vec<Vec<SavedLayout>>, Vec<(u3
                 .enumerate()
                 .map(|(i, layout)| {
                     let mut layout = layout.clone();
-                    if layout.mode == Mode::Even {
-                        layout.mode = Mode::Bsp;
-                        even.push((b as u32, i as u32));
+                    if layout.mode == mode {
+                        layout.mode = known;
+                        places.push((b as u32, i as u32));
                     }
                     layout
                 })
                 .collect()
         })
         .collect();
-    (layouts, even)
+    (layouts, places)
 }
 
 impl SavedSession {
@@ -430,6 +434,7 @@ mod tests {
         record.field(&saved.layouts).unwrap();
         record.field(&sessions).unwrap();
         record.field(&Vec::<(u32, u32)>::new()).unwrap();
+        record.field(&Vec::<(u32, u32)>::new()).unwrap();
         record.field(&"the state's").unwrap();
         record.0
     }
@@ -449,6 +454,24 @@ mod tests {
         assert_eq!(layouts[0][0].mode, Mode::Bsp, "an earlier build reads the field as it always was");
         let _: Vec<Vec<u8>> = fields.required("").unwrap();
         assert_eq!(fields.required::<Vec<(u32, u32)>>("").unwrap(), [(0, 0)]);
+    }
+
+    #[test]
+    fn a_layout_in_auto_goes_over_as_master_stack_and_where_it_is_after_those_in_even() {
+        let mut auto = saved();
+        for (batch, mode) in [Mode::Auto, Mode::Even].into_iter().enumerate() {
+            auto.layouts.insert(batch, vec![SavedLayout { mode, root: SavedNode::Pane("kept".into()), focus: 0, zoom: false }]);
+        }
+        let bytes = auto.to_bytes().unwrap();
+        assert_eq!(Saved::read(&bytes).unwrap(), auto);
+        let mut fields = Fields(&bytes);
+        let (_, _, layouts): (u64, u64, Vec<Vec<SavedLayout>>) = (fields.required("").unwrap(), fields.required("").unwrap(), fields.required("").unwrap());
+        assert_eq!(layouts.iter().map(|b| b[0].mode).collect::<Vec<_>>(), [Mode::MasterStack, Mode::Bsp, Mode::Bsp], "an earlier build reads the field");
+        let _: Vec<Vec<u8>> = fields.required("").unwrap();
+        assert_eq!(fields.required::<Vec<(u32, u32)>>("").unwrap(), [(1, 0)], "even's, where the build before auto reads them");
+        assert_eq!(fields.required::<Vec<(u32, u32)>>("").unwrap(), [(0, 0)]);
+        auto.layouts[0][0].mode = Mode::MasterStack;
+        assert_eq!(Saved::read(&bytes[..bytes.len() - 3]).unwrap(), auto, "the build before auto's bytes");
     }
 
     #[test]

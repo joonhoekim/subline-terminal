@@ -163,3 +163,30 @@ fn a_windows_layout_is_asked_of_the_pane_beside_would_choose_and_its_answer_goes
     cli.send(Request::named("nope", Act::Layout));
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e == "no session nope").then_some(()));
 }
+
+/// `Arrange` goes to the window `Layout` would ask, which answers as it answers that.
+#[test]
+fn a_window_asked_to_arrange_its_panes_answers_with_its_layout() {
+    use subline_terminal_proto::layout::{Mode, PaneNode, WindowLayout};
+
+    let daemon = start("beside-arrange");
+    let mut cli = daemon.client();
+    let laid = |c: &mut Client| {
+        c.until("the layout", |n| match n {
+            Notice::Layout(result) => Some(result.clone()),
+            _ => None,
+        })
+    };
+    let mut window = attached(&daemon, "lead");
+    let mut arranged = |answer: Result<WindowLayout, String>| {
+        cli.send(Request::named("lead", Act::Arrange));
+        let ticket = window.until("asked to arrange", |n| match n {
+            Notice::Arrange { ticket } => Some(*ticket),
+            _ => None,
+        });
+        window.send(Request::Layout { ticket, result: answer.clone() });
+        assert_eq!(laid(&mut cli), answer);
+    };
+    arranged(Ok(WindowLayout { mode: Mode::Auto, root: PaneNode::Pane { session: "lead".into(), cols: 80, rows: 24, focused: true } }));
+    arranged(Err("no room".into()));
+}
