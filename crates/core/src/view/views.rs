@@ -5,7 +5,7 @@ use super::*;
 
 impl View {
     /// The top of the tree session `name` is in, as the list has it.
-    fn root_of(&self, name: &str) -> String {
+    pub(super) fn root_of(&self, name: &str) -> String {
         let mut at = name.to_owned();
         for _ in 0..self.sidebar.list.sessions.len() {
             match self.sidebar.list.parent_name(&at) {
@@ -33,7 +33,7 @@ impl View {
         if self.shows_tree(&root) {
             return self.open_in_view(name);
         }
-        let left = self.views.iter().position(|v| v.names().iter().any(|n| self.root_of(n) == root));
+        let left = self.views.iter().position(|v| v.layout.names().iter().any(|n| self.root_of(n) == root));
         let saved = left.map(|i| self.views.remove(i));
         self.leave_view();
         if let Some(saved) = saved
@@ -87,7 +87,7 @@ impl View {
     /// next.
     fn leave_view(&mut self) {
         self.commit_preedit();
-        let mut saved = self.handed_on();
+        let mut saved = self.kept();
         if saved.retain(|n| !n.is_empty()) {
             self.views.insert(0, saved);
         }
@@ -100,13 +100,15 @@ impl View {
         }
         self.panes.tree = panes::Layout::new(self.shared.config.layout, focus);
         (self.panes.recent, self.panes.zoomed) = (vec![focus], false);
+        self.panes.fold_new = false;
+        self.panes.tree.wake(focus);
         self.sync_list();
         self.fit();
         self.changed();
     }
 
     /// The views a window was handed in its hot restart, without the panes of sessions gone.
-    pub(super) fn keep_views(&mut self, left: Vec<proto::SavedLayout>) {
+    pub(super) fn keep_views(&mut self, left: Vec<panes::Kept>) {
         self.views = left;
         let there: Vec<String> = self.sidebar.list.sessions.iter().map(|s| s.name.clone()).collect();
         self.views.retain_mut(|v| v.retain(|n| there.iter().any(|t| t == n)));
@@ -122,10 +124,5 @@ impl View {
         for (old, new) in &change.renamed {
             self.views.iter_mut().for_each(|v| v.rename(old, new));
         }
-    }
-
-    /// What `subline-terminal` is given to show this window again with the views it left.
-    pub(super) fn views_args(&self) -> Option<Vec<String>> {
-        (!self.views.is_empty() && !self.pane().name.is_empty()).then(|| panes::write_views(&self.handed_on(), &self.views))
     }
 }

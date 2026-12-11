@@ -232,7 +232,7 @@ s5
 
 ### Marked sessions in a new window
 
-- [View in a new window] opens the marked sessions in one new window. This window's panes stay. This is for seeing sessions that work together, such as an orchestrator and its members, large in another window.
+- [View in a new window] opens the marked sessions in one new window. Their panes in this window [fold](panes.md#folded-panes) (the setting `panes.fold_viewed`, on by default; off, they stay as they are). This is for seeing sessions that work together, such as an orchestrator and its members, large in another window.
 - [Move to a new window] opens them the same way and closes their panes in this window's view shown. There is no hint that they closed. When none of the marked sessions is shown in this window, it is the same as [View in a new window].
 - The new window has the marked sessions in [even](panes.md#the-direction-of-even) in the list's order: they are in one line at the same size, and the first session is at the line's start (the left end or the top) and takes the focus. The list's order is the order of the rows drawn, or the order found while there are words looked for.
 - The new window is in even whatever the setting `panes.layout` is. This is so that sessions that work together are seen side by side at the same size, and the order marked shows in the layout. The new window's layout mode stays even after that.

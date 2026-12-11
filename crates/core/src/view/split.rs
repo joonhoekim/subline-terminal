@@ -14,6 +14,8 @@ pub(super) struct PaneSet {
     /// The focused pane alone over the terminal area (`zoom-pane`): kept from a layout restored,
     /// and handed on with it.
     pub(super) zoomed: bool,
+    /// A new pane is folded too, as `view-panes` folded the others.
+    pub(super) fold_new: bool,
     /// The number the next pane takes.
     pub(super) next: u32,
     /// The terminal area's size, buffer pixels, when even's line last followed it (`follow_area`):
@@ -24,7 +26,9 @@ pub(super) struct PaneSet {
 impl PaneSet {
     /// One pane, `id`, with the keys.
     pub(super) fn new(id: PaneId, pane: Pane, mode: panes::Mode) -> Self {
-        Self { all: HashMap::from([(id, pane)]), tree: panes::Layout::new(mode, id), focus: id, recent: vec![id], zoomed: false, next: id.0 + 1, seen: None }
+        let mut tree = panes::Layout::new(mode, id);
+        tree.wake(id);
+        Self { all: HashMap::from([(id, pane)]), tree, focus: id, recent: vec![id], zoomed: false, fold_new: false, next: id.0 + 1, seen: None }
     }
 
     /// The pane that has the keys.
@@ -85,7 +89,7 @@ impl View {
     }
 
     /// The tree with pane `new` opened from `from` as `placement` says, or why it cannot be.
-    fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
+    pub(super) fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
         let mut tree = self.panes.tree.clone();
         let (room, tiling) = (self.room(), self.shared.config.tiling);
         match placement {
@@ -167,6 +171,9 @@ impl View {
         pane.send(request);
         pane.attached_prefs(&self.shared, overlaid);
         pane.sent = Some(size);
+        if self.panes.fold_new {
+            self.panes.tree.fold(&[id]);
+        }
         if focus {
             self.focus_pane(id);
         } else {
@@ -226,9 +233,8 @@ impl View {
     /// A client asked, through pane `from`'s connection, for this window's panes: answered there
     /// with `ticket`.
     pub(super) fn tell_layout(&mut self, from: PaneId, ticket: Ticket) {
-        let a = self.arranged();
         let layout = self.panes.tree.to_window(|p| {
-            let size = self.grid_in(a.tile(p).expect("every pane is in the layout"));
+            let size = self.grid_of(p);
             let session = self.panes.all.get(&p).map(|pane| pane.name.clone()).unwrap_or_default();
             proto::layout::PaneNode::Pane { session, cols: size.cols, rows: size.rows, focused: p == self.panes.focus }
         });
@@ -253,9 +259,10 @@ impl View {
 
     /// The keys to pane `id` as `focus_pane` gives them, the pane that had them perhaps closed
     /// already; whether the panes' grids may have changed (zoom or sizing with the keys ended,
-    /// or `id` shown alone in another's place), to be fitted.
+    /// a folded pane shown or put away, or `id` shown alone in another's place), to be fitted.
     fn move_focus(&mut self, id: PaneId) -> bool {
-        let refit = self.alone() || (self.resize.on && self.resize.settle.is_some());
+        let folds = self.panes.tree.is_folded(id) || self.panes.tree.is_folded(self.panes.focus);
+        let refit = folds || self.alone() || (self.resize.on && self.resize.settle.is_some());
         self.resize.off();
         let focused = self.focused;
         if let Some(left) = self.panes.all.get_mut(&self.panes.focus) {
@@ -265,6 +272,7 @@ impl View {
             }
         }
         self.panes.focus = id;
+        self.panes.tree.wake(id);
         self.panes.zoomed = false;
         self.panes.recent.retain(|p| *p != id);
         self.panes.recent.insert(0, id);
@@ -313,7 +321,7 @@ impl View {
             self.move_focus(to);
         }
         if self.panes.all.len() == 1 {
-            self.panes.zoomed = false;
+            (self.panes.zoomed, self.panes.fold_new) = (false, false);
             self.resize.off();
         }
         self.sync_list();

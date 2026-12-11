@@ -38,7 +38,7 @@ impl<T: Copy + PartialEq> Layout<T> {
         if root.same_shape(&self.root) {
             return None;
         }
-        let place = self.check(&root, room).map(|()| arranged(&root, room).tile(pane).expect("the pane docked is in the tree").rect);
+        let place = self.check(&root, room).map(|()| arranged(&root, &self.shut(), room).tile(pane).expect("the pane docked is in the tree").rect);
         Some(Zone { dock, place })
     }
 
@@ -53,7 +53,7 @@ impl<T: Copy + PartialEq> Layout<T> {
                 let mut root = self.root.clone();
                 root.dropped_in(new, dock);
                 root.normalise();
-                self.check(&root, room).map(|()| arranged(&root, room).tile(new).expect("the pane dropped in is in the tree").rect)
+                self.check(&root, room).map(|()| arranged(&root, &self.shut(), room).tile(new).expect("the pane dropped in is in the tree").rect)
             }
         };
         Some(Zone { dock, place })

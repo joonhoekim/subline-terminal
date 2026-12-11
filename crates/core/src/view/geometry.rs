@@ -106,9 +106,14 @@ impl View {
         Arrangement { tiles, lines }
     }
 
-    /// The grid that fits pane `id`, as its session is told it.
+    /// The grid that fits pane `id`, as its session is told it: of a folded one, the grid it has
+    /// with the focus.
     pub(super) fn grid_of(&self, id: PaneId) -> Size {
-        self.grid_in(self.arranged().tile(id).expect("every pane is in the layout"))
+        let folded = self.panes.tree.is_shut(id).then(|| self.panes.tree.tile_awake(id, self.panes.tree.least_room(self.room()))).flatten();
+        match folded {
+            Some(tile) => self.grid_in(&tile),
+            None => self.grid_in(self.arranged().tile(id).expect("every pane is in the layout")),
+        }
     }
 
     pub(super) fn grid_in(&self, tile: &panes::Tile) -> Size {

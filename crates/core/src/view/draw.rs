@@ -23,12 +23,12 @@ impl View {
     /// The pane whose badge is at a surface point.
     pub(super) fn badge_at(&self, at: (f64, f64)) -> Option<PaneId> {
         let a = self.arrangement();
-        a.tiles.tiles.iter().map(|(id, _)| *id).find(|&id| self.badge(&a, id).is_some_and(|b| self.inside(at, b.rect)))
+        a.tiles.tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).find(|&id| self.badge(&a, id).is_some_and(|b| self.inside(at, b.rect)))
     }
 
     pub(super) fn labels(&self, a: &Arrangement) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
-        let ids: Vec<PaneId> = a.tiles.tiles.iter().map(|(id, _)| *id).collect();
+        let ids: Vec<PaneId> = a.tiles.tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).collect();
         bar.chain(ids.iter().flat_map(|&id| self.scrollbar_labels(a, id)))
             .chain(ids.iter().filter_map(|&id| self.badge(a, id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
@@ -312,7 +312,7 @@ struct Dressed<'a> {
 impl PaneSet {
     /// What pane `id` shows in a frame. The page (`page`) and the session looked at from the
     /// list (`browse`, its screen once it came) are shown in the focused pane's place, the
-    /// page alone.
+    /// page alone. A folded pane shows nothing.
     fn dress<'a>(
         &'a self,
         id: PaneId,
@@ -321,11 +321,13 @@ impl PaneSet {
         hint: (crate::hints::Style, proto::Color),
     ) -> Dressed<'a> {
         let (pane, here) = (&self.all[&id], id == self.focus);
-        let live = page.is_none() && !(here && browse.is_some());
+        let folded = self.tree.is_shut(id);
+        let live = page.is_none() && !(here && browse.is_some()) && !folded;
         let browsed = browse.and_then(|(_, screen)| screen.as_ref()).filter(|_| page.is_none());
         let screen = match (here, page) {
             (true, _) => page.or(browsed).or(pane.screen.as_ref().filter(|_| browse.is_none())),
             (false, Some(_)) => None,
+            (false, None) if folded => None,
             (false, None) => pane.screen.as_ref(),
         };
         pane.dressed(id, screen, live, hint)

@@ -24,9 +24,7 @@ impl View {
             [one] => self.open_args(one),
             _ => {
                 let dir = self.shared.config.tiling.line.dir(self.room().area);
-                let mut args = panes::write_args(&panes::even_of(names, dir));
-                args.push(panes::RETILE.to_owned());
-                args
+                panes::Restore { shown: panes::even_of(names, dir).into(), left: Vec::new(), retile: true, follow: None }.words()
             }
         };
         self.shared.out.push(Effect::NewWindow { args, cwd: None });
@@ -61,14 +59,13 @@ impl View {
     /// left, the session of one as `attach` does when the layout's mode is the settings' own and
     /// it left none, or `last` when it shows none.
     pub fn reopen_args(&self) -> Vec<String> {
-        if let Some(args) = self.views_args() {
-            return args;
-        }
         let order = self.panes.tree.panes();
+        let follow = self.followed();
+        let alone = self.views.is_empty() && follow.is_none();
         match order.as_slice() {
             [one] if self.panes.all[one].name.is_empty() => vec!["last".to_owned()],
-            [one] if self.panes.tree.mode() == self.shared.config.layout => self.open_args(&self.panes.all[one].name),
-            _ => panes::write_args(&self.handed_on()),
+            [one] if alone && self.panes.tree.mode() == self.shared.config.layout => self.open_args(&self.panes.all[one].name),
+            _ => panes::Restore { shown: self.kept(), left: self.views.clone(), retile: false, follow }.words(),
         }
     }
 }

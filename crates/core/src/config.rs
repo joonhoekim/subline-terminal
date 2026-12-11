@@ -385,6 +385,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "Which way even lines the panes up when a window is first split, when a window is changed to even and when the panes are retiled: auto, side by side while the terminal area is not taller than wide and one above another while it is; row, side by side; column, one above another. With auto, a line of panes turns as the terminal area's size changes once its other side is more than 10% longer, the panes' order and shares kept; a line set to row or column, and a layout whose shape was changed, stay as the window is resized",
     ),
+    knob(
+        "panes.fold_viewed",
+        field!(Bool: fold_viewed),
+        "",
+        "Viewing sessions in a new window from the list folds their panes in this window to their headers",
+    ),
     knob("panes.dim", field!(Number 0.0, 1.0, 0.05: dim), "", "How far the panes without the keys fade toward the background; 0 not at all"),
     knob(
         "panes.flow",
@@ -488,6 +494,7 @@ pub struct Config {
     /// The master pane's share, where the stack begins, and the direction of even's line.
     pub(crate) tiling: Tiling,
     /// How far the panes without the keys fade toward the background, 0 to 1.
+    pub(crate) fold_viewed: bool,
     pub(crate) dim: f32,
     /// What passes between two panes' sessions is shown moving along the borders.
     pub(crate) flow: bool,
@@ -542,6 +549,7 @@ impl Default for Config {
             ssh_integration: false,
             layout: Mode::MasterStack,
             tiling: Tiling { share: 0.667, stack: Stack::Right, line: Line::Auto },
+            fold_viewed: true,
             dim: 0.3,
             flow: true,
             flow_preset: FlowPreset::Default,

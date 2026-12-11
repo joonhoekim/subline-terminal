@@ -197,6 +197,7 @@ impl View {
             if !self.narrow() {
                 items.push(if self.panes.zoomed { context_menu::Item::Unzoom } else { context_menu::Item::Zoom });
             }
+            items.push(if self.panes.tree.is_folded(self.panes.focus) { context_menu::Item::Unfold } else { context_menu::Item::FoldPane });
             items.push(context_menu::Item::ClosePane);
         }
         self.menu_over(at, items);
@@ -279,6 +280,7 @@ impl View {
             Some(context_menu::Item::SplitDown) => self.split(Placement::Side(panes::Side::Bottom)),
             Some(context_menu::Item::Promote) => self.rearrange(|tree, focus, _, _| tree.promote(focus)),
             Some(context_menu::Item::Zoom | context_menu::Item::Unzoom) => self.toggle_zoom(),
+            Some(context_menu::Item::FoldPane | context_menu::Item::Unfold) => self.toggle_fold(),
             Some(context_menu::Item::ClosePane) => self.close_focused(),
             Some(context_menu::Item::OpenBeside(name)) => self.open_beside(name),
             Some(context_menu::Item::ShowHere(name)) => {
@@ -308,6 +310,7 @@ impl View {
             Some(context_menu::Item::OpenMarked(names)) => {
                 self.sidebar.list.unmark();
                 self.open_window_of(&names);
+                self.fold_viewed(&names);
             }
             Some(context_menu::Item::MoveMarked(names)) => {
                 self.sidebar.list.unmark();
@@ -394,7 +397,7 @@ impl View {
 
     /// The pane under a surface point, when the list does not lie over it there.
     pub(super) fn pane_under(&self, at: (f64, f64)) -> Option<PaneId> {
-        self.pane_at(at).filter(|_| self.side_cell(at).is_none())
+        self.pane_at(at).filter(|id| self.side_cell(at).is_none() && !self.panes.tree.is_shut(*id))
     }
 
     /// The pane whose screen is under a surface point, below its header, when the list does not

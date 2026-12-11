@@ -19,7 +19,7 @@ fn focused_conn(rig: &Rig) -> usize {
 }
 
 fn names(rig: &Rig) -> Vec<Vec<String>> {
-    rig.view.views.iter().map(|v| v.names().into_iter().map(str::to_owned).collect()).collect()
+    rig.view.views.iter().map(|v| v.layout.names().into_iter().map(str::to_owned).collect()).collect()
 }
 
 #[test]

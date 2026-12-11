@@ -162,7 +162,9 @@ impl View {
         let Some((node, after, at)) = border else { return };
         let toward = if matches!(side, Side::Left | Side::Top) { -1.0 } else { 1.0 };
         if self.tree_mut().move_border(&node, after, at + toward * times * step * unit, room) {
-            self.resized();
+            if !self.focus_open() {
+                self.resized();
+            }
             self.changed();
         }
     }

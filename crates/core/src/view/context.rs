@@ -123,6 +123,7 @@ impl View {
         let own: Vec<(PaneId, Line, Rect)> = arranged
             .tiles
             .iter()
+            .filter(|(_, tile)| !tile.folded)
             .filter_map(|(id, tile)| {
                 let rect = Rect { x: tile.text.x, y: tile.body.bottom() - h - pad, w: tile.text.w, h };
                 self.pane_line(*id).map(|line| (*id, line, rect))

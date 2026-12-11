@@ -154,7 +154,7 @@ The line of `auto` changes its direction with the terminal area's size. A tiling
 - A pane does not get smaller than 20 cells × 5 rows, not counting the header.
 - A split, an added pane, a drop, `retile-panes`, `equalize-panes`, `transpose-panes` or a change to master stack or even that would make some pane smaller than that is not done. The window's context line shows the reason instead.
 - A pane already smaller than that because the window shrank does not stop what is done elsewhere, as long as it does not get smaller.
-- Dragging a border stops there.
+- Dragging a border and the arrow keys of `resize-panes` make a pane as small as shows its header (16 columns × 2 rows), and dragging it further [folds](#folded-panes) the pane. The size is set by hand, so it may be smaller than a pane opens at.
 - When a new pane cannot be added for lack of room (as when the stack of master stack or the line of even overflows), the pane is not added and the window's context line says so.
   - If a new session was to be opened, it shows "No room: not opened" and no session is made.
   - If an existing session was to be opened beside, it shows "No room: not opened. The session is in the list".
@@ -201,6 +201,37 @@ When the window gets narrow, it is reduced in this order.
 - `resize-panes` turns it off when it starts.
 - What changes the layout (`move-pane-*`, `promote-pane`, `equalize-panes`, `retile-panes`, `transpose-panes`, changing the layout mode) turns it off after the change. When the change cannot be made (the minimum size, not in master stack's shape), showing one pane alone stays on and the window's context line shows the reason. No action is refused because one pane shows alone.
 
+### Folded panes
+
+A folded pane shows its header row only. This is for having many agents open and watching the status in their headers, and opening the one that is needed.
+
+- A folded pane shows when it gets the focus, and folds again when the focus goes to another pane. Pressing its header, choosing it in the list and the keys that move the focus all do this.
+- The session of a folded pane is not sent `Resize`. Its PTY keeps the size from before, and its program does not draw again while it is folded.
+- Of panes one above another, a folded one takes its header's height; of panes side by side, 16 columns of width. The open panes share the rest by their ratios. When the whole stack is folded, the master takes the room left.
+- The ratios stay. Opened again, a pane has the size it had.
+- One pane at least is open. When all that are left would fold, the master (the focused pane when there is none) stays open.
+- When one pane is left, it is not folded any more.
+
+Ways to fold and open:
+
+- `fold-pane` folds the focused pane and gives the focus to the open pane that had it last. Used on a folded pane that shows because it has the focus, it keeps that pane open. [Fold pane] and [Keep open] in the menu do the same.
+- `fold-panes` folds every pane but the main one (the master, or the focused pane when there is none). When they are folded already, it opens them all.
+- Dragging a border past the smallest size folds the pane made small, and dragging a folded pane's border back opens it. When the focused pane folds, the focus goes to another open pane.
+- Opening sessions from the list with [View in a new window](sidebar.md#marked-sessions-in-a-new-window) folds their panes in this window (`panes.fold_viewed`, on by default).
+
+### Viewing the other panes in a new window
+
+`view-panes` folds every pane but the main one and opens the sessions of those folded in one new window. This is for working with the main session in one window and seeing the others large in another.
+
+- The new window is in even, as for [Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window). The panes fold whatever `panes.fold_viewed` is.
+- Panes opened in this window after that fold too. Opening them all with `view-panes` or `fold-panes` stops it, and so does one pane being left.
+- The new window follows the [tree](sidebar.md#the-tree) of the main session.
+  - When another window comes to show a session of that tree, the new window opens it as a pane too. The focus does not move.
+  - When a session leaves the tree (closing its pane in another window clears its parent, or it is taken off the list), its pane closes.
+  - A session whose pane was closed in the new window is not opened again.
+  - A session there is no room for is told once in the context line, and opens at the list's next change once there is room.
+  - It does this only while the view shown is of that tree. It stops when the main session is gone from the list.
+- The two windows do not know of each other. The new one reads the daemon's list of sessions only, so nothing is added to the protocol.
 ## Size and place
 
 ### Dragging a border
@@ -336,7 +367,7 @@ Going to a session:
 
 Views left:
 
-- When a view is left, its panes detach from their sessions (`Detach`) and only the layout is kept: the layout mode, the tree, the ratios, the sessions' names, the focus and showing one pane alone. The format is `SavedLayout`, as for a closed window's layout.
+- When a view is left, its panes detach from their sessions (`Detach`) and only the layout is kept: the layout mode, the tree, the ratios, the sessions' names, the focus, showing one pane alone and the folded panes. The format is `SavedLayout`, as for a closed window's layout, and the names of the folded panes.
 - Coming back to a view opens a connection for each pane, which attaches to its session again.
 - The views left are each window's, in memory only. When the window closes it hands the daemon the view shown alone ([Restoring a closed window's layout](#restoring-a-closed-windows-layout)). A window's hot restart hands over the views left too ([The hot restart's arguments](#the-hot-restarts-arguments)).
 - Closing the last pane of the view shown closes the window, and the views left go with it ([Open questions](../open-questions.md#closing-the-last-pane-of-the-view-shown)).
@@ -392,7 +423,7 @@ The layout belongs to the window, and when the window is closed it is kept with 
 Keeping:
 
 - When a window with two panes or more is closed, its layout is kept with the daemon. A window is closed by its close button and by `close-window`. A window with one pane keeps nothing.
-- The layout holds the layout mode, the tree, the ratios, the sessions' names, the focus and showing one pane alone.
+- The layout holds the layout mode, the tree, the ratios, the sessions' names, the focus and showing one pane alone. It does not hold the folded panes, so every pane of a restored window is open.
 - The unit kept is a batch: the windows closed together. Closing one window gives one layout.
 - Cmd+Q on macOS closes every window of the app, and a window with one pane goes in as a layout too. The batch is in the order the windows were opened.
 - A window that is killed (ended by force) cannot keep its layout.
@@ -509,6 +540,7 @@ There are two context lines.
   - A right click on another pane only moves the focus and opens no menu.
   - A long press with a finger on another pane gives that pane the focus, and the menu opens when the finger is lifted.
 - The menu always has [New pane], [Split right] and [Split down]. With two panes or more it has [Close pane], with a master it also has [To master], and when the window is not narrow [Pane alone] (while one pane shows alone, [Every pane]).
+- With two panes or more it has [Fold pane]; [Keep open] when the focused pane is a folded one.
 
 ### Notifications
 
@@ -535,6 +567,9 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 | `equalize-panes`, `retile-panes` | None | | Making even, laying out again in the layout mode's shape |
 | `transpose-panes` | None | | Turns the layout the other way. In master stack the stack goes from the right to below, and from below to the right |
 | `zoom-pane` | Ctrl+Shift+Enter | ⌘⇧Enter | Shows one pane alone, or shows every pane again |
+| `fold-pane` | None | | [Folds](#folded-panes) the focused pane, or keeps it open |
+| `fold-panes` | Ctrl+Shift+\\ | | Folds every pane but the main one, or opens them all |
+| `view-panes` | Ctrl+Shift+I | | Folds every pane but the main one and [views those in a new window](#viewing-the-other-panes-in-a-new-window). Pressed again, it opens them all |
 | `close-pane` | Ctrl+Shift+W | ⌘W | Closes the pane. When there is a single pane it closes the window |
 | `close-window` | None | | Closes the window |
 | `pane-to-window` | None | | Shows the focused pane's session in a new window and closes the pane |
@@ -543,7 +578,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 
 ### When there is one pane
 
-- The keys that work between panes (`focus-*`, `next-pane` and `previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`) are taken by the terminal only when there are two panes or more. In a window that is not split they go to the program as they are.
+- The keys that work between panes (`focus-*`, `next-pane` and `previous-pane`, `promote-pane`, `move-pane-*`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes`, `zoom-pane`, `fold-pane`, `fold-panes`, `view-panes`) are taken by the terminal only when there are two panes or more. In a window that is not split they go to the program as they are.
 - The exception: with one pane the terminal still takes them when there is somewhere to go.
   - `focus-left` while the sidebar is not collapsed: from the leftmost pane it gives the keys to the list.
   - `focus-left`, `-right`, `-up`, `-down` while the list has the keys: `focus-up` and `-down` choose a session as ↑↓ do, and `focus-right` gives the keys back to the pane ([Focus and input](#focus-and-input)).
@@ -559,7 +594,7 @@ The rules for choosing default keys (Alt is not used, Ctrl+Shift is the base, ma
 
 ### Why the default keys were chosen and the keys that collide
 
-- The panes' default keys use Ctrl+Shift only. I, J, K and L are not given as defaults because J, K and L are bound to other actions: they can be bound in `[keys]`.
+- The panes' default keys use Ctrl+Shift only. I, J, K and L are not given as defaults because they are bound to other actions: they can be bound in `[keys]`.
 - Ctrl+Shift+←→↑↓ is used by PowerShell's PSReadLine and by micro for selection. WezTerm uses these keys for pane focus too.
 - Ctrl+Shift+Enter is used by PSReadLine (Windows mode) to insert a line below, and by kitty for a new window (a split).
 - Ctrl+Shift+M is mark mode in Windows Terminal.
@@ -595,7 +630,7 @@ The window, `View`: holds the rest. The methods of `Pane` take `&mut Shared`. So
 - `Shared` (the fonts, the settings, the palette, the scale, what the window must do (`out`), whether to draw again, what the window tells for a moment).
 - `PaneSet` (the `Layout`, `HashMap<PaneId, Pane>`, the focus, the order in which panes last had the focus, showing one pane alone).
 - `Conns` (the window's connection, what opens connections, the deadline for connecting again).
-- The window's: the views left (`views`: `SavedLayout`s in the order they were left), the session that had the focus before the current one, the sidebar (`list`, not collapsed, covering, having the keys), the preview (`browse`: it follows the list's cursor and is drawn in the focused pane's rectangle), the settings and help pages, the command palette, the menu, the tooltip.
+- The window's: the views left (`views`: `SavedLayout`s and their folded panes, in the order they were left), the tree followed, the session that had the focus before the current one, the sidebar (`list`, not collapsed, covering, having the keys), the preview (`browse`: it follows the list's cursor and is drawn in the focused pane's rectangle), the settings and help pages, the command palette, the menu, the tooltip.
 - Input's: the fingers and the pinch (with the pane they began in), the pointer's position and the last press, the text being composed and the input method's cursor, the cursor's blinking, the window's focus.
 - The rest: the text size, the folder and the environment, the program file, whether to end.
 
@@ -702,7 +737,9 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
   - [Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window) uses it. The window that opens the new window does not know its size, so the new window decides the direction of `auto` by its own size.
   - When there is no room to lay them out again, the tree of the arguments stays.
   - A hot restart does not use it. It restores the layout as the user left it.
-- Arguments without `view` are read as they are. In a hot restart the window that reads the arguments is of the new version, and the window that wrote them may be of an earlier one.
+- Folded panes are written after their view's layout as `fold COUNT NAME…`, and a window that folds its new panes adds `fold-new`: `restore master-stack row 2 667 pane a 333 pane b fold 1 b fold-new`.
+- `follow NAME` at the very end makes the window [follow](#viewing-the-other-panes-in-a-new-window) that session's tree: `restore even row 2 500 pane b 500 pane c retile follow a`.
+- Arguments without `view`, `fold` or `follow` are read as they are. In a hot restart the window that reads the arguments is of the new version, and the window that wrote them may be of an earlier one.
 - The views left are kept once the list of sessions comes, without the panes of the sessions that are gone.
 
 ### The state a hot restart hands over
@@ -716,7 +753,7 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
 
 The values the window tests read ([Testing](../testing.md)):
 
-- `panes`: for each pane the session, the rectangle, the rows and columns, the scrolling.
+- `panes`: for each pane the session, the rectangle, the rows and columns, the scrolling, whether it is folded (`folded`).
 - `focus`: the number of the focused pane. The window's focus is `focused`.
 - `layout`: the layout mode and the tree, the borders.
 - The flat fields about a session are the values of the focused pane.

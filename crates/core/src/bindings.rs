@@ -69,6 +69,9 @@ pub enum Action {
     RetilePanes,
     TransposePanes,
     ZoomPane,
+    FoldPane,
+    FoldPanes,
+    ViewPanes,
     ClosePane,
     PaneToWindow,
     Help,
@@ -98,6 +101,9 @@ impl Action {
                 | Self::RetilePanes
                 | Self::TransposePanes
                 | Self::ZoomPane
+                | Self::FoldPane
+                | Self::FoldPanes
+                | Self::ViewPanes
         )
     }
 }
@@ -229,8 +235,8 @@ impl Action {
             NewSession | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
             | MoveSessionDown | Sidebar => Category::Sessions,
             Split | SplitRight | SplitDown | SplitLeft | SplitUp | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane
-            | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | TransposePanes | ZoomPane | ClosePane
-            | PaneToWindow => Category::Panes,
+            | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | TransposePanes | ZoomPane | FoldPane
+            | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
             ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback => Category::Screen,
             Copy | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
@@ -417,6 +423,9 @@ const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.maste
 const RETILE_PANES: &str =
     "Lays the panes out in the layout's shape again: in master-stack the first the master, the others the stack, at the side of the master it is at now";
 const TRANSPOSE_PANES: &str = "Turns the layout the other way, the sizes kept: panes side by side go one above another, and those one above another side by side. In master-stack the stack at the master's right goes below it, and back (in a split window)";
+const FOLD_PANE: &str = "Folds the focused pane to its header once another has the keys, to show again while it has them; or not any more (in a split window)";
+const FOLD_PANES: &str = "Folds every pane but the main one (the master, else the focused) to its header, or shows them all again (in a split window)";
+const VIEW_PANES: &str = "Folds every pane but the main one, shows their sessions in a new window, and goes on so with the sessions opened and closed beside them; again, shows every pane here (in a split window)";
 const CLOSE_PANE: &str = "Closes the focused pane, its session going on; the last pane closes the window";
 const MOVE_SESSION_UP: &str = "Moves the session shown, or the one chosen while the sessions have the keys, a place up among the running ones";
 const MOVE_SESSION_DOWN: &str = "Moves it a place down";
@@ -494,6 +503,9 @@ const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
     Binding::new(Action::TransposePanes, "transpose-panes", TRANSPOSE_PANES, &[]),
     Binding::new(Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter"]).cmd(&["Cmd+Shift+Enter"]),
+    Binding::new(Action::FoldPane, "fold-pane", FOLD_PANE, &[]),
+    Binding::new(Action::FoldPanes, "fold-panes", FOLD_PANES, &["Ctrl+Shift+\\"]),
+    Binding::new(Action::ViewPanes, "view-panes", VIEW_PANES, &["Ctrl+Shift+I"]),
     Binding::new(Action::ClosePane, "close-pane", CLOSE_PANE, &["Ctrl+Shift+W"]).cmd(&["Cmd+W"]),
     Binding::new(Action::PaneToWindow, "pane-to-window", PANE_TO_WINDOW, &[]),
     Binding::new(Action::MoveSessionUp, "move-session-up", MOVE_SESSION_UP, &["Ctrl+Shift+PageUp"]),

@@ -82,6 +82,7 @@ impl View {
         let (node, after, room) = (node.clone(), *after, self.room());
         if self.panes.tree.move_border(&node, after, to, room) {
             self.pointer.border_pressed = None;
+            self.focus_open();
             self.changed();
         }
     }

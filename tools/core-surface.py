@@ -17,6 +17,7 @@ INTERFACE = {
     "scene::Pass": "what Frame::passes gives; the renderers read its fields",
     "lang::Words": "what lang::words gives; the menu bar reads its fields",
     "bindings::Binding": "what bindings::ACTIONS holds; the menu bar reads its action",
+    "panes::Restore": "what start::Start::Restore holds; the windows pass it on",
     "prompt::Theme": "what prompt::theme gives and prompt::render takes",
 }
 

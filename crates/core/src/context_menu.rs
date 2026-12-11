@@ -16,6 +16,9 @@ pub(crate) enum Item {
     Promote,
     Zoom,
     Unzoom,
+    /// The focused pane to be folded, or not any more.
+    FoldPane,
+    Unfold,
     ClosePane,
     OpenBeside(String),
     /// The session in the focused pane, the view as it is.
@@ -49,6 +52,8 @@ impl Item {
             Item::Promote => crate::lang::t().promote,
             Item::Zoom => crate::lang::t().zoom,
             Item::Unzoom => crate::lang::t().unzoom,
+            Item::FoldPane => crate::lang::t().fold_pane,
+            Item::Unfold => crate::lang::t().unfold_pane,
             Item::ClosePane => crate::lang::t().close_pane,
             Item::OpenBeside(_) => crate::lang::t().open_beside,
             Item::ShowHere(_) => crate::lang::t().show_here,

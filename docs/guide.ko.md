@@ -105,16 +105,21 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | Ctrl+Shift+M | `promote-pane` | 포커스된 pane을 master 자리로 (master stack에서) |
 | Ctrl+Shift+S | `resize-panes` | 키로 크기와 위치 바꾸기(아래) |
 | Ctrl+Shift+Enter (macOS Cmd+Shift+Enter도) | `zoom-pane` | 포커스된 pane만 터미널 영역 전체에 보이기, 다시 누르면 되돌리기 |
+| Ctrl+Shift+\\ | `fold-panes` | 메인 pane(master, 없으면 포커스된 pane)만 남기고 모두 제목 줄로 접기, 다시 누르면 모두 펴기 |
+| Ctrl+Shift+I | `view-panes` | 나머지 pane을 접고 그 세션들을 새 창에서 보기, 다시 누르면 모두 펴기 |
+| (없음) | `fold-pane` | 포커스된 pane을 접거나 펴 두기 |
 | (없음) | `move-pane-left` 등 | 그쪽의 pane과 자리 바꾸기 |
 | Ctrl+Shift+W (macOS Cmd+W도) | `close-pane` | pane 닫기. 세션은 목록에 남는다. 마지막 pane이면 창이 닫힌다 |
 | (없음) | `equalize-panes`, `retile-panes`, `transpose-panes`, `pane-to-window`, `close-window` | 크기 고르게, 배치 모양으로 다시, 배치를 가로세로로 바꾸기, pane의 세션을 새 창으로, 창 닫기 |
 
-- pane의 키(←→↑↓, ] [, M, S, Enter)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 사이드바가 보이는 동안은 pane이 하나여도 ←를 터미널이 가지고(목록으로 간다), 목록이 키를 가진 동안은 ↑↓→도 가진다. 그 밖에는 프로그램에 간다. I·J·K·L 같은 키로도 옮기려면 `[keys]`의 `focus-up`·`focus-left`·`focus-down`·`focus-right`에 준다. 처음 나눌 때 창의 문맥 줄이 그 키들을 한 번 알려 준다.
+- pane의 키(←→↑↓, ] [, M, S, Enter, \\, I)는 나눈 창에서만 터미널이 가진다. pane이 하나일 때는 프로그램에 간다. 사이드바가 보이는 동안은 pane이 하나여도 ←를 터미널이 가지고(목록으로 간다), 목록이 키를 가진 동안은 ↑↓→도 가진다. 그 밖에는 프로그램에 간다. 다른 키로도 옮기려면 `[keys]`의 `focus-left`·`focus-right`·`focus-up`·`focus-down`에 준다. 처음 나눌 때 창의 문맥 줄이 그 키들을 한 번 알려 준다.
 - 다른 pane을 누르거나 탭하면 포커스만 옮긴다(프로그램에는 가지 않는다). 조합 중인 글은 포커스가 옮겨 가기 전에 원래 pane에 들어간다.
 - 휠과 손가락의 스크롤, 핀치는 그 아래의 pane이 받는다(포커스는 그대로).
-- pane 사이의 경계를 끌면 크기가 바뀌고, 두 번 누르면 고르게 된다.
+- pane 사이의 경계를 끌면 크기가 바뀌고, 두 번 누르면 고르게 된다. 헤더만 보일 만큼 작게 끌면 그 pane이 접힌다.
 - `resize-panes`(Ctrl+Shift+S, pane이 둘 이상일 때 상단바 오른쪽의 크기 바꾸기 단추) 동안은 pane의 문맥 줄에 키가 보인다. ←→는 포커스된 pane의 오른쪽 경계(없으면 왼쪽)를 4칸씩, ↑↓는 아래 경계(없으면 위)를 2행씩 옮긴다. Shift와 함께면 네 배다. Ctrl+방향키는 그쪽의 pane과 자리를 바꾸고, `m`은 master와 바꾸고, `s`나 `=`는 고르게 한다(Ctrl+Shift+S 다음 S로 고르게 하고 방향키로 다듬는다). 이 키들은 `[keys]`의 `resize-…`로 바꾼다(아래 표). Esc·Enter로 끝내고, 다른 키(한글 입력 포함)도 끝내며 프로그램에는 가지 않는다. 다른 pane·사이드바·palette로 키가 가거나 창이 포커스를 잃어도 끝난다. macOS는 Ctrl+방향키를 Spaces·Mission Control이 쓰므로, 시스템 설정에서 풀지 않았다면 `resize-move-…`에 다른 키를 주거나 command palette의 `move-pane-*`를 쓴다. 세션의 크기는 마지막 키에서 0.1초 뒤에 바뀐다.
 - 한 pane만 보기(Ctrl+Shift+Enter, pane 헤더를 두 번 누르기, 메뉴의 [한 pane만 보기]): 포커스된 pane이 헤더 없이 터미널 영역 전체를 차지하고, 상단바에 `pane 2/3만`처럼 보인다. 가려진 pane의 세션은 크기가 그대로다. 포커스를 옮기거나 나누거나 배치를 바꾸면 먼저 풀린다. 핫 리스타트 뒤에도 그대로다.
+- 접힌 pane은 헤더만 보인다(상태 표시도 여기 있다). 누르거나 포커스를 옮기면 펴지고, 포커스가 떠나면 다시 접힌다. 접힌 동안 세션의 크기는 그대로다. 메뉴의 [펴 두기]와 `fold-pane`은 다시 접히지 않게 한다.
+- `view-panes`(Ctrl+Shift+I)로 연 새 창은 메인 세션의 묶음을 따라간다: 그 뒤에 메인 세션 옆에 뜬 세션은 이 창에 접힌 채로, 새 창에 pane으로 열리고, 이 창에서 pane을 닫은 세션은 새 창에서도 닫힌다. 사이드바에서 고른 세션을 [새 창에서 보기]로 열어도 이 창의 그 pane들이 접힌다(`fold_viewed = false`로 끈다).
 - pane 헤더를 누르면 포커스만 옮긴다. 오른쪽 끝의 ✕는 그 pane을 닫는다. 헤더를 끌면(손가락은 길게 누른 뒤) pane을 옮긴다: 다른 pane의 변에 놓으면 그 pane과 반씩 나누고, 가운데에 놓으면 둘이 자리를 바꾸고, 터미널 영역의 가장자리에 놓으면 그 변 전체에서 1/3을 받는다. pane들이 가장 작은 크기를 지킬 수 없는 자리면 옮기지 않고 창의 문맥 줄에 말한다. Esc로 그만둔다.
 - 사이드바의 세션을 터미널 영역으로 끌어 놓으면(손가락은 길게 누른 뒤) pane에 연다. 놓일 곳은 pane 헤더를 끌 때와 같고, pane의 가운데에 놓으면 그 pane이 그 세션을 보인다. 놓은 세션은 그 pane의 묶음에 들어간다. 이미 이 창에 보이는 세션이면 그 pane을 옮긴다. 그래서 목록의 세션은 누를 때가 아니라 끌지 않고 뗄 때 보인다.
 - 나눌 자리가 모자라면(pane마다 20칸 × 5행) 열지 않고 창의 문맥 줄에 말한다.
@@ -137,6 +142,7 @@ stack = "right"           # 또는 "below": master를 위에, stack을 그 아�
 master = 0.667            # master stack에서 master의 크기(stack이 오른쪽이면 너비, 아래면 높이)
 even_direction = "auto"   # 또는 "row"(가로로), "column"(위아래로): even의 줄 방향
 dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 그대로
+fold_viewed = true        # 목록에서 새 창에 연 세션의 pane을 이 창에서 접는다
 ```
 
 ### 프로그램이 옆에 띄우기

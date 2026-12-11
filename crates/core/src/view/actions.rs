@@ -53,6 +53,9 @@ impl View {
             Action::TransposePanes => self.rearrange(|tree, _, room, _| tree.transpose(room)),
             Action::ResizePanes => self.start_resizing(),
             Action::ZoomPane => self.toggle_zoom(),
+            Action::FoldPane => self.toggle_fold(),
+            Action::FoldPanes => self.toggle_folds(),
+            Action::ViewPanes => self.view_panes(),
             Action::ClosePane => self.close_focused(),
             Action::PaneToWindow => self.pane_to_window(),
 

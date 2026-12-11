@@ -176,12 +176,14 @@ impl View {
             picker::Choice::Open(name) => {
                 let args = self.open_args(&name);
                 self.shared.out.push(Effect::NewWindow { args, cwd: None });
+                self.fold_viewed(std::slice::from_ref(&name));
                 if current.is_some() {
                     self.page = None;
                 }
             }
             picker::Choice::OpenAll(names) => {
                 self.open_window_of(&names);
+                self.fold_viewed(&names);
                 if current.is_some() {
                     self.page = None;
                 }
@@ -322,9 +324,9 @@ impl View {
             self.changed();
         }
         self.ask_again();
-        let (overlaid, a) = (self.page.is_some(), self.arranged());
+        let overlaid = self.page.is_some();
         for (id, conn) in ids.into_iter().zip(conns) {
-            let size = self.grid_in(a.tile(id).expect("every pane is in the layout"));
+            let size = self.grid_of(id);
             let Some(pane) = self.panes.all.get_mut(&id) else { continue };
             pane.connected(conn, size, &self.shared, overlaid);
             if id == self.panes.focus && !pane.name.is_empty() {

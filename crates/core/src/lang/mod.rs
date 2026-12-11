@@ -120,6 +120,8 @@ pub struct Words {
     /// The menu's item that shows the pane alone, and the one that shows every pane again.
     pub(crate) zoom: &'static str,
     pub(crate) unzoom: &'static str,
+    pub(crate) fold_pane: &'static str,
+    pub(crate) unfold_pane: &'static str,
     /// The topbar while one pane is shown alone: which, of how many.
     pub(crate) alone_mark: fn(usize, usize) -> String,
 

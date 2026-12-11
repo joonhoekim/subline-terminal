@@ -8,15 +8,16 @@ use crate::rect::Rect;
 
 mod arrange;
 mod dock;
+mod fold;
 mod route;
 mod saved;
 
 use arrange::arranged;
 pub(crate) use arrange::{Arranged, Border, Tile};
 pub(crate) use dock::{Dock, Zone};
-pub(crate) use saved::{RETILE, even_of, read_args, write_args, write_views};
+pub use saved::Restore;
+pub(crate) use saved::{Kept, even_of, read_args, write_args};
 
-/// A pane is never made smaller than this, cells, its header aside.
 /// A mode's name on the screens. The names are terms, the same in every language.
 pub(crate) fn title(mode: Mode) -> &'static str {
     match mode {
@@ -26,8 +27,17 @@ pub(crate) fn title(mode: Mode) -> &'static str {
     }
 }
 
+/// A pane opened or laid out is never made smaller than this, cells, its header aside, unless
+/// folded.
 pub(crate) const MIN_COLS: u16 = 20;
 pub(crate) const MIN_ROWS: u16 = 5;
+
+/// A border moved makes a pane no smaller than this; past it the pane folds.
+pub(crate) const LEAST_COLS: u16 = 16;
+pub(crate) const LEAST_ROWS: u16 = 2;
+
+/// How wide a column of folded panes is, cells: what shows a header's mark and name.
+pub(crate) const FOLDED_COLS: u16 = 16;
 
 /// How many times the side even's `auto` line runs along the terminal area's other side must
 /// be for the line to turn as the area's size changes: a margin, so that a window near square
@@ -50,6 +60,10 @@ pub(crate) enum Node<T> {
 pub(crate) struct Layout<T> {
     mode: Mode,
     root: Node<T>,
+    /// The panes folded to their headers (`fold`).
+    folded: Vec<T>,
+    /// The pane that shows though it is folded: the focused one.
+    awake: Option<T>,
 }
 
 /// What the panes share, buffer pixels: the terminal area, a cell, and the margin inside each
@@ -166,13 +180,13 @@ pub(crate) enum Refusal {
 impl<T: Copy + PartialEq> Layout<T> {
     /// One pane, alone.
     pub(crate) fn new(mode: Mode, pane: T) -> Self {
-        Self { mode, root: Node::Pane(pane) }
+        Self { mode, root: Node::Pane(pane), folded: Vec::new(), awake: None }
     }
 
     /// The panes as `root` has them.
     #[cfg(test)]
     pub(crate) fn with_root(mode: Mode, root: Node<T>) -> Self {
-        Self { mode, root }
+        Self { mode, root, folded: Vec::new(), awake: None }
     }
 
     pub(crate) fn mode(&self) -> Mode {
@@ -249,7 +263,7 @@ impl<T: Copy + PartialEq> Layout<T> {
                     let mut root = self.root.clone();
                     root.split(at, new, side, part);
                     root.normalise();
-                    let tile = arranged(&root, room).tile(new).copied();
+                    let tile = arranged(&root, &self.shut(), room).tile(new).copied();
                     tile.map_or(0, |t| if side.split().0 == Dir::Row { t.cols } else { t.rows })
                 };
                 let (mut short, mut enough) = (0.0, 0.999);
@@ -286,6 +300,10 @@ impl<T: Copy + PartialEq> Layout<T> {
             self.root.normalise();
         } else {
             return false;
+        }
+        self.folded.retain(|p| *p != pane);
+        if matches!(self.root, Node::Pane(_)) {
+            self.folded.clear();
         }
         true
     }
@@ -421,12 +439,18 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// Whether `root` may take the tree's place: no pane smaller than `MIN_COLS` × `MIN_ROWS`
-    /// that is not already as small.
+    /// that is neither folded nor already as small.
     fn check(&self, root: &Node<T>, room: Room) -> Result<(), Refusal> {
-        let (before, after) = (arranged(&self.root, room), arranged(root, room));
-        let shrunk = after.tiles.iter().any(|(pane, t)| {
-            let small = t.cols < MIN_COLS || t.rows < MIN_ROWS;
-            small && before.tile(*pane).is_none_or(|was| t.cols < was.cols.min(MIN_COLS) || t.rows < was.rows.min(MIN_ROWS))
+        self.check_least(root, room, (MIN_COLS, MIN_ROWS))
+    }
+
+    /// `check` with the least a pane takes `cols` × `rows`.
+    fn check_least(&self, root: &Node<T>, room: Room, (cols, rows): (u16, u16)) -> Result<(), Refusal> {
+        let shut = self.shut();
+        let (before, after) = (arranged(&self.root, &shut, room), arranged(root, &shut, room));
+        let shrunk = after.tiles.iter().filter(|(_, t)| !t.folded).any(|(pane, t)| {
+            let small = t.cols < cols || t.rows < rows;
+            small && before.tile(*pane).is_none_or(|was| t.cols < was.cols.min(cols) || t.rows < was.rows.min(rows))
         });
         if shrunk { Err(Refusal::TooSmall) } else { Ok(()) }
     }

@@ -10,7 +10,11 @@ fn split(dir: Dir, children: Vec<(f32, Node<u32>)>) -> Node<u32> {
 }
 
 fn arranged(root: Node<u32>) -> Arranged<u32> {
-    Layout { mode: Mode::MasterStack, root }.arrange(ROOM)
+    Layout::with_root(Mode::MasterStack, root).arrange(ROOM)
+}
+
+fn restore(shown: proto::SavedLayout, retile: bool) -> Restore {
+    Restore { shown: shown.into(), left: Vec::new(), retile, follow: None }
 }
 
 fn rect(a: &Arranged<u32>, pane: u32) -> Rect {
@@ -71,7 +75,7 @@ fn splits_nest_and_their_borders_are_where_children_meet() {
     // A master at the left, two stacked at its right, the lower split in two across.
     let stack = split(Dir::Column, vec![(0.5, Node::Pane(2)), (0.5, split(Dir::Row, vec![(0.5, Node::Pane(3)), (0.5, Node::Pane(4))]))]);
     let root = split(Dir::Row, vec![(0.6, Node::Pane(1)), (0.4, stack)]);
-    assert_eq!(Layout { mode: Mode::MasterStack, root: root.clone() }.panes(), [1, 2, 3, 4], "front order");
+    assert_eq!(Layout::with_root(Mode::MasterStack, root.clone()).panes(), [1, 2, 3, 4], "front order");
     let a = arranged(root);
     assert_eq!(a.tiles.iter().map(|(p, _)| *p).collect::<Vec<_>>(), [1, 2, 3, 4], "tiles in front order");
     let (one, two, three, four) = (rect(&a, 1), rect(&a, 2), rect(&a, 3), rect(&a, 4));
@@ -95,7 +99,7 @@ fn splits_nest_and_their_borders_are_where_children_meet() {
 fn a_split_child_has_every_cell_it_was_given_with_a_margin_floats_do_not_hold() {
     let pad = 8.0 * 130.0 / 120.0;
     let root = split(Dir::Row, vec![(0.5, Node::Pane(1)), (0.5, split(Dir::Column, vec![(0.5, Node::Pane(2)), (0.5, Node::Pane(3))]))]);
-    let a = Layout { mode: Mode::MasterStack, root }.arrange(Room { area: Rect { x: 0.0, y: 0.0, w: 1040.0, h: 600.0 }, cell: (10.0, 20.0), pad });
+    let a = Layout::with_root(Mode::MasterStack, root).arrange(Room { area: Rect { x: 0.0, y: 0.0, w: 1040.0, h: 600.0 }, cell: (10.0, 20.0), pad });
     assert_eq!(a.tile(1).unwrap().cols, 50);
     let (two, three) = (a.tile(2).unwrap(), a.tile(3).unwrap());
     assert_eq!(two.rows, ((300.0 - 2.0 * pad - 20.0) / 20.0).floor() as u16);
@@ -533,11 +537,15 @@ fn a_new_window_of_sessions_in_even_is_written_to_be_laid_out_again() {
     let saved = even_of(&names, Dir::Column);
     let mut args = write_args(&saved);
     assert_eq!(args.join(" "), "restore even column 3 333 pane a 334 pane b 333 pane c");
-    assert_eq!(read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()), Some((saved.clone(), vec![], false)));
-    args.push(RETILE.to_owned());
-    assert_eq!(read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()), Some((saved, vec![], true)));
+    assert_eq!(read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()), Some(restore(saved.clone(), false)));
+    args.push("retile".to_owned());
+    assert_eq!(read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()), Some(restore(saved, true)));
     assert_eq!(read_args(&["restore", "even", "pane", "a", "retile", "view", "bsp", "pane", "b"]), None, "retile after the views");
-    assert_eq!(read_args(&["restore", "even", "pane", "retile"]).map(|r| r.0.names().join(",")), Some("retile".to_owned()), "a session named retile");
+    assert_eq!(
+        read_args(&["restore", "even", "pane", "retile"]).map(|r| r.shown.layout.names().join(",")),
+        Some("retile".to_owned()),
+        "a session named retile"
+    );
 }
 
 #[test]
@@ -618,7 +626,7 @@ fn handed_on_and_back_the_layout_is_the_same() {
     let below = stacked_as(BELOW, 4);
     let args = write_args(&below.to_saved(2, false, named));
     assert_eq!(args.join(" "), "restore master-stack column 2 667 pane s1 333 row 3 333 pane s2 334 pane s3 333 pane s4 focus 1");
-    let read = read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()).unwrap().0;
+    let read = read_args(&args.iter().map(String::as_str).collect::<Vec<_>>()).unwrap().shown.layout;
     let back = Layout::from_saved(&read, |name| name[1..].parse().ok()).unwrap();
     assert_eq!((shape(back.layout.root()), back.layout.master(), back.focus), (shape(below.root()), Some(1), 2), "the stack below as the tree has it");
 }
@@ -664,14 +672,14 @@ fn a_layout_is_written_as_arguments_and_read_back_whatever_its_names() {
     let saved = l.to_saved(4, true, |p| names[p as usize].to_owned());
     let args = write_args(&saved);
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    assert_eq!(read_args(&words).map(|r| r.0).as_ref(), Some(&saved));
+    assert_eq!(read_args(&words).map(|r| r.shown.layout).as_ref(), Some(&saved));
     let unzoomed = proto::SavedLayout { focus: 0, zoom: false, ..saved };
     let plain = write_args(&unzoomed);
     assert_eq!(plain, args[..args.len() - 3], "focus 0 and no zoom left unwritten");
-    assert_eq!(read_args(&plain.iter().map(String::as_str).collect::<Vec<_>>()).map(|r| r.0), Some(unzoomed));
+    assert_eq!(read_args(&plain.iter().map(String::as_str).collect::<Vec<_>>()).map(|r| r.shown.layout), Some(unzoomed));
 
     let example = "restore master-stack row 2 667 pane A 333 column 2 500 pane B 500 pane C focus 2 zoom";
-    let read = read_args(&example.split(' ').collect::<Vec<_>>()).unwrap().0;
+    let read = read_args(&example.split(' ').collect::<Vec<_>>()).unwrap().shown.layout;
     assert_eq!((read.mode, read.focus, read.zoom), (Mode::MasterStack, 2, true));
     assert_eq!(write_args(&read).join(" "), example);
     let back = Layout::from_saved(&read, |n| Some(n.as_bytes()[0] as u32)).unwrap();
@@ -895,17 +903,20 @@ fn a_lone_pane_docked_stays_as_it_is() {
 #[test]
 fn a_border_dragged_too_far_stops_at_the_smallest_pane() {
     let mut l = stacked(3);
-    assert!(l.move_border(&[], 0, AREA.x + 50.0, ROOM));
-    assert_eq!(l.arrange(ROOM).tile(1).unwrap().cols, MIN_COLS, "the master stops at 20 columns");
-    assert!(l.move_border(&[], 0, AREA.right(), ROOM));
+    assert!(l.move_border(&[], 0, AREA.x + f32::from(LEAST_COLS) * CELL.0, ROOM));
+    assert_eq!(l.arrange(ROOM).tile(1).unwrap().cols, LEAST_COLS, "the master stops at what its header takes");
+    let edge = AREA.right() - f32::from(LEAST_COLS) * CELL.0 - 2.0 * PAD;
+    assert!(l.move_border(&[], 0, edge, ROOM));
     let a = l.arrange(ROOM);
-    assert_eq!((a.tile(2).unwrap().cols, a.tile(3).unwrap().cols), (MIN_COLS, MIN_COLS), "the stack does too");
+    assert_eq!((a.tile(2).unwrap().cols, a.tile(3).unwrap().cols), (LEAST_COLS, LEAST_COLS), "the stack does too");
     let before = rect(&a, 1);
-    assert!(l.move_border(&[1], 0, AREA.y, ROOM), "the stack's own border");
+    let edge = AREA.y + 3.0 * CELL.1;
+    assert!(l.move_border(&[1], 0, edge, ROOM), "the stack's own border");
     let a = l.arrange(ROOM);
-    assert_eq!(a.tile(2).unwrap().rows, MIN_ROWS);
+    assert_eq!(a.tile(2).unwrap().rows, LEAST_ROWS);
     assert_eq!(rect(&a, 1), before, "the master's left alone");
-    assert!(!l.move_border(&[1], 0, AREA.y, ROOM), "no further");
+    assert!(!l.move_border(&[1], 0, edge, ROOM), "no further");
+    assert!(l.folded().is_empty());
 }
 
 #[test]
@@ -918,15 +929,15 @@ fn with_the_stack_below_borders_move_the_masters_height_and_the_stacks_widths() 
     assert_eq!(l.border_beside(3, Side::Top, ROOM), Some((vec![], 0, master.bottom())), "the root's, along the whole stack");
     assert_eq!(l.border_beside(2, Side::Right, ROOM), Some((vec![1], 0, left.right())));
     assert_eq!((l.border_beside(1, Side::Right, ROOM), l.border_beside(3, Side::Right, ROOM)), (None, None), "the area's edge");
-    assert!(l.move_border(&[], 0, AREA.y, ROOM));
-    assert_eq!(l.arrange(ROOM).tile(1).unwrap().rows, MIN_ROWS, "the master stops at five rows");
-    assert!(l.move_border(&[], 0, AREA.bottom(), ROOM));
+    assert!(l.move_border(&[], 0, AREA.y + 3.0 * CELL.1, ROOM));
+    assert_eq!(l.arrange(ROOM).tile(1).unwrap().rows, LEAST_ROWS, "the master stops at two rows");
+    assert!(l.move_border(&[], 0, AREA.bottom() - 3.0 * CELL.1, ROOM));
     let a = l.arrange(ROOM);
-    assert_eq!((a.tile(2).unwrap().rows, a.tile(3).unwrap().rows), (MIN_ROWS, MIN_ROWS), "the stack does too");
+    assert_eq!((a.tile(2).unwrap().rows, a.tile(3).unwrap().rows), (LEAST_ROWS, LEAST_ROWS), "the stack does too");
     let before = rect(&a, 1);
-    assert!(l.move_border(&[1], 0, AREA.x, ROOM), "the stack's own border");
+    assert!(l.move_border(&[1], 0, AREA.x + f32::from(LEAST_COLS) * CELL.0, ROOM), "the stack's own border");
     let a = l.arrange(ROOM);
-    assert_eq!((a.tile(2).unwrap().cols, rect(&a, 1)), (MIN_COLS, before), "the master's left alone");
+    assert_eq!((a.tile(2).unwrap().cols, rect(&a, 1)), (LEAST_COLS, before), "the master's left alone");
 }
 
 #[test]
@@ -943,7 +954,8 @@ fn the_border_nearest_a_point_within_reach_is_found() {
 
 #[test]
 fn restoring_shows_a_session_once_and_gives_a_share_of_none_some_room() {
-    let saved = read_args(&["restore", "bsp", "row", "3", "0", "pane", "a", "500", "pane", "b", "500", "pane", "a", "focus", "2", "zoom"]).unwrap().0;
+    let saved =
+        read_args(&["restore", "bsp", "row", "3", "0", "pane", "a", "500", "pane", "b", "500", "pane", "a", "focus", "2", "zoom"]).unwrap().shown.layout;
     let mut next = 0;
     let restored = Layout::from_saved(&saved, |_| {
         next += 1;
@@ -1215,4 +1227,110 @@ fn there_is_no_way_to_the_same_pane_one_not_shown_or_with_one_pane_alone() {
     assert_eq!(a.route(2, 9, SPUR, INSET), None);
     assert_eq!(layout.arrange_alone(2, ROOM).route(2, 3, SPUR, INSET), None, "the other is hidden");
     assert_eq!(Layout::new(Mode::MasterStack, 1).arrange(ROOM).route(1, 1, SPUR, INSET), None);
+}
+
+/// The master, focused, and a stack of three panes, all folded.
+fn folded_stack(stack: Stack) -> Layout<u32> {
+    let mut l = stacked_as(Tiling { stack, ..MASTER }, 4);
+    l.wake(1);
+    l.fold(&[2, 3, 4]);
+    l
+}
+
+#[test]
+fn a_stack_folded_takes_its_headers_and_the_master_the_rest() {
+    let l = folded_stack(Stack::Right);
+    let a = l.arrange(ROOM);
+    let w = f32::from(FOLDED_COLS) * CELL.0 + 2.0 * PAD;
+    assert_eq!(rect(&a, 1).w, AREA.w - w, "the master takes the width but for a column of headers");
+    for (i, p) in [2, 3, 4].into_iter().enumerate() {
+        let t = a.tile(p).unwrap();
+        assert_eq!(t.rect, Rect { x: AREA.right() - w, y: AREA.y + i as f32 * CELL.1, w, h: CELL.1 }, "pane {p}");
+        assert_eq!((t.header, t.body.h, t.folded), (Some(t.rect), 0.0, true));
+    }
+    assert!(!a.tile(1).unwrap().folded);
+    let a = folded_stack(Stack::Below).arrange(ROOM);
+    assert_eq!(rect(&a, 1).h, AREA.h - CELL.1, "below: a row of headers");
+    let widths: f32 = [2, 3, 4].iter().map(|p| rect(&a, *p).w).sum();
+    assert_eq!(([2, 3, 4].map(|p| rect(&a, p).h), widths), ([CELL.1; 3], AREA.w), "side by side they share the width");
+}
+
+#[test]
+fn a_folded_pane_shows_while_it_has_the_focus_and_unfolded_takes_the_share_it_had() {
+    let mut l = folded_stack(Stack::Right);
+    let open = stacked_as(MASTER, 4).arrange(ROOM);
+    l.wake(3);
+    let a = l.arrange(ROOM);
+    assert_eq!(rect(&a, 1), rect(&open, 1), "the column as wide as it is open");
+    assert_eq!([2, 3, 4].map(|p| rect(&a, p).h), [CELL.1, AREA.h - 2.0 * CELL.1, CELL.1]);
+    assert_eq!(l.tile_awake(2, ROOM).map(|t| t.folded), Some(false));
+    l.unfold(&[2, 3, 4]);
+    assert_eq!(l.arrange(ROOM).tiles, open.tiles);
+}
+
+#[test]
+fn folded_panes_take_little_and_stop_no_pane_from_being_added() {
+    let mut l = folded_stack(Stack::Right);
+    for p in 5..20 {
+        l.add(p, 1, ROOM, MASTER).expect("room");
+        l.fold(&[p]);
+    }
+    assert!(l.fits(ROOM));
+    l.unfold(&l.panes());
+    assert!(!l.fits(ROOM));
+}
+
+#[test]
+fn closing_panes_takes_them_off_the_folded_and_one_alone_is_not_folded() {
+    let mut l = folded_stack(Stack::Right);
+    assert!(l.close(3));
+    assert_eq!(l.folded(), [2, 4]);
+    assert!(l.close(1) && l.close(2));
+    assert_eq!((l.panes(), l.folded()), (vec![4], vec![]));
+    assert!(!l.arrange(ROOM).tile(4).unwrap().folded);
+}
+
+#[test]
+fn a_border_dragged_past_the_smallest_pane_folds_it_and_back_opens_it() {
+    let mut l = stacked(3);
+    l.wake(1);
+    let start = l.arrange(ROOM);
+    let border = |l: &Layout<u32>| l.arrange(ROOM).borders.iter().find(|b| b.node == [1]).unwrap().line.y;
+    let at = AREA.bottom() - CELL.1;
+    assert!(l.move_border(&[1], 0, at, ROOM));
+    let a = l.arrange(ROOM);
+    assert_eq!((l.folded(), rect(&a, 3).h), (vec![3], CELL.1), "the one dragged small");
+    assert_eq!(rect(&a, 2).h, AREA.h - CELL.1);
+    assert!(!l.move_border(&[1], 0, at + CELL.1, ROOM), "no smaller");
+    let at = border(&l) - 8.0 * CELL.1;
+    assert!(l.move_border(&[1], 0, at, ROOM));
+    let a = l.arrange(ROOM);
+    assert!(l.folded().is_empty());
+    assert!((rect(&a, 3).y - at).abs() <= CELL.1, "as large as it was dragged: {} {at}", rect(&a, 3).y);
+    assert_eq!(rect(&a, 1), rect(&start, 1));
+
+    // The whole stack, by the border beside the master.
+    assert!(l.move_border(&[], 0, AREA.right() - 20.0, ROOM));
+    assert_eq!(l.folded(), [2, 3]);
+    assert!(l.move_border(&[], 0, AREA.right() - 400.0, ROOM));
+    assert!(l.folded().is_empty());
+    // The one with the focus; then none is left to fold the other.
+    assert!(l.move_border(&[], 0, AREA.x, ROOM));
+    assert!(l.folded() == [1] && l.is_shut(1), "the focus is to go elsewhere");
+    assert!(l.move_border(&[1], 0, AREA.y, ROOM));
+    assert_eq!(l.folded(), [1, 2]);
+    assert!(!l.move_border(&[1], 0, AREA.bottom(), ROOM) || l.folded().len() < 3, "one stays open");
+}
+
+#[test]
+fn a_folded_panes_share_is_kept_from_a_border_dragged_elsewhere() {
+    let mut l = Layout::with_root(Mode::Even, split(Dir::Column, (1..=4).map(|p| (0.25, pane(p))).collect()));
+    l.wake(1);
+    l.fold(&[2]);
+    let before = l.arrange(ROOM);
+    let at = before.borders[2].line.y;
+    assert!(l.move_border(&[], 2, at + 3.0 * CELL.1, ROOM));
+    let a = l.arrange(ROOM);
+    assert_eq!(rect(&a, 3).h, rect(&before, 3).h + 3.0 * CELL.1);
+    assert_eq!((rect(&a, 1), rect(&a, 2)), (rect(&before, 1), rect(&before, 2)));
 }

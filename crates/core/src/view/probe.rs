@@ -18,6 +18,8 @@ pub(crate) struct Pane {
     pub(crate) rows: u16,
     pub(crate) offset: usize,
     pub(crate) scroll_px: f64,
+    /// It shows its header alone.
+    pub(crate) folded: bool,
 }
 
 /// How the panes share the terminal area: the layout mode, the tree (a pane is its place in
@@ -176,7 +178,7 @@ impl View {
                 .map(|(id, tile)| {
                     let pane = &self.panes.all[id];
                     let (name, rect) = (pane.name.clone(), logical(tile.rect, scale));
-                    Pane { name, rect, cols: tile.cols, rows: tile.rows, offset: pane.offset, scroll_px: pane.scroller.px }
+                    Pane { name, rect, cols: tile.cols, rows: tile.rows, offset: pane.offset, scroll_px: pane.scroller.px, folded: tile.folded }
                 })
                 .collect(),
             focus: order.iter().position(|id| *id == self.panes.focus).unwrap_or_default(),

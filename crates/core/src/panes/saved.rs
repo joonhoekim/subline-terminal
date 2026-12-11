@@ -3,6 +3,64 @@
 
 use super::*;
 
+/// A window's panes as the window itself hands them on: the layout, and which are folded.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Kept {
+    pub(crate) layout: proto::SavedLayout,
+    /// The sessions of the panes folded.
+    pub(crate) folded: Vec<String>,
+    /// A new pane is folded too (`view-panes`).
+    pub(crate) fold_new: bool,
+}
+
+impl From<proto::SavedLayout> for Kept {
+    fn from(layout: proto::SavedLayout) -> Self {
+        Self { layout, folded: Vec::new(), fold_new: false }
+    }
+}
+
+impl Kept {
+    /// As `proto::SavedLayout::retain`.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) -> bool {
+        self.folded.retain(|name| keep(name));
+        self.layout.retain(keep)
+    }
+
+    /// The panes of session `from` show `to`.
+    pub(crate) fn rename(&mut self, from: &str, to: &str) {
+        self.layout.rename(from, to);
+        self.folded.iter_mut().filter(|name| *name == from).for_each(|name| to.clone_into(name));
+    }
+}
+
+/// What a window is opened on by `restore`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Restore {
+    /// The view shown.
+    pub(crate) shown: Kept,
+    /// The views left, the latest first.
+    pub(crate) left: Vec<Kept>,
+    /// The panes laid out again at the window's size (`RETILE`).
+    pub(crate) retile: bool,
+    /// The session whose tree's other sessions the window shows as they come and go
+    /// (`FOLLOW`).
+    pub(crate) follow: Option<String>,
+}
+
+impl Restore {
+    /// The words of the command line that `read_args` reads.
+    pub(crate) fn words(&self) -> Vec<String> {
+        let mut out = write_views(&self.shown, &self.left);
+        if self.retile {
+            out.push(RETILE.to_owned());
+        }
+        if let Some(name) = &self.follow {
+            out.extend([FOLLOW.to_owned(), name.clone()]);
+        }
+        out
+    }
+}
+
 /// A layout made again from a `proto::SavedLayout`.
 #[derive(Debug, Clone)]
 pub(crate) struct Restored<T> {
@@ -37,11 +95,11 @@ impl<T: Copy + PartialEq> Layout<T> {
         let mut root = indexed(&saved.root, &mut names)?;
         root.normalise();
         let pane = |i: usize| opened.iter().find(|(n, _)| *n == names[i]).expect("a pane kept was opened").1;
-        Some(Restored { layout: Layout { mode: saved.mode, root }.map(pane), focus: pane(saved.focus as usize), zoom: saved.zoom })
-    }
-
-    fn map<U>(self, f: impl Fn(T) -> U) -> Layout<U> {
-        Layout { mode: self.mode, root: self.root.map(&f) }
+        Some(Restored {
+            layout: Layout { mode: saved.mode, root: root.map(&pane), folded: Vec::new(), awake: None },
+            focus: pane(saved.focus as usize),
+            zoom: saved.zoom,
+        })
     }
 
     /// The layout as a client that asked sees it, each pane as `pane` tells it.
@@ -102,20 +160,20 @@ pub(super) fn permille<T>(children: &[(f32, Node<T>)]) -> Vec<u16> {
 /// Sessions `names`, one at least, in even in that order along `dir`, the first focused.
 pub(crate) fn even_of(names: &[String], dir: Dir) -> proto::SavedLayout {
     let panes: Vec<usize> = (0..names.len()).collect();
-    let layout = Layout { mode: Mode::Even, root: line(&panes, dir) };
+    let layout = Layout { mode: Mode::Even, root: line(&panes, dir), folded: Vec::new(), awake: None };
     layout.to_saved(0, false, |i| names[i].clone())
 }
 
-/// `restore MODE NODE [focus N] [zoom]`: a node is `pane NAME`, or a split's `row` or `column`,
+/// `restore MODE NODE [focus N] [zoom] [fold COUNT NAME…] [fold-new]`: a node is `pane NAME`, or a split's `row` or `column`,
 /// the count of its children, and each child's share in permille before it. A name is always
 /// one word, whatever is in it.
 pub(crate) fn write_args(saved: &proto::SavedLayout) -> Vec<String> {
-    write_views(saved, &[])
+    write_views(&saved.clone().into(), &[])
 }
 
 /// `write_args`' words for the layout shown, each layout of `left` after them as `view MODE NODE
-/// [focus N] [zoom]`.
-pub(crate) fn write_views(shown: &proto::SavedLayout, left: &[proto::SavedLayout]) -> Vec<String> {
+/// …`.
+fn write_views(shown: &Kept, left: &[Kept]) -> Vec<String> {
     let mut out = vec!["restore".to_owned()];
     write_layout(shown, &mut out);
     for view in left {
@@ -125,7 +183,8 @@ pub(crate) fn write_views(shown: &proto::SavedLayout, left: &[proto::SavedLayout
     out
 }
 
-fn write_layout(saved: &proto::SavedLayout, out: &mut Vec<String>) {
+fn write_layout(kept: &Kept, out: &mut Vec<String>) {
+    let saved = &kept.layout;
     out.push(saved.mode.name().to_owned());
     write_node(&saved.root, out);
     if saved.focus != 0 {
@@ -133,6 +192,13 @@ fn write_layout(saved: &proto::SavedLayout, out: &mut Vec<String>) {
     }
     if saved.zoom {
         out.push("zoom".to_owned());
+    }
+    if !kept.folded.is_empty() {
+        out.extend(["fold".to_owned(), kept.folded.len().to_string()]);
+        out.extend(kept.folded.iter().cloned());
+    }
+    if kept.fold_new {
+        out.push(FOLD_NEW.to_owned());
     }
 }
 
@@ -151,12 +217,17 @@ fn write_node(node: &layout::SavedNode, out: &mut Vec<String>) {
 
 /// The word after a window's layouts that has the window lay its panes out again at its own
 /// size once they are open, as `retile-panes` does.
-pub(crate) const RETILE: &str = "retile";
+const RETILE: &str = "retile";
 
-/// What `write_views` wrote: the layout shown and the views left, which words written before
-/// there were views have none of, and whether `RETILE` follows them; none when the words are
-/// not all of them.
-pub(crate) fn read_args(words: &[&str]) -> Option<(proto::SavedLayout, Vec<proto::SavedLayout>, bool)> {
+/// The word before the name of a session whose tree's other sessions the window follows.
+const FOLLOW: &str = "follow";
+
+/// The word after a layout whose new panes are folded.
+const FOLD_NEW: &str = "fold-new";
+
+/// What `Restore::words` wrote: words written before there were views, folded panes or windows
+/// that follow have none of them. None when the words are not all of it.
+pub(crate) fn read_args(words: &[&str]) -> Option<Restore> {
     let ["restore", rest @ ..] = words else { return None };
     let (shown, mut rest) = read_layout(rest)?;
     let mut left = Vec::new();
@@ -165,15 +236,21 @@ pub(crate) fn read_args(words: &[&str]) -> Option<(proto::SavedLayout, Vec<proto
         left.push(view);
         rest = more;
     }
-    match rest {
-        [] => Some((shown, left, false)),
-        [word] if *word == RETILE => Some((shown, left, true)),
-        _ => None,
-    }
+    let (retile, rest) = match rest {
+        [word, rest @ ..] if *word == RETILE => (true, rest),
+        _ => (false, rest),
+    };
+    let follow = match rest {
+        [] => None,
+        [word, name] if *word == FOLLOW => Some((*name).to_owned()),
+        _ => return None,
+    };
+    Some(Restore { shown, left, retile, follow })
 }
 
-/// A layout's `MODE NODE [focus N] [zoom]`, and the words after it.
-fn read_layout<'a, 'w>(words: &'a [&'w str]) -> Option<(proto::SavedLayout, &'a [&'w str])> {
+/// A layout's `MODE NODE [focus N] [zoom] [fold COUNT NAME…] [fold-new]`, and the words after
+/// it.
+fn read_layout<'a, 'w>(words: &'a [&'w str]) -> Option<(Kept, &'a [&'w str])> {
     let [mode, rest @ ..] = words else { return None };
     let mode = Mode::named(mode)?;
     let (root, rest) = read_node(rest)?;
@@ -185,7 +262,18 @@ fn read_layout<'a, 'w>(words: &'a [&'w str]) -> Option<(proto::SavedLayout, &'a 
         ["zoom", rest @ ..] => (true, rest),
         _ => (false, rest),
     };
-    Some((proto::SavedLayout { mode, root, focus, zoom }, rest))
+    let (folded, rest) = match rest {
+        ["fold", count, rest @ ..] => {
+            let (names, rest) = rest.split_at_checked(count.parse().ok()?)?;
+            (names.iter().map(|name| (*name).to_owned()).collect(), rest)
+        }
+        _ => (Vec::new(), rest),
+    };
+    let (fold_new, rest) = match rest {
+        [word, rest @ ..] if *word == FOLD_NEW => (true, rest),
+        _ => (false, rest),
+    };
+    Some((Kept { layout: proto::SavedLayout { mode, root, focus, zoom }, folded, fold_new }, rest))
 }
 
 fn read_node<'a, 'w>(words: &'a [&'w str]) -> Option<(layout::SavedNode, &'a [&'w str])> {

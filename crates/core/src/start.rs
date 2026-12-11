@@ -2,8 +2,6 @@
 //! (`new NAME`, `run PROGRAM`), and the ones a window writes for the window that takes its place
 //! or opens beside it.
 
-use subline_terminal_proto as proto;
-
 use crate::{
     choice::choice,
     options::{Opt, Options},
@@ -36,10 +34,8 @@ pub enum Start {
         name: Option<String>,
         command: Vec<String>,
     },
-    /// Panes as a window had them before a hot restart (`panes::write_views`): the view shown,
-    /// and the views it had left, the latest first; laid out again at the window's size when
-    /// the last is true (`panes::RETILE`).
-    Restore(proto::SavedLayout, Vec<proto::SavedLayout>, bool),
+    /// Panes as a window had them before a hot restart, or as one opens them in another.
+    Restore(panes::Restore),
 }
 
 impl Start {
@@ -55,10 +51,7 @@ impl Start {
                 RunWords { detached: false, beside: false, name, command, .. } => Self::Run { name, command },
                 _ => return None,
             },
-            ["restore", ..] => {
-                let (shown, left, retile) = panes::read_args(words)?;
-                Self::Restore(shown, left, retile)
-            }
+            ["restore", ..] => Self::Restore(panes::read_args(words)?),
             _ => return None,
         })
     }
@@ -76,13 +69,7 @@ impl Start {
                 let name = name.iter().flat_map(|name| ["--name".to_owned(), name.clone()]);
                 ["run".to_owned()].into_iter().chain(name).chain(["--".to_owned()]).chain(command.iter().cloned()).collect()
             }
-            Self::Restore(shown, left, retile) => {
-                let mut words = panes::write_views(shown, left);
-                if *retile {
-                    words.push(panes::RETILE.to_owned());
-                }
-                words
-            }
+            Self::Restore(restore) => restore.words(),
         }
     }
 }
@@ -102,7 +89,7 @@ pub struct RunWords {
     pub of: Option<String>,
     /// The side of that session's pane to split for it (`--side`), and the new pane's share of
     /// it (`--size`, only with a side); beside only. The words as given
-    /// ([`proto::layout::Place::read`] reads them).
+    /// ([`subline_terminal_proto::layout::Place::read`] reads them).
     pub side: Option<String>,
     pub size: Option<String>,
     /// Listed under this session; detached only.
@@ -143,6 +130,8 @@ pub fn run_words(words: &[&str]) -> Option<RunWords> {
 
 #[cfg(test)]
 mod tests {
+    use subline_terminal_proto as proto;
+
     use super::*;
 
     fn run(name: Option<&str>, command: &[&str]) -> Start {
@@ -211,13 +200,31 @@ mod tests {
         assert_eq!(Start::from_words(&["run", "--of", "ws", "make"]), None);
     }
 
+    fn restore(shown: proto::SavedLayout, left: Vec<proto::SavedLayout>) -> panes::Restore {
+        panes::Restore { shown: shown.into(), left: left.into_iter().map(Into::into).collect(), retile: false, follow: None }
+    }
+
+    #[test]
+    fn restore_reads_the_panes_folded_and_the_session_followed() {
+        let line = "restore master-stack row 2 500 pane a 500 pane fold focus 1 zoom fold 1 fold fold-new view bsp pane c fold 1 c retile follow view";
+        let words: Vec<&str> = line.split(' ').collect();
+        let Some(start @ Start::Restore(read)) = &Start::from_words(&words) else { panic!("{line}") };
+        assert_eq!((read.shown.folded.as_slice(), read.shown.fold_new), (["fold".to_owned()].as_slice(), true));
+        assert_eq!((read.left[0].folded.as_slice(), read.left[0].fold_new), (["c".to_owned()].as_slice(), false));
+        assert_eq!((read.retile, read.follow.as_deref()), (true, Some("view")));
+        assert_eq!(start.words(), words, "written as read");
+        for bad in ["restore bsp pane a fold 2 a", "restore bsp pane a fold", "restore bsp pane a follow", "restore bsp pane a follow b c"] {
+            assert_eq!(Start::from_words(&bad.split(' ').collect::<Vec<_>>()), None, "{bad}");
+        }
+    }
+
     #[test]
     fn restore_opens_a_window_on_the_layout_written() {
         let saved = proto::SavedLayout { mode: panes::Mode::Bsp, root: proto::layout::SavedNode::Pane("--x".into()), focus: 0, zoom: false };
         let args = panes::write_args(&saved);
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         assert_eq!(words, ["restore", "bsp", "pane", "--x"]);
-        assert_eq!(Start::from_words(&words), Some(Start::Restore(saved.clone(), vec![], false)));
+        assert_eq!(Start::from_words(&words), Some(Start::Restore(restore(saved.clone(), vec![]))));
         assert_eq!(Start::from_words(&["restore", "bsp", "pane"]), None, "no name");
     }
 
@@ -227,7 +234,7 @@ mod tests {
         let shown = proto::SavedLayout { mode: panes::Mode::MasterStack, root: pane("view"), focus: 0, zoom: true };
         let split = proto::layout::SavedNode::Split { dir: panes::Dir::Row, children: vec![(500, pane("b")), (500, pane("view"))] };
         let left = vec![proto::SavedLayout { mode: panes::Mode::Bsp, root: split, focus: 1, zoom: false }, shown.clone()];
-        let start = Start::Restore(shown.clone(), left.clone(), false);
+        let start = Start::Restore(restore(shown.clone(), left.clone()));
         let words = start.words();
         assert_eq!(
             words,
@@ -261,7 +268,7 @@ mod tests {
         assert_eq!(Start::from_words(&["restore", "bsp", "pane", "a", "view"]), None, "a view with no layout");
         assert_eq!(
             Start::from_words(&["restore", "bsp", "pane", "a", "focus", "0", "zoom"]),
-            Some(Start::Restore(proto::SavedLayout { mode: panes::Mode::Bsp, root: pane("a"), focus: 0, zoom: true }, vec![], false)),
+            Some(Start::Restore(restore(proto::SavedLayout { mode: panes::Mode::Bsp, root: pane("a"), focus: 0, zoom: true }, vec![]))),
             "as an earlier window wrote it"
         );
     }

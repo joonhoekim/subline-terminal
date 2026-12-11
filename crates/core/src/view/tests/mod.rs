@@ -19,6 +19,7 @@ mod even;
 mod failures;
 mod fingers;
 mod flows;
+mod folding;
 mod ime;
 mod keyboard;
 mod layouts;
@@ -458,6 +459,11 @@ fn tree_list(b: &str, b_attached: u32, ended: &[&str]) -> Vec<proto::SessionInfo
         ..info(name)
     };
     vec![s("s", 1, None, 1), s(b, 2, Some(1), b_attached), s("c", 3, Some(1), 0), s("x", 4, None, 0)]
+}
+
+/// What a window is opened on by `restore` with layout `shown` alone.
+fn restore(shown: proto::SavedLayout) -> panes::Restore {
+    panes::Restore { shown: shown.into(), left: Vec::new(), retile: false, follow: None }
 }
 
 fn windows_opened(rig: &mut Rig) -> Vec<Vec<String>> {

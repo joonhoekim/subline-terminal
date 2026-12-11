@@ -58,8 +58,8 @@ fn an_auto_line_turns_as_the_window_turns_tall_and_back_its_shares_kept() {
     let mut rig = three_in_a_row(panes::Line::Auto);
     let ids = ids(&rig);
     let room = rig.view.room();
-    let at = room.area.x + 0.5 * room.area.w;
-    assert!(rig.view.tree_mut().move_border(&[], 0, at, room), "the first border dragged to the middle");
+    let at = room.area.x + 0.4 * room.area.w;
+    assert!(rig.view.tree_mut().move_border(&[], 0, at, room), "the first border dragged toward the middle");
     let dragged = shares(&rig);
     assert!(!even(&dragged), "{dragged:?}");
 
@@ -151,7 +151,7 @@ fn opened_on_three(retile: bool, size: (u32, u32)) -> Rig {
     let names: Vec<String> = ["a", "b", "c"].map(str::to_owned).to_vec();
     let mut words = panes::write_args(&panes::even_of(&names, panes::Dir::Row));
     if retile {
-        words.push(panes::RETILE.to_owned());
+        words.push("retile".to_owned());
     }
     let start = Start::from_words(&words.iter().map(String::as_str).collect::<Vec<_>>()).expect("the words read");
     let mut rig = Rig::with(start, alone());

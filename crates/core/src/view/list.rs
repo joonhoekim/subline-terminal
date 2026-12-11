@@ -92,6 +92,7 @@ impl View {
         let change = ListChange::of(&self.sidebar.list.sessions, sessions);
         self.views_follow(&change);
         self.sessions_went(&change.gone, sessions);
+        self.follow_tree();
     }
 
     /// The list came anew, `sessions`, without those `gone`: the panes whose sessions went from

@@ -34,6 +34,7 @@ mod drag;
 mod draw;
 mod effect;
 mod flow;
+mod folding;
 mod geometry;
 mod ime;
 mod input;
@@ -63,6 +64,7 @@ pub use conn::{ConnId, ConnKind, Connector, Daemon};
 use context::{Lines, ShownLine, Tone};
 pub use effect::{Abilities, Effect, Kept, PasteSource, Pointer, PointerShape, Primary};
 use flow::Flows;
+use folding::Following;
 use geometry::Arrangement;
 use ime::Ime;
 use input::KeysTo;
@@ -247,7 +249,9 @@ pub struct View {
     /// What passes between the panes' sessions, on its way along the borders.
     flows: Flows,
     /// The views left, one for each tree, the latest first: their layouts, the panes detached.
-    views: Vec<proto::SavedLayout>,
+    views: Vec<panes::Kept>,
+    /// The session whose tree's other sessions the window shows as they come and go.
+    following: Option<Following>,
     /// The focused pane's session, and the one that had the focus before it (`last-session`).
     seen: (String, Option<String>),
 }
@@ -313,6 +317,7 @@ impl View {
             env: None,
             flows: Flows::default(),
             views: Vec::new(),
+            following: None,
             seen: (String::new(), None),
         })
     }
@@ -381,6 +386,12 @@ impl View {
     /// The panes as they are handed on, each by its session's name.
     fn handed_on(&self) -> proto::SavedLayout {
         self.panes.tree.to_saved(self.panes.focus, self.panes.zoomed, |p| self.panes.all[&p].name.clone())
+    }
+
+    /// The panes as the window hands them on to itself: with those folded.
+    fn kept(&self) -> panes::Kept {
+        let folded = self.panes.tree.folded().iter().map(|p| self.panes.all[p].name.clone()).collect();
+        panes::Kept { layout: self.handed_on(), folded, fold_new: self.panes.fold_new }
     }
 
     /// The windows close together (the app quits): every window's layout, of a single pane too,
@@ -502,7 +513,8 @@ impl View {
         }
         self.follow_area();
         if self.page.is_none() {
-            for (id, tile) in self.arranged().tiles {
+            // A folded pane's session keeps the size it had.
+            for (id, tile) in self.arranged().tiles.into_iter().filter(|(_, t)| !t.folded) {
                 let size = self.grid_in(&tile);
                 let Some(pane) = self.panes.all.get_mut(&id).filter(|p| p.sent != Some(size)) else { continue };
                 pane.send(Request::Resize(size));
