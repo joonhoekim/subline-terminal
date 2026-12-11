@@ -1,7 +1,7 @@
 //! `run --beside` and `attach --beside`: a session shown in a pane beside the session the
 //! command runs in, or the one `--of` names, by the window that shows that one. The command's
 //! connection never shows a session itself, so it takes no session's size. `layout`: the panes of
-//! that window.
+//! that window, arranged first when asked.
 
 use std::{
     path::PathBuf,
@@ -14,7 +14,7 @@ use subline_terminal_proto::{
     layout::{PaneNode, Place, WindowLayout},
 };
 
-use super::Result;
+use super::{Result, words::LayoutWords};
 
 /// How long the window's answer is waited for.
 const WAIT: Duration = Duration::from_secs(5);
@@ -120,8 +120,9 @@ fn report(name: &str, of: Option<&str>, shown: std::result::Result<(), String>) 
 }
 
 /// The panes of the window that shows this session or session `of`, as `--beside` would choose
-/// that window: an indented tree, or JSON. No window, or no answer, is a failure.
-pub fn layout(of: Option<&str>, as_json: bool) -> Result<()> {
+/// that window, with `arrange` arranged first: an indented tree, or JSON. No window, no answer,
+/// or panes the window could not arrange are a failure.
+pub fn layout(LayoutWords { arrange, of, json: as_json }: LayoutWords) -> Result<()> {
     let target = match of {
         Some(name) => Target::Name(name.to_owned()),
         None => Target::Id(
@@ -129,7 +130,7 @@ pub fn layout(of: Option<&str>, as_json: bool) -> Result<()> {
         ),
     };
     let mut daemon = super::connect()?;
-    proto::write(&mut daemon, &Request::Session(target, Act::Layout))?;
+    proto::write(&mut daemon, &Request::Session(target, if arrange { Act::Arrange } else { Act::Layout }))?;
     let layout = answer(&mut daemon, |notice| match notice {
         Notice::Layout(result) => Some(result),
         _ => None,

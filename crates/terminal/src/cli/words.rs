@@ -63,10 +63,18 @@ pub fn beside_words<'a>(words: &'a [&'a str]) -> Option<BesideWords<'a>> {
     }
 }
 
-/// The words after `layout`: `--of NAME` and `--json`, in either order.
-pub fn layout_words<'a>(words: &'a [&'a str]) -> Option<(Option<&'a str>, bool)> {
-    let o = options(words, &[Opt::value(&["--of"]), Opt::flag(&["--json"])])?;
-    o.rest.is_empty().then(|| (o.value("--of"), o.has("--json")))
+/// What the words after `layout` ask.
+#[derive(Debug, Default, PartialEq)]
+pub struct LayoutWords<'a> {
+    pub arrange: bool,
+    pub of: Option<&'a str>,
+    pub json: bool,
+}
+
+/// The words after `layout`: `--arrange`, `--of NAME` and `--json`, in any order.
+pub fn layout_words<'a>(words: &'a [&'a str]) -> Option<LayoutWords<'a>> {
+    let o = options(words, &[Opt::flag(&["--arrange"]), Opt::value(&["--of"]), Opt::flag(&["--json"])])?;
+    o.rest.is_empty().then(|| LayoutWords { arrange: o.has("--arrange"), of: o.value("--of"), json: o.has("--json") })
 }
 
 #[cfg(test)]
@@ -89,8 +97,9 @@ mod tests {
         assert_eq!(beside_words(&["--beside", "--of", "ws"]), None, "no name");
         assert_eq!(beside_words(&["--of", "ws", "w"]), None, "not beside");
         assert_eq!(beside_words(&["--beside", "w", "x"]), None);
-        assert_eq!(layout_words(&[]), Some((None, false)));
-        assert_eq!(layout_words(&["--json", "--of", "ws"]), Some((Some("ws"), true)));
+        assert_eq!(layout_words(&[]), Some(LayoutWords::default()));
+        assert_eq!(layout_words(&["--json", "--of", "ws"]), Some(LayoutWords { of: Some("ws"), json: true, ..Default::default() }));
+        assert_eq!(layout_words(&["--of", "ws", "--arrange"]), Some(LayoutWords { arrange: true, of: Some("ws"), json: false }));
         assert_eq!(layout_words(&["--of"]), None);
         assert_eq!(layout_words(&["ws"]), None);
     }
@@ -101,6 +110,6 @@ mod tests {
         assert_eq!(new_words(&["s", "--parent", "p", "--parent", "q"]), Some((Some("p"), Some("s"))));
         let twice = BesideWords { focus: true, of: Some("a"), name: "w", ..Default::default() };
         assert_eq!(beside_words(&["--beside", "--of", "a", "--focus", "--beside", "--of", "b", "--focus", "w"]), Some(twice));
-        assert_eq!(layout_words(&["--json", "--of", "a", "--json", "--of", "b"]), Some((Some("a"), true)));
+        assert_eq!(layout_words(&["--json", "--of", "a", "--json", "--of", "b"]), Some(LayoutWords { arrange: false, of: Some("a"), json: true }));
     }
 }

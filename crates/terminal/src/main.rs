@@ -42,8 +42,9 @@ Sessions
   attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME
                                               a session in a pane beside the one it is typed in
   attach --here [--create] NAME               a session in the terminal it is typed in
-  layout [--of NAME] [--json]                 the panes of the window that shows the session it
-                                              is typed in, or session NAME, as a tree
+  layout [--arrange] [--of NAME] [--json]     the panes of the window that shows the session it
+                                              is typed in, or session NAME, as a tree; --arrange
+                                              arranges them first, the agents in a grid
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
   ls [--json | --watch]                       the sessions, each under its parent
   kill NAME                                   ends a session
@@ -200,7 +201,7 @@ fn main() {
             None => usage(&words),
         },
         ["layout", rest @ ..] => match layout_words(rest) {
-            Some((of, json)) => beside::layout(of, json).map(done),
+            Some(asked) => beside::layout(asked).map(done),
             None => usage(&words),
         },
         ["attach", rest @ ..] if rest.first() == Some(&"--here") => match options(rest, &[Opt::flag(&["--here"]), Opt::flag(&["--create"])]) {

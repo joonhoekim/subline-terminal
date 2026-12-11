@@ -1,8 +1,14 @@
 //! Sessions shown beside another, and the panes of a window: `run --beside`, `attach --beside`
 //! and `layout`.
 
-use subline_terminal_proto::Request;
-use subline_terminal_testkit::output;
+use subline_terminal_proto::{
+    Notice, Request, Size, Ticket,
+    layout::{Dir, Mode, PaneNode, WindowLayout},
+};
+use subline_terminal_testkit::{
+    daemon::{Client, Daemon},
+    output,
+};
 
 use crate::helpers::{Cli, listed, start};
 
@@ -62,11 +68,6 @@ fn a_program_outside_the_sessions_names_the_parent_and_the_session_beside() {
 /// window, or no session to ask about, it fails.
 #[test]
 fn layout_prints_the_panes_of_the_window_that_shows_the_session() {
-    use subline_terminal_proto::{
-        Notice, Size,
-        layout::{Dir, Mode, PaneNode, WindowLayout},
-    };
-
     let daemon = start("layout");
     daemon.run(&["new", "-d", "ws"]).unwrap();
     let ws = listed(&daemon, "ws")["id"].as_u64().unwrap();
@@ -74,9 +75,7 @@ fn layout_prints_the_panes_of_the_window_that_shows_the_session() {
     assert!(daemon.run(&["layout", "--of", "nope"]).unwrap_err().contains("no session nope"));
     assert!(daemon.run(&["layout", "--json", "--of", "ws"]).unwrap_err().contains("no window shows ws"));
 
-    let mut window = daemon.client();
-    window.send(Request::Attach { name: "ws".into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
-    window.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    let mut window = window_on(&daemon, "ws");
     let pane = |session: &str, cols, focused| PaneNode::Pane { session: session.into(), cols, rows: 24, focused };
     let root = PaneNode::Split { dir: Dir::Row, children: vec![(700, pane("ws", 80, true)), (300, pane("ws-dev", 33, false))] };
     let layout = WindowLayout { mode: Mode::MasterStack, root };
@@ -87,7 +86,7 @@ fn layout_prints_the_panes_of_the_window_that_shows_the_session() {
         }
         command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()
     };
-    let answer = |window: &mut subline_terminal_testkit::daemon::Client| {
+    let answer = |window: &mut Client| {
         let ticket = window.until("asked", |n| if let Notice::TellLayout { ticket } = n { Some(*ticket) } else { None });
         window.send(Request::Layout { ticket, result: Ok(layout.clone()) });
     };
@@ -104,4 +103,46 @@ fn layout_prints_the_panes_of_the_window_that_shows_the_session() {
     answer(&mut window);
     let out = lines.wait_with_output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "master-stack\nrow\n  70.0% ws 80x24 focused\n  30.0% ws-dev 33x24\n", "{out:?}");
+}
+
+/// `layout --arrange` asks the window to arrange its panes, and prints them as they are then or
+/// why it did not.
+#[test]
+fn layout_arrange_has_the_window_arrange_its_panes() {
+    let daemon = start("arrange");
+    daemon.run(&["new", "-d", "ws"]).unwrap();
+    let ws = listed(&daemon, "ws")["id"].as_u64().unwrap();
+    assert!(daemon.run(&["layout", "--arrange"]).unwrap_err().contains("not run in a subline-terminal session"));
+    assert!(daemon.run(&["layout", "--arrange", "--of", "ws"]).unwrap_err().contains("no window shows ws"));
+
+    let mut window = window_on(&daemon, "ws");
+    let ask = |args: &[&str]| {
+        let mut command = daemon.cli(args);
+        command.env("SUBLINE_TERMINAL_ID", ws.to_string()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        command.spawn().unwrap()
+    };
+    let asked = |window: &mut Client| -> Ticket { window.until("asked to arrange", |n| if let Notice::Arrange { ticket } = n { Some(*ticket) } else { None }) };
+
+    let arranged = ask(&["layout", "--arrange"]);
+    let ticket = asked(&mut window);
+    let layout = WindowLayout { mode: Mode::Auto, root: PaneNode::Pane { session: "ws".into(), cols: 80, rows: 24, focused: true } };
+    window.send(Request::Layout { ticket, result: Ok(layout) });
+    let out = arranged.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "auto\nws 80x24 focused\n");
+
+    let refused = ask(&["layout", "--json", "--arrange", "--of", "ws"]);
+    let ticket = asked(&mut window);
+    window.send(Request::Layout { ticket, result: Err("no room".into()) });
+    let out = refused.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty() && String::from_utf8_lossy(&out.stderr).contains("no room"), "{out:?}");
+}
+
+/// A client that shows session `name`, as a window's pane does.
+fn window_on(daemon: &Daemon, name: &str) -> Client {
+    let mut window = daemon.client();
+    window.send(Request::Attach { name: name.into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+    window.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    window
 }
