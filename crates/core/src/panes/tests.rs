@@ -252,6 +252,20 @@ fn out_of_master_stack_shape_closing_shares_in_proportion_and_there_is_no_master
 }
 
 #[test]
+fn in_auto_the_first_pane_of_a_root_of_three_is_the_master() {
+    let columns = vec![(0.4, pane(1)), (0.3, split(Dir::Column, vec![(0.5, pane(2)), (0.5, pane(3))])), (0.3, pane(4))];
+    let mut l = Layout::with_root(Mode::Auto, split(Dir::Row, columns));
+    assert_eq!(l.master(), Some(1));
+    l.promote(3).unwrap();
+    assert_eq!(l.master(), Some(3));
+    let wide = Room { area: Rect { w: 3000.0, ..AREA }, ..ROOM };
+    l.equalize(wide, Tiling { share: 0.6, ..MASTER }).unwrap();
+    assert_eq!(shape(l.root()), "row(600:3 200:column(500:2 500:1) 200:4)", "the columns share what the master leaves");
+    assert!(l.close(3));
+    assert_eq!((l.master(), l.panes()), (Some(2), vec![2, 1, 4]));
+}
+
+#[test]
 fn promote_swaps_with_the_master_and_the_master_with_the_stacks_first() {
     let mut l = stacked(4);
     l.promote(3).unwrap();

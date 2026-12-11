@@ -35,9 +35,14 @@ impl Mode {
         Self::ALL.into_iter().find(|m| m.name() == name)
     }
 
-    /// Whether the first pane of a root split of two is the master.
-    pub fn has_master(self) -> bool {
-        matches!(self, Self::MasterStack | Self::Auto)
+    /// Whether the first of a root split's `children`, when it is a pane, is the master. In auto
+    /// the columns of a grid with no strip under it are the root's children themselves.
+    pub fn has_master_of(self, children: usize) -> bool {
+        match self {
+            Self::MasterStack => children == 2,
+            Self::Auto => children >= 2,
+            Self::Bsp | Self::Even => false,
+        }
     }
 }
 
@@ -221,8 +226,8 @@ impl SavedLayout {
 
     /// Takes out the pane at `at` in front order, the tree left in normal form; not the only one.
     fn close(&mut self, at: usize) {
-        let master = self.mode.has_master()
-            && matches!(&self.root, SavedNode::Split { children, .. } if children.len() == 2 && matches!(children[0].1, SavedNode::Pane(_)));
+        let master = matches!(&self.root, SavedNode::Split { children, .. }
+            if self.mode.has_master_of(children.len()) && matches!(children[0].1, SavedNode::Pane(_)));
         if master && at == 0 {
             let heir = self.names()[1].to_owned();
             self.root.take(1, false);
@@ -446,6 +451,25 @@ mod tests {
         let mut l = SavedLayout { mode: Mode::Bsp, root, focus: 0, zoom: false };
         assert!(l.retain(|n| n != "a"));
         assert_eq!(shape(&l.root), "row(333:b 333:c 333:d)", "BSP has no master");
+    }
+
+    #[test]
+    fn in_auto_the_master_is_the_roots_first_pane_whatever_the_number_of_its_children() {
+        let column = |names: [&str; 2]| SavedNode::Split { dir: Dir::Column, children: names.iter().map(|n| (500, pane(n))).collect() };
+        let root = SavedNode::Split { dir: Dir::Row, children: vec![(400, pane("a")), (300, column(["b", "c"])), (300, column(["d", "e"]))] };
+        let mut l = SavedLayout { mode: Mode::Auto, root: root.clone(), focus: 0, zoom: false };
+        assert!(l.retain(|n| n != "a"));
+        assert_eq!(shape(&l.root), "row(400:b 300:c 300:column(500:d 500:e))", "the first column's first is the master");
+        assert!(l.retain(|n| n != "d" && n != "e"));
+        assert!(l.retain(|n| n != "b"));
+        assert_eq!(shape(&l.root), "c");
+        let mut l = SavedLayout { mode: Mode::MasterStack, root: root.clone(), focus: 0, zoom: false };
+        assert!(l.retain(|n| n != "a"));
+        assert_eq!(shape(&l.root), "row(300:column(500:b 500:c) 300:column(500:d 500:e))", "master stack has none of three");
+        let columns = SavedNode::Split { dir: Dir::Row, children: vec![(500, column(["b", "c"])), (500, column(["d", "e"]))] };
+        let mut l = SavedLayout { mode: Mode::Auto, root: columns, focus: 0, zoom: false };
+        assert!(l.retain(|n| n != "b"));
+        assert_eq!(shape(&l.root), "row(500:c 500:column(500:d 500:e))", "a column is no master");
     }
 
     #[test]
