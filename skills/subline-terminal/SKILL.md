@@ -100,9 +100,10 @@ subline-terminal wait worker --since "$mark" --timeout 20m
 ```
 
 - Give an agent its text with `--enter`, which types Enter by itself after it. A `\r` in the text would be pasted.
-- Text the user is typing there stays as it is: `send --enter` puts it aside, or waits for it up to a minute and then ends with 1. Do not use `--now` unless the user asks.
+- Text the user is typing there stays as it is: `send --enter` has Claude Code put it aside and bring it back after, and with any other program waits for it up to a minute and then ends with 1. Do not use `--now` unless the user asks.
 - `--mark` prints the time before the text is typed, and `wait --since` counts only states come to after it: not the rest the session was at before.
-- Wait until the session is at rest before you send; an agent at work takes text too, and reads it at a later step. At one that is `waiting`, your Enter would answer what it asks: read it first with `capture`.
+- Wait until the session is at rest before you send work whose end you wait for: an agent at work takes text too, and reads it at a later step, and at a busy one `wait --since` may take the end of the earlier work for the end of yours. At one that is `waiting`, your Enter would answer what it asks: read it first with `capture`.
+- Claude Code queues a slash command that comes while it is busy, and runs it when its turn ends. So, when the user asks, you can send one to your own session: `subline-terminal send "$SUBLINE_TERMINAL_SESSION" '/restart' --enter`.
 
 ## Outside a session
 
