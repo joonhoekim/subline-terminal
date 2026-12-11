@@ -146,7 +146,7 @@ mark=$(subline-terminal send worker 'Summarise src/ into /tmp/worker.md, then st
 subline-terminal wait worker --for idle,done,waiting,error,ended --since "$mark" --timeout 20m
 ```
 
-- Send only to a session that is at rest: wait for `idle` or `done` first. One that is `waiting` may show a question or a permission, which your Enter would answer: look with `capture`, and leave a permission to the user.
+- Send only to a session that is at rest: wait for `idle` or `done` first. One that is `waiting` shows a question or a permission, which your Enter would answer: [answer it](#answer-a-member-that-waits) first.
 - Wait for `idle` as well as `done`: a `done` becomes `idle` when the user looks into the session's pane. And for `ended`, or a program that ended keeps you waiting.
 - `--enter` types the text and then Enter by itself. Text and `\r` sent at once reach an agent's input box as pasted text, and the line is not submitted.
 - `--mark` prints the time just before the text is typed. `wait --since MARK` counts only a state the session came to after it, so it does not end on the `idle` or the `done` the session was at before the work, and does not miss work that finished before the wait began.
@@ -181,7 +181,7 @@ subline-terminal wait lovelace hopper --for idle,done,waiting,error,ended --time
 - A state says that a member's turn ended, not that its work is finished: it may have stopped to ask. Read its report before you take the work as done.
 - `run --beside` starts the member in the folder it is called in, and passes the arguments as they are: no shell in between.
 - Give the agent the session's name (Claude Code's `-n`), so a message to the member's session reaches it by the name the sidebar shows. A program in a session has that name in `SUBLINE_TERMINAL_SESSION` (the name when the program started). `ls --json` has each session's `title` too.
-- A member in another permission mode than yours may stop to ask the user before it takes your messages.
+- A member in another permission mode than yours may stop to ask before it takes your messages: [answer it](#answer-a-member-that-waits).
 - The brief gives the goal and why, the files the member owns, what not to do (builds that share an output folder, servers, commits, other members' files), when it is done, and how to ask and to report: to your session, first line a summary, and `subline-terminal status done '<one line>'` at the end. The line stays until the member starts on its next work. Have it write the report to a file as well.
 - In one checkout, have each report end with the files it changed and, for a file another member changed too, which parts. Commit one member's work at a time by those paths (`git add -- PATH...`), soon after it is done: work left uncommitted is what later members trip on.
 - Give goals rather than steps. A member that reads the code finds what your steps got wrong.
@@ -190,6 +190,25 @@ subline-terminal wait lovelace hopper --for idle,done,waiting,error,ended --time
 - Pass on what one member found that another's work depends on.
 - Report your progress with `status`: `subline-terminal status busy '2 of 4 members done'` puts the line under your session in the sidebar.
 - Check the whole yourself when all are done. A server for that goes under you in the sidebar: `run -d --parent` with your session's name (`self` prints it), and `kill` it after.
+
+### Answer a member that waits
+
+A member that is `waiting` stands at a permission or a question. Answer it for the user, so that the user need not go from pane to pane, unless the settings leave that to the user:
+
+```sh
+subline-terminal config get agents.answers   # agent (the default): you answer. user: the user does
+subline-terminal capture hopper -n 40        # what it asks, and the answers it offers
+mark=$(subline-terminal send hopper $'\r' --mark)   # the key its screen asks for: here Enter, the answer marked
+subline-terminal wait hopper --for busy,idle,done,waiting,error,ended --since "$mark" --timeout 20s
+```
+
+- Read what is asked before every answer, and answer what is on the screen now: the next question may be another one.
+- Accept what the work you gave it needs. Where it offers to allow this once or from now on, allow once.
+- Refuse what goes against your instructions or the brief, and tell the member what to do instead.
+- Ask the user about what you would ask the user about were it yours to do: what cannot be undone, what reaches outside the machine, what the user has not asked for. You cannot give a member leave you do not have.
+- Type single keys without `--enter`. An answer in words goes with `--enter`.
+- Answer only the members you started. Tell the user what you accepted that matters when you report.
+- With `user`, `send` ends with 1 at a member that told it waits: tell the user which member waits and for what, and wait for the others.
 
 ### Give a member its next work
 

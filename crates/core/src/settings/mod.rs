@@ -73,12 +73,13 @@ pub(crate) enum Group {
     Colors,
     Window,
     Prompt,
+    Agents,
     Language,
     Keys,
 }
 
 impl Group {
-    const ALL: [Self; 8] = [Self::Start, Self::Programs, Self::Text, Self::Colors, Self::Window, Self::Prompt, Self::Language, Self::Keys];
+    const ALL: [Self; 9] = [Self::Start, Self::Programs, Self::Text, Self::Colors, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
 
     /// The group the setting at `key` is listed in, by the table it is in.
     fn of(key: &str) -> Self {
@@ -87,6 +88,7 @@ impl Group {
             Some("colors") => Self::Colors,
             Some("window" | "wrap" | "sessions" | "hints" | "panes") => Self::Window,
             Some("prompt") => Self::Prompt,
+            Some("agents") => Self::Agents,
             Some("language") => Self::Language,
             Some("start") => Self::Start,
             Some("shell" | "open") => Self::Programs,
@@ -103,6 +105,7 @@ impl Group {
             Self::Colors => t().group_colors,
             Self::Window => t().group_window,
             Self::Prompt => t().group_prompt,
+            Self::Agents => t().group_agents,
             Self::Language => t().group_language,
             Self::Keys => t().group_keys,
         }

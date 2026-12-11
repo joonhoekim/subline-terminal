@@ -4,6 +4,22 @@
 
 An agent that runs in a session uses the commands every program uses ([Session status](status.md), [A program starting a session beside it](beside.md)). This document says how the agent learns them, and what is made for one agent alone.
 
+## Answering a session that waits
+
+When an agent that another agent started (a member) stops at a permission or a question (`waiting`), the agent that started it reads the screen and answers for the user. The work goes on without the user going from pane to pane to accept.
+
+- The setting `agents.answers` says who answers.
+
+  | Value | Who answers | `send` |
+  | --- | --- | --- |
+  | `agent` (the default) | The agent that started it | Types into a session that waits too |
+  | `user` | The user | Called from another session, types nothing into a session that told `waiting`, and ends with 1 |
+
+- What to accept is the agent's judgement, by what the skill says: it accepts what the work it gave needs, and asks about what it would itself have to ask the user (what cannot be undone, what reaches outside the machine, what the user has not asked for).
+- The agent reads the value with `config get agents.answers`. It need not know the form of the settings file or the defaults.
+- With `user`, `send` looks only at a status the program told. A waiting guessed from a bell may be no question, and does not stop it.
+- A `send` called outside a session, or to its own session, is not stopped. `user` keeps an agent from a mistake; it is no security boundary that holds in a program of the same user.
+
 ## The skill
 
 - `skills/subline-terminal/SKILL.md` in the repository is a skill in the Agent Skills format: a folder named as the skill, with a `SKILL.md` that begins with a frontmatter (`name`, `description`) and goes on in Markdown.
@@ -15,6 +31,7 @@ An agent that runs in a session uses the commands every program uses ([Session s
   - that `peers` shows the other sessions working in the same tree, and that telling a status is what makes a session show there;
   - which command fits which work: `run --beside` for what the user should see, `run -d` for the background, `exec` for a shell's line, `send` and `wait` for a program that is not at a prompt;
   - how to keep other agents as members in panes beside it: the brief, the session's name matched to the agent's own, giving the next work (two ways to empty the conversation), the convention that a message between sessions begins with its sender's name, an example of a git worktree for each member, naming, other cases. Members are not ended while the user wants them, and are given new work;
+  - how to answer a member that waits, what to accept and what to ask the user;
   - the rules: it does not type into or end a session it did not start, and it prefers an exit code to reading a screen;
   - the exit codes.
 - The skill adds no behaviour. Everything in it is a command, so an agent without the skill that reads `subline-terminal help` can do the same.

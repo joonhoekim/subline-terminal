@@ -280,3 +280,36 @@ fn a_wait_for_several_sessions_prints_the_first_to_come_to_a_state() {
     daemon.run(&["kill", "a"]).unwrap();
     assert!(daemon.run(&["wait", "a", "b", "--for", "ended"]).unwrap_err().contains("no session a"), "one that is gone was never seen");
 }
+
+#[test]
+fn the_settings_say_whether_send_answers_a_session_that_waits() {
+    let daemon = start("answers");
+    for name in ["lead", "member"] {
+        daemon.run(&["new", "-d", name]).unwrap();
+    }
+    let id = |name| listed(&daemon, name)["id"].as_u64().unwrap().to_string();
+    let (lead, member) = (id("lead"), id("member"));
+    let told = |state: &str| {
+        let out = output(daemon.cli(&["status", state, "may I?"]).env("SUBLINE_TERMINAL_ID", &member));
+        assert!(out.status.success(), "{out:?}");
+    };
+    let send = |from: &str| output(daemon.cli(&["send", "member", " "]).env("SUBLINE_TERMINAL_ID", from));
+
+    told("waiting");
+    assert_eq!(daemon.run(&["config", "get", "agents.answers"]).unwrap(), "agent\n");
+    assert!(send(&lead).status.success(), "an agent answers unless the settings say otherwise");
+
+    let folder = daemon.dir.join("subline-terminal");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("config.toml"), "[agents]\nanswers = \"user\"\n").unwrap();
+    assert_eq!(daemon.run(&["config", "get", "agents.answers"]).unwrap(), "user\n");
+    let refused = send(&lead);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("member waits for an answer"), "{refused:?}");
+    assert!(send(&member).status.success(), "its own program");
+    daemon.run(&["send", "member", " "]).expect("the user, from no session");
+    told("busy");
+    assert!(send(&lead).status.success(), "it waits no more");
+
+    assert!(daemon.run(&["config", "get", "agents.nothing"]).unwrap_err().contains("no such setting"));
+}

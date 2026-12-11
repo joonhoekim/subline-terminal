@@ -198,6 +198,7 @@ pub struct Words {
     pub(crate) group_colors: &'static str,
     pub(crate) group_window: &'static str,
     pub(crate) group_prompt: &'static str,
+    pub(crate) group_agents: &'static str,
     pub(crate) group_keys: &'static str,
     pub(crate) group_language: &'static str,
     pub(crate) group_start: &'static str,

@@ -343,6 +343,8 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 
 `--mark`를 붙이면 글을 치기 직전의 시각(Unix epoch부터의 밀리초)을 찍는다. `wait --since`에 준다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
 
+에이전트가 띄운 에이전트가 권한이나 질문에서 멈추면, 띄운 에이전트가 화면을 읽고 `send`로 대신 답한다. 직접 답하려면 설정에서 `agents.answers = "user"`로 한다. 그러면 다른 세션에서 부른 `send`는 waiting이라고 알린 세션에 입력하지 않고 오류로 끝난다([에이전트에게 제공하는 것](design/agents.ko.md#기다리는-세션에-답하기)).
+
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다(`ls --json`은 `[]`). 데몬이 돌고 있는데 말이 통하지 않으면 `ls`도 오류로 끝난다(빈 목록이 아니다).
 
 ### 세션 사이에 오가는 것 보기
@@ -589,6 +591,9 @@ simple = false            # true면 새 창의 사이드바가 세션을 한 행
 decorations = "client"    # 제목 표시줄을 주지 않는 데스크톱에서
 topbar_folders = 2        # 상단바의 폴더를 마지막 두 개만(…/git/subline-terminal). 0(기본)이면 전체 경로
 
+[agents]
+answers = "agent"         # 에이전트가 띄운 세션이 권한·질문을 기다릴 때: 띄운 에이전트가 대신 답한다, 또는 "user": 사용자가 답한다
+
 [keys]
 new-window = "Ctrl+N"
 select-all = []           # 끄기
@@ -596,6 +601,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 ```
 
 - `subline-terminal config schema`: 키마다 설명, 종류, 기본값.
+- `subline-terminal config get KEY`: 그 키의 지금 값(파일에 없으면 기본값)을 찍는다. `[keys]`의 키는 읽지 않는다.
 - `subline-terminal config check [FILE]`: 경고를 `파일 경로: 경고`로 한 행씩 찍는다. 경고가 있으면 실패로 끝난다. 틀린 값과 모르는 키는 경고일 뿐이고 그 키는 기본값을 지킨다.
 - 경고는 무엇이 틀렸는지를 값과 함께 말한다: 종류가 다르면 `size: "big" is not 6~72`, 범위를 벗어나면 `size: 200 is outside 6~72`, 없는 키면 `sessions.split: no such setting`, 없는 동작이면 `keys.pick-session: no such action`. `start = "pick"`처럼 이 문서와 `config schema`에 없는 이름과 값은 읽지 않고 같은 경고를 출력한다(`start: "pick" is not one of recent, new`).
 - `colors.palette`는 색 하나라도 읽지 못하면 그 목록 전체를 쓰지 않는다(16색이 테마의 것 그대로다).

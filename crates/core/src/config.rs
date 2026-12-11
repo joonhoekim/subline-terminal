@@ -163,6 +163,16 @@ choice! {
     }
 }
 
+choice! {
+    /// Who answers the permission or the question a session waits at that an agent started.
+    pub(crate) enum Answers {
+        /// The agent that started it.
+        #[default]
+        Agent = "agent",
+        User = "user",
+    }
+}
+
 /// The keys whose defaults a preset of the marks' look sets.
 pub(crate) const FLOW_LOOK: [&str; 6] =
     ["panes.flow_duration", "panes.flow_width", "panes.flow_tail", "panes.flow_reads", "panes.flow_typed_color", "panes.flow_read_color"];
@@ -449,6 +459,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "A new window's sessions beside the terminal take one row each, the name and when it last wrote: for many sessions in a small window (Simple at the sidebar's top switches each window)",
     ),
     knob("sessions.sidebar_width", field!(Number 16.0, 60.0, 1.0: sidebar_width), "cells", "The sessions beside the terminal, how wide"),
+    knob(
+        "agents.answers",
+        field!(Choice Answers: answers),
+        "",
+        "Who answers the permission or the question a session waits at that an agent started: agent, the agent that started it, which reads what is asked and answers for the user; user, the user, and send from another session types nothing into a session that told it waits",
+    ),
     knob("window.padding", field!(Number 0.0, 64.0, 1.0: padding), "px", "The margin round the text, logical pixels"),
     knob(
         "window.opacity",
@@ -522,6 +538,7 @@ pub struct Config {
     /// Command lines; empty: the desktop's.
     pub(crate) open_url: String,
     pub(crate) open_file: String,
+    pub(crate) answers: Answers,
 }
 
 impl Default for Config {
@@ -570,6 +587,7 @@ impl Default for Config {
             shell: String::new(),
             open_url: String::new(),
             open_file: String::new(),
+            answers: Answers::Agent,
         }
     }
 }
@@ -709,6 +727,22 @@ impl Config {
             "colors.theme_dark" => &self.color_theme_dark,
             _ => &self.color_theme,
         }
+    }
+
+    /// The setting at `key`, not one of `[keys]`, as the file writes it but text without its
+    /// quotes: empty when it is left to what is found at run time, none when there is no such
+    /// setting.
+    pub fn text_of(&self, key: &str) -> Option<String> {
+        let knob = KNOBS.iter().find(|k| k.key == key)?;
+        Some(match knob.value(self) {
+            Some(Value::String(s)) => s,
+            value => value.map(|v| v.to_string()).unwrap_or_default(),
+        })
+    }
+
+    /// What a session an agent started waits at is left to the user.
+    pub fn user_answers(&self) -> bool {
+        self.answers == Answers::User
     }
 
     /// The text of a settings file read with the colours of the OS's `appearance`.
@@ -869,6 +903,16 @@ pub(crate) fn other_values(knob: &Knob) -> Vec<Value> {
 mod tests {
     use super::*;
     use crate::keys::{Keysym, Modifiers};
+
+    #[test]
+    fn a_setting_is_read_as_text_by_its_key() {
+        let (c, warnings) = Config::parse("size = 15\n[agents]\nanswers = \"user\"\n");
+        assert!(warnings.is_empty() && c.user_answers(), "{warnings:?}");
+        let of = |key| c.text_of(key);
+        assert_eq!((of("agents.answers").as_deref(), of("size").as_deref(), of("font").as_deref()), (Some("user"), Some("15"), Some("")));
+        assert_eq!((of("agents"), of("keys.palette")), (None, None));
+        assert!(!Config::default().user_answers(), "the agent answers");
+    }
 
     #[test]
     fn every_setting_written_as_its_default_is_the_default() {

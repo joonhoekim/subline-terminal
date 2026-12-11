@@ -81,6 +81,7 @@ The daemon
 
 Settings and shells
   config schema                               every setting: what it is, its kind, its default
+  config get KEY                              a setting's value, its default when not set
   config check [FILE]                         the warnings of a settings file
   prompt [--status N] [--duration MS]         the built-in prompt, for a shell's PS1
   prompt --demo [NAME...]                     the prompt themes, drawn
@@ -264,6 +265,7 @@ fn main() {
             print!("{}", config::schema());
             Ok(0)
         }
+        ["config", "get", key] => cli::config::get(key).map(done),
         ["config", "check", rest @ ..] if rest.len() <= 1 => cli::config::check(rest.first().map(std::path::PathBuf::from)).map(done),
         ["--version" | "-V"] => {
             println!("{}", daemon::version());

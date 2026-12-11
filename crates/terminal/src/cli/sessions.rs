@@ -4,8 +4,8 @@
 use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
-use subline_terminal_core::{keys, tree};
-use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request};
+use subline_terminal_core::{config::Config, keys, tree};
+use subline_terminal_proto::{self as proto, Act, Activity, Exit, Notice, Request, SessionInfo};
 
 use super::{
     Result, acted, ask, duration, now_ms, sessions,
@@ -156,6 +156,9 @@ fn sending(text: &str, rest: &[&str]) -> std::result::Result<Sending, &'static s
 /// text goes as a paste. With `--mark`, the time before the text is typed is printed. With
 /// `--wait`, it ends when the session wrote and then wrote nothing for that long; 2 when the
 /// time ran out first.
+///
+/// From a session it types nothing into another that told it waits, when the settings leave the
+/// answer to the user (`agents.answers`).
 pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
     let Sending { enter, mark, quiet, timeout } = sending(text, rest)?;
     let timeout = timeout.unwrap_or(Duration::from_secs(60));
@@ -165,6 +168,13 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
         let s = sessions(daemon)?.into_iter().find(|s| s.name == name).ok_or_else(|| format!("no session {name} (renamed or ended)"))?;
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
+    if let Some(own) = proto::env::own_session() {
+        let told_waiting = |s: &SessionInfo| s.ended.is_none() && s.status.as_ref().is_some_and(|told| told.state == Activity::Waiting);
+        let waits = sessions(&mut daemon)?.iter().any(|s| s.name == name && s.id != own && told_waiting(s));
+        if waits && Config::load().0.user_answers() {
+            return Err(format!("{name} waits for an answer, which is the user's to give (agents.answers = \"user\")").into());
+        }
+    }
     let before = written(&mut daemon)?;
     let bytes = match enter && before.is_some() && peek(&mut daemon, name, 1)?.modes.bracketed_paste {
         true => keys::bracketed(&keys::pasted(text)),

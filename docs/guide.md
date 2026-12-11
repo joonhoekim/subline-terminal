@@ -343,6 +343,8 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 
 With `--mark`, it prints the time just before the text is typed (milliseconds since the Unix epoch). It is given to `wait --since` ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
 
+When an agent that another agent started stops at a permission or a question, the one that started it reads the screen and answers with `send`. To answer yourself, set `agents.answers = "user"` in the settings. A `send` called from another session then types nothing into a session that told it waits, and ends with an error ([What an agent is given](design/agents.md#answering-a-session-that-waits)).
+
 `send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
 
 ### Seeing what passes between sessions
@@ -589,6 +591,9 @@ simple = false            # with true the sidebar of a new window shows the sess
 decorations = "client"    # on desktops that give no title bar
 topbar_folders = 2        # only the last two folders in the topbar (…/git/subline-terminal). With 0 (the default) the whole path
 
+[agents]
+answers = "agent"         # when a session an agent started waits at a permission or a question: the agent that started it answers, or "user": the user does
+
 [keys]
 new-window = "Ctrl+N"
 select-all = []           # turned off
@@ -596,6 +601,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 ```
 
 - `subline-terminal config schema`: for each key its description, kind and default.
+- `subline-terminal config get KEY`: prints the value that key has now (the default when the file has none). It does not read the keys of `[keys]`.
 - `subline-terminal config check [FILE]`: prints the warnings one to a line as `file path: warning`. When there are warnings it ends with failure. A wrong value and an unknown key are only warnings, and that key keeps its default.
 - A warning says what is wrong, with the value: `size: "big" is not 6~72` when the kind differs, `size: 200 is outside 6~72` when it is out of range, `sessions.split: no such setting` for a key that is not there, `keys.pick-session: no such action` for an action that is not there. Names and values that are not in this document and in `config schema`, such as `start = "pick"`, are not read and print the same warning (`start: "pick" is not one of recent, new`).
 - When even one colour of `colors.palette` cannot be read, the whole list is not used (the 16 colours stay the theme's).
