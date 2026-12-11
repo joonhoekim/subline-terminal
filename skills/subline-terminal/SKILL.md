@@ -75,6 +75,7 @@ subline-terminal exec build -- 'make && make test'
 ```
 
 - When `run --beside` cannot show the pane it says why on stderr and ends with 0: the session runs, and the user can open it from the sidebar.
+- After starting several panes, `layout --arrange` once has the window arrange them: agents in a grid, servers and logs in a low strip.
 - `capture NAME -n LINES` prints a session's last lines, a wrapped line as one. `history NAME` prints the commands typed in a shell. `layout --json` prints the window's panes.
 - A session whose program ended stays in the list until `kill NAME`.
 

@@ -17,8 +17,10 @@ done
 for m in NAME1 NAME2; do   # each has taken its brief
   subline-terminal wait "$m" --for busy,waiting,error,ended --timeout 1m
 done
+subline-terminal layout --arrange   # you large at the left, the members in a grid
 ```
 
+- Arrange the panes once, when all are up. It does no harm where the window has arranged them by itself.
 - Start them in the permission mode you have. The agent gets the session's name (`-n`), so that both go by one name; use the name `run` prints when it is another.
 - The names mean nothing, as what a member does changes.
 - Edit the files several members would share yourself first.
