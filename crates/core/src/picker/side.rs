@@ -31,16 +31,18 @@ impl Picker {
 
     /// The sidebar turned `lines` down (less than 0: up) by the wheel.
     pub(crate) fn scroll_side(&mut self, lines: f64) {
+        self.side_reveal.set(false);
         self.wheel += lines / self.item_rows() as f64;
         let whole = self.wheel.trunc();
         self.wheel -= whole;
-        let top = self.side_top.unwrap_or(self.side_first.get()) as f64 + whole;
-        self.side_top = Some(top.clamp(0.0, self.items().len().saturating_sub(self.side_room.get().max(1)) as f64) as usize);
+        let top = self.side_first.get() as f64 + whole;
+        self.side_first.set(top.clamp(0.0, self.items().len().saturating_sub(self.side_room.get().max(1)) as f64) as usize);
     }
 
-    /// The sidebar scrolled to keep the chosen item in sight again.
+    /// The sidebar turned, as it is next drawn, just as far as brings the chosen item in sight:
+    /// for an item chosen with the keys, as one pressed is in sight.
     pub(crate) fn side_follow(&mut self) {
-        self.side_top = None;
+        self.side_reveal.set(true);
     }
 
     /// A press on cell (row, col) of the sidebar, `cols` × `rows`: a session pressed is taken up
@@ -77,7 +79,6 @@ impl Picker {
             Hit::Find => Some(Choice::Find),
             Hit::Simple => {
                 self.simple = !self.simple;
-                self.side_top = None;
                 None
             }
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
@@ -147,10 +148,11 @@ impl Picker {
         if items.is_empty() {
             c.put(top, 1..end, t().find_none.trim(), DIM, Color::Background, 0);
         }
-        let first = match self.side_top {
-            Some(t) => t.min(items.len().saturating_sub(room)),
-            None => selected.saturating_sub(room - 1),
-        };
+        let mut first = self.side_first.get();
+        if self.side_reveal.take() {
+            first = first.clamp((selected + 1).saturating_sub(room), selected);
+        }
+        let first = first.min(items.len().saturating_sub(room));
         self.side_first.set(first);
         self.side_room.set(room);
         let list = SideList {

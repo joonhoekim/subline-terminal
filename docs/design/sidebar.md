@@ -251,6 +251,8 @@ s5
 - When there are more sessions than fit, a scrollbar on the list's right side (the side that changes the width) shows the range now in sight. It shows the position only and cannot be dragged (dragging that side changes the width).
 - The wheel, two fingers on the trackpad and dragging with a finger move the list one item at a time.
 - While the list has the keys, PageUp·PageDown move one screen at a time.
+- Pressing a session leaves the list where it is. The session pressed is in sight already.
+- When a session chosen with the keys (the list's keys, the keys between sessions such as `next-session`) is out of sight, the list moves just far enough to show it.
 
 ## Simple
 

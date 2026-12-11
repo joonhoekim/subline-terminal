@@ -279,7 +279,6 @@ impl View {
             // Up and down the sessions, as the arrows alone go.
             Some(way @ (Action::FocusUp | Action::FocusDown)) => {
                 let keysym = if way == Action::FocusUp { Keysym::Up } else { Keysym::Down };
-                self.sidebar.list.side_follow();
                 self.sidebar.list.key(&Key { keysym, utf8: None }, &Modifiers::default());
                 self.follow_browse();
             }
@@ -319,7 +318,6 @@ impl View {
                 self.perform(action);
             }
             _ => {
-                self.sidebar.list.side_follow();
                 if let Some(choice) = self.sidebar.list.key(event, &m) {
                     self.side_choose(choice);
                 }
@@ -408,5 +406,6 @@ impl View {
         let at = running.iter().position(|n| *n == self.pane().name).map_or(0, |i| i as isize);
         let to = (at + by).rem_euclid(running.len() as isize) as usize;
         self.choose(picker::Choice::Attach(running[to].clone()));
+        self.sidebar.list.side_follow();
     }
 }

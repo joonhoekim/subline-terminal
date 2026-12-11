@@ -120,9 +120,9 @@ impl Picker {
         if m.row != Some(whole) {
             let last = rows.len() as isize - 1;
             if k < first && first > 0 {
-                self.side_top = Some(k.max(0) as usize);
+                self.side_first.set(k.max(0) as usize);
             } else if k >= first + room && k <= last {
-                self.side_top = Some((k + 1 - room).max(0) as usize);
+                self.side_first.set((k + 1 - room).max(0) as usize);
             }
         }
         let place = match k {

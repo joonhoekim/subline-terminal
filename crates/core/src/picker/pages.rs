@@ -112,7 +112,6 @@ impl Picker {
             Hit::Find => Some(Choice::Find),
             Hit::Simple => {
                 self.simple = !self.simple;
-                self.side_top = None;
                 None
             }
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),

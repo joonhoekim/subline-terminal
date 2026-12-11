@@ -485,3 +485,46 @@ fn a_finger_on_a_session_in_the_list_shows_it_though_the_program_asks_for_the_mo
     assert_eq!(attach_asked(&requests).as_deref(), Some("other"), "{requests:?}");
     assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "the program hears nothing of it: {requests:?}");
 }
+
+#[test]
+fn a_session_pressed_leaves_the_list_turned_where_it_was_and_keys_turn_it_just_as_far_as_they_need() {
+    let names: Vec<String> = (0..40).map(|n| format!("n{n:02}")).collect();
+    let mut rig = beside_sidebar(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    let first = |rig: &Rig| {
+        side_text(rig);
+        rig.view.sidebar.list.side_first.get()
+    };
+    let pressed = |rig: &mut Rig, name: &str| {
+        let at = side_point(rig, side_row(rig, &format!(" {name} ")), 6.5);
+        left_press(rig, at);
+        left_release(rig, at);
+        assert_eq!(attach_asked(&rig.requests()).as_deref(), Some(name));
+        rig.notice(Notice::Attached { name: name.into() });
+    };
+    let lines = |rig: &mut Rig, n: i32| {
+        let at = side_point(rig, 6, 6.5);
+        rig.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: n });
+    };
+    // One further down than the first, with the list never turned.
+    pressed(&mut rig, "n00");
+    assert_eq!(first(&rig), 0);
+    (0..3).for_each(|_| lines(&mut rig, 5));
+    let turned = first(&rig);
+    assert!(turned > 3, "turned down by the wheel");
+    // The names are one item down from their numbers, under the session shown at first.
+    pressed(&mut rig, &format!("n{turned:02}"));
+    assert_eq!(first(&rig), turned, "the one pressed shown, the list as it was");
+    pressed(&mut rig, &format!("n{:02}", turned - 1));
+    assert_eq!(first(&rig), turned, "so too the one at the top");
+
+    // Shift alone, as it is held to mark a range, turns nothing.
+    rig.view.side_focus();
+    (0..4).for_each(|_| lines(&mut rig, 5));
+    let further = first(&rig);
+    assert!(further > turned + 1, "the one chosen out of sight");
+    press_key(&mut rig, Keysym::Shift_L);
+    assert_eq!(first(&rig), further);
+    // The one the keys choose comes in sight, at the edge it was beyond.
+    press_key(&mut rig, Keysym::Down);
+    assert_eq!(first(&rig), turned + 1);
+}

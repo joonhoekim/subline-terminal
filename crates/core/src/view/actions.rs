@@ -164,6 +164,7 @@ impl View {
     fn go_to_session(&mut self, name: Option<String>) {
         if let Some(name) = name {
             self.choose(picker::Choice::Attach(name));
+            self.sidebar.list.side_follow();
         }
     }
 

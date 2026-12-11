@@ -113,10 +113,10 @@ pub(crate) struct Picker {
     help_room: std::cell::Cell<usize>,
     /// What the wheel turned short of a whole item.
     wheel: f64,
-    /// The sidebar's first item shown, as the wheel left it; none: as the chosen one needs.
-    side_top: Option<usize>,
-    /// The first item the sidebar last showed, and whether it had the keys then: a press is
-    /// on what was drawn.
+    /// The chosen item is to be brought in sight as the sidebar is next drawn.
+    side_reveal: std::cell::Cell<bool>,
+    /// The first item the sidebar shows, and whether it had the keys when last drawn: a press
+    /// is on what was drawn. It stays where it is but for what turns the list.
     pub(crate) side_first: std::cell::Cell<usize>,
     /// How many items it had room for.
     side_room: std::cell::Cell<usize>,
@@ -404,6 +404,7 @@ impl Picker {
     /// dragged among the sessions shown before is let go.
     fn searched(&mut self) {
         (self.selected, self.line_error, self.confirm, self.anchor, self.moving) = (0, None, None, None, None);
+        self.side_follow();
         self.unmark();
     }
 
@@ -419,6 +420,9 @@ impl Picker {
                 return None;
             }
             return Self::settings_done(page.key(event, m));
+        }
+        if !event.keysym.is_modifier_key() {
+            self.side_follow();
         }
         // A refusal shown is put away by the next key, which does nothing else.
         if self.error.take().is_some() && !matches!(event.keysym, Keysym::Shift_L | Keysym::Shift_R | Keysym::Control_L | Keysym::Control_R) {
@@ -568,7 +572,11 @@ impl Picker {
         (self.renaming, self.confirm, self.confirm_all, self.line_error) = (None, None, false, None);
         self.unmark();
         self.anchor = None;
-        self.query.clear();
+        if !self.query.is_empty() {
+            // The list found was another: where it was turned to says nothing of this one.
+            self.query.clear();
+            self.side_follow();
+        }
         let items = self.items();
         if let Some(i) = items.iter().position(|&i| self.current.as_ref() == Some(&self.sessions[i].name)) {
             self.selected = i;
