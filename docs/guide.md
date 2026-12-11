@@ -474,12 +474,14 @@ An agent that runs in a session learns the commands above from a skill: one file
 ```sh
 subline-terminal skill                             # prints the skill
 subline-terminal skill members                     # on running other agents as members (the agent reads it when it needs to)
-subline-terminal skill install ~/.agents/skills    # writes ~/.agents/skills/subline-terminal/SKILL.md
-subline-terminal skill install ~/.claude/skills
+subline-terminal skill install                     # installs it for each agent found on this machine
+subline-terminal skill install .claude/skills      # installs it in the folder given (.claude/skills/subline-terminal/SKILL.md)
+subline-terminal skill update                      # brings what is installed to this version
 ```
 
+- `skill install` installs it in the folders the agents found read (`~/.claude/skills` for Claude Code, `~/.agents/skills` for the rest).
 - `skill install DIR` writes `DIR/subline-terminal/SKILL.md`, makes the folders that are missing and prints the path it wrote.
-- A copy of this skill that is there is replaced. The skill is that of the version installed, so install it again after installing a new version of subline-terminal.
+- A copy of this skill that is there is replaced. The install scripts run `skill update` when a new version is installed. After the setup on Windows, and for a copy in a repository, do it yourself.
 - When `DIR/subline-terminal` holds something that is not this skill, it is left as it is and the command ends with an error.
 - DIR is a folder the agent reads skills from: one under the home folder serves every project, one in a repository serves that repository.
 

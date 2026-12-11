@@ -64,7 +64,16 @@ When an agent that another agent started (a member) stops at a permission or a q
 - The file is embedded in the binary. The skill printed is that of the version installed, so the commands it names are the commands that binary has.
 - `subline-terminal skill` prints it, and `subline-terminal skill members` prints the text on members.
 - `subline-terminal skill install DIR` writes `DIR/subline-terminal/SKILL.md` and prints that path. The folder has the skill's name, as the format asks.
-- The program knows no agent's folder: DIR is given. Which folders an agent reads changes with the agent, and a list in the program would be wrong until the next version. The folders are in the [Guide](../guide.md#the-skill-for-agents).
+- `skill install` without DIR writes it for each agent found on this machine, into the folder that agent reads. An agent is found by its program on PATH or by its settings folder in the home folder.
+
+  | Agent | Folder written to |
+  | --- | --- |
+  | Claude Code | `~/.claude/skills` (with `CLAUDE_CONFIG_DIR`, the `skills` under it) |
+  | Codex, Gemini CLI, GitHub Copilot, opencode | `~/.agents/skills` |
+
+  - `~/.agents/skills` is the folder several agents share. Claude Code does not read it, so no one folder reaches all of them.
+  - When no agent is found it says to give DIR and ends with 1. DIR is given for an agent not in the table and for a folder in a repository ([Guide](../guide.md#the-skill-for-agents)).
+- `skill update` replaces only the copies of this skill that are already in the folders above and in those of one agent (`~/.gemini/skills`, `~/.copilot/skills`, `~/.config/opencode/skills`). It prints the paths of those it replaced, and ends with 0 when there are none to replace.
 - What is in `DIR/subline-terminal` decides whether it is written:
 
   | There is | Then |
@@ -73,7 +82,7 @@ When an agent that another agent started (a member) stops at a permission or a q
   | A `SKILL.md` whose `name` is `subline-terminal` | It is replaced: it is an earlier copy of this skill |
   | A `SKILL.md` with another name, a folder without a `SKILL.md` that holds something, a file | It is left as it is, and the command ends with an error |
 
-- The install scripts do not install the skill. They do not know which agents the user has.
+- The install scripts run `skill update`, so that a copy installed does not differ from the commands of the new version. They put none where there is none and name `skill install`: no file is added to the settings of an agent the user did not choose. An install does not fail for a copy it cannot write. The setup on Windows does not run it.
 
 ## In step with the commands
 

@@ -90,7 +90,9 @@ Settings and shells
   shell-integration bash|powershell|ssh       the script a shell takes the integration from
   skill                                       the skill that teaches an agent these commands
   skill members                               what it has on running other agents as members
-  skill install DIR                           writes it as DIR/subline-terminal/SKILL.md
+  skill install [DIR]                         writes it as DIR/subline-terminal/SKILL.md;
+                                              without DIR, for the agents found here
+  skill update                                writes it over the copies there
 
 Help
   help, --help                                the commands, as here
@@ -267,6 +269,8 @@ fn main() {
             print!("{}", cli::skill::MEMBERS);
             Ok(0)
         }
+        ["skill", "install"] => cli::skill::install_for_agents().map(done),
+        ["skill", "update"] => cli::skill::update().map(done),
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
         ["config", "schema"] => {
             print!("{}", config::schema());

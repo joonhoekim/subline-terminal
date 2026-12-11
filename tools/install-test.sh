@@ -21,7 +21,7 @@ export HOME=$scratch/home
 export PREFIX=$HOME/.local APPS=$HOME/Applications
 export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share XDG_STATE_HOME=$HOME/.local/state
 export SUBLINE_TERMINAL_SOCKET=$scratch/sock SUBLINE_TERMINAL_BUILT=$built
-unset SUBLINE_TERMINAL_SIGN SUBLINE_TERMINAL_ID SUBLINE_TERMINALD
+unset CLAUDE_CONFIG_DIR SUBLINE_TERMINAL_SIGN SUBLINE_TERMINAL_ID SUBLINE_TERMINALD
 mkdir -p "$HOME"
 case $HOME in "$scratch"/*) ;; *) exit 1 ;; esac
 echo "home: $HOME"
@@ -76,6 +76,16 @@ check "the install ends well" "$code" 0
 check "the command is installed" "$("$client" --version | cut -d' ' -f1)" subline-terminal
 check "no daemon was started" "$(kind)" none
 check "the short name is the command" "$("$PREFIX/bin/slt" --version)" "$("$client" --version)"
+
+echo "the skill"
+skill=$HOME/.claude/skills/subline-terminal/SKILL.md
+check "no agent was given it" "$([ -e "$HOME/.claude" ] && echo given || echo none)" none
+"$client" skill install "$HOME/.claude/skills" > /dev/null
+printf -- '---\nname: subline-terminal\n---\n' > "$skill"
+install
+check "the install ends well" "$code" 0
+check "a copy an agent has is this version's" "$(cat "$skill")" "$("$client" skill)"
+rm -r "$HOME/.claude"
 
 echo "the short names"
 install --short slt,st0

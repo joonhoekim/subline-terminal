@@ -64,7 +64,16 @@
 - 파일은 바이너리에 들어 있다. 출력되는 skill은 설치된 버전의 것이므로, 거기 적힌 명령은 그 바이너리에 있는 명령이다.
 - `subline-terminal skill`은 그것을 출력하고, `subline-terminal skill members`는 멤버에 대한 글을 출력한다.
 - `subline-terminal skill install DIR`은 `DIR/subline-terminal/SKILL.md`를 쓰고 그 경로를 출력한다. 형식이 요구하는 대로 폴더 이름이 skill의 이름이다.
-- 프로그램은 어느 에이전트의 폴더도 모른다: DIR을 받는다. 에이전트가 읽는 폴더는 에이전트에 따라 바뀌고, 프로그램 안의 목록은 다음 버전까지 틀린 채로 남는다. 폴더는 [사용 안내](../guide.ko.md#에이전트용-skill)에 있다.
+- `skill install`(DIR 없이)은 이 머신에서 찾은 에이전트마다, 그 에이전트가 읽는 폴더에 쓴다. 에이전트는 PATH의 프로그램이나 홈 폴더의 설정 폴더로 찾는다.
+
+  | 에이전트 | 쓰는 폴더 |
+  | --- | --- |
+  | Claude Code | `~/.claude/skills`(`CLAUDE_CONFIG_DIR`이 있으면 그 아래의 `skills`) |
+  | Codex, Gemini CLI, GitHub Copilot, opencode | `~/.agents/skills` |
+
+  - `~/.agents/skills`는 여러 에이전트가 함께 읽는 폴더다. Claude Code는 읽지 않아서 폴더 하나로는 모두에 닿지 않는다.
+  - 찾은 에이전트가 없으면 DIR을 주라고 하고 1로 끝난다. 표에 없는 에이전트와 레포 안의 폴더에는 DIR을 준다([사용 안내](../guide.ko.md#에이전트용-skill)).
+- `skill update`는 위의 폴더와 에이전트마다의 폴더(`~/.gemini/skills`, `~/.copilot/skills`, `~/.config/opencode/skills`)에 이미 있는 이 skill의 사본만 바꿔 쓴다. 바꾼 사본의 경로를 출력하고, 바꿀 것이 없으면 0으로 끝난다.
 - `DIR/subline-terminal`에 있는 것에 따라 쓸지가 정해진다:
 
   | 있는 것 | 하는 일 |
@@ -73,7 +82,7 @@
   | `name`이 `subline-terminal`인 `SKILL.md` | 바꿔 쓴다: 이 skill의 이전 사본이다 |
   | 다른 이름의 `SKILL.md`, `SKILL.md` 없이 무언가 든 폴더, 파일 | 그대로 두고 오류로 끝난다 |
 
-- 설치 스크립트는 skill을 설치하지 않는다. 사용자가 어떤 에이전트를 쓰는지 모른다.
+- 설치 스크립트는 `skill update`를 실행한다. 설치된 사본이 새 버전의 명령과 어긋나지 않는다. 사본이 없는 에이전트에는 넣지 않고 `skill install`을 알려 준다: 사용자가 고르지 않은 에이전트의 설정에 파일을 더하지 않는다. 사본을 쓰지 못해도 설치는 실패하지 않는다. Windows의 setup은 실행하지 않는다.
 
 ## 명령과 맞추기
 

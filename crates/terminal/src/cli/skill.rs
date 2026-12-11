@@ -1,9 +1,11 @@
 //! The skill that teaches an agent these commands, in the Agent Skills format (a folder named
 //! as the skill with a `SKILL.md` in it): `skill` prints it, `skill members` its part on leading
-//! other agents, and `skill install DIR` writes it
-//! into a folder an agent reads its skills from.
+//! other agents, `skill install` writes it into the folders the agents found read their skills
+//! from, or into one given, and `skill update` over the copies there.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use subline_terminal_proto::program::which;
 
 use super::Result;
 
@@ -25,6 +27,81 @@ fn frontmatter<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         return None;
     }
     lines.take_while(|line| line.trim_end() != "---").find_map(|line| line.strip_prefix(key)?.strip_prefix(':')).map(str::trim)
+}
+
+/// Agents that read skills: the program, the folder under the home that it keeps its settings
+/// in, and the one it reads skills from. `.agents/skills` is the one agents share; an agent that
+/// does not read it has its own.
+const AGENTS: &[(&str, &str, &str)] = &[
+    ("claude", CLAUDE, ".claude/skills"),
+    ("codex", ".codex", SHARED),
+    ("gemini", ".gemini", SHARED),
+    ("copilot", ".copilot", SHARED),
+    ("opencode", ".config/opencode", SHARED),
+];
+
+const CLAUDE: &str = ".claude";
+const SHARED: &str = ".agents/skills";
+
+/// Folders under the home a copy may be in besides.
+const ELSEWHERE: &[&str] = &[".gemini/skills", ".copilot/skills", ".config/opencode/skills"];
+
+/// `folder`, as [`AGENTS`] has it, where it is for this user.
+fn at_home(folder: &str) -> Result<PathBuf> {
+    if let Some(rest) = folder.strip_prefix(CLAUDE)
+        && let Some(moved) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty())
+    {
+        return Ok(PathBuf::from(moved).join(rest.trim_start_matches('/')));
+    }
+    let home = std::env::var_os("HOME").or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None });
+    Ok(PathBuf::from(home.ok_or("no home folder ($HOME)")?).join(folder))
+}
+
+/// Does `each` to every folder, whatever became of the others; what went wrong is told, and
+/// the last of it is the result.
+fn every(folders: Vec<PathBuf>, each: impl Fn(&Path) -> Result<()>) -> Result<()> {
+    let mut result = Ok(());
+    for folder in folders {
+        if let Err(err) = each(&folder)
+            && let Err(before) = std::mem::replace(&mut result, Err(err))
+        {
+            eprintln!("subline-terminal: {before}");
+        }
+    }
+    result
+}
+
+/// Installs the skill for the agents found: by their program on PATH, or their settings.
+pub fn install_for_agents() -> Result<()> {
+    let path = std::env::var_os("PATH");
+    let mut folders = Vec::new();
+    for (program, settings, skills) in AGENTS {
+        let found = which(Path::new(program), path.as_deref()).is_some() || at_home(settings)?.is_dir();
+        let skills = at_home(skills)?;
+        if found && !folders.contains(&skills) {
+            folders.push(skills);
+        }
+    }
+    if folders.is_empty() {
+        return Err("no agent found: skill install DIR writes the skill into the folder an agent reads skills from".into());
+    }
+    every(folders, install)
+}
+
+/// Writes the skill over the copies of it in the folders agents read, those that differ from it.
+pub fn update() -> Result<()> {
+    let mut copies = Vec::new();
+    for skills in AGENTS.iter().map(|(_, _, skills)| skills).chain(ELSEWHERE) {
+        let folder = at_home(skills)?;
+        let text = std::fs::read_to_string(folder.join(NAME).join(FILE)).unwrap_or_default();
+        if frontmatter(&text, "name") == Some(NAME) && !copies.iter().any(|(f, _)| *f == folder) {
+            copies.push((folder, text));
+        }
+    }
+    if copies.is_empty() {
+        eprintln!("no agent has the skill: `subline-terminal skill install` gives it to those found");
+    }
+    every(copies.into_iter().filter(|(_, text)| text != SKILL).map(|(folder, _)| folder).collect(), install)
 }
 
 /// Writes the skill as `DIR/subline-terminal/SKILL.md` and prints that path. A copy of this

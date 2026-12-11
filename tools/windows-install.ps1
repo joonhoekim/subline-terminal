@@ -98,6 +98,10 @@ $link.Save()
 # Explorer keeps the icon it once drew for a path: a build without one left the default.
 & "$env:SystemRoot\System32\ie4uinit.exe" -show
 
+# The copies agents have of the skill. An install does not fail for one it cannot write.
+[void](Ask (Join-Path $Prefix "subline-terminal.exe") @("skill", "update"))
+if ($said) { Write-Output $said }
+
 # A daemon that can give way does when it has no sessions, and stays as it is with them; one
 # that cannot hand its sessions over is ended, its sessions with it, and this version's started.
 if ($kind -ne "none") {

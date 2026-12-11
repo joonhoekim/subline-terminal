@@ -66,7 +66,7 @@ The skill for agents (`SKILL.md` and `members.md` in `skills/subline-terminal/`,
 
 - `every_command_line_in_the_skill_is_one_the_usage_has` (`main.rs`) takes the command lines out of the skill: in its code blocks what follows `subline-terminal`, and in its text the code that begins with a command. It fails when one names a command the usage does not have, an option that command does not have, or a second word the command does not take (`status working`).
 - `the_skill_keeps_the_rules_of_its_format` (`cli/skill.rs`) fails when the frontmatter breaks the format's rules: the `name` is not the folder's name, the `description` is missing or longer than 1024 characters, or there is a field the format does not have. It fails too when the skill has the name of an agent or an app (Claude, Codex, Gemini, Orca).
-- The CLI test `the_skill_is_printed_and_installed_into_a_folder_of_skills` runs `skill`, `skill members` and `skill install`.
+- The CLI test `the_skill_is_printed_and_installed_into_a_folder_of_skills` runs `skill`, `skill members` and `skill install`, and `the_skill_is_installed_for_the_agents_found_and_updated_where_it_is` looks at finding the agents to install for and at `skill update`, in a home folder of its own.
 - The tests do not run the skill's command lines. After changing what a line in the skill does, run that line against a daemon on a socket of its own (`SUBLINE_TERMINAL_SOCKET`).
 
 ## The example harness

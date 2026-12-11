@@ -58,6 +58,8 @@ install -Dm755 -t "$prefix/bin" "$built/subline-terminal" "$built/subline-termin
 link_short_names subline-terminal "$prefix/bin" ${names[@]+"${names[@]}"}
 install -Dm644 -t "$data/applications" "$here/io.github.joonhoekim.SublineTerminal.desktop"
 install -Dm644 -t "$data/icons/hicolor/scalable/apps" "$here/io.github.joonhoekim.SublineTerminal.svg"
+# The copies agents have of the skill. An install does not fail for one it cannot write.
+"$prefix/bin/subline-terminal" skill update || true
 daemon_after_install "$prefix/bin/subline-terminal"
 echo "installed into $prefix/bin"
 case ":$PATH:" in

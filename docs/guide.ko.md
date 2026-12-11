@@ -474,12 +474,14 @@ Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 
 ```sh
 subline-terminal skill                             # skill을 출력한다
 subline-terminal skill members                     # 다른 에이전트를 멤버로 두는 법(에이전트가 필요할 때 읽는다)
-subline-terminal skill install ~/.agents/skills    # ~/.agents/skills/subline-terminal/SKILL.md를 쓴다
-subline-terminal skill install ~/.claude/skills
+subline-terminal skill install                     # 이 머신에서 찾은 에이전트마다 설치한다
+subline-terminal skill install .claude/skills      # 준 폴더에 설치한다(.claude/skills/subline-terminal/SKILL.md)
+subline-terminal skill update                      # 이미 설치한 것을 이 버전으로 바꾼다
 ```
 
+- `skill install`은 찾은 에이전트가 읽는 폴더(Claude Code는 `~/.claude/skills`, 나머지는 `~/.agents/skills`)에 설치한다.
 - `skill install DIR`은 `DIR/subline-terminal/SKILL.md`를 쓰고, 없는 폴더를 만들고, 쓴 경로를 출력한다.
-- 이미 있는 이 skill의 사본은 바꿔 쓴다. skill은 설치된 버전의 것이므로, subline-terminal의 새 버전을 설치한 뒤에는 다시 설치한다.
+- 이미 있는 이 skill의 사본은 바꿔 쓴다. 새 버전을 설치하면 설치 스크립트가 `skill update`를 실행해 사본도 바꾼다. Windows의 setup으로 설치했거나 레포 안에 둔 사본은 직접 바꾼다.
 - `DIR/subline-terminal`에 이 skill이 아닌 것이 있으면 그대로 두고 오류로 끝난다.
 - DIR은 에이전트가 skill을 읽는 폴더다: 홈 폴더 아래의 것은 모든 프로젝트에, 레포 안의 것은 그 레포에 쓰인다.
 

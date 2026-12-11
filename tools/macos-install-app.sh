@@ -62,6 +62,8 @@ rm -rf "$old"
 ln -sf "$final/Contents/MacOS/subline-terminal" "$prefix/bin/subline-terminal"
 ln -sf "$final/Contents/MacOS/subline-terminald" "$prefix/bin/subline-terminald"
 link_short_names "$final/Contents/MacOS/subline-terminal" "$prefix/bin" ${names[@]+"${names[@]}"}
+# The copies agents have of the skill. An install does not fail for one it cannot write.
+"$prefix/bin/subline-terminal" skill update || true
 daemon_after_install "$prefix/bin/subline-terminal"
 echo "installed $final, the commands linked into $prefix/bin"
 case ":$PATH:" in

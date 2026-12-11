@@ -287,4 +287,4 @@ What `tools/install.sh` does (it calls `tools/windows-install.ps1`):
 
 - The places of the settings file and the daemon's socket, and the environment variables, are in the [Guide](guide.md#files-and-environment-variables).
 - How to check that the installation worked is in [Testing](testing.md#checking-an-installation).
-- An install puts the skill for agents in no agent's folder. Install it into the folder of the agent in use with `subline-terminal skill install DIR` ([Guide](guide.md#the-skill-for-agents)).
+- The install scripts bring the skill that agents already have to the new version. Install it the first time with `subline-terminal skill install` ([Guide](guide.md#the-skill-for-agents)).
