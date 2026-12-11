@@ -57,13 +57,18 @@ struct Wait {
 }
 
 fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
-    const USAGE: &str = "wait NAME... --for STATE[,STATE...] [--next | --since MARK] [--timeout 20m] (states: busy, idle, waiting, done, error, ended)";
+    const USAGE: &str = "wait NAME... [--for STATE[,STATE...]] [--next | --since MARK] [--timeout 20m] (states: busy, idle, waiting, done, error, ended, any)";
     let named = words.iter().take_while(|w| !w.starts_with("--")).count();
     let (names, rest) = words.split_at(named);
     const SPEC: &[Opt] = &[Opt::flag(&["--next"]), Opt::value(&["--since"]), Opt::value(&["--for"]), Opt::value(&["--timeout"])];
     let o = options(rest, SPEC).filter(|o| o.rest.is_empty() && !(o.has("--next") && o.has("--since"))).ok_or(USAGE)?;
-    let states: Vec<String> = o.value("--for").map(|s| s.split(',').map(str::to_owned).collect()).unwrap_or_default();
-    if let Some(other) = states.iter().find(|s| !WAITED_FOR.contains(&s.as_str())) {
+    // Without states, all but busy: the session came to a stop, for whatever reason.
+    let states: Vec<&str> = match o.value("--for") {
+        Some("any") => WAITED_FOR.to_vec(),
+        Some(states) => states.split(',').collect(),
+        None => WAITED_FOR.into_iter().filter(|s| *s != "busy").collect(),
+    };
+    if let Some(other) = states.iter().find(|s| !WAITED_FOR.contains(s)) {
         return Err(format!("not a state: {other} ({})", WAITED_FOR.join(", ")).into());
     }
     let since = match o.value("--since") {
@@ -71,10 +76,14 @@ fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
         None => o.has("--next").then_some(now),
     };
     let timeout = o.value("--timeout").map(|t| duration(t).ok_or_else(|| format!("not a time: {t} (20m, 90s, 2h)"))).transpose()?;
-    if states.is_empty() || names.is_empty() {
+    if names.is_empty() {
         return Err(USAGE.into());
     }
-    Ok(Wait { names: names.iter().map(|n| n.to_string()).collect(), waiter: Waiter { states, since }, timeout })
+    Ok(Wait {
+        names: names.iter().map(|n| n.to_string()).collect(),
+        waiter: Waiter { states: states.into_iter().map(str::to_owned).collect(), since },
+        timeout,
+    })
 }
 
 /// Waits until one of the sessions named is in one of the states asked for, prints its line
@@ -146,7 +155,10 @@ mod tests {
         assert!(asked(&["s", "--for", "done", "later"]).is_err(), "the names come first");
         let twice = asked(&["s", "--for", "done", "--timeout", "1s", "--for", "idle", "--timeout", "2s", "--next", "--next"]);
         assert_eq!(twice, Ok(("s".into(), "done".into(), Some(7), Some(Duration::from_secs(1)))), "the first of each kept");
-        assert!(asked(&["s"]).is_err() && asked(&["--for", "done"]).is_err() && asked(&[]).is_err());
+        let states = |words: &[&str]| asked(words).map(|a| a.1);
+        assert_eq!(states(&["s"]), Ok("idle waiting done error ended".into()), "without states, whatever it stops at");
+        assert_eq!(states(&["s", "--for", "any"]), Ok("busy idle waiting done error ended".into()));
+        assert!(asked(&["--for", "done"]).is_err() && asked(&[]).is_err());
     }
 
     #[test]

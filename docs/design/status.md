@@ -122,10 +122,11 @@ The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a 
 ## The command that waits for a status
 
 ```
-subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--timeout 20m]
+subline-terminal wait NAME... [--for STATE[,STATE…]] [--next | --since MARK] [--timeout 20m]
 ```
 
-- STATE is `busy`, `idle`, `waiting`, `done`, `error` or `ended`.
+- STATE is `busy`, `idle`, `waiting`, `done`, `error` or `ended`. `--for any` is all of them.
+- Without `--for` it is every status but busy. The commonest wait is one that has to end however the work given stops, and leaving out one status would make it wait for ever.
 - When one of the sessions named reaches that status, it prints that session's line and ends with 0. The line is the one `status --of` prints (the name, the status and the note).
 - It prints the same line when there is one name. A loop that takes out the sessions that finished does not get another form for the last one.
 - When several sessions are at that status already, it prints the one named first.

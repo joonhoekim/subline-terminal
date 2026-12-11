@@ -30,20 +30,20 @@ When an agent that another agent started (a member) stops at a permission or a q
   - which status to tell when (`waiting` when it cannot go on without the user);
   - that `peers` shows the other sessions working in the same tree, and that telling a status is what makes a session show there;
   - which command fits which work: `run --beside` for what the user should see, `run -d` for the background, `exec` for a shell's line, `send` and `wait` for a program that is not at a prompt;
-  - how to keep other agents as members in panes beside it: the brief, the session's name matched to the agent's own, giving the next work (two ways to empty the conversation), the convention that a message between sessions begins with its sender's name, an example of a git worktree for each member, naming, other cases. Members are not ended while the user wants them, and are given new work;
+  - how to keep other agents as members in panes beside it: the brief, the session's name matched to the agent's own, giving the next work (two ways to empty the conversation), the convention that a message between sessions begins with its sender's name, a git worktree for each member, naming. Members are not ended while the user wants them, and are given new work;
   - how to answer a member that waits, what to accept and what to ask the user;
   - the rules: it does not type into or end a session it did not start, and it prefers an exit code to reading a screen;
   - the exit codes.
 - The skill adds no behaviour. Everything in it is a command, so an agent without the skill that reads `subline-terminal help` can do the same.
 - Any agent that runs commands in a shell uses the skill. Writing it for one agent or app alone is not recommended.
   - An example written with one agent may be given. It then says which agent it is for, and that another agent takes its own in place. The cases of several agents as members are such: the flag that gives a session name, the command that clears the conversation and the permission mode differ from agent to agent, and the lines have to be concrete to be used.
-- The skill is one file. The format allows scripts and reference files beside `SKILL.md`, and the skill needs none: what it would run is the program itself.
+- The skill is one file as installed. How to keep other agents as members is apart, in `skills/subline-terminal/members.md`, and the skill tells the agent to read it with `subline-terminal skill members` before that work. An agent that only starts a session does not get text it will not use into its context, and the text is that of this version even where the copy installed is an earlier one.
 - The skill is in English only. It is text an agent reads, as a program's text is, and not a document.
 
 ## Delivering it
 
 - The file is embedded in the binary. The skill printed is that of the version installed, so the commands it names are the commands that binary has.
-- `subline-terminal skill` prints it.
+- `subline-terminal skill` prints it, and `subline-terminal skill members` prints the text on members.
 - `subline-terminal skill install DIR` writes `DIR/subline-terminal/SKILL.md` and prints that path. The folder has the skill's name, as the format asks.
 - The program knows no agent's folder: DIR is given. Which folders an agent reads changes with the agent, and a list in the program would be wrong until the next version. The folders are in the [Guide](../guide.md#the-skill-for-agents).
 - What is in `DIR/subline-terminal` decides whether it is written:

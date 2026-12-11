@@ -15,6 +15,7 @@ fn alone(args: &[&str]) -> Result<String, String> {
 fn the_skill_is_printed_and_installed_into_a_folder_of_skills() {
     let skill = include_str!("../../../../skills/subline-terminal/SKILL.md");
     assert_eq!(alone(&["skill"]).as_deref(), Ok(skill));
+    assert_eq!(alone(&["skill", "members"]).as_deref(), Ok(include_str!("../../../../skills/subline-terminal/members.md")));
     assert!(alone(&["help", "skill"]).unwrap().contains("skill install DIR"));
     assert!(alone(&["skill", "install"]).unwrap_err().starts_with("usage: subline-terminal skill ..."));
 

@@ -56,9 +56,10 @@ Sessions
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
-  wait NAME... --for STATE[,STATE...] [--next | --since MARK] [--timeout 20m]
+  wait NAME... [--for STATE[,STATE...]] [--next | --since MARK] [--timeout 20m]
                                               waits for the first of the sessions to come to a
-                                              state; prints its name, state and note
+                                              state, without --for to any but busy; prints its
+                                              name, state and note
   status --of NAME...                         what sessions do: name, state and note on a line each
 
 The session a command runs in
@@ -87,6 +88,7 @@ Settings and shells
   prompt --demo [NAME...]                     the prompt themes, drawn
   shell-integration bash|powershell|ssh       the script a shell takes the integration from
   skill                                       the skill that teaches an agent these commands
+  skill members                               what it has on running other agents as members
   skill install DIR                           writes it as DIR/subline-terminal/SKILL.md
 
 Help
@@ -260,6 +262,10 @@ fn main() {
             print!("{}", cli::skill::SKILL);
             Ok(0)
         }
+        ["skill", "members"] => {
+            print!("{}", cli::skill::MEMBERS);
+            Ok(0)
+        }
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
         ["config", "schema"] => {
             print!("{}", config::schema());
@@ -379,7 +385,7 @@ mod tests {
         const PROGRAM: &str = "subline-terminal ";
         let mut found = Vec::new();
         let mut fenced = false;
-        for line in cli::skill::SKILL.lines() {
+        for line in cli::skill::SKILL.lines().chain(cli::skill::MEMBERS.lines()) {
             if line.trim_start().starts_with("```") {
                 fenced = !fenced;
                 continue;
@@ -415,13 +421,14 @@ mod tests {
             &["run", "--beside", "--name", "server"][..],
             &["wait", "\"$name\"", "--for", "ended", "--timeout", "20m"],
             &["peers", "--changed"],
-            &["wait", "--timeout"],
+            &["wait", "--since"],
         ] {
             assert!(lines.iter().any(|line| line == read), "the skill's lines are read: {read:?} in {lines:?}");
         }
         for line in &lines {
             assert_eq!(fault(line), None, "in the skill: subline-terminal {}", line.join(" "));
         }
+        assert!(cli::skill::SKILL.contains("`subline-terminal skill members`"), "the skill says where the rest is");
         for command in ["self", "status", "say", "peers", "ls", "run", "new", "wait", "capture", "history", "exec", "send", "kill"] {
             assert!(lines.iter().any(|line| line[0] == command), "the skill says nothing of {command}");
         }

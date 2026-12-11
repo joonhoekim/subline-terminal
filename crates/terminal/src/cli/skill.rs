@@ -1,5 +1,6 @@
 //! The skill that teaches an agent these commands, in the Agent Skills format (a folder named
-//! as the skill with a `SKILL.md` in it): `skill` prints it, and `skill install DIR` writes it
+//! as the skill with a `SKILL.md` in it): `skill` prints it, `skill members` its part on leading
+//! other agents, and `skill install DIR` writes it
 //! into a folder an agent reads its skills from.
 
 use std::path::Path;
@@ -8,6 +9,9 @@ use super::Result;
 
 /// The skill's file, as the repository has it.
 pub const SKILL: &str = include_str!("../../../../skills/subline-terminal/SKILL.md");
+
+/// What the skill leaves to be read when it is needed: running other agents as members.
+pub const MEMBERS: &str = include_str!("../../../../skills/subline-terminal/members.md");
 
 /// The skill's name, which the format has as the name of its folder too.
 const NAME: &str = "subline-terminal";

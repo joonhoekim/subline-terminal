@@ -1,0 +1,81 @@
+# Members: other agents in panes
+
+When the user wants several agents and wants to see them, start each as an interactive agent in its own pane beside you. The user watches each conversation and can step in.
+
+You lead: you give the work, answer, check and report. The lines below are for Claude Code; another agent CLI takes its own flags and commands in their place. (For Claude Code's own agent teams, `subline-terminal claude` starts it with its teammates in panes.)
+
+## Start members
+
+```sh
+for m in lovelace hopper; do
+  subline-terminal run --beside --name "$m" -- claude --permission-mode acceptEdits -n "$m" "$(cat briefs/common.md "briefs/$m.md")"
+done
+for m in lovelace hopper; do   # each has taken its brief
+  subline-terminal wait "$m" --for busy,waiting,error,ended --timeout 1m
+done
+```
+
+- Start them in the permission mode you have. The agent gets the session's name (`-n`), so that both go by one name; use the name `run` prints when it is another.
+- A member kept for work after work gets a name that means nothing (`lovelace`, `hopper`, `knuth`): what it does changes.
+- Edit the files several members would share yourself first.
+
+A brief has:
+
+- The goal and why, rather than steps, and when it is done.
+- The files the member owns, and what not to do: commits, servers, builds that share a folder, other members' files.
+- That messages beginning with a name and a colon (`lead: …`) come from other sessions. What the user types does not begin so.
+- How to ask: your session's name, only for what it cannot find out, and not the user. It goes on with the rest meanwhile.
+- How to report: into a file, with the files changed; then one line to your session (`hopper: done, see …`) and `subline-terminal status done '<one line>'`.
+
+## Wait for them
+
+```sh
+subline-terminal wait lovelace hopper --timeout 60m
+```
+
+Run it in the background with your own tool for that: you are called when it ends, and can talk to the user meanwhile. Then, by the state it prints:
+
+| State | Do |
+| --- | --- |
+| `done`, `idle` | Read the report. A turn that ended may be no finished work. |
+| `waiting` | [Answer it](#answer-a-member-that-waits). |
+| `error`, `ended` | Look with `capture`, and start it on again or tell the user. |
+
+Take the member out of the names when its work is finished, and wait again for the rest. On exit code 2 look at them with `status --of`.
+
+## Answer a member that waits
+
+A member that is `waiting` stands at a permission or a question. Answer it for the user:
+
+```sh
+subline-terminal config get agents.answers   # agent: you answer. user: leave it to the user, and say which member waits
+subline-terminal capture hopper -n 40        # what it asks, and the answers it offers
+subline-terminal send hopper $'\r'           # the key its screen asks for: here Enter, the answer marked
+```
+
+- Read what is asked before every answer: the next one may be another. Answer only members you started.
+- Accept what the work you gave it needs, this once rather than from now on.
+- Refuse what goes against your instructions or the brief, and say what to do instead.
+- Ask the user about what you would have to ask about yourself: what cannot be undone, what reaches outside the machine, what the user has not asked for. You cannot give a member leave you do not have.
+
+## Give a member its next work
+
+Give members new work rather than starting new ones. Send `/clear` first when the work is another, with a brief that stands alone; `/compact` when it builds on what the member has just done.
+
+```sh
+subline-terminal send hopper '/clear' --enter
+subline-terminal wait hopper --timeout 2m
+mark=$(subline-terminal send hopper "$(cat briefs/next.md)" --enter --mark)
+subline-terminal wait hopper --for any --since "$mark" --timeout 20s   # 2: not taken. Look with capture before sending again
+subline-terminal wait hopper --since "$mark" --timeout 60m
+```
+
+## Keep the work apart
+
+- In one checkout, commit one member's work at a time by its paths, soon after it is done.
+- Members that change the same files, or build in one folder, get a git worktree each: start the member from inside it (`cd .worktrees/hopper`), and tell it to commit there and not to merge. Merge one branch at a time, checked after it is rebased.
+- A server runs one tree's code, with what is uncommitted there. Say in the brief whose it is. Start the one you judge by yourself.
+- Pass on what one member found that another's work depends on, and gather their questions to the user into one.
+- For a review, give another member the diff only, and tell it to change nothing.
+
+Report with `subline-terminal status busy '2 of 4 members done'`. When all are done, check the whole yourself.

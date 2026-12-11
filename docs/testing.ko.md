@@ -62,11 +62,11 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 
 ## skill
 
-에이전트용 skill(`skills/subline-terminal/SKILL.md`, [에이전트에게 제공하는 것](design/agents.ko.md))은 명령에 대한 글이고, `crates/terminal`의 단위 테스트가 읽는다.
+에이전트용 skill(`skills/subline-terminal/`의 `SKILL.md`와 `members.md`, [에이전트에게 제공하는 것](design/agents.ko.md))은 명령에 대한 글이고, `crates/terminal`의 단위 테스트가 읽는다.
 
 - `every_command_line_in_the_skill_is_one_the_usage_has`(`main.rs`)는 skill에서 명령 줄을 꺼낸다: 코드 블록에서는 `subline-terminal` 뒤에 오는 것, 본문에서는 명령으로 시작하는 코드. usage에 없는 명령, 그 명령에 없는 옵션, 그 명령이 받지 않는 둘째 단어(`status working`)가 있으면 실패한다.
 - `the_skill_keeps_the_rules_of_its_format`(`cli/skill.rs`)은 frontmatter가 형식의 규칙을 어기면 실패한다: `name`이 폴더의 이름이 아니거나, `description`이 없거나 1024자보다 길거나, 형식에 없는 필드가 있을 때. skill에 에이전트나 앱의 이름(Claude, Codex, Gemini, Orca)이 있어도 실패한다.
-- CLI 테스트 `the_skill_is_printed_and_installed_into_a_folder_of_skills`는 `skill`과 `skill install`을 실행한다.
+- CLI 테스트 `the_skill_is_printed_and_installed_into_a_folder_of_skills`는 `skill`, `skill members`, `skill install`을 실행한다.
 - 테스트는 skill의 명령 줄을 실행하지 않는다. skill의 한 줄이 하는 일을 바꾼 뒤에는 그 줄을 자기 소켓(`SUBLINE_TERMINAL_SOCKET`)의 데몬에 실행해 본다.
 
 ## 예제 하네스

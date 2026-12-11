@@ -132,7 +132,7 @@
 ## 문서를 쓸 때
 
 - 문서에는 지금의 동작과 그 이유만 쓴다. 누가 언제 정했는지, 전에는 어땠는지, 무엇을 측정해 봤는지, 끝낸 일의 기록은 커밋 메시지에 쓴다. 날짜와 단계 번호를 적지 않고, 누군가의 말을 옮겨 적지 않는다.
-- 문서는 한국어 `X.ko.md`와 영어 `X.md`로 나란히 둔다. `NOTICE.md`, `site/README.md`, `examples/harness/README.md`, `examples/orca/README.md`, `skills/subline-terminal/SKILL.md`는 영어만 있다.
+- 문서는 한국어 `X.ko.md`와 영어 `X.md`로 나란히 둔다. `NOTICE.md`, `site/README.md`, `examples/harness/README.md`, `examples/orca/README.md`와 `skills/`의 것은 영어만 있다.
 - 한쪽을 고치면 같은 커밋에서 다른 쪽도 고친다. 둘이 다르면 한국어가 원본이다.
 - 두 언어의 문서는 제목이 같은 순서로 하나씩 대응한다. 읽던 곳에서 언어를 바꿀 수 있게 하기 위해서다. 문서의 제목 바로 아래 줄에 다른 언어의 문서로 가는 링크를 둔다.
 - 한국어 문서의 링크는 `.ko.md`를, 영어 문서의 링크는 `.md`를 가리킨다.

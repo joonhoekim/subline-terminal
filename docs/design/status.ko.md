@@ -122,10 +122,11 @@
 ## 상태를 기다리는 명령
 
 ```
-subline-terminal wait NAME... --for STATE[,STATE…] [--next | --since MARK] [--timeout 20m]
+subline-terminal wait NAME... [--for STATE[,STATE…]] [--next | --since MARK] [--timeout 20m]
 ```
 
-- STATE는 `busy`, `idle`, `waiting`, `done`, `error`, `ended`다.
+- STATE는 `busy`, `idle`, `waiting`, `done`, `error`, `ended`다. `--for any`는 그 모두다.
+- `--for`가 없으면 busy가 아닌 모든 상태다. 맡긴 일이 어떻게 멈추든 끝나야 하는 기다림이 가장 흔하고, 상태 하나를 빠뜨리면 끝없이 기다리기 때문이다.
 - 이름을 준 세션 가운데 하나가 그 상태가 되면 그 세션의 행을 찍고 0으로 끝난다. 행은 `status --of`가 찍는 것과 같다(이름, 상태, 메모).
 - 이름이 하나여도 같은 행을 찍는다. 끝난 세션을 빼 가며 도는 루프가 마지막 하나에서 다른 꼴을 받지 않는다.
 - 이미 그 상태인 세션이 여럿이면 이름을 준 순서에서 앞선 것을 찍는다.

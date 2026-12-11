@@ -132,7 +132,7 @@ They apply to the documents, commit messages, code comments and the words of the
 ## Writing documents
 
 - A document holds the current behaviour and its reason only. Who decided it and when, how it was before, what was measured, and the record of work done go in commit messages. Do not write dates or step numbers, and do not quote what someone said.
-- A document exists side by side as `X.ko.md` in Korean and `X.md` in English. `NOTICE.md`, `site/README.md`, `examples/harness/README.md`, `examples/orca/README.md` and `skills/subline-terminal/SKILL.md` are in English only.
+- A document exists side by side as `X.ko.md` in Korean and `X.md` in English. `NOTICE.md`, `site/README.md`, `examples/harness/README.md`, `examples/orca/README.md` and what is in `skills/` are in English only.
 - A change to one is made to the other in the same commit. Where the two differ, the Korean is the source.
 - The headings of the two languages' documents correspond one to one, in the same order. This is so that a reader can switch language at the place being read. The line right under a document's title has the link to the document in the other language.
 - Links in a Korean document point at `.ko.md`, links in an English document at `.md`.
