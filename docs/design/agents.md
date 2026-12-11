@@ -57,12 +57,15 @@ When an agent that another agent started (a member) stops at a permission or a q
 - Any agent that runs commands in a shell uses the skill. Writing it for one agent or app alone is not recommended.
   - An example written with one agent may be given. It then says which agent it is for, and that another agent takes its own in place. The cases of several agents as members are such: the flag that gives a session name, the command that clears the conversation and the permission mode differ from agent to agent, and the lines have to be concrete to be used.
 - The skill is one file as installed. How to keep other agents as members is apart, in `skills/subline-terminal/members.md`, and the skill tells the agent to read it with `subline-terminal skill members` before that work. An agent that only starts a session does not get text it will not use into its context, and the text is that of this version even where the copy installed is an earlier one.
+- Other programs that go well with sessions are in `skills/subline-terminal/tools.md`, read with `subline-terminal skill tools`. They are suggestions: the agent uses one that is installed already, does not install one, and does not suggest one unless the user asks about tools.
+  - It has only what ties in with the work this repository deals with (members, worktrees, other sessions, a server in a session). What changes the way an agent works is left out, and so is what runs by itself without being told of.
+  - Each comes with the way to do without it.
 - The skill is in English only. It is text an agent reads, as a program's text is, and not a document.
 
 ## Delivering it
 
 - The file is embedded in the binary. The skill printed is that of the version installed, so the commands it names are the commands that binary has.
-- `subline-terminal skill` prints it, and `subline-terminal skill members` prints the text on members.
+- `subline-terminal skill` prints it, `subline-terminal skill members` the text on members, and `subline-terminal skill tools` the text on programs that go well with sessions.
 - `subline-terminal skill install DIR` writes `DIR/subline-terminal/SKILL.md` and prints that path. The folder has the skill's name, as the format asks.
 - `skill install` without DIR writes it for each agent found on this machine, into the folder that agent reads. An agent is found by its program on PATH or by its settings folder in the home folder.
 

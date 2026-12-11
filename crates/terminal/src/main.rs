@@ -90,6 +90,7 @@ Settings and shells
   shell-integration bash|powershell|ssh       the script a shell takes the integration from
   skill                                       the skill that teaches an agent these commands
   skill members                               what it has on running other agents as members
+  skill tools                                 what it has on programs that go well with sessions
   skill install [DIR]                         writes it as DIR/subline-terminal/SKILL.md;
                                               without DIR, for the agents found here
   skill update                                writes it over the copies there
@@ -269,6 +270,10 @@ fn main() {
             print!("{}", cli::skill::MEMBERS);
             Ok(0)
         }
+        ["skill", "tools"] => {
+            print!("{}", cli::skill::TOOLS);
+            Ok(0)
+        }
         ["skill", "install"] => cli::skill::install_for_agents().map(done),
         ["skill", "update"] => cli::skill::update().map(done),
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
@@ -390,7 +395,7 @@ mod tests {
         const PROGRAM: &str = "subline-terminal ";
         let mut found = Vec::new();
         let mut fenced = false;
-        for line in cli::skill::SKILL.lines().chain(cli::skill::MEMBERS.lines()) {
+        for line in [cli::skill::SKILL, cli::skill::MEMBERS, cli::skill::TOOLS].into_iter().flat_map(str::lines) {
             if line.trim_start().starts_with("```") {
                 fenced = !fenced;
                 continue;
@@ -433,7 +438,9 @@ mod tests {
         for line in &lines {
             assert_eq!(fault(line), None, "in the skill: subline-terminal {}", line.join(" "));
         }
-        assert!(cli::skill::SKILL.contains("`subline-terminal skill members`"), "the skill says where the rest is");
+        for rest in ["`subline-terminal skill members`", "`subline-terminal skill tools`"] {
+            assert!(cli::skill::SKILL.contains(rest), "the skill says where the rest is: {rest}");
+        }
         for command in ["self", "status", "say", "peers", "ls", "run", "new", "wait", "capture", "history", "exec", "send", "kill"] {
             assert!(lines.iter().any(|line| line[0] == command), "the skill says nothing of {command}");
         }
