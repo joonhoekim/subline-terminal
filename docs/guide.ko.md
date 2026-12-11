@@ -64,6 +64,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 한 git 작업 트리의 세션을 모두 끝내기 (PATH가 든 작업 트리, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
+| 어느 세션에도 없는 이름 얻기 (COUNT개, 없으면 하나. 한 줄에 하나씩) | `subline-terminal names [COUNT]` |
 | 세션에 글 보내기 (`--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |

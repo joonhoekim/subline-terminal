@@ -64,6 +64,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Ending a session | `subline-terminal kill NAME` |
 | Ending every session of a git work tree (the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
 | Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
+| Getting names no session has (COUNT of them, one without it; each on a line) | `subline-terminal names [COUNT]` |
 | Sending text to a session (with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |

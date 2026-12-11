@@ -6,6 +6,7 @@ pub mod daemon;
 pub mod here;
 pub mod hook;
 pub mod list;
+pub mod names;
 pub mod peers;
 pub mod prompt;
 pub mod sessions;
