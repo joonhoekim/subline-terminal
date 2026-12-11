@@ -45,6 +45,21 @@ fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_
     assert_eq!(worker["parent"], id("lead"), "{ls}");
 }
 
+/// Output that comes faster than the window draws is shown as it stands by the next frame: the
+/// window does not fall behind it.
+#[test]
+fn a_window_whose_panes_print_without_end_still_answers() {
+    let Some((rig, win)) = shell_anywhere("lead") else { return };
+    for n in 0..3 {
+        rig.type_text(&format!("subline-terminal run --beside --name loud{n} -- sh -c 'while :; do echo loud; sleep 0.005; done'\n"));
+        win.until("another pane printing", |s| s["panes"].as_array().unwrap().len() == n + 2 && Win::at_prompt(s));
+    }
+    for n in 0..3 {
+        rig.type_text(&format!("echo heard-$((40+{n}))\n"));
+        win.until("typed while they print", |s| Win::has_line(s, &format!("heard-{}", 40 + n)));
+    }
+}
+
 #[test]
 fn run_beside_at_a_side_splits_the_shells_pane_and_layout_tells_where_it_went() {
     let Some((rig, win)) = shell_anywhere("lead") else { return };

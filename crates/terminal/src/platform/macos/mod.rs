@@ -18,7 +18,8 @@ use std::{
     collections::BTreeMap,
     os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
-    time::Duration,
+    sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
 };
 
 use dispatch2::{DispatchQueue, DispatchTime};
@@ -36,10 +37,10 @@ use serde::{Deserialize, Serialize};
 use subline_terminal_core::{
     config,
     start::Start,
-    view::{Abilities, BLINK, Daemon, Effect, Kept, Primary, TICK, View},
+    view::{Abilities, BLINK, ConnId, Daemon, Effect, Kept, Primary, TICK, View},
     window::{DEFAULT_SIZE, MIN_SIZE, listen, open_with, probe, spawn_detached},
 };
-use subline_terminal_proto as proto;
+use subline_terminal_proto::{self as proto, Notice};
 
 use render::Renderer;
 use view::TermView;
@@ -47,6 +48,13 @@ use view::TermView;
 /// The windows to open as well when a new install takes the app's place: each one's `ARGS`, a
 /// JSON array of arrays.
 const REOPEN: &str = "SUBLINE_TERMINAL_REOPEN";
+
+/// The least time between two frames of a window: what changes sooner after one waits for the next.
+const FRAME: Duration = Duration::from_millis(8);
+
+/// What the connections of the windows heard, in order, not yet told their views: the main
+/// queue has `tell_heard` coming while there is any.
+static HEARD: Mutex<Vec<(u64, ConnId, Option<Notice>)>> = Mutex::new(Vec::new());
 
 /// A window asked of the app: `subline-terminal WORDS`, run in `cwd` with `env`.
 #[derive(Serialize, Deserialize)]
@@ -61,8 +69,9 @@ pub struct Window {
     ns: Retained<NSWindow>,
     content: Retained<TermView>,
     renderer: Renderer,
-    /// A frame is due to animate what moves.
-    animating: bool,
+    /// When it last drew, and whether a frame is due.
+    drawn: Option<Instant>,
+    frame_due: bool,
     /// The view draws a topbar, which is the window's title bar.
     topbar: bool,
     _delegate: Retained<WindowDelegate>,
@@ -152,6 +161,16 @@ impl App {
         }
     }
 
+    /// The windows' views are told all that their connections heard, for one frame to show.
+    fn tell_heard(&mut self) {
+        let heard = std::mem::take(&mut *HEARD.lock().unwrap_or_else(PoisonError::into_inner));
+        for (id, link, notice) in heard {
+            if let Some(w) = self.windows.get_mut(&id) {
+                w.view.heard(link, notice);
+            }
+        }
+    }
+
     fn apply_all(&mut self) {
         let ids: Vec<u64> = self.windows.keys().copied().collect();
         for id in ids {
@@ -160,7 +179,7 @@ impl App {
     }
 
     /// Does what the window's view asked, until it asks nothing more; one frame for all the
-    /// redraws.
+    /// redraws, due a moment after the last one.
     fn apply(&mut self, id: u64) {
         let mut redraw = false;
         loop {
@@ -177,20 +196,15 @@ impl App {
             }
             if redraw && let Some(w) = self.windows.get_mut(&id) {
                 redraw = false;
-                w.draw();
+                match w.drawn.map(|at| FRAME.saturating_sub(at.elapsed())).filter(|wait| !wait.is_zero()) {
+                    Some(wait) => w.frame_in(id, wait),
+                    None => w.draw(),
+                }
             }
         }
         let Some(w) = self.windows.get_mut(&id) else { return };
-        if w.view.moving() && !w.animating {
-            w.animating = true;
-            after(Duration::from_millis(8), move |app| {
-                if let Some(w) = app.windows.get_mut(&id) {
-                    w.animating = false;
-                    if w.view.animate(std::time::Instant::now()) {
-                        w.draw();
-                    }
-                }
-            });
+        if w.view.moving() {
+            w.frame_in(id, FRAME);
         }
     }
 
@@ -258,7 +272,11 @@ impl App {
             // The title bar is the topbar, or the system's in its own colours.
             Effect::Colors { .. } => {}
             Effect::Listen(link, reader) => listen(link, reader, move |link, notice| {
-                DispatchQueue::main().exec_async(move || window(id, move |w| w.view.heard(link, notice)));
+                let mut heard = HEARD.lock().unwrap_or_else(PoisonError::into_inner);
+                heard.push((id, link, notice));
+                if heard.len() == 1 {
+                    DispatchQueue::main().exec_async(|| app(App::tell_heard));
+                }
             }),
             Effect::ForgetGlyphs => w.renderer.forget_glyphs(),
             Effect::Resized => w.layer_size(),
@@ -378,7 +396,7 @@ impl App {
             }
             None => ns.center(),
         }
-        self.windows.insert(id, Window { view, ns: ns.clone(), content, renderer, animating: false, topbar: false, _delegate: delegate });
+        self.windows.insert(id, Window { view, ns: ns.clone(), content, renderer, drawn: None, frame_due: false, topbar: false, _delegate: delegate });
         // What the view asks first: a topbar that is the title bar changes the content's size.
         self.apply(id);
         if let Some(w) = self.windows.get_mut(&id) {
@@ -444,11 +462,29 @@ impl Window {
         });
     }
 
+    /// A frame is drawn after `wait`, if the view wants one then; the one due already is kept.
+    fn frame_in(&mut self, id: u64, wait: Duration) {
+        if std::mem::replace(&mut self.frame_due, true) {
+            return;
+        }
+        after(wait, move |app| {
+            if let Some(w) = app.windows.get_mut(&id) {
+                w.frame_due = false;
+                if w.view.animate(Instant::now()) {
+                    w.draw();
+                }
+            }
+        });
+    }
+
     fn draw(&mut self) {
         let Some(layer) = self.content.metal_layer() else { return };
         let size = self.view.buffer_size();
         let view = &mut self.view;
         self.renderer.draw(&layer, size, |atlas, texture| view.frame(atlas, texture));
+        // Once the screen's buffer was had, which may take longer than a frame: there is time for
+        // input before the next.
+        self.drawn = Some(Instant::now());
     }
 }
 

@@ -19,6 +19,8 @@ How to install is in [Install](../install.md), how to use it in the [Guide](../g
 ## Drawing
 
 - It draws with Metal (`CAMetalLayer`). OpenGL is deprecated on macOS.
+- A frame is drawn once in 8 ms at most. What changes in between shows together in the next one.
+- What the daemon sent is told to the view all at once, as much as has come, and then drawn. Drawn one by one, the panes' output would come faster than it is drawn while the window waits for a buffer of the screen, and the window would fall further and further behind.
 
 ## Text
 
