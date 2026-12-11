@@ -60,7 +60,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
-| Waiting for one of several sessions to come to a status | `subline-terminal wait NAME... [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m]` |
+| Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m]` |
 | Ending a session | `subline-terminal kill NAME` |
 | Ending every session of a git work tree (the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
 | Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
@@ -183,7 +183,7 @@ cat /tmp/worker-1.md
 
 - `send --enter` types the text and types Enter apart from it. `--mark` prints the time just before the text is typed.
 - `wait --since "$mark"` counts only a status reached after it. It does not end on the idle from before the work or the done of the work before, and it takes the done of a worker that finished before `wait` was run.
-- With several workers, check that all are at rest, send to them in turn, and give `wait` all the names with the mark of the first `send`. `wait` prints the line of the session that finishes first ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
+- With several workers, check that all are at rest, send to them in turn, and give `wait` all the names with the mark of the first `send`. `wait` prints the line of the session that finishes first, and with `--all` waits until all are finished ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
 
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal wait worker-1 worker-2 --for done,error,ended --since "$mark")
@@ -438,7 +438,8 @@ subline-terminal say                               # shows the end of the screen
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
   ```
-- `wait NAME... --for done,waiting` prints the line of a session (the line `status --of` prints) and ends with 0 when one of the sessions named comes to one of those statuses. It is the same line when there is one name. When several sessions are at such a status already, it is the one named first. It ends with 2 when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon. Without `--for` it waits for any status but busy (until the work stops), and `--for any` counts busy too.
+- `wait NAME... --for done,waiting` prints the line of a session (the line `status --of` prints) and ends with 0 when one of the sessions named comes to one of those statuses. It is the same line when there is one name. When several sessions are at such a status then, it prints a line for each, in the order named. It ends with 2 when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon. Without `--for` it waits for any status but busy (until the work stops), and `--for any` counts busy too.
+- `wait NAME... --all` ends when all are done or idle (with `--for`, at its statuses), or when any is waiting, error or ended. It prints a line for every session named with its status now, also when the time runs out.
 - `wait` guesses a session that tells no status from its output: busy when there was output within 3 seconds, and idle otherwise. It is the same when the shell is in front. So for a shell that has just started, or the session of a shell that has just written, `wait --for idle` waits until the output stops, though `status --of` has it as idle. For a session whose program was started with `run`, the two are the same.
 - `wait --since MARK` counts only a status reached after MARK. MARK is what `send --mark` printed. A told status counts when it was told at MARK or later, a guessed one when there was output at MARK or later (`ended` always counts). Use it to wait for a session to finish the work sent to it. The session has to be at rest when the work is sent.
 

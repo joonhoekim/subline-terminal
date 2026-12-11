@@ -81,9 +81,10 @@ subline-terminal exec build -- 'make && make test'
 
 ### Wait
 
-`wait NAME...` waits until the first of the sessions is no longer `busy`, prints its name, state and note with tabs between them, and ends with 0.
+`wait NAME...` waits until the first of the sessions is no longer `busy`, prints its name, state and note with tabs between them (a line for each, when several are), and ends with 0.
 
 - `--for STATE[,STATE...]` waits for those states instead: `busy`, `idle`, `waiting`, `done`, `error`, `ended`, or `any`.
+- `--all` waits until all are `done` or `idle` (or at the states of `--for`), or until any is `waiting`, `error` or `ended`, and prints a line for each session.
 - `--timeout 20m` ends it with 2. Without it a wait may never end.
 - `status --of NAME...` prints the same lines without waiting.
 - A program that tells no status is `idle` once it has written nothing for 3 seconds.
@@ -101,7 +102,7 @@ subline-terminal wait worker --since "$mark" --timeout 20m
 - Give an agent its text with `--enter`, which types Enter by itself after it. A `\r` in the text would be pasted.
 - Text the user is typing there stays as it is: `send --enter` puts it aside, or waits for it up to a minute and then ends with 1. Do not use `--now` unless the user asks.
 - `--mark` prints the time before the text is typed, and `wait --since` counts only states come to after it: not the rest the session was at before.
-- Wait until the session is at rest before you send. At one that is `waiting`, your Enter would answer what it asks: read it first with `capture`.
+- Wait until the session is at rest before you send; an agent at work takes text too, and reads it at a later step. At one that is `waiting`, your Enter would answer what it asks: read it first with `capture`.
 
 ## Outside a session
 

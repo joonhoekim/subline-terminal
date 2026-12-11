@@ -60,7 +60,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 다른 세션의 상태와 메모 (이름, 상태, 메모를 탭으로 나눠) | `subline-terminal status --of NAME...` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
-| 세션들 가운데 하나가 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m]` |
+| 세션들 가운데 하나가(`--all`이면 모두가) 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 한 git 작업 트리의 세션을 모두 끝내기 (PATH가 든 작업 트리, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
@@ -183,7 +183,7 @@ cat /tmp/worker-1.md
 
 - `send --enter`는 글을 치고 Enter를 따로 친다. `--mark`는 글을 치기 직전의 시각을 찍는다.
 - `wait --since "$mark"`는 그 뒤에 이른 상태만 센다. 일을 받기 전의 idle이나 지난 일의 done에 끝나지 않고, 워커가 `wait`를 부르기 전에 일을 끝냈어도 그 done을 받는다.
-- 워커가 여럿이면 모두 쉬는 것을 확인한 뒤 차례로 보내고, 첫 `send`의 mark로 `wait`에 이름을 모두 준다. `wait`는 먼저 끝난 세션의 행을 찍는다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
+- 워커가 여럿이면 모두 쉬는 것을 확인한 뒤 차례로 보내고, 첫 `send`의 mark로 `wait`에 이름을 모두 준다. `wait`는 먼저 끝난 세션의 행을 찍고, `--all`을 주면 모두 끝나기를 기다린다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
 
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal wait worker-1 worker-2 --for done,error,ended --since "$mark")
@@ -438,7 +438,8 @@ subline-terminal say                               # 다시 화면의 끝을 보
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
   ```
-- `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 이미 그 상태인 세션이 여럿이면 이름을 준 순서에서 앞선 것이다. `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 2, 세션이나 데몬이 없으면 1이다. `--for`가 없으면 busy가 아닌 어떤 상태든 기다리고(일을 멈출 때까지), `--for any`는 busy까지 센다.
+- `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 그때 그런 상태인 세션이 여럿이면 이름을 준 순서대로 한 행씩 찍는다. `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 2, 세션이나 데몬이 없으면 1이다. `--for`가 없으면 busy가 아닌 어떤 상태든 기다리고(일을 멈출 때까지), `--for any`는 busy까지 센다.
+- `wait NAME... --all`은 모두 done이나 idle(`--for`가 있으면 그 상태들)이 되거나, 하나라도 waiting, error, ended가 되면 끝난다. 이름을 준 세션마다 지금의 상태로 한 행을 찍고, 시간이 다 되었을 때도 찍는다.
 - 상태를 알리지 않는 세션은 `wait`가 출력으로 짐작한다: 3초 안에 출력이 있었으면 busy, 없었으면 idle이다. 셸이 앞에 있어도 같다. 그래서 막 띄운 셸이나 방금 출력한 셸의 세션은 `status --of`가 idle이라고 해도 `wait --for idle`이 출력이 멎을 때까지 기다린다. `run`으로 프로그램을 띄운 세션은 둘이 같다.
 - `wait --since MARK`는 MARK 뒤에 이른 상태만 센다. MARK는 `send --mark`가 찍은 것이다. 알린 상태는 MARK 이후에 알린 것만, 짐작한 상태는 MARK 이후에 출력이 있었던 것만 센다(`ended`는 늘 센다). 일을 보낸 세션이 그 일을 끝내기를 기다릴 때 쓴다. 보낼 때 그 세션은 쉬고 있어야 한다.
 

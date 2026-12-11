@@ -108,7 +108,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
   | Giving the work | `send w1 TEXT --enter --mark` (prints MARK) |
   | Waiting for it | `wait w1 --for idle,waiting,done --since MARK` |
 
-- With several workers, `wait` is given all the names, and the one that finishes first is taken first ([The command that waits for a status](status.md#the-command-that-waits-for-a-status)).
+- With several workers, `wait` is given all the names, and the one that finishes first is taken first, or with `--all` all are waited for ([The command that waits for a status](status.md#the-command-that-waits-for-a-status)).
 - `send --enter` types TEXT, and types Enter (CR) apart from it.
   - When TEXT and CR are written at once (`send w1 $'TEXT\r'`), the program gets both in one read. A line editor that reads in raw mode (Claude Code and others) takes several characters that come at once as pasted text, and the CR in them is a newline of the text, not the Enter key.
   - So `--enter` types TEXT, waits for the session to write (the line editor draws the text it got), and then types CR. When nothing is written, it types CR after 1 second.

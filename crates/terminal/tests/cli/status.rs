@@ -275,10 +275,38 @@ fn a_wait_for_several_sessions_prints_the_first_to_come_to_a_state() {
     daemon.run(&["send", "c d", "third", "--enter"]).unwrap();
     let rest = ["wait", "a", "c d", "--for", "done,ended", "--since", mark.trim(), "--timeout", "10"];
     assert_eq!(daemon.run(&rest).unwrap(), "c d\tdone\tdid third\n", "a name with a space is one field");
-    // Both are done: the one named first.
-    assert_eq!(daemon.run(&all).unwrap(), "b\tdone\tdid second\n");
+    assert_eq!(daemon.run(&all).unwrap(), "b\tdone\tdid second\nc d\tdone\tdid third\n", "both are done: a line each, in the order named");
+    // One that closes the pipe, having read the first line or none, makes it no failure.
+    let mut closed = daemon.cli(&all).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    drop(closed.stdout.take());
+    let out = closed.wait_with_output().unwrap();
+    assert_eq!((String::from_utf8_lossy(&out.stderr).as_ref(), out.status.code()), ("", Some(0)));
     daemon.run(&["kill", "a"]).unwrap();
     assert!(daemon.run(&["wait", "a", "b", "--for", "ended"]).unwrap_err().contains("no session a"), "one that is gone was never seen");
+}
+
+/// `wait --all` ends when every session is at rest, at once when one ends, and prints them all
+/// when the time runs out too.
+#[test]
+fn a_wait_for_all_ends_when_every_session_is_at_rest() {
+    let daemon = start("all");
+    for name in ["a", "b"] {
+        worker(&daemon, name);
+    }
+    let ended = |args: &[&str]| {
+        let out = output(&mut daemon.cli(&[&["wait", "a", "b", "--all"], args].concat()));
+        (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
+    };
+    assert_eq!(ended(&["--timeout", "10"]), ("a\tidle\t\nb\tidle\t\n".into(), Some(0)));
+    let mark = daemon.run(&["send", "b", "one", "--enter", "--mark"]).unwrap();
+    daemon.run(&["wait", "b", "--for", "done", "--timeout", "10"]).unwrap();
+    let since = |time| ended(&["--since", mark.trim(), "--timeout", time]);
+    assert_eq!(since("1"), ("a\tidle\t\nb\tdone\tdid one\n".into(), Some(2)), "a did nothing since: what is there when the time runs out");
+    daemon.run(&["send", "a", "two", "--enter"]).unwrap();
+    assert_eq!(since("10"), ("a\tdone\tdid two\nb\tdone\tdid one\n".into(), Some(0)));
+    daemon.run(&["send", "a", "\u{4}"]).unwrap();
+    daemon.run(&["wait", "a", "--for", "ended", "--timeout", "10"]).unwrap();
+    assert_eq!(ended(&["--next", "--timeout", "10"]), ("a\tended\t\nb\tdone\tdid one\n".into(), Some(0)), "b is not waited for");
 }
 
 #[test]

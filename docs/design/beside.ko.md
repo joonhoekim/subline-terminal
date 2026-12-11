@@ -108,7 +108,7 @@
   | 일을 주기 | `send w1 TEXT --enter --mark` (MARK를 찍는다) |
   | 기다리기 | `wait w1 --for idle,waiting,done --since MARK` |
 
-- 워커가 여럿이면 `wait`에 이름을 모두 주고, 먼저 끝난 것부터 받는다([상태를 기다리는 명령](status.ko.md#상태를-기다리는-명령)).
+- 워커가 여럿이면 `wait`에 이름을 모두 주고, 먼저 끝난 것부터 받거나, `--all`로 모두 끝나기를 기다린다([상태를 기다리는 명령](status.ko.md#상태를-기다리는-명령)).
 - `send --enter`는 TEXT를 치고, Enter(CR)를 따로 친다.
   - TEXT와 CR을 한 번에 쓰면(`send w1 $'TEXT\r'`) 프로그램은 둘을 한 번의 읽기로 받는다. raw 모드로 읽는 줄 편집기(Claude Code 등)는 한 번에 온 여러 글자를 붙여넣은 글로 취급하고, 그 안의 CR은 Enter 키가 아니라 글의 줄바꿈이 된다.
   - 그래서 `--enter`는 TEXT를 친 뒤 세션이 출력하기를(줄 편집기가 받은 글을 그리기를) 기다렸다가 CR을 친다. 출력이 없으면 1초 뒤에 친다.

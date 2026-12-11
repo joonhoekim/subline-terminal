@@ -122,16 +122,17 @@ The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a 
 ## The command that waits for a status
 
 ```
-subline-terminal wait NAME... [--for STATE[,STATE…]] [--next | --since MARK] [--timeout 20m]
+subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since MARK] [--timeout 20m]
 ```
 
 - STATE is `busy`, `idle`, `waiting`, `done`, `error` or `ended`. `--for any` is all of them.
 - Without `--for` it is every status but busy. The commonest wait is one that has to end however the work given stops, and leaving out one status would make it wait for ever.
 - When one of the sessions named reaches that status, it prints that session's line and ends with 0. The line is the one `status --of` prints (the name, the status and the note).
 - It prints the same line when there is one name. A loop that takes out the sessions that finished does not get another form for the last one.
-- When several sessions are at that status already, it prints the one named first.
+- When several sessions are at such a status then, it prints a line for each, in the order named. A session that is done does not hide one that waits.
 - It ends with 2 when the time runs out, and with 1 when there is no daemon or one of the sessions named is not there.
 - When the session waited for disappears from the list, it counts as `ended`.
+- The sessions first found are followed by their ids. One renamed meanwhile is still waited for, and its line has the new name.
 - `--timeout` takes `20m`, `90s`, `2h`, `500ms`, or seconds as a number alone. Without it, it waits without end.
 - It uses the daemon's subscription to the list. It does not attach to the session. When the connection breaks it connects again (it passes through a hot restart).
 - A guessed status counts too. A guess that changes with time is looked at again by the command every second.
@@ -140,6 +141,15 @@ subline-terminal wait NAME... [--for STATE[,STATE…]] [--next | --since MARK] [
   - A shell that has just started is in front before it has written its prompt too. By the first rule it is idle before it is ready for text.
   - So for a session with the shell in front, `wait --for idle` can wait until there was no output for 3 seconds, though `status --of` and `ls --json` have it as idle.
   - The first rule does not apply to a session started with a program, so `wait`, `status --of`, `ls --json` and the sidebar guess the same for it.
+
+### Waiting for all
+
+`--all` waits until all the sessions named are finished. It is for when the next work needs the results of all of them.
+
+- It ends when all are at `done` or `idle` at once (with `--for`, at its statuses).
+- It ends without waiting for the rest when any is at `waiting`, `error` or `ended`, so that a session that needs something done is not left until the others are finished. When `--for` names that status, the session is waited for like the others: `--all --for ended` ends when all have ended.
+- It ends with 0 in both cases, and prints a line for every session named with its status now. It prints them also when the time runs out and it ends with 2.
+- `--since` and `--next` are asked of each session. A `waiting` or an `error` from before that time does not end the wait, and an `ended` always does.
 
 ### Counting only the statuses after a point
 

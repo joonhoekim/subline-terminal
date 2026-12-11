@@ -59,10 +59,13 @@ Sessions
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
-  wait NAME... [--for STATE[,STATE...]] [--next | --since MARK] [--timeout 20m]
+  wait NAME... [--all] [--for STATE[,STATE...]] [--next | --since MARK] [--timeout 20m]
                                               waits for the first of the sessions to come to a
-                                              state, without --for to any but busy; prints its
-                                              name, state and note
+                                              state, without --for to any but busy; prints the
+                                              name, state and note of each that is at one;
+                                              --all waits for all to come to done or idle, or
+                                              to --for's, or for one to wait, fail or end;
+                                              prints every one, also when the time runs out
   status --of NAME...                         what sessions do: name, state and note on a line each
 
 The session a command runs in
@@ -431,6 +434,7 @@ mod tests {
         assert_eq!(fault(&["status", "working"]).as_deref(), Some("status has no working"));
         assert_eq!(fault(&["status", "--of", "worker"]), None);
         assert_eq!(fault(&["wait", "a", "b", "--for", "done", "--since", "$mark"]), None);
+        assert_eq!(fault(&["wait", "a", "b", "--all", "--timeout", "60m"]), None);
         assert_eq!(fault(&["send", "worker", "text", "--enter", "--mark"]), None);
 
         let lines = skill_lines();
