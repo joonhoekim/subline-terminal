@@ -6,9 +6,16 @@ use subline_terminal_testkit::reinstall;
 use super::helpers::*;
 use super::rig::{self, Rig, Win, key};
 
+/// The settings of the tests that know where master stack puts the panes, whatever the
+/// window's size.
+const MASTER_STACK: &str = "[panes]\nlayout = \"master-stack\"\n";
+
 #[test]
 fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
-    let Some((rig, win)) = shell_anywhere("split") else { return };
+    let Some(mut rig) = Rig::anywhere("split") else { return };
+    rig.configure(MASTER_STACK);
+    let win = rig.open(&["new", "split"]);
+    win.until("the prompt", Win::at_prompt);
     rig.chord(&[key::CTRL, key::SHIFT, key::D]);
     let s = win.until("two panes, the new one at its prompt", |s| s["panes"].as_array().unwrap().len() == 2 && s["focus"] == 1 && Win::at_prompt(s));
     let new = pane_names(&s)[1].clone();
@@ -98,6 +105,7 @@ fn a_teammate_claude_starts_through_tmux_opens_beside_it_and_the_keys_stay() {
 #[test]
 fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
     let Some(mut rig) = Rig::start("three") else { return };
+    rig.configure(MASTER_STACK);
     let window = rig.dir.join("bin/subline-terminal");
     std::fs::copy(env!("CARGO_BIN_EXE_subline-terminal"), &window).unwrap();
     let win = rig.open_with(&window, &["new", "three"]);
@@ -153,7 +161,10 @@ fn pane_count(s: &serde_json::Value) -> usize {
 
 /// A window on session `name` split twice: the master at the left, two stacked at its right.
 fn three_panes(name: &str) -> Option<(Rig, Win)> {
-    let (rig, win) = shell(name)?;
+    let mut rig = Rig::start(name)?;
+    rig.configure(MASTER_STACK);
+    let win = rig.open(&["new", name]);
+    win.until("the prompt", Win::at_prompt);
     for n in [2, 3] {
         rig.chord(&[key::CTRL, key::SHIFT, key::D]);
         win.until("another pane at its prompt", |s| pane_count(s) == n && Win::at_prompt(s));
@@ -238,7 +249,7 @@ fn root_dir(s: &serde_json::Value) -> String {
 
 #[test]
 fn set_below_the_stack_is_a_row_under_the_master_and_the_layout_turns_the_other_way_and_comes_back_closed() {
-    let Some((mut rig, mut win)) = shell_without_keyboard("below", Some("[panes]\nstack = \"below\"\n")) else { return };
+    let Some((mut rig, mut win)) = shell_without_keyboard("below", Some(&format!("{MASTER_STACK}stack = \"below\"\n"))) else { return };
     for n in [2, 3] {
         rig.chord(&[key::CTRL, key::SHIFT, key::D]);
         win.until("another pane at its prompt", |s| pane_count(s) == n && Win::at_prompt(s));
