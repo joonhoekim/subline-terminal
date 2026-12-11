@@ -2,7 +2,9 @@
 
 When the user wants several agents and wants to see them, start each as an interactive agent in its own pane beside you. The user watches each conversation and can step in.
 
-You lead: you give the work, answer, check and report. The lines below are for Claude Code; another agent CLI takes its own flags and commands in their place. (For Claude Code's own agent teams, `subline-terminal claude` starts it with its teammates in panes.)
+You lead: you give the work, answer, check and report. The lines below are for Claude Code; another agent CLI takes its own flags and commands in their place.
+
+Claude Code's own agent teams are another way: Claude Code runs the team itself. Use them when the user asks for agent teams; their leader has to be started with `subline-terminal claude`.
 
 ## Start members
 
