@@ -137,7 +137,7 @@ fn a_hot_restart_hands_on_the_views_left() {
     rig.view.choose(picker::Choice::Attach("x".into()));
     rig.notice(Notice::Attached { name: "x".into() });
     let args = rig.view.reopen_args();
-    assert_eq!(args.join(" "), "restore master-stack pane x view master-stack row 2 667 pane s 333 pane b focus 1");
+    assert_eq!(args.join(" "), "restore auto pane x view auto row 2 556 pane s 444 pane b focus 1");
 
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut again = Rig::sided(Start::from_words(&words).unwrap());

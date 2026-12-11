@@ -6,7 +6,7 @@ use std::{collections::VecDeque, time::Instant};
 
 use subline_terminal_proto::{self as proto, Exit, Notice, Request, Screen, Size};
 
-use super::{Shared, conn::Conn, select, split::Placement};
+use super::{Shared, conn::Conn, roles::Part, select, split::Placement};
 use crate::{find, links, picture, rect::Rect, scroll, selection};
 
 /// A pane's number in its window.
@@ -64,6 +64,8 @@ pub(super) struct Pane {
     /// The parent its session takes once the daemon has made it and told its name: the group
     /// of the pane it was split from.
     pub(super) parent_to: Option<proto::SessionId>,
+    /// What its session is to the panes' arrangement.
+    pub(super) part: Part,
     pub(super) title: String,
     pub(super) screen: Option<Screen>,
     /// The pictures of the session shown that its screens named.
@@ -141,6 +143,7 @@ impl Pane {
             conn,
             name: String::new(),
             parent_to: None,
+            part: Part::default(),
             title: String::new(),
             screen: None,
             pictures: picture::Pictures::default(),

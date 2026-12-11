@@ -20,7 +20,7 @@ fn three_panes_handed_on_come_back_as_they_were() {
     let names: Vec<String> = back.view.panes.tree.panes().iter().map(|p| back.view.panes.all[p].name.clone()).collect();
     assert_eq!(names, ["a", "b", "--c"]);
     assert_eq!(back.view.panes.tree.panes().iter().position(|p| *p == back.view.panes.focus), Some(focus));
-    assert_eq!(back.view.panes.tree.mode(), panes::Mode::MasterStack);
+    assert_eq!(back.view.panes.tree.mode(), panes::Mode::Auto);
     let attached: Vec<String> = (1..4).filter_map(|i| attach_asked(&back.requests_on(i))).collect();
     assert_eq!(attached, ["a", "b", "--c"], "each on its own connection");
     assert_eq!(back.view.reopen_args(), args);

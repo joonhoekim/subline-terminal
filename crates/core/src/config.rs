@@ -385,7 +385,13 @@ pub(crate) const KNOBS: &[Knob] = &[
         "panes.layout",
         Kind::Choice { names: LAYOUTS, get: |c| c.layout.name(), set: |c, name| Mode::named(name).map(|v| c.layout = v) },
         "",
-        "Where a new window puts a new pane, and the shape retiling gives the panes: master-stack, a big pane (the master) and the others in a line beside it (the stack); bsp, the focused pane halved along its longer side; even, all the panes in one line at the same size",
+        "Where a new window puts a new pane, and the shape retiling gives the panes: auto, the main pane tall at the left, the agents' panes in a grid beside it and the others in a low strip under the grid; master-stack, a big pane (the master) and the others in a line beside it (the stack); bsp, the focused pane halved along its longer side; even, all the panes in one line at the same size",
+    ),
+    knob(
+        "panes.auto_arrange",
+        field!(Bool: auto_arrange),
+        "",
+        "In auto, the panes are arranged whenever one opens or closes and when a program known as an agent starts in one; false leaves a new pane at the end of the stack, as master-stack does, and the panes as they are until they are arranged (arrange-panes)",
     ),
     knob(
         "panes.stack",
@@ -529,6 +535,7 @@ pub struct Config {
     pub(crate) command_after: f32,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
     pub(crate) layout: Mode,
+    pub(crate) auto_arrange: bool,
     /// The master pane's share, where the stack begins, and the direction of even's line.
     pub(crate) tiling: Tiling,
     /// How far the panes without the keys fade toward the background, 0 to 1.
@@ -588,7 +595,8 @@ impl Default for Config {
             simple: false,
             command_after: 30.0,
             ssh_integration: false,
-            layout: Mode::MasterStack,
+            layout: Mode::Auto,
+            auto_arrange: true,
             tiling: Tiling { share: 0.667, stack: Stack::Right, line: Line::Auto },
             small: Small::Titles,
             fold_viewed: true,
@@ -1046,13 +1054,16 @@ mod tests {
     fn panes_are_laid_out_as_set_within_their_ranges() {
         let c = Config::default();
         let as_set = Tiling { share: 0.667, stack: Stack::Right, line: Line::Auto };
-        assert_eq!((c.layout, c.tiling, c.dim), (Mode::MasterStack, as_set, 0.3));
+        assert_eq!((c.layout, c.auto_arrange, c.tiling, c.dim), (Mode::Auto, true, as_set, 0.3));
         let (c, warnings) = Config::parse("[panes]\nlayout = \"bsp\"\nstack = \"below\"\nmaster = 0.5\ndim = 0\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((c.layout, c.tiling, c.dim), (Mode::Bsp, Tiling { share: 0.5, stack: Stack::Below, line: Line::Auto }, 0.0));
-        let (c, warnings) = Config::parse("[panes]\nlayout = \"tabs\"\nstack = \"left\"\nmaster = 0.9\ndim = 1.5\n");
-        assert_eq!((c.layout, c.tiling, c.dim), (Mode::MasterStack, as_set, 0.3), "the defaults kept");
-        let text = warnings.join("\n");
+        let (c, tabs) = Config::parse("[panes]\nlayout = \"tabs\"\nstack = \"left\"\nmaster = 0.9\ndim = 1.5\n");
+        assert_eq!((c.layout, c.tiling, c.dim), (Mode::Auto, as_set, 0.3), "the defaults kept");
+        let (c, warnings) = Config::parse("[panes]\nlayout = \"master-stack\"\nauto_arrange = false\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((c.layout, c.auto_arrange), (Mode::MasterStack, false));
+        let text = tabs.join("\n");
         for key in ["panes.layout:", "panes.stack:", "panes.master:", "panes.dim:"] {
             assert!(text.contains(key), "{key} in {text}");
         }

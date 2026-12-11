@@ -3,7 +3,8 @@
 
 use super::*;
 
-/// A window's panes as the window itself hands them on: the layout, and which are folded.
+/// A window's panes as the window itself hands them on: the layout, which are folded, and which
+/// are agents'.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Kept {
     pub(crate) layout: proto::SavedLayout,
@@ -11,11 +12,13 @@ pub(crate) struct Kept {
     pub(crate) folded: Vec<String>,
     /// A new pane is folded too (`view-panes`).
     pub(crate) fold_new: bool,
+    /// The sessions taken as agents, whose programs may have ended since.
+    pub(crate) agents: Vec<String>,
 }
 
 impl From<proto::SavedLayout> for Kept {
     fn from(layout: proto::SavedLayout) -> Self {
-        Self { layout, folded: Vec::new(), fold_new: false }
+        Self { layout, folded: Vec::new(), fold_new: false, agents: Vec::new() }
     }
 }
 
@@ -23,13 +26,14 @@ impl Kept {
     /// As `proto::SavedLayout::retain`.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) -> bool {
         self.folded.retain(|name| keep(name));
+        self.agents.retain(|name| keep(name));
         self.layout.retain(keep)
     }
 
     /// The panes of session `from` show `to`.
     pub(crate) fn rename(&mut self, from: &str, to: &str) {
         self.layout.rename(from, to);
-        self.folded.iter_mut().filter(|name| *name == from).for_each(|name| to.clone_into(name));
+        self.folded.iter_mut().chain(&mut self.agents).filter(|name| *name == from).for_each(|name| to.clone_into(name));
     }
 }
 
@@ -174,7 +178,7 @@ pub(crate) fn even_of(names: &[String], dir: Dir) -> proto::SavedLayout {
     layout.to_saved(0, false, |i| names[i].clone())
 }
 
-/// `restore MODE NODE [focus N] [zoom] [fold COUNT NAME…] [fold-new]`: a node is `pane NAME`, or a split's `row` or `column`,
+/// `restore MODE NODE [focus N] [zoom] [fold COUNT NAME…] [fold-new] [agents COUNT NAME…]`: a node is `pane NAME`, or a split's `row` or `column`,
 /// the count of its children, and each child's share in permille before it. A name is always
 /// one word, whatever is in it.
 pub(crate) fn write_args(saved: &proto::SavedLayout) -> Vec<String> {
@@ -210,6 +214,10 @@ fn write_layout(kept: &Kept, out: &mut Vec<String>) {
     if kept.fold_new {
         out.push(FOLD_NEW.to_owned());
     }
+    if !kept.agents.is_empty() {
+        out.extend([AGENTS.to_owned(), kept.agents.len().to_string()]);
+        out.extend(kept.agents.iter().cloned());
+    }
 }
 
 fn write_node(node: &layout::SavedNode, out: &mut Vec<String>) {
@@ -236,8 +244,11 @@ const FOLLOW: &str = "follow";
 /// The word after a layout whose new panes are folded.
 const FOLD_NEW: &str = "fold-new";
 
-/// What `Restore::words` wrote: words written before there were views, folded panes or windows
-/// that follow have none of them. None when the words are not all of it.
+/// The word before the count of a layout's agents and their sessions' names.
+const AGENTS: &str = "agents";
+
+/// What `Restore::words` wrote: words written before there were views, folded panes, windows
+/// that follow or agents have none of them. None when the words are not all of it.
 pub(crate) fn read_args(words: &[&str]) -> Option<Restore> {
     let ["restore", rest @ ..] = words else { return None };
     let (shown, mut rest) = read_layout(rest)?;
@@ -259,8 +270,8 @@ pub(crate) fn read_args(words: &[&str]) -> Option<Restore> {
     Some(Restore { shown, left, retile, follow })
 }
 
-/// A layout's `MODE NODE [focus N] [zoom] [fold COUNT NAME…] [fold-new]`, and the words after
-/// it.
+/// A layout's `MODE NODE [focus N] [zoom] [fold COUNT NAME…] [fold-new] [agents COUNT NAME…]`,
+/// and the words after it.
 fn read_layout<'a, 'w>(words: &'a [&'w str]) -> Option<(Kept, &'a [&'w str])> {
     let [mode, rest @ ..] = words else { return None };
     let mode = Mode::named(mode)?;
@@ -273,18 +284,25 @@ fn read_layout<'a, 'w>(words: &'a [&'w str]) -> Option<(Kept, &'a [&'w str])> {
         ["zoom", rest @ ..] => (true, rest),
         _ => (false, rest),
     };
-    let (folded, rest) = match rest {
-        ["fold", count, rest @ ..] => {
-            let (names, rest) = rest.split_at_checked(count.parse().ok()?)?;
-            (names.iter().map(|name| (*name).to_owned()).collect(), rest)
-        }
-        _ => (Vec::new(), rest),
-    };
+    let (folded, rest) = read_names("fold", rest)?;
     let (fold_new, rest) = match rest {
         [word, rest @ ..] if *word == FOLD_NEW => (true, rest),
         _ => (false, rest),
     };
-    Some((Kept { layout: proto::SavedLayout { mode, root, focus, zoom }, folded, fold_new }, rest))
+    let (agents, rest) = read_names(AGENTS, rest)?;
+    Some((Kept { layout: proto::SavedLayout { mode, root, focus, zoom }, folded, fold_new, agents }, rest))
+}
+
+/// The names after `word` and their count, none where `word` is not next, and the words after
+/// them.
+fn read_names<'a, 'w>(word: &str, words: &'a [&'w str]) -> Option<(Vec<String>, &'a [&'w str])> {
+    match words {
+        [first, count, rest @ ..] if *first == word => {
+            let (names, rest) = rest.split_at_checked(count.parse().ok()?)?;
+            Some((names.iter().map(|name| (*name).to_owned()).collect(), rest))
+        }
+        _ => Some((Vec::new(), words)),
+    }
 }
 
 fn read_node<'a, 'w>(words: &'a [&'w str]) -> Option<(layout::SavedNode, &'a [&'w str])> {

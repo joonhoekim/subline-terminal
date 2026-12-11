@@ -9,6 +9,7 @@ use crate::rect::Rect;
 mod arrange;
 mod dock;
 mod fold;
+mod roles;
 mod route;
 mod saved;
 
@@ -182,7 +183,7 @@ impl From<layout::Side> for Side {
 pub(crate) enum Refusal {
     /// A pane would have less than `MIN_COLS` × `MIN_ROWS`.
     TooSmall,
-    /// Only a tree of master stack's shape, in master stack, has a master.
+    /// Only a tree of master stack's shape, in master stack or auto, has a master.
     NotMasterStack,
     /// The pane is not in the layout.
     NoPane,
@@ -366,8 +367,9 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// The panes in their mode's shape. Master stack: the first in front order the master
     /// (`tiling` its share), the others the stack in that order, on the side the root split has
-    /// it now. Even: all in front order in one even line along `tiling`'s line in the room now.
-    /// BSP: as `equalize`.
+    /// it now; auto too, which `arrange_by_role` lays out where the panes' roles are known. Even:
+    /// all in front order in one even line along `tiling`'s line in the room now. BSP: as
+    /// `equalize`.
     pub(crate) fn retile(&mut self, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         match self.mode {
             Mode::MasterStack | Mode::Auto => {
@@ -380,12 +382,13 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// Master stack and even lay the panes out in their shape as `tiling` has it, and are
-    /// refused when they do not fit it; BSP keeps the tree.
+    /// refused when they do not fit it; BSP keeps the tree, and so does auto, which
+    /// `arrange_by_role` lays out.
     pub(crate) fn set_mode(&mut self, mode: Mode, room: Room, tiling: Tiling) -> Result<(), Refusal> {
         match mode {
-            Mode::MasterStack | Mode::Auto => self.stacked(tiling.stack.dir(), room, tiling.share)?,
+            Mode::MasterStack => self.stacked(tiling.stack.dir(), room, tiling.share)?,
             Mode::Even => self.lined(tiling.line.dir(room.area), room)?,
-            Mode::Bsp => {}
+            Mode::Bsp | Mode::Auto => {}
         }
         self.mode = mode;
         Ok(())
@@ -668,11 +671,16 @@ fn even<T>(children: &mut [(f32, Node<T>)]) {
 
 /// `panes` in a split along `dir`, evenly.
 fn line<T: Copy>(panes: &[T], dir: Dir) -> Node<T> {
-    match panes {
-        [] => unreachable!("a layout has a pane"),
-        [one] => Node::Pane(*one),
-        _ => Node::Split { dir, children: panes.iter().map(|p| (1.0 / panes.len() as f32, Node::Pane(*p))).collect() },
+    evenly(panes.iter().map(|p| Node::Pane(*p)).collect(), dir)
+}
+
+/// `nodes`, one at least, in a split along `dir`, evenly; one is itself.
+fn evenly<T>(mut nodes: Vec<Node<T>>, dir: Dir) -> Node<T> {
+    if nodes.len() == 1 {
+        return nodes.remove(0);
     }
+    let share = 1.0 / nodes.len() as f32;
+    Node::Split { dir, children: nodes.into_iter().map(|node| (share, node)).collect() }
 }
 
 /// The first of `panes` the master with `share` of a split along `dir`, the others the stack

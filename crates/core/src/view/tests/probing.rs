@@ -14,7 +14,7 @@ fn the_probe_tells_the_one_pane_beside_the_list_as_its_flat_fields_do() {
     assert!(near(pane.rect, (x, y, state.size.0 as f32 - x, state.size.1 as f32 - y)), "the rest of the window, its margin round the cells: {:?}", pane.rect);
     assert_eq!(state.focus, 0);
     let layout = serde_json::to_value(&state.layout).unwrap();
-    assert_eq!(layout, serde_json::json!({ "mode": "master-stack", "tree": 0, "borders": [] }));
+    assert_eq!(layout, serde_json::json!({ "mode": "auto", "tree": 0, "borders": [] }));
 }
 
 /// One connection to the probe at `path`, which writes `line` when there is one, and the line

@@ -93,8 +93,14 @@ impl View {
                     if let Some(parent) = pane.parent_to.take() {
                         self.conns.window.send(&Request::named(name.clone(), Act::SetParent(Some(parent))));
                     }
+                    // Another session than the one the pane showed. A pane that showed an agent
+                    // has its place among them already.
+                    if !pane.name.is_empty() && pane.name != name {
+                        pane.part = if pane.part == Part::Agent { Part::Unlisted } else { Part::Other };
+                    }
                     (pane.ended, pane.gone, pane.name) = (None, false, name);
                 }
+                self.parts_listed();
                 self.sync_list();
                 self.set_title();
             }
@@ -128,6 +134,7 @@ impl View {
             Notice::ShowBeside { name, focus, ticket, place } => self.show_beside(id, name, focus, ticket, place),
             Notice::Message { from, kind } => self.message(id, &from, kind),
             Notice::TellLayout { ticket } => self.tell_layout(id, ticket),
+            Notice::Arrange { ticket } => self.arrange_asked(id, ticket),
             notice => {
                 let place = self.place_of(id);
                 let (pane, shared) = (self.panes.all.get_mut(&id).expect("held above"), &mut self.shared);

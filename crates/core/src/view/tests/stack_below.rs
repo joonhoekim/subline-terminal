@@ -5,7 +5,7 @@ use super::*;
 
 /// A window whose settings put the stack below the master.
 fn below_rig(hint: bool) -> Rig {
-    let mut config = alone();
+    let mut config = master_stack();
     config.tiling.stack = panes::Stack::Below;
     panes_in(Rig::with(Start::New(None), config), hint)
 }

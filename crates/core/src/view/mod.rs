@@ -46,6 +46,7 @@ mod pointer;
 mod press;
 pub mod probe;
 mod resize;
+mod roles;
 mod scrolling;
 mod select;
 mod session;
@@ -73,6 +74,7 @@ use opening::Opening;
 use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
+use roles::Part;
 use sidebar::Sidebar;
 use split::PaneSet;
 use split::Placement;
@@ -388,10 +390,11 @@ impl View {
         self.panes.tree.to_saved(self.panes.focus, self.panes.zoomed, |p| self.panes.all[&p].name.clone())
     }
 
-    /// The panes as the window hands them on to itself: with those folded.
+    /// The panes as the window hands them on to itself: with those folded, and the agents'.
     fn kept(&self) -> panes::Kept {
         let folded = self.panes.tree.folded().iter().map(|p| self.panes.all[p].name.clone()).collect();
-        panes::Kept { layout: self.handed_on(), folded, fold_new: self.panes.fold_new }
+        let agents = self.panes.tree.panes().iter().map(|p| &self.panes.all[p]).filter(|p| p.part == Part::Agent).map(|p| p.name.clone()).collect();
+        panes::Kept { layout: self.handed_on(), folded, fold_new: self.panes.fold_new, agents }
     }
 
     /// The windows close together (the app quits): every window's layout, of a single pane too,

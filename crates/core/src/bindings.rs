@@ -67,6 +67,7 @@ pub enum Action {
     ResizePanes,
     EqualizePanes,
     RetilePanes,
+    ArrangePanes,
     TransposePanes,
     ZoomPane,
     FoldPane,
@@ -99,6 +100,7 @@ impl Action {
                 | Self::ResizePanes
                 | Self::EqualizePanes
                 | Self::RetilePanes
+                | Self::ArrangePanes
                 | Self::TransposePanes
                 | Self::ZoomPane
                 | Self::FoldPane
@@ -235,8 +237,8 @@ impl Action {
             NewSession | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
             | MoveSessionDown | Sidebar => Category::Sessions,
             Split | SplitRight | SplitDown | SplitLeft | SplitUp | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane
-            | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | TransposePanes | ZoomPane | FoldPane
-            | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
+            | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | ArrangePanes | TransposePanes
+            | ZoomPane | FoldPane | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
             ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback => Category::Screen,
             Copy | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
@@ -401,7 +403,7 @@ pub(crate) const LOCALS: &[Binding<Local>] = &[
     ),
 ];
 
-const SPLIT: &str = "Opens a new pane on a new session in the focused pane's folder: at the end of the stack in master-stack, the focused pane halved along its longer side in bsp";
+const SPLIT: &str = "Opens a new pane on a new session in the focused pane's folder: arranged by what it shows in auto, at the end of the stack in master-stack, the focused pane halved along its longer side in bsp";
 const SPLIT_RIGHT: &str = "Halves the focused pane, a new pane on a new session at its right, whatever the layout";
 const SPLIT_DOWN: &str = "Halves the focused pane, a new pane on a new session below it, whatever the layout";
 const SPLIT_LEFT: &str = "Halves the focused pane, a new pane on a new session at its left, whatever the layout";
@@ -412,7 +414,7 @@ const FOCUS_UP: &str = "The keys to the pane above (in a split window); in the s
 const FOCUS_DOWN: &str = "The keys to the pane below (in a split window); in the sessions, the one below chosen";
 const NEXT_PANE: &str = "The keys to the next pane, left to right and top to bottom (in a split window)";
 const PREVIOUS_PANE: &str = "The keys to the pane before (in a split window)";
-const PROMOTE_PANE: &str = "Swaps the focused pane and the master in master-stack; the master swaps with the stack's first (in a split window)";
+const PROMOTE_PANE: &str = "Swaps the focused pane and the master, in auto the main pane; the master swaps with the stack's first (in a split window)";
 const MOVE_PANE_LEFT: &str = "Swaps the focused pane with the pane at the left, chosen as focus-left chooses it (in a split window)";
 const MOVE_PANE_RIGHT: &str = "Swaps the focused pane with the pane at the right (in a split window)";
 const MOVE_PANE_UP: &str = "Swaps the focused pane with the pane above (in a split window)";
@@ -420,8 +422,8 @@ const MOVE_PANE_DOWN: &str = "Swaps the focused pane with the pane below (in a s
 const RESIZE_PANES: &str = "Sizes and places the panes with the keys named resize-…: by default the arrows move the focused pane's border, with Shift four times as far; Ctrl+arrows swap it with the pane there, M with the master, S or = makes the panes even; Esc or Enter ends, and any other key ends without being typed (in a split window)";
 const ZOOM_PANE: &str = "Shows the focused pane alone over the terminal area, or every pane again (in a split window)";
 const EQUALIZE_PANES: &str = "Makes the panes even (the master takes panes.master)";
-const RETILE_PANES: &str =
-    "Lays the panes out in the layout's shape again: in master-stack the first the master, the others the stack, at the side of the master it is at now";
+const RETILE_PANES: &str = "Lays the panes out in the layout's shape again: in master-stack the first the master, the others the stack, at the side of the master it is at now; in auto as arrange-panes";
+const ARRANGE_PANES: &str = "Arranges the panes by what they show, whatever the layout: the main one (the session most of the others are under) at the left, the agents in a grid beside it and the others in a low strip under the grid (in a split window)";
 const TRANSPOSE_PANES: &str = "Turns the layout the other way, the sizes kept: panes side by side go one above another, and those one above another side by side. In master-stack the stack at the master's right goes below it, and back (in a split window)";
 const FOLD_PANE: &str = "Folds the focused pane to its header once another has the keys, to show again while it has them; or not any more (in a split window)";
 const FOLD_PANES: &str = "Folds every pane but the main one (the master, else the focused) to its header, or shows them all again (in a split window)";
@@ -501,6 +503,7 @@ const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::ResizePanes, "resize-panes", RESIZE_PANES, &["Ctrl+Shift+S"]),
     Binding::new(Action::EqualizePanes, "equalize-panes", EQUALIZE_PANES, &[]),
     Binding::new(Action::RetilePanes, "retile-panes", RETILE_PANES, &[]),
+    Binding::new(Action::ArrangePanes, "arrange-panes", ARRANGE_PANES, &[]),
     Binding::new(Action::TransposePanes, "transpose-panes", TRANSPOSE_PANES, &[]),
     Binding::new(Action::ZoomPane, "zoom-pane", ZOOM_PANE, &["Ctrl+Shift+Enter"]).cmd(&["Cmd+Shift+Enter"]),
     Binding::new(Action::FoldPane, "fold-pane", FOLD_PANE, &[]),

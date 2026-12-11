@@ -229,7 +229,7 @@ fn closing_a_pane_leaves_its_session_and_says_how_to_end_it() {
 
 #[test]
 fn closing_the_master_promotes_the_first_of_the_stack() {
-    let mut rig = panes_rig(false);
+    let mut rig = stack_rig();
     let master = rig.view.panes.focus;
     split_by_key(&mut rig, "t");
     let second = rig.view.panes.focus;
@@ -328,7 +328,7 @@ fn asked_at(rig: &mut Rig, from: PaneId, name: &str, focus: bool, ticket: u64, p
 #[test]
 fn the_windows_panes_asked_for_are_told_on_the_pane_asked_through() {
     use proto::layout::{Dir, PaneNode, WindowLayout};
-    let mut rig = panes_rig(false);
+    let mut rig = stack_rig();
     let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
     let second = rig.view.panes.focus;
@@ -390,7 +390,7 @@ fn a_session_asked_for_at_a_side_splits_the_pane_asked_from_whatever_the_mode() 
 
 #[test]
 fn a_session_asked_for_beside_a_pane_goes_at_the_stacks_end_and_the_keys_stay() {
-    let mut rig = panes_rig(false);
+    let mut rig = stack_rig();
     let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
     let second = rig.view.panes.focus;
