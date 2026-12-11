@@ -187,11 +187,13 @@ impl View {
             }
             let size = self.grid_of(id);
             let (window_focused, focused) = (self.focused, id == self.panes.focus);
+            let part = if saved.agents.contains(&name) { Part::Agent } else { self.part_of(&name).unwrap_or_default() };
             let pane = self.panes.all.get_mut(&id).expect("held above");
             if pane.name != name {
                 pane.switched();
             }
             pane.name.clone_from(&name);
+            pane.part = part;
             pane.send(Request::Attach { name, size });
             pane.attached_prefs(&self.shared, overlaid);
             pane.sent = Some(size);

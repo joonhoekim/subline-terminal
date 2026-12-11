@@ -108,7 +108,7 @@ fn a_press_on_a_header_only_gives_the_keys_and_its_button_closes_the_pane() {
 
 #[test]
 fn a_border_dragged_resizes_its_two_panes_when_let_go_and_pressed_twice_evens_them() {
-    let mut rig = panes_rig(false);
+    let mut rig = stack_rig();
     let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
     let second = rig.view.panes.focus;

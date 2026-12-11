@@ -95,19 +95,33 @@ impl View {
         }
     }
 
-    /// The tree with pane `new` opened from `from` as `placement` says, or why it cannot be.
-    fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
+    /// The tree with pane `new`, an agent's or not, opened from `from` as `placement` says, or
+    /// why it cannot be. Where the mode puts it, the panes are arranged with it when they
+    /// arrange themselves and fit so.
+    fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement, agent: bool) -> Result<panes::Layout<PaneId>, panes::Refusal> {
         let mut tree = self.panes.tree.clone();
         let (room, tiling) = (self.room(), self.shared.config.tiling);
+        let enough = panes::Room { area: Rect { w: room.area.w * 100.0, h: room.area.h * 100.0, ..room.area }, ..room };
+        if self.arranges_itself() && matches!(placement, Placement::Mode | Placement::Cramped) {
+            let mut arranged = tree.clone();
+            arranged.add(new, from, enough, tiling)?;
+            if self.panes.fold_new {
+                arranged.fold(&[new]);
+            }
+            let main = arranged.panes()[0];
+            if arranged.arrange_by_role(main, |p| if p == new { agent } else { self.is_agent(p) }, room).is_ok() {
+                return Ok(arranged);
+            }
+        }
         match placement {
             Placement::Mode => tree.add(new, from, room, tiling)?,
-            Placement::Cramped => {
-                let area = Rect { w: room.area.w * 100.0, h: room.area.h * 100.0, ..room.area };
-                tree.add(new, from, panes::Room { area, ..room }, tiling)?;
-            }
+            Placement::Cramped => tree.add(new, from, enough, tiling)?,
             Placement::Side(side) => tree.split(from, new, side, room)?,
             Placement::Beside(place) => tree.split_by(from, new, place.side.into(), place.size, room)?,
             Placement::Edge(side) => tree.edge(new, side, room)?,
+        }
+        if self.panes.fold_new {
+            tree.fold(&[new]);
         }
         Ok(tree)
     }
@@ -118,7 +132,7 @@ impl View {
         if self.refused_narrow() {
             return;
         }
-        if let Err(refusal) = self.layout_with(self.panes.focus, PaneId(self.panes.next), placement) {
+        if let Err(refusal) = self.layout_with(self.panes.focus, PaneId(self.panes.next), placement, false) {
             self.refuse(refusal, lang::t().no_room);
             return;
         }
@@ -153,7 +167,12 @@ impl View {
     pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, shows: Shows, focus: bool) -> Result<PaneId, String> {
         let id = PaneId(self.panes.next);
         let small = if matches!(shows, Shows::Attach(_)) { lang::t().no_room_kept } else { lang::t().no_room };
-        let tree = match self.layout_with(from, id, placement) {
+        let by_mode = matches!(placement, Placement::Mode | Placement::Cramped);
+        let part = match &shows {
+            Shows::New(_) => Part::Other,
+            Shows::Attach(name) => self.part_of(name).unwrap_or(if by_mode { Part::Awaited } else { Part::Unlisted }),
+        };
+        let tree = match self.layout_with(from, id, placement, matches!(part, Part::Agent | Part::Awaited)) {
             Ok(tree) => tree,
             Err(refusal) => return Err(self.refuse(refusal, small).unwrap_or(lang::t().beside_gone).to_owned()),
         };
@@ -172,6 +191,7 @@ impl View {
         let size = self.grid_of(id);
         let overlaid = self.page.is_some();
         let pane = self.panes.all.get_mut(&id).expect("inserted above");
+        pane.part = part;
         let request = match shows {
             Shows::New(cwd) => Request::New { name: None, size, cwd, command: Vec::new() },
             Shows::Attach(name) => {
@@ -182,9 +202,6 @@ impl View {
         pane.send(request);
         pane.attached_prefs(&self.shared, overlaid);
         pane.sent = Some(size);
-        if self.panes.fold_new {
-            self.panes.tree.fold(&[id]);
-        }
         if focus {
             self.focus_pane(id);
         } else {
@@ -244,14 +261,19 @@ impl View {
     /// A client asked, through pane `from`'s connection, for this window's panes: answered there
     /// with `ticket`.
     pub(super) fn tell_layout(&mut self, from: PaneId, ticket: Ticket) {
-        let layout = self.panes.tree.to_window(|p| {
-            let size = self.grid_of(p);
-            let session = self.panes.all.get(&p).map(|pane| pane.name.clone()).unwrap_or_default();
-            proto::layout::PaneNode::Pane { session, cols: size.cols, rows: size.rows, focused: p == self.panes.focus }
-        });
+        let layout = self.window_layout();
         if let Some(pane) = self.panes.all.get_mut(&from) {
             pane.send(Request::Layout { ticket, result: Ok(layout) });
         }
+    }
+
+    /// The window's panes as a client that asks is told them.
+    pub(super) fn window_layout(&self) -> proto::layout::WindowLayout {
+        self.panes.tree.to_window(|p| {
+            let size = self.grid_of(p);
+            let session = self.panes.all.get(&p).map(|pane| pane.name.clone()).unwrap_or_default();
+            proto::layout::PaneNode::Pane { session, cols: size.cols, rows: size.rows, focused: p == self.panes.focus }
+        })
     }
 
     /// The keys to pane `id`: what was being composed goes to the pane it was typed in, and what
@@ -336,6 +358,7 @@ impl View {
             (self.panes.zoomed, self.panes.fold_new) = (false, false);
             self.resize.off();
         }
+        self.arrange_itself();
         self.sync_list();
         self.fit();
         if let Some((words, tone)) = said {

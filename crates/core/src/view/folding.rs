@@ -15,7 +15,7 @@ pub(super) struct Following {
 
 impl View {
     /// The pane left open when the others fold: the master, else the focused one.
-    fn main_pane(&self) -> PaneId {
+    pub(super) fn main_pane(&self) -> PaneId {
         self.panes.tree.master().unwrap_or(self.panes.focus)
     }
 

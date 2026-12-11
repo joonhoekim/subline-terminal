@@ -95,6 +95,7 @@ impl View {
         let change = ListChange::of(&self.sidebar.list.sessions, sessions);
         self.views_follow(&change);
         self.sessions_went(&change.gone, sessions);
+        self.parts_listed();
         self.follow_tree();
     }
 

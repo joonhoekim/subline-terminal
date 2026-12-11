@@ -27,6 +27,7 @@ mod on_screen;
 mod pages;
 mod panels;
 mod probing;
+mod roles;
 mod session_list;
 mod sessions;
 mod sizing;
@@ -188,6 +189,11 @@ fn alone() -> config::Config {
     config::Config { sidebar: false, topbar: false, ..Default::default() }
 }
 
+/// The settings of a window with the session alone, in master stack.
+fn master_stack() -> config::Config {
+    config::Config { layout: panes::Mode::MasterStack, ..alone() }
+}
+
 fn screen(rows: &[&str], modes: Modes) -> Screen {
     let cols = 20;
     let mut canvas: Canvas<()> = Canvas::new(cols, rows.len());
@@ -322,6 +328,11 @@ fn panes_rig(hint: bool) -> Rig {
     panes_in(Rig::new(Start::New(None)), hint)
 }
 
+/// As `panes_rig`, in master stack.
+fn stack_rig() -> Rig {
+    panes_in(Rig::with(Start::New(None), master_stack()), false)
+}
+
 /// `rig` with its own state file, which says the first split's hint was shown unless `hint`, and
 /// a session attached.
 fn panes_in(mut rig: Rig, hint: bool) -> Rig {
@@ -366,7 +377,7 @@ fn kept(requests: &[Request]) -> Vec<proto::SavedLayout> {
 /// A window of three panes in master stack, each on a connection of its own: the panes in front
 /// order, and the places of their connections.
 fn three_panes() -> (Rig, [PaneId; 3], [usize; 3]) {
-    three_panes_in(panes_rig(false))
+    three_panes_in(stack_rig())
 }
 
 /// `rig` split twice by the key, each new pane on a connection of its own: the panes in front

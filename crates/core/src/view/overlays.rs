@@ -298,6 +298,7 @@ impl View {
                     Entry::Action(action) => {
                         self.perform(action);
                     }
+                    Entry::Layout(panes::Mode::Auto) => self.change_to_auto(),
                     Entry::Layout(mode) => self.rearrange(|tree, _, room, master| tree.set_mode(mode, room, master)),
                     Entry::Session(name) => self.choose(picker::Choice::Attach(name)),
                     Entry::Beside(name) => self.open_beside(name),

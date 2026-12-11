@@ -1,5 +1,7 @@
 use super::{saved::permille, *};
 
+mod roles;
+
 const CELL: (f32, f32) = (10.0, 20.0);
 const PAD: f32 = 4.0;
 const AREA: Rect = Rect { x: 30.0, y: 40.0, w: 1003.0, h: 611.0 };

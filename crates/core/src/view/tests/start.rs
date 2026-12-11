@@ -110,7 +110,7 @@ fn a_window_of_one_pane_is_opened_again_by_its_sessions_name() {
     let mut rig = panes_rig(false);
     assert_eq!(rig.view.reopen_args(), ["attach", "s"]);
     rig.notice(Notice::Attached { name: "--odd".into() });
-    assert_eq!(rig.view.reopen_args(), ["restore", "master-stack", "pane", "--odd"]);
+    assert_eq!(rig.view.reopen_args(), ["restore", "auto", "pane", "--odd"]);
 }
 
 /// A layout of sessions side by side, the first with the keys.
