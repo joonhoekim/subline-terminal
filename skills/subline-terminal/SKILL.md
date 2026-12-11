@@ -11,6 +11,7 @@ subline-terminal is a terminal whose sessions outlive its windows. A session is 
 
 - `subline-terminal help` lists every command, `subline-terminal help wait` one command's lines.
 - **Before you start or lead other agents as members, read `subline-terminal skill members`.**
+- `subline-terminal skill tools` has programs, none of them needed, for worktrees, a diff the user reviews, earlier conversations and checking a page.
 
 ## Is this a session
 

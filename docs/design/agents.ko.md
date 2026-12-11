@@ -57,12 +57,15 @@
 - skill은 셸에서 명령을 실행하는 에이전트면 쓴다. 특정 에이전트나 앱만을 위해 쓰는 것은 권장하지 않는다.
   - 한 에이전트로 쓴 예는 적을 수 있다. 그때는 어느 에이전트의 예인지 밝히고, 다른 에이전트는 제 것으로 바꿔 쓴다고 적는다. 여러 에이전트를 멤버로 두는 사례가 그렇다: 세션 이름을 주는 플래그, 대화를 비우는 명령, 권한 모드는 에이전트마다 다르고, 구체적인 줄이 있어야 쓸 수 있다.
 - skill은 설치되는 파일로는 하나다. 다른 에이전트를 멤버로 두는 법은 `skills/subline-terminal/members.md`에 따로 있고, skill은 그 일을 하기 전에 `subline-terminal skill members`로 읽으라고 한다. 세션 하나만 띄우는 에이전트의 컨텍스트에 쓰지 않을 글이 들어가지 않고, 설치한 사본이 이전 버전이어도 이 글은 지금 버전의 것이다.
+- 세션과 함께 쓰기 좋은 다른 프로그램은 `skills/subline-terminal/tools.md`에 있고, `subline-terminal skill tools`로 읽는다. 권장일 뿐이다: 에이전트는 이미 설치된 것만 쓰고, 설치하지 않고, 사용자가 도구를 묻지 않으면 권하지도 않는다.
+  - 이 레포가 다루는 일(멤버, worktree, 다른 세션, 세션에 띄운 서버)에 이어지는 것만 적는다. 에이전트의 일하는 방식을 바꾸는 것과, 안내하지 않아도 저절로 도는 것은 적지 않는다.
+  - 저마다 그것 없이 하는 방법을 함께 적는다.
 - skill은 영어만 있다. 프로그램의 글처럼 에이전트가 읽는 글이고, 문서가 아니다.
 
 ## 전달
 
 - 파일은 바이너리에 들어 있다. 출력되는 skill은 설치된 버전의 것이므로, 거기 적힌 명령은 그 바이너리에 있는 명령이다.
-- `subline-terminal skill`은 그것을 출력하고, `subline-terminal skill members`는 멤버에 대한 글을 출력한다.
+- `subline-terminal skill`은 그것을 출력하고, `subline-terminal skill members`는 멤버에 대한 글을, `subline-terminal skill tools`는 함께 쓰기 좋은 프로그램에 대한 글을 출력한다.
 - `subline-terminal skill install DIR`은 `DIR/subline-terminal/SKILL.md`를 쓰고 그 경로를 출력한다. 형식이 요구하는 대로 폴더 이름이 skill의 이름이다.
 - `skill install`(DIR 없이)은 이 머신에서 찾은 에이전트마다, 그 에이전트가 읽는 폴더에 쓴다. 에이전트는 PATH의 프로그램이나 홈 폴더의 설정 폴더로 찾는다.
 

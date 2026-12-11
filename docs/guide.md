@@ -474,6 +474,7 @@ An agent that runs in a session learns the commands above from a skill: one file
 ```sh
 subline-terminal skill                             # prints the skill
 subline-terminal skill members                     # on running other agents as members (the agent reads it when it needs to)
+subline-terminal skill tools                       # on other programs that go well with sessions (the agent reads it when it needs to)
 subline-terminal skill install                     # installs it for each agent found on this machine
 subline-terminal skill install .claude/skills      # installs it in the folder given (.claude/skills/subline-terminal/SKILL.md)
 subline-terminal skill update                      # brings what is installed to this version
