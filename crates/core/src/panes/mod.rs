@@ -216,10 +216,10 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 
     /// The master, in master stack while the tree is of its shape: a split of two whose first
-    /// is a pane. The second is the stack, at the master's right in a `row` and below it in a
-    /// `column`. BSP has none, whatever the tree's shape.
+    /// is a pane, or in auto of two or more. The rest is the stack, at the master's right in a
+    /// `row` and below it in a `column`. BSP has none, whatever the tree's shape.
     pub(crate) fn master(&self) -> Option<T> {
-        self.mode.has_master().then(|| self.root.master()).flatten()
+        self.root.master(self.mode)
     }
 
     /// The pane after `pane` in front order, round to the first.
@@ -497,9 +497,9 @@ impl<T: Copy + PartialEq> Node<T> {
         }
     }
 
-    fn master(&self) -> Option<T> {
+    fn master(&self, mode: Mode) -> Option<T> {
         match self {
-            Self::Split { children, .. } if children.len() == 2 => match children[0].1 {
+            Self::Split { children, .. } if mode.has_master_of(children.len()) => match children[0].1 {
                 Self::Pane(pane) => Some(pane),
                 Self::Split { .. } => None,
             },
@@ -515,10 +515,12 @@ impl<T: Copy + PartialEq> Node<T> {
         }
     }
 
+    /// The master's share of the root, the others sharing the rest in proportion to theirs.
     fn set_master_share(&mut self, master: f32) {
         if let Self::Split { children, .. } = self {
+            let rest: f32 = children[1..].iter().map(|(share, _)| share).sum();
             children[0].0 = master;
-            children[1].0 = 1.0 - master;
+            children[1..].iter_mut().for_each(|(share, _)| *share *= (1.0 - master) / rest);
         }
     }
 
