@@ -16,7 +16,7 @@ use arrange::arranged;
 pub(crate) use arrange::{Arranged, Border, Tile};
 pub(crate) use dock::{Dock, Zone};
 pub use saved::Restore;
-pub(crate) use saved::{Kept, even_of, read_args, write_args};
+pub(crate) use saved::{Follow, Kept, even_of, read_args, write_args};
 
 /// A mode's name on the screens. The names are terms, the same in every language.
 pub(crate) fn title(mode: Mode) -> &'static str {
@@ -24,6 +24,16 @@ pub(crate) fn title(mode: Mode) -> &'static str {
         Mode::MasterStack => "master stack",
         Mode::Bsp => "BSP",
         Mode::Even => "even",
+    }
+}
+
+crate::choice::choice! {
+    /// What a window too small for its panes shows: the focused pane with the others' headers,
+    /// or alone.
+    pub(crate) enum Small {
+        #[default]
+        Titles = "titles",
+        Alone = "alone",
     }
 }
 

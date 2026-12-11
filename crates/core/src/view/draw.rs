@@ -61,8 +61,16 @@ impl View {
         }
         let p = &self.shared.palette;
         let patch = |rect: Rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
-        let headers = a.tiles.tiles.iter().filter_map(|(id, tile)| tile.header.map(|rect| self.header(*id, rect, tile.text.x)));
+        let headers = a.tiles.tiles.iter().filter_map(|(id, tile)| tile.header.map(|rect| self.header(*id, rect, rect.x + self.pad())));
         let borders = a.tiles.borders.iter().map(|b| patch(b.line, p.mix(0.25), 1.0));
+        // Between the headers of a window too narrow for its panes, which have no borders.
+        let area = self.area();
+        let titles: Vec<Rect> = if self.alone() { a.tiles.tiles.iter().filter_map(|(_, t)| t.header).collect() } else { Vec::new() };
+        let between = titles.into_iter().flat_map(|r| {
+            let under = Rect { y: r.bottom(), h: 1.0, ..r };
+            let left = Rect { w: 1.0, ..r };
+            [Some(under), (r.x > area.x).then_some(left)].into_iter().flatten().map(|r| patch(r, p.mix(0.25), 1.0))
+        });
         let dim = self.shared.config.dim;
         let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.panes.focus && dim > 0.0).map(|(_, tile)| patch(tile.body, p.background, dim));
         // The session chosen on the list is another pane's: that pane is framed, not looked at.
@@ -74,7 +82,7 @@ impl View {
         });
         // The borders lie on the first pixels of the pane after them: over its dimming.
         let marks = self.flow_labels(a);
-        headers.flatten().chain(dimmed).chain(borders).chain(marks).chain(framed.into_iter().flatten()).chain(self.dock_label()).collect()
+        headers.flatten().chain(dimmed).chain(borders).chain(between).chain(marks).chain(framed.into_iter().flatten()).chain(self.dock_label()).collect()
     }
 
     /// Pane `id`'s header in `rect`, its words from `x`: how its session stands, its name, its
@@ -131,8 +139,9 @@ impl View {
 
         let paged = over.page.is_some();
         let hint = (self.shared.config.hint_style, self.shared.config.hint_color.color());
-        let placed: Vec<Placed> = a.tiles.tiles.iter().map(|(id, _)| self.placed(&a, *id, paged)).collect();
-        let dressed: Vec<Dressed> = a.tiles.tiles.iter().map(|(id, _)| self.panes.dress(*id, over.page.as_ref(), self.sidebar.browse.as_ref(), hint)).collect();
+        let open: Vec<PaneId> = a.tiles.tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).collect();
+        let placed: Vec<Placed> = open.iter().map(|id| self.placed(&a, *id, paged)).collect();
+        let dressed: Vec<Dressed> = open.iter().map(|id| self.panes.dress(*id, over.page.as_ref(), self.sidebar.browse.as_ref(), hint)).collect();
         let focused = self.focused && !(self.sidebar.focused && over.side.is_some()) && self.sidebar.browse.is_none();
         let composed = |at: TypingAt| if typing == at { self.ime.preedit.as_str() } else { "" };
         let panes = dressed
@@ -312,7 +321,7 @@ struct Dressed<'a> {
 impl PaneSet {
     /// What pane `id` shows in a frame. The page (`page`) and the session looked at from the
     /// list (`browse`, its screen once it came) are shown in the focused pane's place, the
-    /// page alone. A folded pane shows nothing.
+    /// page alone.
     fn dress<'a>(
         &'a self,
         id: PaneId,
@@ -321,13 +330,11 @@ impl PaneSet {
         hint: (crate::hints::Style, proto::Color),
     ) -> Dressed<'a> {
         let (pane, here) = (&self.all[&id], id == self.focus);
-        let folded = self.tree.is_shut(id);
-        let live = page.is_none() && !(here && browse.is_some()) && !folded;
+        let live = page.is_none() && !(here && browse.is_some());
         let browsed = browse.and_then(|(_, screen)| screen.as_ref()).filter(|_| page.is_none());
         let screen = match (here, page) {
             (true, _) => page.or(browsed).or(pane.screen.as_ref().filter(|_| browse.is_none())),
             (false, Some(_)) => None,
-            (false, None) if folded => None,
             (false, None) => pane.screen.as_ref(),
         };
         pane.dressed(id, screen, live, hint)

@@ -397,7 +397,7 @@ impl View {
 
     /// The pane under a surface point, when the list does not lie over it there.
     pub(super) fn pane_under(&self, at: (f64, f64)) -> Option<PaneId> {
-        self.pane_at(at).filter(|id| self.side_cell(at).is_none() && !self.panes.tree.is_shut(*id))
+        self.pane_at(at).filter(|id| self.side_cell(at).is_none() && !self.arranged().tile(*id).is_some_and(|t| t.folded))
     }
 
     /// The pane whose screen is under a surface point, below its header, when the list does not
@@ -597,6 +597,9 @@ impl View {
             let lines = self.wheel_lines(vertical, discrete);
             self.sidebar.list.scroll_side(lines);
             return self.changed();
+        }
+        if self.off_panes(position) {
+            return;
         }
         let id = self.pane_under(position).unwrap_or(self.panes.focus);
         let max = self.max_hscroll_of(id);

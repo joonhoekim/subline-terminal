@@ -512,7 +512,8 @@ impl View {
             return;
         }
         self.follow_area();
-        if self.page.is_none() {
+        // A border dragged tells the sizes once it is let go.
+        if self.page.is_none() && !matches!(self.pointer.grab, Some(Grab::Border { .. })) {
             // A folded pane's session keeps the size it had.
             for (id, tile) in self.arranged().tiles.into_iter().filter(|(_, t)| !t.folded) {
                 let size = self.grid_in(&tile);

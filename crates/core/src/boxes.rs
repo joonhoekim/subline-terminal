@@ -248,6 +248,8 @@ pub(crate) const PALETTE: char = '\u{10fff3}';
 pub(crate) const CLOSE: char = '\u{10fff4}';
 pub(crate) const SPLIT: char = '\u{10fff5}';
 pub(crate) const RESIZE: char = '\u{10fff6}';
+pub(crate) const FOLD: char = '\u{10fff7}';
+pub(crate) const UNFOLD: char = '\u{10fff8}';
 
 /// A stroke of an icon, in the icon's box from 0 to 1.
 enum Stroke {
@@ -279,6 +281,25 @@ pub(crate) fn icon(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Sh
             Line((0.66, 0.5), (1.0, 0.5)),
             Line((1.0, 0.5), (0.84, 0.34)),
             Line((1.0, 0.5), (0.84, 0.66)),
+        ],
+        // Arrows in to a line from above and below it, and out from it.
+        FOLD => &[
+            Line((0.05, 0.5), (0.95, 0.5)),
+            Line((0.5, 0.0), (0.5, 0.32)),
+            Line((0.34, 0.16), (0.5, 0.32)),
+            Line((0.66, 0.16), (0.5, 0.32)),
+            Line((0.5, 1.0), (0.5, 0.68)),
+            Line((0.34, 0.84), (0.5, 0.68)),
+            Line((0.66, 0.84), (0.5, 0.68)),
+        ],
+        UNFOLD => &[
+            Line((0.05, 0.5), (0.95, 0.5)),
+            Line((0.5, 0.0), (0.5, 0.32)),
+            Line((0.5, 0.0), (0.34, 0.16)),
+            Line((0.5, 0.0), (0.66, 0.16)),
+            Line((0.5, 1.0), (0.5, 0.68)),
+            Line((0.5, 1.0), (0.34, 0.84)),
+            Line((0.5, 1.0), (0.66, 0.84)),
         ],
         _ => return None,
     };
@@ -420,7 +441,7 @@ mod tests {
     fn icons_stay_in_their_button_and_are_only_icons() {
         for side in [30.0, 45.0, 60.0] {
             let button = (100.0, 4.0, side, side);
-            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE, SPLIT, RESIZE] {
+            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE, SPLIT, RESIZE, FOLD, UNFOLD] {
                 let s = icon(c, button).unwrap();
                 assert!(!s.is_empty());
                 let b = bounds(&s);

@@ -223,6 +223,7 @@ pub(crate) static JA: Words = Words {
         "panes.stack" => "stack の位置",
         "panes.master" => "master pane の大きさ",
         "panes.even_direction" => "even の向き",
+        "panes.small" => "小さいウィンドウでのペイン",
         "panes.fold_viewed" => "新しいウィンドウで見るペインを畳む",
         "panes.dim" => "他の pane を薄く",
         "panes.flow" => "セッション間のメッセージを表示",

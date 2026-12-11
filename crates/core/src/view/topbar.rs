@@ -12,6 +12,7 @@ pub(super) struct Topbar {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum TopButton {
     Sidebar,
+    Fold,
     Resize,
     Split,
     History,
@@ -24,6 +25,7 @@ impl TopButton {
     fn icon(self) -> char {
         match self {
             Self::Sidebar => crate::boxes::SIDEBAR,
+            Self::Fold => crate::boxes::FOLD,
             Self::Resize => crate::boxes::RESIZE,
             Self::Split => crate::boxes::SPLIT,
             Self::History => crate::boxes::HISTORY,
@@ -37,6 +39,7 @@ impl TopButton {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Sidebar => "sidebar",
+            Self::Fold => "fold",
             Self::Resize => "resize",
             Self::Split => "split",
             Self::History => "history",
@@ -49,6 +52,7 @@ impl TopButton {
     fn action(self) -> bindings::Action {
         match self {
             Self::Sidebar => bindings::Action::Sidebar,
+            Self::Fold => bindings::Action::FoldPanes,
             Self::Resize => bindings::Action::ResizePanes,
             Self::Split => bindings::Action::Split,
             Self::History => bindings::Action::History,
@@ -76,14 +80,16 @@ impl View {
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let lit = |which| p.mix(if self.pointer.pressed == Some(Target::Top(which)) { 0.26 } else { 0.16 });
         let button = |at: f32, which: TopButton| {
-            let bg = if self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
-            (which, Label { text: which.icon().into(), rect: Rect::new(at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
+            let on = which == TopButton::Fold && self.others_folded();
+            let bg = if on || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
+            let icon = if on { crate::boxes::UNFOLD } else { which.icon() };
+            (which, Label { text: icon.into(), rect: Rect::new(at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
         };
         let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
-        // Resizing comes and goes with the second pane: at the group's left end, the others stay.
-        let resize = (self.panes.all.len() > 1).then_some(TopButton::Resize);
-        let mut right: Vec<TopButton> = resize.into_iter().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::More]).collect();
+        // These come and go with the second pane: at the group's left end, the others stay.
+        let split = if self.panes.all.len() > 1 { &[TopButton::Fold, TopButton::Resize][..] } else { &[] };
+        let mut right: Vec<TopButton> = split.iter().copied().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::More]).collect();
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }
@@ -102,7 +108,7 @@ impl View {
             (program, far) => program.or(far),
         };
         let ended = pane.ended.or(info.and_then(|i| i.ended)).map(|exit| (lang::t().ended_bar)(exit.code));
-        let alone = self.alone().then(|| {
+        let alone = (self.alone() && self.titled().is_none()).then(|| {
             let order = self.panes.tree.panes();
             (lang::t().alone_mark)(order.iter().position(|p| *p == self.panes.focus).unwrap_or_default() + 1, order.len())
         });

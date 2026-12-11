@@ -8,11 +8,9 @@ use super::*;
 pub(super) struct Following {
     /// The session whose tree it is, which is not shown for it.
     of: SessionId,
-    /// The sessions of the tree that were shown: one whose pane was closed here is not opened
-    /// again.
-    known: Vec<SessionId>,
-    /// Those there was no room for, and the window has said so: they open once there is.
-    waiting: Vec<SessionId>,
+    /// The sessions of the tree that were shown, by number and name: one whose pane was closed
+    /// here is not opened again.
+    known: Vec<(SessionId, String)>,
 }
 
 impl View {
@@ -25,6 +23,11 @@ impl View {
     fn other_panes(&self) -> Vec<PaneId> {
         let main = self.main_pane();
         self.panes.tree.panes().into_iter().filter(|p| *p != main).collect()
+    }
+
+    /// Whether every pane but the main one is folded.
+    pub(super) fn others_folded(&self) -> bool {
+        self.other_panes().iter().all(|p| self.panes.tree.is_folded(*p))
     }
 
     /// `fold-pane`: the focused pane to be folded, the keys going to another; or not any more.
@@ -40,11 +43,10 @@ impl View {
 
     /// `fold-panes`: every pane but the main one folded, or, when they are, none.
     pub(super) fn toggle_folds(&mut self) {
-        let others = self.other_panes();
-        if others.iter().all(|p| self.panes.tree.is_folded(*p)) {
+        if self.others_folded() {
             self.unfold_all();
         } else {
-            self.fold_panes(&others);
+            self.fold_panes(&self.other_panes());
         }
     }
 
@@ -60,7 +62,12 @@ impl View {
         let names: Vec<String> = others.iter().filter_map(seen).collect();
         let Some(follow) = seen(&main).filter(|_| !names.is_empty()) else { return };
         let dir = self.shared.config.tiling.line.dir(self.room().area);
-        let restore = panes::Restore { shown: panes::even_of(&names, dir).into(), left: Vec::new(), retile: names.len() > 1, follow: Some(follow) };
+        let restore = panes::Restore {
+            shown: panes::even_of(&names, dir).into(),
+            left: Vec::new(),
+            retile: names.len() > 1,
+            follow: Some(panes::Follow { name: follow, known: Vec::new() }),
+        };
         self.shared.out.push(Effect::NewWindow { args: restore.words(), cwd: None });
         self.panes.fold_new = true;
         self.fold_panes(&others);
@@ -104,6 +111,15 @@ impl View {
         self.changed();
     }
 
+    /// A pane closed: when every one left is folded, the main one opens.
+    pub(super) fn keep_one_open(&mut self) {
+        let tree = &self.panes.tree;
+        if tree.folded().len() == tree.panes().len() {
+            let main = tree.master().unwrap_or_else(|| tree.panes()[0]);
+            self.tree_mut().unfold(&[main]);
+        }
+    }
+
     /// The keys to the pane not folded that had them last.
     fn focus_unfolded(&mut self) {
         let order = self.panes.tree.panes();
@@ -122,17 +138,31 @@ impl View {
         shut
     }
 
-    /// The window shows the sessions of session `name`'s tree but itself from now on, as they
-    /// are opened in other windows and leave the tree; those there now are as they are.
-    pub(super) fn follow_tree_of(&mut self, name: &str) {
-        let Some(of) = self.sidebar.list.by_name(name).map(|s| s.id) else { return };
-        self.following = Some(Following { of, known: Vec::new(), waiting: Vec::new() });
-        let known = self.followed_tree().unwrap_or_default().into_iter().filter(|(_, name, shown)| *shown || self.shows(name)).map(|(id, ..)| id).collect();
-        self.following = Some(Following { of, known, waiting: Vec::new() });
+    /// The window shows the sessions of a session's tree but itself from now on, as they are
+    /// opened in other windows and leave the tree; those known, or with none named those there
+    /// now, are as they are.
+    pub(super) fn follow_tree_of(&mut self, follow: &panes::Follow) {
+        let Some(of) = self.sidebar.list.by_name(&follow.name).map(|s| s.id) else { return };
+        self.following = Some(Following { of, known: Vec::new() });
+        let is_known = |name: &String, shown: bool| self.shows(name) || if follow.known.is_empty() { shown } else { follow.known.contains(name) };
+        let tree = self.followed_tree().unwrap_or_default();
+        let known = tree.into_iter().filter(|(_, name, shown)| is_known(name, *shown)).map(|(id, name, _)| (id, name)).collect();
+        self.following = Some(Following { of, known });
+    }
+
+    /// What the window is to follow when it is opened again.
+    pub(super) fn follow_handed_on(&self) -> Option<panes::Follow> {
+        let known = &self.following.as_ref()?.known;
+        Some(panes::Follow { name: self.followed()?, known: known.iter().map(|(_, name)| name.clone()).filter(|name| !self.shows(name)).collect() })
+    }
+
+    /// Whether the window follows a tree that session `name` is of.
+    pub(super) fn follows(&self, name: &str) -> bool {
+        self.following.as_ref().is_some_and(|f| f.known.iter().any(|(_, known)| known == name))
     }
 
     /// The session the window follows the tree of.
-    pub(super) fn followed(&self) -> Option<String> {
+    fn followed(&self) -> Option<String> {
         let of = self.following.as_ref()?.of;
         self.sidebar.list.sessions.iter().find(|s| s.id == of).map(|s| s.name.clone())
     }
@@ -157,27 +187,30 @@ impl View {
             self.following = None;
             return;
         };
-        let Some(following) = &mut self.following else { return };
-        let left: Vec<SessionId> = following.known.iter().copied().filter(|id| !tree.iter().any(|(k, ..)| k == id)).collect();
-        following.known.retain(|id| !left.contains(id));
-        following.waiting.retain(|id| tree.iter().any(|(k, _, shown)| k == id && *shown));
+        let Some(mut following) = self.following.take() else { return };
+        let left: Vec<SessionId> = following.known.iter().map(|(id, _)| *id).filter(|id| !tree.iter().any(|(k, ..)| k == id)).collect();
+        // One gone whose pane has yet to be told so is of the tree until it is.
+        let waits = |id: SessionId, name: &str| self.shows(name) && !self.sidebar.list.sessions.iter().any(|s| s.id == id);
+        following.known.retain(|(id, name)| !left.contains(id) || waits(*id, name));
+        for (id, name) in &mut following.known {
+            if let Some((_, now, _)) = tree.iter().find(|(k, ..)| k == id) {
+                name.clone_from(now);
+            }
+        }
         let came: Vec<(SessionId, String)> =
-            tree.iter().filter(|(id, _, shown)| *shown && !following.known.contains(id)).map(|(id, name, _)| (*id, name.clone())).collect();
+            tree.iter().filter(|(id, _, shown)| *shown && !following.known.iter().any(|(k, _)| k == id)).map(|(id, name, _)| (*id, name.clone())).collect();
         let here = tree.iter().any(|(_, name, _)| self.shows(name)) || left.iter().any(|id| self.listed_pane(*id).is_some());
+        self.following = Some(following);
         for pane in left.into_iter().filter_map(|id| self.listed_pane(id)).collect::<Vec<_>>() {
             self.close_pane(pane, None);
         }
         for (id, name) in came.into_iter().filter(|_| here) {
-            let waited = self.following.as_ref().is_some_and(|f| f.waiting.contains(&id));
-            if waited && (self.narrow() || self.layout_with(self.panes.focus, PaneId(self.panes.next), Placement::Mode).is_err()) {
-                continue;
+            if let Some(following) = &mut self.following {
+                following.known.push((id, name.clone()));
             }
-            let opened = self.pane_showing(&name).is_some()
-                || (!self.refused_narrow() && self.open_pane(self.panes.focus, Placement::Mode, split::Shows::Attach(name), false).is_ok());
-            let Some(following) = &mut self.following else { return };
-            following.waiting.retain(|w| *w != id);
-            let to = if opened { &mut following.known } else { &mut following.waiting };
-            to.push(id);
+            if self.pane_showing(&name).is_none() {
+                let _ = self.open_pane(self.panes.focus, Placement::Cramped, split::Shows::Attach(name), false);
+            }
         }
     }
 

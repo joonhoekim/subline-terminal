@@ -105,7 +105,7 @@ One window is split into several panes to see sessions side by side. Each pane s
 | Ctrl+Shift+M | `promote-pane` | The focused pane to the master's place (in master stack) |
 | Ctrl+Shift+S | `resize-panes` | Changing size and place with the keys (below) |
 | Ctrl+Shift+Enter (on macOS also Cmd+Shift+Enter) | `zoom-pane` | Showing the focused pane alone over the whole terminal area, and putting it back when pressed again |
-| Ctrl+Shift+\\ | `fold-panes` | Folding every pane but the main one (the master, or the focused pane when there is none) to its header, and opening them all when pressed again |
+| Ctrl+Shift+\\ | `fold-panes` | Folding every pane but the main one (the master, or the focused pane when there is none) to its header, and opening them all when pressed again. The folding button at the topbar's right does the same |
 | Ctrl+Shift+I | `view-panes` | Folding the other panes and viewing their sessions in a new window, and opening them all when pressed again |
 | (none) | `fold-pane` | Folding the focused pane, or keeping it open |
 | (none) | `move-pane-left` and so on | Swapping places with the pane on that side |
@@ -123,7 +123,7 @@ One window is split into several panes to see sessions side by side. Each pane s
 - Pressing a pane's header only moves the focus. The ✕ at its right end closes that pane. Dragging the header (with a finger, after a long press) moves the pane: dropped on a side of another pane the two share that pane's place half and half, dropped on its centre the two swap places, and dropped on an edge of the terminal area it gets 1/3 of the area along that whole side. Where the panes could not keep their minimum size it is not moved, and the window's context line says so. Esc stops it.
 - Dragging a session of the sidebar into the terminal area (with a finger, after a long press) opens it in a pane. Where it goes is as when dragging a pane's header, and dropped on a pane's centre that pane shows the session. The session dropped joins that pane's group. When this window already shows the session, its pane is moved. That is why a session in the list shows when it is let go without dragging, not when it is pressed.
 - When there is no room to split (20 cells × 5 rows for each pane) nothing is opened, and the window's context line says so.
-- When the window gets narrow, first the sidebar collapses (when the width the panes need at their smallest is not left), and when the panes still do not fit only the focused pane shows (as when showing one pane alone). Meanwhile the focus keys change which pane shows, and splitting, [Open beside], moving, resizing, showing one pane alone and changing the layout are not done, with the reason said in the window's context line. It goes back when the window gets wider.
+- When the window gets narrow, first the sidebar collapses (when the width the panes need at their smallest is not left), and when the panes still do not fit the focused pane shows large, under the headers of all the panes as titles. Pressing a title shows its pane (with `small = "alone"` the focused pane shows without titles). Meanwhile the focus keys change which pane shows, and splitting, [Open beside], moving, resizing, showing one pane alone and changing the layout are not done, with the reason said in the window's context line. It goes back when the window gets wider.
 - The sidebar marks the sessions that the window's panes show. Choosing such a session moves the focus to that pane. Choosing the most recent session skips those sessions. [Open beside] in the sidebar's session menu and in the command palette, and Ctrl+Enter in the list (`list-open-beside`), open that session in a new pane.
 - When a bell or a notification comes in a pane that is not focused, that pane's header gets a `!`. When the window has no focus, a notification is shown.
 - The pane of a session removed from the list elsewhere closes (with one pane, it shows the session nearest to that one in the list that no other window shows. When there is none, a new session).
@@ -142,6 +142,7 @@ stack = "right"           # or "below": the master at the top, the stack side by
 master = 0.667            # the master's size in master stack (the width with the stack at the right, the height with it below)
 even_direction = "auto"   # or "row" (side by side), "column" (one above another): the direction of even's line
 dim = 0.3                 # dims the panes that are not focused, 0 leaves them as they are
+small = "titles"          # when the window is too small for its panes: the focused one and the titles of all, or "alone": the focused one only
 fold_viewed = true        # sessions opened in a new window from the list fold their panes in this one
 ```
 

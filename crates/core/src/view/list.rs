@@ -72,12 +72,15 @@ impl View {
     }
 
     /// Pane `id`'s session cleared away: with others, the pane closes; alone, it shows the
-    /// session used last.
+    /// session used last, or the window closes when it follows the tree the session was of.
     pub(super) fn cleared(&mut self, id: PaneId) {
         if self.panes.all.len() > 1 {
             return self.close_pane(id, None);
         }
         let name = self.pane().name.clone();
+        if self.follows(&name) {
+            return self.close();
+        }
         // Another's doing: the list or settings over the window stay up.
         let over = self.page.take();
         self.go_recent(Some(&name));

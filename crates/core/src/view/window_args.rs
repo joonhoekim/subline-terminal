@@ -60,7 +60,7 @@ impl View {
     /// it left none, or `last` when it shows none.
     pub fn reopen_args(&self) -> Vec<String> {
         let order = self.panes.tree.panes();
-        let follow = self.followed();
+        let follow = self.follow_handed_on();
         let alone = self.views.is_empty() && follow.is_none();
         match order.as_slice() {
             [one] if self.panes.all[one].name.is_empty() => vec!["last".to_owned()],

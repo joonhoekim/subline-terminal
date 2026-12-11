@@ -226,6 +226,7 @@ pub(crate) static EN: Words = Words {
         "panes.stack" => "Where the stack is",
         "panes.master" => "Master pane's size",
         "panes.even_direction" => "Direction of even",
+        "panes.small" => "Panes in a small window",
         "panes.fold_viewed" => "Fold panes viewed elsewhere",
         "panes.dim" => "Dim other panes",
         "panes.flow" => "Show messages between sessions",

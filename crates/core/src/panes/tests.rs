@@ -1334,3 +1334,23 @@ fn a_folded_panes_share_is_kept_from_a_border_dragged_elsewhere() {
     assert_eq!(rect(&a, 3).h, rect(&before, 3).h + 3.0 * CELL.1);
     assert_eq!((rect(&a, 1), rect(&a, 2)), (rect(&before, 1), rect(&before, 2)));
 }
+
+#[test]
+fn the_titles_over_a_pane_go_side_by_side_to_keep_to_a_quarter_of_the_height() {
+    let l = Layout::with_root(Mode::Even, split(Dir::Row, (1..=12).map(|p| (1.0 / 12.0, pane(p))).collect()));
+    let rows = |room: Room| {
+        let a = l.arrange_titled(5, room)?;
+        let tops: Vec<f32> = a.tiles.iter().map(|(_, t)| t.header.unwrap().y).collect();
+        let open = a.tile(5).unwrap();
+        assert_eq!(open.rect.y, tops.last().unwrap() + CELL.1, "under the last");
+        assert!(open.rows >= MIN_ROWS && a.tiles.iter().all(|(p, t)| t.folded == (*p != 5)));
+        let mut distinct = tops;
+        distinct.dedup();
+        Some(distinct.len())
+    };
+    let tall = |h: f32| Room { area: Rect { h, ..AREA }, ..ROOM };
+    assert_eq!(rows(tall(48.0 * CELL.1)), Some(12), "a title a row");
+    assert_eq!(rows(tall(24.0 * CELL.1)), Some(6));
+    assert!(rows(tall(12.0 * CELL.1)).is_some_and(|r| r <= 3));
+    assert_eq!(rows(tall(5.0 * CELL.1)), None, "no room under them");
+}

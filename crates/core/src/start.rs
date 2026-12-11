@@ -206,14 +206,14 @@ mod tests {
 
     #[test]
     fn restore_reads_the_panes_folded_and_the_session_followed() {
-        let line = "restore master-stack row 2 500 pane a 500 pane fold focus 1 zoom fold 1 fold fold-new view bsp pane c fold 1 c retile follow view";
+        let line = "restore master-stack row 2 500 pane a 500 pane fold focus 1 zoom fold 1 fold fold-new view bsp pane c fold 1 c retile follow view x";
         let words: Vec<&str> = line.split(' ').collect();
         let Some(start @ Start::Restore(read)) = &Start::from_words(&words) else { panic!("{line}") };
         assert_eq!((read.shown.folded.as_slice(), read.shown.fold_new), (["fold".to_owned()].as_slice(), true));
         assert_eq!((read.left[0].folded.as_slice(), read.left[0].fold_new), (["c".to_owned()].as_slice(), false));
-        assert_eq!((read.retile, read.follow.as_deref()), (true, Some("view")));
+        assert_eq!((read.retile, read.follow.clone().map(|f| (f.name, f.known))), (true, Some(("view".to_owned(), vec!["x".to_owned()]))));
         assert_eq!(start.words(), words, "written as read");
-        for bad in ["restore bsp pane a fold 2 a", "restore bsp pane a fold", "restore bsp pane a follow", "restore bsp pane a follow b c"] {
+        for bad in ["restore bsp pane a fold 2 a", "restore bsp pane a fold", "restore bsp pane a follow"] {
             assert_eq!(Start::from_words(&bad.split(' ').collect::<Vec<_>>()), None, "{bad}");
         }
     }

@@ -105,7 +105,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | Ctrl+Shift+M | `promote-pane` | 포커스된 pane을 master 자리로 (master stack에서) |
 | Ctrl+Shift+S | `resize-panes` | 키로 크기와 위치 바꾸기(아래) |
 | Ctrl+Shift+Enter (macOS Cmd+Shift+Enter도) | `zoom-pane` | 포커스된 pane만 터미널 영역 전체에 보이기, 다시 누르면 되돌리기 |
-| Ctrl+Shift+\\ | `fold-panes` | 메인 pane(master, 없으면 포커스된 pane)만 남기고 모두 제목 줄로 접기, 다시 누르면 모두 펴기 |
+| Ctrl+Shift+\\ | `fold-panes` | 메인 pane(master, 없으면 포커스된 pane)만 남기고 모두 제목 줄로 접기, 다시 누르면 모두 펴기. 상단바 오른쪽의 접기 단추도 같다 |
 | Ctrl+Shift+I | `view-panes` | 나머지 pane을 접고 그 세션들을 새 창에서 보기, 다시 누르면 모두 펴기 |
 | (없음) | `fold-pane` | 포커스된 pane을 접거나 펴 두기 |
 | (없음) | `move-pane-left` 등 | 그쪽의 pane과 자리 바꾸기 |
@@ -123,7 +123,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - pane 헤더를 누르면 포커스만 옮긴다. 오른쪽 끝의 ✕는 그 pane을 닫는다. 헤더를 끌면(손가락은 길게 누른 뒤) pane을 옮긴다: 다른 pane의 변에 놓으면 그 pane과 반씩 나누고, 가운데에 놓으면 둘이 자리를 바꾸고, 터미널 영역의 가장자리에 놓으면 그 변 전체에서 1/3을 받는다. pane들이 가장 작은 크기를 지킬 수 없는 자리면 옮기지 않고 창의 문맥 줄에 말한다. Esc로 그만둔다.
 - 사이드바의 세션을 터미널 영역으로 끌어 놓으면(손가락은 길게 누른 뒤) pane에 연다. 놓일 곳은 pane 헤더를 끌 때와 같고, pane의 가운데에 놓으면 그 pane이 그 세션을 보인다. 놓은 세션은 그 pane의 묶음에 들어간다. 이미 이 창에 보이는 세션이면 그 pane을 옮긴다. 그래서 목록의 세션은 누를 때가 아니라 끌지 않고 뗄 때 보인다.
 - 나눌 자리가 모자라면(pane마다 20칸 × 5행) 열지 않고 창의 문맥 줄에 말한다.
-- 창이 좁아지면 먼저 사이드바가 접히고(pane들이 가장 작을 때의 너비가 남지 않으면), 그래도 pane들이 들어가지 않으면 포커스된 pane만 보인다(한 pane만 보기와 같은 모습). 그동안 포커스 키는 보이는 pane을 바꾸고, 나누기·[옆에 열기]·옮기기·크기 바꾸기·한 pane만 보기·배치 바꾸기는 창의 문맥 줄에 이유를 말하고 하지 않는다. 넓어지면 되돌아간다.
+- 창이 좁아지면 먼저 사이드바가 접히고(pane들이 가장 작을 때의 너비가 남지 않으면), 그래도 pane들이 들어가지 않으면 포커스된 pane만 크게 보이고 그 위에 모든 pane의 헤더가 제목으로 남는다. 제목을 누르면 그 pane이 보인다(`small = "alone"`이면 제목 없이 포커스된 pane만). 그동안 포커스 키는 보이는 pane을 바꾸고, 나누기·[옆에 열기]·옮기기·크기 바꾸기·한 pane만 보기·배치 바꾸기는 창의 문맥 줄에 이유를 말하고 하지 않는다. 넓어지면 되돌아간다.
 - 사이드바는 창의 pane들이 보이는 세션에 표시를 한다. 그런 세션을 고르면 그 pane으로 포커스가 간다. 최근 세션 고르기는 그 세션들을 건너뛴다. 사이드바의 세션 메뉴와 command palette의 [옆에 열기], 목록의 Ctrl+Enter(`list-open-beside`)는 그 세션을 새 pane에 연다.
 - 포커스되지 않은 pane에서 벨이나 알림이 오면 그 pane의 헤더에 `!`를 단다. 창에 포커스가 없을 때는 알림을 띄운다.
 - 다른 곳에서 목록에서 지운 세션의 pane은 닫힌다(pane이 하나면 목록에서 그 세션에 가장 가까운, 다른 창이 보이지 않는 세션을 보인다. 없으면 새 세션이다).
@@ -142,6 +142,7 @@ stack = "right"           # 또는 "below": master를 위에, stack을 그 아�
 master = 0.667            # master stack에서 master의 크기(stack이 오른쪽이면 너비, 아래면 높이)
 even_direction = "auto"   # 또는 "row"(가로로), "column"(위아래로): even의 줄 방향
 dim = 0.3                 # 포커스되지 않은 pane을 흐리게, 0이면 그대로
+small = "titles"          # 창이 작아 pane이 다 들어가지 않을 때: 포커스된 pane과 모든 pane의 제목, 또는 "alone": 포커스된 pane만
 fold_viewed = true        # 목록에서 새 창에 연 세션의 pane을 이 창에서 접는다
 ```
 

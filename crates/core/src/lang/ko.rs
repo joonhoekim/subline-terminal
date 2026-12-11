@@ -223,6 +223,7 @@ pub(crate) static KO: Words = Words {
         "panes.stack" => "stack의 위치",
         "panes.master" => "master pane의 크기",
         "panes.even_direction" => "even의 방향",
+        "panes.small" => "작은 창에서 pane 보기",
         "panes.fold_viewed" => "새 창에서 보는 pane 접기",
         "panes.dim" => "다른 pane 흐리게",
         "panes.flow" => "세션 사이의 메시지 보이기",

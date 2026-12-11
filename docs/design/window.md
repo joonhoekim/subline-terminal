@@ -31,7 +31,7 @@ The buttons:
 
 - The button at the left end collapses the sidebar and brings it back.
 - At the right are the buttons for splitting, the command history, find and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
-- When there are two panes or more, a button for resizing panes comes to the left of the split button. Pressing it is the same as starting `resize-panes` with its key. It comes and goes, so it is at the left end of the group, and the other buttons do not move.
+- When there are two panes or more, a button for folding panes and one for resizing them come to the left of the split button. Pressing them is the same as `fold-panes` and `resize-panes` with their keys. While the panes are [folded](panes.md#folded-panes) the folding button is lit and shows the icon that opens them. They come and go, so they are at the left end of the group, and the other buttons do not move.
 - The buttons are one set of single-colour icons that the window draws.
 
 The topbar and the window decorations:

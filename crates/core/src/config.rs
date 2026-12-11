@@ -30,7 +30,7 @@ use crate::{
     choice::choice,
     hints, lang,
     palette::{Palette, Rgb, ThemeColor},
-    panes::{Line, Mode, Stack, Tiling},
+    panes::{Line, Mode, Small, Stack, Tiling},
     start::StartOn,
 };
 
@@ -386,6 +386,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "Which way even lines the panes up when a window is first split, when a window is changed to even and when the panes are retiled: auto, side by side while the terminal area is not taller than wide and one above another while it is; row, side by side; column, one above another. With auto, a line of panes turns as the terminal area's size changes once its other side is more than 10% longer, the panes' order and shares kept; a line set to row or column, and a layout whose shape was changed, stay as the window is resized",
     ),
     knob(
+        "panes.small",
+        field!(Choice Small: small),
+        "",
+        "What a window too small for its panes shows: titles, the focused pane large with the headers of them all above it, to press; alone, the focused pane only",
+    ),
+    knob(
         "panes.fold_viewed",
         field!(Bool: fold_viewed),
         "",
@@ -494,6 +500,7 @@ pub struct Config {
     /// The master pane's share, where the stack begins, and the direction of even's line.
     pub(crate) tiling: Tiling,
     /// How far the panes without the keys fade toward the background, 0 to 1.
+    pub(crate) small: Small,
     pub(crate) fold_viewed: bool,
     pub(crate) dim: f32,
     /// What passes between two panes' sessions is shown moving along the borders.
@@ -549,6 +556,7 @@ impl Default for Config {
             ssh_integration: false,
             layout: Mode::MasterStack,
             tiling: Tiling { share: 0.667, stack: Stack::Right, line: Line::Auto },
+            small: Small::Titles,
             fold_viewed: true,
             dim: 0.3,
             flow: true,
@@ -1175,6 +1183,7 @@ mod tests {
         agree(FlowPreset::ALL, FlowPreset::NAMES, FlowPreset::name, FlowPreset::named);
         agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
         agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
+        agree(Small::ALL, Small::NAMES, Small::name, Small::named);
         agree(Stack::ALL, Stack::NAMES, Stack::name, Stack::named);
         agree(Line::ALL, Line::NAMES, Line::name, Line::named);
     }

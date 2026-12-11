@@ -101,6 +101,35 @@ impl<T: Copy + PartialEq> Layout<T> {
         out
     }
 
+    /// `pane` over the area but for the panes' headers, its own too, along the top in front
+    /// order: one under another, or side by side in as few columns as keep them to a quarter
+    /// of the height. None when that leaves `pane` less than `MIN_ROWS`. The panes are hidden
+    /// as `arrange_alone` has them.
+    pub(crate) fn arrange_titled(&self, pane: T, room: Room) -> Option<Arranged<T>> {
+        let panes = self.panes();
+        let (area, header) = (room.area, room.cell.1);
+        let most = (area.w / (f32::from(FOLDED_COLS) * room.cell.0 + 2.0 * room.pad)).floor().max(1.0) as usize;
+        let rows = |columns: usize| panes.len().div_ceil(columns);
+        let columns = (1..most).find(|c| rows(*c) as f32 * header <= area.h / 4.0).unwrap_or(most);
+        let top = rows(columns) as f32 * header;
+        if area.h - top < f32::from(MIN_ROWS) * room.cell.1 + 2.0 * room.pad {
+            return None;
+        }
+        let mut out = self.arrange_alone(pane, Room { area: Rect { y: area.y + top, h: area.h - top, ..area }, ..room });
+        let m = Metrics { cell: room.cell, pad: room.pad, header, shut: &[] as &[T] };
+        let w = (area.w / columns as f32).floor();
+        let (_, shown) = out.tiles.pop()?;
+        for (i, id) in panes.into_iter().enumerate() {
+            let x = area.x + (i % columns) as f32 * w;
+            let end = if i % columns + 1 == columns { area.right() } else { x + w };
+            let title = Rect { x, y: area.y + (i / columns) as f32 * header, w: end - x, h: header };
+            let tile = if id == pane { Tile { header: Some(title), ..shown } } else { Tile { folded: true, ..tile(title, (None, None), &m) } };
+            out.tiles.push((id, tile));
+        }
+        out.hidden = self.arrange_alone(pane, room).hidden;
+        Some(out)
+    }
+
     /// The least the panes take across and down, buffer pixels: `MIN_COLS` × `MIN_ROWS` in
     /// each, inside its margins and under its header; a folded one its header.
     pub(crate) fn least(&self, cell: (f32, f32), pad: f32) -> (f32, f32) {

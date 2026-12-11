@@ -408,8 +408,9 @@ fn sizes(rig: &mut Rig, i: usize) -> Vec<Size> {
     rig.requests_on(i).into_iter().filter_map(|r| if let Request::Resize(size) = r { Some(size) } else { None }).collect()
 }
 
+/// The panes whose screens show, in front order.
 fn shown(rig: &Rig) -> Vec<PaneId> {
-    rig.view.arranged().tiles.iter().map(|(id, _)| *id).collect()
+    rig.view.arranged().tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).collect()
 }
 
 fn with(rig: &mut Rig, m: Modifiers, sym: Keysym) {

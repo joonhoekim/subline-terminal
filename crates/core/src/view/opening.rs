@@ -81,8 +81,8 @@ impl View {
                     self.go_recent(None);
                 }
                 self.keep_views(restore.left);
-                if let Some(name) = restore.follow {
-                    self.follow_tree_of(&name);
+                if let Some(follow) = restore.follow {
+                    self.follow_tree_of(&follow);
                 }
             }
             other => self.opening = other,

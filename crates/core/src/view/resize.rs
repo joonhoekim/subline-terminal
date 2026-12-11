@@ -43,15 +43,22 @@ impl View {
         self.panes.all.len() > 1 && (self.panes.zoomed || self.narrow())
     }
 
+    /// The panes of a window too narrow for them, the focused one under the headers of them all,
+    /// as the settings have it.
+    pub(super) fn titled(&self) -> Option<panes::Arranged<PaneId>> {
+        let titles = self.shared.config.small == panes::Small::Titles && !self.panes.zoomed && self.narrow();
+        titles.then(|| self.panes.tree.arrange_titled(self.panes.focus, self.room())).flatten()
+    }
+
     /// The panes as the tree has them, in room enough for each: where they lie to one another,
     /// also while one shows alone.
     pub(super) fn tree_arranged(&self) -> panes::Arranged<PaneId> {
         self.panes.tree.arrange(self.panes.tree.least_room(self.room()))
     }
 
-    /// The panes shown, in front order.
+    /// The panes whose screens show, in front order.
     pub(super) fn shown(&self) -> Vec<PaneId> {
-        if self.alone() { vec![self.panes.focus] } else { self.panes.tree.panes() }
+        if self.alone() { vec![self.panes.focus] } else { self.panes.tree.panes().into_iter().filter(|p| !self.panes.tree.is_shut(*p)).collect() }
     }
 
     /// Whether the window is too narrow to change the panes: then the window's line says so.
@@ -63,9 +70,10 @@ impl View {
         narrow
     }
 
-    /// `zoom-pane`: the focused pane alone, or every pane again; not while the window is narrow.
+    /// `zoom-pane`: the focused pane alone, or every pane again; not alone while the window is
+    /// narrow.
     pub(super) fn toggle_zoom(&mut self) {
-        if !self.refused_narrow() {
+        if self.panes.zoomed || !self.refused_narrow() {
             self.set_zoom(!self.panes.zoomed);
         }
     }
@@ -161,7 +169,10 @@ impl View {
         let border = self.panes.tree.border_beside(self.panes.focus, far, room).or_else(|| self.panes.tree.border_beside(self.panes.focus, near, room));
         let Some((node, after, at)) = border else { return };
         let toward = if matches!(side, Side::Left | Side::Top) { -1.0 } else { 1.0 };
-        if self.tree_mut().move_border(&node, after, at + toward * times * step * unit, room) {
+        // Beside a folded pane, as many steps as open it: a step alone would open it never.
+        let steps = if self.panes.all.keys().any(|id| self.panes.tree.is_shut(*id)) { 4 } else { 1 };
+        let tree = self.tree_mut();
+        if (1..=steps).any(|n| tree.move_border(&node, after, at + toward * n as f32 * times * step * unit, room)) {
             if !self.focus_open() {
                 self.resized();
             }

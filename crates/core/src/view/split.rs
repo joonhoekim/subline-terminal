@@ -46,6 +46,8 @@ impl PaneSet {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Placement {
     Mode,
+    /// As `Mode`, though there is no room: the window is then too narrow for its panes.
+    Cramped,
     Side(panes::Side),
     /// Where a program asked for a session shown beside its own.
     Beside(proto::layout::Place),
@@ -72,6 +74,11 @@ impl View {
         a.tiles.iter().find(|(_, t)| x >= t.rect.x && x < t.rect.right() && y >= t.rect.y && y < t.rect.bottom()).map(|(id, _)| *id)
     }
 
+    /// Whether a surface point is where no pane is, as panes folded leave some of the room empty.
+    pub(super) fn off_panes(&self, at: (f64, f64)) -> bool {
+        self.pane_at(at).is_none() && self.panes.all.keys().any(|id| self.panes.tree.is_shut(*id))
+    }
+
     /// The tree, to change its shape: what is held by its place in it is let go, as that place
     /// may be another's after.
     pub(super) fn tree_mut(&mut self) -> &mut panes::Layout<PaneId> {
@@ -89,11 +96,15 @@ impl View {
     }
 
     /// The tree with pane `new` opened from `from` as `placement` says, or why it cannot be.
-    pub(super) fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
+    fn layout_with(&self, from: PaneId, new: PaneId, placement: Placement) -> Result<panes::Layout<PaneId>, panes::Refusal> {
         let mut tree = self.panes.tree.clone();
         let (room, tiling) = (self.room(), self.shared.config.tiling);
         match placement {
             Placement::Mode => tree.add(new, from, room, tiling)?,
+            Placement::Cramped => {
+                let area = Rect { w: room.area.w * 100.0, h: room.area.h * 100.0, ..room.area };
+                tree.add(new, from, panes::Room { area, ..room }, tiling)?;
+            }
             Placement::Side(side) => tree.split(from, new, side, room)?,
             Placement::Beside(place) => tree.split_by(from, new, place.side.into(), place.size, room)?,
             Placement::Edge(side) => tree.edge(new, side, room)?,
@@ -316,6 +327,7 @@ impl View {
         self.drop_pane(id);
         self.tree_mut().close(id);
         self.panes.recent.retain(|p| *p != id);
+        self.keep_one_open();
         if id == self.panes.focus {
             let to = self.panes.recent.iter().chain(&order).copied().find(|p| self.panes.all.contains_key(p)).expect("another pane");
             self.move_focus(to);

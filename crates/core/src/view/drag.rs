@@ -42,12 +42,16 @@ impl View {
 
     /// The border a press at a surface point takes, a finger's from further.
     pub(super) fn border_at(&self, at: (f64, f64), by: By) -> Option<panes::Border> {
-        // A header is pressed as one, though a border's reach lies over its end.
-        if !self.panes_pressable() || self.side_cell(at).is_some() || self.header_at(at).is_some() {
+        if !self.panes_pressable() || self.side_cell(at).is_some() {
             return None;
         }
-        let reach = by.of(BORDER_REACH, BORDER_REACH_FINGER) * self.shared.scale;
-        self.arranged().border_at(self.buffer_point(at), reach as f32).cloned()
+        // A header is pressed as one, though a border's reach lies over its end: but for the
+        // bottom of a folded pane's, which the border below it would else have no reach from.
+        let header = self.header_at(at).is_some();
+        let reach = if header { BORDER_REACH } else { by.of(BORDER_REACH, BORDER_REACH_FINGER) } * self.shared.scale;
+        let point = self.buffer_point(at);
+        let border = self.arranged().border_at(point, reach as f32).cloned()?;
+        (!header || border.line.w > border.line.h && point.1 < border.line.y).then_some(border)
     }
 
     /// A press on a border: it is held to drag, or, pressed twice, its split's children made
@@ -137,8 +141,11 @@ impl View {
     }
 
     /// Pane `pane`'s header pressed: the second press soon after shows the pane alone, and is
-    /// true.
+    /// true. Not while the window is too narrow for the others to come back.
     fn header_twice(&mut self, pane: PaneId) -> bool {
+        if self.narrow() {
+            return false;
+        }
         let now = Instant::now();
         let twice = self.pointer.header_pressed.take().is_some_and(|(then, p)| p == pane && now.duration_since(then) < DOUBLE_PRESS);
         if twice {
@@ -181,10 +188,11 @@ impl View {
         }
     }
 
-    /// Where the pane dragged would dock if it were let go now.
+    /// Where the pane dragged would dock if it were let go now. None while the panes do not show
+    /// where the tree has them.
     pub(super) fn dock_zone(&self) -> Option<panes::Zone<PaneId>> {
         let Some(Grab::Dock { pane, at, by }) = self.pointer.grab else { return None };
-        if self.side_cell(at).is_some() {
+        if self.side_cell(at).is_some() || self.alone() {
             return None;
         }
         let band = by.of(EDGE_BAND, EDGE_BAND_FINGER) * self.shared.scale;

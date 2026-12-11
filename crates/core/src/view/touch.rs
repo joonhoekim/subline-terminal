@@ -172,7 +172,7 @@ impl View {
         if let Some(f) = &mut self.touch.finger {
             f.hold = None;
         }
-        if self.header_held(at) {
+        if self.header_held(at) || self.off_panes(at) {
             return;
         }
         if let Some(pane) = pane {

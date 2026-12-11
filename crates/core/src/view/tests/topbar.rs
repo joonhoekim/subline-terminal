@@ -152,3 +152,21 @@ fn a_split_window_has_a_button_left_of_the_split_button_that_starts_resizing_the
     assert_ne!(tile_of(&rig, focus).cols, cols, "the arrows move the border");
     assert!(rig.inputs().is_empty(), "nothing typed");
 }
+
+#[test]
+fn a_split_window_has_a_button_that_folds_the_other_panes_and_shows_them_again() {
+    let with_topbar = || panes_in(Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() }), false);
+    let (mut rig, [_, second, third], _) = three_panes_in(with_topbar());
+    let button = |rig: &Rig| rig.view.topbar().unwrap().buttons.into_iter().find(|(b, _)| *b == TopButton::Fold).map(|(_, l)| l);
+    let off = button(&rig).expect("with more panes than one");
+    for folded in [vec![second, third], vec![]] {
+        let on = middle(&rig, off.rect);
+        left_press(&mut rig, on);
+        left_release(&mut rig, on);
+        rig.pointer((0.0, 0.0), Pointer::Leave);
+        assert_eq!(rig.view.panes.tree.folded(), folded);
+        let now = button(&rig).unwrap();
+        assert_eq!((now.text != off.text, now.bg != off.bg), (!folded.is_empty(), !folded.is_empty()), "it shows whether they are folded");
+    }
+    assert!(with_topbar().view.topbar().unwrap().buttons.iter().all(|(b, _)| *b != TopButton::Fold));
+}

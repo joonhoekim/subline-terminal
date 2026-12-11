@@ -326,8 +326,11 @@ impl View {
         self.ask_again();
         let overlaid = self.page.is_some();
         for (id, conn) in ids.into_iter().zip(conns) {
-            let size = self.grid_of(id);
+            // A folded pane's session keeps the size it had.
+            let folded = self.arranged().tile(id).is_some_and(|t| t.folded);
+            let fits = self.grid_of(id);
             let Some(pane) = self.panes.all.get_mut(&id) else { continue };
+            let size = pane.sent.filter(|_| folded).unwrap_or(fits);
             pane.connected(conn, size, &self.shared, overlaid);
             if id == self.panes.focus && !pane.name.is_empty() {
                 pane.send(Request::Focus(self.focused));

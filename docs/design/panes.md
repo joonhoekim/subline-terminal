@@ -165,13 +165,23 @@ The line of `auto` changes its direction with the terminal area's size. A tiling
 When the window gets narrow, it is reduced in this order.
 
 - First the sidebar collapses by itself. The threshold is the list's width plus the minimum width the terminal area must have. That minimum width is 40 cells with one pane, and with two or more the tree's minimum width (the width that gives each pane its minimum size and padding). The rules of collapsing are in [Sidebar](sidebar.md).
-- If that is still not enough (the terminal area is smaller than the tree's minimum width or height), only the focused pane shows. It looks the same as showing one pane alone, and the topbar marks it. The PTYs of the hidden panes stay as they are.
+- If that is still not enough (the terminal area is smaller than the tree's minimum width or height), only the focused pane shows its screen, under the headers of all the panes as [titles](#titles-in-a-small-window). When the setting `panes.small` is `alone`, or there is no room for the titles either, there are none: it looks the same as showing one pane alone, and the topbar marks it. The PTYs of the hidden panes stay as they are.
 - When the window gets wide again this is undone. The same applies when the text size is raised. The ratios do not change.
 - While only the focused pane shows because the window is narrow, the focus keys and the order keys change the pane that shows.
 - During that time splitting, moving (`move-pane-*`, `promote-pane`), starting beside, dropping from the list, `zoom-pane`, `resize-panes`, `equalize-panes`, `retile-panes`, `transpose-panes` and changing the layout mode show the reason on the window's context line and are not done.
 - The exception is `retile-panes` in even. It is done when the line laid out again along the terminal area now fits the area. Showing again, in one line that fits the area, the panes of a window grown narrow is what `retile-panes` does in even ([The direction of even](#the-direction-of-even)).
   - The line of `auto` [turns with the size](#the-line-turning-with-the-size), so this exception is used for layouts that do not turn: a tree whose shape the user changed (whatever the setting), and a line that did not turn because the area is near square, inside the 10% margin.
   - It is not used for a line set to `row` or `column` itself. The line laid out again runs the same way, so it does not fit the area either.
+
+#### Titles in a small window
+
+This is so that the status of the other panes is seen, and each is one press away, in a small window too.
+
+- A title is a pane's header. They are stacked at the top of the terminal area, a row each, in front order. The rest is all the focused pane's.
+- When the titles would take more than a quarter of the area's height, they go into as many columns as keep them to it. A column is no narrower than 16 columns of text.
+- Pressing a title gives its pane the focus, and it shows. The titles stay where they are as the focus moves. Pressing one twice does not show the pane alone, and dragging one does not move the pane.
+- While `zoom-pane` shows one pane alone there are no titles.
+- Once there is room for every pane, they show as the tree has them. [Folded panes](#folded-panes) take the room of their headers only, so folding panes can do that too.
 
 ### The mark of focus
 
@@ -180,7 +190,7 @@ When the window gets narrow, it is reduced in this order.
 - The focused pane is not dimmed even while the sidebar has the keys.
 - The topbar and the window's title show the session of the focused pane.
 - The sidebar marks every session shown in this window, and marks the session of the focused pane most strongly.
-- The topbar's buttons (find, command history) act on the focused pane. The topbar has a split button (`split`), and with two panes or more a button for resizing them (`resize-panes`) ([The topbar](window.md#the-topbar)).
+- The topbar's buttons (find, command history) act on the focused pane. The topbar has a split button (`split`), and with two panes or more buttons for folding (`fold-panes`) and resizing them (`resize-panes`) ([The topbar](window.md#the-topbar)).
 
 ### The hint at the first split
 
@@ -209,13 +219,15 @@ A folded pane shows its header row only. This is for having many agents open and
 - The session of a folded pane is not sent `Resize`. Its PTY keeps the size from before, and its program does not draw again while it is folded.
 - Of panes one above another, a folded one takes its header's height; of panes side by side, 16 columns of width. The open panes share the rest by their ratios. When the whole stack is folded, the master takes the room left.
 - The ratios stay. Opened again, a pane has the size it had.
-- One pane at least is open. When all that are left would fold, the master (the focused pane when there is none) stays open.
+- A press on the empty room below folded panes goes to no program.
+- One pane at least is open. When all that are left would fold, the master (the focused pane when there is none) stays open. The same goes when every open pane is closed.
 - When one pane is left, it is not folded any more.
 
 Ways to fold and open:
 
 - `fold-pane` folds the focused pane and gives the focus to the open pane that had it last. Used on a folded pane that shows because it has the focus, it keeps that pane open. [Fold pane] and [Keep open] in the menu do the same.
 - `fold-panes` folds every pane but the main one (the master, or the focused pane when there is none). When they are folded already, it opens them all.
+- With two panes or more, the `fold-panes` button is at the left end of the buttons at the topbar's right. While they are all folded it is lit and shows the icon that opens them.
 - Dragging a border past the smallest size folds the pane made small, and dragging a folded pane's border back opens it. When the focused pane folds, the focus goes to another open pane.
 - Opening sessions from the list with [View in a new window](sidebar.md#marked-sessions-in-a-new-window) folds their panes in this window (`panes.fold_viewed`, on by default).
 
@@ -227,11 +239,12 @@ Ways to fold and open:
 - Panes opened in this window after that fold too. Opening them all with `view-panes` or `fold-panes` stops it, and so does one pane being left.
 - The new window follows the [tree](sidebar.md#the-tree) of the main session.
   - When another window comes to show a session of that tree, the new window opens it as a pane too. The focus does not move.
-  - When a session leaves the tree (closing its pane in another window clears its parent, or it is taken off the list), its pane closes.
+  - When a session leaves the tree (closing its pane in another window clears its parent, or it is taken off the list), its pane closes. With the last pane, the window closes.
   - A session whose pane was closed in the new window is not opened again.
-  - A session there is no room for is told once in the context line, and opens at the list's next change once there is room.
+  - It opens it though there is no room. The new window then shows [the focused pane and the titles](#titles-in-a-small-window).
   - It does this only while the view shown is of that tree. It stops when the main session is gone from the list.
 - The two windows do not know of each other. The new one reads the daemon's list of sessions only, so nothing is added to the protocol.
+
 ## Size and place
 
 ### Dragging a border
@@ -241,7 +254,7 @@ Ways to fold and open:
 - Over it, and while it is dragged, the resize pointer is shown. The same goes for the sidebar's right side.
   - The core tells the shape with `Effect::Pointer` and the window changes it.
   - The Linux window changes it with wp_cursor_shape_v1, and leaves it alone when the compositor does not have that.
-- A border that lies level (one between panes one above another, and the one between the master and a stack below it) has a header right below it, so it is grabbed above the line.
+- A border that lies level (one between panes one above another, and the one between the master and a stack below it) has a header right below it, so it is grabbed above the line. The border below a folded pane is grabbed on the lowest 4 logical pixels of its header.
 - During the drag the panes are only drawn at their new sizes, and `Resize` is sent when the border is let go.
 - Pressing it twice makes that node's ratios even. When there is a master and the border is the root's, the master's ratio becomes `panes.master`.
 
@@ -253,7 +266,7 @@ The keys during it have names in `[keys]` ([The keys of each screen](keys.md#the
 
 | Name | Default key | What it does |
 | --- | --- | --- |
-| `resize-left`, `-right`, `-up`, `-down` | ←→↑↓ | → and ← move the focused pane's right border (the left border when there is none), ↑ and ↓ its bottom border (the top border when there is none), in that direction, by 4 cells or 2 rows at a time |
+| `resize-left`, `-right`, `-up`, `-down` | ←→↑↓ | → and ← move the focused pane's right border (the left border when there is none), ↑ and ↓ its bottom border (the top border when there is none), in that direction, by 4 cells or 2 rows at a time. A border beside a folded pane moves as far as opens it |
 | `resize-move-left`, `-right`, `-up`, `-down` | Ctrl+←→↑↓ | `move-pane-*` |
 | `resize-promote` | M | `promote-pane` |
 | `resize-equalize` | S, = | `equalize-panes` |
@@ -738,7 +751,7 @@ In a hot restart `reopen_args` passes the layout as a list of arguments. The hot
   - When there is no room to lay them out again, the tree of the arguments stays.
   - A hot restart does not use it. It restores the layout as the user left it.
 - Folded panes are written after their view's layout as `fold COUNT NAME…`, and a window that folds its new panes adds `fold-new`: `restore master-stack row 2 667 pane a 333 pane b fold 1 b fold-new`.
-- `follow NAME` at the very end makes the window [follow](#viewing-the-other-panes-in-a-new-window) that session's tree: `restore even row 2 500 pane b 500 pane c retile follow a`.
+- `follow NAME` at the very end makes the window [follow](#viewing-the-other-panes-in-a-new-window) that session's tree. Names after it are the sessions not to open again: `restore even row 2 500 pane b 500 pane c retile follow a`.
 - Arguments without `view`, `fold` or `follow` are read as they are. In a hot restart the window that reads the arguments is of the new version, and the window that wrote them may be of an earlier one.
 - The views left are kept once the list of sessions comes, without the panes of the sessions that are gone.
 

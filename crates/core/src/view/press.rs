@@ -33,6 +33,8 @@ pub(super) enum PressTo {
     OtherPane(PaneId),
     /// The page over the window.
     Page,
+    /// Beside the panes, where those folded leave the room empty.
+    Nothing,
     /// The focused pane: its program, or the terminal's selection.
     Program,
 }
@@ -71,6 +73,8 @@ impl View {
             PressTo::OtherPane(id)
         } else if page {
             PressTo::Page
+        } else if self.off_panes(at) {
+            PressTo::Nothing
         } else {
             PressTo::Program
         }
@@ -121,7 +125,7 @@ impl View {
                 self.pointer.grab = bar.map(Grab::ColorBar);
             }
             PressTo::Program => self.program_press(b, position),
-            PressTo::Palette | PressTo::History | PressTo::Badge(_) | PressTo::Page => {}
+            PressTo::Palette | PressTo::History | PressTo::Badge(_) | PressTo::Page | PressTo::Nothing => {}
         }
     }
 
@@ -216,7 +220,8 @@ impl View {
                 }
             }
             // Taken as the finger went down; what came up since takes nothing.
-            PressTo::Menu | PressTo::TopBar | PressTo::Palette | PressTo::History | PressTo::ScrollBar | PressTo::Edge | PressTo::Border => {}
+            PressTo::Menu | PressTo::TopBar | PressTo::Palette | PressTo::History | PressTo::ScrollBar | PressTo::Edge | PressTo::Border | PressTo::Nothing => {
+            }
         }
     }
 

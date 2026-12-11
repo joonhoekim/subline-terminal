@@ -43,7 +43,7 @@ fn a_pane_zoomed_is_the_only_one_resized_and_unzoomed_the_sizes_come_back() {
 }
 
 #[test]
-fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_alone() {
+fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_panes_screen_alone() {
     let mut rig = panes_in(Rig::sided(Start::New(None)), false);
     let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
@@ -65,7 +65,7 @@ fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_pane_al
     rig.view.set_size((logical(least) - 4, 400));
     assert!(rig.view.narrow() && rig.view.alone());
     assert_eq!(shown(&rig), [second]);
-    assert_eq!(tile_of(&rig, second).rect, rig.view.area());
+    assert_eq!(tile_of(&rig, second).rect.w, rig.view.area().w);
     assert_eq!(sizes(&mut rig, two), [rig.view.grid_of(second)], "the focused one takes the area");
     assert_eq!(sizes(&mut rig, 1), [], "the hidden one keeps its size");
 

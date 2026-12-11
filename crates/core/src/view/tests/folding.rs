@@ -168,21 +168,24 @@ fn a_window_that_follows_shows_the_sessions_opened_beside_the_main_one_and_drops
     rig.view.close_pane(c, None);
     rig.window(list(&[s, b, ("c", 4, Some(1), 1), ("d", 6, Some(4), 1)]));
     assert_eq!(names(&rig), ["b", "d"], "one of a deeper level too");
+    let args = rig.view.reopen_args();
+    assert_eq!(args[args.len() - 3..], line("follow s c"), "handed on, with the one closed");
+    let start = Start::from_words(&args.iter().map(String::as_str).collect::<Vec<_>>()).expect("read");
+    let mut again = Rig::new(start);
+    // The first window has yet to show its sessions again.
+    again.window(list(&[("s", 1, None, 0), b, ("c", 4, Some(1), 0), ("d", 6, Some(4), 0)]));
+    again.window(list(&[s, b, ("c", 4, Some(1), 1), ("d", 6, Some(4), 1)]));
+    assert_eq!(names(&again), ["b", "d"], "closed still");
 
     // The first window's pane closed: its session goes to the top level.
     rig.window(list(&[s, b, ("c", 4, Some(1), 1), ("d", 6, None, 1)]));
     assert_eq!(names(&rig), ["b"]);
-    // One there is no room for opens once there is.
-    rig.view.set_size((300, 120));
+    // One there is no room for opens all the same: the panes show one at a time, by their titles.
+    rig.view.set_size((300, 200));
     let e = ("e", 7, Some(1), 1);
     rig.window(list(&[s, b, e]));
-    assert_eq!(names(&rig), ["b"]);
-    assert!(rig.view.shared.told.take().is_some(), "it says so");
-    rig.window(list(&[s, b, e]));
-    assert!(rig.view.shared.told.is_none(), "once");
-    rig.view.set_size((800, 400));
-    rig.window(list(&[s, b, e]));
     assert_eq!(names(&rig), ["b", "e"]);
+    assert!(rig.view.narrow() && rig.view.titled().is_some());
     rig.window(list(&[s, b]));
     assert_eq!(names(&rig), ["b"], "gone from the list");
     // The main one renamed is followed; gone, nothing is.
@@ -205,10 +208,132 @@ fn a_border_dragged_small_folds_the_focused_pane_and_the_keys_go_to_another() {
     left_release(&mut rig, at(tile.bottom() - 2.0));
     assert!(rig.view.pointer.grab.is_none());
     assert_eq!(sizes(&mut rig, conns[2]), []);
+    assert_eq!(sizes(&mut rig, conns[1]), [rig.view.grid_of(second)], "told once");
     let up = tile_of(&rig, third).rect;
     left_press(&mut rig, at(up.y - 1.0));
     rig.pointer(at(tile.y), Pointer::Motion);
     left_release(&mut rig, at(tile.y));
     assert_eq!((shut(&rig), rig.view.panes.focus), (vec![], second), "dragged back, it opens");
     assert!(rig.view.panes.all.contains_key(&first));
+}
+
+#[test]
+fn a_window_too_small_for_its_panes_shows_the_focused_one_large_under_the_titles_of_all() {
+    let (mut rig, [first, second, third], conns) = three_panes();
+    rig.view.focus_pane(second);
+    rig.view.set_size((300, 300));
+    rig.drain();
+    let a = rig.view.arranged();
+    let area = rig.view.area();
+    let h = rig.view.shared.fonts.cell_height;
+    assert_eq!(a.tiles.iter().map(|(id, t)| (*id, t.folded)).collect::<Vec<_>>(), [(first, true), (second, false), (third, true)]);
+    assert_eq!(a.tiles.iter().map(|(_, t)| t.header.unwrap().y).collect::<Vec<_>>(), [area.y, area.y + h, area.y + 2.0 * h], "one under another");
+    let body = a.tile(second).unwrap().rect;
+    assert_eq!((body.y, body.w, body.bottom()), (area.y + 3.0 * h, area.w, area.bottom()), "the rest is the focused one's");
+    let shown = rig.view.chrome(&rig.view.arrangement());
+    assert!(["s", "t", "u"].iter().all(|name| shown.iter().any(|l| l.text == *name)));
+    let asleep = rig.view.grid_of(third);
+    assert!(asleep.rows >= panes::MIN_ROWS, "one hidden keeps a grid of its own: {asleep:?}");
+
+    let on = on_header(&rig, third, 0.3);
+    for _ in 0..2 {
+        left_press(&mut rig, on);
+        left_release(&mut rig, on);
+    }
+    assert_eq!((rig.view.panes.focus, rig.view.panes.zoomed), (third, false), "a title pressed shows its pane");
+    assert_eq!(on_header(&rig, third, 0.3), on, "the titles stay where they are");
+    assert_eq!(sizes(&mut rig, conns[2]), [rig.view.grid_of(third)]);
+    assert_eq!((sizes(&mut rig, conns[0]), sizes(&mut rig, conns[1])), (vec![], vec![]));
+    let mut atlas = scene::Atlas::default();
+    rig.view.frame(&mut atlas, &mut Nowhere);
+
+    rig.view.shared.config.small = panes::Small::Alone;
+    assert_eq!(shown_tiles(&rig), [third], "alone, when the settings say so");
+    rig.view.shared.config.small = panes::Small::Titles;
+    rig.view.set_size((300, 120));
+    assert_eq!(shown_tiles(&rig), [third], "or when the titles would leave it too little");
+    rig.view.set_size((800, 400));
+    assert!(rig.view.titled().is_none());
+}
+
+fn shown_tiles(rig: &Rig) -> Vec<PaneId> {
+    rig.view.arranged().tiles.into_iter().map(|(id, _)| id).collect()
+}
+
+#[test]
+fn the_window_that_follows_closes_with_the_last_session_of_the_tree() {
+    let words = line("restore even pane b follow s");
+    let start = Start::from_words(&words.iter().map(String::as_str).collect::<Vec<_>>()).expect("read");
+    let mut rig = Rig::new(start);
+    let of = |name: &str, id, parent: Option<u64>| proto::SessionInfo { id: SessionId(id), parent: parent.map(SessionId), ..info(name) };
+    rig.window(Notice::Sessions(vec![of("s", 1, None), of("b", 2, Some(1)), of("other", 3, None)]));
+    rig.notice(Notice::Attached { name: "b".into() });
+    rig.notice(Notice::Exited(proto::Exit { code: Some(0) }));
+    rig.window(Notice::Sessions(vec![of("s", 1, None), of("other", 3, None)]));
+    assert!(rig.view.exited(), "not on to another session");
+    assert!(!rig.view.shows("other"));
+}
+
+#[test]
+fn a_press_below_the_folded_panes_goes_to_no_program() {
+    let (mut rig, [first, _, third], _) = three_panes();
+    rig.view.perform(bindings::Action::FoldPanes);
+    let s = rig.view.shared.scale;
+    let tile = tile_of(&rig, third).rect;
+    let at = ((tile.x + tile.w / 2.0) as f64 / s, (tile.bottom() + 40.0) as f64 / s);
+    rig.drain();
+    assert!(matches!(rig.view.press_to(at, By::Pointer, true), press::PressTo::Nothing));
+    left_press(&mut rig, at);
+    left_release(&mut rig, at);
+    assert!(rig.view.pointer.grab.is_none() && rig.view.panes.all[&first].selection.is_none());
+    assert_eq!(rig.view.panes.focus, first);
+}
+
+#[test]
+fn a_view_of_which_one_session_is_left_folds_nothing() {
+    let words = line("restore master-stack row 2 500 pane a 500 pane b fold 1 b");
+    let start = Start::from_words(&words.iter().map(String::as_str).collect::<Vec<_>>()).expect("read");
+    let mut rig = Rig::new(start);
+    rig.window(Notice::Sessions(vec![info("b")]));
+    assert!(rig.view.panes.tree.folded().is_empty());
+}
+
+#[test]
+fn a_folded_pane_opens_by_its_bottom_border_and_by_the_arrows() {
+    let (mut rig, [_, second, third], _) = three_panes();
+    let fold = |rig: &mut Rig| {
+        rig.view.focus_pane(third);
+        let tree = rig.view.tree_mut();
+        tree.unfold(&[third]);
+        tree.fold(&[second]);
+        rig.view.fit();
+        assert_eq!(shut(rig), [second]);
+    };
+    fold(&mut rig);
+    let s = rig.view.shared.scale;
+    let tile = tile_of(&rig, second).rect;
+    let at = |y: f32| ((tile.x + tile.w / 2.0) as f64 / s, y as f64 / s);
+    assert!(rig.view.border_at(at(tile.y + 4.0), By::Pointer).is_none(), "the header elsewhere");
+    let to = tile.bottom() + tile_of(&rig, third).rect.h / 2.0;
+    left_press(&mut rig, at(tile.bottom() - 1.0));
+    assert!(matches!(rig.view.pointer.grab, Some(Grab::Border { .. })));
+    rig.pointer(at(to), Pointer::Motion);
+    left_release(&mut rig, at(to));
+    assert_eq!(shut(&rig), []);
+
+    fold(&mut rig);
+    rig.view.perform(bindings::Action::ResizePanes);
+    press_key(&mut rig, Keysym::Down);
+    assert_eq!(shut(&rig), []);
+}
+
+#[test]
+fn the_main_pane_closed_leaves_another_open() {
+    let (mut rig, [first, second, third], _) = three_panes();
+    rig.view.perform(bindings::Action::FoldPanes);
+    rig.view.close_pane(first, None);
+    rig.view.focus_pane(third);
+    assert_eq!(shut(&rig), [], "the new master, open, and the one with the keys");
+    rig.view.focus_pane(second);
+    assert_eq!(shut(&rig), [third]);
 }

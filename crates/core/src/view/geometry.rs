@@ -93,9 +93,12 @@ impl View {
     }
 
     /// Where each pane shown is, and the borders between them: the focused one alone while it
-    /// is zoomed or the window too narrow for every pane.
+    /// is zoomed or the window too narrow for every pane, then with the others' headers.
     pub(super) fn arranged(&self) -> panes::Arranged<PaneId> {
         let room = self.room();
+        if let Some(titled) = self.titled() {
+            return titled;
+        }
         if self.alone() { self.panes.tree.arrange_alone(self.panes.focus, room) } else { self.panes.tree.arrange(room) }
     }
 
@@ -109,11 +112,10 @@ impl View {
     /// The grid that fits pane `id`, as its session is told it: of a folded one, the grid it has
     /// with the focus.
     pub(super) fn grid_of(&self, id: PaneId) -> Size {
-        let folded = self.panes.tree.is_shut(id).then(|| self.panes.tree.tile_awake(id, self.panes.tree.least_room(self.room()))).flatten();
-        match folded {
-            Some(tile) => self.grid_in(&tile),
-            None => self.grid_in(self.arranged().tile(id).expect("every pane is in the layout")),
-        }
+        let a = self.arranged();
+        let tile = a.tile(id).expect("every pane is in the layout");
+        let shown = (tile.folded || self.panes.tree.is_shut(id)).then(|| self.panes.tree.tile_awake(id, self.panes.tree.least_room(self.room()))).flatten();
+        self.grid_in(&shown.unwrap_or(*tile))
     }
 
     pub(super) fn grid_in(&self, tile: &panes::Tile) -> Size {

@@ -44,7 +44,16 @@ pub struct Restore {
     pub(crate) retile: bool,
     /// The session whose tree's other sessions the window shows as they come and go
     /// (`FOLLOW`).
-    pub(crate) follow: Option<String>,
+    pub(crate) follow: Option<Follow>,
+}
+
+/// The tree of sessions a window follows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Follow {
+    /// The session whose tree it is.
+    pub(crate) name: String,
+    /// The sessions of the tree that were shown and are not in the window: not opened again.
+    pub(crate) known: Vec<String>,
 }
 
 impl Restore {
@@ -54,8 +63,9 @@ impl Restore {
         if self.retile {
             out.push(RETILE.to_owned());
         }
-        if let Some(name) = &self.follow {
+        if let Some(Follow { name, known }) = &self.follow {
             out.extend([FOLLOW.to_owned(), name.clone()]);
+            out.extend(known.iter().cloned());
         }
         out
     }
@@ -219,7 +229,8 @@ fn write_node(node: &layout::SavedNode, out: &mut Vec<String>) {
 /// size once they are open, as `retile-panes` does.
 const RETILE: &str = "retile";
 
-/// The word before the name of a session whose tree's other sessions the window follows.
+/// The word before the name of a session whose tree's other sessions the window follows, and the
+/// names of those it does not open.
 const FOLLOW: &str = "follow";
 
 /// The word after a layout whose new panes are folded.
@@ -242,7 +253,7 @@ pub(crate) fn read_args(words: &[&str]) -> Option<Restore> {
     };
     let follow = match rest {
         [] => None,
-        [word, name] if *word == FOLLOW => Some((*name).to_owned()),
+        [word, name, known @ ..] if *word == FOLLOW => Some(Follow { name: (*name).to_owned(), known: known.iter().map(|n| (*n).to_owned()).collect() }),
         _ => return None,
     };
     Some(Restore { shown, left, retile, follow })

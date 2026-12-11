@@ -17,8 +17,12 @@ pub(super) enum Moved {
 }
 
 impl<T: Copy + PartialEq> Layout<T> {
-    /// The panes to be folded to their headers, the focused one once another has the focus.
+    /// The panes to be folded to their headers, the focused one once another has the focus; not
+    /// one alone.
     pub(crate) fn fold(&mut self, panes: &[T]) {
+        if matches!(self.root, Node::Pane(_)) {
+            return;
+        }
         for pane in panes {
             if self.holds(*pane).is_ok() && !self.folded.contains(pane) {
                 self.folded.push(*pane);
