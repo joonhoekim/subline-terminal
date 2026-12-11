@@ -12,6 +12,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - When no name is given, the first free number (`1`, `2`, …) is the name.
 - When the name given to a new session is already there, the daemon gives the first free one of `name-1`, `name-2`. When a name is typed in the window, a name that is taken is not sent, and the window says so on the spot ([Sidebar](sidebar.md)).
 - When a session is renamed (`Act::Rename { to, numbered }`) to a name that is taken, the daemon refuses. When the request has `numbered`, it does not refuse and gives the first free one of `name-1`, `name-2`. The window and `rename NAME NEW` ask without `numbered`, and [tmux compatibility](tmux.md) asks with `numbered`.
+- `names [COUNT]` prints names from a list in the binary that no session has (one whose program ended included), picked at random. They are for sessions whose work changes, such as [members](agents.md#the-skill): the names an agent makes up itself come again and again, and get numbers. It does not keep the names, so one that another session takes meanwhile gets a number as above.
 - The daemon gives each session a number (`SessionInfo::id`), and the number stays when the name changes. A program in the session knows that number from `SUBLINE_TERMINAL_ID` in its environment.
 - There are three states.
 

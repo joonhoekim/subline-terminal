@@ -49,7 +49,7 @@ When an agent that another agent started (a member) stops at a permission or a q
   - which status to tell when (`waiting` when it cannot go on without the user);
   - that `peers` shows the other sessions working in the same tree, and that telling a status is what makes a session show there;
   - which command fits which work: `run --beside` for what the user should see, `run -d` for the background, `exec` for a shell's line, `send` and `wait` for a program that is not at a prompt;
-  - how to keep other agents as members in panes beside it: the brief, the session's name matched to the agent's own, giving the next work (two ways to empty the conversation), the convention that a message between sessions begins with its sender's name, a git worktree for each member, naming. Members are not ended while the user wants them, and are given new work;
+  - how to keep other agents as members in panes beside it: the brief, the session's name matched to the agent's own, giving the next work (two ways to empty the conversation), the convention that a message between sessions begins with its sender's name, a git worktree for each member, names taken from [`names`](sessions.md). Members are not ended while the user wants them, and are given new work;
   - how to answer a member that waits, what to accept and what to ask the user;
   - the rules: it does not type into or end a session it did not start, and it prefers an exit code to reading a screen;
   - the exit codes.

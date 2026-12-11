@@ -50,6 +50,7 @@ Sessions
   kill --tree PATH                            ends the sessions of the git work tree PATH is in;
                                               prints their names
   rename NAME NEW                             names a session NEW; a name taken is refused
+  names [COUNT]                               COUNT names that no session has, 1 when not given
   send NAME TEXT [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]
                                               types TEXT into a session; --enter types Enter after
                                               it, --mark prints the time for wait --since,
@@ -231,6 +232,11 @@ fn main() {
         },
         ["kill", name] => sessions::kill(name).map(done),
         ["rename", name, to] => sessions::rename(name, to).map(done),
+        ["names"] => cli::names::print_names(1).map(done),
+        ["names", count] => match count.parse() {
+            Ok(count) if count > 0 => cli::names::print_names(count).map(done),
+            _ => usage(&words),
+        },
         ["send", name, text, rest @ ..] => sessions::send(name, text, rest),
         ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
         ["history", name] => sessions::history(name).map(done),

@@ -470,6 +470,39 @@ fn rename_names_a_session_and_refuses_a_name_taken() {
     assert!(daemon.run(&["ls"]).unwrap().lines().any(|l| l.starts_with("knuth\t")), "still knuth");
 }
 
+/// `names` gives none that a session has, one whose program ended too, and starts no daemon.
+#[test]
+fn names_are_those_no_session_has() {
+    let daemon = start("names");
+    let names = |count: &str| daemon.run(&["names", count]).map(|out| out.lines().map(str::to_owned).collect::<Vec<_>>());
+    let one = daemon.run(&["names"]).unwrap();
+    assert_eq!(one.lines().count(), 1, "{one}");
+    let one = one.trim();
+    daemon.run(&["new", "-d", one]).unwrap();
+
+    // All there are but the one taken.
+    let why = names("10000").unwrap_err();
+    let left = why.split_whitespace().find(|w| w.parse::<usize>().is_ok()).unwrap_or_else(|| panic!("{why}"));
+    let rest = names(left).unwrap();
+    assert_eq!(rest.len().to_string(), left);
+    assert!(!rest.iter().any(|name| name == one), "{one} is taken");
+
+    let ended = &rest[0];
+    daemon.run(&["run", "-d", "--name", ended, "--", env!("CARGO_BIN_EXE_subline-terminal"), "--version"]).unwrap();
+    daemon.run(&["wait", ended, "--for", "ended", "--timeout", "10s"]).unwrap();
+    assert!(names(left).unwrap_err().contains("names are free"), "a session that ended keeps its name");
+    daemon.run(&["kill", ended]).unwrap();
+    assert!(names(left).unwrap().contains(ended));
+
+    for wrong in ["0", "-1", "two"] {
+        assert!(names(wrong).unwrap_err().starts_with("usage: subline-terminal names"), "{wrong}");
+    }
+    let socket = daemon.dir.join("none");
+    let alone = output(daemon.cli(&["names", "2"]).env("SUBLINE_TERMINAL_SOCKET", &socket));
+    assert!(alone.status.success() && alone.stdout.iter().filter(|b| **b == b'\n').count() == 2, "{alone:?}");
+    assert!(!socket.exists(), "no daemon is started");
+}
+
 #[test]
 fn ls_prints_a_session_under_its_parent_and_the_json_names_the_parent() {
     let daemon = start("ls-tree");
