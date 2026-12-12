@@ -101,6 +101,7 @@ Pick the shape that fits, and change it as the work needs:
 ## Keep the work apart
 
 - In one checkout, commit one member's work at a time by its paths, soon after it is done.
+- Work in several repositories: give each repository its own member, started from inside it (`cd ../api && subline-terminal run --beside --name api -- claude …`). An agent reads the instructions and takes the permissions of the folder it starts in, and a `cd` later changes neither. Keep a member in its repository: give work in another to that one's member. You read the others with `git -C PATH` and full paths.
 - Members that change the same files, or build in one folder, get a git worktree each: start the member from inside it (`cd .worktrees/NAME1`), and tell it to commit there and not to merge. Merge one branch at a time, checked after it is rebased.
 - A server runs one tree's code, with what is uncommitted there. Say in the brief whose it is. Start the one you judge by yourself.
 - Pass on what one member found that another's work depends on, and gather their questions to the user into one.
