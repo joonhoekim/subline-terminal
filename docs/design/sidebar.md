@@ -76,7 +76,7 @@ The keys below follow the list's order and count running sessions only. The orde
 ## A session's item
 
 - The first row is the status dot, the name and the time.
-- The second row is the status symbol, the progress and the note. Without a note it shows the title, and without a title, the folder.
+- The second row is the status symbol, the progress and the note. Without a note it shows the title, and without a title, the folder. The folder is [the folder it works in](status.md#the-folder-it-works-in) when its program told one.
 - Below it the session's [last lines](#last-lines) are shown in `sessions.preview_lines` rows (0–4, default 2, none with 0).
 - At the very bottom comes the divider from the next session. The divider belongs to no session (pressing it does nothing).
 - An item's height is the same for every session (3 + `sessions.preview_lines`).
@@ -105,6 +105,7 @@ What a session's status is and how it is told is in [Status](status.md). This se
 - The prompt is looked for in the bottom 400 rows only.
 - The list is sent again when the output settles, and at most once a second while it goes on.
 - A program whose screen ends with its own input line tells its last lines itself (`say`, the Claude Code hook). The rules are in [Status](status.md).
+- Lines a program told before its told status last changed are drawn faint ([Telling the last lines](status.md#telling-the-last-lines)), so that the lines of the work before do not look like those of the work now.
 
 ## The tree
 

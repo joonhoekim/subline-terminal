@@ -77,15 +77,23 @@ Sessions
                                               respawned, ended or gone, each change of status
                                               and each message between sessions, until stopped
   status --of NAME...                         what sessions do: name, state and note on a line each
+  status --of NAME... [--why [--since MARK]]  what sessions do: name, state and note on a line each;
+                                              --why says how that is judged, and whether it
+                                              counts as after MARK for wait --since
 
 The session a command runs in
   self                                        the session, as JSON
   status busy|idle|waiting|done|error [NOTE | --edited FILE]
                                               tells what the session does
+  status busy|idle|waiting|done|error [--dir PATH] [--transcript PATH] [--resume CMD]
+                                              and with it the folder it works in, the agent
+                                              conversation it runs and the command that opens
+                                              that again
   status clear                                takes that back
   say [TEXT...]                               the session's last line in the sidebar
   peers [--changed | --json]                  the other sessions in the same git work tree
   hook claude                                 Claude Code's hook: tells the session's status
+  hook claude --check                         whether Claude Code's settings call it at every event
 
 The daemon
   daemon restart                              the daemon running becomes the one installed, its
@@ -255,6 +263,7 @@ fn main() {
             hook::run();
             Ok(0)
         }
+        ["hook", "claude", "--check"] => hook::check(),
         ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
             Some(o) => sessions::kill_tree(o.value("--tree").unwrap_or_default()).map(done),
             None => usage(&words),
@@ -464,6 +473,9 @@ mod tests {
         assert_eq!(fault(&["capture", "s", "--lines", "3"]).as_deref(), Some("capture has no --lines"));
         assert_eq!(fault(&["status", "working"]).as_deref(), Some("status has no working"));
         assert_eq!(fault(&["status", "--of", "worker"]), None);
+        assert_eq!(fault(&["status", "--of", "worker", "--why", "--since", "12"]), None);
+        assert_eq!(fault(&["status", "busy", "--dir", "wt", "--transcript", "t.jsonl", "--resume", "claude --resume x"]), None);
+        assert_eq!(fault(&["hook", "claude", "--check"]), None);
         assert_eq!(fault(&["wait", "a", "b", "--for", "done", "--since", "$mark"]), None);
         assert_eq!(fault(&["wait", "a", "b", "--all", "--timeout", "60m"]), None);
         assert_eq!(fault(&["send", "worker", "text", "--enter", "--mark"]), None);

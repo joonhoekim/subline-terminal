@@ -80,8 +80,8 @@ pub fn kill(name: &str) -> Result<()> {
     act(name, Act::Kill)
 }
 
-/// Ends every session whose git work tree is the one `path` is in, as `ls --json` gives each
-/// its `tree`, and prints the name of each. Sessions are named by number, so one renamed
+/// Ends every session one of whose folders (its own, and the one its program said it works in)
+/// is in the git work tree `path` is in, and prints the name of each. Sessions are named by number, so one renamed
 /// meanwhile is still the one listed.
 pub fn kill_tree(path: &str) -> Result<()> {
     let real = subline_terminal_core::worktree::real;
@@ -90,7 +90,7 @@ pub fn kill_tree(path: &str) -> Result<()> {
     };
     let mut daemon = super::connect()?;
     let listed = sessions(&mut daemon)?;
-    let ending: Vec<_> = listed.iter().filter(|s| super::list::tree_of(s).is_some_and(|t| real(&t.root) == root)).collect();
+    let ending: Vec<_> = listed.iter().filter(|s| super::list::trees_of(s).iter().any(|t| real(&t.root) == root)).collect();
     for s in &ending {
         proto::write(&mut daemon, &Request::numbered(s.id, Act::Kill))?;
     }

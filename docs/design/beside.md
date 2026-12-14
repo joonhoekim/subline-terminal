@@ -166,7 +166,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 ## Changing the program
 
-The request is `Request::Session(Target, Act::Respawn { command, cwd })`. [tmux compatibility](tmux.md) names the session by its number (`Target::Id`): it is the same session when its name has changed meanwhile. The daemon starts `command` in the same session (the id, the name, the parent, the folding, the screen's size) and ends that session's old program (its ending is not told). The screen is cleared.
+The request is `Request::Session(Target, Act::Respawn { command, cwd })`. [tmux compatibility](tmux.md) names the session by its number (`Target::Id`): it is the same session when its name has changed meanwhile. The daemon starts `command` in the same session (the id, the name, the parent, the folding, the screen's size, [the agent conversations](status.md#the-agent-conversations) and the time a hook told) and ends that session's old program (its ending is not told). The screen is cleared.
 
 - When `command` is empty, it is the shell.
 - The folder is `cwd`, and without it the session's folder, and the environment is what the requesting connection told (the daemon's when there is none).

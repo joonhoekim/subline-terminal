@@ -59,11 +59,12 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
+| Why the status of other sessions is so (what told it, the guessing rule, whether it is after MARK) | `subline-terminal status --of NAME... --why [--since MARK]` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
 | Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
 | A line of JSON each time a session is made or ends, a status changes or a message passes between sessions | `subline-terminal events` |
 | Ending a session | `subline-terminal kill NAME` |
-| Ending every session of a git work tree (the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
+| Ending every session of a git work tree (those whose folder or folder told to work in is in the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
 | Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
 | Getting names no session has (COUNT of them, one without it; each on a line) | `subline-terminal names [COUNT]` |
 | Sending text to a session (with `--file` a file's text, with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark]` |
@@ -417,6 +418,8 @@ subline-terminal peers                             # the other sessions working 
 # What follows is called by a program running in the session (a script, an agent's hook)
 subline-terminal status busy 'migrating the db'    # this session: busy, with a note
 subline-terminal status busy --edited src/db.rs    # the file edited, into the note (the last three)
+subline-terminal status busy --dir ../wt           # the folder it works in (apart from the session's)
+subline-terminal status busy --transcript t.jsonl --resume 'agent --resume 7'   # the agent conversation
 subline-terminal status idle                       # the note stays
 subline-terminal status clear
 subline-terminal say 'Done: 3 files changed'       # this session's last line to show in the sidebar (of several lines, the last 4)
@@ -433,10 +436,13 @@ subline-terminal say                               # shows the end of the screen
 - The told status (`status`, `activity_told: true`) takes precedence over the guess. A `status idle` after `done` or `error` was told does not change that status (it becomes `idle` when the session is used again, as below). With `status STATE` alone the note stays, and `--edited FILE` adds that file at the front of the note `edited …` (as its path in the tree when it is inside the tree).
 - A program also tells without a command, with OSC 7501: `printf '\e]7501;state=working\e\\'`. `state` is `working` (busy), `blocked` (waiting), `done`, `error`, `idle` or `clear`, `msg=` (base64) is the note, and `progress=` (0–100, together with `working` or `blocked`) is the progress. When `blocked` has no `msg`, `kind=` (`permission`, `question`, `auth`) becomes the note. The values are joined with `:` (`state=working:progress=40`). What is told this way is also cleared, as with `status`, when the program that told it leaves the front. A report with an `id` (a program's subtask) is not read. Asked with `OSC 7501 ; ?`, the terminal answers with the same text.
 - `done` and `error` become `idle` when that session is used again (on input, or when the window takes the focus).
-- `tail` is the session's last lines (up to 4 lines): what the program told with `say`, without it the end of the newest command's output, and the end of the screen when there are no prompt marks. It is what the sidebar shows under a session.
+- `tail` is the session's last lines (up to 4 lines): what the program told with `say`, without it the end of the newest command's output, and the end of the screen when there are no prompt marks. It is what the sidebar shows under a session. `said_ms` is when they were told with `say` (`null` for lines of the screen). When the told status changes to another state after that, the sidebar draws them faint.
+- `dir` is the folder the program told it works in with `status --dir` (the Claude Code hook: the hook's `cwd`). It is apart from the session's folder `cwd`, and is cleared with the told status.
+- `agents` are the agent conversations the program told with `status --transcript PATH --resume CMD` (the Claude Code hook: the transcript and `claude --resume <session_id>`): the last 5 distinct ones, the newest first, `[{ transcript, resume, cwd, at_ms }]`. They stay when the program is changed and through a hot restart. Use them to open an ended session's conversation again elsewhere.
+- `hook_ms` is the last time a hook told the status (`null` when never).
 - `progress` is the progress the program in front told (OSC 9;4: `cargo`, `systemd` and others): `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0–100}`, or `null` when it tells none. In a window it shows as the bar at the topbar's bottom edge and as `40%` in the sidebar.
 - `program` is the name of the program in front (`null` when the shell is in front). In a session whose program was started with `run`, it is that program. It shows in the sidebar and the topbar too. It is read again every time output comes to the session, so when a program becomes another program with `exec`, the name follows.
-- `tree` is the git work tree of the session's folder, `repo` that repository's git folder, and `branch` that tree's branch. Another worktree of the same repository has a different `tree` and the same `repo`.
+- `tree` is the git work tree of the session's folder (of `dir` when there is one), `repo` that repository's git folder, and `branch` that tree's branch. Another worktree of the same repository has a different `tree` and the same `repo`.
 - `peers` prints, of the other sessions that told a status or run a program known as an agent (`claude`, `codex`, `gemini`, `aider`, `opencode`), those of the same work tree and those of other work trees of the same repository (with their branch). When there are none it prints nothing.
 - `peers --changed` prints only the sessions that are not resting (not idle), and only when they differ from what this session got from `peers` the last time. It suits being called at every prompt from an agent's hook.
 - `status --of NAME...` prints one line for each name: the name, the status and the note, separated by tabs (`worker<TAB>done<TAB>the tests pass`). The statuses are `busy`, `idle`, `waiting`, `done`, `error` and `ended` (the guessed one when none was told). When there is no note, the third field is empty. A shell script reads it without a JSON parser.
@@ -444,6 +450,7 @@ subline-terminal say                               # shows the end of the screen
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
   ```
+- `status --of NAME... --why` prints under each line how the status was judged: when told, what told it (the `status` command, OSC 7501, the hook), when, and the process group it is bound to; when guessed, the rule that applied; and what `wait` sees when its guess differs. With `--since MARK` it also prints whether the status counts for `wait --since MARK`. Use it when a `wait` does not end.
 - `wait NAME... --for done,waiting` prints the line of a session (the line `status --of` prints) and ends with 0 when one of the sessions named comes to one of those statuses. It is the same line when there is one name. When several sessions are at such a status then, it prints a line for each, in the order named. It ends with 124 (as `timeout` does) when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon. Without `--for` it waits for any status but busy (until the work stops), and `--for any` counts busy too.
 - `wait NAME... --all` ends when all are done or idle (with `--for`, at its statuses), or when any is waiting, error or ended. It prints a line for every session named with its status now, also when the time runs out.
 - `wait` guesses a session that tells no status from its output: busy when there was output within 3 seconds, and idle otherwise. It is the same when the shell is in front. So for a shell that has just started, or the session of a shell that has just written, `wait --for idle` waits until the output stops, though `status --of` has it as idle. For a session whose program was started with `run`, the two are the same.
@@ -486,6 +493,8 @@ For Claude Code there is `subline-terminal hook claude`, which does all of that.
 ```
 
 Outside a session or without a daemon it does nothing and always ends with success, so it can stay set when Claude Code is used in another terminal.
+
+With the hook, Claude Code also tells the folder it works in (`dir`, so a session that moved into a worktree is that tree's for `peers` and `kill --tree`) and its conversation (`agents`). `subline-terminal hook claude --check` says which of the events above `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when it is set) does not call the hook, and ends with 1 when any is missing.
 
 ### The skill for agents
 

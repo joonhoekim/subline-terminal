@@ -60,7 +60,7 @@ fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner()
     w.until("history", |n| matches!(n, Notice::Screen(s) if s.offset == 60).then_some(()));
     let mut cli = daemon.client();
     let id = info_of(&cli.sessions(), "pane").id;
-    cli.send(Request::numbered(id, Act::SetStatus(Some((proto::Activity::Busy, "building".into())))));
+    cli.send(Request::numbered(id, Act::SetStatus(proto::Told::status(Some((proto::Activity::Busy, "building".into()))))));
     let before = info_of(&cli.sessions(), "pane");
     assert_eq!((before.title.as_str(), before.status.as_ref().map(|s| s.state)), ("the-old-title", Some(proto::Activity::Busy)));
 
@@ -160,4 +160,22 @@ fn a_respawned_session_has_the_program_it_was_given_in_front_and_none_when_given
     assert_eq!(info_of(&cli.sessions(), "pane").program.as_deref(), Some("sleep"), "though it writes nothing");
     respawn(&mut cli, "pane", &[]);
     assert_eq!(info_of(&cli.sessions(), "pane").program, None, "the shell");
+}
+
+/// The agent conversations and the time a hook told are the session's; the status and the
+/// folder said are the program's.
+#[test]
+fn the_agent_conversations_stay_when_a_session_is_respawned() {
+    let daemon = start("respawn-agents");
+    let _w = attached(&daemon, "pane");
+    let mut cli = daemon.client();
+    let id = info_of(&cli.sessions(), "pane").id;
+    let agent = Some((Some("/t.jsonl".to_owned()), Some("claude --resume a".to_owned())));
+    let told = proto::Told { status: Some((proto::Activity::Busy, String::new())), by: proto::Teller::Hook, dir: Some("/r/wt".into()), agent };
+    cli.send(Request::numbered(id, Act::SetStatus(told)));
+    let before = info_of(&cli.sessions(), "pane");
+    respawn(&mut cli, "pane", &["sleep", "60"]);
+    let after = info_of(&cli.sessions(), "pane");
+    assert_eq!((after.agents, after.hook_ms), (before.agents, before.hook_ms));
+    assert_eq!((after.status, after.told, after.dir), (None, None, None));
 }

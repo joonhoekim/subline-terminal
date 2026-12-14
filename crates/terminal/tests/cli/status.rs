@@ -128,6 +128,74 @@ fn sessions_say_what_they_do_and_see_the_others_in_their_tree() {
     });
 }
 
+/// What a program tells beside its status (its folder, its agent conversation), why a status
+/// is judged so, and whether Claude Code's settings call the hook.
+#[test]
+fn a_status_tells_the_folder_and_the_conversation_and_says_why_it_is_so() {
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("status-why");
+    let repo = daemon.dir.join("repo");
+    let wt = daemon.dir.join("wt");
+    for tree in [&repo, &wt] {
+        std::fs::create_dir_all(tree.join(".git")).unwrap();
+    }
+    daemon.bash_session("a", Some(&repo));
+    let id = listed(&daemon, "a")["id"].as_u64().unwrap().to_string();
+    let as_a = |args: &[&str]| {
+        let out = output(daemon.cli(args).current_dir(&repo).env("SUBLINE_TERMINAL_ID", &id));
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let why = daemon.run(&["status", "--of", "a", "--why", "--since", "0"]).unwrap();
+    assert!(why.contains("guessed: no program in front") && why.contains("after 0: yes"), "{why}");
+    assert!(why.contains("wait sees"), "wait guesses by its own rules: {why}");
+
+    as_a(&["status", "busy", "moving", "--dir", "../wt", "--transcript", "t.jsonl", "--resume", "agent --resume 7"]);
+    let own: serde_json::Value = serde_json::from_str(&as_a(&["self"])).unwrap();
+    let wt = wt.canonicalize().unwrap();
+    assert_eq!(own["dir"], wt.to_string_lossy().as_ref(), "the folder it said, made absolute");
+    assert_eq!(own["cwd"], repo.canonicalize().unwrap().to_string_lossy().as_ref(), "and the session's");
+    assert_eq!((own["tree"].as_str(), own["status"]["note"].as_str()), (wt.to_str(), Some("moving")));
+    assert_eq!(own["agents"][0]["transcript"], repo.canonicalize().unwrap().join("t.jsonl").to_string_lossy().as_ref());
+    assert_eq!((own["agents"][0]["resume"].as_str(), own["agents"][0]["cwd"].as_str()), (Some("agent --resume 7"), wt.to_str()));
+    assert_eq!(own["hook_ms"], serde_json::Value::Null, "no hook told it");
+    let since = own["status"]["since_ms"].as_u64().unwrap();
+    let why = daemon.run(&["status", "--of", "a", "--why", "--since", &(since + 1).to_string()]).unwrap();
+    assert!(why.starts_with("a\tbusy\tmoving") && why.contains("told by the status command") && why.contains("process group"), "{why}");
+    assert!(why.contains(&format!("after {}: no", since + 1)) && !why.contains("wait sees"), "{why}");
+    assert!(daemon.run(&["status", "--of", "a", "--since", "1"]).is_err(), "--since is of --why");
+
+    let mut hook = daemon.cli(&["hook", "claude"]);
+    hook.env_remove("CLAUDE_CODE_ENTRYPOINT").env("SUBLINE_TERMINAL_ID", &id).stdin(std::process::Stdio::piped());
+    let mut child = hook.stdout(std::process::Stdio::null()).spawn().unwrap();
+    let event = format!("{{\"hook_event_name\":\"Stop\",\"cwd\":{:?},\"session_id\":\"s1\",\"transcript_path\":\"/t/s1.jsonl\"}}", wt.to_string_lossy());
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), event.as_bytes()).unwrap();
+    assert!(child.wait().unwrap().success());
+    let own: serde_json::Value = serde_json::from_str(&as_a(&["self"])).unwrap();
+    assert!(own["hook_ms"].is_u64());
+    assert_eq!((own["agents"][0]["resume"].as_str(), own["agents"][1]["resume"].as_str()), (Some("claude --resume s1"), Some("agent --resume 7")));
+    assert!(daemon.run(&["status", "--of", "a", "--why"]).unwrap().contains("told by a hook"));
+
+    let config = daemon.dir.join("claude");
+    std::fs::create_dir_all(&config).unwrap();
+    let check = || output(daemon.cli(&["hook", "claude", "--check"]).env("CLAUDE_CONFIG_DIR", &config));
+    let none = check();
+    assert_eq!(none.status.code(), Some(1), "no settings: {none:?}");
+    let all: Vec<String> =
+        ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd"]
+            .iter()
+            .map(|e| format!("{e:?}: [{{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"subline-terminal hook claude\" }}] }}]"))
+            .collect();
+    std::fs::write(config.join("settings.json"), format!("{{ \"hooks\": {{ {} }} }}", all[1..].join(", "))).unwrap();
+    let some = check();
+    assert_eq!(some.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&some.stdout).contains("not set for SessionStart"), "{some:?}");
+    std::fs::write(config.join("settings.json"), format!("{{ \"hooks\": {{ {} }} }}", all.join(", "))).unwrap();
+    assert_eq!(check().status.code(), Some(0));
+}
+
 #[test]
 fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
     if !has_bash() {

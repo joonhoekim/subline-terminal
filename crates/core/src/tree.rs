@@ -97,6 +97,11 @@ pub(crate) mod tests {
                 tail: Vec::new(),
                 folded: false,
                 pid: None,
+                dir: None,
+                said_ms: None,
+                told: None,
+                hook_ms: None,
+                agents: Vec::new(),
             })
             .collect()
     }

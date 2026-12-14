@@ -5,7 +5,7 @@ use std::{fmt, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Activity, Colors, SavedLayout, SessionId, Size, Ticket,
+    Colors, SavedLayout, SessionId, Size, Ticket, Told,
     layout::{Place, WindowLayout},
 };
 #[cfg(doc)]
@@ -174,9 +174,10 @@ pub enum Act {
     /// [`Act::History`] counts it: answered with [`Notice::CommandOutput`], empty when that
     /// command wrote none.
     CommandOutput { below: usize },
-    /// What its program says it is doing, or nothing to say again; the session forgets it once
-    /// another program comes in front. Refused when the program has ended.
-    SetStatus(Option<(Activity, String)>),
+    /// What its program says it is doing, or nothing to say again, and what it tells with it;
+    /// the session forgets the status and the folder once another program comes in front.
+    /// Refused when the program has ended.
+    SetStatus(Told),
     /// The last lines of what its program has to show, as it says them itself (one whose
     /// screen does not end in them: an agent's answer above its input box), or none to leave
     /// them to its screen again; the session forgets them once another program comes in front.

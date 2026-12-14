@@ -375,7 +375,7 @@ impl Picker {
 
     /// The rows under an item's first, from column `from`: what it is doing, its progress, the
     /// note its program gave or its folder or title, at the right the summary of those hidden;
-    /// then its last lines.
+    /// then its last lines, faint when its program said them before its status last changed.
     fn side_row_under(&self, c: &mut Canvas<Hit>, list: &SideList, row: &SideRow, from: usize) {
         let SideRow { r, s, indent, bg, numbered, .. } = *row;
         let end = list.end;
@@ -400,13 +400,14 @@ impl Picker {
         }
         let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
         // Under a title in the name's place, or with no title, the folder.
-        let folder = s.cwd.as_deref().map(tui::tilde).unwrap_or_default();
+        let folder = s.dir.as_deref().or(s.cwd.as_deref()).map(tui::tilde).unwrap_or_default();
         let about = note.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
         c.put(r + 1, col..about_end, &fit_title(about, about_end.saturating_sub(col)), DIM, bg, 0);
         let last = &s.tail[s.tail.len().saturating_sub(self.preview)..];
+        let faint = if crate::activity::said_before_change(s) { flags::DIM } else { 0 };
         for (n, line) in last.iter().enumerate() {
             c.put(r + 2 + n, 2 + indent..end, "▏", DIM, bg, 0);
-            c.put(r + 2 + n, 3 + indent..end, &fit(line, end.saturating_sub(4 + indent)), DIM, bg, 0);
+            c.put(r + 2 + n, 3 + indent..end, &fit(line, end.saturating_sub(4 + indent)), DIM, bg, faint);
         }
     }
 

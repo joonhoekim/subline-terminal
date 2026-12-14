@@ -100,11 +100,17 @@ pub(crate) struct Program {
     pub(crate) front: Front,
     /// What it said it is doing, and the process group in front when it said it.
     pub(crate) status: Option<(Status, i32)>,
+    /// What told the status, and when its state became what it is.
+    pub(crate) told_by: (proto::Teller, u64),
+    /// The folder it said it works in, and the process group in front when it said it.
+    pub(crate) dir: Option<(String, i32)>,
     notes: Notes,
     /// How far it says it has come (OSC 9;4).
     pub(crate) progress: Option<proto::Progress>,
     /// The last lines it said it has to show, and the process group in front when it said them.
     pub(crate) said: Option<(Vec<String>, i32)>,
+    /// When it said them.
+    pub(crate) said_ms: u64,
     /// What the user typed into it and has not sent.
     pub(crate) draft: Draft,
     pub(crate) life: Life,
@@ -207,9 +213,12 @@ impl Program {
             started_with: None,
             front: Front::default(),
             status: None,
+            told_by: (proto::Teller::Command, 0),
+            dir: None,
             notes: Notes::default(),
             progress: None,
             said: None,
+            said_ms: 0,
             draft: Draft::default(),
             life: Life::Ended(code),
         }
@@ -307,7 +316,7 @@ impl Program {
     pub(crate) fn exited(&mut self, code: Option<i32>) {
         self.life = Life::Ended(code);
         feed(&mut self.term.lock(), b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1004l\x1b[?2004l");
-        (self.status, self.progress, self.notes) = (None, None, Notes::default());
+        (self.status, self.progress, self.notes, self.dir) = (None, None, Notes::default(), None);
     }
 
     /// Ends it for good, its PTY hung up; the thread that waits the program out, when one does.
@@ -384,21 +393,26 @@ impl Program {
             if self.status.is_none() {
                 self.notes = Notes::default();
             }
-            gone = status_gone | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
+            let dir_gone = self.dir.take_if(|(_, g)| *g != group).is_some();
+            gone = status_gone | dir_gone | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
         }
         let own = group <= 0 || group == pid;
         let name = if own { self.started_with.clone() } else { pty::front_of(group) };
         std::mem::replace(&mut self.front.name, name.clone()) != name || gone
     }
 
-    /// What the `status` command says it is doing; `None` clears it.
-    pub(crate) fn tell(&mut self, status: Option<(proto::Activity, String)>) {
+    /// What the `status` command or a hook (`by`) says it is doing; `None` clears it, and the
+    /// folder it said. `dir`, when given, is the folder it works in from now on.
+    pub(crate) fn tell(&mut self, status: Option<(proto::Activity, String)>, by: proto::Teller, dir: Option<String>) {
         self.look_in_front();
         match &status {
             Some((_, note)) => self.notes.tell(note),
-            None => self.notes = Notes::default(),
+            None => (self.notes, self.dir) = (Notes::default(), None),
         }
-        self.set_status(status);
+        if let Some(dir) = dir {
+            self.dir = Some((dir, self.front.group));
+        }
+        self.set_status(status, by);
     }
 
     /// What it reports by itself that it is doing (OSC 7501); `None` clears it.
@@ -408,17 +422,25 @@ impl Program {
             self.notes = Notes::default();
         }
         let status = status.map(|(state, note)| (state, self.notes.report(state, note)));
-        self.set_status(status);
+        self.set_status(status, proto::Teller::Report);
     }
 
     /// Saying idle leaves done and error: those go once the session is used.
-    fn set_status(&mut self, status: Option<(proto::Activity, String)>) {
-        let finished = self.status.as_ref().is_some_and(|(s, _)| matches!(s.state, proto::Activity::Done | proto::Activity::Error));
-        if finished && matches!(status, Some((proto::Activity::Idle, _))) {
+    fn set_status(&mut self, status: Option<(proto::Activity, String)>, by: proto::Teller) {
+        let was = self.status.as_ref().map(|(s, _)| s.state);
+        if matches!(was, Some(proto::Activity::Done | proto::Activity::Error)) && matches!(status, Some((proto::Activity::Idle, _))) {
             return;
         }
-        let group = self.front.group;
-        self.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now_ms() }, group));
+        let (group, now) = (self.front.group, now_ms());
+        let changed = if was == status.as_ref().map(|(state, _)| *state) { self.told_by.1 } else { now };
+        self.told_by = (by, changed);
+        self.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now }, group));
+    }
+
+    /// How its status was told, while it has one.
+    pub(crate) fn telling(&self) -> Option<proto::Telling> {
+        let (by, changed_ms) = self.told_by;
+        self.status.as_ref().map(|(_, group)| proto::Telling { by, group: *group, changed_ms })
     }
 
     /// The last lines it says it has to show ([`proto::Act::Say`]); none leaves them to
@@ -427,6 +449,7 @@ impl Program {
         self.look_in_front();
         let lines: Vec<String> = lines.into_iter().rev().take(proto::TAIL_LINES).rev().collect();
         self.said = (!lines.is_empty()).then_some((lines, self.front.group));
+        self.said_ms = now_ms();
     }
 
     /// The session was used: what it said it finished or failed at has been seen.
@@ -585,7 +608,7 @@ pub(crate) fn window_size(size: Size) -> WindowSize {
 mod tests {
     use std::sync::mpsc;
 
-    use subline_terminal_proto::{Activity, Size, Status};
+    use subline_terminal_proto::{Activity, Size, Status, Teller};
 
     use super::Program;
     use crate::ids::Source;
@@ -605,11 +628,35 @@ mod tests {
     }
 
     #[test]
+    fn what_told_the_status_when_its_state_changed_and_the_folder_go_with_the_program_in_front() {
+        let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
+        let mut p = Program::ended_with(Source(1), size, &mpsc::channel().0, None);
+        p.in_front_now(7, 1);
+        p.tell(Some((Activity::Busy, String::new())), Teller::Hook, Some("/r/wt".into()));
+        let told = p.telling().unwrap();
+        assert_eq!((told.by, told.group), (Teller::Hook, 7));
+        assert_eq!(p.dir, Some(("/r/wt".into(), 7)));
+        assert!(told.changed_ms > 0);
+        let changed = 1;
+        p.told_by.1 = changed;
+        p.tell(Some((Activity::Busy, "x".into())), Teller::Command, None);
+        assert_eq!(p.telling().map(|t| (t.by, t.changed_ms)), Some((Teller::Command, changed)), "the same state told again");
+        assert_eq!(p.dir.as_ref().map(|(d, _)| d.as_str()), Some("/r/wt"), "kept when not told");
+        p.report(Some((Activity::Idle, String::new())));
+        assert!(p.telling().is_some_and(|t| t.by == Teller::Report && t.changed_ms > changed));
+        assert!(p.in_front_now(9, 1));
+        assert_eq!((p.telling(), &p.dir), (None, &None), "gone with the program that told them");
+        p.tell(Some((Activity::Busy, String::new())), Teller::Command, Some("/r".into()));
+        p.tell(None, Teller::Command, None);
+        assert_eq!(p.dir, None, "said nothing again");
+    }
+
+    #[test]
     fn the_status_commands_note_stays_over_the_programs_reports_until_it_starts_on_something_new() {
         use Activity::*;
         let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
         let mut p = Program::ended_with(Source(1), size, &mpsc::channel().0, None);
-        let tell = |p: &mut Program, state, note: &str| p.tell(Some((state, note.into())));
+        let tell = |p: &mut Program, state, note: &str| p.tell(Some((state, note.into())), Teller::Command, None);
         let report = |p: &mut Program, state, note: &str| {
             p.report(Some((state, note.into())));
             p.status.as_ref().map(|(st, _)| (st.state, st.note.clone())).unwrap()

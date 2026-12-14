@@ -262,6 +262,23 @@ fn a_session_started_with_a_program_has_it_in_front_after_a_hot_restart() {
 }
 
 #[test]
+fn what_a_program_told_of_itself_goes_over_a_hot_restart() {
+    let daemon = start("hot-restart-told");
+    let mut a = attached(&daemon, "s");
+    let id = info_of(&a.sessions(), "s").id;
+    let agent = Some((Some("/t.jsonl".to_owned()), Some("claude --resume a".to_owned())));
+    let told = proto::Told { status: Some((proto::Activity::Busy, "x".into())), by: proto::Teller::Hook, dir: Some("/r/wt".into()), agent };
+    a.send(Request::numbered(id, Act::SetStatus(told)));
+    a.send(Request::numbered(id, Act::Say(vec!["said".into()])));
+    let before = info_of(&a.sessions(), "s");
+    assert!(before.told.is_some() && before.said_ms.is_some());
+    hot_restart(&daemon, &mut a);
+    let after = info_of(&daemon.client().sessions(), "s");
+    assert_eq!((after.status, after.told, after.dir), (before.status, before.told, before.dir));
+    assert_eq!((after.said_ms, after.hook_ms, after.agents), (before.said_ms, before.hook_ms, before.agents));
+}
+
+#[test]
 fn after_a_hot_restart_the_program_in_front_draws_again() {
     if !has_bash() {
         return;

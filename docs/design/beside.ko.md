@@ -166,7 +166,7 @@
 
 ## 프로그램 바꾸기
 
-요청은 `Request::Session(Target, Act::Respawn { command, cwd })`다. [tmux 호환](tmux.ko.md)은 세션을 번호(`Target::Id`)로 가리킨다: 그 사이 이름이 바뀌어도 같은 세션이다. 데몬은 같은 세션(id, 이름, 부모, 접힘, 화면 크기)에서 `command`를 띄우고, 그 세션의 옛 프로그램을 끝낸다(끝남은 알리지 않는다). 화면은 지운다.
+요청은 `Request::Session(Target, Act::Respawn { command, cwd })`다. [tmux 호환](tmux.ko.md)은 세션을 번호(`Target::Id`)로 가리킨다: 그 사이 이름이 바뀌어도 같은 세션이다. 데몬은 같은 세션(id, 이름, 부모, 접힘, 화면 크기, [에이전트 대화](status.ko.md#에이전트-대화)와 hook이 알린 시각)에서 `command`를 띄우고, 그 세션의 옛 프로그램을 끝낸다(끝남은 알리지 않는다). 화면은 지운다.
 
 - `command`가 비면 셸이다.
 - 폴더는 `cwd`, 없으면 세션의 폴더이고, 환경은 요청한 연결이 알린 것(없으면 데몬의 것)이다.

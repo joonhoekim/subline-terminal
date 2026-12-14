@@ -70,7 +70,31 @@ pub(crate) struct SavedSession {
     pub program: SavedProgram,
     /// Its descendants hidden in the lists: the field after the program's life.
     pub folded: bool,
+    /// What its programs told of themselves beyond the status: the field after the name of the
+    /// command its program was started with.
+    pub told: SavedTold,
 }
+
+/// What a session's programs told of themselves beyond the status, written as one field. It
+/// holds no type of the protocol, so that none of those is bound to keep its shape.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SavedTold {
+    /// The folder its program said it works in, and the process group in front when it said it.
+    pub dir: Option<(String, i32)>,
+    /// When its program said its last lines.
+    pub said_ms: u64,
+    /// What told its program's status (0 the command, 1 the program's report, 2 a hook), and
+    /// when the state became what it is.
+    pub by: (u8, u64),
+    /// When a hook last told its status.
+    pub hook_ms: Option<u64>,
+    /// The agent conversations, the newest first.
+    pub agents: Vec<SavedAgent>,
+}
+
+/// An agent conversation as it goes over: transcript, the command that opens it again, folder,
+/// when told.
+pub(crate) type SavedAgent = (Option<String>, Option<String>, Option<String>, u64);
 
 /// A session's program as it goes over.
 #[derive(Debug, PartialEq)]
@@ -244,6 +268,7 @@ impl SavedSession {
         record.field(&program.life)?;
         record.field(&self.folded)?;
         record.field(&program.started_with)?;
+        record.field(&self.told)?;
         Ok(record.0)
     }
 
@@ -272,8 +297,10 @@ impl SavedSession {
                 started_with: None,
             },
             folded: fields.required(&field("folded"))?,
+            told: SavedTold::default(),
         };
         session.program.started_with = fields.required(&field("started_with"))?;
+        session.told = fields.since(&field("told"))?;
         Ok(session)
     }
 }
@@ -352,6 +379,7 @@ mod tests {
                 started_with: None,
             },
             folded: false,
+            told: SavedTold::default(),
         };
         let over = SavedSession {
             id: 4,
@@ -374,6 +402,7 @@ mod tests {
                 started_with: None,
             },
             folded: false,
+            told: SavedTold::default(),
         };
         let layouts = vec![vec![SavedLayout { mode: Mode::Bsp, root: SavedNode::Pane("kept".into()), focus: 0, zoom: true }]];
         Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over] }
@@ -414,7 +443,8 @@ mod tests {
     #[test]
     fn the_state_is_written_as_the_first_published_build_wrote_it_and_reads_back() {
         for (session, written) in saved().sessions.iter().zip(written_sessions()) {
-            assert_eq!(session.to_bytes().unwrap(), written, "ends not folded, started with the shell");
+            let told = postcard::to_stdvec(&SavedTold::default()).unwrap();
+            assert_eq!(session.to_bytes().unwrap(), [written, told].concat(), "ends not folded, started with the shell, told nothing");
         }
         assert_eq!(Saved::read(&saved().to_bytes().unwrap()).unwrap(), saved());
         assert_eq!(Saved::read(&WRITTEN).unwrap(), saved());
@@ -479,7 +509,8 @@ mod tests {
         let mut folded = saved();
         folded.sessions[0].folded = true;
         let bytes = folded.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes[written_sessions()[0].len() - 2..], [1, 0]);
+        let folding = written_sessions()[0].len() - 2;
+        assert_eq!(bytes[folding..folding + 2], [1, 0]);
         assert_eq!(Saved::read(&folded.to_bytes().unwrap()).unwrap(), folded);
     }
 
@@ -489,9 +520,27 @@ mod tests {
         named.sessions[0].program.started_with = Some("top".into());
         let bytes = named.sessions[0].to_bytes().unwrap();
         let folding = written_sessions()[0].len() - 2;
-        assert_eq!(bytes[folding..], [0, 1, 3, b't', b'o', b'p']);
+        assert_eq!(bytes[folding..folding + 6], [0, 1, 3, b't', b'o', b'p']);
         assert_eq!(Saved::read(&named.to_bytes().unwrap()).unwrap(), named);
-        assert!(SavedSession::read(&bytes[..bytes.len() - 1]).is_err(), "cut inside the name");
+        assert!(SavedSession::read(&bytes[..folding + 5]).is_err(), "cut inside the name");
+    }
+
+    #[test]
+    fn what_a_session_was_told_goes_over_after_the_programs_name_and_reads_as_nothing_from_a_build_before_it() {
+        let mut told = saved();
+        told.sessions[0].told = SavedTold {
+            dir: Some(("/w/wt".into(), 12)),
+            said_ms: 11,
+            by: (2, 10),
+            hook_ms: Some(10),
+            agents: vec![(Some("/t.jsonl".into()), Some("claude --resume a".into()), Some("/w/wt".into()), 10)],
+        };
+        let bytes = told.sessions[0].to_bytes().unwrap();
+        let before = written_sessions()[0].len();
+        assert_eq!(bytes[..before], written_sessions()[0], "after the fields of the build before");
+        assert_eq!(Saved::read(&told.to_bytes().unwrap()).unwrap(), told);
+        assert_eq!(SavedSession::read(&bytes[..before]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
+        assert!(SavedSession::read(&bytes[..before + 3]).is_err(), "cut inside it");
     }
 
     #[test]
@@ -530,10 +579,14 @@ mod tests {
     fn a_session_cut_short_is_an_error_that_names_it() {
         let saved = saved();
         let session = saved.sessions[0].to_bytes().unwrap();
-        for cut in 0..session.len() {
+        // Cut where the field added last begins, they are an earlier build's.
+        let before = written_sessions()[0].len();
+        for cut in (0..session.len()).filter(|cut| *cut != before) {
             assert!(SavedSession::read(&session[..cut]).is_err(), "cut at {cut}");
         }
-        let err = SavedSession::read(&session[..session.len() - 1]).unwrap_err().to_string();
+        let err = SavedSession::read(&session[..before - 1]).unwrap_err().to_string();
         assert!(err.starts_with("session 3's started_with: "), "{err}");
+        let err = SavedSession::read(&session[..session.len() - 1]).unwrap_err().to_string();
+        assert!(err.starts_with("session 3's told: "), "{err}");
     }
 }
