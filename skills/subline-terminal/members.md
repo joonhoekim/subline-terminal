@@ -8,6 +8,8 @@ Claude Code's own agent teams are another way: Claude Code runs the team itself.
 
 ## Start members
 
+Do yourself what takes a few tool calls: a member starts by reading its instructions, and what you read already, anew. Give a member what can be done apart, needs much reading, or the user wants to watch.
+
 Take the members' names from `subline-terminal names 2`, which prints as many as you ask for that no session has. NAME1 and NAME2 below stand for them.
 
 ```sh
@@ -22,6 +24,8 @@ subline-terminal layout --arrange   # you large at the left, the members in a gr
 
 - Arrange the panes once, when all are up. It does no harm where the window has arranged them by itself.
 - Start them in the permission mode you have. The agent gets the session's name (`-n`), so that both go by one name; use the name `run` prints when it is another.
+- Fit the model and the effort to the work (the options `--model` and `--effort`): a cheaper one for a search or a clear edit, your own for design, a bug of unknown cause or a review. When in doubt, your own: work done twice costs more.
+- A member that will need no MCP server, in this work or the next, starts with `--strict-mcp-config`: the servers' tools and instructions then take no room in its context. With `--mcp-config FILE` it has those of the file alone.
 - The names mean nothing, as what a member does changes.
 - Edit the files several members would share yourself first.
 
@@ -33,8 +37,8 @@ A brief has:
 - The files the member owns, and what not to do: commits, servers, builds that share a folder, other members' files.
 - That messages beginning with a name and a colon (`lead: …`) come from other sessions. What the user types does not begin so.
 - How to ask: your session's name, only for what it cannot find out, and not the user. It goes on with the rest meanwhile.
-- How to report: into a file, with the files changed; then one line to your session (`NAME1: done, see …`) and `subline-terminal status done '<one line>'`.
-- For long work, how to hand over part of it: a result written so far goes to its own file, and one line to your session (`NAME1: part, see …`) while it goes on. Say in the brief which parts you want early.
+- How to report: into a file that begins with at most 10 lines for you (the conclusion, the files changed, what was checked, what is left), the evidence below them and long output as paths; then one line to your session (`NAME1: done, see …`) and `subline-terminal status done '<one line>'`.
+- For long work, how to hand over part of it: a result written so far goes to its own file, whole and with a summary first, and one line to your session (`NAME1: part, see …`) while it goes on. Say in the brief which parts you want early.
 
 ## Wait for them
 
@@ -50,7 +54,7 @@ Add `--timeout 60m`, and after a `send` `--since "$mark"`: the first one's mark,
 
 | State | Do |
 | --- | --- |
-| `done`, `idle` | Read the report. A turn that ended may be no finished work. |
+| `done`, `idle` | Read the first lines of the report, and the rest where a decision or a check needs it. A turn that ended may be no finished work. |
 | `waiting` | [Answer it](#answer-a-member-that-waits). |
 | `error`, `ended` | Look with `capture`, and start it on again or tell the user. |
 
