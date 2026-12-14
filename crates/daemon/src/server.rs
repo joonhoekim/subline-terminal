@@ -4,7 +4,11 @@
 use std::{
     collections::HashSet,
     io,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -67,13 +71,24 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
     }
 }
 
+/// How many notices may wait for a client that asked for the events ([`Request::Events`]):
+/// with more it has fallen behind.
+const BEHIND: usize = 4096;
+
 /// Sends a client's notices in order; of screens waiting together only the last goes, and of
 /// that only the rows changed since the screen it last sent, when that is all that changed.
-fn writer(mut stream: Stream, notices: mpsc::Receiver<Notice>) {
+/// Once `paced` (the client asked for the events), more than [`BEHIND`] notices waiting at once
+/// are dropped, and the client is sent an error and nothing more.
+fn writer(mut stream: Stream, notices: mpsc::Receiver<Notice>, paced: Arc<AtomicBool>) {
     let mut sent: Option<proto::Screen> = None;
     while let Ok(first) = notices.recv() {
         let mut batch = vec![first];
         batch.extend(notices.try_iter());
+        if batch.len() > BEHIND && paced.load(Ordering::Relaxed) {
+            let behind = format!("fell behind: {} notices waited to be read, and those after them are not sent", batch.len());
+            let _ = proto::write(&mut stream, &Notice::Error(behind));
+            return;
+        }
         let last_screen = batch.iter().rposition(|n| matches!(n, Notice::Screen(_)));
         // The lines the screens left out were moved by still move the one sent.
         let mut scrolled = 0;
@@ -109,8 +124,10 @@ fn writer(mut stream: Stream, notices: mpsc::Receiver<Notice>) {
 pub(crate) fn serve(daemon: Arc<Mutex<Daemon>>, id: ClientId, mut stream: Stream) {
     let Ok(out) = stream.try_clone() else { return };
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || writer(out, rx));
-    locked(&daemon).connect(id, tx);
+    let paced = Arc::new(AtomicBool::new(false));
+    let pace = paced.clone();
+    thread::spawn(move || writer(out, rx, pace));
+    locked(&daemon).connect(id, tx, paced);
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         locked(&daemon).handle(id, request);
     }

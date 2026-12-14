@@ -102,6 +102,7 @@ The six keys that set the mark's look (`panes.flow_duration`, `panes.flow_width`
 ### Telling the window
 
 - The daemon sends `Notice::Message { from, kind }` to the clients that show the receiver. `from` is the sender's name.
+- To the clients that asked for the events it sends `Notice::Passed`, with the two sessions' numbers ([Events for programs outside](protocol.md#events-for-programs-outside)).
 - For a read the receiver is the side that read (`by`), and `from` is the session read.
 - It is not sent to the client of an `attach --here`.
 - The window takes the pane of the connection the notice came on as the receiver's pane, and the pane that shows the session `from` as the sender's. The message's text does not go to the window.
@@ -119,5 +120,5 @@ What the window tests and the tool that takes pictures read and write ([Testing]
 
 - Showing a message's text or its size. The window does not get the text.
 - A mark for what passes to or from a session that is not in a pane of the window.
-- A record of the messages. A mark that has passed leaves nothing.
+- A record of the messages. A mark that has passed leaves nothing. `subline-terminal events` prints each as it passes, so a program that needs a record writes it from that.
 - The messages Claude Code's agent teams pass by their own way ([Roadmap](../roadmap.md)).

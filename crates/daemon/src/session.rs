@@ -141,6 +141,7 @@ impl Session {
             parent: self.parent,
             tail: program.said.as_ref().map_or_else(|| self.tail.clone(), |(lines, _)| lines.clone()),
             folded: self.folded,
+            pid: program.process().map(|(pid, _)| pid as u32),
         }
     }
 

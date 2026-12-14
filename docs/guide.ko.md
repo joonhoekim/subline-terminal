@@ -60,7 +60,8 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 다른 세션의 상태와 메모 (이름, 상태, 메모를 탭으로 나눠) | `subline-terminal status --of NAME...` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
-| 세션들 가운데 하나가(`--all`이면 모두가) 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m]` |
+| 세션들 가운데 하나가(`--all`이면 모두가) 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
+| 세션이 생기고 끝나고 상태가 바뀌고 세션 사이에 메시지가 오갈 때마다 JSON 한 줄씩 | `subline-terminal events` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 한 git 작업 트리의 세션을 모두 끝내기 (PATH가 든 작업 트리, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
@@ -438,7 +439,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
   ```
-- `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 그때 그런 상태인 세션이 여럿이면 이름을 준 순서대로 한 행씩 찍는다. `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 2, 세션이나 데몬이 없으면 1이다. `--for`가 없으면 busy가 아닌 어떤 상태든 기다리고(일을 멈출 때까지), `--for any`는 busy까지 센다.
+- `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 그때 그런 상태인 세션이 여럿이면 이름을 준 순서대로 한 행씩 찍는다. `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 124(`timeout`처럼), 세션이나 데몬이 없으면 1이다. `--for`가 없으면 busy가 아닌 어떤 상태든 기다리고(일을 멈출 때까지), `--for any`는 busy까지 센다.
 - `wait NAME... --all`은 모두 done이나 idle(`--for`가 있으면 그 상태들)이 되거나, 하나라도 waiting, error, ended가 되면 끝난다. 이름을 준 세션마다 지금의 상태로 한 행을 찍고, 시간이 다 되었을 때도 찍는다.
 - 상태를 알리지 않는 세션은 `wait`가 출력으로 짐작한다: 3초 안에 출력이 있었으면 busy, 없었으면 idle이다. 셸이 앞에 있어도 같다. 그래서 막 띄운 셸이나 방금 출력한 셸의 세션은 `status --of`가 idle이라고 해도 `wait --for idle`이 출력이 멎을 때까지 기다린다. `run`으로 프로그램을 띄운 세션은 둘이 같다.
 - `wait --since MARK`는 MARK 뒤에 이른 상태만 센다. MARK는 `send --mark`가 찍은 것이다. 알린 상태는 MARK 이후에 알린 것만, 짐작한 상태는 MARK 이후에 출력이 있었던 것만 센다(`ended`는 늘 센다). 일을 보낸 세션이 그 일을 끝내기를 기다릴 때 쓴다. 보낼 때 그 세션은 쉬고 있어야 한다.
@@ -449,7 +450,15 @@ subline-terminal say                               # 다시 화면의 끝을 보
   subline-terminal capture agent -n 100
   ```
 - `wait --next`는 `wait`를 부른 뒤에 이른 상태만 센다. 다른 쪽이 일을 주는 세션의 다음 `done`을 기다릴 때 쓴다.
+- 끝난 세션의 행은 셋째 칸에 프로그램의 종료 코드를 적는다(`build<TAB>ended<TAB>3`). `wait NAME --for ended --exit-code`는 그 코드로 끝나므로, 세션에서 돌린 테스트의 성패를 그대로 받는다. 세션의 프로그램이 `respawn-pane`으로 바뀌면 `wait`는 그 세션을 `ended`로 보고, 새 프로그램의 상태로는 끝나지 않는다.
 - `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 버전으로 바뀌어도 이어 간다.
+- `events`는 일이 일어날 때마다 JSON 한 줄을 찍는다. `event`가 무엇인지 말한다: `made`, `renamed`(`from`), `respawned`, `ended`(`exit_code`), `gone`, `status`(`state`, `told`, `note`), `message`(`from`, `to`, `kind`: `typed`·`read`. 글은 들지 않는다). 줄마다 `ms`(Unix epoch 이후 밀리초)가 있다. 띄울 때 있던 것은 찍지 않으므로 `events`를 띄운 다음 `ls --json`으로 지금을 읽는다. 데몬이 새 버전으로 바뀌어도 이어 간다.
+
+  ```sh
+  subline-terminal events >> harness-events.jsonl &   # 누가 언제 무엇을 보냈는지 남긴다
+  ```
+- `events`가 너무 늦게 읽어 놓친 것이 있으면 그렇다고 오류를 찍고 1로 끝난다. 다시 띄우고 `ls --json`으로 따라잡는다.
+- JSON을 읽는 쪽은 모르는 필드와 모르는 `event`를 무시한다. 한 버전 안에서 필드는 더해지기만 한다([바깥 프로그램이 읽는 JSON](design/protocol.ko.md#바깥-프로그램이-읽는-json)).
 
 어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.
 

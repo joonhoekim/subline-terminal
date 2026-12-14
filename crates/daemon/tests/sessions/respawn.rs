@@ -37,6 +37,7 @@ fn a_respawned_session_runs_the_new_program_with_the_same_number_name_and_size()
     w.until_text("still-42");
     let after = info_of(&w.sessions(), "pane");
     assert_eq!((after.id, after.ended, after.parent), (before.id, None, Some(lead)));
+    assert!(before.pid.is_some() && after.pid.is_some() && after.pid != before.pid, "another process: {before:?} {after:?}");
     assert!(!w.notices.iter().any(|n| matches!(n, Notice::Exited { .. })), "the old program's end untold");
     cli.send(Request::numbered(SessionId(before.id.0 + 100), Act::Respawn { command: vec![], cwd: None }));
     cli.until("no such session", |n| matches!(n, Notice::Error(e) if e.starts_with("no session numbered")).then_some(()));

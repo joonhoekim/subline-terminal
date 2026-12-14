@@ -106,6 +106,7 @@ mod tests {
             parent: None,
             tail: Vec::new(),
             folded: false,
+            pid: None,
         }
     }
 

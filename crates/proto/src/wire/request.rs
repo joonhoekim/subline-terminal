@@ -104,6 +104,10 @@ pub enum Request {
     /// A window's answer to [`Notice::TellLayout`] or [`Notice::Arrange`] `ticket`, on the connection it came on: its
     /// panes, or why not.
     Layout { ticket: Ticket, result: Result<WindowLayout, String> },
+    /// As [`Request::Subscribe`], and each thing that passes between sessions as it passes
+    /// ([`Notice::Passed`]). A client that does not read what it is sent soon enough is sent
+    /// [`Notice::Error`] and no more: it has missed some of it.
+    Events,
 }
 
 impl Request {

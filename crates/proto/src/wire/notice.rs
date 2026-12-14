@@ -99,6 +99,9 @@ pub enum Notice {
     /// panes to be arranged by what their sessions are, answered with [`Request::Layout`] and
     /// `ticket`, the panes as they are then or why they were left as they were.
     Arrange { ticket: Ticket },
+    /// To the clients that asked for [`Request::Events`]: something passed from session `from`
+    /// to session `to` ([`Notice::Message`]), at `ms` milliseconds since the Unix epoch.
+    Passed { from: SessionId, to: SessionId, kind: MessageKind, ms: u64 },
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

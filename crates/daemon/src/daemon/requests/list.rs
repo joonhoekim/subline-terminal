@@ -21,6 +21,14 @@ impl Daemon {
         self.reply(client, Notice::Sessions(self.list()));
     }
 
+    /// The client is sent the sessions as a subscriber is, and what passes between them.
+    pub(super) fn take_events(&mut self, client: ClientId) {
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.take_events();
+        }
+        self.reply(client, Notice::Sessions(self.list()));
+    }
+
     /// The environment the sessions the client starts are given.
     pub(super) fn environment(&mut self, client: ClientId, vars: &[Vec<u8>]) {
         if let Some(c) = self.clients.get_mut(&client) {

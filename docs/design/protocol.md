@@ -51,7 +51,7 @@ Besides the screen, the daemon holds semantic information about a session and se
 | --- | --- |
 | The name, the number, the number of windows that show it, the time it was last used | [Sessions and the daemon](sessions.md) |
 | The current folder, the program in front | [What programs expect](programs.md) |
-| The title, the time of the last output, the exit code | The parser and the PTY |
+| The title, the time of the last output, the exit code, the program's process (another after a respawn) | The parser and the PTY |
 | The told status and note, the bell, the times of the bell and of the notification, progress | [Session status](status.md) |
 | The last lines, the order of the list, unseen output | [Sidebar](sidebar.md) |
 | The parent and the folding | [The sidebar's tree](sidebar.md#the-tree) |
@@ -87,3 +87,29 @@ What passes between two sessions is told to the windows, which show it ([Message
 - For each of the two the daemon sends `Notice::Message { from, kind }` to the clients that show the receiver: for a send the session typed into, with `kind` `Typed`, and for a read the session `by`, with `kind` `Read`. `from` is the name of the other session.
 - It sends nothing when the two are the same session, when one of them is not in the list, or when the send was refused.
 - The text itself is not in the notice.
+- To the clients that asked for the events (`Request::Events`) it also sends `Notice::Passed { from, to, kind, ms }`. It names the two sessions by number, and `ms` is when it passed (milliseconds since the Unix epoch). It is sent whether they show the session or not.
+
+## Events for programs outside
+
+`subline-terminal events` prints what happens to the sessions and what passes between them, one JSON object to a line, until it is stopped. When debugging a harness it tells who sent what when, and an orchestrator written in another language reacts without asking again and again.
+
+- The command sends `Request::Events`. The daemon sends the list at once and again whenever it changes, as for `Request::Subscribe`, and what passes between sessions as `Notice::Passed`.
+- The command makes what happens to the sessions by comparing each list with the one before: `made`, `renamed`, `respawned`, `ended`, `gone`, `status`. The first list is what there was, so nothing is printed for it.
+- `status` is printed when the [status](status.md) changes: the new state (`state`), whether the program told it (`told`) and the note it told (`note`). A guess changes with time too, so the command looks again every second.
+- What passes is a `message` line: `from` and `to` (names), `from_id` and `to_id`, `kind` (`typed`, `read`) and `ms`. The text is not in it.
+- The daemon keeps no record of the messages ([Messages between sessions](flow.md#what-it-does-not-have)). When a record is needed, a small program that reads `events` writes it to a file.
+- It connects again across a hot restart (trying for up to 5 seconds, as `ls --watch` does). The list it gets then is compared with the one before, so sessions that ended or were made meanwhile are printed too. Without a daemon it ends with an error.
+
+### A subscriber that falls behind
+
+- When a client that asked for the events does not read and more than 4096 notices wait to be sent to it, the daemon drops them, sends `Notice::Error` and sends nothing more. It does not go on quietly when something was missed.
+- `events` prints that error and ends with 1. Start `events` again and read the sessions as they are with `ls --json` to catch up.
+- Windows and the clients of `Request::Subscribe` have no such limit.
+
+## The JSON programs outside read
+
+The protocol between the daemon and the terminal changes with every version. The JSON programs outside read keeps to the following, apart from it. It is what `ls --json`, `ls --watch`, `self`, `peers --json`, `layout --json` and `events` print.
+
+- A reader ignores the fields it does not know, and the lines of an `event` it does not know.
+- Within a version fields are only added. A field there is is not renamed, changed in meaning or form, or removed.
+- What is promised between versions is the rule of [Releasing](../releasing.md#versions) as it is.

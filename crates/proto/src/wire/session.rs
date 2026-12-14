@@ -78,6 +78,9 @@ pub struct SessionInfo {
     /// Its descendants are not drawn under it in the lists ([`Act::Fold`]); only while it has
     /// children.
     pub folded: bool,
+    /// The process of its program, while it runs: another one once the program is replaced
+    /// ([`Act::Respawn`]), the same through a hot restart.
+    pub pid: Option<u32>,
 }
 
 /// How many lines [`SessionInfo::tail`] has at most.
@@ -140,7 +143,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_parent_comes_before_the_tail_and_the_folding_last() {
+    fn the_parent_comes_before_the_tail_the_folding_and_the_process_last() {
         let info = SessionInfo {
             name: "w".into(),
             title: String::new(),
@@ -159,9 +162,10 @@ mod tests {
             parent: Some(SessionId(3)),
             tail: vec!["x".into()],
             folded: true,
+            pid: Some(7),
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

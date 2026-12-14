@@ -142,9 +142,9 @@ fn wait_ends_when_a_session_comes_to_a_state_asked_for_or_the_time_runs_out() {
         (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.code())
     };
     assert_eq!(ended(&["wait", "s", "--for", "idle,ended"]), ("s\tidle\t\n".into(), Some(0)), "the shell at its prompt");
-    assert_eq!(ended(&["wait", "s", "--for", "waiting", "--timeout", "1"]), (String::new(), Some(2)));
+    assert_eq!(ended(&["wait", "s", "--for", "waiting", "--timeout", "1"]), (String::new(), Some(124)));
     says("done");
-    assert_eq!(ended(&["wait", "s", "--for", "done", "--next", "--timeout", "1"]), (String::new(), Some(2)), "not the done it was at already");
+    assert_eq!(ended(&["wait", "s", "--for", "done", "--next", "--timeout", "1"]), (String::new(), Some(124)), "not the done it was at already");
     let mut waiting = daemon.cli(&["wait", "s", "--for", "done", "--next", "--timeout", "30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     // When the waiter began cannot be seen: the session is told done again until the waiter
     // has seen one told since.
@@ -241,7 +241,7 @@ fn a_wait_from_the_mark_of_a_send_ends_at_what_the_session_came_to_after_it() {
 
     // A mark taken later, as a second send's would be: the done there is of the work before.
     let later = daemon.run(&["send", "w", "", "--mark"]).unwrap().trim().to_owned();
-    assert_eq!(since(&later, "1"), (String::new(), Some(2)), "nothing was done since");
+    assert_eq!(since(&later, "1"), (String::new(), Some(124)), "nothing was done since");
     let second = given("two");
     assert!(second.parse::<u64>().unwrap() >= later.parse::<u64>().unwrap(), "a mark is a time: {later} then {second}");
     assert_eq!(since(&second, "10"), ("w\tdone\tdid two\n".into(), Some(0)), "the done of the second work, not of the first");
@@ -251,9 +251,9 @@ fn a_wait_from_the_mark_of_a_send_ends_at_what_the_session_came_to_after_it() {
     daemon.run(&["send", "w", "\u{4}"]).unwrap();
     daemon.run(&["wait", "w", "--for", "ended", "--timeout", "10"]).unwrap();
     let mark = (second.parse::<u64>().unwrap() + 600_000).to_string();
-    assert_eq!(since(&mark, "1").1, Some(2), "ended was not asked for");
+    assert_eq!(since(&mark, "1").1, Some(124), "ended was not asked for");
     let out = daemon.run(&["wait", "w", "--for", "done,ended", "--since", &mark, "--timeout", "10"]).unwrap();
-    assert_eq!(out, "w\tended\t\n");
+    assert_eq!(out, "w\tended\t0\n", "with its exit code");
 }
 
 /// `wait` with several names ends at the first that comes to a state, and `status --of` prints
@@ -269,7 +269,7 @@ fn a_wait_for_several_sessions_prints_the_first_to_come_to_a_state() {
     assert!(daemon.run(&["status", "--of"]).unwrap_err().contains("status --of NAME..."));
 
     let all = ["wait", "a", "b", "c d", "--for", "done,ended", "--timeout", "10"];
-    assert_eq!(output(&mut daemon.cli(&[&all[..6], &["--timeout", "1"]].concat())).status.code(), Some(2), "none is done");
+    assert_eq!(output(&mut daemon.cli(&[&all[..6], &["--timeout", "1"]].concat())).status.code(), Some(124), "none is done");
     let mark = daemon.run(&["send", "b", "second", "--enter", "--mark"]).unwrap();
     assert_eq!(daemon.run(&all).unwrap(), "b\tdone\tdid second\n", "the one that finished, not the one named first");
     daemon.run(&["send", "c d", "third", "--enter"]).unwrap();
@@ -301,12 +301,12 @@ fn a_wait_for_all_ends_when_every_session_is_at_rest() {
     let mark = daemon.run(&["send", "b", "one", "--enter", "--mark"]).unwrap();
     daemon.run(&["wait", "b", "--for", "done", "--timeout", "10"]).unwrap();
     let since = |time| ended(&["--since", mark.trim(), "--timeout", time]);
-    assert_eq!(since("1"), ("a\tidle\t\nb\tdone\tdid one\n".into(), Some(2)), "a did nothing since: what is there when the time runs out");
+    assert_eq!(since("1"), ("a\tidle\t\nb\tdone\tdid one\n".into(), Some(124)), "a did nothing since: what is there when the time runs out");
     daemon.run(&["send", "a", "two", "--enter"]).unwrap();
     assert_eq!(since("10"), ("a\tdone\tdid two\nb\tdone\tdid one\n".into(), Some(0)));
     daemon.run(&["send", "a", "\u{4}"]).unwrap();
     daemon.run(&["wait", "a", "--for", "ended", "--timeout", "10"]).unwrap();
-    assert_eq!(ended(&["--next", "--timeout", "10"]), ("a\tended\t\nb\tdone\tdid one\n".into(), Some(0)), "b is not waited for");
+    assert_eq!(ended(&["--next", "--timeout", "10"]), ("a\tended\t0\nb\tdone\tdid one\n".into(), Some(0)), "b is not waited for");
 }
 
 #[test]
