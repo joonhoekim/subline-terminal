@@ -1,5 +1,6 @@
 //! `hook claude`, for Claude Code's hooks: what Claude Code does in a session, told as the
-//! commands any program has (`status`, `say`, `peers`).
+//! commands any program has (`status`, `say`, `peers`); and `hook claude --check`, whether
+//! Claude Code's settings call it.
 
 use std::{
     io::Read,
@@ -7,11 +8,12 @@ use std::{
 };
 
 use serde_json::Value;
-use subline_terminal_proto::{self as proto, Activity};
+use subline_terminal_proto::{self as proto, Activity, Teller};
 
+use super::Result;
 use super::list::{all, own_in};
 use super::peers::peers_told;
-use super::status::{Note, last_lines, set_own, set_said};
+use super::status::{Beside, Note, last_lines, set_own, set_said};
 
 /// What a Claude Code hook event is, in the commands any program can use: `status` (`Some(None)`
 /// for `status clear`), `peers` (`Some(true)` for `--changed`), and `say` (empty for none).
@@ -74,6 +76,17 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
     Hook { status, peers, say }
 }
 
+/// What a Claude Code hook event tells beside the status: the folder Claude Code works in, its
+/// transcript, and the command that opens the conversation again.
+pub fn claude_beside(input: &Value) -> Beside {
+    let text = |key: &str| input[key].as_str().filter(|t| !t.is_empty());
+    Beside {
+        dir: text("cwd").map(PathBuf::from),
+        transcript: text("transcript_path").map(str::to_owned),
+        resume: text("session_id").map(|id| format!("claude --resume {id}")),
+    }
+}
+
 /// `hook claude`: the event on stdin, done as `status` and `peers`
 /// would. Outside a session, or with no daemon, nothing; it never fails, which would stop the
 /// agent.
@@ -91,13 +104,57 @@ pub fn run() {
     let here = input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
     let hook = claude_event(&input, &here);
     if let Some(status) = hook.status {
-        let _ = set_own(&list, status);
+        let _ = set_own(&list, status, Teller::Hook, claude_beside(&input));
     }
     if let (Some(said), Some(id)) = (&hook.say, own_in(&list)) {
         let _ = set_said(id, said);
     }
     if let (Some(changed), Ok(list)) = (hook.peers, all()) {
         print!("{}", peers_told(&list, &here, changed));
+    }
+}
+
+/// The hook events the guide sets `hook claude` for.
+const EVENTS: &[&str] =
+    &["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd"];
+
+/// Of [`EVENTS`], those Claude Code's `settings` do not call `subline-terminal hook claude` at.
+pub fn missing_hooks(settings: &Value) -> Vec<&'static str> {
+    let calls = |entry: &Value| {
+        let hooks = entry["hooks"].as_array().into_iter().flatten();
+        hooks.filter_map(|h| h["command"].as_str()).any(|c| c.contains("subline-terminal") && c.contains("hook claude"))
+    };
+    let set = |event: &str| settings["hooks"][event].as_array().is_some_and(|entries| entries.iter().any(calls));
+    EVENTS.iter().copied().filter(|e| !set(e)).collect()
+}
+
+/// Claude Code's user settings: in `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
+fn settings_file() -> Option<PathBuf> {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| std::env::home_dir().map(|h| h.join(".claude")))?;
+    Some(dir.join("settings.json"))
+}
+
+/// `hook claude --check`: says which events Claude Code's user settings do not call `hook
+/// claude` at; 0 when it is called at all of them, else 1.
+pub fn check() -> Result<i32> {
+    let path = settings_file().ok_or("no home folder")?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) => {
+            println!("{}: {e}: no hook is set", path.display());
+            return Ok(1);
+        }
+    };
+    let settings: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    match missing_hooks(&settings)[..] {
+        [] => {
+            println!("{}: hook claude is set for every event", path.display());
+            Ok(0)
+        }
+        ref missing => {
+            println!("{}: hook claude is not set for {} (the guide's \"Claude Code\" has the settings)", path.display(), missing.join(", "));
+            Ok(1)
+        }
     }
 }
 
@@ -147,6 +204,26 @@ mod tests {
             event(json!({ "hook_event_name": "Notification", "notification_type": "worker_permission_prompt" })).status,
             status(Activity::Waiting, Note::Keep)
         );
+    }
+
+    #[test]
+    fn a_hook_event_tells_the_folder_the_transcript_and_how_to_resume() {
+        let beside = claude_beside(&json!({ "cwd": "/r/wt", "transcript_path": "/t/a.jsonl", "session_id": "abc", "hook_event_name": "Stop" }));
+        assert_eq!(beside, Beside { dir: Some("/r/wt".into()), transcript: Some("/t/a.jsonl".into()), resume: Some("claude --resume abc".into()) });
+        assert_eq!(claude_beside(&json!({ "hook_event_name": "Stop", "session_id": "" })), Beside::default());
+    }
+
+    #[test]
+    fn the_check_names_the_events_whose_hook_is_not_set() {
+        let hook = |command: &str| json!([{ "matcher": "", "hooks": [{ "type": "command", "command": command }] }]);
+        let all: serde_json::Map<String, Value> = EVENTS.iter().map(|e| (e.to_string(), hook("subline-terminal hook claude"))).collect();
+        assert_eq!(missing_hooks(&json!({ "hooks": all.clone() })), Vec::<&str>::new());
+        let mut some = all.clone();
+        some.remove("Stop");
+        some.insert("SessionEnd".into(), hook("other-tool hook"));
+        some.insert("Notification".into(), hook("/nix/store/x/bin/subline-terminal hook claude"));
+        assert_eq!(missing_hooks(&json!({ "hooks": some })), ["Stop", "SessionEnd"]);
+        assert_eq!(missing_hooks(&json!({})), EVENTS);
     }
 
     #[test]

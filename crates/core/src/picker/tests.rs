@@ -23,6 +23,11 @@ fn session(name: &str, attached: u32, ended: Option<Exit>) -> SessionInfo {
         parent: None,
         tail: Vec::new(),
         folded: false,
+        dir: None,
+        said_ms: None,
+        told: None,
+        hook_ms: None,
+        agents: Vec::new(),
     }
 }
 
@@ -234,6 +239,35 @@ fn a_session_shows_its_last_lines_under_it_and_its_title_for_a_name_that_is_a_nu
     assert!(lines[at + 5].contains("○ 4"), "no title to show: the number: {lines:#?}");
     typing(&mut p, "3");
     assert_eq!(p.chosen_name().as_deref(), Some("3"), "found by the number all the same");
+}
+
+#[test]
+fn lines_said_before_the_status_changed_are_faint_and_the_folder_said_shows() {
+    use subline_terminal_proto::{Activity, Status, Teller, Telling, flags};
+    let told = |changed_ms| Some(Telling { by: Teller::Command, group: 1, changed_ms });
+    let said = |name: &str, changed_ms| SessionInfo {
+        title: String::new(),
+        tail: vec![format!("{name} passed")],
+        said_ms: Some(100),
+        status: Some(Status { state: Activity::Busy, note: String::new(), since_ms: 300 }),
+        told: told(changed_ms),
+        dir: Some("/r/wt".into()),
+        cwd: Some("/r".into()),
+        ..session(name, 0, None)
+    };
+    let mut p = picker();
+    p.preview = 1;
+    p.set_sessions(vec![session("main", 1, None), said("e0", 200), said("e1", 100)]);
+    let screen = p.side_screen(30, 40, true);
+    let lines = screen.text();
+    let faint = |text: &str| {
+        let row = lines.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {lines:#?}"));
+        let col = lines[row].chars().position(|c| c == text.chars().next().unwrap()).unwrap();
+        screen.cells[row * screen.cols as usize + col].flags & flags::DIM != 0
+    };
+    assert!(faint("e0 passed"), "said, then busy: of the work before");
+    assert!(!faint("e1 passed"), "said as it came to busy");
+    assert!(lines.iter().filter(|l| l.contains("/r/wt")).count() == 2, "the folder it said, under no title: {lines:#?}");
 }
 
 #[test]

@@ -77,7 +77,7 @@ fn what_a_program_says_it_is_doing_is_the_sessions_status() {
     // Another that says idle (a hook as the turn ends) does not take that away.
     let mut c = daemon.client();
     let id = c.sessions()[0].id;
-    c.send(Request::numbered(id, Act::SetStatus(Some((proto::Activity::Idle, String::new())))));
+    c.send(Request::numbered(id, Act::SetStatus(proto::Told::status(Some((proto::Activity::Idle, String::new()))))));
     assert_eq!(c.sessions()[0].status.as_ref().map(|st| st.state), Some(proto::Activity::Done));
     a.send(Request::Input(b" ".to_vec()));
     b.until("seen", |n| {
@@ -244,4 +244,47 @@ fn another_program_in_front_of_the_one_a_session_was_started_with_is_named_while
     named(&mut watcher, "cat in front", |s| s.program.as_deref().is_some_and(|p| !matches!(p, "sh" | "bash")));
     c.send(Request::Input(vec![4]));
     named(&mut watcher, "the program itself in front again", is_the_shell_program);
+}
+
+/// What `hook claude` tells.
+fn hooked(state: proto::Activity, dir: &str, transcript: &str) -> Act {
+    let agent = Some((Some(transcript.to_owned()), Some(format!("claude --resume {transcript}"))));
+    Act::SetStatus(proto::Told { status: Some((state, String::new())), by: proto::Teller::Hook, dir: Some(dir.into()), agent })
+}
+
+#[test]
+fn the_list_has_who_told_the_status_the_folder_said_and_the_agent_conversations_newest_first() {
+    let daemon = start("told");
+    let _a = attached(&daemon, "a");
+    let mut c = daemon.client();
+    let id = c.sessions()[0].id;
+    let before = info_of(&c.sessions(), "a");
+    assert_eq!((before.told, before.dir.as_deref(), before.hook_ms, before.agents.len()), (None, None, None, 0));
+    c.send(Request::numbered(id, hooked(proto::Activity::Busy, "/r/wt", "t0")));
+    let s = info_of(&c.sessions(), "a");
+    let told = s.told.expect("told");
+    assert_eq!((told.by, s.dir.as_deref()), (proto::Teller::Hook, Some("/r/wt")));
+    assert_eq!(told.changed_ms, s.status.as_ref().unwrap().since_ms);
+    assert!(s.hook_ms.is_some());
+    assert_eq!(
+        (s.agents[0].transcript.as_deref(), s.agents[0].resume.as_deref(), s.agents[0].cwd.as_deref()),
+        (Some("t0"), Some("claude --resume t0"), Some("/r/wt"))
+    );
+    c.send(Request::numbered(id, Act::SetStatus(proto::Told::status(Some((proto::Activity::Busy, "x".into()))))));
+    let again = info_of(&c.sessions(), "a");
+    assert_eq!(again.told.map(|t| (t.by, t.changed_ms)), Some((proto::Teller::Command, told.changed_ms)), "the same state, told again");
+    assert_eq!((again.dir.as_deref(), again.hook_ms), (Some("/r/wt"), s.hook_ms), "what was not told stays");
+    for n in 1..=6 {
+        c.send(Request::numbered(id, hooked(proto::Activity::Busy, "/r/wt", &format!("t{n}"))));
+    }
+    c.send(Request::numbered(id, hooked(proto::Activity::Idle, "/r", "t3")));
+    let agents: Vec<_> = info_of(&c.sessions(), "a").agents.into_iter().map(|a| a.transcript.unwrap()).collect();
+    assert_eq!(agents, ["t3", "t6", "t5", "t4", "t2"], "the last five, each once");
+    c.send(Request::numbered(id, Act::Say(vec!["said".into()])));
+    let said = info_of(&c.sessions(), "a");
+    assert!(said.said_ms.is_some_and(|ms| ms >= said.told.unwrap().changed_ms));
+    c.send(Request::numbered(id, Act::SetStatus(proto::Told::status(None))));
+    let cleared = info_of(&c.sessions(), "a");
+    assert_eq!((cleared.told, cleared.dir), (None, None), "said nothing again");
+    assert_eq!(cleared.agents.len(), 5);
 }

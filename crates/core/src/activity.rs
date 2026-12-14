@@ -13,16 +13,16 @@ pub fn at_work(s: &SessionInfo) -> bool {
 }
 
 /// Output this recent is a program at work \[잠정\].
-const BUSY_MS: u64 = 3000;
+pub const BUSY_MS: u64 = 3000;
 /// A bell or notification at most this long before the last output is still the last thing it
 /// did: a program draws its question, then rings.
-const RANG_MS: u64 = 1500;
+pub const RANG_MS: u64 = 1500;
 
 /// What it does, as it said, else as its terminal shows: a program writing is busy, one that
 /// rang or asked for a notification since it last wrote waits, any other idle (as is the shell
 /// at its prompt). Whether it said; none once ended.
 pub fn activity(s: &SessionInfo, now: u64) -> Option<(Activity, bool)> {
-    told_or_guessed(s, now, s.program.is_some())
+    told_or_guessed(s, now, false)
 }
 
 /// As [`activity`], for a command that waits for the session to come to rest: the guess is
@@ -33,20 +33,50 @@ pub fn activity_waited_for(s: &SessionInfo, now: u64) -> Option<(Activity, bool)
     told_or_guessed(s, now, true)
 }
 
-fn told_or_guessed(s: &SessionInfo, now: u64, program: bool) -> Option<(Activity, bool)> {
-    if s.ended.is_some() {
-        return None;
+fn told_or_guessed(s: &SessionInfo, now: u64, waited_for: bool) -> Option<(Activity, bool)> {
+    match rule(s, now, waited_for) {
+        Rule::Ended => None,
+        Rule::Told => s.status.as_ref().map(|st| (st.state, true)),
+        Rule::Shell | Rule::Quiet => Some((Activity::Idle, false)),
+        Rule::Rang => Some((Activity::Waiting, false)),
+        Rule::Wrote => Some((Activity::Busy, false)),
     }
-    if let Some(st) = &s.status {
-        return Some((st.state, true));
+}
+
+/// The rule by which [`activity`] (`waited_for` false) or [`activity_waited_for`] (true) has
+/// what a session does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rule {
+    Ended,
+    /// Its program said it.
+    Told,
+    /// Guessed idle: no program in front (a shell at its prompt).
+    Shell,
+    /// Guessed waiting: it rang or asked for a notification at most [`RANG_MS`] before its last
+    /// output.
+    Rang,
+    /// Guessed busy: it wrote less than [`BUSY_MS`] ago.
+    Wrote,
+    /// Guessed idle: it has been quiet since.
+    Quiet,
+}
+
+pub fn rule(s: &SessionInfo, now: u64, waited_for: bool) -> Rule {
+    match () {
+        _ if s.ended.is_some() => Rule::Ended,
+        _ if s.status.is_some() => Rule::Told,
+        _ if !waited_for && s.program.is_none() => Rule::Shell,
+        _ if s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Rule::Rang,
+        _ if now.saturating_sub(s.active_ms) < BUSY_MS => Rule::Wrote,
+        _ => Rule::Quiet,
     }
-    let guess = match program {
-        false => Activity::Idle,
-        true if s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
-        true if now.saturating_sub(s.active_ms) < BUSY_MS => Activity::Busy,
-        true => Activity::Idle,
-    };
-    Some((guess, false))
+}
+
+/// When a session came to what it does, as a wait counts it against a mark: a state its program
+/// said from when it said it, a guessed one from the output, the bell or the notification it is
+/// guessed from.
+pub fn came_ms(s: &SessionInfo) -> u64 {
+    s.status.as_ref().map_or(s.active_ms.max(s.notified_ms), |told| told.since_ms)
 }
 
 /// What a list of sessions shows of what one does: what its program said unless that is idle,
@@ -66,6 +96,12 @@ pub(crate) fn shown(s: &SessionInfo) -> Option<(Activity, &'static str)> {
         Activity::Error => "✕",
     };
     Some((state, mark))
+}
+
+/// Its program said its last lines before the state it told last changed: they are of the work
+/// before.
+pub(crate) fn said_before_change(s: &SessionInfo) -> bool {
+    s.said_ms.zip(s.told).is_some_and(|(said, told)| said < told.changed_ms)
 }
 
 /// How far a program says it has come, in a few cells: `40%`, `✕ 40%`, `‖ 40%`, `…`.
@@ -106,6 +142,11 @@ mod tests {
             parent: None,
             tail: Vec::new(),
             folded: false,
+            dir: None,
+            said_ms: None,
+            told: None,
+            hook_ms: None,
+            agents: Vec::new(),
         }
     }
 

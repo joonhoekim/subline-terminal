@@ -59,10 +59,11 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 다른 세션의 상태와 메모 (이름, 상태, 메모를 탭으로 나눠) | `subline-terminal status --of NAME...` |
+| 다른 세션의 상태가 왜 그런지 (알린 길, 짐작의 규칙, MARK 뒤의 것인지) | `subline-terminal status --of NAME... --why [--since MARK]` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션들 가운데 하나가(`--all`이면 모두가) 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m]` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
-| 한 git 작업 트리의 세션을 모두 끝내기 (PATH가 든 작업 트리, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
+| 한 git 작업 트리의 세션을 모두 끝내기 (세션의 폴더나 알린 일하는 폴더가 PATH가 든 작업 트리 안인 것, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
 | 어느 세션에도 없는 이름 얻기 (COUNT개, 없으면 하나. 한 줄에 하나씩) | `subline-terminal names [COUNT]` |
 | 세션에 글 보내기 (`--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
@@ -411,6 +412,8 @@ subline-terminal peers                             # 이 레포에서 일하는 
 # 아래는 세션에서 돌고 있는 프로그램(스크립트, 에이전트의 hook)이 부르는 것이다
 subline-terminal status busy 'migrating the db'    # 이 세션: busy, 메모와 함께
 subline-terminal status busy --edited src/db.rs    # 고친 파일을 메모에 (최근 셋)
+subline-terminal status busy --dir ../wt           # 일하는 폴더 (세션의 폴더와 따로)
+subline-terminal status busy --transcript t.jsonl --resume 'agent --resume 7'   # 에이전트 대화
 subline-terminal status idle                       # 메모는 그대로
 subline-terminal status clear
 subline-terminal say 'Done: 3 files changed'       # 사이드바에 보일 이 세션의 마지막 줄(여러 줄이면 끝의 4줄)
@@ -427,10 +430,13 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - 알린 상태(`status`, `activity_told: true`)가 짐작보다 앞선다. `done`이나 `error`를 알린 뒤의 `status idle`은 그 상태를 바꾸지 않는다(아래처럼 세션을 다시 쓸 때 `idle`이 된다). `status STATE`만 주면 메모는 그대로이고, `--edited FILE`은 그 파일을 메모 `edited …`의 맨 앞에 더한다(트리 안이면 트리에서의 경로).
 - 프로그램은 명령 없이 OSC 7501로도 알린다: `printf '\e]7501;state=working\e\\'`. `state`는 `working`(busy), `blocked`(waiting), `done`, `error`, `idle`, `clear`이고, `msg=`(base64)는 메모, `progress=`(0~100, `working`·`blocked`와 함께일 때)는 진행률이다. `blocked`에 `msg`가 없으면 `kind=`(`permission`, `question`, `auth`)가 메모가 된다. 값들은 `:`로 잇는다(`state=working:progress=40`). 이렇게 알린 것도 `status`와 같이 알린 프로그램이 앞을 떠나면 지워진다. `id`가 있는 보고(프로그램의 하위 작업)는 읽지 않는다. `OSC 7501 ; ?`로 물으면 같은 글로 답한다.
 - `done`과 `error`는 그 세션을 다시 쓸 때(입력하거나 창이 포커스를 받을 때) `idle`이 된다.
-- `tail`은 세션의 마지막 줄들이다(4줄까지): 프로그램이 `say`로 알린 것, 없으면 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝. 사이드바가 세션 아래에 보이는 것이다.
+- `tail`은 세션의 마지막 줄들이다(4줄까지): 프로그램이 `say`로 알린 것, 없으면 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝. 사이드바가 세션 아래에 보이는 것이다. `said_ms`는 `say`로 알린 시각이다(화면의 줄이면 `null`). 알린 상태가 그 뒤에 다른 상태로 바뀌면 사이드바는 그 줄들을 흐리게 그린다.
+- `dir`은 프로그램이 `status --dir`(Claude Code hook은 hook의 `cwd`)로 알린 일하는 폴더다. 세션의 폴더 `cwd`와 따로이고, 알린 상태와 함께 지워진다.
+- `agents`는 프로그램이 `status --transcript PATH --resume CMD`(Claude Code hook은 transcript와 `claude --resume <session_id>`)로 알린 에이전트 대화다: 서로 다른 것 최근 5개, 새 것부터 `[{ transcript, resume, cwd, at_ms }]`. 프로그램을 바꿔도, 핫 리스타트를 해도 남는다. 끝난 세션의 대화를 다른 곳에서 다시 열 때 쓴다.
+- `hook_ms`는 hook이 마지막으로 상태를 알린 시각이다(없으면 `null`).
 - `progress`는 앞의 프로그램이 알린 진행률(OSC 9;4: `cargo`, `systemd` 등)이다: `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0~100}`, 알리지 않으면 `null`. 창에서는 상단바 아래 가장자리의 막대와 사이드바의 `40%`로 보인다.
 - `program`은 앞에 있는 프로그램의 이름이다(셸이 앞에 있으면 `null`). `run`으로 프로그램을 띄운 세션에서는 그 프로그램이다. 사이드바와 상단바에도 보인다. 세션에 출력이 올 때마다 다시 읽으므로, 프로그램이 `exec`로 다른 프로그램이 되면 이름도 따라 바뀐다.
-- `tree`는 세션 폴더의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
+- `tree`는 세션 폴더(`dir`이 있으면 그 폴더)의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
 - `peers`는 상태를 알렸거나 에이전트로 알려진 프로그램(`claude`, `codex`, `gemini`, `aider`, `opencode`)이 도는 다른 세션 중, 같은 작업 트리의 것과 같은 레포의 다른 작업 트리의 것(브랜치와 함께)을 찍는다. 없으면 아무것도 찍지 않는다.
 - `peers --changed`는 쉬지 않는(idle이 아닌) 세션만, 이 세션이 지난번 `peers`로 받은 것과 달라졌을 때만 찍는다. 에이전트의 hook에서 프롬프트마다 부르기 좋다.
 - `status --of NAME...`은 이름마다 한 행을 찍는다: 이름, 상태, 메모를 탭으로 나눈다(`worker<TAB>done<TAB>the tests pass`). 상태는 `busy`·`idle`·`waiting`·`done`·`error`·`ended`(알린 것이 없으면 짐작한 것)다. 메모가 없으면 셋째 칸은 비어 있다. 셸 스크립트에서 JSON 파서 없이 읽는다.
@@ -438,6 +444,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
   ```
+- `status --of NAME... --why`는 행마다 그 아래에 상태가 어떻게 정해졌는지 찍는다: 알린 것이면 알린 길(`status` 명령, OSC 7501, hook)과 때와 묶인 프로세스 그룹, 짐작이면 쓰인 규칙, `wait`의 짐작이 다르면 `wait`가 보는 것. `--since MARK`를 더하면 그 상태가 `wait --since MARK`에 세어지는지도 찍는다. `wait`가 끝나지 않을 때 쓴다.
 - `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 그때 그런 상태인 세션이 여럿이면 이름을 준 순서대로 한 행씩 찍는다. `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 2, 세션이나 데몬이 없으면 1이다. `--for`가 없으면 busy가 아닌 어떤 상태든 기다리고(일을 멈출 때까지), `--for any`는 busy까지 센다.
 - `wait NAME... --all`은 모두 done이나 idle(`--for`가 있으면 그 상태들)이 되거나, 하나라도 waiting, error, ended가 되면 끝난다. 이름을 준 세션마다 지금의 상태로 한 행을 찍고, 시간이 다 되었을 때도 찍는다.
 - 상태를 알리지 않는 세션은 `wait`가 출력으로 짐작한다: 3초 안에 출력이 있었으면 busy, 없었으면 idle이다. 셸이 앞에 있어도 같다. 그래서 막 띄운 셸이나 방금 출력한 셸의 세션은 `status --of`가 idle이라고 해도 `wait --for idle`이 출력이 멎을 때까지 기다린다. `run`으로 프로그램을 띄운 세션은 둘이 같다.
@@ -472,6 +479,8 @@ Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 
 ```
 
 세션 밖이나 데몬이 없을 때는 아무것도 하지 않고 늘 성공으로 끝나므로, 다른 터미널에서 Claude Code를 써도 걸어 둘 수 있다.
+
+hook이 있으면 Claude Code는 일하는 폴더(`dir`, 그래서 worktree로 옮겨 간 세션은 `peers`와 `kill --tree`에서 그 트리의 것이다)와 대화(`agents`)도 알린다. `subline-terminal hook claude --check`는 `~/.claude/settings.json`(`$CLAUDE_CONFIG_DIR`이 있으면 `$CLAUDE_CONFIG_DIR/settings.json`)이 위 이벤트 가운데 어느 것에서 hook을 부르지 않는지 찍고, 하나라도 빠지면 1로 끝난다.
 
 ### 에이전트용 skill
 

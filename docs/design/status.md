@@ -14,14 +14,15 @@ No particular agent is depended on. The ways to tell are the general commands (`
 - A status has a note with it.
 - There are two ways to tell, the `status` command and OSC 7501, and they write to the same place. The one that came later wins. But idle does not overwrite done and error ([done and error](#done-and-error)), and the note of the `status` command [stays longer](#the-commands-note) than that of OSC 7501.
 - The told status is cleared [when the program that told it leaves the front](#when-the-told-status-is-cleared).
-- The told status and the note (with the process group that was written down), and the times of the bell and notifications (those used for guessing), are handed over to a hot restart. Progress is not handed over ([Sessions and the daemon](sessions.md)).
+- The told status and the note (with the process group that was written down), what told it and when the state became what it is, [the folder it works in](#the-folder-it-works-in), the time a hook last told, [the agent conversations](#the-agent-conversations), and the times of the bell and notifications (those used for guessing), are handed over to a hot restart. Progress is not handed over ([Sessions and the daemon](sessions.md)).
 
 ### The status command
 
-- `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE]` tells the status of the session this command runs in.
+- `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE] [--dir PATH] [--transcript PATH] [--resume CMD]` tells the status of the session this command runs in. The options may come before or after the note.
 - When no note is given, the note that was there stays.
 - `--edited FILE` makes the note a list of the files edited (`edited file, file, file`, the last three with the newest first). When the note that was there is not of this form, it is dropped. When the file is inside the git work tree of the folder the command was run in, it is written as its path inside that. The path is written as that platform writes it (`src\db.rs` on Windows).
-- `status clear` clears the told status.
+- `--dir PATH` tells [the folder it works in](#the-folder-it-works-in) with it, and `--transcript PATH` and `--resume CMD` [the agent conversation](#the-agent-conversations). Paths are made absolute from the folder the command was run in.
+- `status clear` clears the told status and the folder it works in.
 - The session is known by `SUBLINE_TERMINAL_ID` (the session's number) in the environment. Without it, it is found by the name in `SUBLINE_TERMINAL_SESSION`.
 - When it is run outside a session or that session's program has ended, it prints an error and ends with 1.
 - `subline-terminal status --of NAME...` reads the status of other sessions. It is in a form a shell script reads without a JSON parser.
@@ -57,6 +58,25 @@ A note told with the `status` command is not overwritten by the program's OSC 75
 - done and error become idle when that session is used again: on input in an attached window, when a window that shows that session gets the focus, or when a window attaches to that session. Text sent with `send` does not count as use.
 - A window that only shows it does not count as use.
 - A report of idle does not overwrite done and error. A program's report and the `status` command (a hook) write to the same place and come in no set order, so this keeps the idle at the end of a turn from clearing done.
+
+### The folder it works in
+
+An agent may leave the session's folder to work in another worktree (Claude Code keeps its process's folder when it moves into a worktree). So the session's folder alone does not say which tree the session works in.
+
+- A program tells the folder it works in with its status (`status STATE --dir PATH`; the [Claude Code hook](#claude-code-hook) the `cwd` of the hook's input).
+- The session keeps its own folder (`cwd`, the folder the shell told with OSC 7 or its program's) and the folder told (`dir`) apart. `self` and `ls --json` show both.
+- The folder told is cleared by the same rule as the told status ([When the told status is cleared](#when-the-told-status-is-cleared)). `status clear` clears it too. A status told without a folder leaves the folder that was there.
+- When there is a folder told, `tree`, `repo` and `branch` of `ls --json`, `peers` and the sidebar's folder use it.
+- `kill --tree PATH` ends a session when either folder is in that work tree. Cleaning up a worktree also ends the sessions that moved into it.
+
+### The agent conversations
+
+A session lives long, and the agent conversations in it change often (a new conversation, `/clear`, a fork). Going on elsewhere, or opening an ended session again, needs the last conversation the session ran and the command that opens it again.
+
+- A program tells the conversation with its status: `--transcript PATH` (the file the conversation is written to) and `--resume CMD` (the command that opens it again), either or both. No particular agent is depended on.
+- The session keeps the last 5 distinct conversations, each with the folder it was told in (the folder told, else the session's) and the time. A conversation told again comes to the front with its folder and time changed.
+- `agents` in `self` and `ls --json` shows them, the newest first: `[{ transcript, resume, cwd, at_ms }]`.
+- They are the session's, so they stay when the program is changed ([Changing the program](beside.md#changing-the-program)) and through a hot restart. They are not brought back after a reboot ([Reboot](sessions.md#reboot)).
 
 ## Guessed status
 
@@ -107,6 +127,7 @@ The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a 
 - Telling empty text leaves the last lines to the screen again.
 - They are cleared by the same rule as the told status ([When the told status is cleared](#when-the-told-status-is-cleared)): they are cleared when the process group that was in front when they were told leaves the front, and also when the session's program is changed. The session's program ending does not by itself clear them.
 - They are handed over to a hot restart.
+- The time they were told is kept (`said_ms` in `ls --json` and `self`, `null` for lines from the screen). When the told status has changed to another state since, they are of the work before. The sidebar draws them faint. They are not cleared by themselves.
 - They are separate from the note: the text `peers` prints has the note and not the last lines. JSON (`ls --json`, `peers --json`) has both (`status.note`, `tail`).
 
 ## Reading other sessions
@@ -114,7 +135,7 @@ The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a 
 - Other programs read the sessions with `ls --json` and `peers`.
 - `peers` tells the other sessions that work in the same git work tree, and the sessions that work in another work tree of the same repository.
 - A session that works is a session that told a status or has in front a program that works by itself (`claude`, `codex`, `gemini`, `aider`, `opencode`).
-- The git work tree (tree), the repository's git folder (repo) and the branch are found by the CLI, going up from the session's folder. The daemon knows nothing of git.
+- The git work tree (tree), the repository's git folder (repo) and the branch are found by the CLI, going up from the session's folder (from [the folder it works in](#the-folder-it-works-in) when the program told one). The daemon knows nothing of git.
 - Ended sessions and the session this command runs in are left out. When the folder the command was run in is not inside a git work tree, nothing is printed.
 - `peers --changed` tells only the sessions that are not at rest (not idle), and only when they differ from what was told last time. What is compared is the session's number, status and note. What was told last time is kept in `told-ID` in the socket folder (written every time `peers` is run).
 - `peers --json` prints `tree`, `same_tree` and `other_trees` as JSON. The form of one session is the same as in `ls --json`.
@@ -169,6 +190,17 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - A guessed status counts once the program has written the text it got again (the echo). A program that writes nothing is not counted. A guessed idle is when there was no output for 3 seconds after that.
 - `--next` takes the time `wait` was run as MARK. It is used to wait for the next done of a session that someone else gives work to.
 
+## Why a status is so
+
+`subline-terminal status --of NAME... --why [--since MARK]` prints under each session's line how its status was judged. An agent uses it to find out by itself why a `wait` does not end.
+
+- For a told status it prints what told it (the `status` command, OSC 7501, the hook), when, when the state became what it is (telling the same state again leaves that), and the process group it is bound to.
+- For a guessed status it prints the [rule](#guessed-status) that applied.
+- `wait` guesses from the output also while the shell is in front ([The command that waits for a status](#the-command-that-waits-for-a-status)). So when the rule differs, it prints one more line with the status and the rule `wait` sees.
+- With `--since MARK` it prints whether the status counts as after MARK for `wait --since MARK`.
+- When `claude` is in front, no status is told and no hook has ever told one, it says to try `hook claude --check`.
+- What told it, the group and the time the state became what it is come from the daemon with the list of sessions (`SessionInfo::told`). The time the state changed also decides whether [the last lines](#telling-the-last-lines) are drawn faint.
+
 ## Claude Code hook
 
 `subline-terminal hook claude` takes a hook event of Claude Code on standard input and turns it into what `status`, `say` and `peers` do. How to set it up is in the [Guide](../guide.md).
@@ -194,6 +226,9 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   - When it waits for a permission or a question, the text of that notification.
   - When the session starts or ends, they are cleared.
 - At SessionStart it prints `peers`, at UserPromptSubmit `peers --changed`.
+- An event that changes the status also tells the `cwd` of the hook's input as [the folder it works in](#the-folder-it-works-in), and `transcript_path` and `claude --resume <session_id>` as [the agent conversation](#the-agent-conversations).
+- The session keeps the last time a hook told its status (`hook_ms` in `self` and `ls --json`, `null` when never). When it is `null`, an agent takes it that there is no hook and tells its status itself.
+- `hook claude --check` reads Claude Code's user settings (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`) and prints the events of the [Guide](../guide.md) that do not call `subline-terminal hook claude`. It ends with 0 when all do, else with 1. A project's settings files are not read.
 - Only a Claude Code that is in the session's terminal tells anything (`CLAUDE_CODE_ENTRYPOINT` in the environment is missing or is `cli`). A `claude -p` run inside it, or a Claude Code started by an editor, tells nothing.
 - The status and the last lines that the hook told are also written down with [the process group in front](#when-the-told-status-is-cleared). When Claude Code ends and the shell comes to the front, they are cleared even when no SessionEnd came.
 - Outside a session or without a daemon it does nothing. It does not fail (a failure would stop the agent).

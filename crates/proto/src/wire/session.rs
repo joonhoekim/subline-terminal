@@ -60,7 +60,7 @@ pub struct SessionInfo {
     pub cwd: Option<String>,
     pub program: Option<String>,
     pub id: SessionId,
-    /// What its program last said it is doing ([`Act::SetStatus`]).
+    /// What its program last said it is doing ([`Act::SetStatus`], OSC 7501).
     pub status: Option<Status>,
     /// Milliseconds since the Unix epoch it last rang or asked for a notification, shown or not
     /// (0: not since the daemon started).
@@ -78,6 +78,89 @@ pub struct SessionInfo {
     /// Its descendants are not drawn under it in the lists ([`Act::Fold`]); only while it has
     /// children.
     pub folded: bool,
+    /// The folder its program said it works in ([`Told::dir`]), while that program is in
+    /// front. [`Self::cwd`] stays the session's own.
+    pub dir: Option<String>,
+    /// Milliseconds since the Unix epoch its program said the last lines of [`Self::tail`]
+    /// ([`Act::Say`]), while it says them.
+    pub said_ms: Option<u64>,
+    /// How [`Self::status`] was told, while there is one.
+    pub told: Option<Telling>,
+    /// Milliseconds since the Unix epoch a hook last told its status ([`Teller::Hook`]); none
+    /// when never.
+    pub hook_ms: Option<u64>,
+    /// The agent conversations its programs said they ran ([`Told::agent`]), the newest first,
+    /// at most [`AGENTS`]. They stay through a respawn.
+    pub agents: Vec<Agent>,
+}
+
+/// How many agent conversations a session keeps ([`SessionInfo::agents`]).
+pub const AGENTS: usize = 5;
+
+/// What told a session's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Teller {
+    /// The `status` command.
+    Command,
+    /// The program's own report (OSC 7501).
+    Report,
+    /// A hook of an agent (`hook claude`).
+    Hook,
+}
+
+impl Teller {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::Report => "report",
+            Self::Hook => "hook",
+        }
+    }
+}
+
+/// How a session's status was told ([`SessionInfo::told`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Telling {
+    pub by: Teller,
+    /// The process group in front when it was told: the status goes once another is in front.
+    pub group: i32,
+    /// Milliseconds since the Unix epoch its state became what it is. [`Status::since_ms`] is
+    /// when it was last told, the same state or not.
+    pub changed_ms: u64,
+}
+
+/// An agent conversation a session's program said it runs ([`Told::agent`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agent {
+    /// The file the conversation is written to.
+    pub transcript: Option<String>,
+    /// The command line that opens it again.
+    pub resume: Option<String>,
+    /// The folder it was told in: the one the program said it works in, else the session's.
+    pub cwd: Option<String>,
+    /// Milliseconds since the Unix epoch it was last told.
+    pub at_ms: u64,
+}
+
+/// What a program tells of itself with the `status` command or a hook ([`Act::SetStatus`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    /// What it is doing, or none to say nothing again.
+    pub status: Option<(Activity, String)>,
+    pub by: Teller,
+    /// The folder it works in ([`SessionInfo::dir`]); none keeps the one told before. Saying
+    /// nothing again forgets it.
+    pub dir: Option<String>,
+    /// The conversation it runs, kept in [`SessionInfo::agents`]: its transcript and the
+    /// command that opens it again, either or both.
+    pub agent: Option<(Option<String>, Option<String>)>,
+}
+
+impl Told {
+    /// A status told by the `status` command, and nothing else.
+    pub fn status(status: Option<(Activity, String)>) -> Self {
+        Self { status, by: Teller::Command, dir: None, agent: None }
+    }
 }
 
 /// How many lines [`SessionInfo::tail`] has at most.
@@ -140,7 +223,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_parent_comes_before_the_tail_and_the_folding_last() {
+    fn the_parent_comes_before_the_tail_and_the_folding_before_what_was_told() {
         let info = SessionInfo {
             name: "w".into(),
             title: String::new(),
@@ -159,9 +242,14 @@ mod tests {
             parent: Some(SessionId(3)),
             tail: vec!["x".into()],
             folded: true,
+            dir: None,
+            said_ms: None,
+            told: None,
+            hook_ms: None,
+            agents: Vec::new(),
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 0, 0, 0, 0, 0]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

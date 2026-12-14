@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use subline_terminal_proto::{Act, Activity, MessageKind, Notice, Size, Target};
+use subline_terminal_proto::{self as proto, Act, MessageKind, Notice, Size, Target};
 
 use super::super::{Daemon, Feed};
 use crate::{
@@ -108,9 +108,9 @@ impl Daemon {
     }
 
     /// What session `id`'s program says it is doing, in the list.
-    fn set_status(&mut self, id: SessionId, status: Option<(Activity, String)>) {
+    fn set_status(&mut self, id: SessionId, told: proto::Told) {
         if let Some(s) = self.session_mut(id) {
-            s.program.tell(status);
+            s.told(told);
         }
         self.list_changed();
     }

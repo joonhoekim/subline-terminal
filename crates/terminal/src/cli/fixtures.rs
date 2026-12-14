@@ -41,5 +41,10 @@ pub fn session(id: u64, cwd: &Path, program: Option<&str>, status: Option<Activi
         parent: None,
         tail: Vec::new(),
         folded: false,
+        dir: None,
+        said_ms: None,
+        told: None,
+        hook_ms: None,
+        agents: Vec::new(),
     }
 }

@@ -12,8 +12,15 @@ use subline_terminal_proto::{self as proto, Notice, ProgressKind, Request, Sessi
 
 use super::{Result, now_ms, sessions};
 
+/// The git work tree of the folder its program said it works in, else of the session's.
 pub(super) fn tree_of(s: &SessionInfo) -> Option<Tree> {
-    s.cwd.as_deref().and_then(|c| tree(Path::new(c)))
+    s.dir.as_deref().or(s.cwd.as_deref()).and_then(|c| tree(Path::new(c)))
+}
+
+/// The git work trees of both its folders: the one its program said it works in and the
+/// session's.
+pub(super) fn trees_of(s: &SessionInfo) -> Vec<Tree> {
+    [&s.dir, &s.cwd].into_iter().flatten().filter_map(|c| tree(Path::new(c))).collect()
 }
 
 fn progress_word(kind: ProgressKind) -> &'static str {
@@ -57,6 +64,10 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "status": s.status.as_ref().map(|a| json!({ "state": a.state.word(), "note": a.note, "since_ms": a.since_ms })),
         "parent": s.parent,
         "tail": s.tail,
+        "dir": s.dir,
+        "said_ms": s.said_ms,
+        "hook_ms": s.hook_ms,
+        "agents": s.agents.iter().map(|a| json!({ "transcript": a.transcript, "resume": a.resume, "cwd": a.cwd, "at_ms": a.at_ms })).collect::<Vec<_>>(),
     })
 }
 
@@ -152,6 +163,22 @@ mod tests {
         assert_eq!(v["repo"], dir.join("main/.git").to_string_lossy().as_ref());
         assert_eq!(v["status"]["state"], "waiting");
         assert_eq!(v["at_work"], true);
+        assert_eq!((&v["dir"], &v["said_ms"], &v["hook_ms"], &v["agents"]), (&Value::Null, &Value::Null, &Value::Null, &json!([])));
+        let agent = proto::Agent { transcript: Some("/t.jsonl".into()), resume: Some("claude --resume a".into()), cwd: Some("/r".into()), at_ms: 9 };
+        let moved = SessionInfo {
+            dir: Some(dir.join("main").to_string_lossy().into()),
+            hook_ms: Some(8),
+            said_ms: Some(7),
+            agents: vec![agent],
+            ..session(4, &dir.join("wt/src"), Some("claude"), None)
+        };
+        let v = to_json(&moved);
+        assert_eq!(v["cwd"], dir.join("wt/src").to_string_lossy().as_ref(), "the session's folder stays");
+        assert_eq!(v["tree"], dir.join("main").to_string_lossy().as_ref(), "the tree of the folder it said");
+        assert_eq!((&v["hook_ms"], &v["said_ms"]), (&json!(8), &json!(7)));
+        assert_eq!(v["agents"], json!([{ "transcript": "/t.jsonl", "resume": "claude --resume a", "cwd": "/r", "at_ms": 9 }]));
+        let trees: Vec<_> = trees_of(&moved).into_iter().map(|t| t.root).collect();
+        assert_eq!(trees, [dir.join("main"), dir.join("wt")]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

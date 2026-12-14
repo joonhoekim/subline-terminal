@@ -5,7 +5,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
 #[cfg(unix)]
-use crate::{hot_restart::SavedSession, ids::Source, program::Events};
+use crate::{
+    hot_restart::{SavedSession, SavedTold},
+    ids::Source,
+    program::Events,
+};
 use crate::{
     ids::{ClientId, SessionId},
     program::Program,
@@ -46,6 +50,11 @@ pub(crate) struct Session {
     pub(crate) tail: Vec<String>,
     /// What others type waits while a client types.
     pub(crate) hold: Option<Hold>,
+    /// When a hook last told its status.
+    pub(crate) hook_ms: Option<u64>,
+    /// The agent conversations its programs said they ran, the newest first
+    /// ([`proto::SessionInfo::agents`]).
+    pub(crate) agents: Vec<proto::Agent>,
     pub(crate) program: Program,
 }
 
@@ -80,7 +89,24 @@ impl Session {
             bell: false,
             tail: Vec::new(),
             hold: None,
+            hook_ms: None,
+            agents: Vec::new(),
             program,
+        }
+    }
+
+    /// What its program tells of itself ([`proto::Act::SetStatus`]).
+    pub(crate) fn told(&mut self, told: proto::Told) {
+        let proto::Told { status, by, dir, agent } = told;
+        self.program.tell(status, by, dir);
+        if by == proto::Teller::Hook {
+            self.hook_ms = Some(now_ms());
+        }
+        if let Some((transcript, resume)) = agent.filter(|(t, r)| t.is_some() || r.is_some()) {
+            let cwd = self.program.dir.as_ref().map(|(d, _)| d.clone()).or_else(|| self.folder().map(|p| p.to_string_lossy().into_owned()));
+            self.agents.retain(|a| (&a.transcript, &a.resume) != (&transcript, &resume));
+            self.agents.insert(0, proto::Agent { transcript, resume, cwd, at_ms: now_ms() });
+            self.agents.truncate(proto::AGENTS);
         }
     }
 
@@ -141,6 +167,11 @@ impl Session {
             parent: self.parent,
             tail: program.said.as_ref().map_or_else(|| self.tail.clone(), |(lines, _)| lines.clone()),
             folded: self.folded,
+            dir: program.dir.as_ref().map(|(dir, _)| dir.clone()),
+            said_ms: program.said.as_ref().map(|_| program.said_ms),
+            told: program.telling(),
+            hook_ms: self.hook_ms,
+            agents: self.agents.clone(),
         }
     }
 
@@ -182,6 +213,13 @@ impl Session {
             seen_ms: self.seen_ms,
             notified_ms: self.notified_ms,
             bell: self.bell,
+            told: SavedTold {
+                dir: self.program.dir.clone(),
+                said_ms: self.program.said_ms,
+                by: (self.program.told_by.0 as u8, self.program.told_by.1),
+                hook_ms: self.hook_ms,
+                agents: self.agents.iter().map(|a| (a.transcript.clone(), a.resume.clone(), a.cwd.clone(), a.at_ms)).collect(),
+            },
             program: self.program.saved(),
         }
     }
@@ -189,10 +227,15 @@ impl Session {
     /// The session an older daemon handed over, its program telling its events to `events`.
     /// Every field is taken by name, so that one added to [`SavedSession`] is not forgotten.
     pub(crate) fn taken_over(saved: SavedSession, events: &Events) -> Self {
-        let SavedSession { id, name, size, parent, cwd, active_ms, used_ms, seen_ms, notified_ms, bell, program, folded } = saved;
+        let SavedSession { id, name, size, parent, cwd, active_ms, used_ms, seen_ms, notified_ms, bell, program, folded, told } = saved;
+        let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
-        let program = Program::taken_over(Source::of(id), size, events, program);
+        let mut program = Program::taken_over(Source::of(id), size, events, program);
+        let teller = [proto::Teller::Command, proto::Teller::Report, proto::Teller::Hook].get(by.0 as usize).copied().unwrap_or(proto::Teller::Command);
+        (program.dir, program.said_ms, program.told_by) = (dir, said_ms, (teller, by.1));
         let mut session = Self::new(id, name, size, program);
+        session.hook_ms = hook_ms;
+        session.agents = agents.into_iter().map(|(transcript, resume, cwd, at_ms)| proto::Agent { transcript, resume, cwd, at_ms }).collect();
         (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (active_ms, used_ms, seen_ms, notified_ms);
         (session.bell, session.parent, session.folded, session.cwd) = (bell, parent.map(SessionId), folded, cwd);
         session.look_at_tail();

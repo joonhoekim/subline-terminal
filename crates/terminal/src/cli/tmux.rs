@@ -835,6 +835,11 @@ mod tests {
             parent,
             tail: Vec::new(),
             folded: false,
+            dir: None,
+            said_ms: None,
+            told: None,
+            hook_ms: None,
+            agents: Vec::new(),
         }
     }
 

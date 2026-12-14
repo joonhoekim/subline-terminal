@@ -96,6 +96,11 @@ pub(crate) mod tests {
                 parent: parent.map(id),
                 tail: Vec::new(),
                 folded: false,
+                dir: None,
+                said_ms: None,
+                told: None,
+                hook_ms: None,
+                agents: Vec::new(),
             })
             .collect()
     }

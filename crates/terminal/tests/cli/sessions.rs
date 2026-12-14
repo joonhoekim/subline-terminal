@@ -312,10 +312,10 @@ done
         user.sessions();
         let sending = daemon.cli(&["send", "other", &text, "--enter"]).stderr(std::process::Stdio::piped()).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(50 * tries));
-        user.send(Request::named("other", Act::SetStatus(Some((Activity::Waiting, String::new())))));
+        user.send(Request::named("other", Act::SetStatus(subline_terminal_proto::Told::status(Some((Activity::Waiting, String::new()))))));
         user.send(Request::Input(b"\r".to_vec()));
         let sent = sending.wait_with_output().unwrap();
-        user.send(Request::named("other", Act::SetStatus(None)));
+        user.send(Request::named("other", Act::SetStatus(subline_terminal_proto::Told::status(None))));
         user.sessions();
         let why = String::from_utf8_lossy(&sent.stderr);
         if sent.status.success() {
@@ -440,14 +440,18 @@ fn kill_tree_ends_the_sessions_of_one_work_tree() {
     let repo = daemon.dir.join("repo");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(repo.join("src")).unwrap();
-    for (name, dir) in [("in", repo.clone()), ("deeper", repo.join("src")), ("out", daemon.dir.clone())] {
+    for (name, dir) in [("in", repo.clone()), ("deeper", repo.join("src")), ("out", daemon.dir.clone()), ("moved", daemon.dir.clone())] {
         daemon.bash_session(name, Some(&dir));
     }
     assert_eq!(listed(&daemon, "deeper")["tree"], repo.canonicalize().unwrap().to_string_lossy().as_ref());
+    // A program in it said it works in the tree, as an agent that went into a worktree does.
+    let moved = listed(&daemon, "moved")["id"].as_u64().unwrap().to_string();
+    let told = daemon.cli(&["status", "busy", "--dir", repo.to_str().unwrap()]).env("SUBLINE_TERMINAL_ID", &moved).status().unwrap();
+    assert!(told.success());
     let ended = daemon.run(&["kill", "--tree", repo.join("src").to_str().unwrap()]).unwrap();
     let mut ended: Vec<&str> = ended.lines().collect();
     ended.sort();
-    assert_eq!(ended, ["deeper", "in"]);
+    assert_eq!(ended, ["deeper", "in", "moved"]);
     let names: Vec<String> = daemon.run(&["ls"]).unwrap().lines().map(|l| l.split('\t').next().unwrap().trim().to_owned()).collect();
     assert_eq!(names, ["out"], "the session outside the tree is left");
     assert_eq!(daemon.run(&["kill", "--tree", repo.to_str().unwrap()]), Ok(String::new()), "none left there");

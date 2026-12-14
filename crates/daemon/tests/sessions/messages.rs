@@ -161,7 +161,7 @@ fn keys_that_answer_a_question_or_drive_a_full_screen_program_are_no_draft() {
     let mut user = attached(&daemon, "s");
     let mut one = daemon.client();
     let status = |c: &mut Client, state| {
-        c.send(Request::named("s", Act::SetStatus(state)));
+        c.send(Request::named("s", Act::SetStatus(subline_terminal_proto::Told::status(state))));
         c.sessions();
     };
     status(&mut one, Some((Activity::Waiting, String::new())));
