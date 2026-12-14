@@ -26,6 +26,7 @@ use crate::settings::{self, Settings};
 use crate::tui::{self, ACCENT, Canvas, DIM, Edit, GREEN, RAISED, RED, SURFACE, YELLOW, fit, fit_title, fuzzy, width};
 
 mod fold;
+mod locks;
 mod marks;
 mod pages;
 mod reorder;

@@ -90,6 +90,8 @@ pub(crate) static KO: Words = Words {
     side_find: "찾기",
     side_simple: "간단히",
     clear_ended: "끝난 세션 정리",
+    lock_held: |name, ago| format!("{name} 잠금 {ago}"),
+    lock_waits: |name, by| format!("{name} 대기 ({by})"),
     rename_session: "이름 바꾸기",
     end_session: "종료",
     remove_session: "목록에서 제거",

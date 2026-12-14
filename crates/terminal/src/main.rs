@@ -80,6 +80,11 @@ Sessions
   status --of NAME... [--why [--since MARK]]  what sessions do: name, state and note on a line each;
                                               --why says how that is judged, and whether it
                                               counts as after MARK for wait --since
+  lock NAME [--timeout 10m] -- COMMAND...     runs COMMAND holding the lock NAME, after those that
+                                              asked before; ends as COMMAND ended, with 124 when
+                                              the lock was not taken in time
+  locks [--json]                              the locks held: who holds each, for how long, and
+                                              who waits
 
 The session a command runs in
   self                                        the session, as JSON
@@ -255,6 +260,14 @@ fn main() {
         ["peers", words @ ..] => peers::print_peers(words).map(done),
         ["wait", words @ ..] => wait::wait(words),
         ["events"] => events::events(),
+        ["lock", rest @ ..] => match cli::lock::words(rest) {
+            Some(asked) => cli::lock::lock(asked),
+            None => usage(&words),
+        },
+        ["locks", rest @ ..] => match options(rest, &[Opt::flag(&["--json"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) => cli::lock::locks(o.has("--json")).map(done),
+            None => usage(&words),
+        },
         #[cfg(unix)]
         ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]

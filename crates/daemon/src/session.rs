@@ -173,6 +173,7 @@ impl Session {
             told: program.telling(),
             hook_ms: self.hook_ms,
             agents: self.agents.clone(),
+            locks: Vec::new(),
         }
     }
 

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(doc)]
 use super::{Act, Request};
 use super::{
-    Exit, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
+    Exit, LockInfo, Locker, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
     layout::{Place, WindowLayout},
 };
 
@@ -102,6 +102,11 @@ pub enum Notice {
     /// To the clients that asked for [`Request::Events`]: something passed from session `from`
     /// to session `to` ([`Notice::Message`]), at `ms` milliseconds since the Unix epoch.
     Passed { from: SessionId, to: SessionId, kind: MessageKind, ms: u64 },
+    /// The answer to [`Request::Lock`] `name`: whether this connection holds it, and who does.
+    /// Sent again when it takes the lock.
+    Lock { name: String, held: bool, holder: Locker },
+    /// The locks held, by name: the answer to [`Request::Locks`].
+    Locks(Vec<LockInfo>),
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

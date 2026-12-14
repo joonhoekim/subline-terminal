@@ -76,7 +76,7 @@ The keys below follow the list's order and count running sessions only. The orde
 ## A session's item
 
 - The first row is the status dot, the name and the time.
-- The second row is the status symbol, the progress and the note. Without a note it shows the title, and without a title, the folder. The folder is [the folder it works in](status.md#the-folder-it-works-in) when its program told one.
+- The second row is the status symbol, the progress, the [locks](locks.md#where-they-are-seen) its programs hold or wait for, and the note. Without a note it shows the title, and without a title, the folder. The folder is [the folder it works in](status.md#the-folder-it-works-in) when its program told one.
 - Below it the session's [last lines](#last-lines) are shown in `sessions.preview_lines` rows (0–4, default 2, none with 0).
 - At the very bottom comes the divider from the next session. The divider belongs to no session (pressing it does nothing).
 - An item's height is the same for every session (3 + `sessions.preview_lines`).

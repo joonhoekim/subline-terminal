@@ -119,6 +119,7 @@ impl Daemon {
         };
         let s = self.sessions.remove(i);
         self.layouts.removed(&s.name);
+        self.locks_of_session_gone(id);
         self.tidy_tree();
         let running = s.program.running();
         self.end(s.program);
@@ -149,6 +150,7 @@ impl Daemon {
         let old = std::mem::replace(&mut s.program, new);
         let ended = !s.program.running();
         self.end(old);
+        self.locks_of_session_gone(id);
         self.tell_attached(id, Notice::Attached { name });
         self.tell_attached(id, Notice::Title(String::new()));
         self.show_from_the_bottom(id);

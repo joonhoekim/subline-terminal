@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use super::SessionLock;
+
 #[cfg(doc)]
 use super::{Act, Notice, Request};
 
@@ -95,6 +97,9 @@ pub struct SessionInfo {
     /// The agent conversations its programs said they ran ([`Told::agent`]), the newest first,
     /// at most [`AGENTS`]. They stay through a respawn.
     pub agents: Vec<Agent>,
+    /// The locks its programs hold or wait for (`subline-terminal lock`), in the order they
+    /// asked.
+    pub locks: Vec<SessionLock>,
 }
 
 /// How many agent conversations a session keeps ([`SessionInfo::agents`]).
@@ -226,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_parent_comes_before_the_tail_the_folding_the_process_and_what_was_told() {
+    fn the_parent_comes_before_the_tail_the_folding_the_process_what_was_told_and_the_locks() {
         let info = SessionInfo {
             name: "w".into(),
             title: String::new(),
@@ -251,9 +256,10 @@ mod tests {
             told: None,
             hook_ms: None,
             agents: Vec::new(),
+            locks: Vec::new(),
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

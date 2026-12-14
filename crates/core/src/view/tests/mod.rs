@@ -257,6 +257,7 @@ fn info(name: &str) -> proto::SessionInfo {
         told: None,
         hook_ms: None,
         agents: Vec::new(),
+        locks: Vec::new(),
     }
 }
 

@@ -49,6 +49,29 @@ pub(crate) struct Saved {
     pub layouts: Vec<Vec<SavedLayout>>,
     /// The sessions, in the list's order.
     pub sessions: Vec<SavedSession>,
+    /// The locks held, each with those waiting for it: the field after where the layouts in
+    /// auto are.
+    pub locks: Vec<SavedLock>,
+}
+
+/// A lock as it goes over, written whole: its name, who holds it, then who waits for it in
+/// order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SavedLock {
+    pub name: String,
+    pub holder: SavedLocker,
+    pub waiters: Vec<SavedLocker>,
+}
+
+/// One that holds a lock or waits for it, as it goes over: the number it asked with, by which
+/// it takes its place back, and who it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SavedLocker {
+    pub token: u64,
+    pub session: Option<u64>,
+    pub pid: u32,
+    pub command: String,
+    pub since_ms: u64,
 }
 
 /// A session as it goes over: what is the session's, then its program.
@@ -199,6 +222,7 @@ impl Saved {
         record.field(&self.sessions.iter().map(SavedSession::to_bytes).collect::<io::Result<Vec<_>>>()?)?;
         record.field(&even)?;
         record.field(&auto)?;
+        record.field(&self.locks)?;
         Ok(record.0)
     }
 
@@ -218,7 +242,8 @@ impl Saved {
                 }
             }
         }
-        Ok(Self { next, tickets, layouts, sessions })
+        let locks = fields.since("locks")?;
+        Ok(Self { next, tickets, layouts, sessions, locks })
     }
 }
 
@@ -405,7 +430,7 @@ mod tests {
             told: SavedTold::default(),
         };
         let layouts = vec![vec![SavedLayout { mode: Mode::Bsp, root: SavedNode::Pane("kept".into()), focus: 0, zoom: true }]];
-        Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over] }
+        Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over], locks: Vec::new() }
     }
 
     /// `saved()` as the first published build writes it.
@@ -465,6 +490,7 @@ mod tests {
         record.field(&sessions).unwrap();
         record.field(&Vec::<(u32, u32)>::new()).unwrap();
         record.field(&Vec::<(u32, u32)>::new()).unwrap();
+        record.field(&saved.locks).unwrap();
         record.field(&"the state's").unwrap();
         record.0
     }
@@ -501,7 +527,20 @@ mod tests {
         assert_eq!(fields.required::<Vec<(u32, u32)>>("").unwrap(), [(1, 0)], "even's, where the build before auto reads them");
         assert_eq!(fields.required::<Vec<(u32, u32)>>("").unwrap(), [(0, 0)]);
         auto.layouts[0][0].mode = Mode::MasterStack;
-        assert_eq!(Saved::read(&bytes[..bytes.len() - 3]).unwrap(), auto, "the build before auto's bytes");
+        assert_eq!(Saved::read(&bytes[..bytes.len() - 4]).unwrap(), auto, "the build before auto's bytes, which end before the locks");
+    }
+
+    #[test]
+    fn the_locks_go_over_after_the_layouts_in_auto() {
+        let locker = |token, session| SavedLocker { token, session, pid: 40, command: "cargo bench".into(), since_ms: 9 };
+        let mut locked = saved();
+        locked.locks = vec![SavedLock { name: "bench".into(), holder: locker(1, Some(3)), waiters: vec![locker(2, None)] }];
+        let bytes = locked.to_bytes().unwrap();
+        assert_eq!(Saved::read(&bytes).unwrap(), locked);
+        let before = saved().to_bytes().unwrap();
+        assert_eq!(bytes[..before.len() - 1], before[..before.len() - 1], "the fields before are as they were");
+        assert_eq!(bytes[before.len() - 1..before.len() + 7], [1, 5, b'b', b'e', b'n', b'c', b'h', 1]);
+        assert!(Saved::read(&bytes[..bytes.len() - 1]).is_err(), "cut inside the locks");
     }
 
     #[test]

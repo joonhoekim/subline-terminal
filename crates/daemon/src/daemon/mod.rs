@@ -5,6 +5,7 @@ mod clients;
 mod events;
 #[cfg(unix)]
 mod hot_restart;
+mod locks;
 mod requests;
 mod sessions;
 mod tree;
@@ -49,6 +50,7 @@ pub(crate) struct Daemon {
     layouts: KeptLayouts,
     /// The sessions asked to be shown beside another, until the window told answers.
     waiting: beside::Waiting,
+    locks: crate::locks::Locks,
 }
 
 impl Daemon {
@@ -68,6 +70,7 @@ impl Daemon {
             ending: Vec::new(),
             layouts: KeptLayouts::default(),
             waiting: beside::Waiting::default(),
+            locks: crate::locks::Locks::default(),
         }
     }
 
@@ -135,7 +138,8 @@ impl Daemon {
     }
 
     fn list(&self) -> Vec<SessionInfo> {
-        self.sessions.iter().map(|s| s.info(self.attached(s.id))).collect()
+        let info = |s: &Session| SessionInfo { locks: self.locks.of_session(s.id), ..s.info(self.attached(s.id)) };
+        self.sessions.iter().map(info).collect()
     }
 
     /// `wanted` if free and not empty, else the first free number.

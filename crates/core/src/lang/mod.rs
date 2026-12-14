@@ -166,6 +166,10 @@ pub struct Words {
     pub(crate) side_find: &'static str,
     pub(crate) side_simple: &'static str,
     pub(crate) clear_ended: &'static str,
+    /// A lock a session holds in the sidebar: its name, and for how long.
+    pub(crate) lock_held: fn(&str, &str) -> String,
+    /// A lock a session waits for in the sidebar: its name, and who holds it.
+    pub(crate) lock_waits: fn(&str, &str) -> String,
     pub(crate) rename_session: &'static str,
     pub(crate) end_session: &'static str,
     pub(crate) remove_session: &'static str,

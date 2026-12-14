@@ -157,6 +157,7 @@ impl Daemon {
         dirty.insert(id);
         self.tidy_tree();
         self.tell_attached(id, Notice::Exited(proto::Exit { code }));
+        self.locks_of_session_gone(id);
         self.list_changed();
     }
 

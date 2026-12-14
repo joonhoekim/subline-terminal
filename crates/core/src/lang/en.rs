@@ -93,6 +93,8 @@ pub(crate) static EN: Words = Words {
     side_find: "Find",
     side_simple: "Simple",
     clear_ended: "Clear ended",
+    lock_held: |name, ago| format!("holds {name} {ago}"),
+    lock_waits: |name, by| format!("waits for {name} ({by})"),
     rename_session: "Rename",
     end_session: "End",
     remove_session: "Remove from list",

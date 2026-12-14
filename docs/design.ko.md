@@ -68,6 +68,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [세션과 데몬](design/sessions.ko.md): 세션의 이름과 상태, 여는 명령, 명령의 옵션, 데몬이 사는 자리, 핫 리스타트
 - [데몬과 터미널 사이](design/protocol.ko.md): 해석한 상태를 넘기는 통로, 버전, 화면 보내기, 붙지 않고 읽기
 - [passthrough attach](design/attach-here.ko.md): 다른 터미널 안에서 붙기(`attach --here`)
+- [공유 자원의 잠금](design/locks.ko.md): `lock`과 `locks`, 쥔 쪽과 기다리는 쪽, 잠금이 놓이는 때, 핫 리스타트를 지나며
 
 **창**
 

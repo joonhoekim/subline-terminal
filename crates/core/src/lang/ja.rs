@@ -90,6 +90,8 @@ pub(crate) static JA: Words = Words {
     side_find: "検索",
     side_simple: "簡易",
     clear_ended: "終了したものを片付ける",
+    lock_held: |name, ago| format!("{name} ロック中 {ago}"),
+    lock_waits: |name, by| format!("{name} 待ち ({by})"),
     rename_session: "名前を変更",
     end_session: "終了",
     remove_session: "一覧から消す",

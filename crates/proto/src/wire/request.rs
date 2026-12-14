@@ -108,6 +108,13 @@ pub enum Request {
     /// ([`Notice::Passed`]). A client that does not read what it is sent soon enough is sent
     /// [`Notice::Error`] and no more: it has missed some of it.
     Events,
+    /// The lock `name` taken by this connection, which holds it until it closes, or until
+    /// `session` ends: it waits behind those that asked before it. Answered at once with
+    /// [`Notice::Lock`], and again when it takes the lock. `token` is the asker's own number:
+    /// asking again with it after a hot restart takes back the place it had.
+    Lock { name: String, token: u64, session: Option<SessionId>, pid: u32, command: String },
+    /// The locks held, answered with [`Notice::Locks`].
+    Locks,
 }
 
 impl Request {
