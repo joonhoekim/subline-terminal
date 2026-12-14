@@ -19,6 +19,7 @@ When an agent that another agent started (a member) stops at a permission or a q
 - The agent reads the value with `config get agents.answers`. It need not know the form of the settings file or the defaults.
 - With `user`, `send` looks only at a status the program told. A waiting guessed from a bell may be no question, and does not stop it.
 - A `send` called outside a session, or to its own session, is not stopped. `user` keeps an agent from a mistake; it is no security boundary that holds in a program of the same user.
+- The value is one, in the settings file. It is not overridden for each session or each session that started others (a parent): no harness needs it to differ enough to keep rules of what comes first and what is inherited.
 
 ## Text the user is typing
 

@@ -34,6 +34,7 @@ A brief has:
 - That messages beginning with a name and a colon (`lead: …`) come from other sessions. What the user types does not begin so.
 - How to ask: your session's name, only for what it cannot find out, and not the user. It goes on with the rest meanwhile.
 - How to report: into a file, with the files changed; then one line to your session (`NAME1: done, see …`) and `subline-terminal status done '<one line>'`.
+- For long work, how to hand over part of it: a result written so far goes to its own file, and one line to your session (`NAME1: part, see …`) while it goes on. Say in the brief which parts you want early.
 
 ## Wait for them
 
@@ -53,7 +54,7 @@ Add `--timeout 60m`, and after a `send` `--since "$mark"`: the first one's mark,
 | `waiting` | [Answer it](#answer-a-member-that-waits). |
 | `error`, `ended` | Look with `capture`, and start it on again or tell the user. |
 
-To wait again, leave out the members whose work is finished. On exit code 2 look at them with `status --of`.
+To wait again, leave out the members whose work is finished. On exit code 124 look at them with `status --of NAMES --why`.
 
 ## Answer a member that waits
 
@@ -79,12 +80,23 @@ Give members new work rather than starting new ones. Send `/clear` first when th
 subline-terminal send NAME1 '/clear' --enter
 subline-terminal wait NAME1 --timeout 2m
 mark=$(subline-terminal send NAME1 "Read $PWD/briefs/next.md and do it." --enter --mark)
-subline-terminal wait NAME1 --for any --since "$mark" --timeout 20s   # 2: not taken. Look with capture before sending again
+subline-terminal wait NAME1 --for any --since "$mark" --timeout 20s   # 124: not taken. Look with capture before sending again
 subline-terminal wait NAME1 --since "$mark" --timeout 60m
 ```
 
 - Given a brief's path, a member can read it again, after `/compact` or when you have changed it. Give a short one as text.
 - When the user changes what is asked, write it in a file and send each member the full path, to a busy one too, but not to one that is `waiting`. A busy one reads it at a later step, and the `done` that follows may be of the work before: look at the report.
+
+## Shapes of the work
+
+Pick the shape that fits, and change it as the work needs:
+
+| Shape | How |
+| --- | --- |
+| Fan out, fan in | Each member gets a part. Wait for them all and take each as it finishes (`wait NAME1 NAME2`, then again without the finished ones). [The example harness](https://github.com/joonhoekim/subline-terminal/tree/main/examples/harness) does this |
+| Pipeline | A member's result file goes into the next member's brief by its path. Start the next when the file is there, not when the first member's turn ends |
+| Running and waiting | A dev server or tests run in a session of their own (`run -d`, `run --beside`); members read it with `capture` and wait with `wait --for ended` |
+| Handing over | When the user is to go on by hand, leave the session open and tell the user its name; do not kill it |
 
 ## Keep the work apart
 
