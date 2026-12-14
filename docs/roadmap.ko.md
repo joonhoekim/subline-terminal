@@ -2,7 +2,7 @@
 
 [← 설계](design.ko.md) · [English](roadmap.md)
 
-아직 하지 않은 일과 아이디어를 모은다. 정하지 않은 선택은 [미결 질문](open-questions.ko.md)에 있고, 하지 않기로 한 것은 [설계](design.ko.md#하지-않는-것)와 주제마다의 문서에 있다.
+아직 하지 않은 일과 아이디어를 모은다. 정하지 않은 선택은 [미결 질문](open-questions.ko.md)에 있고, 하지 않기로 한 것은 [설계](design.ko.md#하지-않는-것)와 주제마다의 문서에 있다. 다른 곳에서 쓰며 나온, 아직 따져 보지 않은 제안은 [proposals/](proposals/hpge.ko.md)에 있다.
 
 ## 할 일
 

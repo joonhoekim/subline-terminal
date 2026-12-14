@@ -2,7 +2,7 @@
 
 [← Design](design.md) · [한국어](roadmap.ko.md)
 
-This document collects what is not done yet, and ideas. Choices that are not decided are in [Open questions](open-questions.md), and what was decided against is in [Design](design.md#what-it-does-not-do) and in each topic's document.
+This document collects what is not done yet, and ideas. Choices that are not decided are in [Open questions](open-questions.md), and what was decided against is in [Design](design.md#what-it-does-not-do) and in each topic's document. Proposals from using it elsewhere, not yet weighed, are in [proposals/](proposals/hpge.md).
 
 ## To do
 
