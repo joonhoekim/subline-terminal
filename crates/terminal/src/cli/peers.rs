@@ -124,7 +124,7 @@ pub fn peers_told(list: &[SessionInfo], here: &Path, changed: bool) -> String {
 /// `peers [--changed] [--json]`.
 pub fn print_peers(words: &[&str]) -> Result<()> {
     let asked = options(words, &[Opt::flag(&["--changed"]), Opt::flag(&["--json"])]).filter(|o| o.rest.is_empty());
-    let (changed, json) = asked.map(|o| (o.has("--changed"), o.has("--json"))).ok_or("peers [--changed | --json]")?;
+    let (changed, json) = asked.map(|o| (o.has("--changed"), o.has("--json"))).ok_or_else(|| super::Usage("peers [--changed | --json]".into()))?;
     let list = all()?;
     let here = std::env::current_dir()?;
     match (changed, json) {
@@ -139,7 +139,7 @@ pub fn print_peers(words: &[&str]) -> Result<()> {
             });
             println!("{value}");
         }
-        (true, true) => return Err("peers [--changed | --json]".into()),
+        (true, true) => return super::usage("peers [--changed | --json]"),
     }
     Ok(())
 }

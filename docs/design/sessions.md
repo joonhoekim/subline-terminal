@@ -14,6 +14,11 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - When a session is renamed (`Act::Rename { to, numbered }`) to a name that is taken, the daemon refuses. When the request has `numbered`, it does not refuse and gives the first free one of `name-1`, `name-2`. The window and `rename NAME NEW` ask without `numbered`, and [tmux compatibility](tmux.md) asks with `numbered`.
 - `names [COUNT]` prints names from a list in the binary that no session has (one whose program ended included), picked at random. They are for sessions whose work changes, such as [members](agents.md#the-skill): the names an agent makes up itself come again and again, and get numbers. It does not keep the names, so one that another session takes meanwhile gets a number as above.
 - The daemon gives each session a number (`SessionInfo::id`), and the number stays when the name changes. A program in the session knows that number from `SUBLINE_TERMINAL_ID` in its environment.
+- Where a command takes a NAME (`--parent`, `--of` and lists of names too), `.` is the session the command is called from (`SUBLINE_TERMINAL_ID`) and `#N` the session numbered N. The CLI sends these as `Target::Id`. Any other word is a name (`Target::Name`).
+  - An agent names its own session without its name. Names change and `SUBLINE_TERMINAL_SESSION` is the first one, so a name may lead to typing into, or ending, another session that took it.
+  - A number without `#` is a name, as names that are numbers (`1`, `2`) are common.
+  - Outside a session `.` is an error (1).
+  - `attach`, which opens a window, and `attach --here` attach by name, so the CLI finds the session's name now in the list and uses it.
 - There are three states.
 
   | State | Meaning |
@@ -71,6 +76,8 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - The value of an option that takes one is the next word, even when it begins with `-` (`--name -x`). The value of `send --wait` may be left out, so the next word is its value only when it does not begin with `-`.
 - A program whose name is the same as an option, such as `-d`, comes after `--` (`run -d -- -d`).
 - The commands of tmux compatibility read options as tmux does ([Reading the command line](tmux.md#reading-the-command-line)).
+- Words a command does not take end it with 2: no such command, an unknown option, an option whose value cannot be read (`--timeout soon`), a word missing. It prints the reason on stderr when there is one, and the command's usage. A session that is not there and other failures end with 1, a time to wait that ran out with 124 (`timeout`'s convention).
+  - Scripts and agents tell "the command was written wrong" from "no such session" by the exit code alone.
 
 ## A session that two windows show
 

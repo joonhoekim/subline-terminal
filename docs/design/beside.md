@@ -157,7 +157,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 
 ### Asking for the layout and the answer
 
-- The CLI of `layout` does not attach to a session and sends `Request::Session(Target, Act::Layout)`. `Target` is the name of `--of` (`Target::Name`), and without it the calling session's id (`Target::Id`). When there is no such session, the daemon refuses with `Notice::Error`.
+- The CLI of `layout` does not attach to a session and sends `Request::Session(Target, Act::Layout)`. `Target` is the session the word of `--of` names (`Target::Name` for a name, `Target::Id` for `.` and `#N`; [Name and state](sessions.md#name-and-state)), and without it the calling session's id (`Target::Id`). When there is no such session, the daemon refuses with `Notice::Error`.
 - The daemon chooses one pane of a window that shows that session as for showing beside ([The daemon choosing the client that gets it](#the-daemon-choosing-the-client-that-gets-it)), and sends `Notice::TellLayout { ticket }` on its connection. When there is nothing to choose, it answers the CLI at once with `Notice::Layout(Err(reason))`.
 - With `--arrange` it is `Act::Arrange` in place of `Act::Layout`, and `Notice::Arrange { ticket }` in place of `Notice::TellLayout`. The window sends the same answer once it has arranged its panes.
 - The window sends `Request::Layout { ticket, result }` on that connection. `result` is `WindowLayout { mode, root }`, and the tree's nodes are `PaneNode` (a split node with its direction and each child's ratio in permille, a pane with the session's name, columns, rows and focus).

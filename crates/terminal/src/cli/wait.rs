@@ -84,7 +84,7 @@ impl Waiter {
 /// ended. The error is that there is none of a name.
 fn follow(known: &mut Vec<SessionInfo>, names: &[String], list: &[SessionInfo]) -> Result<()> {
     if known.is_empty() {
-        let named = |name: &String| list.iter().find(|s| s.name == *name).cloned().ok_or_else(|| format!("no session {name}"));
+        let named = |name: &String| super::find(list, name).cloned();
         *known = names.iter().map(named).collect::<std::result::Result<_, _>>()?;
         return Ok(());
     }
@@ -115,7 +115,7 @@ fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
     let named = words.iter().take_while(|w| !w.starts_with("--")).count();
     let (names, rest) = words.split_at(named);
     const SPEC: &[Opt] = &[Opt::flag(&["--all"]), Opt::flag(&["--next"]), Opt::value(&["--since"]), Opt::value(&["--for"]), Opt::value(&["--timeout"])];
-    let o = options(rest, SPEC).filter(|o| o.rest.is_empty() && !(o.has("--next") && o.has("--since"))).ok_or(USAGE)?;
+    let o = options(rest, SPEC).filter(|o| o.rest.is_empty() && !(o.has("--next") && o.has("--since"))).ok_or_else(|| super::Usage(USAGE.into()))?;
     let all = o.has("--all");
     // Without states, all but busy: the session came to a stop, for whatever reason.
     let states: Vec<&str> = match o.value("--for") {
@@ -125,15 +125,15 @@ fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
         None => WAITED_FOR.into_iter().filter(|s| *s != "busy").collect(),
     };
     if let Some(other) = states.iter().find(|s| !WAITED_FOR.contains(s)) {
-        return Err(format!("not a state: {other} ({})", WAITED_FOR.join(", ")).into());
+        return super::usage(format!("not a state: {other} ({})", WAITED_FOR.join(", ")));
     }
     let since = match o.value("--since") {
-        Some(mark) => Some(mark.parse().map_err(|_| format!("not a mark: {mark} (what `send --mark` printed)"))?),
+        Some(mark) => Some(mark.parse().map_err(|_| super::Usage(format!("not a mark: {mark} (what `send --mark` printed)")))?),
         None => o.has("--next").then_some(now),
     };
-    let timeout = o.value("--timeout").map(|t| duration(t).ok_or_else(|| format!("not a time: {t} (20m, 90s, 2h)"))).transpose()?;
+    let timeout = o.value("--timeout").map(|t| duration(t).ok_or_else(|| super::Usage(format!("not a time: {t} (20m, 90s, 2h)")))).transpose()?;
     if names.is_empty() {
-        return Err(USAGE.into());
+        return super::usage(USAGE);
     }
     Ok(Wait {
         names: names.iter().map(|n| n.to_string()).collect(),

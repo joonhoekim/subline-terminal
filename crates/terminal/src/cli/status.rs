@@ -29,8 +29,7 @@ fn real_file(p: &Path) -> PathBuf {
 fn print_of(names: &[&str]) -> Result<()> {
     let mut daemon = super::connect().map_err(|_| "no daemon")?;
     let list = sessions(&mut daemon)?;
-    let named = names.iter().map(|name| list.iter().find(|s| s.name == *name).ok_or_else(|| format!("no session {name}")));
-    let named = named.collect::<std::result::Result<Vec<_>, _>>()?;
+    let named = names.iter().map(|name| super::find(&list, name)).collect::<Result<Vec<_>>>()?;
     let now = now_ms();
     for s in named {
         println!("{}", row(s, word(activity(s, now))));
@@ -81,21 +80,21 @@ pub fn status(words: &[&str]) -> Result<()> {
     const STATES: &str = "busy, idle, waiting, done, error or clear (or --of NAME... to read other sessions)";
     let status = match words {
         ["--of", names @ ..] if !names.is_empty() => return print_of(names),
-        ["--of"] => return Err("status --of NAME...".into()),
+        ["--of"] => return super::usage("status --of NAME..."),
         ["clear"] => None,
         [state, rest @ ..] => {
-            let state = Activity::from_word(state).ok_or_else(|| format!("not a state: {state} ({STATES})"))?;
+            let state = Activity::from_word(state).ok_or_else(|| super::Usage(format!("not a state: {state} ({STATES})")))?;
             let note = match rest {
                 [] => Note::Keep,
                 ["--edited", ..] => match options(rest, &[Opt::value(&["--edited"])]) {
                     Some(o) if o.rest.is_empty() => Note::Edited(o.value("--edited").unwrap_or_default().to_owned(), std::env::current_dir()?),
-                    _ => return Err("--edited takes one file".into()),
+                    _ => return super::usage("--edited takes one file"),
                 },
                 note => Note::Set(note.join(" ")),
             };
             Some((state, note))
         }
-        [] => return Err(format!("a state: {STATES}").into()),
+        [] => return super::usage(format!("a state: {STATES}")),
     };
     set_own(&all()?, status)
 }

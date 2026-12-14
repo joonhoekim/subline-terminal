@@ -5,10 +5,10 @@ use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
 use subline_terminal_core::{config::Config, keys, tree};
-use subline_terminal_proto::{self as proto, Act, Activity, Exit, Notice, Request, SessionInfo};
+use subline_terminal_proto::{self as proto, Act, Activity, Exit, Notice, Request, SessionInfo, Target};
 
 use super::{
-    Result, acted, ask, duration, now_ms, sessions,
+    Result, acted, ask, duration, is, now_ms, sessions, target, usage,
     words::{self, Opt, options},
 };
 
@@ -57,9 +57,9 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Opti
     let parent = match parent {
         Some(parent) => {
             let list = sessions(&mut daemon)?;
-            let session = list.iter().find(|s| s.name == parent).ok_or_else(|| format!("no session {parent}"))?;
+            let session = super::find(&list, parent)?;
             if session.ended.is_some() {
-                return Err(format!("{parent} has ended: an ended session is no parent").into());
+                return Err(format!("{} has ended: an ended session is no parent", session.name).into());
             }
             Some(session.id)
         }
@@ -109,7 +109,8 @@ pub fn rename(name: &str, to: &str) -> Result<()> {
 
 /// Asks the daemon for `act` on session `name`, and ends with its refusal when there is one.
 fn act(name: &str, act: Act) -> Result<()> {
-    acted(&mut super::connect()?, &Request::named(name, act))
+    let target = target(name)?;
+    acted(&mut super::connect()?, &Request::Session(target, act))
 }
 
 /// How long `send --enter` waits for the session to write what was typed before it types the
@@ -118,7 +119,9 @@ const ECHO_WITHIN: Duration = Duration::from_secs(1);
 
 /// What `send` does besides typing the text.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Sending {
+struct Sending<'a> {
+    /// The text is this file's, stdin's for `-`, in place of the word after NAME.
+    file: Option<&'a str>,
     /// Enter is typed after the text, apart from it.
     enter: bool,
     /// Text the user typed and did not send is not heeded.
@@ -131,74 +134,140 @@ struct Sending {
     timeout: Option<Duration>,
 }
 
-const SEND_USAGE: &str = "send NAME TEXT [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]";
-
-fn sending(text: &str, rest: &[&str]) -> std::result::Result<Sending, &'static str> {
-    // `send NAME --enter` would type the flag.
-    if matches!(text, "--enter" | "--now" | "--mark" | "--wait" | "--timeout") {
-        return Err(SEND_USAGE);
-    }
-    const SPEC: &[Opt] = &[Opt::flag(&["--enter"]), Opt::flag(&["--now"]), Opt::flag(&["--mark"]), Opt::maybe_value(&["--wait"]), Opt::value(&["--timeout"])];
-    let o = options(rest, SPEC).filter(|o| o.rest.is_empty()).ok_or(SEND_USAGE)?;
-    let timed = |name| o.value(name).map(|t| duration(t).ok_or(SEND_USAGE)).transpose();
+/// The words after `send NAME`: the text (none with `--file`) and what is done besides.
+fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Sending<'a>), super::Usage> {
+    const SPEC: &[Opt] = &[
+        Opt::value(&["--file"]),
+        Opt::flag(&["--enter"]),
+        Opt::flag(&["--now"]),
+        Opt::flag(&["--mark"]),
+        Opt::maybe_value(&["--wait"]),
+        Opt::value(&["--timeout"]),
+    ];
+    const NAMES: &[&str] = &["--file", "--enter", "--now", "--mark", "--wait", "--timeout"];
+    let wrong = |reason: &str| super::Usage(reason.to_owned());
+    // A first word that is one of the options is one; any other is the text, typed as it is.
+    let (text, rest) = match words {
+        [first, rest @ ..] if !NAMES.contains(first) => (Some(*first), rest),
+        _ => (None, words),
+    };
+    let o = options(rest, SPEC).filter(|o| o.rest.is_empty()).ok_or_else(|| wrong(""))?;
+    let timed = |name| o.value(name).map(|t| duration(t).ok_or_else(|| wrong(&format!("not a time: {t} (500ms, 90s, 2m)")))).transpose();
     let quiet = o.has("--wait").then(|| timed("--wait").map(|t| t.unwrap_or(Duration::from_millis(500)))).transpose()?;
-    let asked = Sending { enter: o.has("--enter"), now: o.has("--now"), mark: o.has("--mark"), quiet, timeout: timed("--timeout")? };
-    if (asked.timeout.is_some() && asked.quiet.is_none()) || (asked.now && !asked.enter) {
-        return Err(SEND_USAGE);
+    let asked = Sending { file: o.value("--file"), enter: o.has("--enter"), now: o.has("--now"), mark: o.has("--mark"), quiet, timeout: timed("--timeout")? };
+    match (text, asked.file) {
+        (None, None) => return Err(wrong("the text, or --file PATH")),
+        (Some(_), Some(_)) => return Err(wrong("the text or --file PATH, not both")),
+        _ => {}
     }
-    Ok(asked)
+    if asked.timeout.is_some() && asked.quiet.is_none() {
+        return Err(wrong("--timeout goes with --wait"));
+    }
+    if asked.now && !asked.enter {
+        return Err(wrong("--now goes with --enter"));
+    }
+    Ok((text, asked))
 }
 
-/// `send NAME TEXT [--enter] [--mark] [--wait [500ms]] [--timeout 1m]`: TEXT typed into the
-/// session as it is.
+/// The text of `--file PATH`, stdin's for `-`, without the line ends it ends with, as the
+/// shell's `$(cat PATH)` has it: Enter is `--enter`'s.
+fn file_text(path: &str) -> Result<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    match path {
+        "-" => std::io::stdin().read_to_string(&mut text).map_err(|e| format!("stdin: {e}"))?,
+        path => std::fs::File::open(path).and_then(|mut f| f.read_to_string(&mut text)).map_err(|e| format!("{path}: {e}"))?,
+    };
+    Ok(text.trim_end_matches(['\n', '\r']).to_owned())
+}
+
+/// What `send --enter` found when it typed, told on stderr.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Typed {
+    /// The session was at rest.
+    AtRest,
+    /// It was busy: the text may wait in its input until it reads it.
+    Busy,
+    /// It waited until the user's text was sent or gone.
+    AfterDraft,
+}
+
+impl Typed {
+    fn word(self) -> &'static str {
+        match self {
+            Self::AtRest => "typed",
+            Self::Busy => "typed-busy",
+            Self::AfterDraft => "waited-draft",
+        }
+    }
+}
+
+/// `send NAME (TEXT | --file PATH) [--enter] [--mark] [--wait [500ms]] [--timeout 1m]`: TEXT
+/// typed into the session as it is.
 ///
 /// With `--enter`, Enter is typed after it in a write of its own, once the session wrote what
 /// it got: a line editor that reads in raw mode takes a text and a CR that come in one read as
 /// pasted text, and the CR as a newline of it. Where the program asked for bracketed paste the
-/// text goes as a paste. With `--mark`, the time before the text is typed is printed. With
-/// `--wait`, it ends when the session wrote and then wrote nothing for that long; 2 when the
-/// time ran out first.
+/// text goes as a paste. What it found is told on stderr as `NAME<tab>WORD` ([`Typed`]), and
+/// that the text was in the input already when the screen shows it. With `--mark`, the time
+/// before the text is typed is printed. With `--wait`, it ends when the session wrote and then
+/// wrote nothing for that long; 124 when the time ran out first.
 ///
 /// From a session it types nothing into another that told it waits, when the settings leave the
 /// answer to the user (`agents.answers`).
-pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
-    let Sending { enter, now: heedless, mark, quiet, timeout } = sending(text, rest)?;
+pub fn send(word: &str, words: &[&str]) -> Result<i32> {
+    let (text, Sending { file, enter, now: heedless, mark, quiet, timeout }) = sending(words)?;
+    let target = target(word)?;
+    let text = match (text, file) {
+        (Some(text), _) => text.to_owned(),
+        (None, file) => file_text(file.unwrap_or("-"))?,
+    };
     let timeout = timeout.unwrap_or(Duration::from_secs(60));
     let mut daemon = super::connect()?;
+    let is_it = |s: &SessionInfo| is(s, &target);
     // The last output's time, None once the session ended.
     let written = |daemon: &mut proto::Stream| -> Result<Option<u64>> {
-        let s = sessions(daemon)?.into_iter().find(|s| s.name == name).ok_or_else(|| format!("no session {name} (renamed or ended)"))?;
+        let s = sessions(daemon)?.into_iter().find(is_it).ok_or_else(|| format!("no session {word} (renamed or ended)"))?;
         Ok(s.ended.is_none().then_some(s.active_ms))
     };
     let told_waiting = |s: &SessionInfo| s.ended.is_none() && s.status.as_ref().is_some_and(|told| told.state == Activity::Waiting);
     let there = sessions(&mut daemon)?;
-    let answers = there.iter().any(|s| s.name == name && told_waiting(s));
+    let session = there.iter().find(|s| is_it(s));
+    // Named as it is now in what is said of it.
+    let name = session.map_or(word, |s| s.name.as_str()).to_owned();
+    let answers = session.is_some_and(told_waiting);
+    let busy = session.is_some_and(|s| matches!(subline_terminal_core::activity::activity(s, now_ms()), Some((Activity::Busy, _))));
     if let Some(own) = proto::env::own_session() {
-        let waits = answers && !there.iter().any(|s| s.name == name && s.id == own);
+        let waits = answers && session.is_some_and(|s| s.id != own);
         if waits && Config::load().0.user_answers() {
             return Err(format!("{name} waits for an answer, which is the user's to give (agents.answers = \"user\")").into());
         }
     }
     let before = written(&mut daemon)?;
-    let bytes = match enter && before.is_some() && peek(&mut daemon, name, 1)?.modes.bracketed_paste {
-        true => keys::bracketed(&keys::pasted(text)),
+    let bytes = match enter && before.is_some() && peek(&mut daemon, &target, &name, 1)?.modes.bracketed_paste {
+        true => keys::bracketed(&keys::pasted(&text)),
         false => text.as_bytes().to_vec(),
     };
     // The text and its Enter go in with nothing of others between them.
     let held = enter && before.is_some();
+    let mut typed = if busy { Typed::Busy } else { Typed::AtRest };
+    let mut again = false;
     if held {
-        let s = sessions(&mut daemon)?.into_iter().find(|s| s.name == name);
         // What a session waits for is an answer, which no draft is in the way of.
         let keeps = !heedless && !answers && Config::load().0.keeps_drafts();
-        let parks = s.is_some_and(|s| s.program.as_deref() == Some(proto::PARKS_DRAFTS));
-        let draft = hold(&mut daemon, name, keeps && !parks)?;
+        let parks = session.is_some_and(|s| s.program.as_deref() == Some(proto::PARKS_DRAFTS));
+        let (draft, waited) = hold(&mut daemon, &target, &name, keeps && !parks)?;
+        if waited {
+            typed = Typed::AfterDraft;
+        }
         // Asked meanwhile, it would take the Enter as the answer to what nobody read.
-        if !answers && sessions(&mut daemon)?.iter().any(|s| s.name == name && told_waiting(s)) {
+        if !answers && sessions(&mut daemon)?.iter().any(|s| is_it(s) && told_waiting(s)) {
             return Err(format!("{name} came to wait for an answer: nothing is typed").into());
         }
+        again = screen_shows_typed(&peek(&mut daemon, &target, &name, LOOKED_AT)?, &text);
         if draft && keeps && parks {
             let seen = written(&mut daemon)?;
-            proto::write(&mut daemon, &Request::named(name, Act::Send { bytes: b"\x13".to_vec(), from: None }))?;
+            proto::write(&mut daemon, &Request::Session(target.clone(), Act::Send { bytes: b"\x13".to_vec(), from: None }))?;
             let parked = Instant::now();
             // At least this long, as what a program at work draws is no sign that it read the key.
             std::thread::sleep(APART);
@@ -209,7 +278,7 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
     }
     let before = if held { written(&mut daemon)? } else { before };
     let since = now_ms();
-    proto::write(&mut daemon, &Request::named(name, Act::Send { bytes, from: proto::env::own_session() }))?;
+    proto::write(&mut daemon, &Request::Session(target.clone(), Act::Send { bytes, from: proto::env::own_session() }))?;
     let mut now = written(&mut daemon)?;
     if enter {
         let typed = Instant::now();
@@ -218,11 +287,17 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
             now = written(&mut daemon)?;
         }
         // No sender: the text was the message, and this is its end.
-        proto::write(&mut daemon, &Request::named(name, Act::Send { bytes: b"\r".to_vec(), from: None }))?;
+        proto::write(&mut daemon, &Request::Session(target.clone(), Act::Send { bytes: b"\r".to_vec(), from: None }))?;
         // What the user typed meanwhile is not read with the Enter, as pasted text.
         std::thread::sleep(APART);
-        proto::write(&mut daemon, &Request::named(name, Act::Release))?;
+        proto::write(&mut daemon, &Request::Session(target.clone(), Act::Release))?;
         now = written(&mut daemon)?;
+    }
+    if held {
+        eprintln!("{name}\t{}", typed.word());
+        if again {
+            eprintln!("subline-terminal: {name} showed this text in its input already, typed and not sent");
+        }
     }
     if mark {
         println!("{since}");
@@ -235,17 +310,44 @@ pub fn send(name: &str, text: &str, rest: &[&str]) -> Result<i32> {
             None => return Ok(0),
             Some(t) if t != seen => (seen, came, changed) = (t, true, Instant::now()),
             Some(_) if came && changed.elapsed() >= quiet => {
-                super::read_named(&mut daemon, name);
+                super::read(&mut daemon, target);
                 return Ok(0);
             }
             Some(_) => {}
         }
         if Instant::now() >= until {
-            return Ok(2);
+            return Ok(TIMED_OUT);
         }
         std::thread::sleep(Duration::from_millis(50));
         now = written(&mut daemon)?;
     }
+}
+
+/// What a command ends with when the time it waits at most ran out, as `timeout(1)` does.
+const TIMED_OUT: i32 = 124;
+
+/// The rows `send` looks at for its text in the input: enough for a screen, as the input may
+/// be above the last rows written (a box drawn under it).
+const LOOKED_AT: u16 = 100;
+
+/// Whether `screen` shows the last line of `text` on the cursor's row and the rows it may have
+/// wrapped onto above it, blanks left out: the text is in the input, typed and not sent. Text
+/// a program shows in its place (a pasted text folded into one line) is not seen.
+fn screen_shows_typed(screen: &proto::Screen, text: &str) -> bool {
+    let cols = screen.cols.max(1) as usize;
+    let rows: Vec<String> = screen.cells.chunks(cols).map(|row| row.iter().map(|c| c.c).collect()).collect();
+    shows_typed(&rows, screen.cursor.row as usize, cols, text)
+}
+
+/// As [`screen_shows_typed`], of the screen's `rows`, `cols` wide, the cursor on row `at`.
+fn shows_typed(rows: &[String], at: usize, cols: usize, text: &str) -> bool {
+    let squeezed = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let Some(last) = text.lines().map(squeezed).rfind(|l| !l.is_empty()) else { return false };
+    if at >= rows.len() {
+        return false;
+    }
+    let from = at.saturating_sub(last.chars().count() / cols);
+    squeezed(&rows[from..=at].concat()).contains(&last)
 }
 
 /// How long two keys are apart that a program is to read as two.
@@ -254,18 +356,21 @@ const APART: Duration = Duration::from_millis(50);
 /// How long `send --enter` waits for the user to be done with a draft.
 const DRAFT_WITHIN: Duration = Duration::from_secs(60);
 
-/// Holds session `name` for this connection, waiting for another's hold to end and with
-/// `unless_draft` for the user's draft to be gone. Whether there is a draft.
-fn hold(daemon: &mut proto::Stream, name: &str, unless_draft: bool) -> Result<bool> {
+/// Holds session `target` (`name` now) for this connection, waiting for another's hold to end
+/// and with `unless_draft` for the user's draft to be gone. Whether there is a draft, and
+/// whether it waited for one.
+fn hold(daemon: &mut proto::Stream, target: &Target, name: &str, unless_draft: bool) -> Result<(bool, bool)> {
     let asked = Instant::now();
+    let mut waited = false;
     loop {
-        let (taken, draft) = ask(daemon, &Request::named(name, Act::Hold { unless_draft }), |n| match n {
+        let (taken, draft) = ask(daemon, &Request::Session(target.clone(), Act::Hold { unless_draft }), |n| match n {
             Notice::Held { taken, draft } => Some((taken, draft)),
             _ => None,
         })?;
         if taken {
-            return Ok(draft);
+            return Ok((draft, waited));
         }
+        waited |= draft;
         if asked.elapsed() >= DRAFT_WITHIN {
             if !draft {
                 return Err(format!("{name} is being typed into: nothing is typed").into());
@@ -276,8 +381,8 @@ fn hold(daemon: &mut proto::Stream, name: &str, unless_draft: bool) -> Result<bo
     }
 }
 
-fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Screen> {
-    let request = Request::named(name, Act::Peek { offset: 0, rows });
+fn peek(daemon: &mut proto::Stream, target: &Target, name: &str, rows: u16) -> Result<proto::Screen> {
+    let request = Request::Session(target.clone(), Act::Peek { offset: 0, rows });
     ask(daemon, &request, |n| match n {
         Notice::Peek { screen, .. } => Some(screen),
         _ => None,
@@ -293,18 +398,21 @@ fn peek(daemon: &mut proto::Stream, name: &str, rows: u16) -> Result<proto::Scre
 /// come as blank cells. The last lines are looked for in more rows until there are more of them
 /// than asked: the first of the rows read may begin in the middle of its line.
 pub fn capture(name: &str, options: &[&str]) -> Result<()> {
-    const USAGE: &str = "capture NAME [-n LINES] [--rows]";
-    let o = words::options(options, &[Opt::value(&["-n"]), Opt::flag(&["--rows"])]).filter(|o| o.rest.is_empty()).ok_or(USAGE)?;
-    let last = o.value("-n").map(|n| n.parse::<usize>().map_err(|_| format!("not a number of lines: {n}"))).transpose()?;
+    let Some(o) = words::options(options, &[Opt::value(&["-n"]), Opt::flag(&["--rows"])]).filter(|o| o.rest.is_empty()) else { return usage("") };
+    let last = match o.value("-n").map(|n| n.parse::<usize>().map_err(|_| n)).transpose() {
+        Ok(last) => last,
+        Err(n) => return usage(format!("not a number of lines: {n}")),
+    };
+    let target = target(name)?;
     let by_rows = o.has("--rows");
     if last == Some(0) {
         return Ok(());
     }
     let mut daemon = super::connect()?;
-    let all = (peek(&mut daemon, name, 1)?.history + 1).min(u16::MAX as usize);
+    let all = (peek(&mut daemon, &target, name, 1)?.history + 1).min(u16::MAX as usize);
     let mut rows = last.unwrap_or(all).clamp(1, all);
     let mut printed = loop {
-        let screen = peek(&mut daemon, name, rows as u16)?;
+        let screen = peek(&mut daemon, &target, name, rows as u16)?;
         if by_rows {
             break screen.text();
         }
@@ -320,12 +428,12 @@ pub fn capture(name: &str, options: &[&str]) -> Result<()> {
     for line in printed {
         println!("{line}");
     }
-    super::read_named(&mut daemon, name);
+    super::read(&mut daemon, target);
     Ok(())
 }
 
-fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command>> {
-    ask(daemon, &Request::named(name, Act::History), |n| match n {
+fn commands(daemon: &mut proto::Stream, target: &Target) -> Result<Vec<proto::Command>> {
+    ask(daemon, &Request::Session(target.clone(), Act::History), |n| match n {
         Notice::History(h) => Some(h),
         _ => None,
     })
@@ -334,8 +442,9 @@ fn commands(daemon: &mut proto::Stream, name: &str) -> Result<Vec<proto::Command
 /// The commands typed at the session's prompts, the oldest first: how each ended, how long it
 /// ran, what it was.
 pub fn history(name: &str) -> Result<()> {
+    let target = target(name)?;
     let mut daemon = super::connect()?;
-    for c in commands(&mut daemon, name)?.iter().rev() {
+    for c in commands(&mut daemon, &target)?.iter().rev() {
         let status = match (c.done, c.status) {
             (false, _) => "…".to_owned(),
             (true, Some(s)) => s.to_string(),
@@ -344,7 +453,7 @@ pub fn history(name: &str) -> Result<()> {
         let ms = c.ms.map_or("-".to_owned(), |ms| format!("{ms}ms"));
         println!("{status}\t{ms}\t{}", c.text);
     }
-    super::read_named(&mut daemon, name);
+    super::read(&mut daemon, target);
     Ok(())
 }
 
@@ -354,31 +463,32 @@ pub fn history(name: &str) -> Result<()> {
 /// while the last command runs: the keys would go to it. A line the shell gave no status for (it
 /// ran nothing, or the shell took its integration from an older version) is an error, not a
 /// success.
-pub fn exec(name: &str, line: &str) -> Result<i32> {
+pub fn exec(word: &str, line: &str) -> Result<i32> {
     if line.contains(['\n', '\r']) {
-        return Err("exec takes one line".into());
+        return usage("exec takes one line");
     }
+    let target = target(word)?;
     let mut daemon = super::connect()?;
-    match sessions(&mut daemon)?.iter().find(|s| s.name == name) {
-        None => return Err(format!("no session {name}").into()),
-        Some(s) if s.ended.is_some() => return Err(format!("{name} has ended").into()),
-        Some(_) => {}
+    let session = super::find(&sessions(&mut daemon)?, word)?.clone();
+    if session.ended.is_some() {
+        return Err(format!("{} has ended", session.name).into());
     }
-    if peek(&mut daemon, name, 1)?.modes.alt_screen {
+    let name = session.name.as_str();
+    if peek(&mut daemon, &target, name, 1)?.modes.alt_screen {
         return Err(format!("{name} shows a full-screen program").into());
     }
-    let before = commands(&mut daemon, name)?;
+    let before = commands(&mut daemon, &target)?;
     if before.first().is_some_and(|c| !c.done) {
         return Err(format!("{name} is still running {}", before[0].text).into());
     }
     // The number, not the count: once the history is full, old prompts go as new ones come.
     let last = before.first().map(|c| c.n);
     let enter = if cfg!(windows) { "\r" } else { "\n" };
-    let request = Request::named(name, Act::Send { bytes: format!("{line}{enter}").into_bytes(), from: proto::env::own_session() });
+    let request = Request::Session(target.clone(), Act::Send { bytes: format!("{line}{enter}").into_bytes(), from: proto::env::own_session() });
     proto::write(&mut daemon, &request)?;
     let (typed, mut seen) = (Instant::now(), false);
     let command = loop {
-        match commands(&mut daemon, name)?.into_iter().next() {
+        match commands(&mut daemon, &target)?.into_iter().next() {
             Some(c) if Some(c.n) != last => {
                 if c.done {
                     break c;
@@ -395,14 +505,14 @@ pub fn exec(name: &str, line: &str) -> Result<i32> {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let output = ask(&mut daemon, &Request::named(name, Act::CommandOutput { below: command.line }), |n| match n {
+    let output = ask(&mut daemon, &Request::Session(target.clone(), Act::CommandOutput { below: command.line }), |n| match n {
         Notice::CommandOutput(text) => Some(text),
         _ => None,
     })?;
     if !output.is_empty() {
         println!("{output}");
     }
-    super::read_named(&mut daemon, name);
+    super::read(&mut daemon, target);
     command.status.ok_or_else(|| {
         format!("{name}'s shell did not tell how the line ended: it ran nothing, or the shell has an older integration (a new session has this one)").into()
     })
@@ -426,19 +536,43 @@ mod tests {
 
     #[test]
     fn send_reads_what_it_does_besides_typing() {
-        assert_eq!(sending("text", &[]), Ok(Sending::default()));
-        assert_eq!(
-            sending("text", &["--enter", "--mark", "--wait", "--timeout", "5s"]),
-            Ok(Sending { enter: true, now: false, mark: true, quiet: Some(Duration::from_millis(500)), timeout: Some(Duration::from_secs(5)) })
-        );
-        assert_eq!(sending("text", &["--wait", "2s", "--enter"]).map(|s| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)));
-        assert_eq!(sending("text", &["--timeout", "5s"]), Err(SEND_USAGE), "a time to wait at most, and no wait");
-        assert_eq!(sending("text", &["--now"]), Err(SEND_USAGE), "it goes with --enter");
-        assert_eq!(sending("text", &["--bad"]), Err(SEND_USAGE));
-        let twice = sending("text", &["--wait", "2s", "--enter", "--wait", "--enter", "--wait", "3s"]);
-        assert_eq!(twice.map(|s| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)), "the first of each kept");
-        for flag in ["--enter", "--mark", "--wait", "--timeout"] {
-            assert_eq!(sending(flag, &[]), Err(SEND_USAGE), "{flag} in the text's place would be typed");
+        fn read<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Sending<'a>), String> {
+            sending(words).map_err(|e| e.0)
         }
+        assert_eq!(read(&["text"]), Ok((Some("text"), Sending::default())));
+        assert_eq!(
+            read(&["text", "--enter", "--mark", "--wait", "--timeout", "5s"]),
+            Ok((
+                Some("text"),
+                Sending { enter: true, mark: true, quiet: Some(Duration::from_millis(500)), timeout: Some(Duration::from_secs(5)), ..Sending::default() }
+            ))
+        );
+        assert_eq!(read(&["text", "--wait", "2s", "--enter"]).map(|(_, s)| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)));
+        assert_eq!(read(&["--file", "brief.md", "--enter"]), Ok((None, Sending { file: Some("brief.md"), enter: true, ..Sending::default() })));
+        assert_eq!(read(&["-"]).map(|(text, s)| (text, s.file)), Ok((Some("-"), None)), "a dash alone is typed");
+        assert_eq!(read(&["--file", "-"]).map(|(text, s)| (text, s.file)), Ok((None, Some("-"))), "--file - is stdin");
+        assert!(read(&["text", "--file", "f"]).is_err(), "text or file");
+        assert!(read(&["--file"]).is_err());
+        assert!(read(&["text", "--timeout", "5s"]).is_err(), "a time to wait at most, and no wait");
+        assert!(read(&["text", "--wait", "soon"]).unwrap_err().contains("not a time"));
+        assert!(read(&["text", "--now"]).is_err(), "it goes with --enter");
+        assert!(read(&["text", "--bad"]).is_err());
+        let twice = read(&["text", "--wait", "2s", "--enter", "--wait", "--enter", "--wait", "3s"]);
+        assert_eq!(twice.map(|(_, s)| (s.quiet, s.enter)), Ok((Some(Duration::from_secs(2)), true)), "the first of each kept");
+        for flag in ["--enter", "--mark", "--wait", "--timeout"] {
+            assert!(read(&[flag]).is_err(), "{flag} in the text's place would be typed");
+        }
+    }
+
+    #[test]
+    fn the_text_is_seen_in_the_input_on_the_cursors_row_and_those_it_wrapped_onto() {
+        let rows = |rows: &[&str]| rows.iter().map(|r| format!("{r:<10}")).collect::<Vec<_>>();
+        let box_ = rows(&["ran first", "> do it", "----------"]);
+        assert!(shows_typed(&box_, 1, 10, "do it"));
+        assert!(shows_typed(&box_, 1, 10, "line one\ndo it"), "its last line");
+        assert!(!shows_typed(&box_, 1, 10, "first"), "not on the cursor's row");
+        assert!(!shows_typed(&box_, 1, 10, ""));
+        assert!(!shows_typed(&box_, 7, 10, "do it"), "a cursor off the rows");
+        assert!(shows_typed(&rows(&["> a long t", "ext here"]), 1, 10, "a long text here"), "wrapped onto the row above");
     }
 }

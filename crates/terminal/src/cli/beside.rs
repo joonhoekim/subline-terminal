@@ -21,7 +21,7 @@ const WAIT: Duration = Duration::from_secs(5);
 
 /// The place `--side` and `--size` ask for, read before anything is made: none without a side.
 pub fn place(side: Option<&str>, size: Option<&str>) -> Result<Option<Place>> {
-    Ok(side.map(|side| Place::read(side, size)).transpose()?)
+    side.map(|side| Place::read(side, size)).transpose().or_else(|e| super::usage(e.to_string()))
 }
 
 /// A new session of `command`, by `name` if given, shown beside this one or session `of` (at
@@ -38,6 +38,7 @@ pub fn run(name: Option<String>, command: Vec<String>, focus: bool, of: Option<&
 /// Session `name` shown beside this one or session `of` (at `place` when given); its name is
 /// printed.
 pub fn attach(name: &str, focus: bool, of: Option<&str>, place: Option<Place>) -> Result<()> {
+    let name = &super::name_of(name)?;
     let mut daemon = super::connect()?;
     let beside = beside(&mut daemon, of)?;
     let shown = show(&mut daemon, beside, name, focus, place)?;
@@ -49,8 +50,7 @@ pub fn attach(name: &str, focus: bool, of: Option<&str>, place: Option<Place>) -
 fn beside(daemon: &mut proto::Stream, of: Option<&str>) -> Result<Option<SessionId>> {
     let Some(of) = of else { return Ok(proto::env::own_session()) };
     let list = super::sessions(daemon)?;
-    let session = list.iter().find(|s| s.name == of).ok_or_else(|| format!("no session {of}"))?;
-    Ok(Some(session.id))
+    Ok(Some(super::find(&list, of)?.id))
 }
 
 /// A new session of `command` (a program and its arguments; none: the shell) in `cwd` and the
@@ -124,7 +124,7 @@ fn report(name: &str, of: Option<&str>, shown: std::result::Result<(), String>) 
 /// or panes the window could not arrange are a failure.
 pub fn layout(LayoutWords { arrange, of, json: as_json }: LayoutWords) -> Result<()> {
     let target = match of {
-        Some(name) => Target::Name(name.to_owned()),
+        Some(name) => super::target(name)?,
         None => Target::Id(
             proto::env::own_session().ok_or_else(|| format!("not run in a subline-terminal session (no ${}): name one with --of", proto::env::ID_VAR))?,
         ),

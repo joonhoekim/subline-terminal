@@ -157,7 +157,7 @@
 
 ### 배치를 묻고 답하기
 
-- `layout`의 CLI는 세션에 붙지 않고 `Request::Session(Target, Act::Layout)`을 보낸다. `Target`은 `--of`면 그 이름(`Target::Name`), 아니면 부른 세션의 id(`Target::Id`)다. 그 세션이 없으면 데몬이 `Notice::Error`로 거절한다.
+- `layout`의 CLI는 세션에 붙지 않고 `Request::Session(Target, Act::Layout)`을 보낸다. `Target`은 `--of`면 그 낱말이 가리키는 세션(이름이면 `Target::Name`, `.`·`#N`이면 `Target::Id`. [이름과 상태](sessions.ko.md#이름과-상태)), 아니면 부른 세션의 id(`Target::Id`)다. 그 세션이 없으면 데몬이 `Notice::Error`로 거절한다.
 - 데몬은 옆에 띄우기와 같이 그 세션을 보이는 창의 pane 하나를 고르고([데몬이 받을 클라이언트를 고르기](#데몬이-받을-클라이언트를-고르기)), 그 연결에 `Notice::TellLayout { ticket }`을 보낸다. 고를 것이 없으면 CLI에 바로 `Notice::Layout(Err(이유))`로 답한다.
 - `--arrange`면 `Act::Layout` 대신 `Act::Arrange`를, `Notice::TellLayout` 대신 `Notice::Arrange { ticket }`을 보낸다. 창은 배치한 뒤에 같은 답을 보낸다.
 - 창은 그 연결로 `Request::Layout { ticket, result }`를 보낸다. `result`는 `WindowLayout { mode, root }`이고, 트리의 노드는 `PaneNode`(분할 노드는 방향과 자식마다 천분율 비율, pane은 세션 이름, 칸, 행, 포커스)다.

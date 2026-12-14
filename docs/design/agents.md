@@ -39,6 +39,21 @@ When an agent that another agent started (a member) stops at a permission or a q
 - Into a session that told `waiting` it types without heeding the draft. What the session waits for is an answer, and the question is over the input box. When the session comes to `waiting` while `send` waits for the draft, it types nothing and ends with 1: its Enter would answer a question nobody read.
 - `agents.drafts = "ignore"` and `send --enter --now` do not heed the draft.
 
+## What send found
+
+`send --enter` prints one line on stderr once it has typed, `NAME<tab>WORD`. A `send` that succeeds and says nothing leaves the agent that sent not knowing whether it was taken, and it sends the same text again.
+
+| WORD | Meaning |
+| --- | --- |
+| `typed` | The session was at rest |
+| `typed-busy` | The session was busy (its status guessed busy). The text may wait in its input and be read later |
+| `waited-draft` | It typed after waiting for the text the user was typing to be gone |
+
+- All three come from what the daemon knows already (the status, the guess of a draft). They do not say that the program took the text and acted on it.
+- When the screen just before the text is typed shows the last line of the same text on the cursor's row (and the rows above it the text may have wrapped from), blanks left out, it prints one line more: a text sent before is still in the input. When the program draws something else in the text's place (a long paste folded into one line) it is not known.
+- stdout has only the time of `--mark`. `mark=$(send … --mark)` works as it did.
+- Without `--enter` nothing is printed. That use types text in pieces.
+
 ## The skill
 
 - `skills/subline-terminal/SKILL.md` in the repository is a skill in the Agent Skills format: a folder named as the skill, with a `SKILL.md` that begins with a frontmatter (`name`, `description`) and goes on in Markdown.

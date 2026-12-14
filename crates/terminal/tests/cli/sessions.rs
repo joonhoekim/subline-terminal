@@ -126,7 +126,7 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     let started = std::time::Instant::now();
     let endless = "sh -c 'trap exit INT; while :; do echo x; sleep 0.1; done'\n";
     let out = output(&mut daemon.cli(&["send", "s", endless, "--wait", "--timeout", "1"]));
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(124), "as timeout(1) ends");
     assert!(started.elapsed() < Duration::from_secs(5));
     daemon.run(&["send", "s", "\u{3}"]).unwrap();
     // Renamed meanwhile: not a session that ended.
@@ -150,8 +150,10 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     let started = std::time::Instant::now();
     daemon.run(&["send", "s", "exit\n", "--wait", "5s", "--timeout", "10s"]).unwrap();
     assert!(started.elapsed() < Duration::from_secs(3));
-    for bad in [&["s", "x", "--bad"][..], &["s", "--wait"], &["s", "x", "--timeout", "1s"]] {
-        assert!(daemon.run(&[&["send"][..], bad].concat()).unwrap_err().contains("send NAME TEXT"), "{bad:?}");
+    for bad in [&["s", "x", "--bad"][..], &["s", "--wait"], &["s", "x", "--timeout", "1s"], &["s", "--file"], &["s", "x", "--file", "f"]] {
+        let out = output(&mut daemon.cli(&[&["send"][..], bad].concat()));
+        assert_eq!(out.status.code(), Some(2), "{bad:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage: subline-terminal send"), "{bad:?}: {out:?}");
     }
 }
 
@@ -296,10 +298,12 @@ done
     line_editor(&daemon, "other", false);
     let mut user = typing("other", "draft");
     shows("other", "has draft");
-    let mut sending = daemon.cli(&["send", "other", "message", "--enter"]).spawn().unwrap();
+    let sending = daemon.cli(&["send", "other", "message", "--enter"]).stderr(std::process::Stdio::piped()).spawn().unwrap();
     daemon.run(&["send", "other", "-now", "--enter", "--now"]).unwrap();
     shows("other", "ran draft-now");
-    assert!(sending.wait().unwrap().success(), "the draft is gone, and the message goes");
+    let sent = sending.wait_with_output().unwrap();
+    assert!(sent.status.success(), "the draft is gone, and the message goes");
+    assert_eq!(String::from_utf8_lossy(&sent.stderr), "other\twaited-draft\n", "it says that it waited");
     shows("other", "ran message");
 
     // Come to wait for an answer while a message waits for the draft, it is not given the message
@@ -452,6 +456,139 @@ fn kill_tree_ends_the_sessions_of_one_work_tree() {
     assert_eq!(names, ["out"], "the session outside the tree is left");
     assert_eq!(daemon.run(&["kill", "--tree", repo.to_str().unwrap()]), Ok(String::new()), "none left there");
     assert!(daemon.run(&["kill", "--tree", daemon.dir.to_str().unwrap()]).unwrap_err().contains("no git work tree"));
+}
+
+/// `send --enter` says on stderr what it found, and the text comes from a file or stdin as well.
+#[cfg(unix)]
+#[test]
+fn send_tells_what_it_found_and_takes_its_text_from_a_file_or_stdin() {
+    use std::io::Write;
+
+    if !has_bash() {
+        return;
+    }
+    let daemon = start("send-file");
+    daemon.bash_session("s", None);
+    let shows = |line: &str| {
+        poll(line, || {
+            let shown = daemon.run(&["capture", "s"]).unwrap();
+            if shown.lines().any(|l| l == line) { Ok(()) } else { Err(shown) }
+        })
+    };
+    let sent = |args: &[&str], stdin: Option<&str>| {
+        let mut command = daemon.cli(&[&["send", "s"][..], args].concat());
+        command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(stdin.unwrap_or_default().as_bytes()).unwrap();
+        drop(input);
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    shows("$");
+
+    let file = daemon.dir.join("brief.txt");
+    std::fs::write(&file, "echo \"it's\" from-$((1+1))\n\n").unwrap();
+    assert_eq!(sent(&["--file", file.to_str().unwrap(), "--enter"], None), (String::new(), "s\ttyped\n".to_owned()), "the line ends are Enter's");
+    shows("it's from-2");
+    let (mark, told) = sent(&["--file", "-", "--enter", "--mark"], Some("echo from-stdin\n"));
+    assert!(mark.trim().parse::<u64>().is_ok() && told == "s\ttyped\n", "stdout keeps the mark alone: {mark:?} {told:?}");
+    shows("from-stdin");
+    assert_eq!(sent(&["-"], None), (String::new(), String::new()), "a dash is typed; without --enter nothing is told");
+    poll("the dash typed", || {
+        let shown = daemon.run(&["capture", "s", "-n", "1"]).unwrap();
+        if shown.trim_end() == "$ -" { Ok(()) } else { Err(shown) }
+    });
+    daemon.run(&["send", "s", "\u{15}"]).unwrap();
+
+    // The text typed before and not sent: it is in the input.
+    daemon.run(&["send", "s", "echo again"]).unwrap();
+    poll("the text typed", || {
+        let shown = daemon.run(&["capture", "s", "-n", "1"]).unwrap();
+        if shown.trim_end() == "$ echo again" { Ok(()) } else { Err(shown) }
+    });
+    let (_, told) = sent(&["echo again", "--enter"], None);
+    assert!(told.starts_with("s\ttyped\n") && told.contains("in its input already"), "{told}");
+    shows("againecho again");
+
+    // A program writing: busy.
+    daemon.run(&["send", "s", "while :; do echo x; sleep 0.2; done", "--enter"]).unwrap();
+    poll("busy", || {
+        let (_, told) = sent(&["", "--enter"], None);
+        if told == "s\ttyped-busy\n" { Ok(()) } else { Err(told) }
+    });
+    daemon.run(&["send", "s", "\u{3}"]).unwrap();
+}
+
+/// `.` names the session a command runs in and `#N` the one numbered N, whatever it is named
+/// now; a bare number is a name.
+#[test]
+fn a_session_is_named_by_dot_and_by_its_number() {
+    let daemon = start("targets");
+    daemon.run(&["new", "-d", "first"]).unwrap();
+    let id = listed(&daemon, "first")["id"].as_u64().unwrap().to_string();
+    daemon.run(&["rename", "first", "manager"]).unwrap();
+    // Another takes its first name, and one is named as its number.
+    daemon.run(&["new", "-d", "first"]).unwrap();
+    daemon.run(&["new", "-d", &id]).unwrap();
+    let numbered = format!("#{id}");
+    let within = |args: &[&str]| {
+        let out = output(daemon.cli(args).env("SUBLINE_TERMINAL_ID", &id));
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    for args in
+        [&["capture", "."][..], &["capture", &numbered], &["history", "."], &["status", "--of", "."], &["wait", &numbered, "--for", "idle,done,waiting"]]
+    {
+        within(args);
+    }
+    assert!(within(&["status", "--of", ".", &numbered, &id]).lines().map(|l| l.split('\t').next().unwrap()).eq(["manager", "manager", id.as_str()]));
+    assert_eq!(daemon.run(&["new", "-d", "--parent", &numbered, "child"]), Ok("child\n".into()));
+    assert_eq!(listed(&daemon, "child")["parent"].as_u64().map(|p| p.to_string()), Some(id.clone()), "under the one numbered");
+    within(&["rename", ".", "lead"]);
+    assert_eq!(listed(&daemon, "lead")["id"].as_u64().unwrap().to_string(), id);
+
+    let out = output(&mut daemon.cli(&["capture", "."]));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not run in a subline-terminal session"), "{out:?}");
+    let out = output(&mut daemon.cli(&["capture", "#999"]));
+    assert_eq!(out.status.code(), Some(1), "a session that is not there");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no session"), "{out:?}");
+    within(&["kill", &numbered]);
+    assert!(daemon.run(&["ls"]).unwrap().lines().all(|l| !l.starts_with("lead")), "{}", daemon.run(&["ls"]).unwrap());
+}
+
+/// Words a command does not take end it with 2 and its lines of the usage; a session that is
+/// not there with 1.
+#[test]
+fn a_usage_error_ends_with_2_and_a_missing_session_with_1() {
+    let daemon = start("usage");
+    daemon.run(&["new", "-d", "s"]).unwrap();
+    for bad in [
+        &["frobnicate"][..],
+        &["kill"],
+        &["capture", "s", "--bogus"],
+        &["capture", "s", "-n", "many"],
+        &["wait", "s", "--json"],
+        &["wait", "s", "--for", "asleep"],
+        &["wait", "s", "--timeout", "soon"],
+        &["send", "s", "--file"],
+        &["send", "s"],
+        &["status", "working"],
+        &["status", "--of"],
+        &["peers", "--all"],
+        &["run", "--beside", "--side", "middle", "--", "true"],
+        &["exec", "s", "--", "a\nb"],
+    ] {
+        let out = output(&mut daemon.cli(bad));
+        assert_eq!(out.status.code(), Some(2), "{bad:?}: {out:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains("usage: subline-terminal") || said.contains("no command"), "{bad:?}: {said}");
+    }
+    for missing in [&["capture", "nothing"][..], &["send", "nothing", "x"], &["kill", "nothing"], &["status", "--of", "nothing"]] {
+        assert_eq!(output(&mut daemon.cli(missing)).status.code(), Some(1), "{missing:?}");
+    }
 }
 
 /// `rename` keeps the session (its number) under the new name, and a name another session has is

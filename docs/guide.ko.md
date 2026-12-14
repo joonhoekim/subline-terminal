@@ -65,7 +65,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 한 git 작업 트리의 세션을 모두 끝내기 (PATH가 든 작업 트리, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
 | 어느 세션에도 없는 이름 얻기 (COUNT개, 없으면 하나. 한 줄에 하나씩) | `subline-terminal names [COUNT]` |
-| 세션에 글 보내기 (`--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
+| 세션에 글 보내기 (`--file`이면 파일의 글, `--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark]` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
@@ -77,6 +77,8 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 버전과 릴리스 날짜(프로토콜과 띄울 데몬의 빌드도) | `subline-terminal --version` |
 
 - 이름을 주지 않으면 비어 있는 첫 숫자(`1`, `2`, …)가 이름이다. `run`의 세션은 프로그램 파일 이름이 이름이다. 준 이름을 다른 세션이 쓰고 있으면 뒤에 `-1`, `-2`가 붙는다.
+- NAME을 받는 자리에는 이름 대신 `.`이나 `#N`을 줄 수 있다. `.`은 명령을 부른 세션이고(`$SUBLINE_TERMINAL_ID`. 세션 밖에서는 오류다), `#N`은 번호가 N인 세션이다(`ls --json`의 `id`). 번호는 이름을 바꿔도 그대로라서, 그 사이 다른 세션이 옛 이름을 가져가도 엉뚱한 세션에 입력하지 않는다. `#`이 없는 숫자(`52`)는 이름이다.
+- 종료 코드: 명령이 받지 않는 낱말(없는 명령, 없거나 틀린 옵션, 빠진 인자)은 2로 끝나고 그 명령의 쓰는 법을 stderr에 찍는다. 없는 세션이나 그 밖의 실패는 1, 기다리는 시간이 다 된 것은 124다(`timeout`처럼).
 - pane이나 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도. pane이 하나면 창이 닫힌다) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
 - 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 끝난 세션은 치울 때까지 목록에 남는다. 끝난 세션을 보이는 pane에서는 Enter나 문맥 줄의 단추가 그 세션을 치운다.
 - 같은 세션을 두 창이 볼 수 있다. 세션 크기는 마지막으로 입력했거나 포커스를 받은 창을 따른다. 그 창이 크기를 바꾸면 같은 세션을 보이는 다른 창도 곧 새 크기의 화면을 받는다.
@@ -323,13 +325,15 @@ Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 화면의 글을 연�
 
 `send`는 TEXT를 그대로 바이트로 보낸다. 줄바꿈은 붙이지 않으므로 셸에서 명령을 실행하려면 직접 넣는다.
 
+TEXT 대신 `--file PATH`를 주면 그 파일의 글을 보낸다. `--file -`는 stdin을 읽는다. 끝의 줄바꿈은 빼고 보낸다(셸의 `$(cat PATH)`처럼). Enter는 `--enter`가 친다. 따옴표가 섞인 긴 글을 셸의 인용 없이 보낼 때 쓴다. `send NAME -`는 지금처럼 `-`를 친다.
+
 ```sh
 subline-terminal new -d build                 # 창 없이 build 세션
 subline-terminal send build $'cargo test\n'   # 그 세션에서 cargo test 실행
 subline-terminal attach build                 # 그 세션을 창으로 본다
 ```
 
-`--wait [시간]`을 붙이면 보낸 뒤 세션의 출력이 오고 그 시간(기본 `500ms`, `1s`·`2m`처럼) 동안 더 오지 않을 때까지 기다린다. 그 뒤 `capture`로 읽는다. 셸의 명령이면 그 명령이 끝날 때까지 기다리는 `exec`가 맞고, `--wait`는 REPL처럼 프롬프트를 표시하지 않는 프로그램에 쓴다. 입력의 echo도 출력이므로, 말없이 오래 계산하는 프로그램에는 시간을 넉넉히 준다. spinner처럼 쉬지 않고 그리는 프로그램(Claude Code 등)은 잠잠해지지 않으니 `wait NAME --for idle,waiting`을 쓴다. `--timeout`(기본 1분)이 지나면 코드 2로 끝나고, 세션이 끝나면 곧 끝난다. 기다리는 동안 세션의 이름이 바뀌거나 세션이 목록에서 사라지면 오류다.
+`--wait [시간]`을 붙이면 보낸 뒤 세션의 출력이 오고 그 시간(기본 `500ms`, `1s`·`2m`처럼) 동안 더 오지 않을 때까지 기다린다. 그 뒤 `capture`로 읽는다. 셸의 명령이면 그 명령이 끝날 때까지 기다리는 `exec`가 맞고, `--wait`는 REPL처럼 프롬프트를 표시하지 않는 프로그램에 쓴다. 입력의 echo도 출력이므로, 말없이 오래 계산하는 프로그램에는 시간을 넉넉히 준다. spinner처럼 쉬지 않고 그리는 프로그램(Claude Code 등)은 잠잠해지지 않으니 `wait NAME --for idle,waiting`을 쓴다. `--timeout`(기본 1분)이 지나면 코드 124로 끝나고, 세션이 끝나면 곧 끝난다. 기다리는 동안 세션의 이름이 바뀌거나 세션이 목록에서 사라지면 오류다.
 
 ```sh
 subline-terminal send py $'print(sum(range(10)))\n' --wait
@@ -346,6 +350,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - `--enter`는 프로그램이 받은 글을 그리기를 기다렸다가 Enter를 친다. 프로그램이 아무것도 그리지 않으면 1초 뒤에 친다.
 - 프로그램이 bracketed paste를 켰으면 글은 붙여넣기로 간다(제어 문자를 빼고, 줄바꿈은 글 안의 줄바꿈이 된다). 여러 행인 글도 한 입력이다.
 - 그 세션에 입력하고 아직 보내지 않은 글이 있으면 섞지 않는다. Claude Code에서는 그 글을 잠시 치워 두었다가 되돌려 놓고, 다른 프로그램에서는 그 글을 보내거나 지울 때까지(최대 1분) 기다린다. `--now`를 붙이거나 설정에서 `agents.drafts = "ignore"`로 하면 바로 친다([에이전트에게 제공하는 것](design/agents.ko.md#사용자가-입력하던-글)).
+- 친 뒤 stderr에 `NAME<탭>WORD` 한 행으로 무엇을 보았는지 알린다. `typed`는 세션이 쉬고 있었다는 것, `typed-busy`는 바빴다는 것(글이 입력 칸에서 기다릴 수 있다), `waited-draft`는 사용자가 입력하던 글을 기다렸다는 것이다. 같은 글이 이미 입력 칸에 보이면(커서가 있는 행에) 그것도 한 행 알린다. stdout에는 `--mark`의 시각만 찍으므로 `mark=$(send … --mark)`는 그대로 쓴다([에이전트에게 제공하는 것](design/agents.ko.md#send가-본-것)).
 
 `--mark`를 붙이면 글을 치기 직전의 시각(Unix epoch부터의 밀리초)을 찍는다. `wait --since`에 준다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
 

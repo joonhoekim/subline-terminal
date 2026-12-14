@@ -22,10 +22,68 @@ mod fixtures;
 
 use std::{path::PathBuf, time::Duration};
 
-use subline_terminal_proto::{self as proto, Notice, Request, SessionInfo, env::SessionEnv};
+use subline_terminal_proto::{self as proto, Notice, Request, SessionId, SessionInfo, Target, env::SessionEnv};
 
 /// What a command ends with: its error is printed.
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// Words the command does not take: an unknown or wrong option, a value it cannot read, a word
+/// missing. The reason is printed (when there is one) with the command's lines of the usage,
+/// and the command ends with 2.
+#[derive(Debug)]
+pub struct Usage(pub String);
+
+impl std::fmt::Display for Usage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for Usage {}
+
+/// A [`Usage`] error with `reason`.
+fn usage<T>(reason: impl Into<String>) -> Result<T> {
+    Err(Usage(reason.into()).into())
+}
+
+/// The session a word of a command line names: `.` the one the command runs in, `#N` the one
+/// numbered N ([`SessionInfo::id`]), any other word the one of that name. A bare number is a
+/// name, as names may be digits.
+pub fn target(word: &str) -> Result<Target> {
+    if word == "." {
+        return match proto::env::own_session() {
+            Some(id) => Ok(Target::Id(id)),
+            None => Err(format!("not run in a subline-terminal session (no ${}): `.` names the session a command runs in", proto::env::ID_VAR).into()),
+        };
+    }
+    match word.strip_prefix('#').filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+        Some(n) => Ok(Target::Id(SessionId(n.parse().map_err(|_| format!("no session {word}"))?))),
+        None => Ok(Target::Name(word.to_owned())),
+    }
+}
+
+/// Whether `s` is the session `target` names.
+fn is(s: &SessionInfo, target: &Target) -> bool {
+    match target {
+        Target::Name(name) => s.name == *name,
+        Target::Id(id) => s.id == *id,
+    }
+}
+
+/// The session of `list` that `word` names ([`target`]); the error says there is none.
+pub fn find<'a>(list: &'a [SessionInfo], word: &str) -> Result<&'a SessionInfo> {
+    let target = target(word)?;
+    list.iter().find(|s| is(s, &target)).ok_or_else(|| format!("no session {word}").into())
+}
+
+/// The name, now, of the session `word` names ([`target`]), for what takes a session by name
+/// only.
+pub fn name_of(word: &str) -> Result<String> {
+    match target(word)? {
+        Target::Name(name) => Ok(name),
+        Target::Id(_) => Ok(find(&sessions(&mut connect()?)?, word)?.name.clone()),
+    }
+}
 
 /// A connection for a command that starts no session: it tells the daemon no settings of its
 /// own.
@@ -52,11 +110,6 @@ fn read(daemon: &mut proto::Stream, of: proto::Target) {
     {
         let _ = sessions(daemon);
     }
-}
-
-/// As [`read`], of the session named `name`.
-fn read_named(daemon: &mut proto::Stream, name: &str) {
-    read(daemon, proto::Target::Name(name.to_owned()));
 }
 
 /// What the sessions a command starts take from the settings.

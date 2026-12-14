@@ -21,6 +21,9 @@ subline-terminal: a terminal whose sessions outlive its windows
 
 usage: subline-terminal [COMMAND]
 
+A NAME is a session's name, `.` the session a command runs in, or #N the session numbered N.
+Words a command does not take end it with 2, a time run out with 124.
+
 Windows
   (no command)                                a window on what the settings open
   last                                        a window on the session used last that none shows
@@ -52,10 +55,12 @@ Sessions
                                               prints their names
   rename NAME NEW                             names a session NEW; a name taken is refused
   names [COUNT]                               COUNT names that no session has, 1 when not given
-  send NAME TEXT [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]
-                                              types TEXT into a session; --enter types Enter after
-                                              it, --mark prints the time for wait --since,
-                                              --now does not heed what the user is typing
+  send NAME (TEXT | --file PATH) [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]
+                                              types TEXT, or the file's text (- for stdin), into a
+                                              session; --enter types Enter after it and tells on
+                                              stderr what it found, --mark prints the time for
+                                              wait --since, --now does not heed what the user is
+                                              typing
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
@@ -163,7 +168,20 @@ fn main() {
         let args: Vec<String> = std::env::args().skip(1).collect();
         std::process::exit(cli::tmux::main(&args));
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // A window attaches by name: a session named by number (`.`, `#N`) by the name it has now.
+    if let [command, word] = args.as_mut_slice()
+        && command == "attach"
+        && !word.starts_with('-')
+    {
+        match cli::name_of(word) {
+            Ok(name) => *word = name,
+            Err(err) => {
+                eprintln!("subline-terminal: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match help_asked(&words) {
         Some(None) => return print!("{USAGE}"),
@@ -208,7 +226,7 @@ fn main() {
             None => usage(&words),
         },
         ["attach", rest @ ..] if rest.first() == Some(&"--here") => match options(rest, &[Opt::flag(&["--here"]), Opt::flag(&["--create"])]) {
-            Some(o) if o.rest.len() == 1 => here::run(o.rest[0], o.has("--create")),
+            Some(o) if o.rest.len() == 1 => cli::name_of(o.rest[0]).and_then(|name| here::run(&name, o.has("--create"))),
             _ => usage(&words),
         },
         ["ls", rest @ ..] => match options(rest, &[Opt::flag(&["--json"]), Opt::flag(&["--watch"])]).filter(|o| o.rest.is_empty()) {
@@ -242,7 +260,7 @@ fn main() {
             Ok(count) if count > 0 => cli::names::print_names(count).map(done),
             _ => usage(&words),
         },
-        ["send", name, text, rest @ ..] => sessions::send(name, text, rest),
+        ["send", name, rest @ ..] => sessions::send(name, rest),
         ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
         ["history", name] => sessions::history(name).map(done),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")),
@@ -302,6 +320,13 @@ fn main() {
     match result {
         Ok(0) => {}
         Ok(code) => std::process::exit(code),
+        Err(err) if err.is::<cli::Usage>() => {
+            if !err.to_string().is_empty() {
+                eprintln!("subline-terminal: {err}");
+            }
+            eprint!("{}", usage_of(&words));
+            std::process::exit(2);
+        }
         Err(err) => {
             eprintln!("subline-terminal: {err}");
             std::process::exit(1);
@@ -473,7 +498,7 @@ mod tests {
         let new = command_usage("new").unwrap();
         assert_eq!(new.lines().count(), 2, "{new}");
         let send = command_usage("send").unwrap();
-        assert!(send.lines().count() == 4 && send.contains("types TEXT into a session"), "the lines it goes on in: {send}");
+        assert!(send.lines().count() == 6 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);

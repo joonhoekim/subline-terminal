@@ -65,7 +65,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Ending every session of a git work tree (the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
 | Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
 | Getting names no session has (COUNT of them, one without it; each on a line) | `subline-terminal names [COUNT]` |
-| Sending text to a session (with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME TEXT [--enter] [--mark]` |
+| Sending text to a session (with `--file` a file's text, with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark]` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
@@ -77,6 +77,8 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The version and its release date (also the protocol and the build of the daemon it starts) | `subline-terminal --version` |
 
 - When no name is given, the first free number (`1`, `2`, …) is the name. A session of `run` has the program's file name as its name. When another session uses the name given, `-1`, `-2` is added after it.
+- Where a command takes a NAME, `.` or `#N` can be given in its place. `.` is the session the command is called from (`$SUBLINE_TERMINAL_ID`; outside a session it is an error), and `#N` the session numbered N (`id` in `ls --json`). The number stays when the session is renamed, so text is not typed into the wrong session when another took the old name meanwhile. A number without `#` (`52`) is a name.
+- Exit codes: words a command does not take (no such command, an unknown or wrong option, a word missing) end it with 2, and it prints the command's usage on stderr. A session that is not there and other failures end with 1, a time to wait that ran out with 124 (as `timeout` does).
 - Closing a pane or a window (Ctrl+Shift+W, on macOS also Cmd+W. With one pane the window closes) only detaches from the session. Attach again with `subline-terminal` or `attach NAME`. On attaching again, the screen and the scrollback are as the daemon kept them.
 - A session's state is `attached (the number of windows)`, `detached` or `ended (the exit code)`. An ended session stays in the list until it is cleared away. In a pane that shows an ended session, Enter or the button in the context line clears that session away.
 - Two windows can show the same session. The session's size follows the window that last had input or took the focus. When that window changes the size, the other windows that show the same session soon get the screen at the new size.
@@ -323,13 +325,15 @@ Ctrl+click (with a finger, a long press and [Open link]) opens text on the scree
 
 `send` sends TEXT as bytes, as it is. It adds no newline, so to run a command in a shell put one in.
 
+With `--file PATH` in place of TEXT it sends that file's text, and `--file -` reads stdin. The line ends at its end are left out (as the shell's `$(cat PATH)` does); Enter is `--enter`'s. It is for long text with quotes in it, sent without the shell's quoting. `send NAME -` types a `-` as before.
+
 ```sh
 subline-terminal new -d build                 # the session build, without a window
 subline-terminal send build $'cargo test\n'   # runs cargo test in that session
 subline-terminal attach build                 # shows that session in a window
 ```
 
-With `--wait [TIME]`, after sending it waits until the session's output has come and no more comes for that time (default `500ms`, written as `1s` or `2m`). Read it with `capture` after that. For a command of the shell, `exec`, which waits until that command ends, is the right one, and `--wait` is for programs that do not mark their prompts, such as a REPL. The echo of the input is output too, so give plenty of time to a program that computes for a long time without output. A program that draws without rest, as with a spinner (Claude Code and others), does not go quiet, so use `wait NAME --for idle,waiting`. When `--timeout` (default 1 minute) passes it ends with code 2, and when the session ends it ends at once. It is an error when the session's name changes or the session is gone from the list while waiting.
+With `--wait [TIME]`, after sending it waits until the session's output has come and no more comes for that time (default `500ms`, written as `1s` or `2m`). Read it with `capture` after that. For a command of the shell, `exec`, which waits until that command ends, is the right one, and `--wait` is for programs that do not mark their prompts, such as a REPL. The echo of the input is output too, so give plenty of time to a program that computes for a long time without output. A program that draws without rest, as with a spinner (Claude Code and others), does not go quiet, so use `wait NAME --for idle,waiting`. When `--timeout` (default 1 minute) passes it ends with code 124, and when the session ends it ends at once. It is an error when the session's name changes or the session is gone from the list while waiting.
 
 ```sh
 subline-terminal send py $'print(sum(range(10)))\n' --wait
@@ -346,6 +350,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - `--enter` waits for the program to draw the text it got, and then types Enter. When the program draws nothing, it types Enter after 1 second.
 - When the program has turned bracketed paste on, the text goes as a paste (the control characters are taken out, and a newline is a newline within the text). Text of several lines is one input too.
 - Text you have typed into that session and not sent is not mixed with it. In Claude Code the text is put aside for a moment and brought back; with another program `send` waits until you send or clear it (a minute at most). With `--now`, or `agents.drafts = "ignore"` in the settings, it types at once ([What an agent is given](design/agents.md#text-the-user-is-typing)).
+- Once it has typed, it tells on stderr what it found in one line, `NAME<tab>WORD`: `typed` when the session was at rest, `typed-busy` when it was busy (the text may wait in its input), `waited-draft` when it waited for text the user was typing. When the same text already shows in the input (on the cursor's row) it says so in another line. stdout has only the time of `--mark`, so `mark=$(send … --mark)` stays as it is ([What an agent is given](design/agents.md#what-send-found)).
 
 With `--mark`, it prints the time just before the text is typed (milliseconds since the Unix epoch). It is given to `wait --since` ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
 
