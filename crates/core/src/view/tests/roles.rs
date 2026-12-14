@@ -479,9 +479,12 @@ fn arranging_is_done_in_a_window_grown_narrow_when_the_panes_fit_it_arranged() {
     beside(&mut rig, "b");
     let columns = |rig: &Rig| matches!(rig.view.panes.tree.root(), panes::Node::Split { children, .. } if children.len() == 3);
     assert!(columns(&rig), "two columns");
+    // Room for one column of the least size and not for three, whatever the font's cells.
+    let cell = rig.view.shared.fonts.cell_width as f64 / rig.view.shared.scale;
+    let narrow = ((50.0 * cell).round() as u32, 400);
     for how in 0..3 {
         let before = rig.view.panes.tree.clone();
-        rig.view.set_size((480, 400));
+        rig.view.set_size(narrow);
         assert!(rig.view.narrow());
         rig.requests();
         match how {
