@@ -9,6 +9,7 @@ use crate::ids::{ClientId, SessionId};
 
 /// How long a lock handed over in a hot restart waits for the client that held or waited for
 /// it to ask again, in milliseconds: then it is let go.
+#[cfg(unix)]
 pub(crate) const CLAIM_MS: u64 = 10_000;
 
 /// One that holds a lock or waits for it.
@@ -211,6 +212,7 @@ mod tests {
         assert!(locks.infos()[1].waiters.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_lock_handed_over_is_taken_back_by_its_token_or_let_go() {
         let mut before = Locks::default();

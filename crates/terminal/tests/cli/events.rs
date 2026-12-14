@@ -8,6 +8,7 @@ use std::{
 };
 
 use serde_json::Value;
+#[cfg(target_os = "linux")]
 use subline_terminal_proto::{Act, Request, SessionId};
 use subline_terminal_testkit::{daemon::Daemon, output, reinstall, wait};
 
