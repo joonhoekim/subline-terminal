@@ -331,13 +331,13 @@ pub(crate) const KNOBS: &[Knob] = &[
         "open.url",
         field!(Text: open_url),
         "",
-        "What opens a link (https:, mailto: and the like): a program and its arguments, the link in place of {} or after them. Empty: the desktop's (xdg-open; on macOS the default app; on Windows web and mail links only, in theirs)",
+        "What opens a link (https:, mailto: and the like): a program and its arguments, the link in place of {} or after them. Empty: the desktop's (on Linux a known browser's new window, else xdg-open; on macOS the default app; on Windows web and mail links only, in theirs)",
     ),
     knob(
         "open.file",
         field!(Text: open_file),
         "",
-        "What opens a file (a full path, a file: link, a path written in the session's text, the settings file too): a program and its arguments, the path in place of {} or after them, {line} and {col} the place written after a path (code --goto {}:{line}:{col}). A folder keeps the desktop's. Empty: xdg-open; on macOS the text editor (open -t); on Windows Notepad",
+        "What opens a file (a full path, a file: link, a path written in the session's text, the settings file too): a program and its arguments, the path in place of {} or after them, {line} and {col} the place written after a path (code --goto {}:{line}:{col}). A folder keeps the desktop's. Empty: on Linux a known editor's new window, else xdg-open; on macOS the text editor (open -t); on Windows Notepad",
     ),
     knob(
         "language",

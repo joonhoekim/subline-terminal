@@ -1,7 +1,9 @@
 //! Selecting, the clipboard and the primary selection, the menu a hold opens, and links.
 
 use super::helpers::*;
-use super::rig::{self, Win, key};
+use std::path::Path;
+
+use super::rig::{self, Rig, Win, key};
 fn row_of(state: &serde_json::Value, line: &str) -> usize {
     Win::lines(state).iter().position(|l| l == line).unwrap_or_else(|| panic!("no line {line:?}"))
 }
@@ -105,6 +107,34 @@ fn ctrl_click_and_holding_open_links() {
     rig.tap(menu_item(&m, "링크 열기"));
     rig::wait("the hyperlink opened", || opened().lines().any(|l| l == "https://hyper.example/").then_some(()));
     assert!(win.state().unwrap()["copied"].is_null(), "opened, not copied");
+}
+
+#[test]
+fn a_link_opens_in_a_new_window_of_a_browser_that_takes_one_without_the_windows_activation_token() {
+    let Some(mut rig) = Rig::start("new-window") else { return };
+    let token = [("XDG_ACTIVATION_TOKEN", "old-token"), ("DESKTOP_STARTUP_ID", "old-id")];
+    let win = rig.open_in(Path::new(env!("CARGO_BIN_EXE_subline-terminal")), &["new", "new-window"], &token);
+    win.until("the prompt", Win::at_prompt);
+    let script = |path: std::path::PathBuf, body: &str| {
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    };
+    script(rig.dir.join("bin/xdg-mime"), r#"[ "$2" = default ] && [ "$3" = x-scheme-handler/https ] && echo firefox.desktop"#);
+    script(rig.dir.join("bin/firefox"), r#"echo "$@" "[$XDG_ACTIVATION_TOKEN$DESKTOP_STARTUP_ID]" >> "$XDG_RUNTIME_DIR/opened""#);
+    std::fs::create_dir_all(rig.dir.join("data/applications")).unwrap();
+    std::fs::write(rig.dir.join("data/applications/firefox.desktop"), "[Desktop Entry]\nType=Application\nExec=firefox %u\n").unwrap();
+    rig.type_text("echo see https://example.com/a.\n");
+    let s = win.until("the link", |s| Win::has_line(s, "see https://example.com/a."));
+    let row = row_of(&s, "see https://example.com/a.");
+    rig.key(key::CTRL, true);
+    rig.point(Win::cell(&s, row, 10));
+    rig.button(true);
+    rig.button(false);
+    rig.key(key::CTRL, false);
+    let log = rig.dir.join("opened");
+    rig::wait("the link in a new window", || {
+        (std::fs::read_to_string(&log).unwrap_or_default().trim() == "--new-window https://example.com/a []").then_some(())
+    });
 }
 
 fn menu_words(s: &serde_json::Value) -> Vec<String> {

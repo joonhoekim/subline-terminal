@@ -101,7 +101,7 @@ Orca 예제(`examples/orca/`, [그 README](../examples/orca/README.md))는 `subl
 - 테스트의 subline은 `keyboard.input_method = "external"`로 띄운다. 기본인 내장 한글 입력은 영문 키를 조합한다.
 - 터치 재생은 이벤트를 한꺼번에 보낸다. 그래서 스크롤의 속도는 Wayland 이벤트의 시각으로 측정한다.
 - 하네스는 테스트의 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를, `window`가 없으면 `window.topbar = false`를 넣는다. 대부분의 테스트가 세션만 보이는 창의 칸 수를 센다.
-- 창이 여는 프로그램(`xdg-open`, `notify-send`)은 하네스의 PATH에 둔 가짜가 받아 적는다.
+- 창이 여는 프로그램(`xdg-open`, `notify-send`)은 하네스의 PATH에 둔 가짜가 받아 적는다. 가짜 `xdg-mime`은 앱을 알려 주지 않아서 여는 것은 `xdg-open`으로 간다. 테스트가 다른 것을 써 두면 그것을 쓴다.
 - `RIG_SHOTS=폴더`를 주면 테스트가 이름 붙인 지점의 스크린샷을 그 폴더에 남긴다.
 - `RIG_LOG=subline=debug`로 subline의 로그를 남긴다.
 - 셸의 `SUBLINE_SOCKET`은 쓰고 있는 subline 세션을 가리킨다. 테스트와 도구에서 `subline msg`를 부를 때는 늘 덮어쓴다.

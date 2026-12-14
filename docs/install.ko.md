@@ -175,7 +175,7 @@ Nix 없이 설치할 때(Debian 등) 필요한 것:
 있으면 좋은 것:
 
 - 알림: `notify-send`(`libnotify-bin`).
-- 링크 열기: `xdg-open`(`xdg-utils`).
+- 링크 열기: `xdg-open`과 `xdg-mime`(`xdg-utils`).
 - 글꼴: 기본 글꼴은 시스템의 고정폭이다(fontconfig의 `monospace`, `fc-match`가 있을 때). 그것이 없으면 JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono 중 먼저 있는 것이다(`fonts-dejavu-core` 등). 한글을 보려면 한글 글꼴이 있어야 한다(`fonts-noto-cjk` 등).
 
 배포판의 rustc가 [위의 Rust 버전](#설치)보다 낮으면 rustup으로 설치한다.

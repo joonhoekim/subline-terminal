@@ -125,6 +125,19 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - `{line}` and `{col}` of `open.file` are the position written after the path. Without a position they are 1. For example: `code --goto {}:{line}:{col}`.
 - A folder is always opened by the desktop (Explorer and so on).
 - Windows' "a link does not run a program" is the rule for when it is empty ([Windows](windows.md#opening-links)). A command the user set is run as it is.
+- At start the window removes from its own environment the `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` given by what opened it. A token belongs to the window started with it. Passed on to a program the window opens, it lets the app raise its existing window, which may be on another screen.
+
+### A new window on Linux
+
+When `open.url` or `open.file` is empty, a link or a file opens in a new window of the desktop's app when that app is a browser or an editor known to take `--new-window`.
+
+- Why: a single-instance app (a browser, VS Code) given only the target opens it in a window it already has. That window may be on another screen. A tiling compositor places a new window where the user looks.
+- The app is the one `xdg-mime` names: for a link, that of `x-scheme-handler/<scheme>`; for a file, that of the file's type. The `Exec` line of its desktop file is run with `--new-window` before the target.
+- The known apps: Chromium-based browsers (Chrome, Chromium, Brave, Edge, Vivaldi), Firefox and LibreWolf, VS Code and its builds (VSCodium, Cursor), Sublime Text, GNOME Text Editor. They are known by the desktop file's name or by the program `Exec` runs, so their Flatpaks are known too.
+- Any other app (a folder's app too), no app found, or an app whose command cannot be started: `xdg-open` opens it.
+- A file's line and column are not passed: the editor opens the file at its start. To open it at the line, set `open.file` (`code --new-window --goto {}:{line}:{col}`).
+- Each click opens a window. To open in the existing window, write the app without the flag in `open.url` or `open.file` (`google-chrome-stable {}`).
+- On macOS and Windows the system (Launch Services, the shell's file associations) hands the target to the app, and the app chooses the window. There is no desktop file there whose command line a flag could be added to.
 
 ## File path links
 

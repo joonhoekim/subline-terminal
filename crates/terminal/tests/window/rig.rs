@@ -199,6 +199,10 @@ impl Rig {
             std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" >> \"$XDG_RUNTIME_DIR/{log}\"\n")).unwrap();
             std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
+        // No app for anything until a test names one: what is opened goes to xdg-open.
+        let fake = dir.join("bin/xdg-mime");
+        std::fs::write(&fake, "#!/bin/sh\nexit 4\n").unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
         std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}{NO_TOPBAR}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n"))
             .unwrap();
@@ -309,6 +313,11 @@ impl Rig {
 
     /// A window of another build of the terminal.
     pub fn open_with(&mut self, program: &Path, args: &[&str]) -> Win {
+        self.open_in(program, args, &[])
+    }
+
+    /// As `open_with`, with `env` added to what the window is started with.
+    pub fn open_in(&mut self, program: &Path, args: &[&str], env: &[(&str, &str)]) -> Win {
         self.windows += 1;
         // The macOS app's windows are one process, which answers on the first window's probe
         // for the newest window.
@@ -317,7 +326,15 @@ impl Rig {
             _ => self.dir.join(format!("probe-{}.sock", self.windows)),
         };
         let log = std::fs::File::create(self.dir.join(format!("window-{}.log", self.windows))).unwrap();
-        let child = self.command(program).args(args).env("SUBLINE_TERMINAL_PROBE", &probe).stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap();
+        let child = self
+            .command(program)
+            .args(args)
+            .envs(env.iter().copied())
+            .env("SUBLINE_TERMINAL_PROBE", &probe)
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
         let win = Win { probe, child };
         win.until("a frame", |s| s["frames"].as_u64() > Some(0));
         self.probe = win.probe.clone();

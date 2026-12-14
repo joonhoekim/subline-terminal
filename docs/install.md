@@ -175,7 +175,7 @@ What is needed to install without Nix (Debian and others):
 Good to have:
 
 - Notifications: `notify-send` (`libnotify-bin`).
-- Opening links: `xdg-open` (`xdg-utils`).
+- Opening links: `xdg-open` and `xdg-mime` (`xdg-utils`).
 - Fonts: the default font is the system's monospace (fontconfig's `monospace`, when `fc-match` is there). Without it, it is the first that is there of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono and Liberation Mono (`fonts-dejavu-core` and others). To see Hangul there must be a Hangul font (`fonts-noto-cjk` and others).
 
 When the distribution's rustc is older than [the Rust version above](#install), install it with rustup.

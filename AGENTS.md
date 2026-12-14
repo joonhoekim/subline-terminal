@@ -54,7 +54,7 @@
 | What it does | Where |
 | --- | --- |
 | The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout` | `cli/` |
-| The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale | `platform/linux/` |
+| The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale, opening a link in the desktop's app | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | The Win32 window, Direct3D 11, IMM32, the clipboard, the precision touchpad | `platform/windows/` |
 | The CLI tests and the window tests (one file for each topic), the window tests' harness (`rig.rs`) | `tests/cli/`, `tests/window/` |

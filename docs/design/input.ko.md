@@ -125,6 +125,19 @@
 - `open.file`의 `{line}`과 `{col}`은 경로 뒤에 적힌 위치다. 위치가 없으면 1이다. 예: `code --goto {}:{line}:{col}`.
 - 폴더는 늘 데스크톱이 연다(탐색기 등).
 - Windows의 "링크로 프로그램을 실행하지 않는다"는 비어 있을 때의 규칙이다([Windows](windows.ko.md#링크-열기)). 사용자가 정한 명령은 그대로 실행된다.
+- 창은 시작할 때 자기를 띄운 쪽이 준 `XDG_ACTIVATION_TOKEN`과 `DESKTOP_STARTUP_ID`를 자기 환경에서 지운다. 토큰은 그것을 받고 뜬 창의 것이다. 여는 프로그램에 넘어가면 앱이 그 토큰으로 다른 화면에 있는 자기 기존 창을 앞으로 부를 수 있다.
+
+### Linux에서 새 창으로 열기
+
+`open.url`이나 `open.file`이 비어 있으면, 데스크톱이 고른 앱이 `--new-window`를 받는다고 알려진 브라우저나 편집기일 때 그 앱의 새 창으로 연다.
+
+- 이유: 단일 인스턴스 앱(브라우저, VS Code)은 대상만 받으면 이미 있는 창에 연다. 그 창은 다른 화면에 있을 수 있다. 새 창은 타일링 컴포지터가 사용자가 보고 있는 곳에 놓는다.
+- 앱은 `xdg-mime`이 알려 주는 것이다. 링크는 `x-scheme-handler/<scheme>`의 앱, 파일은 그 파일 형식의 앱이다. 그 앱의 데스크톱 파일의 `Exec` 줄을 대상 앞에 `--new-window`를 넣어 실행한다.
+- 알려진 앱: Chromium 계열 브라우저(Chrome, Chromium, Brave, Edge, Vivaldi), Firefox와 LibreWolf, VS Code와 그 빌드(VSCodium, Cursor), Sublime Text, GNOME Text Editor. 데스크톱 파일의 이름이나 `Exec`이 실행하는 프로그램으로 알아보므로 Flatpak으로 설치한 것도 된다.
+- 그 밖의 앱(폴더를 여는 앱도), 앱을 알 수 없을 때, 앱의 명령을 실행하지 못했을 때는 `xdg-open`이 연다.
+- 파일의 행과 열은 넘기지 않는다. 편집기는 파일의 처음을 연다. 그 행으로 열려면 `open.file`을 정한다(`code --new-window --goto {}:{line}:{col}`).
+- 클릭할 때마다 창이 하나 생긴다. 이미 있는 창에 열려면 `open.url`·`open.file`에 인자 없이 앱을 적는다(`google-chrome-stable {}`).
+- macOS와 Windows에서는 시스템(Launch Services, 셸의 파일 연결)이 대상을 앱에 넘기고 앱이 창을 고른다. 거기에는 앱의 명령 줄을 읽어 인자를 더할 데스크톱 파일이 없다.
 
 ## 파일 경로 링크
 

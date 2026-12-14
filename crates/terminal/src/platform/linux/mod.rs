@@ -56,6 +56,7 @@ mod clipboard;
 mod cursor;
 mod gestures;
 mod ime;
+mod open;
 mod render;
 mod scale;
 
@@ -138,7 +139,7 @@ impl App {
             Effect::Primary(text) => self.set_primary(text),
             Effect::Paste(view::PasteSource::Clipboard) => self.paste_clipboard(),
             Effect::Paste(view::PasteSource::Primary) => self.paste_primary(),
-            Effect::Open(target) => drop(spawn_detached(std::process::Command::new("xdg-open").arg(target))),
+            Effect::Open(target) => open::open(target),
             Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
             Effect::Notify { title, body } => {
                 drop(spawn_detached(std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body])));
@@ -494,6 +495,13 @@ delegate_registry!(App);
 smithay_client_toolkit::delegate_dispatch2!(App);
 
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
+    // An activation token is for the window started with it, not for what the window opens:
+    // an app given one raises its own window, on whatever screen that is.
+    // Safety: no other thread has started yet.
+    unsafe {
+        std::env::remove_var("XDG_ACTIVATION_TOKEN");
+        std::env::remove_var("DESKTOP_STARTUP_ID");
+    }
     // TODO(미결): the desktop's light or dark mode (the portal's color-scheme over D-Bus) is not
     // read, so colors.theme is the theme (docs/open-questions.md#light-or-dark-mode-on-linux).
     let config = config::Config::for_window(config::Appearance::Unknown);

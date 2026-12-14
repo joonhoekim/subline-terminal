@@ -101,7 +101,7 @@ The tests are in `crates/terminal/tests/window/`, one file for each topic, and t
 - The test's subline is started with `keyboard.input_method = "external"`. The built-in Hangul input, which is the default, composes the Latin keys.
 - Replaying touch sends the events all at once. So the speed of a scroll is measured by the times of the Wayland events.
 - The harness puts `sessions.sidebar = false` into the test's settings when they have no `sidebar`, and `window.topbar = false` when they have no `window`. Most tests count the cells of a window that shows the session alone.
-- The programs the window opens (`xdg-open`, `notify-send`) are fakes placed on the harness's PATH, which write down what they get.
+- The programs the window opens (`xdg-open`, `notify-send`) are fakes placed on the harness's PATH, which write down what they get. The fake `xdg-mime` names no app, so what is opened goes to `xdg-open`, unless a test writes another.
 - With `RIG_SHOTS=FOLDER`, screenshots of the points a test has named are left in that folder.
 - `RIG_LOG=subline=debug` keeps subline's log.
 - The shell's `SUBLINE_SOCKET` points at the subline session in use. Tests and tools always override it when they call `subline msg`.
