@@ -205,6 +205,7 @@ After the daemon is hot restarted, a window that was open decides what to do in 
 - Without this order, on nix an old window would try to go back to the old daemon (when the protocol is the same) or fail to attach and close (when the protocol differs).
 - When it attaches again, it opens the window's connection and every pane's connection together. When even one cannot be opened it closes them all, and tries again every 500ms. Meanwhile the window draws and takes input, and the context line shows that it is connecting again.
 - When they cannot be opened after 10 seconds, the window closes.
+- The daemon hands over how many windows showed each session, and the new daemon counts those windows as attached for 10 seconds, until they attach again. So a session a window showed does not become `detached` in the lists of that time (`ls`, the sidebar), and another window does not take it for one that no window shows and open it. Bells and notifications go by the windows really attached.
 - When the daemon is gone and the socket does not answer, the window's connection starts a new daemon. The window stops while it waits for the daemon it started.
 - How a window gets its panes and the sessions it showed back when it attaches again is in [Panes](panes.md).
 - macOS hands the state over by another means than a memfd, and Windows has no hot restart. [macOS](macos.md), [Windows](windows.md).

@@ -279,6 +279,46 @@ fn what_a_program_told_of_itself_goes_over_a_hot_restart() {
 }
 
 #[test]
+fn a_session_a_window_showed_is_listed_as_shown_until_the_window_is_back() {
+    let daemon = start("hot-restart-shown");
+    drop(attached(&daemon, "unshown"));
+    let mut a = attached(&daemon, "shown");
+    let shown = |c: &mut Client| ["shown", "unshown"].map(|name| info_of(&c.sessions(), name).attached);
+    wait("the window gone", || (shown(&mut a) == [1, 0]).then_some(()));
+    hot_restart(&daemon, &mut a);
+    let mut b = daemon.client();
+    assert_eq!(shown(&mut b), [1, 0], "the window is not back yet");
+    // Again before it is back: it is still waited for.
+    hot_restart(&daemon, &mut b);
+    let mut b = daemon.client();
+    assert_eq!(shown(&mut b), [1, 0], "through a second one");
+    let mut back = daemon.client();
+    back.send(Request::Attach { name: "shown".into(), size: SIZE });
+    back.until("attached", |n| matches!(n, Notice::Attached { .. }).then_some(()));
+    assert_eq!(shown(&mut b), [1, 0], "back, it is counted once");
+    drop(back);
+    wait("the window closed", || (shown(&mut b) == [0, 0]).then_some(()));
+}
+
+#[test]
+fn a_window_that_does_not_come_back_is_not_waited_for_without_end() {
+    let daemon = start("hot-restart-not-back");
+    let mut a = attached(&daemon, "shown");
+    hot_restart(&daemon, &mut a);
+    let mut b = daemon.client();
+    b.send(Request::Subscribe);
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        assert!(Instant::now() < until, "still listed as shown");
+        if let Ok(Some(Notice::Sessions(list))) = proto::read::<Notice>(&mut b.stream)
+            && info_of(&list, "shown").attached == 0
+        {
+            break;
+        }
+    }
+}
+
+#[test]
 fn after_a_hot_restart_the_program_in_front_draws_again() {
     if !has_bash() {
         return;

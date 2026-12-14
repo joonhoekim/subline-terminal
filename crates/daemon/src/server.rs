@@ -25,9 +25,9 @@ const FRAME: Duration = Duration::from_millis(16);
 pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) {
     let mut dirty = HashSet::new();
     let mut since: Option<Instant> = None;
-    // When the sessions are to be sent again for their last lines, or a lock handed over is
-    // to be let go.
-    let mut list_due: Option<Instant> = locked(&daemon).locks_due().map(|wait| Instant::now() + wait);
+    // When the sessions are to be sent again for their last lines, a lock handed over is to
+    // be let go, or the windows from before a hot restart are no longer waited for.
+    let mut list_due: Option<Instant> = due(&mut locked(&daemon));
     loop {
         let wait = match since {
             Some(t) => FRAME.saturating_sub(t.elapsed()).min(SETTLE),
@@ -65,11 +65,17 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
         }
         let mut d = locked(&daemon);
         d.show_changed(&dirty);
-        list_due = d.list_due().into_iter().chain(d.locks_due()).min().map(|wait| Instant::now() + wait);
+        list_due = due(&mut d);
         drop(d);
         dirty.clear();
         since = None;
     }
+}
+
+/// What `daemon` has to do by now is done: when it next has something to do.
+fn due(daemon: &mut Daemon) -> Option<Instant> {
+    let waits = [daemon.list_due(), daemon.locks_due(), daemon.windows_due()];
+    waits.into_iter().flatten().min().map(|wait| Instant::now() + wait)
 }
 
 /// How many notices may wait for a client that asked for the events ([`Request::Events`]):

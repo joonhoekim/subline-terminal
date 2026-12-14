@@ -22,6 +22,10 @@ use crate::{
     session::{Session, now_ms},
 };
 
+/// How long the windows that showed a session are waited for: as long as a window tries to
+/// connect again before it closes.
+const BACK_MS: u64 = 10_000;
+
 impl Daemon {
     /// What is to end before the hot restart asked for, when one is.
     pub(crate) fn hot_restart_waits_for(&mut self) -> Option<Vec<JoinHandle<()>>> {
@@ -82,7 +86,8 @@ impl Daemon {
     /// What the new daemon is handed: every session as it stands, with what was typed or
     /// answered and not taken by its program yet.
     fn saved(&mut self) -> hot_restart::Saved {
-        let sessions = self.sessions.iter_mut().map(Session::saved).collect();
+        let shown: Vec<u32> = self.sessions.iter().map(|s| self.attached(s.id)).collect();
+        let sessions = self.sessions.iter_mut().zip(shown).map(|(s, shown)| s.saved(shown)).collect();
         let locks = self.locks.saved().iter().map(saved_lock).collect();
         hot_restart::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions, locks }
     }
@@ -106,6 +111,7 @@ impl Daemon {
         for v in saved.sessions {
             self.sessions.push(Session::taken_over(v, &self.events));
         }
+        self.awaited_until = Some(now_ms() + BACK_MS);
         self.tidy_tree();
     }
 }

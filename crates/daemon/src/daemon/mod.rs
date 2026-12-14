@@ -51,6 +51,9 @@ pub(crate) struct Daemon {
     /// The sessions asked to be shown beside another, until the window told answers.
     waiting: beside::Waiting,
     locks: crate::locks::Locks,
+    /// Until when the windows that showed a session before a hot restart are waited for
+    /// (`Session::awaited`), milliseconds since the Unix epoch.
+    awaited_until: Option<u64>,
 }
 
 impl Daemon {
@@ -71,6 +74,7 @@ impl Daemon {
             layouts: KeptLayouts::default(),
             waiting: beside::Waiting::default(),
             locks: crate::locks::Locks::default(),
+            awaited_until: None,
         }
     }
 
@@ -96,6 +100,22 @@ impl Daemon {
             return Some(std::time::Duration::from_millis(APART - since));
         }
         self.list_changed();
+        None
+    }
+
+    /// The windows that have not attached again in time after a hot restart are no longer
+    /// counted: how long until then, while any is waited for.
+    pub(crate) fn windows_due(&mut self) -> Option<std::time::Duration> {
+        let (until, now) = (self.awaited_until?, now_ms());
+        let waiting = self.sessions.iter().any(|s| s.awaited > 0);
+        if waiting && now < until {
+            return Some(std::time::Duration::from_millis(until - now));
+        }
+        self.awaited_until = None;
+        if waiting {
+            self.sessions.iter_mut().for_each(|s| s.awaited = 0);
+            self.list_changed();
+        }
         None
     }
 
