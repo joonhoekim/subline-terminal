@@ -835,6 +835,7 @@ mod tests {
             parent,
             tail: Vec::new(),
             folded: false,
+            pid: None,
         }
     }
 

@@ -17,10 +17,13 @@ pub(super) fn word(activity: Option<(Activity, bool)>) -> &'static str {
 }
 
 /// A session as `wait` and `status --of` print it: its name, its `state` and its note, tabs
-/// between them. A tab or a newline in the note is a space, so that the line has three fields.
+/// between them; of one ended, its program's exit code in place of the note, when it gave one.
+/// A tab or a newline in the note is a space, so that the line has three fields.
 pub(super) fn row(s: &SessionInfo, state: &str) -> String {
-    let note = s.status.as_ref().map_or("", |told| told.note.as_str());
-    let note: String = note.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let note = match (state, s.ended) {
+        ("ended", Some(exit)) => exit.code.map(|code| code.to_string()).unwrap_or_default(),
+        _ => s.status.as_ref().map_or("", |told| told.note.as_str()).chars().map(|c| if c.is_control() { ' ' } else { c }).collect(),
+    };
     format!("{}\t{state}\t{note}", s.name)
 }
 
@@ -81,7 +84,9 @@ impl Waiter {
 
 /// Brings what is `known` of the sessions `names` up to the `list` that came: at the first by
 /// their names, after it by their ids, as a session may be renamed. One gone from the list has
-/// ended. The error is that there is none of a name.
+/// ended, and so has one whose program was replaced by another ([`SessionInfo::pid`]): it is
+/// kept as it was, and what the new program does is not looked at. The error is that there is
+/// none of a name.
 fn follow(known: &mut Vec<SessionInfo>, names: &[String], list: &[SessionInfo]) -> Result<()> {
     if known.is_empty() {
         let named = |name: &String| super::find(list, name).cloned();
@@ -90,8 +95,8 @@ fn follow(known: &mut Vec<SessionInfo>, names: &[String], list: &[SessionInfo]) 
     }
     for s in known {
         match list.iter().find(|now| now.id == s.id) {
-            Some(now) => *s = now.clone(),
-            None => s.ended = s.ended.or(Some(Exit { code: None })),
+            Some(now) if now.pid.is_none() || now.pid == s.pid => *s = now.clone(),
+            _ => s.ended = s.ended.or(Some(Exit { code: None })),
         }
     }
     Ok(())
@@ -107,15 +112,25 @@ struct Wait {
     names: Vec<String>,
     waiter: Waiter,
     timeout: Option<Duration>,
+    /// It ends as the first program that ended did.
+    exit_code: bool,
 }
 
+/// What `wait` ends with when the time runs out first, as `timeout` does.
+const TIMED_OUT: i32 = 124;
+
 fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
-    const USAGE: &str =
-        "wait NAME... [--all] [--for STATE[,STATE...]] [--next | --since MARK] [--timeout 20m] (states: busy, idle, waiting, done, error, ended, any)";
     let named = words.iter().take_while(|w| !w.starts_with("--")).count();
     let (names, rest) = words.split_at(named);
-    const SPEC: &[Opt] = &[Opt::flag(&["--all"]), Opt::flag(&["--next"]), Opt::value(&["--since"]), Opt::value(&["--for"]), Opt::value(&["--timeout"])];
-    let o = options(rest, SPEC).filter(|o| o.rest.is_empty() && !(o.has("--next") && o.has("--since"))).ok_or_else(|| super::Usage(USAGE.into()))?;
+    const SPEC: &[Opt] = &[
+        Opt::flag(&["--all"]),
+        Opt::flag(&["--next"]),
+        Opt::value(&["--since"]),
+        Opt::value(&["--for"]),
+        Opt::value(&["--timeout"]),
+        Opt::flag(&["--exit-code"]),
+    ];
+    let o = options(rest, SPEC).filter(|o| o.rest.is_empty() && !(o.has("--next") && o.has("--since"))).ok_or_else(|| super::Usage(String::new()))?;
     let all = o.has("--all");
     // Without states, all but busy: the session came to a stop, for whatever reason.
     let states: Vec<&str> = match o.value("--for") {
@@ -133,21 +148,28 @@ fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
     };
     let timeout = o.value("--timeout").map(|t| duration(t).ok_or_else(|| super::Usage(format!("not a time: {t} (20m, 90s, 2h)")))).transpose()?;
     if names.is_empty() {
-        return super::usage(USAGE);
+        return super::usage("");
     }
     Ok(Wait {
         names: names.iter().map(|n| n.to_string()).collect(),
         waiter: Waiter { states: states.into_iter().map(str::to_owned).collect(), since, all },
         timeout,
+        exit_code: o.has("--exit-code"),
     })
 }
 
+/// The code `wait --exit-code` ends with: that of the first of `sessions` whose program ended,
+/// 1 when it gave none (it was killed or replaced); 0 when none ended.
+fn exit_code(sessions: &[&SessionInfo]) -> i32 {
+    sessions.iter().find_map(|s| s.ended).map_or(0, |exit| exit.code.unwrap_or(1))
+}
+
 /// Waits until one of the sessions named is at one of the states asked for, or with `--all`
-/// until all are or one stops, prints their lines ([`Waiter::rows`]) and gives 0; 2 when the
-/// time runs out first, for which only `--all` prints them. A guess that only the clock changes
-/// is looked at again each second.
+/// until all are or one stops, prints their lines ([`Waiter::rows`]) and gives 0, or with
+/// `--exit-code` [`exit_code`]; [`TIMED_OUT`] when the time runs out first, for which only
+/// `--all` prints them. A guess that only the clock changes is looked at again each second.
 pub fn wait(words: &[&str]) -> Result<i32> {
-    let Wait { names, waiter, timeout } = wait_asked(words, now_ms())?;
+    let Wait { names, waiter, timeout, exit_code: exits } = wait_asked(words, now_ms())?;
     let until = timeout.map(|t| std::time::Instant::now() + t);
     let (lists, heard) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -166,18 +188,21 @@ pub fn wait(words: &[&str]) -> Result<i32> {
         let now = now_ms();
         let over = !known.is_empty() && waiter.over(&known, now);
         let late = !over && until.is_some_and(|until| std::time::Instant::now() >= until);
+        let told: Vec<&SessionInfo> = known.iter().filter(|s| waiter.at(s, now).is_some() || waiter.stops(s, now)).collect();
         if over || (late && waiter.all) {
             // One that reads the first line only may have closed the pipe: that is no failure.
             let _ = std::io::stdout().write_all(waiter.rows(&known, now).as_bytes());
-            let mut told = known.iter().filter(|s| waiter.at(s, now).is_some() || waiter.stops(s, now)).peekable();
-            if told.peek().is_some()
+            if !told.is_empty()
                 && let Ok(mut daemon) = super::connect()
             {
-                told.for_each(|s| super::read(&mut daemon, proto::Target::Id(s.id)));
+                told.iter().for_each(|s| super::read(&mut daemon, proto::Target::Id(s.id)));
             }
         }
-        if over || late {
-            return Ok(if over { 0 } else { 2 });
+        if over {
+            return Ok(if exits { exit_code(&told) } else { 0 });
+        }
+        if late {
+            return Ok(TIMED_OUT);
         }
     }
 }
@@ -304,7 +329,7 @@ mod tests {
     fn a_wait_for_all_prints_every_session_with_what_it_does() {
         let waiter = wait_asked(&["x", "--all", "--since", "50"], 0).unwrap().waiter;
         let sessions = told(&[("busy", 60), ("done", 40), ("ended", 0)]);
-        assert_eq!(waiter.rows(&sessions, 100), "s1\tbusy\t\ns2\tdone\t\ns3\tended\t\n");
+        assert_eq!(waiter.rows(&sessions, 100), "s1\tbusy\t\ns2\tdone\t\ns3\tended\t0\n");
     }
 
     #[test]
@@ -326,6 +351,39 @@ mod tests {
 
         follow(&mut known, &names, &list[..1]).unwrap();
         assert_eq!(now(&known), ["new ended", "s2 busy"], "gone from the list");
+    }
+
+    #[test]
+    fn a_session_whose_program_was_replaced_has_ended_for_the_wait() {
+        let names = ["s1".to_owned()];
+        let with = |pid, state| SessionInfo { pid, ..told(&[(state, 1)]).remove(0) };
+        let mut known = Vec::new();
+        follow(&mut known, &names, &[with(Some(10), "busy")]).unwrap();
+        follow(&mut known, &names, &[with(Some(10), "done")]).unwrap();
+        assert_eq!(word(activity(&known[0], 100)), "done", "the same program");
+        follow(&mut known, &names, &[with(Some(11), "busy")]).unwrap();
+        follow(&mut known, &names, &[with(Some(11), "done")]).unwrap();
+        assert_eq!((word(activity(&known[0], 100)), known[0].ended), ("ended", Some(Exit { code: None })), "not what the new one does");
+
+        let mut known = Vec::new();
+        let ended = SessionInfo { ended: Some(Exit { code: Some(3) }), ..with(None, "busy") };
+        follow(&mut known, &names, &[ended]).unwrap();
+        follow(&mut known, &names, &[with(Some(12), "busy")]).unwrap();
+        assert_eq!(known[0].ended, Some(Exit { code: Some(3) }), "one that ended before it was replaced keeps its code");
+    }
+
+    #[test]
+    fn a_wait_ends_with_the_exit_code_of_the_first_program_that_ended_when_asked() {
+        let asked = |words: &[&str]| wait_asked(words, 0).map(|w| w.exit_code).unwrap();
+        assert!(asked(&["s", "--for", "ended", "--exit-code"]) && !asked(&["s", "--for", "ended"]));
+        let sessions = told(&[("done", 0), ("ended", 0), ("ended", 0)]);
+        let ended = |code| SessionInfo { ended: Some(Exit { code }), ..sessions[1].clone() };
+        let (three, none) = (ended(Some(3)), ended(None));
+        assert_eq!(exit_code(&[&sessions[0], &three, &none]), 3);
+        assert_eq!(exit_code(&[&none, &three]), 1, "killed or replaced: no code of its own");
+        assert_eq!(exit_code(&[&sessions[0]]), 0, "none ended");
+        assert_eq!(row(&three, "ended"), "s2\tended\t3", "the code in the note's place");
+        assert_eq!(row(&none, "ended"), "s2\tended\t");
     }
 
     #[test]

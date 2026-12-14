@@ -32,6 +32,7 @@ fn a_hot_restart_keeps_the_sessions_running() {
     let mut b = daemon.client();
     let list = b.sessions();
     assert_eq!((list.len(), list[0].name.as_str(), list[0].ended), (1, "keep", None));
+    assert_eq!(list[0].pid.map(|pid| format!("before-{pid}")), Some(pid_line.clone()), "the same process");
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
     b.until_text(&pid_line);
     b.send(Request::Input(b"echo after-$$\n".to_vec()));

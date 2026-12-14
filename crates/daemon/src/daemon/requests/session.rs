@@ -162,13 +162,14 @@ impl Daemon {
     }
 
     /// Something passed from session `from` to session `to`, two sessions there are: the windows
-    /// that show `to` are told, by the name of `from`.
+    /// that show `to` are told, by the name of `from`, and the clients that asked for the events
+    /// by their numbers.
     fn passed(&self, from: SessionId, to: SessionId, kind: MessageKind) {
-        if from != to
-            && self.session(to).is_some()
-            && let Some(from) = self.session(from)
-        {
-            self.tell_attached(to, Notice::Message { from: from.name.clone(), kind });
+        let Some(name) = self.session(from).map(|s| s.name.clone()).filter(|_| from != to && self.session(to).is_some()) else { return };
+        self.tell_attached(to, Notice::Message { from: name, kind });
+        let passed = Notice::Passed { from, to, kind, ms: crate::session::now_ms() };
+        for c in self.clients.values().filter(|c| c.events) {
+            let _ = c.out.send(passed.clone());
         }
     }
 

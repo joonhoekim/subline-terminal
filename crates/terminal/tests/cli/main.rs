@@ -7,6 +7,8 @@ mod helpers;
 mod beside;
 mod daemon;
 #[cfg(unix)]
+mod events;
+#[cfg(unix)]
 mod examples;
 #[cfg(unix)]
 mod here;

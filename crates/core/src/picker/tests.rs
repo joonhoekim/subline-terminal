@@ -23,6 +23,7 @@ fn session(name: &str, attached: u32, ended: Option<Exit>) -> SessionInfo {
         parent: None,
         tail: Vec::new(),
         folded: false,
+        pid: None,
     }
 }
 

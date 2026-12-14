@@ -122,16 +122,19 @@ The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a 
 ## The command that waits for a status
 
 ```
-subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since MARK] [--timeout 20m]
+subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since MARK] [--timeout 20m] [--exit-code]
 ```
 
 - STATE is `busy`, `idle`, `waiting`, `done`, `error` or `ended`. `--for any` is all of them.
 - Without `--for` it is every status but busy. The commonest wait is one that has to end however the work given stops, and leaving out one status would make it wait for ever.
 - When one of the sessions named reaches that status, it prints that session's line and ends with 0. The line is the one `status --of` prints (the name, the status and the note).
+- The line of a session that ended has its program's exit code in the note's place (`worker<TAB>ended<TAB>3`), empty when there is none (it was killed or replaced). A failed test does not read as passed.
+- With `--exit-code` it ends with the exit code of the first session in its lines that ended: 1 when that has no code, 0 when none ended.
 - It prints the same line when there is one name. A loop that takes out the sessions that finished does not get another form for the last one.
 - When several sessions are at such a status then, it prints a line for each, in the order named. A session that is done does not hide one that waits.
-- It ends with 2 when the time runs out, and with 1 when there is no daemon or one of the sessions named is not there.
+- It ends with 124 when the time runs out (the convention of `timeout`), and with 1 when there is no daemon or one of the sessions named is not there.
 - When the session waited for disappears from the list, it counts as `ended`.
+- When a session's program is replaced by another (`respawn-pane` of the tmux compatibility, `Act::Respawn`), that session counts as `ended` too. `wait` keeps the program it first saw by its process (`SessionInfo::pid`) and does not end at a status the new program tells. The session keeps its number, so the number alone does not tell the replacement.
 - The sessions first found are followed by their ids. One renamed meanwhile is still waited for, and its line has the new name.
 - `--timeout` takes `20m`, `90s`, `2h`, `500ms`, or seconds as a number alone. Without it, it waits without end.
 - It uses the daemon's subscription to the list. It does not attach to the session. When the connection breaks it connects again (it passes through a hot restart).
@@ -148,7 +151,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 
 - It ends when all are at `done` or `idle` at once (with `--for`, at its statuses).
 - It ends without waiting for the rest when any is at `waiting`, `error` or `ended`, so that a session that needs something done is not left until the others are finished. When `--for` names that status, the session is waited for like the others: `--all --for ended` ends when all have ended.
-- It ends with 0 in both cases, and prints a line for every session named with its status now. It prints them also when the time runs out and it ends with 2.
+- It ends with 0 in both cases, and prints a line for every session named with its status now. It prints them also when the time runs out and it ends with 124.
 - `--since` and `--next` are asked of each session. A `waiting` or an `error` from before that time does not end the wait, and an `ended` always does.
 
 ### Counting only the statuses after a point

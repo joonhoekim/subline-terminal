@@ -725,7 +725,7 @@ fn what_a_program_types_into_and_reads_of_another_session_is_told_as_passing_bet
 
     // The time ran out, or the command failed: nothing was handed over.
     let out = output(daemon.cli(&["wait", "w", "--for", "error", "--timeout", "1"]).env("SUBLINE_TERMINAL_ID", &lead));
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(124));
     assert!(!output(daemon.cli(&["capture", "nothing"]).env("SUBLINE_TERMINAL_ID", &lead)).status.success());
     assert_eq!((told(&mut at_w), told(&mut at_lead)), (vec![], vec![]));
 

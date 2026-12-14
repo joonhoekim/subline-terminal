@@ -1,5 +1,5 @@
 //! What passes between two sessions: the windows that show the one it passed to are told, by
-//! the name of the one it came from.
+//! the name of the one it came from, and the clients that asked for the events by numbers.
 
 use subline_terminal_proto::{Act, MessageKind, Notice, Request, SessionId};
 
@@ -178,4 +178,65 @@ fn keys_that_answer_a_question_or_drive_a_full_screen_program_are_no_draft() {
     user.send(Request::Input(b"j".to_vec()));
     user.sessions();
     assert_eq!(hold(&mut one, true), (true, false), "a full-screen program's key");
+}
+
+/// What `c`, which asked for the events, was told passed so far, after all the daemon did
+/// before: from, to, and the kind.
+fn passed(c: &mut Client) -> Vec<(SessionId, SessionId, MessageKind)> {
+    c.sessions();
+    c.notices
+        .iter()
+        .filter_map(|n| match n {
+            Notice::Passed { from, to, kind, ms } => (*ms > 0).then_some((*from, *to, *kind)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_clients_that_asked_for_the_events_are_told_all_that_passes_between_sessions() {
+    let daemon = start("messages-events");
+    let mut c = daemon.client();
+    made(&mut c, &["lead", "worker"]);
+    let list = c.sessions();
+    let (lead, worker) = (info_of(&list, "lead").id, info_of(&list, "worker").id);
+    let mut events = daemon.client();
+    events.send(Request::Events);
+    events.until("the sessions", |n| matches!(n, Notice::Sessions(_)).then_some(()));
+    let mut subscriber = daemon.client();
+    subscriber.send(Request::Subscribe);
+
+    let mut cli = daemon.client();
+    cli.send(Request::numbered(worker, Act::Send { bytes: b"echo hi\r".to_vec(), from: Some(lead) }));
+    cli.send(Request::numbered(worker, Act::Read { by: lead }));
+    cli.send(Request::numbered(worker, Act::Read { by: worker }));
+    cli.sessions();
+    events.until("what was read", |n| matches!(n, Notice::Passed { kind: MessageKind::Read, .. }).then_some(()));
+    assert_eq!(passed(&mut events), [(lead, worker, MessageKind::Typed), (worker, lead, MessageKind::Read)], "whoever shows them; not one to itself");
+    assert_eq!(passed(&mut subscriber), [], "only to those that asked");
+    assert_eq!(passed(&mut c), []);
+}
+
+#[test]
+fn a_client_that_asked_for_the_events_and_reads_too_slowly_is_told_so_and_sent_no_more() {
+    let daemon = start("messages-behind");
+    let mut c = daemon.client();
+    made(&mut c, &["lead", "worker"]);
+    let list = c.sessions();
+    let (lead, worker) = (info_of(&list, "lead").id, info_of(&list, "worker").id);
+    let mut slow = daemon.client();
+    slow.send(Request::Events);
+    let mut cli = daemon.client();
+    for _ in 0..20_000 {
+        cli.send(Request::numbered(worker, Act::Read { by: lead }));
+    }
+    cli.sessions();
+    let behind = slow.until("the error", |n| match n {
+        Notice::Error(e) => Some(e.clone()),
+        _ => None,
+    });
+    assert!(behind.starts_with("fell behind"), "{behind}");
+    let read = slow.notices.iter().filter(|n| matches!(n, Notice::Passed { .. })).count();
+    assert!(read < 20_000, "what waited was dropped: {read}");
+    assert_eq!(c.sessions().len(), 2, "the daemon goes on");
 }

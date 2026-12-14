@@ -60,7 +60,8 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
-| Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m]` |
+| Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
+| A line of JSON each time a session is made or ends, a status changes or a message passes between sessions | `subline-terminal events` |
 | Ending a session | `subline-terminal kill NAME` |
 | Ending every session of a git work tree (the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
 | Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
@@ -443,7 +444,7 @@ subline-terminal say                               # shows the end of the screen
   ```sh
   IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
   ```
-- `wait NAME... --for done,waiting` prints the line of a session (the line `status --of` prints) and ends with 0 when one of the sessions named comes to one of those statuses. It is the same line when there is one name. When several sessions are at such a status then, it prints a line for each, in the order named. It ends with 2 when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon. Without `--for` it waits for any status but busy (until the work stops), and `--for any` counts busy too.
+- `wait NAME... --for done,waiting` prints the line of a session (the line `status --of` prints) and ends with 0 when one of the sessions named comes to one of those statuses. It is the same line when there is one name. When several sessions are at such a status then, it prints a line for each, in the order named. It ends with 124 (as `timeout` does) when `--timeout` (`20m`, `90s`, `2h`, seconds when a number only) passes first, and with 1 when there is no such session or no daemon. Without `--for` it waits for any status but busy (until the work stops), and `--for any` counts busy too.
 - `wait NAME... --all` ends when all are done or idle (with `--for`, at its statuses), or when any is waiting, error or ended. It prints a line for every session named with its status now, also when the time runs out.
 - `wait` guesses a session that tells no status from its output: busy when there was output within 3 seconds, and idle otherwise. It is the same when the shell is in front. So for a shell that has just started, or the session of a shell that has just written, `wait --for idle` waits until the output stops, though `status --of` has it as idle. For a session whose program was started with `run`, the two are the same.
 - `wait --since MARK` counts only a status reached after MARK. MARK is what `send --mark` printed. A told status counts when it was told at MARK or later, a guessed one when there was output at MARK or later (`ended` always counts). Use it to wait for a session to finish the work sent to it. The session has to be at rest when the work is sent.
@@ -454,7 +455,15 @@ subline-terminal say                               # shows the end of the screen
   subline-terminal capture agent -n 100
   ```
 - `wait --next` counts only a status reached after `wait` was run. Use it to wait for the next `done` of a session that someone else gives work to.
+- The line of a session that ended has its program's exit code in the third field (`build<TAB>ended<TAB>3`). `wait NAME --for ended --exit-code` ends with that code, so it passes on whether a test run in the session failed. When a session's program is replaced with `respawn-pane`, `wait` takes that session as `ended` and does not end at the new program's status.
 - `ls --watch` prints one line of JSON each time the list changes, and goes on when the daemon is replaced by a new version.
+- `events` prints a line of JSON each time something happens. `event` says what: `made`, `renamed` (`from`), `respawned`, `ended` (`exit_code`), `gone`, `status` (`state`, `told`, `note`), `message` (`from`, `to`, `kind`: `typed` or `read`; the text is not in it). Each line has `ms` (milliseconds since the Unix epoch). What there was when it starts is not printed, so start `events` and then read what there is with `ls --json`. It goes on when the daemon is replaced by a new version.
+
+  ```sh
+  subline-terminal events >> harness-events.jsonl &   # who sent what when
+  ```
+- When `events` read too slowly and missed something, it prints an error that says so and ends with 1. Start it again and catch up with `ls --json`.
+- A program that reads the JSON ignores the fields and the `event`s it does not know. Within a version fields are only added ([The JSON programs outside read](design/protocol.md#the-json-programs-outside-read)).
 
 Any agent can call these commands from its own hooks: `status idle ''` and `peers` when it starts, `status busy` and `peers --changed` at every prompt (what is printed goes into the context), `status busy --edited FILE` after writing a file, `status idle` when it is finished.
 

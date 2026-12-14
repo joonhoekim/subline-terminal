@@ -7,7 +7,7 @@ mod cli;
 mod platform;
 
 use cli::{
-    beside, daemon, here, hook, list, peers, sessions, status, wait,
+    beside, daemon, events, here, hook, list, peers, sessions, status, wait,
     words::{BesideWords, Opt, beside_words, layout_words, new_words, options, warn_repeated},
 };
 use subline_terminal_core::{
@@ -64,13 +64,18 @@ Sessions
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
-  wait NAME... [--all] [--for STATE[,STATE...]] [--next | --since MARK] [--timeout 20m]
+  wait NAME... [--all] [--for STATE,...] [--next | --since MARK] [--timeout 20m] [--exit-code]
                                               waits for the first of the sessions to come to a
                                               state, without --for to any but busy; prints the
-                                              name, state and note of each that is at one;
-                                              --all waits for all to come to done or idle, or
-                                              to --for's, or for one to wait, fail or end;
-                                              prints every one, also when the time runs out
+                                              name, state and note of each that is at one (of
+                                              one ended, its exit code); --all waits for all to
+                                              come to done or idle, or to --for's, or for one to
+                                              wait, fail or end; prints every one, also when
+                                              the time runs out (then it ends with 124);
+                                              --exit-code ends as the first ended program did
+  events                                      a line of JSON for each session made, renamed,
+                                              respawned, ended or gone, each change of status
+                                              and each message between sessions, until stopped
   status --of NAME...                         what sessions do: name, state and note on a line each
 
 The session a command runs in
@@ -241,6 +246,7 @@ fn main() {
         ["say", words @ ..] => status::say(words).map(done),
         ["peers", words @ ..] => peers::print_peers(words).map(done),
         ["wait", words @ ..] => wait::wait(words),
+        ["events"] => events::events(),
         #[cfg(unix)]
         ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]

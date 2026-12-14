@@ -23,6 +23,7 @@ impl Daemon {
             Request::Environment(vars) => self.environment(client, &vars),
             Request::List => self.reply(client, Notice::Sessions(self.list())),
             Request::Subscribe => self.subscribe(client),
+            Request::Events => self.take_events(client),
             Request::RedrawPrompts => self.redraw_prompts(client),
             Request::KeepLayouts(batch) => self.keep_layouts(batch),
             Request::TakeLayouts => self.take_layouts(client),

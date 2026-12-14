@@ -1,6 +1,10 @@
 //! The clients: what each looks at, and which of them a session belongs to.
 
-use std::sync::mpsc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 
 use alacritty_terminal::{Term, grid::Dimensions, term::TermMode};
 use subline_terminal_proto::{Notice, Size};
@@ -86,6 +90,11 @@ pub(super) struct Client {
     pub(super) size: Option<Size>,
     /// It is sent the sessions whenever they change.
     pub(super) subscribed: bool,
+    /// It is sent what passes between sessions ([`Notice::Passed`]).
+    pub(super) events: bool,
+    /// Set once it asks for the events: its notices are not left to wait without end
+    /// (`server::writer`).
+    paced: Arc<AtomicBool>,
     /// Its window has the keys.
     pub(super) focused: bool,
     pub(super) feed: Feed,
@@ -94,6 +103,12 @@ pub(super) struct Client {
 }
 
 impl Client {
+    /// It is sent the sessions and what passes between them, and is held to a pace.
+    pub(super) fn take_events(&mut self) {
+        (self.subscribed, self.events) = (true, true);
+        self.paced.store(true, Ordering::Relaxed);
+    }
+
     /// It shows session `id`.
     pub(super) fn shows(&self, id: SessionId) -> bool {
         self.session == Some(id)
@@ -107,10 +122,21 @@ impl Client {
 }
 
 impl Daemon {
-    /// A client connected, whose notices go to `out`.
-    pub(crate) fn connect(&mut self, client: ClientId, out: mpsc::Sender<Notice>) {
-        let c =
-            Client { out, session: None, view: Viewport::default(), env: None, size: None, subscribed: false, focused: false, feed: Feed::Screens, used_ms: 0 };
+    /// A client connected, whose notices go to `out`, which is held to a pace once `paced`.
+    pub(crate) fn connect(&mut self, client: ClientId, out: mpsc::Sender<Notice>, paced: Arc<AtomicBool>) {
+        let c = Client {
+            out,
+            session: None,
+            view: Viewport::default(),
+            env: None,
+            size: None,
+            subscribed: false,
+            events: false,
+            paced,
+            focused: false,
+            feed: Feed::Screens,
+            used_ms: 0,
+        };
         self.clients.insert(client, c);
     }
 
