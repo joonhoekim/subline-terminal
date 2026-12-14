@@ -2,7 +2,7 @@
 
 use std::{io::Write, time::Duration};
 
-use subline_terminal_core::activity::activity_waited_for;
+use subline_terminal_core::activity::{activity_waited_for, came_ms};
 use subline_terminal_proto::{self as proto, Activity, Exit, SessionInfo};
 
 use super::list::subscribe;
@@ -52,17 +52,11 @@ impl Waiter {
         self.states.iter().any(|asked| asked == state)
     }
 
-    /// The state of `s`, when it came to it in time to count. What the session does is taken
-    /// as [`activity_waited_for`] has it. A state it said counts from when it said it, a
-    /// guessed one from the output, the bell or the notification it is guessed from. That it
-    /// ended always counts: nothing comes after.
+    /// The state of `s`, when it came to it in time to count ([`came_ms`]). What the session
+    /// does is taken as [`activity_waited_for`] has it. That it ended always counts: nothing
+    /// comes after.
     fn counted(&self, s: &SessionInfo, now: u64) -> Option<&'static str> {
-        let came = match (&s.ended, &s.status) {
-            (Some(_), _) => 0,
-            (None, Some(told)) => told.since_ms,
-            (None, None) => s.active_ms.max(s.notified_ms),
-        };
-        let fresh = s.ended.is_some() || self.since.is_none_or(|since| came >= since);
+        let fresh = s.ended.is_some() || self.since.is_none_or(|since| came_ms(s) >= since);
         fresh.then(|| word(activity_waited_for(s, now)))
     }
 
