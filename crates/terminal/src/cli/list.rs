@@ -57,6 +57,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "status": s.status.as_ref().map(|a| json!({ "state": a.state.word(), "note": a.note, "since_ms": a.since_ms })),
         "parent": s.parent,
         "tail": s.tail,
+        "locks": super::lock::session_locks_json(&s.locks),
     })
 }
 

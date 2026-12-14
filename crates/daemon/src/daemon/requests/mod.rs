@@ -56,6 +56,8 @@ impl Daemon {
             }
 
             Request::Session(target, act) => self.act(client, target, act),
+            Request::Lock { name, token, session, pid, command } => self.lock(client, name, token, session, pid, command),
+            Request::Locks => self.list_locks(client),
         }
     }
 

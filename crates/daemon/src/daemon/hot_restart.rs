@@ -9,16 +9,17 @@ use std::{
 };
 
 use alacritty_terminal::{event::Event, event_loop::Msg};
-use subline_terminal_proto::{Exit, Notice};
+use subline_terminal_proto::{Exit, Locker, Notice};
 
 use super::{Daemon, beside};
 use crate::{
-    hot_restart,
+    hot_restart::{self, SavedLock, SavedLocker},
     ids::{ClientId, SessionId, Ticket},
     layouts::KeptLayouts,
+    locks::{CLAIM_MS, Entry, Lock, Locks},
     program::{Ev, Message},
     scan,
-    session::Session,
+    session::{Session, now_ms},
 };
 
 impl Daemon {
@@ -82,7 +83,8 @@ impl Daemon {
     /// answered and not taken by its program yet.
     fn saved(&mut self) -> hot_restart::Saved {
         let sessions = self.sessions.iter_mut().map(Session::saved).collect();
-        hot_restart::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions }
+        let locks = self.locks.saved().iter().map(saved_lock).collect();
+        hot_restart::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions, locks }
     }
 
     /// Still here: the PTYs are read again. One that cannot be stays stopped, its PTY open.
@@ -99,9 +101,34 @@ impl Daemon {
         self.next = saved.next;
         self.layouts = KeptLayouts::from_saved(saved.layouts);
         self.waiting = beside::Waiting::after(Ticket(saved.tickets));
+        let locks = saved.locks.into_iter().map(lock_of).collect();
+        self.locks = Locks::taken_over(locks, now_ms() + CLAIM_MS);
         for v in saved.sessions {
             self.sessions.push(Session::taken_over(v, &self.events));
         }
         self.tidy_tree();
     }
+}
+
+/// A lock as it goes over.
+fn saved_lock(lock: &Lock) -> SavedLock {
+    let locker = |e: &Entry| SavedLocker {
+        token: e.token,
+        session: e.who.session.map(|s| s.0),
+        pid: e.who.pid,
+        command: e.who.command.clone(),
+        since_ms: e.who.since_ms,
+    };
+    SavedLock { name: lock.name.clone(), holder: locker(&lock.holder), waiters: lock.waiters.iter().map(locker).collect() }
+}
+
+/// A lock an older daemon handed over, with no client yet.
+fn lock_of(saved: SavedLock) -> Lock {
+    let entry = |l: SavedLocker| Entry {
+        client: None,
+        token: l.token,
+        who: Locker { session: l.session.map(SessionId), pid: l.pid, command: l.command, since_ms: l.since_ms },
+        claim_by: None,
+    };
+    Lock { name: saved.name, holder: entry(saved.holder), waiters: saved.waiters.into_iter().map(entry).collect() }
 }

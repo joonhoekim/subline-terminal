@@ -473,6 +473,24 @@ For Claude Code there is `subline-terminal hook claude`, which does all of that.
 
 Outside a session or without a daemon it does nothing and always ends with success, so it can stay set when Claude Code is used in another terminal.
 
+### Locks on shared resources
+
+When several sessions share what only one may use at a time (benchmarks, a device), `lock` keeps them taking turns.
+
+```sh
+subline-terminal lock bench -- cargo bench                 # waits to take bench, runs, and lets go when it ends
+subline-terminal lock bench --timeout 10m -- ./bench.sh    # ends with 124 when it does not take it within 10 minutes
+subline-terminal locks                                     # who holds each lock and who waits
+subline-terminal locks --json
+```
+
+- It ends with the command's exit code: 124 when the time ran out before it took the lock, 127 when the command could not be started.
+- Those waiting take the lock in the order they asked. When it begins to wait, it prints on stderr who holds the lock.
+- The lock is let go when the command ends, when `lock` is killed, and when the session `lock` runs in ends. No lock file is left behind.
+- The sidebar shows on the second row of a session's item the locks it holds (`holds bench 12min`) and waits for (`waits for bench (lead)`). `ls --json` has `locks` for every session.
+- Through the daemon's hot restart, a lock held stays held and a place in the queue stays.
+- The rules in full are in [Locks on shared resources](design/locks.md).
+
 ### The skill for agents
 
 An agent that runs in a session learns the commands above from a skill: one file, `SKILL.md`, in the Agent Skills format that several agents read. It says how the agent tells that it runs in a session, which status to tell when, how to notice the other sessions of the same tree, how to run programs in other sessions and wait for them, and which sessions it leaves alone. It names no agent, so every agent gets the same file.

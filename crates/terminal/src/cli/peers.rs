@@ -38,7 +38,7 @@ fn chosen<'a>(list: &'a [SessionInfo], me: Option<SessionId>, here: &Path, only_
     (same, other)
 }
 
-fn ago(ms: u64, now: u64) -> String {
+pub(super) fn ago(ms: u64, now: u64) -> String {
     let s = now.saturating_sub(ms) / 1000;
     match s {
         0..60 => format!("{s}s"),

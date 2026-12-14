@@ -10,6 +10,8 @@ mod daemon;
 mod examples;
 #[cfg(unix)]
 mod here;
+#[cfg(unix)]
+mod locks;
 mod sessions;
 mod skill;
 #[cfg(unix)]

@@ -121,6 +121,7 @@ impl Daemon {
         }
         self.leave(client);
         self.clients.remove(&client);
+        self.locks_of_client_gone(client);
         self.list_changed();
     }
 

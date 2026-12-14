@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(doc)]
 use super::{Act, Request};
 use super::{
-    Exit, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
+    Exit, LockInfo, Locker, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
     layout::{Place, WindowLayout},
 };
 
@@ -99,6 +99,11 @@ pub enum Notice {
     /// panes to be arranged by what their sessions are, answered with [`Request::Layout`] and
     /// `ticket`, the panes as they are then or why they were left as they were.
     Arrange { ticket: Ticket },
+    /// The answer to [`Request::Lock`] `name`: whether this connection holds it, and who does.
+    /// Sent again when it takes the lock.
+    Lock { name: String, held: bool, holder: Locker },
+    /// The locks held, by name: the answer to [`Request::Locks`].
+    Locks(Vec<LockInfo>),
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

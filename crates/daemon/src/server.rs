@@ -21,8 +21,9 @@ const FRAME: Duration = Duration::from_millis(16);
 pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) {
     let mut dirty = HashSet::new();
     let mut since: Option<Instant> = None;
-    // When the sessions are to be sent again for their last lines.
-    let mut list_due: Option<Instant> = None;
+    // When the sessions are to be sent again for their last lines, or a lock handed over is
+    // to be let go.
+    let mut list_due: Option<Instant> = locked(&daemon).locks_due().map(|wait| Instant::now() + wait);
     loop {
         let wait = match since {
             Some(t) => FRAME.saturating_sub(t.elapsed()).min(SETTLE),
@@ -60,7 +61,7 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
         }
         let mut d = locked(&daemon);
         d.show_changed(&dirty);
-        list_due = d.list_due().map(|wait| Instant::now() + wait);
+        list_due = d.list_due().into_iter().chain(d.locks_due()).min().map(|wait| Instant::now() + wait);
         drop(d);
         dirty.clear();
         since = None;

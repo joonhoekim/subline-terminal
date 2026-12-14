@@ -11,6 +11,7 @@ mod event_loop;
 mod hot_restart;
 mod ids;
 mod layouts;
+mod locks;
 mod output;
 mod pictures;
 mod program;

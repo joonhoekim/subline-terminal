@@ -23,6 +23,7 @@ fn session(name: &str, attached: u32, ended: Option<Exit>) -> SessionInfo {
         parent: None,
         tail: Vec::new(),
         folded: false,
+        locks: Vec::new(),
     }
 }
 
@@ -904,4 +905,24 @@ fn the_list_and_the_pages_say_their_words_in_the_language_set_from_the_next_draw
     assert!(en.contains(" Help ") && ja.contains(" ヘルプ ") && !ja.contains(" Help "), "the page over the window too: {en:?} {ja:?}");
     assert!(said(&p).contains("設定"));
     lang::set(Lang::Ko);
+}
+
+#[test]
+fn a_session_row_says_the_locks_it_holds_and_waits_for() {
+    use subline_terminal_proto::{Locker, SessionLock};
+    crate::lang::set(crate::lang::Lang::En);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+    let held = |since_ms| SessionLock { name: "bench".into(), since_ms, holder: None };
+    let holder = |session, pid| Locker { session, pid, command: "cargo bench".into(), since_ms: 0 };
+    let waits = |h| SessionLock { name: "bench".into(), since_ms: now, holder: Some(h) };
+    let mut p = Picker::over("main");
+    let mut lead = SessionInfo { id: SessionId(1), locks: vec![held(now - 300_000)], ..session("lead", 0, None) };
+    lead.title.clear();
+    let member = SessionInfo { id: SessionId(2), locks: vec![waits(holder(Some(SessionId(1)), 40))], ..session("member", 0, None) };
+    let outside = SessionInfo { id: SessionId(3), locks: vec![waits(holder(None, 41))], ..session("outside", 0, None) };
+    p.set_sessions(vec![lead, member, outside]);
+    let text = p.side_screen(40, 30, false).text().join("\n");
+    assert!(text.contains("holds bench 5min"), "{text}");
+    assert!(text.contains("waits for bench (lead)"), "{text}");
+    assert!(text.contains("waits for bench (pid 41)"), "{text}");
 }

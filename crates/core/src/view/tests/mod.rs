@@ -251,6 +251,7 @@ fn info(name: &str) -> proto::SessionInfo {
         parent: None,
         tail: Vec::new(),
         folded: false,
+        locks: Vec::new(),
     }
 }
 

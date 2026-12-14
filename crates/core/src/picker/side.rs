@@ -11,7 +11,7 @@ const NEW_ROW: usize = 1;
 
 pub(super) const SEARCH_ROW: usize = 2;
 
-fn ago(ms: u64) -> String {
+pub(super) fn ago(ms: u64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let s = now.saturating_sub(ms) / 1000;
     match s {
@@ -374,7 +374,7 @@ impl Picker {
     }
 
     /// The rows under an item's first, from column `from`: what it is doing, its progress, the
-    /// note its program gave or its folder or title, at the right the summary of those hidden;
+    /// locks it holds and waits for, the note its program gave or its folder or title, at the right the summary of those hidden;
     /// then its last lines.
     fn side_row_under(&self, c: &mut Canvas<Hit>, list: &SideList, row: &SideRow, from: usize) {
         let SideRow { r, s, indent, bg, numbered, .. } = *row;
@@ -397,6 +397,9 @@ impl Picker {
                 _ => ACCENT,
             };
             col = c.put(r + 1, col..about_end, &crate::activity::progress_text(p), colour, bg, flags::BOLD) + 1;
+        }
+        for (words, colour) in self.lock_words(s) {
+            col = c.put(r + 1, col..about_end, &words, colour, bg, flags::BOLD) + 1;
         }
         let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
         // Under a title in the name's place, or with no title, the folder.

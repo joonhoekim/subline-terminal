@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use super::SessionLock;
+
 #[cfg(doc)]
 use super::{Act, Notice, Request};
 
@@ -78,6 +80,9 @@ pub struct SessionInfo {
     /// Its descendants are not drawn under it in the lists ([`Act::Fold`]); only while it has
     /// children.
     pub folded: bool,
+    /// The locks its programs hold or wait for (`subline-terminal lock`), in the order they
+    /// asked.
+    pub locks: Vec<SessionLock>,
 }
 
 /// How many lines [`SessionInfo::tail`] has at most.
@@ -159,9 +164,10 @@ mod tests {
             parent: Some(SessionId(3)),
             tail: vec!["x".into()],
             folded: true,
+            locks: Vec::new(),
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 0]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

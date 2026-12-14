@@ -104,6 +104,13 @@ pub enum Request {
     /// A window's answer to [`Notice::TellLayout`] or [`Notice::Arrange`] `ticket`, on the connection it came on: its
     /// panes, or why not.
     Layout { ticket: Ticket, result: Result<WindowLayout, String> },
+    /// The lock `name` taken by this connection, which holds it until it closes, or until
+    /// `session` ends: it waits behind those that asked before it. Answered at once with
+    /// [`Notice::Lock`], and again when it takes the lock. `token` is the asker's own number:
+    /// asking again with it after a hot restart takes back the place it had.
+    Lock { name: String, token: u64, session: Option<SessionId>, pid: u32, command: String },
+    /// The locks held, answered with [`Notice::Locks`].
+    Locks,
 }
 
 impl Request {

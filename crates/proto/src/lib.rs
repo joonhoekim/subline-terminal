@@ -27,7 +27,7 @@ mod wire;
 pub const PARKS_DRAFTS: &str = "claude";
 
 pub use wire::{
-    Act, Activity, Cell, Color, Colors, Command, Cursor, CursorShape, Exit, IMAGE_CELL, ImageRef, Listener, Match, MessageKind, Modes, Notice, Progress,
-    ProgressKind, RESET, Redrawn, Request, Rgb, Rows, SavedLayout, Screen, SessionId, SessionInfo, Size, Status, Stream, TAIL_LINES, Target, Ticket, VERSION,
-    compat, flags, image, kitty, layout, read, write,
+    Act, Activity, Cell, Color, Colors, Command, Cursor, CursorShape, Exit, IMAGE_CELL, ImageRef, Listener, LockInfo, Locker, Match, MessageKind, Modes,
+    Notice, Progress, ProgressKind, RESET, Redrawn, Request, Rgb, Rows, SavedLayout, Screen, SessionId, SessionInfo, SessionLock, Size, Status, Stream,
+    TAIL_LINES, Target, Ticket, VERSION, compat, flags, image, kitty, layout, read, write,
 };

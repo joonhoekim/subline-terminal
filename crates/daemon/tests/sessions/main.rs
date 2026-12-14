@@ -16,6 +16,7 @@ mod hot_restart;
 mod layouts;
 mod lifecycle;
 mod list;
+mod locks;
 mod messages;
 mod pictures;
 #[cfg(unix)]
