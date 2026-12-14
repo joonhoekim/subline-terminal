@@ -140,9 +140,7 @@ fn a_border_dragged_resizes_its_two_panes_when_let_go_and_pressed_twice_evens_th
 
 #[test]
 fn the_pointer_over_a_border_or_the_lists_edge_shows_which_way_it_drags() {
-    // In master stack the third pane goes under the second however many columns the window
-    // has; in auto it goes beside them where they fit, as they do with a narrow font.
-    let mut rig = stack_rig();
+    let mut rig = panes_rig(false);
     let first = rig.view.panes.focus;
     split_by_key(&mut rig, "t");
     split_by_key(&mut rig, "u");

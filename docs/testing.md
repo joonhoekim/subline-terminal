@@ -23,6 +23,7 @@ The environment the tests expect:
 
 - Rust is `rust-version` in `Cargo.toml`.
 - On Linux the tests that draw text (the core's font and frame tests) use the installed fonts. There must be one monospace font and, for the tests of drawing a character that font lacks with another font, one font that has Hangul, Han characters and kana (on Debian and Ubuntu, `fonts-dejavu-core` and `fonts-noto-cjk`).
+- In the core's tests a cell's width is not measured: it is 0.6 times the font's size (DejaVu Sans Mono's width). The tests give window sizes in pixels and the core lays out panes by how many cells fit in them, so the tests count the same cells whether the machine's monospace font is narrow or wide. Glyphs are still shaped in that font.
 - The sessions the tests start run `/bin/sh` (cmd on Windows). It may be dash.
 - The tests that need bash (shell integration, the built-in prompt and the like) use the first `bash` on PATH. When there is none they print `tests that run bash SKIPPED: …` to stderr once, and those tests pass without doing anything.
 - The tests of a command's start and of the time it took run only when that bash is 5 or later ([Shell integration](design/shell-integration.md#which-shells-have-it)). With an older one (macOS's `/bin/bash` 3.2) they print `tests of a command's start and time SKIPPED: …` once and pass.

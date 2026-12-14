@@ -72,6 +72,11 @@ pub(crate) struct Placed {
     pub(crate) y: i32,
 }
 
+/// A cell's width to the size in the core's tests, DejaVu Sans Mono's: what fits in a window is
+/// counted in cells, and the tests give windows in pixels, so they count the same cells whatever
+/// monospace the machine has. Glyphs are still shaped in that monospace.
+const TEST_ADVANCE: f32 = 0.6;
+
 pub(crate) struct Fonts {
     system: FontSystem,
     cache: SwashCache,
@@ -123,12 +128,17 @@ impl Fonts {
         self.draw = size;
         self.cell_height = (size * self.line).round();
         self.shaped.clear();
+        self.cell_width = if cfg!(test) { (size * TEST_ADVANCE).round().max(1.0) } else { self.measured_width(size) };
+    }
+
+    /// The family's advance at `size`, as a whole number of pixels: a cell's width.
+    fn measured_width(&mut self, size: f32) -> f32 {
         let mut buffer = Buffer::new(&mut self.system, Metrics::new(size, self.cell_height));
         let attrs = Attrs::new().family(Family::Monospace);
         buffer.set_text("MMMMMMMMMM", &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.system, false);
         let width = buffer.layout_runs().next().map_or(size * 6.0, |r| r.line_w);
-        self.cell_width = (width / 10.0).round().max(1.0);
+        (width / 10.0).round().max(1.0)
     }
 
     /// `text` (one cell's character and its marks) as glyphs from the cell's corner.
@@ -209,6 +219,16 @@ mod tests {
                 let face = fonts.system.db().face(id).unwrap();
                 assert_eq!(face.style, fontdb::Style::Normal, "{text} in {}", face.post_script_name);
             }
+        }
+    }
+
+    #[test]
+    fn a_cell_is_the_familys_advance_measured_and_in_tests_a_fixed_share_of_the_size() {
+        let mut fonts = Fonts::new(None, 28.0, 1.2);
+        assert_eq!(fonts.cell_width, 17.0, "the share the tests count cells by");
+        if !fonts.family.is_empty() {
+            let measured = fonts.measured_width(28.0);
+            assert!((28.0 * 0.4..=28.0 * 0.8).contains(&measured), "{} is {measured} wide at 28", fonts.family);
         }
     }
 
