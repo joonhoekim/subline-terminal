@@ -14,6 +14,8 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 | Two things without a test | The file path button of the settings page opening the editor, and `language` taking effect when the settings file is read again |
 | `attach --here` over ssh | Check that it works and write it in the [Guide](guide.md) |
 | Flags (🇰🇷) in bash's input row | In output a flag is drawn as one glyph ([Drawing](design/drawing.md)), but in the row being typed at the prompt it shows as two characters (KR). How that row's cells are laid out needs looking at |
+| Shift+arrows in the select mode | In `select-mode` Shift+arrows move the cursor only, as the arrows do. They are to start a selection by characters when there is none, and extend it when there is ([Selecting with the keyboard](design/input.md#selecting-text-with-the-keyboard)) |
+| Opening the scrollback in a TUI editor | `open-scrollback` and `open-output` open the file with the program of `open.file` (most often a GUI app) ([Around the terminal](design/window.md)). The user's editor (nvim and others) is to start as a session that covers the pane and open the file at the row being looked at. The editor is not started ahead: handing a file to an editor already running is done differently by each editor (nvim's `--listen` and others), so it would depend on particular programs. If starting is slow, it is measured first |
 | Measuring the delay from a key to the screen | There is no tool that measures it. `tools/bench.sh` measures only the throughput of large output ([Testing](testing.md#throughput)) |
 
 ## Later
