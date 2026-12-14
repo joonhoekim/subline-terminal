@@ -496,7 +496,7 @@ mod tests {
         let lines = skill_lines();
         for read in [
             &["run", "--beside", "--name", "server"][..],
-            &["wait", "\"$name\"", "--for", "ended", "--timeout", "20m"],
+            &["wait", "\"$name\"", "--for", "ended", "--exit-code", "--timeout", "20m"],
             &["peers", "--changed"],
             &["wait", "--since"],
         ] {

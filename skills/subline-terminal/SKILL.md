@@ -49,7 +49,7 @@ subline-terminal say 'Done: 3 files changed, the tests pass'
 - Without a note, the note that was there stays. `status clear` takes back what you told.
 - `say TEXT` sets this session's last lines in the sidebar (up to 4). `say` alone shows the end of the screen again. Lines said before the status last changed are drawn faint: `say` again when they should be current.
 - When you work in another folder than the session's (a worktree), tell it: `status busy --dir "$PWD"`. `peers`, the sidebar's branch and `kill --tree` then go by it. The Claude Code hook does it by itself.
-- `status STATE --transcript PATH --resume CMD` tells the conversation you run and the command that opens it again; `ls --json` keeps the last five in `agents`. The Claude Code hook does it by itself.
+- `status busy --transcript PATH --resume CMD` tells the conversation you run and the command that opens it again; `ls --json` keeps the last five in `agents`. The Claude Code hook does it by itself.
 
 ## The other sessions in the same work tree
 
