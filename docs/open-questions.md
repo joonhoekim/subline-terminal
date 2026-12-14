@@ -23,6 +23,14 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 - **Now**: the client judges whether the `subline-terminald` on disk is a different build from the running daemon by the program file's size and modification time. The modification times of the Nix store are all the same, so two builds whose sizes are the same too are not noticed as different builds and the daemon is not hot restarted.
 - **Documents**: [Sessions and the daemon](design/sessions.md), [Install](install.md#nixos)
 
+### Attaching to another machine's daemon
+
+- **Now**: the daemon takes only the same user's local socket. Another machine's sessions are seen by ssh into that machine and `attach --here`. The way of attaching is in the [Roadmap](roadmap.md#later).
+- **Known**: `send --mark` takes MARK by the CLI's clock, and `wait --since` compares it with the times of states the daemon wrote by its own clock. On different machines, by as much as the two clocks differ, a state that finished fast is missed or an earlier state is counted. MARK has to come from the target daemon's clock, and waiting for sessions on several machines at once has a different MARK for each machine.
+- **Known**: the marks of messages between sessions are drawn only between the panes of one window. How a message between panes of different machines shows is to be decided.
+- **Known**: a way to notice an ssh connection that dropped silently is needed.
+- **Documents**: [The command that waits for a status](design/status.md#the-command-that-waits-for-a-status), [Messages between sessions](design/flow.md), [passthrough attach](design/attach-here.md)
+
 ## Attaching inside another terminal
 
 ### `attach --here`'s command name

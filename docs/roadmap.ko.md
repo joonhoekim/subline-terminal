@@ -2,7 +2,7 @@
 
 [← 설계](design.ko.md) · [English](roadmap.md)
 
-아직 하지 않은 일과 아이디어를 모은다. 정하지 않은 선택은 [미결 질문](open-questions.ko.md)에 있고, 하지 않기로 한 것은 [설계](design.ko.md#하지-않는-것)와 주제마다의 문서에 있다. 다른 곳에서 쓰며 나온, 아직 따져 보지 않은 제안은 [proposals/](proposals/hpge.ko.md)에 있다.
+아직 하지 않은 일과 아이디어를 모은다. 정하지 않은 선택은 [미결 질문](open-questions.ko.md)에 있고, 하지 않기로 한 것은 [설계](design.ko.md#하지-않는-것)와 주제마다의 문서에 있다. 아직 하기로 정하지 않은 제안은 [제안](proposals.ko.md)에 있다.
 
 ## 할 일
 
@@ -16,6 +16,7 @@
 | bash 입력 행의 국기(🇰🇷) | 출력에서는 한 글리프로 그리는데([그리기](design/drawing.ko.md)), 프롬프트에서 치는 중인 행에서는 글자 둘(KR)로 보인다. 그 행의 칸이 어떻게 놓이는지 봐야 한다 |
 | 선택 모드의 Shift+방향키 | `select-mode`에서 Shift+방향키는 방향키와 같이 커서만 옮긴다. 선택이 없으면 글자 단위 선택을 시작하고, 있으면 넓힌다([키보드로 글 고르기](design/input.ko.md#키보드로-글-고르기)) |
 | 스크롤백을 TUI 에디터로 열기 | `open-scrollback`과 `open-output`은 파일을 `open.file`의 프로그램(대개 GUI 앱)으로 연다([터미널 둘레](design/window.ko.md)). 사용자의 에디터(nvim 등)를 pane을 덮는 세션으로 띄워 그 파일을 보던 행에서 연다. 에디터를 미리 띄워 두지는 않는다: 띄워 둔 에디터에 파일을 넘기는 방법이 에디터마다 달라(nvim의 `--listen` 등) 특정 프로그램에 의존하게 된다. 시작이 느리면 먼저 측정한다 |
+| 프로그램을 바꾼 세션을 기다리는 `wait` | 세션의 프로그램을 바꾸면(tmux 호환의 `respawn-pane`) 세션 id가 그대로라, 바꾸기 전에 시작한 `wait`가 새 프로그램이 알린 상태로 끝난다. 바뀐 것은 `ended`로도 알리지 않는다. `wait`가 시작할 때의 프로그램을 기억하고, 그 프로그램이 바뀌면 `ended`처럼 알린다([상태를 기다리는 명령](design/status.ko.md#상태를-기다리는-명령)) |
 | 키에서 화면까지의 지연 측정 | 측정하는 도구가 없다. `tools/bench.sh`는 큰 출력의 처리량만 측정한다([테스트](testing.ko.md#처리량)) |
 
 ## 나중
@@ -24,6 +25,7 @@
 - 그림: sixel과 iTerm2의 그림 프로토콜, 움직이는 그림, 그림 자르기와 `z`([그림](design/pictures.ko.md)).
 - Orca 연동([Orca와 함께 쓰기](design/orca.ko.md)):
   - Orca 플러그인. 이 레포가 아니라 따로 된 레포에 둔다. Orca 사이드바에 워크스페이스의 세션(`ls --json`의 `tree`가 그 worktree인 것)을 보이고, 누르면 `orca terminal create --command "subline-terminal attach --here NAME"`으로 연다. 플러그인이 워크스페이스를 지우는 이벤트를 받으면 archive script 대신 거기서 세션을 끝낸다.
+- 다른 기계의 데몬에 붙기: 데몬은 네트워크를 열지 않는다. 창이 ssh로 포워딩한 다른 기계의 데몬 소켓에 붙고, 사이드바가 여러 데몬의 세션을 함께 보인다. 먼저 정할 것은 [미결 질문](open-questions.ko.md#다른-기계의-데몬에-붙기)에 있다.
 - 쓸 곳이 생기면 할 것: 이벤트의 `seq`, 데몬의 incarnation id, 소켓의 상대 확인, `next-waiting`의 "지금은 말고".
 
 ## 아이디어

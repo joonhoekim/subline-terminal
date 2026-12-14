@@ -2,7 +2,7 @@
 
 [← Design](design.md) · [한국어](roadmap.ko.md)
 
-This document collects what is not done yet, and ideas. Choices that are not decided are in [Open questions](open-questions.md), and what was decided against is in [Design](design.md#what-it-does-not-do) and in each topic's document. Proposals from using it elsewhere, not yet weighed, are in [proposals/](proposals/hpge.md).
+This document collects what is not done yet, and ideas. Choices that are not decided are in [Open questions](open-questions.md), and what was decided against is in [Design](design.md#what-it-does-not-do) and in each topic's document. Proposals not yet decided on are in [Proposals](proposals.md).
 
 ## To do
 
@@ -16,6 +16,7 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 | Flags (🇰🇷) in bash's input row | In output a flag is drawn as one glyph ([Drawing](design/drawing.md)), but in the row being typed at the prompt it shows as two characters (KR). How that row's cells are laid out needs looking at |
 | Shift+arrows in the select mode | In `select-mode` Shift+arrows move the cursor only, as the arrows do. They are to start a selection by characters when there is none, and extend it when there is ([Selecting with the keyboard](design/input.md#selecting-text-with-the-keyboard)) |
 | Opening the scrollback in a TUI editor | `open-scrollback` and `open-output` open the file with the program of `open.file` (most often a GUI app) ([Around the terminal](design/window.md)). The user's editor (nvim and others) is to start as a session that covers the pane and open the file at the row being looked at. The editor is not started ahead: handing a file to an editor already running is done differently by each editor (nvim's `--listen` and others), so it would depend on particular programs. If starting is slow, it is measured first |
+| `wait` on a session whose program was replaced | When a session's program is replaced (`respawn-pane` of the tmux compatibility), the session keeps its id, so a `wait` started before ends on a status the new program told. The replacement is not told as `ended` either. `wait` is to keep the program it started with and tell its replacement as `ended` ([The command that waits for a status](design/status.md#the-command-that-waits-for-a-status)) |
 | Measuring the delay from a key to the screen | There is no tool that measures it. `tools/bench.sh` measures only the throughput of large output ([Testing](testing.md#throughput)) |
 
 ## Later
@@ -24,6 +25,7 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 - Pictures: sixel and iTerm2's picture protocol, animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
 - Working with Orca ([Working with Orca](design/orca.md)):
   - An Orca plugin, in a repository of its own, not this one. It shows a workspace's sessions (those whose `tree` in `ls --json` is that worktree) in Orca's sidebar, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"`. When the plugin gets the event of a workspace removed, it ends the sessions there in place of the archive script.
+- Attaching to another machine's daemon: the daemon opens no network. A window attaches to another machine's daemon socket forwarded by ssh, and the sidebar shows the sessions of several daemons together. What is to be decided first is in [Open questions](open-questions.md#attaching-to-another-machines-daemon).
 - To do when there is a use for them: the events' `seq`, the daemon's incarnation id, checking the socket's peer, "not now" for `next-waiting`.
 
 ## Ideas

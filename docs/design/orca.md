@@ -30,7 +30,7 @@ Only what touches subline-terminal.
 | --- | --- | --- |
 | When it is used | To start, split, supervise and clean up work. Not an app kept open all the time | Whenever a shell or a program is used. A window that opens at once |
 | What it takes care of | Workspaces (making and removing worktrees, PRs, issues), starting agents and their state, supervising workers and their mail, workspaces on remote machines | Sessions (PTYs that outlive windows), status in the sidebar, panes, hot restart, sessions other tools start |
-| What it does not do | A light terminal. Sessions that live on when the window closes | Grouping by worktree, showing PRs ([Design](../design.md#what-it-does-not-do)). Attaching from another machine |
+| What it does not do | A light terminal. Sessions that live on when the window closes | Grouping by worktree, showing PRs ([Design](../design.md#what-it-does-not-do)) |
 
 - Neither replaces the other. Orca does not replace subline-terminal any more than it replaces ghostty or alacritty.
 - subline-terminal is used three ways: as the window the user works in, as the terminal in which other tools (Orca among them) start sessions, and as a harness of its own. The harness (`examples/harness/`, [A program starting a session beside it](beside.md), [Messages between sessions](flow.md), [`subline-terminal claude`](tmux.md)) is not cut back because Orca is there.
@@ -115,7 +115,7 @@ For each use:
   | Orca's remote terminal | `orca terminal create --environment LINUX --command "subline-terminal attach --here NAME"` |
   | ssh | `ssh -t LINUX subline-terminal attach --here NAME` |
 
-- The decision that subline-terminal has no attaching from another machine ([Design](../design.md#what-it-does-not-do)) stands. Orca or ssh links the machines.
+- subline-terminal cannot yet attach to another machine's daemon ([Roadmap](../roadmap.md#later)), so Orca or ssh links the machines.
 - When `orca serve` was started outside the graphical session (ssh, a systemd user service), its agents cannot open a window on Linux. Not checked.
 
 ### Orca's environment in a session

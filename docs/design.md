@@ -57,7 +57,6 @@ The software that is included and the projects referred to are in [NOTICE.md](..
 - Tabs inside the terminal. Sessions are switched in the sidebar.
 - Shell integration for zsh and fish ([Shell integration](design/shell-integration.md)).
 - Bringing sessions back after a reboot.
-- Attaching from another machine. The daemon takes only the same user's local socket. ssh into that machine and do it there.
 - Grouping by git worktree, and showing ports and pull requests in the sidebar.
 
 What is not there for each topic is in that topic's document.

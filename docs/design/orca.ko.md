@@ -30,7 +30,7 @@ subline-terminal과 맞닿는 것만 적는다.
 | --- | --- | --- |
 | 쓰는 때 | 작업을 시작하고, 나누고, 감독하고, 정리할 때. 늘 켜 두는 앱이 아니다 | 셸과 프로그램을 쓰는 모든 때. 바로 뜨는 창 |
 | 맡는 것 | 워크스페이스(worktree 만들기와 지우기, PR, 이슈), 에이전트 띄우기와 그 상태, worker 감독과 메일, 원격 기계의 워크스페이스 | 세션(창보다 오래 사는 PTY), 사이드바의 상태, pane, 핫 리스타트, 다른 도구가 띄우는 세션 |
-| 하지 않는 것 | 가벼운 터미널. 창이 닫혀도 사는 세션 | worktree 묶기, PR 표시([설계](../design.ko.md#하지-않는-것)). 다른 기기에서 붙기 |
+| 하지 않는 것 | 가벼운 터미널. 창이 닫혀도 사는 세션 | worktree 묶기, PR 표시([설계](../design.ko.md#하지-않는-것)) |
 
 - 둘은 서로를 대체하지 않는다. Orca가 ghostty나 alacritty를 대체하지 않는 것처럼 subline-terminal도 대체하지 않는다.
 - subline-terminal은 세 가지로 쓰인다: 사용자가 직접 쓰는 창, 다른 도구(Orca 포함)가 세션을 띄우는 터미널, 그 자체로 도는 하네스. 하네스(`examples/harness/`, [프로그램이 옆에 띄우기](beside.ko.md), [세션 사이의 메시지](flow.ko.md), [`subline-terminal claude`](tmux.ko.md))는 Orca가 있다고 줄이지 않는다.
@@ -115,7 +115,7 @@ Orca 에이전트는 세션 밖에서 돈다: 환경에 `SUBLINE_TERMINAL_ID`가
   | Orca의 원격 터미널 | `orca terminal create --environment LINUX --command "subline-terminal attach --here NAME"` |
   | ssh | `ssh -t LINUX subline-terminal attach --here NAME` |
 
-- subline-terminal이 다른 기기에서 붙는 기능을 두지 않는다는 결정([설계](../design.ko.md#하지-않는-것))은 그대로다. 기기 사이는 Orca나 ssh가 잇는다.
+- subline-terminal에는 아직 다른 기계의 데몬에 붙는 기능이 없어([로드맵](../roadmap.ko.md#나중)) 기기 사이는 Orca나 ssh가 잇는다.
 - `orca serve`가 그래픽 세션 밖(ssh, systemd 사용자 서비스)에서 떴으면 그 에이전트는 Linux에 창을 띄우지 못한다. 확인하지 않았다.
 
 ### 세션에 넘어가는 Orca의 환경
