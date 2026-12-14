@@ -104,7 +104,9 @@ fn a_teammate_claude_starts_through_tmux_opens_beside_it_and_the_keys_stay() {
 
 #[test]
 fn three_panes_come_back_as_they_were_when_the_window_is_installed_anew() {
-    let Some(mut rig) = Rig::start("three") else { return };
+    // The window that comes back gets the on-screen keyboard a moment after it shows its panes:
+    // with it the panes would be compared at two heights.
+    let Some(mut rig) = Rig::start_without_keyboard("three") else { return };
     rig.configure(MASTER_STACK);
     let window = rig.dir.join("bin/subline-terminal");
     std::fs::copy(env!("CARGO_BIN_EXE_subline-terminal"), &window).unwrap();
@@ -160,8 +162,9 @@ fn pane_count(s: &serde_json::Value) -> usize {
 }
 
 /// A window on session `name` split twice: the master at the left, two stacked at its right.
+/// Without the on-screen keyboard, which a window opened again gets a moment after its panes.
 fn three_panes(name: &str) -> Option<(Rig, Win)> {
-    let mut rig = Rig::start(name)?;
+    let mut rig = Rig::start_without_keyboard(name)?;
     rig.configure(MASTER_STACK);
     let win = rig.open(&["new", name]);
     win.until("the prompt", Win::at_prompt);
