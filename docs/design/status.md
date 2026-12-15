@@ -157,7 +157,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - When the session waited for disappears from the list, it counts as `ended`.
 - When a session's program is replaced by another (`respawn-pane` of the tmux compatibility, `Act::Respawn`), that session counts as `ended` too. `wait` keeps the program it first saw by its process (`SessionInfo::pid`) and does not end at a status the new program tells. The session keeps its number, so the number alone does not tell the replacement.
 - The sessions first found are followed by their ids. One renamed meanwhile is still waited for, and its line has the new name.
-- `--timeout` takes `20m`, `90s`, `2h`, `500ms`, or seconds as a number alone. Without it, it waits without end.
+- `--timeout` takes `20m`, `90s`, `2h`, `500ms`, several units from the largest down (`9m30s`), or seconds as a number alone. Without it, it waits without end.
 - It uses the daemon's subscription to the list. It does not attach to the session. When the connection breaks it connects again (it passes through a hot restart).
 - A guessed status counts too. A guess that changes with time is looked at again by the command every second.
 - `wait` does not use the first rule of the [guess](#guessed-status) (idle when the shell is in front). Whatever is in front, it guesses by the other rules: busy when there was output within 3 seconds, and idle otherwise.

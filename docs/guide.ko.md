@@ -451,7 +451,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
   IFS=$'\t' read -r name state note < <(subline-terminal status --of worker)
   ```
 - `status --of NAME... --why`는 행마다 그 아래에 상태가 어떻게 정해졌는지 찍는다: 알린 것이면 알린 길(`status` 명령, OSC 7501, hook)과 때와 묶인 프로세스 그룹, 짐작이면 쓰인 규칙, `wait`의 짐작이 다르면 `wait`가 보는 것. `--since MARK`를 더하면 그 상태가 `wait --since MARK`에 세어지는지도 찍는다. `wait`가 끝나지 않을 때 쓴다.
-- `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 그때 그런 상태인 세션이 여럿이면 이름을 준 순서대로 한 행씩 찍는다. `--timeout`(`20m`, `90s`, `2h`, 숫자만이면 초)이 먼저 지나면 124(`timeout`처럼), 세션이나 데몬이 없으면 1이다. `--for`가 없으면 busy가 아닌 어떤 상태든 기다리고(일을 멈출 때까지), `--for any`는 busy까지 센다.
+- `wait NAME... --for done,waiting`은 이름을 준 세션 가운데 하나가 그 상태 중 하나가 되면 그 세션의 행(`status --of`와 같은 행)을 찍고 0으로 끝난다. 이름이 하나여도 같은 행이다. 그때 그런 상태인 세션이 여럿이면 이름을 준 순서대로 한 행씩 찍는다. `--timeout`(`20m`, `90s`, `9m30s`, `2h`, 숫자만이면 초)이 먼저 지나면 124(`timeout`처럼), 세션이나 데몬이 없으면 1이다. `--for`가 없으면 busy가 아닌 어떤 상태든 기다리고(일을 멈출 때까지), `--for any`는 busy까지 센다.
 - `wait NAME... --all`은 모두 done이나 idle(`--for`가 있으면 그 상태들)이 되거나, 하나라도 waiting, error, ended가 되면 끝난다. 이름을 준 세션마다 지금의 상태로 한 행을 찍고, 시간이 다 되었을 때도 찍는다.
 - 상태를 알리지 않는 세션은 `wait`가 출력으로 짐작한다: 3초 안에 출력이 있었으면 busy, 없었으면 idle이다. 셸이 앞에 있어도 같다. 그래서 막 띄운 셸이나 방금 출력한 셸의 세션은 `status --of`가 idle이라고 해도 `wait --for idle`이 출력이 멎을 때까지 기다린다. `run`으로 프로그램을 띄운 세션은 둘이 같다.
 - `wait --since MARK`는 MARK 뒤에 이른 상태만 센다. MARK는 `send --mark`가 찍은 것이다. 알린 상태는 MARK 이후에 알린 것만, 짐작한 상태는 MARK 이후에 출력이 있었던 것만 센다(`ended`는 늘 센다). 일을 보낸 세션이 그 일을 끝내기를 기다릴 때 쓴다. 보낼 때 그 세션은 쉬고 있어야 한다.

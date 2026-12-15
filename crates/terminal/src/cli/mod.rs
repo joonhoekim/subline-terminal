@@ -160,23 +160,59 @@ fn new_session(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<Pat
     })
 }
 
-/// `20m`, `90s`, `2h`, or seconds alone.
+/// `20m`, `90s`, `2h`, `500ms`, several units from the largest down (`9m30s`), or seconds alone.
 fn duration(text: &str) -> Option<Duration> {
-    if let Some(ms) = text.strip_suffix("ms") {
-        return ms.parse().ok().map(Duration::from_millis);
+    if let Ok(seconds) = text.parse() {
+        return Some(Duration::from_secs(seconds));
     }
-    let (number, unit) = match text.strip_suffix(['s', 'm', 'h']) {
-        Some(number) => (number, text.chars().last()?),
-        None => (text, 's'),
-    };
-    let seconds = number.parse::<u64>().ok()?.checked_mul(match unit {
-        'm' => 60,
-        'h' => 3600,
-        _ => 1,
-    })?;
-    Some(Duration::from_secs(seconds))
+    let (mut rest, mut total, mut above) = (text, Duration::ZERO, u64::MAX);
+    while !rest.is_empty() {
+        let (number, after) = rest.split_at(rest.find(|c: char| !c.is_ascii_digit())?);
+        let (unit, after) = after.split_at(after.find(|c: char| c.is_ascii_digit()).unwrap_or(after.len()));
+        let ms = match unit {
+            "h" => 3_600_000,
+            "m" => 60_000,
+            "s" => 1000,
+            "ms" => 1,
+            _ => return None,
+        };
+        if ms >= above {
+            return None;
+        }
+        total = total.checked_add(Duration::from_millis(number.parse::<u64>().ok()?.checked_mul(ms)?))?;
+        (rest, above) = (after, ms);
+    }
+    (above != u64::MAX).then_some(total)
 }
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_is_seconds_or_units_from_the_largest_down() {
+        for (text, ms) in [
+            ("90", 90_000),
+            ("0", 0),
+            ("90s", 90_000),
+            ("20m", 1_200_000),
+            ("2h", 7_200_000),
+            ("500ms", 500),
+            ("9m30s", 570_000),
+            ("1h30m", 5_400_000),
+            ("1h5s", 3_605_000),
+            ("1m500ms", 60_500),
+            ("1h2m3s4ms", 3_723_004),
+        ] {
+            assert_eq!(duration(text), Some(Duration::from_millis(ms)), "{text}");
+        }
+        for text in ["", "soon", "s", "m30s", "9m30", "30s9m", "9m9m", "9m 30s", "1.5h", "-5s", "2d", "5ms1s", "99999999999999999999s", "18446744073709551615h"]
+        {
+            assert_eq!(duration(text), None, "{text}");
+        }
+    }
 }

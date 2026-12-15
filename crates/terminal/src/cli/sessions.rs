@@ -152,7 +152,7 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
         _ => (None, words),
     };
     let o = options(rest, SPEC).filter(|o| o.rest.is_empty()).ok_or_else(|| wrong(""))?;
-    let timed = |name| o.value(name).map(|t| duration(t).ok_or_else(|| wrong(&format!("not a time: {t} (500ms, 90s, 2m)")))).transpose();
+    let timed = |name| o.value(name).map(|t| duration(t).ok_or_else(|| wrong(&format!("not a time: {t} (500ms, 90s, 9m30s, 2m)")))).transpose();
     let quiet = o.has("--wait").then(|| timed("--wait").map(|t| t.unwrap_or(Duration::from_millis(500)))).transpose()?;
     let asked = Sending { file: o.value("--file"), enter: o.has("--enter"), now: o.has("--now"), mark: o.has("--mark"), quiet, timeout: timed("--timeout")? };
     match (text, asked.file) {

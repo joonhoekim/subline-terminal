@@ -140,7 +140,7 @@ fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
         Some(mark) => Some(mark.parse().map_err(|_| super::Usage(format!("not a mark: {mark} (what `send --mark` printed)")))?),
         None => o.has("--next").then_some(now),
     };
-    let timeout = o.value("--timeout").map(|t| duration(t).ok_or_else(|| super::Usage(format!("not a time: {t} (20m, 90s, 2h)")))).transpose()?;
+    let timeout = o.value("--timeout").map(|t| duration(t).ok_or_else(|| super::Usage(format!("not a time: {t} (20m, 90s, 9m30s, 2h)")))).transpose()?;
     if names.is_empty() {
         return super::usage("");
     }
