@@ -50,8 +50,8 @@ fn a_parent_is_set_and_cleared_and_one_that_would_make_a_cycle_is_refused() {
 #[test]
 fn a_parent_that_ends_or_is_ended_lets_its_children_go_and_an_ended_child_stays() {
     let daemon = start("tree-end");
-    let mut lead = attached(&daemon, "lead");
-    let mut done = attached(&daemon, "done");
+    let mut lead = attached_to_program(&daemon, "lead");
+    let mut done = attached_to_program(&daemon, "done");
     let mut c = daemon.client();
     made(&mut c, &["kept", "freed"]);
     let list = c.sessions();
@@ -64,12 +64,12 @@ fn a_parent_that_ends_or_is_ended_lets_its_children_go_and_an_ended_child_stays(
     assert_eq!(info_of(&c.sessions(), "kept").parent, Some(info_of(&list, "freed").id));
 
     // An ended child keeps its parent.
-    done.send(Request::Input(line("exit", "exit")));
+    done.send(Request::Input(line("exit 3", "exit 3")));
     done.until("ended", |n| matches!(n, Notice::Exited(_)).then_some(()));
     assert_eq!(info_of(&c.sessions(), "done").parent, Some(id));
 
     // The parent ends: its children are top-level, and it is no longer folded.
-    lead.send(Request::Input(line("exit", "exit")));
+    lead.send(Request::Input(line("exit 3", "exit 3")));
     lead.until("ended", |n| matches!(n, Notice::Exited(_)).then_some(()));
     let list = c.sessions();
     assert!(info_of(&list, "lead").ended.is_some());

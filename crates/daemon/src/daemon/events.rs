@@ -156,14 +156,23 @@ impl Daemon {
         self.answer(id, format(window_size(s.size)));
     }
 
+    /// The program of session `id` ended by itself, with `code`. A session that was seen to end
+    /// as it should is removed from the list, after the list has told its end once (`wait` and
+    /// `events` take the code from there); any other stays until it is removed.
     fn exited(&mut self, id: SessionId, code: Option<i32>, dirty: &mut HashSet<SessionId>) {
+        let seen = self.attached(id) > 0;
         let Some(s) = self.session_mut(id) else { return };
         s.program.exited(code);
+        let as_it_should = s.program.ended_as_it_should();
         dirty.insert(id);
         self.tidy_tree();
         self.tell_attached(id, Notice::Exited(proto::Exit { code }));
         self.locks_of_session_gone(id);
         self.list_changed();
+        if seen && as_it_should {
+            self.kill(id);
+            self.list_changed();
+        }
     }
 
     /// A notification the program asked for: to the owner's window, or, with no window showing

@@ -81,7 +81,7 @@ impl View {
         if self.follows(&name) {
             return self.close();
         }
-        // Another's doing: the list or settings over the window stay up.
+        // It may come while the list or settings are over the window: they stay up.
         let over = self.page.take();
         self.go_recent(Some(&name));
         if self.page.is_none() {
@@ -90,8 +90,8 @@ impl View {
     }
 
     /// The list came anew, `sessions`: the views left and the panes follow what changed in it,
-    /// and the list is set. The panes whose sessions went from it by another's doing are as
-    /// cleared away; a lone one whose session has not told it ended yet waits for it to.
+    /// and the list is set. The panes whose sessions went from it are as cleared away, but for
+    /// those this window cleared; a lone one whose session has not told it ended yet waits for it to.
     pub(super) fn list_came(&mut self, sessions: &[proto::SessionInfo]) {
         let change = ListChange::of(&self.sidebar.list.sessions, sessions);
         self.views_follow(&change);
@@ -113,12 +113,12 @@ impl View {
         self.follow_tree();
     }
 
-    /// The list set to `sessions`, without those `gone`: the panes whose sessions went from it
-    /// by another's doing.
+    /// The list set to `sessions`, without those `gone`: the panes whose sessions went from it,
+    /// but for those this window cleared away.
     fn sessions_went(&mut self, gone: &[SessionId], sessions: &[proto::SessionInfo]) -> Vec<PaneId> {
         let away: Vec<PaneId> =
-            self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.ending.contains(&s.id))).collect();
-        self.ending.retain(|id| !gone.contains(id));
+            self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.clearing.contains(&s.id))).collect();
+        self.clearing.retain(|id| !gone.contains(id));
         // Its place in the list as it comes: after those before it that stay.
         let was = |name: &str| {
             let at = self.sidebar.list.sessions.iter().position(|s| s.name == name)?;
@@ -134,11 +134,9 @@ impl View {
         away
     }
 
-    /// Ends session `name`, as this window's own doing.
+    /// Ends session `name`, or removes it when it has ended. A pane that shows it goes on once
+    /// the list has come without it ([`View::list_came`]).
     pub(super) fn kill(&mut self, name: String) {
-        if let Some(s) = self.sidebar.list.by_name(&name) {
-            self.ending.push(s.id);
-        }
         self.conns.window.send(&Request::named(name, Act::Kill));
     }
 }

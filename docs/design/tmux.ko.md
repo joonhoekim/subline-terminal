@@ -159,7 +159,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 - 창은 `-t`가 가리키는 pane의 창이다.
 - `-a`, `-s`는 받고 무시한다. 창은 하나다.
 - 창의 첫 pane(리더)이 첫 줄이고, 그다음은 그 세션을 부모로 둔 세션들(`parent`)을 만든 순서(id의 순서)로 둔다.
-- 지워진 세션은 목록에 없고, 끝난 세션은 남는다(`#{pane_dead}`가 1).
+- 지워진 세션은 목록에 없고, [끝남으로 남은 세션](sessions.ko.md#스스로-끝난-세션)은 있다(`#{pane_dead}`가 1).
 - `-F`가 없으면 `#{pane_index}: [#{pane_title}] #{pane_id}`로 찍는다.
 
 ### send-keys

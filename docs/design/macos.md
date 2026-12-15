@@ -180,7 +180,7 @@ The rules common to the platforms are in [Sessions](sessions.md).
 - The bundle declares itself an app that opens those types. Making it the default app is the user's choice.
 - The folder is the folder the script is in.
 - Without the execute permission it is run with the shell of its extension (`bash`, `zsh`, `ksh`, `csh`, `tcsh`, and `sh` for the rest).
-- When the script ends, the window stays, showing the ended session.
+- When the script ends with 0, the session is removed, as for any program of `run`. When it ends with another code, the window stays, showing the ended session ([A session that ended by itself](sessions.md#a-session-that-ended-by-itself)).
 - An app started to open a file does not open an empty window.
 - perl, python and ruby are not declared.
 

@@ -130,7 +130,7 @@ pub(super) struct Pane {
     pub(super) command_history: Option<CommandHistory>,
     /// How the session shown ended, once it has: its last screen stays under a bar.
     pub(super) ended: Option<Exit>,
-    /// The session went from the list by another's doing before it told the pane it ended:
+    /// The session went from the list before it told the pane it ended:
     /// once it does, the pane goes on as when it is cleared away.
     pub(super) gone: bool,
     /// Where the command output asked for goes when it comes.

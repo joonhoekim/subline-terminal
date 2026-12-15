@@ -62,7 +62,7 @@ The keys below follow the list's order and count running sessions only. The orde
 
 - A window opens with the most recent session or a new session attached at the right, as `start` says. The right is never empty. `start` is in [Sessions](sessions.md).
 - The most recent session is the one last used (`used_ms`) among the running sessions that no window shows. When there is none, a new session is made.
-- When the session being shown ends, its screen is left as it is and the context line shows "Ended (code N)" and [Clear away]. It stays until the user clears it away or chooses another session. An ended session takes no keys (the terminal's keys run), and Enter clears it away. Which session is shown after it is cleared away is in [Panes](panes.md).
+- When the session being shown ends and is removed from the list (the user ended it, or it [ended by itself and does not stay](sessions.md#a-session-that-ended-by-itself)), another session is shown at once. When it stays as ended, its screen is left as it is and the context line shows "Ended (code N)" and [Clear away]. It stays until the user clears it away or chooses another session. An ended session takes no keys (the terminal's keys run), and Enter clears it away. Which session is shown after it is removed or after it is cleared away is in [Panes](panes.md).
 
 ## Badges and notifications
 

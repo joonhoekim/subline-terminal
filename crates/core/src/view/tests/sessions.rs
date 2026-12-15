@@ -128,6 +128,8 @@ fn a_session_that_ended_is_not_the_one_to_go_back_to() {
 #[test]
 fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_the_window_staying() {
     let mut rig = beside_sidebar(&["other"]);
+    let other = || proto::SessionInfo { id: SessionId(7), ..info("other") };
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, other()]));
     rig.hold(ctrl_shift());
     rig.key(&key('Q'));
     assert!(rig.view.sidebar.focused, "the list asks");
@@ -142,13 +144,26 @@ fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_th
     rig.key(&key('Q'));
     assert!(rig.requests().contains(&Request::named("s", Act::Kill)));
     assert!(!rig.view.exited() && !rig.view.sidebar.focused, "the window stays, the keys back at the session");
-    // Ended, the same key clears it away for the one used last.
+    // Ended, it is off the list, and the pane goes on with no other key.
     rig.notice(Notice::Exited(Exit { code: None }));
+    rig.window(Notice::Sessions(vec![other()]));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"));
+}
+
+#[test]
+fn the_key_that_ends_a_session_clears_one_that_ended_away() {
+    let mut rig = beside_sidebar(&["other"]);
+    let other = || proto::SessionInfo { id: SessionId(7), ..info("other") };
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, other()]));
+    rig.notice(Notice::Exited(Exit { code: Some(1) }));
     rig.requests();
+    rig.hold(ctrl_shift());
     rig.key(&key('Q'));
     let requests = rig.requests();
     assert!(requests.contains(&Request::named("s", Act::Kill)));
     assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
+    rig.window(Notice::Sessions(vec![other()]));
+    assert_eq!(attach_asked(&rig.requests()), None, "it has gone on once already");
 }
 
 #[test]

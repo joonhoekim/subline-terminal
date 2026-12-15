@@ -132,6 +132,15 @@ pub fn attached(daemon: &Daemon, name: &str) -> Client {
     c
 }
 
+/// [`attached`], the shell as the program the session was started with: a session that stays
+/// listed when the shell ends with another code than 0.
+pub fn attached_to_program(daemon: &Daemon, name: &str) -> Client {
+    let mut c = daemon.client();
+    make(&mut c, Some(name), vec![shell_program()]);
+    c.until_text("$");
+    c
+}
+
 /// Sessions `names` made by `c`, the last attached.
 pub fn made(c: &mut Client, names: &[&str]) {
     for name in names {

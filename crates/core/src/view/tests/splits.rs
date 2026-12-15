@@ -635,6 +635,19 @@ fn a_session_ended_elsewhere_takes_its_pane_alone_in_even() {
 }
 
 #[test]
+fn a_session_ended_from_this_windows_list_takes_its_pane() {
+    let mut rig = panes_rig(false);
+    let first = rig.view.panes.focus;
+    let other = rig.beside("t", &["$ "]);
+    let s = proto::SessionInfo { attached: 1, ..info("s") };
+    rig.window(Notice::Sessions(vec![s.clone(), proto::SessionInfo { attached: 1, id: SessionId(1), ..info("t") }]));
+    rig.view.kill("t".into());
+    assert!(rig.view.panes.all.contains_key(&other), "until the daemon has ended it");
+    rig.window(Notice::Sessions(vec![s]));
+    assert_eq!(shown(&rig), [first]);
+}
+
+#[test]
 fn a_session_ended_here_in_a_split_window_closes_its_pane_once_cleared() {
     let mut rig = panes_rig(false);
     let other = rig.beside("t", &["$ "]);

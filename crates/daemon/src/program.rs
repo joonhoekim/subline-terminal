@@ -313,6 +313,15 @@ impl Program {
         }
     }
 
+    /// Whether it ended with nothing left to tell: a program with 0, a shell with any code, as
+    /// that is its last command's.
+    pub(crate) fn ended_as_it_should(&self) -> bool {
+        match self.life {
+            Life::Ended(Some(code)) => code == 0 || self.started_with.is_none(),
+            _ => false,
+        }
+    }
+
     /// Its pid and its PTY's master, while it runs.
     pub(crate) fn process(&self) -> Option<(i32, pty::Fd)> {
         match self.life {

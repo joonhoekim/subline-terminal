@@ -159,7 +159,7 @@ How `COMMAND` is read (the same for `respawn-pane`):
 - The window is the window of the pane `-t` names.
 - `-a` and `-s` are taken and ignored. There is one window.
 - The window's first pane (the leader) is the first line, and after it come the sessions whose parent it is (`parent`) in the order they were made (the order of the ids).
-- A removed session is not in the list, and an ended session stays (`#{pane_dead}` is 1).
+- A removed session is not in the list, and one that [stayed as ended](sessions.md#a-session-that-ended-by-itself) is (`#{pane_dead}` is 1).
 - Without `-F` it prints as `#{pane_index}: [#{pane_title}] #{pane_id}`.
 
 ### send-keys

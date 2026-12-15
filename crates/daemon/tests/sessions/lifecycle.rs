@@ -31,10 +31,50 @@ fn a_name_taken_is_numbered_and_a_session_without_one_is_named_by_a_number() {
 #[test]
 fn a_session_whose_program_ended_stays_listed_with_its_code() {
     let daemon = start("ended-listed");
-    let mut a = attached(&daemon, "s");
+    let mut a = attached_to_program(&daemon, "s");
     a.send(Request::Input(line("exit 3", "exit 3")));
     a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
     assert_eq!(info_of(&a.sessions(), "s").ended, Some(Exit { code: Some(3) }));
+}
+
+/// The lists told of session `s` after `a` typed `exit` into it: how it ended, then that it is gone.
+fn ends_and_goes(daemon: &Daemon, mut a: Client, code: i32) {
+    let mut watcher = daemon.client();
+    watcher.send(Request::Subscribe);
+    let exit = format!("exit {code}");
+    a.send(Request::Input(line(&exit, &exit)));
+    a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(c) }) if *c == code).then_some(()));
+    let listed = |n: &Notice| if let Notice::Sessions(list) = n { Some(list.iter().find(|s| s.name == "s").cloned()) } else { None };
+    let ended = watcher.until("the end in the list", |n| listed(n)?.map_or(Some(None), |s| s.ended.map(Some)));
+    assert_eq!(ended, Some(Exit { code: Some(code) }), "told before it goes");
+    watcher.until("the list without it", |n| listed(n)?.is_none().then_some(()));
+}
+
+#[test]
+fn a_shell_that_ends_while_it_is_shown_leaves_the_list_whatever_its_code() {
+    let daemon = start("shell-goes");
+    let a = attached(&daemon, "s");
+    ends_and_goes(&daemon, a, 3);
+}
+
+#[test]
+fn a_program_that_ends_with_0_while_it_is_shown_leaves_the_list() {
+    let daemon = start("program-goes");
+    let a = attached_to_program(&daemon, "s");
+    ends_and_goes(&daemon, a, 0);
+}
+
+#[test]
+fn a_session_that_ends_with_0_while_none_shows_it_stays_listed() {
+    let daemon = start("unseen-stays");
+    let mut a = attached(&daemon, "s");
+    a.send(Request::Detach);
+    a.send(Request::named("s", Act::Send { bytes: line("exit 0", "exit 0"), from: None }));
+    let ended = wait("the end", || info_of(&a.sessions(), "s").ended);
+    assert_eq!(ended, Exit { code: Some(0) });
+    a.send(Request::Attach { name: "s".into(), size: SIZE });
+    a.until("its end, told to the one that opens it", |n| matches!(n, Notice::Exited(Exit { code: Some(0) })).then_some(()));
+    assert!(info_of(&a.sessions(), "s").ended.is_some(), "opened, it stays");
 }
 
 #[test]
@@ -73,9 +113,9 @@ fn a_daemon_keeps_nothing_its_starter_had_open() {
 fn an_ended_program_leaves_the_mouse_to_the_window() {
     let daemon = start("ended-mouse");
     let mut a = daemon.client();
-    let command = ["sh", "-c", "printf '\\033[?1002h\\033[?1006h\\033[?2004hgone'; exit 0"].map(String::from).to_vec();
+    let command = ["sh", "-c", "printf '\\033[?1002h\\033[?1006h\\033[?2004hgone'; exit 3"].map(String::from).to_vec();
     a.send(new_session(None, command));
-    a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(0) })).then_some(()));
+    a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
     a.send(Request::Attach { name: "sh".into(), size: SIZE });
     let modes = a.until("the screen", |n| match n {
         Notice::Screen(s) if s.text().iter().any(|l| l.contains("gone")) => Some(s.modes),

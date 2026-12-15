@@ -491,13 +491,13 @@ Views left and changes to the sessions:
 
 ### A pane whose session ended
 
-- When a pane's session ends, the screen stays as it is and that pane's context line shows "Ended (code N)" and [Clear away].
+- When a pane's session ends and [stays](sessions.md#a-session-that-ended-by-itself) as ended, the screen stays as it is and that pane's context line shows "Ended (code N)" and [Clear away].
 - Clearing it away removes the session from the list.
   - With several panes, that pane is closed.
   - With a single pane, it shows the session nearest to that session in the list: the next session below, or when there is none the session just above (among those that are running and that no window shows).
   - When there is no such session, a new session is opened.
   - Only when the session cleared away is not in the list does the pane go to the most recently used session.
-- When the session is removed elsewhere (`kill`, [Clear away] in another window), the pane that showed it does the same as when it is cleared away: with several panes it is closed, and a single pane shows the nearest session. A single pane does so after it gets the notice that the session ended.
+- When the session is removed from the list in any other way (ended in this window or another, `kill`, [Clear away] in another window, ended by itself and not staying), the pane that showed it does the same as when it is cleared away: with several panes it is closed, and a single pane shows the nearest session. A single pane does so after it gets the notice that the session ended.
 
 ### The list and the layout
 

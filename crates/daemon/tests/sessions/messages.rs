@@ -48,7 +48,7 @@ fn what_a_program_in_one_session_types_into_another_is_told_to_the_windows_that_
 fn a_send_from_no_session_from_the_session_itself_or_into_one_ended_is_no_message() {
     let daemon = start("messages-none");
     let mut lead = attached(&daemon, "lead");
-    let mut worker = attached(&daemon, "worker");
+    let mut worker = attached_to_program(&daemon, "worker");
     let list = lead.sessions();
     let (from, to) = (info_of(&list, "lead").id, info_of(&list, "worker").id);
 
@@ -61,7 +61,7 @@ fn a_send_from_no_session_from_the_session_itself_or_into_one_ended_is_no_messag
     }
     assert_eq!(messages(&mut worker), [], "typed, and nothing told");
 
-    worker.send(Request::Input(line("exit", "exit")));
+    worker.send(Request::Input(line("exit 3", "exit 3")));
     worker.until("the end", |n| matches!(n, Notice::Exited(_)).then_some(()));
     cli.send(Request::named("worker", Act::Send { bytes: b"late".to_vec(), from: Some(from) }));
     cli.until("refused", |n| matches!(n, Notice::Error(e) if e == "session worker has ended").then_some(()));

@@ -25,11 +25,11 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
   | --- | --- |
   | Attached | The number of windows that show it. When a window is split, it is the number of panes that show it ([Panes](panes.md)). A terminal attached with `attach --here` is counted too |
   | Detached | No window shows it. The session is running |
-  | Ended | The program has ended. The session holds the exit code and stays in the list until the user clears it away |
+  | Ended | The program has ended and the session [stays](#a-session-that-ended-by-itself). It holds the exit code and is in the list until the user clears it away |
 
 - Closing the window detaches (the session lives).
 - Ending is a separate act: the shell ends, or the user chooses "End the session".
-- A session whose shell ended by itself stays in the list as ended, and a session the user ended is removed from the list at once.
+- A session the user ended is removed from the list at once. One that ended by itself is removed or stays as ended by the rules [below](#a-session-that-ended-by-itself).
 
 ## The commands that open a session
 
@@ -54,7 +54,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - The name is `--name`, and without it the program's file name (on Windows without its extension). When it is taken, `-1`, `-2` is added.
 - `--name`, `-d` and `--beside` are written before the program, in any order. Everything after `--` and from the program's name on is the program's arguments.
 - The environment, the folder and `TERM` are the same as a shell's session. Shell integration is not put in, and the settings' `shell` does not change `SHELL` either.
-- When the program ends, it is the same as a session whose shell ended.
+- Whether the session stays after the program ends is in [A session that ended by itself](#a-session-that-ended-by-itself).
 - The daemon keeps, with that program, that the session was started with a program and the file name of the command it was started with. While it runs, that program is the program in front in the session ([What programs expect](programs.md#the-folder-and-the-program-in-front)). So the guess of the status, `peers`, the topbar and the sidebar treat it as a program started from a shell ([Session status](status.md#guessed-status)).
 - It is the command a desktop uses to start a program in a terminal (a `Terminal=true` app, "run in a terminal").
 
@@ -115,6 +115,23 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - Ending an ended session only removes it from the list.
 - A session whose parent is the removed session becomes a top-level session ([The sidebar's tree](sidebar.md#when-a-parent-ends)). So do the children of a session that ended by itself.
 - How a session is ended on Windows is in [Windows](windows.md).
+
+### A session that ended by itself
+
+A session whose program ended by itself is removed from the list at once when the user saw it end and nothing is left to read. The windows that showed it do the same as [when a session is cleared away](panes.md#a-pane-whose-session-ended).
+
+| When it ends | The session |
+| --- | --- |
+| A window (a terminal attached with `attach --here` too) shows it, and a shell ended (with any exit code) | Is removed |
+| A window shows it, and a program started with `run` ended with 0 | Is removed |
+| A window shows it, and a program started with `run` ended with another code | Stays as ended |
+| There is no exit code (killed by a signal, the PTY lost) | Stays as ended |
+| No window shows it | Stays as ended |
+
+- A shell's exit code is its last command's and does not mean an error. So a shell's code is not looked at.
+- The sessions that stay are to be read later: the output of a program that ended with an error, the result of work run with `run -d` (`capture`, `wait --exit-code`).
+- A session that stayed as ended is not removed when a window opens it.
+- Before it is removed, the list is sent once with the session ended and its exit code. A `wait` or `events` that is running gets the exit code from there.
 
 ## Where the daemon lives
 

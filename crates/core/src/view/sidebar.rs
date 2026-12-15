@@ -362,7 +362,7 @@ impl View {
 
     /// The session to start on: the one used last that no window shows, else a new one. When
     /// `gone` is cleared away, the one to go to is the nearest to it on the list that no
-    /// window shows, the next before the one above; when another took it off the list, the
+    /// window shows, the next before the one above; when it is off the list already, the
     /// nearest to where it was.
     pub(super) fn go_recent(&mut self, gone: Option<&str>) {
         let sessions = &self.sidebar.list.sessions;
@@ -392,6 +392,9 @@ impl View {
     /// Pane `id`'s ended session cleared away.
     pub(super) fn dismiss_pane(&mut self, id: PaneId) {
         let Some(name) = self.panes.all.get(&id).map(|p| p.name.clone()) else { return };
+        if let Some(s) = self.sidebar.list.by_name(&name) {
+            self.clearing.push(s.id);
+        }
         self.kill(name);
         self.cleared(id);
     }

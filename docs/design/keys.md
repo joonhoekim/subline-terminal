@@ -132,5 +132,5 @@ The terminal's keys come first even while the list or find has the keys. Only th
 - macOS is given no Cmd combination. Cmd+Q ends the app and the sessions live on.
 - One press gives the list the keys and asks "Sure? Once more" on the current session (the same question as the list's `list-end`). One more press ends it. Any other key gives it up.
 - Pressing or releasing a modifier alone during the question does not give the question up.
-- The window stays and shows the ended screen. Pressed in an ended session, it clears the session away as Enter does.
+- Once it has ended, the pane does the same as when a session is [cleared away](panes.md#a-pane-whose-session-ended). Pressed in a session that stayed as ended, it clears the session away as Enter does.
 - It is in the command palette too.

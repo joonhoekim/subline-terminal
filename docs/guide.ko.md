@@ -82,7 +82,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - NAME을 받는 자리에는 이름 대신 `.`이나 `#N`을 줄 수 있다. `.`은 명령을 부른 세션이고(`$SUBLINE_TERMINAL_ID`. 세션 밖에서는 오류다), `#N`은 번호가 N인 세션이다(`ls --json`의 `id`). 번호는 이름을 바꿔도 그대로라서, 그 사이 다른 세션이 옛 이름을 가져가도 엉뚱한 세션에 입력하지 않는다. `#`이 없는 숫자(`52`)는 이름이다.
 - 종료 코드: 명령이 받지 않는 낱말(없는 명령, 없거나 틀린 옵션, 빠진 인자)은 2로 끝나고 그 명령의 쓰는 법을 stderr에 찍는다. 없는 세션이나 그 밖의 실패는 1, 기다리는 시간이 다 된 것은 124다(`timeout`처럼).
 - pane이나 창을 닫으면(Ctrl+Shift+W, macOS는 Cmd+W도. pane이 하나면 창이 닫힌다) 세션에서 떨어질 뿐이다. 다시 `subline-terminal`이나 `attach NAME`으로 붙는다. 다시 붙을 때 화면과 스크롤백은 데몬이 갖고 있던 그대로다.
-- 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 끝난 세션은 치울 때까지 목록에 남는다. 끝난 세션을 보이는 pane에서는 Enter나 문맥 줄의 단추가 그 세션을 치운다.
+- 세션 상태는 `attached (창 수)`, `detached`, `ended (종료 코드)`다. 창에 보이는 세션은 셸이 끝나거나 `run`의 프로그램이 0으로 끝나면 바로 지워진다. 프로그램이 다른 코드로 끝났거나 보는 창 없이 끝난 세션은 치울 때까지 목록에 남는다. 끝난 세션을 보이는 pane에서는 Enter나 문맥 줄의 단추가 그 세션을 치운다.
 - 같은 세션을 두 창이 볼 수 있다. 세션 크기는 마지막으로 입력했거나 포커스를 받은 창을 따른다. 그 창이 크기를 바꾸면 같은 세션을 보이는 다른 창도 곧 새 크기의 화면을 받는다.
 - 돌고 있는 데몬이 이전 버전이면, 창을 열거나 세션을 만드는 명령과 `daemon restart`가 그 데몬을 핫 리스타트시켜 세션을 유지한 채 새 버전으로 바꾼다. 처음 공개한 프로토콜보다 앞의 데몬은 세션을 넘기지 못한다: 명령은 그 데몬의 pid와 끝내는 법(`subline-terminal daemon restart --end-sessions`)을 말하고 오류로 끝난다. `daemon restart --end-sessions`는 그 데몬을 끝내고 새 버전의 데몬을 띄운다. 그 데몬의 세션은 함께 끝난다. 시스템이 pid를 알려 주지 않으면 명령은 데몬 프로세스를 직접 끝내라고 말한다(Windows에서는 작업 관리자).
 - `daemon status`는 돌고 있는 데몬에 대해 한 행을 찍는다. 첫 낱말이 그 종류이고, 그 뒤에 아는 만큼 `protocol=`, `pid=`, `build=`가 온다. 종료 코드도 종류를 말한다.
@@ -214,7 +214,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | Ctrl+Shift+T, Ctrl+Shift+` | 새 세션 하나인 새 뷰 (창을 띄운 폴더에서) |
 | Ctrl+Shift+N (macOS Cmd+N도) | 새 창, 새 세션 (지금 세션의 폴더에서) |
 | Ctrl+Shift+R | 지금 세션 이름 바꾸기 |
-| Ctrl+Shift+Q | 지금 세션 끝내기: 한 번 묻고, 한 번 더 누르면 끝낸다. 창은 남는다. 끝난 세션에서는 치운다 |
+| Ctrl+Shift+Q | 지금 세션 끝내기: 한 번 묻고, 한 번 더 누르면 끝낸다. 그 pane은 닫히고, 하나뿐이면 다른 세션을 보인다. 끝난 세션에서는 치운다 |
 | Ctrl+1\~9 (macOS Cmd+1\~9도) | n번째 돌고 있는 세션 |
 | Ctrl+Shift+PageUp · PageDown | 세션을 목록에서 한 칸 위·아래로(`move-session-up`, `move-session-down`): 목록이 키를 가진 동안은 고른 세션, 아니면 보고 있는 세션 |
 | Ctrl+Shift+J (macOS Cmd+J도) | 사용자를 기다리는 다음 세션: waiting, 없으면 done·error, 없으면 벨이 울린 것, 없으면 안 본 출력이 있는 것 |
@@ -462,7 +462,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
   subline-terminal capture agent -n 100
   ```
 - `wait --next`는 `wait`를 부른 뒤에 이른 상태만 센다. 다른 쪽이 일을 주는 세션의 다음 `done`을 기다릴 때 쓴다.
-- 끝난 세션의 행은 셋째 칸에 프로그램의 종료 코드를 적는다(`build<TAB>ended<TAB>3`). `wait NAME --for ended --exit-code`는 그 코드로 끝나므로, 세션에서 돌린 테스트의 성패를 그대로 받는다. 세션의 프로그램이 `respawn-pane`으로 바뀌면 `wait`는 그 세션을 `ended`로 보고, 새 프로그램의 상태로는 끝나지 않는다.
+- 끝난 세션의 행은 셋째 칸에 프로그램의 종료 코드를 적는다(`build<TAB>ended<TAB>3`). `wait NAME --for ended --exit-code`는 그 코드로 끝나므로, 세션에서 돌린 테스트의 성패를 그대로 받는다. 창에 보이던 세션은 [0으로 끝나면 지워지므로](design/sessions.ko.md#스스로-끝난-세션), 끝난 뒤에 부른 `wait`는 그런 세션이 없다며 1로 끝난다. 나중에 읽을 결과는 `run -d`로 돌린다. 세션의 프로그램이 `respawn-pane`으로 바뀌면 `wait`는 그 세션을 `ended`로 보고, 새 프로그램의 상태로는 끝나지 않는다.
 - `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 버전으로 바뀌어도 이어 간다.
 - `events`는 일이 일어날 때마다 JSON 한 줄을 찍는다. `event`가 무엇인지 말한다: `made`, `renamed`(`from`), `respawned`, `ended`(`exit_code`), `gone`, `status`(`state`, `told`, `note`), `message`(`from`, `to`, `kind`: `typed`·`read`. 글은 들지 않는다). 줄마다 `ms`(Unix epoch 이후 밀리초)가 있다. 띄울 때 있던 것은 찍지 않으므로 `events`를 띄운 다음 `ls --json`으로 지금을 읽는다. 데몬이 새 버전으로 바뀌어도 이어 간다.
 

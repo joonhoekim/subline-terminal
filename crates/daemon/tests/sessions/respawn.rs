@@ -85,12 +85,12 @@ fn a_respawned_session_starts_over_on_what_its_program_set_and_keeps_its_owner()
 #[test]
 fn a_session_whose_program_ended_is_respawned_and_the_new_programs_end_is_told() {
     let daemon = start("respawn-ended");
-    let mut w = attached(&daemon, "pane");
+    let mut w = attached_to_program(&daemon, "pane");
     w.send(Request::Input(b"exit 3\n".to_vec()));
     w.until("the end", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
     let mut cli = daemon.client();
     assert_eq!(info_of(&cli.sessions(), "pane").ended, Some(Exit { code: Some(3) }));
-    respawn(&mut cli, "pane", &[]);
+    respawn(&mut cli, "pane", &[&shell_program()]);
     w.until("the shell again", |n| matches!(n, Notice::Screen(s) if s.text().iter().any(|l| l.starts_with('$'))).then_some(()));
     assert_eq!(info_of(&cli.sessions(), "pane").ended, None);
     w.send(Request::Input(b"echo again-$((6*7))\n".to_vec()));

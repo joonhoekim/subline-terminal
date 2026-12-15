@@ -106,7 +106,7 @@ impl View {
                 self.set_title();
             }
             // The session shown ended: its last screen stays under a bar until another is
-            // chosen or it is cleared away.
+            // chosen, it is cleared away or the list comes without it.
             Notice::Exited(exit) => {
                 let pane = self.panes.all.get_mut(&id).expect("held above");
                 pane.ended = Some(exit);
