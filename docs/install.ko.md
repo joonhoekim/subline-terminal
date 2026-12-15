@@ -118,6 +118,8 @@ nix build                # result (Linux)
 
 flake가 `packages.<system>.default`(= `subline-terminal`), `overlays.default`, `devShells.<system>.default`, `checks.<system>.subline-terminal`(그 패키지의 빌드)을 제공한다. 지원하는 system은 `x86_64-linux`, `aarch64-linux`다. 패키지에는 두 바이너리, 데스크톱 항목, 아이콘이 들어 있다. EGL은 실행할 때 열기 때문에 `subline-terminal`의 rpath에 libGL을 넣어 두었다.
 
+개발 환경(`nix develop`) 밖의 `tools/install.sh`는 NixOS에서 빌드하지 않고 이 절을 가리키며 1로 끝난다. 빌드에 필요한 라이브러리가 개발 환경에만 있기 때문이다.
+
 시스템 flake에 입력으로 넣고 overlay로 쓴다.
 
 ```nix

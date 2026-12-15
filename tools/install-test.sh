@@ -70,6 +70,14 @@ until_socket() { while [ ! -S "$SUBLINE_TERMINAL_SOCKET" ]; do sleep 0.05; done;
 
 mkdir -p "$PREFIX" "$APPS" "$XDG_DATA_HOME"
 
+if grep -qsx 'ID="\{0,1\}nixos"\{0,1\}' /etc/os-release; then
+    echo "NixOS, outside the development environment"
+    code=0
+    said=$(env -u IN_NIX_SHELL -u SUBLINE_TERMINAL_BUILT "$root/tools/install.sh" 2>&1) || code=$?
+    check "a source install ends before it builds" "$code" 1
+    check "it names the flake" "$(printf '%s\n' "$said" | grep -c 'docs/install.md#nixos')" 1
+fi
+
 echo "no daemon runs"
 install
 check "the install ends well" "$code" 0

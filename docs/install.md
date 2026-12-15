@@ -118,6 +118,8 @@ nix build                # result (Linux)
 
 The flake provides `packages.<system>.default` (= `subline-terminal`), `overlays.default`, `devShells.<system>.default` and `checks.<system>.subline-terminal` (the build of that package). The systems supported are `x86_64-linux` and `aarch64-linux`. The package holds the two binaries, the desktop entry and the icon. EGL is opened at run time, so libGL is in the rpath of `subline-terminal`.
 
+Outside the development environment (`nix develop`), `tools/install.sh` does not build on NixOS: it points to this section and ends with 1. The libraries the build needs are only in the development environment.
+
 Add it as an input of the system flake and use it as an overlay.
 
 ```nix

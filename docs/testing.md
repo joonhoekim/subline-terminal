@@ -256,6 +256,7 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 `tools/install-test.sh` runs, on Linux and macOS, what `tools/install.sh` does with the running daemon ([Install](install.md#the-running-daemon)) and its installing of [the short name](install.md#the-short-name).
 
 - The home, the folder installed into and the daemon's socket are all in a temporary folder. The user's installation and the daemon in use stay as they are.
+- On NixOS it first checks that `tools/install.sh` outside the development environment ends before it builds and points to the flake.
 - It checks in turn: no daemon, a daemon that is hot restarted (with one session), a daemon that cannot hand its sessions over (without `--end-sessions`, and with it), a daemon that cannot be hot restarted (its protocol is newer).
 - The daemon that cannot hand its sessions over and the daemon with the newer protocol are the stub daemon of `crates/testkit` (`stub-daemon SOCKET [PROTOCOL]`). It answers every hello with that protocol and does nothing else.
 - The debug build is installed as it is. `tools/install.sh` installs the programs in the folder that `SUBLINE_TERMINAL_BUILT` points at without building.

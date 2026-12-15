@@ -46,6 +46,11 @@ short_names "$short" > /dev/null
 if [ "$(uname)" = Darwin ]; then source "$root/tools/macos-bundle.sh"; fi
 built=${SUBLINE_TERMINAL_BUILT:-$root/target/release}
 if [ -z "${SUBLINE_TERMINAL_BUILT:-}" ]; then
+    # Outside the development environment NixOS has no libraries for the build to find.
+    if [ -z "${IN_NIX_SHELL:-}" ] && grep -qsx 'ID="\{0,1\}nixos"\{0,1\}' /etc/os-release; then
+        echo "tools/install.sh: NixOS installs subline-terminal with the flake: docs/install.md#nixos" >&2
+        exit 1
+    fi
     cargo build --release --manifest-path "$root/Cargo.toml"
 fi
 

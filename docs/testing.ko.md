@@ -256,6 +256,7 @@ OLD_BUILD=$PWD/../old/target/release cargo test -p subline-terminald --test sess
 `tools/install-test.sh`는 `tools/install.sh`가 돌고 있는 데몬을 다루는 것([설치](install.ko.md#돌고-있는-데몬))과 [짧은 이름](install.ko.md#짧은-이름)을 설치하는 것을 Linux와 macOS에서 돌려 본다.
 
 - 홈, 설치하는 폴더, 데몬의 소켓이 모두 임시 폴더의 것이다. 사용자의 설치와 쓰고 있는 데몬은 그대로다.
+- NixOS에서는 먼저 개발 환경 밖의 `tools/install.sh`가 빌드하지 않고 flake를 가리키며 끝나는지 본다.
 - 데몬이 없을 때, 핫 리스타트하는 데몬(세션 하나와 함께), 세션을 넘기지 못하는 데몬(`--end-sessions` 없이, 그리고 주고), 핫 리스타트하지 못하는 데몬(프로토콜이 더 새 것)을 차례로 본다.
 - 세션을 넘기지 못하는 데몬과 프로토콜이 더 새 데몬은 `crates/testkit`의 stub 데몬이다(`stub-daemon SOCKET [PROTOCOL]`). hello마다 그 프로토콜로 답하고 다른 일은 하지 않는다.
 - debug 빌드를 그대로 설치한다. `tools/install.sh`는 `SUBLINE_TERMINAL_BUILT`가 가리키는 폴더의 프로그램을 빌드하지 않고 설치한다.
