@@ -13,29 +13,40 @@ use subline_terminal_testkit::{reinstall, remove, scratch, wait};
 
 use super::helpers::*;
 
-#[test]
-fn names_stay_unique_and_sessions_end() {
-    let daemon = start("names");
-    let mut a = daemon.client();
-    for _ in 0..2 {
-        make(&mut a, Some("x"), Vec::new());
-    }
-    make(&mut a, None, Vec::new());
-    let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["x", "x-1", "1"]);
-
-    a.send(Request::Input(line("exit 3", "exit 3")));
-    a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
-    let ended = a.sessions().into_iter().find(|s| s.name == "1").unwrap().ended;
-    assert_eq!(ended, Some(Exit { code: Some(3) }), "an ended session stays listed with its code");
-
-    a.send(Request::named("x", Act::Kill));
-    a.send(Request::named("x-1", Act::Rename { to: "main".into(), numbered: false }));
-    let names: Vec<String> = a.sessions().into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["main", "1"]);
+/// The names of the sessions, in the list's order.
+fn names(c: &mut Client) -> Vec<String> {
+    c.sessions().into_iter().map(|s| s.name).collect()
 }
 
-#[cfg(unix)]
+#[test]
+fn a_name_taken_is_numbered_and_a_session_without_one_is_named_by_a_number() {
+    let daemon = start("names");
+    let mut a = daemon.client();
+    made(&mut a, &["x"]);
+    make(&mut a, Some("x"), Vec::new());
+    make(&mut a, None, Vec::new());
+    assert_eq!(names(&mut a), ["x", "x-1", "1"]);
+}
+
+#[test]
+fn a_session_whose_program_ended_stays_listed_with_its_code() {
+    let daemon = start("ended-listed");
+    let mut a = attached(&daemon, "s");
+    a.send(Request::Input(line("exit 3", "exit 3")));
+    a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
+    assert_eq!(info_of(&a.sessions(), "s").ended, Some(Exit { code: Some(3) }));
+}
+
+#[test]
+fn a_session_ended_leaves_the_list_and_one_renamed_keeps_its_place() {
+    let daemon = start("ended-renamed");
+    let mut a = daemon.client();
+    made(&mut a, &["x", "y", "z"]);
+    a.send(Request::named("x", Act::Kill));
+    a.send(Request::named("y", Act::Rename { to: "main".into(), numbered: false }));
+    assert_eq!(names(&mut a), ["main", "z"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_daemon_keeps_nothing_its_starter_had_open() {
@@ -78,15 +89,13 @@ fn an_ended_program_leaves_the_mouse_to_the_window() {
 fn a_daemon_with_nothing_to_do_sleeps() {
     let daemon = start("idle");
     let _a = attached(&daemon, "idle");
-    // What is counted is what it does in a time with nothing to do: the time is slept, once
-    // for the shell's start to be over and once to count in.
+    let before = at_rest(daemon.child.id());
+    // What is counted is what it does in a time with nothing to do: the time is slept.
     std::thread::sleep(Duration::from_secs(2));
-    let before = woken(daemon.child.id());
-    std::thread::sleep(Duration::from_secs(3));
     let after = woken(daemon.child.id());
     // A thread that ended takes its switches with it: not below none.
     let (woke, ticks) = (after.0.saturating_sub(before.0), after.1 - before.1);
-    assert!(woke <= 10 && ticks <= 5, "woken {woke} times, {ticks} ticks of CPU in 3 s");
+    assert!(woke <= 6 && ticks <= 3, "woken {woke} times, {ticks} ticks of CPU in 2 s");
 }
 
 #[cfg(target_os = "linux")]
@@ -103,7 +112,7 @@ fn a_daemon_sleeps_while_a_program_lives_on_with_its_terminal_closed_and_reads_i
     );
     make(&mut a, Some("c"), ["sh".into(), "-c".into(), script].to_vec());
     wait("the terminal closed", || closed.exists().then_some(()));
-    // As above, the time to count in is slept.
+    // The time to count in is slept.
     let before = woken(daemon.child.id());
     std::thread::sleep(Duration::from_secs(2));
     let after = woken(daemon.child.id());
@@ -234,10 +243,14 @@ fn a_newer_daemon_starts_where_none_runs(dir: &std::path::Path) {
 fn a_program_that_ends_with_input_unread_is_seen_to_end() {
     let daemon = start("unread");
     let mut a = daemon.client();
-    let command = ["sh", "-c", "stty raw -echo; echo rdy; sleep 0.6; exit 3"].map(String::from).to_vec();
-    a.send(new_session(None, command));
+    let go = fifo(&daemon, "go");
+    let script = format!("stty raw -echo; echo rdy; read x < '{}'; exit 3", go.display());
+    a.send(new_session(None, ["sh".into(), "-c".into(), script].to_vec()));
     a.until_text("rdy");
     a.send(Request::Input(vec![b'q'; 60000]));
+    // Answered after the input on the same connection: the daemon has it.
+    a.sessions();
+    std::io::Write::write_all(&mut reader_of(&go), b"x\n").unwrap();
     a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(3) })).then_some(()));
 }
 

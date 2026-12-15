@@ -230,74 +230,124 @@ mod tests {
         (a - b).abs() < by
     }
 
-    #[test]
-    fn a_colour_is_moved_on_the_bars_shown_as_it_moves_and_kept_or_put_back() {
-        fresh("one-dark");
+    /// A page on `one-dark` with the bars opened over `colors.cursor`.
+    fn picking_cursor() -> (Settings, std::path::PathBuf, color_themes::ColorTheme) {
         let (mut s, path) = page("[colors]\ntheme = \"one-dark\"\n");
         let one_dark = color_themes::load("one-dark").unwrap();
-        let none = Modifiers::default();
         choose(&mut s, "colors.cursor");
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), none), Some(Done::Colors(Some(one_dark.clone()))));
-        let opened = palette::oklch(config::hex_bytes(&one_dark.cursor).unwrap());
-        assert_eq!((s.picking().map(|b| (b.lch, b.bar))), Some((opened, 0)), "at the colour, the lightness chosen");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Colors(Some(one_dark.clone()))));
+        (s, path, one_dark)
+    }
 
-        // Typed, the bars follow.
+    /// The bars opened and red typed: `lch` is red's.
+    fn picking_red() -> (Settings, [f64; 3]) {
+        let (mut s, _, _) = picking_cursor();
         for _ in 0..7 {
-            key(&mut s, Keysym::BackSpace, None, none);
+            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
         }
         typing(&mut s, "#ff0000");
-        let red = palette::oklch([255, 0, 0]);
-        assert_eq!(s.picking().unwrap().lch, red);
+        (s, palette::oklch([255, 0, 0]))
+    }
 
-        // →: a step of lightness; with Shift, five.
+    #[test]
+    fn the_bars_open_at_the_colour_with_the_lightness_chosen() {
+        let (s, _, one_dark) = picking_cursor();
+        let opened = palette::oklch(config::hex_bytes(&one_dark.cursor).unwrap());
+        assert_eq!((s.picking().map(|b| (b.lch, b.bar))), Some((opened, 0)), "at the colour, the lightness chosen");
+    }
+
+    #[test]
+    fn the_bars_follow_a_colour_typed() {
+        let (s, red) = picking_red();
+        assert_eq!(s.picking().unwrap().lch, red);
+    }
+
+    #[test]
+    fn right_steps_the_lightness_and_with_shift_five() {
+        let (mut s, red) = picking_red();
+        let none = Modifiers::default();
         let l = |done| palette::oklch(shown(done, "colors.cursor"))[0];
         assert!(near(l(key(&mut s, Keysym::Right, None, none)), red[0] + 0.01, 0.004));
         assert!(near(l(key(&mut s, Keysym::Right, None, shift())), red[0] + 0.06, 0.004));
         assert!(near(s.picking().unwrap().lch[0], red[0] + 0.06, 1e-9), "the value chosen, not the bytes'");
-        // ↓ the chroma, a step less; ↓ the hue, round past 0.
+    }
+
+    #[test]
+    fn down_goes_to_the_chroma_and_left_takes_a_step_off() {
+        let (mut s, red) = picking_red();
+        let none = Modifiers::default();
         key(&mut s, Keysym::Down, None, none);
         key(&mut s, Keysym::Left, None, none);
         assert!(near(s.picking().unwrap().lch[1], red[1] - 0.005, 1e-9));
+    }
+
+    #[test]
+    fn the_hue_goes_round_past_0_and_the_last_bar_stays_the_last() {
+        let (mut s, _) = picking_red();
+        let none = Modifiers::default();
+        key(&mut s, Keysym::Down, None, none);
         key(&mut s, Keysym::Down, None, none);
         key(&mut s, Keysym::Down, None, none);
         assert_eq!(s.picking().unwrap().bar, 2, "the last bar stays the last");
         s.act(Hit::Bar(2, 0, 30));
         key(&mut s, Keysym::Left, None, none);
         assert!(near(s.picking().unwrap().lch[2], 358.0, 1e-9));
+    }
+
+    #[test]
+    fn the_bars_line_says_the_value_and_the_buttons_say_the_keys() {
+        let (s, _) = picking_red();
         assert_eq!(s.line().0, format!("값 › {}", config::hex_text(s.picking().unwrap().rgb())));
         assert_eq!(s.buttons().iter().map(|b| b.1).collect::<Vec<_>>(), [t().this_one, t().stop, t().bar, t().far, t().nudge]);
         assert_eq!(s.buttons()[2].0, "↑↓");
+    }
 
-        // Esc: the window's own colours, nothing written.
-        assert_eq!(key(&mut s, Keysym::Escape, None, none), Some(Done::Colors(None)));
+    #[test]
+    fn esc_puts_back_the_windows_own_colours_and_writes_nothing() {
+        let (mut s, path, _) = picking_cursor();
+        assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), Some(Done::Colors(None)));
         assert!(std::fs::read_to_string(&path).unwrap() == "[colors]\ntheme = \"one-dark\"\n" && !s.previewing());
+    }
 
-        // Pressed: the bar at that cell. Enter keeps what the bars made, in a theme of one's own.
-        key(&mut s, Keysym::Return, Some("\r"), none);
+    #[test]
+    fn a_press_on_a_bar_chooses_the_value_at_that_cell_and_keeps_the_chroma() {
+        let (mut s, _, one_dark) = picking_cursor();
+        let opened = palette::oklch(config::hex_bytes(&one_dark.cursor).unwrap());
         assert_eq!(shown(s.act(Hit::Bar(0, 0, 20)), "colors.cursor"), [0; 3], "no lightness: black");
         assert_eq!(s.picking().unwrap().lch[1], opened[1], "the chroma kept for when there is room again");
+    }
+
+    #[test]
+    fn enter_keeps_what_the_bars_made_in_a_theme_of_ones_own() {
+        fresh("one-dark");
+        let (mut s, path, _) = picking_cursor();
         s.act(Hit::Bar(0, 15, 20));
         let made = s.picking().unwrap().rgb();
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), none), Some(Done::Written));
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
         assert_eq!(color_themes::load("one-dark-custom").unwrap().cursor, config::hex_text(made));
         assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"one-dark-custom\""));
+        fresh("one-dark");
+    }
 
-        // The keys are [keys]'; Shift with one not bound with it is five steps.
+    #[test]
+    fn the_bars_keys_are_the_keys_settings_and_shift_with_one_not_bound_with_it_is_five_steps() {
+        let (mut s, _, _) = picking_cursor();
+        let none = Modifiers::default();
         s.keymap.set_local(Local::SettingsColorMore, vec![Combo::parse("L").unwrap()]);
-        key(&mut s, Keysym::Return, Some("\r"), none);
         let before = s.picking().unwrap().lch[0];
         key(&mut s, Keysym::Right, None, none);
         assert_eq!(s.picking().unwrap().lch[0], before, "→ is no longer the bars'");
         key(&mut s, Keysym::L, Some("L"), shift());
         assert!(near(s.picking().unwrap().lch[0], before + 0.05, 1e-9));
-        key(&mut s, Keysym::Escape, None, none);
+    }
 
-        // A number being typed has no bars: the arrows are not taken.
+    #[test]
+    fn a_number_being_typed_has_no_bars_and_the_arrows_are_not_taken() {
+        let (mut s, _) = page("[colors]\ntheme = \"one-dark\"\n");
         choose(&mut s, "size");
-        key(&mut s, Keysym::Return, Some("\r"), none);
-        assert_eq!(key(&mut s, Keysym::Up, None, none), None);
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::Up, None, Modifiers::default()), None);
         assert_eq!(s.editing.as_deref(), Some("14"));
-        fresh("one-dark");
     }
 
     /// The page drawn `cols` wide, a line a row.
@@ -308,51 +358,87 @@ mod tests {
         (c, rows)
     }
 
-    #[test]
-    fn a_colour_outside_srgb_has_less_chroma_and_the_bars_show_where_with_the_contrast_beside() {
-        fresh("nord");
+    /// `nord`'s foreground with the bars opened and a chroma pressed that sRGB does not have.
+    fn picking_beyond_srgb() -> (Settings, color_themes::ColorTheme) {
         let (mut s, _) = page("[colors]\ntheme = \"nord\"\n");
         let nord = color_themes::load("nord").unwrap();
         choose(&mut s, "colors.foreground");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         s.bars.as_mut().unwrap().lch = [0.9, 0.05, 145.0];
         s.act(Hit::Bar(1, 9, 10));
+        (s, nord)
+    }
+
+    #[test]
+    fn a_colour_outside_srgb_has_less_chroma_than_chosen() {
+        let (s, _) = picking_beyond_srgb();
         let bars = s.picking().unwrap();
         assert_eq!(bars.lch[1], 0.33, "the chroma chosen");
         let (rgb, used) = palette::srgb(bars.lch);
         assert!(used < 0.33 && config::hex_bytes(s.editing.as_deref().unwrap()) == Some(rgb), "brought into sRGB");
+    }
+
+    #[test]
+    fn the_bars_show_where_the_chroma_was_brought_to_and_shade_what_srgb_lacks() {
+        let (s, _) = picking_beyond_srgb();
+        let (_, used) = palette::srgb(s.picking().unwrap().lch);
         let (c, rows) = drawn(&s, 110);
-        let all = rows.join("\n");
-        assert!(all.contains(&format!("→ {used:.3}")), "where the chroma was brought to");
+        assert!(rows.join("\n").contains(&format!("→ {used:.3}")), "where the chroma was brought to");
         assert_eq!(c.cells.iter().filter(|c| c.c == '┃').count(), 3, "a mark on each bar");
         assert!(c.cells.iter().any(|c| c.c == '░'), "outside sRGB, shaded");
+    }
+
+    #[test]
+    fn the_contrast_with_the_background_is_beside_the_colour() {
+        let (s, nord) = picking_beyond_srgb();
+        let (rgb, _) = palette::srgb(s.picking().unwrap().lch);
+        let (_, rows) = drawn(&s, 110);
+        let all = rows.join("\n");
         let ratio = palette::contrast(rgb.map(|v| f32::from(v) / 255.0), config::hex(&nord.background).unwrap());
         assert!(all.contains(&format!("대비 {ratio:.1}:1")) && !all.contains('⚠'), "{all}");
+    }
+
+    #[test]
+    fn the_lightness_bar_presses_across_its_cells() {
+        let (s, _) = picking_beyond_srgb();
+        let (c, rows) = drawn(&s, 110);
         let hits: Vec<Hit> =
             (0..110).filter_map(|col| rows.iter().enumerate().find_map(|(r, _)| c.at(r, col).filter(|h| matches!(h, Hit::Bar(0, ..))))).collect();
         assert!(hits.len() > 20, "the lightness bar presses across its cells");
+    }
 
-        // The background's colour as the text: under 4.5, marked.
+    /// The same, and the background's colour typed as the text.
+    fn typed_background() -> Settings {
+        let (mut s, nord) = picking_beyond_srgb();
         for _ in 0..7 {
             key(&mut s, Keysym::BackSpace, None, Modifiers::default());
         }
         typing(&mut s, &nord.background);
-        let (_, rows) = drawn(&s, 110);
+        s
+    }
+
+    #[test]
+    fn a_contrast_under_4_5_is_marked() {
+        let (_, rows) = drawn(&typed_background(), 110);
         let all = rows.join("\n");
         assert!(all.contains("대비 1.0:1 ⚠"), "{all}");
+    }
 
-        // Short, the column ends at the page's bottom.
+    #[test]
+    fn a_short_page_ends_the_bars_column_at_its_bottom() {
+        let s = typed_background();
         let mut c = Canvas::<Hit>::new(110, 24);
         s.draw(&mut c, 3);
         let bottom: String = c.cells[22 * 110..].iter().map(|c| c.c).collect();
         assert!(!bottom.contains("rrggbb"), "{bottom}");
+    }
 
-        // Narrow, the bars cover the list's bottom, where a press does nothing else.
-        let (c, rows) = drawn(&s, 60);
+    #[test]
+    fn a_narrow_page_has_the_bars_cover_the_lists_bottom_where_a_press_does_nothing_else() {
+        let (c, rows) = drawn(&typed_background(), 60);
         let at = rows.iter().position(|r| r.contains(t().lightness)).unwrap();
         assert!(at > 20 && rows[at + 1].contains('┃'), "{rows:#?}");
         assert_eq!(c.at(at, 1), Some(Hit::Bars));
         assert!(width(&rows[at + 1]) <= 60);
-        fresh("nord");
     }
 }

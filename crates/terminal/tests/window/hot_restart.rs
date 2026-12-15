@@ -1,13 +1,15 @@
 //! Hot restart seen from the window: the daemon becomes another build and the window goes on,
 //! and a window installed anew becomes the new program.
 
-use subline_terminal_testkit::reinstall;
+use subline_terminal_testkit::{output, reinstall};
 
-use super::helpers::*;
 use super::rig::{Rig, Win};
+
 #[test]
 fn the_window_comes_back_after_the_daemon_hot_restarts() {
-    let Some((rig, win)) = shell("hot-restart") else { return };
+    let Some(mut rig) = Rig::start("hot-restart").map(Rig::with_programs_installed) else { return };
+    let win = rig.open(&["new", "hot-restart"]);
+    win.until("the prompt", Win::at_prompt);
     rig.type_text("echo before\n");
     win.until("the echo", |s| Win::has_line(s, "before"));
     let pid = rig.daemon_pid().expect("the daemon");
@@ -30,7 +32,7 @@ fn an_older_daemon_hot_restarts_into_this_one_keeping_its_sessions() {
         eprintln!("skipped: no $OLD_BUILD");
         return;
     };
-    let Some(mut rig) = Rig::start("oldnew") else { return };
+    let Some(mut rig) = Rig::start("oldnew").map(Rig::with_programs_installed) else { return };
     let program = rig.dir.join("bin/subline-terminald");
     std::fs::copy(old.join("subline-terminald"), &program).unwrap();
     let win = rig.open_with(&old.join("subline-terminal"), &["new", "kept"]);
@@ -56,7 +58,7 @@ fn an_older_daemon_hot_restarts_into_this_one_keeping_its_sessions() {
     for (from, to) in [(old.join("subline-terminald"), &program), (old.join("subline-terminal"), &window)] {
         reinstall(&from, to);
     }
-    let out = rig.command(&window).args(["daemon", "restart"]).output().unwrap();
+    let out = output(rig.command(&window).args(["daemon", "restart"]));
     // A build that knows to leave a daemon of a newer protocol be (from protocol 17 on) does.
     if !out.status.success() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("newer"), "{}", String::from_utf8_lossy(&out.stderr));
@@ -64,7 +66,7 @@ fn an_older_daemon_hot_restarts_into_this_one_keeping_its_sessions() {
         later.until("the window on the newer daemon", |s| Win::has_line(s, "still-new"));
         return;
     }
-    let out = rig.command(&window).args(["send", "kept", "echo after-both\r"]).output().unwrap();
+    let out = output(rig.command(&window).args(["send", "kept", "echo after-both\r"]));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     later.until("the window back, on the old build", |s| Win::has_line(s, "after-both"));
     assert!(!later.gone(), "the same process, become the other program");

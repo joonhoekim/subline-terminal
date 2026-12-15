@@ -46,34 +46,61 @@ fn a_topbar_that_is_the_windows_title_bar_leaves_its_left_to_the_windows_buttons
     assert_eq!(rig.view.topbar().unwrap().buttons[0].1.rect.x, button.x);
 }
 
-#[test]
-fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_does() {
+/// A window with the topbar and no sidebar over a shell.
+fn bar_rig() -> Rig {
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
-    let bar = rig.view.topbar().unwrap();
-    let [find, more] = [TopButton::Find, TopButton::More].map(|b| bar.buttons.iter().find(|(w, _)| *w == b).unwrap().1.rect);
-    let plain = bar.buttons[0].1.bg;
+    rig
+}
+
+fn button(rig: &Rig, which: TopButton) -> Label {
+    rig.view.topbar().unwrap().buttons.into_iter().find(|(w, _)| *w == which).unwrap().1
+}
+
+#[test]
+fn the_pointer_over_a_topbar_button_lights_it_and_asks_for_a_frame_and_a_rest() {
+    let mut rig = bar_rig();
+    let find = button(&rig, TopButton::Find).rect;
+    let plain = rig.view.topbar().unwrap().buttons[0].1.bg;
     rig.pointer(middle(&rig, find), Pointer::Motion);
     assert_eq!(rig.view.pointer.hover, Some(Target::Top(TopButton::Find)));
-    let lit = rig.view.topbar().unwrap().buttons.into_iter().find(|(w, _)| *w == TopButton::Find).unwrap().1.bg;
-    assert_ne!(lit, plain, "lighter");
+    assert_ne!(button(&rig, TopButton::Find).bg, plain, "lighter");
     let effects = rig.view.effects();
     assert!(effects.iter().any(|e| matches!(e, Effect::Redraw)));
-    let Some(&Effect::Hold { id, hold, after }) = effects.iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!("{effects:?}") };
+    let Some(&Effect::Hold { after, .. }) = effects.iter().find(|e| matches!(e, Effect::Hold { .. })) else { panic!("{effects:?}") };
     assert_eq!(after, TIP_AFTER);
+}
+
+#[test]
+fn the_pointer_moving_over_the_same_button_draws_nothing_again_and_shows_no_tip_yet() {
+    let mut rig = bar_rig();
+    let find = button(&rig, TopButton::Find).rect;
+    rig.pointer(middle(&rig, find), Pointer::Motion);
+    rig.view.effects();
     let (x, y) = middle(&rig, find);
     rig.pointer((x + 1.0, y + 1.0), Pointer::Motion);
     assert_eq!(redraws(&mut rig), 0, "the same button: nothing to draw again");
     assert!(rig.view.tip_label().is_none(), "not yet");
+}
 
+#[test]
+fn a_rest_on_a_topbar_button_tells_what_it_does_and_its_key_under_it() {
+    let mut rig = bar_rig();
+    let find = button(&rig, TopButton::Find).rect;
+    rig.pointer(middle(&rig, find), Pointer::Motion);
+    let (id, hold) = hold_asked(&mut rig).unwrap();
     rig.view.hold_elapsed(id, hold);
     let tip = rig.view.tip_label().expect("after the rest");
     let key = rig.view.shared.config.keys.short_of(bindings::Action::Find).unwrap();
     assert_eq!(tip.text, format!("{}  {key}", (lang::t().action)(bindings::Action::Find)));
     assert!(tip.rect.y >= find.bottom(), "under the button");
     assert_eq!(redraws(&mut rig), 1);
+}
 
-    // At the window's edge it stays inside.
+#[test]
+fn a_tip_at_the_windows_edge_stays_inside_and_an_older_rest_is_not_this_ones() {
+    let mut rig = bar_rig();
+    let more = button(&rig, TopButton::More).rect;
     rig.pointer(middle(&rig, more), Pointer::Motion);
     let (id, hold) = hold_asked(&mut rig).unwrap();
     rig.view.hold_elapsed(id, hold - 1);
@@ -81,8 +108,16 @@ fn the_pointer_over_a_topbar_button_lights_it_and_a_rest_there_tells_what_it_doe
     rig.view.hold_elapsed(id, hold);
     let tip = rig.view.tip_label().unwrap();
     assert!(tip.rect.x + tip.rect.w <= rig.view.buffer_size().0 as f32, "{:?}", tip.rect);
-    rig.view.effects();
+}
 
+#[test]
+fn the_pointer_leaving_the_window_takes_the_light_and_the_tip_away() {
+    let mut rig = bar_rig();
+    let find = button(&rig, TopButton::Find).rect;
+    rig.pointer(middle(&rig, find), Pointer::Motion);
+    let (id, hold) = hold_asked(&mut rig).unwrap();
+    rig.view.hold_elapsed(id, hold);
+    rig.view.effects();
     rig.pointer((0.0, 0.0), Pointer::Leave);
     assert_eq!(rig.view.pointer.hover, None);
     assert!(rig.view.tip_label().is_none());

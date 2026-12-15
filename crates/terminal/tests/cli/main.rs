@@ -5,18 +5,36 @@
 mod helpers;
 
 mod beside;
+#[cfg(unix)]
+mod capture;
+mod config;
 mod daemon;
+#[cfg(unix)]
+mod drafts;
 #[cfg(unix)]
 mod events;
 #[cfg(unix)]
 mod examples;
+mod exec;
 #[cfg(unix)]
 mod here;
 #[cfg(unix)]
+mod hook;
+#[cfg(unix)]
 mod locks;
+#[cfg(unix)]
+mod messages;
+#[cfg(unix)]
+mod send;
 mod sessions;
 mod skill;
 #[cfg(unix)]
+mod ssh;
+#[cfg(unix)]
 mod status;
+mod targets;
 #[cfg(unix)]
 mod tmux;
+mod usage;
+#[cfg(unix)]
+mod wait;

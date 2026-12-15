@@ -658,50 +658,104 @@ mod tests {
         assert!(text.contains("colors.palette.10") && text.contains("bright green"), "told beside: {text}");
     }
 
+    /// The page drawn 100 × 20, a line a row.
+    fn lines(s: &Settings) -> Vec<String> {
+        let mut c = Canvas::<Hit>::new(100, 20);
+        s.draw(&mut c, 3);
+        c.cells.chunks(c.cols).map(|r| r.iter().map(|c| c.c).collect::<String>()).collect::<Vec<_>>()
+    }
+
+    /// The row of the scrollbar's thumb.
+    fn thumb(rows: &[String]) -> Option<usize> {
+        rows.iter().position(|r| r.contains('▐'))
+    }
+
     #[test]
-    fn the_wheel_turns_the_list_and_the_cards_and_a_key_brings_the_chosen_one_back() {
-        let (mut s, _) = page("");
-        let drawn = |s: &Settings| {
-            let mut c = Canvas::<Hit>::new(100, 20);
-            s.draw(&mut c, 3);
-            c.cells.chunks(c.cols).map(|r| r.iter().map(|c| c.c).collect::<String>()).collect::<Vec<_>>()
-        };
-        let thumb = |rows: &[String]| rows.iter().position(|r| r.contains('▐'));
-        let top = drawn(&s);
+    fn the_list_starts_with_the_chosen_one_in_view_and_the_thumb_at_the_top() {
+        let (s, _) = page("");
+        let top = lines(&s);
         assert!(top[4].contains('▌') && thumb(&top) == Some(3), "{top:#?}");
+    }
+
+    #[test]
+    fn the_wheel_turns_the_list_and_the_chosen_one_stays_chosen_out_of_sight() {
+        let (mut s, _) = page("");
+        lines(&s);
         s.scroll(6.0);
-        let turned = drawn(&s);
+        let turned = lines(&s);
         assert!(!turned.iter().any(|r| r.contains('▌')) && turned[2].contains("↑ +6"), "the chosen one out of sight: {turned:#?}");
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("start"), "and still the chosen one");
+    }
+
+    #[test]
+    fn the_wheel_held_at_the_end_goes_a_line_back_from_it() {
+        let (mut s, _) = page("");
+        lines(&s);
+        s.scroll(6.0);
+        let turned = lines(&s);
         s.scroll(5000.0);
-        let end = drawn(&s);
+        let end = lines(&s);
         assert!(thumb(&end) > thumb(&turned) && !end[18].contains('↓'), "{end:#?}");
         s.scroll(-1.0);
-        assert_ne!(drawn(&s), end, "held at the end, a line back from it");
+        assert_ne!(lines(&s), end, "held at the end, a line back from it");
+    }
+
+    #[test]
+    fn a_key_shows_what_it_chose_after_the_wheel() {
+        let (mut s, _) = page("");
+        lines(&s);
+        s.scroll(5000.0);
         key(&mut s, Keysym::Down, None, Modifiers::default());
-        assert!(drawn(&s).iter().any(|r| r.contains('▌') && r.contains("shell")), "a key shows what it chose");
-        // Up again from further down, the list moves no more than it must.
+        assert!(lines(&s).iter().any(|r| r.contains('▌') && r.contains("shell")), "a key shows what it chose");
+    }
+
+    #[test]
+    fn up_from_further_down_moves_the_list_no_more_than_it_must() {
+        let (mut s, _) = page("");
         for _ in 0..40 {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
-        let below = drawn(&s);
+        let below = lines(&s);
         key(&mut s, Keysym::Up, None, Modifiers::default());
         let start = |row: &str| row.chars().take(30).collect::<String>();
-        assert_eq!(start(&drawn(&s)[3]), start(&below[3]), "the chosen one a line up, the list where it was");
+        assert_eq!(start(&lines(&s)[3]), start(&below[3]), "the chosen one a line up, the list where it was");
+    }
 
+    /// The themes' cards opened over `colors.theme`.
+    fn cards() -> Settings {
+        let (mut s, _) = page("");
         choose(&mut s, "colors.theme");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
-        let cards = drawn(&s);
-        assert!(cards[3].contains("catppuccin-mocha") && thumb(&cards) == Some(3), "{cards:#?}");
+        s
+    }
+
+    #[test]
+    fn the_wheel_turns_the_cards_two_at_a_time() {
+        let mut s = cards();
+        let top = lines(&s);
+        assert!(top[3].contains("catppuccin-mocha") && thumb(&top) == Some(3), "{top:#?}");
         s.scroll(8.0);
-        let turned = drawn(&s);
+        let turned = lines(&s);
         assert!(turned[3].contains("catppuccin-frappe"), "two cards on: {turned:#?}");
+    }
+
+    #[test]
+    fn the_cards_thumb_at_the_end_is_lower_and_the_chosen_card_stays() {
+        let mut s = cards();
         // How far two cards move the bar's thumb depends on how many themes there are.
+        lines(&s);
         s.scroll(5000.0);
-        assert!(thumb(&drawn(&s)) > Some(3), "the thumb at the end is lower");
+        assert!(thumb(&lines(&s)) > Some(3), "the thumb at the end is lower");
         assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("catppuccin-mocha"));
+    }
+
+    #[test]
+    fn a_key_brings_the_chosen_card_back_after_the_wheel() {
+        let mut s = cards();
+        lines(&s);
+        s.scroll(5000.0);
         assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), None);
-        assert!(drawn(&s).iter().any(|r| r.contains('▌') && r.contains("catppuccin-macchiato")));
+        assert!(lines(&s).iter().any(|r| r.contains('▌') && r.contains("catppuccin-macchiato")));
     }
 
     #[test]
@@ -723,21 +777,28 @@ mod tests {
         assert_ne!(text, after, "another theme");
     }
 
+    /// The page drawn `cols` wide and `height` high, a line a row.
+    fn rows_of(s: &Settings, cols: usize, height: usize) -> (Vec<String>, Canvas<Hit>) {
+        let mut c = Canvas::<Hit>::new(cols, height);
+        s.draw(&mut c, 3);
+        let rows = c.cells.chunks(cols).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
+        (rows, c)
+    }
+
     #[test]
-    fn a_wide_page_lists_the_groups_at_the_left_and_tab_goes_from_one_to_the_next() {
-        let (mut s, _) = page("");
-        let drawn = |s: &Settings, cols: usize| {
-            let mut c = Canvas::<Hit>::new(cols, 24);
-            s.draw(&mut c, 3);
-            let rows: Vec<String> = c.cells.chunks(cols).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
-            (rows, c)
-        };
-        let (narrow, _) = drawn(&s, 100);
+    fn a_narrow_page_lists_the_headings_in_one_list() {
+        let (s, _) = page("");
+        let (narrow, _) = rows_of(&s, 100, 24);
         assert!(
             narrow[3].contains(&format!("── {}", t().group_start)) && narrow.iter().any(|r| r.contains(&format!("── {}", t().group_text))),
             "headings in one list"
         );
-        let (wide, c) = drawn(&s, 130);
+    }
+
+    #[test]
+    fn a_wide_page_lists_the_groups_at_the_left_with_the_chosen_groups_entries_alone() {
+        let (s, _) = page("");
+        let (wide, c) = rows_of(&s, 130, 24);
         assert!(
             wide[3].contains(&format!("▌ {}", t().group_start)) && wide[4].trim_start_matches('│').trim_start().starts_with(t().group_programs),
             "{wide:#?}"
@@ -745,11 +806,26 @@ mod tests {
         assert!(!wide.iter().any(|r| r.contains("── ") || r.contains("line_height")), "the chosen group's entries alone: {wide:#?}");
         assert!(wide[3].contains(" 1 │"), "how many it has: {:?}", wide[3]);
         assert_eq!(c.at(6, 4), Some(Hit::Section(Section::Group(Group::Colors))));
+    }
+
+    /// A wide page after a press on the colours group.
+    fn colors_pressed() -> Settings {
+        let (mut s, _) = page("");
         assert_eq!(s.act(Hit::Section(Section::Group(Group::Colors))), None);
+        s
+    }
+
+    #[test]
+    fn a_press_on_a_group_chooses_its_first_entry() {
+        let s = colors_pressed();
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
-        let (colors, _) = drawn(&s, 130);
+        let (colors, _) = rows_of(&s, 130, 24);
         assert!(colors[6].contains(&format!("▌ {}", t().group_colors)) && colors.iter().any(|r| r.contains("colors.selection")), "{colors:#?}");
-        // Down goes on into the next group; Tab to a group's first, round.
+    }
+
+    #[test]
+    fn down_goes_on_into_the_next_group_and_tab_to_a_groups_first_and_back() {
+        let mut s = colors_pressed();
         for _ in 0..9 {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
@@ -759,60 +835,93 @@ mod tests {
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers { shift: true, ..Default::default() });
         key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
+    }
+
+    #[test]
+    fn shift_tab_goes_round_from_the_first_group_to_the_keys_last_category() {
+        let mut s = colors_pressed();
         for _ in 0..4 {
             key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
         }
         assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::Settings)), "round, to the keys' last category");
-        // A search lists what it finds whole, and the groups count it.
+    }
+
+    #[test]
+    fn a_search_lists_what_it_finds_whole_and_the_groups_count_it() {
+        let (mut s, _) = page("");
         typing(&mut s, "sidebar");
-        let (found, _) = drawn(&s, 130);
+        let (found, _) = rows_of(&s, 130, 24);
         assert!(found.iter().any(|r| r.contains("sessions.sidebar_width")) && found.iter().any(|r| r.contains("keys.sidebar")), "{found:#?}");
         assert!(found[3].contains(t().group_start) && found[3].contains(" 0 │"), "none of the start's: {:?}", found[3]);
     }
 
-    #[test]
-    fn the_keys_group_unfolds_into_its_categories_while_a_key_is_chosen() {
+    /// A page whose Keys group is pressed: the first category's first key is chosen.
+    fn keys_pressed() -> Settings {
         let (mut s, _) = page("");
-        let drawn = |s: &Settings| {
-            let mut c = Canvas::<Hit>::new(130, 30);
-            s.draw(&mut c, 3);
-            let rows: Vec<String> = c.cells.chunks(130).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
-            (rows, c)
-        };
-        let keys_row = 3 + Group::ALL.len() - 1;
-        let (folded, _) = drawn(&s);
-        assert!(folded[keys_row].contains(&format!("{} ▸", t().group_keys)), "{:?}", folded[keys_row]);
+        assert_eq!(s.act(Hit::Section(Section::Group(Group::Keys))), None);
+        s
+    }
+
+    /// The row of the Keys group in the groups' list.
+    fn keys_row() -> usize {
+        3 + Group::ALL.len() - 1
+    }
+
+    #[test]
+    fn the_keys_group_is_folded_and_counts_every_key_while_none_is_chosen() {
+        let (s, _) = page("");
+        let (folded, _) = rows_of(&s, 130, 30);
+        assert!(folded[keys_row()].contains(&format!("{} ▸", t().group_keys)), "{:?}", folded[keys_row()]);
         assert!(!folded.iter().any(|r| r.contains(Category::Panes.name())), "folded: {folded:#?}");
         let all = bindings::listed().count().to_string();
-        assert!(folded[keys_row].contains(&format!(" {all} │")), "every key counted: {:?}", folded[keys_row]);
+        assert!(folded[keys_row()].contains(&format!(" {all} │")), "every key counted: {:?}", folded[keys_row()]);
+    }
 
-        // A press on Keys goes to the first category's first key, and the categories unfold.
-        assert_eq!(s.act(Hit::Section(Section::Group(Group::Keys))), None);
+    #[test]
+    fn a_press_on_keys_chooses_the_first_categorys_first_key() {
+        let s = keys_pressed();
         assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::Sessions)));
-        let (open, c) = drawn(&s);
-        assert!(open[keys_row].contains(&format!("{} ▾", t().group_keys)), "{:?}", open[keys_row]);
+    }
+
+    #[test]
+    fn the_categories_unfold_indented_under_keys_with_the_chosen_one_marked() {
+        let s = keys_pressed();
+        let (open, c) = rows_of(&s, 130, 30);
+        assert!(open[keys_row()].contains(&format!("{} ▾", t().group_keys)), "{:?}", open[keys_row()]);
         for (n, category) in Category::ALL.into_iter().enumerate() {
-            let r = keys_row + 1 + n;
+            let r = keys_row() + 1 + n;
             assert!(open[r].contains(&format!("   {}", category.name())), "indented under Keys: {:?}", open[r]);
             assert_eq!(c.at(r, 6), Some(Hit::Section(Section::Keys(category))));
         }
-        assert!(open[keys_row + 1].contains(&format!("▌   {}", t().keys_sessions)), "the chosen one marked: {:?}", open[keys_row + 1]);
+        assert!(open[keys_row() + 1].contains(&format!("▌   {}", t().keys_sessions)), "the chosen one marked: {:?}", open[keys_row() + 1]);
         assert!(open.iter().any(|r| r.contains("keys.new-session")) && !open.iter().any(|r| r.contains("keys.split")), "its category's keys alone: {open:#?}");
+    }
 
-        // Tab goes through the categories, and on from the last to the first group.
+    #[test]
+    fn tab_goes_through_the_categories() {
+        let mut s = keys_pressed();
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
         assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::List)));
         assert_eq!(s.act(Hit::Section(Section::Keys(Category::Line))), None);
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("keys.line-start"));
+    }
+
+    #[test]
+    fn tab_goes_on_from_the_last_category_to_the_first_group_and_the_keys_fold_again() {
+        let mut s = keys_pressed();
+        s.act(Hit::Section(Section::Keys(Category::Line)));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
         assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::Settings)));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
         assert_eq!(s.chosen().map(|e| e.group), Some(Group::Start), "round");
-        let (folded, _) = drawn(&s);
+        let (folded, _) = rows_of(&s, 130, 30);
         assert!(!folded.iter().any(|r| r.contains(Category::Panes.name())), "folded again: {folded:#?}");
+    }
 
-        // Down goes on from one category into the next.
+    #[test]
+    fn down_goes_on_from_one_category_into_the_next() {
+        let mut s = keys_pressed();
         s.act(Hit::Section(Section::Keys(Category::Selection)));
         let first = s.selected;
         let count = s.entries.iter().filter(|e| e.category == Some(Category::Selection)).count();
@@ -820,16 +929,21 @@ mod tests {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
         assert_eq!((s.selected - first, s.chosen().map(Entry::section)), (count, Some(Section::Keys(Category::History))));
+    }
 
-        // A narrow page heads each category.
-        let mut c = Canvas::<Hit>::new(100, 30);
-        s.draw(&mut c, 3);
-        let narrow: Vec<String> = c.cells.chunks(100).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
+    #[test]
+    fn a_narrow_page_heads_each_category() {
+        let mut s = keys_pressed();
+        s.act(Hit::Section(Section::Keys(Category::History)));
+        let (narrow, _) = rows_of(&s, 100, 30);
         assert!(narrow.iter().any(|r| r.contains(&format!("── {} › {}", t().group_keys, t().keys_history))), "{narrow:#?}");
+    }
 
-        // Find looks through every category, the counts beside them.
+    #[test]
+    fn find_looks_through_every_category_with_no_headings() {
+        let (mut s, _) = page("");
         typing(&mut s, "copy");
-        let (found, _) = drawn(&s);
+        let (found, _) = rows_of(&s, 130, 30);
         assert!(found.iter().any(|r| r.contains("keys.copy")) && found.iter().any(|r| r.contains("keys.history-copy")), "{found:#?}");
         assert!(!found.iter().any(|r| r.contains("── ")), "no headings: {found:#?}");
     }

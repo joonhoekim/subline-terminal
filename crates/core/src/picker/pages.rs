@@ -171,7 +171,7 @@ impl Picker {
         }
     }
 
-    fn draw(&self, cols: u16, rows: u16) -> Canvas<Hit> {
+    pub(crate) fn draw(&self, cols: u16, rows: u16) -> Canvas<Hit> {
         let (cols, rows) = (cols.max(24) as usize, rows.max(8) as usize);
         let mut c = Canvas::new(cols, rows);
         let bottom = rows - 2;

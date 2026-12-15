@@ -2,81 +2,139 @@
 
 use super::*;
 
-#[test]
-fn a_pane_zoomed_is_the_only_one_resized_and_unzoomed_the_sizes_come_back() {
-    let (mut rig, [first, second, third], conns) = three_panes();
-    rig.view.focus_pane(second);
+/// Three panes with the second focused, then zoomed with the key: the panes, their connections and the sizes before.
+fn zoomed() -> (Rig, [PaneId; 3], [usize; 3], [Size; 3]) {
+    let (mut rig, panes, conns) = three_panes();
+    rig.view.focus_pane(panes[1]);
     rig.requests();
-    let before = [first, second, third].map(|id| rig.view.grid_of(id));
+    let before = panes.map(|id| rig.view.grid_of(id));
     with(&mut rig, ctrl_shift(), Keysym::Return);
+    (rig, panes, conns, before)
+}
+
+#[test]
+fn a_pane_zoomed_is_the_only_one_shown_in_the_whole_area_without_headers_or_borders() {
+    let (rig, [_, second, _], ..) = zoomed();
     assert!(rig.view.panes.zoomed && rig.view.alone());
     assert_eq!(shown(&rig), [second]);
     let whole = tile_of(&rig, second);
     assert_eq!((whole.rect, whole.header), (rig.view.area(), None), "the whole area, no header");
+    assert!(rig.view.chrome(&rig.view.arrangement()).is_empty(), "no headers or borders");
+}
+
+#[test]
+fn a_pane_zoomed_is_the_only_one_resized() {
+    let (mut rig, [first, second, third], conns, before) = zoomed();
     assert_eq!(sizes(&mut rig, conns[1]), [rig.view.grid_of(second)]);
     assert_ne!(rig.view.grid_of(second), before[1]);
     assert_eq!((sizes(&mut rig, conns[0]), sizes(&mut rig, conns[2])), (vec![], vec![]), "the hidden keep their sizes");
     assert_eq!((rig.view.grid_of(first), rig.view.grid_of(third)), (before[0], before[2]));
-    assert!(rig.view.chrome(&rig.view.arrangement()).is_empty(), "no headers or borders");
+}
+
+#[test]
+fn a_pane_zoomed_is_handed_on_and_probed() {
+    let (rig, ..) = zoomed();
     assert_eq!(rig.view.reopen_args().last().map(String::as_str), Some("zoom"), "handed on");
     assert!(rig.view.probe_state().alone);
+}
 
+#[test]
+fn unzoomed_the_sizes_come_back() {
+    let (mut rig, [first, second, third], conns, before) = zoomed();
+    rig.requests();
     with(&mut rig, ctrl_shift(), Keysym::Return);
     assert!(!rig.view.alone());
     assert_eq!(shown(&rig), [first, second, third]);
     assert_eq!(sizes(&mut rig, conns[1]), [before[1]], "back to its size");
     assert_eq!((sizes(&mut rig, conns[0]), sizes(&mut rig, conns[2])), (vec![], vec![]));
+}
 
+#[test]
+fn a_header_pressed_twice_zooms_its_pane() {
+    let (mut rig, [.., third], _) = three_panes();
     let on = on_header(&rig, third, 0.3);
     for _ in 0..2 {
         left_press(&mut rig, on);
         left_release(&mut rig, on);
     }
-    assert!(rig.view.panes.zoomed, "a header pressed twice");
+    assert!(rig.view.panes.zoomed);
     assert_eq!(shown(&rig), [third]);
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
-    with(&mut rig, ctrl_shift(), Keysym::bracketright);
-    assert_eq!(rig.view.panes.focus, first, "the next pane");
-    assert!(!rig.view.panes.zoomed, "the keys moving show every pane again");
-    assert_eq!(shown(&rig), [first, second, third]);
-    assert_eq!(sizes(&mut rig, conns[2]), [before[2]]);
 }
 
 #[test]
-fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_panes_screen_alone() {
+fn the_keys_moving_the_focus_show_every_pane_again_when_one_is_zoomed() {
+    let (mut rig, [first, second, third], conns) = three_panes();
+    let before = rig.view.grid_of(third);
+    rig.view.focus_pane(third);
+    with(&mut rig, ctrl_shift(), Keysym::Return);
+    rig.requests();
+    with(&mut rig, ctrl_shift(), Keysym::bracketright);
+    assert_eq!(rig.view.panes.focus, first, "the next pane");
+    assert!(!rig.view.panes.zoomed);
+    assert_eq!(shown(&rig), [first, second, third]);
+    assert_eq!(sizes(&mut rig, conns[2]), [before]);
+}
+
+/// A window with the sidebar and two panes, the second focused: the panes and the second's connection.
+fn sided_two() -> (Rig, PaneId, PaneId, usize) {
     let mut rig = panes_in(Rig::with(Start::New(None), config::Config { sidebar: true, ..master_stack() }), false);
     let first = rig.view.panes.focus;
     let two = split_by_key(&mut rig, "t");
     let second = rig.view.panes.focus;
     rig.requests();
+    assert!(rig.view.side_cols() > 0);
+    (rig, first, second, two)
+}
+
+/// The logical widths of a window that fits the panes without half the sidebar, and one too narrow for them.
+fn widths(rig: &Rig) -> (u32, u32) {
     let fonts = &rig.view.shared.fonts;
     let (cw, s) = (fonts.cell_width, rig.view.shared.scale);
     let (least, _) = rig.view.panes.tree.least((cw, fonts.cell_height), rig.view.pad());
     let side = rig.view.shared.config.sidebar_width * cw;
     let logical = |px: f32| (px as f64 / s).round() as u32;
-    assert!(rig.view.side_cols() > 0);
+    (logical(least + side / 2.0), logical(least) - 4)
+}
 
-    rig.view.set_size((logical(least + side / 2.0), 400));
-    assert_eq!(rig.view.side_cols(), 0, "the sidebar collapses first");
+#[test]
+fn a_window_narrowing_collapses_the_sidebar_first() {
+    let (mut rig, first, second, _) = sided_two();
+    rig.view.set_size((widths(&rig).0, 400));
+    assert_eq!(rig.view.side_cols(), 0);
     assert!(!rig.view.alone());
     assert_eq!(shown(&rig), [first, second]);
-    rig.requests();
+}
 
-    rig.view.set_size((logical(least) - 4, 400));
+#[test]
+fn a_window_too_narrow_for_its_panes_shows_the_focused_panes_screen_alone() {
+    let (mut rig, _, second, two) = sided_two();
+    rig.view.set_size((widths(&rig).1, 400));
     assert!(rig.view.narrow() && rig.view.alone());
     assert_eq!(shown(&rig), [second]);
     assert_eq!(tile_of(&rig, second).rect.w, rig.view.area().w);
     assert_eq!(sizes(&mut rig, two), [rig.view.grid_of(second)], "the focused one takes the area");
     assert_eq!(sizes(&mut rig, 1), [], "the hidden one keeps its size");
+}
 
+#[test]
+fn the_keys_to_focus_change_the_pane_shown_in_a_narrow_window() {
+    let (mut rig, first, second, _) = sided_two();
+    rig.view.set_size((widths(&rig).1, 400));
+    rig.requests();
     with(&mut rig, ctrl_shift(), Keysym::Left);
-    assert_eq!(shown(&rig), [first], "the keys to focus change the pane shown");
+    assert_eq!(shown(&rig), [first]);
     assert_eq!(sizes(&mut rig, 1), [rig.view.grid_of(first)]);
     with(&mut rig, ctrl_shift(), Keysym::bracketright);
     assert_eq!(shown(&rig), [second]);
-    rig.requests();
+}
 
+#[test]
+fn what_needs_room_only_says_the_window_is_narrow() {
     use bindings::Action;
+    let (mut rig, first, second, _) = sided_two();
+    rig.view.set_size((widths(&rig).1, 400));
+    rig.requests();
     for action in [
         Action::Split,
         Action::ZoomPane,
@@ -94,9 +152,17 @@ fn a_window_narrowing_collapses_the_sidebar_first_then_shows_the_focused_panes_s
     assert!(!rig.view.panes.zoomed && !rig.view.resize.on);
     assert_eq!(rig.view.panes.tree.panes(), [first, second]);
     assert!(rig.requests().is_empty(), "nothing asked, nothing resized");
+}
 
+#[test]
+fn a_window_wide_again_shows_the_panes_as_they_were() {
+    let (mut rig, first, second, two) = sided_two();
+    rig.view.set_size((widths(&rig).1, 400));
+    with(&mut rig, ctrl_shift(), Keysym::Left);
+    with(&mut rig, ctrl_shift(), Keysym::bracketright);
+    rig.requests();
     rig.view.set_size((800, 400));
-    assert!(!rig.view.alone() && rig.view.side_cols() > 0, "wide again: as it was");
+    assert!(!rig.view.alone() && rig.view.side_cols() > 0);
     assert_eq!(shown(&rig), [first, second]);
     assert_eq!(sizes(&mut rig, 1), [rig.view.grid_of(first)]);
     assert_eq!(sizes(&mut rig, two), [rig.view.grid_of(second)]);
@@ -117,33 +183,57 @@ fn move_pane_left_swaps_with_the_neighbour_and_does_nothing_without_one() {
     assert!(rig.requests().is_empty());
 }
 
-#[test]
-fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_other_key_ends_it() {
-    let (mut rig, [first, second, third], conns) = three_panes();
-    rig.view.focus_pane(second);
+/// A window of three panes with the second focused, and resizing started: the panes and the connections.
+fn resizing() -> (Rig, [PaneId; 3], [usize; 3]) {
+    let (mut rig, panes, conns) = three_panes();
+    rig.view.focus_pane(panes[1]);
     rig.requests();
     rig.hold(ctrl_shift());
     rig.key(&key('S'));
     rig.hold(Modifiers::default());
     assert!(rig.view.resize.on);
-    assert_eq!(rig.view.context().map(|c| c.words), Some(lang::t().resize_bar.to_owned()), "on the pane's line");
     rig.view.effects();
-    let settle = |rig: &mut Rig| {
-        let holds: Vec<(u64, Duration)> =
-            rig.view.effects().into_iter().filter_map(|e| if let Effect::Hold { id: SETTLE, hold, after } = e { Some((hold, after)) } else { None }).collect();
-        assert_eq!(holds.len(), 1, "{holds:?}");
-        assert_eq!(holds[0].1, Duration::from_millis(100));
-        holds[0].0
-    };
-    let cols = |rig: &Rig| [first, second, third].map(|id| tile_of(rig, id).cols);
-    let rows = |rig: &Rig| [first, second, third].map(|id| tile_of(rig, id).rows);
-    let (c, r) = (cols(&rig), rows(&rig));
+    (rig, panes, conns)
+}
 
+/// The id of the one timer that tells the sizes after the keys stop.
+fn settle(rig: &mut Rig) -> u64 {
+    let holds: Vec<(u64, Duration)> =
+        rig.view.effects().into_iter().filter_map(|e| if let Effect::Hold { id: SETTLE, hold, after } = e { Some((hold, after)) } else { None }).collect();
+    assert_eq!(holds.len(), 1, "{holds:?}");
+    assert_eq!(holds[0].1, Duration::from_millis(100));
+    holds[0].0
+}
+
+fn shares_even(rig: &Rig) -> bool {
+    let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
+    (children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4
+}
+
+#[test]
+fn resize_panes_says_its_keys_on_the_focused_panes_line() {
+    let (rig, ..) = resizing();
+    assert_eq!(rig.view.context().map(|c| c.words), Some(lang::t().resize_bar.to_owned()));
+}
+
+#[test]
+fn an_arrow_moves_the_border_the_pane_has_and_the_stack_moves_its_left_one() {
+    let (mut rig, panes, _) = resizing();
+    let cols = |rig: &Rig| panes.map(|id| tile_of(rig, id).cols);
+    let rows = |rig: &Rig| panes.map(|id| tile_of(rig, id).rows);
+    let (c, r) = (cols(&rig), rows(&rig));
     press_key(&mut rig, Keysym::Right);
     assert_eq!(cols(&rig), [c[0] + 4, c[1] - 4, c[2] - 4], "the stack has no right border: its left one moves");
-    let early = settle(&mut rig);
     press_key(&mut rig, Keysym::Down);
     assert_eq!(rows(&rig), [r[0], r[1] + 2, r[2] - 2], "its bottom border, two rows");
+}
+
+#[test]
+fn the_sizes_are_told_when_the_keys_have_stopped_for_a_moment() {
+    let (mut rig, [_, second, _], conns) = resizing();
+    press_key(&mut rig, Keysym::Right);
+    let early = settle(&mut rig);
+    press_key(&mut rig, Keysym::Down);
     let last = settle(&mut rig);
     assert!(rig.requests().is_empty(), "not told while the keys go on");
     rig.view.hold_elapsed(SETTLE, early);
@@ -151,51 +241,77 @@ fn resize_panes_moves_a_border_with_the_arrows_and_the_pane_with_ctrl_and_any_ot
     rig.view.hold_elapsed(SETTLE, last);
     assert_eq!(sizes(&mut rig, conns[1]), [rig.view.grid_of(second)]);
     assert!(resized(&mut rig, conns[0]) && resized(&mut rig, conns[2]));
+}
 
-    with(&mut rig, Modifiers { shift: true, ..Modifiers::default() }, Keysym::Left);
-    assert_eq!(cols(&rig)[0], c[0] + 4 - 16, "with Shift four times as far");
-    with(&mut rig, Modifiers { ctrl: true, ..Modifiers::default() }, Keysym::Left);
-    assert_eq!(rig.view.panes.tree.panes(), [second, first, third], "Ctrl and an arrow move the pane");
-    assert_eq!(rig.view.panes.focus, second);
-    rig.key(&key('m'));
-    assert_eq!(rig.view.panes.tree.panes(), [first, second, third], "m: the master with the stack's first");
-    rig.key(&key('='));
-    let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
-    assert!((children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4, "=: even again");
-    assert!(rig.view.resize.on);
-    assert!(rig.requests().iter().all(|r| !matches!(r, Request::Resize(_))), "still waiting");
-
+#[test]
+fn shift_makes_a_border_go_four_times_as_far() {
+    let (mut rig, [first, ..], _) = resizing();
+    let c = tile_of(&rig, first).cols;
     press_key(&mut rig, Keysym::Right);
-    let even = |rig: &Rig| match rig.view.panes.tree.root() {
-        panes::Node::Split { children, .. } => (children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4,
-        _ => false,
-    };
-    assert!(!even(&rig));
+    with(&mut rig, Modifiers { shift: true, ..Modifiers::default() }, Keysym::Left);
+    assert_eq!(tile_of(&rig, first).cols, c + 4 - 16);
+}
+
+#[test]
+fn ctrl_and_an_arrow_move_the_pane() {
+    let (mut rig, [first, second, third], _) = resizing();
+    with(&mut rig, Modifiers { ctrl: true, ..Modifiers::default() }, Keysym::Left);
+    assert_eq!(rig.view.panes.tree.panes(), [second, first, third]);
+    assert_eq!(rig.view.panes.focus, second);
+}
+
+#[test]
+fn m_makes_the_master_the_stacks_first() {
+    let (mut rig, [first, second, third], _) = resizing();
+    with(&mut rig, Modifiers { ctrl: true, ..Modifiers::default() }, Keysym::Left);
+    rig.key(&key('m'));
+    assert_eq!(rig.view.panes.tree.panes(), [first, second, third]);
+}
+
+#[test]
+fn equals_makes_the_shares_even_and_resizing_goes_on() {
+    let (mut rig, ..) = resizing();
+    press_key(&mut rig, Keysym::Right);
+    assert!(!shares_even(&rig));
+    rig.key(&key('='));
+    assert!(shares_even(&rig) && rig.view.resize.on);
+    assert!(rig.requests().iter().all(|r| !matches!(r, Request::Resize(_))), "still waiting");
+}
+
+#[test]
+fn the_letter_that_started_resizing_makes_the_shares_even_too_with_shift_held_or_not() {
+    let (mut rig, ..) = resizing();
+    press_key(&mut rig, Keysym::Right);
     rig.key(&key('s'));
-    assert!(even(&rig) && rig.view.resize.on, "s, the letter of the key that started it, evens them too");
+    assert!(shares_even(&rig) && rig.view.resize.on);
     press_key(&mut rig, Keysym::Right);
     with(&mut rig, Modifiers { shift: true, ..Modifiers::default() }, Keysym::S);
-    assert!(even(&rig) && rig.view.resize.on, "with Shift still held");
+    assert!(shares_even(&rig) && rig.view.resize.on, "with Shift still held");
+}
 
+#[test]
+fn another_key_ends_resizing_is_not_typed_and_tells_the_sizes() {
+    let (mut rig, ..) = resizing();
+    press_key(&mut rig, Keysym::Right);
     rig.key(&key('x'));
-    assert!(!rig.view.resize.on, "another key ends it");
+    assert!(!rig.view.resize.on);
     assert!(rig.view.context().is_none());
     let requests = rig.requests();
-    assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "and is not typed");
+    assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "not typed");
     assert!(requests.iter().any(|r| matches!(r, Request::Resize(_))), "the sizes told as it ends");
+}
 
-    rig.hold(ctrl_shift());
-    rig.key(&key('S'));
-    rig.hold(Modifiers::default());
+#[test]
+fn esc_ends_resizing_and_is_not_typed() {
+    let (mut rig, ..) = resizing();
     press_key(&mut rig, Keysym::Escape);
     assert!(!rig.view.resize.on);
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new());
 }
 
 #[test]
-fn the_keys_inside_resize_panes_are_the_settings_and_shift_makes_a_border_go_four_times_as_far() {
-    use bindings::{Combo, Local};
-    let (mut rig, [first, second, third], _) = three_panes();
+fn the_keys_inside_resize_panes_are_said_on_the_panes_line_with_their_words() {
+    let (mut rig, [_, second, _], _) = three_panes();
     rig.view.focus_pane(second);
     let t = lang::t();
     start_resizing(&mut rig);
@@ -207,36 +323,70 @@ fn the_keys_inside_resize_panes_are_the_settings_and_shift_makes_a_border_go_fou
             t.resize_size, t.resize_faster, t.resize_move, t.resize_master, t.resize_even, t.resize_end
         )
     );
-    press_key(&mut rig, Keysym::Escape);
+}
 
+/// Three panes with the second focused, resize-left on `H`, move-left on `Ctrl+H`, equalise on `E`, promote off, and resizing started.
+fn rekeyed() -> (Rig, [PaneId; 3]) {
+    use bindings::{Combo, Local};
+    let (mut rig, panes, _) = three_panes();
+    rig.view.focus_pane(panes[1]);
     let keys = &mut rig.view.shared.config.keys;
     keys.set_local(Local::ResizeLeft, vec![Combo::parse("H").unwrap()]);
     keys.set_local(Local::ResizeMoveLeft, vec![Combo::parse("Ctrl+H").unwrap()]);
     keys.set_local(Local::ResizeEqualize, vec![Combo::parse("E").unwrap()]);
     keys.set_local(Local::ResizePromote, vec![]);
     start_resizing(&mut rig);
+    (rig, panes)
+}
+
+#[test]
+fn the_line_says_the_keys_set_and_leaves_out_one_turned_off() {
+    let (rig, _) = rekeyed();
+    let t = lang::t();
     let right = rig.view.context().unwrap().right;
     assert!(right.starts_with(&format!("H →↑↓ {}", t.resize_size)) && right.contains("^H →↑↓") && right.contains(&format!("E {}", t.resize_even)), "{right}");
     assert!(!right.contains(t.resize_master), "one turned off is left out: {right}");
-    let cols = |rig: &Rig| tile_of(rig, first).cols;
-    let c = cols(&rig);
+}
+
+#[test]
+fn the_key_set_for_resize_left_moves_the_border_and_with_shift_four_times_as_far() {
+    let (mut rig, [first, ..]) = rekeyed();
+    let c = tile_of(&rig, first).cols;
     rig.key(&key('h'));
-    assert_eq!(cols(&rig), c - 4, "h moves the border");
+    assert_eq!(tile_of(&rig, first).cols, c - 4, "h moves the border");
     with(&mut rig, Modifiers { shift: true, ..Modifiers::default() }, Keysym::H);
-    assert_eq!(cols(&rig), c - 4 - 16, "with Shift four times as far");
+    assert_eq!(tile_of(&rig, first).cols, c - 4 - 16, "with Shift four times as far");
+}
+
+#[test]
+fn the_key_set_for_moving_left_moves_the_pane() {
+    let (mut rig, [first, second, third]) = rekeyed();
     with(&mut rig, Modifiers { ctrl: true, ..Modifiers::default() }, Keysym::h);
     assert_eq!(rig.view.panes.tree.panes(), [second, first, third], "Ctrl+H moves the pane");
-    rig.key(&key('e'));
-    let panes::Node::Split { children, .. } = rig.view.panes.tree.root() else { panic!("a split") };
-    assert!((children[0].0 - rig.view.shared.config.tiling.share).abs() < 1e-4, "E makes them even");
-    assert!(rig.view.resize.on);
-    rig.key(&key('m'));
-    assert!(!rig.view.resize.on, "m turned off ends it as any other key");
-    assert_eq!(rig.view.panes.tree.panes(), [second, first, third]);
+}
 
-    start_resizing(&mut rig);
+#[test]
+fn the_key_set_for_equalising_makes_the_shares_even() {
+    let (mut rig, _) = rekeyed();
+    rig.key(&key('h'));
+    rig.key(&key('e'));
+    assert!(shares_even(&rig));
+    assert!(rig.view.resize.on);
+}
+
+#[test]
+fn a_key_turned_off_ends_resizing_as_any_other_key() {
+    let (mut rig, [first, second, third]) = rekeyed();
+    rig.key(&key('m'));
+    assert!(!rig.view.resize.on);
+    assert_eq!(rig.view.panes.tree.panes(), [first, second, third]);
+}
+
+#[test]
+fn the_arrow_left_is_not_resize_lefts_when_another_key_is() {
+    let (mut rig, _) = rekeyed();
     press_key(&mut rig, Keysym::Left);
-    assert!(!rig.view.resize.on, "the arrow left is not resize-left's any more");
+    assert!(!rig.view.resize.on);
     assert_eq!(rig.inputs(), Vec::<Vec<u8>>::new(), "and is not typed");
 }
 

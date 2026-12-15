@@ -165,39 +165,84 @@ fn the_keys_move_the_session_shown_or_chosen_and_go_to_the_sessions_and_back() {
     assert_eq!(rig.inputs().len(), 1, "and the program gets the key");
 }
 
-#[test]
-fn the_sessions_marked_end_from_the_menu_of_one_and_a_session_opens_in_a_window_from_its_menu() {
+fn menu_items(rig: &Rig) -> Vec<context_menu::Item> {
+    rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect()
+}
+
+fn left_click(rig: &mut Rig, at: (f64, f64)) {
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+}
+
+/// What marks one more: Ctrl, on macOS Cmd.
+fn one_more() -> Modifiers {
+    if cfg!(target_os = "macos") { Modifiers { logo: true, ..Default::default() } } else { Modifiers { ctrl: true, ..Default::default() } }
+}
+
+/// `s` shown, `b` and `c` beside it, the range from `s` to `c` marked with Shift and `s` taken
+/// off with one more press.
+fn marked_b_and_c() -> (Rig, impl Fn(&Rig, &str) -> (f64, f64)) {
     let (mut rig, at) = three_beside();
-    let (b, c) = (at(&rig, "b"), at(&rig, "c"));
-    rig.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
-    let items: Vec<context_menu::Item> = rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    rig.hold(Modifiers { shift: true, ..Default::default() });
+    let target = at(&rig, "c");
+    left_click(&mut rig, target);
+    rig.hold(one_more());
+    let target = at(&rig, "s");
+    left_click(&mut rig, target);
+    rig.hold(Modifiers::default());
+    (rig, at)
+}
+
+#[test]
+fn a_session_opens_in_a_window_from_its_menu() {
+    let (mut rig, at) = three_beside();
+    rig.pointer(at(&rig, "c"), Pointer::Press(Some(mouse::Button::Right)));
+    let items = menu_items(&rig);
     assert!(items.contains(&context_menu::Item::OpenWindow("c".into())), "{items:?}");
     rig.view.menu_do(Some(context_menu::Item::OpenWindow("c".into())));
     let effects = rig.view.effects();
     assert!(effects.iter().any(|e| matches!(e, Effect::NewWindow { args, .. } if args.iter().any(|a| a == "c"))), "{effects:?}");
+}
 
+#[test]
+fn shift_marks_from_the_one_shown_to_the_one_pressed() {
+    let (mut rig, at) = three_beside();
     rig.hold(Modifiers { shift: true, ..Default::default() });
-    rig.pointer(c, Pointer::Press(Some(mouse::Button::Left)));
-    rig.pointer(c, Pointer::Release(Some(mouse::Button::Left)));
-    assert_eq!(rig.view.sidebar.list.marked(), ["s", "b", "c"], "Shift: from the one shown to the one pressed");
-    let own = at(&rig, "s");
-    let one_more = if cfg!(target_os = "macos") { Modifiers { logo: true, ..Default::default() } } else { Modifiers { ctrl: true, ..Default::default() } };
-    rig.hold(one_more);
-    rig.pointer(own, Pointer::Press(Some(mouse::Button::Left)));
-    rig.pointer(own, Pointer::Release(Some(mouse::Button::Left)));
-    rig.pointer(b, Pointer::Motion);
+    let target = at(&rig, "c");
+    left_click(&mut rig, target);
+    assert_eq!(rig.view.sidebar.list.marked(), ["s", "b", "c"]);
+}
+
+#[test]
+fn one_more_press_marks_the_one_pressed_alone_and_drags_nothing() {
+    let (mut rig, at) = three_beside();
+    rig.hold(Modifiers { shift: true, ..Default::default() });
+    let target = at(&rig, "c");
+    left_click(&mut rig, target);
+    rig.hold(one_more());
+    let target = at(&rig, "s");
+    left_click(&mut rig, target);
+    rig.pointer(at(&rig, "b"), Pointer::Motion);
     assert!(!rig.view.sidebar.list.moving(), "a marking press drags nothing");
     assert_eq!(attach_asked(&rig.requests()), None, "marked, not shown");
-    assert_eq!(rig.view.sidebar.list.marked(), ["b", "c"], "Ctrl, on macOS Cmd: the one pressed alone");
-    if cfg!(target_os = "macos") {
-        rig.hold(Modifiers { ctrl: true, ..Default::default() });
-        rig.pointer(c, Pointer::Press(Some(mouse::Button::Left)));
-        assert!(rig.view.pointer.menu.take().is_some(), "Ctrl and a press there: the menu");
-        assert_eq!(rig.view.sidebar.list.marked(), ["b", "c"]);
-    }
-    rig.hold(Modifiers::default());
-    rig.pointer(c, Pointer::Press(Some(mouse::Button::Right)));
-    let items: Vec<context_menu::Item> = rig.view.pointer.menu.as_ref().expect("the menu").items.iter().map(|(item, _)| item.clone()).collect();
+    assert_eq!(rig.view.sidebar.list.marked(), ["b", "c"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ctrl_and_a_press_on_the_marked_opens_the_menu_and_keeps_the_marks() {
+    let (mut rig, at) = marked_b_and_c();
+    rig.hold(Modifiers { ctrl: true, ..Default::default() });
+    rig.pointer(at(&rig, "c"), Pointer::Press(Some(mouse::Button::Left)));
+    assert!(rig.view.pointer.menu.take().is_some(), "Ctrl and a press there: the menu");
+    assert_eq!(rig.view.sidebar.list.marked(), ["b", "c"]);
+}
+
+#[test]
+fn the_sessions_marked_end_from_the_menu_of_one() {
+    let (mut rig, at) = marked_b_and_c();
+    rig.pointer(at(&rig, "c"), Pointer::Press(Some(mouse::Button::Right)));
+    let items = menu_items(&rig);
     assert_eq!(items[0], context_menu::Item::EndSessions(vec!["b".into(), "c".into()]));
     rig.view.menu_do(items.into_iter().next());
     let killed: Vec<String> =
@@ -486,45 +531,60 @@ fn a_finger_on_a_session_in_the_list_shows_it_though_the_program_asks_for_the_mo
     assert!(!requests.iter().any(|r| matches!(r, Request::Input(_))), "the program hears nothing of it: {requests:?}");
 }
 
-#[test]
-fn a_session_pressed_leaves_the_list_turned_where_it_was_and_keys_turn_it_just_as_far_as_they_need() {
+fn list_first(rig: &Rig) -> usize {
+    side_text(rig);
+    rig.view.sidebar.list.side_first.get()
+}
+
+/// A press on the session called `name` in the list, which attaches it.
+fn pressed(rig: &mut Rig, name: &str) {
+    let at = side_point(rig, side_row(rig, &format!(" {name} ")), 6.5);
+    left_press(rig, at);
+    left_release(rig, at);
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some(name));
+    rig.notice(Notice::Attached { name: name.into() });
+}
+
+/// The wheel turned `n` notches over the list.
+fn wheel_lines(rig: &mut Rig, n: i32) {
+    let at = side_point(rig, 6, 6.5);
+    rig.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: n });
+}
+
+/// A list of 40 sessions beside the window, the first pressed and the list turned down by the
+/// wheel: how far it is turned.
+fn turned_down() -> (Rig, usize) {
     let names: Vec<String> = (0..40).map(|n| format!("n{n:02}")).collect();
     let mut rig = beside_sidebar(&names.iter().map(String::as_str).collect::<Vec<_>>());
-    let first = |rig: &Rig| {
-        side_text(rig);
-        rig.view.sidebar.list.side_first.get()
-    };
-    let pressed = |rig: &mut Rig, name: &str| {
-        let at = side_point(rig, side_row(rig, &format!(" {name} ")), 6.5);
-        left_press(rig, at);
-        left_release(rig, at);
-        assert_eq!(attach_asked(&rig.requests()).as_deref(), Some(name));
-        rig.notice(Notice::Attached { name: name.into() });
-    };
-    let lines = |rig: &mut Rig, n: i32| {
-        let at = side_point(rig, 6, 6.5);
-        rig.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: n });
-    };
-    // One further down than the first, with the list never turned.
     pressed(&mut rig, "n00");
-    assert_eq!(first(&rig), 0);
-    (0..3).for_each(|_| lines(&mut rig, 5));
-    let turned = first(&rig);
+    assert_eq!(list_first(&rig), 0, "one further down than the first, with the list never turned");
+    (0..3).for_each(|_| wheel_lines(&mut rig, 5));
+    let turned = list_first(&rig);
     assert!(turned > 3, "turned down by the wheel");
+    (rig, turned)
+}
+
+#[test]
+fn a_session_pressed_leaves_the_list_turned_where_it_was() {
+    let (mut rig, turned) = turned_down();
     // The names are one item down from their numbers, under the session shown at first.
     pressed(&mut rig, &format!("n{turned:02}"));
-    assert_eq!(first(&rig), turned, "the one pressed shown, the list as it was");
+    assert_eq!(list_first(&rig), turned, "the one pressed shown, the list as it was");
     pressed(&mut rig, &format!("n{:02}", turned - 1));
-    assert_eq!(first(&rig), turned, "so too the one at the top");
+    assert_eq!(list_first(&rig), turned, "so too the one at the top");
+}
 
-    // Shift alone, as it is held to mark a range, turns nothing.
+#[test]
+fn shift_alone_turns_nothing_and_the_keys_turn_the_list_just_as_far_as_they_need() {
+    let (mut rig, turned) = turned_down();
+    pressed(&mut rig, &format!("n{turned:02}"));
+    pressed(&mut rig, &format!("n{:02}", turned - 1));
     rig.view.side_focus();
-    (0..4).for_each(|_| lines(&mut rig, 5));
-    let further = first(&rig);
+    (0..4).for_each(|_| wheel_lines(&mut rig, 5));
+    let further = list_first(&rig);
     assert!(further > turned + 1, "the one chosen out of sight");
     press_key(&mut rig, Keysym::Shift_L);
-    assert_eq!(first(&rig), further);
-    // The one the keys choose comes in sight, at the edge it was beyond.
+    assert_eq!(list_first(&rig), further, "Shift alone, as it is held to mark a range, turns nothing");
     press_key(&mut rig, Keysym::Down);
-    assert_eq!(first(&rig), turned + 1);
+    assert_eq!(list_first(&rig), turned + 1, "the one the keys choose comes in sight, at the edge it was beyond");
 }

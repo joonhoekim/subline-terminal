@@ -1,105 +1,173 @@
 //! `skill`: the skill printed and installed.
 
-use subline_terminal_testkit::output;
+use std::path::{Path, PathBuf};
 
-use crate::helpers::terminal;
+use subline_terminal_testkit::{Scratch, output};
 
-/// `subline-terminal ARGS` with no daemon to talk to: its output, or its error when it failed.
-fn alone(args: &[&str]) -> Result<String, String> {
-    let out = output(terminal().args(args));
-    let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
-    if out.status.success() { Ok(text(out.stdout)) } else { Err(text(out.stderr)) }
-}
+use crate::helpers::{alone, terminal, text};
+
+const SKILL: &str = include_str!("../../../../skills/subline-terminal/SKILL.md");
 
 #[test]
-fn the_skill_is_printed_and_installed_into_a_folder_of_skills() {
-    let skill = include_str!("../../../../skills/subline-terminal/SKILL.md");
-    assert_eq!(alone(&["skill"]).as_deref(), Ok(skill));
+fn skill_prints_the_skill_and_each_of_its_pages() {
+    assert_eq!(alone(&["skill"]).as_deref(), Ok(SKILL));
     assert_eq!(alone(&["skill", "members"]).as_deref(), Ok(include_str!("../../../../skills/subline-terminal/members.md")));
     assert_eq!(alone(&["skill", "tools"]).as_deref(), Ok(include_str!("../../../../skills/subline-terminal/tools.md")));
-    assert!(alone(&["help", "skill"]).unwrap().contains("skill install [DIR]"));
-    assert!(alone(&["skill", "instal"]).unwrap_err().starts_with("usage: subline-terminal skill ..."));
-
-    let dir = subline_terminal_testkit::Scratch::new("cli-skill");
-    let skills = dir.join("agent").join("skills");
-    let file = skills.join("subline-terminal").join("SKILL.md");
-    let install = || alone(&["skill", "install", skills.to_str().unwrap()]);
-    assert_eq!(install(), Ok(format!("{}\n", file.display())), "the folders are made");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), skill);
-
-    std::fs::write(&file, "---\nname: subline-terminal\ndescription: an earlier one\n---\n").unwrap();
-    assert_eq!(install(), Ok(format!("{}\n", file.display())), "its own earlier copy is replaced");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), skill);
-
-    let other = "---\nname: something-else\ndescription: not this skill\n---\n";
-    std::fs::write(&file, other).unwrap();
-    assert!(install().unwrap_err().contains("is not this skill"));
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), other, "another skill is left as it is");
-
-    std::fs::remove_file(&file).unwrap();
-    assert!(install().is_ok(), "an empty folder of its name is its own");
-    std::fs::remove_file(&file).unwrap();
-    std::fs::write(file.with_file_name("notes.txt"), "kept").unwrap();
-    assert!(install().unwrap_err().contains("holds something that is not this skill"));
-    assert!(!file.exists());
-
-    std::fs::remove_dir_all(skills.join("subline-terminal")).unwrap();
-    std::fs::write(skills.join("subline-terminal"), "a file").unwrap();
-    assert!(install().is_err(), "a file of its name is not written over");
-    assert_eq!(std::fs::read_to_string(skills.join("subline-terminal")).unwrap(), "a file");
 }
 
 #[test]
-fn the_skill_is_installed_for_the_agents_found_and_updated_where_it_is() {
-    let skill = include_str!("../../../../skills/subline-terminal/SKILL.md");
-    let home = subline_terminal_testkit::Scratch::new("cli-skill-agents");
-    let called = |args: &[&str], claude: Option<&str>| {
+fn skill_tells_how_it_is_used_when_asked_and_at_a_word_it_does_not_take() {
+    assert!(alone(&["help", "skill"]).unwrap().contains("skill install [DIR]"));
+    assert!(alone(&["skill", "instal"]).unwrap_err().starts_with("usage: subline-terminal skill ..."));
+}
+
+/// The skill's file in the folder of skills `skills`.
+fn file_in(skills: &Path) -> PathBuf {
+    skills.join("subline-terminal").join("SKILL.md")
+}
+
+fn install_into(skills: &Path) -> Result<String, String> {
+    alone(&["skill", "install", skills.to_str().unwrap()])
+}
+
+/// `text` as the skill's file in the folder of skills `skills`.
+fn put(skills: &Path, text: &str) {
+    let file = file_in(skills);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+}
+
+#[test]
+fn the_skill_is_installed_into_a_folder_of_skills_which_is_made() {
+    let dir = Scratch::new("cli-skill");
+    let skills = dir.join("agent").join("skills");
+    assert_eq!(install_into(&skills), Ok(format!("{}\n", file_in(&skills).display())));
+    assert_eq!(std::fs::read_to_string(file_in(&skills)).unwrap(), SKILL);
+}
+
+#[test]
+fn an_install_replaces_an_earlier_copy_of_the_skill() {
+    let dir = Scratch::new("cli-skill-earlier");
+    put(&dir, "---\nname: subline-terminal\ndescription: an earlier one\n---\n");
+    assert_eq!(install_into(&dir), Ok(format!("{}\n", file_in(&dir).display())));
+    assert_eq!(std::fs::read_to_string(file_in(&dir)).unwrap(), SKILL);
+}
+
+#[test]
+fn an_install_leaves_another_skill_of_its_name_as_it_is() {
+    let dir = Scratch::new("cli-skill-other");
+    let other = "---\nname: something-else\ndescription: not this skill\n---\n";
+    put(&dir, other);
+    assert!(install_into(&dir).unwrap_err().contains("is not this skill"));
+    assert_eq!(std::fs::read_to_string(file_in(&dir)).unwrap(), other);
+}
+
+#[test]
+fn an_install_takes_an_empty_folder_of_its_name_and_not_one_that_holds_something_else() {
+    let dir = Scratch::new("cli-skill-folder");
+    let own = dir.join("subline-terminal");
+    std::fs::create_dir(&own).unwrap();
+    assert!(install_into(&dir).is_ok(), "an empty folder of its name is its own");
+    std::fs::remove_file(file_in(&dir)).unwrap();
+    std::fs::write(own.join("notes.txt"), "kept").unwrap();
+    assert!(install_into(&dir).unwrap_err().contains("holds something that is not this skill"));
+    assert!(!file_in(&dir).exists());
+}
+
+#[test]
+fn an_install_does_not_write_over_a_file_of_its_name() {
+    let dir = Scratch::new("cli-skill-file");
+    std::fs::write(dir.join("subline-terminal"), "a file").unwrap();
+    assert!(install_into(&dir).is_err());
+    assert_eq!(std::fs::read_to_string(dir.join("subline-terminal")).unwrap(), "a file");
+}
+
+/// A home with no agent in it and nothing on its PATH.
+struct Home(Scratch);
+
+impl Home {
+    fn new(name: &str) -> Self {
+        let home = Scratch::new(name);
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        Self(home)
+    }
+
+    /// As [`Home::new`], with Claude Code by its settings and two agents by their programs,
+    /// which read the same folder.
+    fn with_agents(name: &str) -> Self {
+        let home = Self::new(name);
+        std::fs::create_dir_all(home.0.join(".claude")).unwrap();
+        for program in ["codex", "gemini"] {
+            std::fs::write(home.0.join("bin").join(format!("{program}{}", std::env::consts::EXE_SUFFIX)), "").unwrap();
+        }
+        home
+    }
+
+    /// `skill WORD` here, Claude Code's settings in the folder `claude` when given: whether it
+    /// succeeded, its output and its error.
+    fn skill(&self, word: &str, claude: Option<&str>) -> (bool, String, String) {
         let mut command = terminal();
-        command.args(args).env("HOME", &*home).env("PATH", home.join("bin")).env_remove("CLAUDE_CONFIG_DIR");
+        command.args(["skill", word]).env("HOME", &*self.0).env("PATH", self.0.join("bin")).env_remove("CLAUDE_CONFIG_DIR");
         if let Some(folder) = claude {
-            command.env("CLAUDE_CONFIG_DIR", home.join(folder));
+            command.env("CLAUDE_CONFIG_DIR", self.0.join(folder));
         }
         let out = output(&mut command);
-        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
-        (out.status.success(), text(out.stdout), text(out.stderr))
-    };
-    let copy = |skills: &str| home.join(skills).join("subline-terminal").join("SKILL.md");
-    let read = |skills: &str| std::fs::read_to_string(copy(skills)).ok();
-
-    let (done, _, why) = called(&["skill", "install"], None);
-    assert!(!done && why.contains("no agent found"), "{why}");
-    let (done, updated, why) = called(&["skill", "update"], None);
-    assert!(done && updated.is_empty() && why.contains("no agent has the skill"), "nothing to update is no failure: {why}");
-
-    // One by its settings, two by their programs, which read the same folder.
-    std::fs::create_dir_all(home.join(".claude")).unwrap();
-    std::fs::create_dir_all(home.join("bin")).unwrap();
-    for program in ["codex", "gemini"] {
-        std::fs::write(home.join("bin").join(format!("{program}{}", std::env::consts::EXE_SUFFIX)), "").unwrap();
+        (out.status.success(), text(&out.stdout), text(&out.stderr))
     }
-    let (done, wrote, why) = called(&["skill", "install"], None);
+
+    fn read(&self, skills: &str) -> Option<String> {
+        std::fs::read_to_string(file_in(&self.0.join(skills))).ok()
+    }
+}
+
+const EARLIER: &str = "---\nname: subline-terminal\n---\n";
+const ANOTHER: &str = "---\nname: another\n---\n";
+
+#[test]
+fn with_no_agent_there_is_nowhere_to_install_the_skill_and_nothing_to_update() {
+    let home = Home::new("cli-skill-none");
+    let (done, _, why) = home.skill("install", None);
+    assert!(!done && why.contains("no agent found"), "{why}");
+    let (done, updated, why) = home.skill("update", None);
+    assert!(done && updated.is_empty() && why.contains("no agent has the skill"), "nothing to update is no failure: {why}");
+}
+
+#[test]
+fn the_skill_is_installed_for_the_agents_found() {
+    let home = Home::with_agents("cli-skill-agents");
+    let (done, wrote, why) = home.skill("install", None);
     assert!(done && wrote.lines().count() == 2, "{wrote}{why}");
-    assert_eq!((read(".claude/skills").as_deref(), read(".agents/skills").as_deref()), (Some(skill), Some(skill)));
-    assert_eq!(called(&["skill", "update"], None), (true, String::new(), String::new()), "they are this version's");
+    assert_eq!((home.read(".claude/skills").as_deref(), home.read(".agents/skills").as_deref()), (Some(SKILL), Some(SKILL)));
+    assert_eq!(home.skill("update", None), (true, String::new(), String::new()), "they are this version's");
+}
 
-    let earlier = "---\nname: subline-terminal\n---\n";
-    std::fs::write(copy(".agents/skills"), earlier).unwrap();
-    std::fs::write(copy(".claude/skills"), "---\nname: another\n---\n").unwrap();
-    std::fs::create_dir_all(copy(".gemini/skills").parent().unwrap()).unwrap();
-    std::fs::write(copy(".gemini/skills"), earlier).unwrap();
-    let (done, wrote, _) = called(&["skill", "update"], None);
+#[test]
+fn an_update_replaces_the_earlier_copies_where_they_are_and_nothing_else() {
+    let home = Home::with_agents("cli-skill-update");
+    for (skills, text) in [(".agents/skills", EARLIER), (".gemini/skills", EARLIER), (".claude/skills", ANOTHER)] {
+        put(&home.0.join(skills), text);
+    }
+    let (done, wrote, _) = home.skill("update", None);
     assert!(done && wrote.lines().count() == 2, "{wrote}");
-    assert_eq!((read(".agents/skills").as_deref(), read(".gemini/skills").as_deref()), (Some(skill), Some(skill)));
-    assert_eq!(read(".claude/skills").as_deref(), Some("---\nname: another\n---\n"), "not a copy of it");
+    assert_eq!((home.read(".agents/skills").as_deref(), home.read(".gemini/skills").as_deref()), (Some(SKILL), Some(SKILL)));
+    assert_eq!(home.read(".claude/skills").as_deref(), Some(ANOTHER), "not a copy of it");
+}
 
-    // One that cannot be written does not keep the others from it.
-    std::fs::write(copy(".agents/skills"), earlier).unwrap();
-    let (done, _, why) = called(&["skill", "install"], None);
+#[test]
+fn an_agent_the_skill_cannot_be_installed_for_does_not_keep_the_others_from_it() {
+    let home = Home::with_agents("cli-skill-one-not");
+    put(&home.0.join(".agents/skills"), EARLIER);
+    put(&home.0.join(".claude/skills"), ANOTHER);
+    let (done, _, why) = home.skill("install", None);
     assert!(!done && why.contains("is not this skill"), "{why}");
-    assert_eq!(read(".agents/skills").as_deref(), Some(skill));
+    assert_eq!(home.read(".agents/skills").as_deref(), Some(SKILL));
+}
 
-    std::fs::create_dir_all(home.join("moved")).unwrap();
-    let (_, wrote, _) = called(&["skill", "install"], Some("moved"));
+#[test]
+fn the_skill_is_installed_where_claude_codes_settings_are_said_to_be() {
+    let home = Home::with_agents("cli-skill-moved");
+    std::fs::create_dir_all(home.0.join("moved")).unwrap();
+    let (_, wrote, _) = home.skill("install", Some("moved"));
     assert!(wrote.contains("moved"), "{wrote}");
-    assert_eq!(read("moved/skills").as_deref(), Some(skill), "where Claude Code's settings are said to be");
+    assert_eq!(home.read("moved/skills").as_deref(), Some(SKILL));
 }

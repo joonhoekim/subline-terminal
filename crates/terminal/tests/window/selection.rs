@@ -4,6 +4,7 @@ use super::helpers::*;
 use std::path::Path;
 
 use super::rig::{self, Rig, Win, key};
+
 fn row_of(state: &serde_json::Value, line: &str) -> usize {
     Win::lines(state).iter().position(|l| l == line).unwrap_or_else(|| panic!("no line {line:?}"))
 }
@@ -84,20 +85,33 @@ fn a_selection_is_the_primary_selection() {
     }
 }
 
-#[test]
-fn ctrl_click_and_holding_open_links() {
-    let Some((mut rig, win)) = shell("links") else { return };
-    rig.type_text("echo see https://example.com/a. ; printf '\\e]8;;https://hyper.example/\\e\\\\here\\e]8;;\\e\\\\\\n'\n");
-    let s = win.until("the links", |s| Win::has_line(s, "here"));
+/// What the window opened, a line each.
+fn opened(rig: &Rig) -> String {
+    std::fs::read_to_string(rig.dir.join("opened")).unwrap_or_default()
+}
+
+/// Ctrl and a click on an address written as text in the session.
+fn ctrl_click_an_address(rig: &Rig, win: &Win) {
+    rig.type_text("echo see https://example.com/a.\n");
+    let s = win.until("the link", |s| Win::has_line(s, "see https://example.com/a."));
     let row = row_of(&s, "see https://example.com/a.");
     rig.key(key::CTRL, true);
-    rig.point(Win::cell(&s, row, 10));
-    rig.button(true);
-    rig.button(false);
+    rig.click(Win::cell(&s, row, 10));
     rig.key(key::CTRL, false);
-    let log = rig.dir.join("opened");
-    let opened = || std::fs::read_to_string(&log).unwrap_or_default();
-    rig::wait("the address opened", || (opened().trim() == "https://example.com/a").then_some(()));
+}
+
+#[test]
+fn ctrl_click_opens_an_address_without_the_full_stop_after_it() {
+    let Some((rig, win)) = shell("links") else { return };
+    ctrl_click_an_address(&rig, &win);
+    rig::wait("the address opened", || (opened(&rig).trim() == "https://example.com/a").then_some(()));
+}
+
+#[test]
+fn the_menu_of_a_hyperlink_held_opens_it() {
+    let Some((mut rig, win)) = shell("hyperlink") else { return };
+    rig.type_text("printf '\\e]8;;https://hyper.example/\\e\\\\here\\e]8;;\\e\\\\\\n'\n");
+    let s = win.until("the link", |s| Win::has_line(s, "here"));
     let here = row_of(&s, "here");
     rig.touch(&[&[Win::cell(&s, here, 1)]], 16, false);
     win.until("held", |s| s["selection"] == "here");
@@ -105,7 +119,7 @@ fn ctrl_click_and_holding_open_links() {
     let m = win.until("the menu", |s| !s["menu"].is_null());
     assert_eq!(menu_words(&m)[0], "링크 열기");
     rig.tap(menu_item(&m, "링크 열기"));
-    rig::wait("the hyperlink opened", || opened().lines().any(|l| l == "https://hyper.example/").then_some(()));
+    rig::wait("the hyperlink opened", || (opened(&rig).trim() == "https://hyper.example/").then_some(()));
     assert!(win.state().unwrap()["copied"].is_null(), "opened, not copied");
 }
 
@@ -123,18 +137,8 @@ fn a_link_opens_in_a_new_window_of_a_browser_that_takes_one_without_the_windows_
     script(rig.dir.join("bin/firefox"), r#"echo "$@" "[$XDG_ACTIVATION_TOKEN$DESKTOP_STARTUP_ID]" >> "$XDG_RUNTIME_DIR/opened""#);
     std::fs::create_dir_all(rig.dir.join("data/applications")).unwrap();
     std::fs::write(rig.dir.join("data/applications/firefox.desktop"), "[Desktop Entry]\nType=Application\nExec=firefox %u\n").unwrap();
-    rig.type_text("echo see https://example.com/a.\n");
-    let s = win.until("the link", |s| Win::has_line(s, "see https://example.com/a."));
-    let row = row_of(&s, "see https://example.com/a.");
-    rig.key(key::CTRL, true);
-    rig.point(Win::cell(&s, row, 10));
-    rig.button(true);
-    rig.button(false);
-    rig.key(key::CTRL, false);
-    let log = rig.dir.join("opened");
-    rig::wait("the link in a new window", || {
-        (std::fs::read_to_string(&log).unwrap_or_default().trim() == "--new-window https://example.com/a []").then_some(())
-    });
+    ctrl_click_an_address(&rig, &win);
+    rig::wait("the link in a new window", || (opened(&rig).trim() == "--new-window https://example.com/a []").then_some(()));
 }
 
 fn menu_words(s: &serde_json::Value) -> Vec<String> {

@@ -3,6 +3,7 @@
 
 use super::helpers::*;
 use super::rig::{self, Rig, Win, key};
+
 #[test]
 fn typed_text_reaches_the_session_and_shows() {
     let Some((rig, win)) = shell_anywhere("typed") else { return };

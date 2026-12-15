@@ -138,48 +138,80 @@ fn a_border_dragged_resizes_its_two_panes_when_let_go_and_pressed_twice_evens_th
     assert_eq!(tile_of(&rig, first).cols, cols);
 }
 
-#[test]
-fn the_pointer_over_a_border_or_the_lists_edge_shows_which_way_it_drags() {
+fn shapes(rig: &mut Rig) -> Vec<PointerShape> {
+    rig.view.effects().into_iter().filter_map(|e| if let Effect::Pointer(s) = e { Some(s) } else { None }).collect()
+}
+
+/// A window of three panes in master stack: the master's border and a border of the stack as
+/// lines, and a point inside the first pane.
+fn bordered() -> (Rig, Rect, Rect, (f64, f64)) {
     let mut rig = panes_rig(false);
     let first = rig.view.panes.focus;
     split_by_key(&mut rig, "t");
     split_by_key(&mut rig, "u");
     rig.view.effects();
-    let shapes = |rig: &mut Rig| -> Vec<PointerShape> {
-        rig.view.effects().into_iter().filter_map(|e| if let Effect::Pointer(s) = e { Some(s) } else { None }).collect()
-    };
     let s = rig.view.shared.scale;
     let borders = rig.view.arranged().borders;
     let upright = borders.iter().find(|b| b.line.w <= b.line.h).expect("the master's border").line;
     let level = borders.iter().find(|b| b.line.w > b.line.h).expect("a border in the stack").line;
-    // Not at their middles, where the upright one meets a header of the stack.
-    let on = |line: Rect| ((line.x + line.w * 0.3) as f64 / s, (line.y + line.h * 0.3) as f64 / s);
-    let inside = {
-        let tile = rig.view.arranged().tiles.iter().find(|(id, _)| *id == first).map(|(_, t)| t.text).expect("the first pane");
-        ((tile.x + tile.w / 2.0) as f64 / s, (tile.y + tile.h / 2.0) as f64 / s)
-    };
+    let tile = rig.view.arranged().tiles.iter().find(|(id, _)| *id == first).map(|(_, t)| t.text).expect("the first pane");
+    let inside = ((tile.x + tile.w / 2.0) as f64 / s, (tile.y + tile.h / 2.0) as f64 / s);
+    (rig, upright, level, inside)
+}
 
-    rig.pointer(on(upright), Pointer::Motion);
+/// A surface point a third of the way along `line`, not at its middle, where the upright border
+/// meets a header of the stack.
+fn on(rig: &Rig, line: Rect) -> (f64, f64) {
+    let s = rig.view.shared.scale;
+    ((line.x + line.w * 0.3) as f64 / s, (line.y + line.h * 0.3) as f64 / s)
+}
+
+#[test]
+fn the_pointer_over_the_masters_border_shows_columns_once() {
+    let (mut rig, upright, ..) = bordered();
+    rig.pointer(on(&rig, upright), Pointer::Motion);
     assert_eq!(shapes(&mut rig), [PointerShape::Columns]);
-    rig.pointer(on(upright), Pointer::Motion);
+    rig.pointer(on(&rig, upright), Pointer::Motion);
     assert_eq!(shapes(&mut rig), [], "told once");
-    // A header lies right under a border of the stack: the border is taken from above it.
-    rig.pointer((on(level).0, (level.y - 2.0) as f64 / s), Pointer::Motion);
+}
+
+#[test]
+fn a_header_lies_right_under_a_border_of_the_stack_and_the_border_is_taken_from_above_it() {
+    let (mut rig, _, level, _) = bordered();
+    let s = rig.view.shared.scale;
+    rig.pointer((on(&rig, level).0, (level.y - 2.0) as f64 / s), Pointer::Motion);
     assert_eq!(shapes(&mut rig), [PointerShape::Rows]);
+}
+
+#[test]
+fn the_pointer_off_a_border_shows_the_usual_shape() {
+    let (mut rig, upright, _, inside) = bordered();
+    rig.pointer(on(&rig, upright), Pointer::Motion);
+    shapes(&mut rig);
     rig.pointer(inside, Pointer::Motion);
     assert_eq!(shapes(&mut rig), [PointerShape::Usual]);
+}
 
-    // Held, it stays as it is wherever the pointer goes, until let go.
-    left_press(&mut rig, on(upright));
+#[test]
+fn a_border_held_keeps_its_shape_wherever_the_pointer_goes_until_let_go() {
+    let (mut rig, upright, _, inside) = bordered();
+    rig.pointer(inside, Pointer::Motion);
+    shapes(&mut rig);
+    let held = on(&rig, upright);
+    left_press(&mut rig, held);
     rig.pointer(inside, Pointer::Motion);
     assert_eq!(shapes(&mut rig), [PointerShape::Columns]);
     left_release(&mut rig, inside);
     assert_eq!(shapes(&mut rig), [PointerShape::Usual]);
+}
 
-    // The list's right edge is dragged across too; off the window, the usual one again.
+#[test]
+fn the_pointer_over_the_lists_right_edge_shows_columns_and_off_the_window_the_usual_shape() {
     let mut rig = beside_sidebar(&[]);
+    let s = rig.view.shared.scale;
     let cw = rig.view.shared.fonts.cell_width as f64;
     let edge = ((rig.view.pad() as f64 + (rig.view.side_cols() as f64 - 0.5) * cw) / s, 200.0);
+    rig.view.effects();
     rig.pointer(edge, Pointer::Motion);
     assert_eq!(shapes(&mut rig), [PointerShape::Columns]);
     rig.pointer(edge, Pointer::Leave);

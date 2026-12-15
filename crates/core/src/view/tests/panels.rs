@@ -49,54 +49,99 @@ fn the_keys_of_finding_and_of_the_history_are_the_settings() {
     assert!(rig.view.context().unwrap().right.contains(&format!("⌥C {}", lang::t().copy_output)));
 }
 
-#[test]
-fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
-    let dir = std::env::temp_dir().join(format!("subline-terminal-output-{}", std::process::id()));
-    // Safety: the tests of this file that open output are this one.
-    unsafe { std::env::set_var("SUBLINE_TERMINAL_OUTPUT", &dir) };
-    let config = config::Config { open_file: "subline-terminal-no-such-editor".into(), ..alone() };
-    let mut rig = Rig::with(Start::New(None), config);
+fn command(line: usize, text: &str) -> proto::Command {
+    proto::Command { line, text: text.into(), status: Some(0), ms: Some(5), done: true, n: None }
+}
+
+fn copied(rig: &mut Rig) -> Option<String> {
+    rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None })
+}
+
+/// The history of `cargo test` and `ls` open on a shell, with Ctrl held.
+fn history_open() -> Rig {
+    let mut rig = Rig::with(Start::New(None), alone());
     rig.attached(&["$ "], Modes::default());
-    let command = |line, text: &str| proto::Command { line, text: text.into(), status: Some(0), ms: Some(5), done: true, n: None };
-    let copied = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
-    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
-    let open = |rig: &mut Rig| {
-        rig.hold(Modifiers::default());
-        rig.view.open_history();
-        rig.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
-        rig.drain();
-        rig.hold(ctrl);
-    };
-    open(&mut rig);
+    rig.view.open_history();
+    rig.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
+    rig.drain();
+    rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+    rig
+}
+
+#[test]
+fn a_command_of_the_history_is_copied_alone() {
+    let mut rig = history_open();
     rig.key(&key('y'));
-    assert_eq!(copied(&mut rig).as_deref(), Some("cargo test"), "the command alone");
+    assert_eq!(copied(&mut rig).as_deref(), Some("cargo test"));
+}
+
+#[test]
+fn a_command_of_the_history_is_copied_with_its_output_under_it() {
+    let mut rig = history_open();
     rig.key(&key('b'));
     assert_eq!(rig.requests(), [Request::CommandOutput { below: 2 }]);
     rig.notice(Notice::CommandOutput("ok\n".into()));
-    assert_eq!(copied(&mut rig).as_deref(), Some("$ cargo test\nok\n"), "under its command");
+    assert_eq!(copied(&mut rig).as_deref(), Some("$ cargo test\nok\n"));
+}
+
+#[test]
+fn the_output_of_a_command_of_the_history_is_copied_alone() {
+    let mut rig = history_open();
     rig.key(&key('c'));
     rig.notice(Notice::CommandOutput("ok\n".into()));
-    assert_eq!(copied(&mut rig).as_deref(), Some("ok\n"), "the output alone again after");
+    assert_eq!(copied(&mut rig).as_deref(), Some("ok\n"));
+}
 
-    // What an input method commits or a paste brings while the history has the keys is not the
-    // session's.
+#[test]
+fn what_an_input_method_commits_or_a_paste_brings_while_the_history_has_the_keys_is_not_the_sessions() {
+    let mut rig = history_open();
     rig.view.typed("한".as_bytes().to_vec());
     rig.view.paste_clipboard();
     rig.view.paste("ls\rpwd".into());
     assert!(rig.inputs().is_empty() && rig.view.pane().command_history.is_some() && rig.view.pane().pending_paste.is_none());
+}
 
-    // Typed at the prompt, not run: only while the shell is in front.
+#[test]
+fn a_command_of_the_history_is_typed_at_the_prompt_and_not_run_while_the_shell_is_in_front() {
+    let mut rig = history_open();
     let name = rig.view.pane().name.clone();
-    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("vim".into()), ..info(&name) }]));
-    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
-    assert!(rig.inputs().is_empty() && rig.view.pane().command_history.is_some(), "a program is in front");
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info(&name) }]));
     rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
     assert_eq!(rig.inputs(), [b"cargo test".to_vec()]);
     assert!(rig.view.pane().command_history.is_none());
+}
 
-    // Opened: written to a file of its own.
-    open(&mut rig);
+#[test]
+fn a_command_of_the_history_is_not_typed_while_a_program_is_in_front() {
+    let mut rig = history_open();
+    let name = rig.view.pane().name.clone();
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, program: Some("vim".into()), ..info(&name) }]));
+    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert!(rig.inputs().is_empty() && rig.view.pane().command_history.is_some());
+}
+
+/// The tests that set `SUBLINE_TERMINAL_OUTPUT` take turns when they share a process.
+static OUTPUT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A window with the history open whose output files go to a folder of `test`'s own, which the
+/// tests holding the guard share with no other.
+fn output_in(test: &str) -> (Rig, std::path::PathBuf, std::sync::MutexGuard<'static, ()>) {
+    let guard = OUTPUT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("subline-terminal-output-{}-{test}", std::process::id()));
+    // Safety: the tests that open output hold the guard.
+    unsafe { std::env::set_var("SUBLINE_TERMINAL_OUTPUT", &dir) };
+    let config = config::Config { open_file: "subline-terminal-no-such-editor".into(), ..alone() };
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(&["$ "], Modes::default());
+    (rig, dir, guard)
+}
+
+#[test]
+fn the_output_of_a_command_of_the_history_is_opened_from_a_file_of_its_own() {
+    let (mut rig, dir, _guard) = output_in("history");
+    rig.view.open_history();
+    rig.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
+    rig.drain();
     rig.hold(ctrl_shift());
     rig.key(&key('O'));
     assert_eq!(rig.requests(), [Request::CommandOutput { below: 2 }], "the chosen command's, from the history");
@@ -104,17 +149,27 @@ fn a_command_of_the_history_is_copied_typed_again_or_opened_with_its_output() {
     let written: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).collect();
     assert_eq!(written.len(), 1);
     assert_eq!(std::fs::read_to_string(&written[0]).unwrap(), "line one\nline two\n");
-    assert!(written[0].file_name().unwrap().to_string_lossy().starts_with(&format!("{name}-")));
+    assert!(written[0].file_name().unwrap().to_string_lossy().starts_with(&format!("{}-", rig.view.pane().name)));
     assert_eq!(copied(&mut rig), None, "not the clipboard");
-    press_key(&mut rig, Keysym::Escape);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_scrollback_is_opened_from_a_file_of_its_own() {
+    let (mut rig, dir, _guard) = output_in("scrollback");
+    let name = rig.view.pane().name.clone();
     rig.view.perform(bindings::Action::OpenScrollback);
     assert!(rig.requests().iter().any(|r| matches!(r, Request::Session(_, Act::Peek { offset: 0, .. }))));
-    rig.notice(Notice::Peek { name: name.clone(), screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });
+    rig.notice(Notice::Peek { name, screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });
     let all: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| std::fs::read_to_string(f.path()).unwrap()).collect();
     assert!(all.contains(&"$ cargo test\nok\n".to_owned()), "{all:?}");
     std::fs::remove_dir_all(&dir).unwrap();
+}
 
-    // Not written: said on the window's line.
+#[test]
+fn an_output_that_cannot_be_written_is_said_on_the_windows_line() {
+    let (mut rig, dir, _guard) = output_in("unwritable");
+    let name = rig.view.pane().name.clone();
     std::fs::write(&dir, "").unwrap();
     rig.view.perform(bindings::Action::OpenScrollback);
     rig.notice(Notice::Peek { name, screen: Some(screen(&["$ cargo test", "ok", ""], Modes::default())) });

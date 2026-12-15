@@ -9,6 +9,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
+    sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -33,11 +34,6 @@ pub fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
     poll(what, || f().ok_or_else(String::new))
 }
 
-/// Where [`scratch`] makes the folder `name`: one place for a name in a test binary's run.
-pub fn scratch_path(name: &str) -> PathBuf {
-    temp_dir().join(format!("{name}-{}", std::process::id()))
-}
-
 /// The temporary folder. On Windows by its long name: `%TEMP%` may have a short one in it
 /// (`C:\Users\RUNNER~1\…`), and a shell that tells its folder tells the long one.
 fn temp_dir() -> PathBuf {
@@ -51,9 +47,11 @@ fn temp_dir() -> PathBuf {
     dir
 }
 
-/// An empty folder of the test's own under the temporary one.
+/// An empty folder of the test's own under the temporary one: another at each call, whatever
+/// the name, as the tests of a binary may be processes or threads of one.
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = scratch_path(name);
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let dir = temp_dir().join(format!("{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

@@ -24,6 +24,7 @@ fn probe_asked(path: &std::path::Path, line: Option<&str>) -> std::thread::JoinH
     let (path, line) = (path.to_owned(), line.map(str::to_owned));
     std::thread::spawn(move || {
         let mut stream = proto::Stream::connect(&path).expect("the probe listens");
+        stream.set_read_timeout(Some(WAIT)).unwrap();
         if let Some(line) = line {
             writeln!(stream, "{line}").unwrap();
         }
@@ -33,8 +34,21 @@ fn probe_asked(path: &std::path::Path, line: Option<&str>) -> std::thread::JoinH
     })
 }
 
-#[test]
-fn the_probe_answers_each_connection_with_a_line_the_state_or_a_png_of_the_frame() {
+/// A probe served on a socket of its own, a window with `hello` in it, and the questions the probe passes on.
+struct Probed {
+    dir: subline_terminal_testkit::Scratch,
+    socket: std::path::PathBuf,
+    questions: std::sync::mpsc::Receiver<crate::window::probe::Asked>,
+    rig: Rig,
+}
+
+const WAIT: Duration = Duration::from_secs(10);
+
+fn no_picture(_: &mut View) -> Result<Vec<u8>, String> {
+    Err("no frame here".to_owned())
+}
+
+fn probed() -> Probed {
     use crate::window::probe;
     let dir = subline_terminal_testkit::Scratch::new("probe");
     let socket = dir.join("probe");
@@ -42,23 +56,39 @@ fn the_probe_answers_each_connection_with_a_line_the_state_or_a_png_of_the_frame
     probe::serve_at(socket.as_os_str(), move |question| drop(asked.send(question)));
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["hello"], Modes::default());
-    let no_picture = |_: &mut View| Err("no frame here".to_owned());
-    let wait = Duration::from_secs(10);
+    Probed { dir, socket, questions, rig }
+}
 
+impl Probed {
+    /// The line the probe answers `line` with, the window having no picture.
+    fn ask(&mut self, line: Option<&str>) -> String {
+        let client = probe_asked(&self.socket, line);
+        self.questions.recv_timeout(WAIT).unwrap().answer(&mut self.rig.view, Vec::new(), no_picture);
+        client.join().unwrap()
+    }
+}
+
+#[test]
+fn the_probe_answers_a_line_the_state_or_another_with_the_state() {
+    let mut probe = probed();
     for line in [Some("state"), None, Some("anything else")] {
-        let client = probe_asked(&socket, line);
-        questions.recv_timeout(wait).unwrap().answer(&mut rig.view, vec![(7, 2)], no_picture);
+        let client = probe_asked(&probe.socket, line);
+        probe.questions.recv_timeout(WAIT).unwrap().answer(&mut probe.rig.view, vec![(7, 2)], no_picture);
         let answer = client.join().unwrap();
         assert!(answer.ends_with('\n'), "one line: {answer:?}");
         let state: serde_json::Value = serde_json::from_str(&answer).unwrap();
         assert_eq!(state["lines"][0], "hello", "{line:?}");
         assert_eq!(state["textures"], serde_json::json!([[7, 2]]), "the textures are the window's to say");
     }
+}
 
-    let file = dir.join("frame.png");
-    let size = rig.view.buffer_size();
-    let client = probe_asked(&socket, Some(&format!("png {}", file.display())));
-    questions.recv_timeout(wait).unwrap().answer(&mut rig.view, Vec::new(), |view| {
+#[test]
+fn the_probe_answers_png_with_the_frame_written_as_a_png() {
+    let mut probe = probed();
+    let file = probe.dir.join("frame.png");
+    let size = probe.rig.view.buffer_size();
+    let client = probe_asked(&probe.socket, Some(&format!("png {}", file.display())));
+    probe.questions.recv_timeout(WAIT).unwrap().answer(&mut probe.rig.view, Vec::new(), |view| {
         let (w, h) = view.buffer_size();
         Ok([10, 20, 30, 255].repeat((w * h) as usize))
     });
@@ -68,18 +98,31 @@ fn the_probe_answers_each_connection_with_a_line_the_state_or_a_png_of_the_frame
     let info = reader.next_frame(&mut pixels).unwrap();
     assert_eq!((info.width, info.height, info.color_type), (size.0 as u32, size.1 as u32, png::ColorType::Rgba));
     assert_eq!(pixels[..4], [10, 20, 30, 255]);
+}
 
-    let client = probe_asked(&socket, Some("png /nowhere/at/all.png"));
-    questions.recv_timeout(wait).unwrap().answer(&mut rig.view, Vec::new(), no_picture);
-    assert_eq!(client.join().unwrap(), "no frame here\n", "why there is no picture, in place of ok");
+#[test]
+fn the_probe_says_why_there_is_no_picture_in_place_of_ok() {
+    let mut probe = probed();
+    assert_eq!(probe.ask(Some("png /nowhere/at/all.png")), "no frame here\n");
+}
 
-    for (line, answer) in [("flow 0.25", "ok\n"), ("flow off", "ok\n"), ("flow far", "flow takes off or how far along, 0 to 1: far\n")] {
-        let client = probe_asked(&socket, Some(line));
-        questions.recv_timeout(wait).unwrap().answer(&mut rig.view, Vec::new(), no_picture);
-        assert_eq!(client.join().unwrap(), answer, "{line}");
-    }
+#[test]
+fn the_probe_sets_the_flow_to_off_or_how_far_along() {
+    let mut probe = probed();
+    assert_eq!(probe.ask(Some("flow 0.25")), "ok\n");
+    assert_eq!(probe.ask(Some("flow off")), "ok\n");
+}
 
-    let client = probe_asked(&socket, None);
-    questions.recv_timeout(wait).unwrap().refuse("no window");
+#[test]
+fn the_probe_refuses_a_flow_that_is_neither() {
+    let mut probe = probed();
+    assert_eq!(probe.ask(Some("flow far")), "flow takes off or how far along, 0 to 1: far\n");
+}
+
+#[test]
+fn the_probe_answers_a_refusal_when_there_is_no_window() {
+    let probe = probed();
+    let client = probe_asked(&probe.socket, None);
+    probe.questions.recv_timeout(WAIT).unwrap().refuse("no window");
     assert_eq!(client.join().unwrap(), "no window\n");
 }

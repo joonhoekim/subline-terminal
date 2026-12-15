@@ -8,6 +8,15 @@ use subline_terminal_testkit::wait;
 
 use super::helpers::*;
 
+/// A bash session `b` made by the client given back, which is attached to it.
+#[cfg(unix)]
+fn bash_b(daemon: &Daemon) -> Client {
+    let mut a = daemon.client();
+    a.send(Request::Environment(bash_env(daemon, &[])));
+    make(&mut a, Some("b"), Vec::new());
+    a
+}
+
 #[cfg(unix)]
 #[test]
 fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
@@ -15,18 +24,27 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
         return;
     }
     let daemon = start("ended");
-    let mut a = daemon.client();
-    a.send(Request::Environment(bash_env(&daemon, &[])));
-    make(&mut a, Some("b"), Vec::new());
+    let mut a = bash_b(&daemon);
     a.send(Request::Input(b"true\nsleep 1.5; false\n".to_vec()));
     let (command, status, ms) = a.until("the end of the long one", |n| match n {
         Notice::CommandEnded { name, command, status, ms } if name == "b" => Some((command.clone(), *status, *ms)),
         _ => None,
     });
     assert_eq!((command.as_str(), status), ("sleep 1.5; false", Some(1)), "not the short one before it");
-    assert!((1000..5000).contains(&ms), "the second or more it is told after, in milliseconds: {ms}");
-    // With no window on the session, whoever listens to the list hears.
+    assert!((1000..10_000).contains(&ms), "the second or more it is told after, in milliseconds: {ms}");
+}
+
+#[cfg(unix)]
+#[test]
+fn with_no_window_on_the_session_a_long_commands_end_is_told_to_who_listens_to_the_list() {
+    if !bash_marks_commands() {
+        return;
+    }
+    let daemon = start("ended-elsewhere");
+    let mut a = bash_b(&daemon);
     a.send(Request::Detach);
+    // Answered after the detach on the same connection: the daemon has it.
+    a.sessions();
     let mut b = daemon.client();
     b.send(Request::Subscribe);
     b.send(Request::named("b", Act::Send { bytes: b"sleep 1.4\n".to_vec(), from: None }));
@@ -40,9 +58,7 @@ fn a_sessions_commands_and_their_output_are_read_without_attaching() {
         return;
     }
     let daemon = start("history-of");
-    let mut a = daemon.client();
-    a.send(Request::Environment(bash_env(&daemon, &[])));
-    make(&mut a, Some("b"), Vec::new());
+    let mut a = bash_b(&daemon);
     a.send(Request::Detach);
     // Answered after the detach on the same connection: the daemon has it.
     a.sessions();

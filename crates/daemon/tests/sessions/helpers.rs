@@ -162,6 +162,19 @@ pub fn woken(pid: u32) -> (u64, u64) {
     (switches, fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap())
 }
 
+/// Waits until process `pid` has not run for half a second, and gives [`woken`] as it is then.
+#[cfg(target_os = "linux")]
+pub fn at_rest(pid: u32) -> (u64, u64) {
+    let (mut seen, mut since) = (woken(pid), Instant::now());
+    wait("the daemon at rest", || {
+        let now = woken(pid);
+        if now != seen {
+            (seen, since) = (now, Instant::now());
+        }
+        (since.elapsed() >= Duration::from_millis(500)).then_some(seen)
+    })
+}
+
 /// The daemons, by pid, that have the socket `sock`.
 #[cfg(target_os = "linux")]
 pub fn daemons_on(sock: &std::path::Path) -> Vec<String> {
@@ -246,11 +259,17 @@ pub fn answer(ask: &str, end: &str) -> Vec<u8> {
 /// As [`answer`], with `name` before what it prints: to tell it from an answer still on the screen.
 #[cfg(unix)]
 pub fn named(name: &str, ask: &str, end: &str) -> Vec<u8> {
-    asking(name, ask, "", end, 2)
+    asking(name, ask, "", end, 10)
+}
+
+/// As [`answer`], of what is not to be answered: bash gives up after a second, and prints `<>`.
+#[cfg(unix)]
+pub fn unanswered(ask: &str, end: &str) -> Vec<u8> {
+    asking("", ask, "", end, 1)
 }
 
 /// As [`answer`], saying `ready` once it has asked (not so spelt in the line typed, which the
-/// screen shows first) and waiting longer for what comes.
+/// screen shows first).
 #[cfg(unix)]
 pub fn listen(ask: &str, end: &str) -> Vec<u8> {
     asking("", ask, "echo rea''dy; ", end, 10)
@@ -268,9 +287,7 @@ fn asking(name: &str, ask: &str, then: &str, end: &str, secs: u32) -> Vec<u8> {
 /// Has the daemon become another install of itself, which takes the sessions over; `a` asked.
 #[cfg(unix)]
 pub fn hot_restart(daemon: &Daemon, a: &mut Client) {
-    let program = daemon.dir.join("subline-terminald");
-    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::HotRestart { program });
+    a.send(Request::HotRestart { program: installed(daemon) });
     assert_eq!(hot_restart_over(a), None);
 }
 
@@ -284,6 +301,22 @@ pub fn hot_restart_over(a: &mut Client) -> Option<String> {
         Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some(None),
         _ => None,
     })
+}
+
+/// A FIFO `name` in the daemon's folder: what holds a program until the test has it go on.
+#[cfg(unix)]
+pub fn fifo(daemon: &Daemon, name: &str) -> PathBuf {
+    let fifo = daemon.dir.join(name);
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    fifo
+}
+
+/// Another install of the daemon under test, to hot restart into.
+#[cfg(unix)]
+pub fn installed(daemon: &Daemon) -> PathBuf {
+    let program = daemon.dir.join("subline-terminald");
+    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
+    program
 }
 
 /// The end to write of the FIFO `fifo`, once a program has it open to read or waits to: the

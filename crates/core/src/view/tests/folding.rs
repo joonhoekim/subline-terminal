@@ -138,60 +138,125 @@ fn with_one_pane_the_keys_are_the_programs() {
     }
 }
 
-#[test]
-fn a_window_that_follows_shows_the_sessions_opened_beside_the_main_one_and_drops_those_that_leave() {
+type Listed = (&'static str, u64, Option<u64>, u32);
+
+const S: Listed = ("s", 1, None, 1);
+const B: Listed = ("b", 2, Some(1), 2);
+const TEST: Listed = ("test", 3, Some(1), 0);
+
+/// A list of sessions (name, id, parent, panes attached) as the daemon tells it.
+fn list(sessions: &[Listed]) -> Notice {
+    let of = |&(name, id, parent, attached): &Listed| proto::SessionInfo { id: SessionId(id), parent: parent.map(SessionId), attached, ..info(name) };
+    Notice::Sessions(sessions.iter().map(of).collect())
+}
+
+fn names(rig: &Rig) -> Vec<String> {
+    rig.view.panes.tree.panes().iter().map(|p| rig.view.panes.all[p].name.clone()).collect()
+}
+
+fn following() -> (Rig, Vec<String>) {
     let words = line("restore even pane b follow s");
     let start = Start::from_words(&words.iter().map(String::as_str).collect::<Vec<_>>()).expect("read");
-    let mut rig = Rig::new(start);
-    let list = |sessions: &[(&str, u64, Option<u64>, u32)]| {
-        let of = |&(name, id, parent, attached): &(&str, u64, Option<u64>, u32)| proto::SessionInfo {
-            id: SessionId(id),
-            parent: parent.map(SessionId),
-            attached,
-            ..info(name)
-        };
-        Notice::Sessions(sessions.iter().map(of).collect())
-    };
-    let (s, b) = (("s", 1, None, 1), ("b", 2, Some(1), 2));
-    let names = |rig: &Rig| -> Vec<String> { rig.view.panes.tree.panes().iter().map(|p| rig.view.panes.all[p].name.clone()).collect() };
-    rig.window(list(&[s, b, ("test", 3, Some(1), 0)]));
-    assert_eq!(names(&rig), ["b"], "not the main one, nor one no window shows");
-    assert_eq!(rig.view.reopen_args(), words, "handed on");
+    (Rig::new(start), words)
+}
 
-    rig.window(list(&[s, b, ("test", 3, Some(1), 0), ("c", 4, Some(1), 0)]));
-    rig.window(list(&[s, b, ("test", 3, Some(1), 0), ("c", 4, Some(1), 1), ("x", 5, None, 1)]));
-    assert_eq!(names(&rig), ["b", "c"], "one the first window came to show; not another tree's");
-    assert_eq!(rig.view.pane().name, "b", "the keys stay");
+/// A window that follows `s`, shown `b` and then `c`, a session the first window came to show.
+fn following_c() -> Rig {
+    let (mut rig, _) = following();
+    rig.window(list(&[S, B, TEST]));
+    rig.window(list(&[S, B, TEST, ("c", 4, Some(1), 0)]));
+    rig.window(list(&[S, B, TEST, ("c", 4, Some(1), 1), ("x", 5, None, 1)]));
+    rig
+}
 
-    // Closed here, it stays closed.
+/// `following_c` with `c` closed here, and `d` opened under it.
+fn closed_c() -> Rig {
+    let mut rig = following_c();
     let c = rig.view.pane_showing("c").unwrap();
     rig.view.close_pane(c, None);
-    rig.window(list(&[s, b, ("c", 4, Some(1), 1), ("d", 6, Some(4), 1)]));
+    rig.window(list(&[S, B, ("c", 4, Some(1), 1), ("d", 6, Some(4), 1)]));
+    rig
+}
+
+#[test]
+fn a_window_that_follows_shows_the_sessions_opened_beside_the_main_one_not_it_nor_one_no_window_shows() {
+    let (mut rig, words) = following();
+    rig.window(list(&[S, B, TEST]));
+    assert_eq!(names(&rig), ["b"], "not the main one, nor one no window shows");
+    assert_eq!(rig.view.reopen_args(), words, "handed on");
+}
+
+#[test]
+fn a_window_that_follows_shows_one_the_first_window_came_to_show_and_not_another_trees() {
+    let rig = following_c();
+    assert_eq!(names(&rig), ["b", "c"], "one the first window came to show; not another tree's");
+    assert_eq!(rig.view.pane().name, "b", "the keys stay");
+}
+
+#[test]
+fn a_pane_closed_here_stays_closed_and_a_deeper_level_is_shown() {
+    let rig = closed_c();
     assert_eq!(names(&rig), ["b", "d"], "one of a deeper level too");
+}
+
+#[test]
+fn the_pane_closed_here_is_handed_on_and_stays_closed_in_the_window_started_from_it() {
+    let rig = closed_c();
     let args = rig.view.reopen_args();
     assert_eq!(args[args.len() - 3..], line("follow s c"), "handed on, with the one closed");
     let start = Start::from_words(&args.iter().map(String::as_str).collect::<Vec<_>>()).expect("read");
     let mut again = Rig::new(start);
     // The first window has yet to show its sessions again.
-    again.window(list(&[("s", 1, None, 0), b, ("c", 4, Some(1), 0), ("d", 6, Some(4), 0)]));
-    again.window(list(&[s, b, ("c", 4, Some(1), 1), ("d", 6, Some(4), 1)]));
+    again.window(list(&[("s", 1, None, 0), B, ("c", 4, Some(1), 0), ("d", 6, Some(4), 0)]));
+    again.window(list(&[S, B, ("c", 4, Some(1), 1), ("d", 6, Some(4), 1)]));
     assert_eq!(names(&again), ["b", "d"], "closed still");
+}
 
-    // The first window's pane closed: its session goes to the top level.
-    rig.window(list(&[s, b, ("c", 4, Some(1), 1), ("d", 6, None, 1)]));
+#[test]
+fn a_session_whose_pane_closed_in_the_first_window_goes_to_the_top_level_and_leaves_this_one() {
+    let mut rig = closed_c();
+    rig.window(list(&[S, B, ("c", 4, Some(1), 1), ("d", 6, None, 1)]));
     assert_eq!(names(&rig), ["b"]);
-    // One there is no room for opens all the same: the panes show one at a time, by their titles.
+}
+
+/// A window that follows `s` showing `b`, made too narrow for a second pane to have room.
+fn following_narrow() -> Rig {
+    let (mut rig, _) = following();
+    rig.window(list(&[S, B, TEST]));
     rig.view.set_size((300, 200));
-    let e = ("e", 7, Some(1), 1);
-    rig.window(list(&[s, b, e]));
+    rig
+}
+
+#[test]
+fn a_session_opened_with_no_room_for_it_opens_all_the_same_and_the_panes_show_one_at_a_time_by_their_titles() {
+    let mut rig = following_narrow();
+    rig.window(list(&[S, B, ("e", 7, Some(1), 1)]));
     assert_eq!(names(&rig), ["b", "e"]);
     assert!(rig.view.narrow() && rig.view.titled().is_some());
-    rig.window(list(&[s, b]));
+}
+
+#[test]
+fn a_session_gone_from_the_list_leaves_the_window_that_follows() {
+    let mut rig = following_narrow();
+    rig.window(list(&[S, B, ("e", 7, Some(1), 1)]));
+    rig.window(list(&[S, B]));
     assert_eq!(names(&rig), ["b"], "gone from the list");
-    // The main one renamed is followed; gone, nothing is.
-    rig.window(list(&[("lead", 1, None, 1), b]));
+}
+
+#[test]
+fn the_main_session_renamed_is_followed() {
+    let (mut rig, _) = following();
+    rig.window(list(&[S, B, TEST]));
+    rig.window(list(&[("lead", 1, None, 1), B]));
     assert_eq!(rig.view.reopen_args(), line("restore even pane b follow lead"));
-    rig.window(list(&[b]));
+}
+
+#[test]
+fn the_main_session_gone_is_followed_by_nothing() {
+    let (mut rig, _) = following();
+    rig.window(list(&[S, B, TEST]));
+    rig.window(list(&[("lead", 1, None, 1), B]));
+    rig.window(list(&[B]));
     assert_eq!(rig.view.reopen_args(), line("restore even pane b"));
 }
 
@@ -217,12 +282,18 @@ fn a_border_dragged_small_folds_the_focused_pane_and_the_keys_go_to_another() {
     assert!(rig.view.panes.all.contains_key(&first));
 }
 
-#[test]
-fn a_window_too_small_for_its_panes_shows_the_focused_one_large_under_the_titles_of_all() {
-    let (mut rig, [first, second, third], conns) = three_panes();
-    rig.view.focus_pane(second);
+/// Three panes in a window too small for them, the second focused: the panes and their connections.
+fn too_small() -> (Rig, [PaneId; 3], [usize; 3]) {
+    let (mut rig, panes, conns) = three_panes();
+    rig.view.focus_pane(panes[1]);
     rig.view.set_size((300, 300));
     rig.drain();
+    (rig, panes, conns)
+}
+
+#[test]
+fn a_window_too_small_for_its_panes_shows_the_focused_one_large_under_the_titles_of_all() {
+    let (rig, [first, second, third], _) = too_small();
     let a = rig.view.arranged();
     let area = rig.view.area();
     let h = rig.view.shared.fonts.cell_height;
@@ -232,9 +303,18 @@ fn a_window_too_small_for_its_panes_shows_the_focused_one_large_under_the_titles
     assert_eq!((body.y, body.w, body.bottom()), (area.y + 3.0 * h, area.w, area.bottom()), "the rest is the focused one's");
     let shown = rig.view.chrome(&rig.view.arrangement());
     assert!(["s", "t", "u"].iter().all(|name| shown.iter().any(|l| l.text == *name)));
+}
+
+#[test]
+fn a_pane_hidden_by_the_titles_keeps_a_grid_of_its_own() {
+    let (rig, [.., third], _) = too_small();
     let asleep = rig.view.grid_of(third);
     assert!(asleep.rows >= panes::MIN_ROWS, "one hidden keeps a grid of its own: {asleep:?}");
+}
 
+#[test]
+fn a_title_pressed_twice_shows_its_pane_and_the_titles_stay_where_they_are() {
+    let (mut rig, [.., third], conns) = too_small();
     let on = on_header(&rig, third, 0.3);
     for _ in 0..2 {
         left_press(&mut rig, on);
@@ -246,10 +326,20 @@ fn a_window_too_small_for_its_panes_shows_the_focused_one_large_under_the_titles
     assert_eq!((sizes(&mut rig, conns[0]), sizes(&mut rig, conns[1])), (vec![], vec![]));
     let mut atlas = scene::Atlas::default();
     rig.view.frame(&mut atlas, &mut Nowhere);
+}
 
+#[test]
+fn a_window_too_small_shows_the_focused_pane_alone_when_the_settings_say_so() {
+    let (mut rig, [.., third], _) = too_small();
+    rig.view.focus_pane(third);
     rig.view.shared.config.small = panes::Small::Alone;
     assert_eq!(shown_tiles(&rig), [third], "alone, when the settings say so");
-    rig.view.shared.config.small = panes::Small::Titles;
+}
+
+#[test]
+fn a_window_too_small_for_the_titles_shows_the_focused_pane_alone() {
+    let (mut rig, [.., third], _) = too_small();
+    rig.view.focus_pane(third);
     rig.view.set_size((300, 120));
     assert_eq!(shown_tiles(&rig), [third], "or when the titles would leave it too little");
     rig.view.set_size((800, 400));

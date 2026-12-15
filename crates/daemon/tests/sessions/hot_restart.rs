@@ -9,7 +9,7 @@ use std::{
 };
 
 use subline_terminal_proto::{self as proto, Act, Exit, Notice, Request, Screen};
-use subline_terminal_testkit::{reinstall, wait};
+use subline_terminal_testkit::wait;
 
 use super::helpers::*;
 
@@ -44,8 +44,7 @@ fn a_hot_restart_keeps_the_sessions_running() {
 #[test]
 fn a_hot_restart_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
     let daemon = start("hot-restart-midway");
-    let fifo = daemon.dir.join("go");
-    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let fifo = fifo(&daemon, "go");
     let mut a = attached(&daemon, "keep");
     // Half a title and half of "é", in one write with the mark before them (as `mid_escape`
     // has it); the rest once the hot restart is asked for.
@@ -53,10 +52,8 @@ fn a_hot_restart_in_the_middle_of_an_escape_or_a_character_keeps_all_of_it() {
         format!("printf 'mark%s\\033]2;ti\\303' ed; read x < {0}; sleep 0.05; printf '\\251tle\\007'; printf '%s%s\\n' -af ter\n", fifo.display()).into_bytes(),
     ));
     a.until_text("marked");
-    let program = daemon.dir.join("subline-terminald");
-    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::HotRestart { program });
-    std::fs::write(&fifo, "x\n").unwrap();
+    a.send(Request::HotRestart { program: installed(&daemon) });
+    reader_of(&fifo).write_all(b"x\n").unwrap();
     assert_eq!(hot_restart_over(&mut a), None);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });
@@ -97,8 +94,7 @@ fn a_hot_restart_that_fails_leaves_the_sessions_as_they_were() {
 /// `program` ends with 3 while the hot restart to `to` waits for another session's escape.
 fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
     let mut a = mid_escape(daemon);
-    let fifo = daemon.dir.join("go");
-    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let fifo = fifo(daemon, "go");
     let mut b = daemon.client();
     let command = ["sh".into(), "-c".into(), format!("read x < {}; exit 3", fifo.display())].to_vec();
     make(&mut b, Some("b"), command);
@@ -116,9 +112,11 @@ fn ends_as_the_readers_stop(daemon: &Daemon, to: PathBuf) {
 #[test]
 fn a_program_that_ends_as_the_readers_stop_ends_with_its_status() {
     let daemon = start("hot-restart-end");
-    let program = daemon.dir.join("subline-terminald");
-    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    ends_as_the_readers_stop(&daemon, program);
+    ends_as_the_readers_stop(&daemon, installed(&daemon));
+}
+
+#[test]
+fn a_program_that_ends_as_the_readers_stop_for_a_hot_restart_that_fails_ends_with_its_status() {
     let daemon = start("hot-restart-end-fails");
     ends_as_the_readers_stop(&daemon, daemon.dir.join("nothing-here"));
 }
@@ -163,14 +161,16 @@ fn a_hot_restart_does_not_wait_behind_a_flood_of_events() {
 /// All of what was typed comes to a program that reads it only after the hot restart to `to`.
 fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
     let mut a = attached(daemon, "x");
-    let out = daemon.dir.join("out");
-    a.send(Request::Input(format!("stty raw -echo; echo rdy-$((1+1)); sleep 1.5; exec cat > {}\n", out.display()).into_bytes()));
+    let (go, out) = (fifo(daemon, "go"), daemon.dir.join("out"));
+    a.send(Request::Input(format!("stty raw -echo; echo rdy-$((1+1)); read x < {}; exec cat > {}\n", go.display(), out.display()).into_bytes()));
     a.until_text("rdy-2");
     a.send(Request::Input(vec![b'q'; 60000]));
     // How much of it the reader has written to the PTY, which takes only a part, cannot be
     // asked: it is given this long to write what fits.
     std::thread::sleep(Duration::from_millis(200));
     a.send(Request::HotRestart { program: to });
+    hot_restart_over(&mut a);
+    reader_of(&go).write_all(b"x\n").unwrap();
     wait("all that was typed", || std::fs::metadata(&out).is_ok_and(|m| m.len() == 60000).then_some(()));
     assert!(std::fs::read(&out).unwrap().iter().all(|b| *b == b'q'));
 }
@@ -178,9 +178,11 @@ fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
 #[test]
 fn what_was_typed_and_not_read_yet_goes_through_a_hot_restart() {
     let daemon = start("hot-restart-typed");
-    let program = daemon.dir.join("subline-terminald");
-    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    typed_is_read_after(&daemon, program);
+    typed_is_read_after(&daemon, installed(&daemon));
+}
+
+#[test]
+fn what_was_typed_and_not_read_yet_is_there_after_a_hot_restart_that_fails() {
     let daemon = start("hot-restart-typed-fails");
     typed_is_read_after(&daemon, daemon.dir.join("nothing-here"));
 }
@@ -227,8 +229,7 @@ fn failed_hot_restarts_leave_no_fds_behind() {
 #[test]
 fn a_hot_restart_in_the_middle_of_a_picture_keeps_it() {
     let daemon = start("hot-restart-picture-cut");
-    let fifo = daemon.dir.join("go");
-    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let fifo = fifo(&daemon, "go");
     let mut a = attached(&daemon, "keep");
     let (head, tail) = RED_GREEN.split_at(4);
     a.send(Request::Input(
@@ -236,10 +237,8 @@ fn a_hot_restart_in_the_middle_of_a_picture_keeps_it() {
             .into_bytes(),
     ));
     a.until_text("marked");
-    let program = daemon.dir.join("subline-terminald");
-    reinstall(env!("CARGO_BIN_EXE_subline-terminald").as_ref(), &program);
-    a.send(Request::HotRestart { program });
-    std::fs::write(&fifo, "x\n").unwrap();
+    a.send(Request::HotRestart { program: installed(&daemon) });
+    reader_of(&fifo).write_all(b"x\n").unwrap();
     assert_eq!(hot_restart_over(&mut a), None);
     let mut b = daemon.client();
     b.send(Request::Attach { name: "keep".into(), size: SIZE });

@@ -2,6 +2,7 @@
 
 use super::helpers::*;
 use super::rig::{Win, key};
+
 #[test]
 fn finding_goes_to_each_match_and_esc_stops() {
     let Some((rig, win)) = shell("find") else { return };
@@ -31,8 +32,8 @@ fn finding_goes_to_each_match_and_esc_stops() {
 }
 
 #[test]
-fn toggle_wrap_shows_long_lines_whole_to_move_along_sideways() {
-    let Some((mut rig, win)) = shell("unwrap") else { return };
+fn toggle_wrap_shows_long_lines_whole_and_wraps_them_again() {
+    let Some((rig, win)) = shell("unwrap") else { return };
     rig.type_text("printf 'a%.0s' {1..300}; echo; echo short\n");
     let s = win.until("the long line, wrapped", |s| Win::has_line(s, "short") && Win::at_prompt(s));
     let cols = s["cols"].as_u64().unwrap() as usize;
@@ -40,7 +41,17 @@ fn toggle_wrap_shows_long_lines_whole_to_move_along_sideways() {
     rig.chord(&[key::CTRL, key::SHIFT, key::G]);
     let s = win.until("whole", |s| s["unwrap"] == true && Win::lines(s).iter().any(|l| l.len() == 300 && l.chars().all(|c| c == 'a')));
     assert!(s["screen_cols"].as_u64() >= Some(300));
-    rig.locate(&win);
+    rig.chord(&[key::CTRL, key::SHIFT, key::G]);
+    win.until("wrapped again", |s| s["unwrap"] == false && s["screen_cols"] == s["cols"]);
+}
+
+#[test]
+fn a_finger_across_and_shift_with_the_wheel_move_along_long_lines() {
+    let Some((mut rig, win)) = shell("along") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::G]);
+    rig.type_text("printf 'a%.0s' {1..300}; echo\n");
+    win.until("the long line whole", |s| s["screen_cols"].as_u64() >= Some(300) && Win::at_prompt(s));
+    rig.locate();
     let s = win.state().unwrap();
     let (x, y) = middle(&s);
 
@@ -55,13 +66,18 @@ fn toggle_wrap_shows_long_lines_whole_to_move_along_sideways() {
     rig.wheel(-1e5);
     rig.key(key::SHIFT, false);
     win.until("back at the start", |s| f(&s["along_px"]) == 0.0);
+}
 
-    // Typing a long line, the view follows the cursor along.
+#[test]
+fn the_view_follows_the_cursor_along_a_long_line_typed() {
+    let Some((rig, win)) = shell("along-typed") else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::G]);
+    win.until("unwrapped", |s| s["unwrap"] == true);
     rig.type_text(&format!("echo {}", "b".repeat(250)));
     win.until("along with the cursor", |s| f(&s["along_px"]) > 0.0);
     rig.chord(&[key::CTRL, key::C]);
     rig.chord(&[key::CTRL, key::SHIFT, key::G]);
-    win.until("wrapped again", |s| s["unwrap"] == false && f(&s["along_px"]) == 0.0 && s["screen_cols"] == s["cols"]);
+    win.until("wrapped again, at the start", |s| s["unwrap"] == false && f(&s["along_px"]) == 0.0 && s["screen_cols"] == s["cols"]);
 }
 
 #[test]

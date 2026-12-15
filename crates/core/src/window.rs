@@ -79,6 +79,8 @@ pub fn terminal_log() -> io::Result<std::fs::File> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::process::Stdio;
     use std::sync::mpsc;
 
     use subline_terminal_proto::{self as proto, Notice};
@@ -111,7 +113,8 @@ mod tests {
     fn a_program_that_cannot_be_started_is_an_error_and_one_that_can_is_not_waited_for() {
         assert!(spawn_detached(&mut Command::new("/no/such/program/here")).is_err());
         let started = std::time::Instant::now();
-        spawn_detached(Command::new("sh").args(["-c", "sleep 2"])).unwrap();
+        // It outlives the test: the test's own output is not left open with it.
+        spawn_detached(Command::new("sh").args(["-c", "sleep 2"]).stdout(Stdio::null()).stderr(Stdio::null())).unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }

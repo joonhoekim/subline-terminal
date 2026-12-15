@@ -685,28 +685,48 @@ mod tests {
 
     /// The command lines Claude Code 2.1.335 calls, in the order it calls them for a teammate.
     #[test]
-    fn claude_codes_command_lines_are_read() {
+    fn the_display_message_of_the_startup_is_read_with_its_format() {
         let startup = "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}";
         let line = ["display-message", "-p", "-t", "%3", startup].map(String::from);
         assert_eq!(parse(&line), Ok(Command::Display { target: Some(Target::Pane(SessionId(3))), format: startup.into() }));
+    }
+
+    #[test]
+    fn display_message_asks_a_format_of_no_target_a_pane_or_a_window() {
         assert_eq!(
             parsed("-S /x/sock display-message -p '#{client_control_mode}'"),
             Command::Display { target: None, format: "#{client_control_mode}".into() }
         );
-        assert_eq!(parsed("-V"), Command::Version);
         assert_eq!(parsed("-S /x/sock display-message -p '#{pane_id}'"), Command::Display { target: None, format: "#{pane_id}".into() });
         assert_eq!(
             parsed("-S X display-message -t %3 -p '#{window_id}'"),
             Command::Display { target: Some(Target::Pane(SessionId(3))), format: "#{window_id}".into() }
         );
+    }
+
+    #[test]
+    fn the_version_is_asked_with_a_capital_v() {
+        assert_eq!(parsed("-V"), Command::Version);
+    }
+
+    #[test]
+    fn list_panes_asks_the_panes_of_a_window() {
         assert_eq!(
             parsed("-S X list-panes -t @3 -F '#{pane_id}'"),
             Command::ListPanes { target: Some(Target::Window(SessionId(3))), format: "#{pane_id}".into() }
         );
+    }
+
+    #[test]
+    fn split_window_of_a_teammate_goes_to_the_right_with_a_share_or_below() {
         let first = split(Some(Target::Pane(SessionId(3))), &["cat"], Side::Right, Some(Share::Percent(70)));
         assert_eq!(parsed("-S X split-window -d -t %3 -h -l 70% -P -F '#{pane_id}' -- cat"), first);
         let second = split(Some(Target::Pane(SessionId(5))), &["cat"], Side::Below, None);
         assert_eq!(parsed("-S X split-window -d -t %5 -v -P -F '#{pane_id}' -- cat"), second);
+    }
+
+    #[test]
+    fn the_options_and_layouts_of_a_teammates_pane_are_not_acted_on() {
         for set in [
             "-S X set-option -p -t %5 window-style bg=default,fg=blue",
             "-S X set-option -p -t %5 pane-border-style fg=blue",
@@ -719,17 +739,37 @@ mod tests {
         ] {
             assert_eq!(parsed(set), Command::Nothing, "{set}");
         }
+    }
+
+    #[test]
+    fn select_pane_with_a_title_names_the_pane() {
         assert_eq!(
             parsed("-S X select-pane -t %5 -T researcher"),
             Command::Title { target: Some(Target::Pane(SessionId(5))), title: Some("researcher".into()) }
         );
+    }
+
+    #[test]
+    fn show_options_asks_the_default_shell_for_its_value_alone() {
         assert_eq!(parsed("-S X show-options -Av -t %5 default-shell"), Command::DefaultShell { value_only: true });
+    }
+
+    #[test]
+    fn respawn_pane_runs_the_teammates_command_with_or_without_a_shell() {
         let teammate = "cd /w && env CLAUDECODE=1 claude --agent-id a@t";
         let line = ["-S", "X", "respawn-pane", "-k", "-t", "%5", "--", "/bin/zsh", "-c", teammate].map(String::from);
         assert_eq!(parse(&line), Ok(respawn(Target::Pane(SessionId(5)), &["/bin/zsh", "-c", teammate])));
         let line = ["-S", "X", "respawn-pane", "-k", "-t", "%5", "--", teammate].map(String::from);
         assert_eq!(parse(&line), Ok(respawn(Target::Pane(SessionId(5)), &[teammate])));
+    }
+
+    #[test]
+    fn kill_pane_ends_a_pane() {
         assert_eq!(parsed("-S X kill-pane -t %5"), Command::KillPane { target: Some(Target::Pane(SessionId(5))) });
+    }
+
+    #[test]
+    fn load_buffer_goes_to_the_clipboard_only_with_a_w() {
         assert_eq!(parsed("load-buffer -w -"), Command::LoadBuffer { file: "-".into(), clipboard: true });
         assert_eq!(parsed("-L claude-swarm-9 load-buffer -"), Command::LoadBuffer { file: "-".into(), clipboard: false });
     }
@@ -755,7 +795,7 @@ mod tests {
     }
 
     #[test]
-    fn other_command_lines_are_read_as_tmux_reads_them() {
+    fn split_window_reads_flags_together_values_attached_and_short_names() {
         let made = Command::Split {
             target: Some(Target::Window(SessionId(3))),
             focus: false,
@@ -765,11 +805,23 @@ mod tests {
             command: vec!["vim".into(), "a".into()],
             place: None,
         };
-        assert_eq!(parsed("-SX splitw -bdfIZP -c/w -eA=1 -e B=x=y -t3: vim a"), made, "flags together, values attached, short names");
+        assert_eq!(parsed("-SX splitw -bdfIZP -c/w -eA=1 -e B=x=y -t3: vim a"), made);
+    }
+
+    #[test]
+    fn split_window_alone_keeps_the_focus_and_prints_nothing() {
         let right = Some(Place { side: Side::Right, size: None });
         assert_eq!(parsed("split-window -h"), Command::Split { target: None, focus: true, cwd: None, env: vec![], print: None, command: vec![], place: right });
+    }
+
+    #[test]
+    fn respawn_pane_reads_its_folder_and_environment() {
         let again = Command::Respawn { target: Some(Target::Pane(SessionId(4))), cwd: Some("/w".into()), env: vec!["A=1".into()], command: vec![] };
         assert_eq!(parsed("respawnp -k -c /w -e A=1 -t %4"), again);
+    }
+
+    #[test]
+    fn send_keys_are_names_or_literal_text() {
         let keys = |literal, keys: &[&str]| Command::SendKeys {
             target: Some(Target::Pane(SessionId(4))),
             literal,
@@ -777,15 +829,43 @@ mod tests {
         };
         assert_eq!(parsed("send-keys -t %4 'echo hi' Enter"), keys(false, &["echo hi", "Enter"]));
         assert_eq!(parsed("send -l -t %4 Enter"), keys(true, &["Enter"]));
-        assert_eq!(parsed("select-pane -t %4"), Command::Title { target: Some(Target::Pane(SessionId(4))), title: None }, "focus is not moved");
-        assert_eq!(parsed("display-message hello"), Command::Nothing, "a message for the status line");
+    }
+
+    #[test]
+    fn select_pane_alone_moves_no_focus() {
+        assert_eq!(parsed("select-pane -t %4"), Command::Title { target: Some(Target::Pane(SessionId(4))), title: None });
+    }
+
+    #[test]
+    fn display_message_with_a_text_is_for_the_status_line_and_does_nothing() {
+        assert_eq!(parsed("display-message hello"), Command::Nothing);
+    }
+
+    #[test]
+    fn display_reads_a_target_of_a_window_and_a_pane_index() {
         assert_eq!(
             parsed("display -p -F '#{pane_id}' -t 3:0.1"),
             Command::Display { target: Some(Target::Index { window: SessionId(3), index: 1 }), format: "#{pane_id}".into() }
         );
+    }
+
+    #[test]
+    fn list_panes_with_its_flags_lists_every_pane_in_the_default_format() {
         assert_eq!(parsed("lsp -as -t 3"), Command::ListPanes { target: Some(Target::Window(SessionId(3))), format: LIST_FORMAT.into() });
+    }
+
+    #[test]
+    fn show_options_with_global_and_window_flags_asks_the_default_shell() {
         assert_eq!(parsed("show-options -gw default-shell"), Command::DefaultShell { value_only: false });
+    }
+
+    #[test]
+    fn set_does_nothing() {
         assert_eq!(parsed("set -g mouse on"), Command::Nothing);
+    }
+
+    #[test]
+    fn what_tmux_refuses_is_refused_with_its_words() {
         for (line, why) in [
             ("new-session -d -s claude-swarm", "unknown command: new-session"),
             ("has-session -t claude-swarm", "unknown command: has-session"),

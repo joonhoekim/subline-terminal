@@ -61,7 +61,7 @@ fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_se
     let daemon = start("bytes-answers");
     let mut w = attached(&daemon, "q");
     let mut out = Outside::attach(&daemon, "q", SIZE, None);
-    out.client.send(Request::Input(answer("\\033[c", "c")));
+    out.client.send(Request::Input(unanswered("\\033[c", "c")));
     w.until_text("<>");
     w.send(Request::Focus(true));
     w.send(Request::Input(answer("\\033[c", "c")));
@@ -94,7 +94,7 @@ fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures
     let bytes = String::from_utf8_lossy(&out.bytes).into_owned();
     assert!(bytes.contains(&format!("\x1b_Ga=T,f=32,s=2,v=1,i=6;{BLUE_WHITE}\x1b\\")), "the command as it came: {bytes:?}");
     assert!(!bytes.contains(proto::IMAGE_CELL));
-    out.client.send(Request::Input(answer("\\033_Ga=q,i=31,f=24,s=1,v=1;AAAA\\033\\\\\\\\", "\\\\\\\\")));
+    out.client.send(Request::Input(unanswered("\\033_Ga=q,i=31,f=24,s=1,v=1;AAAA\\033\\\\\\\\", "\\\\\\\\")));
     w.until_text("<>");
 }
 

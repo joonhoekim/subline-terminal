@@ -15,17 +15,21 @@ use std::{
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, MutexGuard},
+    sync::{
+        Mutex, MutexGuard,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
 pub use subline_terminal_testkit::wait;
-use subline_terminal_testkit::{WITHIN, bash, poll, processes_with};
+use subline_terminal_testkit::{WITHIN, bash, output, poll, processes_with};
 
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
 
-/// One rig at a time: several GPU compositors at once make timings meaningless.
+/// One rig at a time in a process, as `cargo test` runs the tests. Under nextest each test is a
+/// process of its own, and its group `gpu` says how many run at once.
 static ONE: Mutex<()> = Mutex::new(());
 
 /// The windows of most tests show the session alone, at the cells they count on.
@@ -47,8 +51,8 @@ pub struct Rig {
     windows: usize,
     /// The display, logical pixels.
     pub display: (f64, f64),
-    /// Where the latest window lies on the display, logical pixels.
-    pub origin: (f64, f64),
+    /// Where the latest window lies on the display, logical pixels, once it was asked.
+    origin: Cell<Option<(f64, f64)>>,
     _one: MutexGuard<'static, ()>,
 }
 
@@ -180,7 +184,8 @@ impl Rig {
     /// The rig's own folder, home, settings and programs, one rig at a time.
     fn prepare(name: &str, size: (u32, u32), scale: f64) -> Self {
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = PathBuf::from(format!("/tmp/stw-{name}-{}", std::process::id()));
+        static MADE: AtomicU32 = AtomicU32::new(0);
+        let dir = PathBuf::from(format!("/tmp/stw-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&dir);
         for d in ["home", "cfg", "state", "data", "bin"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -190,9 +195,11 @@ impl Rig {
         std::fs::write(dir.join("home/.bashrc"), format!("PS1='$ '\nunset PROMPT_COMMAND\nPATH='{}':\"$PATH\"\n", dir.join("bin").display())).unwrap();
         // The login shell macOS starts reads this one.
         std::fs::write(dir.join("home/.bash_profile"), ". ~/.bashrc\n").unwrap();
-        std::fs::copy(bin("subline-terminald"), dir.join("bin/subline-terminald")).unwrap();
-        // Beside it, as an install has them: the daemon's bash asks it for the prompt.
-        std::fs::copy(env!("CARGO_BIN_EXE_subline-terminal"), dir.join("bin/subline-terminal")).unwrap();
+        // Beside each other, as an install has them: the daemon's bash asks the other for the
+        // prompt. Links, as copying a debug build takes longer than most tests.
+        for program in [bin("subline-terminald"), bin("subline-terminal")] {
+            std::os::unix::fs::symlink(&program, dir.join("bin").join(program.file_name().unwrap())).unwrap();
+        }
         // What the terminal opens is written down rather than opened.
         for (name, log) in [("xdg-open", "opened"), ("notify-send", "notified")] {
             let fake = dir.join("bin").join(name);
@@ -215,10 +222,21 @@ impl Rig {
             at: Cell::default(),
             touch_us: 1_000_000,
             windows: 0,
-            origin: (0.0, 0.0),
+            origin: Cell::default(),
             display: (size.0 as f64 / scale, size.1 as f64 / scale),
             _one: one,
         }
+    }
+
+    /// The rig's programs as files of its own, for a test that installs others over them: what
+    /// runs from a link is the build's own file. Before the first window opens.
+    pub fn with_programs_installed(self) -> Self {
+        for program in ["subline-terminald", "subline-terminal"] {
+            let installed = self.dir.join("bin").join(program);
+            std::fs::remove_file(&installed).unwrap();
+            std::fs::copy(bin(program), &installed).unwrap();
+        }
+        self
     }
 
     /// Whether the input goes through the latest window's probe rather than subline.
@@ -278,15 +296,9 @@ impl Rig {
 
     /// `subline-terminal ARGS`, to its end.
     pub fn cli(&self, args: &[&str]) -> String {
-        let (ok, out) = self.try_cli(args);
-        assert!(ok, "subline-terminal {args:?}: {out}");
-        out
-    }
-
-    /// `subline-terminal ARGS`: whether it succeeded, and what it wrote.
-    pub fn try_cli(&self, args: &[&str]) -> (bool, String) {
-        let out = self.command(env!("CARGO_BIN_EXE_subline-terminal")).args(args).output().unwrap();
-        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+        let out = output(self.command(env!("CARGO_BIN_EXE_subline-terminal")).args(args));
+        assert!(out.status.success(), "subline-terminal {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
     }
 
     /// Writes the terminal's settings file, the shell's own prompt (`$ `) kept for the tests
@@ -340,32 +352,47 @@ impl Rig {
         self.probe = win.probe.clone();
         if !self.through_probe() {
             wait("the window focused", || self.window().map(|_| ()));
-            self.locate(&win);
+            self.origin.set(None);
         }
         win
     }
 
-    /// Where the window lies now, as the pointer moved onto its middle tells (the compositor
-    /// lifts a window whose cursor is behind the on-screen keyboard).
-    pub fn locate(&mut self, win: &Win) {
+    /// Where the latest window lies on the display, logical pixels: found the first time it is
+    /// asked, as it takes the animation the window opens with to end.
+    pub fn origin(&self) -> (f64, f64) {
+        if self.origin.get().is_none() {
+            self.locate();
+        }
+        self.origin.get().unwrap()
+    }
+
+    /// Finds where the latest window lies now, as the pointer moved onto its middle tells (the
+    /// compositor lifts a window whose cursor is behind the on-screen keyboard).
+    pub fn locate(&self) {
         self.settle();
         let (_, tile) = self.window().expect("a window");
         let target = ((tile[0] + tile[2] / 2.0).round(), (tile[1] + tile[3] / 2.0).round());
-        // Off it a little and back, so the window hears a move whatever it heard last.
-        let x = |s: &Value| s["pointer"][0].as_f64().unwrap();
-        let was = x(&win.state().unwrap());
-        self.pointer_to((target.0 + 3.0, target.1));
-        let deadline = Instant::now() + Duration::from_millis(500);
-        let off = loop {
-            let s = win.state().unwrap();
-            if x(&s) != was || Instant::now() > deadline {
-                break x(&s);
+        let mut heard = state_of(&self.probe).unwrap()["pointer"].clone();
+        // What the window hears next after a move; the same again when it was there already.
+        let mut moved = |x: f64| {
+            self.pointer_to((x, target.1));
+            let deadline = Instant::now() + Duration::from_millis(500);
+            loop {
+                let now = state_of(&self.probe).unwrap()["pointer"].clone();
+                if now != heard || Instant::now() > deadline {
+                    heard = now;
+                    return (heard[0].as_f64().unwrap(), heard[1].as_f64().unwrap());
+                }
+                std::thread::sleep(Duration::from_millis(5));
             }
-            std::thread::sleep(Duration::from_millis(10));
         };
-        self.pointer_to(target);
-        let s = win.until("the pointer seen", |s| x(s) == off - 3.0);
-        self.origin = (target.0 - s["pointer"][0].as_f64().unwrap(), target.1 - s["pointer"][1].as_f64().unwrap());
+        // Off it a little and back: the two are as far apart as they are moved once the window
+        // has heard all the moves from before.
+        let at = wait("the window to hear the pointer", || {
+            let (off, on) = (moved(target.0 + 3.0), moved(target.0));
+            (off.0 - on.0 == 3.0 && off.1 == on.1).then_some(on)
+        });
+        self.origin.set(Some((target.0 - at.0, target.1 - at.1)));
     }
 
     fn try_ipc(&self, request: Value) -> std::io::Result<Value> {
@@ -402,7 +429,8 @@ impl Rig {
 
     /// Display point of a point in the latest window, logical pixels.
     fn on_display(&self, (x, y): (f64, f64)) -> (f64, f64) {
-        (self.origin.0 + x, self.origin.1 + y)
+        let (left, top) = self.origin();
+        (left + x, top + y)
     }
 
     pub fn close(&self) {
@@ -661,27 +689,37 @@ unsafe extern "C" {
     fn libc_kill(pid: i32, sig: i32) -> i32;
 }
 
+/// The state of the window whose probe is at `probe`.
+fn state_of(probe: &Path) -> Option<Value> {
+    let mut stream = UnixStream::connect(probe).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    // The window waits a moment for a line before it answers one that wrote none.
+    let _ = stream.write_all(b"state\n");
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).ok()?;
+    serde_json::from_str(&line).ok()
+}
+
+/// Waits for the state of the window whose probe is at `probe` to pass `f`, and gives it.
+fn until(probe: &Path, what: &str, mut f: impl FnMut(&Value) -> bool) -> Value {
+    let mut last = None;
+    poll(what, || match state_of(probe) {
+        Some(s) if f(&s) => Ok(s),
+        s => {
+            last = s.or(last.take());
+            Err(format!("the window: {}", last.as_ref().map_or("no answer".into(), |s| serde_json::to_string_pretty(s).unwrap())))
+        }
+    })
+}
+
 impl Win {
     pub fn state(&self) -> Option<Value> {
-        let mut stream = UnixStream::connect(&self.probe).ok()?;
-        stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-        // The window waits a moment for a line before it answers one that wrote none.
-        let _ = stream.write_all(b"state\n");
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).ok()?;
-        serde_json::from_str(&line).ok()
+        state_of(&self.probe)
     }
 
     /// Waits for the window's state to pass `f`, and gives it.
-    pub fn until(&self, what: &str, mut f: impl FnMut(&Value) -> bool) -> Value {
-        let mut last = None;
-        poll(what, || match self.state() {
-            Some(s) if f(&s) => Ok(s),
-            s => {
-                last = s.or(last.take());
-                Err(format!("the window: {}", last.as_ref().map_or("no answer".into(), |s| serde_json::to_string_pretty(s).unwrap())))
-            }
-        })
+    pub fn until(&self, what: &str, f: impl FnMut(&Value) -> bool) -> Value {
+        until(&self.probe, what, f)
     }
 
     pub fn lines(state: &Value) -> Vec<String> {

@@ -121,28 +121,49 @@ fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn the_keys_move_a_cursor_of_the_terminals_own_and_copy_what_is_selected() {
+/// A shell with two rows of output, select mode started with the keys and `keys` typed in it.
+fn selecting(keys: &str) -> Rig {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ echo one two", "one two", "$ "], Modes::default());
-    let at = |rig: &Rig| rig.view.pane().select.as_ref().map(|s| s.cursor);
     rig.hold(ctrl_shift());
     rig.key(&Key { keysym: Keysym::space, utf8: Some(" ".into()) });
     rig.hold(Modifiers::default());
-    assert_eq!(at(&rig), Some((0, 0)), "at the terminal's cursor: the bottom row");
-    assert_eq!(rig.view.context().unwrap().words, lang::t().select_bar);
-    for c in ['k', 'k', 'w', 'w'] {
+    for c in keys.chars() {
         rig.key(&key(c));
     }
-    assert_eq!(at(&rig), Some((2, 7)), "two rows up, two words on: one");
-    rig.key(&key('v'));
-    rig.key(&key('j'));
-    rig.key(&key('0'));
-    rig.key(&key('e'));
-    assert_eq!(at(&rig), Some((1, 2)), "the end of the row below's first word");
+    rig
+}
+
+fn cursor_at(rig: &Rig) -> Option<(usize, usize)> {
+    rig.view.pane().select.as_ref().map(|s| s.cursor)
+}
+
+#[test]
+fn select_mode_starts_a_cursor_at_the_terminals_own_and_says_its_keys() {
+    let rig = selecting("");
+    assert_eq!(cursor_at(&rig), Some((0, 0)), "at the terminal's cursor: the bottom row");
+    assert_eq!(rig.view.context().unwrap().words, lang::t().select_bar);
+}
+
+#[test]
+fn the_keys_move_the_cursor_by_rows_and_words() {
+    let rig = selecting("kkww");
+    assert_eq!(cursor_at(&rig), Some((2, 7)), "two rows up, two words on: one");
+}
+
+#[test]
+fn v_marks_from_where_it_began_to_the_cursor_and_types_nothing() {
+    let mut rig = selecting("kkwwvj0e");
+    assert_eq!(cursor_at(&rig), Some((1, 2)), "the end of the row below's first word");
     let screen = rig.view.pane().screen.clone().unwrap();
     assert_eq!(rig.view.pane().select_span(&screen), Some(((0, 7), (1, 2))), "marked from where it began to the cursor");
     assert!(rig.inputs().is_empty(), "nothing is typed to the program");
+}
+
+#[test]
+fn y_copies_what_is_selected_and_ends_selecting() {
+    let mut rig = selecting("kkwwvj0e");
+    rig.requests();
     rig.key(&key('y'));
     assert_eq!(rig.requests(), [Request::TextRows { top: 2, bottom: 1 }]);
     assert!(rig.view.pane().select.is_none(), "copying ends it");
@@ -150,15 +171,19 @@ fn the_keys_move_a_cursor_of_the_terminals_own_and_copy_what_is_selected() {
     rig.notice(Notice::TextRows(vec![("$ echo one two      ".into(), false), ("one two             ".into(), false)]));
     let copied = rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None });
     assert_eq!(copied.as_deref(), Some("one two\none"));
+}
 
-    // Whole lines, the other end, and Esc: the selection first, then the mode.
-    rig.view.perform(bindings::Action::SelectMode);
-    rig.key(&key('k'));
-    rig.key(&key('V'));
-    rig.key(&key('k'));
-    rig.key(&key('o'));
-    assert_eq!(at(&rig), Some((1, 0)), "the cursor at the other end");
+#[test]
+fn a_capital_v_marks_whole_rows_and_o_goes_to_the_other_end() {
+    let rig = selecting("kVko");
+    assert_eq!(cursor_at(&rig), Some((1, 0)), "the cursor at the other end");
+    let screen = rig.view.pane().screen.clone().unwrap();
     assert_eq!(rig.view.pane().select_span(&screen), Some(((0, 0), (1, 19))), "whole rows");
+}
+
+#[test]
+fn esc_lets_the_selection_go_first_and_then_ends_select_mode() {
+    let mut rig = selecting("V");
     rig.key(&Key { keysym: Keysym::Escape, utf8: None });
     assert!(rig.view.pane().select.as_ref().is_some_and(|s| s.anchor.is_none()), "Esc lets the selection go");
     rig.key(&Key { keysym: Keysym::Escape, utf8: None });

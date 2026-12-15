@@ -2,6 +2,7 @@
 //! screenshots.
 
 use super::rig::{Rig, Win};
+
 /// A shell in a window, at its prompt.
 pub fn shell(name: &str) -> Option<(Rig, Win)> {
     let mut rig = Rig::start(name)?;

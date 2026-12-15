@@ -328,14 +328,21 @@ fn pictures_no_cell_shows_go_first_and_then_the_oldest() {
 }
 
 #[test]
-fn a_picture_too_large_to_keep_is_kept_smaller() {
+fn a_picture_too_large_to_keep_is_made_half_as_wide_and_high_until_it_is_small_enough() {
     let (w, h) = (4096, 2048);
-    let rgba: Vec<u8> = (0..w * h).flat_map(|i| if (i % w) < w / 2 { [0, 0, 0, 255] } else { [200, 100, 50, 255] }).collect();
-    let (sw, sh, small) = smaller(w as u32, h as u32, rgba);
+    let row: Vec<u8> = [[0, 0, 0, 255]; 2048].into_iter().chain([[200, 100, 50, 255]; 2048]).flatten().collect();
+    let (sw, sh, small) = smaller(w as u32, h as u32, row.repeat(h));
     assert_eq!((sw, sh, small.len()), (2048, 1024, 2048 * 1024 * 4));
     assert_eq!((&small[..4], &small[small.len() - 4..]), (&[0, 0, 0, 255][..], &[200, 100, 50, 255][..]));
-    assert_eq!(smaller(3, 1, vec![1; 12]), (3, 1, vec![1; 12]));
+}
 
+#[test]
+fn a_picture_that_is_small_enough_is_kept_as_it_is() {
+    assert_eq!(smaller(3, 1, vec![1; 12]), (3, 1, vec![1; 12]));
+}
+
+#[test]
+fn a_picture_too_large_to_keep_is_kept_smaller_and_its_cells_count_the_pixels_sent() {
     let (mut p, mut t) = (pictures(), term(10, 5));
     let big = png_of(4096, 2048, png::ColorType::Grayscale, &vec![80; 4096 * 2048]);
     assert_eq!(run(&mut p, &mut t, "a=T,f=100,i=1,U=1", &big), answer("i=1;OK"));

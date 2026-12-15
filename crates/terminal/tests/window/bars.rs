@@ -3,6 +3,7 @@
 
 use super::helpers::*;
 use super::rig::{self, Rig, Win, key};
+
 fn top_button(s: &serde_json::Value, name: &str) -> (f64, f64) {
     let (_, r) = s["topbar"][1]
         .as_array()
@@ -14,13 +15,24 @@ fn top_button(s: &serde_json::Value, name: &str) -> (f64, f64) {
     (f(&r[0]) + f(&r[2]) / 2.0, f(&r[1]) + f(&r[3]) / 2.0)
 }
 
+/// A shell in a window with the topbar, and no on-screen keyboard.
+fn shell_with_topbar(name: &str) -> Option<(Rig, Win)> {
+    shell_without_keyboard(name, Some("[window]\ntopbar = true\n"))
+}
+
 #[test]
-fn the_topbar_tells_the_session_folder_and_program_and_its_buttons_work() {
-    let Some((mut rig, win)) = shell_without_keyboard("top", Some("[window]\ntopbar = true\n")) else { return };
+fn the_topbar_tells_the_session_folder_and_program() {
+    let Some((rig, win)) = shell_with_topbar("top") else { return };
     rig.type_text("cd /\n");
     rig.type_text("sh -c 'echo started; sleep 30'\n");
-    let s = win.until("the folder and the program", |s| s["topbar"][0].as_str().is_some_and(|w| w == "top · / · sh" || w == "top · / · sleep"));
+    win.until("the folder and the program", |s| s["topbar"][0].as_str().is_some_and(|w| w == "top · / · sh" || w == "top · / · sleep"));
     rig.shot("topbar");
+}
+
+#[test]
+fn the_topbars_buttons_open_and_close_what_they_name() {
+    let Some((mut rig, win)) = shell_with_topbar("buttons") else { return };
+    let s = win.state().unwrap();
     rig.tap(top_button(&s, "find"));
     win.until("finding", |s| !s["find"].is_null());
     rig.tap(top_button(&s, "find"));
@@ -32,8 +44,8 @@ fn the_topbar_tells_the_session_folder_and_program_and_its_buttons_work() {
 }
 
 #[test]
-fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
-    let Some((mut rig, win)) = shell_without_keyboard("palette", Some("[window]\ntopbar = true\n")) else { return };
+fn the_command_palette_finds_an_action_and_enter_does_it() {
+    let Some((rig, win)) = shell("palette") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::P]);
     win.until("the palette", |s| !s["palette"].is_null());
     rig.type_text("find");
@@ -41,10 +53,13 @@ fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
     assert_eq!(s["context"][0], "명령 › find▏");
     rig.chord(&[key::ENTER]);
     win.until("finding, the palette gone", |s| !s["find"].is_null() && s["palette"].is_null());
-    rig.chord(&[key::ESC]);
-    let s = win.until("not finding", |s| s["find"].is_null());
-    rig.tap(top_button(&s, "palette"));
-    win.until("the palette from the topbar", |s| !s["palette"].is_null());
+}
+
+#[test]
+fn a_theme_tapped_in_the_command_palette_is_written_to_the_settings() {
+    let Some((mut rig, win)) = shell_without_keyboard("palette-theme", None) else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::P]);
+    win.until("the palette", |s| !s["palette"].is_null());
     rig.type_text("dracula");
     let s = win.until("the theme found", |s| s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "dracula"));
     rig.shot("palette");
@@ -57,13 +72,19 @@ fn the_command_palette_finds_and_does_an_action_and_puts_on_a_theme() {
     rig::wait("the theme written", || std::fs::read_to_string(&path).ok().filter(|t| t.contains("theme = \"dracula\"")).map(|_| ()));
 }
 
-#[test]
-fn the_command_history_tells_how_each_command_ended_and_goes_to_it() {
-    let Some((mut rig, win)) = shell_without_keyboard("history", Some("[window]\ntopbar = true\n")) else { return };
+/// A shell that ran a long command that failed and then a short one, at its prompt.
+fn shell_with_two_commands(name: &str) -> Option<(Rig, Win)> {
+    let (rig, win) = shell_with_topbar(name)?;
     rig.type_text("seq 1 80; false\n");
     win.until("the output", |s| Win::has_line(s, "80") && Win::at_prompt(s));
     rig.type_text("echo done\n");
     win.until("done", |s| Win::has_line(s, "done") && Win::at_prompt(s));
+    Some((rig, win))
+}
+
+#[test]
+fn the_command_history_tells_how_each_command_ended() {
+    let Some((rig, win)) = shell_with_two_commands("history") else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::H]);
     let s = win.until("both commands", |s| s["commands"][0].as_array().is_some_and(|r| r.len() == 2));
     let rows: Vec<String> = s["commands"][0].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_owned()).collect();
@@ -71,7 +92,13 @@ fn the_command_history_tells_how_each_command_ended_and_goes_to_it() {
     assert_eq!(s["commands"][1], 0, "the newest chosen");
     rig.shot("history");
     rig.chord(&[key::ESC]);
-    let s = win.until("closed", |s| s["commands"].is_null());
+    win.until("closed", |s| s["commands"].is_null());
+}
+
+#[test]
+fn a_command_tapped_in_the_history_is_gone_back_to() {
+    let Some((mut rig, win)) = shell_with_two_commands("history-tap") else { return };
+    let s = win.state().unwrap();
     rig.tap(top_button(&s, "history"));
     let s = win.until("from the topbar", |s| s["commands"][0].as_array().is_some_and(|r| r.len() == 2));
     let r = &s["commands"][2][0];
@@ -79,12 +106,16 @@ fn the_command_history_tells_how_each_command_ended_and_goes_to_it() {
     win.until("gone back to the first command", |s| s["commands"].is_null() && s["offset"].as_u64() > Some(0) && Win::lines(s)[0].contains("seq 1 80"));
 }
 
+/// A shell in a window that draws a title bar of its own. Without the on-screen keyboard, which
+/// comes up a moment after the window and takes some of its rows.
+fn shell_with_title_bar(name: &str) -> Option<(Rig, Win)> {
+    shell_without_keyboard(name, Some("[window]\ndecorations = \"client\"\n"))
+}
+
 #[test]
-fn a_title_bar_of_its_own_when_asked_and_its_button_closes() {
-    let Some(mut rig) = Rig::start("bar") else { return };
-    rig.configure("[window]\ndecorations = \"client\"\n");
-    let mut win = rig.open(&["new", "bar"]);
-    let s = win.until("the prompt", Win::at_prompt);
+fn the_title_bar_and_the_topbar_come_and_go_with_the_settings() {
+    let Some((rig, win)) = shell_with_title_bar("bar") else { return };
+    let s = win.state().unwrap();
     assert!(!s["close"].is_null(), "a close button");
     let rows = s["rows"].as_u64().unwrap();
     rig.shot("bar");
@@ -93,11 +124,15 @@ fn a_title_bar_of_its_own_when_asked_and_its_button_closes() {
     rig.configure("[window]\ndecorations = \"none\"\n");
     win.until("the topbar without the close button", |s| s["close"].is_null() && !s["topbar"].is_null() && s["rows"].as_u64() == Some(rows));
     rig.configure("[window]\ndecorations = \"client\"\n");
-    let s = win.until("the bar again", |s| !s["close"].is_null() && s["rows"].as_u64() == Some(rows));
+    win.until("the bar again", |s| !s["close"].is_null() && s["rows"].as_u64() == Some(rows));
+}
+
+#[test]
+fn the_title_bars_button_closes_the_window_and_leaves_the_session() {
+    let Some((rig, mut win)) = shell_with_title_bar("bar-close") else { return };
+    let s = win.state().unwrap();
     let c = &s["close"];
-    rig.point((f(&c[0]) + f(&c[2]) / 2.0, f(&c[1]) + f(&c[3]) / 2.0));
-    rig.button(true);
-    rig.button(false);
+    rig.click((f(&c[0]) + f(&c[2]) / 2.0, f(&c[1]) + f(&c[3]) / 2.0));
     rig::wait("the window to go", || win.gone().then_some(()));
-    assert!(rig.cli(&["ls"]).lines().any(|l| l.starts_with("bar\tdetached")));
+    assert!(rig.cli(&["ls"]).lines().any(|l| l.starts_with("bar-close\tdetached")));
 }

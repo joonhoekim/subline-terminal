@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::helpers::*;
 use super::rig::{self, Rig, Win, key};
+
 #[test]
 fn ctrl_c_stops_a_flood_soon() {
     let Some((rig, win)) = shell("flood") else { return };
@@ -23,7 +24,7 @@ fn ctrl_c_stops_a_flood_soon_on_a_big_display() {
 fn flood(rig: &Rig, win: &Win) {
     rig.type_text("yes\n");
     win.until("the flood", |s| Win::lines(s).iter().filter(|l| *l == "y").count() > 20);
-    std::thread::sleep(Duration::from_millis(500));
+    win.until("the flood going on", |s| s["history"].as_u64() >= Some(5000));
     let t = Instant::now();
     rig.chord(&[key::CTRL, key::C]);
     win.until("the prompt", Win::at_prompt);
@@ -43,23 +44,27 @@ fn kitty_keys_when_the_program_asks_shift_enter_apart_from_enter() {
 }
 
 #[test]
-fn focus_events_and_notifications_while_another_window_has_the_keys() {
+fn a_program_that_asks_hears_that_the_focus_went_to_another_window() {
     let Some((mut rig, first)) = shell("focus") else { return };
     rig.type_text("printf '\\e[?1004hready\\n'; cat -v\n");
     first.until("cat", |s| Win::has_line(s, "ready"));
     let other = rig.open(&["new", "other"]);
     other.until("the other prompt", Win::at_prompt);
     first.until("told focus went", |s| !s["focused"].as_bool().unwrap() && Win::lines(s).iter().any(|l| l.contains("^[[O")));
-    rig.cli(&["send", "focus", "\x03"]);
-    first.until("the prompt again", Win::at_prompt);
-    rig.cli(&["send", "focus", "printf '\\033]777;notify;Claude;waiting\\007'\r"]);
-    let said = rig::wait("the notification", || std::fs::read_to_string(rig.dir.join("notified")).ok());
-    assert_eq!(said.trim(), "--app-name=subline-terminal -- Claude waiting");
-    // The window looked at does not notify.
-    rig.cli(&["send", "other", "\x15printf '\\033]9;seen\\007'\r"]);
-    other.until("the printf done", |s| Win::at_prompt(s) && Win::lines(s).iter().any(|l| l.contains("printf")));
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(!std::fs::read_to_string(rig.dir.join("notified")).unwrap().contains("seen"));
+}
+
+#[test]
+fn only_a_window_that_is_not_looked_at_shows_its_programs_notification() {
+    let Some((mut rig, first)) = shell("unfocused") else { return };
+    let other = rig.open(&["new", "other"]);
+    other.until("the other prompt, with the keys", |s| s["focused"] == true && Win::at_prompt(s));
+    first.until("no longer looked at", |s| s["focused"] == false);
+    rig.cli(&["send", "other", "printf '\\033]9;seen\\007'; echo printed\r"]);
+    other.until("the printf done", |s| Win::at_prompt(s) && Win::has_line(s, "printed"));
+    rig.cli(&["send", "unfocused", "printf '\\033]777;notify;Claude;waiting\\007'\r"]);
+    let said = rig::wait("the notification", || std::fs::read_to_string(rig.dir.join("notified")).ok().filter(|n| n.ends_with('\n')));
+    // The one from the window looked at, which came first, is not there.
+    assert_eq!(said, "--app-name=subline-terminal -- Claude waiting\n");
 }
 
 #[test]
@@ -105,7 +110,13 @@ fn a_program_that_asks_for_the_mouse_hears_clicks_drags_and_the_wheel() {
     rig.wheel(60.0);
     win.until("press, drag, release, wheel", |s| shows(s, &format!("^[[<0;5;{0}M^[[<32;7;{0}M^[[<0;7;{0}m^[[<65;7;{0}M", row + 1)));
     assert!(win.state().unwrap()["selection"].is_null(), "the program's, not a selection");
-    // With Shift it is the terminal's.
+}
+
+#[test]
+fn a_drag_with_shift_selects_where_a_program_asked_for_the_mouse() {
+    let Some((rig, win)) = shell("mouse-shift") else { return };
+    mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");
+    let s = win.state().unwrap();
     rig.key(key::SHIFT, true);
     rig.point(Win::cell(&s, 0, 2));
     rig.button(true);
@@ -116,13 +127,21 @@ fn a_program_that_asks_for_the_mouse_hears_clicks_drags_and_the_wheel() {
 }
 
 #[test]
-fn a_finger_on_a_program_that_asks_for_the_mouse_taps_and_wheels() {
+fn a_tap_on_a_program_that_asks_for_the_mouse_is_a_click() {
     let Some((mut rig, win)) = shell("mtouch") else { return };
     mouse_app(&rig, &win, "\\e[?1000h\\e[?1006h");
     let s = win.state().unwrap();
     let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 4;
     rig.tap(Win::cell(&s, row, 2));
     win.until("a click", |s| shows(s, &format!("^[[<0;3;{0}M^[[<0;3;{0}m", row + 1)));
+}
+
+#[test]
+fn a_finger_drawn_over_a_program_that_asks_for_the_mouse_is_the_wheel() {
+    let Some((mut rig, win)) = shell("mtouch-wheel") else { return };
+    mouse_app(&rig, &win, "\\e[?1000h\\e[?1006h");
+    let s = win.state().unwrap();
+    let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 4;
     let (x, y) = Win::cell(&s, row, 10);
     let drag: Vec<(f64, f64)> = (0..=10).map(|i| (x, y - 6.0 * i as f64)).collect();
     rig.touch(&[&drag], 30, true);

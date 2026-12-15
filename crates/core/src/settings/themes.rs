@@ -238,18 +238,25 @@ mod tests {
     };
     use subline_terminal_proto::{Color, flags};
 
-    #[test]
-    fn a_colour_changed_makes_a_theme_of_ones_own_and_the_next_goes_into_it() {
-        fresh("dracula");
-        let dracula = color_themes::load("dracula").unwrap();
-        let (mut s, path) = page("[colors]\ntheme = \"dracula\"\nselection = \"#111111\"\n");
+    /// A page that uses `base` with a selection of its own, whose palette's sixth colour is
+    /// changed to red: it makes the theme `{base}-custom`.
+    fn with_theme_of_ones_own(base: &str) -> (Settings, std::path::PathBuf, color_themes::ColorTheme) {
+        fresh(base);
+        let theme = color_themes::load(base).unwrap();
+        let (mut s, path) = page(&format!("[colors]\ntheme = \"{base}\"\nselection = \"#111111\"\n"));
         // The palette's first line, and the sixth colour on it.
         choose(&mut s, "colors.palette.0-7");
         for _ in 0..5 {
             assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), None);
         }
-        assert_eq!(s.shown(s.chosen().unwrap()), (dracula.palette[5].clone(), false), "the theme's, dim");
+        assert_eq!(s.shown(s.chosen().unwrap()), (theme.palette[5].clone(), false), "the theme's, dim");
         assert_eq!(recolor(&mut s, "colors.palette.0-7", "#ff0000"), Some(Done::Written));
+        (s, path, theme)
+    }
+
+    #[test]
+    fn a_colour_changed_makes_a_theme_of_ones_own_in_the_settings() {
+        let (s, path, dracula) = with_theme_of_ones_own("dracula");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("theme = \"dracula-custom\"") && !text.contains("selection") && !text.contains("palette"), "{text}");
         let own = color_themes::load("dracula-custom").unwrap();
@@ -264,90 +271,151 @@ mod tests {
             "the others the theme's"
         );
         assert_eq!(s.shown(s.chosen().unwrap()), ("#ff0000".to_owned(), true));
-
-        // The next goes into the same theme, and Delete gives the carried theme's back.
-        assert_eq!(recolor(&mut s, "colors.cursor", "#00ff00"), Some(Done::Written));
-        assert_eq!(color_themes::load("dracula-custom").unwrap().cursor, "#00ff00");
-        assert!(!color_themes::names().contains(&"dracula-custom-2".to_owned()) && std::fs::read_to_string(&path).unwrap() == text);
-        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
-        assert_eq!(color_themes::load("dracula-custom").unwrap().cursor, dracula.cursor);
-        assert_eq!(s.shown(s.chosen().unwrap()), (dracula.cursor.clone(), false));
-        assert_eq!(recolor(&mut s, "colors.cursor", "red"), None);
-        assert!(s.line_error.is_some() && color_themes::load("dracula-custom").unwrap().cursor == dracula.cursor, "refused");
-        let mut c = Canvas::<Hit>::new(110, 40);
-        s.draw(&mut c, 3);
-        let drawn: String = c.cells.iter().map(|c| c.c).collect();
-        assert!(
-            drawn.contains("colors/dracula-custom.toml") && c.cells.iter().any(|c| c.c == '█' && c.fg == Color::Rgb(0xff, 0, 0)),
-            "where it goes, and the theme drawn"
-        );
         fresh("dracula");
     }
 
     #[test]
-    fn a_theme_is_copied_under_a_name_renamed_and_removed_from_the_themes_list() {
-        fresh("material");
-        for name in ["mine", "ours"] {
-            let _ = color_themes::remove(name);
+    fn the_next_colour_goes_into_the_same_theme_and_delete_gives_the_carried_ones_back() {
+        let (mut s, path, tokyo) = with_theme_of_ones_own("tokyo-night");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(recolor(&mut s, "colors.cursor", "#00ff00"), Some(Done::Written));
+        assert_eq!(color_themes::load("tokyo-night-custom").unwrap().cursor, "#00ff00");
+        assert!(!color_themes::names().contains(&"tokyo-night-custom-2".to_owned()) && std::fs::read_to_string(&path).unwrap() == text);
+        assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
+        assert_eq!(color_themes::load("tokyo-night-custom").unwrap().cursor, tokyo.cursor);
+        assert_eq!(s.shown(s.chosen().unwrap()), (tokyo.cursor.clone(), false));
+        fresh("tokyo-night");
+    }
+
+    #[test]
+    fn a_colour_refused_leaves_the_theme_of_ones_own_and_the_page_says_where_it_goes() {
+        let (mut s, _, kanagawa) = with_theme_of_ones_own("kanagawa");
+        assert_eq!(recolor(&mut s, "colors.cursor", "red"), None);
+        assert!(s.line_error.is_some() && color_themes::load("kanagawa-custom").unwrap().cursor == kanagawa.cursor, "refused");
+        let mut c = Canvas::<Hit>::new(110, 40);
+        s.draw(&mut c, 3);
+        let drawn: String = c.cells.iter().map(|c| c.c).collect();
+        assert!(
+            drawn.contains("colors/kanagawa-custom.toml") && c.cells.iter().any(|c| c.c == '█' && c.fg == Color::Rgb(0xff, 0, 0)),
+            "where it goes, and the theme drawn"
+        );
+        fresh("kanagawa");
+    }
+
+    fn ctrl() -> Modifiers {
+        Modifiers { ctrl: true, ..Default::default() }
+    }
+
+    fn backspaces(s: &mut Settings, n: usize) {
+        for _ in 0..n {
+            key(s, Keysym::BackSpace, None, Modifiers::default());
         }
+    }
+
+    /// The themes' list of a page that uses `material`, with `^D` pressed over it: a name is asked for.
+    fn copying() -> (Settings, std::path::PathBuf) {
         let (mut s, path) = page("[colors]\ntheme = \"material\"\n");
-        let ctrl = Modifiers { ctrl: true, ..Default::default() };
         choose(&mut s, "colors.theme");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         typing(&mut s, "material");
-        // A carried theme is copied, not renamed or removed.
-        assert_eq!(key(&mut s, Keysym::r, Some("\u{12}"), ctrl), None);
+        key(&mut s, Keysym::d, Some("\u{4}"), ctrl());
+        (s, path)
+    }
+
+    /// The same, and the copy made under `name`, chosen in the list.
+    fn copied_as(name: &str) -> (Settings, std::path::PathBuf) {
+        let _ = color_themes::remove(name);
+        let (mut s, path) = copying();
+        backspaces(&mut s, "material-custom".len());
+        typing(&mut s, name);
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        (s, path)
+    }
+
+    /// The same, and the copy taken up by the settings and its list opened again over it.
+    fn in_use_as(name: &str) -> (Settings, std::path::PathBuf) {
+        let (mut s, path) = copied_as(name);
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        (s, path)
+    }
+
+    #[test]
+    fn a_carried_theme_is_copied_and_not_renamed_or_removed() {
+        let (mut s, _) = page("[colors]\ntheme = \"material\"\n");
+        choose(&mut s, "colors.theme");
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        typing(&mut s, "material");
+        assert_eq!(key(&mut s, Keysym::r, Some("\u{12}"), ctrl()), None);
         assert_eq!(s.line_error.as_deref(), Some(t().carried_theme));
-        assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl), None);
+        assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl()), None);
         assert!(color_themes::carried("material") && s.line_error.as_deref() == Some(t().carried_theme));
-        key(&mut s, Keysym::d, Some("\u{4}"), ctrl);
+        key(&mut s, Keysym::d, Some("\u{4}"), ctrl());
         assert_eq!(s.line().0, format!("{}material-custom", t().new_name), "a name no theme has, offered");
-        for _ in 0.."material-custom".len() {
-            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
-        }
+    }
+
+    #[test]
+    fn a_name_taken_is_refused_for_a_copy_and_stays_as_typed() {
+        let (mut s, _) = copying();
+        backspaces(&mut s, "material-custom".len());
         typing(&mut s, "nord");
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
         assert!(s.line_error.is_some() && s.line().0.ends_with("nord"), "a name taken is refused and stays");
-        for _ in 0..4 {
-            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
-        }
-        typing(&mut s, "mine");
-        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+    }
+
+    #[test]
+    fn a_copy_has_the_colours_of_its_theme_and_is_chosen_while_the_one_in_use_stays() {
+        let (s, path) = copied_as("mine");
         let mine = color_themes::load("mine").unwrap();
         assert!(mine.base.as_deref() == Some("material") && mine.same_colors(&color_themes::load("material").unwrap()));
         assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("mine"), "chosen in the list");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors]\ntheme = \"material\"\n", "the one in use stays");
-        // Taken up, then renamed: the settings file follows.
+        let _ = color_themes::remove("mine");
+    }
+
+    #[test]
+    fn a_theme_taken_up_and_renamed_is_followed_by_the_settings_file() {
+        let (mut s, path) = in_use_as("ours-renamed-from");
+        key(&mut s, Keysym::r, Some("\u{12}"), ctrl());
+        assert_eq!(s.line().0, format!("{}ours-renamed-from", t().new_name));
+        backspaces(&mut s, "ours-renamed-from".len());
+        typing(&mut s, "ours-renamed");
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
-        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
-        key(&mut s, Keysym::r, Some("\u{12}"), ctrl);
-        assert_eq!(s.line().0, format!("{}mine", t().new_name));
-        for _ in 0..4 {
-            key(&mut s, Keysym::BackSpace, None, Modifiers::default());
-        }
-        typing(&mut s, "ours");
-        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
-        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"ours\"") && color_themes::load("mine").is_err());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"ours-renamed\"") && color_themes::load("ours-renamed-from").is_err());
+        let _ = color_themes::remove("ours-renamed");
+    }
+
+    #[test]
+    fn the_themes_list_names_the_keys_that_copy_rename_and_remove() {
+        let (s, _) = in_use_as("ours-hints");
         let mut c = Canvas::<Hit>::new(100, 30);
         s.draw(&mut c, 3);
         let bottom: String = c.cells[29 * 100..].iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect();
         assert!(bottom.contains("^D") && bottom.contains("^R") && bottom.contains("^X"), "{bottom}");
-        // The file may name the theme while it is not TOML: the theme stays, and the file.
-        let named = std::fs::read_to_string(&path).unwrap();
+        let _ = color_themes::remove("ours-hints");
+    }
+
+    #[test]
+    fn a_theme_is_kept_when_the_file_that_names_it_is_not_toml() {
+        let (mut s, path) = in_use_as("ours-not-toml");
         std::fs::write(&path, "[colors\n").unwrap();
         s.act(Hit::ThemeRemove);
         assert_eq!(s.act(Hit::ThemeRemove), None);
-        assert!(s.line_error == Some((t().file_not_toml)(1)) && color_themes::load("ours").is_ok(), "{:?}", s.line_error);
+        assert!(s.line_error == Some((t().file_not_toml)(1)) && color_themes::load("ours-not-toml").is_ok(), "{:?}", s.line_error);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors\n");
-        std::fs::write(&path, named).unwrap();
-        // Removed, asked twice: the file names the theme it was made from.
+        let _ = color_themes::remove("ours-not-toml");
+    }
+
+    #[test]
+    fn a_theme_removed_is_asked_twice_and_the_file_goes_back_to_the_theme_it_was_made_from() {
+        let (mut s, path) = in_use_as("ours-removed");
         assert_eq!(s.act(Hit::ThemeRemove), None);
         assert_eq!(s.line_error.as_deref(), Some(t().sure));
         key(&mut s, Keysym::Up, None, Modifiers::default());
         key(&mut s, Keysym::Down, None, Modifiers::default());
-        assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl), None, "asked again after another key");
+        assert_eq!(key(&mut s, Keysym::x, Some("\u{18}"), ctrl()), None, "asked again after another key");
         assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
-        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"material\"") && color_themes::load("ours").is_err());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"material\"") && color_themes::load("ours-removed").is_err());
         assert!(s.theme.as_ref().is_ok_and(|t| t.name == "material"));
     }
 

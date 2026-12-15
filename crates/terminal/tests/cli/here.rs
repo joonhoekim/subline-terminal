@@ -2,9 +2,9 @@
 
 use std::process::Child;
 
-use subline_terminal_testkit::{daemon::Daemon, output, poll, reinstall, wait};
+use subline_terminal_testkit::{daemon::Daemon, poll, wait};
 
-use crate::helpers::{Cli, start};
+use crate::helpers::{Cli, hot_restart, start};
 
 /// `subline-terminal ARGS` in a PTY of the test's own, as the program a terminal runs.
 struct Here {
@@ -80,12 +80,17 @@ impl Here {
 }
 
 #[test]
-fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
-    let daemon = start("here");
-    assert!(daemon.run(&["attach", "--here", "nope"]).is_err(), "not in a terminal");
+fn attach_here_needs_a_terminal_and_a_session() {
+    let daemon = start("here-none");
+    daemon.run(&["new", "-d", "h"]).unwrap();
+    assert!(daemon.run(&["attach", "--here", "h"]).is_err(), "not in a terminal");
     let mut here = Here::start(&daemon, &["attach", "--here", "nope"], 80, 24);
     assert_ne!(here.wait(), Some(0), "no such session");
+}
 
+#[test]
+fn attach_here_draws_a_session_at_the_size_of_the_terminal_it_runs_in() {
+    let daemon = start("here");
     let mut here = Here::start(&daemon, &["attach", "--here", "--create", "h"], 80, 24);
     here.type_in("echo here-$((6*7))\n");
     here.until("here-42");
@@ -96,8 +101,15 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
     // The session takes the size a moment after the terminal has it: the shell waits for it.
     here.type_in("until [ \"$(stty size)\" = \"$((5+5)) 50\" ]; do sleep 0.05; done; stty size\n");
     here.until("10 50");
+}
 
-    // The terminal closes: the command goes and the session stays.
+#[test]
+fn a_session_outlives_the_terminal_it_was_drawn_in_and_is_drawn_in_the_next() {
+    let daemon = start("here-outlives");
+    let mut here = Here::start(&daemon, &["attach", "--here", "--create", "h"], 80, 24);
+    here.type_in("echo here-$((6*7))\n");
+    here.until("here-42");
+    // The terminal closes.
     // Safety: kill takes a pid and a signal; the pid is the child's, which this test still holds.
     unsafe { libc::kill(here.child.id() as i32, libc::SIGHUP) };
     here.wait();
@@ -105,18 +117,25 @@ fn attach_here_draws_a_session_in_the_terminal_it_runs_in_which_outlives_it() {
         let ls = daemon.run(&["ls"]).unwrap();
         if ls.starts_with("h\tdetached") { Ok(()) } else { Err(ls) }
     });
+    Here::start(&daemon, &["attach", "--here", "h"], 80, 24).until("here-42");
+}
 
-    let mut again = Here::start(&daemon, &["attach", "--here", "h"], 80, 24);
-    again.until("here-42");
-    // The daemon becomes another install of itself: the command attaches again.
-    let program = daemon.dir.join("subline-terminald-new");
-    reinstall(&daemon.program, &program);
-    let restarted = output(daemon.cli(&["daemon", "restart"]).env("SUBLINE_TERMINALD", &program));
-    assert!(restarted.status.success());
-    again.until_out("attached again", |out| out.matches("\x1b[3J").count() >= 2);
-    again.type_in("echo up-$((6*7))\n");
-    again.until("up-42");
-    again.type_in("exit 3\n");
-    assert_eq!(again.wait(), Some(3), "ends as the session did");
-    again.until("\x1b[?25h\x1b[0 q\x1b[0m");
+#[test]
+fn attach_here_attaches_again_after_a_hot_restart() {
+    let daemon = start("here-restart");
+    let mut here = Here::start(&daemon, &["attach", "--here", "--create", "h"], 80, 24);
+    here.until("$");
+    hot_restart(&daemon);
+    here.until_out("attached again", |out| out.matches("\x1b[3J").count() >= 2);
+    here.type_in("echo up-$((6*7))\n");
+    here.until("up-42");
+}
+
+#[test]
+fn attach_here_ends_as_the_session_did_and_leaves_the_terminal_as_it_was() {
+    let daemon = start("here-ends");
+    let mut here = Here::start(&daemon, &["attach", "--here", "--create", "h"], 80, 24);
+    here.type_in("exit 3\n");
+    assert_eq!(here.wait(), Some(3));
+    here.until("\x1b[?25h\x1b[0 q\x1b[0m");
 }

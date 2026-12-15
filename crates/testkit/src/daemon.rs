@@ -5,7 +5,6 @@ use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
     process::{Child, Command},
-    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -13,7 +12,7 @@ use std::{
 use subline_terminal_proto::Act;
 use subline_terminal_proto::{self as proto, Notice, Request, Screen, SessionInfo, Stream};
 
-use crate::{WITHIN, remove, scratch, scratch_path, wait};
+use crate::{WITHIN, remove, scratch, wait};
 
 /// The shell the daemon's sessions run unless a test asks for another: sh, or cmd on Windows.
 pub fn shell() -> PathBuf {
@@ -28,10 +27,6 @@ pub fn shell() -> PathBuf {
 pub fn system(program: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join("System32").join(program)
 }
-
-/// The folders of the daemons [`Daemon::start`] made that run now. Tests of one binary run
-/// together: a second daemon of the same name would empty the first's folder, its socket too.
-static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// A daemon running, ended and its folder removed when this is dropped: also when the test
 /// panics.
@@ -53,14 +48,8 @@ impl Daemon {
 
     /// As [`Daemon::start`], with what `more` adds to the daemon's environment.
     pub fn start_with(name: &str, program: &Path, more: impl FnOnce(&mut Command)) -> Self {
-        let name = format!("subline-terminal-{name}");
-        {
-            let mut folders = FOLDERS.lock().unwrap_or_else(|e| e.into_inner());
-            let dir = scratch_path(&name);
-            assert!(!folders.contains(&dir), "a daemon runs in {} already: each test names its own", dir.display());
-            folders.push(dir);
-        }
-        let dir = scratch(&name);
+        // Short: macOS's temporary folder takes half of the 104 bytes a socket's path may have.
+        let dir = scratch(&format!("slt-{name}"));
         let mut command = Command::new(program);
         command.env("XDG_CONFIG_HOME", &dir).env("SHELL", shell()).env("HOME", &dir);
         more(&mut command);
@@ -154,7 +143,6 @@ impl Drop for Daemon {
         let _ = self.child.kill();
         let _ = self.child.wait();
         remove(&self.dir);
-        FOLDERS.lock().unwrap_or_else(|e| e.into_inner()).retain(|dir| *dir != self.dir);
     }
 }
 

@@ -11,7 +11,7 @@ use subline_terminal_testkit::{daemon::shell, remove, scratch};
 #[cfg(unix)]
 use subline_terminal_testkit::{reinstall, wait};
 
-use crate::helpers::{Cli, daemon_program, start, terminal};
+use crate::helpers::{Cli, daemon_program, start, terminal, text};
 
 /// The daemon a client starts holds nothing of the client's: a shell reading the client's output
 /// through a pipe sees it end with the client.
@@ -90,44 +90,50 @@ fn a_daemon_from_before_the_first_published_protocol_is_named_with_how_to_end_it
     assert!(!asked.is_empty() && asked.iter().all(|r| matches!(r, Request::Hello { .. })), "{asked:?}");
 }
 
-/// `daemon status` tells what `daemon restart` would meet and leaves it as it is: the daemon is
-/// not started, not hot restarted, and its sessions stay.
-#[test]
-fn daemon_status_tells_what_runs_and_changes_nothing() {
-    let checked = |command: &mut Command| {
-        let out = output(command);
-        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
-    };
+/// How `command` ended, its output and its error.
+fn checked(command: &mut Command) -> (Option<i32>, String, String) {
+    let out = output(command);
+    (out.status.code(), text(&out.stdout), text(&out.stderr))
+}
 
+#[test]
+fn daemon_status_where_no_daemon_runs_says_so_and_starts_none() {
     let nowhere = subline_terminal_testkit::Scratch::new("cli-check-none");
     let mut none = terminal();
     none.args(["daemon", "status"]).env("SUBLINE_TERMINAL_SOCKET", nowhere.join("sock")).env("SUBLINE_TERMINALD", daemon_program());
     assert_eq!(checked(&mut none), (Some(10), "none\n".into(), String::new()));
     assert!(!nowhere.join("sock").exists(), "no daemon was started to ask");
+}
 
+#[test]
+fn daemon_status_tells_the_protocol_process_and_build_of_this_versions_daemon() {
     let daemon = start("check");
-    assert_eq!(daemon.run(&["new", "-d", "kept"]).unwrap(), "kept\n");
     let (code, said, err) = checked(&mut daemon.cli(&["daemon", "status"]));
     assert_eq!((code, err.as_str()), (Some(0), ""), "{said}");
     let same =
         format!("same protocol={} pid={} build=", subline_terminal_proto::VERSION, if cfg!(unix) { daemon.child.id().to_string() } else { "unknown".into() });
     assert!(if cfg!(unix) { said.starts_with(&same) } else { said.starts_with("same protocol=") } && said.trim_end().len() > same.len(), "{said}");
+}
 
-    // Another install of the daemon on disk: `daemon restart` would hot restart, `daemon status` does not.
-    #[cfg(unix)]
-    {
-        let program = daemon.dir.join("subline-terminald-new");
-        reinstall(&daemon.program, &program);
-        let restartable = (Some(11), format!("restartable protocol={} pid={}\n", subline_terminal_proto::VERSION, daemon.child.id()), String::new());
-        for _ in 0..2 {
-            assert_eq!(checked(daemon.cli(&["daemon", "status"]).env("SUBLINE_TERMINALD", &program)), restartable);
-        }
-        assert!(daemon.run(&["ls"]).unwrap().starts_with("kept\t"));
-        assert!(output(daemon.cli(&["daemon", "restart"]).env("SUBLINE_TERMINALD", &program)).status.success());
-        let (code, said, _) = checked(daemon.cli(&["daemon", "status"]).env("SUBLINE_TERMINALD", &program));
-        assert_eq!(code, Some(0), "hot restarted: {said}");
-        assert!(output(daemon.cli(&["ls"]).env("SUBLINE_TERMINALD", &program)).stdout.starts_with(b"kept\t"), "the session went on");
+/// Another install of the daemon is on disk: `daemon restart` hot restarts into it, and
+/// `daemon status` only tells that it would.
+#[cfg(unix)]
+#[test]
+fn daemon_status_leaves_a_daemon_that_can_be_hot_restarted_and_daemon_restart_does_it() {
+    let daemon = start("check-restartable");
+    assert_eq!(daemon.run(&["new", "-d", "kept"]).unwrap(), "kept\n");
+    let program = daemon.dir.join("subline-terminald-new");
+    reinstall(&daemon.program, &program);
+    let of_new = |args: &[&str]| checked(daemon.cli(args).env("SUBLINE_TERMINALD", &program));
+    let restartable = (Some(11), format!("restartable protocol={} pid={}\n", subline_terminal_proto::VERSION, daemon.child.id()), String::new());
+    for _ in 0..2 {
+        assert_eq!(of_new(&["daemon", "status"]), restartable);
     }
+    assert!(daemon.run(&["ls"]).unwrap().starts_with("kept\t"));
+    assert_eq!(of_new(&["daemon", "restart"]).0, Some(0));
+    let (code, said, _) = of_new(&["daemon", "status"]);
+    assert_eq!(code, Some(0), "hot restarted: {said}");
+    assert!(of_new(&["ls"]).1.starts_with("kept\t"), "the session went on");
 }
 
 /// `daemon restart --end-sessions` ends a daemon that cannot hand its sessions over, the process
@@ -146,8 +152,7 @@ fn daemon_restart_end_sessions_ends_a_daemon_from_before_the_first_published_pro
     let run = |args: &[&str]| {
         let mut command = terminal();
         command.args(args).env("SUBLINE_TERMINAL_SOCKET", &socket).env("SUBLINE_TERMINALD", daemon_program()).env("XDG_CONFIG_HOME", &*dir).env("HOME", &*dir);
-        let out = output(&mut command);
-        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+        checked(&mut command)
     };
 
     assert_eq!(run(&["daemon", "status"]), (Some(12), format!("incompatible protocol={} pid={}\n", stub_daemon::UNPUBLISHED, old.id()), String::new()));
@@ -159,7 +164,7 @@ fn daemon_restart_end_sessions_ends_a_daemon_from_before_the_first_published_pro
     let (code, said, err) = run(&["daemon", "restart", "--end-sessions"]);
     // This version's daemon, which the command started, is the test's to end.
     let started = subline_terminal_proto::Stream::connect(&socket).ok().and_then(|s| subline_terminal_proto::client::peer_pid(&s));
-    let ended = old.wait().unwrap();
+    let ended = wait("the old daemon to end", || old.try_wait().unwrap());
     let now = run(&["daemon", "status"]);
     let again = run(&["daemon", "restart", "--end-sessions"]);
     if let Some(pid) = started.filter(|pid| *pid != old.id()) {

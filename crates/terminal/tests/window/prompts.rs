@@ -2,6 +2,7 @@
 
 use super::helpers::*;
 use super::rig::{Rig, Win, key};
+
 #[test]
 fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
     let Some((rig, win)) = shell("redraw") else { return };
@@ -30,21 +31,36 @@ fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
     assert_eq!(Win::lines(&s).iter().filter(|l| l.ends_with("echo kept")).count(), 1, "{:#?}", Win::lines(&s));
 }
 
-#[test]
-fn prompts_marked_by_the_shell_to_jump_between_and_copy_an_output() {
-    let Some((rig, win)) = shell("prompts") else { return };
+/// A shell whose prompts are marked by the shell integration, at a clear screen's prompt.
+fn shell_that_marks(name: &str) -> Option<(Rig, Win)> {
+    let (rig, win) = shell(name)?;
     std::fs::write(rig.dir.join("home/int.sh"), rig.cli(&["shell-integration", "bash"])).unwrap();
     // One at a time: typed ahead, the tty's echo lands before the next prompt.
     rig.type_text(". ~/int.sh\n");
     win.until("sourced", |s| Win::has_line(s, "$ . ~/int.sh") && Win::at_prompt(s));
     rig.type_text("clear\n");
     win.until("cleared", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 1 && Win::at_prompt(s));
-    for (line, last) in [("seq 1 80", "80"), ("echo out-a; echo out-b", "out-b"), ("seq 100 140", "140")] {
+    Some((rig, win))
+}
+
+#[test]
+fn the_last_commands_output_is_copied() {
+    let Some((rig, win)) = shell_that_marks("copy-output") else { return };
+    for (line, last) in [("echo before", "before"), ("seq 100 140", "140")] {
         rig.type_text(&format!("{line}\n"));
         win.until(line, |s| Win::has_line(s, last) && Win::at_prompt(s));
     }
     rig.chord(&[key::CTRL, key::SHIFT, key::Y]);
     win.until("the last output copied", |s| s["copied"].as_str().is_some_and(|t| t.starts_with("100\n101\n") && t.ends_with("\n140")));
+}
+
+#[test]
+fn the_view_jumps_between_the_prompts_the_shell_marks() {
+    let Some((rig, win)) = shell_that_marks("prompts") else { return };
+    for (line, last) in [("seq 1 80", "80"), ("echo out-a; echo out-b", "out-b"), ("seq 100 140", "140")] {
+        rig.type_text(&format!("{line}\n"));
+        win.until(line, |s| Win::has_line(s, last) && Win::at_prompt(s));
+    }
     rig.chord(&[key::CTRL, key::SHIFT, key::Z]);
     let s = win.until("a prompt at the top", |s| s["offset"].as_u64() > Some(0) && s["offset"] == s["shown_offset"] && Win::lines(s)[0].starts_with("$ "));
     let first = Win::lines(&s)[0].clone();
@@ -66,21 +82,33 @@ fn last_line(s: &serde_json::Value) -> String {
     Win::lines(s).into_iter().rev().find(|l| !l.is_empty()).unwrap_or_default()
 }
 
-#[test]
-fn the_prompt_is_the_themes_and_changes_with_the_setting() {
-    let Some(mut rig) = Rig::start("prompt") else { return };
+/// A shell in a window, at the prompt of the theme `minimal`.
+fn shell_at_the_minimal_prompt(name: &str) -> Option<(Rig, Win)> {
+    let mut rig = Rig::start(name)?;
     rig.configure_raw("[prompt]\ntheme = \"minimal\"\n");
     std::fs::create_dir_all(rig.dir.join("home/far/away")).unwrap();
-    let win = rig.open(&["new", "prompt"]);
+    let win = rig.open(&["new", name]);
     win.until("the theme's prompt", |s| last_line(s).ends_with('›'));
+    Some((rig, win))
+}
+
+#[test]
+fn the_themes_prompt_tells_the_folder_and_a_failure() {
+    let Some((rig, win)) = shell_at_the_minimal_prompt("prompt") else { return };
     rig.type_text("cd ~/far/away\n");
     win.until("the folder in it", |s| last_line(s) == "away ›");
     rig.type_text("false\n");
     win.until("the failure in it", |s| last_line(s) == "away ✘ 1 ›");
-    // Another theme in the settings: the next prompt is drawn by it.
+}
+
+#[test]
+fn the_next_prompt_is_the_theme_then_in_the_settings() {
+    let Some((rig, win)) = shell_at_the_minimal_prompt("prompt-set") else { return };
+    rig.type_text("cd ~/far/away\n");
+    win.until("the folder in it", |s| last_line(s) == "away ›");
     rig.configure_raw("[prompt]\ntheme = \"line\"\n");
     rig.type_text("sleep 2.1\n");
-    let s = win.until("two lines, the time taken", |s| {
+    win.until("two lines, the time taken", |s| {
         let lines = Win::lines(s);
         let n = lines.iter().rposition(|l| !l.is_empty()).unwrap_or(0);
         n > 0 && lines[n] == "╰─❯" && lines[n - 1].starts_with("╭─ ~/far/away") && lines[n - 1].contains("2.1s")
@@ -90,5 +118,4 @@ fn the_prompt_is_the_themes_and_changes_with_the_setting() {
     rig.configure_raw("[prompt]\ntheme = \"shell\"\n");
     rig.type_text("\n");
     win.until("the shell's own", Win::at_prompt);
-    let _ = s;
 }

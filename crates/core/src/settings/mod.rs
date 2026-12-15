@@ -832,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn a_value_refused_stays_as_typed_and_keys_are_recorded() {
+    fn a_value_refused_stays_as_typed_and_nothing_is_written() {
         let (mut s, path) = page("");
         choose(&mut s, "colors.background");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
@@ -845,23 +845,44 @@ mod tests {
         assert!(s.line_error.is_some() && s.line().0 == "값 › red", "refused, kept");
         key(&mut s, Keysym::Escape, None, Modifiers::default());
         assert!(!path.exists(), "nothing written");
+    }
 
+    /// `keys.find` chosen and its recording started.
+    fn recording_find() -> (Settings, PathBuf) {
+        let (mut s, path) = page("");
         choose(&mut s, "keys.find");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         assert!(s.line().0.starts_with("누를 키를"));
+        (s, path)
+    }
+
+    #[test]
+    fn a_key_is_recorded_with_its_modifiers() {
+        let (mut s, path) = recording_find();
         key(&mut s, Keysym::Control_L, None, Modifiers { ctrl: true, ..Default::default() });
         key(&mut s, Keysym::f, Some("\u{6}"), Modifiers { ctrl: true, alt: true, ..Default::default() });
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = \"Ctrl+Alt+F\""));
+    }
+
+    #[test]
+    fn ctrl_x_turns_a_key_off() {
+        let (mut s, path) = page("");
+        choose(&mut s, "keys.find");
         key(&mut s, Keysym::x, Some("\u{18}"), Modifiers { ctrl: true, ..Default::default() });
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
-        // The page's own keys are the keymap's.
+    }
+
+    #[test]
+    fn the_pages_own_keys_are_the_keymaps() {
+        let (mut s, path) = page("");
+        choose(&mut s, "keys.find");
         s.keymap.set_local(Local::SettingsOff, vec![bindings::Combo::parse("Alt+O").unwrap()]);
-        key(&mut s, Keysym::Delete, None, Modifiers::default());
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Delete: the default back");
         key(&mut s, Keysym::x, Some("\u{18}"), Modifiers { ctrl: true, ..Default::default() });
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Ctrl+X turns nothing off now");
+        assert!(!path.exists(), "Ctrl+X turns nothing off now");
         key(&mut s, Keysym::o, Some("o"), Modifiers { alt: true, ..Default::default() });
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
+        key(&mut s, Keysym::Delete, None, Modifiers::default());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Delete: the default back");
     }
 
     /// The colour at `wanted` typed anew.
@@ -882,16 +903,17 @@ mod tests {
         }
     }
 
+    fn draw_rows(s: &Settings, rows: usize) {
+        let mut c = Canvas::<Hit>::new(100, rows);
+        s.draw(&mut c, 3);
+    }
+
     #[test]
-    fn page_keys_go_a_screen_of_the_settings_and_of_the_themes() {
+    fn page_keys_go_a_screen_of_the_settings() {
         let (mut s, _) = page("");
-        let draw = |s: &Settings, rows: usize| {
-            let mut c = Canvas::<Hit>::new(100, rows);
-            s.draw(&mut c, 3);
-        };
         for rows in [20, 40] {
             s.selected = 0;
-            draw(&s, rows);
+            draw_rows(&s, rows);
             let room = s.turned.room.get();
             assert!(room > 2 && room < rows, "{room}");
             key(&mut s, Keysym::Page_Down, None, Modifiers::default());
@@ -899,16 +921,23 @@ mod tests {
             key(&mut s, Keysym::Page_Up, None, Modifiers::default());
             assert_eq!(s.selected, 0);
         }
-        assert!({
-            draw(&s, 20);
-            let small = s.turned.room.get();
-            draw(&s, 40);
-            s.turned.room.get() > small
-        });
+    }
 
+    #[test]
+    fn a_taller_page_has_room_for_more_settings() {
+        let (s, _) = page("");
+        draw_rows(&s, 20);
+        let small = s.turned.room.get();
+        draw_rows(&s, 40);
+        assert!(s.turned.room.get() > small);
+    }
+
+    #[test]
+    fn page_keys_go_a_screen_of_the_themes() {
+        let (mut s, _) = page("");
         choose(&mut s, "colors.theme");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
-        draw(&s, 20);
+        draw_rows(&s, 20);
         let (from, room) = (s.gallery.as_ref().unwrap().selected, s.gallery.as_ref().unwrap().turned.room.get());
         assert!(room > 1, "{room}");
         key(&mut s, Keysym::Page_Down, None, Modifiers::default());
@@ -933,10 +962,14 @@ mod tests {
         assert!(rows[3].contains("▌ 줄 높이  line_height"), "the name, then the key: {:?}", rows[3]);
     }
 
+    fn flow_keys(s: &Settings) -> Vec<&Entry> {
+        s.entries.iter().filter(|e| e.key.starts_with("panes.flow")).collect()
+    }
+
     #[test]
-    fn the_look_of_messages_between_sessions_is_set_in_the_window_group_after_turning_them_on() {
-        let (mut s, path) = page("");
-        let flow: Vec<&str> = s.entries.iter().filter(|e| e.key.starts_with("panes.flow")).map(|e| e.key.as_str()).collect();
+    fn the_look_of_messages_between_sessions_is_together_in_the_window_group_in_order() {
+        let (s, _) = page("");
+        let flow: Vec<&str> = flow_keys(&s).iter().map(|e| e.key.as_str()).collect();
         assert_eq!(
             flow,
             [
@@ -953,10 +986,19 @@ mod tests {
         );
         let at = |s: &Settings, key: &str| s.entries.iter().position(|e| e.key == key).unwrap();
         assert_eq!(at(&s, "panes.flow_tail") - at(&s, "panes.flow"), 7, "one after another");
-        assert!(s.entries.iter().filter(|e| e.key.starts_with("panes.flow")).all(|e| e.group == Group::Window));
+        assert!(flow_keys(&s).iter().all(|e| e.group == Group::Window));
+    }
+
+    #[test]
+    fn the_look_of_messages_between_sessions_has_its_defaults() {
+        let (s, _) = page("");
         let defaults: Vec<&str> = s.entries.iter().filter(|e| e.key.starts_with("panes.flow_")).map(|e| e.default.as_str()).collect();
         assert_eq!(defaults, ["\"default\"", "600", "true", "\"bright-blue\"", "\"bright-green\"", "3", "24"]);
+    }
 
+    #[test]
+    fn the_arrows_step_a_named_colour_and_a_number_of_the_look() {
+        let (mut s, path) = page("");
         choose(&mut s, "panes.flow_typed_color");
         key(&mut s, Keysym::Right, None, Modifiers::default());
         assert!(std::fs::read_to_string(&path).unwrap().contains("flow_typed_color = \"bright-magenta\""), "→ the next named colour");
@@ -965,13 +1007,19 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap().contains("flow_width = 4"));
     }
 
-    #[test]
-    fn a_preset_of_the_marks_look_writes_itself_alone_and_reads_as_custom_when_a_value_is_no_presets() {
-        let (mut s, path) = page("[panes]\nflow_width = 9\nflow_tail = 30\nflow = true\n");
-        let shown = |s: &Settings, key: &str| s.shown(s.entries.iter().find(|e| e.key == key).unwrap());
-        assert_eq!(shown(&s, FLOW_PRESET), (t().custom.to_owned(), true), "a look of its own");
+    fn shown_at(s: &Settings, key: &str) -> (String, bool) {
+        s.shown(s.entries.iter().find(|e| e.key == key).unwrap())
+    }
 
-        // Chosen from its list: the preset written, the keys of the look taken out.
+    #[test]
+    fn a_look_of_values_no_preset_has_reads_as_custom() {
+        let (s, _) = page("[panes]\nflow_width = 9\nflow_tail = 30\nflow = true\n");
+        assert_eq!(shown_at(&s, FLOW_PRESET), (t().custom.to_owned(), true), "a look of its own");
+    }
+
+    #[test]
+    fn a_preset_chosen_from_its_list_is_written_alone_with_the_keys_of_the_look_taken_out() {
+        let (mut s, path) = page("[panes]\nflow_width = 9\nflow_tail = 30\nflow = true\n");
         choose(&mut s, FLOW_PRESET);
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         typing(&mut s, "vivid");
@@ -979,27 +1027,38 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("flow_preset = \"vivid\"") && text.contains("flow = true"), "{text}");
         assert!(!text.contains("flow_width") && !text.contains("flow_tail"), "{text}");
-        assert_eq!(shown(&s, FLOW_PRESET), ("vivid".to_owned(), true));
-        assert_eq!(shown(&s, "panes.flow_width"), ("6".to_owned(), false), "the preset's, dim");
-        assert_eq!(shown(&s, "panes.flow_typed_color"), ("bright-magenta".to_owned(), false));
+        assert_eq!(shown_at(&s, FLOW_PRESET), ("vivid".to_owned(), true));
+        assert_eq!(shown_at(&s, "panes.flow_width"), ("6".to_owned(), false), "the preset's, dim");
+        assert_eq!(shown_at(&s, "panes.flow_typed_color"), ("bright-magenta".to_owned(), false));
+    }
 
-        // One of its values changed: custom; another preset's values: that preset.
+    #[test]
+    fn a_value_changed_from_a_presets_makes_the_look_custom() {
+        let (mut s, _) = page("[panes]\nflow_preset = \"vivid\"\n");
         choose(&mut s, "panes.flow_width");
         key(&mut s, Keysym::Right, None, Modifiers::default());
-        assert_eq!(shown(&s, "panes.flow_width"), ("7".to_owned(), true), "a step from the preset's");
-        assert_eq!(shown(&s, FLOW_PRESET).0, t().custom);
-        std::fs::write(&path, "[panes]\nflow_duration = 2400\nflow_width = 4\nflow_tail = 40\n").unwrap();
-        s.reread();
-        assert_eq!(shown(&s, FLOW_PRESET), ("slow".to_owned(), true), "the values make it, the preset unnamed");
+        assert_eq!(shown_at(&s, "panes.flow_width"), ("7".to_owned(), true), "a step from the preset's");
+        assert_eq!(shown_at(&s, FLOW_PRESET).0, t().custom);
+    }
 
-        // Delete: the default preset, the keys of the look out too.
+    #[test]
+    fn the_values_of_another_preset_read_as_that_preset() {
+        let (s, _) = page("[panes]\nflow_duration = 2400\nflow_width = 4\nflow_tail = 40\n");
+        assert_eq!(shown_at(&s, FLOW_PRESET), ("slow".to_owned(), true), "the values make it, the preset unnamed");
+    }
+
+    #[test]
+    fn delete_on_the_preset_takes_the_default_and_the_keys_of_the_look_out() {
+        let (mut s, path) = page("[panes]\nflow_duration = 2400\nflow_width = 4\nflow_tail = 40\n");
         choose(&mut s, FLOW_PRESET);
         assert_eq!(key(&mut s, Keysym::Delete, None, Modifiers::default()), Some(Done::Written));
         assert!(!std::fs::read_to_string(&path).unwrap().contains("flow"));
-        assert_eq!(shown(&s, FLOW_PRESET), ("default".to_owned(), false));
+        assert_eq!(shown_at(&s, FLOW_PRESET), ("default".to_owned(), false));
+    }
 
-        // ←→ step through the presets from custom too.
-        std::fs::write(&path, "[panes]\nflow_width = 11\n").unwrap();
+    #[test]
+    fn the_arrows_step_through_the_presets_from_custom_too() {
+        let (mut s, path) = page("[panes]\nflow_width = 11\n");
         choose(&mut s, FLOW_PRESET);
         key(&mut s, Keysym::Right, None, Modifiers::default());
         let text = std::fs::read_to_string(&path).unwrap();
