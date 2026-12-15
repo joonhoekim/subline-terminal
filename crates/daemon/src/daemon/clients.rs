@@ -275,6 +275,7 @@ impl Daemon {
         self.own(client, id);
         let (Some(s), Some(c)) = (self.sessions.iter_mut().find(|s| s.id == id), self.clients.get_mut(&client)) else { return };
         s.bell = false;
+        s.awaited = s.awaited.saturating_sub(1);
         c.session = Some(id);
         let _ = c.out.send(Notice::Attached { name: s.name.clone() });
         // A window's title is the session's from now: the one it showed before had another.

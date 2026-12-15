@@ -18,6 +18,8 @@ Start a member for a purpose, name it after that, and end it when the purpose is
 
 ## Start members
 
+Do yourself what takes a few tool calls: a member starts by reading its instructions, and what you read already, anew. Give a member what can be done apart, needs much reading, or the user wants to watch.
+
 NAME1 and NAME2 below stand for the members' names.
 
 ```sh
@@ -33,6 +35,8 @@ subline-terminal wait NAME1 NAME2 --for done,waiting,error,ended --timeout 60m  
 - Go by the names `run` prints: `review-parser-1` when `review-parser` is taken, which is somebody else's session.
 - The first wait names its states, as a member is `idle` for a moment before it takes its brief. Begin a wait with `--all` only after this one, and without `--for done`: a `done` the user has looked at is `idle`.
 - When there are more than the window has room for, give panes to those the user will watch or talk to. Start the rest with `run -d --parent .` in place of `run --beside`: the user opens them from the sidebar.
+- Fit the model and the effort to the work (the options `--model` and `--effort`): a cheaper one for a search or a clear edit, your own for design, a bug of unknown cause or a review. When in doubt, your own: work done twice costs more.
+- A member that will need no MCP server starts with `--strict-mcp-config`: the servers' tools and instructions then take no room in its context. With `--mcp-config FILE` it has those of the file alone.
 
 A brief has:
 
@@ -43,8 +47,8 @@ A brief has:
 - That it shares the checkout: no git command that changes all of it (`stash`, `checkout`, `restore`, `reset`, `clean`, `add -A`) and no formatter over files it does not own. An error in another's file may be unfinished work: it leaves it, reports what it could not check, and goes on.
 - That messages beginning with a name and a colon (`lead: …`) come from other sessions. What the user types does not begin so.
 - How to ask: your session's name, only for what it cannot find out, and not the user. It goes on with the rest meanwhile.
-- How to report: into a file, with the files changed and the sessions it left running; then one line to your session (`NAME1: done, see …`) and `subline-terminal status done '<one line>'`.
-- For long work, how to hand over part of it: a result written so far goes to its own file, and one line to your session (`NAME1: part, see …`) while it goes on. Say in the brief which parts you want early.
+- How to report: into a file that begins with at most 10 lines for you (the conclusion, the files changed, the sessions it left running, what was checked, what is left), the evidence below them and long output as paths; then one line to your session (`NAME1: done, see …`) and `subline-terminal status done '<one line>'`.
+- For long work, how to hand over part of it: a result written so far goes to its own file, whole and with a summary first, and one line to your session (`NAME1: part, see …`) while it goes on. Say in the brief which parts you want early.
 
 ## Wait for them
 
@@ -60,7 +64,7 @@ Add `--timeout 60m`, and after a `send` `--since "$mark"`: the first one's mark,
 
 | State | Do |
 | --- | --- |
-| `done`, `idle` | Read the report. A turn that ended may be no finished work: with no report yet, the member may wait for a build in its background. Wait for it again with `--next`. |
+| `done`, `idle` | Read the first lines of the report, and the rest where a decision or a check needs it. A turn that ended may be no finished work: with no report yet, the member may wait for a build in its background. Wait for it again with `--next`. |
 | `waiting` | [Answer it](#answer-a-member-that-waits). |
 | `error`, `ended` | Look with `capture`, and start it on again or tell the user. |
 
@@ -130,6 +134,7 @@ Work in one checkout. More members that edit is not more done: they wait for the
   - It starts from a commit, without what is uncommitted here.
   - Start the member inside it (`cd .worktrees/NAME1`). It commits there, does not merge, and takes the same lock.
   - Merge one branch at a time, rebased and checked. Then end the member and remove the worktree, never with `--force`.
+- Work in several repositories: give each repository its own member, started from inside it (`cd ../api && subline-terminal run --beside --name api -- claude …`). An agent reads the instructions and takes the permissions of the folder it starts in, and a `cd` later changes neither. Keep a member in its repository: give work in another to that one's member. You read the others with `git -C PATH` and full paths.
 - A server runs one tree's code, with what is uncommitted there. Say in the brief whose it is. Start the one you judge by yourself.
 - Pass on what one member found that another's work depends on, and gather their questions to the user into one.
 - For a review, give another member only the diff and what was asked, and tell it to change nothing. Decide which findings hold, and say which are not to be fixed. Divide the fixes so that each file has one owner, or make a small one yourself.

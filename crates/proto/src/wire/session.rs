@@ -45,7 +45,8 @@ pub struct Exit {
 pub struct SessionInfo {
     pub name: String,
     pub title: String,
-    /// Windows showing it now.
+    /// Windows showing it now; for a while after a hot restart, also those that showed it
+    /// before and are not back yet.
     pub attached: u32,
     /// How its program ended, once it has.
     pub ended: Option<Exit>,
