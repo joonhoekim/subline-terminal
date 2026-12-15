@@ -769,7 +769,7 @@ mod tests {
         #[cfg(unix)]
         assert_eq!(found, [Found::Cwd("/home/me/a b".into()), Found::Prompted]);
         #[cfg(windows)]
-        assert_eq!(found, [], "no drive");
+        assert_eq!(found, [Found::Prompted], "a folder without a drive is not told");
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
         assert_eq!(
             String::from_utf8_lossy(&out),
