@@ -83,7 +83,8 @@ fn programs_asking_hear_the_windows_colours() {
     rig.configure("[colors]\nbackground = \"#102030\"\n");
     let win = rig.open(&["new", "askcolour"]);
     win.until("the prompt", Win::at_prompt);
-    rig.type_text("printf '\\e]11;?\\a' > /dev/tty; read -r -s -t 2 -d $'\\a' a; echo \"<${a#?}>\" | cat -v\n");
+    // The echo goes off before the question: an answer that came before `read` would be echoed.
+    rig.type_text("stty -echo; printf '\\e]11;?\\a' > /dev/tty; read -r -s -t 2 -d $'\\a' a; echo \"<${a#?}>\" | cat -v; stty echo\n");
     win.until("the answer", |s| Win::has_line(s, "<]11;rgb:1010/2020/3030>"));
 }
 
