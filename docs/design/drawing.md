@@ -53,7 +53,7 @@ It is for working in small text and seeing only the part of interest larger. It 
 - Lines the program itself printed as separate lines, and the screen of a full-screen program, are not unwrapped.
 - While unwrapped, it also moves sideways. A finger moves it sideways when the finger's first movement is sideways, and the mouse moves it with the horizontal wheel or Shift+wheel.
 - While it moves and while it stays moved, a horizontal bar shows at the bottom of the pane, and it can be dragged. Back at the left end, it goes away after 1.2 seconds.
-- Typing moves it sideways until the cursor shows. Going to a match does the same.
+- While a line is typed it follows the cursor sideways, so that the cursor shows. After Enter it follows as far as the next line and not the output after it. Moved sideways by hand, it stays there until something is typed. Going to a match moves it until the match shows.
 - On turning it on or off, what is shown returns to the bottom and the left end.
 
 ## Fonts

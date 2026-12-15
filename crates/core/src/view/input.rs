@@ -289,7 +289,6 @@ impl View {
         self.blink_on = true;
         if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.selection = None;
-            pane.follow_cursor = pane.unwrap;
         }
         if let Some(page) = &mut self.page {
             if let Some(choice) = page.typed(&String::from_utf8_lossy(&bytes)) {
@@ -323,6 +322,11 @@ impl View {
             return pane.send(Request::Find { query });
         }
         pane.back_to_live(&self.shared, &place);
+        pane.follow_cursor = match bytes.iter().any(|b| matches!(b, b'\r' | b'\n')) {
+            _ if !pane.unwrap => Follow::No,
+            true => Follow::ToNextLine,
+            false => Follow::Line,
+        };
         pane.send(Request::Input(bytes));
     }
 

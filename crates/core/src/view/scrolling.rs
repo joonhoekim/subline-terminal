@@ -82,6 +82,7 @@ impl Pane {
         let Some(m) = self.find.as_ref().and_then(find::Find::shown) else { return };
         self.show_line(shared, place, m.line, false);
         if self.unwrap {
+            self.follow_cursor = Follow::No;
             self.show_col(shared, place, m.col as usize + m.len as usize);
             self.show_col(shared, place, m.col as usize);
         }
@@ -207,6 +208,7 @@ impl View {
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let Some(bar) = pane.along_bar(&self.shared, &place) else { return };
         let to = bar.at((x * self.shared.scale) as f32 - grab);
+        pane.follow_cursor = Follow::No;
         pane.hscroll.jump(to - pane.hscroll.px, pane.max_hscroll(&self.shared, &place));
         self.changed();
     }

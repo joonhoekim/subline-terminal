@@ -71,7 +71,7 @@ use ime::Ime;
 use input::KeysTo;
 use list::ListChange;
 use opening::Opening;
-use pane::{CommandHistory, CwdFor, OutputTo, Pane, PaneId, Place};
+use pane::{CommandHistory, CwdFor, Follow, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
 use roles::Part;

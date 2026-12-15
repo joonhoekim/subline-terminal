@@ -607,6 +607,7 @@ impl View {
             // Sideways, or Shift and the wheel, along the long lines.
             let by = if horizontal != 0.0 { horizontal } else { vertical } * self.shared.scale;
             if let Some(pane) = self.panes.all.get_mut(&id) {
+                pane.follow_cursor = Follow::No;
                 pane.hscroll.jump(by, max);
             }
             return self.changed();

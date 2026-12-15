@@ -23,6 +23,7 @@ mod folding;
 mod ime;
 mod keyboard;
 mod layouts;
+mod long_lines;
 mod on_screen;
 mod pages;
 mod panels;

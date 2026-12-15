@@ -304,7 +304,9 @@ impl View {
         let (s, t) = (self.shared.scale, time as f64 / 1000.0);
         if sideways {
             // Along the long lines, as the finger first went: following it, sliding on.
-            self.panes.all.get_mut(&on).expect("held above").hscroll.drag(-dx * s, hmax, t);
+            let pane = self.panes.all.get_mut(&on).expect("held above");
+            pane.follow_cursor = Follow::No;
+            pane.hscroll.drag(-dx * s, hmax, t);
             self.changed();
             return;
         }
@@ -340,6 +342,7 @@ impl View {
                     f.into_along = past != 0.0;
                 }
                 if past != 0.0 {
+                    pane.follow_cursor = Follow::No;
                     pane.hscroll.drag(past, hmax, t);
                 }
             }

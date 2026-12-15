@@ -58,6 +58,18 @@ pub(super) struct CommandHistory {
     pub(super) heard: bool,
 }
 
+/// Whether the view goes along a long line shown whole with the cursor. What is typed comes back
+/// in any number of screens, so it goes on until something ends it: the view moved along by hand,
+/// or a match gone to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Follow {
+    No,
+    /// A line is typed.
+    Line,
+    /// The line was entered: as far as the line under it, and not with the output after.
+    ToNextLine,
+}
+
 pub(super) struct Pane {
     pub(super) conn: Conn,
     pub(super) name: String,
@@ -88,10 +100,10 @@ pub(super) struct Pane {
     /// or down, each press one more.
     pub(super) pending_jump: isize,
     /// Long lines shown whole (the daemon joins what it wrapped), and how far along the view is,
-    /// buffer pixels; the cursor followed sideways after typing.
+    /// buffer pixels; whether the cursor is followed along.
     pub(super) unwrap: bool,
     pub(super) hscroll: scroll::Scroller,
-    pub(super) follow_cursor: bool,
+    pub(super) follow_cursor: Follow,
     /// When the bar along the bottom goes away, and where the view was along when last drawn.
     pub(super) along_until: Option<Instant>,
     pub(super) along_seen: f64,
@@ -160,7 +172,7 @@ impl Pane {
             pending_jump: 0,
             unwrap,
             hscroll: scroll::Scroller::default(),
-            follow_cursor: false,
+            follow_cursor: Follow::No,
             along_until: None,
             along_seen: 0.0,
             magnified: 1.0,
@@ -230,6 +242,7 @@ impl Pane {
         self.asked_above = false;
         self.scroller.reset();
         self.hscroll.reset();
+        self.follow_cursor = Follow::No;
         self.selection = None;
         self.find = None;
         self.unseen = false;
@@ -330,9 +343,13 @@ impl Pane {
             self.send(Request::Image { id });
         }
         let cursor = (screen.cursor.visible && screen.offset == 0).then_some(screen.cursor.col as usize);
+        let other_line = screen.scrolled > 0 || self.screen.as_ref().is_some_and(|s| s.cursor.row != screen.cursor.row);
         self.screen = Some(screen);
-        if let Some(col) = cursor.filter(|_| std::mem::take(&mut self.follow_cursor)) {
+        if let Some(col) = cursor.filter(|_| self.follow_cursor != Follow::No) {
             self.show_col(shared, place, col);
+            if self.follow_cursor == Follow::ToNextLine && other_line {
+                self.follow_cursor = Follow::No;
+            }
         }
         shared.changed();
     }
